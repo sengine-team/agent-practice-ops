@@ -302,6 +302,47 @@ def locked_run(run_id: str) -> Generator[Run]:
         _write_json(path, cast("dict[str, object]", asdict(run)))
 
 
+def load_run(run_id: str) -> Run | None:
+    """Read a run record without locking or repairing it, or None.
+
+    Records are replaced by rename, so an unlocked read never sees half a
+    file. A missing, unsafe, corrupt or old record gives None.
+    """
+    if _SAFE_ID.fullmatch(run_id) is None:
+        return None
+    data = _read_json(paths.run_dir(run_id) / "run.json")
+    if data is None:
+        return None
+    try:
+        return _run_from(data)
+    except ValueError:
+        return None
+
+
+def all_runs() -> list[Run]:
+    """Every readable run record, newest first."""
+    root = paths.state_dir() / "runs"
+    try:
+        names = [entry.name for entry in os.scandir(root) if entry.is_dir()]
+    except FileNotFoundError:
+        return []
+    found = [run for run in map(load_run, names) if run is not None]
+    return sorted(found, key=lambda run: run.created, reverse=True)
+
+
+def load_session(session_id: str) -> SessionState | None:
+    """Read a session's state without locking or repairing it, or None."""
+    if _SAFE_ID.fullmatch(session_id) is None:
+        return None
+    data = _read_json(paths.session_file(session_id))
+    if data is None:
+        return None
+    try:
+        return _session_from(data)
+    except ValueError:
+        return None
+
+
 def create_run(run: Run) -> None:
     """Save a new run record, such as a declared, adopted or headless run."""
     path = paths.run_dir(_check_id("run", run.id)) / "run.json"

@@ -6,6 +6,7 @@
   "license": "MIT",
   "keywords": ["runs", "unattended", "progress", "limits"],
   "skills": "./skills/",
+  "hooks": "./hooks/codex/hooks.json",
   "interface": {
     "displayName": "Agent Runs",
     "shortDescription": "Pause runs that stop making progress.",

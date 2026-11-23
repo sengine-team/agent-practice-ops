@@ -1,0 +1,47 @@
+# agent-runs gate begin
+# Config-file route for Codex, for a session that cannot load plugin hooks,
+# such as the Task 7 scratch proof. The plugin-native hooks/codex/hooks.json
+# is the normal route; never use both, or every hook runs twice.
+# Trust: run /hooks in the Codex TUI (or --dangerously-bypass-hook-trust) after install.
+# PLUGIN_ROOT is replaced with the plugin's absolute path when installed.
+
+[[hooks.SessionStart]]
+matcher = "*"
+
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py SessionStart"
+timeout = 10
+
+[[hooks.UserPromptSubmit]]
+matcher = "*"
+
+[[hooks.UserPromptSubmit.hooks]]
+type = "command"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py UserPromptSubmit"
+timeout = 10
+
+[[hooks.PreToolUse]]
+matcher = "*"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py PreToolUse"
+timeout = 5
+
+[[hooks.PostToolUse]]
+matcher = "*"
+
+[[hooks.PostToolUse.hooks]]
+type = "command"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py PostToolUse"
+timeout = 5
+
+[[hooks.Stop]]
+matcher = "*"
+
+[[hooks.Stop.hooks]]
+type = "command"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py Stop"
+timeout = 10
+# agent-runs gate end

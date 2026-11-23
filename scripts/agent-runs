@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""The ``agent-runs`` command. Run it by its absolute path; it is not on PATH."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+
+def _run() -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from agent_runs.cli import main
+
+    return main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(_run())

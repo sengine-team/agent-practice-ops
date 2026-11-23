@@ -1,0 +1,73 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=claude python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" SessionStart",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=claude python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" UserPromptSubmit",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=claude python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PreToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=claude python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PostToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=claude python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PostToolUseFailure",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=claude python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" Stop",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

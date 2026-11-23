@@ -138,7 +138,7 @@ def observe(
     if run is not None and now >= run.deadline and run.wrap_started is None:
         run.wrap_started = now
     if event.kind == "owner-prompt":
-        _owner_prompt(session, run, now)
+        owner_prompt(session, run, now)
     elif event.kind == "turn-end":
         if session.tool_in_turn:
             session.turns_without_tool = 0
@@ -149,8 +149,10 @@ def observe(
         _call(event, session, run, cfg)
 
 
-def _owner_prompt(session: SessionState, run: Run | None, now: float) -> None:
+def owner_prompt(session: SessionState, run: Run | None, now: float) -> None:
     """The owner is back: resume, and restart the stuck clock.
+
+    A typed owner prompt and ``agent-runs resume`` both call this.
 
     The call history and the turn count restart too, because a turn that
     answers the owner is not a loop. The per-item subagent count and the

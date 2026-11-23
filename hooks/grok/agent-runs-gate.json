@@ -1,0 +1,72 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=grok python3 __PLUGIN_ROOT__/hooks/common/hook.py SessionStart",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=grok python3 __PLUGIN_ROOT__/hooks/common/hook.py UserPromptSubmit",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=grok python3 __PLUGIN_ROOT__/hooks/common/hook.py PreToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=grok python3 __PLUGIN_ROOT__/hooks/common/hook.py PostToolUse",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=grok python3 __PLUGIN_ROOT__/hooks/common/hook.py SubagentStart",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AGENT_RUNS_HOOK_HOST=grok python3 __PLUGIN_ROOT__/hooks/common/hook.py Stop",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

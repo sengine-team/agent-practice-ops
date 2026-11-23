@@ -3,6 +3,64 @@ name: declare-run
 description: Use when the owner asks for work to continue unattended, overnight, for some hours, until a time, or in a loop or goal.
 ---
 
-# declare-run
+# Declare an unattended run
 
-Placeholder; filled in by a later task.
+Turn the owner's words into exactly one `agent-runs start` call, then tell the owner what it
+printed. A declared run may go on while the owner is away. It pauses only when it stops making
+progress.
+
+## Run one command, and nothing before it
+
+The command is `<plugin root>/scripts/agent-runs`. The plugin root is two folders above this
+skill's folder. It is not on `PATH`, so write the absolute path.
+
+Make the `start` call your first agent-runs call. Do not run `--help`, `status` or `list`
+first. This skill already gives the whole syntax:
+
+```text
+agent-runs start <length> ["<goal>"] [agents=N] [stuck=60m] [per_item=N]
+```
+
+The length is one argument. Quote it when it has a space, such as `"till 6am"`.
+
+| The owner says | The call |
+| --- | --- |
+| "run this overnight" | `agent-runs start overnight` |
+| "keep going till 6am, finish phase 4" | `agent-runs start "till 6am" "finish phase 4"` |
+| "5 hours on the refactor" | `agent-runs start 5h "the refactor"` |
+| "work for 90 minutes, at most 20 agents" | `agent-runs start 90m agents=20` |
+| "until 18:30" | `agent-runs start "until 18:30"` |
+
+- **Length.** Use `<n>h` or `<n>m` for a span, `"till <time>"` or `"until <time>"` for a clock
+  time, and `overnight` for "overnight" or "tonight" (until 07:00). Keep the owner's am or pm.
+  For an hour without one, write the one they mean: "till 6" said in the afternoon is
+  `"till 6pm"`.
+- **Goal.** Take it only from the owner's own words, such as "finish phase 4". When the owner
+  named no goal, leave it out. Never write one from the plan, the repo or the conversation.
+- **Limits.** Add `agents=`, `stuck=` or `per_item=` only when the owner set that limit. Never
+  add a budget the owner did not ask for. The defaults are already set.
+
+## Tell the owner the first line it prints
+
+The first output line describes the run, for example:
+
+```text
+Run r-20261123-2210-3f9a: "finish phase 4" until 06:00 (8h), up to 480 agents, pauses after 45 min without progress.
+```
+
+Repeat that line to the owner word for word, then carry on with the work. The second line,
+`Bound when this session's next tool call runs.`, needs no action. If the command exits 2, it
+names the problem and gives an example. Fix the length and run it once more.
+
+## Ask only when no time is given
+
+- **No time at all**, such as "keep working on this while I'm away": ask one question, "How long,
+  or until when?", and declare after the answer.
+- **No request to work unattended**, such as "just do it", "go ahead" or "continue": declare
+  nothing. Do the work.
+- **A `/loop` or a Codex goal with no time**: declare nothing. The hooks adopt it as a 12-hour
+  run on their own.
+
+## If the run pauses later
+
+Follow the agent-runs skill: write the report it names, then stop.
