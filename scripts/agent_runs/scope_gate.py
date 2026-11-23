@@ -672,14 +672,11 @@ def claim_step(
     if state.held or approval is None or run.units_repo is None:
         return ""
     shared = approval.units.integrator_paths
-    if mine is None:
-        if session.held_unit:
-            return _lost_reply(call, session_id, session, run)
-        mine, reply = _first_claim(
-            call, session_id, session, run, now, environ, fetched
-        )
-        if reply:
-            return reply
+    mine, reply = _session_claim(
+        call, session_id, session, run, now, environ, fetched, mine
+    )
+    if reply is not None:
+        return reply
     if mine is None:
         return _shared_reply(call, session_id, run, shared, now)
     session.held_unit = mine.unit
@@ -691,6 +688,40 @@ def claim_step(
         if told:
             return told
     scope = _Scope(run, session_id, mine, unit, shared)
+    changed = _fresh_changes(session, run, mine, fetched)
+    if call.name in POST_EVENTS and call.is_shell:
+        _note_out_of_scope(session, scope, changed)
+        return ""
+    if call.name != "PreToolUse":
+        return ""
+    return _scope_reply(call, session, scope, changed)
+
+
+def _session_claim(
+    call: HookInput,
+    session_id: str,
+    session: SessionState,
+    run: Run,
+    now: float,
+    environ: Mapping[str, str],
+    fetched: Fetched,
+    mine: Claim | None,
+) -> tuple[Claim | None, str | None]:
+    """The session's claim, taking its first one if it has none, and the
+    reply that ends the step; None when the step goes on."""
+    if mine is not None:
+        return mine, None
+    if session.held_unit:
+        return None, _lost_reply(call, session_id, session, run)
+    mine, reply = _first_claim(call, session_id, session, run, now, environ, fetched)
+    return mine, reply or None
+
+
+def _fresh_changes(
+    session: SessionState, run: Run, mine: Claim, fetched: Fetched
+) -> list[str] | None:
+    """The prefetched changed paths, when they are still this claim's and
+    still current; None otherwise."""
     seen = fetched.claim
     same = seen is not None and (seen.unit, seen.worktree, seen.base) == (
         mine.unit,
@@ -702,20 +733,21 @@ def claim_step(
     # A newer call of this session may have changed out_of_scope since the
     # prefetch; then its answer wins over this stale one.
     fresh = same and fetched.snapshot == tuple(session.out_of_scope)
-    changed = fetched.changed if fresh else None
-    if call.name in POST_EVENTS and call.is_shell:
-        found = scope.outside(changed)
-        if found is not None:
-            session.out_of_scope = found
-        if found:
-            log_event(
-                "out-of-scope",
-                run=run.id,
-                session=session_id,
-                unit=unit.id,
-                paths=found,
-            )
-        return ""
-    if call.name != "PreToolUse":
-        return ""
-    return _scope_reply(call, session, scope, changed)
+    return fetched.changed if fresh else None
+
+
+def _note_out_of_scope(
+    session: SessionState, scope: _Scope, changed: list[str] | None
+) -> None:
+    """After a shell call, keep the paths changed outside the unit."""
+    found = scope.outside(changed)
+    if found is not None:
+        session.out_of_scope = found
+    if found:
+        log_event(
+            "out-of-scope",
+            run=scope.run.id,
+            session=scope.session_id,
+            unit=scope.unit.id,
+            paths=found,
+        )
