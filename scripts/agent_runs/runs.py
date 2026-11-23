@@ -473,6 +473,19 @@ def bind_pending(run: Run, cwd: str, token: str, *, now: float | None = None) ->
         )
 
 
+def retire_pending(run_id: str) -> None:
+    """Delete every pending note for ``run_id``, once a session has bound to
+    the run through its own start output, so no other session can join it."""
+    folder = _pending_file("").parent
+    if not folder.is_dir():
+        return
+    for path in sorted(folder.glob("*.json")):
+        with _flock(path):
+            data = _read_json(path)
+            if data is not None and _opt_text(data, "run_id") == run_id:
+                path.unlink(missing_ok=True)
+
+
 def _first_seen(cwd: str, session_id: str, now: float) -> dict[str, float]:
     """Record a new session in the cwd's ledger and return the ledger."""
     path = _newcomers_file(cwd)
@@ -520,6 +533,9 @@ def claim_pending(session_id: str, cwd: str, now: float) -> str | None:
         created = _number(data, "created")
         if now - created > PENDING_WINDOW_SECONDS:
             return None
+        claimed = load_run(run_id)
+        if claimed is None or claimed.sessions:
+            return None  # a run that already has a session is not up for claim
         rivals = [
             other
             for other, first in seen.items()

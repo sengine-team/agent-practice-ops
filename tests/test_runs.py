@@ -24,6 +24,7 @@ from agent_runs.runs import (
     note_new_session,
     record_child,
     resolve_session,
+    retire_pending,
 )
 
 if TYPE_CHECKING:
@@ -124,6 +125,27 @@ def test_exception_does_not_save() -> None:
 def test_unsafe_ids_rejected() -> None:
     with pytest.raises(ValueError, match="id"):
         claim_pending("../x", "/w", NOW)
+
+
+def test_pending_refuses_a_run_that_already_has_a_session() -> None:
+    run_id = saved_run()
+    with locked_run(run_id) as run:
+        bind_pending(run, "/work/a", "tok", now=NOW)
+        run.sessions.append("owner")
+    assert claim_pending("late", "/work/a", NOW + 5) is None
+    assert not (paths.session_file("late")).exists()
+
+
+def test_retire_pending_removes_only_that_runs_notes() -> None:
+    first = saved_run()
+    other = parse_short("8h other", NOW)
+    create_run(other)
+    with locked_run(first) as run:
+        bind_pending(run, "/work/a", "tok", now=NOW)
+    bind_pending(other, "/work/b", "tok", now=NOW)
+    retire_pending(first)
+    assert claim_pending("n1", "/work/a", NOW + 1) is None
+    assert claim_pending("n2", "/work/b", NOW + 1) == other.id
 
 
 def test_pending_binds_same_cwd_within_120s() -> None:

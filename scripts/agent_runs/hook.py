@@ -75,6 +75,7 @@ from agent_runs.runs import (
     record_child,
     remember_marker,
     resolve_session,
+    retire_pending,
 )
 
 if TYPE_CHECKING:
@@ -99,6 +100,7 @@ SWEPT_FOLDERS = ("sessions", "pending", "children", "newcomers")
 ON_STOP: list[Callable[[Event, SessionState, Run], None]] = []
 
 _DESCRIBED = re.compile(r"Run (r-\d{8}-\d{4}-[0-9a-f]{4}):")
+_EXIT_LINE = re.compile(r"exit: (\d+)")
 _UNSAFE_START = re.compile(r"[;&|<>`#\n\r]|\$\(")
 _ANY = frozenset({"tool", "gate", "subagent", "turn-end", "result"})
 # Judged on every event with an outcome, whatever its kind.
@@ -138,7 +140,8 @@ def _started_run(call: HookInput, now: float) -> str | None:
     """Ruling E: the run this session's own ``agent-runs start`` just made.
 
     The id comes only from the first output line, ``describe()``'s ``Run
-    <id>: ...``, and the run must be live, made in the last 60 s, with no
+    <id>: ...``. Grok puts an ``exit: <code>`` line before the output; it is
+    skipped when the code is 0 and refuses the bind otherwise. The run must be live, made in the last 60 s, with no
     session yet, so a command that merely mentions ``agent-runs start`` or
     prints another run's id binds nothing.
     """
@@ -147,6 +150,12 @@ def _started_run(call: HookInput, now: float) -> str | None:
     if not _is_start(call.command):
         return None
     lines = call.output.splitlines()
+    if lines:
+        leading = _EXIT_LINE.fullmatch(lines[0])
+        if leading is not None:
+            if int(leading.group(1)) != 0:
+                return None
+            lines = lines[1:]
     match = _DESCRIBED.match(lines[0]) if lines else None
     if match is None:
         return None
@@ -191,10 +200,13 @@ def _pick_run(
     call: HookInput, session_id: str, environ: Mapping[str, str], now: float
 ) -> str | None:
     """Binding steps 2, 3, 5 and 6 for a session that has no run and no pause."""
-    for found in (env_run_id(environ), _started_run(call, now)):
+    started = _started_run(call, now)
+    for found in (env_run_id(environ), started):
         if found is not None:
             known = _known_run(found, session_id)
             if known is not None:
+                if found == started:
+                    retire_pending(known)
                 return known
     tool = call.tool if call.name == "PreToolUse" else None
     run = detect_markers(call.cwd, session_id, call.host, tool, now=now)
@@ -228,6 +240,7 @@ def _rebind_on_start(
         if previous is not None:
             previous.sessions = [s for s in previous.sessions if s != session_id]
     _bind(session, started)
+    retire_pending(started)
     log_event("rebind", session=session_id, run=started, previous=old)
 
 

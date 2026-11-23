@@ -330,6 +330,52 @@ def test_agent_runs_start_rebinds_from_an_adopted_run(tmp_path: Path) -> None:
     assert kinds().count("rebind") == 1
 
 
+def grok_start(exit_code: int, text: str) -> Callable[[Payload], None]:
+    def change(payload: Payload) -> None:
+        for key in ("tool_response", "toolResult"):
+            response = cast("dict[str, object]", payload[key])
+            response["output_for_prompt"] = text
+            response["exit_code"] = exit_code
+        for key in ("tool_input", "toolInput"):
+            payload[key] = {"command": "agent-runs start 10m grok probe"}
+
+    return change
+
+
+def test_grok_start_binds_past_the_exit_line(tmp_path: Path) -> None:
+    run = new_run("10m grok probe")
+    text = f"exit: 0\n{describe(run)}\nBound when this session's next tool call runs.\n"
+    send(
+        "grok-post-shell-failed.json", tmp_path, at=NOW + 2, change=grok_start(0, text)
+    )
+    assert bound(GROK) == run.id
+
+
+def test_grok_start_with_a_failed_exit_binds_nothing(tmp_path: Path) -> None:
+    run = new_run("10m grok probe")
+    text = f"exit: 1\n{describe(run)}\n"
+    send(
+        "grok-post-shell-failed.json", tmp_path, at=NOW + 2, change=grok_start(1, text)
+    )
+    assert bound(GROK) is None
+
+
+def test_binding_through_start_retires_the_pending_note(tmp_path: Path) -> None:
+    run = new_run()
+    bind_pending(run, str(tmp_path), "tok", now=NOW)
+    send(
+        "claude-post-bash.json",
+        tmp_path,
+        at=NOW + 2,
+        change=post_output("agent-runs start 8h job", f"{describe(run)}\n"),
+    )
+    assert bound(CLAUDE) == run.id
+    send("grok-post-shell-failed.json", tmp_path, at=NOW + 77)
+    assert bound(GROK) is None
+    with locked_run(run.id) as saved:
+        assert saved.sessions == [CLAUDE]
+
+
 def test_crash_while_logging_the_crash_still_exits_zero(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
