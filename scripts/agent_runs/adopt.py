@@ -20,6 +20,7 @@ from agent_runs.declare import Run, make_run
 
 DEFAULT_HOURS = 12.0
 HOUR = 3600.0
+BUSY_TIMEOUT_SECONDS = 0.05
 LOOP_TOOLS = frozenset({"ScheduleWakeup", "Monitor", "CronCreate"})
 
 _DEADLINE = re.compile(
@@ -113,7 +114,11 @@ def _codex_goal(session_id: str, now: float) -> Run | None:
         "select created_at_ms from thread_goals where thread_id=? and status='active'"
     )
     try:
-        with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)) as con:
+        with closing(
+            sqlite3.connect(
+                f"{db.as_uri()}?mode=ro", uri=True, timeout=BUSY_TIMEOUT_SECONDS
+            )
+        ) as con:
             rows: list[tuple[object, ...]] = con.execute(
                 query, (session_id,)
             ).fetchall()
@@ -132,7 +137,10 @@ def _codex_goal(session_id: str, now: float) -> Run | None:
 
 def _coordinator(roots: list[Path], cwd: str, now: float) -> Run | None:
     start = Path(cwd)
-    folders = [start]
+    folders = [start, *start.parents]
+    home = Path.home()
+    if home in folders:
+        folders = folders[: folders.index(home) + 1]
     if roots:
         folders = [
             f for f in (start, *start.parents) if f == roots[0] or roots[0] in f.parents

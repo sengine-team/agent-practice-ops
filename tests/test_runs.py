@@ -189,3 +189,30 @@ def test_env_run_id_binds() -> None:
         assert session.run_id == run_id
     with locked_run(run_id) as run:
         assert run.sessions == ["s9"]
+
+
+def test_bind_session_unknown_run_creates_nothing() -> None:
+    assert bind_session("s10", "r-missing") is False
+    assert not paths.run_dir("r-missing").exists()
+    assert not paths.session_file("s10").exists()
+    assert "unknown-run" in events()
+
+
+def test_known_child_never_claims_or_rivals() -> None:
+    run_id = saved_run()
+    with locked_run(run_id) as run:
+        bind_pending(run, "/work/a", "tok", now=NOW)
+    record_child("kid", "parent")
+    note_new_session("kid", "/work/a", NOW + 1)
+    assert claim_pending("kid", "/work/a", NOW + 2) is None
+    assert claim_pending("real", "/work/a", NOW + 3) == run_id
+
+
+def test_events_file_is_0644_under_restrictive_umask() -> None:
+    old = os.umask(0o077)
+    try:
+        with locked_session("s11"):
+            pass
+    finally:
+        os.umask(old)
+    assert oct(paths.events_file().stat().st_mode & 0o777) == "0o644"

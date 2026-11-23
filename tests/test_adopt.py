@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from datetime import datetime
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
@@ -123,3 +124,30 @@ def test_coord_status_found_from_worker_worktree(repo: Path, tmp_path: Path) -> 
 
 def test_no_marker_is_none(repo: Path) -> None:
     assert detect_markers(str(repo), "s", "claude", "Bash", now=NOW) is None
+
+
+def test_coord_found_walking_up_without_repo(tmp_path: Path) -> None:
+    (tmp_path / ".coord").mkdir()
+    (tmp_path / ".coord" / "w-status.json").write_text("{}")
+    deep = tmp_path / "a" / "b"
+    deep.mkdir(parents=True)
+    run = detect_markers(str(deep), "s", "claude", None, now=NOW)
+    assert run is not None
+    assert run.source == "coordinator"
+
+
+def test_locked_codex_db_is_no_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    goal_db(home, "t1", "active", 1_700_000_000_000)
+    writer = sqlite3.connect(home / "goals_1.sqlite", isolation_level=None)
+    writer.execute("pragma journal_mode=delete")
+    writer.execute("begin exclusive")
+    try:
+        started = time.monotonic()
+        assert detect_markers(str(tmp_path), "t1", "codex", None, now=NOW) is None
+        assert time.monotonic() - started < 1.0
+    finally:
+        writer.close()

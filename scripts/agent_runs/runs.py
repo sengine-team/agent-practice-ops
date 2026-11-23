@@ -127,6 +127,7 @@ def log_event(kind: str, **fields: object) -> None:
     line = json.dumps({"ts": time.time(), "kind": kind, **fields}, default=str)
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, FILE_MODE)
     try:
+        os.fchmod(fd, FILE_MODE)
         os.write(fd, f"{line}\n".encode())
     finally:
         os.close(fd)
@@ -279,13 +280,21 @@ def env_run_id(environ: Mapping[str, str]) -> str | None:
     return value
 
 
-def bind_session(session_id: str, run_id: str) -> None:
-    """Attach a session to a run, in both records. Safe to repeat."""
+def bind_session(session_id: str, run_id: str) -> bool:
+    """Attach a session to a run, in both records. Safe to repeat.
+
+    Returns False, writing nothing, when the run has no record (logs
+    ``unknown-run``), so a stale run id never creates a phantom run.
+    """
+    if not (paths.run_dir(_check_id("run", run_id)) / "run.json").is_file():
+        log_event("unknown-run", session=session_id, run=run_id)
+        return False
     with locked_session(session_id) as session:
         session.run_id = run_id
     with locked_run(run_id) as run:
         if session_id not in run.sessions:
             run.sessions.append(session_id)
+    return True
 
 
 def _cwd_key(cwd: str) -> str:
@@ -350,6 +359,8 @@ def claim_pending(session_id: str, cwd: str, now: float) -> str | None:
     """
     if paths.session_file(_check_id("session", session_id)).exists():
         return None
+    if _child_file(session_id).exists():
+        return None
     seen = _first_seen(cwd, session_id, now)
     path = _pending_file(cwd)
     with _flock(path):
@@ -363,7 +374,9 @@ def claim_pending(session_id: str, cwd: str, now: float) -> str | None:
         rivals = [
             other
             for other, first in seen.items()
-            if other != session_id and abs(first - created) <= PENDING_WINDOW_SECONDS
+            if other != session_id
+            and abs(first - created) <= PENDING_WINDOW_SECONDS
+            and not _child_file(other).exists()
         ]
         if rivals:
             log_event(
@@ -371,7 +384,8 @@ def claim_pending(session_id: str, cwd: str, now: float) -> str | None:
             )
             return None
         path.unlink(missing_ok=True)
-    bind_session(session_id, run_id)
+    if not bind_session(session_id, run_id):
+        return None
     return run_id
 
 
