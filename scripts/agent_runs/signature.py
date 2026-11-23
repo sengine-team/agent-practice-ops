@@ -17,7 +17,14 @@ _PLACEHOLDERS: tuple[tuple[re.Pattern[str], str], ...] = (
         "<time>",
     ),
     (re.compile(r"[\w.~@+-]*(?:/[\w.~@+-]+)+/?"), "<path>"),
-    (re.compile(r"\b(?:0x)?(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{6,}\b"), "<hex>"),
+    # A 0x-prefixed run is hex by its prefix. Any other run needs a digit and an
+    # a-f letter, so a digit-only run such as a 6-digit timing is left to <n>.
+    (
+        re.compile(
+            r"\b(?:0x(?=[0-9a-fA-F]*\d)|(?=[0-9a-fA-F]*\d)(?=[0-9a-fA-F]*[a-fA-F]))[0-9a-fA-F]{6,}\b"
+        ),
+        "<hex>",
+    ),
     (re.compile(r"\d+"), "<n>"),
 )
 
