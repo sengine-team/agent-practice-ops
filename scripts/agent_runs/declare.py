@@ -146,17 +146,41 @@ def parse_short(text: str, now: float) -> Run:
             overrides[_MINUTE_KEYS[key]] = minutes
         else:
             raise _bad(f"Unknown option {key!r}")
-    run_id = _run_id(now)
-    return Run(
-        id=run_id,
+    return make_run(
         goal=" ".join(goal_words),
         hours=hours,
         deadline=deadline,
-        created=now,
-        max_agents=overrides.get("max_agents", max(MIN_AGENTS, round(60 * hours))),
+        now=now,
+        max_agents=overrides.get("max_agents"),
         stuck_minutes=overrides.get("stuck_minutes", DEFAULT_STUCK_MINUTES),
         agents_per_item=overrides.get("agents_per_item", DEFAULT_AGENTS_PER_ITEM),
+    )
+
+
+def make_run(
+    *,
+    goal: str,
+    hours: float,
+    deadline: float,
+    now: float,
+    source: str = "declared",
+    max_agents: int | None = None,
+    stuck_minutes: int = DEFAULT_STUCK_MINUTES,
+    agents_per_item: int = DEFAULT_AGENTS_PER_ITEM,
+) -> Run:
+    """Build a run with the shared defaults. Adoption uses this too."""
+    run_id = _run_id(now)
+    return Run(
+        id=run_id,
+        goal=goal,
+        hours=hours,
+        deadline=deadline,
+        created=now,
+        max_agents=max_agents or max(MIN_AGENTS, round(60 * hours)),
+        stuck_minutes=stuck_minutes,
+        agents_per_item=agents_per_item,
         report=str(paths.run_dir(run_id) / "report.md"),
+        source=source,
     )
 
 

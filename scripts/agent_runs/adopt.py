@@ -1,0 +1,176 @@
+"""Adopt runs the owner already started by other means.
+
+A hook calls ``detect_markers`` when a session has no run. If a marker shows a
+long run is under way, the session is adopted as a declared run that takes its
+deadline from the marker instead of being blocked.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+import time
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from agent_runs.declare import Run, make_run
+
+DEFAULT_HOURS = 12.0
+HOUR = 3600.0
+LOOP_TOOLS = frozenset({"ScheduleWakeup", "Monitor", "CronCreate"})
+
+_DEADLINE = re.compile(
+    r"^Start and deadline:.* to (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) \S+ \(([^)]+)\)\.?\s*$",
+    re.MULTILINE,
+)
+_GITDIR = re.compile(r"^gitdir:\s*(.+?)\s*$", re.MULTILINE)
+
+
+def _adopted(goal: str, deadline: float, now: float, source: str) -> Run:
+    hours = max(0.0, (deadline - now) / HOUR)
+    return make_run(goal=goal, hours=hours, deadline=deadline, now=now, source=source)
+
+
+def _repo_root(cwd: Path) -> Path | None:
+    for folder in (cwd, *cwd.parents):
+        if (folder / ".git").exists():
+            return folder
+    return None
+
+
+def _main_checkout(root: Path) -> Path | None:
+    """The main checkout of a worktree, read from its ``.git`` file.
+
+    The file says ``gitdir: <main>/.git/worktrees/<name>``. No git subprocess.
+    """
+    marker = root / ".git"
+    if not marker.is_file():
+        return None
+    try:
+        match = _GITDIR.search(marker.read_text())
+    except OSError:
+        return None
+    if match is None:
+        return None
+    gitdir = Path(match.group(1))
+    if not gitdir.is_absolute():
+        gitdir = root / gitdir
+    if gitdir.parent.name != "worktrees":
+        return None
+    return gitdir.parent.parent.parent
+
+
+def _roots(cwd: str) -> list[Path]:
+    """The repo root for the cwd, then its main checkout when it is a worktree."""
+    root = _repo_root(Path(cwd))
+    if root is None:
+        return []
+    main = _main_checkout(root)
+    return [root] if main is None else [root, main]
+
+
+def _contract_deadline(path: Path) -> float | None:
+    try:
+        match = _DEADLINE.search(path.read_text())
+    except OSError:
+        return None
+    if match is None:
+        return None
+    try:
+        zone = ZoneInfo(match.group(2))
+        moment = datetime.strptime(match.group(1), "%Y-%m-%d %H:%M").replace(
+            tzinfo=zone
+        )
+    except (ZoneInfoNotFoundError, ValueError):
+        return None
+    return moment.timestamp()
+
+
+def _overnight(roots: list[Path], now: float) -> Run | None:
+    best: tuple[float, Path] | None = None
+    for root in roots:
+        for contract in sorted(root.glob(".superpowers/overnight/*/contract.md")):
+            deadline = _contract_deadline(contract)
+            if deadline is None or deadline <= now:
+                continue
+            if best is None or deadline > best[0]:
+                best = (deadline, contract)
+    if best is None:
+        return None
+    deadline, contract = best
+    return _adopted(f"overnight run {contract.parent.name}", deadline, now, "overnight")
+
+
+def _codex_goal(session_id: str, now: float) -> Run | None:
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    db = home / "goals_1.sqlite"
+    if not db.is_file():
+        return None
+    query = (
+        "select created_at_ms from thread_goals where thread_id=? and status='active'"
+    )
+    try:
+        with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)) as con:
+            rows: list[tuple[object, ...]] = con.execute(
+                query, (session_id,)
+            ).fetchall()
+    except sqlite3.Error:
+        return None
+    started = [
+        float(row[0])
+        for row in rows
+        if isinstance(row[0], (int, float)) and not isinstance(row[0], bool)
+    ]
+    if not started:
+        return None
+    deadline = max(started) / 1000 + DEFAULT_HOURS * HOUR
+    return _adopted("Codex goal", deadline, now, "codex-goal")
+
+
+def _coordinator(roots: list[Path], cwd: str, now: float) -> Run | None:
+    start = Path(cwd)
+    folders = [start]
+    if roots:
+        folders = [
+            f for f in (start, *start.parents) if f == roots[0] or roots[0] in f.parents
+        ]
+        folders.extend(roots[1:])
+    for folder in folders:
+        if next(folder.glob(".coord/*-status.json"), None) is not None:
+            return _adopted(
+                "coordinator worker", now + DEFAULT_HOURS * HOUR, now, "coordinator"
+            )
+    return None
+
+
+def detect_markers(
+    cwd: str,
+    session_id: str,
+    host: str,
+    tool_name: str | None,
+    *,
+    now: float | None = None,
+) -> Run | None:
+    """Return an adopted run when a marker shows a long run, else None.
+
+    Checked in order: an overnight contract (its own deadline), an active
+    Codex goal (12 h after it started), a loop tool call, and a coordinator
+    status file (12 h). A loop tool call gives 12 h from ``now``. Each wake
+    calls this again, and the caller renews the run's deadline from the new
+    run, which is how the 12 h renews.
+    """
+    moment = time.time() if now is None else now
+    roots = _roots(cwd)
+    found = _overnight(roots, moment)
+    if found is None and host == "codex":
+        found = _codex_goal(session_id, moment)
+    if found is None and tool_name in LOOP_TOOLS:
+        found = _adopted(
+            f"{tool_name} loop", moment + DEFAULT_HOURS * HOUR, moment, "loop"
+        )
+    if found is None:
+        found = _coordinator(roots, cwd, moment)
+    return found

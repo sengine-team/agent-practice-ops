@@ -1,0 +1,191 @@
+"""Tests for run records, session state and session binding."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_runs import paths
+from agent_runs.declare import parse_short
+from agent_runs.runs import (
+    SessionState,
+    bind_pending,
+    bind_session,
+    claim_pending,
+    env_run_id,
+    locked_run,
+    locked_session,
+    note_new_session,
+    record_child,
+    resolve_session,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+NOW = 1_800_000_000.0
+SCRIPTS = Path(__file__).parents[1] / "scripts"
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    return tmp_path / "state"
+
+
+def events() -> list[str]:
+    path = paths.events_file()
+    if not path.exists():
+        return []
+    kinds: list[str] = []
+    for line in path.read_text().splitlines():
+        entry: object = json.loads(line)
+        assert isinstance(entry, dict)
+        kinds.append(str(entry["kind"]))
+    return kinds
+
+
+def saved_run() -> str:
+    run = parse_short("8h goal", NOW)
+    with locked_run(run.id) as fresh:
+        fresh.goal = run.goal
+        fresh.deadline = run.deadline
+    return run.id
+
+
+def test_run_round_trips() -> None:
+    run_id = saved_run()
+    with locked_run(run_id) as run:
+        assert run.goal == "goal"
+        assert run.id == run_id
+    assert oct((paths.run_dir(run_id) / "run.json").stat().st_mode & 0o777) == "0o644"
+
+
+def test_parallel_agent_increments_not_lost() -> None:
+    code = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+        "from agent_runs.runs import locked_session\n"
+        "for _ in range(50):\n"
+        "    with locked_session('s1') as s:\n"
+        "        s.agents += 1\n"
+    )
+    procs = [
+        subprocess.Popen([sys.executable, "-c", code], env=os.environ) for _ in range(2)
+    ]
+    assert [p.wait(timeout=60) for p in procs] == [0, 0]
+    with locked_session("s1") as session:
+        assert session.agents == 100
+
+
+def test_corrupt_state_resets() -> None:
+    with locked_session("s2") as session:
+        session.agents = 5
+    paths.session_file("s2").write_text("{not json")
+    with locked_session("s2") as session:
+        assert session == SessionState()
+    assert "state-reset" in events()
+
+
+def test_old_version_resets() -> None:
+    with locked_session("s3") as session:
+        session.agents = 5
+    paths.session_file("s3").write_text(json.dumps({"version": 0, "agents": 5}))
+    with locked_session("s3") as session:
+        assert session.agents == 0
+    assert events() == ["state-reset", "state-reset"]  # first save, then the reset
+
+
+def test_missing_file_starts_fresh() -> None:
+    with locked_session("s4") as session:
+        assert session == SessionState()
+    assert events() == ["state-reset"]
+
+
+def fail_after_change(session_id: str) -> None:
+    with locked_session(session_id) as session:
+        session.agents = 99
+        raise RuntimeError
+
+
+def test_exception_does_not_save() -> None:
+    with locked_session("s5") as session:
+        session.agents = 1
+    with pytest.raises(RuntimeError):
+        fail_after_change("s5")
+    with locked_session("s5") as session:
+        assert session.agents == 1
+
+
+def test_unsafe_ids_rejected() -> None:
+    with pytest.raises(ValueError, match="id"):
+        claim_pending("../x", "/w", NOW)
+
+
+def test_pending_binds_same_cwd_within_120s() -> None:
+    run_id = saved_run()
+    with locked_run(run_id) as run:
+        bind_pending(run, "/work/a", "tok", now=NOW)
+    assert claim_pending("new1", "/work/a", NOW + 119) == run_id
+    with locked_session("new1") as session:
+        assert session.run_id == run_id
+    with locked_run(run_id) as run:
+        assert run.sessions == ["new1"]
+    assert claim_pending("new2", "/work/a", NOW + 120) is None  # consumed
+
+
+def test_pending_expires_and_needs_same_cwd() -> None:
+    run_id = saved_run()
+    with locked_run(run_id) as run:
+        bind_pending(run, "/work/a", "tok", now=NOW)
+    assert claim_pending("late", "/work/a", NOW + 121) is None
+    assert claim_pending("other", "/work/b", NOW + 5) is None
+
+
+def test_seen_session_never_binds() -> None:
+    run_id = saved_run()
+    with locked_session("old"):
+        pass
+    with locked_run(run_id) as run:
+        bind_pending(run, "/work/a", "tok", now=NOW)
+    assert claim_pending("old", "/work/a", NOW + 5) is None
+
+
+def test_two_new_sessions_same_cwd_bind_neither() -> None:
+    run_id = saved_run()
+    with locked_run(run_id) as run:
+        bind_pending(run, "/work/a", "tok", now=NOW)
+    note_new_session("n1", "/work/a", NOW + 2)
+    note_new_session("n2", "/work/a", NOW + 3)
+    assert claim_pending("n1", "/work/a", NOW + 4) is None
+    assert claim_pending("n2", "/work/a", NOW + 5) is None
+    assert events().count("ambiguous-bind") == 2
+    assert paths.state_dir().joinpath("pending").exists()
+
+
+def test_subagent_resolves_to_parent() -> None:
+    assert resolve_session("child") == "child"
+    record_child("child", "parent")
+    record_child("grandchild", "child")
+    assert resolve_session("child") == "parent"
+    assert resolve_session("grandchild") == "parent"
+    assert resolve_session("parent") == "parent"
+
+
+def test_env_run_id_binds() -> None:
+    run_id = saved_run()
+    assert env_run_id({"AGENT_RUNS_RUN_ID": run_id}) == run_id
+    assert env_run_id({}) is None
+    assert env_run_id({"AGENT_RUNS_RUN_ID": ""}) is None
+    assert env_run_id({"AGENT_RUNS_RUN_ID": "../evil"}) is None
+    bind_session("s9", run_id)
+    bind_session("s9", run_id)
+    with locked_session("s9") as session:
+        assert session.run_id == run_id
+    with locked_run(run_id) as run:
+        assert run.sessions == ["s9"]

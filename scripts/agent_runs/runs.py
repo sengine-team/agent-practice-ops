@@ -1,0 +1,403 @@
+"""Run records, session state, and binding a session to a run.
+
+Everything here is stdlib-only and runs on every tool call, so each function
+does a small, bounded amount of file work. State lives under the state folder
+as JSON. Writers take an ``flock`` on a sibling lock file, write a temp file,
+and rename it into place, so readers never see a half-written file.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import tempfile
+import time
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+from agent_runs import paths
+from agent_runs.declare import Run
+
+if TYPE_CHECKING:
+    from collections.abc import Generator, Mapping
+
+VERSION = 1
+ENV_RUN_ID = "AGENT_RUNS_RUN_ID"
+PENDING_WINDOW_SECONDS = 120.0
+LEDGER_KEEP_SECONDS = 3600.0
+MAX_CHILD_HOPS = 8
+DIR_MODE = 0o755
+FILE_MODE = 0o644
+
+_SAFE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+@dataclass
+class SessionState:
+    """What the hooks remember about one session between calls."""
+
+    run_id: str | None = None
+    last_owner_prompt: float | None = None
+    agents: int = 0
+    agents_since_progress: int = 0
+    recent_calls: list[str] = field(default_factory=list[str])
+    gate_signatures: list[str] = field(default_factory=list[str])
+    turns_without_tool: int = 0
+    paused_reason: str | None = None
+
+
+# ---------------------------------------------------------------- file helpers
+
+
+def _check_id(kind: str, value: str) -> str:
+    if _SAFE_ID.fullmatch(value) is None:
+        raise ValueError(f"unsafe {kind} id: {value!r}")
+    return value
+
+
+def _mkdir(path: Path) -> None:
+    if path.is_dir():
+        return
+    _mkdir(path.parent)
+    path.mkdir(mode=DIR_MODE, exist_ok=True)
+    path.chmod(DIR_MODE)
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    _mkdir(path.parent)
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as handle:
+            handle.write(text)
+        Path(temp).chmod(FILE_MODE)
+        Path(temp).replace(path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
+@contextmanager
+def _flock(path: Path) -> Generator[None]:
+    """Hold an exclusive lock on ``<path>.lock`` for the block."""
+    lock = path.with_name(f"{path.name}.lock")
+    _mkdir(lock.parent)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, FILE_MODE)
+    try:
+        os.fchmod(fd, FILE_MODE)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)  # closing releases the lock
+
+
+def _mapping(raw: object) -> dict[str, object] | None:
+    if not isinstance(raw, dict):
+        return None
+    items = cast("dict[object, object]", raw)
+    if not all(isinstance(key, str) for key in items):
+        return None
+    return cast("dict[str, object]", items)
+
+
+def _read_json(path: Path) -> dict[str, object] | None:
+    """The saved object, or None when missing, unreadable or an old version."""
+    try:
+        raw: object = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    data = _mapping(raw)
+    if data is None or data.get("version") != VERSION:
+        return None
+    return data
+
+
+def _write_json(path: Path, data: Mapping[str, object]) -> None:
+    _atomic_write(path, json.dumps({"version": VERSION, **data}, sort_keys=True))
+
+
+def log_event(kind: str, **fields: object) -> None:
+    """Append one JSON line to ``events.jsonl``."""
+    path = paths.events_file()
+    _mkdir(path.parent)
+    line = json.dumps({"ts": time.time(), "kind": kind, **fields}, default=str)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, FILE_MODE)
+    try:
+        os.write(fd, f"{line}\n".encode())
+    finally:
+        os.close(fd)
+
+
+# ------------------------------------------------------------ typed field reads
+
+
+def _text(data: Mapping[str, object], key: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str):
+        raise ValueError(key)
+    return value
+
+
+def _opt_text(data: Mapping[str, object], key: str) -> str | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    return _text(data, key)
+
+
+def _number(data: Mapping[str, object], key: str) -> float:
+    value = data.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(key)
+    return float(value)
+
+
+def _opt_number(data: Mapping[str, object], key: str) -> float | None:
+    if data.get(key) is None:
+        return None
+    return _number(data, key)
+
+
+def _whole(data: Mapping[str, object], key: str) -> int:
+    return round(_number(data, key))
+
+
+def _texts(data: Mapping[str, object], key: str) -> list[str]:
+    value = data.get(key)
+    if not isinstance(value, list):
+        raise ValueError(key)
+    items = cast("list[object]", value)
+    if not all(isinstance(item, str) for item in items):
+        raise ValueError(key)
+    return [str(item) for item in items]
+
+
+def _session_from(data: Mapping[str, object]) -> SessionState:
+    return SessionState(
+        run_id=_opt_text(data, "run_id"),
+        last_owner_prompt=_opt_number(data, "last_owner_prompt"),
+        agents=_whole(data, "agents"),
+        agents_since_progress=_whole(data, "agents_since_progress"),
+        recent_calls=_texts(data, "recent_calls"),
+        gate_signatures=_texts(data, "gate_signatures"),
+        turns_without_tool=_whole(data, "turns_without_tool"),
+        paused_reason=_opt_text(data, "paused_reason"),
+    )
+
+
+def _run_from(data: Mapping[str, object]) -> Run:
+    return Run(
+        id=_text(data, "id"),
+        goal=_text(data, "goal"),
+        hours=_number(data, "hours"),
+        deadline=_number(data, "deadline"),
+        created=_number(data, "created"),
+        max_agents=_whole(data, "max_agents"),
+        stuck_minutes=_whole(data, "stuck_minutes"),
+        agents_per_item=_whole(data, "agents_per_item"),
+        gate_runs_per_hour=_whole(data, "gate_runs_per_hour"),
+        progress=_texts(data, "progress"),
+        notify=_texts(data, "notify"),
+        report=_text(data, "report"),
+        status=_text(data, "status"),
+        sessions=_texts(data, "sessions"),
+        source=_text(data, "source"),
+        repos=_texts(data, "repos"),
+        units_repo=_opt_text(data, "units_repo"),
+        integrator_session=_opt_text(data, "integrator_session"),
+    )
+
+
+# --------------------------------------------------------------- locked records
+
+
+@contextmanager
+def locked_run(run_id: str) -> Generator[Run]:
+    """Lock a run record, yield it, and save it when the block ends cleanly.
+
+    A missing, corrupt or old record starts fresh and logs ``state-reset``.
+    """
+    path = paths.run_dir(_check_id("run", run_id)) / "run.json"
+    with _flock(path):
+        data = _read_json(path)
+        run: Run | None = None
+        if data is not None:
+            try:
+                run = _run_from(data)
+            except ValueError:
+                run = None
+        if run is None:
+            log_event("state-reset", what="run", id=run_id)
+            run = Run(
+                id=run_id,
+                goal="",
+                hours=0.0,
+                deadline=0.0,
+                created=time.time(),
+                max_agents=0,
+                report=str(paths.run_dir(run_id) / "report.md"),
+            )
+        yield run
+        _write_json(path, cast("dict[str, object]", asdict(run)))
+
+
+@contextmanager
+def locked_session(session_id: str) -> Generator[SessionState]:
+    """Lock a session's state, yield it, and save it when the block ends cleanly."""
+    path = paths.session_file(_check_id("session", session_id))
+    with _flock(path):
+        data = _read_json(path)
+        session: SessionState | None = None
+        if data is not None:
+            try:
+                session = _session_from(data)
+            except ValueError:
+                session = None
+        if session is None:
+            log_event("state-reset", what="session", id=session_id)
+            session = SessionState()
+        yield session
+        _write_json(path, cast("dict[str, object]", asdict(session)))
+
+
+# ---------------------------------------------------------------------- binding
+
+
+def env_run_id(environ: Mapping[str, str]) -> str | None:
+    """The run id the agent's environment carries, or None.
+
+    ``agent-runs start`` prints ``export AGENT_RUNS_RUN_ID=<id>``. All three
+    hosts pass the agent's environment to hooks, so this is the main binding.
+    """
+    value = environ.get(ENV_RUN_ID, "").strip()
+    if _SAFE_ID.fullmatch(value) is None:
+        return None
+    return value
+
+
+def bind_session(session_id: str, run_id: str) -> None:
+    """Attach a session to a run, in both records. Safe to repeat."""
+    with locked_session(session_id) as session:
+        session.run_id = run_id
+    with locked_run(run_id) as run:
+        if session_id not in run.sessions:
+            run.sessions.append(session_id)
+
+
+def _cwd_key(cwd: str) -> str:
+    return hashlib.sha1(cwd.encode(), usedforsecurity=False).hexdigest()
+
+
+def _pending_file(cwd: str) -> Path:
+    return paths.state_dir() / "pending" / f"{_cwd_key(cwd)}.json"
+
+
+def _newcomers_file(cwd: str) -> Path:
+    return paths.state_dir() / "newcomers" / f"{_cwd_key(cwd)}.json"
+
+
+def bind_pending(run: Run, cwd: str, token: str, *, now: float | None = None) -> None:
+    """Leave a note that the next new session in ``cwd`` may join ``run``."""
+    path = _pending_file(cwd)
+    with _flock(path):
+        _write_json(
+            path,
+            {
+                "run_id": run.id,
+                "cwd": cwd,
+                "token": token,
+                "created": now or time.time(),
+            },
+        )
+
+
+def _first_seen(cwd: str, session_id: str, now: float) -> dict[str, float]:
+    """Record a new session in the cwd's ledger and return the ledger."""
+    path = _newcomers_file(cwd)
+    with _flock(path):
+        data = _read_json(path) or {}
+        seen: dict[str, float] = {}
+        for key, value in data.items():
+            if key != "version" and isinstance(value, (int, float)):
+                seen[key] = float(value)
+        seen = {k: v for k, v in seen.items() if now - v < LEDGER_KEEP_SECONDS}
+        if session_id not in seen:
+            seen[session_id] = now
+            _write_json(path, dict(seen))
+        return seen
+
+
+def note_new_session(session_id: str, cwd: str, now: float) -> None:
+    """Record that a session first appeared in ``cwd``.
+
+    Call from a session-start hook, so two sessions that open close together
+    are both known before either one makes its first claim.
+    """
+    _first_seen(cwd, session_id, now)
+
+
+def claim_pending(session_id: str, cwd: str, now: float) -> str | None:
+    """Bind a brand-new session to a pending run in the same cwd.
+
+    Binds only when the session has no state yet (call this before creating
+    it), the cwd matches exactly, the call is within 120 s of the pending note,
+    and no other new session in that cwd appeared within 120 s of the note.
+    Two such sessions tie: neither binds, and ``ambiguous-bind`` is logged.
+    """
+    if paths.session_file(_check_id("session", session_id)).exists():
+        return None
+    seen = _first_seen(cwd, session_id, now)
+    path = _pending_file(cwd)
+    with _flock(path):
+        data = _read_json(path)
+        if data is None:
+            return None
+        run_id = _text(data, "run_id")
+        created = _number(data, "created")
+        if now - created > PENDING_WINDOW_SECONDS:
+            return None
+        rivals = [
+            other
+            for other, first in seen.items()
+            if other != session_id and abs(first - created) <= PENDING_WINDOW_SECONDS
+        ]
+        if rivals:
+            log_event(
+                "ambiguous-bind", session=session_id, cwd=cwd, run=run_id, rivals=rivals
+            )
+            return None
+        path.unlink(missing_ok=True)
+    bind_session(session_id, run_id)
+    return run_id
+
+
+# -------------------------------------------------------------------- subagents
+
+
+def _child_file(session_id: str) -> Path:
+    return paths.state_dir() / "children" / f"{_check_id('session', session_id)}.json"
+
+
+def record_child(child_session_id: str, parent_session_id: str) -> None:
+    """Remember that a subagent's own session id belongs to its parent (Grok)."""
+    _check_id("session", parent_session_id)
+    _write_json(_child_file(child_session_id), {"parent": parent_session_id})
+
+
+def resolve_session(session_id: str) -> str:
+    """The top-level session an id counts against.
+
+    On Claude and Codex a subagent's events already carry the parent's id, so
+    this returns the id unchanged.
+    """
+    current = session_id
+    for _ in range(MAX_CHILD_HOPS):
+        data = _read_json(_child_file(current))
+        if data is None:
+            break
+        current = _text(data, "parent")
+    return current
