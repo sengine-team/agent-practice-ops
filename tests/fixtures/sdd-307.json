@@ -1,0 +1,2744 @@
+{
+ "source": "synthetic, generated 2026-11-23 for agent-runs Task 4",
+ "note": "A subagent-driven development session spread over 3 days. t is seconds after midnight of day 1. Each day starts at 09:00 with an owner prompt; the owner prompts again after every 90 minutes of activity, because the real session was attended. A subagent starts every 5 minutes, each is followed 2 minutes later by a passing gate run, and every 6th subagent is followed by a code commit (progress). Nights are idle.",
+ "counts": {
+  "owner-prompt": 18,
+  "spawn": 307,
+  "gate": 307,
+  "commit": 51
+ },
+ "events": [
+  {
+   "t": 32400,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 32700,
+   "kind": "spawn"
+  },
+  {
+   "t": 32820,
+   "kind": "gate"
+  },
+  {
+   "t": 33000,
+   "kind": "spawn"
+  },
+  {
+   "t": 33120,
+   "kind": "gate"
+  },
+  {
+   "t": 33300,
+   "kind": "spawn"
+  },
+  {
+   "t": 33420,
+   "kind": "gate"
+  },
+  {
+   "t": 33600,
+   "kind": "spawn"
+  },
+  {
+   "t": 33720,
+   "kind": "gate"
+  },
+  {
+   "t": 33900,
+   "kind": "spawn"
+  },
+  {
+   "t": 34020,
+   "kind": "gate"
+  },
+  {
+   "t": 34200,
+   "kind": "spawn"
+  },
+  {
+   "t": 34320,
+   "kind": "gate"
+  },
+  {
+   "t": 34400,
+   "kind": "commit"
+  },
+  {
+   "t": 34500,
+   "kind": "spawn"
+  },
+  {
+   "t": 34620,
+   "kind": "gate"
+  },
+  {
+   "t": 34800,
+   "kind": "spawn"
+  },
+  {
+   "t": 34920,
+   "kind": "gate"
+  },
+  {
+   "t": 35100,
+   "kind": "spawn"
+  },
+  {
+   "t": 35220,
+   "kind": "gate"
+  },
+  {
+   "t": 35400,
+   "kind": "spawn"
+  },
+  {
+   "t": 35520,
+   "kind": "gate"
+  },
+  {
+   "t": 35700,
+   "kind": "spawn"
+  },
+  {
+   "t": 35820,
+   "kind": "gate"
+  },
+  {
+   "t": 36000,
+   "kind": "spawn"
+  },
+  {
+   "t": 36120,
+   "kind": "gate"
+  },
+  {
+   "t": 36200,
+   "kind": "commit"
+  },
+  {
+   "t": 36300,
+   "kind": "spawn"
+  },
+  {
+   "t": 36420,
+   "kind": "gate"
+  },
+  {
+   "t": 36600,
+   "kind": "spawn"
+  },
+  {
+   "t": 36720,
+   "kind": "gate"
+  },
+  {
+   "t": 36900,
+   "kind": "spawn"
+  },
+  {
+   "t": 37020,
+   "kind": "gate"
+  },
+  {
+   "t": 37200,
+   "kind": "spawn"
+  },
+  {
+   "t": 37320,
+   "kind": "gate"
+  },
+  {
+   "t": 37500,
+   "kind": "spawn"
+  },
+  {
+   "t": 37620,
+   "kind": "gate"
+  },
+  {
+   "t": 37800,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 37830,
+   "kind": "spawn"
+  },
+  {
+   "t": 37950,
+   "kind": "gate"
+  },
+  {
+   "t": 38030,
+   "kind": "commit"
+  },
+  {
+   "t": 38130,
+   "kind": "spawn"
+  },
+  {
+   "t": 38250,
+   "kind": "gate"
+  },
+  {
+   "t": 38430,
+   "kind": "spawn"
+  },
+  {
+   "t": 38550,
+   "kind": "gate"
+  },
+  {
+   "t": 38730,
+   "kind": "spawn"
+  },
+  {
+   "t": 38850,
+   "kind": "gate"
+  },
+  {
+   "t": 39030,
+   "kind": "spawn"
+  },
+  {
+   "t": 39150,
+   "kind": "gate"
+  },
+  {
+   "t": 39330,
+   "kind": "spawn"
+  },
+  {
+   "t": 39450,
+   "kind": "gate"
+  },
+  {
+   "t": 39630,
+   "kind": "spawn"
+  },
+  {
+   "t": 39750,
+   "kind": "gate"
+  },
+  {
+   "t": 39830,
+   "kind": "commit"
+  },
+  {
+   "t": 39930,
+   "kind": "spawn"
+  },
+  {
+   "t": 40050,
+   "kind": "gate"
+  },
+  {
+   "t": 40230,
+   "kind": "spawn"
+  },
+  {
+   "t": 40350,
+   "kind": "gate"
+  },
+  {
+   "t": 40530,
+   "kind": "spawn"
+  },
+  {
+   "t": 40650,
+   "kind": "gate"
+  },
+  {
+   "t": 40830,
+   "kind": "spawn"
+  },
+  {
+   "t": 40950,
+   "kind": "gate"
+  },
+  {
+   "t": 41130,
+   "kind": "spawn"
+  },
+  {
+   "t": 41250,
+   "kind": "gate"
+  },
+  {
+   "t": 41430,
+   "kind": "spawn"
+  },
+  {
+   "t": 41550,
+   "kind": "gate"
+  },
+  {
+   "t": 41630,
+   "kind": "commit"
+  },
+  {
+   "t": 41730,
+   "kind": "spawn"
+  },
+  {
+   "t": 41850,
+   "kind": "gate"
+  },
+  {
+   "t": 42030,
+   "kind": "spawn"
+  },
+  {
+   "t": 42150,
+   "kind": "gate"
+  },
+  {
+   "t": 42330,
+   "kind": "spawn"
+  },
+  {
+   "t": 42450,
+   "kind": "gate"
+  },
+  {
+   "t": 42630,
+   "kind": "spawn"
+  },
+  {
+   "t": 42750,
+   "kind": "gate"
+  },
+  {
+   "t": 42930,
+   "kind": "spawn"
+  },
+  {
+   "t": 43050,
+   "kind": "gate"
+  },
+  {
+   "t": 43230,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 43260,
+   "kind": "spawn"
+  },
+  {
+   "t": 43380,
+   "kind": "gate"
+  },
+  {
+   "t": 43460,
+   "kind": "commit"
+  },
+  {
+   "t": 43560,
+   "kind": "spawn"
+  },
+  {
+   "t": 43680,
+   "kind": "gate"
+  },
+  {
+   "t": 43860,
+   "kind": "spawn"
+  },
+  {
+   "t": 43980,
+   "kind": "gate"
+  },
+  {
+   "t": 44160,
+   "kind": "spawn"
+  },
+  {
+   "t": 44280,
+   "kind": "gate"
+  },
+  {
+   "t": 44460,
+   "kind": "spawn"
+  },
+  {
+   "t": 44580,
+   "kind": "gate"
+  },
+  {
+   "t": 44760,
+   "kind": "spawn"
+  },
+  {
+   "t": 44880,
+   "kind": "gate"
+  },
+  {
+   "t": 45060,
+   "kind": "spawn"
+  },
+  {
+   "t": 45180,
+   "kind": "gate"
+  },
+  {
+   "t": 45260,
+   "kind": "commit"
+  },
+  {
+   "t": 45360,
+   "kind": "spawn"
+  },
+  {
+   "t": 45480,
+   "kind": "gate"
+  },
+  {
+   "t": 45660,
+   "kind": "spawn"
+  },
+  {
+   "t": 45780,
+   "kind": "gate"
+  },
+  {
+   "t": 45960,
+   "kind": "spawn"
+  },
+  {
+   "t": 46080,
+   "kind": "gate"
+  },
+  {
+   "t": 46260,
+   "kind": "spawn"
+  },
+  {
+   "t": 46380,
+   "kind": "gate"
+  },
+  {
+   "t": 46560,
+   "kind": "spawn"
+  },
+  {
+   "t": 46680,
+   "kind": "gate"
+  },
+  {
+   "t": 46860,
+   "kind": "spawn"
+  },
+  {
+   "t": 46980,
+   "kind": "gate"
+  },
+  {
+   "t": 47060,
+   "kind": "commit"
+  },
+  {
+   "t": 47160,
+   "kind": "spawn"
+  },
+  {
+   "t": 47280,
+   "kind": "gate"
+  },
+  {
+   "t": 47460,
+   "kind": "spawn"
+  },
+  {
+   "t": 47580,
+   "kind": "gate"
+  },
+  {
+   "t": 47760,
+   "kind": "spawn"
+  },
+  {
+   "t": 47880,
+   "kind": "gate"
+  },
+  {
+   "t": 48060,
+   "kind": "spawn"
+  },
+  {
+   "t": 48180,
+   "kind": "gate"
+  },
+  {
+   "t": 48360,
+   "kind": "spawn"
+  },
+  {
+   "t": 48480,
+   "kind": "gate"
+  },
+  {
+   "t": 48660,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 48690,
+   "kind": "spawn"
+  },
+  {
+   "t": 48810,
+   "kind": "gate"
+  },
+  {
+   "t": 48890,
+   "kind": "commit"
+  },
+  {
+   "t": 48990,
+   "kind": "spawn"
+  },
+  {
+   "t": 49110,
+   "kind": "gate"
+  },
+  {
+   "t": 49290,
+   "kind": "spawn"
+  },
+  {
+   "t": 49410,
+   "kind": "gate"
+  },
+  {
+   "t": 49590,
+   "kind": "spawn"
+  },
+  {
+   "t": 49710,
+   "kind": "gate"
+  },
+  {
+   "t": 49890,
+   "kind": "spawn"
+  },
+  {
+   "t": 50010,
+   "kind": "gate"
+  },
+  {
+   "t": 50190,
+   "kind": "spawn"
+  },
+  {
+   "t": 50310,
+   "kind": "gate"
+  },
+  {
+   "t": 50490,
+   "kind": "spawn"
+  },
+  {
+   "t": 50610,
+   "kind": "gate"
+  },
+  {
+   "t": 50690,
+   "kind": "commit"
+  },
+  {
+   "t": 50790,
+   "kind": "spawn"
+  },
+  {
+   "t": 50910,
+   "kind": "gate"
+  },
+  {
+   "t": 51090,
+   "kind": "spawn"
+  },
+  {
+   "t": 51210,
+   "kind": "gate"
+  },
+  {
+   "t": 51390,
+   "kind": "spawn"
+  },
+  {
+   "t": 51510,
+   "kind": "gate"
+  },
+  {
+   "t": 51690,
+   "kind": "spawn"
+  },
+  {
+   "t": 51810,
+   "kind": "gate"
+  },
+  {
+   "t": 51990,
+   "kind": "spawn"
+  },
+  {
+   "t": 52110,
+   "kind": "gate"
+  },
+  {
+   "t": 52290,
+   "kind": "spawn"
+  },
+  {
+   "t": 52410,
+   "kind": "gate"
+  },
+  {
+   "t": 52490,
+   "kind": "commit"
+  },
+  {
+   "t": 52590,
+   "kind": "spawn"
+  },
+  {
+   "t": 52710,
+   "kind": "gate"
+  },
+  {
+   "t": 52890,
+   "kind": "spawn"
+  },
+  {
+   "t": 53010,
+   "kind": "gate"
+  },
+  {
+   "t": 53190,
+   "kind": "spawn"
+  },
+  {
+   "t": 53310,
+   "kind": "gate"
+  },
+  {
+   "t": 53490,
+   "kind": "spawn"
+  },
+  {
+   "t": 53610,
+   "kind": "gate"
+  },
+  {
+   "t": 53790,
+   "kind": "spawn"
+  },
+  {
+   "t": 53910,
+   "kind": "gate"
+  },
+  {
+   "t": 54090,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 54120,
+   "kind": "spawn"
+  },
+  {
+   "t": 54240,
+   "kind": "gate"
+  },
+  {
+   "t": 54320,
+   "kind": "commit"
+  },
+  {
+   "t": 54420,
+   "kind": "spawn"
+  },
+  {
+   "t": 54540,
+   "kind": "gate"
+  },
+  {
+   "t": 54720,
+   "kind": "spawn"
+  },
+  {
+   "t": 54840,
+   "kind": "gate"
+  },
+  {
+   "t": 55020,
+   "kind": "spawn"
+  },
+  {
+   "t": 55140,
+   "kind": "gate"
+  },
+  {
+   "t": 55320,
+   "kind": "spawn"
+  },
+  {
+   "t": 55440,
+   "kind": "gate"
+  },
+  {
+   "t": 55620,
+   "kind": "spawn"
+  },
+  {
+   "t": 55740,
+   "kind": "gate"
+  },
+  {
+   "t": 55920,
+   "kind": "spawn"
+  },
+  {
+   "t": 56040,
+   "kind": "gate"
+  },
+  {
+   "t": 56120,
+   "kind": "commit"
+  },
+  {
+   "t": 56220,
+   "kind": "spawn"
+  },
+  {
+   "t": 56340,
+   "kind": "gate"
+  },
+  {
+   "t": 56520,
+   "kind": "spawn"
+  },
+  {
+   "t": 56640,
+   "kind": "gate"
+  },
+  {
+   "t": 56820,
+   "kind": "spawn"
+  },
+  {
+   "t": 56940,
+   "kind": "gate"
+  },
+  {
+   "t": 57120,
+   "kind": "spawn"
+  },
+  {
+   "t": 57240,
+   "kind": "gate"
+  },
+  {
+   "t": 57420,
+   "kind": "spawn"
+  },
+  {
+   "t": 57540,
+   "kind": "gate"
+  },
+  {
+   "t": 57720,
+   "kind": "spawn"
+  },
+  {
+   "t": 57840,
+   "kind": "gate"
+  },
+  {
+   "t": 57920,
+   "kind": "commit"
+  },
+  {
+   "t": 58020,
+   "kind": "spawn"
+  },
+  {
+   "t": 58140,
+   "kind": "gate"
+  },
+  {
+   "t": 58320,
+   "kind": "spawn"
+  },
+  {
+   "t": 58440,
+   "kind": "gate"
+  },
+  {
+   "t": 58620,
+   "kind": "spawn"
+  },
+  {
+   "t": 58740,
+   "kind": "gate"
+  },
+  {
+   "t": 58920,
+   "kind": "spawn"
+  },
+  {
+   "t": 59040,
+   "kind": "gate"
+  },
+  {
+   "t": 59220,
+   "kind": "spawn"
+  },
+  {
+   "t": 59340,
+   "kind": "gate"
+  },
+  {
+   "t": 59520,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 59550,
+   "kind": "spawn"
+  },
+  {
+   "t": 59670,
+   "kind": "gate"
+  },
+  {
+   "t": 59750,
+   "kind": "commit"
+  },
+  {
+   "t": 59850,
+   "kind": "spawn"
+  },
+  {
+   "t": 59970,
+   "kind": "gate"
+  },
+  {
+   "t": 60150,
+   "kind": "spawn"
+  },
+  {
+   "t": 60270,
+   "kind": "gate"
+  },
+  {
+   "t": 60450,
+   "kind": "spawn"
+  },
+  {
+   "t": 60570,
+   "kind": "gate"
+  },
+  {
+   "t": 60750,
+   "kind": "spawn"
+  },
+  {
+   "t": 60870,
+   "kind": "gate"
+  },
+  {
+   "t": 61050,
+   "kind": "spawn"
+  },
+  {
+   "t": 61170,
+   "kind": "gate"
+  },
+  {
+   "t": 61350,
+   "kind": "spawn"
+  },
+  {
+   "t": 61470,
+   "kind": "gate"
+  },
+  {
+   "t": 61550,
+   "kind": "commit"
+  },
+  {
+   "t": 61650,
+   "kind": "spawn"
+  },
+  {
+   "t": 61770,
+   "kind": "gate"
+  },
+  {
+   "t": 61950,
+   "kind": "spawn"
+  },
+  {
+   "t": 62070,
+   "kind": "gate"
+  },
+  {
+   "t": 62250,
+   "kind": "spawn"
+  },
+  {
+   "t": 62370,
+   "kind": "gate"
+  },
+  {
+   "t": 62550,
+   "kind": "spawn"
+  },
+  {
+   "t": 62670,
+   "kind": "gate"
+  },
+  {
+   "t": 62850,
+   "kind": "spawn"
+  },
+  {
+   "t": 62970,
+   "kind": "gate"
+  },
+  {
+   "t": 63150,
+   "kind": "spawn"
+  },
+  {
+   "t": 63270,
+   "kind": "gate"
+  },
+  {
+   "t": 63350,
+   "kind": "commit"
+  },
+  {
+   "t": 63450,
+   "kind": "spawn"
+  },
+  {
+   "t": 63570,
+   "kind": "gate"
+  },
+  {
+   "t": 118800,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 119100,
+   "kind": "spawn"
+  },
+  {
+   "t": 119220,
+   "kind": "gate"
+  },
+  {
+   "t": 119400,
+   "kind": "spawn"
+  },
+  {
+   "t": 119520,
+   "kind": "gate"
+  },
+  {
+   "t": 119700,
+   "kind": "spawn"
+  },
+  {
+   "t": 119820,
+   "kind": "gate"
+  },
+  {
+   "t": 120000,
+   "kind": "spawn"
+  },
+  {
+   "t": 120120,
+   "kind": "gate"
+  },
+  {
+   "t": 120300,
+   "kind": "spawn"
+  },
+  {
+   "t": 120420,
+   "kind": "gate"
+  },
+  {
+   "t": 120500,
+   "kind": "commit"
+  },
+  {
+   "t": 120600,
+   "kind": "spawn"
+  },
+  {
+   "t": 120720,
+   "kind": "gate"
+  },
+  {
+   "t": 120900,
+   "kind": "spawn"
+  },
+  {
+   "t": 121020,
+   "kind": "gate"
+  },
+  {
+   "t": 121200,
+   "kind": "spawn"
+  },
+  {
+   "t": 121320,
+   "kind": "gate"
+  },
+  {
+   "t": 121500,
+   "kind": "spawn"
+  },
+  {
+   "t": 121620,
+   "kind": "gate"
+  },
+  {
+   "t": 121800,
+   "kind": "spawn"
+  },
+  {
+   "t": 121920,
+   "kind": "gate"
+  },
+  {
+   "t": 122100,
+   "kind": "spawn"
+  },
+  {
+   "t": 122220,
+   "kind": "gate"
+  },
+  {
+   "t": 122300,
+   "kind": "commit"
+  },
+  {
+   "t": 122400,
+   "kind": "spawn"
+  },
+  {
+   "t": 122520,
+   "kind": "gate"
+  },
+  {
+   "t": 122700,
+   "kind": "spawn"
+  },
+  {
+   "t": 122820,
+   "kind": "gate"
+  },
+  {
+   "t": 123000,
+   "kind": "spawn"
+  },
+  {
+   "t": 123120,
+   "kind": "gate"
+  },
+  {
+   "t": 123300,
+   "kind": "spawn"
+  },
+  {
+   "t": 123420,
+   "kind": "gate"
+  },
+  {
+   "t": 123600,
+   "kind": "spawn"
+  },
+  {
+   "t": 123720,
+   "kind": "gate"
+  },
+  {
+   "t": 123900,
+   "kind": "spawn"
+  },
+  {
+   "t": 124020,
+   "kind": "gate"
+  },
+  {
+   "t": 124100,
+   "kind": "commit"
+  },
+  {
+   "t": 124200,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 124230,
+   "kind": "spawn"
+  },
+  {
+   "t": 124350,
+   "kind": "gate"
+  },
+  {
+   "t": 124530,
+   "kind": "spawn"
+  },
+  {
+   "t": 124650,
+   "kind": "gate"
+  },
+  {
+   "t": 124830,
+   "kind": "spawn"
+  },
+  {
+   "t": 124950,
+   "kind": "gate"
+  },
+  {
+   "t": 125130,
+   "kind": "spawn"
+  },
+  {
+   "t": 125250,
+   "kind": "gate"
+  },
+  {
+   "t": 125430,
+   "kind": "spawn"
+  },
+  {
+   "t": 125550,
+   "kind": "gate"
+  },
+  {
+   "t": 125730,
+   "kind": "spawn"
+  },
+  {
+   "t": 125850,
+   "kind": "gate"
+  },
+  {
+   "t": 125930,
+   "kind": "commit"
+  },
+  {
+   "t": 126030,
+   "kind": "spawn"
+  },
+  {
+   "t": 126150,
+   "kind": "gate"
+  },
+  {
+   "t": 126330,
+   "kind": "spawn"
+  },
+  {
+   "t": 126450,
+   "kind": "gate"
+  },
+  {
+   "t": 126630,
+   "kind": "spawn"
+  },
+  {
+   "t": 126750,
+   "kind": "gate"
+  },
+  {
+   "t": 126930,
+   "kind": "spawn"
+  },
+  {
+   "t": 127050,
+   "kind": "gate"
+  },
+  {
+   "t": 127230,
+   "kind": "spawn"
+  },
+  {
+   "t": 127350,
+   "kind": "gate"
+  },
+  {
+   "t": 127530,
+   "kind": "spawn"
+  },
+  {
+   "t": 127650,
+   "kind": "gate"
+  },
+  {
+   "t": 127730,
+   "kind": "commit"
+  },
+  {
+   "t": 127830,
+   "kind": "spawn"
+  },
+  {
+   "t": 127950,
+   "kind": "gate"
+  },
+  {
+   "t": 128130,
+   "kind": "spawn"
+  },
+  {
+   "t": 128250,
+   "kind": "gate"
+  },
+  {
+   "t": 128430,
+   "kind": "spawn"
+  },
+  {
+   "t": 128550,
+   "kind": "gate"
+  },
+  {
+   "t": 128730,
+   "kind": "spawn"
+  },
+  {
+   "t": 128850,
+   "kind": "gate"
+  },
+  {
+   "t": 129030,
+   "kind": "spawn"
+  },
+  {
+   "t": 129150,
+   "kind": "gate"
+  },
+  {
+   "t": 129330,
+   "kind": "spawn"
+  },
+  {
+   "t": 129450,
+   "kind": "gate"
+  },
+  {
+   "t": 129530,
+   "kind": "commit"
+  },
+  {
+   "t": 129630,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 129660,
+   "kind": "spawn"
+  },
+  {
+   "t": 129780,
+   "kind": "gate"
+  },
+  {
+   "t": 129960,
+   "kind": "spawn"
+  },
+  {
+   "t": 130080,
+   "kind": "gate"
+  },
+  {
+   "t": 130260,
+   "kind": "spawn"
+  },
+  {
+   "t": 130380,
+   "kind": "gate"
+  },
+  {
+   "t": 130560,
+   "kind": "spawn"
+  },
+  {
+   "t": 130680,
+   "kind": "gate"
+  },
+  {
+   "t": 130860,
+   "kind": "spawn"
+  },
+  {
+   "t": 130980,
+   "kind": "gate"
+  },
+  {
+   "t": 131160,
+   "kind": "spawn"
+  },
+  {
+   "t": 131280,
+   "kind": "gate"
+  },
+  {
+   "t": 131360,
+   "kind": "commit"
+  },
+  {
+   "t": 131460,
+   "kind": "spawn"
+  },
+  {
+   "t": 131580,
+   "kind": "gate"
+  },
+  {
+   "t": 131760,
+   "kind": "spawn"
+  },
+  {
+   "t": 131880,
+   "kind": "gate"
+  },
+  {
+   "t": 132060,
+   "kind": "spawn"
+  },
+  {
+   "t": 132180,
+   "kind": "gate"
+  },
+  {
+   "t": 132360,
+   "kind": "spawn"
+  },
+  {
+   "t": 132480,
+   "kind": "gate"
+  },
+  {
+   "t": 132660,
+   "kind": "spawn"
+  },
+  {
+   "t": 132780,
+   "kind": "gate"
+  },
+  {
+   "t": 132960,
+   "kind": "spawn"
+  },
+  {
+   "t": 133080,
+   "kind": "gate"
+  },
+  {
+   "t": 133160,
+   "kind": "commit"
+  },
+  {
+   "t": 133260,
+   "kind": "spawn"
+  },
+  {
+   "t": 133380,
+   "kind": "gate"
+  },
+  {
+   "t": 133560,
+   "kind": "spawn"
+  },
+  {
+   "t": 133680,
+   "kind": "gate"
+  },
+  {
+   "t": 133860,
+   "kind": "spawn"
+  },
+  {
+   "t": 133980,
+   "kind": "gate"
+  },
+  {
+   "t": 134160,
+   "kind": "spawn"
+  },
+  {
+   "t": 134280,
+   "kind": "gate"
+  },
+  {
+   "t": 134460,
+   "kind": "spawn"
+  },
+  {
+   "t": 134580,
+   "kind": "gate"
+  },
+  {
+   "t": 134760,
+   "kind": "spawn"
+  },
+  {
+   "t": 134880,
+   "kind": "gate"
+  },
+  {
+   "t": 134960,
+   "kind": "commit"
+  },
+  {
+   "t": 135060,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 135090,
+   "kind": "spawn"
+  },
+  {
+   "t": 135210,
+   "kind": "gate"
+  },
+  {
+   "t": 135390,
+   "kind": "spawn"
+  },
+  {
+   "t": 135510,
+   "kind": "gate"
+  },
+  {
+   "t": 135690,
+   "kind": "spawn"
+  },
+  {
+   "t": 135810,
+   "kind": "gate"
+  },
+  {
+   "t": 135990,
+   "kind": "spawn"
+  },
+  {
+   "t": 136110,
+   "kind": "gate"
+  },
+  {
+   "t": 136290,
+   "kind": "spawn"
+  },
+  {
+   "t": 136410,
+   "kind": "gate"
+  },
+  {
+   "t": 136590,
+   "kind": "spawn"
+  },
+  {
+   "t": 136710,
+   "kind": "gate"
+  },
+  {
+   "t": 136790,
+   "kind": "commit"
+  },
+  {
+   "t": 136890,
+   "kind": "spawn"
+  },
+  {
+   "t": 137010,
+   "kind": "gate"
+  },
+  {
+   "t": 137190,
+   "kind": "spawn"
+  },
+  {
+   "t": 137310,
+   "kind": "gate"
+  },
+  {
+   "t": 137490,
+   "kind": "spawn"
+  },
+  {
+   "t": 137610,
+   "kind": "gate"
+  },
+  {
+   "t": 137790,
+   "kind": "spawn"
+  },
+  {
+   "t": 137910,
+   "kind": "gate"
+  },
+  {
+   "t": 138090,
+   "kind": "spawn"
+  },
+  {
+   "t": 138210,
+   "kind": "gate"
+  },
+  {
+   "t": 138390,
+   "kind": "spawn"
+  },
+  {
+   "t": 138510,
+   "kind": "gate"
+  },
+  {
+   "t": 138590,
+   "kind": "commit"
+  },
+  {
+   "t": 138690,
+   "kind": "spawn"
+  },
+  {
+   "t": 138810,
+   "kind": "gate"
+  },
+  {
+   "t": 138990,
+   "kind": "spawn"
+  },
+  {
+   "t": 139110,
+   "kind": "gate"
+  },
+  {
+   "t": 139290,
+   "kind": "spawn"
+  },
+  {
+   "t": 139410,
+   "kind": "gate"
+  },
+  {
+   "t": 139590,
+   "kind": "spawn"
+  },
+  {
+   "t": 139710,
+   "kind": "gate"
+  },
+  {
+   "t": 139890,
+   "kind": "spawn"
+  },
+  {
+   "t": 140010,
+   "kind": "gate"
+  },
+  {
+   "t": 140190,
+   "kind": "spawn"
+  },
+  {
+   "t": 140310,
+   "kind": "gate"
+  },
+  {
+   "t": 140390,
+   "kind": "commit"
+  },
+  {
+   "t": 140490,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 140520,
+   "kind": "spawn"
+  },
+  {
+   "t": 140640,
+   "kind": "gate"
+  },
+  {
+   "t": 140820,
+   "kind": "spawn"
+  },
+  {
+   "t": 140940,
+   "kind": "gate"
+  },
+  {
+   "t": 141120,
+   "kind": "spawn"
+  },
+  {
+   "t": 141240,
+   "kind": "gate"
+  },
+  {
+   "t": 141420,
+   "kind": "spawn"
+  },
+  {
+   "t": 141540,
+   "kind": "gate"
+  },
+  {
+   "t": 141720,
+   "kind": "spawn"
+  },
+  {
+   "t": 141840,
+   "kind": "gate"
+  },
+  {
+   "t": 142020,
+   "kind": "spawn"
+  },
+  {
+   "t": 142140,
+   "kind": "gate"
+  },
+  {
+   "t": 142220,
+   "kind": "commit"
+  },
+  {
+   "t": 142320,
+   "kind": "spawn"
+  },
+  {
+   "t": 142440,
+   "kind": "gate"
+  },
+  {
+   "t": 142620,
+   "kind": "spawn"
+  },
+  {
+   "t": 142740,
+   "kind": "gate"
+  },
+  {
+   "t": 142920,
+   "kind": "spawn"
+  },
+  {
+   "t": 143040,
+   "kind": "gate"
+  },
+  {
+   "t": 143220,
+   "kind": "spawn"
+  },
+  {
+   "t": 143340,
+   "kind": "gate"
+  },
+  {
+   "t": 143520,
+   "kind": "spawn"
+  },
+  {
+   "t": 143640,
+   "kind": "gate"
+  },
+  {
+   "t": 143820,
+   "kind": "spawn"
+  },
+  {
+   "t": 143940,
+   "kind": "gate"
+  },
+  {
+   "t": 144020,
+   "kind": "commit"
+  },
+  {
+   "t": 144120,
+   "kind": "spawn"
+  },
+  {
+   "t": 144240,
+   "kind": "gate"
+  },
+  {
+   "t": 144420,
+   "kind": "spawn"
+  },
+  {
+   "t": 144540,
+   "kind": "gate"
+  },
+  {
+   "t": 144720,
+   "kind": "spawn"
+  },
+  {
+   "t": 144840,
+   "kind": "gate"
+  },
+  {
+   "t": 145020,
+   "kind": "spawn"
+  },
+  {
+   "t": 145140,
+   "kind": "gate"
+  },
+  {
+   "t": 145320,
+   "kind": "spawn"
+  },
+  {
+   "t": 145440,
+   "kind": "gate"
+  },
+  {
+   "t": 145620,
+   "kind": "spawn"
+  },
+  {
+   "t": 145740,
+   "kind": "gate"
+  },
+  {
+   "t": 145820,
+   "kind": "commit"
+  },
+  {
+   "t": 145920,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 145950,
+   "kind": "spawn"
+  },
+  {
+   "t": 146070,
+   "kind": "gate"
+  },
+  {
+   "t": 146250,
+   "kind": "spawn"
+  },
+  {
+   "t": 146370,
+   "kind": "gate"
+  },
+  {
+   "t": 146550,
+   "kind": "spawn"
+  },
+  {
+   "t": 146670,
+   "kind": "gate"
+  },
+  {
+   "t": 146850,
+   "kind": "spawn"
+  },
+  {
+   "t": 146970,
+   "kind": "gate"
+  },
+  {
+   "t": 147150,
+   "kind": "spawn"
+  },
+  {
+   "t": 147270,
+   "kind": "gate"
+  },
+  {
+   "t": 147450,
+   "kind": "spawn"
+  },
+  {
+   "t": 147570,
+   "kind": "gate"
+  },
+  {
+   "t": 147650,
+   "kind": "commit"
+  },
+  {
+   "t": 147750,
+   "kind": "spawn"
+  },
+  {
+   "t": 147870,
+   "kind": "gate"
+  },
+  {
+   "t": 148050,
+   "kind": "spawn"
+  },
+  {
+   "t": 148170,
+   "kind": "gate"
+  },
+  {
+   "t": 148350,
+   "kind": "spawn"
+  },
+  {
+   "t": 148470,
+   "kind": "gate"
+  },
+  {
+   "t": 148650,
+   "kind": "spawn"
+  },
+  {
+   "t": 148770,
+   "kind": "gate"
+  },
+  {
+   "t": 148950,
+   "kind": "spawn"
+  },
+  {
+   "t": 149070,
+   "kind": "gate"
+  },
+  {
+   "t": 149250,
+   "kind": "spawn"
+  },
+  {
+   "t": 149370,
+   "kind": "gate"
+  },
+  {
+   "t": 149450,
+   "kind": "commit"
+  },
+  {
+   "t": 149550,
+   "kind": "spawn"
+  },
+  {
+   "t": 149670,
+   "kind": "gate"
+  },
+  {
+   "t": 149850,
+   "kind": "spawn"
+  },
+  {
+   "t": 149970,
+   "kind": "gate"
+  },
+  {
+   "t": 205200,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 205500,
+   "kind": "spawn"
+  },
+  {
+   "t": 205620,
+   "kind": "gate"
+  },
+  {
+   "t": 205800,
+   "kind": "spawn"
+  },
+  {
+   "t": 205920,
+   "kind": "gate"
+  },
+  {
+   "t": 206100,
+   "kind": "spawn"
+  },
+  {
+   "t": 206220,
+   "kind": "gate"
+  },
+  {
+   "t": 206400,
+   "kind": "spawn"
+  },
+  {
+   "t": 206520,
+   "kind": "gate"
+  },
+  {
+   "t": 206600,
+   "kind": "commit"
+  },
+  {
+   "t": 206700,
+   "kind": "spawn"
+  },
+  {
+   "t": 206820,
+   "kind": "gate"
+  },
+  {
+   "t": 207000,
+   "kind": "spawn"
+  },
+  {
+   "t": 207120,
+   "kind": "gate"
+  },
+  {
+   "t": 207300,
+   "kind": "spawn"
+  },
+  {
+   "t": 207420,
+   "kind": "gate"
+  },
+  {
+   "t": 207600,
+   "kind": "spawn"
+  },
+  {
+   "t": 207720,
+   "kind": "gate"
+  },
+  {
+   "t": 207900,
+   "kind": "spawn"
+  },
+  {
+   "t": 208020,
+   "kind": "gate"
+  },
+  {
+   "t": 208200,
+   "kind": "spawn"
+  },
+  {
+   "t": 208320,
+   "kind": "gate"
+  },
+  {
+   "t": 208400,
+   "kind": "commit"
+  },
+  {
+   "t": 208500,
+   "kind": "spawn"
+  },
+  {
+   "t": 208620,
+   "kind": "gate"
+  },
+  {
+   "t": 208800,
+   "kind": "spawn"
+  },
+  {
+   "t": 208920,
+   "kind": "gate"
+  },
+  {
+   "t": 209100,
+   "kind": "spawn"
+  },
+  {
+   "t": 209220,
+   "kind": "gate"
+  },
+  {
+   "t": 209400,
+   "kind": "spawn"
+  },
+  {
+   "t": 209520,
+   "kind": "gate"
+  },
+  {
+   "t": 209700,
+   "kind": "spawn"
+  },
+  {
+   "t": 209820,
+   "kind": "gate"
+  },
+  {
+   "t": 210000,
+   "kind": "spawn"
+  },
+  {
+   "t": 210120,
+   "kind": "gate"
+  },
+  {
+   "t": 210200,
+   "kind": "commit"
+  },
+  {
+   "t": 210300,
+   "kind": "spawn"
+  },
+  {
+   "t": 210420,
+   "kind": "gate"
+  },
+  {
+   "t": 210600,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 210630,
+   "kind": "spawn"
+  },
+  {
+   "t": 210750,
+   "kind": "gate"
+  },
+  {
+   "t": 210930,
+   "kind": "spawn"
+  },
+  {
+   "t": 211050,
+   "kind": "gate"
+  },
+  {
+   "t": 211230,
+   "kind": "spawn"
+  },
+  {
+   "t": 211350,
+   "kind": "gate"
+  },
+  {
+   "t": 211530,
+   "kind": "spawn"
+  },
+  {
+   "t": 211650,
+   "kind": "gate"
+  },
+  {
+   "t": 211830,
+   "kind": "spawn"
+  },
+  {
+   "t": 211950,
+   "kind": "gate"
+  },
+  {
+   "t": 212030,
+   "kind": "commit"
+  },
+  {
+   "t": 212130,
+   "kind": "spawn"
+  },
+  {
+   "t": 212250,
+   "kind": "gate"
+  },
+  {
+   "t": 212430,
+   "kind": "spawn"
+  },
+  {
+   "t": 212550,
+   "kind": "gate"
+  },
+  {
+   "t": 212730,
+   "kind": "spawn"
+  },
+  {
+   "t": 212850,
+   "kind": "gate"
+  },
+  {
+   "t": 213030,
+   "kind": "spawn"
+  },
+  {
+   "t": 213150,
+   "kind": "gate"
+  },
+  {
+   "t": 213330,
+   "kind": "spawn"
+  },
+  {
+   "t": 213450,
+   "kind": "gate"
+  },
+  {
+   "t": 213630,
+   "kind": "spawn"
+  },
+  {
+   "t": 213750,
+   "kind": "gate"
+  },
+  {
+   "t": 213830,
+   "kind": "commit"
+  },
+  {
+   "t": 213930,
+   "kind": "spawn"
+  },
+  {
+   "t": 214050,
+   "kind": "gate"
+  },
+  {
+   "t": 214230,
+   "kind": "spawn"
+  },
+  {
+   "t": 214350,
+   "kind": "gate"
+  },
+  {
+   "t": 214530,
+   "kind": "spawn"
+  },
+  {
+   "t": 214650,
+   "kind": "gate"
+  },
+  {
+   "t": 214830,
+   "kind": "spawn"
+  },
+  {
+   "t": 214950,
+   "kind": "gate"
+  },
+  {
+   "t": 215130,
+   "kind": "spawn"
+  },
+  {
+   "t": 215250,
+   "kind": "gate"
+  },
+  {
+   "t": 215430,
+   "kind": "spawn"
+  },
+  {
+   "t": 215550,
+   "kind": "gate"
+  },
+  {
+   "t": 215630,
+   "kind": "commit"
+  },
+  {
+   "t": 215730,
+   "kind": "spawn"
+  },
+  {
+   "t": 215850,
+   "kind": "gate"
+  },
+  {
+   "t": 216030,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 216060,
+   "kind": "spawn"
+  },
+  {
+   "t": 216180,
+   "kind": "gate"
+  },
+  {
+   "t": 216360,
+   "kind": "spawn"
+  },
+  {
+   "t": 216480,
+   "kind": "gate"
+  },
+  {
+   "t": 216660,
+   "kind": "spawn"
+  },
+  {
+   "t": 216780,
+   "kind": "gate"
+  },
+  {
+   "t": 216960,
+   "kind": "spawn"
+  },
+  {
+   "t": 217080,
+   "kind": "gate"
+  },
+  {
+   "t": 217260,
+   "kind": "spawn"
+  },
+  {
+   "t": 217380,
+   "kind": "gate"
+  },
+  {
+   "t": 217460,
+   "kind": "commit"
+  },
+  {
+   "t": 217560,
+   "kind": "spawn"
+  },
+  {
+   "t": 217680,
+   "kind": "gate"
+  },
+  {
+   "t": 217860,
+   "kind": "spawn"
+  },
+  {
+   "t": 217980,
+   "kind": "gate"
+  },
+  {
+   "t": 218160,
+   "kind": "spawn"
+  },
+  {
+   "t": 218280,
+   "kind": "gate"
+  },
+  {
+   "t": 218460,
+   "kind": "spawn"
+  },
+  {
+   "t": 218580,
+   "kind": "gate"
+  },
+  {
+   "t": 218760,
+   "kind": "spawn"
+  },
+  {
+   "t": 218880,
+   "kind": "gate"
+  },
+  {
+   "t": 219060,
+   "kind": "spawn"
+  },
+  {
+   "t": 219180,
+   "kind": "gate"
+  },
+  {
+   "t": 219260,
+   "kind": "commit"
+  },
+  {
+   "t": 219360,
+   "kind": "spawn"
+  },
+  {
+   "t": 219480,
+   "kind": "gate"
+  },
+  {
+   "t": 219660,
+   "kind": "spawn"
+  },
+  {
+   "t": 219780,
+   "kind": "gate"
+  },
+  {
+   "t": 219960,
+   "kind": "spawn"
+  },
+  {
+   "t": 220080,
+   "kind": "gate"
+  },
+  {
+   "t": 220260,
+   "kind": "spawn"
+  },
+  {
+   "t": 220380,
+   "kind": "gate"
+  },
+  {
+   "t": 220560,
+   "kind": "spawn"
+  },
+  {
+   "t": 220680,
+   "kind": "gate"
+  },
+  {
+   "t": 220860,
+   "kind": "spawn"
+  },
+  {
+   "t": 220980,
+   "kind": "gate"
+  },
+  {
+   "t": 221060,
+   "kind": "commit"
+  },
+  {
+   "t": 221160,
+   "kind": "spawn"
+  },
+  {
+   "t": 221280,
+   "kind": "gate"
+  },
+  {
+   "t": 221460,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 221490,
+   "kind": "spawn"
+  },
+  {
+   "t": 221610,
+   "kind": "gate"
+  },
+  {
+   "t": 221790,
+   "kind": "spawn"
+  },
+  {
+   "t": 221910,
+   "kind": "gate"
+  },
+  {
+   "t": 222090,
+   "kind": "spawn"
+  },
+  {
+   "t": 222210,
+   "kind": "gate"
+  },
+  {
+   "t": 222390,
+   "kind": "spawn"
+  },
+  {
+   "t": 222510,
+   "kind": "gate"
+  },
+  {
+   "t": 222690,
+   "kind": "spawn"
+  },
+  {
+   "t": 222810,
+   "kind": "gate"
+  },
+  {
+   "t": 222890,
+   "kind": "commit"
+  },
+  {
+   "t": 222990,
+   "kind": "spawn"
+  },
+  {
+   "t": 223110,
+   "kind": "gate"
+  },
+  {
+   "t": 223290,
+   "kind": "spawn"
+  },
+  {
+   "t": 223410,
+   "kind": "gate"
+  },
+  {
+   "t": 223590,
+   "kind": "spawn"
+  },
+  {
+   "t": 223710,
+   "kind": "gate"
+  },
+  {
+   "t": 223890,
+   "kind": "spawn"
+  },
+  {
+   "t": 224010,
+   "kind": "gate"
+  },
+  {
+   "t": 224190,
+   "kind": "spawn"
+  },
+  {
+   "t": 224310,
+   "kind": "gate"
+  },
+  {
+   "t": 224490,
+   "kind": "spawn"
+  },
+  {
+   "t": 224610,
+   "kind": "gate"
+  },
+  {
+   "t": 224690,
+   "kind": "commit"
+  },
+  {
+   "t": 224790,
+   "kind": "spawn"
+  },
+  {
+   "t": 224910,
+   "kind": "gate"
+  },
+  {
+   "t": 225090,
+   "kind": "spawn"
+  },
+  {
+   "t": 225210,
+   "kind": "gate"
+  },
+  {
+   "t": 225390,
+   "kind": "spawn"
+  },
+  {
+   "t": 225510,
+   "kind": "gate"
+  },
+  {
+   "t": 225690,
+   "kind": "spawn"
+  },
+  {
+   "t": 225810,
+   "kind": "gate"
+  },
+  {
+   "t": 225990,
+   "kind": "spawn"
+  },
+  {
+   "t": 226110,
+   "kind": "gate"
+  },
+  {
+   "t": 226290,
+   "kind": "spawn"
+  },
+  {
+   "t": 226410,
+   "kind": "gate"
+  },
+  {
+   "t": 226490,
+   "kind": "commit"
+  },
+  {
+   "t": 226590,
+   "kind": "spawn"
+  },
+  {
+   "t": 226710,
+   "kind": "gate"
+  },
+  {
+   "t": 226890,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 226920,
+   "kind": "spawn"
+  },
+  {
+   "t": 227040,
+   "kind": "gate"
+  },
+  {
+   "t": 227220,
+   "kind": "spawn"
+  },
+  {
+   "t": 227340,
+   "kind": "gate"
+  },
+  {
+   "t": 227520,
+   "kind": "spawn"
+  },
+  {
+   "t": 227640,
+   "kind": "gate"
+  },
+  {
+   "t": 227820,
+   "kind": "spawn"
+  },
+  {
+   "t": 227940,
+   "kind": "gate"
+  },
+  {
+   "t": 228120,
+   "kind": "spawn"
+  },
+  {
+   "t": 228240,
+   "kind": "gate"
+  },
+  {
+   "t": 228320,
+   "kind": "commit"
+  },
+  {
+   "t": 228420,
+   "kind": "spawn"
+  },
+  {
+   "t": 228540,
+   "kind": "gate"
+  },
+  {
+   "t": 228720,
+   "kind": "spawn"
+  },
+  {
+   "t": 228840,
+   "kind": "gate"
+  },
+  {
+   "t": 229020,
+   "kind": "spawn"
+  },
+  {
+   "t": 229140,
+   "kind": "gate"
+  },
+  {
+   "t": 229320,
+   "kind": "spawn"
+  },
+  {
+   "t": 229440,
+   "kind": "gate"
+  },
+  {
+   "t": 229620,
+   "kind": "spawn"
+  },
+  {
+   "t": 229740,
+   "kind": "gate"
+  },
+  {
+   "t": 229920,
+   "kind": "spawn"
+  },
+  {
+   "t": 230040,
+   "kind": "gate"
+  },
+  {
+   "t": 230120,
+   "kind": "commit"
+  },
+  {
+   "t": 230220,
+   "kind": "spawn"
+  },
+  {
+   "t": 230340,
+   "kind": "gate"
+  },
+  {
+   "t": 230520,
+   "kind": "spawn"
+  },
+  {
+   "t": 230640,
+   "kind": "gate"
+  },
+  {
+   "t": 230820,
+   "kind": "spawn"
+  },
+  {
+   "t": 230940,
+   "kind": "gate"
+  },
+  {
+   "t": 231120,
+   "kind": "spawn"
+  },
+  {
+   "t": 231240,
+   "kind": "gate"
+  },
+  {
+   "t": 231420,
+   "kind": "spawn"
+  },
+  {
+   "t": 231540,
+   "kind": "gate"
+  },
+  {
+   "t": 231720,
+   "kind": "spawn"
+  },
+  {
+   "t": 231840,
+   "kind": "gate"
+  },
+  {
+   "t": 231920,
+   "kind": "commit"
+  },
+  {
+   "t": 232020,
+   "kind": "spawn"
+  },
+  {
+   "t": 232140,
+   "kind": "gate"
+  },
+  {
+   "t": 232320,
+   "kind": "owner-prompt"
+  },
+  {
+   "t": 232350,
+   "kind": "spawn"
+  },
+  {
+   "t": 232470,
+   "kind": "gate"
+  },
+  {
+   "t": 232650,
+   "kind": "spawn"
+  },
+  {
+   "t": 232770,
+   "kind": "gate"
+  },
+  {
+   "t": 232950,
+   "kind": "spawn"
+  },
+  {
+   "t": 233070,
+   "kind": "gate"
+  },
+  {
+   "t": 233250,
+   "kind": "spawn"
+  },
+  {
+   "t": 233370,
+   "kind": "gate"
+  },
+  {
+   "t": 233550,
+   "kind": "spawn"
+  },
+  {
+   "t": 233670,
+   "kind": "gate"
+  },
+  {
+   "t": 233750,
+   "kind": "commit"
+  },
+  {
+   "t": 233850,
+   "kind": "spawn"
+  },
+  {
+   "t": 233970,
+   "kind": "gate"
+  },
+  {
+   "t": 234150,
+   "kind": "spawn"
+  },
+  {
+   "t": 234270,
+   "kind": "gate"
+  },
+  {
+   "t": 234450,
+   "kind": "spawn"
+  },
+  {
+   "t": 234570,
+   "kind": "gate"
+  },
+  {
+   "t": 234750,
+   "kind": "spawn"
+  },
+  {
+   "t": 234870,
+   "kind": "gate"
+  },
+  {
+   "t": 235050,
+   "kind": "spawn"
+  },
+  {
+   "t": 235170,
+   "kind": "gate"
+  },
+  {
+   "t": 235350,
+   "kind": "spawn"
+  },
+  {
+   "t": 235470,
+   "kind": "gate"
+  },
+  {
+   "t": 235550,
+   "kind": "commit"
+  },
+  {
+   "t": 235650,
+   "kind": "spawn"
+  },
+  {
+   "t": 235770,
+   "kind": "gate"
+  }
+ ]
+}

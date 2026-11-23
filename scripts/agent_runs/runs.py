@@ -49,6 +49,13 @@ class SessionState:
     gate_signatures: list[str] = field(default_factory=list[str])
     turns_without_tool: int = 0
     paused_reason: str | None = None
+    first_seen: float | None = None
+    last_progress: float | None = None
+    progress_fingerprint: str = ""
+    gate_times: dict[str, list[float]] = field(default_factory=dict[str, list[float]])
+    reads: dict[str, list[float]] = field(default_factory=dict[str, list[float]])
+    wrap_started: float | None = None
+    tool_in_turn: bool = False
 
 
 # ---------------------------------------------------------------- file helpers
@@ -177,6 +184,27 @@ def _texts(data: Mapping[str, object], key: str) -> list[str]:
     return [str(item) for item in items]
 
 
+def _number_lists(data: Mapping[str, object], key: str) -> dict[str, list[float]]:
+    """A ``{name: [numbers]}`` field; missing means empty (older records)."""
+    value = data.get(key)
+    if value is None:
+        return {}
+    table = _mapping(value)
+    if table is None:
+        raise ValueError(key)
+    result: dict[str, list[float]] = {}
+    for name, items in table.items():
+        if not isinstance(items, list):
+            raise ValueError(key)
+        numbers: list[float] = []
+        for item in cast("list[object]", items):
+            if isinstance(item, bool) or not isinstance(item, (int, float)):
+                raise ValueError(key)
+            numbers.append(float(item))
+        result[name] = numbers
+    return result
+
+
 def _session_from(data: Mapping[str, object]) -> SessionState:
     return SessionState(
         run_id=_opt_text(data, "run_id"),
@@ -187,6 +215,13 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         gate_signatures=_texts(data, "gate_signatures"),
         turns_without_tool=_whole(data, "turns_without_tool"),
         paused_reason=_opt_text(data, "paused_reason"),
+        first_seen=_opt_number(data, "first_seen"),
+        last_progress=_opt_number(data, "last_progress"),
+        progress_fingerprint=_opt_text(data, "progress_fingerprint") or "",
+        gate_times=_number_lists(data, "gate_times"),
+        reads=_number_lists(data, "reads"),
+        wrap_started=_opt_number(data, "wrap_started"),
+        tool_in_turn=data.get("tool_in_turn") is True,
     )
 
 

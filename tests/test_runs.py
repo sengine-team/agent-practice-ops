@@ -216,3 +216,41 @@ def test_events_file_is_0644_under_restrictive_umask() -> None:
     finally:
         os.umask(old)
     assert oct(paths.events_file().stat().st_mode & 0o777) == "0o644"
+
+
+def test_session_state_round_trips_progress_fields() -> None:
+    with locked_session("s-rt") as session:
+        session.first_seen = NOW
+        session.last_progress = NOW + 5
+        session.progress_fingerprint = "abc"
+        session.gate_times = {"pytest": [NOW, NOW + 1]}
+        session.reads = {"/repo/big.py": [12.5, 3.0]}
+        session.wrap_started = NOW + 9
+        session.tool_in_turn = True
+        expected = SessionState(**vars(session))
+    with locked_session("s-rt") as again:
+        assert again == expected
+
+
+def test_session_state_from_older_record_gets_defaults() -> None:
+    path = paths.session_file("s-old")
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "run_id": None,
+                "last_owner_prompt": None,
+                "agents": 2,
+                "agents_since_progress": 1,
+                "recent_calls": [],
+                "gate_signatures": [],
+                "turns_without_tool": 0,
+                "paused_reason": None,
+            }
+        )
+    )
+    with locked_session("s-old") as session:
+        assert session.agents == 2
+        assert session.gate_times == {}
+        assert session.progress_fingerprint == ""
