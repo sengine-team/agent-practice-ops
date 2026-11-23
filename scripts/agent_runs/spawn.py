@@ -317,76 +317,20 @@ def spawn(
     and ``prompt_error`` says why, so the caller can send it by hand.
     """
     moment = time.time() if now is None else now
-    if units.UNIT_ID.fullmatch(unit) is None:
-        raise SpawnError(f"unit id {unit!r} must match {units.UNIT_ID_RULE}")
-    name = agent_name(run_id, unit)
-    if _AGENT_NAME.fullmatch(name) is None:
-        raise SpawnError(f"cannot make a herdr agent name from {name!r}")
+    name = _checked_name(run_id, unit)
     worktree = unit_worktree(repo, run_id, unit)
-    branch = unit_branch(run_id, unit)
-    held = next(
-        (c for c in claims.live_claims(repo, run_id, moment) if c.unit == unit), None
-    )
-    respawn = held is not None and Path(held.worktree) == worktree
-    have: Existing = "worktree"
-    if held is not None and respawn:
-        branch = held.branch
-    else:
-        reason = _refuse_reason(repo, run_id, unit, moment)
-        if reason is not None:
-            raise SpawnError(reason)
-        pending = _pending_spawn(repo, run_id, unit, moment)
-        if pending is not None:
-            raise SpawnError(
-                f"A worker was spawned for unit {unit} {round(moment - pending)} s "
-                "ago and has not claimed it yet. Wait for it to start; after "
-                f"{claims.TTL_S} s with no claim, spawn again."
-            )
-        have = _existing(git, repo, worktree, branch)
+    branch, have = _plan_worktree(repo, run_id, unit, worktree, git, moment)
     row = _approved_unit(run_id, unit)
     main = units.main_checkout(repo)
     workspace = _find_workspace(repo, main, herdr)  # before anything is made
     _make_worktree(repo, run_id, unit, worktree, git, have)
-    common = ["--no-focus", *_env_args(run_id, unit)]
-    created = False
     try:
-        if workspace is None:
-            made = herdr(
-                [
-                    *("workspace", "create", "--cwd", str(worktree)),
-                    *_label_args(main.name),
-                    *common,
-                ]
-            )
-            workspace, pane = _created(made, "herdr workspace create")
-            created = True
-        else:
-            made = herdr(
-                [
-                    *("tab", "create", "--workspace", workspace),
-                    *("--cwd", str(worktree), "--label", unit),
-                    *common,
-                ]
-            )
-            _, pane = _created(made, "herdr tab create")
+        workspace, pane, created = _open_pane(
+            herdr, workspace, worktree, main, run_id, unit
+        )
     except SpawnError as exc:
         raise SpawnError(_partial(str(exc), worktree, branch)) from exc
-    start = ["agent", "start", name, "--kind", kind, "--pane", pane]
-    if kind == "codex":
-        start += ["--", "--no-daemon"]
-    started = herdr(start)
-    waiting = started.returncode != 0 and _error_code(started) == AGENT_NOT_READY
-    if started.returncode != 0 and not waiting:
-        raise SpawnError(
-            _partial(
-                f"herdr agent start failed ({started.returncode}): "
-                f"{started.stderr.strip()}",
-                worktree,
-                branch,
-                workspace=workspace,
-                pane=pane,
-            )
-        )
+    waiting = _start_agent(herdr, name, kind, pane, worktree, branch, workspace)
     # A host startup prompt (folder trust, hooks review) blocks the agent; only
     # the owner answers it, so the brief waits for `spawn --resume`.
     prompt_error = (
@@ -422,6 +366,104 @@ def spawn(
         prompt_error,
         waiting,
     )
+
+
+def _checked_name(run_id: str, unit: str) -> str:
+    """The herdr agent name for the unit, once the unit id and the name are
+    both valid."""
+    if units.UNIT_ID.fullmatch(unit) is None:
+        raise SpawnError(f"unit id {unit!r} must match {units.UNIT_ID_RULE}")
+    name = agent_name(run_id, unit)
+    if _AGENT_NAME.fullmatch(name) is None:
+        raise SpawnError(f"cannot make a herdr agent name from {name!r}")
+    return name
+
+
+def _plan_worktree(
+    repo: Path, run_id: str, unit: str, worktree: Path, git: Runner, now: float
+) -> tuple[str, Existing]:
+    """The unit's branch and what of its worktree exists. A live claim in
+    the unit's own worktree is a respawn; otherwise the unit must be
+    claimable, with no earlier spawn still waiting to claim it."""
+    branch = unit_branch(run_id, unit)
+    held = next(
+        (c for c in claims.live_claims(repo, run_id, now) if c.unit == unit), None
+    )
+    if held is not None and Path(held.worktree) == worktree:
+        return held.branch, "worktree"
+    reason = _refuse_reason(repo, run_id, unit, now)
+    if reason is not None:
+        raise SpawnError(reason)
+    pending = _pending_spawn(repo, run_id, unit, now)
+    if pending is not None:
+        raise SpawnError(
+            f"A worker was spawned for unit {unit} {round(now - pending)} s "
+            "ago and has not claimed it yet. Wait for it to start; after "
+            f"{claims.TTL_S} s with no claim, spawn again."
+        )
+    return branch, _existing(git, repo, worktree, branch)
+
+
+def _open_pane(
+    herdr: Runner,
+    workspace: str | None,
+    worktree: Path,
+    main: Path,
+    run_id: str,
+    unit: str,
+) -> tuple[str, str, bool]:
+    """``(workspace id, pane id, made the workspace)``: a new tab in the
+    repo's workspace, or a new workspace when it has none."""
+    common = ["--no-focus", *_env_args(run_id, unit)]
+    if workspace is None:
+        made = herdr(
+            [
+                *("workspace", "create", "--cwd", str(worktree)),
+                *_label_args(main.name),
+                *common,
+            ]
+        )
+        workspace, pane = _created(made, "herdr workspace create")
+        return workspace, pane, True
+    made = herdr(
+        [
+            *("tab", "create", "--workspace", workspace),
+            *("--cwd", str(worktree), "--label", unit),
+            *common,
+        ]
+    )
+    _, pane = _created(made, "herdr tab create")
+    return workspace, pane, False
+
+
+def _start_agent(
+    herdr: Runner,
+    name: str,
+    kind: Kind,
+    pane: str,
+    worktree: Path,
+    branch: str,
+    workspace: str,
+) -> bool:
+    """Start the agent in its pane; True when herdr says a startup prompt
+    holds it. Raises on any other failure."""
+    start = ["agent", "start", name, "--kind", kind, "--pane", pane]
+    if kind == "codex":
+        start += ["--", "--no-daemon"]
+    started = herdr(start)
+    waiting = started.returncode != 0 and _error_code(started) == AGENT_NOT_READY
+    if started.returncode != 0 and not waiting:
+        raise SpawnError(
+            _partial(
+                f"herdr agent start failed ({started.returncode}): "
+                f"{started.stderr.strip()}",
+                worktree,
+                branch,
+                workspace=workspace,
+                pane=pane,
+            )
+        )
+    return waiting
 
 
 def _approved_unit(run_id: str, unit: str) -> units.Unit:
@@ -494,16 +536,9 @@ def resume(
     """
     moment = time.time() if now is None else now
     folder = units.units_dir(repo, run_id)
-    spawned = [
-        entry
-        for entry in (ledger.read(folder) if folder is not None else [])
-        if entry.kind == "spawn" and entry.fields.get("unit") == unit
-    ]
-    if folder is None or not spawned:
-        raise SpawnError(
-            f"Run {run_id} has no spawn entry for unit {unit}. Run agent-runs spawn {unit}."
-        )
-    fields = {k: v for k, v in spawned[-1].fields.items() if isinstance(v, str)}
+    if folder is None:
+        raise _no_spawn_entry(run_id, unit)
+    fields = _spawn_fields(folder, run_id, unit)
     name = fields.get("agent", "")
     worktree = fields.get("worktree", "")
     branch = fields.get("branch", "")
@@ -512,6 +547,43 @@ def resume(
         raise SpawnError(
             f"The spawn entry for unit {unit} is missing its agent or paths."
         )
+    _refuse_sent_brief(folder, unit, name)
+    _refuse_taken_unit(repo, run_id, unit, moment)
+    _check_agent_pane(herdr, name, pane)
+    text = brief(run_id, _approved_unit(run_id, unit), Path(worktree), branch)
+    prompt_error = _send_brief(herdr, name, text)
+    ledger.append(
+        folder,
+        "spawn-resumed",
+        moment,
+        unit=unit,
+        agent=name,
+        pane=pane,
+        prompted=not prompt_error,
+    )
+    return ResumeResult(unit, name, pane, prompt_error)
+
+
+def _no_spawn_entry(run_id: str, unit: str) -> SpawnError:
+    return SpawnError(
+        f"Run {run_id} has no spawn entry for unit {unit}. Run agent-runs spawn {unit}."
+    )
+
+
+def _spawn_fields(folder: Path, run_id: str, unit: str) -> dict[str, str]:
+    """The text fields of the unit's latest ``spawn`` ledger entry."""
+    spawned = [
+        entry
+        for entry in ledger.read(folder)
+        if entry.kind == "spawn" and entry.fields.get("unit") == unit
+    ]
+    if not spawned:
+        raise _no_spawn_entry(run_id, unit)
+    return {k: v for k, v in spawned[-1].fields.items() if isinstance(v, str)}
+
+
+def _refuse_sent_brief(folder: Path, unit: str, name: str) -> None:
+    """Raise when the unit's latest spawn or resume already sent the brief."""
     latest = max(
         (
             entry
@@ -526,7 +598,10 @@ def resume(
             f"The brief for unit {unit} was already sent to agent {name}. "
             "Nothing was sent again."
         )
-    _refuse_taken_unit(repo, run_id, unit, moment)
+
+
+def _check_agent_pane(herdr: Runner, name: str, pane: str) -> None:
+    """Raise unless agent ``name`` is live in herdr, in the recorded pane."""
     live = herdr(["agent", "get", name])
     if live.returncode != 0:
         raise SpawnError(
@@ -539,18 +614,6 @@ def resume(
             f"Agent {name} is not in pane {pane or '(none recorded)'}: it may "
             "belong to another run. Nothing was sent."
         )
-    text = brief(run_id, _approved_unit(run_id, unit), Path(worktree), branch)
-    prompt_error = _send_brief(herdr, name, text)
-    ledger.append(
-        folder,
-        "spawn-resumed",
-        moment,
-        unit=unit,
-        agent=name,
-        pane=pane,
-        prompted=not prompt_error,
-    )
-    return ResumeResult(unit, name, pane, prompt_error)
 
 
 def describe_resume(result: ResumeResult) -> Sequence[str]:
