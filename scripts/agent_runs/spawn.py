@@ -160,6 +160,11 @@ def _env_args(run_id: str, unit: str) -> list[str]:
     return [arg for key, value in pairs for arg in ("--env", f"{key}={value}")]
 
 
+def _label_args(label: str) -> list[str]:
+    """`--label <value>` as two arguments; none when the value could read as an option."""
+    return [] if label.startswith("-") else ["--label", label]
+
+
 # --------------------------------------------------------------------- spawn
 
 
@@ -335,7 +340,7 @@ def spawn(
             made = herdr(
                 [
                     *("workspace", "create", "--cwd", str(worktree)),
-                    f"--label={main.name}",
+                    *_label_args(main.name),
                     *common,
                 ]
             )
@@ -345,7 +350,7 @@ def spawn(
             made = herdr(
                 [
                     *("tab", "create", "--workspace", workspace),
-                    *("--cwd", str(worktree), f"--label={unit}"),
+                    *("--cwd", str(worktree), "--label", unit),
                     *common,
                 ]
             )

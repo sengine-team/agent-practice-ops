@@ -221,7 +221,7 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
     ]
     assert herdr.calls[1] == [
         *("tab", "create", "--workspace", "w2", "--cwd", str(worktree)),
-        *("--label=a", "--no-focus", *env),
+        *("--label", "a", "--no-focus", *env),
     ]
     name = agent_name(setup.run, "a")
     assert herdr.calls[2] == [
@@ -342,8 +342,8 @@ def test_new_workspace_when_no_pane_matches(
     assert herdr.names() == [
         *("pane list", "workspace create", "agent start", "agent prompt")
     ]
-    assert herdr.calls[1][:5] == [
-        *("workspace", "create", "--cwd", str(worktree), "--label=repo")
+    assert herdr.calls[1][:6] == [
+        *("workspace", "create", "--cwd", str(worktree), "--label", "repo")
     ]
     assert "--no-focus" in herdr.calls[1]
     assert "AGENT_RUNS_UNIT=a" in herdr.calls[1]
@@ -353,6 +353,17 @@ def test_new_workspace_when_no_pane_matches(
         True,
     )
     assert herdr.calls[2][5:] == ["--pane", "wNEW:p1"]
+
+
+def test_workspace_create_omits_a_dash_leading_label(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch, folder="-odd")
+    herdr = FakeHerdr(panes=[("w1", "/elsewhere")])
+    _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
+    assert herdr.names()[1] == "workspace create"
+    assert not any(arg.startswith("--label") for arg in herdr.calls[1])
+    assert "-odd" not in herdr.calls[1]
 
 
 def test_workspace_labelled_with_the_repo_name_wins(
