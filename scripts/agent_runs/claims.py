@@ -23,12 +23,12 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import subprocess
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
 from agent_runs import ledger, units
+from agent_runs.gitrun import run_git
 from agent_runs.modules import is_test_for
 from agent_runs.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
 
@@ -42,7 +42,6 @@ CLAIMS = "claims"
 TTL_S = 1200
 RENEW_SECONDS = 60.0
 MAX_WORKERS = 4
-GIT_SECONDS = 3.0
 
 type Refusal = Literal[
     "taken",
@@ -189,12 +188,26 @@ def held_by(repo: Path, run_id: str, holder: str) -> Claim | None:
     return next((c for c in _all(folder) if c.holder == holder), None)
 
 
-def live_units(repo: Path, run_id: str, now: float) -> frozenset[str]:
-    """The units with an unexpired claim."""
+def live_claims(repo: Path, run_id: str, now: float) -> list[Claim]:
+    """Every unexpired claim of the run."""
     folder = units.units_dir(repo, run_id)
     if folder is None:
-        return frozenset()
-    return frozenset(c.unit for c in _all(folder) if not expired(c, now))
+        return []
+    return [c for c in _all(folder) if not expired(c, now)]
+
+
+def holder_of(repo: Path, run_id: str, unit: str) -> str:
+    """The session in a unit's claim file, expired or not; empty when none."""
+    folder = units.units_dir(repo, run_id)
+    if folder is None or units.UNIT_ID.fullmatch(unit) is None:
+        return ""
+    found = _read(_claim_file(folder, unit))
+    return found.holder if found is not None else ""
+
+
+def live_units(repo: Path, run_id: str, now: float) -> frozenset[str]:
+    """The units with an unexpired claim."""
+    return frozenset(c.unit for c in live_claims(repo, run_id, now))
 
 
 def _effective(found: Units, live: Collection[str]) -> Units:
@@ -324,8 +337,20 @@ def claim(
     return made
 
 
-def renew(repo: Path, run_id: str, unit: str, holder: str, now: float) -> bool:
-    """Renew the holder's claim; False when it holds none on ``unit``."""
+def renew(
+    repo: Path,
+    run_id: str,
+    unit: str,
+    holder: str,
+    now: float,
+    *,
+    max_workers: int = MAX_WORKERS,
+) -> bool:
+    """Renew the holder's claim; False when it holds none on ``unit``.
+
+    An expired claim nobody took over is revived only while the worker cap
+    has room, checked under the same lock as a claim.
+    """
     folder = units.units_dir(repo, run_id)
     if folder is None:
         return False
@@ -334,6 +359,10 @@ def renew(repo: Path, run_id: str, unit: str, holder: str, now: float) -> bool:
         current = _read(path)
         if current is None or current.holder != holder:
             return False
+        if expired(current, now):
+            others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
+            if len(others) >= max_workers:
+                return False
         _save(path, replace(current, renewed=now))
     return True
 
@@ -402,17 +431,7 @@ def in_scope(
 
 def _git(cwd: str, *args: str) -> str | None:
     """Raw stdout of a git command, or None when it fails."""
-    try:
-        done = subprocess.run(
-            ["git", "-C", cwd, *args],
-            capture_output=True,
-            text=True,
-            timeout=GIT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return done.stdout if done.returncode == 0 else None
+    return run_git(cwd, *args)
 
 
 def current_branch(worktree: str) -> str:

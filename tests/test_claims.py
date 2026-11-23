@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import subprocess
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import claims, cli, hook, ledger, modules, paths, units
+from agent_runs import claims, cli, gitrun, hook, ledger, modules, paths, units
 from agent_runs.declare import parse_short
 from agent_runs.runs import create_run, locked_run
 
@@ -510,8 +511,28 @@ def test_renew_once_a_minute_and_release(
     assert claims.held_by(setup.repo, setup.run, "w1") is None
     assert status_of(setup, "b") == "todo"
     assert len(entries(setup, "release")) == 1
-    # The session does not claim its unit again after it released it.
-    assert write(setup, tree, "w1", tree / "src/core/a.py", at=NOW + 80, unit="b") == ""
+    # After the release the session is in no claimed unit: it may read and
+    # run agent-runs, but not write, and it does not claim its unit again.
+    text = reason(
+        write(setup, tree, "w1", tree / "src/proofs/n.py", at=NOW + 80, unit="b")
+    )
+    assert "no longer holds unit b" in text
+    assert "its claim was released" in text
+    assert "agent-runs claim" in text
+    read = send(
+        setup,
+        "PreToolUse",
+        tree,
+        "w1",
+        at=NOW + 81,
+        unit="b",
+        tool="Read",
+        tool_input={"file_path": str(tree / "growth.toml")},
+    )
+    assert read == ""
+    assert (
+        shell(setup, "PreToolUse", tree, "w1", "agent-runs status", at=NOW + 82) == ""
+    )
     assert claims.held_by(setup.repo, setup.run, "w1") is None
 
 
@@ -540,11 +561,14 @@ def test_cli_claim_picks_first_claimable_and_need_appends(
         "unit": "a",
         "text": "a helper in proofs",
     }
-    # A hook call while it holds a; after the release, AGENT_RUNS_UNIT=c is
-    # never claimed on its own.
+    # A hook call while it holds a; after the release its writes are denied,
+    # and AGENT_RUNS_UNIT=c is never claimed on its own.
     assert write(setup, tree, "w9", tree / "src/core/x.py", at=NOW + 1, unit="c") == ""
     assert cli.main(["release"], now=NOW + 2, cwd=str(tree)) == 0
-    assert write(setup, tree, "w9", tree / "src/x.py", at=NOW + 3, unit="c") == ""
+    text = reason(
+        write(setup, tree, "w9", tree / "src/core/x.py", at=NOW + 3, unit="c")
+    )
+    assert "no longer holds unit a" in text
     assert claims.held_by(setup.repo, setup.run, "w9") is None
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
     assert cli.main(["claim"], now=NOW, cwd=str(tree)) == 1
@@ -683,3 +707,139 @@ def test_scope_unavailable_allows_and_logs(
     assert "budget_lines" in str(found[0]["reason"])
     # Shared files still belong to the integrator.
     assert reason(write(setup, tree, "w1", tree / "pyproject.toml", at=NOW + 2))
+
+
+# ------------------------------------------------------- fix round 1 (review)
+
+
+def test_renewing_an_expired_claim_needs_room_under_the_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    for index, unit in enumerate("abcd"):
+        assert isinstance(take(setup, unit, f"s{index}", NOW), claims.Claim)
+    late = NOW + TTL + 1
+    for unit in "abce":
+        assert isinstance(take(setup, unit, f"n{unit}", late), claims.Claim)
+    # d expired and nobody took it over, but four other claims are live.
+    assert not claims.renew(setup.repo, setup.run, "d", "s3", late + 1)
+    assert claims.release(setup.repo, setup.run, "e", "ne", late + 2)
+    assert claims.renew(setup.repo, setup.run, "d", "s3", late + 3)
+
+
+def test_old_holder_told_after_takeover(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    first, second = worktree(setup, "b"), worktree(setup, "b-again")
+    assert (
+        write(setup, first, "w1", first / "src/proofs/n.py", at=NOW + 1, unit="b") == ""
+    )
+    late = NOW + 1 + TTL + 1
+    assert (
+        write(setup, second, "w2", second / "src/proofs/n.py", at=late, unit="b") == ""
+    )
+    held = claims.held_by(setup.repo, setup.run, "w2")
+    assert held is not None
+    assert held.unit == "b"
+    text = reason(write(setup, first, "w1", first / "src/proofs/n.py", at=late + 1))
+    assert "no longer holds unit b" in text
+    assert "session w2 took it over" in text
+    # A session with no claim may not write in a worktree someone holds.
+    other = reason(
+        write(setup, setup.repo, "w3", second / "src/proofs/n.py", at=late + 2)
+    )
+    assert "worktree of unit b" in other
+    assert "w2" in other
+
+
+def test_claim_renewed_while_paused_or_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    assert (
+        write(setup, tree, "w1", tree / "src/proofs/n.py", at=NOW + 1, unit="b") == ""
+    )
+    with locked_run(setup.run) as run:
+        assert run is not None
+        run.status = "paused"
+    assert reason(write(setup, tree, "w1", tree / "src/proofs/n.py", at=NOW + 100))
+    held = claims.held_by(setup.repo, setup.run, "w1")
+    assert held is not None
+    assert held.renewed == NOW + 100
+    with locked_run(setup.run) as run:
+        assert run is not None
+        run.status = "running"
+    assert units.set_status(setup.repo, setup.run, "c", "done")  # no record: held
+    assert reason(write(setup, tree, "w1", tree / "src/proofs/n.py", at=NOW + 900))
+    held = claims.held_by(setup.repo, setup.run, "w1")
+    assert held is not None
+    assert held.renewed == NOW + 900
+
+
+def _leave_out_of_scope(setup: Setup, tree: Path) -> Path:
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    _ = (tree / "src/core/a.py").write_text("changed\n")
+    command = "echo changed > src/core/a.py"
+    assert shell(setup, "PostToolUse", tree, "w1", command, at=NOW + 2) == ""
+    assert "src/core/a.py" in reason(write(setup, tree, "w1", inside, at=NOW + 3))
+    return inside
+
+
+def test_git_failure_does_not_lift_the_deny(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    inside = _leave_out_of_scope(setup, tree)
+    real = claims.changed_paths
+    monkeypatch.setattr(claims, "changed_paths", lambda _tree, _base: None)
+    assert "src/core/a.py" in reason(write(setup, tree, "w1", inside, at=NOW + 4))
+    assert shell(setup, "PostToolUse", tree, "w1", "true", at=NOW + 5) == ""
+    assert "src/core/a.py" in reason(write(setup, tree, "w1", inside, at=NOW + 6))
+    assert events("scope-git-failed")
+    monkeypatch.setattr(claims, "changed_paths", real)
+    _ = git(tree, "checkout", "--", "src/core/a.py")
+    assert write(setup, tree, "w1", inside, at=NOW + 7) == ""
+
+
+def test_git_runs_outside_the_session_and_run_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    _ = _leave_out_of_scope(setup, tree)
+    locks = [
+        paths.run_dir(setup.run) / "run.json.lock",
+        paths.session_file("w1").with_name("w1.json.lock"),
+    ]
+    held: list[str] = []
+    calls: list[str] = []
+    real = claims.changed_paths
+
+    def probe(worktree_path: str, base: str) -> list[str] | None:
+        calls.append(worktree_path)
+        for lock in locks:
+            fd = os.open(lock, os.O_RDWR)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                held.append(lock.name)
+            finally:
+                os.close(fd)
+        return real(worktree_path, base)
+
+    monkeypatch.setattr(claims, "changed_paths", probe)
+    assert reason(write(setup, tree, "w1", tree / "src/proofs/n.py", at=NOW + 4))
+    assert shell(setup, "PostToolUse", tree, "w1", "true", at=NOW + 5) == ""
+    assert len(calls) == 2
+    assert held == []
+
+
+def test_git_budget_is_shared_and_bounded(tmp_path: Path) -> None:
+    assert gitrun.run_git(str(tmp_path), "--version") is not None
+    with gitrun.budget(0.0):
+        assert gitrun.run_git(str(tmp_path), "--version") is None
+    assert gitrun.run_git(str(tmp_path), "--version") is not None

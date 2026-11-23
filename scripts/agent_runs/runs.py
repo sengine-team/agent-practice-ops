@@ -66,8 +66,9 @@ class SessionState:
     stamp_fingerprint: str = ""
     wrap_blocks: int = 0
     pause_blocked: bool = False  # this pause already blocked one Stop
-    # Plan 2b: the hook claimed AGENT_RUNS_UNIT once, so it never does again.
-    auto_claimed: bool = False
+    # Plan 2b: the unit this session last held. Set, the hook never claims
+    # AGENT_RUNS_UNIT on its own again, and denies work once the claim is gone.
+    held_unit: str = ""
     # Paths a shell call changed outside the session's unit; the next call is
     # denied until they are restored.
     out_of_scope: list[str] = field(default_factory=list[str])
@@ -292,7 +293,7 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         stamp_fingerprint=_opt_text(data, "stamp_fingerprint") or "",
         wrap_blocks=round(_opt_number(data, "wrap_blocks") or 0),
         pause_blocked=data.get("pause_blocked") is True,
-        auto_claimed=data.get("auto_claimed") is True,
+        held_unit=_opt_text(data, "held_unit") or "",
         out_of_scope=_opt_texts(data, "out_of_scope"),
     )
 

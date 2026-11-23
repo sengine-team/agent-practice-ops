@@ -28,12 +28,12 @@ import hashlib
 import json
 import re
 import shlex
-import subprocess
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_runs import paths
+from agent_runs.gitrun import run_git
 from agent_runs.runs import atomic_write, file_lock, log_event
 
 if TYPE_CHECKING:
@@ -46,7 +46,6 @@ UNITS_FILE = "units.json"
 APPROVAL_FILE = "approval.json"
 DONE_FILE = "done.json"
 STORE = "agent-runs"  # the folder in the git common dir
-GIT_SECONDS = 3.0
 SHA_PREFIX = 8
 
 UNIT_ID = re.compile(r"[a-z0-9-]+")
@@ -114,19 +113,10 @@ class PlanState:
 
 
 def _git(cwd: Path, *args: str) -> str | None:
-    try:
-        done = subprocess.run(
-            ["git", "-C", str(cwd), *args],
-            capture_output=True,
-            text=True,
-            timeout=GIT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
+    found = run_git(str(cwd), *args)
+    if found is None:
         return None
-    if done.returncode != 0:
-        return None
-    return done.stdout.strip() or None
+    return found.strip() or None
 
 
 def git_toplevel(folder: Path) -> Path | None:

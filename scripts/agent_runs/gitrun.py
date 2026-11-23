@@ -1,0 +1,63 @@
+"""Run git with one shared time budget per hook call.
+
+The host kills a hook after 5 s, so the hook sets a budget at the start of
+each call (``budget``) and every git subprocess agent-runs starts in that
+call shares it: each one gets at most what is left, and none starts once it
+is spent. Outside a hook call each git command gets ``GIT_SECONDS``.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import time
+from contextlib import contextmanager
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+
+GIT_SECONDS = 3.0
+HOOK_SECONDS = 2.5  # every git call in one hook call, together
+MIN_SECONDS = 0.05
+
+
+class _Budget:
+    """The deadline of the current hook call, as ``time.monotonic()``."""
+
+    def __init__(self) -> None:
+        self.deadline: float | None = None
+
+
+_BUDGET = _Budget()
+
+
+@contextmanager
+def budget(seconds: float = HOOK_SECONDS) -> Generator[None]:
+    """Share ``seconds`` among every git call made inside the block."""
+    previous = _BUDGET.deadline
+    _BUDGET.deadline = time.monotonic() + seconds
+    try:
+        yield
+    finally:
+        _BUDGET.deadline = previous
+
+
+def run_git(cwd: str, *args: str) -> str | None:
+    """Raw stdout of ``git -C cwd args``; None on failure, timeout, or a
+    spent budget."""
+    timeout = GIT_SECONDS
+    if _BUDGET.deadline is not None:
+        timeout = min(timeout, _BUDGET.deadline - time.monotonic())
+        if timeout < MIN_SECONDS:
+            return None
+    try:
+        done = subprocess.run(
+            ["git", "-C", cwd, *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None

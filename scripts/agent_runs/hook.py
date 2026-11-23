@@ -41,10 +41,11 @@ import re
 import shlex
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
-from agent_runs import claims, modules, paths
+from agent_runs import claims, gitrun, modules, paths
 from agent_runs.adopt import DEFAULT_HOURS, HOUR, LOOP_TOOLS, detect_markers
 from agent_runs.config import load_config
 from agent_runs.decide import (
@@ -89,6 +90,7 @@ from agent_runs.runs import (
     create_run,
     env_run_id,
     load_run,
+    load_session,
     locked_run,
     locked_session,
     log_event,
@@ -214,6 +216,8 @@ def _known_run(run_id: str, session_id: str) -> str | None:
 def _bind(session: SessionState, run_id: str) -> None:
     session.run_id = run_id
     session.wrap_blocks = 0
+    session.held_unit = ""  # a claim belongs to one run
+    session.out_of_scope = []
 
 
 def _headless(environ: Mapping[str, str], now: float) -> Run | None:
@@ -449,7 +453,9 @@ def _step(
     now: float,
     runner: Runner | None,
     environ: Mapping[str, str],
+    fetched: _Fetched,
 ) -> str:
+    mine = _renew(session_id, run, now)
     reply = _rules_step(call, session_id, session, run, now, runner)
     if reply:
         return reply
@@ -459,7 +465,9 @@ def _step(
     reply = _plan_step(call, session_id, session, run, now, state)
     if reply:
         return reply
-    return _claim_step(call, session_id, session, run, now, state, environ)
+    return _claim_step(
+        call, session_id, session, run, now, state, environ, fetched, mine
+    )
 
 
 def _rules_step(
@@ -610,17 +618,113 @@ def _plan_step(
 # ------------------------------------------------------- claims and scope
 
 
+@dataclass(frozen=True)
+class _Fetched:
+    """Git answers gathered before the session and run locks are taken, so
+    no git subprocess runs while a lock every session shares is held.
+
+    ``claim`` is the session's claim as read then; ``changed`` is its
+    worktree's changes since the claim's base, or None when they were not
+    needed or git failed. ``tree``, ``branch`` and ``base`` describe the
+    worktree for a first claim of ``AGENT_RUNS_UNIT``.
+    """
+
+    claim: Claim | None = None
+    changed: list[str] | None = None
+    tree: str = ""
+    branch: str = ""
+    base: str | None = None
+
+
+def _units_run(run_id: str | None) -> Run | None:
+    run = load_run(run_id) if run_id is not None else None
+    if run is None or run.units_repo is None or run.status == "ended":
+        return None
+    return run
+
+
+def _prefetch(call: HookInput, session_id: str, environ: Mapping[str, str]) -> _Fetched:
+    """Run the call's git work, unlocked and within the call's git budget."""
+    saved = load_session(session_id)
+    run_id = saved.run_id if saved is not None else None
+    run = _units_run(run_id or env_run_id(environ))
+    if run is None or run.units_repo is None:
+        return _Fetched()
+    repo = Path(run.units_repo)
+    mine = claims.held_by(repo, run.id, session_id)
+    if mine is not None:
+        pending = saved is not None and bool(saved.out_of_scope)
+        wanted = (call.name in POST_EVENTS and call.is_shell) or (
+            call.name == "PreToolUse" and pending
+        )
+        if not wanted:
+            return _Fetched(claim=mine)
+        return _Fetched(
+            claim=mine, changed=claims.changed_paths(mine.worktree, mine.base)
+        )
+    unit = environ.get(UNIT_ENV, "").strip()
+    if not unit or env_run_id(environ) != run.id:
+        return _Fetched()
+    if saved is not None and saved.held_unit:
+        return _Fetched()
+    tree = git_root(call.cwd)
+    if not tree or not _same_repo(Path(tree), repo):
+        return _Fetched()
+    return _Fetched(
+        tree=tree,
+        branch=claims.current_branch(tree),
+        base=claims.branch_base(tree, run.id),
+    )
+
+
+def _renew(session_id: str, run: Run | None, now: float) -> Claim | None:
+    """The session's claim, renewed when due. Runs on every hook call, before
+    any rule or the plan gate can answer it, so a pause or a held plan never
+    lets a working session's claim expire."""
+    if run is None or run.units_repo is None or run.status == "ended":
+        return None
+    repo = Path(run.units_repo)
+    mine = claims.held_by(repo, run.id, session_id)
+    if mine is not None and claims.renew_due(mine, now):
+        _ = claims.renew(repo, run.id, mine.unit, session_id, now)
+    return mine
+
+
 def _deny(call: HookInput, text: str) -> str:
     return render(call.host, Decision("deny", reason=text), "PreToolUse")
 
 
+def _common_dir(root: Path) -> Path | None:
+    """The git common dir of a worktree, read from its ``.git`` entry with no
+    subprocess: a folder for the main checkout, or a ``gitdir:`` file whose
+    folder names the common dir in ``commondir``."""
+    dot_git = root / ".git"
+    if dot_git.is_dir():
+        return dot_git.resolve()
+    try:
+        line = dot_git.read_text().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    gitdir = (root / line.removeprefix("gitdir:").strip()).resolve()
+    try:
+        common = (gitdir / "commondir").read_text().strip()
+    except FileNotFoundError:
+        return gitdir
+    except OSError:
+        return None
+    return (gitdir / common).resolve()
+
+
 def _same_repo(target: Path, repo: Path) -> bool:
-    """Whether a path is in some worktree of ``repo``."""
+    """Whether a path is in some worktree of ``repo``. Starts no git
+    subprocess, so it is safe under the locks."""
     root = git_root(str(target))
-    if not root:
+    store = store_dir(repo)  # cached by _prefetch
+    if not root or store is None:
         return False
-    store = store_dir(Path(root))
-    return store is not None and store == store_dir(repo)
+    return _common_dir(Path(root)) == store.parent
 
 
 def _first_claim(
@@ -630,34 +734,34 @@ def _first_claim(
     run: Run,
     now: float,
     environ: Mapping[str, str],
+    fetched: _Fetched,
 ) -> tuple[Claim | None, str]:
-    """Claim ``AGENT_RUNS_UNIT`` for a session that holds no claim yet
+    """Claim ``AGENT_RUNS_UNIT`` for a session that never held a claim
     (ruling R7). Returns the claim, or the deny for a refused claim.
 
-    It happens once per session: after its claim or a release, the session
-    never claims on its own again. A refused claim denies each PreToolUse
-    except reads and ``agent-runs`` commands, so the worker can claim
-    another unit.
+    A refused claim denies each PreToolUse except reads and ``agent-runs``
+    commands, so the worker can claim another unit.
     """
     unit = environ.get(UNIT_ENV, "").strip()
     repo = Path(run.units_repo or "")
-    if session.auto_claimed or not unit or env_run_id(environ) != run.id:
+    if session.held_unit or not unit or env_run_id(environ) != run.id:
         return None, ""
-    worktree = git_root(call.cwd)
-    if not worktree or not _same_repo(Path(worktree), repo):
+    if not fetched.tree or fetched.base is None:
         return None, ""
-    base = claims.branch_base(worktree, run.id)
-    if base is None:
-        return None, ""
-    branch = claims.current_branch(worktree)
     try:
         got = claims.claim(
-            repo, run.id, unit, session_id, worktree, branch, now, base=base
+            repo,
+            run.id,
+            unit,
+            session_id,
+            fetched.tree,
+            fetched.branch,
+            now,
+            base=fetched.base,
         )
     except ValueError:
         got = "unknown"  # not a unit id at all
     if not isinstance(got, str):
-        session.auto_claimed = True
         return got, ""
     log_event("claim-refused", run=run.id, session=session_id, unit=unit, reason=got)
     if call.name != "PreToolUse" or is_read(call):
@@ -666,6 +770,30 @@ def _first_claim(
         return None, ""
     nexts = [u for u in claims.next_claimable(repo, run.id, now) if u != unit]
     return None, _deny(call, claims.refusal_text(run.id, unit, got, nexts))
+
+
+def _lost_reply(
+    call: HookInput, session_id: str, session: SessionState, run: Run
+) -> str:
+    """A session whose claim is gone may only read, restore files, write its
+    report, or run ``agent-runs``: it is no longer in a claimed unit."""
+    if call.name != "PreToolUse" or allowed_while_held(call, [run.report]):
+        return ""
+    if call.is_shell and (agent_runs_command(call.command) or restores(call.command)):
+        return ""
+    unit = session.held_unit
+    holder = claims.holder_of(Path(run.units_repo or ""), run.id, unit)
+    how = (
+        f"its claim expired and session {holder} took it over"
+        if holder and holder != session_id
+        else "its claim was released"
+    )
+    return _deny(
+        call,
+        f"Run {run.id}: this session no longer holds unit {unit}: {how}. Claim "
+        "a unit again with `agent-runs claim [unit]`, or write what you "
+        f"finished to {run.report} and stop.",
+    )
 
 
 def _scope_text(unit: Unit) -> str:
@@ -714,12 +842,12 @@ class _Scope:
             return integrator or not claims.integrator_path(rel, self.shared)
         return claims.in_scope(rel, self.unit, found, self.shared, integrator)
 
-    def outside(self) -> list[str]:
-        """Changed paths outside the unit, since the claim's base."""
-        changed = claims.changed_paths(str(self.tree), self.mine.base)
+    def outside(self, changed: Sequence[str] | None) -> list[str] | None:
+        """The changed paths outside the unit; None when git could not say,
+        so the caller keeps what it knew before."""
         if changed is None:
             log_event("scope-git-failed", run=self.run.id, worktree=str(self.tree))
-            return []
+            return None
         return [
             rel for rel in changed if not self.ignored(rel) and not self.allowed(rel)
         ]
@@ -741,11 +869,15 @@ def _written(call: HookInput, report: str) -> list[Path]:
     return [target for target in targets if target != report_path]
 
 
-def _scope_reply(call: HookInput, session: SessionState, scope: _Scope) -> str:
+def _scope_reply(
+    call: HookInput, session: SessionState, scope: _Scope, changed: list[str] | None
+) -> str:
     """PreToolUse in a claimed worktree: deny while a shell call left paths
     outside the unit, and deny a write outside it."""
     if session.out_of_scope:
-        session.out_of_scope = scope.outside()
+        found = scope.outside(changed)
+        if found is not None:
+            session.out_of_scope = found
         settles = is_read(call) or (
             call.is_shell
             and (restores(call.command) or agent_runs_command(call.command))
@@ -765,15 +897,33 @@ def _scope_reply(call: HookInput, session: SessionState, scope: _Scope) -> str:
 
 
 def _shared_reply(
-    call: HookInput, session_id: str, run: Run, shared: Sequence[str]
+    call: HookInput, session_id: str, run: Run, shared: Sequence[str], now: float
 ) -> str:
-    """A session with no claim may not write the integrator's paths, in any
-    worktree of the repo, unless it is the integrator."""
-    if call.name != "PreToolUse" or session_id == run.integrator_session:
+    """A session with no claim may not write in a worktree another session
+    holds a live claim on, and only the integrator writes the integrator's
+    paths, in any worktree of the repo."""
+    if call.name != "PreToolUse":
         return ""
-    for target in _written(call, run.report):
+    targets = _written(call, run.report)
+    if not targets:
+        return ""
+    repo = Path(run.units_repo or "")
+    held = claims.live_claims(repo, run.id, now)
+    for target in targets:
+        owner = next(
+            (c for c in held if target.is_relative_to(Path(c.worktree).resolve())),
+            None,
+        )
+        if owner is not None:
+            return _deny(
+                call,
+                f"{target} is in the worktree of unit {owner.unit}, which session "
+                f"{owner.holder} holds. Only that session writes there.",
+            )
+        if session_id == run.integrator_session:
+            continue
         root = git_root(str(target))
-        if not root or not _same_repo(target, Path(run.units_repo or "")):
+        if not root or not _same_repo(target, repo):
             continue
         rel = target.relative_to(Path(root).resolve()).as_posix()
         if claims.integrator_path(rel, shared):
@@ -793,47 +943,59 @@ def _claim_step(
     now: float,
     state: PlanState,
     environ: Mapping[str, str],
+    fetched: _Fetched,
+    mine: Claim | None,
 ) -> str:
-    """Claims, renewals and the scope gate, once the plan is approved.
+    """Claims and the scope gate, once the plan is approved.
 
-    Always enforced in a run with units (ruling R6). Every call from the
-    holder renews its claim, at most once a minute. After a shell call the
+    Always enforced in a run with units (ruling R6). ``mine`` is the
+    session's claim, already renewed by ``_renew``. After a shell call the
     claim's worktree is compared with its base, and paths changed outside
-    the unit deny the next call until they are restored.
+    the unit deny the next call until they are restored. A session whose
+    claim is gone is denied all but reads, restores and ``agent-runs``.
     """
     approval = state.approval
     if state.held or approval is None or run.units_repo is None:
         return ""
-    repo = Path(run.units_repo)
     shared = approval.units.integrator_paths
-    mine = claims.held_by(repo, run.id, session_id)
     if mine is None:
-        mine, reply = _first_claim(call, session_id, session, run, now, environ)
+        if session.held_unit:
+            return _lost_reply(call, session_id, session, run)
+        mine, reply = _first_claim(
+            call, session_id, session, run, now, environ, fetched
+        )
         if reply:
             return reply
     if mine is None:
-        return _shared_reply(call, session_id, run, shared)
-    session.auto_claimed = True  # also after a claim through the CLI
-    if claims.renew_due(mine, now):
-        _ = claims.renew(repo, run.id, mine.unit, session_id, now)
+        return _shared_reply(call, session_id, run, shared, now)
+    session.held_unit = mine.unit
     unit = next((u for u in approval.units.units if u.id == mine.unit), None)
     if unit is None:
         return ""
     scope = _Scope(run, session_id, mine, unit, shared)
+    seen = fetched.claim
+    same = seen is not None and (seen.unit, seen.worktree, seen.base) == (
+        mine.unit,
+        mine.worktree,
+        mine.base,
+    )
+    changed = fetched.changed if same else None
     if call.name in POST_EVENTS and call.is_shell:
-        session.out_of_scope = scope.outside()
-        if session.out_of_scope:
+        found = scope.outside(changed)
+        if found is not None:
+            session.out_of_scope = found
+        if found:
             log_event(
                 "out-of-scope",
                 run=run.id,
                 session=session_id,
                 unit=unit.id,
-                paths=session.out_of_scope,
+                paths=found,
             )
         return ""
     if call.name != "PreToolUse":
         return ""
-    return _scope_reply(call, session, scope)
+    return _scope_reply(call, session, scope, changed)
 
 
 # ------------------------------------------------------------------ the hook
@@ -876,11 +1038,25 @@ def handle(
             record_child(call.child_session, resolve_session(call.session_id))
         return ""
     session_id = resolve_session(call.session_id)
+    with gitrun.budget():
+        return _locked_step(call, session_id, environ, now, runner)
+
+
+def _locked_step(
+    call: HookInput,
+    session_id: str,
+    environ: Mapping[str, str],
+    now: float,
+    runner: Runner | None,
+) -> str:
+    """Bind the session and run the step, under the session then run locks.
+    Git work runs first, unlocked (``_prefetch``)."""
     started = _started_run(call, now)  # a run only this session may join
     if not paths.session_file(session_id).exists():
         note_new_session(session_id, call.cwd, now)
         if env_run_id(environ) is None and started is None:
             _ = claim_pending(session_id, call.cwd, now)  # binds it when it claims
+    fetched = _prefetch(call, session_id, environ)
     with locked_session(session_id) as session:
         _rebind_on_start(call, session, session_id, now)
         run_id = session.run_id
@@ -889,20 +1065,24 @@ def handle(
             if run_id is not None:
                 _bind(session, run_id)
         if run_id is None:
-            return _step(call, session_id, session, None, now, runner, environ)
+            return _step(call, session_id, session, None, now, runner, environ, fetched)
         with locked_run(run_id) as run:
             if run is None:  # missing or unreadable: never rebuilt, so detach
                 log_event("detach", run=run_id, session=session_id, reason="no record")
                 session.run_id = None
-                return _step(call, session_id, session, None, now, runner, environ)
+                return _step(
+                    call, session_id, session, None, now, runner, environ, fetched
+                )
             if started == run_id and run.sessions and session_id not in run.sessions:
                 # Another session bound it between the check and now.
                 log_event("bind-lost", session=session_id, run=run_id)
                 session.run_id = None
-                return _step(call, session_id, session, None, now, runner, environ)
+                return _step(
+                    call, session_id, session, None, now, runner, environ, fetched
+                )
             if session_id not in run.sessions:
                 run.sessions.append(session_id)
-            return _step(call, session_id, session, run, now, runner, environ)
+            return _step(call, session_id, session, run, now, runner, environ, fetched)
 
 
 def _host(value: str) -> Host:
