@@ -759,9 +759,43 @@ def held_shell(command: str, allow: str = REPORT) -> bool:
         (CODEX_REPORT_WRITE, True),
         (f"echo done >> {REPORT}", True),
         (f"cat > {REPORT} <<'EOF'\nhello $(rm -rf ~) | sh; `x`\nEOF\n", True),
-        (f"cat > {REPORT} <<EOF\nplain text\nEOF", True),
-        (f"cat > {REPORT} <<-EOF\n\tplain\n\tEOF", True),
+        (f"cat > {REPORT} <<EOF\nplain text\nEOF", False),
+        (f"cat > {REPORT} <<-EOF\n\tplain\n\tEOF", False),
         (f"cat > {REPORT} <<EOF\n$(rm)\nEOF", False),
+        (f"cat > {REPORT} <<EOF\n$\\\n(touch X)\nEOF", False),
+        (f"cat > {REPORT} <<EOF\nEO\\\nF\ntouch X\nEOF", False),
+        (f"cat > {REPORT} <<-'EOF'\n\tplain\n\tEOF", True),
+        (f'cat > {REPORT} <<"EOF"\nplain $x `y` EO\\\nF\nEOF', True),
+        (f"cat >> {REPORT} <<'EOF'\nmore\nEOF", True),
+        (f"cat > {REPORT} <<'EOF'\nbody EO\\\nF $(x) `y`\nEOF", True),
+        (f"echo hi 2> {REPORT}", False),
+        (f"echo hi 2>{REPORT}", False),
+        (f"echo hi 0> {REPORT}", False),
+        (f"echo hi 1>{REPORT}", False),
+        (f"echo hi 3> {REPORT}", False),
+        (f"echo hi 2>> {REPORT}", False),
+        (f"echo hi &> {REPORT}", False),
+        (f"echo hi >& {REPORT}", False),
+        (f"echo hi >| {REPORT}", False),
+        (f"echo hi <> {REPORT}", False),
+        (f"cat < x > {REPORT}", False),
+        (f"cat {REPORT} > {REPORT}", False),
+        (f"cat /dev/zero > {REPORT}", False),
+        (f"cat secret > {REPORT}", False),
+        (f"cat > {REPORT}", False),
+        (f"echo -e hi > {REPORT}", False),
+        (f"echo -ne hi > {REPORT}", False),
+        (f"echo -n hi > {REPORT}", True),
+        (f"echo $HOME > {REPORT}", False),
+        (f'echo "$HOME" > {REPORT}', False),
+        (f"echo `id` > {REPORT}", False),
+        (f"echo a\\ b > {REPORT}", False),
+        (f"echo '$HOME `id` \\n' > {REPORT}", True),
+        (f"echo * > {REPORT}", False),
+        ("echo hi > ~/r1.md", False),
+        ("echo hi > '~/r1.md'", False),
+        ("echo hi > /mnt/scratch/agent-runs-probe/state/x/../reports/r1.md", False),
+        ("echo hi > ../agent-runs-probe/state/reports/r1.md", False),
         (f"cat > {REPORT} <<'EOF'\nbody\nEOF\nrm -rf ~", False),
         (f"cat > {REPORT} <<'EOF'\nbody\nEOF\nrm -rf ~\nEOF", False),
         (f"cat > {REPORT} <<'EOF'\nno terminator", False),
@@ -781,6 +815,25 @@ def held_shell(command: str, allow: str = REPORT) -> bool:
 )
 def test_paused_shell_report_write(command: str, allowed: bool) -> None:
     assert held_shell(command) is allowed
+
+
+def test_paused_shell_report_write_refuses_symlinks_and_tilde(
+    tmp_path: Path,
+) -> None:
+    real = tmp_path / "real"
+    real.mkdir()
+    report = real / "r.md"
+    assert held_shell(f"echo hi > {report}", allow=str(report)) is True
+    link = tmp_path / "link.md"
+    link.symlink_to(real / "elsewhere.md")
+    assert held_shell(f"echo hi > {link}", allow=str(link)) is False
+    alias = tmp_path / "alias"
+    alias.symlink_to(real)
+    assert held_shell(f"echo hi > {alias}/other.md", allow=str(report)) is False
+    assert held_shell(f"echo hi > {alias}/r.md", allow=str(report)) is True
+    home = tmp_path / "home"
+    home.mkdir()
+    assert held_shell("echo hi > ~/r.md", allow=str(home / "r.md")) is False
 
 
 def test_paused_shell_report_write_to_another_path_is_denied() -> None:
