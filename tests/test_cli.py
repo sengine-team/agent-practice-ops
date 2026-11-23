@@ -186,6 +186,22 @@ def test_resume_a_paused_undeclared_session(
         assert session.paused_reason is None
 
 
+def test_resume_by_session_id_resumes_its_paused_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run_id = paused_run("s-one", "s-two")
+    code, lines, _ = run_cli(capsys, "resume", "s-one", now=NOW + 60)
+    assert code == 0
+    assert lines == [f"Run {run_id} resumed."]
+    run = load_run(run_id)
+    assert run is not None
+    assert run.status == "running"
+    for session_id in ("s-one", "s-two"):
+        with locked_session(session_id) as session:
+            assert session.paused_reason is None
+    assert kinds().count("resume") == 1
+
+
 def test_resume_unknown_id_fails(capsys: pytest.CaptureFixture[str]) -> None:
     code, _, err = run_cli(capsys, "resume", "r-20260101-0000-abcd")
     assert code == 1

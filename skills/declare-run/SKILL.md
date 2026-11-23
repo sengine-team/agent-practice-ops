@@ -21,12 +21,12 @@ first. This skill already gives the whole syntax:
 agent-runs start <length> ["<goal>"] [agents=N] [stuck=60m] [per_item=N]
 ```
 
-The length is one argument. Quote it when it has a space, such as `"till 6am"`.
+The length is one argument. Quote it when it has a space, such as `"till 11pm"`.
 
 | The owner says | The call |
 | --- | --- |
-| "run this overnight" | `agent-runs start overnight` |
-| "keep going till 6am, finish phase 4" | `agent-runs start "till 6am" "finish phase 4"` |
+| "leave it going tonight while I sleep" | `agent-runs start overnight` |
+| "go till 11pm on the migration" | `agent-runs start "till 11pm" "the migration"` |
 | "5 hours on the refactor" | `agent-runs start 5h "the refactor"` |
 | "work for 90 minutes, at most 20 agents" | `agent-runs start 90m agents=20` |
 | "until 18:30" | `agent-runs start "until 18:30"` |
@@ -35,7 +35,7 @@ The length is one argument. Quote it when it has a space, such as `"till 6am"`.
   time, and `overnight` for "overnight" or "tonight" (until 07:00). Keep the owner's am or pm.
   For an hour without one, write the one they mean: "till 6" said in the afternoon is
   `"till 6pm"`.
-- **Goal.** Take it only from the owner's own words, such as "finish phase 4". When the owner
+- **Goal.** Take it only from the owner's own words, such as "the migration". When the owner
   named no goal, leave it out. Never write one from the plan, the repo or the conversation.
 - **Limits.** Add `agents=`, `stuck=` or `per_item=` only when the owner set that limit. Never
   add a budget the owner did not ask for. The defaults are already set.
@@ -45,7 +45,7 @@ The length is one argument. Quote it when it has a space, such as `"till 6am"`.
 The first output line describes the run, for example:
 
 ```text
-Run r-20261123-2210-3f9a: "finish phase 4" until 06:00 (8h), up to 480 agents, pauses after 45 min without progress.
+Run r-20261123-1500-3f9a: "the migration" until 23:00 (8h), up to 480 agents, pauses after 45 min without progress.
 ```
 
 Repeat that line to the owner word for word, then carry on with the work. The second line,
@@ -56,7 +56,7 @@ names the problem and gives an example. Fix the length and run it once more.
 
 - **No time at all**, such as "keep working on this while I'm away": ask one question, "How long,
   or until when?", and declare after the answer.
-- **No request to work unattended**, such as "just do it", "go ahead" or "continue": declare
+- **No request to work unattended**, such as "go ahead", "carry on" or "do it": declare
   nothing. Do the work.
 - **A `/loop` or a Codex goal with no time**: declare nothing. The hooks adopt it as a 12-hour
   run on their own.

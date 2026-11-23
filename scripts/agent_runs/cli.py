@@ -157,30 +157,43 @@ def _resume_sessions(session_ids: Sequence[str], run_id: str, now: float) -> Non
                 owner_prompt(session, None, now)
 
 
-def _resume(ident: str, now: float) -> int:
-    if load_run(ident) is not None:
-        with locked_run(ident) as run:
-            status = run.status
-            if status in RESUMABLE:
-                run.status = "running"
-            sessions = list(run.sessions)
-        if status == "running":
-            _out(f"Run {ident} is already running.")
-            return 0
-        if status not in RESUMABLE:
-            _err(f"Run {ident} is {status}; start a new run instead.")
-            return 1
-        _resume_sessions(sessions, ident, now)
-        log_event("resume", run=ident, by="owner", previous=status)
-        _out(f"Run {ident} resumed.")
+def _resume_run(run_id: str, now: float) -> int:
+    with locked_run(run_id) as run:
+        status = run.status
+        if status in RESUMABLE:
+            run.status = "running"
+        sessions = list(run.sessions)
+    if status == "running":
+        _out(f"Run {run_id} is already running.")
         return 0
+    if status not in RESUMABLE:
+        _err(f"Run {run_id} is {status}; start a new run instead.")
+        return 1
+    _resume_sessions(sessions, run_id, now)
+    log_event("resume", run=run_id, by="owner", previous=status)
+    _out(f"Run {run_id} resumed.")
+    return 0
+
+
+def _resume(ident: str, now: float) -> int:
+    """Resume a run by its id, or by the id of a session in it.
+
+    A session bound to a paused run resumes the whole run, so the run is
+    never left paused behind a session that says it resumed.
+    """
+    if load_run(ident) is not None:
+        return _resume_run(ident, now)
     session = load_session(ident)
     if session is None:
         _err(f"No run or session {ident}.")
         return 1
+    if session.run_id is not None:
+        run = load_run(session.run_id)
+        if run is not None and run.status in RESUMABLE:
+            return _resume_run(run.id, now)
     with locked_session(ident) as state:
         owner_prompt(state, None, now)
-    log_event("resume", run=None, session=ident, by="owner")
+    log_event("resume", run=session.run_id, session=ident, by="owner")
     _out(f"Session {ident} resumed.")
     return 0
 
