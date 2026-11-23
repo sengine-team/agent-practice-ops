@@ -14,15 +14,20 @@ owner decides what to remove.
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 from agent_runs import claims, ledger, units
-from agent_runs.integration import IntegrationError, ensure_integration
+from agent_runs.integration import (
+    IntegrationError,
+    ensure_integration,
+    unit_branch,
+    unit_worktree,
+)
+from agent_runs.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -37,10 +42,6 @@ _AGENT_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 
 class SpawnError(RuntimeError):
     """The worker could not be started; the message says what exists now."""
-
-
-class _JsonObject(dict[str, object]):
-    """What ``json.loads`` builds for each object, so a type check narrows it."""
 
 
 @dataclass(frozen=True)
@@ -65,14 +66,6 @@ def parse_kind(text: str) -> Kind | None:
     return None
 
 
-def worktree_path(repo: Path, run_id: str, unit: str) -> Path:
-    return repo / ".worktrees" / f"run-{run_id}-{unit}"
-
-
-def unit_branch(run_id: str, unit: str) -> str:
-    return f"run/{run_id}/{unit}"
-
-
 def agent_name(run_id: str, unit: str) -> str:
     """``ar-<last 4 hex digits of the run id>-<unit>``, at most 32 characters."""
     digits = re.sub(r"[^0-9a-f]", "", run_id.lower())[-4:]
@@ -84,27 +77,26 @@ def agent_name(run_id: str, unit: str) -> str:
 
 
 def _items(value: object) -> list[object]:
-    return cast("list[object]", value) if isinstance(value, list) else []
+    return value if is_list(value) else []
 
 
 def _field(item: object, key: str) -> str:
-    if isinstance(item, _JsonObject):
+    if isinstance(item, JsonObject):
         found = item.get(key)
         if isinstance(found, str):
             return found
     return ""
 
 
-def _result(done: CommandResult, what: str) -> _JsonObject:
+def _result(done: CommandResult, what: str) -> JsonObject:
     """The ``result`` object of a herdr reply, or a SpawnError."""
     if done.returncode != 0:
         raise SpawnError(f"{what} failed ({done.returncode}): {done.stderr.strip()}")
-    try:
-        raw: object = json.loads(done.stdout, object_pairs_hook=_JsonObject)
-    except ValueError as exc:
-        raise SpawnError(f"{what} gave no JSON: {exc}") from exc
-    found = raw.get("result") if isinstance(raw, _JsonObject) else None
-    if not isinstance(found, _JsonObject):
+    raw = loads_object(done.stdout)
+    if raw is None:
+        raise SpawnError(f"{what} gave no JSON object")
+    found = raw.get("result")
+    if not isinstance(found, JsonObject):
         raise SpawnError(f"{what} gave no result object")
     return found
 
@@ -124,15 +116,6 @@ def _created(done: CommandResult, what: str) -> tuple[str, str]:
 
 def _git(git: Runner, repo: Path, *args: str) -> CommandResult:
     return git(["-C", str(repo), *args])
-
-
-def _main_checkout(repo: Path, git: Runner) -> Path:
-    """The folder that holds the repo's ``.git``; ``repo`` when git can't say."""
-    done = _git(git, repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    common = Path(done.stdout.strip())
-    if done.returncode == 0 and common.name == ".git":
-        return common.parent
-    return repo
 
 
 def _branch_exists(git: Runner, repo: Path, branch: str) -> bool:
@@ -233,7 +216,7 @@ def spawn(
     name = agent_name(run_id, unit)
     if _AGENT_NAME.fullmatch(name) is None:
         raise SpawnError(f"cannot make a herdr agent name from {name!r}")
-    worktree = worktree_path(repo, run_id, unit)
+    worktree = unit_worktree(repo, run_id, unit)
     branch = unit_branch(run_id, unit)
     held = next(
         (c for c in claims.live_claims(repo, run_id, moment) if c.unit == unit), None
@@ -251,7 +234,7 @@ def spawn(
         branch = _make_worktree(repo, run_id, unit, worktree, git)
     elif held is not None:
         branch = held.branch
-    main = _main_checkout(repo, git)
+    main = units.main_checkout(repo)
     common = ["--no-focus", *_env_args(run_id, repo, unit)]
     created = False
     try:

@@ -13,6 +13,7 @@ import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from agent_runs.jsontypes import loads_object
 from agent_runs.runs import DIR_MODE, FILE_MODE
 
 if TYPE_CHECKING:
@@ -21,9 +22,10 @@ if TYPE_CHECKING:
 
 LEDGER_FILE = "ledger.jsonl"
 
-
-class _JsonObject(dict[str, object]):
-    """What ``json.loads`` builds for each object, so a type check narrows it."""
+# Entry kinds that more than one module writes or reads.
+MERGING = "merging"  # written before a merge; a merged or blocked entry resolves it
+MERGED = "merged"
+BLOCKED = "blocked"
 
 
 @dataclass(frozen=True)
@@ -56,11 +58,8 @@ def append(folder: Path, kind: str, now: float, **fields: object) -> None:
 
 
 def _entry(line: str) -> Entry | None:
-    try:
-        raw: object = json.loads(line, object_pairs_hook=_JsonObject)
-    except ValueError:
-        return None
-    if not isinstance(raw, _JsonObject):
+    raw = loads_object(line)
+    if raw is None:
         return None
     time = raw.pop("time", None)
     kind = raw.pop("kind", None)

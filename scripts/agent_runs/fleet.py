@@ -6,7 +6,7 @@ last progress. A unit is ``todo``, ``claimed`` (a live claim), ``done``,
 ``blocked`` or ``merged`` (the ledger's latest word on it is ``merged``).
 
 ``drain`` sets the run to ``draining``. The hook then answers each worker's
-next call with ``DRAIN_TEXT`` (see ``hook._drain_reply``); a new claim or
+next call with ``DRAIN_TEXT`` (see ``scope_gate.drain_reply``); a new claim or
 spawn is refused. After the grace period, ``drain_report`` lists the sessions
 that still hold claims and sends each one a WalkyTalky message through
 ``collie``. It never closes a pane: it prints the ``herdr pane close``
@@ -21,11 +21,13 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING
 
 from agent_runs import claims, collide, ledger, units
 from agent_runs.commands import CommandResult, make_runner
 from agent_runs.declare import DEFAULT_DRAIN_GRACE_S, describe
+from agent_runs.jsontypes import JsonObject, is_list
+from agent_runs.ledger import BLOCKED, MERGED
 from agent_runs.runs import load_run, load_session, locked_run, log_event
 
 if TYPE_CHECKING:
@@ -40,17 +42,11 @@ DRAIN_TEXT = (
 )
 WALKY_SUBJECT = "Run draining: release your claim"
 PANE_CLOSE = "herdr pane close"
-MERGED = "merged"
-BLOCKED = "blocked"
 MAX_LISTED = 3  # collision lines shown before "and N more"
 
 
 class FleetError(RuntimeError):
     """A drain or report that cannot go ahead; the text says why."""
-
-
-class _JsonObject(dict[str, object]):
-    """What ``json.loads`` builds for each object, so a type check narrows it."""
 
 
 @dataclass(frozen=True)
@@ -85,10 +81,6 @@ def age(seconds: float) -> str:
     if whole < 3600:
         return f"{whole // 60}m"
     return f"{whole // 3600}h{whole % 3600 // 60:02d}m"
-
-
-def _is_list(value: object) -> TypeGuard[list[object]]:
-    return isinstance(value, list)
 
 
 def _text(value: object) -> str:
@@ -315,23 +307,23 @@ def find_collie(home: Path | None = None) -> Runner | None:
     return None
 
 
-def _rows(done: CommandResult) -> list[_JsonObject] | None:
+def _rows(done: CommandResult) -> list[JsonObject] | None:
     """The rows of ``collie walky who --json``; None when unreadable."""
     if done.returncode != 0:
         return None
     try:
-        raw: object = json.loads(done.stdout, object_pairs_hook=_JsonObject)
+        raw: object = json.loads(done.stdout, object_pairs_hook=JsonObject)
     except ValueError:
         return None
     items: object = raw
-    if isinstance(raw, _JsonObject):
-        items = next((v for v in raw.values() if _is_list(v)), None)
-    if not _is_list(items):
+    if isinstance(raw, JsonObject):
+        items = next((v for v in raw.values() if is_list(v)), None)
+    if not is_list(items):
         return None
-    return [row for row in items if isinstance(row, _JsonObject)]
+    return [row for row in items if isinstance(row, JsonObject)]
 
 
-def _address_of(rows: Sequence[_JsonObject], pane: str) -> str | None:
+def _address_of(rows: Sequence[JsonObject], pane: str) -> str | None:
     """The address of the row whose pane is ``pane``; an address reads
     ``<member>/<pane>#<token>``."""
     for row in rows:
@@ -363,7 +355,7 @@ def walky_text(run_id: str) -> str:
 def _tell(
     held: Claim,
     pane: str | None,
-    rows: Sequence[_JsonObject] | None,
+    rows: Sequence[JsonObject] | None,
     collie: Runner | None,
     run_id: str,
     now: float,

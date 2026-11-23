@@ -53,3 +53,26 @@ def git_root(cwd: str) -> str:
         if (folder / ".git").exists():
             return str(folder)
     return ""
+
+
+def common_dir(root: Path) -> Path | None:
+    """The git common dir of a worktree, read from its ``.git`` entry with no
+    subprocess: a folder for the main checkout, or a ``gitdir:`` file whose
+    folder names the common dir in ``commondir``."""
+    dot_git = root / ".git"
+    if dot_git.is_dir():
+        return dot_git.resolve()
+    try:
+        line = dot_git.read_text().strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    gitdir = (root / line.removeprefix("gitdir:").strip()).resolve()
+    try:
+        common = (gitdir / "commondir").read_text().strip()
+    except FileNotFoundError:
+        return gitdir
+    except OSError:
+        return None
+    return (gitdir / common).resolve()

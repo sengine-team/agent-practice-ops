@@ -30,10 +30,11 @@ import re
 import shlex
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 from agent_runs import paths
 from agent_runs.gitrun import run_git
+from agent_runs.jsontypes import JsonObject, is_list, loads_object
 from agent_runs.runs import atomic_write, file_lock, log_event
 
 if TYPE_CHECKING:
@@ -53,10 +54,6 @@ _YES = frozenset({"yes", "true"})
 _NO = frozenset({"no", "false"})
 _NONE = frozenset({"", "-"})
 _CODE = re.compile(r"`([^`]+)`")
-
-
-class _JsonObject(dict[str, object]):
-    """What ``json.loads`` builds for each object, so a type check narrows it."""
 
 
 @dataclass
@@ -143,6 +140,16 @@ def store_dir(repo: Path) -> Path | None:
     store = common.resolve() / STORE
     _STORES[repo] = store
     return store
+
+
+def main_checkout(repo: Path) -> Path:
+    """The folder that holds the repo's ``.git``; ``repo`` when git can't say,
+    or when the common dir is not a ``.git`` folder (a bare repo)."""
+    store = store_dir(repo)
+    common = store.parent if store is not None else None
+    if common is not None and common.name == ".git":
+        return common.parent
+    return repo
 
 
 def units_dir(repo: Path, run_id: str) -> Path | None:
@@ -298,12 +305,12 @@ def parse_plan(text: str) -> tuple[list[Unit], list[str]]:
 # ------------------------------------------------------------------- reading
 
 
-def _load_object(path: Path) -> _JsonObject | None:
+def _load_object(path: Path) -> JsonObject | None:
     try:
-        raw: object = json.loads(path.read_text(), object_pairs_hook=_JsonObject)
-    except (OSError, ValueError):
+        text = path.read_text()
+    except OSError:
         return None
-    return raw if isinstance(raw, _JsonObject) else None
+    return loads_object(text)
 
 
 def _text(data: Mapping[str, object], key: str) -> str:
@@ -315,12 +322,12 @@ def _text(data: Mapping[str, object], key: str) -> str:
 
 def _texts(data: Mapping[str, object], key: str) -> list[str]:
     value = data.get(key)
-    if not isinstance(value, list):
+    if not is_list(value):
         raise ValueError(key)
-    items = cast("list[object]", value)  # json.loads gives list[Unknown]
-    if not all(isinstance(item, str) for item in items):
+    found = [item for item in value if isinstance(item, str)]
+    if len(found) != len(value):
         raise ValueError(key)
-    return [str(item) for item in items]
+    return found
 
 
 def _number(data: Mapping[str, object], key: str) -> float:
@@ -338,7 +345,7 @@ def _status(value: object) -> UnitStatus:
 
 
 def _unit_from(raw: object) -> Unit:
-    if not isinstance(raw, _JsonObject):
+    if not isinstance(raw, JsonObject):
         raise ValueError("unit")
     skeleton = raw.get("skeleton")
     if not isinstance(skeleton, bool):
@@ -356,14 +363,14 @@ def _unit_from(raw: object) -> Unit:
 
 def _units_from(data: Mapping[str, object]) -> Units:
     rows = data.get("units")
-    if not isinstance(rows, list):
+    if not is_list(rows):
         raise ValueError("units")
     return Units(
         run=_text(data, "run"),
         plan=_text(data, "plan"),
         plan_sha=_text(data, "plan_sha"),
         integrator_paths=_texts(data, "integrator_paths"),
-        units=[_unit_from(row) for row in cast("list[object]", rows)],
+        units=[_unit_from(row) for row in rows],
     )
 
 
@@ -442,7 +449,7 @@ def load_approval(run_id: str) -> Approval | None:
     approved = data.get("units")
     ack = data.get("skeleton_ack")
     try:
-        if not isinstance(approved, _JsonObject):
+        if not isinstance(approved, JsonObject):
             raise ValueError("units")
         approval = Approval(
             time=_number(data, "time"),
@@ -519,7 +526,7 @@ def load_done(run_id: str, approval: Approval | None) -> frozenset[str]:
     return frozenset(
         key
         for key, value in data.items()
-        if isinstance(value, _JsonObject)
+        if isinstance(value, JsonObject)
         and key in checks
         and value.get("check") == checks[key]
     )
@@ -536,7 +543,7 @@ def record_done(run_id: str, unit_id: str, check: Sequence[str], now: float) -> 
     calls this, after the check exited 0."""
     path = done_path(run_id)
     with file_lock(path):
-        data = _load_object(path) or _JsonObject()
+        data = _load_object(path) or JsonObject()
         data[unit_id] = {"time": now, "exit": 0, "check": list(check)}
         atomic_write(path, json.dumps(data, indent=1))
 

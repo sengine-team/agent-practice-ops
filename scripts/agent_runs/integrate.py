@@ -48,9 +48,11 @@ from agent_runs.integration import (
     IntegrationError,
     ensure_integration,
     integration_branch,
+    integrator_worktree,
+    unit_branch,
 )
+from agent_runs.ledger import BLOCKED, MERGED, MERGING
 from agent_runs.runs import DIR_MODE, FILE_MODE, log_event
-from agent_runs.spawn import unit_branch
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Generator, Sequence
@@ -62,9 +64,6 @@ if TYPE_CHECKING:
 type Outcome = Literal["merged", "blocked", "waiting"]
 type BlockReason = Literal["scope", "conflict", "check", "branch", "interrupted"]
 
-MERGED = "merged"
-BLOCKED = "blocked"
-MERGING = "merging"  # written before a merge; a merged or blocked entry resolves it
 OUTPUT_TAIL = 4000  # characters of failing output kept in the ledger
 CHECK_SECONDS = 3600.0
 LOCK_FILE = "integrate.lock"
@@ -101,10 +100,6 @@ class _Context:
     checks: Sequence[Sequence[str]]
     git: Runner
     now: float
-
-
-def integrator_worktree(repo: Path, run_id: str) -> Path:
-    return repo / ".worktrees" / f"run-{run_id}-integration"
 
 
 def integrator_line(run_id: str, session: str | None) -> str:

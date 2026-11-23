@@ -41,7 +41,6 @@ or the change is not allowed, 2 bad arguments.
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import secrets
@@ -64,6 +63,7 @@ from agent_runs.integrate import (
     integrator_refusal,
 )
 from agent_runs.integrate import describe as merge_line
+from agent_runs.jsontypes import loads_object
 from agent_runs.runs import (
     ENV_RUN_ID,
     all_runs,
@@ -113,10 +113,6 @@ class _Args(argparse.Namespace):
     integrator_command: str
     report: bool
     grace: float
-
-
-class _JsonObject(dict[str, object]):
-    """What ``json.loads`` builds for each object, so a type check narrows it."""
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -346,11 +342,8 @@ def _cutoff(since: str, now: float) -> float | None:
 
 
 def _stamp(line: str) -> float | None:
-    try:
-        raw: object = json.loads(line, object_pairs_hook=_JsonObject)
-    except ValueError:
-        return None
-    if not isinstance(raw, _JsonObject):
+    raw = loads_object(line)
+    if raw is None:
         return None
     value = raw.get("ts")
     if isinstance(value, bool) or not isinstance(value, (int, float)):

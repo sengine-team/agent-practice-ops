@@ -29,6 +29,8 @@ from typing import TYPE_CHECKING, Literal
 
 from agent_runs import ledger, units
 from agent_runs.gitrun import run_git
+from agent_runs.integration import integration_branch
+from agent_runs.jsontypes import loads_object
 from agent_runs.modules import is_test_for
 from agent_runs.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
 
@@ -73,10 +75,6 @@ EXPLAIN: Mapping[Refusal, str] = {
         "worktree (`agent-runs spawn <unit>` makes one)"
     ),
 }
-
-
-class _JsonObject(dict[str, object]):
-    """What ``json.loads`` builds for each object, so a type check narrows it."""
 
 
 @dataclass(frozen=True)
@@ -140,11 +138,8 @@ def _read(path: Path) -> Claim | None:
         mtime = path.stat().st_mtime
     except FileNotFoundError:
         return None
-    try:
-        raw: object = json.loads(text, object_pairs_hook=_JsonObject)
-    except ValueError:
-        raw = None
-    found = _from(raw) if isinstance(raw, _JsonObject) else None
+    data = loads_object(text)
+    found = _from(data) if data is not None else None
     if found is None:
         return Claim(path.stem, "", "", "", "", mtime)
     return found
@@ -229,13 +224,10 @@ def _effective(found: Units, live: Collection[str]) -> Units:
     return replace(found, units=rows)
 
 
-def _main_checkout(repo: Path, folder: Path, worktree: str) -> bool:
+def _main_checkout(repo: Path, worktree: str) -> bool:
     """Whether ``worktree`` is the repo's main checkout: the units repo, or
     the folder that holds the git common dir (``<main>/.git``)."""
-    common = folder.parent.parent  # <common>/agent-runs/<run_id>
-    mains = {repo.resolve()}
-    if common.name == ".git":
-        mains.add(common.parent.resolve())
+    mains = {repo.resolve(), units.main_checkout(repo).resolve()}
     return Path(worktree).resolve() in mains
 
 
@@ -325,7 +317,7 @@ def claim(
         target = next((u for u in state.units.units if u.id == unit), None)
         if target is None:
             return "unknown"
-        if _main_checkout(repo, folder, worktree):
+        if _main_checkout(repo, worktree):
             return "main-checkout"
         current = _read(path)
         if current is not None and not expired(current, now):
@@ -469,24 +461,19 @@ def in_scope(
     )
 
 
-def _git(cwd: str, *args: str) -> str | None:
-    """Raw stdout of a git command, or None when it fails."""
-    return run_git(cwd, *args)
-
-
 def current_branch(worktree: str) -> str:
-    found = _git(worktree, "rev-parse", "--abbrev-ref", "HEAD")
+    found = run_git(worktree, "rev-parse", "--abbrev-ref", "HEAD")
     return found.strip() if found else ""
 
 
 def branch_base(worktree: str, run_id: str) -> str | None:
     """The commit a worker branch started from: where it left the run's
     integration branch, or HEAD when there is no integration branch yet."""
-    integration = f"refs/heads/run/{run_id}/integration"
-    if _git(worktree, "rev-parse", "--verify", "-q", integration) is not None:
-        found = _git(worktree, "merge-base", "HEAD", integration)
+    integration = f"refs/heads/{integration_branch(run_id)}"
+    if run_git(worktree, "rev-parse", "--verify", "-q", integration) is not None:
+        found = run_git(worktree, "merge-base", "HEAD", integration)
     else:
-        found = _git(worktree, "rev-parse", "HEAD")
+        found = run_git(worktree, "rev-parse", "HEAD")
     return found.strip() if found else None
 
 
@@ -495,8 +482,8 @@ def changed_paths(worktree: str, base: str) -> list[str] | None:
     changed since then, committed or not, and untracked files. A file put
     back to its ``base`` content no longer counts. None when git cannot say.
     """
-    status = _git(worktree, "status", "--porcelain", "-z", "--untracked-files=all")
-    diff = _git(worktree, "diff", "--name-only", "--no-renames", "-z", base)
+    status = run_git(worktree, "status", "--porcelain", "-z", "--untracked-files=all")
+    diff = run_git(worktree, "diff", "--name-only", "--no-renames", "-z", base)
     if status is None or diff is None:
         return None
     found = [item[3:] for item in status.split("\0") if item.startswith("?? ")]

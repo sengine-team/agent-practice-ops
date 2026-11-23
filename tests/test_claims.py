@@ -12,7 +12,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import claims, cli, gitrun, hook, ledger, modules, paths, units
+from agent_runs import (
+    claims,
+    cli,
+    gitrun,
+    hook,
+    ledger,
+    modules,
+    paths,
+    scope_gate,
+    units,
+)
 from agent_runs.declare import parse_short
 from agent_runs.runs import create_run, locked_run
 
@@ -858,7 +868,7 @@ def test_stale_prefetch_keeps_a_newer_deny(
     tree = worktree(setup, "b")
     inside = tree / "src/proofs/n.py"
     assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
-    real = hook._prefetch
+    real = scope_gate.prefetch
     nested: list[str] = []
 
     def stale(
@@ -872,7 +882,7 @@ def test_stale_prefetch_keeps_a_newer_deny(
             assert shell(setup, "PostToolUse", tree, "w1", command, at=NOW + 3) == ""
         return fetched
 
-    monkeypatch.setattr(hook, "_prefetch", stale)
+    monkeypatch.setattr(scope_gate, "prefetch", stale)
     assert shell(setup, "PostToolUse", tree, "w1", "true", at=NOW + 2) == ""
     assert nested == ["w1"]
     assert "src/core/a.py" in reason(write(setup, tree, "w1", inside, at=NOW + 4))

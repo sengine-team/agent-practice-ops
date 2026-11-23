@@ -19,10 +19,11 @@ remaining pairs are skipped and ``collision-skipped`` is logged.
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING
 
 from agent_runs import claims, gitrun, ledger, units
 from agent_runs.integration import integration_branch
+from agent_runs.jsontypes import is_list
 from agent_runs.runs import log_event
 
 if TYPE_CHECKING:
@@ -60,12 +61,8 @@ def conflicts(repo: Path, ours: str, theirs: str) -> list[str] | None:
     return sorted({name for name in names if name})
 
 
-def _is_list(value: object) -> TypeGuard[list[object]]:
-    return isinstance(value, list)
-
-
 def _paths(value: object) -> tuple[str, ...]:
-    if not _is_list(value):
+    if not is_list(value):
         return ()
     return tuple(item for item in value if isinstance(item, str))
 

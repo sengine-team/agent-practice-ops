@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_runs import units
+from agent_runs.jsontypes import loads_object
 from agent_runs.runs import DIR_MODE, atomic_write, file_lock
 
 if TYPE_CHECKING:
@@ -27,10 +28,6 @@ INTEGRATION_FILE = "integration.json"
 
 class IntegrationError(RuntimeError):
     """The integration branch could not be made or read."""
-
-
-class _JsonObject(dict[str, object]):
-    """What ``json.loads`` builds for each object, so a type check narrows it."""
 
 
 @dataclass(frozen=True)
@@ -46,14 +43,32 @@ def integration_branch(run_id: str) -> str:
     return f"run/{run_id}/integration"
 
 
+def unit_branch(run_id: str, unit: str) -> str:
+    """The branch a unit's worker commits to."""
+    return f"run/{run_id}/{unit}"
+
+
+def unit_worktree(repo: Path, run_id: str, unit: str) -> Path:
+    """The worktree ``spawn`` makes for a unit."""
+    return repo / ".worktrees" / f"run-{run_id}-{unit}"
+
+
+def integrator_worktree(repo: Path, run_id: str) -> Path:
+    """The integrator's own worktree, on the integration branch."""
+    return repo / ".worktrees" / f"run-{run_id}-integration"
+
+
 def _recorded(path: Path) -> str | None:
     try:
-        raw: object = json.loads(path.read_text(), object_pairs_hook=_JsonObject)
+        text = path.read_text()
     except FileNotFoundError:
         return None
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
         raise IntegrationError(f"{path} cannot be read: {exc}") from exc
-    found = raw.get("integration_base") if isinstance(raw, _JsonObject) else None
+    raw = loads_object(text)
+    if raw is None:
+        raise IntegrationError(f"{path} cannot be read: it is not a JSON object")
+    found = raw.get("integration_base")
     if not isinstance(found, str) or not found:
         raise IntegrationError(f"{path} has no integration_base")
     return found
