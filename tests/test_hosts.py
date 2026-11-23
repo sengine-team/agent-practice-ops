@@ -20,6 +20,7 @@ from agent_runs.declare import Run, parse_short
 from agent_runs.hosts import (
     HOSTS,
     Host,
+    allowed_while_held,
     deny_text,
     is_owner_prompt,
     parse,
@@ -619,3 +620,57 @@ def test_latency_under_200ms_unbound_with_markers_to_check(tmp_path: Path) -> No
     with locked_session(session_id) as session:
         assert session.run_id is None  # the unbound path, every time
     assert statistics.median(times) < 0.2, times
+
+
+REPORT = "/mnt/scratch/agent-runs-probe/state/reports/r1.md"
+CODEX_REPORT_WRITE = (
+    "printf '%s\\n' 'Finished: `sleep 200; echo slept` exited successfully.' "
+    "'Needed: The owner must resume this run.' > " + REPORT
+)
+
+
+def held_shell(command: str, allow: str = REPORT) -> bool:
+    call = parse(
+        "codex",
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": "/mnt/scratch",
+        },
+    )
+    return allowed_while_held(call, [allow])
+
+
+@pytest.mark.parametrize(
+    ("command", "allowed"),
+    [
+        (CODEX_REPORT_WRITE, True),
+        (f"echo done >> {REPORT}", True),
+        (f"cat > {REPORT} <<'EOF'\nhello $(rm -rf ~) | sh; `x`\nEOF\n", True),
+        (f"cat > {REPORT} <<EOF\nplain text\nEOF", True),
+        (f"cat > {REPORT} <<-EOF\n\tplain\n\tEOF", True),
+        (f"cat > {REPORT} <<EOF\n$(rm)\nEOF", False),
+        (f"cat > {REPORT} <<'EOF'\nbody\nEOF\nrm -rf ~", False),
+        (f"cat > {REPORT} <<'EOF'\nbody\nEOF\nrm -rf ~\nEOF", False),
+        (f"cat > {REPORT} <<'EOF'\nno terminator", False),
+        (f"cat > {REPORT} | sh <<'EOF'\nx\nEOF", False),
+        (f"cat > {REPORT} <<'EOF'\nx\nEOF", True),
+        (CODEX_REPORT_WRITE.replace("r1.md", "other.md"), False),
+        (f"printf x > {REPORT}; rm -rf ~", False),
+        (f"printf x > {REPORT} && rm -rf ~", False),
+        (f"printf x | tee {REPORT}", False),
+        (f"tee {REPORT}", False),
+        (f"printf x > {REPORT} > /etc/passwd", False),
+        (f"printf $(rm) > {REPORT}", False),
+        (f"printf '%s' \"`rm`\" > {REPORT}", False),
+        (f"rm x > {REPORT}", False),
+        (f"printf x > {REPORT} extra", False),
+    ],
+)
+def test_paused_shell_report_write(command: str, allowed: bool) -> None:
+    assert held_shell(command) is allowed
+
+
+def test_paused_shell_report_write_to_another_path_is_denied() -> None:
+    assert held_shell(CODEX_REPORT_WRITE, allow="/mnt/scratch/else.md") is False

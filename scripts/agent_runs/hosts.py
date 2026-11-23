@@ -282,6 +282,120 @@ def _reads_only(words: list[str]) -> bool:
     return False
 
 
+_REPORT_WRITERS = frozenset({"printf", "echo", "cat"})
+_HEREDOC = re.compile(
+    r"^(?P<cmd>.*?)\s*<<(?P<dash>-?)\s*(?P<quote>['\"]?)"
+    r"(?P<tag>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)\s*$"
+)
+_EXPANDING = re.compile(r"`|\$\(")
+
+
+def _scan_words(line: str) -> list[tuple[str, bool]] | None:
+    """Split one shell line into ``(text, is_redirect)`` words, or ``None``.
+
+    ``None`` means the line chains, pipes, substitutes or is malformed. A
+    ``>`` or ``>>`` outside quotes is a redirect word.
+    """
+    words: list[tuple[str, bool]] = []
+    cur: list[str] = []
+    live = False  # a word is open, even if empty ('')
+    quote = ""
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote == "'":
+            if ch == "'":
+                quote = ""
+            else:
+                cur.append(ch)
+        elif quote == '"':
+            if ch == '"':
+                quote = ""
+            elif ch == "`" or line.startswith("$(", i):
+                return None
+            elif ch == "\\" and i + 1 < len(line) and line[i + 1] in '"\\$`':
+                i += 1
+                cur.append(line[i])
+            else:
+                cur.append(ch)
+        elif ch in "'\"":
+            quote, live = ch, True
+        elif ch == "\\" and i + 1 < len(line) and line[i + 1] not in "\n\r":
+            i += 1
+            cur.append(line[i])
+            live = True
+        elif ch in ";&|<`()\n\r" or line.startswith("$(", i):
+            return None
+        elif ch in " \t":
+            if live or cur:
+                words.append(("".join(cur), False))
+                cur, live = [], False
+        elif ch == ">":
+            if live or cur:
+                words.append(("".join(cur), False))
+                cur, live = [], False
+            width = 2 if line.startswith(">>", i) else 1
+            words.append((">" * width, True))
+            i += width - 1
+        else:
+            cur.append(ch)
+            live = True
+        i += 1
+    if quote:
+        return None
+    if live or cur:
+        words.append(("".join(cur), False))
+    return words
+
+
+def _heredoc_ok(lines: list[str], tag: str, *, dash: bool, quoted: bool) -> bool:
+    """Whether the body ends with its delimiter line and nothing follows."""
+    body = lines[1:]
+    while body and not body[-1]:
+        body.pop()
+    ends = [
+        n for n, text in enumerate(body) if (text.lstrip("\t") if dash else text) == tag
+    ]
+    if not ends or ends[0] != len(body) - 1:
+        return False
+    # An unquoted delimiter lets the shell expand the body.
+    return quoted or not _EXPANDING.search("\n".join(body[:-1]))
+
+
+def report_write_command(
+    command: str, allow_paths: Sequence[str], cwd: str = ""
+) -> bool:
+    """Whether a shell command only writes one allowed path.
+
+    Allowed: ``printf``, ``echo`` or ``cat`` with exactly one ``>`` or ``>>``
+    whose target is last and is in ``allow_paths``, and ``cat > <path>`` with a
+    heredoc. Chains, pipes, substitutions, a second redirect and any other
+    command are refused. A heredoc body is data, but an unquoted delimiter
+    refuses a body that would expand a substitution.
+    """
+    lines = command.split("\n")
+    here = _HEREDOC.fullmatch(lines[0]) if len(lines) > 1 else None
+    line = here.group("cmd") if here else command
+    words = _scan_words(line)
+    if words is None or len(words) < 3:
+        return False
+    *head, (_, is_op), (target, target_op) = words
+    if not is_op or target_op or any(redirect for _, redirect in head):
+        return False
+    name = head[0][0] if head else ""
+    if name not in _REPORT_WRITERS or (here is not None and name != "cat"):
+        return False
+    if here is not None and not _heredoc_ok(
+        lines,
+        here.group("tag"),
+        dash=bool(here.group("dash")),
+        quoted=bool(here.group("quote")),
+    ):
+        return False
+    resolved = os.path.normpath(Path(cwd) / Path(target).expanduser())
+    return resolved in {os.path.normpath(Path(p).expanduser()) for p in allow_paths}
+
+
 def save_command(command: str) -> bool:
     """Whether a shell command is one plain ``git add`` or ``git commit``.
 
@@ -324,6 +438,8 @@ def allowed_while_held(call: HookInput, allow_paths: Sequence[str]) -> bool:
     """A paused run may still read, and write only its own report."""
     if is_read(call):
         return True
+    if call.is_shell:
+        return report_write_command(call.command, allow_paths, call.cwd)
     written = write_paths(call)
     if not written:
         return False
