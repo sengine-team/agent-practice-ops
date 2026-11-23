@@ -20,7 +20,15 @@ from agent_runs.integration import (
     integration_branch,
 )
 from agent_runs.runs import create_run
-from agent_runs.spawn import SpawnError, agent_name, command_path, describe, spawn
+from agent_runs.spawn import (
+    SpawnError,
+    agent_name,
+    command_path,
+    describe,
+    describe_resume,
+    resume,
+    spawn,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -97,6 +105,8 @@ class FakeHerdr:
     panes: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     labels: dict[str, str] = field(default_factory=dict[str, str])
     fail: str = ""  # the "<noun> <verb>" to fail, such as "agent start"
+    start_code: str = ""  # fail "agent start" with this herdr error code on stdout
+    agent_live: bool = True  # whether "agent get" finds the agent
     calls: list[list[str]] = field(default_factory=list[list[str]])
 
     def __call__(self, args: Sequence[str]) -> CommandResult:
@@ -104,6 +114,14 @@ class FakeHerdr:
         verb = " ".join(args[:2])
         if verb == self.fail:
             return CommandResult(1, "", f"{verb}: refused")
+        if verb == "agent start" and self.start_code:
+            error = {"code": self.start_code, "message": "blocked during startup"}
+            return CommandResult(1, json.dumps({"error": error}), "")
+        if verb == "agent get":
+            if not self.agent_live:
+                error = {"code": "agent_not_found", "message": "no such agent"}
+                return CommandResult(1, json.dumps({"error": error}), "")
+            return _reply({"type": "agent_info", "agent": {"name": args[2]}})
         if verb == "pane list":
             panes = [
                 {"pane_id": f"{ws}:p{i}", "workspace_id": ws, "cwd": cwd}
@@ -578,6 +596,124 @@ def test_agent_start_failure_reports_what_exists_and_removes_nothing(
     assert "Nothing was removed" in text
     assert worktree.is_dir()
     assert git(setup.repo, "branch", "--list", f"run/{setup.run}/a") != ""
+    assert [e for e in ledger.read(_folder(setup)) if e.kind == "spawn"] == []
+
+
+def test_agent_not_ready_is_a_recorded_spawn_waiting_on_a_startup_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    herdr = FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready")
+    result = spawn(setup.repo, setup.run, "a", "codex", herdr, GIT, now=NOW)
+    assert result.waiting_on_prompt
+    assert herdr.names() == ["pane list", "tab create", "agent start"]  # no brief
+    entries = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn"]
+    assert len(entries) == 1
+    assert entries[0].fields["prompted"] is False
+    assert entries[0].fields["pane"] == "w2:p9"
+    assert entries[0].fields["agent"] == agent_name(setup.run, "a")
+    text = "\n".join(describe(result))
+    assert "w2:p9" in text
+    assert "startup prompt" in text
+    assert "agent-runs spawn a --resume" in text
+
+
+def test_cli_agent_not_ready_exits_0_and_says_how_to_resume(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    herdr = FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready")
+    monkeypatch.setattr(cli, "make_runner", lambda _p: herdr if _p == "herdr" else GIT)
+    assert cli.main(["spawn", "a", "--kind", "codex"], now=NOW) == 0
+    assert "agent-runs spawn a --resume" in capsys.readouterr().out
+
+
+def test_resume_sends_the_brief_to_the_recorded_agent_and_makes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    first = FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready")
+    started = spawn(setup.repo, setup.run, "a", "codex", first, GIT, now=NOW)
+    branches = git(setup.repo, "branch", "--list")
+    worktrees = git(setup.repo, "worktree", "list")
+    herdr = FakeHerdr()
+    done = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
+    assert herdr.names() == ["agent get", "agent prompt"]
+    assert herdr.calls[0] == ["agent", "get", started.agent]
+    prompt = herdr.calls[1]
+    assert prompt[:3] == ["agent", "prompt", started.agent]
+    assert len(prompt) == 4  # no --wait
+    assert "unit a (Core)" in prompt[3]
+    assert str(started.worktree) in prompt[3]
+    assert done.prompt_error == ""
+    assert git(setup.repo, "branch", "--list") == branches
+    assert git(setup.repo, "worktree", "list") == worktrees
+    resumed = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn-resumed"]
+    assert len(resumed) == 1
+    assert resumed[0].fields["prompted"] is True
+    assert resumed[0].fields["unit"] == "a"
+    assert "brief was sent" in "\n".join(describe_resume(done))
+
+
+def test_resume_records_a_brief_that_fails_to_send(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = spawn(
+        setup.repo,
+        setup.run,
+        "a",
+        "codex",
+        FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready"),
+        GIT,
+        now=NOW,
+    )
+    herdr = FakeHerdr(fail="agent prompt")
+    done = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
+    assert "agent prompt failed" in done.prompt_error
+    resumed = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn-resumed"]
+    assert resumed[0].fields["prompted"] is False
+
+
+def test_resume_without_a_spawn_entry_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    herdr = FakeHerdr()
+    with pytest.raises(SpawnError, match="no spawn"):
+        _ = resume(setup.repo, setup.run, "a", herdr, now=NOW)
+    assert herdr.calls == []
+
+
+def test_resume_refuses_when_the_agent_is_not_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = spawn(
+        setup.repo,
+        setup.run,
+        "a",
+        "codex",
+        FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready"),
+        GIT,
+        now=NOW,
+    )
+    herdr = FakeHerdr(agent_live=False)
+    with pytest.raises(SpawnError, match="not live"):
+        _ = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
+    assert herdr.names() == ["agent get"]
+    assert [e for e in ledger.read(_folder(setup)) if e.kind == "spawn-resumed"] == []
+
+
+def test_another_start_error_code_keeps_the_partial_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    herdr = FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_exists")
+    with pytest.raises(SpawnError, match="Nothing was removed"):
+        _ = spawn(setup.repo, setup.run, "a", "codex", herdr, GIT, now=NOW)
     assert [e for e in ledger.read(_folder(setup)) if e.kind == "spawn"] == []
 
 

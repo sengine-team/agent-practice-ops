@@ -44,7 +44,8 @@ never claim a unit and never write a unit's files.
    when the owner names an agent. Start at most 4 workers, the run's limit. Start no more than
    there are units that can be claimed now: `todo` units in `agent-runs status` that wait for
    nothing. A refused spawn says why, so do not retry it. Each worker gets the unit's brief as
-   its first prompt. If spawn says the brief was not sent, send it with the command it prints.
+   its first prompt. If spawn says the brief was not sent, send it with the command it prints. If spawn says a pane waits on a startup prompt, the owner
+   must answer it; then run `agent-runs spawn <unit> --resume`, never a second spawn.
 7. **Run the integrator.** In this session, run `agent-runs integrate` when units are done, and
    again as more finish. It merges done units, producers first, and blocks a unit that leaves
    its modules, conflicts or fails a check. Add `--continue` to go on past a blocked unit. A

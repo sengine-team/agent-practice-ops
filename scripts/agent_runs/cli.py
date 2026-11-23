@@ -21,7 +21,9 @@ claimable one when none is named; ``release`` gives its claim up, and
 its unit. The calling session is the claim's holder.
 
 ``spawn <unit> [--kind claude|codex|grok]`` makes the unit's worktree and
-starts a worker for it in herdr, with the run id in its environment.
+starts a worker for it in herdr, with the run id in its environment. When
+the host agent waits on a startup prompt only the owner answers, spawn still
+records the spawn; ``spawn <unit> --resume`` sends the brief afterwards.
 
 ``integrate [--continue] [--check CMD ...]`` merges done units into the
 run's integration branch in its own worktree (see ``integrate``) and records
@@ -79,7 +81,14 @@ from agent_runs.runs import (
     log_event,
     resolve_session,
 )
-from agent_runs.spawn import KINDS, SpawnError, parse_kind, spawn
+from agent_runs.spawn import (
+    KINDS,
+    SpawnError,
+    describe_resume,
+    parse_kind,
+    resume,
+    spawn,
+)
 from agent_runs.spawn import describe as spawn_lines
 
 if TYPE_CHECKING:
@@ -151,6 +160,11 @@ def _parser() -> argparse.ArgumentParser:
     spawn = sub.add_parser("spawn", help="start a worker for a unit in herdr")
     _ = spawn.add_argument("unit")
     _ = spawn.add_argument("--kind", choices=KINDS, default="claude")
+    _ = spawn.add_argument(
+        "--resume",
+        action="store_true",
+        help="send the brief to the unit's recorded agent after a startup prompt",
+    )
     merge = sub.add_parser("integrate", help="merge done units, producers first")
     _ = merge.add_argument(
         "--continue",
@@ -682,7 +696,9 @@ def _need(words: Sequence[str], environ: Mapping[str, str], now: float) -> int:
     return 0
 
 
-def _spawn(unit: str, kind: str, environ: Mapping[str, str], now: float) -> int:
+def _spawn(
+    unit: str, kind: str, resumed: bool, environ: Mapping[str, str], now: float
+) -> int:
     run = _units_run(environ)
     if run is None:
         return 1
@@ -693,6 +709,15 @@ def _spawn(unit: str, kind: str, environ: Mapping[str, str], now: float) -> int:
         _err(f"Run {run.id} is draining. No new workers are started.")
         return 1
     repo = Path(run.units_repo)
+    if resumed:
+        try:
+            sent = resume(repo, run.id, unit, make_runner("herdr"), now=now)
+        except SpawnError as exc:
+            _err(str(exc))
+            return 1
+        for line in describe_resume(sent):
+            _out(line)
+        return 0
     chosen = parse_kind(kind)
     if chosen is None:
         _err(f"kind must be one of {', '.join(KINDS)}.")
@@ -854,7 +879,7 @@ def main(
     if args.command == "need":
         return _need(args.words, os.environ, moment)
     if args.command == "spawn":
-        return _spawn(args.unit, args.kind, os.environ, moment)
+        return _spawn(args.unit, args.kind, args.resume, os.environ, moment)
     if args.command == "integrate":
         return _integrate(args.checks, args.keep_going, os.environ, moment)
     if args.command == "drain":

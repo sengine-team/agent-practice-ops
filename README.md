@@ -77,7 +77,7 @@ These commands serve a run with units, and the orchestrate-run skill uses them:
 | `agent-runs units done <unit>` | From the unit's claimed worktree, runs its approved check and marks the unit done if it passes. |
 | `agent-runs units unblock <unit>` | Puts a unit the integrator blocked back to todo. A new spawn reuses its worktree and branch. |
 | `agent-runs claim [unit]` / `release` / `need <text>` | A worker claims a unit, gives it up, or notes what it needs from outside. |
-| `agent-runs spawn <unit> [--kind claude\|codex\|grok]` | Makes the unit's worktree, starts a worker in herdr and sends it the unit's brief. |
+| `agent-runs spawn <unit> [--kind claude\|codex\|grok] [--resume]` | Makes the unit's worktree, starts a worker in herdr and sends it the unit's brief. If the host agent waits on a startup prompt (folder trust, hooks review), the owner answers it and `--resume` then sends the brief without making anything new. |
 | `agent-runs integrate [--continue] [--check CMD]` | Merges done units into `run/<id>/integration` and blocks a unit that leaves its modules, conflicts or fails a check. |
 | `agent-runs integrator reset <run>` | For the owner. Clears the run's integrator session. |
 | `agent-runs drain <run> [--grace S]` | Sets the run to draining. Each worker's next call is told to commit WIP, release and stop. Claims and spawns are refused. The grace period is 600 s by default. |

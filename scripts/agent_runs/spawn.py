@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 Kind = Literal["claude", "codex", "grok"]
 KINDS: tuple[Kind, ...] = ("claude", "codex", "grok")
 AGENT_NAME_MAX = 32
+AGENT_NOT_READY = "agent_not_ready"  # herdr's code for an agent blocked at startup
 _AGENT_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 
 
@@ -63,6 +64,7 @@ class SpawnResult:
     new_workspace: bool  # the workspace was made for this spawn
     reused_worktree: bool  # the worktree was there already
     prompt_error: str = ""  # why the brief was not sent; empty when it was
+    waiting_on_prompt: bool = False  # herdr said agent_not_ready: a startup prompt
 
 
 def parse_kind(text: str) -> Kind | None:
@@ -105,6 +107,17 @@ def _result(done: CommandResult, what: str) -> JsonObject:
     if not isinstance(found, JsonObject):
         raise SpawnError(f"{what} gave no result object")
     return found
+
+
+def _error_code(done: CommandResult) -> str:
+    """The ``error.code`` of a failed herdr reply, read from stdout or stderr."""
+    for text in (done.stdout, done.stderr):
+        raw = loads_object(text)
+        error = raw.get("error") if raw is not None else None
+        code = _field(error, "code")
+        if code:
+            return code
+    return ""
 
 
 def _created(done: CommandResult, what: str) -> tuple[str, str]:
@@ -361,7 +374,8 @@ def spawn(
     if kind == "codex":
         start += ["--", "--no-daemon"]
     started = herdr(start)
-    if started.returncode != 0:
+    waiting = started.returncode != 0 and _error_code(started) == AGENT_NOT_READY
+    if started.returncode != 0 and not waiting:
         raise SpawnError(
             _partial(
                 f"herdr agent start failed ({started.returncode}): "
@@ -372,7 +386,13 @@ def spawn(
                 pane=pane,
             )
         )
-    prompt_error = _send_brief(herdr, name, brief(run_id, row, worktree, branch))
+    # A host startup prompt (folder trust, hooks review) blocks the agent; only
+    # the owner answers it, so the brief waits for `spawn --resume`.
+    prompt_error = (
+        ""
+        if waiting
+        else _send_brief(herdr, name, brief(run_id, row, worktree, branch))
+    )
     folder = units.units_dir(repo, run_id)
     if folder is not None:
         ledger.append(
@@ -386,7 +406,7 @@ def spawn(
             workspace=workspace,
             worktree=str(worktree),
             branch=branch,
-            prompted=not prompt_error,
+            prompted=not prompt_error and not waiting,
         )
     return SpawnResult(
         unit,
@@ -399,6 +419,7 @@ def spawn(
         created,
         have == "worktree",
         prompt_error,
+        waiting,
     )
 
 
@@ -421,7 +442,13 @@ def describe(result: SpawnResult) -> Sequence[str]:
         f"  herdr workspace {result.workspace}, pane {result.pane}"
         + (" (workspace made for it)" if result.new_workspace else ""),
     ]
-    if result.prompt_error:
+    if result.waiting_on_prompt:
+        lines += [
+            f"Pane {result.pane} is waiting on a startup prompt that only the "
+            "owner can answer (folder trust, hooks review).",
+            f"After answering it, run: agent-runs spawn {result.unit} --resume",
+        ]
+    elif result.prompt_error:
         lines += [
             f"The agent started, but its brief was not sent: {result.prompt_error}.",
             f"Send it with: herdr agent prompt {result.agent} '<brief>', or type "
@@ -430,3 +457,74 @@ def describe(result: SpawnResult) -> Sequence[str]:
     else:
         lines.append("Its brief was sent; it claims the unit on its first hook call.")
     return lines
+
+
+@dataclass(frozen=True)
+class ResumeResult:
+    """What ``spawn --resume`` did."""
+
+    unit: str
+    agent: str
+    pane: str
+    prompt_error: str = ""  # why the brief was not sent; empty when it was
+
+
+def resume(
+    repo: Path, run_id: str, unit: str, herdr: Runner, *, now: float | None = None
+) -> ResumeResult:
+    """Send the unit's brief to the agent its latest ``spawn`` entry names.
+
+    Makes no worktree, branch, tab or agent. Raises ``SpawnError`` when the
+    unit has no spawn entry or the agent is not live in herdr.
+    """
+    moment = time.time() if now is None else now
+    folder = units.units_dir(repo, run_id)
+    spawned = [
+        entry
+        for entry in (ledger.read(folder) if folder is not None else [])
+        if entry.kind == "spawn" and entry.fields.get("unit") == unit
+    ]
+    if folder is None or not spawned:
+        raise SpawnError(
+            f"Run {run_id} has no spawn entry for unit {unit}. Run agent-runs spawn {unit}."
+        )
+    fields = {k: v for k, v in spawned[-1].fields.items() if isinstance(v, str)}
+    name = fields.get("agent", "")
+    worktree = fields.get("worktree", "")
+    branch = fields.get("branch", "")
+    pane = fields.get("pane", "")
+    if not (name and worktree and branch):
+        raise SpawnError(
+            f"The spawn entry for unit {unit} is missing its agent or paths."
+        )
+    if herdr(["agent", "get", name]).returncode != 0:
+        raise SpawnError(
+            f"Agent {name} is not live in herdr. Nothing was sent; "
+            "the owner decides whether to start the unit again."
+        )
+    text = brief(run_id, _approved_unit(run_id, unit), Path(worktree), branch)
+    prompt_error = _send_brief(herdr, name, text)
+    ledger.append(
+        folder,
+        "spawn-resumed",
+        moment,
+        unit=unit,
+        agent=name,
+        pane=pane,
+        prompted=not prompt_error,
+    )
+    return ResumeResult(unit, name, pane, prompt_error)
+
+
+def describe_resume(result: ResumeResult) -> Sequence[str]:
+    """Lines for the owner."""
+    if result.prompt_error:
+        return [
+            f"Agent {result.agent} is live, but its brief was not sent: "
+            f"{result.prompt_error}.",
+            f"Send it by hand to pane {result.pane}, or run the resume again.",
+        ]
+    return [
+        f"The brief was sent to agent {result.agent} (pane {result.pane}); "
+        "it claims the unit on its first hook call."
+    ]
