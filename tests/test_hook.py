@@ -301,3 +301,52 @@ def test_owner_prompt_detaches_from_an_ended_run_for_good(tmp_path: Path) -> Non
     assert send("claude-pre-write.json", tmp_path, environ=env, at=NOW + 4) == ""
     assert bound(CLAUDE) is None
     assert kinds().count("detach") == 1
+
+
+def test_agent_runs_start_rebinds_from_an_adopted_run(tmp_path: Path) -> None:
+    coord = tmp_path / ".coord"
+    coord.mkdir()
+    (coord / "w1-status.json").write_text("{}")
+    send(
+        "claude-pre-bash.json",
+        tmp_path,
+        change=lambda p: p.update(tool_input={"command": "agent-runs start 8h job"}),
+    )
+    adopted = bound(CLAUDE)
+    assert adopted is not None
+    run = new_run()
+    printed = f"Run {run.id} started.\n"
+    send(
+        "claude-post-bash.json",
+        tmp_path,
+        at=NOW + 2,
+        change=post_output("agent-runs start 8h job", printed),
+    )
+    assert bound(CLAUDE) == run.id
+    with locked_run(adopted) as old:
+        assert CLAUDE not in old.sessions
+    with locked_run(run.id) as new:
+        assert new.sessions == [CLAUDE]
+    assert kinds().count("rebind") == 1
+
+
+def test_crash_while_logging_the_crash_still_exits_zero(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def explode(*_args: object, **_kwargs: object) -> str:
+        raise RuntimeError("no home")
+
+    monkeypatch.setattr(hook, "handle", explode)
+    monkeypatch.setattr(hook, "log_event", explode)
+    monkeypatch.setenv("AGENT_RUNS_HOOK_HOST", "claude")
+    monkeypatch.setattr("sys.stdin", _Stdin("{}"))
+    assert hook.main(["PreToolUse"]) == 0
+    assert "no home" in capsys.readouterr().err
+
+
+class _Stdin:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def read(self) -> str:
+        return self.text

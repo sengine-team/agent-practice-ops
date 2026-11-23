@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -250,6 +251,8 @@ def test_goal_continuation_loop_and_walkytalky_not_owner_prompts(
     assert not is_owner_prompt(
         host, parse(host, wake), cron_prompts=["check the nightly build"]
     )
+    padded = ["  check the nightly build\n"]
+    assert not is_owner_prompt(host, parse(host, wake), cron_prompts=padded)
 
     def with_cron(payload: Payload) -> None:
         crons = cast("list[dict[str, object]]", payload["session_crons"])
@@ -393,6 +396,63 @@ def test_wrap_up_stop_waits_for_the_report(tmp_path: Path) -> None:
     assert send("claude-stop.json", tmp_path, run=run, at=late + 2) == ""
     with locked_run(run.id) as saved:
         assert saved.status == "wrapping-up"
+
+
+def test_wrap_up_block_gives_way_after_two_or_when_stop_hook_active(
+    tmp_path: Path,
+) -> None:
+    enforce(tmp_path)
+    run = new_run("1h short job")
+    late = run.deadline + 5
+    replies = [
+        json.loads(send("claude-stop.json", tmp_path, run=run, at=late + i))
+        for i in range(3)
+    ]
+    assert [r.get("decision") for r in replies[:2]] == ["block", "block"]
+    assert replies[2]["continue"] is False
+    assert run.report in replies[2]["stopReason"]
+
+    def active(payload: Payload) -> None:
+        payload["stop_hook_active"] = True
+        payload["session_id"] = "other-session"
+
+    first = json.loads(
+        send("claude-stop.json", tmp_path, run=run, at=late + 9, change=active)
+    )
+    assert first["continue"] is False
+
+
+@pytest.mark.parametrize("name", ["codex-stop.json", "grok-stop.json"])
+def test_wrap_up_stop_on_codex_and_grok_stops_outright(
+    tmp_path: Path, name: str
+) -> None:
+    enforce(tmp_path)
+    run = new_run("1h short job")
+    reply = json.loads(send(name, tmp_path, run=run, at=run.deadline + 5))
+    assert reply["continue"] is False
+    assert run.report in reply["stopReason"]
+
+
+def test_entry_point_with_a_broken_plugin_exits_zero(tmp_path: Path) -> None:
+    copy = tmp_path / "plugin"
+    shutil.copytree(PLUGIN / "hooks", copy / "hooks")
+    shutil.copytree(
+        PLUGIN / "scripts",
+        copy / "scripts",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    (copy / "scripts" / "agent_runs" / "hook.py").write_text("def broken(:\n")
+    done = subprocess.run(
+        [sys.executable, str(copy / "hooks" / "common" / "hook.py"), "PreToolUse"],
+        input="{}",
+        capture_output=True,
+        text=True,
+        env={**os.environ, "AGENT_RUNS_HOOK_HOST": "claude"},
+        check=False,
+        timeout=30,
+    )
+    assert (done.returncode, done.stdout) == (0, "")
+    assert "cannot load the hook" in done.stderr
 
 
 def test_notify_called_once_per_pause(tmp_path: Path) -> None:

@@ -61,6 +61,7 @@ class SessionState:
     stamp_checked: float | None = None
     stamp_latest: float = 0.0
     stamp_fingerprint: str = ""
+    wrap_blocks: int = 0
 
 
 # ---------------------------------------------------------------- file helpers
@@ -238,6 +239,7 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         stamp_checked=_opt_number(data, "stamp_checked"),
         stamp_latest=_opt_number(data, "stamp_latest") or 0.0,
         stamp_fingerprint=_opt_text(data, "stamp_fingerprint") or "",
+        wrap_blocks=round(_opt_number(data, "wrap_blocks") or 0),
     )
 
 

@@ -94,6 +94,7 @@ class HookInput:
     child_session: str
     cron_prompts: tuple[str, ...] | None
     stop_reason: str
+    stop_hook_active: bool = False
 
     @property
     def is_shell(self) -> bool:
@@ -206,6 +207,7 @@ def parse(host: Host, payload: Mapping[str, object], event_name: str = "") -> Ho
         child_session=_text(_get(payload, "subagentId", "subagent_id")),
         cron_prompts=_crons(_get(payload, "session_crons", "sessionCrons")),
         stop_reason=_text(payload.get("reason")),
+        stop_hook_active=_get(payload, "stop_hook_active", "stopHookActive") is True,
     )
 
 
@@ -231,7 +233,7 @@ def is_owner_prompt(
         return False
     if call.subagent or call.agent_id:
         return False
-    return call.prompt not in cron_prompts and text not in cron_prompts
+    return text not in {cron.strip() for cron in cron_prompts}
 
 
 def read_only_command(command: str) -> bool:
@@ -449,8 +451,9 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
     """The JSON reply for a decision; empty when the hook allows the call.
 
     PreToolUse denies anything but ``allow``. Stop stops the agent on
-    ``pause`` or ``end``, and on ``wrap-up`` blocks the stop so the agent
+    ``pause`` or ``end``. On ``wrap-up`` Claude blocks the stop so the agent
     goes on to write its report (the caller allows it once the report exists).
+    Codex and Grok stop outright, because a Stop block is unprobed there.
     """
     reply: dict[str, object] | None = None
     if event_name == "PreToolUse" and decision.action != "allow":
@@ -464,8 +467,8 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
                     "permissionDecisionReason": decision.reason,
                 }
             }
-    elif event_name == "Stop" and decision.action in ("pause", "end"):
-        reply = {"continue": False, "stopReason": decision.reason}
-    elif event_name == "Stop" and decision.action == "wrap-up":
+    elif event_name == "Stop" and decision.action == "wrap-up" and host == "claude":
         reply = {"decision": "block", "reason": decision.reason}
+    elif event_name == "Stop" and decision.action in ("pause", "end", "wrap-up"):
+        reply = {"continue": False, "stopReason": decision.reason}
     return "" if reply is None else json.dumps(reply)

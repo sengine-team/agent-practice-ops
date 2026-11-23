@@ -78,6 +78,7 @@ type Status = Literal["running", "paused", "wrapping-up", "ended"]
 HOST_ENV = "AGENT_RUNS_HOOK_HOST"
 HOURS_ENV = "AGENT_RUNS_HOURS"
 STAMP_SECONDS = 30.0
+WRAP_BLOCKS = 2  # Stop blocks while wrapping up, before the hook lets it stop
 KEEP_SECONDS = 7 * 86400.0
 SWEPT_FOLDERS = ("sessions", "pending", "children", "newcomers")
 
@@ -160,6 +161,22 @@ def _pick_run(
     create_run(run)
     log_event("adopt", run=run.id, session=session_id, source=run.source)
     return run.id
+
+
+def _rebind_on_start(call: HookInput, session: SessionState, session_id: str) -> None:
+    """Ruling E wins over an earlier binding: the session's own ``agent-runs
+    start`` names the run it works for, even if a marker adopted it a moment
+    before, on that same call's PreToolUse."""
+    started = _started_run(call)
+    old = session.run_id
+    if started is None or old is None or started == old:
+        return
+    if _known_run(started, session_id) is None:
+        return
+    with locked_run(old) as previous:
+        previous.sessions = [s for s in previous.sessions if s != session_id]
+    session.run_id = started
+    log_event("rebind", session=session_id, run=started, previous=old)
 
 
 # ------------------------------------------------------------------ the step
@@ -285,8 +302,12 @@ def _reply(
     if event is None or event.kind != "turn-end":
         return ""
     if status == "wrapping-up":
-        action = "allow" if Path(report).is_file() else "wrap-up"
-        return render(call.host, Decision(action, reason=text), "Stop")
+        if Path(report).is_file():
+            return ""
+        if call.stop_hook_active or session.wrap_blocks >= WRAP_BLOCKS:
+            return render(call.host, Decision("end", reason=text), "Stop")
+        session.wrap_blocks += 1
+        return render(call.host, Decision("wrap-up", reason=text), "Stop")
     return render(call.host, Decision("pause", reason=text), "Stop")
 
 
@@ -388,6 +409,7 @@ def handle(
         if env_run_id(environ) is None and _started_run(call) is None:
             _ = claim_pending(session_id, call.cwd, now)  # binds it when it claims
     with locked_session(session_id) as session:
+        _rebind_on_start(call, session, session_id)
         run_id = session.run_id
         if run_id is None:
             run_id = _pick_run(call, session_id, environ, now)
@@ -418,7 +440,8 @@ def _payload(text: str) -> dict[str, object]:
 def _report_crash(exc: Exception) -> None:
     try:
         log_event("hook-error", type=type(exc).__name__, message=str(exc))
-    except OSError as log_exc:
+    except Exception as log_exc:
+        # Logging itself failed (for example no HOME); stderr is all that is left.
         _ = sys.stderr.write(f"agent-runs: {exc!r}; logging failed: {log_exc!r}\n")
 
 
