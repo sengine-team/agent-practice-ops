@@ -49,48 +49,46 @@ import argparse
 import os
 import re
 import secrets
-import shlex
-import subprocess
-import sys
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, fleet, ledger, paths, units
+from agent_runs import fleet, paths
+from agent_runs.cli_io import err as _err
+from agent_runs.cli_io import out as _out
+from agent_runs.cli_parallel import (
+    cmd_claim,
+    cmd_drain,
+    cmd_integrate,
+    cmd_integrator_reset,
+    cmd_need,
+    cmd_release,
+    cmd_spawn,
+    cmd_units_check,
+    cmd_units_done,
+    cmd_units_init,
+    cmd_units_restore,
+    cmd_units_unblock,
+)
 from agent_runs.commands import make_runner
 from agent_runs.decide import owner_prompt
 from agent_runs.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
-from agent_runs.integrate import (
-    IntegrateError,
-    integrate,
-    integrator_line,
-    integrator_refusal,
-)
-from agent_runs.integrate import describe as merge_line
 from agent_runs.jsontypes import loads_object
 from agent_runs.runs import (
     ENV_RUN_ID,
     all_runs,
     bind_pending,
     create_run,
-    env_run_id,
     load_run,
     load_session,
     locked_run,
     locked_session,
     log_event,
-    resolve_session,
 )
 from agent_runs.spawn import (
     KINDS,
-    SpawnError,
-    describe_resume,
-    parse_kind,
-    resume,
-    spawn,
 )
-from agent_runs.spawn import describe as spawn_lines
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -102,10 +100,6 @@ LIVE = frozenset({"running", "paused", "wrapping-up", "draining"})
 RESUMABLE = frozenset({"paused", "draining"})
 _SINCE = re.compile(r"(\d+(?:\.\d+)?)([smhd])", re.IGNORECASE)
 _UNIT_SECONDS = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
-# Where a host puts the calling session's id in its shell environment.
-SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
-# Set in any agent's shell or run; `integrator reset` refuses while one is.
-OWNER_ONLY_ENVS = (*SESSION_ENVS, ENV_RUN_ID, "AGENT_RUNS_UNIT")
 
 
 class _Args(argparse.Namespace):
@@ -210,14 +204,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     _ = reset.add_argument("id", help="the run id")
     return parser
-
-
-def _out(line: str) -> None:
-    _ = sys.stdout.write(f"{line}\n")
-
-
-def _err(line: str) -> None:
-    _ = sys.stderr.write(f"agent-runs: {line}\n")
 
 
 # ------------------------------------------------------------------ commands
@@ -399,468 +385,6 @@ def _events(since: str | None, now: float) -> int:
     return 0
 
 
-# --------------------------------------------------------------------- units
-
-
-def _calling_sessions(environ: Mapping[str, str]) -> list[str]:
-    """The calling session's id, as each host's shell variable gives it."""
-    found: list[str] = []
-    for key in SESSION_ENVS:
-        session_id = environ.get(key, "").strip()
-        if not session_id:
-            continue
-        try:
-            found.append(resolve_session(session_id))
-        except ValueError:
-            continue  # not a safe session id, so not one of ours
-    return found
-
-
-def _calling_run(environ: Mapping[str, str]) -> str | None:
-    """The run the calling session is bound to, else ``AGENT_RUNS_RUN_ID``."""
-    for session_id in _calling_sessions(environ):
-        session = load_session(session_id)
-        if session is not None and session.run_id is not None:
-            return session.run_id
-    return env_run_id(environ)
-
-
-def _units_run(environ: Mapping[str, str]) -> Run | None:
-    run_id = _calling_run(environ)
-    if run_id is None:
-        _err(
-            "No run for this session. Bind it with agent-runs start, or "
-            f"export {ENV_RUN_ID}=<run id>."
-        )
-        return None
-    run = load_run(run_id)
-    if run is None or run.status == "ended":
-        _err(f"Run {run_id} is missing or has ended.")
-        return None
-    return run
-
-
-def _units_init(plan: str, cwd: str, environ: Mapping[str, str]) -> int:
-    run = _units_run(environ)
-    if run is None:
-        return 1
-    try:
-        repo, found = units.init_units(
-            Path(cwd) / plan, run.id, units_repo=run.units_repo
-        )
-    except units.InitRefused as exc:
-        _err(str(exc))
-        return 1
-    except ValueError as exc:
-        _err(str(exc))
-        return 2
-    with locked_run(run.id) as saved:
-        if saved is None:
-            _err(f"Run {run.id} has no readable record.")
-            return 1
-        if saved.units_repo not in (None, str(repo)):
-            _err(f"Run {run.id} got units in {saved.units_repo} meanwhile.")
-            return 1
-        saved.units_repo = str(repo)
-    log_event("units-init", run=run.id, repo=str(repo), plan=found.plan)
-    _out(f"Run {run.id}: {len(found.units)} units from {found.plan}.")
-    _out("Until the owner approves the plan, edits outside docs/ are denied.")
-    _out(f"The owner approves it by typing: {units.approve_phrase(found)}")
-    return 0
-
-
-def _units_check(environ: Mapping[str, str]) -> int:
-    run = _units_run(environ)
-    if run is None:
-        return 1
-    if run.units_repo is None:
-        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
-        return 1
-    lines = units.units_check(Path(run.units_repo), run.id)
-    for line in lines:
-        _out(line)
-    if not lines:
-        _out("units.json matches the approved plan.")
-    return 1 if lines else 0
-
-
-def _units_restore(environ: Mapping[str, str], now: float) -> int:
-    run = _units_run(environ)
-    if run is None:
-        return 1
-    if run.units_repo is None:
-        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
-        return 1
-    repo = Path(run.units_repo)
-    restored = units.restore_units(repo, run.id, claims.live_units(repo, run.id, now))
-    if restored is None:
-        _err(
-            f"Run {run.id}: the plan has no approval to restore from. Run "
-            "agent-runs units init <plan.md>; the owner then approves it."
-        )
-        return 1
-    _out(f"Run {run.id}: units.json rewritten from the approved copy.")
-    for unit in restored.units:
-        _out(f"  {unit.id}: {unit.status}")
-    return 0
-
-
-def _done_refusal(
-    repo: Path, run_id: str, unit_id: str, cwd: str, sessions: Sequence[str], now: float
-) -> str | None:
-    """Why ``units done`` may not run here, or None when it may.
-
-    The unit's check runs in its claimed worktree: the unit needs a live
-    claim, ``cwd`` must be inside that claim's worktree, and a calling
-    session the host names must be the claim's holder. A host with no
-    session variable (Grok) is held to the worktree alone.
-    """
-    held = next(
-        (c for c in claims.live_claims(repo, run_id, now) if c.unit == unit_id), None
-    )
-    if held is None:
-        return (
-            f"Unit {unit_id} has no live claim. `units done` runs in the claimed "
-            "worktree, from the session that holds the claim."
-        )
-    if sessions and held.holder not in sessions:
-        return (
-            f"Session {sessions[0]} does not hold unit {unit_id}; session "
-            f"{held.holder} does. Only the holder marks it done."
-        )
-    if not Path(cwd).resolve().is_relative_to(Path(held.worktree).resolve()):
-        return (
-            f"Run `agent-runs units done {unit_id}` in the claim's worktree "
-            f"{held.worktree}, not in {cwd}."
-        )
-    return None
-
-
-def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str], now: float) -> int:
-    """Run a unit's approved check in ``cwd``; on exit 0 record it and mark
-    the unit done. Refused before approval, while the plan is held, and
-    outside the session's live claim on the unit (``_done_refusal``)."""
-    run = _units_run(environ)
-    if run is None:
-        return 1
-    if run.units_repo is None:
-        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
-        return 1
-    repo = Path(run.units_repo)
-    state = units.plan_state(repo, run.id)
-    if state.held or state.approval is None:
-        _err(f"Run {run.id}: {state.held or 'the plan is not approved.'}")
-        return 1
-    # The approved copy, never the current file, says what the check is.
-    unit = next((u for u in state.approval.units.units if u.id == unit_id), None)
-    if unit is None:
-        _err(f"Run {run.id} has no unit {unit_id}.")
-        return 1
-    refused = _done_refusal(repo, run.id, unit_id, cwd, _calling_sessions(environ), now)
-    if refused is not None:
-        _err(f"Run {run.id}: {refused}")
-        return 1
-    try:
-        code = subprocess.run(unit.check, cwd=cwd, check=False).returncode
-    except OSError as exc:
-        _err(f"Unit {unit_id}: cannot run its check {unit.check!r}: {exc}")
-        return 1
-    if code != 0:
-        _err(f"Unit {unit_id}: its check failed with exit {code}; not done.")
-        return 1
-    units.record_done(run.id, unit_id, unit.check, now)
-    if not units.set_status(repo, run.id, unit_id, "done"):
-        _err(f"Unit {unit_id}: cannot update units.json.")
-        return 1
-    log_event("unit-done", run=run.id, unit=unit_id, cwd=cwd)
-    _out(f"Unit {unit_id} is done.")
-    return 0
-
-
-def _units_unblock(unit_id: str, environ: Mapping[str, str], now: float) -> int:
-    """Put a blocked unit back to todo, so it can be claimed and merged again."""
-    run = _units_run(environ)
-    if run is None:
-        return 1
-    if run.units_repo is None:
-        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
-        return 1
-    sessions = _calling_sessions(environ)
-    by = sessions[0] if sessions else ""
-    before = units.unblock(Path(run.units_repo), run.id, unit_id, by, now)
-    if before is None:
-        _err(f"Run {run.id} has no unit {unit_id}.")
-        return 1
-    if before != "blocked":
-        _err(f"Unit {unit_id} is not blocked; it is {before}.")
-        return 1
-    _out(
-        f"Unit {unit_id} is todo again. Its worker fixes it on its branch and "
-        f"runs `agent-runs units done {unit_id}`; `agent-runs spawn {unit_id}` "
-        "starts a new worker in the same worktree once no claim holds it."
-    )
-    return 0
-
-
-# -------------------------------------------------------------------- claims
-
-
-def _worker(environ: Mapping[str, str]) -> tuple[Run, Path, str] | None:
-    """The run with units, its repo and the calling session; None after
-    saying why there is none."""
-    run = _units_run(environ)
-    if run is None:
-        return None
-    if run.units_repo is None:
-        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
-        return None
-    sessions = _calling_sessions(environ)
-    if not sessions:
-        _err(
-            "Cannot tell which session is calling: neither "
-            f"{' nor '.join(SESSION_ENVS)} is set. The hook claims the unit "
-            "named by AGENT_RUNS_UNIT on the session's first call instead."
-        )
-        return None
-    return run, Path(run.units_repo), sessions[0]
-
-
-def _claim(unit: str | None, cwd: str, environ: Mapping[str, str], now: float) -> int:
-    found = _worker(environ)
-    if found is None:
-        return 1
-    run, repo, session = found
-    if run.status == "draining":
-        _err(f"Run {run.id} is draining. Nothing new is claimed; wind down instead.")
-        return 1
-    worktree = units.git_toplevel(Path(cwd))
-    store = units.store_dir(repo)
-    if worktree is None or store is None or units.store_dir(worktree) != store:
-        _err(f"{cwd} is not in a worktree of {repo}.")
-        return 1
-    if unit is None:
-        ready = claims.next_claimable(repo, run.id, now)
-        if not ready:
-            _err(f"Run {run.id}: no unit can be claimed now.")
-            return 1
-        unit = ready[0]
-    base = claims.branch_base(str(worktree), run.id)
-    if base is None:
-        _err(f"Cannot find the commit {worktree} started from.")
-        return 1
-    try:
-        got = claims.claim(
-            repo,
-            run.id,
-            unit,
-            session,
-            str(worktree),
-            claims.current_branch(str(worktree)),
-            now,
-            base=base,
-        )
-    except ValueError as exc:
-        _err(str(exc))
-        return 2
-    if isinstance(got, str):
-        _err(
-            claims.refusal_text(
-                run.id, unit, got, claims.next_claimable(repo, run.id, now)
-            )
-        )
-        return 1
-    _out(f"Unit {unit} claimed by session {session} in {worktree}.")
-    return 0
-
-
-def _release(environ: Mapping[str, str], now: float) -> int:
-    found = _worker(environ)
-    if found is None:
-        return 1
-    run, repo, session = found
-    held = claims.held_by(repo, run.id, session)
-    if held is None or not claims.release(repo, run.id, held.unit, session, now):
-        _err(f"Session {session} holds no claim in run {run.id}.")
-        return 1
-    _out(f"Unit {held.unit} released.")
-    return 0
-
-
-def _need(words: Sequence[str], environ: Mapping[str, str], now: float) -> int:
-    found = _worker(environ)
-    if found is None:
-        return 1
-    run, repo, session = found
-    folder = units.units_dir(repo, run.id)
-    if folder is None:
-        _err(f"{repo} is not a git repo.")
-        return 1
-    held = claims.held_by(repo, run.id, session)
-    text = " ".join(words)
-    unit = held.unit if held is not None else None
-    ledger.append(folder, "need", now, session=session, unit=unit, text=text)
-    _out("Noted in the ledger.")
-    return 0
-
-
-def _spawn(
-    unit: str, kind: str, resumed: bool, environ: Mapping[str, str], now: float
-) -> int:
-    run = _units_run(environ)
-    if run is None:
-        return 1
-    if run.units_repo is None:
-        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
-        return 1
-    if run.status == "draining":
-        _err(f"Run {run.id} is draining. No new workers are started.")
-        return 1
-    repo = Path(run.units_repo)
-    if resumed:
-        try:
-            sent = resume(repo, run.id, unit, make_runner("herdr"), now=now)
-        except SpawnError as exc:
-            _err(str(exc))
-            return 1
-        for line in describe_resume(sent):
-            _out(line)
-        return 0
-    chosen = parse_kind(kind)
-    if chosen is None:
-        _err(f"kind must be one of {', '.join(KINDS)}.")
-        return 2
-    try:
-        result = spawn(
-            repo,
-            run.id,
-            unit,
-            chosen,
-            make_runner("herdr"),
-            make_runner("git"),
-            now=now,
-        )
-    except SpawnError as exc:
-        _err(str(exc))
-        return 1
-    for line in spawn_lines(result):
-        _out(line)
-    return 0
-
-
-def _record_integrator(run_id: str, session: str) -> str | None:
-    """Make ``session`` the run's integrator under the run lock; why not, or None."""
-    with locked_run(run_id) as saved:
-        if saved is None:
-            return f"Run {run_id} has no readable record."
-        previous = saved.integrator_session
-        if previous is not None and previous != session:
-            return f"Run {run_id} got integrator session {previous} meanwhile."
-        saved.integrator_session = session
-    if previous != session:
-        log_event("integrator", run=run_id, session=session, previous=previous)
-    return None
-
-
-def _integrate(
-    checks: Sequence[str] | None,
-    keep_going: bool,
-    environ: Mapping[str, str],
-    now: float,
-) -> int:
-    """Merge the done units, then record the calling session as integrator.
-
-    The session comes from the host's shell variable; a host without one
-    (Grok) is recorded by the hook from the printed ``Integrator for run``
-    line. A refused session merges nothing.
-    """
-    run = _units_run(environ)
-    if run is None:
-        return 1
-    if run.units_repo is None:
-        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
-        return 1
-    repo = Path(run.units_repo)
-    repo_checks: list[list[str]] | None = None
-    if checks is not None:
-        try:
-            repo_checks = [shlex.split(text) for text in checks]
-        except ValueError as exc:
-            _err(f"--check: {exc}")
-            return 2
-        if not all(repo_checks):
-            _err("--check needs a command.")
-            return 2
-    sessions = _calling_sessions(environ)
-    session = sessions[0] if sessions else None
-    if session is not None:
-        refused = integrator_refusal(repo, run.id, run.integrator_session, session)
-        if refused is not None:
-            _err(refused)
-            return 1
-    try:
-        results = integrate(repo, run.id, repo_checks, keep_going=keep_going, now=now)
-    except IntegrateError as exc:
-        _err(str(exc))
-        return 1
-    if not results:
-        _out(f"Run {run.id}: Nothing to merge.")
-    for result in results:
-        _out(merge_line(result))
-    if session is not None:
-        refused = _record_integrator(run.id, session)
-        if refused is not None:
-            _err(refused)
-            return 1
-    _out(integrator_line(run.id, session))
-    return 1 if any(r.outcome == "blocked" for r in results) else 0
-
-
-def _drain(
-    run_id: str, grace_s: float, report: bool, now: float, *, wake: bool = False
-) -> int:
-    """Start a run's drain, or with ``--report`` list the holdouts."""
-    if report:
-        for line in fleet.drain_report(run_id, now=now, wake=wake):
-            _out(line)
-        return 0
-    try:
-        result = fleet.drain(run_id, grace_s, now=now)
-    except fleet.FleetError as exc:
-        _err(str(exc))
-        return 1
-    for line in fleet.drain_lines(result, run_id):
-        _out(line)
-    return 0
-
-
-def _integrator_reset(run_id: str, environ: Mapping[str, str]) -> int:
-    """Clear a run's integrator session; only from the owner's own terminal."""
-    inside = [key for key in OWNER_ONLY_ENVS if environ.get(key, "").strip()]
-    if inside:
-        _err(
-            f"{', '.join(inside)} is set, so this shell belongs to an agent "
-            "session or a run. Only the owner resets the integrator, from a "
-            "plain terminal."
-        )
-        return 1
-    if load_run(run_id) is None:
-        _err(f"No run {run_id}.")
-        return 1
-    with locked_run(run_id) as run:
-        if run is None:
-            _err(f"Run {run_id} has no readable record.")
-            return 1
-        previous = run.integrator_session
-        run.integrator_session = None
-    log_event("integrator-reset", run=run_id, previous=previous, by="owner")
-    _out(
-        f"Run {run_id}: integrator session {previous} cleared."
-        if previous is not None
-        else f"Run {run_id} had no integrator session."
-    )
-    return 0
-
-
 def _here(cwd: str | None) -> str:
     return cwd if cwd is not None else str(Path.cwd())
 
@@ -876,26 +400,28 @@ _COMMANDS: Mapping[str, _Handler] = {
     "resume": lambda a, m, _c: _resume(a.id or "", m),
     "end": lambda a, _m, _c: _end(a.id or ""),
     "list": lambda _a, _m, _c: _list(),
-    "claim": lambda a, m, c: _claim(a.claim_unit, _here(c), os.environ, m),
-    "release": lambda _a, m, _c: _release(os.environ, m),
-    "need": lambda a, m, _c: _need(a.words, os.environ, m),
-    "spawn": lambda a, m, _c: _spawn(a.unit, a.kind, a.resume, os.environ, m),
-    "integrate": lambda a, m, _c: _integrate(a.checks, a.keep_going, os.environ, m),
-    "drain": lambda a, m, _c: _drain(a.id or "", a.grace, a.report, m, wake=a.wake),
-    "integrator": lambda a, _m, _c: _integrator_reset(a.id or "", os.environ),
+    "claim": lambda a, m, c: cmd_claim(a.claim_unit, _here(c), os.environ, m),
+    "release": lambda _a, m, _c: cmd_release(os.environ, m),
+    "need": lambda a, m, _c: cmd_need(a.words, os.environ, m),
+    "spawn": lambda a, m, _c: cmd_spawn(
+        a.unit, a.kind, a.resume, os.environ, m, make_runner
+    ),
+    "integrate": lambda a, m, _c: cmd_integrate(a.checks, a.keep_going, os.environ, m),
+    "drain": lambda a, m, _c: cmd_drain(a.id or "", a.grace, a.report, m, wake=a.wake),
+    "integrator": lambda a, _m, _c: cmd_integrator_reset(a.id or "", os.environ),
     "units": lambda a, m, c: _units_command(a, m, c),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {
-    "init": lambda a, _m, c: _units_init(a.plan, _here(c), os.environ),
-    "check": lambda _a, _m, _c: _units_check(os.environ),
-    "restore": lambda _a, m, _c: _units_restore(os.environ, m),
-    "unblock": lambda a, m, _c: _units_unblock(a.unit, os.environ, m),
+    "init": lambda a, _m, c: cmd_units_init(a.plan, _here(c), os.environ),
+    "check": lambda _a, _m, _c: cmd_units_check(os.environ),
+    "restore": lambda _a, m, _c: cmd_units_restore(os.environ, m),
+    "unblock": lambda a, m, _c: cmd_units_unblock(a.unit, os.environ, m),
 }
 
 
 def _units_done_command(args: _Args, moment: float, cwd: str | None) -> int:
-    return _units_done(args.unit, _here(cwd), os.environ, moment)
+    return cmd_units_done(args.unit, _here(cwd), os.environ, moment)
 
 
 def _units_command(args: _Args, moment: float, cwd: str | None) -> int:
