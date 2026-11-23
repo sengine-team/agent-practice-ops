@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -384,17 +385,53 @@ def test_progress_stamp_runs_before_the_session_and_run_locks(
     assert held == []
 
 
-def test_progress_git_shares_the_hook_budget_and_sees_worker_branches(
-    tmp_path: Path,
-) -> None:
-    main, tree = _repo_with_worktree(tmp_path)
-    _ = (tree / "b.py").write_text("b = 1\n")
+def _commit_on(tree: Path, name: str, at: float) -> None:
+    _ = (tree / name).write_text(f"{name[0]} = 1\n")
     _ = _git(tree, "add", "-A")
-    _ = _git(tree, "commit", "-q", "-m", "b", at=NOW + 500)
-    # The worker's commit is on its branch, not on main's HEAD.
-    assert progress._newest_code_commit(str(main)) == NOW + 500
+    _ = _git(tree, "commit", "-q", "-m", name, at=at)
+
+
+def _branch_worktree(main: Path, tmp_path: Path, branch: str) -> Path:
+    tree = tmp_path / branch.replace("/", "-")
+    _ = _git(main, "worktree", "add", "-q", "-b", branch, str(tree))
+    return tree
+
+
+def test_progress_git_shares_the_hook_budget(tmp_path: Path) -> None:
+    main, _tree = _repo_with_worktree(tmp_path)
+    run = new_run()
     with gitrun.budget(0.0):
-        assert progress._newest_code_commit(str(main)) is None
+        assert progress._newest_code_commit(str(main), run) is None
+
+
+def test_progress_ignores_an_unrelated_branch_without_units(tmp_path: Path) -> None:
+    main, tree = _repo_with_worktree(tmp_path)
+    _commit_on(tree, "b.py", NOW + 500)
+    run = new_run()
+    assert progress._newest_code_commit(str(main), run) != NOW + 500
+
+
+def test_progress_ignores_an_unrelated_branch_with_units(tmp_path: Path) -> None:
+    main, tree = _repo_with_worktree(tmp_path)
+    _commit_on(tree, "b.py", NOW + 500)
+    run = replace(new_run(), units_repo=str(main))
+    assert progress._newest_code_commit(str(main), run) != NOW + 500
+
+
+def test_progress_counts_the_runs_own_unit_branch(tmp_path: Path) -> None:
+    main, _tree = _repo_with_worktree(tmp_path)
+    run = replace(new_run(), units_repo=str(main))
+    tree = _branch_worktree(main, tmp_path, f"run/{run.id}/u1")
+    _commit_on(tree, "b.py", NOW + 500)
+    assert progress._newest_code_commit(str(main), run) == NOW + 500
+
+
+def test_progress_ignores_another_runs_branch(tmp_path: Path) -> None:
+    main, _tree = _repo_with_worktree(tmp_path)
+    run = replace(new_run(), units_repo=str(main))
+    tree = _branch_worktree(main, tmp_path, "run/other-id/x")
+    _commit_on(tree, "b.py", NOW + 500)
+    assert progress._newest_code_commit(str(main), run) != NOW + 500
 
 
 @pytest.mark.parametrize(

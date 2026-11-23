@@ -198,10 +198,13 @@ def _save(mine: _Marks) -> None:
 # ------------------------------------------------------------------- sources
 
 
-def _newest_code_commit(repo: str) -> float | None:
-    """Newest author time of a recent code commit on HEAD or any local
-    branch, so a worker's commits in another worktree of the repo count;
-    None on error or none found. Git shares a hook call's budget."""
+def _newest_code_commit(repo: str, run: Run) -> float | None:
+    """Newest author time of a recent code commit on HEAD; for a run with
+    units also on this run's own branches (``run/<id>/*``: workers and
+    integration), so a worker's commits in another worktree count. Other
+    branches never count: another session's commit is not this run's
+    progress. None on error or none found. Git shares a hook call's budget."""
+    own = [f"--branches=run/{run.id}/*"] if run.units_repo is not None else []
     result = run_git_result(
         repo,
         "-c",
@@ -211,7 +214,7 @@ def _newest_code_commit(repo: str) -> float | None:
         "--format=%x00%at",
         "--name-only",
         "HEAD",
-        "--branches",
+        *own,
         seconds=GIT_TIMEOUT_SECONDS,
         env={"GIT_OPTIONAL_LOCKS": "0"},
     )
@@ -282,7 +285,7 @@ def progress_stamp(run: Run, repos: Sequence[str]) -> tuple[float, str]:
     parts: list[str] = []
     latest = 0.0
     for repo in dict.fromkeys(repos):
-        newest = _newest_code_commit(repo)
+        newest = _newest_code_commit(repo, run)
         before = marks.commits.get(repo)
         if newest is not None and (before is None or newest > before):
             marks.commits[repo] = newest
