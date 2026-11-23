@@ -493,6 +493,36 @@ def commits(command: str) -> bool:
     return False
 
 
+# Path pieces that name the agent-runs stores however the shell spells them.
+_STORE_PIECES = (
+    "state/agent-runs",
+    "agent-runs/runs",
+    ".git/agent-runs",
+    "agent-runs/r-",
+    "approval.json",
+    "units.json",
+    "done.json",
+)
+
+
+def names_store(
+    command: str, stores: Sequence[str], report: str = "", cwd: str = ""
+) -> bool:
+    """Whether a shell command may write an agent-runs store. Unsure means yes.
+
+    A command that only reads, or that only writes the run's ``report``, is
+    fine. Any other command that names a store folder, or a piece of a store
+    path such as ``units.json`` or ``.git/agent-runs``, is not. The
+    ``agent-runs`` command itself names none of them.
+    """
+    if read_only_command(command):
+        return False
+    if report and report_write_command(command, [report], cwd):
+        return False
+    pieces = (*(store for store in stores if store), *_STORE_PIECES)
+    return any(piece in command for piece in pieces)
+
+
 def write_paths(call: HookInput) -> tuple[str, ...]:
     """The files a write tool call changes; empty for other tools."""
     if call.tool not in WRITE_TOOLS[call.host]:

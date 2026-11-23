@@ -353,17 +353,22 @@ def test_units_json_rewritten_by_bash_detected_next_call(
 def test_non_skeleton_not_claimable_until_skeleton_done_and_acked(
     repo: Path, run_id: str
 ) -> None:
-    assert units.claimable(loaded(repo, run_id), NOW, None) == []
+    def ready(at: float = NOW) -> list[str]:
+        found = loaded(repo, run_id)
+        return units.claimable(
+            found, at, units.load_approval(run_id), units.load_done(run_id)
+        )
+
+    assert ready() == []
     _ = prompt(repo, run_id, phrase(repo, run_id), at=NOW + 2)
-    approval = units.load_approval(run_id)
-    assert units.claimable(loaded(repo, run_id), NOW, approval) == ["u1"]
+    assert ready() == ["u1"]
     # An owner prompt before the skeleton is done is not an ack.
     _ = prompt(repo, run_id, "how is it going?", at=NOW + 3)
-    rewrite(repo, run_id, {"status": "done"})
+    assert cli.main(["units", "done", "u1"], now=NOW + 3, cwd=str(repo)) == 0
     approval = units.load_approval(run_id)
     assert approval is not None
     assert approval.skeleton_ack is None
-    assert units.claimable(loaded(repo, run_id), NOW, approval) == []
+    assert ready() == []
     # A system prompt after it finished is not an ack either.
     _ = prompt(repo, run_id, "<task-notification>done</task-notification>", at=NOW + 4)
     approval = units.load_approval(run_id)
@@ -375,7 +380,31 @@ def test_non_skeleton_not_claimable_until_skeleton_done_and_acked(
     assert approval.skeleton_ack == NOW + 5
     assert events("skeleton-ack")
     # u3 waits for u2, its dependency.
-    assert units.claimable(loaded(repo, run_id), NOW + 6, approval) == ["u2"]
+    assert ready(NOW + 6) == ["u2"]
+    # Typing the phrase again keeps the approval and its ack.
+    _ = prompt(repo, run_id, phrase(repo, run_id), at=NOW + 7)
+    approval = units.load_approval(run_id)
+    assert approval is not None
+    assert approval.time == NOW + 2
+    assert approval.skeleton_ack == NOW + 5
+
+
+def test_done_status_without_a_record_holds_the_plan(repo: Path, run_id: str) -> None:
+    _ = prompt(repo, run_id, phrase(repo, run_id), at=NOW + 2)
+    rewrite(repo, run_id, {"status": "done"})  # by hand, not units done
+    found = loaded(repo, run_id)
+    approval = units.load_approval(run_id)
+    done = units.load_done(run_id)
+    assert not units.skeleton_done(found, done)
+    assert units.claimable(found, NOW, approval, done) == []
+    reply = write(repo, run_id, str(repo / "src" / "app.py"))
+    assert denied(reply)
+    assert "units done" in reason(reply)
+    assert any("u1" in line for line in units.units_check(repo, run_id))
+    _ = prompt(repo, run_id, "looks good", at=NOW + 5)
+    approval = units.load_approval(run_id)
+    assert approval is not None
+    assert approval.skeleton_ack is None
 
 
 def test_done_requires_check_pass(
@@ -384,16 +413,96 @@ def test_done_requires_check_pass(
     def status(unit: str) -> str:
         return next(u.status for u in loaded(repo, run_id).units if u.id == unit)
 
+    _ = (repo / "ok").write_text("")
+    # Refused before approval, even though the check would pass.
+    assert cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo)) == 1
+    assert "not approved" in capsys.readouterr().err
+    assert status("u2") == "todo"
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    (repo / "ok").unlink()
     code = cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo))
     assert code == 1
     assert status("u2") == "todo"
     assert "u2" in capsys.readouterr().err
+    assert units.load_done(run_id) == frozenset()
     _ = (repo / "ok").write_text("")
     code = cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo))
     assert code == 0
     assert status("u2") == "done"
+    assert units.load_done(run_id) == {"u2"}
+    assert units.units_check(repo, run_id) == []
     assert cli.main(["units", "done", "nope"], now=NOW, cwd=str(repo)) == 1
     assert status("u1") == "todo"
+
+
+def test_done_runs_the_approved_check_and_refuses_while_held(
+    repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    # A check swapped for one that always passes holds the plan.
+    path = units_file(repo, run_id)
+    data = cast("dict[str, object]", json.loads(path.read_text()))
+    cast("list[dict[str, object]]", data["units"])[1]["check"] = ["true"]
+    _ = path.write_text(json.dumps(data))
+    assert cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo)) == 1
+    assert "check" in capsys.readouterr().err
+    assert units.load_done(run_id) == frozenset()
+
+
+# ------------------------------------------------------- tamper before approval
+
+
+def test_units_changed_before_approval_are_not_approved(
+    repo: Path, run_id: str
+) -> None:
+    rewrite(repo, run_id, {"modules": ["core", "proofs"]})
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    assert units.load_approval(run_id) is None
+    assert events("approval-refused")
+    rewrite(repo, run_id, {"modules": ["core"], "status": "done"})
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    assert units.load_approval(run_id) is None
+    rewrite(repo, run_id, {"status": "todo"})
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    approval = units.load_approval(run_id)
+    assert approval is not None
+    assert approval.units == loaded(repo, run_id)
+
+
+# --------------------------------------------------------------- the stores
+
+
+def test_write_to_approval_json_after_approval_is_denied(
+    repo: Path, run_id: str
+) -> None:
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    approval = paths.run_dir(run_id) / "approval.json"
+    reply = write(repo, run_id, str(approval))
+    assert denied(reply)
+    assert "units done" in reason(reply)
+    assert denied(write(repo, run_id, str(units_file(repo, run_id))))
+    assert denied(write(repo, run_id, str(paths.run_dir(run_id) / "done.json")))
+    assert denied(bash(repo, run_id, f"echo '{{}}' > {approval}"))
+    assert denied(bash(repo, run_id, "python3 -c 'x' .git/agent-runs"))
+    assert denied(bash(repo, run_id, "sed -i s/core/all/ units.json"))
+    assert not bash(repo, run_id, f"cat {units_file(repo, run_id)}")
+    assert not bash(repo, run_id, "/opt/plugin/scripts/agent-runs units done u1")
+    run = load_run(run_id)
+    assert run is not None
+    assert not write(repo, run_id, run.report)
+    assert not bash(repo, run_id, f"printf 'done' > {run.report}")
+
+
+def test_forged_approved_copy_is_no_approval(repo: Path, run_id: str) -> None:
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    path = paths.run_dir(run_id) / "approval.json"
+    data = cast("dict[str, object]", json.loads(path.read_text()))
+    approved = cast("dict[str, object]", data["units"])
+    cast("list[dict[str, object]]", approved["units"])[0]["modules"] = ["all"]
+    _ = path.write_text(json.dumps(data))
+    rewrite(repo, run_id, {"modules": ["all"]})
+    assert units.load_approval(run_id) is None
+    assert denied(write(repo, run_id, str(repo / "src" / "app.py")))
 
 
 def test_status_prints_the_approval_phrase(

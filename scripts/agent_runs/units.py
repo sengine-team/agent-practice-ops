@@ -16,7 +16,10 @@ sha, the owner's prompt, a copy of the approved units and their sha, and
 unit was done.
 
 After approval only a unit's ``status`` may change. ``units_check`` lists
-every other change, and the hook holds edits while there is one.
+every other change, and the hook holds edits while there is one. A unit
+counts as done only when ``agent-runs units done`` ran its approved check and
+it passed: that command keeps a record in ``runs/<run_id>/done.json``, and a
+``done`` status without a record holds the plan like any other change.
 """
 
 from __future__ import annotations
@@ -34,13 +37,15 @@ from agent_runs import paths
 from agent_runs.runs import atomic_write, file_lock, log_event
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
 UnitStatus = Literal["todo", "claimed", "done", "blocked"]
 STATUSES: tuple[UnitStatus, ...] = ("todo", "claimed", "done", "blocked")
 COLUMNS = ("id", "title", "modules", "depends_on", "skeleton", "check")
 UNITS_FILE = "units.json"
 APPROVAL_FILE = "approval.json"
+DONE_FILE = "done.json"
+STORE = "agent-runs"  # the folder in the git common dir
 GIT_SECONDS = 3.0
 SHA_PREFIX = 8
 
@@ -102,6 +107,7 @@ class PlanState:
     held: str
     units: Units | None
     approval: Approval | None
+    done: frozenset[str] = frozenset()  # units with a passing ``units done``
 
 
 # ---------------------------------------------------------------- locations
@@ -129,15 +135,21 @@ def git_toplevel(folder: Path) -> Path | None:
     return Path(found) if found is not None else None
 
 
-def units_dir(repo: Path, run_id: str) -> Path | None:
-    """``<git common dir>/agent-runs/<run_id>``, or None when git can't say."""
+def store_dir(repo: Path) -> Path | None:
+    """``<git common dir>/agent-runs``, or None when git can't say."""
     found = _git(repo, "rev-parse", "--git-common-dir")
     if found is None:
         return None
     common = Path(found)
     if not common.is_absolute():
         common = repo / common
-    return Path(common).resolve() / "agent-runs" / run_id
+    return common.resolve() / STORE
+
+
+def units_dir(repo: Path, run_id: str) -> Path | None:
+    """``<git common dir>/agent-runs/<run_id>``, or None when git can't say."""
+    store = store_dir(repo)
+    return store / run_id if store is not None else None
 
 
 def units_path(repo: Path, run_id: str) -> Path | None:
@@ -147,6 +159,10 @@ def units_path(repo: Path, run_id: str) -> Path | None:
 
 def approval_path(run_id: str) -> Path:
     return paths.run_dir(run_id) / APPROVAL_FILE
+
+
+def done_path(run_id: str) -> Path:
+    return paths.run_dir(run_id) / DONE_FILE
 
 
 def file_sha(path: Path) -> str | None:
@@ -370,9 +386,7 @@ def _sha_of(units: Units) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def load_units(repo: Path, run_id: str) -> Units | None:
-    """A run's ``units.json``, or None when missing or malformed."""
-    path = units_path(repo, run_id)
+def _units_at(path: Path | None) -> Units | None:
     data = _load_object(path) if path is not None else None
     if data is None:
         return None
@@ -380,6 +394,11 @@ def load_units(repo: Path, run_id: str) -> Units | None:
         return _units_from(data)
     except ValueError:
         return None
+
+
+def load_units(repo: Path, run_id: str) -> Units | None:
+    """A run's ``units.json``, or None when missing or malformed."""
+    return _units_at(units_path(repo, run_id))
 
 
 def save_units(repo: Path, run_id: str, units: Units) -> None:
@@ -425,7 +444,7 @@ def load_approval(run_id: str) -> Approval | None:
     try:
         if not isinstance(approved, _JsonObject):
             raise ValueError("units")
-        return Approval(
+        approval = Approval(
             time=_number(data, "time"),
             plan_sha=_text(data, "plan_sha"),
             prompt=_text(data, "prompt"),
@@ -435,6 +454,9 @@ def load_approval(run_id: str) -> Approval | None:
         )
     except ValueError:
         return None
+    if approval.units_sha != _sha_of(approval.units):
+        return None  # an approved copy edited by hand is no approval
+    return approval
 
 
 def _save_approval(run_id: str, approval: Approval) -> None:
@@ -484,6 +506,36 @@ def diff_units(approved: Units, current: Units) -> list[str]:
     return lines
 
 
+def load_done(run_id: str) -> frozenset[str]:
+    """The units whose approved check passed under ``units done``."""
+    data = _load_object(done_path(run_id))
+    if data is None:
+        return frozenset()
+    return frozenset(key for key, value in data.items() if isinstance(value, dict))
+
+
+def record_done(run_id: str, unit_id: str, check: Sequence[str], now: float) -> None:
+    """Keep the proof that a unit's approved check passed. Only ``units done``
+    calls this, after the check exited 0."""
+    path = done_path(run_id)
+    with file_lock(path):
+        data = _load_object(path) or _JsonObject()
+        data[unit_id] = {"time": now, "exit": 0, "check": list(check)}
+        atomic_write(path, json.dumps(data, indent=1))
+
+
+def _drift(approval: Approval, current: Units, done: frozenset[str]) -> list[str]:
+    """Changes since approval: any field but status, and a done unit with no
+    passing ``units done`` record."""
+    lines = diff_units(approval.units, current)
+    lines.extend(
+        f"unit {unit.id}: status is done, but no `agent-runs units done` passed"
+        for unit in current.units
+        if unit.status == "done" and unit.id not in done
+    )
+    return lines
+
+
 def units_check(repo: Path, run_id: str) -> list[str]:
     """Every change since approval to a field other than ``status``.
 
@@ -496,43 +548,83 @@ def units_check(repo: Path, run_id: str) -> list[str]:
     approval = load_approval(run_id)
     if approval is None:
         return ["The plan has no recorded approval."]
-    lines = diff_units(approval.units, current)
+    lines = _drift(approval, current, load_done(run_id))
     if file_sha(repo / current.plan) != approval.plan_sha:
         lines.append(f"the plan {current.plan} changed after it was approved")
     return lines
+
+
+def _planned(repo: Path, run_id: str, current: Units) -> Units | None:
+    """The units the plan file gives now, or None when it changed or broke."""
+    try:
+        raw = (repo / current.plan).read_bytes()
+    except OSError:
+        return None
+    if hashlib.sha256(raw).hexdigest() != current.plan_sha:
+        return None
+    try:
+        found, integrator = parse_plan(raw.decode(errors="replace"))
+    except ValueError:
+        return None
+    return Units(
+        run=run_id,
+        plan=current.plan,
+        plan_sha=current.plan_sha,
+        integrator_paths=integrator,
+        units=found,
+    )
 
 
 def record_approval(repo: Path, run_id: str, prompt_text: str, now: float) -> bool:
     """Record the owner's approval when the prompt is exactly the phrase.
 
     The prompt, stripped of surrounding whitespace, must be ``approve`` and
-    the first 8 characters of the plan's sha, and the plan must not have
-    changed since ``units init``. The caller has already judged that the
-    prompt came from the owner.
+    the first 8 characters of the plan's sha. The plan must not have changed
+    since ``units init``, ``units.json`` must match what the plan gives in
+    every field but status, and every status must still be ``todo``: units
+    changed before approval are never approved. The approved copy is the one
+    parsed from the plan. Typing the phrase again for an approval that still
+    holds keeps it, with its skeleton ack. The caller has already judged that
+    the prompt came from the owner.
     """
     units = load_units(repo, run_id)
     if units is None or prompt_text.strip() != approve_phrase(units):
         return False
-    if plan_changed(repo, units):
+    planned = _planned(repo, run_id, units)
+    if planned is None:
+        return False
+    drift = diff_units(planned, units)
+    early = [u.id for u in units.units if u.status != "todo"]
+    if drift or early:
+        log_event("approval-refused", run=run_id, changes=drift, not_todo=early)
         return False
     path = approval_path(run_id)
     with file_lock(path):
+        held = load_approval(run_id)
+        if held is not None and held.units == planned:
+            return True  # still approved; keep the time and the skeleton ack
         _save_approval(
             run_id,
             Approval(
                 time=now,
                 plan_sha=units.plan_sha,
                 prompt=prompt_text,
-                units=units,
-                units_sha=_sha_of(units),
+                units=planned,
+                units_sha=_sha_of(planned),
             ),
         )
     log_event("plan-approved", run=run_id, plan_sha=units.plan_sha, prompt=prompt_text)
     return True
 
 
-def skeleton_done(units: Units) -> bool:
-    return all(unit.status == "done" for unit in units.units if unit.skeleton)
+def done_units(units: Units, done: Collection[str]) -> set[str]:
+    """Units marked done that also have a passing ``units done`` record."""
+    return {u.id for u in units.units if u.status == "done" and u.id in done}
+
+
+def skeleton_done(units: Units, done: Collection[str]) -> bool:
+    finished = done_units(units, done)
+    return all(unit.id in finished for unit in units.units if unit.skeleton)
 
 
 def record_skeleton_ack(run_id: str, now: float) -> bool:
@@ -560,7 +652,7 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
     A plan file that changed since approval clears the approval for good:
     reverting the plan does not bring it back, the owner approves again.
     """
-    units = load_units(repo, run_id)
+    units = _units_at(units_path(repo, run_id))
     if units is None:
         return PlanState(
             f"units.json for run {run_id} is missing or unreadable. Restore it, "
@@ -588,36 +680,41 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
                 f"{approve_phrase(units)}"
             )
         return PlanState(held, units, None)
-    lines = diff_units(approval.units, units)
+    done = load_done(run_id)
+    lines = _drift(approval, units, done)
     if lines:
         held = (
             f"units.json changed after approval: {'; '.join(lines)}. Only a "
-            "unit's status may change; restore the rest."
+            "unit's status may change, and only `agent-runs units done` sets "
+            "done; restore the rest."
         )
-        return PlanState(held, units, approval)
-    return PlanState("", units, approval)
+        return PlanState(held, units, approval, done)
+    return PlanState("", units, approval, done)
 
 
-def claimable(units: Units, now: float, approval: Approval | None) -> list[str]:
+def claimable(
+    units: Units, now: float, approval: Approval | None, done: Collection[str]
+) -> list[str]:
     """The ids of units that may be claimed now, in plan order.
 
-    Nothing is claimable before approval. A unit must be ``todo`` with every
-    unit it depends on ``done``. Units that are not the skeleton also wait
+    ``done`` is ``load_done``'s result: a unit counts as done only with a
+    passing ``units done`` record. Nothing is claimable before approval. A
+    unit must be ``todo`` with every unit it depends on done. Units that are not the skeleton also wait
     until every skeleton unit is done and the owner sent a prompt after that
     (``skeleton_ack``, which must not lie in the future).
     """
     if approval is None:
         return []
-    status = {unit.id: unit.status for unit in units.units}
+    finished = done_units(units, done)
     acked = approval.skeleton_ack is not None and approval.skeleton_ack <= now
-    open_rest = skeleton_done(units) and (
+    open_rest = skeleton_done(units, done) and (
         acked or not any(unit.skeleton for unit in units.units)
     )
     return [
         unit.id
         for unit in units.units
         if unit.status == "todo"
-        and all(status.get(need) == "done" for need in unit.depends_on)
+        and all(need in finished for need in unit.depends_on)
         and (unit.skeleton or open_rest)
     ]
 

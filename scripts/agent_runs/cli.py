@@ -383,7 +383,9 @@ def _units_check(environ: Mapping[str, str]) -> int:
     return 1 if lines else 0
 
 
-def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str]) -> int:
+def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str], now: float) -> int:
+    """Run a unit's approved check in ``cwd``; on exit 0 record it and mark
+    the unit done. Refused before approval and while the plan is held."""
     run = _units_run(environ)
     if run is None:
         return 1
@@ -391,12 +393,12 @@ def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str]) -> int:
         _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
         return 1
     repo = Path(run.units_repo)
-    found = units.load_units(repo, run.id)
-    unit = (
-        None
-        if found is None
-        else next((u for u in found.units if u.id == unit_id), None)
-    )
+    state = units.plan_state(repo, run.id)
+    if state.held or state.approval is None:
+        _err(f"Run {run.id}: {state.held or 'the plan is not approved.'}")
+        return 1
+    # The approved copy, never the current file, says what the check is.
+    unit = next((u for u in state.approval.units.units if u.id == unit_id), None)
     if unit is None:
         _err(f"Run {run.id} has no unit {unit_id}.")
         return 1
@@ -408,6 +410,7 @@ def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str]) -> int:
     if code != 0:
         _err(f"Unit {unit_id}: its check failed with exit {code}; not done.")
         return 1
+    units.record_done(run.id, unit_id, unit.check, now)
     if not units.set_status(repo, run.id, unit_id, "done"):
         _err(f"Unit {unit_id}: cannot update units.json.")
         return 1
@@ -441,5 +444,5 @@ def main(
             return _units_init(args.plan, here, os.environ)
         if args.units_command == "check":
             return _units_check(os.environ)
-        return _units_done(args.unit, here, os.environ)
+        return _units_done(args.unit, here, os.environ, moment)
     return _events(args.since, moment)

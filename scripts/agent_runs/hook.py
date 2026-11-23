@@ -67,6 +67,7 @@ from agent_runs.hosts import (
     ended_text,
     event_from,
     is_owner_prompt,
+    names_store,
     parse,
     plan_text,
     render,
@@ -96,6 +97,7 @@ from agent_runs.units import (
     record_approval,
     record_skeleton_ack,
     skeleton_done,
+    store_dir,
 )
 
 if TYPE_CHECKING:
@@ -512,6 +514,21 @@ def _repo_relative(path: str, cwd: str) -> str:
         return ""
 
 
+def _stores(repo: Path) -> tuple[Path, ...]:
+    """The folders only agent-runs writes: its state folder, and the units
+    folder in the repo's git common dir."""
+    found = [paths.state_dir().resolve()]
+    store = store_dir(repo)
+    if store is not None:
+        found.append(store)
+    return tuple(found)
+
+
+def _inside(path: str, cwd: str, stores: Sequence[Path]) -> bool:
+    target = (Path(cwd) / path).resolve()
+    return any(target.is_relative_to(store) for store in stores)
+
+
 def _owner_plan_prompt(call: HookInput, state: PlanState, run: Run, now: float) -> None:
     """Record the owner's approval, or their first prompt after the skeleton."""
     repo = Path(run.units_repo or "")
@@ -523,7 +540,7 @@ def _owner_plan_prompt(call: HookInput, state: PlanState, run: Run, now: float) 
         and state.units is not None
         and approval is not None
         and approval.skeleton_ack is None
-        and skeleton_done(state.units)
+        and skeleton_done(state.units, state.done)
     ):
         _ = record_skeleton_ack(run.id, now)
 
@@ -540,7 +557,8 @@ def _plan_step(
     Every call compares the plan and ``units.json`` with the approval; a
     changed plan clears it. A PreToolUse write outside ``docs/`` and
     ``.superpowers/``, or a ``git commit``, is denied until the plan holds.
-    Other shell commands are not inspected before approval (ruling R13).
+    Other shell commands are not inspected before approval (ruling R13),
+    except that no tool call may write the agent-runs stores, at any time.
     """
     if run is None or run.units_repo is None or run.status == "ended":
         return ""
@@ -552,13 +570,19 @@ def _plan_step(
     if call.name != "PreToolUse":
         return ""
     report = os.path.normpath(run.report)
-    targets = tuple(
-        _repo_relative(path, call.cwd)
+    written = [
+        path
         for path in write_paths(call)
         if os.path.normpath(Path(call.cwd) / path) != report
-    )
+    ]
+    stores = _stores(Path(run.units_repo))
+    targets = tuple(_repo_relative(path, call.cwd) for path in written)
     commit = call.is_shell and commits(call.command)
-    decision = plan_gate(PlanCall(state.held, targets, commit))
+    store = any(_inside(path, call.cwd, stores) for path in written) or (
+        call.is_shell
+        and names_store(call.command, [str(s) for s in stores], run.report, call.cwd)
+    )
+    decision = plan_gate(PlanCall(state.held, targets, commit, store))
     if decision.action == "allow":
         return ""
     log_event("plan-gate", run=run.id, session=session_id, tool=call.tool)

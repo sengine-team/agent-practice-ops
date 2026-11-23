@@ -135,12 +135,20 @@ class PlanCall:
     and ``units.json`` matches the approved copy. ``targets`` are the files
     the call writes, each relative to its repo root, or empty when the file
     is in no repo. ``commit`` is set for a shell command that runs
-    ``git commit``.
+    ``git commit``. ``store`` is set for a write, or a shell command that
+    writes, aimed at the hook's state folder or the repo's units folder.
     """
 
     held: str
     targets: tuple[str, ...] = ()
     commit: bool = False
+    store: bool = False
+
+
+STORE_REASON = (
+    "The agent-runs state folder and the units folder are written only by "
+    "agent-runs itself. Use `agent-runs units done <id>` to finish a unit."
+)
 
 
 # ---------------------------------------------------------------------- observe
@@ -335,7 +343,10 @@ def decide(
 
 def plan_gate(call: PlanCall) -> Decision:
     """The approval gate: until the plan holds, only ``docs/`` and
-    ``.superpowers/`` may change and nothing may be committed."""
+    ``.superpowers/`` may change and nothing may be committed. The agent-runs
+    stores are never written by a tool call, approved or not."""
+    if call.store:
+        return Decision("deny", reason=STORE_REASON)
     if not call.held:
         return Decision("allow")
     if call.commit or any(not t.startswith(HELD_PREFIXES) for t in call.targets):
