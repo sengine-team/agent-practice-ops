@@ -623,14 +623,19 @@ class _Fetched:
     """Git answers gathered before the session and run locks are taken, so
     no git subprocess runs while a lock every session shares is held.
 
-    ``claim`` is the session's claim as read then; ``changed`` is its
-    worktree's changes since the claim's base, or None when they were not
-    needed or git failed. ``tree``, ``branch`` and ``base`` describe the
-    worktree for a first claim of ``AGENT_RUNS_UNIT``.
+    ``claim`` is the session's claim as read then. ``wanted`` says the call
+    needed its worktree's changes since the claim's base, and ``changed``
+    holds them, or None when git failed. ``snapshot`` is the session's
+    ``out_of_scope`` as read then: under the lock, ``changed`` replaces it
+    only if no other call of the session changed it meanwhile. ``tree``,
+    ``branch`` and ``base`` describe the worktree for a first claim of
+    ``AGENT_RUNS_UNIT``.
     """
 
     claim: Claim | None = None
+    wanted: bool = False
     changed: list[str] | None = None
+    snapshot: tuple[str, ...] = ()
     tree: str = ""
     branch: str = ""
     base: str | None = None
@@ -660,7 +665,10 @@ def _prefetch(call: HookInput, session_id: str, environ: Mapping[str, str]) -> _
         if not wanted:
             return _Fetched(claim=mine)
         return _Fetched(
-            claim=mine, changed=claims.changed_paths(mine.worktree, mine.base)
+            wanted=True,
+            snapshot=tuple(saved.out_of_scope) if saved is not None else (),
+            claim=mine,
+            changed=claims.changed_paths(mine.worktree, mine.base),
         )
     unit = environ.get(UNIT_ENV, "").strip()
     if not unit or env_run_id(environ) != run.id:
@@ -843,10 +851,9 @@ class _Scope:
         return claims.in_scope(rel, self.unit, found, self.shared, integrator)
 
     def outside(self, changed: Sequence[str] | None) -> list[str] | None:
-        """The changed paths outside the unit; None when git could not say,
-        so the caller keeps what it knew before."""
+        """The changed paths outside the unit; None when there is no fresh
+        answer, so the caller keeps what it knew before."""
         if changed is None:
-            log_event("scope-git-failed", run=self.run.id, worktree=str(self.tree))
             return None
         return [
             rel for rel in changed if not self.ignored(rel) and not self.allowed(rel)
@@ -901,8 +908,8 @@ def _shared_reply(
 ) -> str:
     """A session with no claim may not write in a worktree another session
     holds a live claim on, and only the integrator writes the integrator's
-    paths, in any worktree of the repo."""
-    if call.name != "PreToolUse":
+    paths, in any worktree of the repo. The integrator itself is exempt."""
+    if call.name != "PreToolUse" or session_id == run.integrator_session:
         return ""
     targets = _written(call, run.report)
     if not targets:
@@ -920,8 +927,6 @@ def _shared_reply(
                 f"{target} is in the worktree of unit {owner.unit}, which session "
                 f"{owner.holder} holds. Only that session writes there.",
             )
-        if session_id == run.integrator_session:
-            continue
         root = git_root(str(target))
         if not root or not _same_repo(target, repo):
             continue
@@ -979,7 +984,12 @@ def _claim_step(
         mine.worktree,
         mine.base,
     )
-    changed = fetched.changed if same else None
+    if same and fetched.wanted and fetched.changed is None:
+        log_event("scope-git-failed", run=run.id, worktree=mine.worktree)
+    # A newer call of this session may have changed out_of_scope since the
+    # prefetch; then its answer wins over this stale one.
+    fresh = same and fetched.snapshot == tuple(session.out_of_scope)
+    changed = fetched.changed if fresh else None
     if call.name in POST_EVENTS and call.is_shell:
         found = scope.outside(changed)
         if found is not None:

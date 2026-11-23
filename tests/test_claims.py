@@ -843,3 +843,74 @@ def test_git_budget_is_shared_and_bounded(tmp_path: Path) -> None:
     with gitrun.budget(0.0):
         assert gitrun.run_git(str(tmp_path), "--version") is None
     assert gitrun.run_git(str(tmp_path), "--version") is not None
+
+
+# ------------------------------------------------------- fix round 2 (review)
+
+
+def test_stale_prefetch_keeps_a_newer_deny(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Call A prefetches a clean tree; before A takes the session lock,
+    another call of the same session leaves a path out of scope. A's stale
+    answer must not wipe that deny."""
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    real = hook._prefetch
+    nested: list[str] = []
+
+    def stale(
+        call: hook.HookInput, session_id: str, environ: Mapping[str, str]
+    ) -> object:
+        fetched = real(call, session_id, environ)
+        if not nested and call.name == "PostToolUse":
+            nested.append(session_id)
+            _ = (tree / "src/core/a.py").write_text("changed\n")
+            command = "echo changed > src/core/a.py"
+            assert shell(setup, "PostToolUse", tree, "w1", command, at=NOW + 3) == ""
+        return fetched
+
+    monkeypatch.setattr(hook, "_prefetch", stale)
+    assert shell(setup, "PostToolUse", tree, "w1", "true", at=NOW + 2) == ""
+    assert nested == ["w1"]
+    assert "src/core/a.py" in reason(write(setup, tree, "w1", inside, at=NOW + 4))
+
+
+def test_claim_refused_in_main_checkout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    assert take(setup, "a", "s1", NOW, tree=str(setup.repo)) == "main-checkout"
+    text = reason(
+        write(
+            setup, setup.repo, "w1", setup.repo / "src/core/a.py", at=NOW + 1, unit="a"
+        )
+    )
+    assert "main checkout" in text
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "w2")
+    assert cli.main(["claim", "a"], now=NOW + 2, cwd=str(setup.repo)) == 1
+    assert "main checkout" in capsys.readouterr().err
+    assert claims.live_units(setup.repo, setup.run, NOW + 3) == frozenset()
+
+
+def test_integrator_may_write_in_a_held_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    target = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", target, at=NOW + 1, unit="b") == ""
+    assert "worktree of unit b" in reason(
+        write(setup, setup.repo, "integ", target, at=NOW + 2)
+    )
+    with locked_run(setup.run) as run:
+        assert run is not None
+        run.integrator_session = "integ"
+    assert write(setup, setup.repo, "integ", target, at=NOW + 3) == ""
+    assert "worktree of unit b" in reason(
+        write(setup, setup.repo, "w3", target, at=NOW + 4)
+    )

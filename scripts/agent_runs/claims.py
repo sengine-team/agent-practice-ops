@@ -53,6 +53,7 @@ type Refusal = Literal[
     "done",
     "blocked",
     "worktree",
+    "main-checkout",
 ]
 
 EXPLAIN: Mapping[Refusal, str] = {
@@ -67,6 +68,10 @@ EXPLAIN: Mapping[Refusal, str] = {
     "done": "it is done",
     "blocked": "the integrator marked it blocked",
     "worktree": "this worktree already holds a claim on another unit",
+    "main-checkout": (
+        "this is the repo's main checkout; a worker claims from its own unit "
+        "worktree (`agent-runs spawn <unit>` makes one)"
+    ),
 }
 
 
@@ -224,6 +229,16 @@ def _effective(found: Units, live: Collection[str]) -> Units:
     return replace(found, units=rows)
 
 
+def _main_checkout(repo: Path, folder: Path, worktree: str) -> bool:
+    """Whether ``worktree`` is the repo's main checkout: the units repo, or
+    the folder that holds the git common dir (``<main>/.git``)."""
+    common = folder.parent.parent  # <common>/agent-runs/<run_id>
+    mains = {repo.resolve()}
+    if common.name == ".git":
+        mains.add(common.parent.resolve())
+    return Path(worktree).resolve() in mains
+
+
 def _open(state: PlanState) -> bool:
     return not state.held and state.approval is not None and state.units is not None
 
@@ -287,6 +302,8 @@ def claim(
         target = next((u for u in state.units.units if u.id == unit), None)
         if target is None:
             return "unknown"
+        if _main_checkout(repo, folder, worktree):
+            return "main-checkout"
         current = _read(path)
         if current is not None and not expired(current, now):
             if current.holder != holder:
