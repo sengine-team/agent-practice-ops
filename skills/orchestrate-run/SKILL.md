@@ -74,4 +74,4 @@ never claim a unit and never write a unit's files.
 Run `agent-runs drain <id>`. Each worker's next tool call is told to commit its work as WIP,
 run `agent-runs release` and stop. After the grace period, 600 s unless you pass `--grace`, run
 `agent-runs drain --report <id>`. It lists the sessions still holding claims and messages each
-one. It never closes a pane: it prints the `herdr pane close` command, and the owner decides.
+one and prints collie's receipt (add `--wake` to type it into a resting session). It never closes a pane: it prints the `herdr pane close` command, and the owner decides.

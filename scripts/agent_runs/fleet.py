@@ -44,6 +44,7 @@ DRAIN_TEXT = (
 )
 WALKY_SUBJECT = "Run draining: release your claim"
 PANE_CLOSE = "herdr pane close"
+WAKE_HINT = "Re-run with --wake to type it into the session."
 MAX_LISTED = 3  # collision lines shown before "and N more"
 
 
@@ -359,6 +360,7 @@ def _tell(
     collie: Runner | None,
     run_id: str,
     now: float,
+    wake: bool,
 ) -> list[str]:
     head = (
         f"Unit {held.unit}: session {held.holder[:8]}, "
@@ -375,26 +377,39 @@ def _tell(
             else "no WalkyTalky address has that pane"
         )
         return [f"{head}. Unreachable: {why}.", close]
-    sent = collie(
-        ["walky", "send", address, "--subject", WALKY_SUBJECT, walky_text(run_id)]
-    )
+    argv = ["walky", "send", address]
+    if wake:
+        argv.append("--wake")
+    sent = collie([*argv, "--subject", WALKY_SUBJECT, walky_text(run_id)])
     if sent.returncode != 0:
         detail = (sent.stderr or sent.stdout).strip().splitlines()
         return [
             f"{head}. Not sent to {address}: {detail[0] if detail else sent.returncode}.",
             close,
         ]
-    return [f"{head}. Messaged {address}.", close]
+    receipt = "; ".join(
+        part for part in (ln.strip() for ln in sent.stdout.splitlines()) if part
+    )
+    said = f"Messaged {address}: {receipt or 'collie printed no receipt'}."
+    lowered = receipt.lower()
+    if not wake and ("inbox" in lowered or "not typed" in lowered):
+        said = f"{said} {WAKE_HINT}"
+    return [f"{head}. {said}", close]
 
 
 def drain_report(
-    run_id: str, *, now: float | None = None, collie: Runner | None = None
+    run_id: str,
+    *,
+    now: float | None = None,
+    collie: Runner | None = None,
+    wake: bool = False,
 ) -> list[str]:
     """After the grace period, the sessions still holding claims, each sent a
     WalkyTalky message. Lines for the owner; the tool closes nothing.
 
     ``collie`` replaces the real binary, for tests. Running it twice sends
-    each holder a second message.
+    each holder a second message. Collie leaves a message for a resting
+    session in its inbox unless ``wake`` is set, which passes ``--wake``.
     """
     run = load_run(run_id)
     if run is None or run.units_repo is None:
@@ -420,6 +435,8 @@ def drain_report(
     rows = _rows(runner(["walky", "who", "--json"])) if runner is not None else None
     lines = [f"Run {run_id}: {len(holding)} session(s) still hold claims."]
     for held in holding:
-        lines.extend(_tell(held, panes.get(held.unit), rows, runner, run_id, moment))
+        lines.extend(
+            _tell(held, panes.get(held.unit), rows, runner, run_id, moment, wake)
+        )
     log_event("drain-report", run=run_id, holders=[c.holder for c in holding])
     return lines

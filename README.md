@@ -81,7 +81,7 @@ These commands serve a run with units, and the orchestrate-run skill uses them:
 | `agent-runs integrate [--continue] [--check CMD]` | Merges done units into `run/<id>/integration` and blocks a unit that leaves its modules, conflicts or fails a check. |
 | `agent-runs integrator reset <run>` | For the owner. Clears the run's integrator session. |
 | `agent-runs drain <run> [--grace S]` | Sets the run to draining. Each worker's next call is told to commit WIP, release and stop. Claims and spawns are refused. The grace period is 600 s by default. |
-| `agent-runs drain --report <run>` | After the grace period, lists sessions still holding claims and sends each a WalkyTalky message through `collie`. It closes no pane. It prints `herdr pane close <pane>` for the owner. |
+| `agent-runs drain --report <run> [--wake]` | After the grace period, lists sessions still holding claims and sends each a WalkyTalky message through `collie`, then shows collie's receipt; a message left in a resting session's inbox is typed only with `--wake`. It closes no pane. It prints `herdr pane close <pane>` for the owner. |
 
 `agent-runs status <id>` for such a run shows each unit's state (todo, claimed, done, blocked
 or merged), the claims with their age, collisions, merges, the agent budget used and the last

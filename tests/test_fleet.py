@@ -404,10 +404,15 @@ class FakeCollie:
     """Stands in for ``collie``: records each call and answers ``who``."""
 
     def __init__(
-        self, rows: Sequence[Mapping[str, str]], *, send_code: int = 0
+        self,
+        rows: Sequence[Mapping[str, str]],
+        *,
+        send_code: int = 0,
+        send_out: str = "",
     ) -> None:
         self.rows: list[Mapping[str, str]] = list(rows)
         self.send_code: int = send_code
+        self.send_out: str = send_out
         self.calls: list[list[str]] = []
 
     def __call__(self, args: Sequence[str]) -> CommandResult:
@@ -416,7 +421,7 @@ class FakeCollie:
             return CommandResult(0, json.dumps(self.rows))
         if args[:2] == ["walky", "send"]:
             return CommandResult(
-                self.send_code, "", "refused" if self.send_code else ""
+                self.send_code, self.send_out, "refused" if self.send_code else ""
             )
         return CommandResult(2, "", "unknown")
 
@@ -457,6 +462,56 @@ def test_drain_report_lists_holders_and_sends_walky(
         ]
     ]  # fmt: skip
     assert 4 <= len(fleet.WALKY_SUBJECT.split()) <= 6
+
+
+def _one_holder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    setup = make_run(tmp_path, monkeypatch)
+    ledger.append(setup.folder, "spawn", NOW, unit="a", pane="w1:p2", agent="x")
+    got = claims.claim(
+        setup.repo, setup.run, "a", "sess-a", "/wt/a", f"run/{setup.run}/a",
+        NOW + 5, base="0" * 40,
+    )  # fmt: skip
+    assert not isinstance(got, str)
+    _ = fleet.drain(setup.run, GRACE, now=NOW + 10)
+    return setup.run
+
+
+LATE = NOW + 10 + GRACE + 1
+ADDRESS = {"address": "crew-1/w1:p2#abcd"}
+WAKE_HINT = "Re-run with --wake to type it into the session."
+
+
+def test_drain_report_shows_inbox_receipt_with_wake_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _one_holder(tmp_path, monkeypatch)
+    collie = FakeCollie([ADDRESS], send_out="waiting in the inbox, not typed\n")
+    text = "\n".join(fleet.drain_report(run, now=LATE, collie=collie))
+    assert "Messaged crew-1/w1:p2#abcd: waiting in the inbox, not typed." in text
+    assert WAKE_HINT in text
+    assert "--wake" not in collie.sends()[0]
+
+
+def test_drain_report_shows_typed_receipt_without_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _one_holder(tmp_path, monkeypatch)
+    collie = FakeCollie([ADDRESS], send_out="typed into the pane\n")
+    text = "\n".join(fleet.drain_report(run, now=LATE, collie=collie))
+    assert "Messaged crew-1/w1:p2#abcd: typed into the pane." in text
+    assert "--wake" not in text
+
+
+def test_drain_report_wake_reaches_collie_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = _one_holder(tmp_path, monkeypatch)
+    collie = FakeCollie([ADDRESS], send_out="typed into the pane")
+    _ = fleet.drain_report(run, now=LATE, collie=collie, wake=True)
+    (argv,) = collie.sends()
+    assert argv[:4] == ["walky", "send", "crew-1/w1:p2#abcd", "--wake"]
+    assert argv[argv.index("--subject") + 1] == fleet.WALKY_SUBJECT
+    assert len(fleet.WALKY_SUBJECT) <= 48
 
 
 def test_drain_report_with_no_collie_or_no_holders(

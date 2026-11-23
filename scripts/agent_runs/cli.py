@@ -34,8 +34,9 @@ from the owner's plain terminal, clears it.
 
 ``drain <run> [--grace S]`` sets a run to draining: workers are told to commit
 WIP, release and stop, and no claim or spawn is accepted. ``drain --report
-<run>`` after the grace period lists the sessions still holding claims and
-messages each one (see ``fleet``). ``status`` shows the one-screen view of a
+<run> [--wake]`` after the grace period lists the sessions still holding claims
+and messages each one, showing collie's receipt (see ``fleet``); ``--wake``
+types the message into a resting session. ``status`` shows the one-screen view of a
 run with units.
 
 ``resume`` and ``end`` are for the owner. Exit codes: 0 done, 1 no such run
@@ -195,6 +196,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="after the grace period: list sessions still holding claims and "
         "message each one with WalkyTalky",
+    )
+    _ = wind.add_argument(
+        "--wake",
+        action="store_true",
+        help="with --report: type the message into a resting session "
+        "(collie walky send --wake)",
     )
     role = sub.add_parser("integrator", help="the run's integrator session")
     role_sub = role.add_subparsers(dest="integrator_command", required=True)
@@ -808,10 +815,12 @@ def _integrate(
     return 1 if any(r.outcome == "blocked" for r in results) else 0
 
 
-def _drain(run_id: str, grace_s: float, report: bool, now: float) -> int:
+def _drain(
+    run_id: str, grace_s: float, report: bool, now: float, *, wake: bool = False
+) -> int:
     """Start a run's drain, or with ``--report`` list the holdouts."""
     if report:
-        for line in fleet.drain_report(run_id, now=now):
+        for line in fleet.drain_report(run_id, now=now, wake=wake):
             _out(line)
         return 0
     try:
@@ -883,7 +892,7 @@ def main(
     if args.command == "integrate":
         return _integrate(args.checks, args.keep_going, os.environ, moment)
     if args.command == "drain":
-        return _drain(args.id or "", args.grace, args.report, moment)
+        return _drain(args.id or "", args.grace, args.report, moment, wake=args.wake)
     if args.command == "integrator":
         return _integrator_reset(args.id or "", os.environ)
     if args.command == "units":
