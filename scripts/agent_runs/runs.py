@@ -52,9 +52,7 @@ class SessionState:
     first_seen: float | None = None
     last_progress: float | None = None
     progress_fingerprint: str = ""
-    gate_times: dict[str, list[float]] = field(default_factory=dict[str, list[float]])
     reads: dict[str, list[float]] = field(default_factory=dict[str, list[float]])
-    wrap_started: float | None = None
     tool_in_turn: bool = False
 
 
@@ -218,9 +216,7 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         first_seen=_opt_number(data, "first_seen"),
         last_progress=_opt_number(data, "last_progress"),
         progress_fingerprint=_opt_text(data, "progress_fingerprint") or "",
-        gate_times=_number_lists(data, "gate_times"),
         reads=_number_lists(data, "reads"),
-        wrap_started=_opt_number(data, "wrap_started"),
         tool_in_turn=data.get("tool_in_turn") is True,
     )
 
@@ -245,6 +241,9 @@ def _run_from(data: Mapping[str, object]) -> Run:
         repos=_texts(data, "repos"),
         units_repo=_opt_text(data, "units_repo"),
         integrator_session=_opt_text(data, "integrator_session"),
+        agents=round(_opt_number(data, "agents") or 0),
+        gate_times=_number_lists(data, "gate_times"),
+        wrap_started=_opt_number(data, "wrap_started"),
     )
 
 

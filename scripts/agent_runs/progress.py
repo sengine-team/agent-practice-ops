@@ -1,21 +1,28 @@
 """Detect real progress: code commits and progress files that gain lines.
 
 ``progress_stamp`` returns the time of the latest progress and a fingerprint.
-The fingerprint changes only on real progress, so a caller compares it with
-the one it stored last time:
+The fingerprint is built from high-water marks, one per source, and a mark
+only ever moves forward, so a caller can compare fingerprints:
 
-- A commit counts when it changes a tracked file outside ``.superpowers/``,
-  ``docs/`` and files named ``progress*``. Empty and docs-only commits don't.
-- A progress file counts when its content hash changes and it gains lines.
-  Touching it, or rewriting it without adding lines, doesn't.
+- Per repo, the newest author time of a recent commit that changes a tracked
+  file outside ``.superpowers/``, ``docs/`` and files named ``progress*``.
+  Author time survives amend and rebase, and checking out an older branch
+  never lowers the mark. Empty and docs-only commits don't move it.
+- Per progress file, the most lines it has ever had. It moves only when the
+  content hash changes and the file has more lines than that. Touching it,
+  rewriting it, or shrinking and regrowing it doesn't move it.
+
+A source that errors, times out or is missing keeps its old mark, so trouble
+never changes the fingerprint. Marks are kept in the state folder, and a
+writer merges with what is on disk under a lock, so marks never go back.
 
 Each repo costs one bounded ``git log`` call. A progress file is read only
-when its modification time or size changed since the last call; what was seen
-is cached in the state folder.
+when its modification time or size changed since the last call.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -45,19 +52,34 @@ FILE_MODE = 0o644
 
 
 @dataclass
-class _Seen:
-    """What a progress file looked like at the last call."""
+class _FileMark:
+    """A progress file's high-water mark and the cheap-skip stat."""
 
     mtime_ns: int
     size: int
-    digest: str
-    lines: int
-    mark: str  # digest at the last growth; only this enters the fingerprint
-    marked: float  # modification time at the last growth
+    digest: str  # content hash at the last look
+    lines: int  # the most lines the file has had
+    grew: float  # modification time when it last gained lines
 
 
-def _cache_file() -> Path:
-    return paths.state_dir() / "progress-files.json"
+@dataclass
+class _Marks:
+    commits: dict[str, float]  # repo -> newest code commit's author time
+    files: dict[str, _FileMark]
+
+
+def counts_as_code(name: str) -> bool:
+    """Whether a repo-relative path is code, not notes, docs or a progress file."""
+    if name.startswith(EXCLUDED_DIRS):
+        return False
+    return not name.rsplit("/", 1)[-1].startswith("progress")
+
+
+# ------------------------------------------------------------------ the marks
+
+
+def _marks_file() -> Path:
+    return paths.state_dir() / "progress-marks.json"
 
 
 def _int(entry: dict[object, object], key: str) -> int:
@@ -67,10 +89,9 @@ def _int(entry: dict[object, object], key: str) -> int:
     return value
 
 
-def _float(entry: dict[object, object], key: str) -> float:
-    value = entry.get(key)
+def _float(value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(key)
+        raise ValueError(value)
     return float(value)
 
 
@@ -81,61 +102,102 @@ def _word(entry: dict[object, object], key: str) -> str:
     return value
 
 
-def _load_cache() -> dict[str, _Seen]:
-    try:
-        raw: object = json.loads(_cache_file().read_text())
-    except FileNotFoundError:
+def _table(raw: dict[object, object], key: str) -> dict[object, object]:
+    value = raw.get(key)
+    if not isinstance(value, dict):
         return {}
-    except (OSError, ValueError) as exc:
-        log_event("state-reset", what="progress-cache", error=str(exc))
-        return {}
+    return cast("dict[object, object]", value)
+
+
+def _parse(text: str) -> _Marks:
+    marks = _Marks({}, {})
+    raw: object = json.loads(text)
     if not isinstance(raw, dict):
-        return {}
-    cache: dict[str, _Seen] = {}
-    for key, value in cast("dict[object, object]", raw).items():
-        if not isinstance(key, str) or not isinstance(value, dict):
+        return marks
+    data = cast("dict[object, object]", raw)
+    for repo, value in _table(data, "commits").items():
+        try:
+            marks.commits[str(repo)] = _float(value)
+        except ValueError:
+            continue
+    for path, value in _table(data, "files").items():
+        if not isinstance(value, dict):
             continue
         entry = cast("dict[object, object]", value)
         try:
-            cache[key] = _Seen(
+            marks.files[str(path)] = _FileMark(
                 mtime_ns=_int(entry, "mtime_ns"),
                 size=_int(entry, "size"),
                 digest=_word(entry, "digest"),
                 lines=_int(entry, "lines"),
-                mark=_word(entry, "mark"),
-                marked=_float(entry, "marked"),
+                grew=_float(entry.get("grew")),
             )
         except ValueError:
             continue
-    return cache
+    return marks
 
 
-def _save_cache(cache: dict[str, _Seen]) -> None:
-    """Write the cache atomically, readable by every uid that reads state."""
-    path = _cache_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(
-        {key: asdict(seen) for key, seen in cache.items()}, sort_keys=True
-    )
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+def _load(path: Path) -> _Marks:
     try:
-        with os.fdopen(fd, "w") as handle:
-            handle.write(text)
-        Path(temp).chmod(FILE_MODE)
-        Path(temp).replace(path)
-    except BaseException:
-        Path(temp).unlink(missing_ok=True)
-        raise
+        return _parse(path.read_text())
+    except FileNotFoundError:
+        return _Marks({}, {})
+    except (OSError, ValueError) as exc:
+        log_event("state-reset", what="progress-marks", error=str(exc))
+        return _Marks({}, {})
 
 
-def _counts_as_code(name: str) -> bool:
-    if name.startswith(EXCLUDED_DIRS):
-        return False
-    return not name.rsplit("/", 1)[-1].startswith("progress")
+def _merge(disk: _Marks, mine: _Marks) -> _Marks:
+    """Keep the higher mark of each source, so a stale writer never lowers one."""
+    commits = dict(disk.commits)
+    for repo, when in mine.commits.items():
+        commits[repo] = max(when, commits.get(repo, when))
+    files = dict(disk.files)
+    for name, mark in mine.files.items():
+        other = files.get(name)
+        if (
+            other is None
+            or mark.lines > other.lines
+            or (mark.lines == other.lines and mark.mtime_ns >= other.mtime_ns)
+        ):
+            files[name] = mark
+    return _Marks(commits, files)
 
 
-def _latest_code_commit(repo: str) -> tuple[float, str] | None:
-    """Time and hash of the newest recent commit that changed code, or None."""
+def _save(mine: _Marks) -> None:
+    """Merge with the marks on disk under a lock, then write atomically, 0644."""
+    path = _marks_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path.with_name(f"{path.name}.lock"), os.O_RDWR | os.O_CREAT, FILE_MODE)
+    try:
+        os.fchmod(fd, FILE_MODE)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        merged = _merge(_load(path), mine)
+        text = json.dumps(
+            {
+                "commits": merged.commits,
+                "files": {name: asdict(mark) for name, mark in merged.files.items()},
+            },
+            sort_keys=True,
+        )
+        handle, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+        try:
+            with os.fdopen(handle, "w") as out:
+                out.write(text)
+            Path(temp).chmod(FILE_MODE)
+            Path(temp).replace(path)
+        except BaseException:
+            Path(temp).unlink(missing_ok=True)
+            raise
+    finally:
+        os.close(fd)  # closing releases the lock
+
+
+# ------------------------------------------------------------------- sources
+
+
+def _newest_code_commit(repo: str) -> float | None:
+    """Newest author time of a recent code commit; None on error or none found."""
     command = [
         "git",
         "-C",
@@ -144,7 +206,7 @@ def _latest_code_commit(repo: str) -> tuple[float, str] | None:
         "core.quotePath=false",
         "log",
         f"-n{RECENT_COMMITS}",
-        "--format=%x00%H %ct",
+        "--format=%x00%at",
         "--name-only",
     ]
     try:
@@ -161,15 +223,17 @@ def _latest_code_commit(repo: str) -> tuple[float, str] | None:
         return None
     if result.returncode != 0:  # not a repo, or no commits yet
         return None
+    newest: float | None = None
     for block in result.stdout.split("\0")[1:]:
-        head, _, files = block.partition("\n")
-        sha, _, stamp = head.partition(" ")
-        if any(_counts_as_code(name) for name in files.splitlines() if name):
-            try:
-                return float(stamp), sha
-            except ValueError:
-                return None
-    return None
+        stamp, _, files = block.partition("\n")
+        if not any(counts_as_code(name) for name in files.splitlines() if name):
+            continue
+        try:
+            when = float(stamp.strip())
+        except ValueError:
+            continue
+        newest = when if newest is None else max(newest, when)
+    return newest
 
 
 def _progress_files(run: Run, repos: Sequence[str]) -> Iterator[Path]:
@@ -187,8 +251,8 @@ def _progress_files(run: Run, repos: Sequence[str]) -> Iterator[Path]:
             yield path
 
 
-def _look(path: Path, seen: _Seen | None) -> _Seen | None:
-    """The file's current entry; ``mark`` moves only when it gained lines."""
+def _look(path: Path, seen: _FileMark | None) -> _FileMark | None:
+    """The file's new mark, or None when it can't be read (keep the old one)."""
     try:
         stat = path.stat()
         if seen is not None and (stat.st_mtime_ns, stat.st_size) == (
@@ -201,44 +265,49 @@ def _look(path: Path, seen: _Seen | None) -> _Seen | None:
         return None
     digest = hashlib.sha256(data).hexdigest()
     lines = len(data.splitlines())
-    if seen is None or (digest != seen.digest and lines > seen.lines):
-        mark, marked = digest, stat.st_mtime
-    else:
-        mark, marked = seen.mark, seen.marked
-    return _Seen(stat.st_mtime_ns, stat.st_size, digest, lines, mark, marked)
+    if seen is None:
+        return _FileMark(stat.st_mtime_ns, stat.st_size, digest, lines, stat.st_mtime)
+    if digest != seen.digest and lines > seen.lines:
+        return _FileMark(stat.st_mtime_ns, stat.st_size, digest, lines, stat.st_mtime)
+    return _FileMark(stat.st_mtime_ns, stat.st_size, digest, seen.lines, seen.grew)
 
 
 def progress_stamp(run: Run, repos: Sequence[str]) -> tuple[float, str]:
-    """The latest progress time and a fingerprint of all progress so far.
+    """The latest progress time and a fingerprint of the run's marks.
 
-    Returns ``(0.0, "")`` when nothing counts. Never raises for git or file
-    trouble; a repo that fails contributes nothing.
+    Returns ``(0.0, "")`` when no source has a mark yet. Never raises for git
+    or file trouble; a source in trouble keeps its old mark.
     """
+    marks = _load(_marks_file())
+    changed = False
     parts: list[str] = []
     latest = 0.0
     for repo in dict.fromkeys(repos):
-        commit = _latest_code_commit(repo)
-        if commit is not None:
-            latest = max(latest, commit[0])
-            parts.append(f"commit {repo} {commit[1]}")
-    cache = _load_cache()
-    changed = False
+        newest = _newest_code_commit(repo)
+        before = marks.commits.get(repo)
+        if newest is not None and (before is None or newest > before):
+            marks.commits[repo] = newest
+            changed = True
+        mark = marks.commits.get(repo)
+        if mark is not None:
+            latest = max(latest, mark)
+            parts.append(f"commit {repo} {mark}")
     for path in dict.fromkeys(_progress_files(run, repos)):
         key = str(path)
-        before = cache.get(key)
-        now = _look(path, before)
-        if now is None:
-            continue
-        if now != before:
-            cache[key] = now
+        before_file = marks.files.get(key)
+        now = _look(path, before_file)
+        if now is not None and now != before_file:
+            marks.files[key] = now
             changed = True
-        latest = max(latest, now.marked)
-        parts.append(f"file {key} {now.mark}")
+        current = marks.files.get(key)
+        if current is not None:
+            latest = max(latest, current.grew)
+            parts.append(f"file {key} {current.lines}")
     if changed:
         try:
-            _save_cache(cache)
+            _save(marks)
         except OSError as exc:
-            log_event("progress-cache-error", error=str(exc))
+            log_event("progress-marks-error", error=str(exc))
     if not parts:
         return 0.0, ""
     fingerprint = hashlib.sha256("\n".join(sorted(parts)).encode()).hexdigest()[:16]

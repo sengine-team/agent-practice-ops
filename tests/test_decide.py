@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -12,7 +13,7 @@ import pytest
 from agent_runs.config import Config
 from agent_runs.decide import Decision, Event, Kind, decide, observe, record
 from agent_runs.declare import Run, make_run
-from agent_runs.progress import progress_stamp
+from agent_runs.progress import RECENT_COMMITS, progress_stamp
 from agent_runs.runs import SessionState
 from agent_runs.signature import gate_signature
 
@@ -79,21 +80,31 @@ def load(name: str) -> dict[str, object]:
     return {str(k): v for k, v in data.items()}
 
 
-def fixture_events(name: str) -> list[tuple[float, str]]:
+Replayed = list[tuple[float, str, str]]
+
+
+def fixture_events(name: str) -> Replayed:
+    """``(t, kind, sig)`` per event; ``sig`` is empty when the fixture has none."""
     raw = load(name)["events"]
     assert isinstance(raw, list)
-    found: list[tuple[float, str]] = []
+    found: Replayed = []
     for item in raw:
         assert isinstance(item, dict)
-        found.append((float(item["t"]), str(item["kind"])))
+        found.append((float(item["t"]), str(item["kind"]), str(item.get("sig", ""))))
     return found
 
 
 def replay(
-    driver: Driver, events: list[tuple[float, str]], *, gate_failed: bool | None
+    driver: Driver, events: Replayed, *, gate_failed: bool | None
 ) -> tuple[float, Decision] | None:
-    """Feed fixture events; return the first decision that is not allow."""
-    for index, (t, kind) in enumerate(events):
+    """Feed fixture events; return the first decision that is not allow.
+
+    A gate with a ``sig`` (codex-31h) uses it as both its output and its
+    command key, so equal outputs count as the same call for the repeat and
+    ping-pong rules. A gate without one (sdd-307) is one stable pytest
+    command, so a steady session shows no false repeat-call.
+    """
+    for index, (t, kind, sig) in enumerate(events):
         if kind in ("commit", "commit-command"):
             driver.progress(t)
             event = at("tool", t, input_hash=f"commit-{index}")
@@ -108,9 +119,10 @@ def replay(
             event = at(
                 "gate",
                 t,
-                input_hash=f"gate-{index}",
-                output_tail="ran",
+                input_hash=sig or "uv run pytest -q",
+                output_tail=sig or "12 passed",
                 failed=gate_failed,
+                gate="" if sig else "pytest",
             )
         else:
             assert kind in ("owner-prompt", "user-message"), kind
@@ -126,7 +138,7 @@ def replay(
 
 def test_sdd_307_with_commits_never_pauses() -> None:
     events = fixture_events("sdd-307.json")
-    assert sum(kind == "spawn" for _, kind in events) == 307
+    assert sum(kind == "spawn" for _, kind, _ in events) == 307
     driver = Driver(declared(hours=72))
     assert replay(driver, events, gate_failed=False) is None
     assert driver.session is not None
@@ -151,6 +163,9 @@ def codex_goal() -> Run:
 
 
 def test_codex_31h_replay_pauses_within_2h() -> None:
+    # Gates replay their sig as output and command key with failed=None. The
+    # sigs carry no failure words, so gate-repeat cannot fire; repeat-call and
+    # ping-pong are judged on every gate and do not fire either.
     events = fixture_events("codex-31h.json")
     first = replay(Driver(codex_goal()), events, gate_failed=None)
     assert first is not None
@@ -305,7 +320,9 @@ def test_undeclared_307_with_commits_not_paused_401_paused() -> None:
     events = fixture_events("sdd-307.json")
     assert replay(driver, events, gate_failed=False) is None
     start = events[-1][0] + 60
-    more = [(start, "owner-prompt")] + [(start + i, "spawn") for i in range(1, 95)]
+    more = [(start, "owner-prompt", "")] + [
+        (start + i, "spawn", "") for i in range(1, 95)
+    ]
     first = replay(driver, more, gate_failed=None)
     assert first is not None
     assert driver.session is not None
@@ -352,10 +369,149 @@ def test_repeat_call_four_times_pauses() -> None:
     assert actions == ["allow"] * 3 + ["pause"]
 
 
+def spawn(driver: Driver, now: float, n: int) -> str:
+    return driver.step(at("subagent", now, tool="Agent", input_hash=f"a{n}")).action
+
+
+def test_max_agents_counts_the_whole_run() -> None:
+    run = declared(hours=1)
+    run.agents_per_item = 1000
+    assert run.max_agents == 60
+    driver = Driver(run)
+    actions = [spawn(driver, float(n), n) for n in range(61)]
+    assert actions == ["allow"] * 60 + ["pause"]
+    assert driver.step(at("owner-prompt", 100.0)).action == "allow"
+    assert spawn(driver, 101.0, 99) == "pause"  # the cap outlives the owner prompt
+
+
+def test_two_sessions_share_the_run_caps() -> None:
+    run = declared(hours=1)
+    run.agents_per_item = 1000
+    first, second = Driver(run), Driver(run)
+    actions = [spawn(first if n % 2 else second, float(n), n) for n in range(61)]
+    assert actions == ["allow"] * 60 + ["pause"]
+    assert run.agents == 61
+    assert first.session is not None
+    assert second.session is not None
+    assert (first.session.agents, second.session.agents) == (30, 31)
+
+
+def test_two_sessions_share_the_gate_cap() -> None:
+    run = declared()
+    first, second = Driver(run), Driver(run)
+    actions: list[str] = []
+    for n in range(61):
+        driver = first if n % 2 else second
+        driver.progress(n * 50.0)
+        gate = at("gate", n * 50.0, input_hash=f"g{n}", output_tail="ok", gate="pytest")
+        actions.append(driver.step(gate).action)
+    assert actions == ["allow"] * 60 + ["pause"]
+
+
+def test_agents_per_item_resets_only_on_progress() -> None:
+    driver = Driver(declared())
+    assert [spawn(driver, float(n), n) for n in range(20)] == ["allow"] * 20
+    driver.progress(20.0)
+    assert [spawn(driver, 20.0 + n, n) for n in range(20)] == ["allow"] * 20
+    assert driver.step(at("owner-prompt", 50.0)).action == "allow"
+    last = driver.step(at("subagent", 51.0, tool="Agent", input_hash="z"))
+    assert last.action == "pause"
+    assert last.reason.startswith("21 subagents started since the last progress")
+
+
+def test_no_progress_before_the_deadline_still_wraps_up_and_ends() -> None:
+    run = declared(hours=1)
+    driver = Driver(run)
+    assert driver.step(at("tool", 50 * 60.0, input_hash="a")).action == "pause"
+    assert run.status == "paused"
+    wrap = driver.step(at("tool", HOUR + 5, tool="Write", is_write=True, path="/x"))
+    assert wrap.action == "wrap-up"
+    assert run.status == "wrapping-up"
+    assert driver.step(at("tool", HOUR + 5 + 900, input_hash="b")).action == "end"
+    assert run.status == "ended"
+
+
+def test_owner_prompt_keeps_the_gate_streak() -> None:
+    driver = Driver(declared())
+    fail = "FAILED tests/test_a.py::test_x"
+
+    def gate(now: float) -> str:
+        event = at("gate", now, input_hash=f"t{now}", output_tail=fail, failed=True)
+        return driver.step(event).action
+
+    assert [gate(1.0), gate(2.0)] == ["allow", "allow"]
+    assert driver.step(at("owner-prompt", 3.0)).action == "allow"
+    driver.progress(4.0)
+    assert gate(5.0) == "pause"
+
+
+def test_passing_gate_resets_the_streak() -> None:
+    driver = Driver(declared())
+    fail = "FAILED tests/test_a.py::test_x"
+    for now in (1.0, 2.0):
+        driver.step(
+            at("gate", now, input_hash=f"t{now}", output_tail=fail, failed=True)
+        )
+    passed = at("gate", 3.0, input_hash="p", output_tail="1 passed", failed=None)
+    assert driver.step(passed).action == "allow"
+    again = [
+        driver.step(
+            at("gate", now, input_hash=f"t{now}", output_tail=fail, failed=True)
+        ).action
+        for now in (4.0, 5.0, 6.0)
+    ]
+    assert again == ["allow", "allow", "pause"]
+
+
+def test_writing_docs_or_notes_keeps_the_gate_streak() -> None:
+    run = declared()
+    run.repos = ["/repo"]
+    driver = Driver(run)
+    fail = "FAILED tests/test_a.py::test_x"
+
+    def gate(now: float) -> str:
+        event = at("gate", now, input_hash=f"t{now}", output_tail=fail, failed=True)
+        return driver.step(event).action
+
+    assert [gate(1.0), gate(2.0)] == ["allow", "allow"]
+    for n, path in enumerate(
+        ("docs/n.md", "/repo/.superpowers/sdd/x/progress.md", "/elsewhere/a.py")
+    ):
+        write = at(
+            "tool", 3.0 + n, tool="Edit", input_hash=path, is_write=True, path=path
+        )
+        assert driver.step(write).action == "allow"
+    assert gate(7.0) == "pause"
+
+
+def test_observed_deadline_keeps_a_paused_run_paused() -> None:
+    run = declared(hours=1)
+    cfg = Config(default_mode="enforce", modes={"deadline": "observe"})
+    driver = Driver(run, cfg)
+    assert driver.step(at("tool", 50 * 60.0, input_hash="a")).action == "pause"
+    late = driver.step(at("tool", HOUR + 5, input_hash="b"))
+    assert late.action == "pause"
+    later = driver.step(at("turn-end", HOUR + 1000))
+    assert later.action == "allow"
+    assert run.status == "paused"
+
+
+def test_first_code_commit_after_an_empty_start_is_progress() -> None:
+    driver = Driver(declared(), stamp=(0.0, ""))
+    assert [spawn(driver, float(n), n) for n in range(20)] == ["allow"] * 20
+    driver.progress(30.0)
+    assert [spawn(driver, 30.0 + n, n) for n in range(20)] == ["allow"] * 20
+
+
 # ------------------------------------------------------------ progress stamps
 
 
-def git(repo: Path, *args: str) -> None:
+T0 = 1_800_000_000
+
+
+def git(repo: Path, *args: str, at: int = T0) -> None:
+    """Run git in ``repo`` with fixed author and committer dates."""
+    date = f"@{at} +0000"
     subprocess.run(
         [
             "git",
@@ -369,6 +525,7 @@ def git(repo: Path, *args: str) -> None:
         ],
         check=True,
         capture_output=True,
+        env={**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date},
     )
 
 
@@ -376,11 +533,15 @@ def git(repo: Path, *args: str) -> None:
 def repo(tmp_path: Path) -> Path:
     path = tmp_path / "repo"
     path.mkdir()
-    git(path, "init", "-q")
+    git(path, "init", "-q", "-b", "main")
     (path / "a.py").write_text("x = 1\n")
     git(path, "add", "a.py")
     git(path, "commit", "-q", "-m", "first")
     return path
+
+
+def fingerprint(run: Run, repo: Path) -> str:
+    return progress_stamp(run, [str(repo)])[1]
 
 
 def test_empty_commit_and_progress_touch_are_not_progress(repo: Path) -> None:
@@ -388,18 +549,20 @@ def test_empty_commit_and_progress_touch_are_not_progress(repo: Path) -> None:
     progress = repo / ".superpowers" / "sdd" / "t" / "progress.md"
     progress.parent.mkdir(parents=True)
     progress.write_text("one\ntwo\n")
-    before = progress_stamp(run, [str(repo)])
-    git(repo, "commit", "-q", "--allow-empty", "-m", "empty")
+    before = fingerprint(run, repo)
+    git(repo, "commit", "-q", "--allow-empty", "-m", "empty", at=T0 + 10)
     progress.touch()
     (repo / "docs").mkdir()
     (repo / "docs" / "n.md").write_text("note\n")
     git(repo, "add", "docs")
-    git(repo, "commit", "-q", "-m", "docs only")
+    git(repo, "commit", "-q", "-m", "docs only", at=T0 + 20)
     progress.write_text("one\nTWO\n")  # rewritten, no new lines
-    assert progress_stamp(run, [str(repo)])[1] == before[1]
+    assert fingerprint(run, repo) == before
     (repo / "a.py").write_text("x = 2\n")
-    git(repo, "commit", "-q", "-am", "code")
-    assert progress_stamp(run, [str(repo)])[1] != before[1]
+    git(repo, "commit", "-q", "-am", "code", at=T0 + 30)
+    stamp = progress_stamp(run, [str(repo)])
+    assert stamp[1] != before
+    assert stamp[0] == T0 + 30
 
 
 def test_new_progress_lines_are_progress(repo: Path) -> None:
@@ -413,6 +576,70 @@ def test_new_progress_lines_are_progress(repo: Path) -> None:
     after = progress_stamp(run, [str(repo)])
     assert after[1] != before[1]
     assert after[0] >= before[0]
+
+
+def test_shrinking_then_regrowing_a_progress_file_is_not_progress(repo: Path) -> None:
+    progress = repo / ".superpowers" / "sdd" / "t" / "progress.md"
+    progress.parent.mkdir(parents=True)
+    progress.write_text("one\ntwo\nthree\n")
+    run = declared()
+    before = fingerprint(run, repo)
+    progress.write_text("one\n")
+    assert fingerprint(run, repo) == before
+    progress.write_text("one\ntwo\nfour\n")
+    assert fingerprint(run, repo) == before
+    progress.write_text("one\ntwo\nfour\nfive\n")
+    assert fingerprint(run, repo) != before
+
+
+def test_missing_or_unreadable_progress_file_keeps_its_mark(repo: Path) -> None:
+    progress = repo / ".superpowers" / "sdd" / "t" / "progress.md"
+    progress.parent.mkdir(parents=True)
+    progress.write_text("one\n")
+    run = declared()
+    run.progress = [str(progress)]
+    before = fingerprint(run, repo)
+    progress.chmod(0o000)
+    try:
+        assert fingerprint(run, repo) == before
+    finally:
+        progress.chmod(0o644)
+    progress.unlink()
+    assert fingerprint(run, repo) == before
+
+
+def test_amend_rebase_and_checkout_are_not_progress(repo: Path) -> None:
+    run = declared()
+    (repo / "a.py").write_text("x = 2\n")
+    git(repo, "commit", "-q", "-am", "code", at=T0 + 50)
+    before = fingerprint(run, repo)
+    git(repo, "commit", "-q", "--amend", "-m", "reworded", at=T0 + 90)
+    assert fingerprint(run, repo) == before
+    git(repo, "checkout", "-q", "-b", "old", "HEAD~1", at=T0 + 95)
+    assert fingerprint(run, repo) == before
+    git(repo, "checkout", "-q", "main")
+    git(repo, "rebase", "-q", "--force-rebase", "HEAD~1", at=T0 + 99)
+    assert fingerprint(run, repo) == before
+
+
+def test_git_error_keeps_the_mark(repo: Path) -> None:
+    run = declared()
+    before = fingerprint(run, repo)
+    (repo / ".git").rename(repo / "git-away")
+    assert fingerprint(run, repo) == before
+    (repo / "git-away").rename(repo / ".git")
+    assert fingerprint(run, repo) == before
+
+
+def test_code_commit_leaving_the_window_keeps_the_mark(repo: Path) -> None:
+    run = declared()
+    before = fingerprint(run, repo)
+    (repo / "docs").mkdir()
+    for n in range(RECENT_COMMITS + 2):
+        (repo / "docs" / "n.md").write_text(f"{n}\n")
+        git(repo, "add", "docs")
+        git(repo, "commit", "-q", "-m", f"docs {n}", at=T0 + 100 + n)
+    assert fingerprint(run, repo) == before
 
 
 def test_git_failure_contributes_nothing(tmp_path: Path) -> None:

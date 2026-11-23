@@ -223,9 +223,7 @@ def test_session_state_round_trips_progress_fields() -> None:
         session.first_seen = NOW
         session.last_progress = NOW + 5
         session.progress_fingerprint = "abc"
-        session.gate_times = {"pytest": [NOW, NOW + 1]}
         session.reads = {"/repo/big.py": [12.5, 3.0]}
-        session.wrap_started = NOW + 9
         session.tool_in_turn = True
         expected = SessionState(**vars(session))
     with locked_session("s-rt") as again:
@@ -252,5 +250,26 @@ def test_session_state_from_older_record_gets_defaults() -> None:
     )
     with locked_session("s-old") as session:
         assert session.agents == 2
-        assert session.gate_times == {}
+        assert session.reads == {}
         assert session.progress_fingerprint == ""
+
+
+def test_run_round_trips_counters_and_older_records_default() -> None:
+    run_id = saved_run()
+    with locked_run(run_id) as run:
+        assert (run.agents, run.gate_times, run.wrap_started) == (0, {}, None)
+        run.agents = 7
+        run.gate_times = {"pytest": [NOW, NOW + 1]}
+        run.wrap_started = NOW + 9
+    with locked_run(run_id) as again:
+        assert again.agents == 7
+        assert again.gate_times == {"pytest": [NOW, NOW + 1]}
+        assert again.wrap_started == NOW + 9
+    path = paths.run_dir(run_id) / "run.json"
+    data = json.loads(path.read_text())
+    for key in ("agents", "gate_times", "wrap_started"):
+        del data[key]
+    path.write_text(json.dumps(data))
+    with locked_run(run_id) as old:
+        assert old.goal == "goal"
+        assert old.agents == 0

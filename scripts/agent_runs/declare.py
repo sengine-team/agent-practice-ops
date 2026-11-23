@@ -53,6 +53,10 @@ class Run:
     repos: list[str] = field(default_factory=list[str])
     units_repo: str | None = None
     integrator_session: str | None = None
+    # Counters for the whole run, summed over its sessions. Progress never resets them.
+    agents: int = 0
+    gate_times: dict[str, list[float]] = field(default_factory=dict[str, list[float]])
+    wrap_started: float | None = None
 
 
 def _bad(problem: str) -> ValueError:

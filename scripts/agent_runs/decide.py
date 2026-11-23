@@ -10,17 +10,24 @@ Declared runs get the stuck rules, numbered as in the plan:
 1. ``no-progress``: no progress for ``stuck_minutes``. The clock runs from
    the latest of the last progress, the last owner prompt and the run start.
 2. ``gate-repeat``: the same gate failure 3 times in a row. A passing gate
-   run, a file write or new progress resets the streak.
+   run, or a write to a covered file (code in one of the run's repos, outside
+   ``.superpowers/``, ``docs/`` and ``progress*`` files), resets the streak.
 3. ``repeat-call`` and ``ping-pong``: one call 4 times in a row, or two calls
    alternating for 6 cycles.
 4. ``no-tool-turns``: 3 turns in a row with no tool call.
 5. ``agents-per-item``: more than ``agents_per_item`` subagents since the
    last progress.
-6. ``deadline``: wrap up at the deadline, end 15 minutes later.
-7. ``max-agents``: more than ``max_agents`` subagents.
+6. ``deadline``: wrap up at the deadline, end 15 minutes later. When this
+   rule is enforced and the deadline has passed, it is the only rule judged,
+   even for a paused run, so every run ends. In observe mode it only logs
+   and the other rules, and any pause, stay in force.
+7. ``max-agents``: more than ``max_agents`` subagents in the whole run.
 
-``gate-rate`` caps each gate at ``gate_runs_per_hour`` runs in any hour.
-Progress never lifts it or ``max-agents``. Undeclared sessions get rule 3,
+``gate-rate`` caps each gate at ``gate_runs_per_hour`` runs in any hour, over
+the whole run. Progress never lifts it or ``max-agents``. An owner prompt
+resumes a paused run and restarts the stuck clock; it does not lift the
+per-item subagent count or the gate streak, which only progress and a
+passing gate run or covered-file change reset. Undeclared sessions get rule 3,
 ``undeclared-idle`` and ``undeclared-agents``. ``reread`` only ever logs.
 """
 
@@ -31,6 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from agent_runs.progress import counts_as_code
 from agent_runs.signature import gate_signature, looks_failed
 
 if TYPE_CHECKING:
@@ -107,22 +115,28 @@ def observe(
     progress: tuple[float, str],
     cfg: Config,
 ) -> None:
-    """Update the session's counters for one event, before ``decide``.
+    """Update the session's and the run's counters for one event, before ``decide``.
 
     ``progress`` is ``progress_stamp``'s result, or the session's stored
     ``(last_progress, progress_fingerprint)`` when the hook skipped git.
+
+    This mutates both records, so the caller holds both locks for the whole
+    observe, decide and record sequence, always taking the session's lock
+    first and the run's second (``locked_session`` then ``locked_run``).
     """
     now = event.now
-    if session.first_seen is None:
+    first_call = session.first_seen is None
+    if first_call:
         session.first_seen = now
     fingerprint = progress[1]
     if fingerprint and fingerprint != session.progress_fingerprint:
+        # What a session sees on its first call is its baseline, not progress.
+        if not first_call:
+            session.last_progress = now
+            session.agents_since_progress = 0
         session.progress_fingerprint = fingerprint
-        session.last_progress = now
-        session.agents_since_progress = 0
-        session.gate_signatures = []
-    if run is not None and now >= run.deadline and session.wrap_started is None:
-        session.wrap_started = now
+    if run is not None and now >= run.deadline and run.wrap_started is None:
+        run.wrap_started = now
     if event.kind == "owner-prompt":
         _owner_prompt(session, run, now)
     elif event.kind == "turn-end":
@@ -132,23 +146,41 @@ def observe(
             session.turns_without_tool += 1
         session.tool_in_turn = False
     else:
-        _call(event, session, cfg)
+        _call(event, session, run, cfg)
 
 
 def _owner_prompt(session: SessionState, run: Run | None, now: float) -> None:
-    """The owner is back: resume, and restart the per-item counts."""
+    """The owner is back: resume, and restart the stuck clock.
+
+    The call history and the turn count restart too, because a turn that
+    answers the owner is not a loop. The per-item subagent count and the
+    gate streak are left alone.
+    """
     session.last_owner_prompt = now
     session.paused_reason = None
     if run is not None and run.status == "paused":
         run.status = "running"
-    session.agents_since_progress = 0
     session.recent_calls = []
-    session.gate_signatures = []
     session.turns_without_tool = 0
     session.tool_in_turn = False
 
 
-def _call(event: Event, session: SessionState, cfg: Config) -> None:
+def _covered(event: Event, run: Run | None) -> bool:
+    """Whether a write changed a file a gate covers."""
+    if not event.is_write or not event.path:
+        return False
+    target = Path(os.path.normpath(Path(event.cwd) / event.path))
+    roots = (run.repos if run is not None else []) or [event.cwd]
+    for root in roots:
+        try:
+            relative = target.relative_to(os.path.normpath(root))
+        except ValueError:
+            continue
+        return counts_as_code(relative.as_posix())
+    return False
+
+
+def _call(event: Event, session: SessionState, run: Run | None, cfg: Config) -> None:
     session.tool_in_turn = True
     session.turns_without_tool = 0
     key = f"{event.tool}:{event.input_hash}"
@@ -156,24 +188,27 @@ def _call(event: Event, session: SessionState, cfg: Config) -> None:
     if event.kind == "subagent":
         session.agents += 1
         session.agents_since_progress += 1
+        if run is not None:
+            run.agents += 1
     elif event.kind == "gate":
-        _gate(event, session)
-    if event.is_write:
-        session.gate_signatures = []  # a covered file may have changed
+        _gate(event, session, run)
+    if _covered(event, run):
+        session.gate_signatures = []
     if event.full_read and event.path and event.total_lines >= cfg.reread_min_lines:
         _read(event, session)
 
 
-def _gate(event: Event, session: SessionState) -> None:
+def _gate(event: Event, session: SessionState, run: Run | None) -> None:
     now = event.now
-    times: dict[str, list[float]] = {}
-    for name, stamps in session.gate_times.items():
-        kept = [t for t in stamps if now - t < GATE_WINDOW_SECONDS]
-        if kept:
-            times[name] = kept
-    name = event.gate or "gate"
-    times[name] = [*times.get(name, []), now]
-    session.gate_times = times
+    if run is not None:
+        times: dict[str, list[float]] = {}
+        for name, stamps in run.gate_times.items():
+            kept = [t for t in stamps if now - t < GATE_WINDOW_SECONDS]
+            if kept:
+                times[name] = kept
+        name = event.gate or "gate"
+        times[name] = [*times.get(name, []), now]
+        run.gate_times = times
     failed = (
         event.failed if event.failed is not None else looks_failed(event.output_tail)
     )
@@ -208,16 +243,22 @@ def decide(
 ) -> Decision:
     """Judge one event against the rules. Call ``observe`` first."""
     allow_paths = [run.report] if run is not None and run.report else []
-    held = _held(event, session, run, allow_paths)
+    past = run is not None and event.now >= run.deadline
+    ending = past and cfg.mode("deadline") == "enforce"
+    held = None if ending else _held(event, session, run, allow_paths)
     if held is not None:
         return held
     if event.kind == "owner-prompt":
         return Decision("allow")  # the rules are judged again on the next call
+    if ending and run is not None:
+        return _verdict([_deadline(event, run)], cfg, allow_paths)
     fired = _loop_rules(event, session)
     if run is None:
         fired += _undeclared_rules(event, session, cfg)
     else:
         fired += _declared_rules(event, session, run, progress)
+        if past:
+            fired.append(_deadline(event, run))
     reread = _reread(event, session, cfg)
     if reread is not None:
         fired.append(reread)
@@ -231,15 +272,21 @@ def record(decision: Decision, session: SessionState, run: Run | None) -> None:
         if run is not None:
             run.status = "paused"
     elif run is not None and decision.action == "wrap-up":
+        session.paused_reason = None
         run.status = "wrapping-up"
     elif run is not None and decision.action == "end":
+        session.paused_reason = None
         run.status = "ended"
 
 
 def _held(
     event: Event, session: SessionState, run: Run | None, allow_paths: list[str]
 ) -> Decision | None:
-    """The decision for a paused or ended run, or None when it is running."""
+    """The decision for a paused or ended run, or None when it is running.
+
+    ``decide`` skips this past the deadline when the deadline rule is
+    enforced, so a paused run can still wrap up and end.
+    """
     if run is not None and run.status == "ended":
         return Decision("end", reason="The run has ended.")
     reason = session.paused_reason
@@ -320,7 +367,7 @@ def _declared_rules(
     if event.kind == "gate" and len(session.gate_signatures) >= GATE_REPEATS:
         reason = f"The same gate failure came back {GATE_REPEATS} times in a row."
         fired.append(_Fired("gate-repeat", "pause", reason))
-    if event.kind == "gate" and _busiest_gate(session, now) > run.gate_runs_per_hour:
+    if event.kind == "gate" and _busiest_gate(run, now) > run.gate_runs_per_hour:
         reason = f"A gate ran more than {run.gate_runs_per_hour} times in an hour."
         fired.append(_Fired("gate-rate", "pause", reason))
     if event.kind == "turn-end" and session.turns_without_tool >= NO_TOOL_TURNS:
@@ -333,24 +380,25 @@ def _declared_rules(
                 f"progress, over the limit of {run.agents_per_item}."
             )
             fired.append(_Fired("agents-per-item", "pause", reason))
-        if session.agents > run.max_agents:
-            reason = f"The run started {session.agents} subagents, over its limit of {run.max_agents}."
+        if run.agents > run.max_agents:
+            reason = f"The run started {run.agents} subagents, over its limit of {run.max_agents}."
             fired.append(_Fired("max-agents", "pause", reason))
-    if now >= run.deadline:
-        started = session.wrap_started if session.wrap_started is not None else now
-        if now - started >= WRAP_UP_SECONDS:
-            reason = "The deadline passed 15 minutes ago, so the run ends."
-            fired.append(_Fired("deadline", "end", reason))
-        else:
-            reason = "The deadline has passed; write the report within 15 minutes."
-            fired.append(_Fired("deadline", "wrap-up", reason))
     return fired
 
 
-def _busiest_gate(session: SessionState, now: float) -> int:
+def _deadline(event: Event, run: Run) -> _Fired:
+    started = run.wrap_started if run.wrap_started is not None else event.now
+    if event.now - started >= WRAP_UP_SECONDS:
+        reason = "The deadline passed 15 minutes ago, so the run ends."
+        return _Fired("deadline", "end", reason)
+    reason = "The deadline has passed; write the report within 15 minutes."
+    return _Fired("deadline", "wrap-up", reason)
+
+
+def _busiest_gate(run: Run, now: float) -> int:
     counts = [
         sum(1 for t in stamps if now - t < GATE_WINDOW_SECONDS)
-        for stamps in session.gate_times.values()
+        for stamps in run.gate_times.values()
     ]
     return max(counts, default=0)
 
