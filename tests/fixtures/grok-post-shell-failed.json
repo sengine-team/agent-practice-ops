@@ -1,0 +1,84 @@
+{
+ "host": "grok",
+ "event": "PostToolUse",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "hookEventName": "post_tool_use",
+  "sessionId": "01a208c6-abc1-7f60-b3a7-fccc66fe3f8b",
+  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "workspaceRoot": "/mnt/scratch/agent-runs-probe/repo",
+  "timestamp": "2026-11-23T14:19:40.827995764+00:00",
+  "transcriptPath": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
+  "permissionMode": "bypassPermissions",
+  "toolName": "run_terminal_command",
+  "toolUseId": "call-dfc96405-9db9-4e24-bd94-68e22cb3cc0d-0",
+  "toolInput": {
+   "command": "echo hello; false",
+   "description": "Run echo hello then false"
+  },
+  "toolResult": {
+   "type": "Bash",
+   "output": [
+    104,
+    101,
+    108,
+    108,
+    111,
+    10
+   ],
+   "output_for_prompt": "exit: 1\nhello\n",
+   "exit_code": 1,
+   "command": "echo hello; false",
+   "truncated": false,
+   "signal": null,
+   "timed_out": false,
+   "description": "Run echo hello then false",
+   "current_dir": "/mnt/scratch/agent-runs-probe/repo",
+   "output_file": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/terminal/call-dfc96405-9db9-4e24-bd94-68e22cb3cc0d-0.log",
+   "total_bytes": 6
+  },
+  "toolInputTruncated": false,
+  "toolResultTruncated": false,
+  "durationMs": 9,
+  "isBackgrounded": false,
+  "hook_event_name": "PostToolUse",
+  "session_id": "01a208c6-abc1-7f60-b3a7-fccc66fe3f8b",
+  "transcript_path": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
+  "permission_mode": "bypassPermissions",
+  "tool_name": "run_terminal_command",
+  "tool_input": {
+   "command": "echo hello; false",
+   "description": "Run echo hello then false"
+  },
+  "tool_response": {
+   "type": "Bash",
+   "output": [
+    104,
+    101,
+    108,
+    108,
+    111,
+    10
+   ],
+   "output_for_prompt": "exit: 1\nhello\n",
+   "exit_code": 1,
+   "command": "echo hello; false",
+   "truncated": false,
+   "signal": null,
+   "timed_out": false,
+   "description": "Run echo hello then false",
+   "current_dir": "/mnt/scratch/agent-runs-probe/repo",
+   "output_file": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/terminal/call-dfc96405-9db9-4e24-bd94-68e22cb3cc0d-0.log",
+   "total_bytes": 6
+  },
+  "tool_use_id": "call-dfc96405-9db9-4e24-bd94-68e22cb3cc0d-0",
+  "duration_ms": 9
+ }
+}

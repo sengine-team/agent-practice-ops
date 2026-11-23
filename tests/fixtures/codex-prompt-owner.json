@@ -1,0 +1,22 @@
+{
+ "host": "codex",
+ "event": "UserPromptSubmit",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "session_id": "01a208c4-5d6f-7260-9a02-003d515ac731",
+  "turn_id": "01a208c4-8b1d-7eb1-916a-a3489c8882a2",
+  "transcript_path": "/home/ntw/.codex/sessions/2026/11/23/rollout-2026-11-23T09-16-56-01a208c4-5d6f-7260-9a02-003d515ac731.jsonl",
+  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "hook_event_name": "UserPromptSubmit",
+  "model": "gpt-6.2-sol",
+  "permission_mode": "default",
+  "prompt": "Probe for hook capture. Do these steps in order, briefly: 1) Run the shell command: echo hello; false   2) Run: cat a.txt   3) Spawn one subagent that runs 'echo from-sub' and returns. Then stop and summarize in one line."
+ }
+}

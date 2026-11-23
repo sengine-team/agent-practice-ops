@@ -1,0 +1,27 @@
+{
+ "host": "grok",
+ "event": "UserPromptSubmit",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "hookEventName": "user_prompt_submit",
+  "sessionId": "01a208c6-abc1-7f60-b3a7-fccc66fe3f8b",
+  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "workspaceRoot": "/mnt/scratch/agent-runs-probe/repo",
+  "timestamp": "2026-11-23T14:19:35.871359433+00:00",
+  "transcriptPath": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
+  "promptId": "15feb3ad-1150-4450-a20d-b24d21f5e66a",
+  "permissionMode": "bypassPermissions",
+  "prompt": "Probe for hook capture. Do these steps in order, briefly: 1) Run the shell command: echo hello; false   2) Read the file a.txt with your file-read tool.  3) Create b.txt containing hi with your file-write tool. If blocked, quote the block reason verbatim and do not retry. 4) Spawn one subagent that runs 'echo from-sub' and returns. Then stop and summarize in one line.",
+  "hook_event_name": "UserPromptSubmit",
+  "session_id": "01a208c6-abc1-7f60-b3a7-fccc66fe3f8b",
+  "transcript_path": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
+  "permission_mode": "bypassPermissions"
+ }
+}

@@ -1,0 +1,22 @@
+{
+ "host": "claude",
+ "event": "UserPromptSubmit",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": "cli",
+  "CLAUDE_CODE_SESSION_ATTENDED": "1",
+  "CLAUDE_CODE_CHILD_SESSION": "1",
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "session_id": "54d0d384-0aad-4761-93aa-529d4ac9903f",
+  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f.jsonl",
+  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/scratchpad",
+  "prompt_id": "9d03d716-4f03-4a6e-ae4c-c398f380ba3b",
+  "permission_mode": "auto",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "Reply with the word ok only."
+ }
+}

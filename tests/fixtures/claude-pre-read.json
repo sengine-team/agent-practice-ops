@@ -1,0 +1,23 @@
+{
+ "host": "claude",
+ "event": "PreToolUse",
+ "env_inherited": true,
+ "env": null,
+ "payload": {
+  "session_id": "54d0d384-0aad-4761-93aa-529d4ac9903f",
+  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f.jsonl",
+  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/scratchpad",
+  "prompt_id": "8a21cd3b-8711-4932-a83f-b7773324ae5b",
+  "permission_mode": "auto",
+  "effort": {
+   "level": "medium"
+  },
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Read",
+  "tool_input": {
+   "file_path": "/mnt/scratch/agent-runs-probe/repo/a.txt"
+  },
+  "tool_use_id": "toolu_011G1C3qt5BecBkF9DbEb8KQ"
+ }
+}

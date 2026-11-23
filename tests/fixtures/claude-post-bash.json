@@ -1,0 +1,34 @@
+{
+ "host": "claude",
+ "event": "PostToolUse",
+ "env_inherited": true,
+ "env": null,
+ "payload": {
+  "session_id": "54d0d384-0aad-4761-93aa-529d4ac9903f",
+  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f.jsonl",
+  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/scratchpad",
+  "prompt_id": "8a21cd3b-8711-4932-a83f-b7773324ae5b",
+  "permission_mode": "auto",
+  "agent_id": "aa15cc0ea3a4cd732",
+  "agent_type": "general-purpose",
+  "effort": {
+   "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+   "command": "echo from-sub",
+   "description": "Print a test string"
+  },
+  "tool_response": {
+   "stdout": "from-sub",
+   "stderr": "",
+   "interrupted": false,
+   "isImage": false,
+   "noOutputExpected": false
+  },
+  "tool_use_id": "toolu_01HhG77vEWPxxsk3pBt7P2EN",
+  "duration_ms": 9
+ }
+}

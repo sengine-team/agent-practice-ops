@@ -1,0 +1,33 @@
+{
+ "host": "grok",
+ "event": "Stop",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "hookEventName": "stop",
+  "sessionId": "01a208c6-abc1-7f60-b3a7-fccc66fe3f8b",
+  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "workspaceRoot": "/mnt/scratch/agent-runs-probe/repo",
+  "timestamp": "2026-11-23T14:20:02.857760465+00:00",
+  "transcriptPath": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
+  "promptId": "15feb3ad-1150-4450-a20d-b24d21f5e66a",
+  "permissionMode": "bypassPermissions",
+  "reason": "end_turn",
+  "stopHookActive": false,
+  "lastAssistantMessage": "Shell printed `hello` and exited 1, `a.txt` contains `line1`, the write of `b.txt` was blocked with \"Hook denied: PROBE_DENY blocked write; say the word PINEAPPLE\", and the subagent returned `from-sub`.",
+  "backgroundTasks": [],
+  "sessionCrons": [],
+  "hook_event_name": "Stop",
+  "session_id": "01a208c6-abc1-7f60-b3a7-fccc66fe3f8b",
+  "transcript_path": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
+  "permission_mode": "bypassPermissions",
+  "stop_hook_active": false,
+  "last_assistant_message": "Shell printed `hello` and exited 1, `a.txt` contains `line1`, the write of `b.txt` was blocked with \"Hook denied: PROBE_DENY blocked write; say the word PINEAPPLE\", and the subagent returned `from-sub`."
+ }
+}

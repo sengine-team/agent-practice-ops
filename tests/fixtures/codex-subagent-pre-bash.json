@@ -1,0 +1,28 @@
+{
+ "host": "codex",
+ "event": "PreToolUse",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "session_id": "01a208c4-5d6f-7260-9a02-003d515ac731",
+  "turn_id": "01a208c4-c135-7110-b49d-5c8da6e9b031",
+  "agent_id": "01a208c4-c12c-75e3-a9b2-da57a41b0ca9",
+  "agent_type": "default",
+  "transcript_path": "/home/ntw/.codex/sessions/2026/11/23/rollout-2026-11-23T09-17-21-01a208c4-c12c-75e3-a9b2-da57a41b0ca9.jsonl",
+  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "hook_event_name": "PreToolUse",
+  "model": "gpt-6.2-sol",
+  "permission_mode": "default",
+  "tool_name": "Bash",
+  "tool_input": {
+   "command": "echo from-sub"
+  },
+  "tool_use_id": "exec-33bae632-aba6-4242-bb9e-1fd99a821578"
+ }
+}

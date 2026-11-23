@@ -1,0 +1,21 @@
+{
+ "host": "claude",
+ "event": "UserPromptSubmit",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": "sdk-cli",
+  "CLAUDE_CODE_SESSION_ATTENDED": "0",
+  "CLAUDE_CODE_CHILD_SESSION": "1",
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "session_id": "c4505f69-b4db-436e-b355-05e643f68502",
+  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-runs-probe-repo/c4505f69-b4db-436e-b355-05e643f68502.jsonl",
+  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "prompt_id": "5f06d60f-b9e6-4645-bacd-76990cc362aa",
+  "permission_mode": "default",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "Reply ok."
+ }
+}
