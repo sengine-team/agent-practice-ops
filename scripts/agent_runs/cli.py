@@ -93,7 +93,7 @@ from agent_runs.spawn import (
 from agent_runs.spawn import describe as spawn_lines
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from agent_runs.declare import Run
 
@@ -861,6 +861,52 @@ def _integrator_reset(run_id: str, environ: Mapping[str, str]) -> int:
     return 0
 
 
+def _here(cwd: str | None) -> str:
+    return cwd if cwd is not None else str(Path.cwd())
+
+
+# Each handler takes the parsed arguments, the moment, and the cwd given to
+# ``main`` (None for the process's own). The names are looked up when a
+# command runs, so a test may replace one.
+type _Handler = Callable[[_Args, float, str | None], int]
+
+_COMMANDS: Mapping[str, _Handler] = {
+    "start": lambda a, m, c: _start(a.words, m, _here(c)),
+    "status": lambda a, _m, _c: _status(a.id),
+    "resume": lambda a, m, _c: _resume(a.id or "", m),
+    "end": lambda a, _m, _c: _end(a.id or ""),
+    "list": lambda _a, _m, _c: _list(),
+    "claim": lambda a, m, c: _claim(a.claim_unit, _here(c), os.environ, m),
+    "release": lambda _a, m, _c: _release(os.environ, m),
+    "need": lambda a, m, _c: _need(a.words, os.environ, m),
+    "spawn": lambda a, m, _c: _spawn(a.unit, a.kind, a.resume, os.environ, m),
+    "integrate": lambda a, m, _c: _integrate(a.checks, a.keep_going, os.environ, m),
+    "drain": lambda a, m, _c: _drain(a.id or "", a.grace, a.report, m, wake=a.wake),
+    "integrator": lambda a, _m, _c: _integrator_reset(a.id or "", os.environ),
+    "units": lambda a, m, c: _units_command(a, m, c),
+}
+
+_UNITS_COMMANDS: Mapping[str, _Handler] = {
+    "init": lambda a, _m, c: _units_init(a.plan, _here(c), os.environ),
+    "check": lambda _a, _m, _c: _units_check(os.environ),
+    "restore": lambda _a, m, _c: _units_restore(os.environ, m),
+    "unblock": lambda a, m, _c: _units_unblock(a.unit, os.environ, m),
+}
+
+
+def _units_done_command(args: _Args, moment: float, cwd: str | None) -> int:
+    return _units_done(args.unit, _here(cwd), os.environ, moment)
+
+
+def _units_command(args: _Args, moment: float, cwd: str | None) -> int:
+    handler = _UNITS_COMMANDS.get(args.units_command, _units_done_command)
+    return handler(args, moment, cwd)
+
+
+def _events_command(args: _Args, moment: float, _cwd: str | None) -> int:
+    return _events(args.since, moment)
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -870,39 +916,4 @@ def main(
     """Run one ``agent-runs`` command and return its exit code."""
     args = _parser().parse_args(argv, namespace=_Args())
     moment = time.time() if now is None else now
-    if args.command == "start":
-        return _start(args.words, moment, cwd if cwd is not None else str(Path.cwd()))
-    if args.command == "status":
-        return _status(args.id)
-    if args.command == "resume":
-        return _resume(args.id or "", moment)
-    if args.command == "end":
-        return _end(args.id or "")
-    if args.command == "list":
-        return _list()
-    here = cwd if cwd is not None else str(Path.cwd())
-    if args.command == "claim":
-        return _claim(args.claim_unit, here, os.environ, moment)
-    if args.command == "release":
-        return _release(os.environ, moment)
-    if args.command == "need":
-        return _need(args.words, os.environ, moment)
-    if args.command == "spawn":
-        return _spawn(args.unit, args.kind, args.resume, os.environ, moment)
-    if args.command == "integrate":
-        return _integrate(args.checks, args.keep_going, os.environ, moment)
-    if args.command == "drain":
-        return _drain(args.id or "", args.grace, args.report, moment, wake=args.wake)
-    if args.command == "integrator":
-        return _integrator_reset(args.id or "", os.environ)
-    if args.command == "units":
-        if args.units_command == "init":
-            return _units_init(args.plan, here, os.environ)
-        if args.units_command == "check":
-            return _units_check(os.environ)
-        if args.units_command == "restore":
-            return _units_restore(os.environ, moment)
-        if args.units_command == "unblock":
-            return _units_unblock(args.unit, os.environ, moment)
-        return _units_done(args.unit, here, os.environ, moment)
-    return _events(args.since, moment)
+    return _COMMANDS.get(args.command, _events_command)(args, moment, cwd)
