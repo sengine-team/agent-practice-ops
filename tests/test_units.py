@@ -507,8 +507,8 @@ def test_units_init_on_a_changed_plan_keeps_progress_whose_check_is_unchanged(
     assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
     # u1 kept its status and record; u3's check changed, so it starts again.
     assert [u.status for u in loaded(repo, run_id).units] == ["done", "todo", "todo"]
-    record = json.loads((paths.run_dir(run_id) / "done.json").read_text())
-    assert set(cast("dict[str, object]", record)) == {"u1"}
+    record = (paths.run_dir(run_id) / "done.json").read_text()
+    assert sorted(json.loads(record)) == ["u1"]
     # Held until the owner approves the new plan; then the record counts.
     reply = write(repo, run_id, str(repo / "src" / "lib.py"))
     assert denied(reply)
