@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
@@ -35,7 +36,7 @@ from agent_runs.modules import is_test_for
 from agent_runs.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Collection, Generator, Mapping, Sequence
 
     from agent_runs.modules import ModuleMap
     from agent_runs.units import PlanState, Unit, Units
@@ -437,6 +438,33 @@ def _record_claim(folder: Path, made: Claim, current: Claim | None, now: float) 
     )
 
 
+@dataclass(frozen=True)
+class _Held:
+    """A claim its holder still owns, with where it lives."""
+
+    folder: Path
+    path: Path
+    claim: Claim
+
+
+@contextmanager
+def _held_claim(
+    repo: Path, run_id: str, unit: str, holder: str
+) -> Generator[_Held | None]:
+    """Hold the claims lock; yield the holder's claim on ``unit``, or None."""
+    folder = units.units_dir(repo, run_id)
+    if folder is None:
+        yield None
+        return
+    path = _claim_file(folder, unit)
+    with file_lock(claims_dir(folder)):
+        current = _read(path)
+        if current is None or current.holder != holder:
+            yield None
+        else:
+            yield _Held(folder, path, current)
+
+
 def renew(
     repo: Path,
     run_id: str,
@@ -451,38 +479,30 @@ def renew(
     An expired claim nobody took over is revived only while the worker cap
     has room, checked under the same lock as a claim.
     """
-    folder = units.units_dir(repo, run_id)
-    if folder is None:
-        return False
-    path = _claim_file(folder, unit)
-    with file_lock(claims_dir(folder)):
-        current = _read(path)
-        if current is None or current.holder != holder:
+    with _held_claim(repo, run_id, unit, holder) as held:
+        if held is None:
             return False
-        if expired(current, now):
-            others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
+        if expired(held.claim, now):
+            others = [
+                c for c in _all(held.folder) if c.unit != unit and not expired(c, now)
+            ]
             if len(others) >= max_workers:
                 return False
-        _save(path, replace(current, renewed=now))
+        _save(held.path, replace(held.claim, renewed=now))
     return True
 
 
 def release(repo: Path, run_id: str, unit: str, holder: str, now: float) -> bool:
     """Give up the holder's claim on ``unit``; False when it holds none."""
-    folder = units.units_dir(repo, run_id)
-    if folder is None:
-        return False
-    path = _claim_file(folder, unit)
-    with file_lock(claims_dir(folder)):
-        current = _read(path)
-        if current is None or current.holder != holder:
+    with _held_claim(repo, run_id, unit, holder) as held:
+        if held is None:
             return False
-        path.unlink()
+        held.path.unlink()
         found = units.load_units(repo, run_id)
         row = next((u for u in found.units if u.id == unit), None) if found else None
         if row is not None and row.status not in ("done", "blocked"):
             _ = units.set_status(repo, run_id, unit, "todo")
-        ledger.append(folder, "release", now, unit=unit, holder=holder)
+        ledger.append(held.folder, "release", now, unit=unit, holder=holder)
     log_event("release", run=run_id, unit=unit, session=holder)
     return True
 
