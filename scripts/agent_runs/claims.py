@@ -344,61 +344,97 @@ def claim(
     path = _claim_file(folder, unit)
     with file_lock(claims_dir(folder)):
         state = units.plan_state(repo, run_id)
-        if not _open(state) or state.units is None:
-            return "unapproved"
-        target = next((u for u in state.units.units if u.id == unit), None)
-        if target is None:
-            return "unknown"
-        if _main_checkout(repo, worktree):
-            return "main-checkout"
+        target = _target(state, repo, unit, worktree)
+        if isinstance(target, str):
+            return target
         current = _read(path)
         if current is not None and not expired(current, now):
-            if current.holder != holder:
-                return "taken"
-            renewed = replace(current, renewed=now)
-            _save(path, renewed)
-            return renewed
+            return _claim_again(path, current, holder, now)
         refused = _gate(state, target, now, finished)
         if refused is not None:
             return refused
-        others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
-        if any(c.worktree == worktree for c in others):
-            return "worktree"
-        if len(others) >= max_workers:
-            return "workers"
-        if current is not None:
-            aside = path.with_name(f"{path.name}.expired-{secrets.token_hex(6)}")
-            try:
-                path.rename(aside)  # only one rename of the expired file wins
-            except FileNotFoundError:
-                return "taken"
-            aside.unlink(missing_ok=True)
+        refused = _no_room(folder, unit, worktree, now, max_workers)
+        if refused is not None:
+            return refused
         made = Claim(unit, holder, worktree, branch, base, now)
-        if not _create(path, made):
+        if not _replace_expired(path, current, made):
             return "taken"
-        if current is not None:
-            ledger.append(
-                folder,
-                "takeover",
-                now,
-                unit=unit,
-                holder=holder,
-                previous=current.holder,
-                previous_renewed=current.renewed,
-            )
-        ledger.append(
-            folder,
-            "claim",
-            now,
-            unit=unit,
-            holder=holder,
-            worktree=worktree,
-            branch=branch,
-            base=base,
-        )
+        _record_claim(folder, made, current, now)
         _ = units.set_status(repo, run_id, unit, "claimed")
     log_event("claim", run=run_id, unit=unit, session=holder, takeover=bool(current))
     return made
+
+
+def _target(state: PlanState, repo: Path, unit: str, worktree: str) -> Unit | Refusal:
+    """The unit to claim, or why the plan or the worktree refuses it."""
+    if not _open(state) or state.units is None:
+        return "unapproved"
+    target = next((u for u in state.units.units if u.id == unit), None)
+    if target is None:
+        return "unknown"
+    if _main_checkout(repo, worktree):
+        return "main-checkout"
+    return target
+
+
+def _claim_again(
+    path: Path, current: Claim, holder: str, now: float
+) -> Claim | Refusal:
+    """A live claim: renewed for its holder, taken for anyone else."""
+    if current.holder != holder:
+        return "taken"
+    renewed = replace(current, renewed=now)
+    _save(path, renewed)
+    return renewed
+
+
+def _no_room(
+    folder: Path, unit: str, worktree: str, now: float, max_workers: int
+) -> Refusal | None:
+    """Why another live claim leaves no room for this one, if it does."""
+    others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
+    if any(c.worktree == worktree for c in others):
+        return "worktree"
+    if len(others) >= max_workers:
+        return "workers"
+    return None
+
+
+def _replace_expired(path: Path, current: Claim | None, made: Claim) -> bool:
+    """Set an expired claim file aside and create the new one; False when
+    another taker won either race."""
+    if current is not None:
+        aside = path.with_name(f"{path.name}.expired-{secrets.token_hex(6)}")
+        try:
+            path.rename(aside)  # only one rename of the expired file wins
+        except FileNotFoundError:
+            return False
+        aside.unlink(missing_ok=True)
+    return _create(path, made)
+
+
+def _record_claim(folder: Path, made: Claim, current: Claim | None, now: float) -> None:
+    """Write the takeover, if any, and the claim to the ledger."""
+    if current is not None:
+        ledger.append(
+            folder,
+            "takeover",
+            now,
+            unit=made.unit,
+            holder=made.holder,
+            previous=current.holder,
+            previous_renewed=current.renewed,
+        )
+    ledger.append(
+        folder,
+        "claim",
+        now,
+        unit=made.unit,
+        holder=made.holder,
+        worktree=made.worktree,
+        branch=made.branch,
+        base=made.base,
+    )
 
 
 def renew(
