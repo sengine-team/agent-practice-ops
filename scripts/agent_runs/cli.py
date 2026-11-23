@@ -21,6 +21,11 @@ its unit. The calling session is the claim's holder.
 ``spawn <unit> [--kind claude|codex|grok]`` makes the unit's worktree and
 starts a worker for it in herdr, with the run id in its environment.
 
+``integrate [--continue] [--check CMD ...]`` merges done units into the
+run's integration branch in its own worktree (see ``integrate``) and records
+the calling session as the run's integrator. ``--check`` replaces the
+repo-level checks; each unit's approved check always runs.
+
 ``resume`` and ``end`` are for the owner. Exit codes: 0 done, 1 no such run
 or the change is not allowed, 2 bad arguments.
 """
@@ -32,6 +37,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import time
@@ -43,6 +49,8 @@ from agent_runs import claims, ledger, paths, units
 from agent_runs.commands import make_runner
 from agent_runs.decide import owner_prompt
 from agent_runs.declare import describe, parse_short
+from agent_runs.integrate import IntegrateError, integrate
+from agent_runs.integrate import describe as merge_line
 from agent_runs.runs import (
     ENV_RUN_ID,
     all_runs,
@@ -85,6 +93,8 @@ class _Args(argparse.Namespace):
     unit: str
     claim_unit: str | None
     kind: str
+    keep_going: bool
+    checks: list[str] | None
 
 
 class _JsonObject(dict[str, object]):
@@ -123,6 +133,21 @@ def _parser() -> argparse.ArgumentParser:
     spawn = sub.add_parser("spawn", help="start a worker for a unit in herdr")
     _ = spawn.add_argument("unit")
     _ = spawn.add_argument("--kind", choices=KINDS, default="claude")
+    merge = sub.add_parser("integrate", help="merge done units, producers first")
+    _ = merge.add_argument(
+        "--continue",
+        dest="keep_going",
+        action="store_true",
+        help="go on after a unit fails instead of stopping",
+    )
+    _ = merge.add_argument(
+        "--check",
+        dest="checks",
+        action="append",
+        metavar="CMD",
+        help="a repo-level check to run after each merge (repeatable); "
+        "replaces the default growth-check",
+    )
     return parser
 
 
@@ -599,6 +624,69 @@ def _spawn(unit: str, kind: str, environ: Mapping[str, str], now: float) -> int:
     return 0
 
 
+def _record_integrator(run: Run, repo: Path, session: str, now: float) -> bool:
+    """Make ``session`` the run's integrator; False when it holds a claim."""
+    held = claims.held_by(repo, run.id, session)
+    if held is not None and not claims.expired(held, now):
+        _err(
+            f"Session {session} holds unit {held.unit}; a worker does not "
+            "integrate. Run agent-runs integrate from another session."
+        )
+        return False
+    with locked_run(run.id) as saved:
+        if saved is None:
+            _err(f"Run {run.id} has no readable record.")
+            return False
+        previous = saved.integrator_session
+        saved.integrator_session = session
+    if previous != session:
+        log_event("integrator", run=run.id, session=session, previous=previous)
+    return True
+
+
+def _integrate(
+    checks: Sequence[str] | None,
+    keep_going: bool,
+    environ: Mapping[str, str],
+    now: float,
+) -> int:
+    run = _units_run(environ)
+    if run is None:
+        return 1
+    if run.units_repo is None:
+        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return 1
+    repo = Path(run.units_repo)
+    repo_checks: list[list[str]] | None = None
+    if checks is not None:
+        try:
+            repo_checks = [shlex.split(text) for text in checks]
+        except ValueError as exc:
+            _err(f"--check: {exc}")
+            return 2
+        if not all(repo_checks):
+            _err("--check needs a command.")
+            return 2
+    sessions = _calling_sessions(environ)
+    if not sessions:
+        _out(
+            f"Note: neither {' nor '.join(SESSION_ENVS)} is set, so no "
+            "integrator session was recorded."
+        )
+    elif not _record_integrator(run, repo, sessions[0], now):
+        return 1
+    try:
+        results = integrate(repo, run.id, repo_checks, keep_going=keep_going, now=now)
+    except IntegrateError as exc:
+        _err(str(exc))
+        return 1
+    if not results:
+        _out(f"Run {run.id}: Nothing to merge.")
+    for result in results:
+        _out(merge_line(result))
+    return 1 if any(r.outcome == "blocked" for r in results) else 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -627,6 +715,8 @@ def main(
         return _need(args.words, os.environ, moment)
     if args.command == "spawn":
         return _spawn(args.unit, args.kind, os.environ, moment)
+    if args.command == "integrate":
+        return _integrate(args.checks, args.keep_going, os.environ, moment)
     if args.command == "units":
         if args.units_command == "init":
             return _units_init(args.plan, here, os.environ)

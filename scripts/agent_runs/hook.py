@@ -42,10 +42,11 @@ import shlex
 import sys
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
-from agent_runs import claims, gitrun, modules, paths
+from agent_runs import claims, collide, gitrun, modules, paths
 from agent_runs.adopt import DEFAULT_HOURS, HOUR, LOOP_TOOLS, detect_markers
 from agent_runs.config import load_config
 from agent_runs.decide import (
@@ -132,7 +133,12 @@ START_SECONDS = 60.0  # a started run binds only this soon after it was created
 SWEPT_FOLDERS = ("sessions", "pending", "children", "newcomers")
 
 # Plan 2b hooks in here: each runs at every Stop of a session bound to a run.
+# They run under the session and run locks, so one that needs git queues
+# that work in AFTER_LOCKS instead of running it.
 ON_STOP: list[Callable[[Event, SessionState, Run], None]] = []
+# Work queued during one hook call, run once its locks are released, still
+# within the call's git budget. ``handle`` empties it on every call.
+AFTER_LOCKS: list[Callable[[], None]] = []
 
 _DESCRIBED = re.compile(r"Run (r-\d{8}-\d{4}-[0-9a-f]{4}):")
 _EXIT_LINE = re.compile(r"exit: (\d+)")
@@ -443,6 +449,35 @@ def _on_stop(event: Event | None, session: SessionState, run: Run | None) -> Non
         return
     for callback in ON_STOP:
         callback(event, session, run)
+
+
+def _collisions_on_stop(event: Event, _session: SessionState, run: Run) -> None:
+    """Queue the Stop collision check of a worker's branch (``collide``)."""
+    if run.units_repo is None or run.status == "ended":
+        return
+    AFTER_LOCKS.append(
+        partial(
+            collide.worker_stop,
+            Path(run.units_repo),
+            run.id,
+            event.session_id,
+            event.now,
+        )
+    )
+
+
+ON_STOP.append(_collisions_on_stop)
+
+
+def _after_locks() -> None:
+    """Run the queued work. A failure is logged, never lost with the reply."""
+    while AFTER_LOCKS:
+        work = AFTER_LOCKS.pop(0)
+        try:
+            work()
+        except Exception as exc:
+            # Queued checks only inform; the call's answer must still go out.
+            log_event("after-locks-error", type=type(exc).__name__, message=str(exc))
 
 
 def _step(
@@ -1048,8 +1083,12 @@ def handle(
             record_child(call.child_session, resolve_session(call.session_id))
         return ""
     session_id = resolve_session(call.session_id)
+    AFTER_LOCKS.clear()  # nothing carries over from an earlier call
     with gitrun.budget():
-        return _locked_step(call, session_id, environ, now, runner)
+        try:
+            return _locked_step(call, session_id, environ, now, runner)
+        finally:
+            _after_locks()
 
 
 def _locked_step(

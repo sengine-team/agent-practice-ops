@@ -11,6 +11,7 @@ from __future__ import annotations
 import subprocess
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -42,9 +43,24 @@ def budget(seconds: float = HOOK_SECONDS) -> Generator[None]:
         _BUDGET.deadline = previous
 
 
-def run_git(cwd: str, *args: str) -> str | None:
-    """Raw stdout of ``git -C cwd args``; None on failure, timeout, or a
-    spent budget."""
+@dataclass(frozen=True)
+class GitResult:
+    """What one git command left behind."""
+
+    returncode: int
+    stdout: str
+
+
+def spent() -> bool:
+    """Whether the current hook call's git budget is used up."""
+    deadline = _BUDGET.deadline
+    return deadline is not None and deadline - time.monotonic() < MIN_SECONDS
+
+
+def run_git_result(cwd: str, *args: str) -> GitResult | None:
+    """``git -C cwd args`` with its exit code, for commands such as
+    ``merge-tree`` whose non-zero exit is an answer. None when git could not
+    run, timed out, or the budget is spent."""
     timeout = GIT_SECONDS
     if _BUDGET.deadline is not None:
         timeout = min(timeout, _BUDGET.deadline - time.monotonic())
@@ -60,4 +76,11 @@ def run_git(cwd: str, *args: str) -> str | None:
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return done.stdout if done.returncode == 0 else None
+    return GitResult(done.returncode, done.stdout)
+
+
+def run_git(cwd: str, *args: str) -> str | None:
+    """Raw stdout of ``git -C cwd args``; None on failure, timeout, or a
+    spent budget."""
+    done = run_git_result(cwd, *args)
+    return done.stdout if done is not None and done.returncode == 0 else None

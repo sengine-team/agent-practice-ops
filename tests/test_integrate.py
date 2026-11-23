@@ -1,0 +1,589 @@
+"""Tests for the integrator merge queue and collision checks (plan 2b, task 4).
+
+Every test uses a real git repo in ``tmp_path``. Checks are ``true`` or
+short ``python3 -c`` lines; nothing touches the network.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import os
+import subprocess
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_runs import claims, cli, collide, gitrun, hook, ledger, paths, units
+from agent_runs.commands import make_runner
+from agent_runs.declare import parse_short
+from agent_runs.integrate import (
+    IntegrateError,
+    default_checks,
+    integrate,
+    integrator_worktree,
+    merge_order,
+)
+from agent_runs.integration import ensure_integration, integration_branch
+from agent_runs.runs import create_run, load_run
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+NOW = 1_800_000_000.0
+GIT = make_runner("git")
+
+CORE_UNCHANGED = (
+    "python3 -c \"import pathlib, sys; t = pathlib.Path('src/core/a.py')"
+    ".read_text().strip(); print('core is', t); sys.exit(t != 'core')\""
+)
+
+# The consumer is listed before its producer, so plan order is not merge order.
+PLAN = f"""# A plan
+
+## Units
+
+| id | title | modules | depends_on | skeleton | check |
+|----|-------|---------|------------|----------|-------|
+| c | Consumer | reports | a | no | `true` |
+| a | Producer | core | - | no | `true` |
+| b | Proofs | proofs | - | no | `{CORE_UNCHANGED}` |
+| d | Dee | reports | b | no | `true` |
+
+## Integrator paths
+
+- pyproject.toml
+"""
+
+GROWTH = """[growth]
+tests = ["tests/**"]
+
+[[module]]
+name = "core"
+paths = ["src/core/**"]
+budget_lines = 1000
+reason = "core"
+
+[[module]]
+name = "proofs"
+paths = ["src/proofs/**"]
+budget_lines = 1000
+reason = "proofs"
+
+[[module]]
+name = "reports"
+paths = ["src/reports/**"]
+budget_lines = 1000
+reason = "reports"
+"""
+
+
+@dataclass(frozen=True)
+class Setup:
+    repo: Path
+    run: str
+
+    @property
+    def folder(self) -> Path:
+        found = units.units_dir(self.repo, self.run)
+        assert found is not None
+        return found
+
+    @property
+    def integration(self) -> str:
+        return integration_branch(self.run)
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    empty = tmp_path / "gitconfig"
+    _ = empty.write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for key in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{key}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{key}_EMAIL", "test@example.invalid")
+    for key in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "AGENT_RUNS_UNIT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(hook, "progress_stamp", lambda _run, _repos: (0.0, ""))
+
+
+def git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
+def make_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, growth: str = GROWTH
+) -> Setup:
+    """A committed repo whose plan is approved."""
+    repo = tmp_path / "repo"
+    files = {
+        "docs/plans/x.md": PLAN,
+        ".gitignore": ".worktrees/\n",
+        "growth.toml": growth,
+        "pyproject.toml": "[project]\n",
+        "src/core/a.py": "core\n",
+        "src/proofs/p.py": "proofs\n",
+        "src/reports/r.py": "reports\n",
+    }
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (repo / name).write_text(text)
+    _ = git(repo, "init", "-q", "-b", "main")
+    _ = git(repo, "add", "-A")
+    _ = git(repo, "commit", "-q", "-m", "init")
+    run = parse_short("8h parallel job", NOW)
+    create_run(run)
+    monkeypatch.setenv("AGENT_RUNS_RUN_ID", run.id)
+    assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
+    found = units.load_units(repo, run.id)
+    assert found is not None
+    assert units.record_approval(repo, run.id, units.approve_phrase(found), NOW)
+    return Setup(repo.resolve(), run.id)
+
+
+def tree_of(setup: Setup, unit: str) -> Path:
+    return setup.repo / ".worktrees" / f"run-{setup.run}-{unit}"
+
+
+def work(setup: Setup, unit: str, files: dict[str, str]) -> str:
+    """Commit ``files`` on the unit's branch, started at the integration tip."""
+    tip = ensure_integration(setup.repo, setup.run, GIT).tip
+    branch = f"run/{setup.run}/{unit}"
+    tree = tree_of(setup, unit)
+    _ = git(setup.repo, "worktree", "add", "-q", "-b", branch, str(tree), tip)
+    for name, text in files.items():
+        (tree / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (tree / name).write_text(text)
+    _ = git(tree, "add", "-A")
+    _ = git(tree, "commit", "-q", "-m", f"unit {unit}")
+    return branch
+
+
+def finish(setup: Setup, unit: str) -> None:
+    """What `agent-runs units done` leaves: a record and the done status."""
+    approval = units.load_approval(setup.run)
+    assert approval is not None
+    row = next(u for u in approval.units.units if u.id == unit)
+    units.record_done(setup.run, unit, row.check, NOW)
+    assert units.set_status(setup.repo, setup.run, unit, "done")
+
+
+def status_of(setup: Setup, unit: str) -> str:
+    found = units.load_units(setup.repo, setup.run)
+    assert found is not None
+    return next(u.status for u in found.units if u.id == unit)
+
+
+def entries(setup: Setup, kind: str) -> list[ledger.Entry]:
+    return [entry for entry in ledger.read(setup.folder) if entry.kind == kind]
+
+
+def subjects(setup: Setup) -> list[str]:
+    """Merge subjects on the integration branch, oldest first."""
+    found = git(
+        setup.repo,
+        "log",
+        "--first-parent",
+        "--format=%s",
+        "--reverse",
+        setup.integration,
+    )
+    return [line for line in found.splitlines() if line.startswith("agent-runs:")]
+
+
+# ------------------------------------------------------------- merge order
+
+
+def test_producer_merged_before_consumer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    _ = work(setup, "c", {"src/reports/r.py": "reports v2\n"})
+    _ = work(setup, "d", {"src/reports/d.py": "dee\n"})
+    for unit in ("c", "a", "d"):
+        finish(setup, unit)
+    approval = units.load_approval(setup.run)
+    assert approval is not None
+    rows = approval.units.units
+    assert merge_order(rows, done={"a", "c", "d"}, merged=set()) == ["a", "c"]
+    assert merge_order(rows, done={"a", "c"}, merged={"a"}) == ["c"]
+    assert merge_order(rows, done={"c"}, merged=set()) == []  # a not done: waits
+
+    results = integrate(setup.repo, setup.run, [], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [
+        ("a", "merged"),
+        ("c", "merged"),
+        ("d", "waiting"),
+    ]
+    assert results[2].reason == "needs b"
+    assert subjects(setup) == [
+        f"agent-runs: merge unit a of run {setup.run}",
+        f"agent-runs: merge unit c of run {setup.run}",
+    ]
+    merged = entries(setup, "merged")
+    assert [e.fields["unit"] for e in merged] == ["a", "c"]
+    tip = git(setup.repo, "rev-parse", setup.integration)
+    assert merged[-1].fields["commit"] == tip
+    assert status_of(setup, "a") == status_of(setup, "c") == "done"  # R10
+    # Merged units are not merged again.
+    again = integrate(setup.repo, setup.run, [], now=NOW + 1)
+    assert [(r.unit, r.outcome) for r in again] == [("d", "waiting")]
+    assert git(setup.repo, "rev-parse", setup.integration) == tip
+
+
+def test_clean_merge_failing_check_reverted_and_blocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    # b's own check passes on its branch, but not once a is merged.
+    _ = work(setup, "b", {"src/proofs/p.py": "proofs v2\n"})
+    _ = work(setup, "c", {"src/reports/r.py": "reports v2\n"})
+    for unit in ("a", "b", "c"):
+        finish(setup, unit)
+    results = integrate(setup.repo, setup.run, [], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [
+        ("a", "merged"),
+        ("b", "blocked"),
+        ("c", "waiting"),
+    ]
+    assert "check failed" in results[1].reason
+    assert "stopped" in results[2].reason
+    after_a = entries(setup, "merged")[0].fields["commit"]
+    assert git(setup.repo, "rev-parse", setup.integration) == after_a
+    assert status_of(setup, "b") == "blocked"
+    blocked = entries(setup, "blocked")
+    assert len(blocked) == 1
+    assert blocked[0].fields["unit"] == "b"
+    assert blocked[0].fields["reason"] == "check"
+    output = blocked[0].fields["output"]
+    assert isinstance(output, str)
+    assert "core is core v2" in output
+    tree = integrator_worktree(setup.repo, setup.run)
+    assert git(tree, "status", "--porcelain") == ""
+    assert (tree / "src/proofs/p.py").read_text() == "proofs\n"
+
+
+def test_continue_goes_on_after_a_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    _ = work(setup, "b", {"src/proofs/p.py": "proofs v2\n"})
+    _ = work(setup, "c", {"src/reports/r.py": "reports v2\n"})
+    for unit in ("a", "b", "c"):
+        finish(setup, unit)
+    results = integrate(setup.repo, setup.run, [], keep_going=True, now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [
+        ("a", "merged"),
+        ("b", "blocked"),
+        ("c", "merged"),
+    ]
+
+
+def test_repo_check_failure_and_merge_conflict_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    _ = work(setup, "b", {"src/proofs/p.py": "proofs v2\n"})
+    finish(setup, "a")
+    failing = ["python3", "-c", "print('repo check says no'); raise SystemExit(3)"]
+    results = integrate(setup.repo, setup.run, [failing], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "blocked")]
+    assert "repo check says no" in str(entries(setup, "blocked")[0].fields["output"])
+    base = ensure_integration(setup.repo, setup.run, GIT).base
+    assert git(setup.repo, "rev-parse", setup.integration) == base
+
+    # b conflicts with a commit already on the integration branch.
+    tree = integrator_worktree(setup.repo, setup.run)
+    _ = (tree / "src/proofs/p.py").write_text("integrator's proofs\n")
+    _ = git(tree, "commit", "-q", "-am", "integrator edit")
+    tip = git(tree, "rev-parse", "HEAD")
+    finish(setup, "b")
+    results = integrate(setup.repo, setup.run, [], now=NOW + 1)
+    assert [(r.unit, r.outcome) for r in results] == [("b", "blocked")]
+    assert "conflict" in results[0].reason
+    assert git(tree, "rev-parse", "HEAD") == tip
+    assert git(tree, "status", "--porcelain") == ""
+    assert entries(setup, "blocked")[-1].fields["reason"] == "conflict"
+
+
+# ---------------------------------------------------------------- safety
+
+
+def test_never_touches_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    main_sha = git(setup.repo, "rev-parse", "refs/heads/main")
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    _ = work(setup, "c", {"src/reports/r.py": "reports v2\n"})
+    finish(setup, "a")
+    finish(setup, "c")
+    dirty = {
+        "src/core/a.py": b"the owner's unsaved core\n",
+        "src/reports/r.py": b"the owner's reports \x00 binary\n",
+        "notes/untracked.txt": b"scratch the owner keeps\n",
+    }
+    for name, data in dirty.items():
+        (setup.repo / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (setup.repo / name).write_bytes(data)
+    status = git(setup.repo, "status", "--porcelain")
+    results = integrate(setup.repo, setup.run, [], now=NOW)
+    assert [r.outcome for r in results] == ["merged", "merged"]
+    for name, data in dirty.items():
+        assert (setup.repo / name).read_bytes() == data
+    assert git(setup.repo, "status", "--porcelain") == status
+    assert git(setup.repo, "rev-parse", "refs/heads/main") == main_sha
+    assert git(setup.repo, "symbolic-ref", "HEAD") == "refs/heads/main"
+    assert git(setup.repo, "rev-parse", "HEAD") == main_sha
+    assert git(setup.repo, "remote") == ""  # nothing to push to, and no push made
+
+
+def test_refuses_when_head_not_integration_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    assert integrate(setup.repo, setup.run, [], now=NOW) == []  # makes the worktree
+    tree = integrator_worktree(setup.repo, setup.run)
+    assert git(tree, "symbolic-ref", "HEAD") == f"refs/heads/{setup.integration}"
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    tip = git(setup.repo, "rev-parse", setup.integration)
+    _ = git(tree, "checkout", "-q", "-b", "elsewhere")
+    with pytest.raises(IntegrateError, match="HEAD"):
+        _ = integrate(setup.repo, setup.run, [], now=NOW)
+    _ = git(tree, "checkout", "-q", setup.integration)
+    _ = (tree / "stray.txt").write_text("not committed\n")
+    with pytest.raises(IntegrateError, match="clean"):
+        _ = integrate(setup.repo, setup.run, [], now=NOW)
+    assert git(setup.repo, "rev-parse", setup.integration) == tip
+    assert git(setup.repo, "rev-parse", "elsewhere") == tip
+    assert entries(setup, "merged") == []
+    assert status_of(setup, "a") == "done"
+
+
+def test_rejects_merge_touching_paths_outside_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(
+        setup,
+        "b",
+        {
+            "src/proofs/p.py": "proofs v2\n",
+            "tests/test_proofs.py": "def test_x() -> None: ...\n",  # its tests: fine
+            "src/core/a.py": "core changed by b\n",  # another unit's module
+            "pyproject.toml": "[project]\nname = 'b'\n",  # the integrator's
+        },
+    )
+    finish(setup, "b")
+    tip = git(setup.repo, "rev-parse", setup.integration)
+    results = integrate(setup.repo, setup.run, [], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [("b", "blocked")]
+    assert results[0].paths == ("pyproject.toml", "src/core/a.py")
+    assert "outside unit b" in results[0].reason
+    assert git(setup.repo, "rev-parse", setup.integration) == tip
+    assert status_of(setup, "b") == "blocked"
+    blocked = entries(setup, "blocked")
+    assert blocked[0].fields["reason"] == "scope"
+    assert blocked[0].fields["paths"] == ["pyproject.toml", "src/core/a.py"]
+
+
+def test_refuses_when_growth_toml_unusable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch, growth="[[module]]\nname = 'x'\n")
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    tip = git(setup.repo, "rev-parse", setup.integration)
+    with pytest.raises(IntegrateError, match=r"growth\.toml"):
+        _ = integrate(setup.repo, setup.run, [], now=NOW)
+    assert git(setup.repo, "rev-parse", setup.integration) == tip
+
+
+def test_refuses_when_plan_or_units_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    # A widened unit in units.json holds the plan: nothing merges.
+    path = units.units_path(setup.repo, setup.run)
+    assert path is not None
+    original = path.read_text()
+    _ = path.write_text(original.replace('"core"', '"core", "proofs"', 1))
+    with pytest.raises(IntegrateError, match="changed after approval"):
+        _ = integrate(setup.repo, setup.run, [], now=NOW)
+    _ = path.write_text(original)
+    # An edited plan file clears the approval: nothing merges either.
+    plan = setup.repo / "docs/plans/x.md"
+    _ = plan.write_text(
+        PLAN.replace("| a | Producer | core |", "| a | Producer | core, proofs |")
+    )
+    with pytest.raises(IntegrateError):
+        _ = integrate(setup.repo, setup.run, [], now=NOW)
+    assert entries(setup, "merged") == []
+
+
+def test_default_checks_follow_growth_toml(tmp_path: Path) -> None:
+    """R11: growth-check runs after each merge when the tree has growth.toml."""
+    assert default_checks(tmp_path) == []
+    _ = (tmp_path / "growth.toml").write_text(GROWTH)
+    [found] = default_checks(tmp_path)
+    assert found[0].endswith("/growth-check")
+    assert found[1:] == ["check", "--no-update"]
+
+
+# ---------------------------------------------------------------------- cli
+
+
+def test_cli_integrate_records_session_and_prints_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    _ = work(setup, "b", {"src/proofs/p.py": "proofs v2\n"})
+    _ = work(setup, "d", {"src/reports/d.py": "dee\n"})
+    for unit in ("a", "b", "d"):
+        finish(setup, unit)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "integrator-1")
+    code = cli.main(
+        ["integrate", "--continue", "--check", "python3 -c 'pass'"],
+        now=NOW,
+        cwd=str(setup.repo),
+    )
+    out = capsys.readouterr().out
+    assert code == 1  # a unit was blocked
+    assert "a: merged" in out
+    assert "b: blocked (" in out
+    assert "d: waiting (needs b)" in out
+    run = load_run(setup.run)
+    assert run is not None
+    assert run.integrator_session == "integrator-1"
+
+
+def test_cli_integrate_without_session_notes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    code = cli.main(["integrate", "--check", "true"], now=NOW, cwd=str(setup.repo))
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Nothing to merge" in out
+    assert "integrator session" in out
+    run = load_run(setup.run)
+    assert run is not None
+    assert run.integrator_session is None
+
+
+# --------------------------------------------------------------- collisions
+
+
+def _claim(setup: Setup, unit: str, holder: str) -> None:
+    tree = tree_of(setup, unit)
+    got = claims.claim(
+        setup.repo,
+        setup.run,
+        unit,
+        holder,
+        str(tree),
+        f"run/{setup.run}/{unit}",
+        NOW,
+        base=git(tree, "merge-base", "HEAD", setup.integration),
+    )
+    assert isinstance(got, claims.Claim)
+
+
+def test_collision_between_two_claimed_branches_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    branch_a = work(setup, "a", {"src/core/a.py": "core from a\n"})
+    branch_b = work(setup, "b", {"src/core/a.py": "core from b\n"})
+    _claim(setup, "a", "w1")
+    _claim(setup, "b", "w2")
+    assert collide.collisions(setup.repo, setup.run, branch_a, now=NOW) == [
+        "src/core/a.py"
+    ]
+    found = entries(setup, "collision")
+    assert len(found) == 1
+    assert dict(found[0].fields) == {
+        "branch": branch_a,
+        "other": branch_b,
+        "paths": ["src/core/a.py"],
+    }
+    # The same conflict again writes nothing new.
+    assert collide.collisions(setup.repo, setup.run, branch_a, now=NOW + 1) == [
+        "src/core/a.py"
+    ]
+    assert len(entries(setup, "collision")) == 1
+    # The worker's Stop checks its own branch, outside the hook's locks.
+    locks = [
+        paths.run_dir(setup.run) / "run.json.lock",
+        paths.session_file("w2").with_name("w2.json.lock"),
+    ]
+    held: list[str] = []
+    real = collide.collisions
+
+    def probe(
+        repo: Path, run_id: str, branch: str, *, now: float | None = None
+    ) -> list[str]:
+        for lock in locks:
+            fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                held.append(lock.name)
+            finally:
+                os.close(fd)
+        return real(repo, run_id, branch, now=now)
+
+    monkeypatch.setattr(collide, "collisions", probe)
+    reply = hook.handle(
+        "claude",
+        "Stop",
+        {
+            "session_id": "w2",
+            "cwd": str(tree_of(setup, "b")),
+            "hook_event_name": "Stop",
+            "prompt_id": "p1",
+        },
+        environ={"AGENT_RUNS_RUN_ID": setup.run},
+        now=NOW + 2,
+        runner=lambda _command: None,
+    )
+    assert reply == ""  # a collision never denies
+    assert held == []
+    found = entries(setup, "collision")
+    assert len(found) == 2
+    assert dict(found[1].fields) == {
+        "branch": branch_b,
+        "other": branch_a,
+        "paths": ["src/core/a.py"],
+    }
+    assert collide.latest(ledger.read(setup.folder)) == {
+        (branch_a, branch_b): ("src/core/a.py",),
+        (branch_b, branch_a): ("src/core/a.py",),
+    }
+
+
+def test_collision_skipped_when_out_of_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    branch_a = work(setup, "a", {"src/core/a.py": "core from a\n"})
+    _ = work(setup, "b", {"src/core/a.py": "core from b\n"})
+    _claim(setup, "a", "w1")
+    _claim(setup, "b", "w2")
+    with gitrun.budget(0.0):
+        assert collide.collisions(setup.repo, setup.run, branch_a, now=NOW) == []
+    assert entries(setup, "collision") == []
+    log = paths.events_file().read_text()
+    assert "collision-skipped" in log
