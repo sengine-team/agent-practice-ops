@@ -602,9 +602,10 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
     """The JSON reply for a decision; empty when the hook allows the call.
 
     PreToolUse denies anything but ``allow``. Stop stops the agent on
-    ``pause`` or ``end``. On ``wrap-up`` Claude blocks the stop so the agent
-    goes on to write its report (the caller allows it once the report exists).
-    Codex and Grok stop outright, because a Stop block is unprobed there.
+    ``pause`` or ``end``. On ``wrap-up`` Claude and Codex block the stop so
+    the agent goes on to write its report (the caller allows it once the
+    report exists). Grok stops outright, because a Stop block is unprobed
+    there. ``render_block`` gives the same block for a pause.
     """
     reply: dict[str, object] | None = None
     if event_name == "PreToolUse" and decision.action != "allow":
@@ -618,8 +619,19 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
                     "permissionDecisionReason": decision.reason,
                 }
             }
-    elif event_name == "Stop" and decision.action == "wrap-up" and host == "claude":
+    elif event_name == "Stop" and decision.action == "wrap-up" and host != "grok":
         reply = {"decision": "block", "reason": decision.reason}
     elif event_name == "Stop" and decision.action in ("pause", "end", "wrap-up"):
         reply = {"continue": False, "stopReason": decision.reason}
     return "" if reply is None else json.dumps(reply)
+
+
+def render_block(host: Host, text: str) -> str:
+    """The Stop reply that gives the agent one more pass to write its report.
+
+    Claude and Codex honour ``decision: block`` (the next Stop then carries
+    ``stop_hook_active``). Grok's block is unverified, so it stops outright.
+    """
+    if host == "grok":
+        return json.dumps({"continue": False, "stopReason": text})
+    return json.dumps({"decision": "block", "reason": text})

@@ -56,6 +56,7 @@ from agent_runs.hosts import (
     event_from,
     parse,
     render,
+    render_block,
     save_command,
     wrap_text,
     write_paths,
@@ -368,7 +369,22 @@ def _reply(
             return render(call.host, Decision("end", reason=text), "Stop")
         session.wrap_blocks += 1
         return render(call.host, Decision("wrap-up", reason=text), "Stop")
+    if (
+        call.host != "grok"
+        and not call.stop_hook_active
+        and not session.pause_blocked
+        and _empty_report(report)
+    ):
+        session.pause_blocked = True  # one block per pause, then it stops
+        return render_block(call.host, text)
     return render(call.host, Decision("pause", reason=text), "Stop")
+
+
+def _empty_report(report: str) -> bool:
+    try:
+        return Path(report).stat().st_size == 0
+    except OSError:
+        return True
 
 
 def _on_stop(event: Event | None, session: SessionState, run: Run | None) -> None:
@@ -395,12 +411,15 @@ def _step(
         call, now, cron_prompts=session.cron_prompts, session_id=session_id
     )
     status = _status(session, run)
+    if status != "paused":
+        session.pause_blocked = False
     owner = event is not None and event.kind == "owner-prompt"
     if call.name == "UserPromptSubmit" and not (call.agent_id or call.subagent):
         session.system_turn = not owner  # observe() clears it for the owner
     if owner and status == "paused":
         log_event("resume", run=run.id if run is not None else None, session=session_id)
         status = "running"  # observe() clears the pause
+        session.pause_blocked = False
     if run is not None and status == "ended" and owner:
         log_event("detach", run=run.id, session=session_id)
         run.sessions = [s for s in run.sessions if s != session_id]

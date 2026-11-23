@@ -313,6 +313,7 @@ def record(decision: Decision, session: SessionState, run: Run | None) -> None:
     """Keep a decision's effect on the session and the run."""
     if decision.action == "pause":
         session.paused_reason = decision.reason
+        session.pause_blocked = False
         if run is not None:
             run.status = "paused"
     elif run is not None and decision.action == "wrap-up":

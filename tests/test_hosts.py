@@ -25,6 +25,7 @@ from agent_runs.hosts import (
     is_owner_prompt,
     parse,
     render,
+    render_block,
     to_event,
 )
 from agent_runs.runs import create_run, locked_run, locked_session
@@ -390,10 +391,14 @@ def test_stop_after_pause_ends_run(
     monkeypatch.setattr(hook, "ON_STOP", [lambda _e, _s, r: seen.append(r.status)])
     run = new_run()
     pause_by_repeats(tmp_path, run, Calls())
-    reply = json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 20))
     reason = deny_text(run.id, "The same call ran 4 times in a row.", run.report)
+    first = json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 19))
+    assert first == {"decision": "block", "reason": reason}  # write the report
+    Path(run.report).parent.mkdir(parents=True, exist_ok=True)
+    Path(run.report).write_text("done: x\n")
+    reply = json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 20))
     assert reply == {"continue": False, "stopReason": reason}
-    assert seen == ["paused"]
+    assert seen == ["paused", "paused"]
     # A system wake (a finished Monitor) gets the same answer: tools denied, then stop.
     assert send("claude-prompt-task-notification.json", tmp_path, run=run) == ""
     tool = send("claude-pre-monitor.json", tmp_path, run=run, at=NOW + 30)
@@ -442,15 +447,121 @@ def test_wrap_up_block_gives_way_after_two_or_when_stop_hook_active(
     assert first["continue"] is False
 
 
-@pytest.mark.parametrize("name", ["codex-stop.json", "grok-stop.json"])
-def test_wrap_up_stop_on_codex_and_grok_stops_outright(
+def test_wrap_up_stop_on_grok_stops_outright(tmp_path: Path) -> None:
+    enforce(tmp_path)
+    run = new_run("1h short job")
+    reply = json.loads(send("grok-stop.json", tmp_path, run=run, at=run.deadline + 5))
+    assert reply["continue"] is False
+    assert run.report in reply["stopReason"]
+
+
+def test_wrap_up_stop_on_codex_blocks_twice_then_stops(tmp_path: Path) -> None:
+    enforce(tmp_path)
+    run = new_run("1h short job")
+    late = run.deadline + 5
+    replies = [
+        json.loads(send("codex-stop.json", tmp_path, run=run, at=late + i))
+        for i in range(3)
+    ]
+    assert [r.get("decision") for r in replies[:2]] == ["block", "block"]
+    assert replies[2]["continue"] is False
+
+    def active(payload: Payload) -> None:
+        payload["stop_hook_active"] = True
+        payload["session_id"] = "other-codex-session"
+
+    first = json.loads(
+        send("codex-stop.json", tmp_path, run=run, at=late + 9, change=active)
+    )
+    assert first["continue"] is False
+
+
+@pytest.mark.parametrize("host", HOSTS)
+def test_render_block_per_host(host: Host) -> None:
+    reply = json.loads(render_block(host, "why"))
+    if host == "grok":
+        assert reply == {"continue": False, "stopReason": "why"}
+    else:
+        assert reply == {"decision": "block", "reason": "why"}
+
+
+@pytest.mark.parametrize("name", ["claude-stop.json", "codex-stop.json"])
+def test_pause_at_end_of_turn_blocks_once_for_the_report(
     tmp_path: Path, name: str
 ) -> None:
     enforce(tmp_path)
-    run = new_run("1h short job")
-    reply = json.loads(send(name, tmp_path, run=run, at=run.deadline + 5))
-    assert reply["continue"] is False
-    assert run.report in reply["stopReason"]
+    run = new_run()
+    with locked_run(run.id) as saved:
+        saved.status = "paused"
+    text = deny_text(run.id, "The run is paused.", run.report)
+    assert json.loads(send(name, tmp_path, run=run, at=NOW + 5)) == {
+        "decision": "block",
+        "reason": text,
+    }
+    assert json.loads(send(name, tmp_path, run=run, at=NOW + 6)) == {
+        "continue": False,
+        "stopReason": text,
+    }
+
+
+def test_pause_stop_hook_active_and_grok_stop_without_blocking(
+    tmp_path: Path,
+) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    with locked_run(run.id) as saved:
+        saved.status = "paused"
+
+    def active(payload: Payload) -> None:
+        payload["stop_hook_active"] = True
+
+    held = send("claude-stop.json", tmp_path, run=run, at=NOW + 5, change=active)
+    assert json.loads(held)["continue"] is False
+    grok = send("grok-stop.json", tmp_path, run=run, at=NOW + 6)
+    assert json.loads(grok)["continue"] is False
+
+
+def test_gate_failures_then_stop_lets_the_agent_write_the_report(
+    tmp_path: Path,
+) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    runner = Calls()
+
+    def failing(payload: Payload) -> None:
+        main_agent(payload)
+        payload["tool_input"] = {"command": "pytest tests"}
+        payload["error"] = "Exit code 1\nFAILED tests/test_a.py::test_x - boom"
+
+    for i in range(3):
+        _ = send(
+            "claude-post-failure-bash.json",
+            tmp_path,
+            run=run,
+            at=NOW + i,
+            runner=runner,
+            change=failing,
+        )
+    with locked_run(run.id) as saved:
+        assert saved.status == "paused"
+    assert len(runner.commands) == 1
+    blocked = json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 10))
+    assert blocked["decision"] == "block"
+    assert run.report in blocked["reason"]
+    write = f"printf '%s\\n' 'finished: x' 'needed: y' > {run.report}"
+    allowed = send(
+        "claude-pre-bash.json",
+        tmp_path,
+        run=run,
+        at=NOW + 11,
+        change=set_command(write),
+    )
+    assert allowed == ""
+    Path(run.report).parent.mkdir(parents=True, exist_ok=True)
+    Path(run.report).write_text("finished: x\nneeded: y\n")
+    after = json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 12))
+    assert after["continue"] is False
+    assert run.report in after["stopReason"]
 
 
 def test_entry_point_with_a_broken_plugin_exits_zero(tmp_path: Path) -> None:

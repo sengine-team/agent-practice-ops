@@ -65,6 +65,7 @@ class SessionState:
     stamp_latest: float = 0.0
     stamp_fingerprint: str = ""
     wrap_blocks: int = 0
+    pause_blocked: bool = False  # this pause already blocked one Stop
 
 
 # ---------------------------------------------------------------- file helpers
@@ -273,6 +274,7 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         stamp_latest=_opt_number(data, "stamp_latest") or 0.0,
         stamp_fingerprint=_opt_text(data, "stamp_fingerprint") or "",
         wrap_blocks=round(_opt_number(data, "wrap_blocks") or 0),
+        pause_blocked=data.get("pause_blocked") is True,
     )
 
 
