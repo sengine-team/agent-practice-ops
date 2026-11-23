@@ -517,10 +517,19 @@ def _recover(ctx: _Context) -> list[MergeResult]:
     When the tip is still that merge (its parents are the recorded previous
     tip and unit commit) or the previous tip itself, the branch is put back
     at the previous tip. Otherwise the tip moved on and nothing is reset.
+
+    The worktree must be on the integration branch first, or nothing is
+    resolved: an entry is resolved only by a decision made on that branch.
+    The tip is read from the branch ref, never from HEAD.
     """
+    pending = _unresolved(ledger.read(ctx.folder))
+    if not pending:
+        return []
+    _on_branch(ctx, "recover an interrupted merge")
+    ref = f"refs/heads/{integration_branch(ctx.run_id)}"
     rows = {row.id: row for row in ctx.approval.units.units}
     results: list[MergeResult] = []
-    for entry in _unresolved(ledger.read(ctx.folder)):
+    for entry in pending:
         unit = rows.get(str(entry.fields.get("unit")))
         previous, commit = (
             entry.fields.get("previous"),
@@ -528,8 +537,8 @@ def _recover(ctx: _Context) -> list[MergeResult]:
         )
         if unit is None or not isinstance(previous, str) or not isinstance(commit, str):
             continue
-        tip = _must(ctx, "rev-parse", "HEAD").strip()
-        parents = _git(ctx, "rev-parse", "HEAD^1", "HEAD^2")
+        tip = _must(ctx, "rev-parse", ref).strip()
+        parents = _git(ctx, "rev-parse", f"{ref}^1", f"{ref}^2")
         ours = parents[0] == 0 and parents[1].split() == [previous, commit]
         if ours or tip == previous:
             _ = _git(ctx, "merge", "--abort")  # a merge left half done, if any

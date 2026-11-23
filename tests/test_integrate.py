@@ -837,3 +837,35 @@ def test_grok_former_claim_holder_not_recorded(
     assert run is not None
     assert run.integrator_session is None
     assert "integrator-refused" in paths.events_file().read_text()
+
+
+def test_check_that_switches_branch_is_recovered_only_on_the_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A check leaves the worktree on another branch: that run stops, the
+    next refuses and keeps the merge unresolved, and once the owner checks
+    the integration branch back out, the next run backs the merge out."""
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    base = _tip(setup)
+    # Onto a commit that is neither the merge nor the previous tip.
+    switch = ["git", "checkout", "-q", "-b", "elsewhere", "HEAD^2"]
+    with pytest.raises(IntegrateError, match="HEAD"):
+        _ = integrate(setup.repo, setup.run, [switch], now=NOW)
+    merge = _tip(setup)
+    assert merge != base  # the unchecked merge is still on the branch
+    with pytest.raises(IntegrateError, match="HEAD"):
+        _ = integrate(setup.repo, setup.run, [], now=NOW + 1)
+    assert integrate_module._unresolved(ledger.read(setup.folder))
+    assert entries(setup, "blocked") == []
+    assert _tip(setup) == merge
+    assert status_of(setup, "a") == "done"
+    tree = integrator_worktree(setup.repo, setup.run)
+    _ = git(tree, "checkout", "-q", setup.integration)  # the owner's fix
+    results = integrate(setup.repo, setup.run, [], now=NOW + 2)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "blocked")]
+    assert "reset to" in results[0].reason
+    assert _tip(setup) == base
+    assert integrate_module._unresolved(ledger.read(setup.folder)) == []
+    assert status_of(setup, "a") == "blocked"
