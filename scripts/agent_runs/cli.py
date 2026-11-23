@@ -18,6 +18,9 @@ claimable one when none is named; ``release`` gives its claim up, and
 ``need <text>`` notes in the run's ledger something it needs from outside
 its unit. The calling session is the claim's holder.
 
+``spawn <unit> [--kind claude|codex|grok]`` makes the unit's worktree and
+starts a worker for it in herdr, with the run id in its environment.
+
 ``resume`` and ``end`` are for the owner. Exit codes: 0 done, 1 no such run
 or the change is not allowed, 2 bad arguments.
 """
@@ -37,6 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_runs import claims, ledger, paths, units
+from agent_runs.commands import make_runner
 from agent_runs.decide import owner_prompt
 from agent_runs.declare import describe, parse_short
 from agent_runs.runs import (
@@ -52,6 +56,8 @@ from agent_runs.runs import (
     log_event,
     resolve_session,
 )
+from agent_runs.spawn import KINDS, SpawnError, parse_kind, spawn
+from agent_runs.spawn import describe as spawn_lines
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -78,6 +84,7 @@ class _Args(argparse.Namespace):
     plan: str
     unit: str
     claim_unit: str | None
+    kind: str
 
 
 class _JsonObject(dict[str, object]):
@@ -113,6 +120,9 @@ def _parser() -> argparse.ArgumentParser:
     _ = sub.add_parser("release", help="give up this session's claim")
     need = sub.add_parser("need", help="note in the ledger what the unit needs")
     _ = need.add_argument("words", nargs="+", help="what is needed")
+    spawn = sub.add_parser("spawn", help="start a worker for a unit in herdr")
+    _ = spawn.add_argument("unit")
+    _ = spawn.add_argument("--kind", choices=KINDS, default="claude")
     return parser
 
 
@@ -559,6 +569,36 @@ def _need(words: Sequence[str], environ: Mapping[str, str], now: float) -> int:
     return 0
 
 
+def _spawn(unit: str, kind: str, environ: Mapping[str, str], now: float) -> int:
+    run = _units_run(environ)
+    if run is None:
+        return 1
+    if run.units_repo is None:
+        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return 1
+    repo = Path(run.units_repo)
+    chosen = parse_kind(kind)
+    if chosen is None:
+        _err(f"kind must be one of {', '.join(KINDS)}.")
+        return 2
+    try:
+        result = spawn(
+            repo,
+            run.id,
+            unit,
+            chosen,
+            make_runner("herdr"),
+            make_runner("git"),
+            now=now,
+        )
+    except SpawnError as exc:
+        _err(str(exc))
+        return 1
+    for line in spawn_lines(result):
+        _out(line)
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -585,6 +625,8 @@ def main(
         return _release(os.environ, moment)
     if args.command == "need":
         return _need(args.words, os.environ, moment)
+    if args.command == "spawn":
+        return _spawn(args.unit, args.kind, os.environ, moment)
     if args.command == "units":
         if args.units_command == "init":
             return _units_init(args.plan, here, os.environ)

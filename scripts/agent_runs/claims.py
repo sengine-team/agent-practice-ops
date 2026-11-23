@@ -254,6 +254,29 @@ def next_claimable(repo: Path, run_id: str, now: float) -> list[str]:
     )
 
 
+def why_not(
+    repo: Path, run_id: str, unit: str, now: float, *, max_workers: int = MAX_WORKERS
+) -> Refusal | None:
+    """Why no new session could claim ``unit`` now, or None when one could.
+
+    It changes nothing; ``spawn`` asks it before it makes a worktree. The
+    checks are the ones ``claim`` makes, minus the worktree the claimant is in.
+    """
+    state = units.plan_state(repo, run_id)
+    if not _open(state) or state.units is None:
+        return "unapproved"
+    target = next((u for u in state.units.units if u.id == unit), None)
+    if target is None:
+        return "unknown"
+    live = live_claims(repo, run_id, now)
+    if any(c.unit == unit for c in live):
+        return "taken"
+    refused = _gate(state, target, now)
+    if refused is not None:
+        return refused
+    return "workers" if len(live) >= max_workers else None
+
+
 def _gate(state: PlanState, unit: Unit, now: float) -> Refusal | None:
     """Why a unit with no live claim cannot be claimed, if it cannot."""
     if state.units is None or state.approval is None:
