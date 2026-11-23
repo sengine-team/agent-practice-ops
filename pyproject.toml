@@ -1,0 +1,11 @@
+[tool.ruff]
+extend = "../../../pyproject.toml"
+
+[tool.basedpyright]
+typeCheckingMode = "strict"
+reportUnannotatedClassAttribute = true
+reportUnnecessaryTypeIgnoreComment = true
+reportImplicitOverride = true
+failOnWarnings = true
+include = ["scripts"]
+exclude = ["tests", "**/__pycache__", ".proof-private"]

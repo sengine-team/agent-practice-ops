@@ -1,0 +1,10 @@
+{
+  "name": "agent-runs",
+  "version": "0.1.0",
+  "description": "Pause agent runs that stop making progress, with short declarations for unattended work.",
+  "author": {
+    "name": "sengine-team"
+  },
+  "skills": "./skills/",
+  "license": "MIT"
+}
