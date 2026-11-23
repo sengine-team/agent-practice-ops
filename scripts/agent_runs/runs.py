@@ -54,6 +54,13 @@ class SessionState:
     progress_fingerprint: str = ""
     reads: dict[str, list[float]] = field(default_factory=dict[str, list[float]])
     tool_in_turn: bool = False
+    # Kept by the hook (hook.py), not by the rules.
+    cron_prompts: list[str] = field(default_factory=list[str])
+    turn_id: str = ""
+    would_logged: list[str] = field(default_factory=list[str])
+    stamp_checked: float | None = None
+    stamp_latest: float = 0.0
+    stamp_fingerprint: str = ""
 
 
 # ---------------------------------------------------------------- file helpers
@@ -182,6 +189,13 @@ def _texts(data: Mapping[str, object], key: str) -> list[str]:
     return [str(item) for item in items]
 
 
+def _opt_texts(data: Mapping[str, object], key: str) -> list[str]:
+    """A list of strings; missing means empty (older records)."""
+    if data.get(key) is None:
+        return []
+    return _texts(data, key)
+
+
 def _number_lists(data: Mapping[str, object], key: str) -> dict[str, list[float]]:
     """A ``{name: [numbers]}`` field; missing means empty (older records)."""
     value = data.get(key)
@@ -218,6 +232,12 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         progress_fingerprint=_opt_text(data, "progress_fingerprint") or "",
         reads=_number_lists(data, "reads"),
         tool_in_turn=data.get("tool_in_turn") is True,
+        cron_prompts=_opt_texts(data, "cron_prompts"),
+        turn_id=_opt_text(data, "turn_id") or "",
+        would_logged=_opt_texts(data, "would_logged"),
+        stamp_checked=_opt_number(data, "stamp_checked"),
+        stamp_latest=_opt_number(data, "stamp_latest") or 0.0,
+        stamp_fingerprint=_opt_text(data, "stamp_fingerprint") or "",
     )
 
 
@@ -277,6 +297,13 @@ def locked_run(run_id: str) -> Generator[Run]:
                 report=str(paths.run_dir(run_id) / "report.md"),
             )
         yield run
+        _write_json(path, cast("dict[str, object]", asdict(run)))
+
+
+def create_run(run: Run) -> None:
+    """Save a new run record, such as a declared, adopted or headless run."""
+    path = paths.run_dir(_check_id("run", run.id)) / "run.json"
+    with _flock(path):
         _write_json(path, cast("dict[str, object]", asdict(run)))
 
 

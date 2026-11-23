@@ -1,0 +1,471 @@
+"""Translate each host's hook JSON into an ``Event``, and decisions into replies.
+
+The field names and reply shapes come from the 2026-11-23 probe of Claude,
+Codex and Grok (the ``tests/fixtures`` payloads). Grok sends most fields twice,
+in camelCase and snake_case, so every lookup tries both.
+
+Which hook call counts a tool, so each call is counted once:
+
+- A subagent spawn counts on PreToolUse, so a pause can deny it.
+- A gate run (a shell command that ``gates.gate_name`` knows) counts on
+  PostToolUse or PostToolUseFailure, because the rule needs its output.
+- A file read with line counts (Claude ``Read``, Grok ``read_file``) counts
+  after it ran, because only the response says how long the file is. Codex
+  reads go through the shell, so rereads are not observed on Codex.
+- Every other tool counts on PreToolUse.
+
+Owner prompts fail closed: a prompt counts only when it has the shape typed
+input has on that host. See ``is_owner_prompt``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shlex
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, cast
+
+from agent_runs.decide import Decision, Event, Kind
+from agent_runs.gates import gate_name
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+Host = Literal["claude", "codex", "grok"]
+HOSTS: tuple[Host, ...] = ("claude", "codex", "grok")
+OUTPUT_LINES = 60
+
+SHELL_TOOLS: Mapping[Host, str] = {
+    "claude": "Bash",
+    "codex": "Bash",
+    "grok": "run_terminal_command",
+}
+SPAWN_TOOLS: Mapping[Host, str] = {
+    "claude": "Agent",
+    "codex": "collaborationspawn_agent",
+    "grok": "spawn_subagent",
+}
+WRITE_TOOLS: Mapping[Host, frozenset[str]] = {
+    "claude": frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"}),
+    "codex": frozenset({"apply_patch"}),
+    "grok": frozenset({"write", "search_replace"}),
+}
+READ_TOOLS: Mapping[Host, frozenset[str]] = {
+    "claude": frozenset({"Read", "Glob", "Grep"}),
+    "codex": frozenset(),
+    "grok": frozenset({"read_file", "grep", "list_dir", "glob"}),
+}
+COUNTED_AFTER: Mapping[Host, str] = {"claude": "Read", "grok": "read_file"}
+NOT_OWNER_PREFIXES = ("<", "[", "/loop")
+POST_EVENTS = frozenset({"PostToolUse", "PostToolUseFailure"})
+TOOL_EVENTS = frozenset({"PreToolUse", *POST_EVENTS})
+
+_PATCH_FILE = re.compile(
+    r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.MULTILINE
+)
+_UNSAFE_SHELL = re.compile(r"[;&<>`\n\r]|\$\(")
+_PLAIN_READERS = frozenset({"cat", "head", "tail", "ls", "grep", "wc"})
+_GIT_READS = frozenset({"status", "log", "diff", "show"})
+_SED_PRINT = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")
+
+
+@dataclass(frozen=True)
+class HookInput:
+    """The fields of one hook call that agent-runs uses, on any host."""
+
+    host: Host
+    name: str
+    session_id: str
+    cwd: str
+    turn: str
+    agent_id: str
+    tool: str
+    tool_input: Mapping[str, object]
+    response: Mapping[str, object]
+    command: str
+    output: str
+    failed: bool | None
+    prompt: str | None
+    subagent: bool
+    child_session: str
+    cron_prompts: tuple[str, ...] | None
+    stop_reason: str
+
+    @property
+    def is_shell(self) -> bool:
+        return self.tool == SHELL_TOOLS[self.host]
+
+
+# ----------------------------------------------------------------- field reads
+
+
+def _get(data: Mapping[str, object], *keys: str) -> object:
+    for key in keys:
+        if key in data:
+            return data[key]
+    return None
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _mapping(value: object) -> Mapping[str, object]:
+    if not isinstance(value, dict):
+        return {}
+    items = cast("dict[object, object]", value)
+    return {str(key): item for key, item in items.items()}
+
+
+def _count(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _event_name(value: str) -> str:
+    """``pre_tool_use`` (Grok's own key) becomes ``PreToolUse``."""
+    if "_" not in value:
+        return value
+    return "".join(part.capitalize() for part in value.split("_"))
+
+
+def _crons(value: object) -> tuple[str, ...] | None:
+    if not isinstance(value, list):
+        return None
+    prompts: list[str] = []
+    for item in cast("list[object]", value):
+        prompt = _text(_mapping(item).get("prompt"))
+        if prompt:
+            prompts.append(prompt)
+    return tuple(prompts)
+
+
+def _tail(text: str) -> str:
+    return "\n".join(text.splitlines()[-OUTPUT_LINES:])
+
+
+def _output(
+    host: Host, name: str, payload: Mapping[str, object], raw: object
+) -> tuple[str, bool | None]:
+    """A tool's output and whether it failed; None when the host can't say."""
+    if host == "claude":
+        if name == "PostToolUseFailure":
+            return _text(payload.get("error")), True
+        response = _mapping(raw)
+        joined = "\n".join(
+            part
+            for part in (_text(response.get("stdout")), _text(response.get("stderr")))
+            if part
+        )
+        return (joined or _text(raw)), False
+    if host == "grok":
+        response = _mapping(raw)
+        code = _count(response.get("exit_code"))
+        return _text(response.get("output_for_prompt")), (
+            None if code is None else code != 0
+        )
+    if isinstance(raw, str):
+        return raw, None
+    return (json.dumps(raw, default=str) if raw is not None else ""), None
+
+
+def parse(host: Host, payload: Mapping[str, object], event_name: str = "") -> HookInput:
+    """Read one hook payload. ``event_name`` (the hook's argument) wins."""
+    name = _event_name(
+        event_name or _text(_get(payload, "hook_event_name", "hookEventName"))
+    )
+    raw_response = _get(payload, "tool_response", "toolResult")
+    tool_input = _mapping(_get(payload, "tool_input", "toolInput"))
+    output, failed = _output(host, name, payload, raw_response)
+    prompt = payload.get("prompt")
+    session_id = _text(_get(payload, "session_id", "sessionId"))
+    subagent = "subagentType" in payload or "subagent_type" in payload
+    agent_id = _text(payload.get("agent_id"))
+    if host == "grok" and subagent and name != "SubagentStart":
+        agent_id = session_id  # a Grok subagent has its own session id
+    return HookInput(
+        host=host,
+        name=name,
+        session_id=session_id,
+        cwd=_text(payload.get("cwd")),
+        turn=_text(_get(payload, "prompt_id", "turn_id", "promptId")),
+        agent_id=agent_id,
+        tool=_text(_get(payload, "tool_name", "toolName")),
+        tool_input=tool_input,
+        response=_mapping(raw_response),
+        command=_text(tool_input.get("command")),
+        output=_tail(output),
+        failed=failed,
+        prompt=prompt if isinstance(prompt, str) else None,
+        subagent=subagent,
+        child_session=_text(_get(payload, "subagentId", "subagent_id")),
+        cron_prompts=_crons(_get(payload, "session_crons", "sessionCrons")),
+        stop_reason=_text(payload.get("reason")),
+    )
+
+
+# ---------------------------------------------------------------- classifying
+
+
+def is_owner_prompt(
+    host: Host, call: HookInput, cron_prompts: Sequence[str] = ()
+) -> bool:
+    """Whether a prompt was typed by the owner. Anything unclear is not.
+
+    No host marks typed input, so this lists what system prompts look like:
+    ``<agent-message``, ``<task-notification>``, ``[walky-talky wt_``,
+    ``/loop`` and a cron wake that repeats a prompt from the last Stop's
+    ``session_crons``. A Grok subagent's first prompt carries
+    ``subagentType``. Codex sends no prompt at all for ``/goal`` or a goal
+    continuation, so those never reach here.
+    """
+    if host not in HOSTS or call.prompt is None:
+        return False
+    text = call.prompt.strip()
+    if not text or text.startswith(NOT_OWNER_PREFIXES):
+        return False
+    if call.subagent or call.agent_id:
+        return False
+    return call.prompt not in cron_prompts and text not in cron_prompts
+
+
+def read_only_command(command: str) -> bool:
+    """Whether a shell command only reads. Conservative: unsure means no.
+
+    Allowed: ``cat``, ``head``, ``tail``, ``ls``, ``grep``, ``wc``, ``rg``
+    without ``--pre``, ``sed -n '<range>p'``, and ``git status|log|diff|show``
+    without ``--output``, joined only by plain pipes.
+    """
+    if not command.strip() or _UNSAFE_SHELL.search(command):
+        return False
+    for segment in command.split("|"):
+        try:
+            words = shlex.split(segment)
+        except ValueError:
+            return False
+        if not words or not _reads_only(words):
+            return False
+    return True
+
+
+def _reads_only(words: list[str]) -> bool:
+    name, args = words[0], words[1:]
+    if name in _PLAIN_READERS:
+        return True
+    if name == "rg":
+        return not any(arg.startswith("--pre") for arg in args)
+    if name == "sed":
+        return (
+            len(args) >= 2
+            and args[0] == "-n"
+            and _SED_PRINT.fullmatch(args[1]) is not None
+            and not any(arg.startswith("-") for arg in args[2:])
+        )
+    if name == "git":
+        return (
+            bool(args)
+            and args[0] in _GIT_READS
+            and not any(arg.startswith("--output") for arg in args)
+        )
+    return False
+
+
+def write_paths(call: HookInput) -> tuple[str, ...]:
+    """The files a write tool call changes; empty for other tools."""
+    if call.tool not in WRITE_TOOLS[call.host]:
+        return ()
+    if call.host == "codex":  # apply_patch names its files inside the patch
+        found: list[str] = []
+        for value in call.tool_input.values():
+            if isinstance(value, str):
+                found.extend(_PATCH_FILE.findall(value))
+        return tuple(found)
+    path = _text(
+        _get(call.tool_input, "file_path", "notebook_path", "target_file", "path")
+    )
+    return (path,) if path else ()
+
+
+def is_read(call: HookInput) -> bool:
+    """A read tool, or a shell command that only reads."""
+    if call.tool in READ_TOOLS[call.host]:
+        return True
+    return call.is_shell and read_only_command(call.command)
+
+
+def allowed_while_held(call: HookInput, allow_paths: Sequence[str]) -> bool:
+    """A paused run may still read, and write only its own report."""
+    if is_read(call):
+        return True
+    written = write_paths(call)
+    if not written:
+        return False
+    allowed = {os.path.normpath(p) for p in allow_paths}
+    return all(os.path.normpath(Path(call.cwd) / path) in allowed for path in written)
+
+
+# ---------------------------------------------------------------------- events
+
+
+def _input_hash(tool_input: Mapping[str, object]) -> str:
+    text = json.dumps(tool_input, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _read_facts(call: HookInput) -> tuple[str, bool, int]:
+    """Path, whether the whole file was read, and its line count."""
+    if call.host == "claude":
+        path = _text(call.tool_input.get("file_path"))
+        partial = "offset" in call.tool_input or "limit" in call.tool_input
+        total = _count(_mapping(call.response.get("file")).get("totalLines"))
+    else:
+        path = _text(call.tool_input.get("target_file"))
+        content = _mapping(call.response.get("FileContent"))
+        partial = (
+            content.get("offset") is not None
+            or "offset" in call.tool_input
+            or "limit" in call.tool_input
+        )
+        total = _count(content.get("total_lines"))
+    if total is None:
+        return path, False, 0
+    return path, not partial, total
+
+
+def _mtime(cwd: str, path: str) -> float:
+    try:
+        return (Path(cwd) / path).stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def _kind(call: HookInput) -> Kind | None:
+    host, name = call.host, call.name
+    if name == "Stop":
+        top_level = not call.agent_id and not call.subagent
+        return "turn-end" if top_level and call.stop_reason != "shutdown" else None
+    if name not in TOOL_EVENTS or not call.tool:
+        return None
+    gate = call.is_shell and gate_name(call.command) is not None
+    after = name in POST_EVENTS
+    if call.tool == SPAWN_TOOLS[host]:
+        return None if after else "subagent"
+    if gate:
+        return "gate" if after else None
+    if call.tool == COUNTED_AFTER.get(host):
+        return "tool" if after else None
+    return None if after else "tool"
+
+
+def event_from(
+    call: HookInput,
+    now: float,
+    *,
+    cron_prompts: Sequence[str] = (),
+    session_id: str = "",
+) -> Event | None:
+    """The event to observe for one hook call, or None when nothing counts."""
+    sid = session_id or call.session_id
+    if call.name == "UserPromptSubmit":
+        if not is_owner_prompt(call.host, call, cron_prompts):
+            return None
+        return Event("owner-prompt", sid, call.cwd, "", "", "", "", now)
+    kind = _kind(call)
+    if kind is None:
+        return None
+    if kind == "turn-end":
+        return Event("turn-end", sid, call.cwd, "", "", "", "", now)
+    written = write_paths(call)
+    path, full_read, total = "", False, 0
+    if call.tool == COUNTED_AFTER.get(call.host):
+        path, full_read, total = _read_facts(call)
+    elif written:
+        path = written[0]
+    return Event(
+        kind=kind,
+        session_id=sid,
+        cwd=call.cwd,
+        tool=call.tool,
+        input_hash=_input_hash(call.tool_input),
+        output_tail=call.output if kind == "gate" else "",
+        subagent_type=_text(call.tool_input.get("subagent_type")),
+        now=now,
+        path=path,
+        total_lines=total,
+        full_read=full_read,
+        mtime=_mtime(call.cwd, path) if full_read else 0.0,
+        failed=call.failed if kind == "gate" else None,
+        is_write=bool(written),
+        is_read=is_read(call),
+        agent_id=call.agent_id,
+        gate=(gate_name(call.command) or "") if kind == "gate" else "",
+    )
+
+
+def to_event(
+    host: Host,
+    payload: Mapping[str, object],
+    now: float,
+    *,
+    cron_prompts: Sequence[str] = (),
+) -> Event | None:
+    """Map one host payload to an event; None when it counts as nothing."""
+    if host not in HOSTS:
+        return None
+    return event_from(parse(host, payload), now, cron_prompts=cron_prompts)
+
+
+# ------------------------------------------------------------------- replies
+
+
+def deny_text(run_id: str, reason: str, report: str) -> str:
+    return (
+        f"Run {run_id} paused: {reason.rstrip('.')}. Write what you finished, "
+        f"what is left, and what you need to {report}, then stop. "
+        "The owner resumes it."
+    )
+
+
+def wrap_text(run_id: str, reason: str, report: str) -> str:
+    return (
+        f"Run {run_id} is past its deadline: {reason.rstrip('.')}. Write what you "
+        f"finished, what is left, and what you need to {report}, then stop."
+    )
+
+
+def ended_text(run_id: str, report: str) -> str:
+    return (
+        f"Run {run_id} has ended. Write what you finished, what is left, and "
+        f"what you need to {report} if you have not, then stop."
+    )
+
+
+def render(host: Host, decision: Decision, event_name: str) -> str:
+    """The JSON reply for a decision; empty when the hook allows the call.
+
+    PreToolUse denies anything but ``allow``. Stop stops the agent on
+    ``pause`` or ``end``, and on ``wrap-up`` blocks the stop so the agent
+    goes on to write its report (the caller allows it once the report exists).
+    """
+    reply: dict[str, object] | None = None
+    if event_name == "PreToolUse" and decision.action != "allow":
+        if host == "grok":
+            reply = {"decision": "deny", "reason": decision.reason}
+        else:
+            reply = {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": decision.reason,
+                }
+            }
+    elif event_name == "Stop" and decision.action in ("pause", "end"):
+        reply = {"continue": False, "stopReason": decision.reason}
+    elif event_name == "Stop" and decision.action == "wrap-up":
+        reply = {"decision": "block", "reason": decision.reason}
+    return "" if reply is None else json.dumps(reply)

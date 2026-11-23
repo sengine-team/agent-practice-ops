@@ -243,6 +243,10 @@ def decide(
 ) -> Decision:
     """Judge one event against the rules. Call ``observe`` first."""
     allow_paths = [run.report] if run is not None and run.report else []
+    if run is not None and run.status == "ended":
+        # Checked before the deadline path, so an ended run is never revived
+        # into wrapping up, even one ended by ``agent-runs end`` before it.
+        return Decision("end", reason="The run has ended.")
     past = run is not None and event.now >= run.deadline
     ending = past and cfg.mode("deadline") == "enforce"
     held = None if ending else _held(event, session, run, allow_paths)

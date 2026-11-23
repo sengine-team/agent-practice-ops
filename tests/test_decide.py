@@ -644,3 +644,15 @@ def test_code_commit_leaving_the_window_keeps_the_mark(repo: Path) -> None:
 
 def test_git_failure_contributes_nothing(tmp_path: Path) -> None:
     assert progress_stamp(declared(), [str(tmp_path / "missing")]) == (0.0, "")
+
+
+def test_ended_run_stays_ended_past_the_deadline() -> None:
+    run = declared(hours=1)
+    run.status = "ended"  # ended by ``agent-runs end``, so it never wrapped up
+    driver = Driver(run)
+    late = driver.step(at("tool", HOUR + 5, input_hash="a"))
+    assert late.action == "end"
+    assert run.status == "ended"
+    stop = driver.step(at("turn-end", HOUR + 2000))
+    assert stop.action == "end"
+    assert run.status == "ended"

@@ -1,0 +1,489 @@
+"""Tests for the host adapters, the hook, pausing and notification."""
+
+from __future__ import annotations
+
+import json
+import os
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+from agent_runs import hook, paths
+from agent_runs.decide import Decision
+from agent_runs.declare import Run, parse_short
+from agent_runs.hosts import (
+    HOSTS,
+    Host,
+    deny_text,
+    is_owner_prompt,
+    parse,
+    render,
+    to_event,
+)
+from agent_runs.runs import create_run, locked_run, locked_session
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+FIXTURES = Path(__file__).parent / "fixtures"
+PLUGIN = Path(__file__).parents[1]
+ENTRY = PLUGIN / "hooks" / "common" / "hook.py"
+NOW = 1_800_000_000.0
+Payload = dict[str, object]
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr(hook, "progress_stamp", lambda _run, _repos: (0.0, ""))
+    return tmp_path / "state"
+
+
+def enforce(tmp_path: Path) -> None:
+    config = tmp_path / "config" / "agent-runs" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('mode = "enforce"\n')
+
+
+def fixture(name: str, cwd: Path | None = None) -> tuple[Host, str, Payload]:
+    data = cast("dict[str, object]", json.loads((FIXTURES / name).read_text()))
+    host = data["host"]
+    assert host in HOSTS
+    payload = cast("Payload", data["payload"])
+    if cwd is not None:
+        payload["cwd"] = str(cwd)
+    return cast("Host", host), str(data["event"]), payload
+
+
+def events(kind: str | None = None) -> list[dict[str, object]]:
+    path = paths.events_file()
+    if not path.exists():
+        return []
+    found = [
+        cast("dict[str, object]", json.loads(line))
+        for line in path.read_text().splitlines()
+    ]
+    return [e for e in found if kind is None or e["kind"] == kind]
+
+
+def new_run(text: str = "8h fix the cache") -> Run:
+    run = parse_short(text, NOW)
+    create_run(run)
+    return run
+
+
+class Calls:
+    """A notify runner that records the commands it was given."""
+
+    def __init__(self) -> None:
+        self.commands: list[list[str]] = []
+
+    def __call__(self, command: list[str]) -> None:
+        self.commands.append(command)
+
+
+def send(
+    name: str,
+    tmp_path: Path,
+    *,
+    run: Run | None = None,
+    at: float = NOW + 1,
+    runner: Calls | None = None,
+    change: Callable[[Payload], None] | None = None,
+) -> str:
+    host, event_name, payload = fixture(name, tmp_path)
+    if change is not None:
+        change(payload)
+    environ = {"AGENT_RUNS_RUN_ID": run.id} if run is not None else {}
+    return hook.handle(
+        host, event_name, payload, environ=environ, now=at, runner=runner or Calls()
+    )
+
+
+def set_command(command: str) -> Callable[[Payload], None]:
+    def change(payload: Payload) -> None:
+        tool_input = cast("dict[str, object]", payload["tool_input"])
+        tool_input["command"] = command
+
+    return change
+
+
+def set_path(path: str) -> Callable[[Payload], None]:
+    def change(payload: Payload) -> None:
+        tool_input = cast("dict[str, object]", payload["tool_input"])
+        tool_input["file_path"] = path
+
+    return change
+
+
+def pause_by_repeats(tmp_path: Path, run: Run, runner: Calls) -> str:
+    """Four identical Bash calls trip ``repeat-call``; return the deny reply."""
+    replies = [
+        send("claude-pre-bash.json", tmp_path, run=run, at=NOW + i, runner=runner)
+        for i in range(1, 5)
+    ]
+    assert replies[:3] == ["", "", ""]
+    return replies[3]
+
+
+# ------------------------------------------------------------------- mapping
+
+EXPECTED: dict[str, str | None] = {
+    "claude-interactive-prompt-env.json": "owner-prompt",
+    "claude-post-bash.json": None,
+    "claude-post-failure-bash.json": None,
+    "claude-post-read.json": "tool",
+    "claude-pre-agent.json": "subagent",
+    "claude-pre-bash.json": "tool",
+    "claude-pre-monitor.json": "tool",
+    "claude-pre-read.json": None,
+    "claude-pre-schedule-wakeup.json": "tool",
+    "claude-pre-write.json": "tool",
+    "claude-print-prompt.json": "owner-prompt",
+    "claude-prompt-agent-message.json": None,
+    "claude-prompt-loop.json": None,
+    "claude-prompt-owner.json": "owner-prompt",
+    "claude-prompt-task-notification.json": None,
+    "claude-prompt-walkytalky.json": None,
+    "claude-session-start.json": None,
+    "claude-stop.json": "turn-end",
+    "claude-stop-with-cron.json": "turn-end",
+    "claude-subagent-pre-bash.json": "tool",
+    "claude-subagent-start.json": None,
+    "codex-goal-continuation-pre-bash.json": "tool",
+    "codex-post-bash-failed.json": None,
+    "codex-pre-bash.json": "tool",
+    "codex-pre-spawn-agent.json": "subagent",
+    "codex-pre-update-goal.json": "tool",
+    "codex-prompt-owner.json": "owner-prompt",
+    "codex-session-start.json": None,
+    "codex-stop.json": "turn-end",
+    "codex-subagent-pre-bash.json": "tool",
+    "grok-post-read.json": "tool",
+    "grok-post-shell-failed.json": None,
+    "grok-pre-read.json": None,
+    "grok-pre-shell.json": "tool",
+    "grok-pre-spawn-subagent.json": "subagent",
+    "grok-pre-write.json": "tool",
+    "grok-prompt-owner.json": "owner-prompt",
+    "grok-session-start.json": None,
+    "grok-stop.json": "turn-end",
+    "grok-subagent-pre-shell.json": "tool",
+    "grok-subagent-prompt.json": None,
+    "grok-subagent-start.json": None,
+}
+
+
+def test_each_fixture_maps() -> None:
+    probed = sorted(
+        p.name
+        for p in FIXTURES.glob("*.json")
+        if "payload" in json.loads(p.read_text())
+    )
+    assert probed == sorted(EXPECTED)
+    for name, kind in EXPECTED.items():
+        host, _, payload = fixture(name)
+        event = to_event(host, payload, NOW)
+        assert (event.kind if event else None) == kind, name
+    read = to_event(*fixture("claude-post-read.json")[::2], NOW)
+    assert read is not None
+    assert (read.full_read, read.total_lines, read.is_read) == (True, 2, True)
+    grok_read = to_event(*fixture("grok-post-read.json")[::2], NOW)
+    assert grok_read is not None
+    assert (grok_read.full_read, grok_read.total_lines) == (True, 1)
+    write = to_event(*fixture("grok-pre-write.json")[::2], NOW)
+    assert write is not None
+    assert (write.is_write, write.path) == (
+        True,
+        "/mnt/scratch/agent-runs-probe/repo/b.txt",
+    )
+    child = to_event(*fixture("claude-subagent-pre-bash.json")[::2], NOW)
+    assert child is not None
+    assert child.agent_id == "aa15cc0ea3a4cd732"
+    grok_child = to_event(*fixture("grok-subagent-pre-shell.json")[::2], NOW)
+    assert grok_child is not None
+    assert grok_child.agent_id == "01a208c7-0e76-7131-903a-e0639135cbbb"
+
+
+@pytest.mark.parametrize(
+    ("name", "failed", "output"),
+    [
+        ("claude-post-failure-bash.json", True, "Exit code 2"),
+        ("claude-post-bash.json", False, "from-sub"),
+        ("grok-post-shell-failed.json", True, "exit: 1"),
+        ("codex-post-bash-failed.json", None, "hello"),
+    ],
+)
+def test_gate_failure_per_host(name: str, failed: bool | None, output: str) -> None:
+    host, _, payload = fixture(name)
+    set_command("uv run pytest -q")(payload)
+    event = to_event(host, payload, NOW)
+    assert event is not None
+    assert (event.kind, event.gate, event.failed) == ("gate", "pytest", failed)
+    assert output in event.output_tail
+
+
+def test_goal_continuation_loop_and_walkytalky_not_owner_prompts(
+    tmp_path: Path,
+) -> None:
+    for name in (
+        "claude-prompt-loop.json",
+        "claude-prompt-walkytalky.json",
+        "claude-prompt-agent-message.json",
+        "claude-prompt-task-notification.json",
+        "grok-subagent-prompt.json",
+    ):
+        host, _, payload = fixture(name)
+        assert not is_owner_prompt(host, parse(host, payload)), name
+    continuation = to_event(*fixture("codex-goal-continuation-pre-bash.json")[::2], NOW)
+    assert continuation is not None
+    assert continuation.kind == "tool"
+    # A cron wake repeats the cron's prompt; once a Stop listed it, it is not typed.
+    host, _, wake = fixture("claude-prompt-owner.json")
+    wake["prompt"] = "check the nightly build"
+    assert is_owner_prompt(host, parse(host, wake))
+    assert not is_owner_prompt(
+        host, parse(host, wake), cron_prompts=["check the nightly build"]
+    )
+
+    def with_cron(payload: Payload) -> None:
+        crons = cast("list[dict[str, object]]", payload["session_crons"])
+        crons[0]["prompt"] = "check the nightly build"
+
+    send("claude-stop-with-cron.json", tmp_path, change=with_cron)
+    with locked_session("54d0d384-0aad-4761-93aa-529d4ac9903f") as session:
+        assert session.cron_prompts == ["check the nightly build"]
+        session.paused_reason = "The run is paused."
+
+    def typed(payload: Payload) -> None:
+        payload["prompt"] = "check the nightly build"
+
+    send("claude-prompt-owner.json", tmp_path, change=typed)
+    assert events("resume") == []
+    with locked_session("54d0d384-0aad-4761-93aa-529d4ac9903f") as session:
+        assert session.paused_reason == "The run is paused."
+
+
+def test_unknown_prompt_shape_not_owner() -> None:
+    host, _, payload = fixture("claude-prompt-owner.json")
+    for prompt in (None, 7, "", "   ", "<new-wrapper>hi</new-wrapper>", "[system] hi"):
+        payload["prompt"] = prompt
+        assert not is_owner_prompt(host, parse(host, payload)), prompt
+        assert to_event(host, payload, NOW) is None
+    del payload["prompt"]
+    assert to_event(host, payload, NOW) is None
+    for other in HOSTS:
+        payload["prompt"] = "/loop again"
+        assert not is_owner_prompt(other, parse(other, payload)), other
+    grok_host, _, grok = fixture("grok-prompt-owner.json")
+    grok["subagentType"] = "explore"
+    assert not is_owner_prompt(grok_host, parse(grok_host, grok))
+
+
+# ------------------------------------------------------------------ rendering
+
+
+@pytest.mark.parametrize("host", HOSTS)
+def test_render_golden_per_host(host: Host) -> None:
+    text = deny_text("r-20261123-0900-abcd", "No progress for 45 minutes.", "/s/r.md")
+    assert text == (
+        "Run r-20261123-0900-abcd paused: No progress for 45 minutes. Write what you "
+        "finished, what is left, and what you need to /s/r.md, then stop. "
+        "The owner resumes it."
+    )
+    decision = Decision("pause", reason=text)
+    for event_name, golden in (("PreToolUse", "deny"), ("Stop", "stop")):
+        data = cast(
+            "dict[str, object]",
+            json.loads((FIXTURES / f"{host}-render-{golden}.json").read_text()),
+        )
+        expected = json.dumps(data["reply"]).replace("<reason>", text)
+        assert json.loads(render(host, decision, event_name)) == json.loads(expected)
+    assert render(host, Decision("allow"), "PreToolUse") == ""
+    assert render(host, Decision("allow"), "Stop") == ""
+
+
+# -------------------------------------------------------------------- pausing
+
+
+def test_pause_denies_edit_allows_report_write(tmp_path: Path) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    reply = pause_by_repeats(tmp_path, run, Calls())
+    reason = deny_text(run.id, "The same call ran 4 times in a row.", run.report)
+    assert json.loads(reply)["hookSpecificOutput"]["permissionDecisionReason"] == reason
+    with locked_run(run.id) as saved:
+        assert saved.status == "paused"
+    at = NOW + 10
+    edit = send("claude-pre-write.json", tmp_path, run=run, at=at)
+    assert json.loads(edit)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    report = send(
+        "claude-pre-write.json", tmp_path, run=run, at=at, change=set_path(run.report)
+    )
+    assert report == ""
+    assert send("claude-pre-read.json", tmp_path, run=run, at=at) == ""
+    cat = send(
+        "claude-pre-bash.json",
+        tmp_path,
+        run=run,
+        at=at,
+        change=set_command("cat a.txt | head -5"),
+    )
+    assert cat == ""
+    rm = send(
+        "claude-pre-bash.json", tmp_path, run=run, at=at, change=set_command("rm a.txt")
+    )
+    assert json.loads(rm)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    agent = send("claude-pre-agent.json", tmp_path, run=run, at=at)
+    assert json.loads(agent)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    with locked_session("54d0d384-0aad-4761-93aa-529d4ac9903f") as session:
+        assert session.agents == 0  # a denied call is not counted
+
+
+def test_pause_on_grok_denies_write_allows_report(tmp_path: Path) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    with locked_run(run.id) as saved:
+        saved.status = "paused"
+    write = send("grok-pre-write.json", tmp_path, run=run)
+    assert json.loads(write)["decision"] == "deny"
+    assert (
+        send("grok-pre-write.json", tmp_path, run=run, change=set_path(run.report))
+        == ""
+    )
+    assert send("grok-pre-read.json", tmp_path, run=run) == ""
+
+
+def test_stop_after_pause_ends_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enforce(tmp_path)
+    seen: list[str] = []
+    monkeypatch.setattr(hook, "ON_STOP", [lambda _e, _s, r: seen.append(r.status)])
+    run = new_run()
+    pause_by_repeats(tmp_path, run, Calls())
+    reply = json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 20))
+    reason = deny_text(run.id, "The same call ran 4 times in a row.", run.report)
+    assert reply == {"continue": False, "stopReason": reason}
+    assert seen == ["paused"]
+    # A system wake (a finished Monitor) gets the same answer: tools denied, then stop.
+    assert send("claude-prompt-task-notification.json", tmp_path, run=run) == ""
+    tool = send("claude-pre-monitor.json", tmp_path, run=run, at=NOW + 30)
+    assert json.loads(tool)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 31)) == reply
+    with locked_run(run.id) as saved:
+        assert saved.status == "paused"  # resumable by the owner, not ended
+
+
+def test_wrap_up_stop_waits_for_the_report(tmp_path: Path) -> None:
+    enforce(tmp_path)
+    run = new_run("1h short job")
+    late = run.deadline + 5
+    tool = send("claude-pre-bash.json", tmp_path, run=run, at=late)
+    assert json.loads(tool)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    blocked = json.loads(send("claude-stop.json", tmp_path, run=run, at=late + 1))
+    assert blocked["decision"] == "block"
+    assert run.report in blocked["reason"]
+    Path(run.report).write_text("done: x\nleft: y\n")
+    assert send("claude-stop.json", tmp_path, run=run, at=late + 2) == ""
+    with locked_run(run.id) as saved:
+        assert saved.status == "wrapping-up"
+
+
+def test_notify_called_once_per_pause(tmp_path: Path) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    runner = Calls()
+    pause_by_repeats(tmp_path, run, runner)
+    for i in range(5):
+        send("claude-pre-bash.json", tmp_path, run=run, at=NOW + 10 + i, runner=runner)
+    send("claude-stop.json", tmp_path, run=run, at=NOW + 20, runner=runner)
+    assert len(runner.commands) == 1
+    line = runner.commands[0][-1]
+    assert runner.commands[0][:-1] == ["notify-send", "agent-runs"]
+    assert run.id in line
+    assert "The same call ran 4 times in a row." in line
+    assert run.report in line
+    assert len(events("pause")) == 1
+    send("claude-prompt-owner.json", tmp_path, run=run, at=NOW + 30, runner=runner)
+    assert len(events("resume")) == 1
+    with locked_run(run.id) as saved:
+        assert saved.status == "running"
+    for i in range(4):
+        send("claude-pre-bash.json", tmp_path, run=run, at=NOW + 40 + i, runner=runner)
+    assert len(runner.commands) == 2
+    assert len(events("pause")) == 2
+
+
+# --------------------------------------------------------------- entry point
+
+
+def entry(
+    stdin: str, env: dict[str, str], *args: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(ENTRY), *args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+        timeout=30,
+    )
+
+
+def test_crash_exits_zero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env = {**os.environ, "AGENT_RUNS_HOOK_HOST": "claude"}
+    broken = entry("{not json", env, "PreToolUse")
+    assert (broken.returncode, broken.stdout) == (0, "")
+    unknown = entry("{}", {**env, "AGENT_RUNS_HOOK_HOST": "gemini"}, "PreToolUse")
+    assert (unknown.returncode, unknown.stdout) == (0, "")
+    errors = events("hook-error")
+    assert [e["type"] for e in errors] == ["JSONDecodeError", "ValueError"]
+
+    def explode(*_args: object, **_kwargs: object) -> str:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(hook, "handle", explode)
+    monkeypatch.setattr(
+        sys, "stdin", _Stdin(json.dumps(fixture("claude-pre-bash.json")[2]))
+    )
+    monkeypatch.setenv("AGENT_RUNS_HOOK_HOST", "claude")
+    assert hook.main(["PreToolUse"]) == 0
+    assert events("hook-error")[-1]["message"] == "boom"
+
+
+class _Stdin:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def read(self) -> str:
+        return self.text
+
+
+def test_latency_under_200ms_without_git(tmp_path: Path) -> None:
+    for i in range(300):
+        with locked_session(f"old-{i:03d}") as session:
+            session.agents = i
+    runs = [new_run(f"{h}h job {h}") for h in range(1, 7)]
+    _, _, payload = fixture("claude-pre-bash.json", tmp_path)
+    env = {
+        **os.environ,
+        "AGENT_RUNS_HOOK_HOST": "claude",
+        "AGENT_RUNS_RUN_ID": runs[0].id,
+    }
+    stdin = json.dumps(payload)
+    assert entry(stdin, env, "PreToolUse").returncode == 0  # binds, warms the cache
+    times: list[float] = []
+    for i in range(7):
+        payload["tool_input"] = {"command": f"echo {i}"}
+        start = time.perf_counter()
+        done = entry(json.dumps(payload), env, "PreToolUse")
+        times.append(time.perf_counter() - start)
+        assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    assert statistics.median(times) < 0.2, times

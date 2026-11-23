@@ -1,0 +1,303 @@
+"""Tests for the hook's binding paths, adoption, logging and housekeeping."""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+from agent_runs import hook, paths
+from agent_runs.declare import Run, parse_short
+from agent_runs.hosts import Host, read_only_command
+from agent_runs.runs import (
+    bind_pending,
+    create_run,
+    locked_run,
+    locked_session,
+    resolve_session,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Sequence
+
+FIXTURES = Path(__file__).parent / "fixtures"
+NOW = 1_800_000_000.0
+CLAUDE = "54d0d384-0aad-4761-93aa-529d4ac9903f"
+GROK = "01a208c6-abc1-7f60-b3a7-fccc66fe3f8b"
+GROK_CHILD = "01a208c7-0e76-7131-903a-e0639135cbbb"
+Payload = dict[str, object]
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(hook, "progress_stamp", lambda _run, _repos: (0.0, ""))
+    return tmp_path / "state"
+
+
+def send(
+    name: str,
+    cwd: Path,
+    *,
+    environ: dict[str, str] | None = None,
+    at: float = NOW + 1,
+    change: Callable[[Payload], None] | None = None,
+) -> str:
+    data = cast("dict[str, object]", json.loads((FIXTURES / name).read_text()))
+    payload = cast("Payload", data["payload"])
+    payload["cwd"] = str(cwd)
+    if change is not None:
+        change(payload)
+    host = cast("Host", data["host"])
+    return hook.handle(
+        host,
+        str(data["event"]),
+        payload,
+        environ=environ or {},
+        now=at,
+        runner=lambda _command: None,
+    )
+
+
+def kinds() -> list[str]:
+    path = paths.events_file()
+    if not path.exists():
+        return []
+    return [str(json.loads(line)["kind"]) for line in path.read_text().splitlines()]
+
+
+def would(rule: str) -> list[dict[str, object]]:
+    path = paths.events_file()
+    lines = path.read_text().splitlines() if path.exists() else []
+    found = [cast("dict[str, object]", json.loads(line)) for line in lines]
+    return [e for e in found if e["kind"] == "would-pause" and e["rule"] == rule]
+
+
+def new_run(text: str = "8h job") -> Run:
+    run = parse_short(text, NOW)
+    create_run(run)
+    return run
+
+
+def bound(session_id: str) -> str | None:
+    if not paths.session_file(session_id).exists():
+        return None
+    with locked_session(session_id) as session:
+        return session.run_id
+
+
+def post_output(command: str, stdout: str) -> Callable[[Payload], None]:
+    def change(payload: Payload) -> None:
+        payload["tool_input"] = {"command": command}
+        payload["tool_response"] = {"stdout": stdout, "stderr": ""}
+        payload.pop("agent_id", None)
+        payload.pop("agent_type", None)
+
+    return change
+
+
+def test_create_run_saves_without_a_reset_event() -> None:
+    run = new_run()
+    with locked_run(run.id) as saved:
+        assert saved.goal == "job"
+    assert "state-reset" not in kinds()
+
+
+def test_env_run_id_binds(tmp_path: Path) -> None:
+    run = new_run()
+    send("claude-pre-bash.json", tmp_path, environ={"AGENT_RUNS_RUN_ID": run.id})
+    assert bound(CLAUDE) == run.id
+    with locked_run(run.id) as saved:
+        assert saved.sessions == [CLAUDE]
+
+
+def test_agent_runs_start_output_binds_the_session(tmp_path: Path) -> None:
+    send("claude-pre-bash.json", tmp_path)
+    run = new_run()
+    printed = f"Run {run.id} started.\nexport AGENT_RUNS_RUN_ID={run.id}\n"
+    send(
+        "claude-post-bash.json",
+        tmp_path,
+        change=post_output("agent-runs start 8h job", printed),
+    )
+    assert bound(CLAUDE) == run.id
+
+
+def test_pending_run_claimed_by_a_new_session(tmp_path: Path) -> None:
+    run = new_run()
+    bind_pending(run, str(tmp_path), "tok", now=NOW)
+    send("claude-session-start.json", tmp_path, at=NOW + 5)
+    send("claude-pre-bash.json", tmp_path, at=NOW + 6)
+    assert bound(CLAUDE) == run.id
+
+
+def test_env_hours_declares_a_headless_run(tmp_path: Path) -> None:
+    send("claude-pre-bash.json", tmp_path, environ={"AGENT_RUNS_HOURS": "3"})
+    run_id = bound(CLAUDE)
+    assert run_id is not None
+    with locked_run(run_id) as run:
+        assert (run.source, run.hours, run.deadline) == ("env", 3.0, NOW + 1 + 3 * 3600)
+
+
+def test_loop_tool_adopts_and_each_wake_renews(tmp_path: Path) -> None:
+    send("claude-pre-schedule-wakeup.json", tmp_path)
+    run_id = bound(CLAUDE)
+    assert run_id is not None
+    with locked_run(run_id) as run:
+        assert run.source == "loop"
+        assert run.deadline == NOW + 1 + 12 * 3600
+    send("claude-pre-schedule-wakeup.json", tmp_path, at=NOW + 7200)
+    with locked_run(run_id) as run:
+        assert run.deadline == NOW + 7200 + 12 * 3600
+
+
+def test_grok_child_counts_against_its_parent(tmp_path: Path) -> None:
+    send("grok-subagent-start.json", tmp_path)
+    assert resolve_session(GROK_CHILD) == GROK
+    send("grok-subagent-pre-shell.json", tmp_path)
+    send("grok-subagent-prompt.json", tmp_path)
+    assert not paths.session_file(GROK_CHILD).exists()
+    with locked_session(GROK) as parent:
+        assert parent.recent_calls != []
+        assert parent.last_owner_prompt is None
+
+
+def test_grok_shutdown_stop_is_not_a_turn_end(tmp_path: Path) -> None:
+    send("grok-pre-shell.json", tmp_path)
+
+    def shutdown(payload: Payload) -> None:
+        payload["reason"] = "shutdown"
+
+    for i in range(4):
+        send("grok-stop.json", tmp_path, at=NOW + 2 + i, change=shutdown)
+    with locked_session(GROK) as session:
+        assert session.turns_without_tool == 0
+
+
+def test_codex_continuation_turn_is_logged_once(tmp_path: Path) -> None:
+    send("codex-prompt-owner.json", tmp_path)
+    send("codex-pre-bash.json", tmp_path)
+    send("codex-subagent-pre-bash.json", tmp_path)
+    assert "goal-continuation" not in kinds()
+    send("codex-goal-continuation-pre-bash.json", tmp_path)
+    send("codex-pre-update-goal.json", tmp_path)
+    assert kinds().count("goal-continuation") == 1
+
+
+def test_would_pause_logged_once_until_cleared(tmp_path: Path) -> None:
+    for i in range(6):
+        send("claude-pre-bash.json", tmp_path, at=NOW + i)
+    assert len(would("repeat-call")) == 1
+    entry = would("repeat-call")[0]
+    assert entry["session"] == CLAUDE
+    send(
+        "claude-pre-bash.json",
+        tmp_path,
+        at=NOW + 10,
+        change=lambda p: p.update(tool_input={"command": "echo other"}),
+    )
+    for i in range(4):
+        send("claude-pre-bash.json", tmp_path, at=NOW + 20 + i)
+    assert len(would("repeat-call")) == 2
+    with locked_session(CLAUDE) as session:
+        assert session.paused_reason is None  # observe mode never pauses
+
+
+def test_session_start_removes_week_old_state(tmp_path: Path) -> None:
+    root = paths.state_dir()
+    old = time.time() - 8 * 86400
+    stale: list[Path] = []
+    for folder, name in (
+        ("sessions", "gone.json"),
+        ("sessions", "gone.json.lock"),
+        ("pending", "p.json"),
+        ("children", "c.json"),
+        ("newcomers", "n.json"),
+    ):
+        path = root / folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}")
+        os.utime(path, (old, old))
+        stale.append(path)
+    fresh = root / "sessions" / "kept.json"
+    fresh.write_text("{}")
+    os.utime(fresh, (time.time() - 3600, time.time() - 3600))
+    send("claude-session-start.json", tmp_path, at=NOW)
+    assert [p.exists() for p in stale] == [False] * len(stale)
+    assert fresh.exists()
+
+
+def test_progress_stamp_only_after_work_and_at_most_every_30s(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Sequence[str]] = []
+
+    def stamp(_run: Run, repos: Sequence[str]) -> tuple[float, str]:
+        calls.append(list(repos))
+        return 0.0, "fp"
+
+    monkeypatch.setattr(hook, "progress_stamp", stamp)
+    (tmp_path / ".git").mkdir()
+    run = new_run()
+    env = {"AGENT_RUNS_RUN_ID": run.id}
+    send("claude-pre-bash.json", tmp_path, environ=env, at=NOW + 1)
+    assert len(calls) == 1  # the baseline when the session joins the run
+    send("claude-post-bash.json", tmp_path, environ=env, at=NOW + 2)
+    send("claude-pre-bash.json", tmp_path, environ=env, at=NOW + 40)
+    assert len(calls) == 1  # within 30 s, and a PreToolUse never stamps
+    send("claude-post-bash.json", tmp_path, environ=env, at=NOW + 41)
+    send("claude-stop.json", tmp_path, environ=env, at=NOW + 80)
+    assert len(calls) == 3
+    assert calls[-1] == [str(tmp_path)]
+    with locked_run(run.id) as saved:
+        assert saved.repos == [str(tmp_path)]
+
+
+@pytest.mark.parametrize(
+    ("command", "allowed"),
+    [
+        ("cat a.txt", True),
+        ("head -n 5 a.txt | wc -l", True),
+        ("sed -n '1,20p' a.py", True),
+        ("rg -n foo src", True),
+        ("git status", True),
+        ("git log --oneline -5", True),
+        ("git diff HEAD~1", True),
+        ("ls -la", True),
+        ("sed -i 's/a/b/' a.py", False),
+        ("sed -n 'w out' a.py", False),
+        ("cat a > b", False),
+        ("cat a; rm b", False),
+        ("cat a && rm b", False),
+        ("echo $(rm b)", False),
+        ("git diff --output=x", False),
+        ("git commit -m x", False),
+        ("rg --pre rm foo", False),
+        ("tail -f log | tee out", False),
+        ("python -c 'print(1)'", False),
+        ("cat 'unclosed", False),
+        ("", False),
+    ],
+)
+def test_read_only_command(command: str, allowed: bool) -> None:
+    assert read_only_command(command) is allowed
+
+
+def test_owner_prompt_detaches_from_an_ended_run_for_good(tmp_path: Path) -> None:
+    run = new_run()
+    env = {"AGENT_RUNS_RUN_ID": run.id}
+    send("claude-pre-bash.json", tmp_path, environ=env)
+    with locked_run(run.id) as saved:
+        saved.status = "ended"  # agent-runs end
+    denied = send("claude-pre-write.json", tmp_path, environ=env, at=NOW + 2)
+    assert json.loads(denied)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    send("claude-prompt-owner.json", tmp_path, environ=env, at=NOW + 3)
+    assert bound(CLAUDE) is None
+    assert send("claude-pre-write.json", tmp_path, environ=env, at=NOW + 4) == ""
+    assert bound(CLAUDE) is None
+    assert kinds().count("detach") == 1
