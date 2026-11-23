@@ -24,7 +24,9 @@ starts a worker for it in herdr, with the run id in its environment.
 ``integrate [--continue] [--check CMD ...]`` merges done units into the
 run's integration branch in its own worktree (see ``integrate``) and records
 the calling session as the run's integrator. ``--check`` replaces the
-repo-level checks; each unit's approved check always runs.
+repo-level checks; each unit's approved check always runs. A run keeps one
+integrator, never a session that held a claim; ``integrator reset <run>``,
+from the owner's plain terminal, clears it.
 
 ``resume`` and ``end`` are for the owner. Exit codes: 0 done, 1 no such run
 or the change is not allowed, 2 bad arguments.
@@ -49,7 +51,12 @@ from agent_runs import claims, ledger, paths, units
 from agent_runs.commands import make_runner
 from agent_runs.decide import owner_prompt
 from agent_runs.declare import describe, parse_short
-from agent_runs.integrate import IntegrateError, integrate
+from agent_runs.integrate import (
+    IntegrateError,
+    integrate,
+    integrator_line,
+    integrator_refusal,
+)
 from agent_runs.integrate import describe as merge_line
 from agent_runs.runs import (
     ENV_RUN_ID,
@@ -79,6 +86,8 @@ _SINCE = re.compile(r"(\d+(?:\.\d+)?)([smhd])", re.IGNORECASE)
 _UNIT_SECONDS = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
 # Where a host puts the calling session's id in its shell environment.
 SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
+# Set in any agent's shell or run; `integrator reset` refuses while one is.
+OWNER_ONLY_ENVS = (*SESSION_ENVS, ENV_RUN_ID, "AGENT_RUNS_UNIT")
 
 
 class _Args(argparse.Namespace):
@@ -95,6 +104,7 @@ class _Args(argparse.Namespace):
     kind: str
     keep_going: bool
     checks: list[str] | None
+    integrator_command: str
 
 
 class _JsonObject(dict[str, object]):
@@ -148,6 +158,12 @@ def _parser() -> argparse.ArgumentParser:
         help="a repo-level check to run after each merge (repeatable); "
         "replaces the default growth-check",
     )
+    role = sub.add_parser("integrator", help="the run's integrator session")
+    role_sub = role.add_subparsers(dest="integrator_command", required=True)
+    reset = role_sub.add_parser(
+        "reset", help="clear the integrator session (owner's terminal only)"
+    )
+    _ = reset.add_argument("id", help="the run id")
     return parser
 
 
@@ -624,24 +640,18 @@ def _spawn(unit: str, kind: str, environ: Mapping[str, str], now: float) -> int:
     return 0
 
 
-def _record_integrator(run: Run, repo: Path, session: str, now: float) -> bool:
-    """Make ``session`` the run's integrator; False when it holds a claim."""
-    held = claims.held_by(repo, run.id, session)
-    if held is not None and not claims.expired(held, now):
-        _err(
-            f"Session {session} holds unit {held.unit}; a worker does not "
-            "integrate. Run agent-runs integrate from another session."
-        )
-        return False
-    with locked_run(run.id) as saved:
+def _record_integrator(run_id: str, session: str) -> str | None:
+    """Make ``session`` the run's integrator under the run lock; why not, or None."""
+    with locked_run(run_id) as saved:
         if saved is None:
-            _err(f"Run {run.id} has no readable record.")
-            return False
+            return f"Run {run_id} has no readable record."
         previous = saved.integrator_session
+        if previous is not None and previous != session:
+            return f"Run {run_id} got integrator session {previous} meanwhile."
         saved.integrator_session = session
     if previous != session:
-        log_event("integrator", run=run.id, session=session, previous=previous)
-    return True
+        log_event("integrator", run=run_id, session=session, previous=previous)
+    return None
 
 
 def _integrate(
@@ -650,6 +660,12 @@ def _integrate(
     environ: Mapping[str, str],
     now: float,
 ) -> int:
+    """Merge the done units, then record the calling session as integrator.
+
+    The session comes from the host's shell variable; a host without one
+    (Grok) is recorded by the hook from the printed ``Integrator for run``
+    line. A refused session merges nothing.
+    """
     run = _units_run(environ)
     if run is None:
         return 1
@@ -668,13 +684,12 @@ def _integrate(
             _err("--check needs a command.")
             return 2
     sessions = _calling_sessions(environ)
-    if not sessions:
-        _out(
-            f"Note: neither {' nor '.join(SESSION_ENVS)} is set, so no "
-            "integrator session was recorded."
-        )
-    elif not _record_integrator(run, repo, sessions[0], now):
-        return 1
+    session = sessions[0] if sessions else None
+    if session is not None:
+        refused = integrator_refusal(repo, run.id, run.integrator_session, session)
+        if refused is not None:
+            _err(refused)
+            return 1
     try:
         results = integrate(repo, run.id, repo_checks, keep_going=keep_going, now=now)
     except IntegrateError as exc:
@@ -684,7 +699,41 @@ def _integrate(
         _out(f"Run {run.id}: Nothing to merge.")
     for result in results:
         _out(merge_line(result))
+    if session is not None:
+        refused = _record_integrator(run.id, session)
+        if refused is not None:
+            _err(refused)
+            return 1
+    _out(integrator_line(run.id, session))
     return 1 if any(r.outcome == "blocked" for r in results) else 0
+
+
+def _integrator_reset(run_id: str, environ: Mapping[str, str]) -> int:
+    """Clear a run's integrator session; only from the owner's own terminal."""
+    inside = [key for key in OWNER_ONLY_ENVS if environ.get(key, "").strip()]
+    if inside:
+        _err(
+            f"{', '.join(inside)} is set, so this shell belongs to an agent "
+            "session or a run. Only the owner resets the integrator, from a "
+            "plain terminal."
+        )
+        return 1
+    if load_run(run_id) is None:
+        _err(f"No run {run_id}.")
+        return 1
+    with locked_run(run_id) as run:
+        if run is None:
+            _err(f"Run {run_id} has no readable record.")
+            return 1
+        previous = run.integrator_session
+        run.integrator_session = None
+    log_event("integrator-reset", run=run_id, previous=previous, by="owner")
+    _out(
+        f"Run {run_id}: integrator session {previous} cleared."
+        if previous is not None
+        else f"Run {run_id} had no integrator session."
+    )
+    return 0
 
 
 def main(
@@ -717,6 +766,8 @@ def main(
         return _spawn(args.unit, args.kind, os.environ, moment)
     if args.command == "integrate":
         return _integrate(args.checks, args.keep_going, os.environ, moment)
+    if args.command == "integrator":
+        return _integrator_reset(args.id or "", os.environ)
     if args.command == "units":
         if args.units_command == "init":
             return _units_init(args.plan, here, os.environ)

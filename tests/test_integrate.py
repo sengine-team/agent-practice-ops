@@ -7,13 +7,16 @@ short ``python3 -c`` lines; nothing touches the network.
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 import subprocess
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import cast
 
 import pytest
 from agent_runs import claims, cli, collide, gitrun, hook, ledger, paths, units
+from agent_runs import integrate as integrate_module
 from agent_runs.commands import make_runner
 from agent_runs.declare import parse_short
 from agent_runs.integrate import (
@@ -24,10 +27,7 @@ from agent_runs.integrate import (
     merge_order,
 )
 from agent_runs.integration import ensure_integration, integration_branch
-from agent_runs.runs import create_run, load_run
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from agent_runs.runs import create_run, load_run, resolve_session
 
 NOW = 1_800_000_000.0
 GIT = make_runner("git")
@@ -477,7 +477,7 @@ def test_cli_integrate_without_session_notes_it(
     out = capsys.readouterr().out
     assert code == 0
     assert "Nothing to merge" in out
-    assert "integrator session" in out
+    assert f"Integrator for run {setup.run}: the session that ran this command." in out
     run = load_run(setup.run)
     assert run is not None
     assert run.integrator_session is None
@@ -587,3 +587,253 @@ def test_collision_skipped_when_out_of_budget(
     assert entries(setup, "collision") == []
     log = paths.events_file().read_text()
     assert "collision-skipped" in log
+
+
+# ------------------------------------------------------- fix round 1 (review)
+
+
+def _tip(setup: Setup) -> str:
+    return git(setup.repo, "rev-parse", setup.integration)
+
+
+def test_branch_moved_after_scope_check_merges_the_checked_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker committing between the scope check and the merge changes
+    nothing that is merged: both use the one commit resolved first."""
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    checked = git(setup.repo, "rev-parse", f"run/{setup.run}/a")
+    real = integrate_module._outside
+
+    def then_sneak(
+        ctx: integrate_module._Context, unit: units.Unit, commit: str
+    ) -> list[str]:
+        found = real(ctx, unit, commit)
+        tree = tree_of(setup, "a")
+        _ = (tree / "src/proofs/p.py").write_text("sneaked past the scope check\n")
+        _ = git(tree, "commit", "-q", "-am", "out of scope")
+        return found
+
+    monkeypatch.setattr(integrate_module, "_outside", then_sneak)
+    results = integrate(setup.repo, setup.run, [], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "merged")]
+    assert git(setup.repo, "rev-parse", f"run/{setup.run}/a") != checked
+    tree = integrator_worktree(setup.repo, setup.run)
+    assert (tree / "src/proofs/p.py").read_text() == "proofs\n"
+    assert (tree / "src/core/a.py").read_text() == "core v2\n"
+    merged = entries(setup, "merged")[0].fields
+    assert merged["branch_commit"] == checked
+    assert git(setup.repo, "rev-parse", f"{_tip(setup)}^2") == checked
+    merging = entries(setup, "merging")[0].fields
+    assert merging["branch_commit"] == checked
+
+
+@pytest.mark.parametrize(
+    ("script", "why"),
+    [
+        (
+            "import subprocess; open('extra.txt', 'w').write('x'); "
+            "subprocess.run(['git', 'add', 'extra.txt'], check=True); "
+            "subprocess.run(['git', 'commit', '-qm', 'sneak'], check=True)",
+            "HEAD moved past the merge commit",
+        ),
+        ("open('junk.txt', 'w').write('x')", "the worktree is not clean"),
+    ],
+)
+def test_check_that_changes_the_worktree_is_backed_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str, why: str
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    base = _tip(setup)
+    results = integrate(setup.repo, setup.run, [["python3", "-c", script]], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "blocked")]
+    assert why in results[0].reason
+    assert _tip(setup) == base
+    tree = integrator_worktree(setup.repo, setup.run)
+    assert git(tree, "status", "--porcelain") == ""
+    assert not (tree / "extra.txt").exists()
+    assert not (tree / "junk.txt").exists()
+    assert status_of(setup, "a") == "blocked"
+    assert entries(setup, "merged") == []
+
+
+def test_failing_check_leaving_untracked_files_is_reset_and_cleaned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    _ = work(setup, "b", {"src/proofs/p.py": "proofs v2\n"})
+    finish(setup, "a")
+    base = _tip(setup)
+    leaves = ["python3", "-c", "open('junk.txt', 'w').write('x'); raise SystemExit(1)"]
+    results = integrate(setup.repo, setup.run, [leaves], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "blocked")]
+    assert _tip(setup) == base
+    tree = integrator_worktree(setup.repo, setup.run)
+    assert git(tree, "status", "--porcelain") == ""
+    assert status_of(setup, "a") == "blocked"
+    # The next run is not refused: the worktree is clean again.
+    finish(setup, "b")
+    again = integrate(setup.repo, setup.run, [], now=NOW + 1)
+    assert [(r.unit, r.outcome) for r in again] == [("b", "merged")]
+
+
+class _Interrupted(Exception):
+    pass
+
+
+def test_interrupted_merge_is_backed_out_by_the_next_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    base = _tip(setup)
+
+    def stop(_command: object, _cwd: object) -> tuple[int, str]:
+        raise _Interrupted
+
+    with monkeypatch.context() as patched:
+        patched.setattr(integrate_module, "_run_check", stop)
+        with pytest.raises(_Interrupted):
+            _ = integrate(setup.repo, setup.run, [], now=NOW)
+    assert _tip(setup) != base  # the merge was made and never checked
+    assert len(entries(setup, "merging")) == 1
+    results = integrate(setup.repo, setup.run, [], now=NOW + 1)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "blocked")]
+    assert "stopped while merging" in results[0].reason
+    assert _tip(setup) == base
+    assert status_of(setup, "a") == "blocked"
+    assert entries(setup, "blocked")[-1].fields["reason"] == "interrupted"
+    assert "merge-interrupted" in paths.events_file().read_text()
+    # Resolved: a third run does not back anything out again.
+    assert integrate(setup.repo, setup.run, [], now=NOW + 2) == []
+
+
+# ------------------------------------------------- who may be the integrator
+
+
+def test_second_integrator_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "i1")
+    assert cli.main(["integrate", "--check", "true"], now=NOW) == 0
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "i2")
+    _ = capsys.readouterr()
+    assert cli.main(["integrate", "--check", "true"], now=NOW + 1) == 1
+    assert "already has integrator session i1" in capsys.readouterr().err
+    run = load_run(setup.run)
+    assert run is not None
+    assert run.integrator_session == "i1"
+    assert entries(setup, "merged") == []  # a refused session merges nothing
+
+
+def test_former_claim_holder_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    _claim(setup, "a", "w1")
+    assert claims.release(setup.repo, setup.run, "a", "w1", NOW + 1)
+    finish(setup, "a")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "w1")
+    _ = capsys.readouterr()
+    assert cli.main(["integrate", "--check", "true"], now=NOW + 2) == 1
+    assert "held a claim on unit a" in capsys.readouterr().err
+    run = load_run(setup.run)
+    assert run is not None
+    assert run.integrator_session is None
+    assert entries(setup, "merged") == []
+
+
+def test_integrator_reset_only_from_a_plain_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "i1")
+    assert cli.main(["integrate", "--check", "true"], now=NOW) == 0
+    assert cli.main(["integrator", "reset", setup.run]) == 1
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    assert cli.main(["integrator", "reset", setup.run]) == 1  # AGENT_RUNS_RUN_ID
+    monkeypatch.delenv("AGENT_RUNS_RUN_ID")
+    for key in ("CODEX_THREAD_ID", "AGENT_RUNS_UNIT"):
+        monkeypatch.setenv(key, "x")
+        assert cli.main(["integrator", "reset", setup.run]) == 1
+        monkeypatch.delenv(key)
+    run = load_run(setup.run)
+    assert run is not None
+    assert run.integrator_session == "i1"
+    assert cli.main(["integrator", "reset", setup.run]) == 0
+    run = load_run(setup.run)
+    assert run is not None
+    assert run.integrator_session is None
+
+
+# --------------------------------------------- R12 through the hook (Grok)
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _grok(name: str, setup: Setup, command: str, output: str, at: float) -> str:
+    data = json.loads((FIXTURES / name).read_text())
+    payload: dict[str, object] = data["payload"]
+    payload["cwd"] = str(setup.repo)
+    for key in ("tool_input", "toolInput"):
+        payload[key] = {"command": command}
+    for key in ("tool_response", "toolResult"):
+        if key in payload:
+            response = cast("dict[str, object]", payload[key])
+            response["output_for_prompt"] = output
+            response["exit_code"] = 0
+    return hook.handle(
+        "grok",
+        str(data["event"]),
+        payload,
+        environ={"AGENT_RUNS_RUN_ID": setup.run},
+        now=at,
+        runner=lambda _command: None,
+    )
+
+
+def _grok_integrates(setup: Setup, at: float) -> str:
+    data = json.loads((FIXTURES / "grok-pre-shell.json").read_text())
+    session = resolve_session(str(data["payload"]["sessionId"]))
+    command = "agent-runs integrate --check true"
+    _ = _grok("grok-pre-shell.json", setup, command, "", at)
+    printed = (
+        f"exit: 0\nRun {setup.run}: Nothing to merge.\n"
+        f"{integrate_module.integrator_line(setup.run, None)}\n"
+    )
+    _ = _grok("grok-post-shell-failed.json", setup, command, printed, at + 1)
+    return session
+
+
+def test_grok_integrator_recorded_by_the_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    session = _grok_integrates(setup, NOW + 10)
+    run = load_run(setup.run)
+    assert run is not None
+    assert run.integrator_session == session
+
+
+def test_grok_former_claim_holder_not_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    data = json.loads((FIXTURES / "grok-pre-shell.json").read_text())
+    session = resolve_session(str(data["payload"]["sessionId"]))
+    ledger.append(setup.folder, "claim", NOW, unit="a", holder=session)
+    _ = _grok_integrates(setup, NOW + 10)
+    run = load_run(setup.run)
+    assert run is not None
+    assert run.integrator_session is None
+    assert "integrator-refused" in paths.events_file().read_text()

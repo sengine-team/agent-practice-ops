@@ -60,14 +60,16 @@ if TYPE_CHECKING:
     from agent_runs.units import Approval, Unit
 
 type Outcome = Literal["merged", "blocked", "waiting"]
-type BlockReason = Literal["scope", "conflict", "check", "branch"]
+type BlockReason = Literal["scope", "conflict", "check", "branch", "interrupted"]
 
 MERGED = "merged"
 BLOCKED = "blocked"
+MERGING = "merging"  # written before a merge; a merged or blocked entry resolves it
 OUTPUT_TAIL = 4000  # characters of failing output kept in the ledger
 CHECK_SECONDS = 3600.0
 LOCK_FILE = "integrate.lock"
 GROWTH_CHECK = "growth-check"
+INTEGRATOR_LINE = "Integrator for run"
 STOPPED = "stopped after an earlier failure; run again with --continue to go on"
 
 
@@ -103,6 +105,46 @@ class _Context:
 
 def integrator_worktree(repo: Path, run_id: str) -> Path:
     return repo / ".worktrees" / f"run-{run_id}-integration"
+
+
+def integrator_line(run_id: str, session: str | None) -> str:
+    """The line ``agent-runs integrate`` prints once it ran; the hook reads it
+    to record the session whose shell ran it (R12)."""
+    who = f"session {session}" if session else "the session that ran this command"
+    return f"{INTEGRATOR_LINE} {run_id}: {who}."
+
+
+def integrator_refusal(
+    repo: Path, run_id: str, current: str | None, session: str
+) -> str | None:
+    """Why ``session`` may not be the run's integrator, or None when it may.
+
+    A run has one integrator: another recorded session keeps the role until
+    the owner runs ``agent-runs integrator reset``. A session that ever held
+    a claim in the run, by the ledger's ``claim`` and ``takeover`` entries,
+    is a worker and never integrates, since the integrator is exempt from
+    the scope gate.
+    """
+    if current is not None and current != session:
+        return (
+            f"Run {run_id} already has integrator session {current}. The owner "
+            f"can clear it with `agent-runs integrator reset {run_id}`."
+        )
+    folder = units.units_dir(repo, run_id)
+    if folder is None:
+        return f"{repo} is not a git repo."
+    for entry in ledger.read(folder):
+        if (
+            entry.kind in ("claim", "takeover")
+            and entry.fields.get("holder") == session
+        ):
+            unit = entry.fields.get("unit")
+            return (
+                f"Session {session} held a claim on unit {unit} in run {run_id}; "
+                "a worker does not integrate. Run agent-runs integrate from "
+                "another session."
+            )
+    return None
 
 
 def describe(result: MergeResult) -> str:
@@ -197,8 +239,8 @@ def _must(ctx: _Context, *args: str) -> str:
     return done.stdout
 
 
-def _guard(ctx: _Context, before: str) -> None:
-    """Refuse unless the worktree is the integrator's, on its branch, and clean."""
+def _on_branch(ctx: _Context, before: str) -> None:
+    """Refuse unless the worktree is the integrator's and on its branch."""
     branch = integration_branch(ctx.run_id)
     top = ctx.git(["-C", str(ctx.tree), "rev-parse", "--show-toplevel"])
     if top.returncode != 0 or top.stdout.strip() != str(ctx.tree.resolve()):
@@ -211,6 +253,11 @@ def _guard(ctx: _Context, before: str) -> None:
         raise IntegrateError(
             f"HEAD of {ctx.tree} is {found}, not {branch}; refusing to {before}."
         )
+
+
+def _guard(ctx: _Context, before: str) -> None:
+    """Refuse unless the worktree is the integrator's, on its branch, and clean."""
+    _on_branch(ctx, before)
     dirty = _must(ctx, "status", "--porcelain").strip()
     if dirty:
         raise IntegrateError(
@@ -335,10 +382,11 @@ def _block(
     return MergeResult(unit.id, "blocked", text, paths=tuple(paths))
 
 
-def _outside(ctx: _Context, unit: Unit, branch: str) -> list[str]:
-    """Paths the unit's branch changed that its unit may not change."""
+def _outside(ctx: _Context, unit: Unit, commit: str) -> list[str]:
+    """Paths the unit's commit changed, since it left the integration branch,
+    that its unit may not change."""
     tip = _must(ctx, "rev-parse", "HEAD").strip()
-    diff = _must(ctx, "diff", "--name-only", "--no-renames", "-z", f"{tip}...{branch}")
+    diff = _must(ctx, "diff", "--name-only", "--no-renames", "-z", f"{tip}...{commit}")
     integrator = ctx.approval.units.integrator_paths
     return sorted(
         path
@@ -348,43 +396,81 @@ def _outside(ctx: _Context, unit: Unit, branch: str) -> list[str]:
 
 
 def _back_out(ctx: _Context, previous: str) -> None:
-    _guard(ctx, "reset")
+    """Put the integration branch back at ``previous``.
+
+    Only the worktree and branch are checked first, not cleanliness: what a
+    failed merge or check left behind is removed with ``git reset --hard``
+    and ``git clean -fd`` (ignored files stay), in the integrator's own
+    worktree only.
+    """
+    _on_branch(ctx, "reset")
     _ = _must(ctx, "reset", "-q", "--hard", previous)
+    _ = _must(ctx, "clean", "-q", "-fd")
+
+
+def _changed_by_checks(ctx: _Context, merge: str) -> str:
+    """What the checks changed in the worktree after the merge; empty if nothing."""
+    branch = f"refs/heads/{integration_branch(ctx.run_id)}"
+    head = ctx.git(["-C", str(ctx.tree), "symbolic-ref", "-q", "HEAD"])
+    if head.returncode != 0 or head.stdout.strip() != branch:
+        return "HEAD is no longer the integration branch"
+    if _must(ctx, "rev-parse", "HEAD").strip() != merge:
+        return "HEAD moved past the merge commit"
+    dirty = _must(ctx, "status", "--porcelain").strip()
+    return f"the worktree is not clean:\n{dirty}" if dirty else ""
+
+
+def _commit_of(ctx: _Context, ref: str) -> str | None:
+    done = ctx.git(
+        ["-C", str(ctx.tree), "rev-parse", "--verify", "-q", f"{ref}^{{commit}}"]
+    )
+    found = done.stdout.strip()
+    return found if done.returncode == 0 and found else None
 
 
 def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
     branch = f"refs/heads/{unit_branch(ctx.run_id, unit.id)}"
     _guard(ctx, "merge")
     previous = _must(ctx, "rev-parse", "HEAD").strip()
-    code, _ = _git(ctx, "rev-parse", "--verify", "-q", branch)
-    if code != 0:
+    # One commit for the scope check, the merge and the record, so a worker
+    # committing to its branch meanwhile changes nothing that is merged.
+    commit = _commit_of(ctx, branch)
+    if commit is None:
         return _block(ctx, unit, "branch", f"its branch {branch} does not exist")
-    outside = _outside(ctx, unit, branch)
+    outside = _outside(ctx, unit, commit)
     if outside:
         text = (
             f"changes outside unit {unit.id} (modules: {', '.join(unit.modules)}): "
             f"{', '.join(outside)}"
         )
         return _block(ctx, unit, "scope", text, paths=outside)
+    ledger.append(
+        ctx.folder,
+        MERGING,
+        ctx.now,
+        unit=unit.id,
+        previous=previous,
+        branch_commit=commit,
+    )
     message = f"agent-runs: merge unit {unit.id} of run {ctx.run_id}"
-    code, output = _git(ctx, "merge", "--no-ff", "--no-edit", "-m", message, branch)
+    code, output = _git(ctx, "merge", "--no-ff", "--no-edit", "-m", message, commit)
     if code != 0:
         unmerged = ["diff", "--name-only", "-z", "--diff-filter=U"]
         listed = ctx.git(["-C", str(ctx.tree), *unmerged]).stdout
         conflicted = sorted({name for name in listed.split("\0") if name})
         _ = _git(ctx, "merge", "--abort")
-        _guard(ctx, "go on after the failed merge")
-        if _must(ctx, "rev-parse", "HEAD").strip() != previous:
-            raise IntegrateError(f"HEAD of {ctx.tree} moved during a failed merge.")
+        _back_out(ctx, previous)
         text = f"the merge failed (conflict in {', '.join(conflicted) or 'the tree'})"
         return _block(
             ctx, unit, "conflict", text, paths=conflicted, output=output[-OUTPUT_TAIL:]
         )
+    merge = _must(ctx, "rev-parse", "HEAD").strip()
     for command in (unit.check, *ctx.checks):
         code, output = _run_check(command, ctx.tree)
         if code != 0:
+            _back_out(ctx, previous)
             text = f"check failed with exit {code}: {' '.join(command)}"
-            result = _block(
+            return _block(
                 ctx,
                 unit,
                 "check",
@@ -392,20 +478,68 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
                 check=list(command),
                 output=output[-OUTPUT_TAIL:],
             )
-            _back_out(ctx, previous)
-            return result
-    commit = _must(ctx, "rev-parse", "HEAD").strip()
+    changed = _changed_by_checks(ctx, merge)
+    if changed:
+        _back_out(ctx, previous)
+        return _block(ctx, unit, "check", f"a check changed the worktree: {changed}")
     ledger.append(
         ctx.folder,
         MERGED,
         ctx.now,
         unit=unit.id,
         branch=branch,
-        commit=commit,
+        branch_commit=commit,
+        commit=merge,
         previous=previous,
     )
-    log_event("unit-merged", run=ctx.run_id, unit=unit.id, commit=commit)
-    return MergeResult(unit.id, "merged", commit=commit)
+    log_event("unit-merged", run=ctx.run_id, unit=unit.id, commit=merge)
+    return MergeResult(unit.id, "merged", commit=merge)
+
+
+def _unresolved(entries: Sequence[ledger.Entry]) -> list[ledger.Entry]:
+    """``merging`` entries with no later ``merged`` or ``blocked`` entry for
+    their unit: merges an earlier run started and never finished."""
+    open_: dict[str, ledger.Entry] = {}
+    for entry in entries:
+        unit = entry.fields.get("unit")
+        if not isinstance(unit, str):
+            continue
+        if entry.kind == MERGING:
+            open_[unit] = entry
+        elif entry.kind in (MERGED, BLOCKED):
+            _ = open_.pop(unit, None)
+    return list(open_.values())
+
+
+def _recover(ctx: _Context) -> list[MergeResult]:
+    """Back out merges an interrupted run left, and block their units.
+
+    When the tip is still that merge (its parents are the recorded previous
+    tip and unit commit) or the previous tip itself, the branch is put back
+    at the previous tip. Otherwise the tip moved on and nothing is reset.
+    """
+    rows = {row.id: row for row in ctx.approval.units.units}
+    results: list[MergeResult] = []
+    for entry in _unresolved(ledger.read(ctx.folder)):
+        unit = rows.get(str(entry.fields.get("unit")))
+        previous, commit = (
+            entry.fields.get("previous"),
+            entry.fields.get("branch_commit"),
+        )
+        if unit is None or not isinstance(previous, str) or not isinstance(commit, str):
+            continue
+        tip = _must(ctx, "rev-parse", "HEAD").strip()
+        parents = _git(ctx, "rev-parse", "HEAD^1", "HEAD^2")
+        ours = parents[0] == 0 and parents[1].split() == [previous, commit]
+        if ours or tip == previous:
+            _ = _git(ctx, "merge", "--abort")  # a merge left half done, if any
+            _back_out(ctx, previous)
+            text = f"an earlier integrate stopped while merging it; reset to {previous[:12]}"
+        else:
+            text = "an earlier integrate stopped while merging it; the tip moved on, so nothing was reset"
+        log_event("merge-interrupted", run=ctx.run_id, unit=unit.id, tip=tip)
+        results.append(_block(ctx, unit, "interrupted", text))
+    return results
 
 
 def _needs(unit: Unit, merged: Collection[str]) -> str:
@@ -452,10 +586,11 @@ def integrate(
             git=runner,
             now=time.time() if now is None else now,
         )
+        results = _recover(ctx)
+        done -= {result.unit for result in results}
         merged = _merged(ctx)
         rows = {row.id: row for row in approval.units.units}
         order = merge_order(approval.units.units, done=done, merged=merged)
-        results: list[MergeResult] = []
         stopped = False
         for ident in order:
             unit = rows[ident]

@@ -41,7 +41,7 @@ import re
 import shlex
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
@@ -84,6 +84,7 @@ from agent_runs.hosts import (
     wrap_text,
     write_paths,
 )
+from agent_runs.integrate import INTEGRATOR_LINE, integrator_refusal
 from agent_runs.notify import notify, undeclared_report
 from agent_runs.progress import progress_stamp
 from agent_runs.runs import (
@@ -141,6 +142,7 @@ ON_STOP: list[Callable[[Event, SessionState, Run], None]] = []
 AFTER_LOCKS: list[Callable[[], None]] = []
 
 _DESCRIBED = re.compile(r"Run (r-\d{8}-\d{4}-[0-9a-f]{4}):")
+_INTEGRATOR = re.compile(rf"{INTEGRATOR_LINE} (r-\d{{8}}-\d{{4}}-[0-9a-f]{{4}}):")
 _EXIT_LINE = re.compile(r"exit: (\d+)")
 _UNSAFE_START = re.compile(r"[;&|<>`#\n\r]|\$\(")
 _ANY = frozenset({"tool", "gate", "subagent", "turn-end", "result"})
@@ -491,6 +493,8 @@ def _step(
     fetched: _Fetched,
 ) -> str:
     mine = _renew(session_id, run, now)
+    if run is not None:
+        _record_integrator(session_id, run, fetched)
     reply = _rules_step(call, session_id, session, run, now, runner)
     if reply:
         return reply
@@ -674,6 +678,7 @@ class _Fetched:
     tree: str = ""
     branch: str = ""
     base: str | None = None
+    integrator_of: str = ""  # a run this session may now be integrator of
 
 
 def _units_run(run_id: str | None) -> Run | None:
@@ -683,8 +688,83 @@ def _units_run(run_id: str | None) -> Run | None:
     return run
 
 
+def _is_integrate(command: str) -> bool:
+    """Whether a shell command is itself ``agent-runs integrate ...``."""
+    if _UNSAFE_START.search(command):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    return (
+        len(words) >= 2
+        and Path(words[0]).name == "agent-runs"
+        and words[1] == "integrate"
+    )
+
+
+def _integrator_of(call: HookInput, session_id: str) -> str:
+    """R12 for hosts with no session variable, such as Grok: the run whose
+    integrator this session became by running ``agent-runs integrate``.
+
+    The command must be the call's whole shell command, its output must
+    carry the ``Integrator for run <id>:`` line, the session must be bound
+    to that run, and ``integrator_refusal`` must allow it. Empty otherwise.
+    Unlocked; the caller sets the field under the run lock.
+    """
+    if call.name not in POST_EVENTS or not call.is_shell:
+        return ""
+    if not _is_integrate(call.command):
+        return ""
+    found = next(
+        (m for m in map(_INTEGRATOR.match, call.output.splitlines()) if m), None
+    )
+    if found is None:
+        return ""
+    saved = load_session(session_id)
+    run = _units_run(found.group(1))
+    if saved is None or run is None or run.units_repo is None:
+        return ""
+    if saved.run_id != run.id or run.integrator_session == session_id:
+        return ""
+    refused = integrator_refusal(
+        Path(run.units_repo), run.id, run.integrator_session, session_id
+    )
+    if refused is not None:
+        log_event("integrator-refused", run=run.id, session=session_id, why=refused)
+        return ""
+    return run.id
+
+
 def _prefetch(call: HookInput, session_id: str, environ: Mapping[str, str]) -> _Fetched:
     """Run the call's git work, unlocked and within the call's git budget."""
+    found = _prefetch_claim(call, session_id, environ)
+    integrator = _integrator_of(call, session_id)
+    return replace(found, integrator_of=integrator) if integrator else found
+
+
+def _record_integrator(session_id: str, run: Run, fetched: _Fetched) -> None:
+    """Under the run lock: record the session ``_integrator_of`` allowed,
+    unless another session became integrator meanwhile."""
+    if fetched.integrator_of != run.id:
+        return
+    if run.integrator_session not in (None, session_id):
+        log_event(
+            "integrator-refused",
+            run=run.id,
+            session=session_id,
+            why=f"session {run.integrator_session} is the integrator",
+        )
+        return
+    if run.integrator_session is None:
+        run.integrator_session = session_id
+        log_event("integrator", run=run.id, session=session_id, previous=None)
+
+
+def _prefetch_claim(
+    call: HookInput, session_id: str, environ: Mapping[str, str]
+) -> _Fetched:
+    """The claim's git answers for this call."""
     saved = load_session(session_id)
     run_id = saved.run_id if saved is not None else None
     run = _units_run(run_id or env_run_id(environ))
