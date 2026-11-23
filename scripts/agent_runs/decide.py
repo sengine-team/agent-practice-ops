@@ -147,7 +147,10 @@ class PlanCall:
 
 STORE_REASON = (
     "The agent-runs state folder and the units folder are written only by "
-    "agent-runs itself. Use `agent-runs units done <id>` to finish a unit."
+    "agent-runs itself. Use `agent-runs units done <id>` to finish a unit, "
+    "and `agent-runs units restore` to undo a change to units.json. If the "
+    "plan itself changed, run `agent-runs units init <plan.md>` and ask the "
+    "owner to approve it again."
 )
 
 

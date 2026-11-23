@@ -29,7 +29,7 @@ import json
 import re
 import shlex
 import subprocess
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
@@ -431,6 +431,7 @@ def init_units(plan_file: Path, run_id: str) -> tuple[Path, Units]:
         units=found,
     )
     save_units(repo, run_id, units)
+    _clear_done(run_id)  # records from an earlier init prove nothing now
     return repo, units
 
 
@@ -506,12 +507,29 @@ def diff_units(approved: Units, current: Units) -> list[str]:
     return lines
 
 
-def load_done(run_id: str) -> frozenset[str]:
-    """The units whose approved check passed under ``units done``."""
+def load_done(run_id: str, approval: Approval | None) -> frozenset[str]:
+    """The units whose approved check passed under ``units done``.
+
+    A record counts only when the check it ran is the unit's check in the
+    approved copy, so a record from an earlier plan or init never does.
+    """
     data = _load_object(done_path(run_id))
-    if data is None:
+    if data is None or approval is None:
         return frozenset()
-    return frozenset(key for key, value in data.items() if isinstance(value, dict))
+    checks = {unit.id: unit.check for unit in approval.units.units}
+    return frozenset(
+        key
+        for key, value in data.items()
+        if isinstance(value, _JsonObject)
+        and key in checks
+        and value.get("check") == checks[key]
+    )
+
+
+def _clear_done(run_id: str) -> None:
+    path = done_path(run_id)
+    with file_lock(path):
+        path.unlink(missing_ok=True)
 
 
 def record_done(run_id: str, unit_id: str, check: Sequence[str], now: float) -> None:
@@ -548,7 +566,7 @@ def units_check(repo: Path, run_id: str) -> list[str]:
     approval = load_approval(run_id)
     if approval is None:
         return ["The plan has no recorded approval."]
-    lines = _drift(approval, current, load_done(run_id))
+    lines = _drift(approval, current, load_done(run_id, approval))
     if file_sha(repo / current.plan) != approval.plan_sha:
         lines.append(f"the plan {current.plan} changed after it was approved")
     return lines
@@ -643,6 +661,7 @@ def record_skeleton_ack(run_id: str, now: float) -> bool:
 def _clear_approval(run_id: str, plan: str) -> None:
     with file_lock(approval_path(run_id)):
         approval_path(run_id).unlink(missing_ok=True)
+    _clear_done(run_id)
     log_event("approval-cleared", run=run_id, plan=plan, reason="plan changed")
 
 
@@ -653,15 +672,19 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
     reverting the plan does not bring it back, the owner approves again.
     """
     units = _units_at(units_path(repo, run_id))
+    approval = load_approval(run_id)
     if units is None:
+        remedy = (
+            "Run `agent-runs units restore` to rewrite it from the approved copy."
+            if approval is not None
+            else "Run `agent-runs units init <plan.md>` again."
+        )
         return PlanState(
-            f"units.json for run {run_id} is missing or unreadable. Restore it, "
-            "or run `agent-runs units init <plan.md>` again.",
+            f"units.json for run {run_id} is missing or unreadable. {remedy}",
             None,
-            None,
+            approval,
         )
     current_sha = file_sha(repo / units.plan)
-    approval = load_approval(run_id)
     cleared = False
     if approval is not None and current_sha != approval.plan_sha:
         _clear_approval(run_id, units.plan)
@@ -680,13 +703,13 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
                 f"{approve_phrase(units)}"
             )
         return PlanState(held, units, None)
-    done = load_done(run_id)
+    done = load_done(run_id, approval)
     lines = _drift(approval, units, done)
     if lines:
         held = (
             f"units.json changed after approval: {'; '.join(lines)}. Only a "
             "unit's status may change, and only `agent-runs units done` sets "
-            "done; restore the rest."
+            "done. Run `agent-runs units restore` to put back the approved units."
         )
         return PlanState(held, units, approval, done)
     return PlanState("", units, approval, done)
@@ -717,6 +740,36 @@ def claimable(
         and all(need in finished for need in unit.depends_on)
         and (unit.skeleton or open_rest)
     ]
+
+
+def restore_units(repo: Path, run_id: str) -> Units | None:
+    """Rewrite ``units.json`` from the approved copy; None before approval.
+
+    A unit keeps ``done`` only with a passing ``units done`` record. Any
+    other unit keeps its current ``todo``, ``claimed`` or ``blocked``
+    status, or goes back to ``todo``.
+    """
+    approval = load_approval(run_id)
+    path = units_path(repo, run_id)
+    if approval is None or path is None:
+        return None
+    done = load_done(run_id, approval)
+    with file_lock(path):
+        current = _units_at(path)
+        now_status: dict[str, UnitStatus] = {}
+        if current is not None:
+            now_status = {u.id: u.status for u in current.units}
+        rows: list[Unit] = []
+        for unit in approval.units.units:
+            kept = now_status.get(unit.id, "todo")
+            status: UnitStatus = "todo" if kept == "done" else kept
+            if unit.id in done:
+                status = "done"
+            rows.append(replace(unit, status=status))
+        restored = replace(approval.units, units=rows)
+        atomic_write(path, _units_json(restored))
+    log_event("units-restored", run=run_id)
+    return restored
 
 
 def set_status(repo: Path, run_id: str, unit_id: str, status: UnitStatus) -> bool:

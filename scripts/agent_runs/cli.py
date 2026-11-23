@@ -8,7 +8,8 @@ and a pending note lets one brand-new session in the same folder join.
 
 ``units init <plan.md>`` gives the calling session's run its units, from the
 plan's ``## Units`` table; ``units check`` lists changes since the owner
-approved the plan, and ``units done <id>`` runs a unit's check in the current
+approved the plan, ``units restore`` rewrites ``units.json`` from the approved
+copy, and ``units done <id>`` runs a unit's check in the current
 folder and marks the unit done only when it passes. The run is the one the
 calling session is bound to, else ``AGENT_RUNS_RUN_ID``.
 
@@ -98,6 +99,7 @@ def _parser() -> argparse.ArgumentParser:
     init = unit_sub.add_parser("init", help="write units.json from a plan")
     _ = init.add_argument("plan", help="the plan file with a ## Units table")
     _ = unit_sub.add_parser("check", help="list changes since approval")
+    _ = unit_sub.add_parser("restore", help="rewrite units.json from the approval")
     done = unit_sub.add_parser("done", help="run a unit's check; done if it passes")
     _ = done.add_argument("unit")
     return parser
@@ -383,6 +385,26 @@ def _units_check(environ: Mapping[str, str]) -> int:
     return 1 if lines else 0
 
 
+def _units_restore(environ: Mapping[str, str]) -> int:
+    run = _units_run(environ)
+    if run is None:
+        return 1
+    if run.units_repo is None:
+        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return 1
+    restored = units.restore_units(Path(run.units_repo), run.id)
+    if restored is None:
+        _err(
+            f"Run {run.id}: the plan has no approval to restore from. Run "
+            "agent-runs units init <plan.md>; the owner then approves it."
+        )
+        return 1
+    _out(f"Run {run.id}: units.json rewritten from the approved copy.")
+    for unit in restored.units:
+        _out(f"  {unit.id}: {unit.status}")
+    return 0
+
+
 def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str], now: float) -> int:
     """Run a unit's approved check in ``cwd``; on exit 0 record it and mark
     the unit done. Refused before approval and while the plan is held."""
@@ -444,5 +466,7 @@ def main(
             return _units_init(args.plan, here, os.environ)
         if args.units_command == "check":
             return _units_check(os.environ)
+        if args.units_command == "restore":
+            return _units_restore(os.environ)
         return _units_done(args.unit, here, os.environ, moment)
     return _events(args.since, moment)

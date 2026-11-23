@@ -156,6 +156,10 @@ def rewrite(repo: Path, run: str, change: dict[str, object]) -> None:
     _ = path.write_text(json.dumps(data))
 
 
+def done(run: str) -> frozenset[str]:
+    return units.load_done(run, units.load_approval(run))
+
+
 def events(kind: str) -> list[dict[str, object]]:
     path = paths.events_file()
     lines = path.read_text().splitlines() if path.exists() else []
@@ -355,9 +359,7 @@ def test_non_skeleton_not_claimable_until_skeleton_done_and_acked(
 ) -> None:
     def ready(at: float = NOW) -> list[str]:
         found = loaded(repo, run_id)
-        return units.claimable(
-            found, at, units.load_approval(run_id), units.load_done(run_id)
-        )
+        return units.claimable(found, at, units.load_approval(run_id), done(run_id))
 
     assert ready() == []
     _ = prompt(repo, run_id, phrase(repo, run_id), at=NOW + 2)
@@ -394,9 +396,9 @@ def test_done_status_without_a_record_holds_the_plan(repo: Path, run_id: str) ->
     rewrite(repo, run_id, {"status": "done"})  # by hand, not units done
     found = loaded(repo, run_id)
     approval = units.load_approval(run_id)
-    done = units.load_done(run_id)
-    assert not units.skeleton_done(found, done)
-    assert units.claimable(found, NOW, approval, done) == []
+    proven = done(run_id)
+    assert not units.skeleton_done(found, proven)
+    assert units.claimable(found, NOW, approval, proven) == []
     reply = write(repo, run_id, str(repo / "src" / "app.py"))
     assert denied(reply)
     assert "units done" in reason(reply)
@@ -424,12 +426,12 @@ def test_done_requires_check_pass(
     assert code == 1
     assert status("u2") == "todo"
     assert "u2" in capsys.readouterr().err
-    assert units.load_done(run_id) == frozenset()
+    assert done(run_id) == frozenset()
     _ = (repo / "ok").write_text("")
     code = cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo))
     assert code == 0
     assert status("u2") == "done"
-    assert units.load_done(run_id) == {"u2"}
+    assert done(run_id) == {"u2"}
     assert units.units_check(repo, run_id) == []
     assert cli.main(["units", "done", "nope"], now=NOW, cwd=str(repo)) == 1
     assert status("u1") == "todo"
@@ -446,7 +448,7 @@ def test_done_runs_the_approved_check_and_refuses_while_held(
     _ = path.write_text(json.dumps(data))
     assert cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo)) == 1
     assert "check" in capsys.readouterr().err
-    assert units.load_done(run_id) == frozenset()
+    assert done(run_id) == frozenset()
 
 
 # ------------------------------------------------------- tamper before approval
@@ -522,3 +524,59 @@ def test_units_commands_use_the_calling_sessions_run(
     monkeypatch.setenv("AGENT_RUNS_RUN_ID", other.id)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", CLAUDE)
     assert cli.main(["units", "check"], now=NOW, cwd=str(repo)) == 0
+
+
+def test_units_restore_lifts_the_hold_and_keeps_proven_done(
+    repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["units", "restore"], now=NOW, cwd=str(repo)) == 1
+    assert "approv" in capsys.readouterr().err
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(repo)) == 0
+    path = units_file(repo, run_id)
+    data = cast("dict[str, object]", json.loads(path.read_text()))
+    rows = cast("list[dict[str, object]]", data["units"])
+    rows[0]["modules"] = ["all"]
+    rows[1]["status"] = "claimed"
+    rows[2]["status"] = "done"  # by hand, no record
+    _ = path.write_text(json.dumps(data))
+    reply = write(repo, run_id, str(repo / "src" / "app.py"))
+    assert denied(reply)
+    assert "units restore" in reason(reply)
+    assert "units restore" in reason(write(repo, run_id, str(path)))
+    assert cli.main(["units", "restore"], now=NOW, cwd=str(repo)) == 0
+    assert not write(repo, run_id, str(repo / "src" / "app.py"))
+    restored = loaded(repo, run_id)
+    assert [u.status for u in restored.units] == ["done", "claimed", "todo"]
+    assert restored.units[0].modules == ["core"]
+    assert units.units_check(repo, run_id) == []
+    _ = path.write_text("{broken")
+    assert "units restore" in reason(write(repo, run_id, str(repo / "src" / "a.py")))
+    assert cli.main(["units", "restore"], now=NOW, cwd=str(repo)) == 0
+    assert [u.status for u in loaded(repo, run_id).units] == ["done", "todo", "todo"]
+
+
+def test_done_records_do_not_survive_a_plan_change(repo: Path, run_id: str) -> None:
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(repo)) == 0
+    assert done(run_id) == {"u1"}
+    plan = repo / "docs" / "plans" / "x.md"
+    _ = plan.write_text(PLAN + "\nOne more line.\n")
+    _ = write(repo, run_id, "docs/x.md")  # any call notices the change
+    assert not (paths.run_dir(run_id) / "done.json").exists()
+    assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    assert done(run_id) == frozenset()
+    found = loaded(repo, run_id)
+    assert not units.skeleton_done(found, done(run_id))
+    assert units.claimable(found, NOW, units.load_approval(run_id), done(run_id)) == [
+        "u1"
+    ]
+
+
+def test_done_record_for_another_check_does_not_count(repo: Path, run_id: str) -> None:
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    units.record_done(run_id, "u1", ["some", "other", "check"], NOW)
+    assert done(run_id) == frozenset()
+    units.record_done(run_id, "nope", ["true"], NOW)
+    assert done(run_id) == frozenset()
