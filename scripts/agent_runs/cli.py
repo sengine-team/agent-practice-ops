@@ -28,6 +28,12 @@ repo-level checks; each unit's approved check always runs. A run keeps one
 integrator, never a session that held a claim; ``integrator reset <run>``,
 from the owner's plain terminal, clears it.
 
+``drain <run> [--grace S]`` sets a run to draining: workers are told to commit
+WIP, release and stop, and no claim or spawn is accepted. ``drain --report
+<run>`` after the grace period lists the sessions still holding claims and
+messages each one (see ``fleet``). ``status`` shows the one-screen view of a
+run with units.
+
 ``resume`` and ``end`` are for the owner. Exit codes: 0 done, 1 no such run
 or the change is not allowed, 2 bad arguments.
 """
@@ -47,10 +53,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, ledger, paths, units
+from agent_runs import claims, fleet, ledger, paths, units
 from agent_runs.commands import make_runner
 from agent_runs.decide import owner_prompt
-from agent_runs.declare import describe, parse_short
+from agent_runs.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
 from agent_runs.integrate import (
     IntegrateError,
     integrate,
@@ -105,6 +111,8 @@ class _Args(argparse.Namespace):
     keep_going: bool
     checks: list[str] | None
     integrator_command: str
+    report: bool
+    grace: float
 
 
 class _JsonObject(dict[str, object]):
@@ -158,6 +166,22 @@ def _parser() -> argparse.ArgumentParser:
         help="a repo-level check to run after each merge (repeatable); "
         "replaces the default growth-check",
     )
+    wind = sub.add_parser(
+        "drain", help="tell workers to commit WIP and stop; --report lists holdouts"
+    )
+    _ = wind.add_argument("id", help="the run id")
+    _ = wind.add_argument(
+        "--grace",
+        type=float,
+        default=DEFAULT_DRAIN_GRACE_S,
+        help="seconds workers get before --report (default 600)",
+    )
+    _ = wind.add_argument(
+        "--report",
+        action="store_true",
+        help="after the grace period: list sessions still holding claims and "
+        "message each one with WalkyTalky",
+    )
     role = sub.add_parser("integrator", help="the run's integrator session")
     role_sub = role.add_subparsers(dest="integrator_command", required=True)
     reset = role_sub.add_parser(
@@ -173,10 +197,6 @@ def _out(line: str) -> None:
 
 def _err(line: str) -> None:
     _ = sys.stderr.write(f"agent-runs: {line}\n")
-
-
-def _clock(stamp: float) -> str:
-    return datetime.fromtimestamp(stamp).strftime("%Y-%m-%d %H:%M")
 
 
 # ------------------------------------------------------------------ commands
@@ -198,30 +218,12 @@ def _start(words: Sequence[str], now: float, cwd: str) -> int:
 
 
 def _show(run: Run) -> None:
-    _out(describe(run))
-    reasons: list[str] = []
-    for session_id in run.sessions:
-        session = load_session(session_id)
-        if session is not None and session.paused_reason:
-            reasons.append(session.paused_reason)
-    status = run.status
-    if reasons:
-        status = f"{status} ({'; '.join(dict.fromkeys(reasons))})"
-    _out(f"Status: {status}")
-    _out(
-        f"Source: {run.source}. Sessions: {len(run.sessions)}. "
-        f"Agents: {run.agents} of {run.max_agents}."
-    )
-    _out(f"Report: {run.report}")
+    """A plan-2 run prints its four lines; a run with units, the full view."""
     if run.units_repo is not None:
-        _out(_plan_line(Path(run.units_repo), run.id))
-
-
-def _plan_line(repo: Path, run_id: str) -> str:
-    state = units.plan_state(repo, run_id)
-    if state.approval is not None and not state.held:
-        return f"Plan: approved {_clock(state.approval.time)}."
-    return f"Plan: {state.held}"
+        _out(fleet.status(run.id))
+        return
+    for line in fleet.run_lines(run):
+        _out(line)
 
 
 def _status(run_id: str | None) -> int:
@@ -260,6 +262,7 @@ def _resume_run(run_id: str, now: float) -> int:
         status = run.status
         if status in RESUMABLE:
             run.status = "running"
+            run.draining_since = None
         sessions = list(run.sessions)
     if status == "running":
         _out(f"Run {run_id} is already running.")
@@ -328,7 +331,7 @@ def _list() -> int:
     if not runs:
         _out("No runs.")
     for run in runs:
-        _out(f"{run.id}  {run.source:<9} {run.status:<11} {_clock(run.deadline)}")
+        _out(f"{run.id}  {run.source:<9} {run.status:<11} {fleet.clock(run.deadline)}")
     return 0
 
 
@@ -540,6 +543,9 @@ def _claim(unit: str | None, cwd: str, environ: Mapping[str, str], now: float) -
     if found is None:
         return 1
     run, repo, session = found
+    if run.status == "draining":
+        _err(f"Run {run.id} is draining. Nothing new is claimed; wind down instead.")
+        return 1
     worktree = units.git_toplevel(Path(cwd))
     store = units.store_dir(repo)
     if worktree is None or store is None or units.store_dir(worktree) != store:
@@ -616,6 +622,9 @@ def _spawn(unit: str, kind: str, environ: Mapping[str, str], now: float) -> int:
         return 1
     if run.units_repo is None:
         _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return 1
+    if run.status == "draining":
+        _err(f"Run {run.id} is draining. No new workers are started.")
         return 1
     repo = Path(run.units_repo)
     chosen = parse_kind(kind)
@@ -708,6 +717,22 @@ def _integrate(
     return 1 if any(r.outcome == "blocked" for r in results) else 0
 
 
+def _drain(run_id: str, grace_s: float, report: bool, now: float) -> int:
+    """Start a run's drain, or with ``--report`` list the holdouts."""
+    if report:
+        for line in fleet.drain_report(run_id, now=now):
+            _out(line)
+        return 0
+    try:
+        result = fleet.drain(run_id, grace_s, now=now)
+    except fleet.FleetError as exc:
+        _err(str(exc))
+        return 1
+    for line in fleet.drain_lines(result, run_id):
+        _out(line)
+    return 0
+
+
 def _integrator_reset(run_id: str, environ: Mapping[str, str]) -> int:
     """Clear a run's integrator session; only from the owner's own terminal."""
     inside = [key for key in OWNER_ONLY_ENVS if environ.get(key, "").strip()]
@@ -766,6 +791,8 @@ def main(
         return _spawn(args.unit, args.kind, os.environ, moment)
     if args.command == "integrate":
         return _integrate(args.checks, args.keep_going, os.environ, moment)
+    if args.command == "drain":
+        return _drain(args.id or "", args.grace, args.report, moment)
     if args.command == "integrator":
         return _integrator_reset(args.id or "", os.environ)
     if args.command == "units":

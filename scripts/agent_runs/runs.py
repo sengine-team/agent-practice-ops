@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from agent_runs import paths
-from agent_runs.declare import Run
+from agent_runs.declare import DEFAULT_DRAIN_GRACE_S, Run
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
@@ -298,6 +298,11 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
     )
 
 
+def _drain_grace(data: Mapping[str, object]) -> float:
+    grace = _opt_number(data, "drain_grace_s")
+    return DEFAULT_DRAIN_GRACE_S if grace is None else grace
+
+
 def _run_from(data: Mapping[str, object]) -> Run:
     return Run(
         id=_text(data, "id"),
@@ -322,6 +327,8 @@ def _run_from(data: Mapping[str, object]) -> Run:
         gate_times=_number_lists(data, "gate_times"),
         wrap_started=_opt_number(data, "wrap_started"),
         marker=_opt_text(data, "marker") or "",
+        draining_since=_opt_number(data, "draining_since"),
+        drain_grace_s=_drain_grace(data),
     )
 
 

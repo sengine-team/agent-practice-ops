@@ -13,7 +13,7 @@ write a short report, and notify the owner. Nothing is killed. The owner resumes
 prompt or with `agent-runs resume <id>`.
 
 The plugin is a standard-library Python package, one hook entry file for Claude, Codex and Grok,
-the `agent-runs` command and two skills. Default installs leave it out while the owner reviews
+the `agent-runs` command and three skills. Default installs leave it out while the owner reviews
 the limits.
 
 ## Agent Index
@@ -28,7 +28,7 @@ the limits.
 | File | What it does |
 | --- | --- |
 | `scripts/agent-runs` | The command. It puts `scripts/` on the import path and calls `agent_runs.cli.main`. |
-| `scripts/agent_runs/cli.py` | The subcommands: `start`, `status`, `resume`, `end`, `list` and `events`. |
+| `scripts/agent_runs/cli.py` | The subcommands: `start`, `status`, `resume`, `end`, `list`, `events`, and for parallel runs `units`, `claim`, `release`, `need`, `spawn`, `integrate`, `integrator reset` and `drain`. |
 | `scripts/agent_runs/declare.py` | The short declaration form, such as `8h` or `till 6am`, the run record and its one-line description. |
 | `scripts/agent_runs/runs.py` | Run and session records under locks, binding a session to a run, and the event log. |
 | `scripts/agent_runs/adopt.py` | Markers that adopt a run already under way: overnight contracts, Codex goals, loops and `.coord` status files. |
@@ -39,12 +39,19 @@ the limits.
 | `scripts/agent_runs/hosts.py` | Reads each host's hook payload and writes each host's reply. |
 | `scripts/agent_runs/hook.py` | One hook call: bind, observe, decide, reply. |
 | `scripts/agent_runs/notify.py` | Runs the run's notify command when it pauses. |
+| `scripts/agent_runs/units.py` | The plan's `## Units` table, `units.json`, the owner's approval and the done records. |
+| `scripts/agent_runs/claims.py`, `gitrun.py`, `modules.py` | Unit claims with a 20-minute lease, the scope gate's git calls and module lookup. |
+| `scripts/agent_runs/ledger.py` | The run's ledger of claims, spawns, merges, blocks and collisions. |
+| `scripts/agent_runs/spawn.py`, `integration.py` | Starts a worker in herdr; makes the integration branch. |
+| `scripts/agent_runs/integrate.py`, `collide.py` | The merge queue, and collision checks between live branches. |
+| `scripts/agent_runs/fleet.py` | The one-screen status of a run with units, `drain` and the drain report. |
 | `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. |
 | `hooks/hooks.json` | Claude hooks. |
 | `hooks/codex/hooks.json` | Codex plugin hooks. `managed_block.toml` is the same set for `~/.codex/config.toml`. Use one or the other, never both. |
 | `hooks/grok/agent-runs-gate.json` | Grok hooks, installed by `hooks/grok/install_grok_hooks.sh`. |
 | `skills/declare-run/SKILL.md` | Turns the owner's words into one `agent-runs start` call. |
-| `skills/agent-runs/SKILL.md` | What to do when a run pauses, and how to read status and events. |
+| `skills/agent-runs/SKILL.md` | What to do when a run pauses or drains, and how to read status and events. |
+| `skills/orchestrate-run/SKILL.md` | Splits a plan across parallel workers: units, approval, skeleton first, spawn, integrate, report. |
 
 ## Run the command by its absolute path
 
@@ -58,6 +65,24 @@ The command is `<plugin root>/scripts/agent-runs`, and it is not on `PATH`.
 | `agent-runs end <id>` | Ends a run. Its sessions leave it on the owner's next prompt. |
 | `agent-runs list` | Lists every run, newest first, including adopted runs. |
 | `agent-runs events [--since 2h]` | Prints the event log after a cutoff, a length or an ISO time. |
+
+These commands serve a run with units, and the orchestrate-run skill uses them:
+
+| Command | What it does |
+| --- | --- |
+| `agent-runs units init <plan.md>` | Reads the plan's `## Units` table into `units.json`. The owner approves it by typing the phrase it prints. |
+| `agent-runs units check` / `restore` | Lists changes since approval / rewrites `units.json` from the approved copy. |
+| `agent-runs units done <unit>` | Runs the unit's approved check and marks the unit done if it passes. |
+| `agent-runs claim [unit]` / `release` / `need <text>` | A worker claims a unit, gives it up, or notes what it needs from outside. |
+| `agent-runs spawn <unit> [--kind claude\|codex\|grok]` | Makes the unit's worktree and starts a worker in herdr. |
+| `agent-runs integrate [--continue] [--check CMD]` | Merges done units into `run/<id>/integration` and blocks a unit that leaves its modules, conflicts or fails a check. |
+| `agent-runs integrator reset <run>` | For the owner. Clears the run's integrator session. |
+| `agent-runs drain <run> [--grace S]` | Sets the run to draining. Each worker's next call is told to commit WIP, release and stop. Claims and spawns are refused. The grace period is 600 s by default. |
+| `agent-runs drain --report <run>` | After the grace period, lists sessions still holding claims and sends each a WalkyTalky message through `collie`. It closes no pane. It prints `herdr pane close <pane>` for the owner. |
+
+`agent-runs status <id>` for such a run shows each unit's state (todo, claimed, done, blocked
+or merged), the claims with their age, collisions, merges, the agent budget used and the last
+progress.
 
 The length is `8h`, `90m`, `"till 6am"`, `"until 18:30"` or `overnight`, which runs until 07:00.
 The options are `agents=N`, `stuck=60m` and `per_item=N`. Exit codes are 0 for done, 1 for an

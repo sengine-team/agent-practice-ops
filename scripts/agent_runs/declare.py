@@ -14,6 +14,7 @@ DEFAULT_STUCK_MINUTES = 45
 DEFAULT_AGENTS_PER_ITEM = 20
 DEFAULT_GATE_RUNS_PER_HOUR = 60
 MIN_AGENTS = 60
+DEFAULT_DRAIN_GRACE_S = 600.0
 OVERNIGHT_HOUR = 7
 
 _DURATION = re.compile(r"(\d+(?:\.\d+)?)([hm])", re.IGNORECASE)
@@ -60,6 +61,9 @@ class Run:
     wrap_started: float | None = None
     # The adopted marker, such as ``codex:<thread>:<started ms>``; empty when declared.
     marker: str = ""
+    # Set by `agent-runs drain`: when it began, and how long workers get.
+    draining_since: float | None = None
+    drain_grace_s: float = DEFAULT_DRAIN_GRACE_S
 
 
 def _bad(problem: str) -> ValueError:

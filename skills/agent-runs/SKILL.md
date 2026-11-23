@@ -39,7 +39,7 @@ skill's folder.
 
 | Command | Shows |
 | --- | --- |
-| `agent-runs status [id]` | One run, or every live run: its limits, status, pause reason and report path. |
+| `agent-runs status [id]` | One run, or every live run: its limits, status, pause reason and report path. A run with units also shows each unit's state, claims, collisions, merges and any drain. |
 | `agent-runs list` | Every run, newest first, including adopted ones: id, source, status, deadline. |
 | `agent-runs events --since 2h` | The event log after a cutoff, as JSON lines. `--since` also takes an ISO time. |
 
@@ -54,6 +54,33 @@ In the event log, look first at these kinds:
 
 Every rule starts in observe mode. Only the rules the owner switched to `enforce` in
 `~/.config/agent-runs/config.toml` pause anything.
+
+## Commands for a parallel run
+
+A run with units has several worker sessions. The orchestrate-run skill says when to use them.
+These commands are for that run:
+
+| Command | Who runs it | What it does |
+| --- | --- | --- |
+| `agent-runs units init <plan.md>` | orchestrator | Reads the plan's `## Units` table into `units.json` and prints the phrase the owner types to approve it. |
+| `agent-runs units check` | anyone | Lists changes to `units.json` since approval. |
+| `agent-runs units done <unit>` | worker | Runs the unit's approved check and marks the unit done if it passes. |
+| `agent-runs units restore` | worker or orchestrator | Rewrites `units.json` from the approved copy. |
+| `agent-runs claim [unit]` | worker | Claims a unit, the first claimable one when none is named. |
+| `agent-runs release` | worker | Gives the claim up. |
+| `agent-runs need <text>` | worker | Notes in the ledger what the unit needs from outside it. |
+| `agent-runs spawn <unit> [--kind claude\|codex\|grok]` | orchestrator | Makes the unit's worktree and starts a worker for it in herdr. |
+| `agent-runs integrate [--continue] [--check CMD]` | integrator | Merges done units into `run/<id>/integration`, producers first. |
+| `agent-runs integrator reset <run>` | owner | Clears the run's integrator session, from a plain terminal. |
+| `agent-runs drain <run> [--grace S]` | owner or orchestrator | Tells every worker to commit WIP, release and stop. |
+| `agent-runs drain --report <run>` | owner or orchestrator | After the grace period, lists sessions still holding claims and messages each. |
+
+## When a drain starts, wind down
+
+A draining run denies a worker's tool calls with: "Commit your work as WIP on your branch, run
+`agent-runs release`, then stop." Do exactly that. You may still read, write the report, run
+`git add` and `git commit` in your own worktree, and run `agent-runs release`. After the release,
+stop. A draining run accepts no new claim and no new spawn.
 
 ## Before unattended work
 

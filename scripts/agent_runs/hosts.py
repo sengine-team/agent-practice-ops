@@ -525,6 +525,17 @@ def agent_runs_command(command: str) -> bool:
     return words is not None and Path(words[0]).name == "agent-runs"
 
 
+def release_command(command: str) -> bool:
+    """Whether a shell command is exactly ``agent-runs release``."""
+    words = _plain_words(command)
+    return (
+        words is not None
+        and len(words) == 2
+        and Path(words[0]).name == "agent-runs"
+        and words[1] == "release"
+    )
+
+
 # Path pieces that name the agent-runs stores however the shell spells them.
 _STORE_PIECES = (
     "state/agent-runs",

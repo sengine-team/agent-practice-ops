@@ -59,6 +59,7 @@ from agent_runs.decide import (
     record,
 )
 from agent_runs.declare import parse_short
+from agent_runs.fleet import DRAIN_TEXT
 from agent_runs.gates import git_root
 from agent_runs.hosts import (
     HOSTS,
@@ -77,6 +78,7 @@ from agent_runs.hosts import (
     names_store,
     parse,
     plan_text,
+    release_command,
     render,
     render_block,
     restores,
@@ -500,6 +502,10 @@ def _step(
         return reply
     if run is None or run.units_repo is None or run.status == "ended":
         return ""
+    if run.status == "draining":
+        drained = _drain_reply(call, session, run, mine)
+        if drained is not None:
+            return drained
     state = plan_state(Path(run.units_repo), run.id)
     reply = _plan_step(call, session_id, session, run, now, state)
     if reply:
@@ -560,6 +566,45 @@ def _rules_step(
         notify(run, decision.reason, session_id=session_id, runner=runner)
     _on_stop(event, session, run)
     return _reply(call, event, session, run, session_id, decision)
+
+
+# ----------------------------------------------------------------- draining
+
+
+def _drain_reply(
+    call: HookInput, session: SessionState, run: Run, mine: Claim | None
+) -> str | None:
+    """A worker's answer while the run drains; None for any other session.
+
+    A worker is a session that holds a claim or last held one. It may read,
+    write its report, run ``agent-runs release`` and ``git add``/``git
+    commit`` in its own worktree (past the plan gate's commit rule); all
+    else is denied with ``DRAIN_TEXT``. After its release it may only read
+    and write its report, and is told to stop.
+    """
+    if mine is None and not session.held_unit:
+        return None
+    if mine is not None:
+        session.held_unit = mine.unit
+    if call.name != "PreToolUse":
+        return ""
+    if allowed_while_held(call, [run.report]):
+        return ""
+    if mine is None:
+        return _deny(
+            call,
+            f"Run {run.id} is draining and this session no longer holds unit "
+            f"{session.held_unit}. Write what you finished to {run.report} if "
+            "you have not, then stop.",
+        )
+    if call.is_shell:
+        if release_command(call.command):
+            return ""
+        tree = Path(mine.worktree).resolve()
+        here = Path(call.cwd).resolve()
+        if save_command(call.command) and here.is_relative_to(tree):
+            return ""
+    return _deny(call, DRAIN_TEXT)
 
 
 # ------------------------------------------------------------ plan approval
@@ -867,7 +912,12 @@ def _first_claim(
     """
     unit = environ.get(UNIT_ENV, "").strip()
     repo = Path(run.units_repo or "")
-    if session.held_unit or not unit or env_run_id(environ) != run.id:
+    if (
+        run.status == "draining"
+        or session.held_unit
+        or not unit
+        or env_run_id(environ) != run.id
+    ):
         return None, ""
     if not fetched.tree or fetched.base is None:
         return None, ""
