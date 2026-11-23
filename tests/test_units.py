@@ -235,7 +235,7 @@ def test_units_init_refuses_without_a_run(
 
 
 def test_edits_denied_before_approval_docs_allowed(repo: Path, run_id: str) -> None:
-    reply = write(repo, run_id, str(repo / "src" / "app.py"))
+    reply = write(repo, run_id, str(repo / "src" / "lib.py"))
     assert denied(reply)
     assert phrase(repo, run_id) in reason(reply)
     assert not write(repo, run_id, str(repo / "docs" / "notes.md"))
@@ -261,7 +261,7 @@ def test_owner_approve_prompt_records_quote_and_sha(repo: Path, run_id: str) -> 
     assert approval.units == loaded(repo, run_id)
     assert approval.units_sha
     assert approval.skeleton_ack is None
-    assert not write(repo, run_id, str(repo / "src" / "app.py"))
+    assert not write(repo, run_id, str(repo / "src" / "lib.py"))
     assert not bash(repo, run_id, "git commit -m work")
     assert events("plan-approved")
 
@@ -300,10 +300,10 @@ def test_approval_stored_in_state_dir_not_repo(repo: Path, run_id: str) -> None:
 
 def test_plan_edit_clears_approval(repo: Path, run_id: str) -> None:
     _ = prompt(repo, run_id, phrase(repo, run_id))
-    assert not write(repo, run_id, str(repo / "src" / "app.py"))
+    assert not write(repo, run_id, str(repo / "src" / "lib.py"))
     plan = repo / "docs" / "plans" / "x.md"
     _ = plan.write_text(PLAN + "\nOne more line.\n")
-    reply = write(repo, run_id, str(repo / "src" / "app.py"))
+    reply = write(repo, run_id, str(repo / "src" / "lib.py"))
     assert denied(reply)
     assert "units init" in reason(reply)
     assert units.load_approval(run_id) is None
@@ -311,10 +311,10 @@ def test_plan_edit_clears_approval(repo: Path, run_id: str) -> None:
     assert units.plan_changed(repo, loaded(repo, run_id))
     # Reverting the plan does not bring the approval back.
     _ = plan.write_text(PLAN)
-    assert denied(write(repo, run_id, str(repo / "src" / "app.py")))
+    assert denied(write(repo, run_id, str(repo / "src" / "lib.py")))
     assert not units.plan_changed(repo, loaded(repo, run_id))
     _ = prompt(repo, run_id, phrase(repo, run_id))
-    assert not write(repo, run_id, str(repo / "src" / "app.py"))
+    assert not write(repo, run_id, str(repo / "src" / "lib.py"))
 
 
 def test_units_check_flags_widened_modules(
@@ -339,16 +339,16 @@ def test_units_json_rewritten_by_bash_detected_next_call(
     repo: Path, run_id: str
 ) -> None:
     _ = prompt(repo, run_id, phrase(repo, run_id))
-    assert not write(repo, run_id, str(repo / "src" / "app.py"))
+    assert not write(repo, run_id, str(repo / "src" / "lib.py"))
     rewrite(repo, run_id, {"modules": ["core", "proofs"]})
-    reply = write(repo, run_id, str(repo / "src" / "app.py"))
+    reply = write(repo, run_id, str(repo / "src" / "lib.py"))
     assert denied(reply)
     assert "modules" in reason(reply)
     assert denied(bash(repo, run_id, "git commit -m x"))
     rewrite(repo, run_id, {"modules": ["core"]})
-    assert not write(repo, run_id, str(repo / "src" / "app.py"))
+    assert not write(repo, run_id, str(repo / "src" / "lib.py"))
     _ = units_file(repo, run_id).write_text("{not json")
-    assert denied(write(repo, run_id, str(repo / "src" / "app.py")))
+    assert denied(write(repo, run_id, str(repo / "src" / "lib.py")))
 
 
 # ------------------------------------------------------------ the skeleton
@@ -399,7 +399,7 @@ def test_done_status_without_a_record_holds_the_plan(repo: Path, run_id: str) ->
     proven = done(run_id)
     assert not units.skeleton_done(found, proven)
     assert units.claimable(found, NOW, approval, proven) == []
-    reply = write(repo, run_id, str(repo / "src" / "app.py"))
+    reply = write(repo, run_id, str(repo / "src" / "lib.py"))
     assert denied(reply)
     assert "units done" in reason(reply)
     assert any("u1" in line for line in units.units_check(repo, run_id))
@@ -504,7 +504,7 @@ def test_forged_approved_copy_is_no_approval(repo: Path, run_id: str) -> None:
     _ = path.write_text(json.dumps(data))
     rewrite(repo, run_id, {"modules": ["all"]})
     assert units.load_approval(run_id) is None
-    assert denied(write(repo, run_id, str(repo / "src" / "app.py")))
+    assert denied(write(repo, run_id, str(repo / "src" / "lib.py")))
 
 
 def test_status_prints_the_approval_phrase(
@@ -537,17 +537,18 @@ def test_units_restore_lifts_the_hold_and_keeps_proven_done(
     data = cast("dict[str, object]", json.loads(path.read_text()))
     rows = cast("list[dict[str, object]]", data["units"])
     rows[0]["modules"] = ["all"]
-    rows[1]["status"] = "claimed"
+    rows[1]["status"] = "claimed"  # by hand, with no claim file
     rows[2]["status"] = "done"  # by hand, no record
     _ = path.write_text(json.dumps(data))
-    reply = write(repo, run_id, str(repo / "src" / "app.py"))
+    reply = write(repo, run_id, str(repo / "src" / "lib.py"))
     assert denied(reply)
     assert "units restore" in reason(reply)
     assert "units restore" in reason(write(repo, run_id, str(path)))
     assert cli.main(["units", "restore"], now=NOW, cwd=str(repo)) == 0
-    assert not write(repo, run_id, str(repo / "src" / "app.py"))
+    assert not write(repo, run_id, str(repo / "src" / "lib.py"))
     restored = loaded(repo, run_id)
-    assert [u.status for u in restored.units] == ["done", "claimed", "todo"]
+    # Claimed comes from claim files (task 2), so a hand-set one goes too.
+    assert [u.status for u in restored.units] == ["done", "todo", "todo"]
     assert restored.units[0].modules == ["core"]
     assert units.units_check(repo, run_id) == []
     _ = path.write_text("{broken")

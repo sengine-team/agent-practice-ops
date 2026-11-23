@@ -1,0 +1,685 @@
+"""Tests for claims, leases and the scope gate (plan 2b, task 2)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+from agent_runs import claims, cli, hook, ledger, modules, paths, units
+from agent_runs.declare import parse_short
+from agent_runs.runs import create_run, locked_run
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+PLUGIN = Path(__file__).resolve().parents[1]
+SCRIPTS = PLUGIN / "scripts"
+HOOK = PLUGIN / "hooks" / "common" / "hook.py"
+NOW = 1_800_000_000.0
+TTL = 1200
+
+PLAN = """# A plan
+
+## Units
+
+| id | title | modules | depends_on | skeleton | check |
+|----|-------|---------|------------|----------|-------|
+| a | Core | core | - | no | `true` |
+| b | Proofs | proofs | - | no | `true` |
+| c | Reports | reports | - | no | `true` |
+| d | Dee | dee | - | no | `true` |
+| e | Eee | eee | - | no | `true` |
+| f | Eff | eff | a | no | `true` |
+
+## Integrator paths
+
+- pyproject.toml
+"""
+
+SKELETON_PLAN = """# A plan
+
+## Units
+
+| id | title | modules | depends_on | skeleton | check |
+|----|-------|---------|------------|----------|-------|
+| s | Skeleton | core | - | yes | `true` |
+| b | Proofs | proofs | - | no | `true` |
+"""
+
+GROWTH = """[growth]
+tests = ["tests/**"]
+
+[[module]]
+name = "core"
+paths = ["src/core/**"]
+budget_lines = 1000
+reason = "core"
+
+[[module]]
+name = "proofs"
+paths = ["src/proofs/**"]
+budget_lines = 1000
+reason = "proofs"
+
+[[module]]
+name = "reports"
+paths = ["src/reports/**"]
+budget_lines = 1000
+reason = "reports"
+"""
+
+SCOPE_B = (
+    "Outside unit b (modules: proofs). Note what you need in the ledger with "
+    "`agent-runs need`, or ask the integrator."
+)
+
+
+@dataclass(frozen=True)
+class Setup:
+    repo: Path
+    run: str
+
+    @property
+    def folder(self) -> Path:
+        found = units.units_dir(self.repo, self.run)
+        assert found is not None
+        return found
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    empty = tmp_path / "gitconfig"
+    _ = empty.write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for key in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{key}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{key}_EMAIL", "test@example.invalid")
+    for key in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "AGENT_RUNS_UNIT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(hook, "progress_stamp", lambda _run, _repos: (0.0, ""))
+    return tmp_path / "state"
+
+
+def git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
+def make_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    plan: str = PLAN,
+    growth: str | None = GROWTH,
+) -> Setup:
+    """A committed repo with a plan whose units are approved."""
+    repo = tmp_path / "repo"
+    files = {
+        "docs/plans/x.md": plan,
+        ".gitignore": ".worktrees/\n",
+        "src/core/a.py": "core\n",
+        "src/proofs/p.py": "proofs\n",
+        "pyproject.toml": "[project]\n",
+    }
+    if growth is not None:
+        files["growth.toml"] = growth
+    for name, text in files.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (repo / name).write_text(text)
+    _ = git(repo, "init", "-q", "-b", "main")
+    _ = git(repo, "add", "-A")
+    _ = git(repo, "commit", "-q", "-m", "init")
+    run = parse_short("8h parallel job", NOW)
+    create_run(run)
+    monkeypatch.setenv("AGENT_RUNS_RUN_ID", run.id)
+    assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
+    found = units.load_units(repo, run.id)
+    assert found is not None
+    assert units.record_approval(repo, run.id, units.approve_phrase(found), NOW)
+    return Setup(repo.resolve(), run.id)
+
+
+def worktree(setup: Setup, name: str) -> Path:
+    path = setup.repo / ".worktrees" / f"run-{setup.run}-{name}"
+    _ = git(
+        setup.repo, "worktree", "add", "-q", "-b", f"run/{setup.run}/{name}", str(path)
+    )
+    return path
+
+
+def head(path: Path) -> str:
+    return git(path, "rev-parse", "HEAD")
+
+
+def payload(
+    event: str,
+    cwd: Path,
+    session: str,
+    *,
+    tool: str = "",
+    tool_input: Mapping[str, object] | None = None,
+) -> dict[str, object]:
+    data: dict[str, object] = {
+        "session_id": session,
+        "cwd": str(cwd),
+        "hook_event_name": event,
+        "prompt_id": "p1",
+    }
+    if tool:
+        data["tool_name"] = tool
+        data["tool_input"] = dict(tool_input or {})
+    if event == "PostToolUse":
+        data["tool_response"] = {"stdout": "", "stderr": ""}
+    return data
+
+
+def send(
+    setup: Setup,
+    event: str,
+    cwd: Path,
+    session: str,
+    *,
+    at: float,
+    unit: str = "",
+    tool: str = "",
+    tool_input: Mapping[str, object] | None = None,
+) -> str:
+    environ = {"AGENT_RUNS_RUN_ID": setup.run}
+    if unit:
+        environ["AGENT_RUNS_UNIT"] = unit
+    return hook.handle(
+        "claude",
+        event,
+        payload(event, cwd, session, tool=tool, tool_input=tool_input),
+        environ=environ,
+        now=at,
+        runner=lambda _command: None,
+    )
+
+
+def write(
+    setup: Setup, cwd: Path, session: str, target: Path, *, at: float, unit: str = ""
+) -> str:
+    return send(
+        setup,
+        "PreToolUse",
+        cwd,
+        session,
+        at=at,
+        unit=unit,
+        tool="Write",
+        tool_input={"file_path": str(target), "content": "x"},
+    )
+
+
+def shell(
+    setup: Setup, event: str, cwd: Path, session: str, command: str, *, at: float
+) -> str:
+    return send(
+        setup, event, cwd, session, at=at, tool="Bash", tool_input={"command": command}
+    )
+
+
+def reason(reply: str) -> str:
+    assert reply, "expected a deny"
+    data = cast("dict[str, dict[str, str]]", json.loads(reply))
+    assert data["hookSpecificOutput"]["permissionDecision"] == "deny"
+    return data["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def entries(setup: Setup, kind: str) -> list[ledger.Entry]:
+    return [entry for entry in ledger.read(setup.folder) if entry.kind == kind]
+
+
+def events(kind: str) -> list[dict[str, object]]:
+    path = paths.events_file()
+    lines = path.read_text().splitlines() if path.exists() else []
+    found = [cast("dict[str, object]", json.loads(line)) for line in lines]
+    return [event for event in found if event["kind"] == kind]
+
+
+def status_of(setup: Setup, unit: str) -> str:
+    found = units.load_units(setup.repo, setup.run)
+    assert found is not None
+    return next(u.status for u in found.units if u.id == unit)
+
+
+def take(
+    setup: Setup, unit: str, holder: str, at: float, *, tree: str = ""
+) -> claims.Claim | str:
+    return claims.claim(
+        setup.repo,
+        setup.run,
+        unit,
+        holder,
+        tree or f"/wt/{holder}",
+        f"run/{setup.run}/{unit}",
+        at,
+        base="0" * 40,
+    )
+
+
+def start_together(
+    commands: Sequence[Sequence[str]], inputs: Sequence[str], env: Mapping[str, str]
+) -> list[str]:
+    """Start real processes, then release them at once through stdin."""
+    procs = [
+        subprocess.Popen(
+            list(command),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=dict(env),
+        )
+        for command in commands
+    ]
+    for proc, text in zip(procs, inputs, strict=True):
+        assert proc.stdin is not None
+        _ = proc.stdin.write(text)
+        proc.stdin.close()
+    outputs: list[str] = []
+    for proc in procs:
+        assert proc.stdout is not None
+        assert proc.stderr is not None
+        out = proc.stdout.read()
+        err = proc.stderr.read()
+        assert proc.wait(timeout=30) == 0, err
+        assert not err, err
+        outputs.append(out.strip())
+    return outputs
+
+
+# ---------------------------------------------------------- exclusive claims
+
+
+def test_exclusive_create_one_winner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two worker sessions claim unit a in the same second: one wins, and
+    the other is denied with the reason and the next unit to try."""
+    setup = make_run(tmp_path, monkeypatch)
+    trees = [worktree(setup, "a"), worktree(setup, "a-twin")]
+    env = {
+        **os.environ,
+        "AGENT_RUNS_HOOK_HOST": "claude",
+        "AGENT_RUNS_RUN_ID": setup.run,
+        "AGENT_RUNS_UNIT": "a",
+    }
+    inputs = [
+        json.dumps(
+            payload(
+                "PreToolUse",
+                tree,
+                f"worker-{index}",
+                tool="Write",
+                tool_input={"file_path": str(tree / "src/core/x.py"), "content": "x"},
+            )
+        )
+        for index, tree in enumerate(trees)
+    ]
+    command = [sys.executable, str(HOOK), "PreToolUse"]
+    replies = start_together([command, command], inputs, env)
+    assert sorted(bool(reply) for reply in replies) == [False, True]
+    text = reason(next(reply for reply in replies if reply))
+    assert "unit a cannot be claimed" in text
+    assert "another session holds it" in text
+    assert "agent-runs claim b" in text
+    assert len(entries(setup, "claim")) == 1
+    assert status_of(setup, "a") == "claimed"
+    assert not events("hook-error")
+
+
+def test_takeover_after_ttl_logged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    first = take(setup, "a", "s1", NOW)
+    assert isinstance(first, claims.Claim)
+    assert first.ttl_s == TTL
+    assert (setup.folder / "claims" / "a.json").is_file()
+    assert take(setup, "a", "s2", NOW + TTL) == "taken"  # not yet expired
+    assert not claims.expired(first, NOW + TTL)
+    assert claims.expired(first, NOW + TTL + 1)
+    second = take(setup, "a", "s2", NOW + TTL + 1)
+    assert isinstance(second, claims.Claim)
+    assert second.holder == "s2"
+    taken = entries(setup, "takeover")
+    assert len(taken) == 1
+    assert taken[0].fields["unit"] == "a"
+    assert taken[0].fields["previous"] == "s1"
+    assert taken[0].fields["holder"] == "s2"
+    assert not claims.renew(setup.repo, setup.run, "a", "s1", NOW + TTL + 2)
+    assert not claims.release(setup.repo, setup.run, "a", "s1", NOW + TTL + 2)
+    assert status_of(setup, "a") == "claimed"
+    leftovers = sorted(p.name for p in (setup.folder / "claims").iterdir())
+    assert leftovers == ["a.json"]
+
+
+def test_three_takers_one_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    assert isinstance(take(setup, "a", "old", NOW), claims.Claim)
+    script = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+        "from pathlib import Path\n"
+        "from agent_runs import claims\n"
+        "holder = sys.stdin.read().strip()\n"
+        "got = claims.claim(Path(sys.argv[1]), sys.argv[2], 'a', holder,\n"
+        "    '/wt/' + holder, 'run/x/a', float(sys.argv[3]), base='0' * 40)\n"
+        "print(got if isinstance(got, str) else 'won:' + got.holder)\n"
+    )
+    command = [
+        sys.executable,
+        "-c",
+        script,
+        str(setup.repo),
+        setup.run,
+        str(NOW + TTL + 100),
+    ]
+    results = start_together([command] * 3, ["t1\n", "t2\n", "t3\n"], {**os.environ})
+    winners = [r for r in results if r.startswith("won:")]
+    assert len(winners) == 1, results
+    assert sorted(r for r in results if not r.startswith("won:")) == ["taken", "taken"]
+    taken = entries(setup, "takeover")
+    assert len(taken) == 1
+    assert f"won:{taken[0].fields['holder']}" == winners[0]
+    held = claims.held_by(setup.repo, setup.run, winners[0].removeprefix("won:"))
+    assert held is not None
+    assert held.unit == "a"
+
+
+# ---------------------------------------------------------------- the cap
+
+
+def test_workers_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    for index, unit in enumerate("abcd"):
+        assert isinstance(take(setup, unit, f"s{index}", NOW), claims.Claim)
+    assert take(setup, "e", "s4", NOW) == "workers"
+    assert claims.next_claimable(setup.repo, setup.run, NOW) == ["e"]
+    assert claims.release(setup.repo, setup.run, "a", "s0", NOW)
+    assert status_of(setup, "a") == "todo"
+    assert isinstance(take(setup, "e", "s4", NOW), claims.Claim)
+    assert take(setup, "a", "s5", NOW) == "workers"
+    # An expired claim no longer counts toward the cap.
+    assert isinstance(take(setup, "a", "s5", NOW + TTL + 1), claims.Claim)
+
+
+def test_claim_refusals(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    assert take(setup, "f", "s1", NOW) == "deps"
+    assert take(setup, "zz", "s1", NOW) == "unknown"
+    assert isinstance(take(setup, "b", "s1", NOW, tree="/wt/one"), claims.Claim)
+    assert take(setup, "c", "s2", NOW, tree="/wt/one") == "worktree"
+    again = take(setup, "b", "s1", NOW + 5, tree="/wt/one")
+    assert isinstance(again, claims.Claim)  # the holder may claim again
+    assert len(entries(setup, "claim")) == 1
+
+
+def test_skeleton_blocks_other_claims(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch, plan=SKELETON_PLAN)
+    assert take(setup, "b", "s1", NOW) == "skeleton"
+    assert claims.next_claimable(setup.repo, setup.run, NOW) == ["s"]
+
+
+def test_claim_refused_before_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    units.approval_path(setup.run).unlink()
+    assert take(setup, "a", "s1", NOW) == "unapproved"
+
+
+# ------------------------------------------------------------ the hook claim
+
+
+def test_refused_hook_claim_allows_reads_and_the_claim_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "f")
+    text = reason(write(setup, tree, "w1", tree / "src/x.py", at=NOW + 1, unit="f"))
+    assert "unit f cannot be claimed" in text
+    assert "depends on" in text
+    assert "agent-runs claim a" in text
+    read = send(
+        setup,
+        "PreToolUse",
+        tree,
+        "w1",
+        at=NOW + 2,
+        unit="f",
+        tool="Read",
+        tool_input={"file_path": str(tree / "growth.toml")},
+    )
+    assert read == ""
+    pre = send(
+        setup,
+        "PreToolUse",
+        tree,
+        "w1",
+        at=NOW + 3,
+        unit="f",
+        tool="Bash",
+        tool_input={"command": "agent-runs claim a"},
+    )
+    assert pre == ""
+    assert not entries(setup, "claim")
+
+
+def test_renew_once_a_minute_and_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    assert (
+        write(setup, tree, "w1", tree / "src/proofs/n.py", at=NOW + 1, unit="b") == ""
+    )
+    held = claims.held_by(setup.repo, setup.run, "w1")
+    assert held is not None
+    assert held.unit == "b"
+    assert held.worktree == str(tree)
+    assert held.branch == f"run/{setup.run}/b"
+    assert held.base == head(tree)
+    assert held.renewed == NOW + 1
+    _ = send(setup, "Stop", tree, "w1", at=NOW + 30, unit="b")
+    renewed = claims.held_by(setup.repo, setup.run, "w1")
+    assert renewed is not None
+    assert renewed.renewed == NOW + 1  # less than a minute later
+    _ = send(setup, "Stop", tree, "w1", at=NOW + 62, unit="b")
+    renewed = claims.held_by(setup.repo, setup.run, "w1")
+    assert renewed is not None
+    assert renewed.renewed == NOW + 62
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "w1")
+    assert cli.main(["release"], now=NOW + 70, cwd=str(tree)) == 0
+    assert claims.held_by(setup.repo, setup.run, "w1") is None
+    assert status_of(setup, "b") == "todo"
+    assert len(entries(setup, "release")) == 1
+    # The session does not claim its unit again after it released it.
+    assert write(setup, tree, "w1", tree / "src/core/a.py", at=NOW + 80, unit="b") == ""
+    assert claims.held_by(setup.repo, setup.run, "w1") is None
+
+
+def test_cli_claim_picks_first_claimable_and_need_appends(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "any")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "w9")
+    assert cli.main(["claim"], now=NOW, cwd=str(tree)) == 0
+    held = claims.held_by(setup.repo, setup.run, "w9")
+    assert held is not None
+    assert held.unit == "a"
+    assert "Unit a" in capsys.readouterr().out
+    assert cli.main(["claim", "b"], now=NOW, cwd=str(tree)) == 1
+    assert "worktree" in capsys.readouterr().err
+    assert (
+        cli.main(["need", "a", "helper", "in", "proofs"], now=NOW, cwd=str(tree)) == 0
+    )
+    needs = entries(setup, "need")
+    assert len(needs) == 1
+    assert needs[0].fields == {
+        "session": "w9",
+        "unit": "a",
+        "text": "a helper in proofs",
+    }
+    # A hook call while it holds a; after the release, AGENT_RUNS_UNIT=c is
+    # never claimed on its own.
+    assert write(setup, tree, "w9", tree / "src/core/x.py", at=NOW + 1, unit="c") == ""
+    assert cli.main(["release"], now=NOW + 2, cwd=str(tree)) == 0
+    assert write(setup, tree, "w9", tree / "src/x.py", at=NOW + 3, unit="c") == ""
+    assert claims.held_by(setup.repo, setup.run, "w9") is None
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    assert cli.main(["claim"], now=NOW, cwd=str(tree)) == 1
+    assert "which session" in capsys.readouterr().err
+
+
+def test_restore_derives_claimed_from_claim_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    assert isinstance(take(setup, "a", "s1", NOW), claims.Claim)
+    assert units.set_status(setup.repo, setup.run, "a", "todo")
+    assert units.set_status(setup.repo, setup.run, "c", "claimed")  # by hand
+    assert cli.main(["units", "restore"], now=NOW + 1, cwd=str(setup.repo)) == 0
+    assert status_of(setup, "a") == "claimed"
+    assert status_of(setup, "c") == "todo"
+    assert claims.next_claimable(setup.repo, setup.run, NOW + 1) == ["b", "c", "d", "e"]
+
+
+# --------------------------------------------------------------- the scope
+
+
+def test_write_outside_modules_denied_tests_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+
+    def attempt(target: Path, at: float) -> str:
+        return write(setup, tree, "w1", target, at=at, unit="b")
+
+    assert attempt(tree / "src/proofs/new/x.py", NOW + 1) == ""
+    assert reason(attempt(tree / "src/core/a.py", NOW + 2)) == SCOPE_B
+    assert attempt(tree / "tests/test_proofs.py", NOW + 3) == ""
+    assert attempt(tree / "tests/proofs/test_x.py", NOW + 4) == ""
+    assert reason(attempt(tree / "tests/test_core.py", NOW + 5)) == SCOPE_B
+    assert attempt(tree / ".superpowers/notes.md", NOW + 6) == ""
+    assert attempt(tmp_path / "scratch" / "notes.txt", NOW + 7) == ""
+    # Another worktree of the same repo is outside the unit too.
+    assert reason(attempt(setup.repo / "src/proofs/p.py", NOW + 8)) == SCOPE_B
+    patch = send(
+        setup,
+        "PreToolUse",
+        tree,
+        "w1",
+        at=NOW + 9,
+        unit="b",
+        tool="Edit",
+        tool_input={
+            "file_path": "src/reports/r.py",
+            "old_string": "",
+            "new_string": "x",
+        },
+    )
+    assert reason(patch) == SCOPE_B
+
+
+def test_integrator_paths_only_integrator(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    found = modules.load_modules(setup.repo)
+    approved = units.load_units(setup.repo, setup.run)
+    assert approved is not None
+    unit_b = next(u for u in approved.units if u.id == "b")
+    shared = ["pyproject.toml"]
+    assert not claims.in_scope("pyproject.toml", unit_b, found, shared, False)
+    assert claims.in_scope("pyproject.toml", unit_b, found, shared, True)
+    assert claims.in_scope("src/proofs/p.py", unit_b, found, shared, False)
+    assert not claims.in_scope("src/core/a.py", unit_b, found, shared, True)
+
+    tree = worktree(setup, "b")
+    worker = write(setup, tree, "w1", tree / "pyproject.toml", at=NOW + 1, unit="b")
+    assert reason(worker) == SCOPE_B
+    main = setup.repo / "pyproject.toml"
+    text = reason(write(setup, setup.repo, "integ", main, at=NOW + 2))
+    assert "belongs to the integrator" in text
+    assert write(setup, setup.repo, "integ", setup.repo / "src/x.py", at=NOW + 3) == ""
+    with locked_run(setup.run) as run:
+        assert run is not None
+        run.integrator_session = "integ"
+    assert write(setup, setup.repo, "integ", main, at=NOW + 4) == ""
+
+
+def test_bash_redirect_out_of_scope_denied_next_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    base = head(tree)
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+
+    def run_shell(command: str, at: float) -> str:
+        pre = shell(setup, "PreToolUse", tree, "w1", command, at=at)
+        if pre:
+            return pre
+        _ = subprocess.run(command, shell=True, cwd=tree, check=True)
+        return shell(setup, "PostToolUse", tree, "w1", command, at=at + 0.5)
+
+    command = (
+        "echo changed > src/core/a.py && mkdir -p src/reports .superpowers && "
+        "cp src/core/a.py src/reports/r.py && echo ok > src/proofs/ok.py && "
+        "echo note > .superpowers/n.md"
+    )
+    assert run_shell(command, NOW + 2) == ""
+    text = reason(write(setup, tree, "w1", inside, at=NOW + 5))
+    assert "src/core/a.py" in text
+    assert "src/reports/r.py" in text
+    assert "src/proofs/ok.py" not in text
+    assert f"git checkout {base} -- <path>" in text
+    assert events("out-of-scope")
+    # Reads and restoring commands still run while the deny holds.
+    assert run_shell("git checkout -- src/core/a.py", NOW + 6) == ""
+    assert "src/reports/r.py" in reason(write(setup, tree, "w1", inside, at=NOW + 7))
+    assert run_shell("rm src/reports/r.py", NOW + 8) == ""
+    assert write(setup, tree, "w1", inside, at=NOW + 9) == ""
+
+    # A committed change outside the unit is caught through the branch base.
+    assert run_shell("echo again > src/core/a.py", NOW + 10) == ""
+    _ = git(tree, "commit", "-qam", "wip")
+    assert run_shell("git status", NOW + 11) == ""
+    assert "src/core/a.py" in reason(write(setup, tree, "w1", inside, at=NOW + 12))
+    assert run_shell(f"git checkout {base} -- src/core/a.py", NOW + 13) == ""
+    assert write(setup, tree, "w1", inside, at=NOW + 14) == ""
+
+
+def test_scope_unavailable_allows_and_logs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch, growth="[[module]]\nname = 'x'\n")
+    tree = worktree(setup, "b")
+    assert write(setup, tree, "w1", tree / "src/core/a.py", at=NOW + 1, unit="b") == ""
+    found = events("scope-unavailable")
+    assert found
+    assert "budget_lines" in str(found[0]["reason"])
+    # Shared files still belong to the integrator.
+    assert reason(write(setup, tree, "w1", tree / "pyproject.toml", at=NOW + 2))

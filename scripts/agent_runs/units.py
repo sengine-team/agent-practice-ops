@@ -135,15 +135,24 @@ def git_toplevel(folder: Path) -> Path | None:
     return Path(found) if found is not None else None
 
 
+# One hook call is one process, so this keeps each answer for one call.
+_STORES: dict[Path, Path] = {}
+
+
 def store_dir(repo: Path) -> Path | None:
     """``<git common dir>/agent-runs``, or None when git can't say."""
+    known = _STORES.get(repo)
+    if known is not None:
+        return known
     found = _git(repo, "rev-parse", "--git-common-dir")
     if found is None:
         return None
     common = Path(found)
     if not common.is_absolute():
         common = repo / common
-    return common.resolve() / STORE
+    store = common.resolve() / STORE
+    _STORES[repo] = store
+    return store
 
 
 def units_dir(repo: Path, run_id: str) -> Path | None:
@@ -715,6 +724,18 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
     return PlanState("", units, approval, done)
 
 
+def skeleton_open(
+    units: Units, now: float, approval: Approval, done: Collection[str]
+) -> bool:
+    """Whether units that are not the skeleton may be claimed: every skeleton
+    unit is done and the owner sent a prompt after that (``skeleton_ack``,
+    which must not lie in the future). With no skeleton units, no ack."""
+    acked = approval.skeleton_ack is not None and approval.skeleton_ack <= now
+    return skeleton_done(units, done) and (
+        acked or not any(unit.skeleton for unit in units.units)
+    )
+
+
 def claimable(
     units: Units, now: float, approval: Approval | None, done: Collection[str]
 ) -> list[str]:
@@ -729,10 +750,7 @@ def claimable(
     if approval is None:
         return []
     finished = done_units(units, done)
-    acked = approval.skeleton_ack is not None and approval.skeleton_ack <= now
-    open_rest = skeleton_done(units, done) and (
-        acked or not any(unit.skeleton for unit in units.units)
-    )
+    open_rest = skeleton_open(units, now, approval, done)
     return [
         unit.id
         for unit in units.units
@@ -742,12 +760,12 @@ def claimable(
     ]
 
 
-def restore_units(repo: Path, run_id: str) -> Units | None:
+def restore_units(repo: Path, run_id: str, claimed: Collection[str]) -> Units | None:
     """Rewrite ``units.json`` from the approved copy; None before approval.
 
-    A unit keeps ``done`` only with a passing ``units done`` record. Any
-    other unit keeps its current ``todo``, ``claimed`` or ``blocked``
-    status, or goes back to ``todo``.
+    A unit is ``done`` only with a passing ``units done`` record, and
+    ``claimed`` only when it is in ``claimed``, the units with a live claim
+    file. Any other unit keeps a current ``blocked`` status, or is ``todo``.
     """
     approval = load_approval(run_id)
     path = units_path(repo, run_id)
@@ -761,10 +779,13 @@ def restore_units(repo: Path, run_id: str) -> Units | None:
             now_status = {u.id: u.status for u in current.units}
         rows: list[Unit] = []
         for unit in approval.units.units:
-            kept = now_status.get(unit.id, "todo")
-            status: UnitStatus = "todo" if kept == "done" else kept
+            status: UnitStatus = "todo"
             if unit.id in done:
                 status = "done"
+            elif unit.id in claimed:
+                status = "claimed"
+            elif now_status.get(unit.id) == "blocked":
+                status = "blocked"
             rows.append(replace(unit, status=status))
         restored = replace(approval.units, units=rows)
         atomic_write(path, _units_json(restored))

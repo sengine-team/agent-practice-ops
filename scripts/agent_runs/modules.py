@@ -1,0 +1,183 @@
+"""Which ``growth.toml`` module a path belongs to (plan 2b, rulings R1 and R2).
+
+agent-runs does not copy growth-check's module rules: it imports
+``growth_check`` from the growth-checks plugin and calls
+``growth_check.config.load_config(root)`` and
+``growth_check.lines.module_of(cfg, path)``. The scripts folder is found, in
+order, through ``AGENT_RUNS_GROWTH_CHECK_SCRIPTS``, the sibling plugin in a
+checkout (``<plugin root>/../growth-checks/scripts``), and the installed
+cache layout (``<plugin root>/../../growth-checks/<version>/scripts``, newest
+version folder first).
+
+A repo with no ``growth.toml`` has one module, ``unassigned``. A repo whose
+``growth.toml`` cannot be read, or where growth-check cannot be imported, gives
+a ``ModuleMap`` that is not ``available``: the hook then lets the write
+through and logs ``scope-unavailable``, while the integrator must refuse.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Literal, TypeGuard
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+ENV_SCRIPTS = "AGENT_RUNS_GROWTH_CHECK_SCRIPTS"
+GROWTH_TOML = "growth.toml"
+UNASSIGNED = "unassigned"
+TESTS_MODULE = "tests"
+TEST_DIRS = frozenset({"tests", "test"})
+PACKAGE = "growth_check"
+
+type ModulesState = Literal["growth-toml", "no-growth-toml", "unavailable"]
+
+
+def _unassigned(_path: str) -> str:
+    return UNASSIGNED
+
+
+@dataclass(frozen=True)
+class ModuleMap:
+    """How one repo's paths map to its ``growth.toml`` modules.
+
+    ``state`` is ``unavailable`` when the repo has a ``growth.toml`` that
+    could not be used; ``reason`` then says why, and every path maps to
+    ``unassigned``. Callers that must not fail open check ``available``.
+    """
+
+    state: ModulesState
+    reason: str = ""
+    test_globs: tuple[str, ...] = ()
+    lookup: Callable[[str], str] = field(default=_unassigned)
+
+    @property
+    def available(self) -> bool:
+        return self.state != "unavailable"
+
+    def module_of(self, path: str) -> str:
+        """The module of a repo-relative POSIX path."""
+        return self.lookup(path)
+
+
+def _has_package(scripts: Path) -> bool:
+    return (scripts / PACKAGE / "__init__.py").is_file()
+
+
+def _plugin_root() -> Path:
+    return Path(__file__).resolve().parents[2]
+
+
+def growth_check_scripts(environ: Mapping[str, str] | None = None) -> Path | None:
+    """The folder that holds the ``growth_check`` package, or None."""
+    env = os.environ if environ is None else environ
+    named = env.get(ENV_SCRIPTS, "").strip()
+    if named and _has_package(Path(named)):
+        return Path(named).resolve()
+    root = _plugin_root()
+    sibling = root.parent / "growth-checks" / "scripts"
+    if _has_package(sibling):
+        return sibling.resolve()
+    cached = [
+        version / "scripts"
+        for version in (root.parent.parent / "growth-checks").glob("*")
+        if _has_package(version / "scripts")
+    ]
+    if not cached:
+        return None
+    newest = max(cached, key=lambda scripts: scripts.parent.stat().st_mtime)
+    return newest.resolve()
+
+
+def _is_tuple(value: object) -> TypeGuard[tuple[object, ...]]:
+    return isinstance(value, tuple)
+
+
+def _strings(value: object) -> tuple[str, ...] | None:
+    if not _is_tuple(value):
+        return None
+    found: list[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            return None
+        found.append(item)
+    return tuple(found)
+
+
+def load_modules(root: Path, environ: Mapping[str, str] | None = None) -> ModuleMap:
+    """Read ``root/growth.toml`` through growth-check; never raises."""
+    if not (root / GROWTH_TOML).is_file():
+        return ModuleMap("no-growth-toml")
+    scripts = growth_check_scripts(environ)
+    if scripts is None:
+        return ModuleMap(
+            "unavailable", reason="growth-check is not installed next to agent-runs"
+        )
+    if str(scripts) not in sys.path:
+        sys.path.append(str(scripts))
+    try:
+        config = importlib.import_module(f"{PACKAGE}.config")
+        lines = importlib.import_module(f"{PACKAGE}.lines")
+    except Exception as exc:
+        # Any import failure means growth-check cannot be used; say why.
+        return ModuleMap("unavailable", reason=f"cannot import growth-check: {exc!r}")
+    load: object = getattr(config, "load_config", None)
+    error: object = getattr(config, "ConfigError", None)
+    module_of: object = getattr(lines, "module_of", None)
+    if not (
+        callable(load)
+        and callable(module_of)
+        and isinstance(error, type)
+        and issubclass(error, Exception)
+    ):
+        return ModuleMap(
+            "unavailable", reason="growth-check lacks load_config or module_of"
+        )
+    try:
+        cfg: object = load(root)
+    except error as exc:
+        return ModuleMap("unavailable", reason=f"growth.toml: {exc}")
+    globs = _strings(getattr(cfg, "tests", ()))
+    if globs is None:
+        return ModuleMap("unavailable", reason="growth.toml: tests is not a list")
+
+    def lookup(path: str) -> str:
+        found = module_of(cfg, path)
+        return found if isinstance(found, str) else UNASSIGNED
+
+    return ModuleMap("growth-toml", test_globs=globs, lookup=lookup)
+
+
+def _name(text: str) -> str:
+    return text.replace("-", "_")
+
+
+def is_test_for(
+    path: str, module: str, *, path_module: str, test_globs: Sequence[str]
+) -> bool:
+    """Whether ``path`` is a test for ``module``, so its unit may write it.
+
+    It is when growth-check puts the path in no module, or in ``tests``; it
+    sits under a ``tests/`` or ``test/`` folder, or matches a ``[growth]
+    tests`` glob; and its file stem names the module (``test_proofs.py``,
+    ``test_proofs_more.py``, ``proofs_test.py``) or one of its folders does
+    (``tests/proofs/test_x.py``). Hyphens and underscores count as the same.
+    """
+    if path_module not in (UNASSIGNED, TESTS_MODULE):
+        return False
+    posix = PurePosixPath(path)
+    folders = posix.parts[:-1]
+    in_tests = any(part in TEST_DIRS for part in folders) or any(
+        posix.full_match(glob) for glob in test_globs
+    )
+    if not in_tests:
+        return False
+    name = _name(module)
+    stem = _name(posix.stem).removeprefix("test_").removesuffix("_test")
+    if stem == name or stem.startswith(f"{name}_"):
+        return True
+    return any(_name(part) == name for part in folders)

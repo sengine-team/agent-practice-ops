@@ -493,6 +493,38 @@ def commits(command: str) -> bool:
     return False
 
 
+_GIT_RESTORERS = frozenset({"checkout", "restore", "rm", "clean", "stash"})
+
+
+def _plain_words(command: str) -> list[str] | None:
+    """The words of one plain command: no chain, pipe, redirect or
+    substitution. None otherwise."""
+    if _UNSAFE_SHELL.search(command) or "|" in command:
+        return None
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    return words or None
+
+
+def restores(command: str) -> bool:
+    """Whether a shell command is one plain way to put files back:
+    ``git checkout|restore|rm|clean|stash`` or ``rm`` (plan 2b)."""
+    words = _plain_words(command)
+    if words is None:
+        return False
+    if words[0] == "rm":
+        return True
+    return words[0] == "git" and _git_subcommand(words[1:]) in _GIT_RESTORERS
+
+
+def agent_runs_command(command: str) -> bool:
+    """Whether a shell command is one plain ``agent-runs ...`` call."""
+    words = _plain_words(command)
+    return words is not None and Path(words[0]).name == "agent-runs"
+
+
 # Path pieces that name the agent-runs stores however the shell spells them.
 _STORE_PIECES = (
     "state/agent-runs",

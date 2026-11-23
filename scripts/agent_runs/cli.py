@@ -13,6 +13,11 @@ copy, and ``units done <id>`` runs a unit's check in the current
 folder and marks the unit done only when it passes. The run is the one the
 calling session is bound to, else ``AGENT_RUNS_RUN_ID``.
 
+A worker runs ``claim [unit]`` in its worktree to claim a unit, the first
+claimable one when none is named; ``release`` gives its claim up, and
+``need <text>`` notes in the run's ledger something it needs from outside
+its unit. The calling session is the claim's holder.
+
 ``resume`` and ``end`` are for the owner. Exit codes: 0 done, 1 no such run
 or the change is not allowed, 2 bad arguments.
 """
@@ -31,7 +36,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import paths, units
+from agent_runs import claims, ledger, paths, units
 from agent_runs.decide import owner_prompt
 from agent_runs.declare import describe, parse_short
 from agent_runs.runs import (
@@ -72,6 +77,7 @@ class _Args(argparse.Namespace):
     units_command: str
     plan: str
     unit: str
+    claim_unit: str | None
 
 
 class _JsonObject(dict[str, object]):
@@ -102,6 +108,11 @@ def _parser() -> argparse.ArgumentParser:
     _ = unit_sub.add_parser("restore", help="rewrite units.json from the approval")
     done = unit_sub.add_parser("done", help="run a unit's check; done if it passes")
     _ = done.add_argument("unit")
+    claim = sub.add_parser("claim", help="claim a unit for this session")
+    _ = claim.add_argument("claim_unit", nargs="?", metavar="unit")
+    _ = sub.add_parser("release", help="give up this session's claim")
+    need = sub.add_parser("need", help="note in the ledger what the unit needs")
+    _ = need.add_argument("words", nargs="+", help="what is needed")
     return parser
 
 
@@ -319,16 +330,24 @@ def _events(since: str | None, now: float) -> int:
 # --------------------------------------------------------------------- units
 
 
-def _calling_run(environ: Mapping[str, str]) -> str | None:
-    """The run the calling session is bound to, else ``AGENT_RUNS_RUN_ID``."""
+def _calling_sessions(environ: Mapping[str, str]) -> list[str]:
+    """The calling session's id, as each host's shell variable gives it."""
+    found: list[str] = []
     for key in SESSION_ENVS:
         session_id = environ.get(key, "").strip()
         if not session_id:
             continue
         try:
-            session = load_session(resolve_session(session_id))
+            found.append(resolve_session(session_id))
         except ValueError:
             continue  # not a safe session id, so not one of ours
+    return found
+
+
+def _calling_run(environ: Mapping[str, str]) -> str | None:
+    """The run the calling session is bound to, else ``AGENT_RUNS_RUN_ID``."""
+    for session_id in _calling_sessions(environ):
+        session = load_session(session_id)
         if session is not None and session.run_id is not None:
             return session.run_id
     return env_run_id(environ)
@@ -385,14 +404,15 @@ def _units_check(environ: Mapping[str, str]) -> int:
     return 1 if lines else 0
 
 
-def _units_restore(environ: Mapping[str, str]) -> int:
+def _units_restore(environ: Mapping[str, str], now: float) -> int:
     run = _units_run(environ)
     if run is None:
         return 1
     if run.units_repo is None:
         _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
         return 1
-    restored = units.restore_units(Path(run.units_repo), run.id)
+    repo = Path(run.units_repo)
+    restored = units.restore_units(repo, run.id, claims.live_units(repo, run.id, now))
     if restored is None:
         _err(
             f"Run {run.id}: the plan has no approval to restore from. Run "
@@ -441,6 +461,104 @@ def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str], now: float) 
     return 0
 
 
+# -------------------------------------------------------------------- claims
+
+
+def _worker(environ: Mapping[str, str]) -> tuple[Run, Path, str] | None:
+    """The run with units, its repo and the calling session; None after
+    saying why there is none."""
+    run = _units_run(environ)
+    if run is None:
+        return None
+    if run.units_repo is None:
+        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return None
+    sessions = _calling_sessions(environ)
+    if not sessions:
+        _err(
+            "Cannot tell which session is calling: neither "
+            f"{' nor '.join(SESSION_ENVS)} is set. The hook claims the unit "
+            "named by AGENT_RUNS_UNIT on the session's first call instead."
+        )
+        return None
+    return run, Path(run.units_repo), sessions[0]
+
+
+def _claim(unit: str | None, cwd: str, environ: Mapping[str, str], now: float) -> int:
+    found = _worker(environ)
+    if found is None:
+        return 1
+    run, repo, session = found
+    worktree = units.git_toplevel(Path(cwd))
+    store = units.store_dir(repo)
+    if worktree is None or store is None or units.store_dir(worktree) != store:
+        _err(f"{cwd} is not in a worktree of {repo}.")
+        return 1
+    if unit is None:
+        ready = claims.next_claimable(repo, run.id, now)
+        if not ready:
+            _err(f"Run {run.id}: no unit can be claimed now.")
+            return 1
+        unit = ready[0]
+    base = claims.branch_base(str(worktree), run.id)
+    if base is None:
+        _err(f"Cannot find the commit {worktree} started from.")
+        return 1
+    try:
+        got = claims.claim(
+            repo,
+            run.id,
+            unit,
+            session,
+            str(worktree),
+            claims.current_branch(str(worktree)),
+            now,
+            base=base,
+        )
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+    if isinstance(got, str):
+        _err(
+            claims.refusal_text(
+                run.id, unit, got, claims.next_claimable(repo, run.id, now)
+            )
+        )
+        return 1
+    _out(f"Unit {unit} claimed by session {session} in {worktree}.")
+    return 0
+
+
+def _release(environ: Mapping[str, str], now: float) -> int:
+    found = _worker(environ)
+    if found is None:
+        return 1
+    run, repo, session = found
+    held = claims.held_by(repo, run.id, session)
+    if held is None or not claims.release(repo, run.id, held.unit, session, now):
+        _err(f"Session {session} holds no claim in run {run.id}.")
+        return 1
+    _out(f"Unit {held.unit} released.")
+    return 0
+
+
+def _need(words: Sequence[str], environ: Mapping[str, str], now: float) -> int:
+    found = _worker(environ)
+    if found is None:
+        return 1
+    run, repo, session = found
+    folder = units.units_dir(repo, run.id)
+    if folder is None:
+        _err(f"{repo} is not a git repo.")
+        return 1
+    held = claims.held_by(repo, run.id, session)
+    text = " ".join(words)
+    unit = held.unit if held is not None else None
+    ledger.append(folder, "need", now, session=session, unit=unit, text=text)
+    _out("Noted in the ledger.")
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -460,13 +578,19 @@ def main(
         return _end(args.id or "")
     if args.command == "list":
         return _list()
+    here = cwd if cwd is not None else str(Path.cwd())
+    if args.command == "claim":
+        return _claim(args.claim_unit, here, os.environ, moment)
+    if args.command == "release":
+        return _release(os.environ, moment)
+    if args.command == "need":
+        return _need(args.words, os.environ, moment)
     if args.command == "units":
-        here = cwd if cwd is not None else str(Path.cwd())
         if args.units_command == "init":
             return _units_init(args.plan, here, os.environ)
         if args.units_command == "check":
             return _units_check(os.environ)
         if args.units_command == "restore":
-            return _units_restore(os.environ)
+            return _units_restore(os.environ, moment)
         return _units_done(args.unit, here, os.environ, moment)
     return _events(args.since, moment)

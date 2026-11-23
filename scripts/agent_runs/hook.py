@@ -27,7 +27,10 @@ commit``. The owner's next prompt resumes a paused run; for an ended run it
 detaches the session, which goes on undeclared.
 
 A run with units (``agent-runs units init``) also gets the plan approval
-gate and records the skeleton ack; see ``_plan_step`` and ``units``.
+gate and records the skeleton ack; see ``_plan_step`` and ``units``. Once the
+plan is approved, a session claims the unit named by ``AGENT_RUNS_UNIT`` on
+its first call, renews its claim, and stays inside its unit's modules; see
+``_claim_step`` and ``claims``.
 """
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
-from agent_runs import paths
+from agent_runs import claims, modules, paths
 from agent_runs.adopt import DEFAULT_HOURS, HOUR, LOOP_TOOLS, detect_markers
 from agent_runs.config import load_config
 from agent_runs.decide import (
@@ -61,17 +64,20 @@ from agent_runs.hosts import (
     TOOL_EVENTS,
     HookInput,
     Host,
+    agent_runs_command,
     allowed_while_held,
     commits,
     deny_text,
     ended_text,
     event_from,
     is_owner_prompt,
+    is_read,
     names_store,
     parse,
     plan_text,
     render,
     render_block,
+    restores,
     save_command,
     wrap_text,
     write_paths,
@@ -103,16 +109,20 @@ from agent_runs.units import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
+    from agent_runs.claims import Claim
     from agent_runs.decide import Event
     from agent_runs.declare import Run
+    from agent_runs.modules import ModuleMap
     from agent_runs.notify import Runner
     from agent_runs.runs import SessionState
-    from agent_runs.units import PlanState
+    from agent_runs.units import PlanState, Unit
 
 type Status = Literal["running", "paused", "wrapping-up", "ended"]
 
 HOST_ENV = "AGENT_RUNS_HOOK_HOST"
 HOURS_ENV = "AGENT_RUNS_HOURS"
+UNIT_ENV = "AGENT_RUNS_UNIT"
+UNIT_IGNORED = ".superpowers/"  # notes a worker may keep in any unit
 STAMP_SECONDS = 30.0
 WRAP_BLOCKS = 2  # Stop blocks while wrapping up, before the hook lets it stop
 KEEP_SECONDS = 7 * 86400.0
@@ -438,11 +448,18 @@ def _step(
     run: Run | None,
     now: float,
     runner: Runner | None,
+    environ: Mapping[str, str],
 ) -> str:
     reply = _rules_step(call, session_id, session, run, now, runner)
     if reply:
         return reply
-    return _plan_step(call, session_id, session, run, now)
+    if run is None or run.units_repo is None or run.status == "ended":
+        return ""
+    state = plan_state(Path(run.units_repo), run.id)
+    reply = _plan_step(call, session_id, session, run, now, state)
+    if reply:
+        return reply
+    return _claim_step(call, session_id, session, run, now, state, environ)
 
 
 def _rules_step(
@@ -549,8 +566,9 @@ def _plan_step(
     call: HookInput,
     session_id: str,
     session: SessionState,
-    run: Run | None,
+    run: Run,
     now: float,
+    state: PlanState,
 ) -> str:
     """The approval gate and the skeleton ack, in a run with units (plan 2b).
 
@@ -560,9 +578,8 @@ def _plan_step(
     Other shell commands are not inspected before approval (ruling R13),
     except that no tool call may write the agent-runs stores, at any time.
     """
-    if run is None or run.units_repo is None or run.status == "ended":
+    if run.units_repo is None:
         return ""
-    state = plan_state(Path(run.units_repo), run.id)
     if call.name == "UserPromptSubmit":
         if is_owner_prompt(call.host, call, session.cron_prompts):
             _owner_plan_prompt(call, state, run, now)
@@ -588,6 +605,235 @@ def _plan_step(
     log_event("plan-gate", run=run.id, session=session_id, tool=call.tool)
     text = plan_text(run.id, decision.reason)
     return render(call.host, Decision("deny", reason=text), "PreToolUse")
+
+
+# ------------------------------------------------------- claims and scope
+
+
+def _deny(call: HookInput, text: str) -> str:
+    return render(call.host, Decision("deny", reason=text), "PreToolUse")
+
+
+def _same_repo(target: Path, repo: Path) -> bool:
+    """Whether a path is in some worktree of ``repo``."""
+    root = git_root(str(target))
+    if not root:
+        return False
+    store = store_dir(Path(root))
+    return store is not None and store == store_dir(repo)
+
+
+def _first_claim(
+    call: HookInput,
+    session_id: str,
+    session: SessionState,
+    run: Run,
+    now: float,
+    environ: Mapping[str, str],
+) -> tuple[Claim | None, str]:
+    """Claim ``AGENT_RUNS_UNIT`` for a session that holds no claim yet
+    (ruling R7). Returns the claim, or the deny for a refused claim.
+
+    It happens once per session: after its claim or a release, the session
+    never claims on its own again. A refused claim denies each PreToolUse
+    except reads and ``agent-runs`` commands, so the worker can claim
+    another unit.
+    """
+    unit = environ.get(UNIT_ENV, "").strip()
+    repo = Path(run.units_repo or "")
+    if session.auto_claimed or not unit or env_run_id(environ) != run.id:
+        return None, ""
+    worktree = git_root(call.cwd)
+    if not worktree or not _same_repo(Path(worktree), repo):
+        return None, ""
+    base = claims.branch_base(worktree, run.id)
+    if base is None:
+        return None, ""
+    branch = claims.current_branch(worktree)
+    try:
+        got = claims.claim(
+            repo, run.id, unit, session_id, worktree, branch, now, base=base
+        )
+    except ValueError:
+        got = "unknown"  # not a unit id at all
+    if not isinstance(got, str):
+        session.auto_claimed = True
+        return got, ""
+    log_event("claim-refused", run=run.id, session=session_id, unit=unit, reason=got)
+    if call.name != "PreToolUse" or is_read(call):
+        return None, ""
+    if call.is_shell and agent_runs_command(call.command):
+        return None, ""
+    nexts = [u for u in claims.next_claimable(repo, run.id, now) if u != unit]
+    return None, _deny(call, claims.refusal_text(run.id, unit, got, nexts))
+
+
+def _scope_text(unit: Unit) -> str:
+    return (
+        f"Outside unit {unit.id} (modules: {', '.join(unit.modules)}). Note what "
+        "you need in the ledger with `agent-runs need`, or ask the integrator."
+    )
+
+
+class _Scope:
+    """What one hook call needs to judge paths for a claimed unit. The
+    module map is read at most once per call."""
+
+    def __init__(
+        self, run: Run, session_id: str, mine: Claim, unit: Unit, shared: list[str]
+    ) -> None:
+        self.run: Run = run
+        self.session_id: str = session_id
+        self.mine: Claim = mine
+        self.unit: Unit = unit
+        self.shared: list[str] = shared
+        self.tree: Path = Path(mine.worktree).resolve()
+        self._map: ModuleMap | None = None
+
+    def modules(self) -> ModuleMap:
+        if self._map is None:
+            self._map = modules.load_modules(Path(self.run.units_repo or ""))
+            if not self._map.available:
+                log_event(
+                    "scope-unavailable",
+                    run=self.run.id,
+                    session=self.session_id,
+                    reason=self._map.reason,
+                )
+        return self._map
+
+    def ignored(self, rel: str) -> bool:
+        if rel.startswith(UNIT_IGNORED):
+            return True
+        return (self.tree / rel).resolve() == Path(self.run.report).resolve()
+
+    def allowed(self, rel: str) -> bool:
+        integrator = self.session_id == self.run.integrator_session
+        found = self.modules()
+        if not found.available:  # hooks never fail closed (ruling R2)
+            return integrator or not claims.integrator_path(rel, self.shared)
+        return claims.in_scope(rel, self.unit, found, self.shared, integrator)
+
+    def outside(self) -> list[str]:
+        """Changed paths outside the unit, since the claim's base."""
+        changed = claims.changed_paths(str(self.tree), self.mine.base)
+        if changed is None:
+            log_event("scope-git-failed", run=self.run.id, worktree=str(self.tree))
+            return []
+        return [
+            rel for rel in changed if not self.ignored(rel) and not self.allowed(rel)
+        ]
+
+    def dirty_text(self, found: Sequence[str]) -> str:
+        return (
+            f"Unit {self.unit.id} changed paths outside its modules "
+            f"({', '.join(self.unit.modules)}): {', '.join(found)}. Restore each "
+            f"one before going on: `git checkout {self.mine.base} -- <path>` for "
+            "a file that existed when the branch started, and delete a file "
+            "that is new (`git rm -f <path>` or `rm <path>`). Note what you "
+            "need in the ledger with `agent-runs need`, or ask the integrator."
+        )
+
+
+def _written(call: HookInput, report: str) -> list[Path]:
+    targets = [(Path(call.cwd) / path).resolve() for path in write_paths(call)]
+    report_path = Path(report).resolve() if report else None
+    return [target for target in targets if target != report_path]
+
+
+def _scope_reply(call: HookInput, session: SessionState, scope: _Scope) -> str:
+    """PreToolUse in a claimed worktree: deny while a shell call left paths
+    outside the unit, and deny a write outside it."""
+    if session.out_of_scope:
+        session.out_of_scope = scope.outside()
+        settles = is_read(call) or (
+            call.is_shell
+            and (restores(call.command) or agent_runs_command(call.command))
+        )
+        if session.out_of_scope and not settles:
+            return _deny(call, scope.dirty_text(session.out_of_scope))
+    repo = Path(scope.run.units_repo or "")
+    for target in _written(call, scope.run.report):
+        if not target.is_relative_to(scope.tree):
+            if _same_repo(target, repo):
+                return _deny(call, _scope_text(scope.unit))
+            continue
+        rel = target.relative_to(scope.tree).as_posix()
+        if not scope.ignored(rel) and not scope.allowed(rel):
+            return _deny(call, _scope_text(scope.unit))
+    return ""
+
+
+def _shared_reply(
+    call: HookInput, session_id: str, run: Run, shared: Sequence[str]
+) -> str:
+    """A session with no claim may not write the integrator's paths, in any
+    worktree of the repo, unless it is the integrator."""
+    if call.name != "PreToolUse" or session_id == run.integrator_session:
+        return ""
+    for target in _written(call, run.report):
+        root = git_root(str(target))
+        if not root or not _same_repo(target, Path(run.units_repo or "")):
+            continue
+        rel = target.relative_to(Path(root).resolve()).as_posix()
+        if claims.integrator_path(rel, shared):
+            return _deny(
+                call,
+                f"{rel} belongs to the integrator of run {run.id}. Note what you "
+                "need in the ledger with `agent-runs need`, or ask the integrator.",
+            )
+    return ""
+
+
+def _claim_step(
+    call: HookInput,
+    session_id: str,
+    session: SessionState,
+    run: Run,
+    now: float,
+    state: PlanState,
+    environ: Mapping[str, str],
+) -> str:
+    """Claims, renewals and the scope gate, once the plan is approved.
+
+    Always enforced in a run with units (ruling R6). Every call from the
+    holder renews its claim, at most once a minute. After a shell call the
+    claim's worktree is compared with its base, and paths changed outside
+    the unit deny the next call until they are restored.
+    """
+    approval = state.approval
+    if state.held or approval is None or run.units_repo is None:
+        return ""
+    repo = Path(run.units_repo)
+    shared = approval.units.integrator_paths
+    mine = claims.held_by(repo, run.id, session_id)
+    if mine is None:
+        mine, reply = _first_claim(call, session_id, session, run, now, environ)
+        if reply:
+            return reply
+    if mine is None:
+        return _shared_reply(call, session_id, run, shared)
+    session.auto_claimed = True  # also after a claim through the CLI
+    if claims.renew_due(mine, now):
+        _ = claims.renew(repo, run.id, mine.unit, session_id, now)
+    unit = next((u for u in approval.units.units if u.id == mine.unit), None)
+    if unit is None:
+        return ""
+    scope = _Scope(run, session_id, mine, unit, shared)
+    if call.name in POST_EVENTS and call.is_shell:
+        session.out_of_scope = scope.outside()
+        if session.out_of_scope:
+            log_event(
+                "out-of-scope",
+                run=run.id,
+                session=session_id,
+                unit=unit.id,
+                paths=session.out_of_scope,
+            )
+        return ""
+    if call.name != "PreToolUse":
+        return ""
+    return _scope_reply(call, session, scope)
 
 
 # ------------------------------------------------------------------ the hook
@@ -643,20 +889,20 @@ def handle(
             if run_id is not None:
                 _bind(session, run_id)
         if run_id is None:
-            return _step(call, session_id, session, None, now, runner)
+            return _step(call, session_id, session, None, now, runner, environ)
         with locked_run(run_id) as run:
             if run is None:  # missing or unreadable: never rebuilt, so detach
                 log_event("detach", run=run_id, session=session_id, reason="no record")
                 session.run_id = None
-                return _step(call, session_id, session, None, now, runner)
+                return _step(call, session_id, session, None, now, runner, environ)
             if started == run_id and run.sessions and session_id not in run.sessions:
                 # Another session bound it between the check and now.
                 log_event("bind-lost", session=session_id, run=run_id)
                 session.run_id = None
-                return _step(call, session_id, session, None, now, runner)
+                return _step(call, session_id, session, None, now, runner, environ)
             if session_id not in run.sessions:
                 run.sessions.append(session_id)
-            return _step(call, session_id, session, run, now, runner)
+            return _step(call, session_id, session, run, now, runner, environ)
 
 
 def _host(value: str) -> Host:

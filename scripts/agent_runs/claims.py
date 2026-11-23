@@ -1,0 +1,445 @@
+"""Claims with leases on a parallel run's units, and the scope they grant.
+
+A claim is the file ``<git common dir>/agent-runs/<run_id>/claims/<unit>.json``
+holding ``holder`` (the session id), ``worktree``, ``branch``, ``base`` (the
+commit the worker branch started from), ``renewed`` and ``ttl_s`` (1200). It
+is created with ``O_CREAT|O_EXCL``. The holder's hook calls renew it at most
+once a minute, and it expires when ``now > renewed + ttl_s``.
+
+Every change to the claims happens under one run-wide ``flock`` on
+``claims.lock`` in the same folder, so the worker cap and the claim are
+checked together. Taking over an expired claim renames the old file to a
+unique name first (only one rename wins), creates the new file with
+``O_EXCL``, and logs ``takeover`` in the ledger. Locks are taken session,
+then run, then claims, then ``units.json``.
+
+``units.json`` follows the claims: a claim sets the unit's status to
+``claimed`` and a release sets it back to ``todo``, unless it is ``done`` or
+``blocked``. A live claim file wins over whatever ``units.json`` says.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import subprocess
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Literal
+
+from agent_runs import ledger, units
+from agent_runs.modules import is_test_for
+from agent_runs.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping, Sequence
+
+    from agent_runs.modules import ModuleMap
+    from agent_runs.units import PlanState, Unit, Units
+
+CLAIMS = "claims"
+TTL_S = 1200
+RENEW_SECONDS = 60.0
+MAX_WORKERS = 4
+GIT_SECONDS = 3.0
+
+type Refusal = Literal[
+    "taken",
+    "deps",
+    "skeleton",
+    "workers",
+    "unapproved",
+    "unknown",
+    "done",
+    "blocked",
+    "worktree",
+]
+
+EXPLAIN: Mapping[Refusal, str] = {
+    "taken": "another session holds it",
+    "deps": "a unit it depends on is not done yet",
+    "skeleton": (
+        "the walking skeleton is not done, or the owner has not replied since it was"
+    ),
+    "workers": f"{MAX_WORKERS} units are claimed already, the most a run allows",
+    "unapproved": "the plan is not approved, or units.json changed since",
+    "unknown": "the plan has no such unit",
+    "done": "it is done",
+    "blocked": "the integrator marked it blocked",
+    "worktree": "this worktree already holds a claim on another unit",
+}
+
+
+class _JsonObject(dict[str, object]):
+    """What ``json.loads`` builds for each object, so a type check narrows it."""
+
+
+@dataclass(frozen=True)
+class Claim:
+    """One unit's lease, as stored in its claim file."""
+
+    unit: str
+    holder: str
+    worktree: str
+    branch: str
+    base: str
+    renewed: float
+    ttl_s: int = TTL_S
+
+
+def expired(claim: Claim, now: float) -> bool:
+    return now > claim.renewed + claim.ttl_s
+
+
+def renew_due(claim: Claim, now: float) -> bool:
+    """Whether a holder's call should renew the claim: at most once a minute."""
+    return now - claim.renewed >= RENEW_SECONDS
+
+
+# ------------------------------------------------------------------ files
+
+
+def claims_dir(folder: Path) -> Path:
+    """The claim files of the run whose units folder is ``folder``."""
+    return folder / CLAIMS
+
+
+def _claim_file(folder: Path, unit: str) -> Path:
+    if units.UNIT_ID.fullmatch(unit) is None:
+        raise ValueError(f"unit id {unit!r} must match [a-z0-9-]+")
+    return claims_dir(folder) / f"{unit}.json"
+
+
+def _from(data: Mapping[str, object]) -> Claim | None:
+    texts = [data.get(key) for key in ("unit", "holder", "worktree", "branch", "base")]
+    renewed, ttl = data.get("renewed"), data.get("ttl_s")
+    if not all(isinstance(text, str) for text in texts):
+        return None
+    if isinstance(renewed, bool) or not isinstance(renewed, (int, float)):
+        return None
+    if isinstance(ttl, bool) or not isinstance(ttl, int):
+        return None
+    unit, holder, worktree, branch, base = (str(text) for text in texts)
+    return Claim(unit, holder, worktree, branch, base, float(renewed), ttl)
+
+
+def _read(path: Path) -> Claim | None:
+    """The claim in ``path``; None when there is no file.
+
+    A file being created, or one that is unreadable, counts as a claim by an
+    unknown holder renewed at the file's mtime, so it is never taken over
+    early.
+    """
+    try:
+        text = path.read_text()
+        mtime = path.stat().st_mtime
+    except FileNotFoundError:
+        return None
+    try:
+        raw: object = json.loads(text, object_pairs_hook=_JsonObject)
+    except ValueError:
+        raw = None
+    found = _from(raw) if isinstance(raw, _JsonObject) else None
+    if found is None:
+        return Claim(path.stem, "", "", "", "", mtime)
+    return found
+
+
+def _all(folder: Path) -> list[Claim]:
+    try:
+        names = sorted(entry.name for entry in os.scandir(claims_dir(folder)))
+    except FileNotFoundError:
+        return []
+    found = [
+        _read(claims_dir(folder) / name) for name in names if name.endswith(".json")
+    ]
+    return [claim for claim in found if claim is not None]
+
+
+def _create(path: Path, claim: Claim) -> bool:
+    """Write a new claim file; False when one already exists."""
+    if not path.parent.is_dir():
+        path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+        path.parent.chmod(DIR_MODE)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
+    except FileExistsError:
+        return False
+    try:
+        os.fchmod(fd, FILE_MODE)
+        _ = os.write(fd, json.dumps(asdict(claim), indent=1).encode())
+    finally:
+        os.close(fd)
+    return True
+
+
+def _save(path: Path, claim: Claim) -> None:
+    atomic_write(path, json.dumps(asdict(claim), indent=1))
+
+
+# ---------------------------------------------------------------- reading
+
+
+def held_by(repo: Path, run_id: str, holder: str) -> Claim | None:
+    """The claim a session holds, expired or not, until another takes it."""
+    folder = units.units_dir(repo, run_id)
+    if folder is None or not holder:
+        return None
+    return next((c for c in _all(folder) if c.holder == holder), None)
+
+
+def live_units(repo: Path, run_id: str, now: float) -> frozenset[str]:
+    """The units with an unexpired claim."""
+    folder = units.units_dir(repo, run_id)
+    if folder is None:
+        return frozenset()
+    return frozenset(c.unit for c in _all(folder) if not expired(c, now))
+
+
+def _effective(found: Units, live: Collection[str]) -> Units:
+    """``units.json`` with each status as the claim files say: a live claim
+    means ``claimed``, and ``claimed`` without one means ``todo``."""
+    rows: list[Unit] = []
+    for unit in found.units:
+        if unit.id in live and unit.status == "todo":
+            rows.append(replace(unit, status="claimed"))
+        elif unit.id not in live and unit.status == "claimed":
+            rows.append(replace(unit, status="todo"))
+        else:
+            rows.append(unit)
+    return replace(found, units=rows)
+
+
+def _open(state: PlanState) -> bool:
+    return not state.held and state.approval is not None and state.units is not None
+
+
+def next_claimable(repo: Path, run_id: str, now: float) -> list[str]:
+    """The units a worker may claim now, in plan order."""
+    state = units.plan_state(repo, run_id)
+    if not _open(state) or state.units is None:
+        return []
+    live = live_units(repo, run_id, now)
+    return units.claimable(
+        _effective(state.units, live), now, state.approval, state.done
+    )
+
+
+def _gate(state: PlanState, unit: Unit, now: float) -> Refusal | None:
+    """Why a unit with no live claim cannot be claimed, if it cannot."""
+    if state.units is None or state.approval is None:
+        return "unapproved"
+    if unit.status == "done":
+        return "done"
+    if unit.status == "blocked":
+        return "blocked"
+    finished = units.done_units(state.units, state.done)
+    if not all(need in finished for need in unit.depends_on):
+        return "deps"
+    if not unit.skeleton and not units.skeleton_open(
+        state.units, now, state.approval, state.done
+    ):
+        return "skeleton"
+    return None
+
+
+# ------------------------------------------------------------------ changes
+
+
+def claim(
+    repo: Path,
+    run_id: str,
+    unit: str,
+    holder: str,
+    worktree: str,
+    branch: str,
+    now: float,
+    *,
+    base: str,
+    max_workers: int = MAX_WORKERS,
+) -> Claim | Refusal:
+    """Claim a unit for a session; the claim, or why it was refused.
+
+    The holder of a live claim may claim it again, which renews it.
+    """
+    folder = units.units_dir(repo, run_id)
+    if folder is None:
+        return "unapproved"
+    path = _claim_file(folder, unit)
+    with file_lock(claims_dir(folder)):
+        state = units.plan_state(repo, run_id)
+        if not _open(state) or state.units is None:
+            return "unapproved"
+        target = next((u for u in state.units.units if u.id == unit), None)
+        if target is None:
+            return "unknown"
+        current = _read(path)
+        if current is not None and not expired(current, now):
+            if current.holder != holder:
+                return "taken"
+            renewed = replace(current, renewed=now)
+            _save(path, renewed)
+            return renewed
+        refused = _gate(state, target, now)
+        if refused is not None:
+            return refused
+        others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
+        if any(c.worktree == worktree for c in others):
+            return "worktree"
+        if len(others) >= max_workers:
+            return "workers"
+        if current is not None:
+            aside = path.with_name(f"{path.name}.expired-{secrets.token_hex(6)}")
+            try:
+                path.rename(aside)  # only one rename of the expired file wins
+            except FileNotFoundError:
+                return "taken"
+            aside.unlink(missing_ok=True)
+        made = Claim(unit, holder, worktree, branch, base, now)
+        if not _create(path, made):
+            return "taken"
+        if current is not None:
+            ledger.append(
+                folder,
+                "takeover",
+                now,
+                unit=unit,
+                holder=holder,
+                previous=current.holder,
+                previous_renewed=current.renewed,
+            )
+        ledger.append(
+            folder,
+            "claim",
+            now,
+            unit=unit,
+            holder=holder,
+            worktree=worktree,
+            branch=branch,
+            base=base,
+        )
+        _ = units.set_status(repo, run_id, unit, "claimed")
+    log_event("claim", run=run_id, unit=unit, session=holder, takeover=bool(current))
+    return made
+
+
+def renew(repo: Path, run_id: str, unit: str, holder: str, now: float) -> bool:
+    """Renew the holder's claim; False when it holds none on ``unit``."""
+    folder = units.units_dir(repo, run_id)
+    if folder is None:
+        return False
+    path = _claim_file(folder, unit)
+    with file_lock(claims_dir(folder)):
+        current = _read(path)
+        if current is None or current.holder != holder:
+            return False
+        _save(path, replace(current, renewed=now))
+    return True
+
+
+def release(repo: Path, run_id: str, unit: str, holder: str, now: float) -> bool:
+    """Give up the holder's claim on ``unit``; False when it holds none."""
+    folder = units.units_dir(repo, run_id)
+    if folder is None:
+        return False
+    path = _claim_file(folder, unit)
+    with file_lock(claims_dir(folder)):
+        current = _read(path)
+        if current is None or current.holder != holder:
+            return False
+        path.unlink()
+        found = units.load_units(repo, run_id)
+        row = next((u for u in found.units if u.id == unit), None) if found else None
+        if row is not None and row.status not in ("done", "blocked"):
+            _ = units.set_status(repo, run_id, unit, "todo")
+        ledger.append(folder, "release", now, unit=unit, holder=holder)
+    log_event("release", run=run_id, unit=unit, session=holder)
+    return True
+
+
+def refusal_text(run_id: str, unit: str, refused: Refusal, nexts: Sequence[str]) -> str:
+    """What a worker is told when its claim is refused."""
+    text = f"Run {run_id}: unit {unit} cannot be claimed: {EXPLAIN[refused]}."
+    if nexts:
+        return f"{text} Try unit {nexts[0]}: run `agent-runs claim {nexts[0]}`."
+    return f"{text} No unit can be claimed now; tell the owner and stop."
+
+
+# -------------------------------------------------------------------- scope
+
+
+def integrator_path(path: str, integrator_paths: Sequence[str]) -> bool:
+    """Whether a repo-relative path belongs to the integrator."""
+    posix = PurePosixPath(path)
+    return any(
+        path == shared or posix.full_match(shared) for shared in integrator_paths
+    )
+
+
+def in_scope(
+    path: str,
+    unit: Unit,
+    cfg_modules: ModuleMap,
+    integrator_paths: Sequence[str],
+    is_integrator: bool,
+) -> bool:
+    """Whether a unit's worker may change a repo-relative path.
+
+    Integrator paths are the integrator's alone. Otherwise the path must be
+    in one of the unit's modules, or be a test for one of them.
+    """
+    if integrator_path(path, integrator_paths):
+        return is_integrator
+    found = cfg_modules.module_of(path)
+    if found in unit.modules:
+        return True
+    return any(
+        is_test_for(path, module, path_module=found, test_globs=cfg_modules.test_globs)
+        for module in unit.modules
+    )
+
+
+def _git(cwd: str, *args: str) -> str | None:
+    """Raw stdout of a git command, or None when it fails."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", cwd, *args],
+            capture_output=True,
+            text=True,
+            timeout=GIT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def current_branch(worktree: str) -> str:
+    found = _git(worktree, "rev-parse", "--abbrev-ref", "HEAD")
+    return found.strip() if found else ""
+
+
+def branch_base(worktree: str, run_id: str) -> str | None:
+    """The commit a worker branch started from: where it left the run's
+    integration branch, or HEAD when there is no integration branch yet."""
+    integration = f"refs/heads/run/{run_id}/integration"
+    if _git(worktree, "rev-parse", "--verify", "-q", integration) is not None:
+        found = _git(worktree, "merge-base", "HEAD", integration)
+    else:
+        found = _git(worktree, "rev-parse", "HEAD")
+    return found.strip() if found else None
+
+
+def changed_paths(worktree: str, base: str) -> list[str] | None:
+    """Every path in a worktree that differs from ``base``: tracked files
+    changed since then, committed or not, and untracked files. A file put
+    back to its ``base`` content no longer counts. None when git cannot say.
+    """
+    status = _git(worktree, "status", "--porcelain", "-z", "--untracked-files=all")
+    diff = _git(worktree, "diff", "--name-only", "--no-renames", "-z", base)
+    if status is None or diff is None:
+        return None
+    found = [item[3:] for item in status.split("\0") if item.startswith("?? ")]
+    found.extend(diff.split("\0"))
+    return sorted({path for path in found if path})
