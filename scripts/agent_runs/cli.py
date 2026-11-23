@@ -6,6 +6,12 @@ the environment, because a running session's environment is fixed. The hook
 binds that session instead when its own shell call printed the new run id,
 and a pending note lets one brand-new session in the same folder join.
 
+``units init <plan.md>`` gives the calling session's run its units, from the
+plan's ``## Units`` table; ``units check`` lists changes since the owner
+approved the plan, and ``units done <id>`` runs a unit's check in the current
+folder and marks the unit done only when it passes. The run is the one the
+calling session is bound to, else ``AGENT_RUNS_RUN_ID``.
+
 ``resume`` and ``end`` are for the owner. Exit codes: 0 done, 1 no such run
 or the change is not allowed, 2 bad arguments.
 """
@@ -14,15 +20,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import secrets
+import subprocess
 import sys
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import paths
+from agent_runs import paths, units
 from agent_runs.decide import owner_prompt
 from agent_runs.declare import describe, parse_short
 from agent_runs.runs import (
@@ -30,15 +38,17 @@ from agent_runs.runs import (
     all_runs,
     bind_pending,
     create_run,
+    env_run_id,
     load_run,
     load_session,
     locked_run,
     locked_session,
     log_event,
+    resolve_session,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from agent_runs.declare import Run
 
@@ -47,6 +57,8 @@ LIVE = frozenset({"running", "paused", "wrapping-up", "draining"})
 RESUMABLE = frozenset({"paused", "draining"})
 _SINCE = re.compile(r"(\d+(?:\.\d+)?)([smhd])", re.IGNORECASE)
 _UNIT_SECONDS = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
+# Where a host puts the calling session's id in its shell environment.
+SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
 
 
 class _Args(argparse.Namespace):
@@ -56,6 +68,9 @@ class _Args(argparse.Namespace):
     words: list[str]
     id: str | None
     since: str | None
+    units_command: str
+    plan: str
+    unit: str
 
 
 class _JsonObject(dict[str, object]):
@@ -78,6 +93,13 @@ def _parser() -> argparse.ArgumentParser:
     _ = sub.add_parser("list", help="list every run, newest first")
     events = sub.add_parser("events", help="print logged events")
     _ = events.add_argument("--since", help="a length such as 2h, or an ISO time")
+    unit_cmd = sub.add_parser("units", help="the units of a parallel run")
+    unit_sub = unit_cmd.add_subparsers(dest="units_command", required=True)
+    init = unit_sub.add_parser("init", help="write units.json from a plan")
+    _ = init.add_argument("plan", help="the plan file with a ## Units table")
+    _ = unit_sub.add_parser("check", help="list changes since approval")
+    done = unit_sub.add_parser("done", help="run a unit's check; done if it passes")
+    _ = done.add_argument("unit")
     return parser
 
 
@@ -127,6 +149,15 @@ def _show(run: Run) -> None:
         f"Agents: {run.agents} of {run.max_agents}."
     )
     _out(f"Report: {run.report}")
+    if run.units_repo is not None:
+        _out(_plan_line(Path(run.units_repo), run.id))
+
+
+def _plan_line(repo: Path, run_id: str) -> str:
+    state = units.plan_state(repo, run_id)
+    if state.approval is not None and not state.held:
+        return f"Plan: approved {_clock(state.approval.time)}."
+    return f"Plan: {state.held}"
 
 
 def _status(run_id: str | None) -> int:
@@ -283,6 +314,108 @@ def _events(since: str | None, now: float) -> int:
     return 0
 
 
+# --------------------------------------------------------------------- units
+
+
+def _calling_run(environ: Mapping[str, str]) -> str | None:
+    """The run the calling session is bound to, else ``AGENT_RUNS_RUN_ID``."""
+    for key in SESSION_ENVS:
+        session_id = environ.get(key, "").strip()
+        if not session_id:
+            continue
+        try:
+            session = load_session(resolve_session(session_id))
+        except ValueError:
+            continue  # not a safe session id, so not one of ours
+        if session is not None and session.run_id is not None:
+            return session.run_id
+    return env_run_id(environ)
+
+
+def _units_run(environ: Mapping[str, str]) -> Run | None:
+    run_id = _calling_run(environ)
+    if run_id is None:
+        _err(
+            "No run for this session. Bind it with agent-runs start, or "
+            f"export {ENV_RUN_ID}=<run id>."
+        )
+        return None
+    run = load_run(run_id)
+    if run is None or run.status == "ended":
+        _err(f"Run {run_id} is missing or has ended.")
+        return None
+    return run
+
+
+def _units_init(plan: str, cwd: str, environ: Mapping[str, str]) -> int:
+    run = _units_run(environ)
+    if run is None:
+        return 1
+    try:
+        repo, found = units.init_units(Path(cwd) / plan, run.id)
+    except ValueError as exc:
+        _err(str(exc))
+        return 2
+    with locked_run(run.id) as saved:
+        if saved is None:
+            _err(f"Run {run.id} has no readable record.")
+            return 1
+        saved.units_repo = str(repo)
+    log_event("units-init", run=run.id, repo=str(repo), plan=found.plan)
+    _out(f"Run {run.id}: {len(found.units)} units from {found.plan}.")
+    _out("Until the owner approves the plan, edits outside docs/ are denied.")
+    _out(f"The owner approves it by typing: {units.approve_phrase(found)}")
+    return 0
+
+
+def _units_check(environ: Mapping[str, str]) -> int:
+    run = _units_run(environ)
+    if run is None:
+        return 1
+    if run.units_repo is None:
+        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return 1
+    lines = units.units_check(Path(run.units_repo), run.id)
+    for line in lines:
+        _out(line)
+    if not lines:
+        _out("units.json matches the approved plan.")
+    return 1 if lines else 0
+
+
+def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str]) -> int:
+    run = _units_run(environ)
+    if run is None:
+        return 1
+    if run.units_repo is None:
+        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return 1
+    repo = Path(run.units_repo)
+    found = units.load_units(repo, run.id)
+    unit = (
+        None
+        if found is None
+        else next((u for u in found.units if u.id == unit_id), None)
+    )
+    if unit is None:
+        _err(f"Run {run.id} has no unit {unit_id}.")
+        return 1
+    try:
+        code = subprocess.run(unit.check, cwd=cwd, check=False).returncode
+    except OSError as exc:
+        _err(f"Unit {unit_id}: cannot run its check {unit.check!r}: {exc}")
+        return 1
+    if code != 0:
+        _err(f"Unit {unit_id}: its check failed with exit {code}; not done.")
+        return 1
+    if not units.set_status(repo, run.id, unit_id, "done"):
+        _err(f"Unit {unit_id}: cannot update units.json.")
+        return 1
+    log_event("unit-done", run=run.id, unit=unit_id, cwd=cwd)
+    _out(f"Unit {unit_id} is done.")
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -302,4 +435,11 @@ def main(
         return _end(args.id or "")
     if args.command == "list":
         return _list()
+    if args.command == "units":
+        here = cwd if cwd is not None else str(Path.cwd())
+        if args.units_command == "init":
+            return _units_init(args.plan, here, os.environ)
+        if args.units_command == "check":
+            return _units_check(os.environ)
+        return _units_done(args.unit, here, os.environ)
     return _events(args.since, moment)

@@ -57,7 +57,8 @@ if TYPE_CHECKING:
     from agent_runs.runs import SessionState
 
 Kind = Literal["owner-prompt", "subagent", "gate", "tool", "turn-end", "result"]
-Action = Literal["allow", "pause", "wrap-up", "end"]
+# "deny" refuses one tool call and leaves the run alone; only plan_gate gives it.
+Action = Literal["allow", "deny", "pause", "wrap-up", "end"]
 
 WRAP_UP_SECONDS = 15 * 60
 GATE_WINDOW_SECONDS = 3600.0
@@ -68,7 +69,14 @@ GATE_REPEATS = 3
 CALL_MEMORY = 2 * PING_PONG_CYCLES
 MAX_TRACKED_AGENTS = 32
 READ_MEMORY = 64
-_STRENGTH: dict[Action, int] = {"allow": 0, "wrap-up": 1, "pause": 2, "end": 3}
+_STRENGTH: dict[Action, int] = {
+    "allow": 0,
+    "deny": 0,
+    "wrap-up": 1,
+    "pause": 2,
+    "end": 3,
+}
+HELD_PREFIXES = ("docs/", ".superpowers/")
 
 
 @dataclass(frozen=True)
@@ -117,6 +125,22 @@ class _Fired:
     rule: Rule
     action: Action
     reason: str
+
+
+@dataclass(frozen=True)
+class PlanCall:
+    """A PreToolUse call in a run with units, as the hook read it (plan 2b).
+
+    ``held`` says why the plan does not hold yet; empty when it is approved
+    and ``units.json`` matches the approved copy. ``targets`` are the files
+    the call writes, each relative to its repo root, or empty when the file
+    is in no repo. ``commit`` is set for a shell command that runs
+    ``git commit``.
+    """
+
+    held: str
+    targets: tuple[str, ...] = ()
+    commit: bool = False
 
 
 # ---------------------------------------------------------------------- observe
@@ -307,6 +331,16 @@ def decide(
     if reread is not None:
         fired.append(reread)
     return _verdict(fired, cfg, allow_paths)
+
+
+def plan_gate(call: PlanCall) -> Decision:
+    """The approval gate: until the plan holds, only ``docs/`` and
+    ``.superpowers/`` may change and nothing may be committed."""
+    if not call.held:
+        return Decision("allow")
+    if call.commit or any(not t.startswith(HELD_PREFIXES) for t in call.targets):
+        return Decision("deny", reason=call.held)
+    return Decision("allow")
 
 
 def record(decision: Decision, session: SessionState, run: Run | None) -> None:

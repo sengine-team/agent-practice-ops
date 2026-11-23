@@ -112,6 +112,18 @@ def _flock(path: Path) -> Generator[None]:
         os.close(fd)  # closing releases the lock
 
 
+def atomic_write(path: Path, text: str) -> None:
+    """Replace ``path`` by rename, readable by every uid that shares the tree."""
+    _atomic_write(path, text)
+
+
+@contextmanager
+def file_lock(path: Path) -> Generator[None]:
+    """Hold the exclusive ``<path>.lock`` for the block, as the run records do."""
+    with _flock(path):
+        yield
+
+
 def _mapping(raw: object) -> dict[str, object] | None:
     if not isinstance(raw, dict):
         return None

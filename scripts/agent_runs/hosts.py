@@ -443,6 +443,56 @@ def save_command(command: str) -> bool:
     return len(words) >= 2 and words[0] == "git" and words[1] in _GIT_SAVES
 
 
+_GIT_VALUE_OPTIONS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
+_SHELL_PUNCTUATION = frozenset("();<>|&")
+_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
+
+
+def _git_subcommand(words: Sequence[str]) -> str:
+    """The subcommand of ``git [options] <subcommand> ...``; empty if none."""
+    rest = iter(words)
+    for word in rest:
+        if word in _GIT_VALUE_OPTIONS:
+            _ = next(rest, None)
+        elif not word.startswith("-"):
+            return word
+    return ""
+
+
+def commits(command: str) -> bool:
+    """Whether a shell command runs ``git commit``. Unsure means yes.
+
+    Every command in a chain or pipe counts, after any ``NAME=value``
+    prefixes and git's own options, and so does a quoted word that is itself
+    a command, as in ``sh -c 'git commit'``.
+    """
+    if "commit" not in command:
+        return False
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        words = list(lexer)
+    except ValueError:
+        return "git" in command
+    segment: list[str] = []
+    for word in [*words, ";"]:
+        if word and set(word) <= _SHELL_PUNCTUATION:
+            while segment and _ASSIGNMENT.fullmatch(segment[0]):
+                segment = segment[1:]
+            if (
+                segment
+                and Path(segment[0].lstrip("`")).name == "git"
+                and _git_subcommand(segment[1:]) == "commit"
+            ):
+                return True
+            segment = []
+            continue
+        if " " in word.strip() and commits(word):
+            return True
+        segment.append(word)
+    return False
+
+
 def write_paths(call: HookInput) -> tuple[str, ...]:
     """The files a write tool call changes; empty for other tools."""
     if call.tool not in WRITE_TOOLS[call.host]:
@@ -627,6 +677,14 @@ def ended_text(run_id: str, report: str) -> str:
     return (
         f"Run {run_id} has ended. Write what you finished, what is left, and "
         f"what you need to {report} if you have not, then stop."
+    )
+
+
+def plan_text(run_id: str, held: str) -> str:
+    """Why a call was refused in a run whose plan does not hold (plan 2b)."""
+    return (
+        f"Run {run_id}: {held} Until then, only docs/ and .superpowers/ may "
+        "change, and nothing may be committed."
     )
 
 

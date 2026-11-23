@@ -25,6 +25,9 @@ counts nothing and denies every tool call except reads and writes to the
 run's report. A run that is wrapping up may also ``git add`` and ``git
 commit``. The owner's next prompt resumes a paused run; for an ended run it
 detaches the session, which goes on undeclared.
+
+A run with units (``agent-runs units init``) also gets the plan approval
+gate and records the skeleton ack; see ``_plan_step`` and ``units``.
 """
 
 from __future__ import annotations
@@ -41,7 +44,15 @@ from typing import TYPE_CHECKING, Literal, cast
 from agent_runs import paths
 from agent_runs.adopt import DEFAULT_HOURS, HOUR, LOOP_TOOLS, detect_markers
 from agent_runs.config import load_config
-from agent_runs.decide import Decision, decide, loop_wake, observe, record
+from agent_runs.decide import (
+    Decision,
+    PlanCall,
+    decide,
+    loop_wake,
+    observe,
+    plan_gate,
+    record,
+)
 from agent_runs.declare import parse_short
 from agent_runs.gates import git_root
 from agent_runs.hosts import (
@@ -51,10 +62,13 @@ from agent_runs.hosts import (
     HookInput,
     Host,
     allowed_while_held,
+    commits,
     deny_text,
     ended_text,
     event_from,
+    is_owner_prompt,
     parse,
+    plan_text,
     render,
     render_block,
     save_command,
@@ -77,6 +91,12 @@ from agent_runs.runs import (
     resolve_session,
     retire_pending,
 )
+from agent_runs.units import (
+    plan_state,
+    record_approval,
+    record_skeleton_ack,
+    skeleton_done,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -85,6 +105,7 @@ if TYPE_CHECKING:
     from agent_runs.declare import Run
     from agent_runs.notify import Runner
     from agent_runs.runs import SessionState
+    from agent_runs.units import PlanState
 
 type Status = Literal["running", "paused", "wrapping-up", "ended"]
 
@@ -416,6 +437,20 @@ def _step(
     now: float,
     runner: Runner | None,
 ) -> str:
+    reply = _rules_step(call, session_id, session, run, now, runner)
+    if reply:
+        return reply
+    return _plan_step(call, session_id, session, run, now)
+
+
+def _rules_step(
+    call: HookInput,
+    session_id: str,
+    session: SessionState,
+    run: Run | None,
+    now: float,
+    runner: Runner | None,
+) -> str:
     if call.name == "Stop" and call.cron_prompts is not None and not call.agent_id:
         session.cron_prompts = list(call.cron_prompts)
     _note_turn(call, session, session_id)
@@ -459,6 +494,76 @@ def _step(
         notify(run, decision.reason, session_id=session_id, runner=runner)
     _on_stop(event, session, run)
     return _reply(call, event, session, run, session_id, decision)
+
+
+# ------------------------------------------------------------ plan approval
+
+
+def _repo_relative(path: str, cwd: str) -> str:
+    """A written path relative to its repo root, symlinks resolved; empty
+    when it is in no repo."""
+    target = (Path(cwd) / path).resolve()
+    root = git_root(str(target.parent))
+    if not root:
+        return ""
+    try:
+        return target.relative_to(root).as_posix()
+    except ValueError:
+        return ""
+
+
+def _owner_plan_prompt(call: HookInput, state: PlanState, run: Run, now: float) -> None:
+    """Record the owner's approval, or their first prompt after the skeleton."""
+    repo = Path(run.units_repo or "")
+    if record_approval(repo, run.id, call.prompt or "", now):
+        return
+    approval = state.approval
+    if (
+        not state.held
+        and state.units is not None
+        and approval is not None
+        and approval.skeleton_ack is None
+        and skeleton_done(state.units)
+    ):
+        _ = record_skeleton_ack(run.id, now)
+
+
+def _plan_step(
+    call: HookInput,
+    session_id: str,
+    session: SessionState,
+    run: Run | None,
+    now: float,
+) -> str:
+    """The approval gate and the skeleton ack, in a run with units (plan 2b).
+
+    Every call compares the plan and ``units.json`` with the approval; a
+    changed plan clears it. A PreToolUse write outside ``docs/`` and
+    ``.superpowers/``, or a ``git commit``, is denied until the plan holds.
+    Other shell commands are not inspected before approval (ruling R13).
+    """
+    if run is None or run.units_repo is None or run.status == "ended":
+        return ""
+    state = plan_state(Path(run.units_repo), run.id)
+    if call.name == "UserPromptSubmit":
+        if is_owner_prompt(call.host, call, session.cron_prompts):
+            _owner_plan_prompt(call, state, run, now)
+        return ""
+    if call.name != "PreToolUse":
+        return ""
+    report = os.path.normpath(run.report)
+    targets = tuple(
+        _repo_relative(path, call.cwd)
+        for path in write_paths(call)
+        if os.path.normpath(Path(call.cwd) / path) != report
+    )
+    commit = call.is_shell and commits(call.command)
+    decision = plan_gate(PlanCall(state.held, targets, commit))
+    if decision.action == "allow":
+        return ""
+    log_event("plan-gate", run=run.id, session=session_id, tool=call.tool)
+    text = plan_text(run.id, decision.reason)
+    return render(call.host, Decision("deny", reason=text), "PreToolUse")
 
 
 # ------------------------------------------------------------------ the hook
