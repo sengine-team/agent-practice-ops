@@ -526,14 +526,12 @@ def branch_base(worktree: str, run_id: str) -> str | None:
 
 
 def changed_paths(worktree: str, base: str) -> list[str] | None:
-    """Every path in a worktree that differs from ``base``: tracked files
-    changed since then, committed or not, and untracked files. A file put
-    back to its ``base`` content no longer counts. None when git cannot say.
+    """Every tracked path in a worktree that differs from ``base``: staged,
+    unstaged and committed changes, both sides of a rename. Untracked files
+    are ignored; they count once staged or committed. A file put back to its
+    ``base`` content no longer counts. None when git cannot say.
     """
-    status = run_git(worktree, "status", "--porcelain", "-z", "--untracked-files=all")
     diff = run_git(worktree, "diff", "--name-only", "--no-renames", "-z", base)
-    if status is None or diff is None:
+    if diff is None:
         return None
-    found = [item[3:] for item in status.split("\0") if item.startswith("?? ")]
-    found.extend(diff.split("\0"))
-    return sorted({path for path in found if path})
+    return sorted({path for path in diff.split("\0") if path})

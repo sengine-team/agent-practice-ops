@@ -539,9 +539,10 @@ class _Scope:
             f"Unit {self.unit.id} changed paths outside its modules "
             f"({', '.join(self.unit.modules)}): {', '.join(found)}. Restore each "
             f"one before going on: `git checkout {self.mine.base} -- <path>` for "
-            "a file that existed when the branch started, and delete a file "
-            "that is new (`git rm -f <path>` or `rm <path>`). Note what you "
-            "need in the ledger with `agent-runs need`, or ask the integrator."
+            "a file that existed when the branch started. For a new file, "
+            "unstage it with `git rm --cached <path>`, or use `git restore "
+            "--staged --worktree -- <path>`. Note what you need in the ledger "
+            "with `agent-runs need`, or ask the integrator."
         )
 
 

@@ -29,7 +29,7 @@ from agent_runs.declare import parse_short
 from agent_runs.runs import create_run, locked_run
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 PLUGIN = Path(__file__).resolve().parents[1]
 SCRIPTS = PLUGIN / "scripts"
@@ -795,8 +795,8 @@ def test_bash_redirect_out_of_scope_denied_next_call(
 
     command = (
         "echo changed > src/core/a.py && mkdir -p src/reports .superpowers && "
-        "cp src/core/a.py src/reports/r.py && echo ok > src/proofs/ok.py && "
-        "echo note > .superpowers/n.md"
+        "cp src/core/a.py src/reports/r.py && git add src/reports/r.py && "
+        "echo ok > src/proofs/ok.py && echo note > .superpowers/n.md"
     )
     assert run_shell(command, NOW + 2) == ""
     text = reason(write(setup, tree, "w1", inside, at=NOW + 5))
@@ -808,7 +808,7 @@ def test_bash_redirect_out_of_scope_denied_next_call(
     # Reads and restoring commands still run while the deny holds.
     assert run_shell("git checkout -- src/core/a.py", NOW + 6) == ""
     assert "src/reports/r.py" in reason(write(setup, tree, "w1", inside, at=NOW + 7))
-    assert run_shell("rm src/reports/r.py", NOW + 8) == ""
+    assert run_shell("git rm --cached -q src/reports/r.py", NOW + 8) == ""
     assert write(setup, tree, "w1", inside, at=NOW + 9) == ""
 
     # A committed change outside the unit is caught through the branch base.
@@ -818,6 +818,62 @@ def test_bash_redirect_out_of_scope_denied_next_call(
     assert "src/core/a.py" in reason(write(setup, tree, "w1", inside, at=NOW + 12))
     assert run_shell(f"git checkout {base} -- src/core/a.py", NOW + 13) == ""
     assert write(setup, tree, "w1", inside, at=NOW + 14) == ""
+
+
+def _shell_runner(setup: Setup, tree: Path) -> Callable[[str, float], str]:
+    def run_shell(command: str, at: float) -> str:
+        pre = shell(setup, "PreToolUse", tree, "w1", command, at=at)
+        if pre:
+            return pre
+        _ = subprocess.run(command, shell=True, cwd=tree, check=True)
+        return shell(setup, "PostToolUse", tree, "w1", command, at=at + 0.5)
+
+    return run_shell
+
+
+def test_untracked_out_of_scope_file_does_not_deny(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    run_shell = _shell_runner(setup, tree)
+    command = "mkdir -p .docgraph && echo sha > .docgraph/session-start-sha"
+    assert run_shell(command, NOW + 2) == ""
+    assert write(setup, tree, "w1", inside, at=NOW + 4) == ""
+    assert not events("out-of-scope")
+
+
+def test_staging_an_out_of_scope_file_denies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    run_shell = _shell_runner(setup, tree)
+    assert run_shell("echo x > src/other.py", NOW + 2) == ""
+    assert write(setup, tree, "w1", inside, at=NOW + 3) == ""
+    assert run_shell("git add src/other.py", NOW + 4) == ""
+    text = reason(write(setup, tree, "w1", inside, at=NOW + 6))
+    assert "src/other.py" in text
+    assert "git rm --cached" in text
+    assert "git restore --staged --worktree" in text
+    assert "rm <path>" not in text
+
+
+def test_committing_an_out_of_scope_file_denies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    run_shell = _shell_runner(setup, tree)
+    command = "echo x > src/other.py && git add src/other.py && git commit -qm wip"
+    assert run_shell(command, NOW + 2) == ""
+    assert "src/other.py" in reason(write(setup, tree, "w1", inside, at=NOW + 4))
 
 
 def test_scope_unavailable_allows_and_logs(
