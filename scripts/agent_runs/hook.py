@@ -417,33 +417,50 @@ def _reply(
         return ""
     ident = run.id if run is not None else session_id
     report = run.report if run is not None else undeclared_report(session_id)
+    text = _held_text(status, session, ident, report, decision)
+    if call.name == "PreToolUse":
+        return _held_tool_reply(call, status, report, text)
+    if event is None or event.kind != "turn-end":
+        return ""
+    return _held_stop_reply(call, session, status, report, text)
+
+
+def _held_text(
+    status: Status,
+    session: SessionState,
+    ident: str,
+    report: str,
+    decision: Decision | None,
+) -> str:
+    """The deny text for a paused, wrapping-up or ended run or session."""
     if status == "paused":
         reason = session.paused_reason or "The run is paused."
         if decision is not None and decision.action == "pause":
             reason = decision.reason
-        text = deny_text(ident, reason, report)
-    elif status == "wrapping-up":
+        return deny_text(ident, reason, report)
+    if status == "wrapping-up":
         reason = "The deadline has passed."
         if decision is not None and decision.action == "wrap-up":
             reason = decision.reason
-        text = wrap_text(ident, reason, report)
-    else:
-        text = ended_text(ident, report)
-    if call.name == "PreToolUse":
-        if allowed_while_held(call, [report]):
-            return ""
-        if status == "wrapping-up" and call.is_shell and save_command(call.command):
-            return ""  # the last work may still be committed
-        return render(call.host, Decision("pause", reason=text), "PreToolUse")
-    if event is None or event.kind != "turn-end":
+        return wrap_text(ident, reason, report)
+    return ended_text(ident, report)
+
+
+def _held_tool_reply(call: HookInput, status: Status, report: str, text: str) -> str:
+    """A held run's answer to a tool call: reads and report writes pass."""
+    if allowed_while_held(call, [report]):
         return ""
+    if status == "wrapping-up" and call.is_shell and save_command(call.command):
+        return ""  # the last work may still be committed
+    return render(call.host, Decision("pause", reason=text), "PreToolUse")
+
+
+def _held_stop_reply(
+    call: HookInput, session: SessionState, status: Status, report: str, text: str
+) -> str:
+    """A held run's answer to a Stop."""
     if status == "wrapping-up":
-        if Path(report).is_file():
-            return ""
-        if call.stop_hook_active or session.wrap_blocks >= WRAP_BLOCKS:
-            return render(call.host, Decision("end", reason=text), "Stop")
-        session.wrap_blocks += 1
-        return render(call.host, Decision("wrap-up", reason=text), "Stop")
+        return _wrap_stop_reply(call, session, report, text)
     if (
         status == "paused"
         and call.host != "grok"
@@ -454,6 +471,18 @@ def _reply(
         session.pause_blocked = True  # one block per pause, then it stops
         return render_block(call.host, text)
     return render(call.host, Decision("pause", reason=text), "Stop")
+
+
+def _wrap_stop_reply(
+    call: HookInput, session: SessionState, report: str, text: str
+) -> str:
+    """Block a wrapping-up Stop until the report exists, at most WRAP_BLOCKS times."""
+    if Path(report).is_file():
+        return ""
+    if call.stop_hook_active or session.wrap_blocks >= WRAP_BLOCKS:
+        return render(call.host, Decision("end", reason=text), "Stop")
+    session.wrap_blocks += 1
+    return render(call.host, Decision("wrap-up", reason=text), "Stop")
 
 
 def _empty_report(report: str) -> bool:
@@ -542,24 +571,9 @@ def _rules_step(
     runner: Runner | None,
     stamp: _Stamp | None,
 ) -> str:
-    if call.name == "Stop" and call.cron_prompts is not None and not call.agent_id:
-        session.cron_prompts = list(call.cron_prompts)
-    _note_turn(call, session, session_id)
-    if run is not None and run.status != "paused":
-        session.paused_reason = None  # resumed elsewhere, e.g. agent-runs resume
-    event = event_from(
-        call, now, cron_prompts=session.cron_prompts, session_id=session_id
-    )
-    status = _status(session, run)
-    if status != "paused":
-        session.pause_blocked = False
+    event = _turn_event(call, session_id, session, run, now)
     owner = event is not None and event.kind == "owner-prompt"
-    if call.name == "UserPromptSubmit" and not (call.agent_id or call.subagent):
-        session.system_turn = not owner  # observe() clears it for the owner
-    if owner and status == "paused":
-        log_event("resume", run=run.id if run is not None else None, session=session_id)
-        status = "running"  # observe() clears the pause
-        session.pause_blocked = False
+    status = _resume_status(call, session_id, session, run, owner=owner)
     if run is not None and status == "ended" and owner:
         log_event("detach", run=run.id, session=session_id)
         run.sessions = [s for s in run.sessions if s != session_id]
@@ -573,6 +587,60 @@ def _rules_step(
         loop_wake(session, now)
     if event is None:
         return _reply(call, event, session, run, session_id, None)
+    decision = _judge(call, event, session_id, session, run, now, runner)
+    _on_stop(event, session, run)
+    return _reply(call, event, session, run, session_id, decision)
+
+
+def _turn_event(
+    call: HookInput,
+    session_id: str,
+    session: SessionState,
+    run: Run | None,
+    now: float,
+) -> Event | None:
+    """Note the call's turn, cron prompts and an outside resume; its event."""
+    if call.name == "Stop" and call.cron_prompts is not None and not call.agent_id:
+        session.cron_prompts = list(call.cron_prompts)
+    _note_turn(call, session, session_id)
+    if run is not None and run.status != "paused":
+        session.paused_reason = None  # resumed elsewhere, e.g. agent-runs resume
+    return event_from(
+        call, now, cron_prompts=session.cron_prompts, session_id=session_id
+    )
+
+
+def _resume_status(
+    call: HookInput,
+    session_id: str,
+    session: SessionState,
+    run: Run | None,
+    *,
+    owner: bool,
+) -> Status:
+    """The status this call sees: the owner's prompt resumes a pause."""
+    status = _status(session, run)
+    if status != "paused":
+        session.pause_blocked = False
+    if call.name == "UserPromptSubmit" and not (call.agent_id or call.subagent):
+        session.system_turn = not owner  # observe() clears it for the owner
+    if owner and status == "paused":
+        log_event("resume", run=run.id if run is not None else None, session=session_id)
+        session.pause_blocked = False
+        return "running"  # observe() clears the pause
+    return status
+
+
+def _judge(
+    call: HookInput,
+    event: Event,
+    session_id: str,
+    session: SessionState,
+    run: Run | None,
+    now: float,
+    runner: Runner | None,
+) -> Decision:
+    """Observe the event, decide on it, record and log the decision."""
     if run is not None and run.source == "loop" and call.tool in LOOP_TOOLS:
         run.deadline = max(run.deadline, now + DEFAULT_HOURS * HOUR)
     progress = (session.stamp_latest, session.stamp_fingerprint)
@@ -583,8 +651,7 @@ def _rules_step(
     _log_would(decision, event, session, session_id, run)
     if decision.action == "pause":
         notify(run, decision.reason, session_id=session_id, runner=runner)
-    _on_stop(event, session, run)
-    return _reply(call, event, session, run, session_id, decision)
+    return decision
 
 
 # ------------------------------------------------------------------ the hook
