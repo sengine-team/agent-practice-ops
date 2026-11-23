@@ -30,6 +30,10 @@ def test_git_sha_normalizes_to_hex() -> None:
     assert normalize("commit a1b2c3d4e5 failed") == "commit <hex> failed"
 
 
+def test_letter_free_digit_runs_are_numbers_even_as_short_shas() -> None:
+    assert normalize("commit 1234567 failed") == "commit <n> failed"
+
+
 @pytest.mark.parametrize(
     ("command", "name"),
     [

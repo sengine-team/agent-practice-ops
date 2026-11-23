@@ -25,6 +25,8 @@ _PLACEHOLDERS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "<hex>",
     ),
+    # A letter-free run of digits is a number, even when it is a short SHA that
+    # happens to have no a-f letter, so `commit 1234567` normalizes to <n>.
     (re.compile(r"\d+"), "<n>"),
 )
 

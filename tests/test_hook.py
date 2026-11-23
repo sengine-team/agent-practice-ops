@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 from agent_runs import hook, paths
 from agent_runs.declare import Run, describe, parse_short
-from agent_runs.hosts import Host, read_only_command
+from agent_runs.hosts import HookInput, Host, read_only_command
 from agent_runs.runs import (
     bind_pending,
     create_run,
@@ -126,6 +126,32 @@ def test_agent_runs_start_output_binds_the_session(tmp_path: Path) -> None:
         change=post_output("agent-runs start 8h job", printed),
     )
     assert bound(CLAUDE) == run.id
+
+
+def test_start_binding_loses_to_a_session_that_bound_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    send("claude-pre-bash.json", tmp_path)
+    run = new_run()
+    printed = f"{describe(run)}\n"
+
+    def racing(call: HookInput, _now: float) -> str | None:
+        if call.name != "PostToolUse":
+            return None
+        with locked_run(run.id) as saved:  # another session bound it first
+            if "other-session" not in saved.sessions:
+                saved.sessions.append("other-session")
+        return run.id
+
+    monkeypatch.setattr(hook, "_started_run", racing)
+    send(
+        "claude-post-bash.json",
+        tmp_path,
+        change=post_output("agent-runs start 8h job", printed),
+    )
+    assert bound(CLAUDE) is None
+    with locked_run(run.id) as saved:
+        assert saved.sessions == ["other-session"]
 
 
 def test_pending_run_claimed_by_a_new_session(tmp_path: Path) -> None:

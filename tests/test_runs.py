@@ -219,6 +219,17 @@ def test_bind_session_unknown_run_creates_nothing() -> None:
     assert "unknown-run" in events()
 
 
+def test_exclusive_bind_refuses_a_run_another_session_holds() -> None:
+    run_id = saved_run()
+    assert bind_session("first", run_id, exclusive=True) is True
+    assert bind_session("first", run_id, exclusive=True) is True  # repeat is safe
+    assert bind_session("second", run_id, exclusive=True) is False
+    assert not paths.session_file("second").exists()
+    with locked_run(run_id) as run:
+        assert run.sessions == ["first"]
+    assert bind_session("third", run_id) is True  # shared binding is unchanged
+
+
 def test_known_child_never_claims_or_rivals() -> None:
     run_id = saved_run()
     with locked_run(run_id) as run:

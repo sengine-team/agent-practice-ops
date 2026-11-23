@@ -426,8 +426,12 @@ def env_run_id(environ: Mapping[str, str]) -> str | None:
     return value
 
 
-def bind_session(session_id: str, run_id: str) -> bool:
+def bind_session(session_id: str, run_id: str, *, exclusive: bool = False) -> bool:
     """Attach a session to a run, in both records. Safe to repeat.
+
+    With ``exclusive``, returns False, writing nothing, when the run already
+    has a different session: the check and the bind share the run lock, so
+    two racing binders cannot both win.
 
     Returns False, writing nothing, when the run has no record (logs
     ``unknown-run``), so a stale run id never creates a phantom run.
@@ -437,6 +441,9 @@ def bind_session(session_id: str, run_id: str) -> bool:
         return False
     with locked_run(run_id) as run:
         if run is None:
+            return False
+        if exclusive and run.sessions and session_id not in run.sessions:
+            log_event("bind-lost", session=session_id, run=run_id)
             return False
         if session_id not in run.sessions:
             run.sessions.append(session_id)
@@ -549,7 +556,7 @@ def claim_pending(session_id: str, cwd: str, now: float) -> str | None:
             )
             return None
         path.unlink(missing_ok=True)
-    if not bind_session(session_id, run_id):
+    if not bind_session(session_id, run_id, exclusive=True):
         return None
     return run_id
 

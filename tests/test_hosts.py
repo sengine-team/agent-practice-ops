@@ -785,3 +785,43 @@ def test_paused_shell_report_write(command: str, allowed: bool) -> None:
 
 def test_paused_shell_report_write_to_another_path_is_denied() -> None:
     assert held_shell(CODEX_REPORT_WRITE, allow="/mnt/scratch/else.md") is False
+
+
+@pytest.mark.parametrize("name", ["claude-stop.json", "codex-stop.json"])
+def test_stop_on_an_ended_run_never_blocks(tmp_path: Path, name: str) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    assert send(name, tmp_path, run=run, at=NOW + 1) == ""  # binds the session
+    with locked_run(run.id) as saved:
+        saved.status = "ended"
+    for i in range(3):
+        reply = json.loads(send(name, tmp_path, run=run, at=NOW + 5 + i))
+        assert reply["continue"] is False
+        assert "decision" not in reply
+
+
+def test_pause_blocked_resets_on_a_new_pause_and_on_owner_resume(
+    tmp_path: Path,
+) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    session_id = "54d0d384-0aad-4761-93aa-529d4ac9903f"
+    pause_by_repeats(tmp_path, run, Calls())
+    first = json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 20))
+    assert first["decision"] == "block"
+    with locked_session(session_id) as session:
+        assert session.pause_blocked is True
+    # The owner's prompt resumes the run and clears the flag.
+    assert send("claude-prompt-owner.json", tmp_path, run=run, at=NOW + 30) == ""
+    with locked_session(session_id) as session:
+        assert session.pause_blocked is False
+    # A new pause starts with a fresh block.
+    with locked_session(session_id) as session:
+        session.pause_blocked = True
+        session.paused_reason = None
+    again = [bash_call(tmp_path, run, NOW + 40 + i, Calls()) for i in range(1, 6)]
+    assert again[-1] != ""  # paused again by the repeat rule
+    with locked_session(session_id) as session:
+        assert session.pause_blocked is False
+    second = json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 60))
+    assert second["decision"] == "block"

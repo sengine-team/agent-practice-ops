@@ -383,7 +383,8 @@ def _reply(
         session.wrap_blocks += 1
         return render(call.host, Decision("wrap-up", reason=text), "Stop")
     if (
-        call.host != "grok"
+        status == "paused"
+        and call.host != "grok"
         and not call.stop_hook_active
         and not session.pause_blocked
         and _empty_report(report)
@@ -500,9 +501,10 @@ def handle(
             record_child(call.child_session, resolve_session(call.session_id))
         return ""
     session_id = resolve_session(call.session_id)
+    started = _started_run(call, now)  # a run only this session may join
     if not paths.session_file(session_id).exists():
         note_new_session(session_id, call.cwd, now)
-        if env_run_id(environ) is None and _started_run(call, now) is None:
+        if env_run_id(environ) is None and started is None:
             _ = claim_pending(session_id, call.cwd, now)  # binds it when it claims
     with locked_session(session_id) as session:
         _rebind_on_start(call, session, session_id, now)
@@ -516,6 +518,11 @@ def handle(
         with locked_run(run_id) as run:
             if run is None:  # missing or unreadable: never rebuilt, so detach
                 log_event("detach", run=run_id, session=session_id, reason="no record")
+                session.run_id = None
+                return _step(call, session_id, session, None, now, runner)
+            if started == run_id and run.sessions and session_id not in run.sessions:
+                # Another session bound it between the check and now.
+                log_event("bind-lost", session=session_id, run=run_id)
                 session.run_id = None
                 return _step(call, session_id, session, None, now, runner)
             if session_id not in run.sessions:
