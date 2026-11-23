@@ -29,6 +29,7 @@ from agent_runs.integration import (
     IntegrationError,
     ensure_integration,
     exclude_worktrees,
+    merged_units,
     unit_branch,
     unit_worktree,
 )
@@ -225,7 +226,7 @@ def _pending_spawn(repo: Path, run_id: str, unit: str, now: float) -> float | No
     for entry in ledger.read(folder):
         if entry.fields.get("unit") != unit:
             continue
-        if entry.kind == "spawn":
+        if entry.kind in ("spawn", "spawn-resumed"):
             spawned = max(spawned, entry.time)
         elif entry.kind in ("claim", "takeover"):
             claimed = max(claimed, entry.time)
@@ -459,6 +460,20 @@ def describe(result: SpawnResult) -> Sequence[str]:
     return lines
 
 
+def _refuse_taken_unit(repo: Path, run_id: str, unit: str, now: float) -> None:
+    """Raise when a resume would brief a worker for a unit that has moved on:
+    a live claim on it (its holder is not the one a resume could serve), or
+    the unit is done, blocked or merged."""
+    refused = claims.why_not(repo, run_id, unit, now)
+    if refused in ("taken", "done", "blocked", "unapproved", "unknown"):
+        raise SpawnError(
+            f"Run {run_id}: unit {unit} cannot be resumed: "
+            f"{claims.EXPLAIN[refused]}. Nothing was sent."
+        )
+    if unit in merged_units(repo, run_id):
+        raise SpawnError(f"Unit {unit} is merged already. Nothing was sent.")
+
+
 @dataclass(frozen=True)
 class ResumeResult:
     """What ``spawn --resume`` did."""
@@ -497,10 +512,32 @@ def resume(
         raise SpawnError(
             f"The spawn entry for unit {unit} is missing its agent or paths."
         )
-    if herdr(["agent", "get", name]).returncode != 0:
+    latest = max(
+        (
+            entry
+            for entry in ledger.read(folder)
+            if entry.kind in ("spawn", "spawn-resumed")
+            and entry.fields.get("unit") == unit
+        ),
+        key=lambda entry: entry.time,
+    )
+    if latest.fields.get("prompted") is True:
+        raise SpawnError(
+            f"The brief for unit {unit} was already sent to agent {name}. "
+            "Nothing was sent again."
+        )
+    _refuse_taken_unit(repo, run_id, unit, moment)
+    live = herdr(["agent", "get", name])
+    if live.returncode != 0:
         raise SpawnError(
             f"Agent {name} is not live in herdr. Nothing was sent; "
             "the owner decides whether to start the unit again."
+        )
+    found = _result(live, "herdr agent get").get("agent")
+    if not pane or _field(found, "pane_id") != pane:
+        raise SpawnError(
+            f"Agent {name} is not in pane {pane or '(none recorded)'}: it may "
+            "belong to another run. Nothing was sent."
         )
     text = brief(run_id, _approved_unit(run_id, unit), Path(worktree), branch)
     prompt_error = _send_brief(herdr, name, text)

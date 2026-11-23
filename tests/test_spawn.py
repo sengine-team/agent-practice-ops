@@ -18,6 +18,8 @@ from agent_runs.integration import (
     IntegrationError,
     ensure_integration,
     integration_branch,
+    unit_branch,
+    unit_worktree,
 )
 from agent_runs.runs import create_run
 from agent_runs.spawn import (
@@ -107,6 +109,7 @@ class FakeHerdr:
     fail: str = ""  # the "<noun> <verb>" to fail, such as "agent start"
     start_code: str = ""  # fail "agent start" with this herdr error code on stdout
     agent_live: bool = True  # whether "agent get" finds the agent
+    agent_pane: str = "w2:p9"  # the pane "agent get" reports for it
     calls: list[list[str]] = field(default_factory=list[list[str]])
 
     def __call__(self, args: Sequence[str]) -> CommandResult:
@@ -121,7 +124,12 @@ class FakeHerdr:
             if not self.agent_live:
                 error = {"code": "agent_not_found", "message": "no such agent"}
                 return CommandResult(1, json.dumps({"error": error}), "")
-            return _reply({"type": "agent_info", "agent": {"name": args[2]}})
+            return _reply(
+                {
+                    "type": "agent_info",
+                    "agent": {"name": args[2], "pane_id": self.agent_pane},
+                }
+            )
         if verb == "pane list":
             panes = [
                 {"pane_id": f"{ws}:p{i}", "workspace_id": ws, "cwd": cwd}
@@ -705,6 +713,104 @@ def test_resume_refuses_when_the_agent_is_not_live(
         _ = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
     assert herdr.names() == ["agent get"]
     assert [e for e in ledger.read(_folder(setup)) if e.kind == "spawn-resumed"] == []
+
+
+def _waiting_spawn(setup: Setup) -> None:
+    _ = spawn(
+        setup.repo,
+        setup.run,
+        "a",
+        "codex",
+        FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready"),
+        GIT,
+        now=NOW,
+    )
+
+
+def _resumed(setup: Setup) -> list[ledger.Entry]:
+    return [e for e in ledger.read(_folder(setup)) if e.kind == "spawn-resumed"]
+
+
+def test_resume_refuses_an_agent_in_another_pane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _waiting_spawn(setup)
+    herdr = FakeHerdr(agent_pane="w7:p1")
+    with pytest.raises(SpawnError, match="pane"):
+        _ = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
+    assert herdr.names() == ["agent get"]
+    assert _resumed(setup) == []
+
+
+def test_resume_refuses_when_a_live_claim_holds_the_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _waiting_spawn(setup)
+    worktree = unit_worktree(setup.repo, setup.run, "a")
+    got = claims.claim(
+        setup.repo, setup.run, "a", "s1", str(worktree), unit_branch(setup.run, "a"),
+        NOW + 30, base=git(setup.repo, "rev-parse", "HEAD"),
+    )  # fmt: skip
+    assert not isinstance(got, str)
+    herdr = FakeHerdr()
+    with pytest.raises(SpawnError, match="another session"):
+        _ = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
+    assert herdr.calls == []
+    assert _resumed(setup) == []
+
+
+def test_resume_refuses_a_blocked_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _waiting_spawn(setup)
+    assert units.set_status(setup.repo, setup.run, "a", "blocked")
+    herdr = FakeHerdr()
+    with pytest.raises(SpawnError, match="blocked"):
+        _ = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
+    assert herdr.calls == []
+
+
+def test_resume_does_not_send_the_brief_twice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _waiting_spawn(setup)
+    _ = resume(setup.repo, setup.run, "a", FakeHerdr(), now=NOW + 60)
+    herdr = FakeHerdr()
+    with pytest.raises(SpawnError, match="already"):
+        _ = resume(setup.repo, setup.run, "a", herdr, now=NOW + 120)
+    assert herdr.calls == []
+    assert len(_resumed(setup)) == 1
+
+
+def test_resume_refuses_after_a_spawn_that_sent_the_brief(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = spawn(
+        setup.repo, setup.run, "a", "codex",
+        FakeHerdr(panes=[("w2", str(setup.repo))]), GIT, now=NOW,
+    )  # fmt: skip
+    herdr = FakeHerdr()
+    with pytest.raises(SpawnError, match="already"):
+        _ = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
+    assert herdr.calls == []
+
+
+def test_a_resume_counts_as_a_spawn_time_for_the_pending_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _waiting_spawn(setup)
+    _ = resume(
+        setup.repo, setup.run, "a", FakeHerdr(fail="agent prompt"), now=NOW + 1000
+    )
+    later = NOW + 1300  # past the spawn's lease, inside the resume's
+    with pytest.raises(SpawnError, match="has not claimed"):
+        _ = spawn(setup.repo, setup.run, "a", "codex", FakeHerdr(), GIT, now=later)
 
 
 def test_another_start_error_code_keeps_the_partial_failure(
