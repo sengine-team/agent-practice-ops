@@ -18,7 +18,8 @@ All work happens in the integrator's own worktree,
 A run that is killed mid-merge leaves a ``merging`` entry; the next run
 backs that merge out and merges the unit again (see ``_recover``).
 Before every merge and every reset, ``HEAD`` must be that branch and the
-worktree clean, or nothing is done. For each unit:
+worktree free of tracked changes (untracked build output is
+ignored, then removed after the checks), or nothing is done. For each unit:
 
 1. The diff of its branch since it left the integration branch may touch
    only its modules and their tests, and no integrator path. ``growth.toml``
@@ -256,9 +257,10 @@ def _on_branch(ctx: _Context, before: str) -> None:
 
 
 def _guard(ctx: _Context, before: str) -> None:
-    """Refuse unless the worktree is the integrator's, on its branch, and clean."""
+    """Refuse unless the worktree is the integrator's, on its branch, and has
+    no tracked change (untracked files, such as build output, do not count)."""
     _on_branch(ctx, before)
-    dirty = _must(ctx, "status", "--porcelain").strip()
+    dirty = _must(ctx, "status", "--porcelain", "--untracked-files=no").strip()
     if dirty:
         raise IntegrateError(
             f"{ctx.tree} is not clean, so the integrator refuses to {before}:\n{dirty}"
@@ -411,6 +413,13 @@ def _back_out(ctx: _Context, previous: str) -> None:
     _ = _must(ctx, "clean", "-q", "-fd")
 
 
+def _clean_untracked(ctx: _Context) -> None:
+    """Remove untracked files the checks left (``git clean -fd``, never ``-x``),
+    in the integrator's own worktree only."""
+    _on_branch(ctx, "clean")
+    _ = _must(ctx, "clean", "-q", "-fd")
+
+
 def _changed_by_checks(ctx: _Context, merge: str) -> str:
     """What the checks changed in the worktree after the merge; empty if nothing."""
     branch = f"refs/heads/{integration_branch(ctx.run_id)}"
@@ -419,7 +428,7 @@ def _changed_by_checks(ctx: _Context, merge: str) -> str:
         return "HEAD is no longer the integration branch"
     if _must(ctx, "rev-parse", "HEAD").strip() != merge:
         return "HEAD moved past the merge commit"
-    dirty = _must(ctx, "status", "--porcelain").strip()
+    dirty = _must(ctx, "status", "--porcelain", "--untracked-files=no").strip()
     return f"the worktree is not clean:\n{dirty}" if dirty else ""
 
 
@@ -498,6 +507,7 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
         _failed(ctx, unit, "check", text)
         _back_out(ctx, previous)
         return _block(ctx, unit, "check", text)
+    _clean_untracked(ctx)
     ledger.append(
         ctx.folder,
         MERGED,

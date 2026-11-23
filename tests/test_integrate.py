@@ -374,7 +374,7 @@ def test_refuses_when_head_not_integration_branch(
     with pytest.raises(IntegrateError, match="HEAD"):
         _ = integrate(setup.repo, setup.run, [], now=NOW)
     _ = git(tree, "checkout", "-q", setup.integration)
-    _ = (tree / "stray.txt").write_text("not committed\n")
+    _ = (tree / "src/core/a.py").write_text("tracked change, not committed\n")
     with pytest.raises(IntegrateError, match="clean"):
         _ = integrate(setup.repo, setup.run, [], now=NOW)
     assert git(setup.repo, "rev-parse", setup.integration) == tip
@@ -673,7 +673,10 @@ def test_branch_moved_after_scope_check_merges_the_checked_commit(
             "subprocess.run(['git', 'commit', '-qm', 'sneak'], check=True)",
             "HEAD moved past the merge commit",
         ),
-        ("open('junk.txt', 'w').write('x')", "the worktree is not clean"),
+        (
+            "open('src/core/a.py', 'a').write('x'); open('junk.txt', 'w').write('x')",
+            "the worktree is not clean",
+        ),
     ],
 )
 def test_check_that_changes_the_worktree_is_backed_out(
@@ -693,6 +696,61 @@ def test_check_that_changes_the_worktree_is_backed_out(
     assert not (tree / "junk.txt").exists()
     assert status_of(setup, "a") == "blocked"
     assert entries(setup, "merged") == []
+
+
+def test_check_that_stages_a_tracked_change_is_blocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    base = _tip(setup)
+    script = (
+        "import subprocess; open('src/core/a.py', 'a').write('x'); "
+        "subprocess.run(['git', 'add', 'src/core/a.py'], check=True)"
+    )
+    results = integrate(setup.repo, setup.run, [["python3", "-c", script]], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "blocked")]
+    assert "the worktree is not clean" in results[0].reason
+    assert _tip(setup) == base
+
+
+def test_check_leaving_untracked_build_output_merges_and_is_cleaned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    script = (
+        "import os; os.makedirs('src/__pycache__'); "
+        "open('src/__pycache__/x.pyc', 'w').write('x'); open('junk.txt', 'w').write('x')"
+    )
+    results = integrate(setup.repo, setup.run, [["python3", "-c", script]], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "merged")]
+    tree = integrator_worktree(setup.repo, setup.run)
+    assert not (tree / "src/__pycache__").exists()
+    assert not (tree / "junk.txt").exists()
+    assert git(tree, "status", "--porcelain") == ""
+
+
+def test_untracked_files_do_not_stop_the_next_merge_or_recovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+
+    def stop(_command: object, _cwd: object) -> tuple[int, str]:
+        raise _Interrupted
+
+    with monkeypatch.context() as patched:
+        patched.setattr(integrate_module, "_run_check", stop)
+        with pytest.raises(_Interrupted):
+            _ = integrate(setup.repo, setup.run, [], now=NOW)
+    tree = integrator_worktree(setup.repo, setup.run)
+    _ = (tree / "stray.txt").write_text("untracked\n")
+    results = integrate(setup.repo, setup.run, [], now=NOW + 1)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "merged")]
 
 
 def test_failing_check_leaving_untracked_files_is_reset_and_cleaned(
