@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from agent_runs import claims, cli, collide, fleet, hook, ledger, paths, units
-from agent_runs.commands import CommandResult
+from agent_runs.commands import CommandResult, make_runner
 from agent_runs.declare import parse_short
+from agent_runs.integration import ensure_integration
 from agent_runs.runs import create_run, load_run
 
 if TYPE_CHECKING:
@@ -48,6 +49,30 @@ name = "proofs"
 paths = ["src/proofs/**"]
 budget_lines = 1000
 reason = "proofs"
+
+[[module]]
+name = "reports"
+paths = ["src/reports/**"]
+budget_lines = 1000
+reason = "reports"
+
+[[module]]
+name = "dee"
+paths = ["src/dee/**"]
+budget_lines = 1000
+reason = "dee"
+
+[[module]]
+name = "eee"
+paths = ["src/eee/**"]
+budget_lines = 1000
+reason = "eee"
+
+[[module]]
+name = "eff"
+paths = ["src/eff/**"]
+budget_lines = 1000
+reason = "eff"
 """
 
 
@@ -418,9 +443,10 @@ def test_status_one_screen(
         row = next(u for u in approval.units.units if u.id == unit)
         units.record_done(setup.run, unit, row.check, NOW)
         assert units.set_status(setup.repo, setup.run, unit, "done")
-    ledger.append(
-        folder, "merged", NOW + 1, unit="a", commit="abc1234def", previous="0"
-    )
+    tip = ensure_integration(setup.repo, setup.run, make_runner("git")).tip
+    ledger.append(folder, "merged", NOW + 1, unit="a", commit=tip, previous="0")
+    # A merged entry whose commit is not on the integration branch is no merge.
+    ledger.append(folder, "merged", NOW + 1, unit="d", commit="f" * 40)
     assert units.set_status(setup.repo, setup.run, "c", "blocked")
     ledger.append(
         folder,
@@ -445,6 +471,7 @@ def test_status_one_screen(
     assert len(lines) <= 40
     by_unit = {line.split()[0]: line for line in lines if line.startswith("  ")}
     assert "merged" in by_unit["a"]
+    assert tip[:7] in by_unit["a"]
     assert "claimed" in by_unit["b"]
     assert "sess-bbb" in by_unit["b"]
     assert "renewed 1m ago" in by_unit["b"]

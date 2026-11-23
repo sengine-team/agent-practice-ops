@@ -40,6 +40,7 @@ import os
 import re
 import sys
 import time
+from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
@@ -55,7 +56,7 @@ from agent_runs.decide import (
     record,
 )
 from agent_runs.declare import parse_short
-from agent_runs.gates import git_root
+from agent_runs.gates import common_dir, git_root
 from agent_runs.hosts import (
     HOSTS,
     POST_EVENTS,
@@ -76,10 +77,12 @@ from agent_runs.hosts import (
 from agent_runs.notify import notify, undeclared_report
 from agent_runs.progress import progress_stamp
 from agent_runs.runs import (
+    SessionState,
     claim_pending,
     create_run,
     env_run_id,
     load_run,
+    load_session,
     locked_run,
     locked_session,
     log_event,
@@ -99,7 +102,6 @@ if TYPE_CHECKING:
     from agent_runs.decide import Event
     from agent_runs.declare import Run
     from agent_runs.notify import Runner
-    from agent_runs.runs import SessionState
 
 type Status = Literal["running", "paused", "wrapping-up", "ended"]
 
@@ -267,30 +269,82 @@ def _status(session: SessionState, run: Run | None) -> Status:
     return "running"
 
 
+@dataclass(frozen=True)
+class _Stamp:
+    """A ``progress_stamp`` taken before the locks, for one run."""
+
+    run_id: str
+    repos: tuple[str, ...]  # the run's repos, with this call's repo if new
+    value: tuple[float, str]
+
+
+def _stamp_due(call: HookInput, session: SessionState, now: float) -> bool:
+    """Whether this call stamps: after real work, at most every 30 s, and
+    once as the baseline when a session joins a run."""
+    if session.stamp_checked is None:
+        return True
+    worked = call.name == "Stop" or (
+        call.name in POST_EVENTS and (call.is_shell or bool(write_paths(call)))
+    )
+    return worked and now - session.stamp_checked >= STAMP_SECONDS
+
+
+def _with_repo(repos: Sequence[str], root: str) -> list[str]:
+    """``repos`` and ``root``, unless a listed repo shares its git common dir:
+    one ``git log`` over all branches covers every worktree of a repo."""
+    found = list(repos)
+    if not root or root in found:
+        return found
+    common = common_dir(Path(root))
+    if common is not None and any(common_dir(Path(r)) == common for r in found):
+        return found
+    return [*found, root]
+
+
+def _prefetch_stamp(
+    call: HookInput,
+    session_id: str,
+    environ: Mapping[str, str],
+    started: str | None,
+    now: float,
+) -> _Stamp | None:
+    """Take the stamp ``_progress`` will want, before the locks and within
+    the call's git budget. None when no stamp is due or the run is unknown
+    yet; ``_progress`` then leaves the stamp to a later call."""
+    saved = load_session(session_id)
+    run_id = (saved.run_id if saved is not None else None) or env_run_id(environ)
+    run = load_run(run_id or started or "") if (run_id or started) else None
+    if run is None or run.status in ("paused", "ended"):
+        return None
+    if not _stamp_due(call, saved or SessionState(), now):
+        return None
+    repos = _with_repo(run.repos, git_root(call.cwd))
+    return _Stamp(run.id, tuple(repos), progress_stamp(run, repos))
+
+
 def _progress(
-    call: HookInput, session: SessionState, run: Run | None, now: float
+    call: HookInput,
+    session: SessionState,
+    run: Run | None,
+    now: float,
+    stamp: _Stamp | None,
 ) -> None:
-    """Run ``progress_stamp`` after real work, at most every 30 s, and keep it.
+    """Keep the stamp ``_prefetch_stamp`` took, when one is due.
 
     Real work is a finished shell or write call, or a Stop. The stamp is kept
     in the session, so the next observed event sees a change even when this
     call counts as nothing. The first stamp after a session joins a run is
     its baseline, not progress.
     """
-    if run is None:
+    if run is None or not _stamp_due(call, session, now):
         return
+    if stamp is None or stamp.run_id != run.id:
+        return  # no fresh stamp for this run; a later call takes it
     baseline = session.stamp_checked is None
-    worked = call.name == "Stop" or (
-        call.name in POST_EVENTS and (call.is_shell or bool(write_paths(call)))
-    )
-    last = session.stamp_checked or 0.0
-    if not baseline and (not worked or now - last < STAMP_SECONDS):
-        return
-    root = git_root(call.cwd)
-    if root and root not in run.repos:
-        run.repos.append(root)
+    for repo in stamp.repos:
+        run.repos[:] = _with_repo(run.repos, repo)
     session.stamp_checked = now
-    session.stamp_latest, session.stamp_fingerprint = progress_stamp(run, run.repos)
+    session.stamp_latest, session.stamp_fingerprint = stamp.value
     if baseline:
         session.progress_fingerprint = session.stamp_fingerprint
 
@@ -454,11 +508,12 @@ def _step(
     runner: Runner | None,
     environ: Mapping[str, str],
     fetched: scope_gate.Fetched,
+    stamp: _Stamp | None = None,
 ) -> str:
     mine = scope_gate.renew(session_id, run, now)
     if run is not None:
         scope_gate.record_integrator(session_id, run, fetched)
-    reply = _rules_step(call, session_id, session, run, now, runner)
+    reply = _rules_step(call, session_id, session, run, now, runner, stamp)
     if reply:
         return reply
     if run is None or run.units_repo is None or run.status == "ended":
@@ -468,7 +523,9 @@ def _step(
         if drained is not None:
             return drained
     state = plan_state(Path(run.units_repo), run.id)
-    reply = scope_gate.plan_step(call, session_id, session, run, now, state)
+    reply = scope_gate.plan_step(
+        call, session_id, session, run, now, state, fetched.merged
+    )
     if reply:
         return reply
     return scope_gate.claim_step(
@@ -483,6 +540,7 @@ def _rules_step(
     run: Run | None,
     now: float,
     runner: Runner | None,
+    stamp: _Stamp | None,
 ) -> str:
     if call.name == "Stop" and call.cron_prompts is not None and not call.agent_id:
         session.cron_prompts = list(call.cron_prompts)
@@ -510,7 +568,7 @@ def _rules_step(
     if status in ("paused", "ended"):
         _on_stop(event, session, run)
         return _reply(call, event, session, run, session_id, None)
-    _progress(call, session, run, now)
+    _progress(call, session, run, now, stamp)
     if _is_wake(call, session):
         loop_wake(session, now)
     if event is None:
@@ -592,6 +650,7 @@ def _locked_step(
         if env_run_id(environ) is None and started is None:
             _ = claim_pending(session_id, call.cwd, now)  # binds it when it claims
     fetched = scope_gate.prefetch(call, session_id, environ)
+    stamp = _prefetch_stamp(call, session_id, environ, started, now)
     with locked_session(session_id) as session:
         _rebind_on_start(call, session, session_id, now)
         run_id = session.run_id
@@ -617,7 +676,9 @@ def _locked_step(
                 )
             if session_id not in run.sessions:
                 run.sessions.append(session_id)
-            return _step(call, session_id, session, run, now, runner, environ, fetched)
+            return _step(
+                call, session_id, session, run, now, runner, environ, fetched, stamp
+            )
 
 
 def _host(value: str) -> Host:

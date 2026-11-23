@@ -11,12 +11,13 @@ branches start from the branch's tip, so they include merged work.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_runs import units
+from agent_runs import gitrun, ledger, units
 from agent_runs.jsontypes import loads_object
-from agent_runs.runs import DIR_MODE, atomic_write, file_lock
+from agent_runs.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -78,6 +79,67 @@ def _rev(git: Runner, repo: Path, ref: str) -> str | None:
     done = git(["-C", str(repo), "rev-parse", "--verify", "-q", ref])
     found = done.stdout.strip()
     return found if done.returncode == 0 and found else None
+
+
+WORKTREES_IGNORE = ".worktrees/"
+
+
+def exclude_worktrees(repo: Path) -> None:
+    """Add ``.worktrees/`` to the repo's ``info/exclude`` unless it is there,
+    so unit and integrator worktrees never show as untracked files in the
+    main checkout. Spawn and integrate call it before making a worktree."""
+    store = units.store_dir(repo)
+    if store is None:
+        return
+    path = store.parent / "info" / "exclude"
+    existed = path.exists()
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        text = ""
+    listed = {line.strip().lstrip("/").rstrip("/") for line in text.splitlines()}
+    if WORKTREES_IGNORE.rstrip("/") in listed:
+        return
+    path.parent.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
+    gap = "\n" if text and not text.endswith("\n") else ""
+    line = f"{gap}{WORKTREES_IGNORE}\n"
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, FILE_MODE)
+    try:
+        if not existed:
+            os.fchmod(fd, FILE_MODE)  # other uids read the repo too
+        _ = os.write(fd, line.encode())
+    finally:
+        os.close(fd)
+
+
+def merged_units(repo: Path, run_id: str) -> frozenset[str]:
+    """The units merged into the integration branch: each has a ``merged``
+    ledger entry whose commit is an ancestor of ``run/<run_id>/integration``.
+
+    Git runs through ``gitrun``, so inside a hook call it shares the call's
+    budget. A commit git cannot vouch for, or a spent budget, does not
+    count: a gate that asks this fails closed.
+    """
+    folder = units.units_dir(repo, run_id)
+    if folder is None:
+        return frozenset()
+    ref = f"refs/heads/{integration_branch(run_id)}"
+    on_branch: dict[str, bool] = {}
+    found: set[str] = set()
+    for entry in ledger.read(folder):
+        unit, commit = entry.fields.get("unit"), entry.fields.get("commit")
+        if entry.kind != ledger.MERGED or not isinstance(unit, str):
+            continue
+        if not isinstance(commit, str) or not commit:
+            continue
+        if commit not in on_branch:
+            done = gitrun.run_git_result(
+                str(repo), "merge-base", "--is-ancestor", commit, ref
+            )
+            on_branch[commit] = done is not None and done.returncode == 0
+        if on_branch[commit]:
+            found.add(unit)
+    return frozenset(found)
 
 
 def ensure_integration(repo: Path, run_id: str, git: Runner) -> Integration:

@@ -9,8 +9,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import cli, hook, paths, units
+from agent_runs import cli, hook, ledger, paths, units
+from agent_runs.commands import make_runner
 from agent_runs.declare import parse_short
+from agent_runs.integration import ensure_integration, merged_units
 from agent_runs.runs import create_run, load_run
 
 if TYPE_CHECKING:
@@ -47,6 +49,18 @@ Some words.
 """
 
 
+def _growth(*names: str) -> str:
+    blocks = [
+        f'[[module]]\nname = "{name}"\npaths = ["src/{name}/**"]\n'
+        f'budget_lines = 1000\nreason = "{name}"\n'
+        for name in names
+    ]
+    return '[growth]\ntests = ["tests/**"]\n\n' + "\n".join(blocks)
+
+
+GROWTH = _growth("core", "proofs", "core-tests", "reports")
+
+
 @pytest.fixture(autouse=True)
 def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -58,15 +72,72 @@ def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     return tmp_path / "state"
 
 
+def git(cwd: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
 @pytest.fixture
-def repo(tmp_path: Path) -> Path:
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    empty = tmp_path / "gitconfig"
+    _ = empty.write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for key in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{key}_NAME", "Test")
+        monkeypatch.setenv(f"GIT_{key}_EMAIL", "test@example.invalid")
     root = tmp_path / "repo"
-    root.mkdir()
-    _ = subprocess.run(["git", "init", "-q", str(root)], check=True)
     plan = root / "docs" / "plans" / "x.md"
     plan.parent.mkdir(parents=True)
     _ = plan.write_text(PLAN)
-    return root
+    _ = (root / "growth.toml").write_text(GROWTH)
+    _ = (root / ".gitignore").write_text(".worktrees/\n")
+    _ = git(tmp_path, "init", "-q", "-b", "main", str(root))
+    _ = git(root, "add", "-A")
+    _ = git(root, "commit", "-q", "-m", "init")
+    return root.resolve()
+
+
+def hold(
+    repo: Path,
+    run: str,
+    unit: str,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    session: str = "w1",
+    at: float = NOW,
+) -> Path:
+    """A live claim on ``unit`` by ``session`` in its own folder, which the
+    calling shell then works in. The claim file is written as claims writes
+    it, so the test does not depend on the claim gates."""
+    tree = repo / ".worktrees" / f"run-{run}-{unit}"
+    tree.mkdir(parents=True, exist_ok=True)
+    folder = units.units_dir(repo, run)
+    assert folder is not None
+    (folder / "claims").mkdir(parents=True, exist_ok=True)
+    record = {
+        "unit": unit,
+        "holder": session,
+        "worktree": str(tree),
+        "branch": f"run/{run}/{unit}",
+        "base": "0" * 40,
+        "renewed": at,
+        "ttl_s": 1200,
+    }
+    _ = (folder / "claims" / f"{unit}.json").write_text(json.dumps(record))
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+    return tree
+
+
+def merge(repo: Path, run: str, unit: str) -> None:
+    """What `agent-runs integrate` leaves for a merged unit: a merged ledger
+    entry whose commit is on the integration branch."""
+    tip = ensure_integration(repo, run, make_runner("git")).tip
+    folder = units.units_dir(repo, run)
+    assert folder is not None
+    ledger.append(folder, ledger.MERGED, NOW, unit=unit, commit=tip)
 
 
 @pytest.fixture
@@ -204,6 +275,10 @@ def test_units_init_writes_units_json_in_git_common_dir(
         "|---|---|---|---|---|---|\n| u1 | t | m | - | maybe | `true` |\n",
         "| id | title | modules | depends_on | skeleton | check |\n"
         "|---|---|---|---|---|---|\n| u1 | t | m | - | yes | true |\n",
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "|---|---|---|---|---|---|\n| -u1 | t | core | - | yes | `true` |\n",
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "|---|---|---|---|---|---|\n| integration | t | core | - | yes | `true` |\n",
     ],
 )
 def test_units_init_refuses_malformed_table(
@@ -220,6 +295,49 @@ def test_units_init_refuses_malformed_table(
     assert code == 2
     assert "## Units" in capsys.readouterr().err
     assert units.load_units(repo, run.id) is None
+
+
+def test_units_init_refuses_unknown_module_names(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A module growth.toml does not declare would deny every write of its
+    unit, so units init refuses it and names it."""
+    run = parse_short("8h job", NOW)
+    create_run(run)
+    monkeypatch.setenv("AGENT_RUNS_RUN_ID", run.id)
+    table = (
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "|---|---|---|---|---|---|\n"
+        "| u1 | t | core, prooves | - | yes | `true` |\n"
+    )
+    _ = (repo / "docs" / "typo.md").write_text(f"# Typo\n\n## Units\n\n{table}")
+    code = cli.main(["units", "init", "docs/typo.md"], now=NOW, cwd=str(repo))
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "prooves" in err
+    assert "core (unit" not in err  # only the unknown name is listed
+    assert units.load_units(repo, run.id) is None
+
+
+def test_units_init_without_growth_toml_allows_only_unassigned(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = parse_short("8h job", NOW)
+    create_run(run)
+    monkeypatch.setenv("AGENT_RUNS_RUN_ID", run.id)
+    (repo / "growth.toml").unlink()
+    code = cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo))
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "growth.toml" in err
+    assert "unassigned" in err
+    table = (
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "|---|---|---|---|---|---|\n"
+        "| u1 | t | unassigned | - | yes | `true` |\n"
+    )
+    _ = (repo / "docs" / "one.md").write_text(f"# One\n\n## Units\n\n{table}")
+    assert cli.main(["units", "init", "docs/one.md"], now=NOW, cwd=str(repo)) == 0
 
 
 def test_units_init_refuses_without_a_run(
@@ -298,22 +416,108 @@ def test_approval_stored_in_state_dir_not_repo(repo: Path, run_id: str) -> None:
     assert data["approved"] is None
 
 
-def test_plan_edit_clears_approval(repo: Path, run_id: str) -> None:
+def test_plan_edit_holds_edits_and_keeps_approval_and_done(
+    repo: Path, run_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A changed plan holds edits but deletes nothing: not the approval, not
+    the done records, and not from a read-only view such as status."""
     _ = prompt(repo, run_id, phrase(repo, run_id))
+    tree = hold(repo, run_id, "u1", monkeypatch)
+    assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(tree)) == 0
     assert not write(repo, run_id, str(repo / "src" / "lib.py"))
     plan = repo / "docs" / "plans" / "x.md"
     _ = plan.write_text(PLAN + "\nOne more line.\n")
     reply = write(repo, run_id, str(repo / "src" / "lib.py"))
     assert denied(reply)
     assert "units init" in reason(reply)
-    assert units.load_approval(run_id) is None
-    assert events("approval-cleared")
+    assert cli.main(["status", run_id], now=NOW) == 0
+    assert units.load_approval(run_id) is not None
+    assert (paths.run_dir(run_id) / "done.json").is_file()
+    assert done(run_id) == {"u1"}
+    assert not events("approval-cleared")
     assert units.plan_changed(repo, loaded(repo, run_id))
-    # Reverting the plan does not bring the approval back.
+    # Put back, it is the approved plan again.
     _ = plan.write_text(PLAN)
-    assert denied(write(repo, run_id, str(repo / "src" / "lib.py")))
-    assert not units.plan_changed(repo, loaded(repo, run_id))
+    assert not write(repo, run_id, str(repo / "src" / "lib.py"))
+    assert done(run_id) == {"u1"}
+
+
+def test_missing_plan_holds_without_deleting(repo: Path, run_id: str) -> None:
+    """A branch without the plan file holds edits until it is back."""
     _ = prompt(repo, run_id, phrase(repo, run_id))
+    plan = repo / "docs" / "plans" / "x.md"
+    plan.unlink()
+    reply = write(repo, run_id, str(repo / "src" / "lib.py"))
+    assert denied(reply)
+    assert "missing" in reason(reply)
+    assert units.load_approval(run_id) is not None
+    _ = plan.write_text(PLAN)
+    assert not write(repo, run_id, str(repo / "src" / "lib.py"))
+
+
+def test_units_init_refused_while_approved_and_unchanged(
+    repo: Path,
+    run_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    tree = hold(repo, run_id, "u1", monkeypatch)
+    assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(tree)) == 0
+    _ = capsys.readouterr()
+    code = cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo))
+    assert code == 1
+    assert "approved" in capsys.readouterr().err
+    assert done(run_id) == {"u1"}
+    assert [u.status for u in loaded(repo, run_id).units] == ["done", "todo", "todo"]
+
+
+def test_units_init_never_moves_units_to_another_repo(
+    repo: Path, run_id: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = tmp_path / "other"
+    _ = git(tmp_path, "init", "-q", "-b", "main", str(other))
+    (other / "docs").mkdir()
+    _ = (other / "docs" / "x.md").write_text(PLAN)
+    _ = (other / "growth.toml").write_text(GROWTH)
+    code = cli.main(["units", "init", "docs/x.md"], now=NOW, cwd=str(other))
+    assert code == 1
+    assert str(repo) in capsys.readouterr().err
+    run = load_run(run_id)
+    assert run is not None
+    assert run.units_repo == str(repo)
+    assert units.load_units(other.resolve(), run_id) is None
+
+
+def test_units_init_on_a_changed_plan_keeps_progress_whose_check_is_unchanged(
+    repo: Path, run_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    for unit, session in (("u1", "w1"), ("u3", "w3")):
+        tree = hold(repo, run_id, unit, monkeypatch, session=session)
+        assert cli.main(["units", "done", unit], now=NOW, cwd=str(tree)) == 0
+    assert done(run_id) == {"u1", "u3"}
+    plan = repo / "docs" / "plans" / "x.md"
+    other_check = f"`{sys.executable} -c pass`"
+    changed = PLAN.replace(
+        f"| reports | u2 | no | {PASS} |", f"| reports | u2 | no | {other_check} |"
+    )
+    assert changed != PLAN
+    _ = plan.write_text(changed)
+    assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
+    # u1 kept its status and record; u3's check changed, so it starts again.
+    assert [u.status for u in loaded(repo, run_id).units] == ["done", "todo", "todo"]
+    record = json.loads((paths.run_dir(run_id) / "done.json").read_text())
+    assert set(cast("dict[str, object]", record)) == {"u1"}
+    # Held until the owner approves the new plan; then the record counts.
+    reply = write(repo, run_id, str(repo / "src" / "lib.py"))
+    assert denied(reply)
+    assert phrase(repo, run_id) in reason(reply)
+    _ = prompt(repo, run_id, phrase(repo, run_id), at=NOW + 9)
+    approval = units.load_approval(run_id)
+    assert approval is not None
+    assert approval.plan_sha == loaded(repo, run_id).plan_sha
+    assert done(run_id) == {"u1"}
     assert not write(repo, run_id, str(repo / "src" / "lib.py"))
 
 
@@ -354,24 +558,29 @@ def test_units_json_rewritten_by_bash_detected_next_call(
 # ------------------------------------------------------------ the skeleton
 
 
-def test_non_skeleton_not_claimable_until_skeleton_done_and_acked(
-    repo: Path, run_id: str
+def test_non_skeleton_not_claimable_until_skeleton_merged_and_acked(
+    repo: Path, run_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def ready(at: float = NOW) -> list[str]:
         found = loaded(repo, run_id)
-        return units.claimable(found, at, units.load_approval(run_id), done(run_id))
+        approval = units.load_approval(run_id)
+        return units.claimable(found, at, approval, merged_units(repo, run_id))
 
     assert ready() == []
     _ = prompt(repo, run_id, phrase(repo, run_id), at=NOW + 2)
     assert ready() == ["u1"]
-    # An owner prompt before the skeleton is done is not an ack.
+    # An owner prompt before the skeleton is merged is not an ack.
     _ = prompt(repo, run_id, "how is it going?", at=NOW + 3)
-    assert cli.main(["units", "done", "u1"], now=NOW + 3, cwd=str(repo)) == 0
+    tree = hold(repo, run_id, "u1", monkeypatch)
+    assert cli.main(["units", "done", "u1"], now=NOW + 3, cwd=str(tree)) == 0
+    # Done is not merged: the rest stays closed, and a reply is no ack yet.
+    _ = prompt(repo, run_id, "looks good", at=NOW + 4)
     approval = units.load_approval(run_id)
     assert approval is not None
     assert approval.skeleton_ack is None
     assert ready() == []
-    # A system prompt after it finished is not an ack either.
+    merge(repo, run_id, "u1")
+    # A system prompt after it was merged is not an ack either.
     _ = prompt(repo, run_id, "<task-notification>done</task-notification>", at=NOW + 4)
     approval = units.load_approval(run_id)
     assert approval is not None
@@ -396,9 +605,8 @@ def test_done_status_without_a_record_holds_the_plan(repo: Path, run_id: str) ->
     rewrite(repo, run_id, {"status": "done"})  # by hand, not units done
     found = loaded(repo, run_id)
     approval = units.load_approval(run_id)
-    proven = done(run_id)
-    assert not units.skeleton_done(found, proven)
-    assert units.claimable(found, NOW, approval, proven) == []
+    assert done(run_id) == frozenset()
+    assert units.claimable(found, NOW, approval, frozenset()) == []
     reply = write(repo, run_id, str(repo / "src" / "lib.py"))
     assert denied(reply)
     assert "units done" in reason(reply)
@@ -410,35 +618,102 @@ def test_done_status_without_a_record_holds_the_plan(repo: Path, run_id: str) ->
 
 
 def test_done_requires_check_pass(
-    repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
+    repo: Path,
+    run_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     def status(unit: str) -> str:
         return next(u.status for u in loaded(repo, run_id).units if u.id == unit)
 
-    _ = (repo / "ok").write_text("")
+    tree = hold(repo, run_id, "u2", monkeypatch)
+    _ = (tree / "ok").write_text("")
     # Refused before approval, even though the check would pass.
-    assert cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo)) == 1
+    assert cli.main(["units", "done", "u2"], now=NOW, cwd=str(tree)) == 1
     assert "not approved" in capsys.readouterr().err
     assert status("u2") == "todo"
     _ = prompt(repo, run_id, phrase(repo, run_id))
-    (repo / "ok").unlink()
-    code = cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo))
+    (tree / "ok").unlink()
+    code = cli.main(["units", "done", "u2"], now=NOW, cwd=str(tree))
     assert code == 1
     assert status("u2") == "todo"
     assert "u2" in capsys.readouterr().err
     assert done(run_id) == frozenset()
-    _ = (repo / "ok").write_text("")
-    code = cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo))
+    _ = (tree / "ok").write_text("")
+    code = cli.main(["units", "done", "u2"], now=NOW, cwd=str(tree))
     assert code == 0
     assert status("u2") == "done"
     assert done(run_id) == {"u2"}
     assert units.units_check(repo, run_id) == []
-    assert cli.main(["units", "done", "nope"], now=NOW, cwd=str(repo)) == 1
+    assert cli.main(["units", "done", "nope"], now=NOW, cwd=str(tree)) == 1
     assert status("u1") == "todo"
 
 
+def test_done_needs_the_live_claim_and_runs_in_its_worktree(
+    repo: Path,
+    run_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Only the session holding the unit's live claim marks it done, from
+    inside the claim's worktree; any other session or folder is refused."""
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+
+    def finish(cwd: Path, at: float = NOW) -> tuple[int, str]:
+        code = cli.main(["units", "done", "u1"], now=at, cwd=str(cwd))
+        return code, capsys.readouterr().err
+
+    _ = capsys.readouterr()
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "w1")
+    code, err = finish(repo)
+    assert code == 1
+    assert "no live claim" in err
+    tree = hold(repo, run_id, "u1", monkeypatch, session="w1")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "w2")
+    code, err = finish(tree)
+    assert code == 1
+    assert "w1" in err
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "w1")
+    code, err = finish(repo)
+    assert code == 1
+    assert str(tree) in err
+    code, err = finish(tree, at=NOW + 1201)  # the claim has expired
+    assert code == 1
+    assert "no live claim" in err
+    assert done(run_id) == frozenset()
+    # A host with no session variable (Grok) must be in a live claim's worktree.
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    code, err = finish(repo)
+    assert code == 1
+    assert str(tree) in err
+    (tree / "src").mkdir()
+    assert finish(tree / "src")[0] == 0
+    assert done(run_id) == {"u1"}
+
+
+def test_done_refused_while_the_plan_is_held(
+    repo: Path,
+    run_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _ = prompt(repo, run_id, phrase(repo, run_id))
+    tree = hold(repo, run_id, "u1", monkeypatch)
+    plan = repo / "docs" / "plans" / "x.md"
+    _ = plan.write_text(PLAN + "\nOne more line.\n")
+    _ = capsys.readouterr()
+    assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(tree)) == 1
+    assert "units init" in capsys.readouterr().err
+    assert done(run_id) == frozenset()
+    _ = plan.write_text(PLAN)
+    assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(tree)) == 0
+
+
 def test_done_runs_the_approved_check_and_refuses_while_held(
-    repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
+    repo: Path,
+    run_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     _ = prompt(repo, run_id, phrase(repo, run_id))
     # A check swapped for one that always passes holds the plan.
@@ -446,7 +721,8 @@ def test_done_runs_the_approved_check_and_refuses_while_held(
     data = cast("dict[str, object]", json.loads(path.read_text()))
     cast("list[dict[str, object]]", data["units"])[1]["check"] = ["true"]
     _ = path.write_text(json.dumps(data))
-    assert cli.main(["units", "done", "u2"], now=NOW, cwd=str(repo)) == 1
+    tree = hold(repo, run_id, "u2", monkeypatch)
+    assert cli.main(["units", "done", "u2"], now=NOW, cwd=str(tree)) == 1
     assert "check" in capsys.readouterr().err
     assert done(run_id) == frozenset()
 
@@ -527,12 +803,16 @@ def test_units_commands_use_the_calling_sessions_run(
 
 
 def test_units_restore_lifts_the_hold_and_keeps_proven_done(
-    repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
+    repo: Path,
+    run_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     assert cli.main(["units", "restore"], now=NOW, cwd=str(repo)) == 1
     assert "approv" in capsys.readouterr().err
     _ = prompt(repo, run_id, phrase(repo, run_id))
-    assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(repo)) == 0
+    tree = hold(repo, run_id, "u1", monkeypatch)
+    assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(tree)) == 0
     path = units_file(repo, run_id)
     data = cast("dict[str, object]", json.loads(path.read_text()))
     rows = cast("list[dict[str, object]]", data["units"])
@@ -555,24 +835,6 @@ def test_units_restore_lifts_the_hold_and_keeps_proven_done(
     assert "units restore" in reason(write(repo, run_id, str(repo / "src" / "a.py")))
     assert cli.main(["units", "restore"], now=NOW, cwd=str(repo)) == 0
     assert [u.status for u in loaded(repo, run_id).units] == ["done", "todo", "todo"]
-
-
-def test_done_records_do_not_survive_a_plan_change(repo: Path, run_id: str) -> None:
-    _ = prompt(repo, run_id, phrase(repo, run_id))
-    assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(repo)) == 0
-    assert done(run_id) == {"u1"}
-    plan = repo / "docs" / "plans" / "x.md"
-    _ = plan.write_text(PLAN + "\nOne more line.\n")
-    _ = write(repo, run_id, "docs/x.md")  # any call notices the change
-    assert not (paths.run_dir(run_id) / "done.json").exists()
-    assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
-    _ = prompt(repo, run_id, phrase(repo, run_id))
-    assert done(run_id) == frozenset()
-    found = loaded(repo, run_id)
-    assert not units.skeleton_done(found, done(run_id))
-    assert units.claimable(found, NOW, units.load_approval(run_id), done(run_id)) == [
-        "u1"
-    ]
 
 
 def test_done_record_for_another_check_does_not_count(repo: Path, run_id: str) -> None:

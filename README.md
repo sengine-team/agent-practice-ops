@@ -38,6 +38,8 @@ the limits.
 | `scripts/agent_runs/config.py` | The owner's config file: which rules pause and which only log. |
 | `scripts/agent_runs/hosts.py` | Reads each host's hook payload and writes each host's reply. |
 | `scripts/agent_runs/hook.py` | One hook call: bind, observe, decide, reply. |
+| `scripts/agent_runs/scope_gate.py` | The gates of a run with units: drain, plan approval, claims and scope. |
+| `scripts/agent_runs/jsontypes.py` | Narrows decoded JSON without casts. |
 | `scripts/agent_runs/notify.py` | Runs the run's notify command when it pauses. |
 | `scripts/agent_runs/units.py` | The plan's `## Units` table, `units.json`, the owner's approval and the done records. |
 | `scripts/agent_runs/claims.py`, `gitrun.py`, `modules.py` | Unit claims with a 20-minute lease, the scope gate's git calls and module lookup. |
@@ -72,9 +74,10 @@ These commands serve a run with units, and the orchestrate-run skill uses them:
 | --- | --- |
 | `agent-runs units init <plan.md>` | Reads the plan's `## Units` table into `units.json`. The owner approves it by typing the phrase it prints. |
 | `agent-runs units check` / `restore` | Lists changes since approval / rewrites `units.json` from the approved copy. |
-| `agent-runs units done <unit>` | Runs the unit's approved check and marks the unit done if it passes. |
+| `agent-runs units done <unit>` | From the unit's claimed worktree, runs its approved check and marks the unit done if it passes. |
+| `agent-runs units unblock <unit>` | Puts a unit the integrator blocked back to todo. A new spawn reuses its worktree and branch. |
 | `agent-runs claim [unit]` / `release` / `need <text>` | A worker claims a unit, gives it up, or notes what it needs from outside. |
-| `agent-runs spawn <unit> [--kind claude\|codex\|grok]` | Makes the unit's worktree and starts a worker in herdr. |
+| `agent-runs spawn <unit> [--kind claude\|codex\|grok]` | Makes the unit's worktree, starts a worker in herdr and sends it the unit's brief. |
 | `agent-runs integrate [--continue] [--check CMD]` | Merges done units into `run/<id>/integration` and blocks a unit that leaves its modules, conflicts or fails a check. |
 | `agent-runs integrator reset <run>` | For the owner. Clears the run's integrator session. |
 | `agent-runs drain <run> [--grace S]` | Sets the run to draining. Each worker's next call is told to commit WIP, release and stop. Claims and spawns are refused. The grace period is 600 s by default. |

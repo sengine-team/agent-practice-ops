@@ -15,6 +15,8 @@ status stays ``done``.
 
 All work happens in the integrator's own worktree,
 ``<repo>/.worktrees/run-<id>-integration``, on ``run/<id>/integration``.
+A run that is killed mid-merge leaves a ``merging`` entry; the next run
+backs that merge out and merges the unit again (see ``_recover``).
 Before every merge and every reset, ``HEAD`` must be that branch and the
 worktree clean, or nothing is done. For each unit:
 
@@ -47,12 +49,14 @@ from agent_runs.commands import make_runner
 from agent_runs.integration import (
     IntegrationError,
     ensure_integration,
+    exclude_worktrees,
     integration_branch,
     integrator_worktree,
     unit_branch,
+    unit_worktree,
 )
-from agent_runs.ledger import BLOCKED, MERGED, MERGING
-from agent_runs.runs import DIR_MODE, FILE_MODE, log_event
+from agent_runs.ledger import BLOCKED, INTERRUPTED, MERGE_FAILED, MERGED, MERGING
+from agent_runs.runs import DIR_MODE, FILE_MODE, load_run, log_event
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Generator, Sequence
@@ -100,6 +104,7 @@ class _Context:
     checks: Sequence[Sequence[str]]
     git: Runner
     now: float
+    report: str  # the run's report, which no unit's scope covers
 
 
 def integrator_line(run_id: str, session: str | None) -> str:
@@ -283,6 +288,7 @@ def _worktree(repo: Path, run_id: str, git: Runner) -> Path:
         raise IntegrateError(str(exc)) from exc
     tree = integrator_worktree(repo, run_id)
     if not tree.exists():
+        exclude_worktrees(repo)
         made = git(["-C", str(repo), "worktree", "add", str(tree), integration.branch])
         if made.returncode != 0:
             raise IntegrateError(
@@ -383,10 +389,12 @@ def _outside(ctx: _Context, unit: Unit, commit: str) -> list[str]:
     tip = _must(ctx, "rev-parse", "HEAD").strip()
     diff = _must(ctx, "diff", "--name-only", "--no-renames", "-z", f"{tip}...{commit}")
     integrator = ctx.approval.units.integrator_paths
+    tree = unit_worktree(ctx.repo, ctx.run_id, unit.id)
     return sorted(
         path
         for path in {name for name in diff.split("\0") if name}
-        if not claims.in_scope(path, unit, ctx.cfg, integrator, False)
+        if not claims.scope_exempt(path, tree, ctx.report)
+        and not claims.in_scope(path, unit, ctx.cfg, integrator, False)
     )
 
 
@@ -423,6 +431,15 @@ def _commit_of(ctx: _Context, ref: str) -> str | None:
     return found if done.returncode == 0 and found else None
 
 
+def _failed(ctx: _Context, unit: Unit, reason: BlockReason, text: str) -> None:
+    """Note a failed merge before backing it out. If the back-out cannot run
+    (the worktree left its branch), the next run then knows the unit failed
+    and blocks it, rather than treating it as interrupted."""
+    ledger.append(
+        ctx.folder, MERGE_FAILED, ctx.now, unit=unit.id, reason=reason, text=text
+    )
+
+
 def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
     branch = f"refs/heads/{unit_branch(ctx.run_id, unit.id)}"
     _guard(ctx, "merge")
@@ -453,9 +470,10 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
         unmerged = ["diff", "--name-only", "-z", "--diff-filter=U"]
         listed = ctx.git(["-C", str(ctx.tree), *unmerged]).stdout
         conflicted = sorted({name for name in listed.split("\0") if name})
+        text = f"the merge failed (conflict in {', '.join(conflicted) or 'the tree'})"
+        _failed(ctx, unit, "conflict", text)
         _ = _git(ctx, "merge", "--abort")
         _back_out(ctx, previous)
-        text = f"the merge failed (conflict in {', '.join(conflicted) or 'the tree'})"
         return _block(
             ctx, unit, "conflict", text, paths=conflicted, output=output[-OUTPUT_TAIL:]
         )
@@ -463,8 +481,9 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
     for command in (unit.check, *ctx.checks):
         code, output = _run_check(command, ctx.tree)
         if code != 0:
-            _back_out(ctx, previous)
             text = f"check failed with exit {code}: {' '.join(command)}"
+            _failed(ctx, unit, "check", text)
+            _back_out(ctx, previous)
             return _block(
                 ctx,
                 unit,
@@ -475,8 +494,10 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
             )
     changed = _changed_by_checks(ctx, merge)
     if changed:
+        text = f"a check changed the worktree: {changed}"
+        _failed(ctx, unit, "check", text)
         _back_out(ctx, previous)
-        return _block(ctx, unit, "check", f"a check changed the worktree: {changed}")
+        return _block(ctx, unit, "check", text)
     ledger.append(
         ctx.folder,
         MERGED,
@@ -491,27 +512,36 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
     return MergeResult(unit.id, "merged", commit=merge)
 
 
-def _unresolved(entries: Sequence[ledger.Entry]) -> list[ledger.Entry]:
-    """``merging`` entries with no later ``merged`` or ``blocked`` entry for
-    their unit: merges an earlier run started and never finished."""
-    open_: dict[str, ledger.Entry] = {}
+def _unresolved(
+    entries: Sequence[ledger.Entry],
+) -> list[tuple[ledger.Entry, ledger.Entry | None]]:
+    """Merges an earlier run started and never finished: each ``merging``
+    entry with no later ``merged``, ``blocked`` or ``interrupted`` entry for
+    its unit, with the ``merge-failed`` entry written after it, if any."""
+    open_: dict[str, tuple[ledger.Entry, ledger.Entry | None]] = {}
     for entry in entries:
         unit = entry.fields.get("unit")
         if not isinstance(unit, str):
             continue
         if entry.kind == MERGING:
-            open_[unit] = entry
-        elif entry.kind in (MERGED, BLOCKED):
+            open_[unit] = (entry, None)
+        elif entry.kind == MERGE_FAILED and unit in open_:
+            open_[unit] = (open_[unit][0], entry)
+        elif entry.kind in (MERGED, BLOCKED, INTERRUPTED):
             _ = open_.pop(unit, None)
     return list(open_.values())
 
 
 def _recover(ctx: _Context) -> list[MergeResult]:
-    """Back out merges an interrupted run left, and block their units.
+    """Back out merges an earlier run left unfinished.
 
     When the tip is still that merge (its parents are the recorded previous
     tip and unit commit) or the previous tip itself, the branch is put back
-    at the previous tip. Otherwise the tip moved on and nothing is reset.
+    at the previous tip. A merge whose failure was recorded then blocks its
+    unit, as it would have. One with no failure recorded was interrupted,
+    for instance by a killed shell: no fault of the unit, which stays done
+    and goes back in the merge queue (an ``interrupted`` entry). When the
+    tip moved on, nothing is reset and the unit is blocked for the owner.
 
     The worktree must be on the integration branch first, or nothing is
     resolved: an entry is resolved only by a decision made on that branch.
@@ -524,7 +554,7 @@ def _recover(ctx: _Context) -> list[MergeResult]:
     ref = f"refs/heads/{integration_branch(ctx.run_id)}"
     rows = {row.id: row for row in ctx.approval.units.units}
     results: list[MergeResult] = []
-    for entry in pending:
+    for entry, failure in pending:
         unit = rows.get(str(entry.fields.get("unit")))
         previous, commit = (
             entry.fields.get("previous"),
@@ -535,15 +565,33 @@ def _recover(ctx: _Context) -> list[MergeResult]:
         tip = _must(ctx, "rev-parse", ref).strip()
         parents = _git(ctx, "rev-parse", f"{ref}^1", f"{ref}^2")
         ours = parents[0] == 0 and parents[1].split() == [previous, commit]
-        if ours or tip == previous:
-            _ = _git(ctx, "merge", "--abort")  # a merge left half done, if any
-            _back_out(ctx, previous)
-            text = f"an earlier integrate stopped while merging it; reset to {previous[:12]}"
-        else:
-            text = "an earlier integrate stopped while merging it; the tip moved on, so nothing was reset"
         log_event("merge-interrupted", run=ctx.run_id, unit=unit.id, tip=tip)
+        if not (ours or tip == previous):
+            text = (
+                "an earlier integrate stopped while merging it; the tip moved "
+                "on, so nothing was reset"
+            )
+            results.append(_block(ctx, unit, "interrupted", text))
+            continue
+        _ = _git(ctx, "merge", "--abort")  # a merge left half done, if any
+        _back_out(ctx, previous)
+        if failure is None:
+            ledger.append(
+                ctx.folder, INTERRUPTED, ctx.now, unit=unit.id, reset_to=previous
+            )
+            continue
+        why = failure.fields.get("text")
+        text = (
+            f"an earlier integrate stopped while backing it out after: {why}; "
+            f"reset to {previous[:12]}"
+        )
         results.append(_block(ctx, unit, "interrupted", text))
     return results
+
+
+def _report(run_id: str) -> str:
+    found = load_run(run_id)
+    return found.report if found is not None else ""
 
 
 def _needs(unit: Unit, merged: Collection[str]) -> str:
@@ -589,6 +637,7 @@ def integrate(
             checks=default_checks(tree) if check is None else check,
             git=runner,
             now=time.time() if now is None else now,
+            report=_report(run_id),
         )
         results = _recover(ctx)
         done -= {result.unit for result in results}

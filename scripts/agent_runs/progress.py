@@ -16,7 +16,9 @@ A source that errors, times out or is missing keeps its old mark, so trouble
 never changes the fingerprint. Marks are kept in the state folder, and a
 writer merges with what is on disk under a lock, so marks never go back.
 
-Each repo costs one bounded ``git log`` call. A progress file is read only
+Each repo costs one bounded ``git log`` call, within a hook call's git
+budget (``gitrun``). A run lists one repo per git common dir, since that log
+covers every branch, so its worktrees cost nothing more. A progress file is read only
 when its modification time or size changed since the last call.
 """
 
@@ -26,13 +28,13 @@ import fcntl
 import hashlib
 import json
 import os
-import subprocess
 import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from agent_runs import paths
+from agent_runs.gitrun import run_git_result
 from agent_runs.runs import log_event
 
 if TYPE_CHECKING:
@@ -197,10 +199,10 @@ def _save(mine: _Marks) -> None:
 
 
 def _newest_code_commit(repo: str) -> float | None:
-    """Newest author time of a recent code commit; None on error or none found."""
-    command = [
-        "git",
-        "-C",
+    """Newest author time of a recent code commit on HEAD or any local
+    branch, so a worker's commits in another worktree of the repo count;
+    None on error or none found. Git shares a hook call's budget."""
+    result = run_git_result(
         repo,
         "-c",
         "core.quotePath=false",
@@ -208,18 +210,15 @@ def _newest_code_commit(repo: str) -> float | None:
         f"-n{RECENT_COMMITS}",
         "--format=%x00%at",
         "--name-only",
-    ]
-    try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            timeout=GIT_TIMEOUT_SECONDS,
-            check=False,
-            env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"},
+        "HEAD",
+        "--branches",
+        seconds=GIT_TIMEOUT_SECONDS,
+        env={"GIT_OPTIONAL_LOCKS": "0"},
+    )
+    if result is None:
+        log_event(
+            "progress-git-error", repo=repo, error="git failed or ran out of time"
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        log_event("progress-git-error", repo=repo, error=str(exc))
         return None
     if result.returncode != 0:  # not a repo, or no commits yet
         return None

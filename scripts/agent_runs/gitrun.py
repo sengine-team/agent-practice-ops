@@ -8,6 +8,7 @@ is spent. Outside a hook call each git command gets ``GIT_SECONDS``.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import time
 from contextlib import contextmanager
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Generator, Mapping
 
 GIT_SECONDS = 3.0
 HOOK_SECONDS = 2.5  # every git call in one hook call, together
@@ -57,11 +58,17 @@ def spent() -> bool:
     return deadline is not None and deadline - time.monotonic() < MIN_SECONDS
 
 
-def run_git_result(cwd: str, *args: str) -> GitResult | None:
+def run_git_result(
+    cwd: str,
+    *args: str,
+    seconds: float = GIT_SECONDS,
+    env: Mapping[str, str] | None = None,
+) -> GitResult | None:
     """``git -C cwd args`` with its exit code, for commands such as
     ``merge-tree`` whose non-zero exit is an answer. None when git could not
-    run, timed out, or the budget is spent."""
-    timeout = GIT_SECONDS
+    run, timed out, or the budget is spent. ``seconds`` caps this one
+    command; ``env`` adds to the environment."""
+    timeout = seconds
     if _BUDGET.deadline is not None:
         timeout = min(timeout, _BUDGET.deadline - time.monotonic())
         if timeout < MIN_SECONDS:
@@ -73,6 +80,7 @@ def run_git_result(cwd: str, *args: str) -> GitResult | None:
             text=True,
             timeout=timeout,
             check=False,
+            env=None if env is None else {**os.environ, **env},
         )
     except (OSError, subprocess.SubprocessError):
         return None

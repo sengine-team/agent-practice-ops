@@ -64,7 +64,8 @@ These commands are for that run:
 | --- | --- | --- |
 | `agent-runs units init <plan.md>` | orchestrator | Reads the plan's `## Units` table into `units.json` and prints the phrase the owner types to approve it. |
 | `agent-runs units check` | anyone | Lists changes to `units.json` since approval. |
-| `agent-runs units done <unit>` | worker | Runs the unit's approved check and marks the unit done if it passes. |
+| `agent-runs units done <unit>` | worker | In the worker's claimed worktree, runs the unit's approved check and marks the unit done if it passes. |
+| `agent-runs units unblock <unit>` | anyone | Puts a unit the integrator blocked back to todo, after its branch is fixed. |
 | `agent-runs units restore` | worker or orchestrator | Rewrites `units.json` from the approved copy. |
 | `agent-runs claim [unit]` | worker | Claims a unit, the first claimable one when none is named. |
 | `agent-runs release` | worker | Gives the claim up. |

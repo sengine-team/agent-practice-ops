@@ -319,6 +319,20 @@ def test_repo_check_failure_and_merge_conflict_block(
 # ---------------------------------------------------------------- safety
 
 
+def test_integrator_worktree_is_excluded_from_the_main_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    (setup.repo / ".gitignore").unlink()
+    _ = git(setup.repo, "commit", "-q", "-am", "no gitignore")
+    exclude = setup.repo / ".git" / "info" / "exclude"
+    exclude.unlink(missing_ok=True)
+    _ = integrate(setup.repo, setup.run, [], now=NOW)
+    assert integrator_worktree(setup.repo, setup.run).is_dir()
+    assert ".worktrees/" in exclude.read_text().splitlines()
+    assert git(setup.repo, "status", "--porcelain") == ""
+
+
 def test_never_touches_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     setup = make_run(tmp_path, monkeypatch)
     main_sha = git(setup.repo, "rev-parse", "refs/heads/main")
@@ -396,10 +410,30 @@ def test_rejects_merge_touching_paths_outside_unit(
     assert blocked[0].fields["paths"] == ["pyproject.toml", "src/core/a.py"]
 
 
+def test_notes_the_hook_allows_are_not_out_of_scope_at_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The hook lets a worker keep notes under .superpowers/ in any unit;
+    the integrator applies the same rule, so committing them blocks nothing."""
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(
+        setup,
+        "a",
+        {"src/core/a.py": "core v2\n", ".superpowers/sdd/a/progress.md": "notes\n"},
+    )
+    finish(setup, "a")
+    results = integrate(setup.repo, setup.run, [], now=NOW)
+    assert [(r.unit, r.outcome) for r in results] == [("a", "merged")]
+
+
 def test_refuses_when_growth_toml_unusable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    setup = make_run(tmp_path, monkeypatch, growth="[[module]]\nname = 'x'\n")
+    setup = make_run(tmp_path, monkeypatch)
+    # Broken after units init checked the module names, before the
+    # integration branch starts from HEAD.
+    _ = (setup.repo / "growth.toml").write_text("[[module]]\nname = 'x'\n")
+    _ = git(setup.repo, "commit", "-q", "-am", "break growth.toml")
     _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
     finish(setup, "a")
     tip = git(setup.repo, "rev-parse", setup.integration)
@@ -703,12 +737,19 @@ def test_interrupted_merge_is_backed_out_by_the_next_run(
             _ = integrate(setup.repo, setup.run, [], now=NOW)
     assert _tip(setup) != base  # the merge was made and never checked
     assert len(entries(setup, "merging")) == 1
+    # A killed integrate is no fault of the unit: the next run backs the
+    # unchecked merge out, keeps the unit done and merges it again.
     results = integrate(setup.repo, setup.run, [], now=NOW + 1)
-    assert [(r.unit, r.outcome) for r in results] == [("a", "blocked")]
-    assert "stopped while merging" in results[0].reason
-    assert _tip(setup) == base
-    assert status_of(setup, "a") == "blocked"
-    assert entries(setup, "blocked")[-1].fields["reason"] == "interrupted"
+    assert [(r.unit, r.outcome) for r in results] == [("a", "merged")]
+    interrupted = entries(setup, "interrupted")
+    assert [e.fields["unit"] for e in interrupted] == ["a"]
+    assert interrupted[0].fields["reset_to"] == base
+    assert entries(setup, "blocked") == []
+    assert status_of(setup, "a") == "done"
+    # Merged again and checked this time; the same second may give the
+    # same commit id as the unchecked merge.
+    assert entries(setup, "merged")[-1].fields["commit"] == _tip(setup)
+    assert git(setup.repo, "rev-parse", f"{setup.integration}^1") == base
     assert "merge-interrupted" in paths.events_file().read_text()
     # Resolved: a third run does not back anything out again.
     assert integrate(setup.repo, setup.run, [], now=NOW + 2) == []

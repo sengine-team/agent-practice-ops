@@ -25,7 +25,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, modules, paths
+from agent_runs import claims, integration, ledger, modules, paths, units
 from agent_runs.decide import Decision, PlanCall, plan_gate
 from agent_runs.fleet import DRAIN_TEXT
 from agent_runs.gates import common_dir, git_root
@@ -50,7 +50,7 @@ from agent_runs.runs import env_run_id, load_run, load_session, log_event
 from agent_runs.units import (
     record_approval,
     record_skeleton_ack,
-    skeleton_done,
+    skeleton_merged,
     store_dir,
 )
 
@@ -64,7 +64,6 @@ if TYPE_CHECKING:
     from agent_runs.units import PlanState, Unit
 
 UNIT_ENV = "AGENT_RUNS_UNIT"
-UNIT_IGNORED = ".superpowers/"  # notes a worker may keep in any unit
 
 _UNSAFE = re.compile(r"[;&|<>`#\n\r]|\$\(")
 _INTEGRATOR = re.compile(rf"{INTEGRATOR_LINE} (r-\d{{8}}-\d{{4}}-[0-9a-f]{{4}}):")
@@ -156,8 +155,15 @@ def _inside(path: str, cwd: str, stores: Sequence[Path]) -> bool:
     return any(target.is_relative_to(store) for store in stores)
 
 
-def _owner_plan_prompt(call: HookInput, state: PlanState, run: Run, now: float) -> None:
-    """Record the owner's approval, or their first prompt after the skeleton."""
+def _owner_plan_prompt(
+    call: HookInput,
+    state: PlanState,
+    run: Run,
+    now: float,
+    merged: frozenset[str] | None,
+) -> None:
+    """Record the owner's approval, or their first prompt after the skeleton
+    was merged. ``merged`` was read before the locks; None when unknown."""
     repo = Path(run.units_repo or "")
     if record_approval(repo, run.id, call.prompt or "", now):
         return
@@ -167,7 +173,8 @@ def _owner_plan_prompt(call: HookInput, state: PlanState, run: Run, now: float) 
         and state.units is not None
         and approval is not None
         and approval.skeleton_ack is None
-        and skeleton_done(state.units, state.done)
+        and merged is not None
+        and skeleton_merged(state.units, merged)
     ):
         _ = record_skeleton_ack(run.id, now)
 
@@ -179,6 +186,7 @@ def plan_step(
     run: Run,
     now: float,
     state: PlanState,
+    merged: frozenset[str] | None,
 ) -> str:
     """The approval gate and the skeleton ack, in a run with units (plan 2b).
 
@@ -192,7 +200,7 @@ def plan_step(
         return ""
     if call.name == "UserPromptSubmit":
         if is_owner_prompt(call.host, call, session.cron_prompts):
-            _owner_plan_prompt(call, state, run, now)
+            _owner_plan_prompt(call, state, run, now, merged)
         return ""
     if call.name != "PreToolUse":
         return ""
@@ -242,6 +250,9 @@ class Fetched:
     branch: str = ""
     base: str | None = None
     integrator_of: str = ""  # a run this session may now be integrator of
+    # The units merged into the integration branch, for a first claim or the
+    # skeleton ack; None when the call needs no answer.
+    merged: frozenset[str] | None = None
 
 
 def _units_run(run_id: str | None) -> Run | None:
@@ -287,8 +298,25 @@ def _integrator_of(call: HookInput, session_id: str) -> str:
 def prefetch(call: HookInput, session_id: str, environ: Mapping[str, str]) -> Fetched:
     """Run the call's git work, unlocked and within the call's git budget."""
     found = _prefetch_claim(call, session_id, environ)
+    if found.merged is None and call.name == "UserPromptSubmit":
+        found = replace(found, merged=_merged_for_ack(session_id, environ))
     integrator = _integrator_of(call, session_id)
     return replace(found, integrator_of=integrator) if integrator else found
+
+
+def _merged_for_ack(
+    session_id: str, environ: Mapping[str, str]
+) -> frozenset[str] | None:
+    """The merged units while the skeleton waits for its ack; else None."""
+    saved = load_session(session_id)
+    bound = saved.run_id if saved is not None else None
+    run = _units_run(bound or env_run_id(environ))
+    if run is None or run.units_repo is None:
+        return None
+    approval = units.load_approval(run.id)
+    if approval is None or approval.skeleton_ack is not None:
+        return None
+    return integration.merged_units(Path(run.units_repo), run.id)
 
 
 def record_integrator(session_id: str, run: Run, fetched: Fetched) -> None:
@@ -345,6 +373,7 @@ def _prefetch_claim(
         tree=tree,
         branch=claims.current_branch(tree),
         base=claims.branch_base(tree, run.id),
+        merged=integration.merged_units(repo, run.id),
     )
 
 
@@ -401,6 +430,7 @@ def _first_claim(
         return None, ""
     if not fetched.tree or fetched.base is None:
         return None, ""
+    merged = fetched.merged if fetched.merged is not None else frozenset[str]()
     try:
         got = claims.claim(
             repo,
@@ -411,6 +441,7 @@ def _first_claim(
             fetched.branch,
             now,
             base=fetched.base,
+            merged=merged,
         )
     except ValueError:
         got = "unknown"  # not a unit id at all
@@ -421,7 +452,8 @@ def _first_claim(
         return None, ""
     if call.is_shell and agent_runs_command(call.command):
         return None, ""
-    nexts = [u for u in claims.next_claimable(repo, run.id, now) if u != unit]
+    ready = claims.next_claimable(repo, run.id, now, merged=merged)
+    nexts = [u for u in ready if u != unit]
     return None, _deny(call, claims.refusal_text(run.id, unit, got, nexts))
 
 
@@ -484,9 +516,7 @@ class _Scope:
         return self._map
 
     def ignored(self, rel: str) -> bool:
-        if rel.startswith(UNIT_IGNORED):
-            return True
-        return (self.tree / rel).resolve() == Path(self.run.report).resolve()
+        return claims.scope_exempt(rel, self.tree, self.run.report)
 
     def allowed(self, rel: str) -> bool:
         integrator = self.session_id == self.run.integrator_session
@@ -585,6 +615,34 @@ def _shared_reply(
     return ""
 
 
+def _blocked_reply(
+    call: HookInput, session: SessionState, run: Run, state: PlanState, unit: str
+) -> str:
+    """Tell the holder of a blocked unit, once per block, why the integrator
+    blocked it and how to bring it back."""
+    rows = state.units.units if state.units is not None else []
+    if not any(row.id == unit and row.status == "blocked" for row in rows):
+        return ""
+    folder = units.units_dir(Path(run.units_repo or ""), run.id)
+    if folder is None:
+        return ""
+    latest = None
+    for entry in ledger.read(folder):
+        if entry.kind == ledger.BLOCKED and entry.fields.get("unit") == unit:
+            latest = entry
+    if latest is None or latest.time <= session.blocked_told:
+        return ""
+    session.blocked_told = latest.time
+    why = latest.fields.get("text")
+    return _deny(
+        call,
+        f"Run {run.id}: the integrator blocked unit {unit}: "
+        f"{why if isinstance(why, str) and why else 'see agent-runs status'}. Fix "
+        "it on this branch and commit, run `agent-runs units unblock "
+        f"{unit}`, then `agent-runs units done {unit}` again.",
+    )
+
+
 def claim_step(
     call: HookInput,
     session_id: str,
@@ -622,6 +680,10 @@ def claim_step(
     unit = next((u for u in approval.units.units if u.id == mine.unit), None)
     if unit is None:
         return ""
+    if call.name == "PreToolUse":
+        told = _blocked_reply(call, session, run, state, unit.id)
+        if told:
+            return told
     scope = _Scope(run, session_id, mine, unit, shared)
     seen = fetched.claim
     same = seen is not None and (seen.unit, seen.worktree, seen.base) == (

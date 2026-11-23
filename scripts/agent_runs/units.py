@@ -13,7 +13,7 @@ The approval does not: it lives in the state folder, which the hook owns, as
 ``runs/<run_id>/approval.json``. That file holds the approval time, the plan's
 sha, the owner's prompt, a copy of the approved units and their sha, and
 ``skeleton_ack``, the time of the owner's first prompt after every skeleton
-unit was done.
+unit was merged into the run's integration branch.
 
 After approval only a unit's ``status`` may change. ``units_check`` lists
 every other change, and the hook holds edits while there is one. A unit
@@ -32,7 +32,7 @@ from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_runs import paths
+from agent_runs import ledger, modules, paths
 from agent_runs.gitrun import run_git
 from agent_runs.jsontypes import JsonObject, is_list, loads_object
 from agent_runs.runs import atomic_write, file_lock, log_event
@@ -49,7 +49,10 @@ DONE_FILE = "done.json"
 STORE = "agent-runs"  # the folder in the git common dir
 SHA_PREFIX = 8
 
-UNIT_ID = re.compile(r"[a-z0-9-]+")
+UNIT_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
+UNIT_ID_RULE = "[a-z0-9][a-z0-9-]*"
+# ``run/<id>/integration`` is the run's integration branch, so no unit has it.
+RESERVED_IDS = frozenset({"integration"})
 _YES = frozenset({"yes", "true"})
 _NO = frozenset({"no", "false"})
 _NONE = frozenset({"", "-"})
@@ -237,7 +240,9 @@ def _unit_row(cells: Sequence[str]) -> Unit:
         raise _bad(f"a row has {len(cells)} cells, not {len(COLUMNS)}")
     ident, title, modules, depends, skeleton, check = cells
     if UNIT_ID.fullmatch(ident) is None:
-        raise _bad(f"unit id {ident!r} must match [a-z0-9-]+")
+        raise _bad(f"unit id {ident!r} must match {UNIT_ID_RULE}")
+    if ident in RESERVED_IDS:
+        raise _bad(f"unit id {ident!r} is reserved for the run's integration branch")
     flag = skeleton.strip().lower()
     if flag not in _YES | _NO:
         raise _bad(f"unit {ident}: skeleton must be yes or no, not {skeleton!r}")
@@ -415,10 +420,24 @@ def save_units(repo: Path, run_id: str, units: Units) -> None:
         atomic_write(path, _units_json(units))
 
 
-def init_units(plan_file: Path, run_id: str) -> tuple[Path, Units]:
+class InitRefused(ValueError):
+    """``units init`` would throw away a run's progress or move its units."""
+
+
+def init_units(
+    plan_file: Path, run_id: str, *, units_repo: str | None = None
+) -> tuple[Path, Units]:
     """Write ``units.json`` from a plan; returns the repo and the units.
 
-    Raises ValueError when the plan is outside git or its table is malformed.
+    ``units_repo`` is the run's units repo, if it has one: units never move
+    to another repo. While an approval exists and the plan is unchanged,
+    init is refused, since it could only reset progress. On a changed plan
+    each unit whose check is the one approved keeps its status and its
+    ``units done`` record; the rest start again at ``todo``. Nothing counts
+    until the owner approves the new plan.
+
+    Raises InitRefused for those refusals, and ValueError when the plan is
+    outside git, its table is malformed or it names unknown modules.
     """
     try:
         raw = plan_file.read_bytes()
@@ -429,16 +448,94 @@ def init_units(plan_file: Path, run_id: str) -> tuple[Path, Units]:
     if repo is None:
         raise ValueError(f"{plan_file} is not in a git repo")
     repo = repo.resolve()
+    if units_repo is not None and Path(units_repo).resolve() != repo:
+        raise InitRefused(
+            f"Run {run_id} already has its units in {units_repo}; units init "
+            f"never moves them to {repo}."
+        )
+    _check_modules(repo, found)
+    sha = hashlib.sha256(raw).hexdigest()
+    approval = load_approval(run_id)
+    if approval is not None and approval.plan_sha == sha:
+        raise InitRefused(
+            f"Run {run_id}: the plan is approved and unchanged, so units init "
+            "would only reset its progress. To repair units.json, run "
+            "`agent-runs units restore`."
+        )
     units = Units(
         run=run_id,
         plan=plan_file.resolve().relative_to(repo).as_posix(),
-        plan_sha=hashlib.sha256(raw).hexdigest(),
+        plan_sha=sha,
         integrator_paths=integrator,
         units=found,
     )
-    save_units(repo, run_id, units)
-    _clear_done(run_id)  # records from an earlier init prove nothing now
+    path = units_path(repo, run_id)
+    if path is None:
+        raise ValueError(f"{repo} is not a git repo")
+    with file_lock(path):
+        kept = _keep_progress(units, _units_at(path), approval)
+        atomic_write(path, _units_json(units))
+    _keep_done(run_id, kept)
     return repo, units
+
+
+def _keep_progress(
+    units: Units, previous: Units | None, approval: Approval | None
+) -> frozenset[str]:
+    """Give each new unit whose check is the approved one its old status;
+    returns those units. With no approval nothing is kept."""
+    if approval is None or previous is None:
+        return frozenset()
+    checks = {unit.id: unit.check for unit in approval.units.units}
+    statuses: dict[str, UnitStatus] = {u.id: u.status for u in previous.units}
+    kept: set[str] = set()
+    for unit in units.units:
+        status = statuses.get(unit.id)
+        if status is not None and checks.get(unit.id) == unit.check:
+            unit.status = status
+            kept.add(unit.id)
+    return frozenset(kept)
+
+
+def _keep_done(run_id: str, kept: Collection[str]) -> None:
+    """Drop every ``units done`` record but those of ``kept`` units."""
+    path = done_path(run_id)
+    with file_lock(path):
+        data = _load_object(path)
+        if data is None:
+            return
+        left = {key: value for key, value in data.items() if key in kept}
+        if not left:
+            path.unlink(missing_ok=True)
+        elif len(left) != len(data):
+            atomic_write(path, json.dumps(left, indent=1))
+
+
+def _check_modules(repo: Path, found: Sequence[Unit]) -> None:
+    """Refuse module names the repo's ``growth.toml`` does not declare.
+
+    A unit whose module no path maps to could write nothing. Without a
+    ``growth.toml`` every path is in ``unassigned``, the only valid name.
+    """
+    cfg = modules.load_modules(repo)
+    if not cfg.available:
+        raise ValueError(
+            f"Cannot check the units' modules: {cfg.reason}. A parallel run "
+            "needs growth.toml with modules, and growth-check to read it."
+        )
+    named = {name: unit.id for unit in found for name in unit.modules}
+    unknown = sorted(name for name in named if name not in cfg.names)
+    if not unknown:
+        return
+    listed = ", ".join(f"{name} (unit {named[name]})" for name in unknown)
+    if cfg.state == "no-growth-toml":
+        raise ValueError(
+            f"Unknown modules: {listed}. {repo} has no growth.toml, so every "
+            f"path is in the one module {modules.UNASSIGNED}. A parallel run "
+            "needs growth.toml with modules."
+        )
+    known = ", ".join(sorted(cfg.names))
+    raise ValueError(f"Unknown modules: {listed}. growth.toml declares: {known}.")
 
 
 def load_approval(run_id: str) -> Approval | None:
@@ -532,12 +629,6 @@ def load_done(run_id: str, approval: Approval | None) -> frozenset[str]:
     )
 
 
-def _clear_done(run_id: str) -> None:
-    path = done_path(run_id)
-    with file_lock(path):
-        path.unlink(missing_ok=True)
-
-
 def record_done(run_id: str, unit_id: str, check: Sequence[str], now: float) -> None:
     """Keep the proof that a unit's approved check passed. Only ``units done``
     calls this, after the check exited 0."""
@@ -618,7 +709,10 @@ def record_approval(repo: Path, run_id: str, prompt_text: str, now: float) -> bo
     if planned is None:
         return False
     drift = diff_units(planned, units)
-    early = [u.id for u in units.units if u.status != "todo"]
+    # Statuses kept by `units init` on a changed plan are progress the owner
+    # already approved; before any approval every unit must be todo.
+    previous = load_approval(run_id)
+    early = [u.id for u in units.units if u.status != "todo" and previous is None]
     if drift or early:
         log_event("approval-refused", run=run_id, changes=drift, not_todo=early)
         return False
@@ -635,10 +729,24 @@ def record_approval(repo: Path, run_id: str, prompt_text: str, now: float) -> bo
                 prompt=prompt_text,
                 units=planned,
                 units_sha=_sha_of(planned),
+                skeleton_ack=_kept_ack(held, planned),
             ),
         )
     log_event("plan-approved", run=run_id, plan_sha=units.plan_sha, prompt=prompt_text)
     return True
+
+
+def _kept_ack(previous: Approval | None, planned: Units) -> float | None:
+    """The earlier skeleton ack, when the new plan's skeleton is the same
+    units with the same checks; else None, so the owner acks again."""
+    if previous is None or previous.skeleton_ack is None:
+        return None
+
+    def skeleton(found: Units) -> list[tuple[str, list[str]]]:
+        return [(u.id, u.check) for u in found.units if u.skeleton]
+
+    same = skeleton(previous.units) == skeleton(planned)
+    return previous.skeleton_ack if same else None
 
 
 def done_units(units: Units, done: Collection[str]) -> set[str]:
@@ -646,13 +754,13 @@ def done_units(units: Units, done: Collection[str]) -> set[str]:
     return {u.id for u in units.units if u.status == "done" and u.id in done}
 
 
-def skeleton_done(units: Units, done: Collection[str]) -> bool:
-    finished = done_units(units, done)
-    return all(unit.id in finished for unit in units.units if unit.skeleton)
+def skeleton_merged(units: Units, merged: Collection[str]) -> bool:
+    """Whether every skeleton unit is merged (``integration.merged_units``)."""
+    return all(unit.id in merged for unit in units.units if unit.skeleton)
 
 
 def record_skeleton_ack(run_id: str, now: float) -> bool:
-    """Keep the time of the owner's prompt after the skeleton was done, once."""
+    """Keep the time of the owner's prompt after the skeleton was merged, once."""
     path = approval_path(run_id)
     with file_lock(path):
         approval = load_approval(run_id)
@@ -664,18 +772,13 @@ def record_skeleton_ack(run_id: str, now: float) -> bool:
     return True
 
 
-def _clear_approval(run_id: str, plan: str) -> None:
-    with file_lock(approval_path(run_id)):
-        approval_path(run_id).unlink(missing_ok=True)
-    _clear_done(run_id)
-    log_event("approval-cleared", run=run_id, plan=plan, reason="plan changed")
-
-
 def plan_state(repo: Path, run_id: str) -> PlanState:
     """Compare the plan and ``units.json`` with the approval, for the hook.
 
-    A plan file that changed since approval clears the approval for good:
-    reverting the plan does not bring it back, the owner approves again.
+    A pure read: it never deletes or writes anything. A plan file that is
+    missing or changed since approval holds edits, and the approval and the
+    ``units done`` records stay. Put back, the approved plan holds again; a
+    new ``units init`` and the owner's approval replace them.
     """
     units = _units_at(units_path(repo, run_id))
     approval = load_approval(run_id)
@@ -691,24 +794,25 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
             approval,
         )
     current_sha = file_sha(repo / units.plan)
-    cleared = False
-    if approval is not None and current_sha != approval.plan_sha:
-        _clear_approval(run_id, units.plan)
-        approval, cleared = None, True
-    if approval is None:
-        if current_sha != units.plan_sha:
-            held = (
-                f"The plan {units.plan} changed after `agent-runs units init`"
-                f"{', so its approval was cleared' if cleared else ''}. Run "
-                f"`agent-runs units init {units.plan}` again; the owner then "
-                "approves it."
-            )
-        else:
-            held = (
-                "The plan is not approved yet. The owner approves it by typing: "
-                f"{approve_phrase(units)}"
-            )
-        return PlanState(held, units, None)
+    if current_sha is None:
+        held = (
+            f"The plan {units.plan} is missing, perhaps because another branch "
+            "is checked out. Put it back; the approval and done records are kept."
+        )
+        return PlanState(held, units, approval, load_done(run_id, approval))
+    if current_sha != units.plan_sha:
+        held = (
+            f"The plan {units.plan} changed after `agent-runs units init`. Put "
+            f"it back, or run `agent-runs units init {units.plan}` again; the "
+            "owner then approves it."
+        )
+        return PlanState(held, units, approval, load_done(run_id, approval))
+    if approval is None or approval.plan_sha != current_sha:
+        held = (
+            "The plan is not approved yet. The owner approves it by typing: "
+            f"{approve_phrase(units)}"
+        )
+        return PlanState(held, units, approval, load_done(run_id, approval))
     done = load_done(run_id, approval)
     lines = _drift(approval, units, done)
     if lines:
@@ -722,37 +826,38 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
 
 
 def skeleton_open(
-    units: Units, now: float, approval: Approval, done: Collection[str]
+    units: Units, now: float, approval: Approval, merged: Collection[str]
 ) -> bool:
     """Whether units that are not the skeleton may be claimed: every skeleton
-    unit is done and the owner sent a prompt after that (``skeleton_ack``,
+    unit is merged and the owner sent a prompt after that (``skeleton_ack``,
     which must not lie in the future). With no skeleton units, no ack."""
     acked = approval.skeleton_ack is not None and approval.skeleton_ack <= now
-    return skeleton_done(units, done) and (
+    return skeleton_merged(units, merged) and (
         acked or not any(unit.skeleton for unit in units.units)
     )
 
 
 def claimable(
-    units: Units, now: float, approval: Approval | None, done: Collection[str]
+    units: Units, now: float, approval: Approval | None, merged: Collection[str]
 ) -> list[str]:
     """The ids of units that may be claimed now, in plan order.
 
-    ``done`` is ``load_done``'s result: a unit counts as done only with a
-    passing ``units done`` record. Nothing is claimable before approval. A
-    unit must be ``todo`` with every unit it depends on done. Units that are not the skeleton also wait
-    until every skeleton unit is done and the owner sent a prompt after that
-    (``skeleton_ack``, which must not lie in the future).
+    ``merged`` is ``integration.merged_units``'s result. Done is not enough:
+    a worker branch starts at the integration tip, so what it builds on must
+    be merged there. Nothing is claimable before approval. A unit must be
+    ``todo`` with every unit it depends on merged. Units that are not the
+    skeleton also wait until every skeleton unit is merged and the owner
+    sent a prompt after that (``skeleton_ack``, which must not lie in the
+    future).
     """
     if approval is None:
         return []
-    finished = done_units(units, done)
-    open_rest = skeleton_open(units, now, approval, done)
+    open_rest = skeleton_open(units, now, approval, merged)
     return [
         unit.id
         for unit in units.units
         if unit.status == "todo"
-        and all(need in finished for need in unit.depends_on)
+        and all(need in merged for need in unit.depends_on)
         and (unit.skeleton or open_rest)
     ]
 
@@ -788,6 +893,31 @@ def restore_units(repo: Path, run_id: str, claimed: Collection[str]) -> Units | 
         atomic_write(path, _units_json(restored))
     log_event("units-restored", run=run_id)
     return restored
+
+
+def unblock(
+    repo: Path, run_id: str, unit_id: str, by: str, now: float
+) -> UnitStatus | None:
+    """Put a ``blocked`` unit back to ``todo`` under the units lock, and note
+    it in the ledger. Any session may: the integrator checks every merge
+    again. Returns the unit's status before, or None for an unknown unit."""
+    path = units_path(repo, run_id)
+    folder = units_dir(repo, run_id)
+    if path is None or folder is None:
+        return None
+    with file_lock(path):
+        found = load_units(repo, run_id)
+        row = next((u for u in found.units if u.id == unit_id), None) if found else None
+        if found is None or row is None:
+            return None
+        before = row.status
+        if before != "blocked":
+            return before
+        row.status = "todo"
+        atomic_write(path, _units_json(found))
+    ledger.append(folder, "unblock", now, unit=unit_id, by=by)
+    log_event("unit-unblocked", run=run_id, unit=unit_id, by=by)
+    return before
 
 
 def set_status(repo: Path, run_id: str, unit_id: str, status: UnitStatus) -> bool:

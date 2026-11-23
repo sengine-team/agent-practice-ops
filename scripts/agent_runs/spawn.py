@@ -1,12 +1,15 @@
 """Start a worker session for one unit of a parallel run, in herdr.
 
-``spawn`` makes the unit's worktree ``<repo>/.worktrees/run-<run>-<unit>`` on
-branch ``run/<run>/<unit>``, started from the run's integration branch. It
-finds the herdr workspace of the repo (or makes one), opens a tab in the
-worktree with ``AGENT_RUNS_RUN_ID``, ``AGENT_RUNS_REPO`` and
-``AGENT_RUNS_UNIT`` set through ``herdr tab create --env``, and starts the
-agent in that tab's pane. It does not claim the unit: the new session claims
-it on its first hook call.
+``spawn`` first finds the herdr workspace of the repo, so a herdr that is
+down leaves nothing behind. It then makes the unit's worktree
+``<repo>/.worktrees/run-<run>-<unit>`` on branch ``run/<run>/<unit>``,
+started from the run's integration branch, or reuses the ones an earlier
+worker of the unit left when no live claim holds them (a blocked unit put
+back with ``units unblock``). It opens a tab in the worktree (or makes the
+workspace) with ``AGENT_RUNS_RUN_ID`` and ``AGENT_RUNS_UNIT`` set through
+``herdr tab create --env``, starts the agent in that tab's pane, and sends
+it the unit's brief as its first prompt. It does not claim the unit: the new
+session claims it on its first hook call.
 
 Nothing is undone when a step fails. The error says what exists, and the
 owner decides what to remove.
@@ -15,6 +18,7 @@ owner decides what to remove.
 from __future__ import annotations
 
 import re
+import shlex
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +28,7 @@ from agent_runs import claims, ledger, units
 from agent_runs.integration import (
     IntegrationError,
     ensure_integration,
+    exclude_worktrees,
     unit_branch,
     unit_worktree,
 )
@@ -56,7 +61,8 @@ class SpawnResult:
     worktree: Path
     branch: str
     new_workspace: bool  # the workspace was made for this spawn
-    reused_worktree: bool  # a live claim already held the worktree
+    reused_worktree: bool  # the worktree was there already
+    prompt_error: str = ""  # why the brief was not sent; empty when it was
 
 
 def parse_kind(text: str) -> Kind | None:
@@ -149,12 +155,8 @@ def _find_workspace(repo: Path, main: Path, herdr: Runner) -> str | None:
     return found[0]
 
 
-def _env_args(run_id: str, repo: Path, unit: str) -> list[str]:
-    pairs = (
-        ("AGENT_RUNS_RUN_ID", run_id),
-        ("AGENT_RUNS_REPO", str(repo)),
-        ("AGENT_RUNS_UNIT", unit),
-    )
+def _env_args(run_id: str, unit: str) -> list[str]:
+    pairs = (("AGENT_RUNS_RUN_ID", run_id), ("AGENT_RUNS_UNIT", unit))
     return [arg for key, value in pairs for arg in ("--env", f"{key}={value}")]
 
 
@@ -169,21 +171,72 @@ def _refuse_reason(repo: Path, run_id: str, unit: str, now: float) -> str | None
     return claims.refusal_text(run_id, unit, refused, nexts)
 
 
-def _make_worktree(
-    repo: Path, run_id: str, unit: str, worktree: Path, git: Runner
-) -> str:
-    """Make the unit's worktree and branch from the integration tip; the branch."""
-    try:
-        integration = ensure_integration(repo, run_id, git)
-    except IntegrationError as exc:
-        raise SpawnError(str(exc)) from exc
-    branch = unit_branch(run_id, unit)
-    made = _git(
-        git, repo, "worktree", "add", "-b", branch, str(worktree), integration.tip
+type Existing = Literal["none", "branch", "worktree"]
+
+
+def _existing(git: Runner, repo: Path, worktree: Path, branch: str) -> Existing:
+    """What an earlier worker of the unit left: its worktree on its branch,
+    the branch alone, or nothing. Raises when the worktree path holds
+    something else."""
+    if not worktree.exists():
+        return "branch" if _branch_exists(git, repo, branch) else "none"
+    top = _git(git, worktree, "rev-parse", "--show-toplevel")
+    head = _git(git, worktree, "symbolic-ref", "-q", "HEAD")
+    ours = (
+        top.returncode == 0
+        and Path(top.stdout.strip()).resolve() == worktree.resolve()
+        and head.returncode == 0
+        and head.stdout.strip() == f"refs/heads/{branch}"
     )
+    if not ours:
+        raise SpawnError(
+            f"{worktree} already exists but is not a worktree on branch {branch}. "
+            "Remove it, or pick another unit."
+        )
+    return "worktree"
+
+
+def _pending_spawn(repo: Path, run_id: str, unit: str, now: float) -> float | None:
+    """When a worker was spawned for the unit and has not claimed it yet, the
+    time of that spawn; else None. A spawn older than a claim's lease no
+    longer counts: that worker never claimed."""
+    folder = units.units_dir(repo, run_id)
+    if folder is None:
+        return None
+    spawned = claimed = 0.0
+    for entry in ledger.read(folder):
+        if entry.fields.get("unit") != unit:
+            continue
+        if entry.kind == "spawn":
+            spawned = max(spawned, entry.time)
+        elif entry.kind in ("claim", "takeover"):
+            claimed = max(claimed, entry.time)
+    if spawned > claimed and now - spawned < claims.TTL_S:
+        return spawned
+    return None
+
+
+def _make_worktree(
+    repo: Path, run_id: str, unit: str, worktree: Path, git: Runner, have: Existing
+) -> None:
+    """Make the unit's worktree: on its existing branch, or on a new branch
+    from the integration tip. Nothing to make when the worktree is there."""
+    if have == "worktree":
+        return
+    exclude_worktrees(repo)
+    branch = unit_branch(run_id, unit)
+    if have == "branch":
+        made = _git(git, repo, "worktree", "add", str(worktree), branch)
+    else:
+        try:
+            integration = ensure_integration(repo, run_id, git)
+        except IntegrationError as exc:
+            raise SpawnError(str(exc)) from exc
+        made = _git(
+            git, repo, "worktree", "add", "-b", branch, str(worktree), integration.tip
+        )
     if made.returncode != 0:
         raise SpawnError(f"git worktree add failed: {made.stderr.strip()}")
-    return branch
 
 
 def _partial(what: str, worktree: Path, branch: str, **ids: str) -> str:
@@ -194,6 +247,38 @@ def _partial(what: str, worktree: Path, branch: str, **ids: str) -> str:
         + (f", herdr {made}" if made else "")
         + ". Nothing was removed; the owner decides what to clean up."
     )
+
+
+def command_path() -> Path:
+    """The ``agent-runs`` command beside this package, as an absolute path."""
+    return Path(__file__).resolve().parents[1] / "agent-runs"
+
+
+def brief(run_id: str, unit: units.Unit, worktree: Path, branch: str) -> str:
+    """The first prompt a worker gets: its unit, where it works, and how it
+    finishes or winds down."""
+    command = shlex.quote(str(command_path()))
+    modules = ", ".join(unit.modules) or "none"
+    return (
+        f"You are the worker for unit {unit.id} ({unit.title}) of agent-runs "
+        f"run {run_id}. Work only in this worktree, {worktree}, on branch "
+        f"{branch}, and change only the unit's modules ({modules}) and their "
+        "tests; the hook denies writes anywhere else. If you need something "
+        f"outside them, run `{command} need <what>` and go on. When the unit "
+        f"is finished and committed, run `{command} units done {unit.id}` "
+        "here; it runs the unit's check and marks the unit done only if it "
+        "passes. If you are told the run is draining, commit your work as WIP "
+        f"on your branch, run `{command} release`, then stop."
+    )
+
+
+def _send_brief(herdr: Runner, name: str, text: str) -> str:
+    """Send the brief as the agent's first prompt; why it failed, or empty."""
+    sent = herdr(["agent", "prompt", name, text])
+    if sent.returncode == 0:
+        return ""
+    detail = (sent.stderr or sent.stdout).strip()
+    return f"herdr agent prompt failed ({sent.returncode}): {detail}"
 
 
 def spawn(
@@ -209,10 +294,12 @@ def spawn(
     """Start a worker for ``unit``; raises ``SpawnError`` when it cannot.
 
     ``herdr`` and ``git`` take the argument list without the program name.
+    A brief that could not be sent is not an error: the worker is running,
+    and ``prompt_error`` says why, so the caller can send it by hand.
     """
     moment = time.time() if now is None else now
     if units.UNIT_ID.fullmatch(unit) is None:
-        raise SpawnError(f"unit id {unit!r} must match [a-z0-9-]+")
+        raise SpawnError(f"unit id {unit!r} must match {units.UNIT_ID_RULE}")
     name = agent_name(run_id, unit)
     if _AGENT_NAME.fullmatch(name) is None:
         raise SpawnError(f"cannot make a herdr agent name from {name!r}")
@@ -221,29 +308,34 @@ def spawn(
     held = next(
         (c for c in claims.live_claims(repo, run_id, moment) if c.unit == unit), None
     )
-    reused = held is not None and Path(held.worktree) == worktree
-    if not reused:
-        if worktree.exists() or _branch_exists(git, repo, branch):
-            raise SpawnError(
-                f"worktree {worktree} or branch {branch} already exists, and no live "
-                "claim on this unit holds it. Remove it or pick another unit."
-            )
+    respawn = held is not None and Path(held.worktree) == worktree
+    have: Existing = "worktree"
+    if held is not None and respawn:
+        branch = held.branch
+    else:
         reason = _refuse_reason(repo, run_id, unit, moment)
         if reason is not None:
             raise SpawnError(reason)
-        branch = _make_worktree(repo, run_id, unit, worktree, git)
-    elif held is not None:
-        branch = held.branch
+        pending = _pending_spawn(repo, run_id, unit, moment)
+        if pending is not None:
+            raise SpawnError(
+                f"A worker was spawned for unit {unit} {round(moment - pending)} s "
+                "ago and has not claimed it yet. Wait for it to start; after "
+                f"{claims.TTL_S} s with no claim, spawn again."
+            )
+        have = _existing(git, repo, worktree, branch)
+    row = _approved_unit(run_id, unit)
     main = units.main_checkout(repo)
-    common = ["--no-focus", *_env_args(run_id, repo, unit)]
+    workspace = _find_workspace(repo, main, herdr)  # before anything is made
+    _make_worktree(repo, run_id, unit, worktree, git, have)
+    common = ["--no-focus", *_env_args(run_id, unit)]
     created = False
     try:
-        workspace = _find_workspace(repo, main, herdr)
         if workspace is None:
             made = herdr(
                 [
                     *("workspace", "create", "--cwd", str(worktree)),
-                    *("--label", main.name),
+                    f"--label={main.name}",
                     *common,
                 ]
             )
@@ -253,7 +345,7 @@ def spawn(
             made = herdr(
                 [
                     *("tab", "create", "--workspace", workspace),
-                    *("--cwd", str(worktree), "--label", unit),
+                    *("--cwd", str(worktree), f"--label={unit}"),
                     *common,
                 ]
             )
@@ -275,6 +367,7 @@ def spawn(
                 pane=pane,
             )
         )
+    prompt_error = _send_brief(herdr, name, brief(run_id, row, worktree, branch))
     folder = units.units_dir(repo, run_id)
     if folder is not None:
         ledger.append(
@@ -288,18 +381,47 @@ def spawn(
             workspace=workspace,
             worktree=str(worktree),
             branch=branch,
+            prompted=not prompt_error,
         )
     return SpawnResult(
-        unit, kind, name, workspace, pane, worktree, branch, created, reused
+        unit,
+        kind,
+        name,
+        workspace,
+        pane,
+        worktree,
+        branch,
+        created,
+        have == "worktree",
+        prompt_error,
     )
+
+
+def _approved_unit(run_id: str, unit: str) -> units.Unit:
+    """The unit's row in the approved copy, for its brief."""
+    approval = units.load_approval(run_id)
+    rows = approval.units.units if approval is not None else []
+    found = next((row for row in rows if row.id == unit), None)
+    if found is None:
+        raise SpawnError(f"Run {run_id} has no approved unit {unit}.")
+    return found
 
 
 def describe(result: SpawnResult) -> Sequence[str]:
     """Lines for the owner."""
-    return [
+    lines = [
         f"Spawned {result.kind} agent {result.agent} for unit {result.unit}.",
-        f"  worktree {result.worktree} on branch {result.branch}",
+        f"  worktree {result.worktree} on branch {result.branch}"
+        + (" (reused)" if result.reused_worktree else ""),
         f"  herdr workspace {result.workspace}, pane {result.pane}"
         + (" (workspace made for it)" if result.new_workspace else ""),
-        "The session claims the unit on its first hook call.",
     ]
+    if result.prompt_error:
+        lines += [
+            f"The agent started, but its brief was not sent: {result.prompt_error}.",
+            f"Send it with: herdr agent prompt {result.agent} '<brief>', or type "
+            f"the unit's brief into pane {result.pane}.",
+        ]
+    else:
+        lines.append("Its brief was sent; it claims the unit on its first hook call.")
+    return lines

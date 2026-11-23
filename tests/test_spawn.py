@@ -20,7 +20,7 @@ from agent_runs.integration import (
     integration_branch,
 )
 from agent_runs.runs import create_run
-from agent_runs.spawn import SpawnError, agent_name, spawn
+from agent_runs.spawn import SpawnError, agent_name, command_path, describe, spawn
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -41,6 +41,46 @@ PLAN = """# A plan
 | d | Dee | dee | - | no | `true` |
 | e | Eee | eee | - | no | `true` |
 | f | Eff | eff | a | no | `true` |
+"""
+
+GROWTH = """[growth]
+tests = ["tests/**"]
+
+[[module]]
+name = "core"
+paths = ["src/core/**"]
+budget_lines = 1000
+reason = "core"
+
+[[module]]
+name = "proofs"
+paths = ["src/proofs/**"]
+budget_lines = 1000
+reason = "proofs"
+
+[[module]]
+name = "reports"
+paths = ["src/reports/**"]
+budget_lines = 1000
+reason = "reports"
+
+[[module]]
+name = "dee"
+paths = ["src/dee/**"]
+budget_lines = 1000
+reason = "dee"
+
+[[module]]
+name = "eee"
+paths = ["src/eee/**"]
+budget_lines = 1000
+reason = "eee"
+
+[[module]]
+name = "eff"
+paths = ["src/eff/**"]
+budget_lines = 1000
+reason = "eff"
 """
 
 
@@ -82,6 +122,8 @@ class FakeHerdr:
             return _reply(made)
         if verb == "agent start":
             return _reply({"type": "agent_started"})
+        if verb == "agent prompt":
+            return _reply({"type": "agent_prompted"})
         return CommandResult(2, "", f"unexpected {verb}")
 
     def names(self) -> list[str]:
@@ -131,6 +173,7 @@ def make_run(
     files = {
         "docs/plans/x.md": PLAN,
         ".gitignore": ".worktrees/\n",
+        "growth.toml": GROWTH,
         "src/core/a.py": "core\n",
     }
     for name, text in files.items():
@@ -171,15 +214,14 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
     # The worker branch starts at the integration tip, which starts at HEAD.
     integration = git(setup.repo, "rev-parse", integration_branch(setup.run))
     assert integration == start == git(worktree, "rev-parse", "HEAD")
-    assert herdr.names() == ["pane list", "tab create", "agent start"]
+    assert herdr.names() == ["pane list", "tab create", "agent start", "agent prompt"]
     env = [
         *("--env", f"AGENT_RUNS_RUN_ID={setup.run}"),
-        *("--env", f"AGENT_RUNS_REPO={setup.repo}"),
         *("--env", "AGENT_RUNS_UNIT=a"),
     ]
     assert herdr.calls[1] == [
         *("tab", "create", "--workspace", "w2", "--cwd", str(worktree)),
-        *("--label", "a", "--no-focus", *env),
+        *("--label=a", "--no-focus", *env),
     ]
     name = agent_name(setup.run, "a")
     assert herdr.calls[2] == [
@@ -201,7 +243,64 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
         "workspace": "w2",
         "worktree": str(worktree),
         "branch": branch,
+        "prompted": True,
     }
+
+
+def test_spawn_sends_the_unit_brief_as_the_first_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
+    result = spawn(setup.repo, setup.run, "b", "claude", herdr, GIT, now=NOW)
+    prompt = herdr.calls[-1]
+    assert prompt[:3] == ["agent", "prompt", agent_name(setup.run, "b")]
+    assert len(prompt) == 4  # no --wait: spawn does not wait for the agent
+    text = prompt[3]
+    command = str(command_path())
+    assert command.startswith("/")
+    assert command_path().is_file()
+    for expected in (
+        setup.run,
+        "unit b (Proofs)",
+        "proofs",
+        str(result.worktree),
+        result.branch,
+        f"{command} units done b",
+        f"{command} release",
+        "WIP",
+    ):
+        assert expected in text, expected
+    assert result.prompt_error == ""
+
+
+def test_a_brief_that_fails_to_send_is_a_partial_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    herdr = FakeHerdr(panes=[("w2", str(setup.repo))], fail="agent prompt")
+    result = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
+    assert "agent prompt failed" in result.prompt_error
+    lines = "\n".join(describe(result))
+    assert "brief was not sent" in lines
+    assert f"herdr agent prompt {result.agent}" in lines
+    spawned = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn"]
+    assert spawned[0].fields["prompted"] is False
+
+
+def test_first_worktree_adds_worktrees_to_info_exclude_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    exclude = setup.repo / ".git" / "info" / "exclude"
+    _ = exclude.write_text("# git ls-files --others --exclude-from=.git/info/exclude")
+    herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
+    for unit in ("a", "b"):
+        _ = spawn(setup.repo, setup.run, unit, "claude", herdr, GIT, now=NOW)
+    lines = exclude.read_text().splitlines()
+    assert lines.count(".worktrees/") == 1
+    assert lines[0].startswith("# git ls-files")
+    assert oct(exclude.stat().st_mode & 0o777) == "0o644"
 
 
 def test_codex_gets_no_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -209,13 +308,13 @@ def test_codex_gets_no_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
     _ = spawn(setup.repo, setup.run, "a", "codex", herdr, GIT, now=NOW)
     name = agent_name(setup.run, "a")
-    assert herdr.calls[-1] == [
+    assert herdr.calls[-2] == [
         *("agent", "start", name, "--kind", "codex", "--pane", "w2:p9"),
         *("--", "--no-daemon"),
     ]
     other = FakeHerdr(panes=[("w2", str(setup.repo))])
     _ = spawn(setup.repo, setup.run, "b", "grok", other, GIT, now=NOW)
-    assert "--" not in other.calls[-1]
+    assert "--" not in other.calls[-2]
 
 
 def test_env_passed_as_separate_env_arguments(
@@ -228,11 +327,7 @@ def test_env_passed_as_separate_env_arguments(
     _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     tab = herdr.calls[1]
     pairs = [tab[i + 1] for i, arg in enumerate(tab) if arg == "--env"]
-    assert pairs == [
-        f"AGENT_RUNS_RUN_ID={setup.run}",
-        f"AGENT_RUNS_REPO={setup.repo}",
-        "AGENT_RUNS_UNIT=a",
-    ]
+    assert pairs == [f"AGENT_RUNS_RUN_ID={setup.run}", "AGENT_RUNS_UNIT=a"]
     assert " " in str(setup.repo)
     assert "env" not in tab  # no `env VAR=...` command prefix
 
@@ -244,9 +339,11 @@ def test_new_workspace_when_no_pane_matches(
     herdr = FakeHerdr(panes=[("w1", "/elsewhere")])
     result = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     worktree = setup.repo / ".worktrees" / f"run-{setup.run}-a"
-    assert herdr.names() == ["pane list", "workspace create", "agent start"]
-    assert herdr.calls[1][:6] == [
-        *("workspace", "create", "--cwd", str(worktree), "--label", "repo")
+    assert herdr.names() == [
+        *("pane list", "workspace create", "agent start", "agent prompt")
+    ]
+    assert herdr.calls[1][:5] == [
+        *("workspace", "create", "--cwd", str(worktree), "--label=repo")
     ]
     assert "--no-focus" in herdr.calls[1]
     assert "AGENT_RUNS_UNIT=a" in herdr.calls[1]
@@ -268,7 +365,9 @@ def test_workspace_labelled_with_the_repo_name_wins(
     )
     result = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     assert result.workspace == "w7"
-    assert herdr.names() == ["pane list", "workspace list", "tab create", "agent start"]
+    assert herdr.names() == [
+        *("pane list", "workspace list", "tab create", "agent start", "agent prompt")
+    ]
 
 
 def test_main_checkout_matches_when_the_run_is_in_a_worktree(
@@ -295,15 +394,70 @@ def test_refuses_existing_worktree(
     assert herdr.calls == []
 
 
-def test_refuses_existing_branch(
+def test_reuses_an_existing_branch_with_no_worktree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
     herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
-    _ = git(setup.repo, "branch", f"run/{setup.run}/a")
-    with pytest.raises(SpawnError, match="already exists"):
-        _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
-    assert herdr.calls == []
+    branch = f"run/{setup.run}/a"
+    _ = git(setup.repo, "branch", branch)
+    result = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
+    assert result.branch == branch
+    assert git(result.worktree, "rev-parse", "--abbrev-ref", "HEAD") == branch
+
+
+def test_herdr_down_makes_no_worktree_so_a_retry_works(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    down = FakeHerdr(fail="pane list")
+    with pytest.raises(SpawnError, match="pane list failed"):
+        _ = spawn(setup.repo, setup.run, "a", "claude", down, GIT, now=NOW)
+    worktree = setup.repo / ".worktrees" / f"run-{setup.run}-a"
+    assert not worktree.exists()
+    assert git(setup.repo, "branch", "--list", f"run/{setup.run}/a") == ""
+    herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
+    result = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW + 1)
+    assert result.worktree == worktree
+
+
+def test_blocked_unit_respawns_into_its_worktree_and_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After `units unblock`, a new worker picks up the old branch and its
+    commits: from the old worktree, or from the branch alone when the owner
+    removed the worktree."""
+    setup = make_run(tmp_path, monkeypatch)
+    first = spawn(
+        setup.repo, setup.run, "a", "claude", FakeHerdr(panes=[("w2", "/x")]), GIT,
+        now=NOW,
+    )  # fmt: skip
+    _ = (first.worktree / "src" / "core" / "b.py").write_text("b\n")
+    _ = git(first.worktree, "add", "-A")
+    _ = git(first.worktree, "commit", "-q", "-m", "work")
+    work = git(first.worktree, "rev-parse", "HEAD")
+    got = claims.claim(
+        setup.repo, setup.run, "a", "s1", str(first.worktree), first.branch, NOW + 1,
+        base=git(setup.repo, "rev-parse", "HEAD"),
+    )  # fmt: skip
+    assert not isinstance(got, str)
+    assert units.set_status(setup.repo, setup.run, "a", "blocked")
+    later = NOW + 1300  # s1's claim has lapsed
+    with pytest.raises(SpawnError, match="blocked"):
+        _ = spawn(setup.repo, setup.run, "a", "claude", FakeHerdr(), GIT, now=later)
+    assert units.unblock(setup.repo, setup.run, "a", "s9", later)
+    again = spawn(
+        setup.repo, setup.run, "a", "codex", FakeHerdr(panes=[("w2", "/x")]), GIT,
+        now=later,
+    )  # fmt: skip
+    assert (again.worktree, again.branch) == (first.worktree, first.branch)
+    assert git(again.worktree, "rev-parse", "HEAD") == work
+    _ = git(setup.repo, "worktree", "remove", "--force", str(first.worktree))
+    third = spawn(
+        setup.repo, setup.run, "a", "claude", FakeHerdr(panes=[("w2", "/x")]), GIT,
+        now=later + 1300,
+    )  # fmt: skip
+    assert git(third.worktree, "rev-parse", "HEAD") == work
 
 
 def test_a_second_spawn_of_the_same_unit_is_refused(
@@ -312,8 +466,8 @@ def test_a_second_spawn_of_the_same_unit_is_refused(
     setup = make_run(tmp_path, monkeypatch)
     herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
     _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
-    with pytest.raises(SpawnError, match="already exists"):
-        _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
+    with pytest.raises(SpawnError, match="has not claimed it yet"):
+        _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW + 60)
 
 
 def test_the_claim_holder_may_respawn_into_its_worktree(
@@ -337,7 +491,7 @@ def test_the_claim_holder_may_respawn_into_its_worktree(
     again = FakeHerdr(panes=[("w2", str(setup.repo))])
     result = spawn(setup.repo, setup.run, "a", "codex", again, GIT, now=NOW + 5)
     assert result.reused_worktree
-    assert again.names() == ["pane list", "tab create", "agent start"]
+    assert again.names() == ["pane list", "tab create", "agent start", "agent prompt"]
     # A claim on the same unit in another worktree does not count as the same claim.
     other = tmp_path / "elsewhere"
     _ = git(setup.repo, "worktree", "add", "-q", "-b", "other", str(other))
@@ -346,7 +500,7 @@ def test_the_claim_holder_may_respawn_into_its_worktree(
         setup.repo, setup.run, "a", "s2", str(other), "other", NOW + 7, base=base
     )
     assert not isinstance(held, str)
-    with pytest.raises(SpawnError, match="already exists"):
+    with pytest.raises(SpawnError, match="another session holds it"):
         _ = spawn(setup.repo, setup.run, "a", "claude", again, GIT, now=NOW + 8)
 
 
@@ -355,7 +509,7 @@ def test_refuses_when_no_claimable_unit(
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
     herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
-    with pytest.raises(SpawnError, match="not done yet"):
+    with pytest.raises(SpawnError, match="not merged into the integration branch yet"):
         _ = spawn(setup.repo, setup.run, "f", "claude", herdr, GIT, now=NOW)  # needs a
     with pytest.raises(SpawnError, match="no such unit"):
         _ = spawn(setup.repo, setup.run, "zz", "claude", herdr, GIT, now=NOW)
@@ -504,6 +658,8 @@ FAKE_HERDR = textwrap.dedent(
                "root_pane": {{"pane_id": "w5:p7", "workspace_id": "w5"}}}})
     elif verb == "agent start":
         reply({{"type": "agent_started"}})
+    elif verb == "agent prompt":
+        reply({{"type": "agent_prompted"}})
     else:
         sys.exit(2)
     """
@@ -535,8 +691,9 @@ def test_cli_spawn_drives_fake_herdr_on_path(
         "pane list",
         "tab create",
         "agent start",
+        "agent prompt",
     ]
-    assert f"AGENT_RUNS_REPO={setup.repo}" in calls[1]
+    assert not any("AGENT_RUNS_REPO" in arg for arg in calls[1])
     assert calls[2][-2:] == ["--", "--no-daemon"]
     assert worktree.is_dir()
 
@@ -549,4 +706,4 @@ def test_cli_spawn_refusal_exits_1(
     _ = make_run(tmp_path, monkeypatch)
     monkeypatch.setenv("PATH", "")  # no herdr, and the refusal comes first anyway
     assert cli.main(["spawn", "f"], now=NOW) == 1
-    assert "not done yet" in capsys.readouterr().err
+    assert "not merged into the integration branch yet" in capsys.readouterr().err

@@ -23,9 +23,11 @@ if TYPE_CHECKING:
 LEDGER_FILE = "ledger.jsonl"
 
 # Entry kinds that more than one module writes or reads.
-MERGING = "merging"  # written before a merge; a merged or blocked entry resolves it
+MERGING = "merging"  # written before a merge; merged, blocked or interrupted resolve it
 MERGED = "merged"
 BLOCKED = "blocked"
+MERGE_FAILED = "merge-failed"  # a merge failed and is being backed out
+INTERRUPTED = "interrupted"  # an unfinished merge backed out; the unit stays done
 
 
 @dataclass(frozen=True)

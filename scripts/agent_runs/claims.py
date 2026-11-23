@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Literal
 
 from agent_runs import ledger, units
 from agent_runs.gitrun import run_git
-from agent_runs.integration import integration_branch
+from agent_runs.integration import integration_branch, merged_units
 from agent_runs.jsontypes import loads_object
 from agent_runs.modules import is_test_for
 from agent_runs.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
@@ -60,15 +60,22 @@ type Refusal = Literal[
 
 EXPLAIN: Mapping[Refusal, str] = {
     "taken": "another session holds it",
-    "deps": "a unit it depends on is not done yet",
+    "deps": (
+        "a unit it depends on is not merged into the integration branch yet "
+        "(`agent-runs integrate` merges done units)"
+    ),
     "skeleton": (
-        "the walking skeleton is not done, or the owner has not replied since it was"
+        "the walking skeleton is not merged into the integration branch yet "
+        "(`agent-runs integrate` merges it), or the owner has not replied since"
     ),
     "workers": f"{MAX_WORKERS} units are claimed already, the most a run allows",
     "unapproved": "the plan is not approved, or units.json changed since",
     "unknown": "the plan has no such unit",
     "done": "it is done",
-    "blocked": "the integrator marked it blocked",
+    "blocked": (
+        "the integrator marked it blocked; once its branch is fixed, "
+        "`agent-runs units unblock <unit>` puts it back"
+    ),
     "worktree": "this worktree already holds a claim on another unit",
     "main-checkout": (
         "this is the repo's main checkout; a worker claims from its own unit "
@@ -109,7 +116,7 @@ def claims_dir(folder: Path) -> Path:
 
 def _claim_file(folder: Path, unit: str) -> Path:
     if units.UNIT_ID.fullmatch(unit) is None:
-        raise ValueError(f"unit id {unit!r} must match [a-z0-9-]+")
+        raise ValueError(f"unit id {unit!r} must match {units.UNIT_ID_RULE}")
     return claims_dir(folder) / f"{unit}.json"
 
 
@@ -235,25 +242,42 @@ def _open(state: PlanState) -> bool:
     return not state.held and state.approval is not None and state.units is not None
 
 
-def next_claimable(repo: Path, run_id: str, now: float) -> list[str]:
+def _merged(repo: Path, run_id: str, merged: Collection[str] | None) -> frozenset[str]:
+    """The given merged units, or ``merged_units`` when none were given.
+
+    The hook passes them, gathered before its locks, so no git runs under a
+    lock; any other caller lets this run git.
+    """
+    return frozenset(merged) if merged is not None else merged_units(repo, run_id)
+
+
+def next_claimable(
+    repo: Path, run_id: str, now: float, *, merged: Collection[str] | None = None
+) -> list[str]:
     """The units a worker may claim now, in plan order."""
+    finished = _merged(repo, run_id, merged)
     state = units.plan_state(repo, run_id)
     if not _open(state) or state.units is None:
         return []
     live = live_units(repo, run_id, now)
-    return units.claimable(
-        _effective(state.units, live), now, state.approval, state.done
-    )
+    return units.claimable(_effective(state.units, live), now, state.approval, finished)
 
 
 def why_not(
-    repo: Path, run_id: str, unit: str, now: float, *, max_workers: int = MAX_WORKERS
+    repo: Path,
+    run_id: str,
+    unit: str,
+    now: float,
+    *,
+    max_workers: int = MAX_WORKERS,
+    merged: Collection[str] | None = None,
 ) -> Refusal | None:
     """Why no new session could claim ``unit`` now, or None when one could.
 
     It changes nothing; ``spawn`` asks it before it makes a worktree. The
     checks are the ones ``claim`` makes, minus the worktree the claimant is in.
     """
+    finished = _merged(repo, run_id, merged)
     state = units.plan_state(repo, run_id)
     if not _open(state) or state.units is None:
         return "unapproved"
@@ -263,25 +287,30 @@ def why_not(
     live = live_claims(repo, run_id, now)
     if any(c.unit == unit for c in live):
         return "taken"
-    refused = _gate(state, target, now)
+    refused = _gate(state, target, now, finished)
     if refused is not None:
         return refused
     return "workers" if len(live) >= max_workers else None
 
 
-def _gate(state: PlanState, unit: Unit, now: float) -> Refusal | None:
-    """Why a unit with no live claim cannot be claimed, if it cannot."""
+def _gate(
+    state: PlanState, unit: Unit, now: float, merged: Collection[str]
+) -> Refusal | None:
+    """Why a unit with no live claim cannot be claimed, if it cannot.
+
+    What it builds on must be merged, not merely done (see
+    ``units.claimable``).
+    """
     if state.units is None or state.approval is None:
         return "unapproved"
     if unit.status == "done":
         return "done"
     if unit.status == "blocked":
         return "blocked"
-    finished = units.done_units(state.units, state.done)
-    if not all(need in finished for need in unit.depends_on):
+    if not all(need in merged for need in unit.depends_on):
         return "deps"
     if not unit.skeleton and not units.skeleton_open(
-        state.units, now, state.approval, state.done
+        state.units, now, state.approval, merged
     ):
         return "skeleton"
     return None
@@ -301,14 +330,17 @@ def claim(
     *,
     base: str,
     max_workers: int = MAX_WORKERS,
+    merged: Collection[str] | None = None,
 ) -> Claim | Refusal:
     """Claim a unit for a session; the claim, or why it was refused.
 
     The holder of a live claim may claim it again, which renews it.
+    ``merged`` is ``integration.merged_units``, read before the lock.
     """
     folder = units.units_dir(repo, run_id)
     if folder is None:
         return "unapproved"
+    finished = _merged(repo, run_id, merged)
     path = _claim_file(folder, unit)
     with file_lock(claims_dir(folder)):
         state = units.plan_state(repo, run_id)
@@ -326,7 +358,7 @@ def claim(
             renewed = replace(current, renewed=now)
             _save(path, renewed)
             return renewed
-        refused = _gate(state, target, now)
+        refused = _gate(state, target, now, finished)
         if refused is not None:
             return refused
         others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
@@ -428,6 +460,22 @@ def refusal_text(run_id: str, unit: str, refused: Refusal, nexts: Sequence[str])
 
 
 # -------------------------------------------------------------------- scope
+
+
+NOTES = ".superpowers/"  # notes a worker may keep in any unit
+
+
+def scope_exempt(path: str, tree: Path, report: str) -> bool:
+    """Whether a path a worker changed is outside every unit's scope rules.
+
+    Notes under ``.superpowers/`` and the run's report, when it lies in the
+    worktree, may change in any unit. ``path`` is relative to ``tree``. The
+    hook and the integrator both ask this, so a path the hook allows is
+    never what blocks a merge.
+    """
+    if path.startswith(NOTES):
+        return True
+    return bool(report) and (tree / path).resolve() == Path(report).resolve()
 
 
 def integrator_path(path: str, integrator_paths: Sequence[str]) -> bool:

@@ -3,7 +3,8 @@
 ``status`` is the one-screen view of a run with units: each unit's state,
 the live claims with their age, collisions, merges, the budget used and the
 last progress. A unit is ``todo``, ``claimed`` (a live claim), ``done``,
-``blocked`` or ``merged`` (the ledger's latest word on it is ``merged``).
+``blocked`` or ``merged`` (a ``merged`` ledger entry whose commit is on the
+integration branch, ``integration.merged_units``).
 
 ``drain`` sets the run to ``draining``. The hook then answers each worker's
 next call with ``DRAIN_TEXT`` (see ``scope_gate.drain_reply``); a new claim or
@@ -23,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, collide, ledger, units
+from agent_runs import claims, collide, integration, ledger, units
 from agent_runs.commands import CommandResult, make_runner
 from agent_runs.declare import DEFAULT_DRAIN_GRACE_S, describe
 from agent_runs.jsontypes import JsonObject, is_list
@@ -31,7 +32,7 @@ from agent_runs.ledger import BLOCKED, MERGED
 from agent_runs.runs import load_run, load_session, locked_run, log_event
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from agent_runs.claims import Claim
     from agent_runs.commands import Runner
@@ -132,13 +133,11 @@ def _latest_outcomes(entries: Sequence[ledger.Entry]) -> dict[str, ledger.Entry]
     return found
 
 
-def _state(
-    unit: units.Unit, live: Mapping[str, Claim], outcomes: Mapping[str, ledger.Entry]
-) -> str:
-    outcome = outcomes.get(unit.id)
+def _state(unit: units.Unit, live: Mapping[str, Claim], merged: Collection[str]) -> str:
+    if unit.id in merged:
+        return MERGED
     if unit.status == "done":
-        merged = outcome is not None and outcome.kind == MERGED
-        return MERGED if merged else "done"
+        return "done"
     if unit.status == "blocked":
         return BLOCKED
     return "claimed" if unit.id in live else "todo"
@@ -149,7 +148,7 @@ def _unit_note(
     state: str,
     live: Mapping[str, Claim],
     outcomes: Mapping[str, ledger.Entry],
-    finished: set[str],
+    finished: Collection[str],
     now: float,
 ) -> str:
     notes: list[str] = []
@@ -176,14 +175,13 @@ def _unit_lines(
     found: units.Units,
     live: Mapping[str, Claim],
     outcomes: Mapping[str, ledger.Entry],
-    done: frozenset[str],
+    merged: frozenset[str],
     now: float,
 ) -> list[str]:
-    finished = units.done_units(found, done)
     lines = ["Units:"]
     for unit in found.units:
-        state = _state(unit, live, outcomes)
-        note = _unit_note(unit, state, live, outcomes, finished, now)
+        state = _state(unit, live, merged)
+        note = _unit_note(unit, state, live, outcomes, merged, now)
         lines.append(f"  {unit.id:<14} {state:<8} {unit.title}{note}")
     return lines
 
@@ -242,11 +240,12 @@ def status(run_id: str, *, now: float | None = None) -> str:
     held = {c.unit: c for c in claims.live_claims(repo, run.id, moment)}
     outcomes = _latest_outcomes(entries)
     if state.units is not None:
-        lines.extend(_unit_lines(state.units, held, outcomes, state.done, moment))
-        merged = sum(1 for o in outcomes.values() if o.kind == MERGED)
+        merged = integration.merged_units(repo, run.id)
+        lines.extend(_unit_lines(state.units, held, outcomes, merged, moment))
+        count = sum(1 for unit in state.units.units if unit.id in merged)
         total = len(state.units.units)
         integrator = run.integrator_session or "none yet"
-        lines.append(f"Merged: {merged} of {total}. Integrator: {integrator[:8]}.")
+        lines.append(f"Merged: {count} of {total}. Integrator: {integrator[:8]}.")
     lines.extend(_collision_lines(entries))
     lines.append(_progress_line(run, moment))
     return "\n".join(lines)

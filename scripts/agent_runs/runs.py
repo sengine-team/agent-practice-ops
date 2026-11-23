@@ -72,6 +72,8 @@ class SessionState:
     # Paths a shell call changed outside the session's unit; the next call is
     # denied until they are restored.
     out_of_scope: list[str] = field(default_factory=list[str])
+    # The time of the last ``blocked`` ledger entry the session was told about.
+    blocked_told: float = 0.0
 
 
 # ---------------------------------------------------------------- file helpers
@@ -295,6 +297,7 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         pause_blocked=data.get("pause_blocked") is True,
         held_unit=_opt_text(data, "held_unit") or "",
         out_of_scope=_opt_texts(data, "out_of_scope"),
+        blocked_told=_opt_number(data, "blocked_told") or 0.0,
     )
 
 

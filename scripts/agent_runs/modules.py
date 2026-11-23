@@ -54,6 +54,8 @@ class ModuleMap:
     reason: str = ""
     test_globs: tuple[str, ...] = ()
     lookup: Callable[[str], str] = field(default=_unassigned)
+    # The module names a unit may list: growth.toml's, and ``unassigned``.
+    names: frozenset[str] = frozenset({UNASSIGNED})
 
     @property
     def available(self) -> bool:
@@ -108,6 +110,19 @@ def _strings(value: object) -> tuple[str, ...] | None:
     return tuple(found)
 
 
+def _module_names(value: object) -> tuple[str, ...] | None:
+    """The ``name`` of each growth-check ``Module``; None when one has none."""
+    if not _is_tuple(value):
+        return None
+    found: list[str] = []
+    for module in value:
+        name: object = getattr(module, "name", None)
+        if not isinstance(name, str):
+            return None
+        found.append(name)
+    return tuple(found)
+
+
 def load_modules(root: Path, environ: Mapping[str, str] | None = None) -> ModuleMap:
     """Read ``root/growth.toml`` through growth-check; never raises."""
     if not (root / GROWTH_TOML).is_file():
@@ -144,12 +159,20 @@ def load_modules(root: Path, environ: Mapping[str, str] | None = None) -> Module
     globs = _strings(getattr(cfg, "tests", ()))
     if globs is None:
         return ModuleMap("unavailable", reason="growth.toml: tests is not a list")
+    names = _module_names(getattr(cfg, "modules", ()))
+    if names is None:
+        return ModuleMap("unavailable", reason="growth.toml: modules have no names")
 
     def lookup(path: str) -> str:
         found = module_of(cfg, path)
         return found if isinstance(found, str) else UNASSIGNED
 
-    return ModuleMap("growth-toml", test_globs=globs, lookup=lookup)
+    return ModuleMap(
+        "growth-toml",
+        test_globs=globs,
+        lookup=lookup,
+        names=frozenset({UNASSIGNED, *names}),
+    )
 
 
 def _name(text: str) -> str:

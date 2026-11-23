@@ -17,12 +17,14 @@ from agent_runs import (
     cli,
     gitrun,
     hook,
+    integration,
     ledger,
     modules,
     paths,
     scope_gate,
     units,
 )
+from agent_runs.commands import make_runner
 from agent_runs.declare import parse_short
 from agent_runs.runs import create_run, locked_run
 
@@ -34,6 +36,7 @@ SCRIPTS = PLUGIN / "scripts"
 HOOK = PLUGIN / "hooks" / "common" / "hook.py"
 NOW = 1_800_000_000.0
 TTL = 1200
+GIT = make_runner("git")
 
 PLAN = """# A plan
 
@@ -83,6 +86,24 @@ name = "reports"
 paths = ["src/reports/**"]
 budget_lines = 1000
 reason = "reports"
+
+[[module]]
+name = "dee"
+paths = ["src/dee/**"]
+budget_lines = 1000
+reason = "dee"
+
+[[module]]
+name = "eee"
+paths = ["src/eee/**"]
+budget_lines = 1000
+reason = "eee"
+
+[[module]]
+name = "eff"
+paths = ["src/eff/**"]
+budget_lines = 1000
+reason = "eff"
 """
 
 SCOPE_B = (
@@ -172,6 +193,15 @@ def worktree(setup: Setup, name: str) -> Path:
 
 def head(path: Path) -> str:
     return git(path, "rev-parse", "HEAD")
+
+
+def tree_with_commit(setup: Setup, name: str) -> Path:
+    """A worktree on its own branch with one commit the main branch lacks."""
+    tree = worktree(setup, name)
+    _ = (tree / "src" / "core" / f"{name}.py").write_text(f"{name}\n")
+    _ = git(tree, "add", "-A")
+    _ = git(tree, "commit", "-q", "-m", name)
+    return tree
 
 
 def payload(
@@ -379,6 +409,39 @@ def test_takeover_after_ttl_logged(
     assert leftovers == ["a.json"]
 
 
+def test_two_processes_claim_a_fresh_unit_one_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The claim race itself, with no hook and no run lock around it: two
+    processes call claims.claim for the same free unit at once. The claims
+    flock and the O_EXCL create let exactly one win; the other is told
+    the unit is taken, and another unit is still free to try."""
+    setup = make_run(tmp_path, monkeypatch)
+    script = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
+        "from pathlib import Path\n"
+        "from agent_runs import claims\n"
+        "holder = sys.stdin.read().strip()\n"
+        "got = claims.claim(Path(sys.argv[1]), sys.argv[2], 'b', holder,\n"
+        "    '/wt/' + holder, 'run/x/b', float(sys.argv[3]), base='0' * 40)\n"
+        "print(got if isinstance(got, str) else 'won:' + got.holder)\n"
+    )
+    command = [sys.executable, "-c", script, str(setup.repo), setup.run, str(NOW)]
+    for _ in range(3):  # the race is real, so run it a few times
+        claims_dir = setup.folder / "claims"
+        for leftover in claims_dir.glob("*.json") if claims_dir.is_dir() else []:
+            leftover.unlink()
+        _ = units.set_status(setup.repo, setup.run, "b", "todo")
+        results = start_together([command] * 2, ["p1\n", "p2\n"], {**os.environ})
+        winners = [r for r in results if r.startswith("won:")]
+        assert len(winners) == 1, results
+        assert [r for r in results if not r.startswith("won:")] == ["taken"]
+        assert claims.holder_of(setup.repo, setup.run, "b") == winners[0][4:]
+    assert "b" not in claims.next_claimable(setup.repo, setup.run, NOW)
+    assert claims.next_claimable(setup.repo, setup.run, NOW)[0] == "a"
+
+
 def test_three_takers_one_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     setup = make_run(tmp_path, monkeypatch)
     assert isinstance(take(setup, "a", "old", NOW), claims.Claim)
@@ -446,6 +509,57 @@ def test_skeleton_blocks_other_claims(
     setup = make_run(tmp_path, monkeypatch, plan=SKELETON_PLAN)
     assert take(setup, "b", "s1", NOW) == "skeleton"
     assert claims.next_claimable(setup.repo, setup.run, NOW) == ["s"]
+
+
+def finish(setup: Setup, unit: str) -> None:
+    """What `agent-runs units done` leaves: a record and the done status."""
+    approval = units.load_approval(setup.run)
+    assert approval is not None
+    row = next(u for u in approval.units.units if u.id == unit)
+    units.record_done(setup.run, unit, row.check, NOW)
+    assert units.set_status(setup.repo, setup.run, unit, "done")
+
+
+def merged_entry(setup: Setup, unit: str, commit: str) -> None:
+    ledger.append(setup.folder, ledger.MERGED, NOW, unit=unit, commit=commit)
+
+
+def test_a_dependency_counts_only_once_merged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Done is not enough: f's branch starts at the integration tip, so a's
+    code must be merged there before f can be claimed."""
+    setup = make_run(tmp_path, monkeypatch)
+    assert isinstance(take(setup, "a", "s1", NOW), claims.Claim)
+    finish(setup, "a")
+    assert take(setup, "f", "s2", NOW) == "deps"
+    assert claims.why_not(setup.repo, setup.run, "f", NOW) == "deps"
+    assert "f" not in claims.next_claimable(setup.repo, setup.run, NOW)
+    text = claims.refusal_text(setup.run, "f", "deps", [])
+    assert "merged" in text
+    assert "agent-runs integrate" in text
+    # A merged entry whose commit is not on the integration branch is no merge.
+    tip = integration.ensure_integration(setup.repo, setup.run, GIT).tip
+    side = tree_with_commit(setup, "side")
+    merged_entry(setup, "a", head(side))
+    assert take(setup, "f", "s2", NOW) == "deps"
+    merged_entry(setup, "a", tip)
+    assert claims.why_not(setup.repo, setup.run, "f", NOW) is None
+    assert isinstance(take(setup, "f", "s2", NOW), claims.Claim)
+
+
+def test_skeleton_done_but_unmerged_keeps_the_rest_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch, plan=SKELETON_PLAN)
+    assert isinstance(take(setup, "s", "s1", NOW), claims.Claim)
+    finish(setup, "s")
+    assert units.record_skeleton_ack(setup.run, NOW + 1)
+    assert take(setup, "b", "s2", NOW + 2) == "skeleton"
+    assert "merged" in claims.refusal_text(setup.run, "b", "skeleton", [])
+    tip = integration.ensure_integration(setup.repo, setup.run, GIT).tip
+    merged_entry(setup, "s", tip)
+    assert isinstance(take(setup, "b", "s2", NOW + 2), claims.Claim)
 
 
 def test_claim_refused_before_approval(
@@ -709,7 +823,9 @@ def test_bash_redirect_out_of_scope_denied_next_call(
 def test_scope_unavailable_allows_and_logs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    setup = make_run(tmp_path, monkeypatch, growth="[[module]]\nname = 'x'\n")
+    setup = make_run(tmp_path, monkeypatch)
+    # Broken after units init checked the module names.
+    _ = (setup.repo / "growth.toml").write_text("[[module]]\nname = 'x'\n")
     tree = worktree(setup, "b")
     assert write(setup, tree, "w1", tree / "src/core/a.py", at=NOW + 1, unit="b") == ""
     found = events("scope-unavailable")
@@ -924,3 +1040,61 @@ def test_integrator_may_write_in_a_held_worktree(
     assert "worktree of unit b" in reason(
         write(setup, setup.repo, "w3", target, at=NOW + 4)
     )
+
+
+# --------------------------------------------------- blocked units come back
+
+
+def test_holder_told_once_that_its_unit_was_blocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    assert units.set_status(setup.repo, setup.run, "b", "blocked")
+    failed = "check failed with exit 1: pytest"
+    ledger.append(
+        setup.folder, ledger.BLOCKED, NOW + 2, unit="b", reason="check", text=failed
+    )
+    text = reason(write(setup, tree, "w1", inside, at=NOW + 3))
+    assert "blocked" in text
+    assert failed in text
+    assert "agent-runs units unblock b" in text
+    assert write(setup, tree, "w1", inside, at=NOW + 4) == ""  # told once
+    conflict = "the merge failed (conflict in src/proofs/n.py)"
+    ledger.append(
+        setup.folder,
+        ledger.BLOCKED,
+        NOW + 5,
+        unit="b",
+        reason="conflict",
+        text=conflict,
+    )
+    assert conflict in reason(write(setup, tree, "w1", inside, at=NOW + 6))
+    assert write(setup, tree, "w1", inside, at=NOW + 7) == ""
+
+
+def test_unblock_lets_the_unit_be_claimed_again_in_its_worktree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    assert isinstance(take(setup, "b", "s1", NOW, tree=str(tree)), claims.Claim)
+    assert units.set_status(setup.repo, setup.run, "b", "blocked")
+    later = NOW + TTL + 1
+    assert take(setup, "b", "s2", later, tree=str(tree)) == "blocked"
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s9")
+    assert cli.main(["units", "unblock", "b"], now=later, cwd=str(setup.repo)) == 0
+    assert status_of(setup, "b") == "todo"
+    unblocked = entries(setup, "unblock")
+    assert [e.fields["unit"] for e in unblocked] == ["b"]
+    _ = capsys.readouterr()
+    assert cli.main(["units", "unblock", "b"], now=later, cwd=str(setup.repo)) == 1
+    assert "not blocked" in capsys.readouterr().err
+    assert cli.main(["units", "unblock", "zz"], now=later, cwd=str(setup.repo)) == 1
+    again = take(setup, "b", "s2", later, tree=str(tree))
+    assert isinstance(again, claims.Claim)
+    assert again.worktree == str(tree)

@@ -10,8 +10,10 @@ and a pending note lets one brand-new session in the same folder join.
 plan's ``## Units`` table; ``units check`` lists changes since the owner
 approved the plan, ``units restore`` rewrites ``units.json`` from the approved
 copy, and ``units done <id>`` runs a unit's check in the current
-folder and marks the unit done only when it passes. The run is the one the
-calling session is bound to, else ``AGENT_RUNS_RUN_ID``.
+folder, which must be in the unit's claimed worktree, and marks the unit done
+only when it passes. ``units unblock <id>`` puts a blocked unit back to todo.
+The run is the one the calling session is bound to, else
+``AGENT_RUNS_RUN_ID``.
 
 A worker runs ``claim [unit]`` in its worktree to claim a unit, the first
 claimable one when none is named; ``release`` gives its claim up, and
@@ -139,6 +141,8 @@ def _parser() -> argparse.ArgumentParser:
     _ = unit_sub.add_parser("restore", help="rewrite units.json from the approval")
     done = unit_sub.add_parser("done", help="run a unit's check; done if it passes")
     _ = done.add_argument("unit")
+    unblock = unit_sub.add_parser("unblock", help="put a blocked unit back to todo")
+    _ = unblock.add_argument("unit")
     claim = sub.add_parser("claim", help="claim a unit for this session")
     _ = claim.add_argument("claim_unit", nargs="?", metavar="unit")
     _ = sub.add_parser("release", help="give up this session's claim")
@@ -420,13 +424,21 @@ def _units_init(plan: str, cwd: str, environ: Mapping[str, str]) -> int:
     if run is None:
         return 1
     try:
-        repo, found = units.init_units(Path(cwd) / plan, run.id)
+        repo, found = units.init_units(
+            Path(cwd) / plan, run.id, units_repo=run.units_repo
+        )
+    except units.InitRefused as exc:
+        _err(str(exc))
+        return 1
     except ValueError as exc:
         _err(str(exc))
         return 2
     with locked_run(run.id) as saved:
         if saved is None:
             _err(f"Run {run.id} has no readable record.")
+            return 1
+        if saved.units_repo not in (None, str(repo)):
+            _err(f"Run {run.id} got units in {saved.units_repo} meanwhile.")
             return 1
         saved.units_repo = str(repo)
     log_event("units-init", run=run.id, repo=str(repo), plan=found.plan)
@@ -472,9 +484,41 @@ def _units_restore(environ: Mapping[str, str], now: float) -> int:
     return 0
 
 
+def _done_refusal(
+    repo: Path, run_id: str, unit_id: str, cwd: str, sessions: Sequence[str], now: float
+) -> str | None:
+    """Why ``units done`` may not run here, or None when it may.
+
+    The unit's check runs in its claimed worktree: the unit needs a live
+    claim, ``cwd`` must be inside that claim's worktree, and a calling
+    session the host names must be the claim's holder. A host with no
+    session variable (Grok) is held to the worktree alone.
+    """
+    held = next(
+        (c for c in claims.live_claims(repo, run_id, now) if c.unit == unit_id), None
+    )
+    if held is None:
+        return (
+            f"Unit {unit_id} has no live claim. `units done` runs in the claimed "
+            "worktree, from the session that holds the claim."
+        )
+    if sessions and held.holder not in sessions:
+        return (
+            f"Session {sessions[0]} does not hold unit {unit_id}; session "
+            f"{held.holder} does. Only the holder marks it done."
+        )
+    if not Path(cwd).resolve().is_relative_to(Path(held.worktree).resolve()):
+        return (
+            f"Run `agent-runs units done {unit_id}` in the claim's worktree "
+            f"{held.worktree}, not in {cwd}."
+        )
+    return None
+
+
 def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str], now: float) -> int:
     """Run a unit's approved check in ``cwd``; on exit 0 record it and mark
-    the unit done. Refused before approval and while the plan is held."""
+    the unit done. Refused before approval, while the plan is held, and
+    outside the session's live claim on the unit (``_done_refusal``)."""
     run = _units_run(environ)
     if run is None:
         return 1
@@ -491,6 +535,10 @@ def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str], now: float) 
     if unit is None:
         _err(f"Run {run.id} has no unit {unit_id}.")
         return 1
+    refused = _done_refusal(repo, run.id, unit_id, cwd, _calling_sessions(environ), now)
+    if refused is not None:
+        _err(f"Run {run.id}: {refused}")
+        return 1
     try:
         code = subprocess.run(unit.check, cwd=cwd, check=False).returncode
     except OSError as exc:
@@ -505,6 +553,31 @@ def _units_done(unit_id: str, cwd: str, environ: Mapping[str, str], now: float) 
         return 1
     log_event("unit-done", run=run.id, unit=unit_id, cwd=cwd)
     _out(f"Unit {unit_id} is done.")
+    return 0
+
+
+def _units_unblock(unit_id: str, environ: Mapping[str, str], now: float) -> int:
+    """Put a blocked unit back to todo, so it can be claimed and merged again."""
+    run = _units_run(environ)
+    if run is None:
+        return 1
+    if run.units_repo is None:
+        _err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return 1
+    sessions = _calling_sessions(environ)
+    by = sessions[0] if sessions else ""
+    before = units.unblock(Path(run.units_repo), run.id, unit_id, by, now)
+    if before is None:
+        _err(f"Run {run.id} has no unit {unit_id}.")
+        return 1
+    if before != "blocked":
+        _err(f"Unit {unit_id} is not blocked; it is {before}.")
+        return 1
+    _out(
+        f"Unit {unit_id} is todo again. Its worker fixes it on its branch and "
+        f"runs `agent-runs units done {unit_id}`; `agent-runs spawn {unit_id}` "
+        "starts a new worker in the same worktree once no claim holds it."
+    )
     return 0
 
 
@@ -795,5 +868,7 @@ def main(
             return _units_check(os.environ)
         if args.units_command == "restore":
             return _units_restore(os.environ, moment)
+        if args.units_command == "unblock":
+            return _units_unblock(args.unit, os.environ, moment)
         return _units_done(args.unit, here, os.environ, moment)
     return _events(args.since, moment)

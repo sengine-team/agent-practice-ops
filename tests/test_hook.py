@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+import subprocess
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import hook, paths
+from agent_runs import gitrun, hook, paths, progress
 from agent_runs.declare import Run, describe, parse_short
 from agent_runs.hosts import HookInput, Host, read_only_command
 from agent_runs.runs import (
@@ -282,6 +284,117 @@ def test_progress_stamp_only_after_work_and_at_most_every_30s(
     assert calls[-1] == [str(tmp_path)]
     with locked_run(run.id) as saved:
         assert saved.repos == [str(tmp_path)]
+
+
+def _git(cwd: Path, *args: str, at: float = NOW) -> str:
+    stamp = f"@{int(at)} +0000"
+    env = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "T",
+        "GIT_AUTHOR_EMAIL": "t@example.invalid",
+        "GIT_COMMITTER_NAME": "T",
+        "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        "GIT_AUTHOR_DATE": stamp,
+        "GIT_COMMITTER_DATE": stamp,
+    }
+    done = subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return done.stdout.strip()
+
+
+def _repo_with_worktree(tmp_path: Path) -> tuple[Path, Path]:
+    main = tmp_path / "main"
+    main.mkdir()
+    _ = _git(main, "init", "-q", "-b", "main")
+    _ = (main / "a.py").write_text("a = 1\n")
+    _ = _git(main, "add", "-A")
+    _ = _git(main, "commit", "-q", "-m", "a")
+    tree = tmp_path / "wt"
+    _ = _git(main, "worktree", "add", "-q", "-b", "unit", str(tree))
+    return main, tree
+
+
+def test_progress_keeps_one_repo_per_git_common_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run's worktrees share one git common dir; one entry covers them,
+    so a parallel run does not run one git log per worktree."""
+    calls: list[list[str]] = []
+
+    def stamp(_run: Run, repos: Sequence[str]) -> tuple[float, str]:
+        calls.append(list(repos))
+        return 0.0, "fp"
+
+    monkeypatch.setattr(hook, "progress_stamp", stamp)
+    main, tree = _repo_with_worktree(tmp_path)
+    run = new_run()
+    env = {"AGENT_RUNS_RUN_ID": run.id}
+    send("claude-post-bash.json", main, environ=env, at=NOW + 1)
+    send("claude-post-bash.json", tree, environ=env, at=NOW + 2)
+    change = {"session_id": "1b2c3d4e-0000-4000-8000-000000000002"}
+    send("claude-post-bash.json", tree, environ=env, at=NOW + 3,
+         change=lambda payload: payload.update(change))  # fmt: skip
+    with locked_run(run.id) as saved:
+        assert saved is not None
+        assert saved.repos == [str(main)]
+    assert all(repos == [str(main)] for repos in calls)
+
+
+def test_progress_stamp_runs_before_the_session_and_run_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = new_run()
+    (tmp_path / ".git").mkdir()
+    session = "54d0d384-0aad-4761-93aa-529d4ac9903f"
+    locks = [
+        paths.run_dir(run.id) / "run.json.lock",
+        paths.session_file(session).with_name(f"{session}.json.lock"),
+    ]
+    held: list[str] = []
+    calls: list[str] = []
+
+    def stamp(_run: Run, _repos: Sequence[str]) -> tuple[float, str]:
+        calls.append("stamp")
+        for lock in locks:
+            if not lock.exists():
+                continue
+            fd = os.open(lock, os.O_RDWR)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                held.append(lock.name)
+            finally:
+                os.close(fd)
+        return 0.0, "fp"
+
+    monkeypatch.setattr(hook, "progress_stamp", stamp)
+    env = {"AGENT_RUNS_RUN_ID": run.id}
+    send("claude-post-bash.json", tmp_path, environ=env, at=NOW + 1,
+         change=lambda payload: payload.update(session_id=session))  # fmt: skip
+    send("claude-post-bash.json", tmp_path, environ=env, at=NOW + 40,
+         change=lambda payload: payload.update(session_id=session))  # fmt: skip
+    assert calls == ["stamp", "stamp"]
+    assert held == []
+
+
+def test_progress_git_shares_the_hook_budget_and_sees_worker_branches(
+    tmp_path: Path,
+) -> None:
+    main, tree = _repo_with_worktree(tmp_path)
+    _ = (tree / "b.py").write_text("b = 1\n")
+    _ = _git(tree, "add", "-A")
+    _ = _git(tree, "commit", "-q", "-m", "b", at=NOW + 500)
+    # The worker's commit is on its branch, not on main's HEAD.
+    assert progress._newest_code_commit(str(main)) == NOW + 500
+    with gitrun.budget(0.0):
+        assert progress._newest_code_commit(str(main)) is None
 
 
 @pytest.mark.parametrize(
