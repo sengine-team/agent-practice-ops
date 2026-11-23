@@ -28,7 +28,8 @@ session, edit anything under the agent-runs state folder, unset its variables, o
 `agent-runs resume <id>`.
 
 The same goes for the two other messages. "is past its deadline" means the run is wrapping up:
-it has 15 minutes to write its report, then it ends. "has ended" means write the report if you
+it has 15 minutes to write its report, then it ends. While it wraps up you may still run one
+plain `git add ...` or `git commit ...` per call to keep your last work. "has ended" means write the report if you
 have not, then stop.
 
 ## Find out why an agent stopped

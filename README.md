@@ -64,8 +64,9 @@ The options are `agents=N`, `stuck=60m` and `per_item=N`. Exit codes are 0 for d
 unknown run or a refused change, and 2 for bad arguments.
 
 `start` cannot bind its own session through the environment, because a running session's
-environment cannot change. The hook binds that session when its own shell call ran
-`agent-runs start` and printed the new run id. `start` also leaves a note that lets one new
+environment cannot change. The hook binds that session when its own shell call was
+`agent-runs start` itself and the first output line names a run made in the last 60 seconds
+that no session has joined. A paused session is never bound or rebound. `start` also leaves a note that lets one new
 session in the same folder join within 120 seconds. A session launched with
 `AGENT_RUNS_RUN_ID=<id>` exported joins that run, and `AGENT_RUNS_HOURS=<n>` declares a
 headless run.
@@ -134,6 +135,7 @@ State lives in `$XDG_STATE_HOME/agent-runs/`, which falls back to `~/.local/stat
 | `reports/<session id>.md` | The report of a paused undeclared session. |
 | `events.jsonl` | One JSON line per event: `declare`, `adopt`, `pause`, `would-pause`, `resume`, `end`, `hook-error` and more. |
 | `pending/`, `newcomers/`, `children/` | Binding notes for new sessions and Grok subagents. |
+| `markers.json` | Which run each adopted marker became, so a marker whose run ended is not adopted again. |
 
 Every file and folder is written readable by other users (0644 and 0755).
 The hook deletes session, pending, child and newcomer files untouched for 7 days.
