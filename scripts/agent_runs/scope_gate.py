@@ -35,6 +35,7 @@ from agent_runs.hosts import (
     agent_runs_command,
     allowed_while_held,
     commits,
+    drain_chain,
     is_owner_prompt,
     is_read,
     names_store,
@@ -95,8 +96,9 @@ def drain_reply(
 
     A worker is a session that holds a claim or last held one. It may read,
     write its report, run ``agent-runs release`` and ``git add``/``git
-    commit`` in its own worktree (past the plan gate's commit rule); all
-    else is denied with ``DRAIN_TEXT``. After its release it may only read
+    commit`` in its own worktree (past the plan gate's commit rule), and a
+    chain of those joined by ``;``, ``&&``, ``||`` or newlines; all else is
+    denied with ``DRAIN_TEXT``. After its release it may only read
     and write its report, and is told to stop.
     """
     if mine is None and not session.held_unit:
@@ -119,7 +121,10 @@ def drain_reply(
             return ""
         tree = Path(mine.worktree).resolve()
         here = Path(call.cwd).resolve()
-        if save_command(call.command) and here.is_relative_to(tree):
+        in_tree = here.is_relative_to(tree)
+        if save_command(call.command) and in_tree:
+            return ""
+        if drain_chain(call.command, may_save=in_tree):
             return ""
     return _deny(call, DRAIN_TEXT)
 

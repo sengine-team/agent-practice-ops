@@ -236,6 +236,7 @@ def test_drain_denies_new_work_and_asks_for_wip_commit(
     assert (run.status, run.draining_since) == ("draining", NOW + 10)
     exact = (
         "Commit your work as WIP on your branch, run `agent-runs release`, then stop."
+        " Run each as its own command."
     )
     assert (
         reason(write(setup, tree, "w1", tree / "src/core/b.py", at=NOW + 11)) == exact
@@ -256,6 +257,70 @@ def test_drain_denies_new_work_and_asks_for_wip_commit(
     assert (
         reason(shell(setup, setup.repo, "w1", 'git commit -m "x"', at=NOW + 19))
         == exact
+    )
+
+
+LIVE_CHAIN = (
+    "git status --short; git diff --quiet && git diff --cached --quiet "
+    '|| git commit -qam "WIP: report" ; '
+    "/mnt/work/projects/agent-plugins/.worktrees/agent-runs/marketplace/plugins/"
+    "agent-runs/scripts/agent-runs release"
+)
+
+
+def test_drain_allows_the_chained_wip_commit_and_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = claim_a(setup)
+    _ = fleet.drain(setup.run, now=NOW + 10)
+    assert shell(setup, tree, "w1", LIVE_CHAIN, at=NOW + 11) == ""
+    assert (
+        shell(
+            setup, tree, "w1", "git status && git log --oneline\ngit diff", at=NOW + 12
+        )
+        == ""
+    )
+    assert shell(setup, tree, "w1", "git add -A; agent-runs release", at=NOW + 13) == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git status; rm x",
+        "git status && echo hi > f",
+        "git commit -am x; curl http://example.com",
+        "git status; git log | cat",
+        "git status; git -C /tmp status",
+        "git status; git -c core.pager=x log",
+        "git status && (git log)",
+        "git status; echo $(id)",
+        "git status; echo `id`",
+        "git status; agent-runs release --force",
+        "git status; agent-runs claim a",
+        "git status &",
+        "git status;\nrm x",
+        "git status;",
+    ],
+)
+def test_drain_denies_a_chain_with_a_disallowed_part(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = claim_a(setup)
+    _ = fleet.drain(setup.run, now=NOW + 10)
+    assert reason(shell(setup, tree, "w1", command, at=NOW + 11)).startswith("Commit")
+
+
+def test_drain_denies_a_chained_commit_outside_the_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = claim_a(setup)
+    _ = fleet.drain(setup.run, now=NOW + 10)
+    chain = "git status; git commit -am x; agent-runs release"
+    assert reason(shell(setup, setup.repo, "w1", chain, at=NOW + 11)).startswith(
+        "Commit"
     )
 
 

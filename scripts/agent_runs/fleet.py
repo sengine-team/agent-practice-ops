@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 
 DRAIN_TEXT = (
     "Commit your work as WIP on your branch, run `agent-runs release`, then stop."
+    " Run each as its own command."
 )
 WALKY_SUBJECT = "Run draining: release your claim"
 PANE_CLOSE = "herdr pane close"

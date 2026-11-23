@@ -79,8 +79,10 @@ These commands are for that run:
 ## When a drain starts, wind down
 
 A draining run denies a worker's tool calls with: "Commit your work as WIP on your branch, run
-`agent-runs release`, then stop." Do exactly that. You may still read, write the report, run
-`git add` and `git commit` in your own worktree, and run `agent-runs release`. After the release,
+`agent-runs release`, then stop. Run each as its own command." Do exactly that. You may still read,
+write the report, run `git add` and `git commit` in your own worktree, and run `agent-runs release`.
+You may chain those with `;`, `&&`, `||` or newlines if nothing else is in the line (no pipes,
+redirects or substitutions). After the release,
 stop. A draining run accepts no new claim and no new spawn.
 
 ## Before unattended work

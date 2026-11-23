@@ -443,6 +443,92 @@ def save_command(command: str) -> bool:
     return len(words) >= 2 and words[0] == "git" and words[1] in _GIT_SAVES
 
 
+_CHAIN_JOINERS = frozenset({";", "&&", "||"})
+_CHAIN_BANNED_WORDS = frozenset({"-C", "-c"})
+_CHAIN_BANNED_PREFIXES = ("--git-dir", "--work-tree", "--namespace", "--output")
+
+
+def _split_lines(command: str) -> str | None:
+    """``command`` with each newline outside quotes turned into ``;``.
+
+    None when a backslash, ``$``, backtick or carriage return appears, or a
+    quote is left open.
+    """
+    if any(ch in command for ch in "\\$`\r"):
+        return None
+    out: list[str] = []
+    quote = ""
+    for ch in command:
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "\n":
+            ch = ";"
+        out.append(ch)
+    return None if quote else "".join(out)
+
+
+def _chain_parts(command: str) -> list[list[str]] | None:
+    """The commands of a chain joined by ``;``, ``&&``, ``||`` or newlines.
+
+    None for anything else shell-like: a pipe, ``&``, redirect, subshell,
+    substitution, comment, empty part, or a quote left open.
+    """
+    text = _split_lines(command)
+    if text is None:
+        return None
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        words = list(lexer)
+    except ValueError:
+        return None
+    parts: list[list[str]] = [[]]
+    for word in words:
+        if set(word) <= _SHELL_PUNCTUATION:
+            if word not in _CHAIN_JOINERS or not parts[-1]:
+                return None
+            parts.append([])
+        else:
+            parts[-1].append(word)
+    return None if not parts[-1] else parts
+
+
+def _drain_part_ok(words: Sequence[str], *, may_save: bool) -> bool:
+    """Whether one chain part is read-only git, a git save, or a release."""
+    if words[0] == "git":
+        allowed = _GIT_READS | _GIT_SAVES if may_save else _GIT_READS
+        return (
+            len(words) >= 2
+            and words[1] in allowed
+            and not any(
+                word in _CHAIN_BANNED_WORDS or word.startswith(_CHAIN_BANNED_PREFIXES)
+                for word in words[2:]
+            )
+        )
+    return (
+        len(words) == 2
+        and Path(words[0]).name == "agent-runs"
+        and words[1] == "release"
+    )
+
+
+def drain_chain(command: str, *, may_save: bool) -> bool:
+    """Whether a shell command is a chain of drain commands. Unsure means no.
+
+    Every part, split on ``;``, ``&&``, ``||`` and newlines, must be
+    ``git status|log|diff|show``, ``git add|commit`` (only when ``may_save``)
+    or ``agent-runs release``. No git ``-C``, ``-c``, ``--git-dir`` or
+    ``--work-tree``, and no pipe, redirect, subshell or substitution.
+    """
+    parts = _chain_parts(command)
+    return parts is not None and all(
+        _drain_part_ok(part, may_save=may_save) for part in parts
+    )
+
+
 _GIT_VALUE_OPTIONS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
 _SHELL_PUNCTUATION = frozenset("();<>|&")
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
