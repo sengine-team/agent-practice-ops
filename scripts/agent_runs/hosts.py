@@ -14,6 +14,10 @@ Which hook call counts a tool, so each call is counted once:
   reads go through the shell, so rereads are not observed on Codex.
 - Every other tool counts on PreToolUse.
 
+Every PostToolUse and PostToolUseFailure also gives the call's ``outcome``, a
+hash of its tool, input and output, which the repeat rules compare. A call
+already counted before it ran gives a ``result`` event that carries only that.
+
 Owner prompts fail closed: a prompt counts only when it has the shape typed
 input has on that host. See ``is_owner_prompt``.
 """
@@ -30,7 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_runs.decide import Decision, Event, Kind
-from agent_runs.gates import gate_name
+from agent_runs.gates import gate_name, git_root
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -70,6 +74,7 @@ _PATCH_FILE = re.compile(
 _UNSAFE_SHELL = re.compile(r"[;&<>`\n\r]|\$\(")
 _PLAIN_READERS = frozenset({"cat", "head", "tail", "ls", "grep", "wc"})
 _GIT_READS = frozenset({"status", "log", "diff", "show"})
+_GIT_SAVES = frozenset({"add", "commit"})
 _SED_PRINT = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")
 
 
@@ -277,6 +282,21 @@ def _reads_only(words: list[str]) -> bool:
     return False
 
 
+def save_command(command: str) -> bool:
+    """Whether a shell command is one plain ``git add`` or ``git commit``.
+
+    A run that is wrapping up may still commit its last work. No pipes,
+    chains, redirects or substitutions.
+    """
+    if _UNSAFE_SHELL.search(command) or "|" in command:
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    return len(words) >= 2 and words[0] == "git" and words[1] in _GIT_SAVES
+
+
 def write_paths(call: HookInput) -> tuple[str, ...]:
     """The files a write tool call changes; empty for other tools."""
     if call.tool not in WRITE_TOOLS[call.host]:
@@ -356,12 +376,25 @@ def _kind(call: HookInput) -> Kind | None:
     gate = call.is_shell and gate_name(call.command) is not None
     after = name in POST_EVENTS
     if call.tool == SPAWN_TOOLS[host]:
-        return None if after else "subagent"
+        return "result" if after else "subagent"
     if gate:
         return "gate" if after else None
     if call.tool == COUNTED_AFTER.get(host):
         return "tool" if after else None
-    return None if after else "tool"
+    return "result" if after else "tool"
+
+
+def _outcome(call: HookInput) -> str:
+    """A hash of a finished call's tool, input and output; empty before it ran.
+
+    The output is the text the host gave; a response with no text (a Claude
+    ``Read``) is hashed whole instead.
+    """
+    if call.name not in POST_EVENTS:
+        return ""
+    output = call.output or json.dumps(call.response, sort_keys=True, default=str)
+    text = json.dumps([call.tool, _input_hash(call.tool_input), output, call.failed])
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def event_from(
@@ -406,6 +439,8 @@ def event_from(
         is_read=is_read(call),
         agent_id=call.agent_id,
         gate=(gate_name(call.command) or "") if kind == "gate" else "",
+        repo=git_root(call.cwd) if kind == "gate" else "",
+        outcome=_outcome(call),
     )
 
 

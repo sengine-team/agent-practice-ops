@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from agent_runs.adopt import detect_markers
+from agent_runs.runs import create_run, locked_run, remember_marker
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -27,6 +28,11 @@ def contract(root: Path, name: str, deadline: str) -> None:
         "# Contract\n\n"
         f"Start and deadline: 2026-11-22 22:25 EST to {deadline} EST (America/New_York).\n"
     )
+
+
+@pytest.fixture(autouse=True)
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
 
 
 @pytest.fixture
@@ -85,11 +91,13 @@ def test_codex_active_goal_adopted(
     home = tmp_path / "codex"
     monkeypatch.setenv("CODEX_HOME", str(home))
     assert detect_markers(str(tmp_path), "t1", "codex", None, now=NOW) is None  # no db
-    goal_db(home, "t1", "active", 1_700_000_000_000)
+    started = int((NOW - 2 * HOUR) * 1000)
+    goal_db(home, "t1", "active", started)
     run = detect_markers(str(tmp_path), "t1", "codex", None, now=NOW)
     assert run is not None
     assert run.source == "codex-goal"
-    assert run.deadline == 1_700_000_000 + 12 * HOUR
+    assert run.deadline == started / 1000 + 12 * HOUR
+    assert run.marker == f"codex:t1:{started}"
     assert detect_markers(str(tmp_path), "other", "codex", None, now=NOW) is None
     assert detect_markers(str(tmp_path), "t1", "claude", None, now=NOW) is None
 
@@ -151,3 +159,55 @@ def test_locked_codex_db_is_no_marker(
         assert time.monotonic() - started < 1.0
     finally:
         writer.close()
+
+
+def test_codex_goal_active_for_13h_is_not_adopted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    goal_db(home, "t1", "active", int((NOW - 13 * HOUR) * 1000))
+    assert detect_markers(str(tmp_path), "t1", "codex", None, now=NOW) is None
+
+
+def end_adopted(run_marker: str, run_id: str) -> None:
+    with locked_run(run_id) as run:
+        assert run is not None
+        run.status = "ended"
+    remember_marker(run_marker, run_id)
+
+
+def test_ended_marker_is_not_adopted_again(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    goal_db(home, "t1", "active", int((NOW - HOUR) * 1000))
+    contract(repo, "a", "2026-11-23 08:00")
+    coord = repo / ".coord"
+    coord.mkdir()
+    (coord / "w1-status.json").write_text("{}")
+    seen: list[str] = []
+    for _ in range(3):
+        run = detect_markers(str(repo / "sub"), "t1", "codex", None, now=NOW)
+        assert run is not None
+        seen.append(run.source)
+        create_run(run)
+        end_adopted(run.marker, run.id)
+    assert seen == ["overnight", "codex-goal", "coordinator"]
+    assert detect_markers(str(repo / "sub"), "t1", "codex", None, now=NOW) is None
+    # A loop tool call is not a marker that can be spent; each wake renews it.
+    loop = detect_markers(str(repo), "t1", "codex", "ScheduleWakeup", now=NOW)
+    assert loop is not None
+    assert loop.marker == ""
+
+
+def test_live_marker_is_adopted_again(repo: Path) -> None:
+    contract(repo, "a", "2026-11-23 08:00")
+    run = detect_markers(str(repo), "s", "claude", None, now=NOW)
+    assert run is not None
+    create_run(run)
+    remember_marker(run.marker, run.id)
+    again = detect_markers(str(repo), "s2", "claude", None, now=NOW)
+    assert again is not None
+    assert again.marker == run.marker

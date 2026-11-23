@@ -1,5 +1,5 @@
 [gate]
-lint = "uv run --project ../../.. --no-sync ruff check scripts tests"
-format = "uv run --project ../../.. --no-sync ruff format --check scripts tests"
-typecheck = "uv run --project ../../.. --no-sync basedpyright scripts"
+lint = "uv run --project ../../.. --no-sync ruff check scripts hooks tests"
+format = "uv run --project ../../.. --no-sync ruff format --check scripts hooks tests"
+typecheck = "uv run --project ../../.. --no-sync basedpyright scripts hooks"
 test = "uv run --project ../../.. --no-sync pytest tests -q"

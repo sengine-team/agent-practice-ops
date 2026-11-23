@@ -11,7 +11,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_runs.config import Config
-from agent_runs.decide import Decision, Event, Kind, decide, observe, record
+from agent_runs.decide import (
+    MAX_TRACKED_AGENTS,
+    Decision,
+    Event,
+    Kind,
+    decide,
+    loop_wake,
+    observe,
+    record,
+)
 from agent_runs.declare import Run, make_run
 from agent_runs.progress import RECENT_COMMITS, progress_stamp
 from agent_runs.runs import SessionState
@@ -21,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 FIXTURES = Path(__file__).parent / "fixtures"
+DENSE_PEAK = {"pytest@/a": 26, "pytest@/b": 16}  # measured; see the dense SDD test
 ENFORCE = Config(default_mode="enforce")
 HOUR = 3600.0
 BASE = Event(
@@ -99,22 +109,34 @@ def replay(
 ) -> tuple[float, Decision] | None:
     """Feed fixture events; return the first decision that is not allow.
 
-    A gate with a ``sig`` (codex-31h) uses it as both its output and its
-    command key, so equal outputs count as the same call for the repeat and
-    ping-pong rules. A gate without one (sdd-307) is one stable pytest
-    command, so a steady session shows no false repeat-call.
+    Every call carries an outcome, as if seen after it ran. A gate with a
+    ``sig`` (codex-31h) uses it as its output and its command key, so equal
+    outputs count as the same finished call for the repeat and ping-pong
+    rules. A gate without one (sdd-307) is one stable pytest command with one
+    stable output, so a steady session shows no false repeat-call.
     """
     for index, (t, kind, sig) in enumerate(events):
         if kind in ("commit", "commit-command"):
             driver.progress(t)
-            event = at("tool", t, input_hash=f"commit-{index}")
+            event = at("tool", t, input_hash=f"commit-{index}", outcome=f"c{index}")
         elif kind == "progress-line":
             driver.progress(t)
             event = at(
-                "tool", t, tool="Write", input_hash=f"line-{index}", is_write=True
+                "tool",
+                t,
+                tool="Write",
+                input_hash=f"line-{index}",
+                is_write=True,
+                outcome=f"line-{index}",
             )
         elif kind == "spawn":
-            event = at("subagent", t, tool="Agent", input_hash=f"spawn-{index}")
+            event = at(
+                "subagent",
+                t,
+                tool="Agent",
+                input_hash=f"spawn-{index}",
+                outcome=f"spawn-{index}",
+            )
         elif kind == "gate":
             event = at(
                 "gate",
@@ -123,6 +145,7 @@ def replay(
                 output_tail=sig or "12 passed",
                 failed=gate_failed,
                 gate="" if sig else "pytest",
+                outcome=f"gate:{sig or 'uv run pytest -q:12 passed'}",
             )
         else:
             assert kind in ("owner-prompt", "user-message"), kind
@@ -214,10 +237,7 @@ def test_reworded_failure_same_signature() -> None:
 
 def test_ping_pong_six_cycles_pauses() -> None:
     driver = Driver(declared())
-    actions = [
-        driver.step(at("tool", float(i), input_hash="ab"[i % 2])).action
-        for i in range(12)
-    ]
+    actions = [driver.step(result(float(i), "ab"[i % 2])).action for i in range(12)]
     assert actions == ["allow"] * 11 + ["pause"]
 
 
@@ -363,9 +383,7 @@ def test_observe_mode_logs_instead_of_pausing() -> None:
 
 def test_repeat_call_four_times_pauses() -> None:
     driver = Driver(None)
-    actions = [
-        driver.step(at("tool", float(i), input_hash="same")).action for i in range(4)
-    ]
+    actions = [driver.step(result(float(i), "same")).action for i in range(4)]
     assert actions == ["allow"] * 3 + ["pause"]
 
 
@@ -408,12 +426,11 @@ def test_two_sessions_share_the_gate_cap() -> None:
     assert actions == ["allow"] * 60 + ["pause"]
 
 
-def test_agents_per_item_resets_only_on_progress() -> None:
+def test_agents_per_item_resets_on_progress() -> None:
     driver = Driver(declared())
     assert [spawn(driver, float(n), n) for n in range(20)] == ["allow"] * 20
     driver.progress(20.0)
     assert [spawn(driver, 20.0 + n, n) for n in range(20)] == ["allow"] * 20
-    assert driver.step(at("owner-prompt", 50.0)).action == "allow"
     last = driver.step(at("subagent", 51.0, tool="Agent", input_hash="z"))
     assert last.action == "pause"
     assert last.reason.startswith("21 subagents started since the last progress")
@@ -656,3 +673,227 @@ def test_ended_run_stays_ended_past_the_deadline() -> None:
     stop = driver.step(at("turn-end", HOUR + 2000))
     assert stop.action == "end"
     assert run.status == "ended"
+
+
+# ------------------------------------------------- final review: call history
+
+
+def result(now: float, outcome: str, agent: str = "", tool: str = "Bash") -> Event:
+    return at(
+        "result", now, tool=tool, input_hash=outcome, outcome=outcome, agent_id=agent
+    )
+
+
+def test_parallel_agents_keep_their_own_call_history() -> None:
+    driver = Driver(None)
+    actions = [
+        driver.step(result(float(n), "diff:same", f"a{n}")).action for n in range(8)
+    ]
+    assert actions == ["allow"] * 8
+    main = [driver.step(result(10.0 + n, "diff:same")).action for n in range(4)]
+    assert main == ["allow"] * 3 + ["pause"]
+
+
+def test_call_history_tracks_a_bounded_number_of_agents() -> None:
+    driver = Driver(None)
+    for n in range(MAX_TRACKED_AGENTS + 10):
+        _ = driver.step(result(float(n), f"call-{n}", f"agent-{n}"))
+    assert driver.session is not None
+    assert len(driver.session.recent_calls) == MAX_TRACKED_AGENTS
+    assert f"agent-{MAX_TRACKED_AGENTS + 9}" in driver.session.recent_calls
+
+
+def test_a_call_before_it_ran_is_not_a_repeat() -> None:
+    driver = Driver(declared())
+    actions = [
+        driver.step(at("tool", float(n), input_hash="same")).action for n in range(6)
+    ]
+    assert actions == ["allow"] * 6
+
+
+def test_polling_with_changing_output_is_not_a_repeat() -> None:
+    driver = Driver(declared())
+    actions = [
+        driver.step(result(n * 60.0, f"gh:{n % 2}-{n}")).action for n in range(12)
+    ]
+    assert actions == ["allow"] * 12
+
+
+def loop_run() -> Run:
+    return make_run(goal="loop", hours=12, deadline=12 * HOUR, now=0.0, source="loop")
+
+
+def test_loop_wake_restarts_the_clock_and_clears_history_for_loop_runs() -> None:
+    driver = Driver(loop_run())
+    for n in range(12):  # 4 hours, a wake every 20 minutes, no progress
+        now = n * 20 * 60.0
+        if n:
+            assert driver.session is not None
+            loop_wake(driver.session, now)
+        assert driver.step(result(now + 1, "check:pending")).action == "allow"
+        assert (
+            driver.step(result(now + 2, "wake:ok", tool="ScheduleWakeup")).action
+            == "allow"
+        )
+    # A wake is liveness, not progress: the per-item subagent count still holds.
+    actions = [spawn(driver, 11 * 20 * 60.0 + 10 + n, n) for n in range(21)]
+    assert actions == ["allow"] * 20 + ["pause"]
+
+
+def test_wake_does_not_restart_the_clock_for_a_declared_run() -> None:
+    driver = Driver(declared())
+    assert driver.session is None
+    driver.session = SessionState()
+    loop_wake(driver.session, 40 * 60.0)
+    assert driver.step(at("tool", 46 * 60.0, input_hash="x")).action == "pause"
+
+
+# --------------------------------------------- final review: system turns
+
+
+def test_system_started_turns_neither_count_nor_reset() -> None:
+    driver = Driver(declared())
+    assert [driver.step(at("turn-end", float(i))).action for i in range(2)] == [
+        "allow"
+    ] * 2
+    assert driver.session is not None
+    driver.session.system_turn = True
+    assert [driver.step(at("turn-end", 5.0 + i)).action for i in range(5)] == [
+        "allow"
+    ] * 5
+    assert driver.session.turns_without_tool == 2
+    driver.session.system_turn = False
+    assert driver.step(at("turn-end", 20.0)).action == "pause"
+
+
+# --------------------------------------------- final review: owner prompt
+
+
+def test_owner_prompt_resets_the_per_item_subagent_count() -> None:
+    driver = Driver(declared())
+    assert [spawn(driver, float(n), n) for n in range(20)] == ["allow"] * 20
+    assert driver.step(at("owner-prompt", 50.0)).action == "allow"
+    assert [spawn(driver, 51.0 + n, n) for n in range(20)] == ["allow"] * 20
+    last = driver.step(at("subagent", 80.0, tool="Agent", input_hash="z"))
+    assert last.action == "pause"
+    assert last.reason.startswith("21 subagents started since the last progress")
+
+
+# ----------------------------------------------- final review: gate cap per repo
+
+
+def test_gate_cap_is_per_gate_per_repo() -> None:
+    driver = Driver(declared())
+    actions: list[str] = []
+    for n in range(100):
+        driver.progress(n * 30.0)
+        repo = "/a" if n % 2 else "/b"
+        gate = at(
+            "gate", n * 30.0, output_tail="ok", failed=False, gate="pytest", repo=repo
+        )
+        actions.append(driver.step(gate).action)
+    assert actions == ["allow"] * 100
+    for n in range(11):
+        driver.progress(3000.0 + n)
+        gate = at(
+            "gate", 3000.0 + n, output_tail="ok", failed=False, gate="pytest", repo="/a"
+        )
+        actions.append(driver.step(gate).action)
+    assert actions[-1] == "pause"
+    assert actions[-2] == "allow"
+
+
+def dense_parallel_sdd() -> list[tuple[float, Event]]:
+    """sdd-307's events plus 3 parallel workers per task running the gate.
+
+    Each of the 307 spawns is a worker (implementer or reviewer) that runs the
+    pytest gate 2 or 3 times, 2 minutes apart. Spawns go in threes, one task
+    each: the three workers of a task start together, at the time of the
+    task's first spawn, and tasks alternate between two repos. The
+    orchestrator's own gate runs stay in repo A. Every output differs, as real
+    gate runs do.
+    """
+    timeline: list[tuple[float, Event]] = []
+    task_start = 0.0
+    for index, (t, kind, _sig) in enumerate(fixture_events("sdd-307.json")):
+        if kind == "commit":
+            timeline.append(
+                (
+                    t,
+                    at(
+                        "tool",
+                        t,
+                        input_hash=f"commit-{index}",
+                        outcome=f"commit-{index}",
+                    ),
+                )
+            )
+        elif kind == "owner-prompt":
+            timeline.append((t, at("owner-prompt", t)))
+        elif kind == "gate":
+            timeline.append(
+                (
+                    t,
+                    at(
+                        "gate",
+                        t,
+                        output_tail=f"ok {index}",
+                        failed=False,
+                        gate="pytest",
+                        repo="/a",
+                        outcome=f"g{index}",
+                    ),
+                )
+            )
+        else:
+            timeline.append(
+                (t, at("subagent", t, tool="Agent", input_hash=f"s{index}"))
+            )
+            spawn_no = sum(1 for _, e in timeline if e.kind == "subagent") - 1
+            if spawn_no % 3 == 0:
+                task_start = t
+            repo = "/a" if (spawn_no // 3) % 2 == 0 else "/b"
+            for run_no in range(2 + spawn_no % 2):
+                when = task_start + 120.0 * (run_no + 1) + 10.0 * (spawn_no % 3)
+                gate = at(
+                    "gate",
+                    when,
+                    output_tail=f"ok {index}.{run_no}",
+                    failed=False,
+                    gate="pytest",
+                    repo=repo,
+                    agent_id=f"w{index}",
+                    outcome=f"w{index}.{run_no}",
+                )
+                timeline.append((when, gate))
+    timeline.sort(key=lambda item: item[0])
+    return timeline
+
+
+def test_dense_parallel_sdd_peak_gate_runs_per_repo() -> None:
+    """Measures the busiest hour per gate per repo; the 60/hour cap is the
+    owner's call (Ruling Q), so this pins the measured peak, not a verdict."""
+    timeline = dense_parallel_sdd()
+    assert sum(e.kind == "subagent" for _, e in timeline) == 307
+    driver = Driver(declared(hours=72), modes_observe_gate_rate())
+    peak: dict[str, int] = {}
+    first_rate: float | None = None
+    commits = 0
+    for t, event in timeline:
+        if event.kind == "tool":
+            commits += 1
+            driver.progress(t)
+        decision = driver.step(event)
+        assert decision.action == "allow", (t, decision)
+        if "gate-rate" in decision.would and first_rate is None:
+            first_rate = t
+        assert driver.run is not None
+        for key, stamps in driver.run.gate_times.items():
+            peak[key] = max(peak.get(key, 0), len(stamps))
+    assert sorted(peak) == ["pytest@/a", "pytest@/b"]
+    assert peak == DENSE_PEAK
+    assert (first_rate is not None) is (max(peak.values()) > 60)
+
+
+def modes_observe_gate_rate() -> Config:
+    return Config(default_mode="enforce", modes={"gate-rate": "observe"})

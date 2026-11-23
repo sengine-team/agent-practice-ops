@@ -65,7 +65,7 @@ def paused_run(*sessions: str) -> str:
         with locked_session(session_id) as session:
             session.run_id = run.id
             session.paused_reason = "No progress for 45 minutes."
-            session.recent_calls = ["Bash:abc"] * 4
+            session.recent_calls = {"": ["Bash:abc"] * 4}
     return run.id
 
 
@@ -147,7 +147,7 @@ def test_resume_clears_pause(capsys: pytest.CaptureFixture[str]) -> None:
         with locked_session(session_id) as session:
             assert session.paused_reason is None
             assert session.last_owner_prompt == NOW + 3600  # stuck clock restarts
-            assert session.recent_calls == []
+            assert session.recent_calls == {}
     assert kinds().count("resume") == 1
 
 
@@ -200,6 +200,37 @@ def test_resume_by_session_id_resumes_its_paused_run(
         with locked_session(session_id) as session:
             assert session.paused_reason is None
     assert kinds().count("resume") == 1
+
+
+def test_resume_by_session_id_reports_a_running_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = parse_short("8h job", NOW)
+    run.sessions = ["s-one"]
+    create_run(run)
+    with locked_session("s-one") as session:
+        session.run_id = run.id
+    code, lines, _ = run_cli(capsys, "resume", "s-one")
+    assert code == 0
+    assert lines == [f"Session s-one is in run {run.id}, which is running."]
+
+
+def test_resume_by_session_id_reports_an_ended_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    run = parse_short("8h job", NOW)
+    run.sessions = ["s-one"]
+    run.status = "ended"
+    create_run(run)
+    with locked_session("s-one") as session:
+        session.run_id = run.id
+    code, lines, err = run_cli(capsys, "resume", "s-one")
+    assert code == 1
+    assert lines == []
+    assert f"Run {run.id} has ended" in err
+    assert "detached until the owner's next prompt or a new agent-runs start" in err
+    with locked_session("s-one") as session:
+        assert session.run_id == run.id
 
 
 def test_resume_unknown_id_fails(capsys: pytest.CaptureFixture[str]) -> None:

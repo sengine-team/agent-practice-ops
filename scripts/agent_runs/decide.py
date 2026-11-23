@@ -12,23 +12,33 @@ Declared runs get the stuck rules, numbered as in the plan:
 2. ``gate-repeat``: the same gate failure 3 times in a row. A passing gate
    run, or a write to a covered file (code in one of the run's repos, outside
    ``.superpowers/``, ``docs/`` and ``progress*`` files), resets the streak.
-3. ``repeat-call`` and ``ping-pong``: one call 4 times in a row, or two calls
-   alternating for 6 cycles.
-4. ``no-tool-turns``: 3 turns in a row with no tool call.
+3. ``repeat-call`` and ``ping-pong``: one finished call 4 times in a row, or
+   two alternating for 6 cycles. A finished call is its tool, input and
+   output, seen after it ran (an event with an ``outcome``), so polling whose
+   output changes is not a repeat. Each agent keeps its own history (the main
+   agent's id is empty), because parallel subagents share their parent's
+   session id; at most ``MAX_TRACKED_AGENTS`` agents are kept. A ``/loop`` or
+   cron wake clears the history.
+4. ``no-tool-turns``: 3 turns in a row with no tool call. Only turns that
+   follow an owner prompt or a goal continuation count; a turn started by a
+   system prompt (a task notification, an agent message, a wake) neither
+   counts nor resets the count.
 5. ``agents-per-item``: more than ``agents_per_item`` subagents since the
-   last progress.
+   last progress or owner prompt.
 6. ``deadline``: wrap up at the deadline, end 15 minutes later. When this
-   rule is enforced and the deadline has passed, it is the only rule judged,
-   even for a paused run, so every run ends. In observe mode it only logs
-   and the other rules, and any pause, stay in force.
+   rule is enforced and the deadline has passed, ``decide`` judges it alone,
+   so a run that is wrapping up still ends. The hook never calls ``decide``
+   for a paused run, so a paused run stays paused past its deadline until the
+   owner resumes or ends it. In observe mode the deadline only logs.
 7. ``max-agents``: more than ``max_agents`` subagents in the whole run.
 
-``gate-rate`` caps each gate at ``gate_runs_per_hour`` runs in any hour, over
-the whole run. Progress never lifts it or ``max-agents``. An owner prompt
-resumes a paused run and restarts the stuck clock; it does not lift the
-per-item subagent count or the gate streak, which only progress and a
-passing gate run or covered-file change reset. Undeclared sessions get rule 3,
-``undeclared-idle`` and ``undeclared-agents``. ``reread`` only ever logs.
+``gate-rate`` caps each gate in each repo at ``gate_runs_per_hour`` runs in
+any hour, over the whole run. Progress never lifts it or ``max-agents``. An
+owner prompt resumes a paused run, restarts the stuck clock and resets the
+per-item subagent count; it does not lift the gate streak, which only a
+passing gate run or covered-file change resets. A loop wake in a ``loop`` run
+restarts the stuck clock too, but is not progress. Undeclared sessions get
+rule 3, ``undeclared-idle`` and ``undeclared-agents``. ``reread`` only logs.
 """
 
 from __future__ import annotations
@@ -46,7 +56,7 @@ if TYPE_CHECKING:
     from agent_runs.declare import Run
     from agent_runs.runs import SessionState
 
-Kind = Literal["owner-prompt", "subagent", "gate", "tool", "turn-end"]
+Kind = Literal["owner-prompt", "subagent", "gate", "tool", "turn-end", "result"]
 Action = Literal["allow", "pause", "wrap-up", "end"]
 
 WRAP_UP_SECONDS = 15 * 60
@@ -56,8 +66,8 @@ PING_PONG_CYCLES = 6
 NO_TOOL_TURNS = 3
 GATE_REPEATS = 3
 CALL_MEMORY = 2 * PING_PONG_CYCLES
+MAX_TRACKED_AGENTS = 32
 READ_MEMORY = 64
-CALL_KINDS: frozenset[Kind] = frozenset({"tool", "gate", "subagent"})
 _STRENGTH: dict[Action, int] = {"allow": 0, "wrap-up": 1, "pause": 2, "end": 3}
 
 
@@ -66,7 +76,9 @@ class Event:
     """One hook call, already translated from the host's JSON.
 
     Call ``observe`` once per tool call, with its output when there is one,
-    so gate failures and counts are seen exactly once.
+    so gate failures and counts are seen exactly once. ``outcome`` is set only
+    after a call ran: a hash of its tool, input and output. A ``result``
+    event carries only that, for a call already counted before it ran.
     """
 
     kind: Kind
@@ -86,6 +98,8 @@ class Event:
     is_read: bool = False
     agent_id: str = ""
     gate: str = ""  # gates.gate_name() of the command, for the hourly cap
+    repo: str = ""  # gates.git_root() of the cwd, for the hourly cap
+    outcome: str = ""
 
 
 @dataclass(frozen=True)
@@ -140,13 +154,14 @@ def observe(
     if event.kind == "owner-prompt":
         owner_prompt(session, run, now)
     elif event.kind == "turn-end":
-        if session.tool_in_turn:
-            session.turns_without_tool = 0
-        else:
-            session.turns_without_tool += 1
+        if not session.system_turn:  # a system-started turn is not judged
+            used = session.tool_in_turn
+            session.turns_without_tool = 0 if used else session.turns_without_tool + 1
         session.tool_in_turn = False
-    else:
+    elif event.kind != "result":
         _call(event, session, run, cfg)
+    if event.outcome:
+        _remember(event, session)
 
 
 def owner_prompt(session: SessionState, run: Run | None, now: float) -> None:
@@ -155,16 +170,30 @@ def owner_prompt(session: SessionState, run: Run | None, now: float) -> None:
     A typed owner prompt and ``agent-runs resume`` both call this.
 
     The call history and the turn count restart too, because a turn that
-    answers the owner is not a loop. The per-item subagent count and the
-    gate streak are left alone.
+    answers the owner is not a loop, and so does the per-item subagent count,
+    because the owner has seen the work. The gate streak is left alone.
     """
     session.last_owner_prompt = now
     session.paused_reason = None
     if run is not None and run.status == "paused":
         run.status = "running"
-    session.recent_calls = []
+    session.recent_calls = {}
     session.turns_without_tool = 0
     session.tool_in_turn = False
+    session.system_turn = False
+    session.agents_since_progress = 0
+
+
+def loop_wake(session: SessionState, now: float) -> None:
+    """A ``/loop`` or cron wake: a loop's check runs again by design.
+
+    The call history restarts, so the check and its wake are not a repeat or
+    a ping-pong. For a ``loop`` run the wake also restarts the stuck clock
+    (``_declared_rules``); it is not progress, so the per-item subagent count
+    stays.
+    """
+    session.recent_calls = {}
+    session.last_wake = now
 
 
 def _covered(event: Event, run: Run | None) -> bool:
@@ -182,11 +211,18 @@ def _covered(event: Event, run: Run | None) -> bool:
     return False
 
 
+def _remember(event: Event, session: SessionState) -> None:
+    """Add a finished call to its agent's history, keeping the newest agents."""
+    calls = session.recent_calls
+    history = calls.pop(event.agent_id, [])
+    calls[event.agent_id] = [*history, event.outcome][-CALL_MEMORY:]
+    while len(calls) > MAX_TRACKED_AGENTS:
+        del calls[next(iter(calls))]
+
+
 def _call(event: Event, session: SessionState, run: Run | None, cfg: Config) -> None:
     session.tool_in_turn = True
     session.turns_without_tool = 0
-    key = f"{event.tool}:{event.input_hash}"
-    session.recent_calls = [*session.recent_calls, key][-CALL_MEMORY:]
     if event.kind == "subagent":
         session.agents += 1
         session.agents_since_progress += 1
@@ -209,6 +245,8 @@ def _gate(event: Event, session: SessionState, run: Run | None) -> None:
             if kept:
                 times[name] = kept
         name = event.gate or "gate"
+        if event.repo:
+            name = f"{name}@{event.repo}"
         times[name] = [*times.get(name, []), now]
         run.gate_times = times
     failed = (
@@ -291,14 +329,15 @@ def _held(
     """The decision for a paused or ended run, or None when it is running.
 
     ``decide`` skips this past the deadline when the deadline rule is
-    enforced, so a paused run can still wrap up and end.
+    enforced. The hook never calls ``decide`` while a run is paused, so in
+    the hook a paused run stays paused until the owner resumes or ends it.
     """
     if run is not None and run.status == "ended":
         return Decision("end", reason="The run has ended.")
     reason = session.paused_reason
     if reason is None and run is not None and run.status == "paused":
         reason = "The run is paused."
-    if reason is None or event.kind == "turn-end":
+    if reason is None or event.kind in ("turn-end", "result"):
         return None if reason is None else Decision("allow", reason=reason)
     if event.is_read and not event.is_write:
         return Decision("allow", reason=reason, allow_paths=allow_paths)
@@ -310,9 +349,9 @@ def _held(
 
 
 def _loop_rules(event: Event, session: SessionState) -> list[_Fired]:
-    if event.kind not in CALL_KINDS:
-        return []
-    calls = session.recent_calls
+    if not event.outcome:
+        return []  # judged once a call has run, on its own agent's history
+    calls = session.recent_calls.get(event.agent_id, [])
     fired: list[_Fired] = []
     last = calls[-REPEAT_CALLS:]
     if len(last) == REPEAT_CALLS and len(set(last)) == 1:
@@ -361,11 +400,13 @@ def _declared_rules(
 ) -> list[_Fired]:
     now = event.now
     fired: list[_Fired] = []
+    wake = (session.last_wake or 0.0) if run.source == "loop" else 0.0
     start = max(
         run.created,
         session.last_progress or 0.0,
         session.last_owner_prompt or 0.0,
         min(progress[0], now),
+        wake,
     )
     if now - start > run.stuck_minutes * 60:
         reason = f"No progress for {run.stuck_minutes} minutes."
@@ -374,7 +415,10 @@ def _declared_rules(
         reason = f"The same gate failure came back {GATE_REPEATS} times in a row."
         fired.append(_Fired("gate-repeat", "pause", reason))
     if event.kind == "gate" and _busiest_gate(run, now) > run.gate_runs_per_hour:
-        reason = f"A gate ran more than {run.gate_runs_per_hour} times in an hour."
+        reason = (
+            f"A gate ran more than {run.gate_runs_per_hour} times in an hour "
+            "in one repo."
+        )
         fired.append(_Fired("gate-rate", "pause", reason))
     if event.kind == "turn-end" and session.turns_without_tool >= NO_TOOL_TURNS:
         reason = f"{NO_TOOL_TURNS} turns in a row ended without a tool call."

@@ -7,5 +7,6 @@ reportUnannotatedClassAttribute = true
 reportUnnecessaryTypeIgnoreComment = true
 reportImplicitOverride = true
 failOnWarnings = true
-include = ["scripts"]
+include = ["scripts", "hooks"]
+extraPaths = ["scripts"]
 exclude = ["tests", "**/__pycache__", ".proof-private"]

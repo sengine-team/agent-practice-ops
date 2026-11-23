@@ -8,17 +8,23 @@ A session is bound to a run by the first of these that applies:
 
 1. it is already bound;
 2. ``AGENT_RUNS_RUN_ID`` in the agent's environment;
-3. its own shell call ran ``agent-runs start`` and printed the new run id;
+3. its own shell call ran ``agent-runs start`` (the command itself, not a
+   mention of it) and the first output line names a run created in the last
+   60 s that no session has joined;
 4. a pending run in the same cwd, for a brand-new session;
 5. a marker that adopts a run already under way (``adopt.detect_markers``);
 6. ``AGENT_RUNS_HOURS``, which declares a headless run.
 
 Otherwise the session is undeclared. Locks are taken session first, then run.
+A paused session is never bound, rebound or adopted: only the owner's prompt
+or ``agent-runs resume`` lifts a pause. A session bound to a run whose record
+is missing or unreadable is detached and goes on undeclared.
 
 While a run is paused or ended, or an undeclared session is paused, the hook
 counts nothing and denies every tool call except reads and writes to the
-run's report. The owner's next prompt resumes a paused run; for an ended run
-it detaches the session, which goes on undeclared.
+run's report. A run that is wrapping up may also ``git add`` and ``git
+commit``. The owner's next prompt resumes a paused run; for an ended run it
+detaches the session, which goes on undeclared.
 """
 
 from __future__ import annotations
@@ -26,6 +32,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -34,8 +41,9 @@ from typing import TYPE_CHECKING, Literal, cast
 from agent_runs import paths
 from agent_runs.adopt import DEFAULT_HOURS, HOUR, LOOP_TOOLS, detect_markers
 from agent_runs.config import load_config
-from agent_runs.decide import Decision, decide, observe, record
+from agent_runs.decide import Decision, decide, loop_wake, observe, record
 from agent_runs.declare import parse_short
+from agent_runs.gates import git_root
 from agent_runs.hosts import (
     HOSTS,
     POST_EVENTS,
@@ -48,6 +56,7 @@ from agent_runs.hosts import (
     event_from,
     parse,
     render,
+    save_command,
     wrap_text,
     write_paths,
 )
@@ -57,11 +66,13 @@ from agent_runs.runs import (
     claim_pending,
     create_run,
     env_run_id,
+    load_run,
     locked_run,
     locked_session,
     log_event,
     note_new_session,
     record_child,
+    remember_marker,
     resolve_session,
 )
 
@@ -80,15 +91,17 @@ HOURS_ENV = "AGENT_RUNS_HOURS"
 STAMP_SECONDS = 30.0
 WRAP_BLOCKS = 2  # Stop blocks while wrapping up, before the hook lets it stop
 KEEP_SECONDS = 7 * 86400.0
+START_SECONDS = 60.0  # a started run binds only this soon after it was created
 SWEPT_FOLDERS = ("sessions", "pending", "children", "newcomers")
 
 # Plan 2b hooks in here: each runs at every Stop of a session bound to a run.
 ON_STOP: list[Callable[[Event, SessionState, Run], None]] = []
 
-_START = re.compile(r"\bagent-runs\s+start\b")
-_RUN_ID = re.compile(r"\br-\d{8}-\d{4}-[0-9a-f]{4}\b")
-_ANY = frozenset({"tool", "gate", "subagent", "turn-end"})
-_CALLS = frozenset({"tool", "gate", "subagent"})
+_DESCRIBED = re.compile(r"Run (r-\d{8}-\d{4}-[0-9a-f]{4}):")
+_UNSAFE_START = re.compile(r"[;&|<>`#\n\r]|\$\(")
+_ANY = frozenset({"tool", "gate", "subagent", "turn-end", "result"})
+# Judged on every event with an outcome, whatever its kind.
+_LOOP_RULES = ("repeat-call", "ping-pong")
 # The event kinds on which decide() judges each rule; a rule that was judged
 # and did not fire has cleared, so its next would-pause is logged again.
 _JUDGED_ON: Mapping[str, frozenset[str]] = {
@@ -97,8 +110,6 @@ _JUDGED_ON: Mapping[str, frozenset[str]] = {
     "undeclared-idle": _ANY,
     "gate-repeat": frozenset({"gate"}),
     "gate-rate": frozenset({"gate"}),
-    "repeat-call": _CALLS,
-    "ping-pong": _CALLS,
     "no-tool-turns": frozenset({"turn-end"}),
     "agents-per-item": frozenset({"subagent"}),
     "max-agents": frozenset({"subagent"}),
@@ -109,14 +120,41 @@ _JUDGED_ON: Mapping[str, frozenset[str]] = {
 # -------------------------------------------------------------------- binding
 
 
-def _started_run(call: HookInput) -> str | None:
-    """Ruling E: the run id printed by this session's own ``agent-runs start``."""
+def _is_start(command: str) -> bool:
+    """Whether a shell command is itself ``agent-runs start ...``."""
+    if _UNSAFE_START.search(command):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    return (
+        len(words) >= 2 and Path(words[0]).name == "agent-runs" and words[1] == "start"
+    )
+
+
+def _started_run(call: HookInput, now: float) -> str | None:
+    """Ruling E: the run this session's own ``agent-runs start`` just made.
+
+    The id comes only from the first output line, ``describe()``'s ``Run
+    <id>: ...``, and the run must be live, made in the last 60 s, with no
+    session yet, so a command that merely mentions ``agent-runs start`` or
+    prints another run's id binds nothing.
+    """
     if call.name != "PostToolUse" or not call.is_shell:
         return None
-    if _START.search(call.command) is None:
+    if not _is_start(call.command):
         return None
-    match = _RUN_ID.search(call.output)
-    return None if match is None else match.group(0)
+    lines = call.output.splitlines()
+    match = _DESCRIBED.match(lines[0]) if lines else None
+    if match is None:
+        return None
+    run = load_run(match.group(1))
+    if run is None or run.status == "ended" or run.sessions:
+        return None
+    if not 0.0 <= now - run.created <= START_SECONDS:
+        return None
+    return run.id
 
 
 def _known_run(run_id: str, session_id: str) -> str | None:
@@ -126,8 +164,13 @@ def _known_run(run_id: str, session_id: str) -> str | None:
         log_event("unknown-run", session=session_id, run=run_id)
         return None
     with locked_run(run_id) as run:  # session lock first, then run: allowed
-        ended = run.status == "ended"
-    return None if ended else run_id
+        usable = run is not None and run.status != "ended"
+    return run_id if usable else None
+
+
+def _bind(session: SessionState, run_id: str) -> None:
+    session.run_id = run_id
+    session.wrap_blocks = 0
 
 
 def _headless(environ: Mapping[str, str], now: float) -> Run | None:
@@ -146,8 +189,8 @@ def _headless(environ: Mapping[str, str], now: float) -> Run | None:
 def _pick_run(
     call: HookInput, session_id: str, environ: Mapping[str, str], now: float
 ) -> str | None:
-    """Binding steps 2, 3, 5 and 6 for a session that has no run yet."""
-    for found in (env_run_id(environ), _started_run(call)):
+    """Binding steps 2, 3, 5 and 6 for a session that has no run and no pause."""
+    for found in (env_run_id(environ), _started_run(call, now)):
         if found is not None:
             known = _known_run(found, session_id)
             if known is not None:
@@ -159,23 +202,31 @@ def _pick_run(
     if run is None:
         return None
     create_run(run)
+    remember_marker(run.marker, run.id)
     log_event("adopt", run=run.id, session=session_id, source=run.source)
     return run.id
 
 
-def _rebind_on_start(call: HookInput, session: SessionState, session_id: str) -> None:
+def _rebind_on_start(
+    call: HookInput, session: SessionState, session_id: str, now: float
+) -> None:
     """Ruling E wins over an earlier binding: the session's own ``agent-runs
     start`` names the run it works for, even if a marker adopted it a moment
-    before, on that same call's PreToolUse."""
-    started = _started_run(call)
-    old = session.run_id
-    if started is None or old is None or started == old:
+    before, on that same call's PreToolUse. A paused session is not rebound."""
+    if session.paused_reason is not None:
         return
-    if _known_run(started, session_id) is None:
+    old = session.run_id
+    if old is None:
+        return
+    started = _started_run(call, now)
+    if started is None or started == old:
         return
     with locked_run(old) as previous:
-        previous.sessions = [s for s in previous.sessions if s != session_id]
-    session.run_id = started
+        if previous is not None and previous.status == "paused":
+            return
+        if previous is not None:
+            previous.sessions = [s for s in previous.sessions if s != session_id]
+    _bind(session, started)
     log_event("rebind", session=session_id, run=started, previous=old)
 
 
@@ -192,17 +243,6 @@ def _status(session: SessionState, run: Run | None) -> Status:
     if run.status == "ended":
         return "ended"
     return "running"
-
-
-def _git_root(cwd: str) -> str | None:
-    """The repo holding ``cwd``, found by looking for ``.git``; no subprocess."""
-    if not cwd:
-        return None
-    start = Path(cwd)
-    for folder in (start, *start.parents):
-        if (folder / ".git").exists():
-            return str(folder)
-    return None
 
 
 def _progress(
@@ -224,8 +264,8 @@ def _progress(
     last = session.stamp_checked or 0.0
     if not baseline and (not worked or now - last < STAMP_SECONDS):
         return
-    root = _git_root(call.cwd)
-    if root is not None and root not in run.repos:
+    root = git_root(call.cwd)
+    if root and root not in run.repos:
         run.repos.append(root)
     session.stamp_checked = now
     session.stamp_latest, session.stamp_fingerprint = progress_stamp(run, run.repos)
@@ -252,6 +292,8 @@ def _log_would(
                 reason=decision.reason,
             )
     judged = {rule for rule, kinds in _JUDGED_ON.items() if event.kind in kinds}
+    if event.outcome:
+        judged.update(_LOOP_RULES)
     if event.full_read:
         judged.add("reread")
     kept = [r for r in session.would_logged if r in fired or r not in judged]
@@ -259,7 +301,8 @@ def _log_would(
 
 
 def _note_turn(call: HookInput, session: SessionState, session_id: str) -> None:
-    """Track turns. A Codex goal continuation is a new turn with no prompt."""
+    """Track turns. A Codex goal continuation is a new turn with no prompt,
+    and counts as the owner's turn for the no-tool-turns rule."""
     if call.agent_id or not call.turn:
         return
     if call.name == "UserPromptSubmit":
@@ -267,7 +310,22 @@ def _note_turn(call: HookInput, session: SessionState, session_id: str) -> None:
     elif call.host == "codex" and call.name in TOOL_EVENTS:
         if session.turn_id and call.turn != session.turn_id:
             log_event("goal-continuation", session=session_id, turn=call.turn)
+            session.system_turn = False
         session.turn_id = call.turn
+
+
+def _is_wake(call: HookInput, session: SessionState) -> bool:
+    """A loop wake: a loop tool call, or a ``/loop`` or cron prompt."""
+    if call.agent_id or call.subagent:
+        return False
+    if call.name == "PreToolUse":
+        return call.tool in LOOP_TOOLS
+    if call.name != "UserPromptSubmit" or call.prompt is None:
+        return False
+    text = call.prompt.strip()
+    return text.startswith("/loop") or text in {
+        cron.strip() for cron in session.cron_prompts
+    }
 
 
 def _reply(
@@ -298,6 +356,8 @@ def _reply(
     if call.name == "PreToolUse":
         if allowed_while_held(call, [report]):
             return ""
+        if status == "wrapping-up" and call.is_shell and save_command(call.command):
+            return ""  # the last work may still be committed
         return render(call.host, Decision("pause", reason=text), "PreToolUse")
     if event is None or event.kind != "turn-end":
         return ""
@@ -336,6 +396,8 @@ def _step(
     )
     status = _status(session, run)
     owner = event is not None and event.kind == "owner-prompt"
+    if call.name == "UserPromptSubmit" and not (call.agent_id or call.subagent):
+        session.system_turn = not owner  # observe() clears it for the owner
     if owner and status == "paused":
         log_event("resume", run=run.id if run is not None else None, session=session_id)
         status = "running"  # observe() clears the pause
@@ -348,6 +410,8 @@ def _step(
         _on_stop(event, session, run)
         return _reply(call, event, session, run, session_id, None)
     _progress(call, session, run, now)
+    if _is_wake(call, session):
+        loop_wake(session, now)
     if event is None:
         return _reply(call, event, session, run, session_id, None)
     if run is not None and run.source == "loop" and call.tool in LOOP_TOOLS:
@@ -406,17 +470,22 @@ def handle(
     session_id = resolve_session(call.session_id)
     if not paths.session_file(session_id).exists():
         note_new_session(session_id, call.cwd, now)
-        if env_run_id(environ) is None and _started_run(call) is None:
+        if env_run_id(environ) is None and _started_run(call, now) is None:
             _ = claim_pending(session_id, call.cwd, now)  # binds it when it claims
     with locked_session(session_id) as session:
-        _rebind_on_start(call, session, session_id)
+        _rebind_on_start(call, session, session_id, now)
         run_id = session.run_id
-        if run_id is None:
+        if run_id is None and session.paused_reason is None:
             run_id = _pick_run(call, session_id, environ, now)
-            session.run_id = run_id
+            if run_id is not None:
+                _bind(session, run_id)
         if run_id is None:
             return _step(call, session_id, session, None, now, runner)
         with locked_run(run_id) as run:
+            if run is None:  # missing or unreadable: never rebuilt, so detach
+                log_event("detach", run=run_id, session=session_id, reason="no record")
+                session.run_id = None
+                return _step(call, session_id, session, None, now, runner)
             if session_id not in run.sessions:
                 run.sessions.append(session_id)
             return _step(call, session_id, session, run, now, runner)

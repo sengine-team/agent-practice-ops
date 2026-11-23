@@ -3,6 +3,11 @@
 A hook calls ``detect_markers`` when a session has no run. If a marker shows a
 long run is under way, the session is adopted as a declared run that takes its
 deadline from the marker instead of being blocked.
+
+A marker whose deadline has passed is never adopted, and neither is one whose
+earlier adopted run has ended (``runs.marker_spent``), so an ended run is not
+reborn on the session's next call. Loop tool calls are not markers that can
+be spent: each wake renews the loop's run.
 """
 
 from __future__ import annotations
@@ -17,6 +22,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from agent_runs.declare import Run, make_run
+from agent_runs.runs import marker_spent
 
 DEFAULT_HOURS = 12.0
 HOUR = 3600.0
@@ -30,9 +36,18 @@ _DEADLINE = re.compile(
 _GITDIR = re.compile(r"^gitdir:\s*(.+?)\s*$", re.MULTILINE)
 
 
-def _adopted(goal: str, deadline: float, now: float, source: str) -> Run:
+def _adopted(
+    goal: str, deadline: float, now: float, source: str, marker: str = ""
+) -> Run:
     hours = max(0.0, (deadline - now) / HOUR)
-    return make_run(goal=goal, hours=hours, deadline=deadline, now=now, source=source)
+    run = make_run(goal=goal, hours=hours, deadline=deadline, now=now, source=source)
+    run.marker = marker
+    return run
+
+
+def _usable(marker: str, deadline: float, now: float) -> bool:
+    """A marker may be adopted while its deadline is ahead and it is not spent."""
+    return deadline > now and not marker_spent(marker)
 
 
 def _repo_root(cwd: Path) -> Path | None:
@@ -95,14 +110,15 @@ def _overnight(roots: list[Path], now: float) -> Run | None:
     for root in roots:
         for contract in sorted(root.glob(".superpowers/overnight/*/contract.md")):
             deadline = _contract_deadline(contract)
-            if deadline is None or deadline <= now:
+            if deadline is None or not _usable(f"overnight:{contract}", deadline, now):
                 continue
             if best is None or deadline > best[0]:
                 best = (deadline, contract)
     if best is None:
         return None
     deadline, contract = best
-    return _adopted(f"overnight run {contract.parent.name}", deadline, now, "overnight")
+    goal = f"overnight run {contract.parent.name}"
+    return _adopted(goal, deadline, now, "overnight", f"overnight:{contract}")
 
 
 def _codex_goal(session_id: str, now: float) -> Run | None:
@@ -125,14 +141,18 @@ def _codex_goal(session_id: str, now: float) -> Run | None:
     except sqlite3.Error:
         return None
     started = [
-        float(row[0])
+        round(row[0])
         for row in rows
         if isinstance(row[0], (int, float)) and not isinstance(row[0], bool)
     ]
     if not started:
         return None
-    deadline = max(started) / 1000 + DEFAULT_HOURS * HOUR
-    return _adopted("Codex goal", deadline, now, "codex-goal")
+    latest = max(started)
+    deadline = latest / 1000 + DEFAULT_HOURS * HOUR
+    marker = f"codex:{session_id}:{latest}"
+    if not _usable(marker, deadline, now):
+        return None
+    return _adopted("Codex goal", deadline, now, "codex-goal", marker)
 
 
 def _coordinator(roots: list[Path], cwd: str, now: float) -> Run | None:
@@ -146,11 +166,14 @@ def _coordinator(roots: list[Path], cwd: str, now: float) -> Run | None:
             f for f in (start, *start.parents) if f == roots[0] or roots[0] in f.parents
         ]
         folders.extend(roots[1:])
+    deadline = now + DEFAULT_HOURS * HOUR
     for folder in folders:
-        if next(folder.glob(".coord/*-status.json"), None) is not None:
-            return _adopted(
-                "coordinator worker", now + DEFAULT_HOURS * HOUR, now, "coordinator"
-            )
+        for status in sorted(folder.glob(".coord/*-status.json")):
+            marker = f"coord:{status}"
+            if _usable(marker, deadline, now):
+                return _adopted(
+                    "coordinator worker", deadline, now, "coordinator", marker
+                )
     return None
 
 
@@ -166,7 +189,8 @@ def detect_markers(
 
     Checked in order: an overnight contract (its own deadline), an active
     Codex goal (12 h after it started), a loop tool call, and a coordinator
-    status file (12 h). A loop tool call gives 12 h from ``now``. Each wake
+    status file (12 h). The run's ``marker`` names the marker it came from;
+    the caller passes it to ``runs.remember_marker`` once the run is saved. A loop tool call gives 12 h from ``now``. Each wake
     calls this again, and the caller renews the run's deadline from the new
     run, which is how the 12 h renews.
     """

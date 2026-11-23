@@ -159,6 +159,9 @@ def _resume_sessions(session_ids: Sequence[str], run_id: str, now: float) -> Non
 
 def _resume_run(run_id: str, now: float) -> int:
     with locked_run(run_id) as run:
+        if run is None:
+            _err(f"Run {run_id} has no readable record.")
+            return 1
         status = run.status
         if status in RESUMABLE:
             run.status = "running"
@@ -187,14 +190,22 @@ def _resume(ident: str, now: float) -> int:
     if session is None:
         _err(f"No run or session {ident}.")
         return 1
-    if session.run_id is not None:
-        run = load_run(session.run_id)
-        if run is not None and run.status in RESUMABLE:
-            return _resume_run(run.id, now)
+    run = load_run(session.run_id) if session.run_id is not None else None
+    if run is not None and run.status in RESUMABLE:
+        return _resume_run(run.id, now)
+    if run is not None and run.status == "ended":
+        _err(
+            f"Run {run.id} has ended. Session {ident} stays detached until the "
+            "owner's next prompt or a new agent-runs start."
+        )
+        return 1
     with locked_session(ident) as state:
         owner_prompt(state, None, now)
     log_event("resume", run=session.run_id, session=ident, by="owner")
-    _out(f"Session {ident} resumed.")
+    if run is not None:
+        _out(f"Session {ident} is in run {run.id}, which is {run.status}.")
+    else:
+        _out(f"Session {ident} resumed.")
     return 0
 
 
@@ -203,6 +214,9 @@ def _end(run_id: str) -> int:
         _err(f"No run {run_id}.")
         return 1
     with locked_run(run_id) as run:
+        if run is None:
+            _err(f"Run {run_id} has no readable record.")
+            return 1
         previous = run.status
         run.status = "ended"
     if previous == "ended":

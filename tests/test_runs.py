@@ -17,6 +17,7 @@ from agent_runs.runs import (
     bind_pending,
     bind_session,
     claim_pending,
+    create_run,
     env_run_id,
     locked_run,
     locked_session,
@@ -52,9 +53,7 @@ def events() -> list[str]:
 
 def saved_run() -> str:
     run = parse_short("8h goal", NOW)
-    with locked_run(run.id) as fresh:
-        fresh.goal = run.goal
-        fresh.deadline = run.deadline
+    create_run(run)
     return run.id
 
 

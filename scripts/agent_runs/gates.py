@@ -1,13 +1,14 @@
 """Which shell commands are gate runs: tests, linters and type checkers.
 
 agent-runs keeps its own list rather than importing growth-checks. The name a
-command maps to is the key for the per-gate hourly cap, so ``uv run pytest -k
-a`` and ``pytest tests`` count as the same gate.
+command maps to, with the repo it ran in, is the key for the hourly cap, so
+``uv run pytest -k a`` and ``pytest tests`` in one repo count as the same gate.
 """
 
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 _GATES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("pytest", re.compile(r"\bpytest\b")),
@@ -38,3 +39,17 @@ def gate_name(command: str) -> str | None:
             return f"{name} {match.group(1)}"
         return name
     return None
+
+
+def git_root(cwd: str) -> str:
+    """The repo holding ``cwd``, found by looking for ``.git``; empty when none.
+
+    No subprocess, so it is cheap enough for every gate run.
+    """
+    if not cwd:
+        return ""
+    start = Path(cwd)
+    for folder in (start, *start.parents):
+        if (folder / ".git").exists():
+            return str(folder)
+    return ""

@@ -113,3 +113,22 @@ def test_paths_honour_xdg_at_call_time(
     monkeypatch.setenv("HOME", str(tmp_path))
     assert paths.config_file() == tmp_path / ".config" / "agent-runs" / "config.toml"
     assert paths.state_dir() == tmp_path / ".local" / "state" / "agent-runs"
+
+
+@pytest.mark.parametrize(
+    ("text", "deadline", "goal"),
+    [
+        ("till 6 pm finish it", at(18, day=24), "finish it"),
+        ("till 6 PM", at(18, day=24), ""),
+        ("until 6 am the migration", at(6, day=24), "the migration"),
+        ("till 12am", at(0, day=24), ""),
+        ("till 12pm", at(12, day=24), ""),
+        ("till 12 pm lunch", at(12, day=24), "lunch"),
+        ("till 11:30 pm", at(23, 30), ""),
+        ("till 6 the pm review", at(6, day=24), "the pm review"),
+    ],
+)
+def test_clock_with_a_separate_am_pm(text: str, deadline: float, goal: str) -> None:
+    run = parse_short(text, NOW)
+    assert run.deadline == deadline
+    assert run.goal == goal

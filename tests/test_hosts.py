@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import statistics
 import subprocess
 import sys
@@ -122,22 +123,40 @@ def set_path(path: str) -> Callable[[Payload], None]:
     return change
 
 
+def main_agent(payload: Payload) -> None:
+    payload.pop("agent_id", None)
+    payload.pop("agent_type", None)
+
+
+def bash_call(tmp_path: Path, run: Run, at: float, runner: Calls) -> str:
+    """One main-agent Bash call, before and after it ran; the PreToolUse reply."""
+    reply = send("claude-pre-bash.json", tmp_path, run=run, at=at, runner=runner)
+    if not reply:
+        _ = send(
+            "claude-post-bash.json",
+            tmp_path,
+            run=run,
+            at=at + 0.5,
+            runner=runner,
+            change=main_agent,
+        )
+    return reply
+
+
 def pause_by_repeats(tmp_path: Path, run: Run, runner: Calls) -> str:
-    """Four identical Bash calls trip ``repeat-call``; return the deny reply."""
-    replies = [
-        send("claude-pre-bash.json", tmp_path, run=run, at=NOW + i, runner=runner)
-        for i in range(1, 5)
-    ]
-    assert replies[:3] == ["", "", ""]
-    return replies[3]
+    """Four identical finished Bash calls trip ``repeat-call``; the fifth is
+    denied. Return that deny reply."""
+    replies = [bash_call(tmp_path, run, NOW + i, runner) for i in range(1, 6)]
+    assert replies[:4] == ["", "", "", ""]
+    return replies[4]
 
 
 # ------------------------------------------------------------------- mapping
 
 EXPECTED: dict[str, str | None] = {
     "claude-interactive-prompt-env.json": "owner-prompt",
-    "claude-post-bash.json": None,
-    "claude-post-failure-bash.json": None,
+    "claude-post-bash.json": "result",
+    "claude-post-failure-bash.json": "result",
     "claude-post-read.json": "tool",
     "claude-pre-agent.json": "subagent",
     "claude-pre-bash.json": "tool",
@@ -157,7 +176,7 @@ EXPECTED: dict[str, str | None] = {
     "claude-subagent-pre-bash.json": "tool",
     "claude-subagent-start.json": None,
     "codex-goal-continuation-pre-bash.json": "tool",
-    "codex-post-bash-failed.json": None,
+    "codex-post-bash-failed.json": "result",
     "codex-pre-bash.json": "tool",
     "codex-pre-spawn-agent.json": "subagent",
     "codex-pre-update-goal.json": "tool",
@@ -166,7 +185,7 @@ EXPECTED: dict[str, str | None] = {
     "codex-stop.json": "turn-end",
     "codex-subagent-pre-bash.json": "tool",
     "grok-post-read.json": "tool",
-    "grok-post-shell-failed.json": None,
+    "grok-post-shell-failed.json": "result",
     "grok-pre-read.json": None,
     "grok-pre-shell.json": "tool",
     "grok-pre-spawn-subagent.json": "subagent",
@@ -475,7 +494,7 @@ def test_notify_called_once_per_pause(tmp_path: Path) -> None:
     with locked_run(run.id) as saved:
         assert saved.status == "running"
     for i in range(4):
-        send("claude-pre-bash.json", tmp_path, run=run, at=NOW + 40 + i, runner=runner)
+        bash_call(tmp_path, run, NOW + 40 + i, runner)
     assert len(runner.commands) == 2
     assert len(events("pause")) == 2
 
@@ -546,4 +565,57 @@ def test_latency_under_200ms_without_git(tmp_path: Path) -> None:
         done = entry(json.dumps(payload), env, "PreToolUse")
         times.append(time.perf_counter() - start)
         assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    assert statistics.median(times) < 0.2, times
+
+
+def test_latency_under_200ms_unbound_with_markers_to_check(tmp_path: Path) -> None:
+    """An undeclared Codex session pays for every marker check on each call:
+    the repo walk, the overnight glob, the Codex goal lookup and the .coord
+    walk, with populated state."""
+    for i in range(300):
+        with locked_session(f"old-{i:03d}") as session:
+            session.agents = i
+    for h in range(1, 7):
+        _ = new_run(f"{h}h job {h}")
+    repo = tmp_path / "repo"
+    deep = repo / "a" / "b" / "c" / "d"
+    deep.mkdir(parents=True)
+    (repo / ".git").mkdir()
+    (repo / ".superpowers" / "overnight" / "old").mkdir(parents=True)
+    (repo / ".superpowers" / "overnight" / "old" / "contract.md").write_text(
+        "Start and deadline: 2020-01-01 22:00 EST to 2020-01-02 07:00 EST "
+        "(America/New_York).\n"
+    )
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    con = sqlite3.connect(codex / "goals_1.sqlite")
+    con.execute(
+        "create table thread_goals(thread_id text, status text, created_at_ms integer)"
+    )
+    con.executemany(
+        "insert into thread_goals values (?, 'active', ?)",
+        [(f"thread-{i}", 1_000_000_000_000 + i) for i in range(2000)],
+    )
+    con.commit()
+    con.close()
+    _, _, payload = fixture("codex-pre-bash.json", deep)
+    env = {
+        **os.environ,
+        "AGENT_RUNS_HOOK_HOST": "codex",
+        "CODEX_HOME": str(codex),
+        "HOME": str(tmp_path / "home"),
+    }
+    env.pop("AGENT_RUNS_RUN_ID", None)
+    env.pop("AGENT_RUNS_HOURS", None)
+    assert entry(json.dumps(payload), env, "PreToolUse").returncode == 0
+    times: list[float] = []
+    for i in range(7):
+        payload["tool_input"] = {"command": f"echo {i}"}
+        start = time.perf_counter()
+        done = entry(json.dumps(payload), env, "PreToolUse")
+        times.append(time.perf_counter() - start)
+        assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+    session_id = str(payload["session_id"])
+    with locked_session(session_id) as session:
+        assert session.run_id is None  # the unbound path, every time
     assert statistics.median(times) < 0.2, times

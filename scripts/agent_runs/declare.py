@@ -25,6 +25,7 @@ _INT_KEYS = {
     "agents_per_item": "agents_per_item",
 }
 _MINUTE_KEYS = {"stuck": "stuck_minutes", "stuck_minutes": "stuck_minutes"}
+_MERIDIEM = frozenset({"am", "pm"})
 
 
 def _default_notify() -> list[str]:
@@ -57,6 +58,8 @@ class Run:
     agents: int = 0
     gate_times: dict[str, list[float]] = field(default_factory=dict[str, list[float]])
     wrap_started: float | None = None
+    # The adopted marker, such as ``codex:<thread>:<started ms>``; empty when declared.
+    marker: str = ""
 
 
 def _bad(problem: str) -> ValueError:
@@ -107,7 +110,8 @@ def _positive_int(key: str, value: str) -> int:
 
 
 def parse_short(text: str, now: float) -> Run:
-    """Parse ``8h``, ``90m``, ``till 6am``, ``until 06:00`` or ``overnight``.
+    """Parse ``8h``, ``90m``, ``till 6am``, ``till 6 pm``, ``until 06:00`` or
+    ``overnight``.
 
     Text after the time is the goal. ``key=value`` words are overrides.
     """
@@ -119,8 +123,10 @@ def parse_short(text: str, now: float) -> Run:
     if head in ("till", "until"):
         if not rest:
             raise _bad(f"{head} needs a time")
-        deadline = _clock_deadline(rest[0], now)
-        rest = rest[1:]
+        clock, rest = rest[0], rest[1:]
+        if rest and rest[0].lower() in _MERIDIEM:
+            clock, rest = clock + rest[0], rest[1:]
+        deadline = _clock_deadline(clock, now)
         hours = (deadline - now) / 3600
     elif head == "overnight":
         deadline = _next_local(now, OVERNIGHT_HOUR, 0)

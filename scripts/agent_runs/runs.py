@@ -45,7 +45,8 @@ class SessionState:
     last_owner_prompt: float | None = None
     agents: int = 0
     agents_since_progress: int = 0
-    recent_calls: list[str] = field(default_factory=list[str])
+    # Finished calls per agent id ("" is the main agent), oldest agent first.
+    recent_calls: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
     gate_signatures: list[str] = field(default_factory=list[str])
     turns_without_tool: int = 0
     paused_reason: str | None = None
@@ -54,6 +55,8 @@ class SessionState:
     progress_fingerprint: str = ""
     reads: dict[str, list[float]] = field(default_factory=dict[str, list[float]])
     tool_in_turn: bool = False
+    system_turn: bool = False  # the turn was started by a system prompt
+    last_wake: float | None = None  # the last /loop or cron wake
     # Kept by the hook (hook.py), not by the rules.
     cron_prompts: list[str] = field(default_factory=list[str])
     turn_id: str = ""
@@ -117,16 +120,31 @@ def _mapping(raw: object) -> dict[str, object] | None:
     return cast("dict[str, object]", items)
 
 
-def _read_json(path: Path) -> dict[str, object] | None:
-    """The saved object, or None when missing, unreadable or an old version."""
+def _read_any(path: Path) -> dict[str, object] | None:
+    """The saved object at any version, or None when missing or unreadable."""
     try:
         raw: object = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
-    data = _mapping(raw)
+    return _mapping(raw)
+
+
+def _read_json(path: Path) -> dict[str, object] | None:
+    """The saved object, or None when missing, unreadable or another version."""
+    data = _read_any(path)
     if data is None or data.get("version") != VERSION:
         return None
     return data
+
+
+def _is_newer(data: Mapping[str, object] | None) -> bool:
+    """Whether a record was written by a newer agent-runs, so is not ours to replace."""
+    if data is None:
+        return False
+    version = data.get("version")
+    return (
+        isinstance(version, int) and not isinstance(version, bool) and version > VERSION
+    )
 
 
 def _write_json(path: Path, data: Mapping[str, object]) -> None:
@@ -218,13 +236,26 @@ def _number_lists(data: Mapping[str, object], key: str) -> dict[str, list[float]
     return result
 
 
+def _call_lists(data: Mapping[str, object], key: str) -> dict[str, list[str]]:
+    """Call history per agent. An older record kept one list for the session."""
+    value = data.get(key)
+    if value is None:
+        return {}
+    if isinstance(value, list):
+        return {"": _texts(data, key)}
+    table = _mapping(value)
+    if table is None:
+        raise ValueError(key)
+    return {name: _texts(table, name) for name in table}
+
+
 def _session_from(data: Mapping[str, object]) -> SessionState:
     return SessionState(
         run_id=_opt_text(data, "run_id"),
         last_owner_prompt=_opt_number(data, "last_owner_prompt"),
         agents=_whole(data, "agents"),
         agents_since_progress=_whole(data, "agents_since_progress"),
-        recent_calls=_texts(data, "recent_calls"),
+        recent_calls=_call_lists(data, "recent_calls"),
         gate_signatures=_texts(data, "gate_signatures"),
         turns_without_tool=_whole(data, "turns_without_tool"),
         paused_reason=_opt_text(data, "paused_reason"),
@@ -233,6 +264,8 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         progress_fingerprint=_opt_text(data, "progress_fingerprint") or "",
         reads=_number_lists(data, "reads"),
         tool_in_turn=data.get("tool_in_turn") is True,
+        system_turn=data.get("system_turn") is True,
+        last_wake=_opt_number(data, "last_wake"),
         cron_prompts=_opt_texts(data, "cron_prompts"),
         turn_id=_opt_text(data, "turn_id") or "",
         would_logged=_opt_texts(data, "would_logged"),
@@ -266,6 +299,7 @@ def _run_from(data: Mapping[str, object]) -> Run:
         agents=round(_opt_number(data, "agents") or 0),
         gate_times=_number_lists(data, "gate_times"),
         wrap_started=_opt_number(data, "wrap_started"),
+        marker=_opt_text(data, "marker") or "",
     )
 
 
@@ -273,31 +307,26 @@ def _run_from(data: Mapping[str, object]) -> Run:
 
 
 @contextmanager
-def locked_run(run_id: str) -> Generator[Run]:
+def locked_run(run_id: str) -> Generator[Run | None]:
     """Lock a run record, yield it, and save it when the block ends cleanly.
 
-    A missing, corrupt or old record starts fresh and logs ``state-reset``.
+    A missing, corrupt, older or newer record yields None, logs
+    ``state-reset`` and writes nothing: a run is never rebuilt without its
+    limits, and a newer agent-runs' record is never overwritten.
     """
     path = paths.run_dir(_check_id("run", run_id)) / "run.json"
     with _flock(path):
-        data = _read_json(path)
+        data = _read_any(path)
         run: Run | None = None
-        if data is not None:
+        if data is not None and data.get("version") == VERSION:
             try:
                 run = _run_from(data)
             except ValueError:
                 run = None
         if run is None:
-            log_event("state-reset", what="run", id=run_id)
-            run = Run(
-                id=run_id,
-                goal="",
-                hours=0.0,
-                deadline=0.0,
-                created=time.time(),
-                max_agents=0,
-                report=str(paths.run_dir(run_id) / "report.md"),
-            )
+            log_event("state-reset", what="run", id=run_id, newer=_is_newer(data))
+            yield None
+            return
         yield run
         _write_json(path, cast("dict[str, object]", asdict(run)))
 
@@ -344,29 +373,40 @@ def load_session(session_id: str) -> SessionState | None:
 
 
 def create_run(run: Run) -> None:
-    """Save a new run record, such as a declared, adopted or headless run."""
+    """Save a new run record, such as a declared, adopted or headless run.
+
+    Raises ValueError rather than overwrite a newer agent-runs' record.
+    """
     path = paths.run_dir(_check_id("run", run.id)) / "run.json"
     with _flock(path):
+        if _is_newer(_read_any(path)):
+            raise ValueError(f"run {run.id} was saved by a newer agent-runs")
         _write_json(path, cast("dict[str, object]", asdict(run)))
 
 
 @contextmanager
 def locked_session(session_id: str) -> Generator[SessionState]:
-    """Lock a session's state, yield it, and save it when the block ends cleanly."""
+    """Lock a session's state, yield it, and save it when the block ends cleanly.
+
+    A missing, corrupt or older record starts from the defaults, since it
+    holds only counters. A newer agent-runs' record is never overwritten.
+    """
     path = paths.session_file(_check_id("session", session_id))
     with _flock(path):
-        data = _read_json(path)
+        data = _read_any(path)
         session: SessionState | None = None
-        if data is not None:
+        if data is not None and data.get("version") == VERSION:
             try:
                 session = _session_from(data)
             except ValueError:
                 session = None
+        newer = _is_newer(data)
         if session is None:
-            log_event("state-reset", what="session", id=session_id)
+            log_event("state-reset", what="session", id=session_id, newer=newer)
             session = SessionState()
         yield session
-        _write_json(path, cast("dict[str, object]", asdict(session)))
+        if not newer:
+            _write_json(path, cast("dict[str, object]", asdict(session)))
 
 
 # ---------------------------------------------------------------------- binding
@@ -393,11 +433,14 @@ def bind_session(session_id: str, run_id: str) -> bool:
     if not (paths.run_dir(_check_id("run", run_id)) / "run.json").is_file():
         log_event("unknown-run", session=session_id, run=run_id)
         return False
-    with locked_session(session_id) as session:
-        session.run_id = run_id
     with locked_run(run_id) as run:
+        if run is None:
+            return False
         if session_id not in run.sessions:
             run.sessions.append(session_id)
+    with locked_session(session_id) as session:
+        session.run_id = run_id
+        session.wrap_blocks = 0
     return True
 
 
@@ -491,6 +534,42 @@ def claim_pending(session_id: str, cwd: str, now: float) -> str | None:
     if not bind_session(session_id, run_id):
         return None
     return run_id
+
+
+# ---------------------------------------------------------------------- markers
+
+
+def _markers_file() -> Path:
+    return paths.state_dir() / "markers.json"
+
+
+def remember_marker(key: str, run_id: str) -> None:
+    """Note that the marker ``key`` (a Codex goal, an overnight contract or a
+    coordinator status file) was adopted as ``run_id``."""
+    if not key:
+        return
+    path = _markers_file()
+    with _flock(path):
+        data = _read_json(path) or {}
+        kept = {k: v for k, v in data.items() if k != "version"}
+        kept[key] = run_id
+        _write_json(path, kept)
+
+
+def marker_spent(key: str) -> bool:
+    """Whether a marker was adopted before by a run that has ended or is gone.
+
+    Such a marker is never adopted again, so a session detached from an
+    ended run does not join a fresh copy of it on its next call.
+    """
+    data = _read_json(_markers_file())
+    if data is None:
+        return False
+    run_id = data.get(key)
+    if not isinstance(run_id, str):
+        return False
+    run = load_run(run_id)
+    return run is None or run.status == "ended"
 
 
 # -------------------------------------------------------------------- subagents

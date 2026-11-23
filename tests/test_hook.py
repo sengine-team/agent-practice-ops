@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 from agent_runs import hook, paths
-from agent_runs.declare import Run, parse_short
+from agent_runs.declare import Run, describe, parse_short
 from agent_runs.hosts import Host, read_only_command
 from agent_runs.runs import (
     bind_pending,
@@ -119,7 +119,7 @@ def test_env_run_id_binds(tmp_path: Path) -> None:
 def test_agent_runs_start_output_binds_the_session(tmp_path: Path) -> None:
     send("claude-pre-bash.json", tmp_path)
     run = new_run()
-    printed = f"Run {run.id} started.\nexport AGENT_RUNS_RUN_ID={run.id}\n"
+    printed = f"{describe(run)}\nexport AGENT_RUNS_RUN_ID={run.id}\n"
     send(
         "claude-post-bash.json",
         tmp_path,
@@ -163,7 +163,7 @@ def test_grok_child_counts_against_its_parent(tmp_path: Path) -> None:
     send("grok-subagent-prompt.json", tmp_path)
     assert not paths.session_file(GROK_CHILD).exists()
     with locked_session(GROK) as parent:
-        assert parent.recent_calls != []
+        assert parent.tool_in_turn
         assert parent.last_owner_prompt is None
 
 
@@ -189,20 +189,20 @@ def test_codex_continuation_turn_is_logged_once(tmp_path: Path) -> None:
     assert kinds().count("goal-continuation") == 1
 
 
+def finished(cwd: Path, at: float, command: str = "echo from-sub") -> None:
+    """One main-agent Bash call that ran and printed ``same``."""
+    send("claude-post-bash.json", cwd, at=at, change=post_output(command, "same"))
+
+
 def test_would_pause_logged_once_until_cleared(tmp_path: Path) -> None:
     for i in range(6):
-        send("claude-pre-bash.json", tmp_path, at=NOW + i)
+        finished(tmp_path, NOW + i)
     assert len(would("repeat-call")) == 1
     entry = would("repeat-call")[0]
     assert entry["session"] == CLAUDE
-    send(
-        "claude-pre-bash.json",
-        tmp_path,
-        at=NOW + 10,
-        change=lambda p: p.update(tool_input={"command": "echo other"}),
-    )
+    finished(tmp_path, NOW + 10, "echo other")
     for i in range(4):
-        send("claude-pre-bash.json", tmp_path, at=NOW + 20 + i)
+        finished(tmp_path, NOW + 20 + i)
     assert len(would("repeat-call")) == 2
     with locked_session(CLAUDE) as session:
         assert session.paused_reason is None  # observe mode never pauses
@@ -315,7 +315,7 @@ def test_agent_runs_start_rebinds_from_an_adopted_run(tmp_path: Path) -> None:
     adopted = bound(CLAUDE)
     assert adopted is not None
     run = new_run()
-    printed = f"Run {run.id} started.\n"
+    printed = f"{describe(run)}\n"
     send(
         "claude-post-bash.json",
         tmp_path,
