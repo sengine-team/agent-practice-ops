@@ -3,20 +3,20 @@
 from __future__ import annotations
 
 import subprocess
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from agent_runs import paths
 from agent_runs.runs import log_event
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from agent_runs.declare import Run
 
 type Runner = Callable[[list[str]], None]
 type Kind = Literal["pause", "wrap-up", "end"]
 
-PHRASES: dict[Kind, str] = {
+_PHRASES: Final[Mapping[Kind, str]] = {
     "pause": "paused:",
     "wrap-up": "is wrapping up:",
     "end": "ended:",
@@ -49,23 +49,24 @@ def notify(
     session_id: str = "",
     runner: Runner | None = None,
     kind: Kind = "pause",
+    by: str | None = None,
 ) -> None:
     """Tell the owner about a pause, wrap-up or end, then log it. Never raises.
 
     Runs the run's ``notify`` command with one line: run id, reason, report.
-    A run that ended on its deadline logs ``by="deadline"``.
+    ``by``, when given, is logged with the event.
     """
     ident = run.id if run is not None else session_id
     report = run.report if run is not None else undeclared_report(session_id)
     command = list(run.notify) if run is not None else list(DEFAULT_NOTIFY)
-    line = f"Run {ident} {PHRASES[kind]} {reason} Report: {report}"
+    line = f"Run {ident} {_PHRASES[kind]} {reason} Report: {report}"
     if command:
         try:
             (runner or _run_command)([*command, line])
         except Exception as exc:
             # A failed notification must not stop the hook; the event still logs.
             log_event("notify-error", run=ident, error=f"{type(exc).__name__}: {exc}")
-    fields = {"by": "deadline"} if kind == "end" else {}
+    fields = {} if by is None else {"by": by}
     log_event(
         kind,
         run=run.id if run is not None else None,

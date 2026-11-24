@@ -687,6 +687,7 @@ def _judge(
             session_id=session_id,
             runner=runner,
             kind=decision.action,
+            by="deadline" if decision.action == "end" else None,
         )
     return decision
 
