@@ -193,10 +193,6 @@ def _known_run(run_id: str, session_id: str) -> str | None:
     return run_id if usable else None
 
 
-def _bind(session: SessionState, run_id: str) -> None:
-    reset_for_run(session, run_id)
-
-
 def _headless(environ: Mapping[str, str], now: float) -> Run | None:
     hours = environ.get(HOURS_ENV, "").strip()
     if not hours:
@@ -253,7 +249,7 @@ def _rebind_on_start(
             return
         if previous is not None:
             previous.sessions = [s for s in previous.sessions if s != session_id]
-    _bind(session, started)
+    reset_for_run(session, started)
     retire_pending(started)
     log_event("rebind", session=session_id, run=started, previous=old)
 
@@ -757,7 +753,7 @@ def _locked_step(
         if run_id is None and session.paused_reason is None:
             run_id = _pick_run(call, session_id, environ, now)
             if run_id is not None:
-                _bind(session, run_id)
+                reset_for_run(session, run_id)
         if run_id is None:
             return _step(call, session_id, session, None, now, runner, environ, fetched)
         with locked_run(run_id) as run:
