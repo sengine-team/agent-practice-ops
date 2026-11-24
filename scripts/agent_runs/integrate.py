@@ -22,7 +22,7 @@ worktree free of tracked changes (untracked build output is
 ignored, then removed after the checks), or nothing is done. For each unit:
 
 1. The diff of its branch since it left the integration branch may touch
-   only its modules and their tests, and no integrator path. ``growth.toml``
+   only its modules and their tests, and no integrator path. ``sprawl.toml``
    must be usable to tell, or nothing is merged.
 2. ``git merge --no-ff``. A conflict is aborted.
 3. The unit's approved check, then the repo-level checks, run in the
@@ -72,7 +72,7 @@ type BlockReason = Literal["scope", "conflict", "check", "branch", "interrupted"
 OUTPUT_TAIL = 4000  # characters of failing output kept in the ledger
 CHECK_SECONDS = 3600.0
 LOCK_FILE = "integrate.lock"
-GROWTH_CHECK = "growth-check"
+SPRAWL = "sprawl"
 INTEGRATOR_LINE = "Integrator for run"
 STOPPED = "stopped after an earlier failure; run again with --continue to go on"
 
@@ -320,18 +320,18 @@ def _exclusive(folder: Path, run_id: str) -> Generator[None]:
 
 
 def default_checks(tree: Path) -> list[list[str]]:
-    """The repo-level checks when none are given: ``growth-check check``
-    when the tree has a ``growth.toml``, else none. Raises when it has one
-    and growth-check cannot be found."""
-    if not (tree / modules.GROWTH_TOML).is_file():
+    """The repo-level checks when none are given: ``sprawl check``
+    when the tree has a ``sprawl.toml``, else none. Raises when it has one
+    and sprawl cannot be found."""
+    if not modules.has_config(tree):
         return []
-    scripts = modules.growth_check_scripts()
-    found = scripts / GROWTH_CHECK if scripts is not None else None
+    scripts = modules.sprawl_scripts()
+    found = scripts / SPRAWL if scripts is not None else None
     if found is None or not found.is_file():
         raise IntegrateError(
-            "growth.toml exists but growth-check was not found next to "
+            "sprawl.toml exists but sprawl was not found next to "
             f"agent-runs (or through {modules.ENV_SCRIPTS}). Install the "
-            "growth-checks plugin, or name the checks with --check."
+            "sprawl plugin, or name the checks with --check."
         )
     return [[str(found), "check", "--no-update"]]
 

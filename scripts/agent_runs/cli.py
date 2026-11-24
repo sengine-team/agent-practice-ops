@@ -173,7 +173,7 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         metavar="CMD",
         help="a repo-level check to run after each merge (repeatable); "
-        "replaces the default growth-check",
+        "replaces the default sprawl",
     )
     wind = sub.add_parser(
         "drain", help="tell workers to commit WIP and stop; --report lists holdouts"

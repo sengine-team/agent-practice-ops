@@ -92,7 +92,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     plan = root / "docs" / "plans" / "x.md"
     plan.parent.mkdir(parents=True)
     _ = plan.write_text(PLAN)
-    _ = (root / "growth.toml").write_text(GROWTH)
+    _ = (root / "sprawl.toml").write_text(GROWTH)
     _ = (root / ".gitignore").write_text(".worktrees/\n")
     _ = git(tmp_path, "init", "-q", "-b", "main", str(root))
     _ = git(root, "add", "-A")
@@ -300,7 +300,7 @@ def test_units_init_refuses_malformed_table(
 def test_units_init_refuses_unknown_module_names(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A module growth.toml does not declare would deny every write of its
+    """A module sprawl.toml does not declare would deny every write of its
     unit, so units init refuses it and names it."""
     run = parse_short("8h job", NOW)
     create_run(run)
@@ -319,17 +319,17 @@ def test_units_init_refuses_unknown_module_names(
     assert units.load_units(repo, run.id) is None
 
 
-def test_units_init_without_growth_toml_allows_only_unassigned(
+def test_units_init_without_sprawl_toml_allows_only_unassigned(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     run = parse_short("8h job", NOW)
     create_run(run)
     monkeypatch.setenv("AGENT_RUNS_RUN_ID", run.id)
-    (repo / "growth.toml").unlink()
+    (repo / "sprawl.toml").unlink()
     code = cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo))
     assert code == 2
     err = capsys.readouterr().err
-    assert "growth.toml" in err
+    assert "sprawl.toml" in err
     assert "unassigned" in err
     table = (
         "| id | title | modules | depends_on | skeleton | check |\n"
@@ -479,7 +479,7 @@ def test_units_init_never_moves_units_to_another_repo(
     _ = git(tmp_path, "init", "-q", "-b", "main", str(other))
     (other / "docs").mkdir()
     _ = (other / "docs" / "x.md").write_text(PLAN)
-    _ = (other / "growth.toml").write_text(GROWTH)
+    _ = (other / "sprawl.toml").write_text(GROWTH)
     code = cli.main(["units", "init", "docs/x.md"], now=NOW, cwd=str(other))
     assert code == 1
     assert str(repo) in capsys.readouterr().err

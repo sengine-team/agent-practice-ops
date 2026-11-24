@@ -1,16 +1,17 @@
-"""Which ``growth.toml`` module a path belongs to (plan 2b, rulings R1 and R2).
+"""Which ``sprawl.toml`` module a path belongs to (plan 2b, rulings R1 and R2).
 
-agent-runs does not copy growth-check's module rules: it imports
-``growth_check`` from the growth-checks plugin and calls
-``growth_check.config.load_config(root)`` and
-``growth_check.lines.module_of(cfg, path)``. The scripts folder is found, in
-order, through ``AGENT_RUNS_GROWTH_CHECK_SCRIPTS``, the sibling plugin in a
-checkout (``<plugin root>/../growth-checks/scripts``), and the installed
-cache layout (``<plugin root>/../../growth-checks/<version>/scripts``, newest
-version folder first).
+agent-runs does not copy sprawl's module rules: it imports
+``sprawl`` from the sprawl plugin and calls
+``sprawl.config.load_config(root)`` and
+``sprawl.lines.module_of(cfg, path)``. The scripts folder is found, in
+order, through ``AGENT_RUNS_SPRAWL_SCRIPTS``, the sibling plugin in a
+checkout (``<plugin root>/../sprawl/scripts``), and the installed
+cache layout (``<plugin root>/../../sprawl/<version>/scripts``, newest
+version folder first). The package itself sits in that folder's ``lib``.
 
-A repo with no ``growth.toml`` has one module, ``unassigned``. A repo whose
-``growth.toml`` cannot be read, or where growth-check cannot be imported, gives
+A repo with no ``sprawl.toml``, nor the old ``growth.toml`` that sprawl
+still reads, has one module, ``unassigned``. A repo whose
+``sprawl.toml`` cannot be read, or where sprawl cannot be imported, gives
 a ``ModuleMap`` that is not ``available``: the hook then lets the write
 through and logs ``scope-unavailable``, while the integrator must refuse.
 """
@@ -27,14 +28,16 @@ from typing import TYPE_CHECKING, Literal, TypeGuard
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-ENV_SCRIPTS = "AGENT_RUNS_GROWTH_CHECK_SCRIPTS"
-GROWTH_TOML = "growth.toml"
+ENV_SCRIPTS = "AGENT_RUNS_SPRAWL_SCRIPTS"
+SPRAWL_TOML = "sprawl.toml"
+FORMER_TOML = "growth.toml"
+LIB = "lib"
 UNASSIGNED = "unassigned"
 TESTS_MODULE = "tests"
 TEST_DIRS = frozenset({"tests", "test"})
-PACKAGE = "growth_check"
+PACKAGE = "sprawl"
 
-type ModulesState = Literal["growth-toml", "no-growth-toml", "unavailable"]
+type ModulesState = Literal["sprawl-toml", "no-sprawl-toml", "unavailable"]
 
 
 def _unassigned(_path: str) -> str:
@@ -43,9 +46,9 @@ def _unassigned(_path: str) -> str:
 
 @dataclass(frozen=True)
 class ModuleMap:
-    """How one repo's paths map to its ``growth.toml`` modules.
+    """How one repo's paths map to its ``sprawl.toml`` modules.
 
-    ``state`` is ``unavailable`` when the repo has a ``growth.toml`` that
+    ``state`` is ``unavailable`` when the repo has a ``sprawl.toml`` that
     could not be used; ``reason`` then says why, and every path maps to
     ``unassigned``. Callers that must not fail open check ``available``.
     """
@@ -54,7 +57,7 @@ class ModuleMap:
     reason: str = ""
     test_globs: tuple[str, ...] = ()
     lookup: Callable[[str], str] = field(default=_unassigned)
-    # The module names a unit may list: growth.toml's, and ``unassigned``.
+    # The module names a unit may list: sprawl.toml's, and ``unassigned``.
     names: frozenset[str] = frozenset({UNASSIGNED})
 
     @property
@@ -67,26 +70,31 @@ class ModuleMap:
 
 
 def _has_package(scripts: Path) -> bool:
-    return (scripts / PACKAGE / "__init__.py").is_file()
+    return (scripts / LIB / PACKAGE / "__init__.py").is_file()
+
+
+def has_config(root: Path) -> bool:
+    """True when ``root`` holds ``sprawl.toml`` or the old ``growth.toml``."""
+    return any((root / name).is_file() for name in (SPRAWL_TOML, FORMER_TOML))
 
 
 def _plugin_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
-def growth_check_scripts(environ: Mapping[str, str] | None = None) -> Path | None:
-    """The folder that holds the ``growth_check`` package, or None."""
+def sprawl_scripts(environ: Mapping[str, str] | None = None) -> Path | None:
+    """The folder that holds the ``sprawl`` package, or None."""
     env = os.environ if environ is None else environ
     named = env.get(ENV_SCRIPTS, "").strip()
     if named and _has_package(Path(named)):
         return Path(named).resolve()
     root = _plugin_root()
-    sibling = root.parent / "growth-checks" / "scripts"
+    sibling = root.parent / "sprawl" / "scripts"
     if _has_package(sibling):
         return sibling.resolve()
     cached = [
         version / "scripts"
-        for version in (root.parent.parent / "growth-checks").glob("*")
+        for version in (root.parent.parent / "sprawl").glob("*")
         if _has_package(version / "scripts")
     ]
     if not cached:
@@ -111,7 +119,7 @@ def _strings(value: object) -> tuple[str, ...] | None:
 
 
 def _module_names(value: object) -> tuple[str, ...] | None:
-    """The ``name`` of each growth-check ``Module``; None when one has none."""
+    """The ``name`` of each sprawl ``Module``; None when one has none."""
     if not _is_tuple(value):
         return None
     found: list[str] = []
@@ -124,22 +132,23 @@ def _module_names(value: object) -> tuple[str, ...] | None:
 
 
 def load_modules(root: Path, environ: Mapping[str, str] | None = None) -> ModuleMap:
-    """Read ``root/growth.toml`` through growth-check; never raises."""
-    if not (root / GROWTH_TOML).is_file():
-        return ModuleMap("no-growth-toml")
-    scripts = growth_check_scripts(environ)
+    """Read ``root/sprawl.toml`` through sprawl; never raises."""
+    if not has_config(root):
+        return ModuleMap("no-sprawl-toml")
+    scripts = sprawl_scripts(environ)
     if scripts is None:
         return ModuleMap(
-            "unavailable", reason="growth-check is not installed next to agent-runs"
+            "unavailable", reason="sprawl is not installed next to agent-runs"
         )
-    if str(scripts) not in sys.path:
-        sys.path.append(str(scripts))
+    lib = str(scripts / LIB)
+    if lib not in sys.path:
+        sys.path.append(lib)
     try:
         config = importlib.import_module(f"{PACKAGE}.config")
         lines = importlib.import_module(f"{PACKAGE}.lines")
     except Exception as exc:
-        # Any import failure means growth-check cannot be used; say why.
-        return ModuleMap("unavailable", reason=f"cannot import growth-check: {exc!r}")
+        # Any import failure means sprawl cannot be used; say why.
+        return ModuleMap("unavailable", reason=f"cannot import sprawl: {exc!r}")
     load: object = getattr(config, "load_config", None)
     error: object = getattr(config, "ConfigError", None)
     module_of: object = getattr(lines, "module_of", None)
@@ -149,26 +158,24 @@ def load_modules(root: Path, environ: Mapping[str, str] | None = None) -> Module
         and isinstance(error, type)
         and issubclass(error, Exception)
     ):
-        return ModuleMap(
-            "unavailable", reason="growth-check lacks load_config or module_of"
-        )
+        return ModuleMap("unavailable", reason="sprawl lacks load_config or module_of")
     try:
         cfg: object = load(root)
     except error as exc:
-        return ModuleMap("unavailable", reason=f"growth.toml: {exc}")
+        return ModuleMap("unavailable", reason=f"sprawl.toml: {exc}")
     globs = _strings(getattr(cfg, "tests", ()))
     if globs is None:
-        return ModuleMap("unavailable", reason="growth.toml: tests is not a list")
+        return ModuleMap("unavailable", reason="sprawl.toml: tests is not a list")
     names = _module_names(getattr(cfg, "modules", ()))
     if names is None:
-        return ModuleMap("unavailable", reason="growth.toml: modules have no names")
+        return ModuleMap("unavailable", reason="sprawl.toml: modules have no names")
 
     def lookup(path: str) -> str:
         found = module_of(cfg, path)
         return found if isinstance(found, str) else UNASSIGNED
 
     return ModuleMap(
-        "growth-toml",
+        "sprawl-toml",
         test_globs=globs,
         lookup=lookup,
         names=frozenset({UNASSIGNED, *names}),
@@ -184,7 +191,7 @@ def is_test_for(
 ) -> bool:
     """Whether ``path`` is a test for ``module``, so its unit may write it.
 
-    It is when growth-check puts the path in no module, or in ``tests``; it
+    It is when sprawl puts the path in no module, or in ``tests``; it
     sits under a ``tests/`` or ``test/`` folder, or matches a ``[growth]
     tests`` glob; and its file stem names the module (``test_proofs.py``,
     ``test_proofs_more.py``, ``proofs_test.py``) or one of its folders does

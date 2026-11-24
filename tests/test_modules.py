@@ -1,4 +1,4 @@
-"""Tests for finding growth-check and mapping paths to modules (plan 2b, task 2)."""
+"""Tests for finding sprawl and mapping paths to modules (plan 2b, task 2)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 from agent_runs import modules
 
 PLUGIN = Path(__file__).resolve().parents[1]
-SIBLING = PLUGIN.parent / "growth-checks" / "scripts"
+SIBLING = PLUGIN.parent / "sprawl" / "scripts"
 
 GROWTH = """[growth]
 tests = ["checks/**"]
@@ -24,14 +24,15 @@ reason = "proofs"
 """
 
 
-def test_growth_check_contract_signatures() -> None:
-    """Pins what agent-runs calls in the real growth_check (ruling R1)."""
-    found = modules.growth_check_scripts({})
+def test_sprawl_contract_signatures() -> None:
+    """Pins what agent-runs calls in the real sprawl (ruling R1)."""
+    found = modules.sprawl_scripts({})
     assert found == SIBLING.resolve()
-    if str(found) not in sys.path:
-        sys.path.append(str(found))
-    config = importlib.import_module("growth_check.config")
-    lines = importlib.import_module("growth_check.lines")
+    lib = str(found / "lib")
+    if lib not in sys.path:
+        sys.path.append(lib)
+    config = importlib.import_module("sprawl.config")
+    lines = importlib.import_module("sprawl.lines")
     load = inspect.signature(config.load_config)
     assert list(load.parameters) == ["root"]
     assert str(load.parameters["root"].annotation) == "Path"
@@ -44,49 +45,60 @@ def test_growth_check_contract_signatures() -> None:
     assert str(module_of.return_annotation) == "str"
 
 
-def test_no_growth_toml_every_path_unassigned(tmp_path: Path) -> None:
+def test_no_sprawl_toml_every_path_unassigned(tmp_path: Path) -> None:
     found = modules.load_modules(tmp_path)
-    assert found.state == "no-growth-toml"
+    assert found.state == "no-sprawl-toml"
     assert found.available
     assert found.module_of("src/proofs/a.py") == "unassigned"
     assert found.module_of("README.md") == "unassigned"
 
 
-def test_growth_toml_maps_paths_and_test_globs(tmp_path: Path) -> None:
-    _ = (tmp_path / "growth.toml").write_text(GROWTH)
+def test_sprawl_toml_maps_paths_and_test_globs(tmp_path: Path) -> None:
+    _ = (tmp_path / "sprawl.toml").write_text(GROWTH)
     found = modules.load_modules(tmp_path)
-    assert found.state == "growth-toml"
+    assert found.state == "sprawl-toml"
     assert found.module_of("src/proofs/a.py") == "proofs"
     assert found.module_of("src/core/a.py") == "unassigned"
     assert found.test_globs == ("checks/**",)
 
 
-def test_bad_growth_toml_is_unavailable(tmp_path: Path) -> None:
-    _ = (tmp_path / "growth.toml").write_text("[[module]]\nname = 'x'\n")
+def test_old_growth_toml_still_maps_paths(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decision 42: a repo not yet renamed keeps its modules, with sprawl's note."""
+    _ = (tmp_path / "growth.toml").write_text(GROWTH)
+    found = modules.load_modules(tmp_path)
+    assert found.state == "sprawl-toml"
+    assert found.module_of("src/proofs/a.py") == "proofs"
+    assert "growth.toml is the old name" in capsys.readouterr().err
+
+
+def test_bad_sprawl_toml_is_unavailable(tmp_path: Path) -> None:
+    _ = (tmp_path / "sprawl.toml").write_text("[[module]]\nname = 'x'\n")
     found = modules.load_modules(tmp_path)
     assert found.state == "unavailable"
     assert not found.available
     assert "budget_lines" in found.reason
 
 
-def test_growth_check_not_found_is_unavailable(
+def test_sprawl_not_found_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _ = (tmp_path / "growth.toml").write_text(GROWTH)
-    monkeypatch.setattr(modules, "growth_check_scripts", lambda _environ: None)
+    _ = (tmp_path / "sprawl.toml").write_text(GROWTH)
+    monkeypatch.setattr(modules, "sprawl_scripts", lambda _environ: None)
     found = modules.load_modules(tmp_path)
     assert found.state == "unavailable"
-    assert "growth-check" in found.reason
+    assert "sprawl" in found.reason
 
 
-def test_env_names_growth_check_first(tmp_path: Path) -> None:
+def test_env_names_sprawl_first(tmp_path: Path) -> None:
     scripts = tmp_path / "gc" / "scripts"
-    (scripts / "growth_check").mkdir(parents=True)
-    _ = (scripts / "growth_check" / "__init__.py").write_text("")
+    (scripts / "lib" / "sprawl").mkdir(parents=True)
+    _ = (scripts / "lib" / "sprawl" / "__init__.py").write_text("")
     environ = {modules.ENV_SCRIPTS: str(scripts)}
-    assert modules.growth_check_scripts(environ) == scripts.resolve()
+    assert modules.sprawl_scripts(environ) == scripts.resolve()
     missing = {modules.ENV_SCRIPTS: str(tmp_path / "nowhere")}
-    assert modules.growth_check_scripts(missing) == SIBLING.resolve()
+    assert modules.sprawl_scripts(missing) == SIBLING.resolve()
 
 
 @pytest.mark.parametrize(

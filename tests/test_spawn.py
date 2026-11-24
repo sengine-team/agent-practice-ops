@@ -199,7 +199,7 @@ def make_run(
     files = {
         "docs/plans/x.md": PLAN,
         ".gitignore": ".worktrees/\n",
-        "growth.toml": GROWTH,
+        "sprawl.toml": GROWTH,
         "src/core/a.py": "core\n",
     }
     for name, text in files.items():

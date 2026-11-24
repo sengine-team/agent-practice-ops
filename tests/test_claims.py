@@ -166,7 +166,7 @@ def make_run(
         "pyproject.toml": "[project]\n",
     }
     if growth is not None:
-        files["growth.toml"] = growth
+        files["sprawl.toml"] = growth
     for name, text in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         _ = (repo / name).write_text(text)
@@ -590,7 +590,7 @@ def test_refused_hook_claim_allows_reads_and_the_claim_command(
         at=NOW + 2,
         unit="f",
         tool="Read",
-        tool_input={"file_path": str(tree / "growth.toml")},
+        tool_input={"file_path": str(tree / "sprawl.toml")},
     )
     assert read == ""
     pre = send(
@@ -651,7 +651,7 @@ def test_renew_once_a_minute_and_release(
         at=NOW + 81,
         unit="b",
         tool="Read",
-        tool_input={"file_path": str(tree / "growth.toml")},
+        tool_input={"file_path": str(tree / "sprawl.toml")},
     )
     assert read == ""
     assert (
@@ -881,7 +881,7 @@ def test_scope_unavailable_allows_and_logs(
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
     # Broken after units init checked the module names.
-    _ = (setup.repo / "growth.toml").write_text("[[module]]\nname = 'x'\n")
+    _ = (setup.repo / "sprawl.toml").write_text("[[module]]\nname = 'x'\n")
     tree = worktree(setup, "b")
     assert write(setup, tree, "w1", tree / "src/core/a.py", at=NOW + 1, unit="b") == ""
     found = events("scope-unavailable")

@@ -1,6 +1,6 @@
 """Which shell commands are gate runs: tests, linters and type checkers.
 
-agent-runs keeps its own list rather than importing growth-checks. The name a
+agent-runs keeps its own list rather than importing sprawl. The name a
 command maps to, with the repo it ran in, is the key for the hourly cap, so
 ``uv run pytest -k a`` and ``pytest tests`` in one repo count as the same gate.
 """
