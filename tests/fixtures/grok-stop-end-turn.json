@@ -1,0 +1,33 @@
+{
+ "host": "grok",
+ "event": "Stop",
+ "env_inherited": true,
+ "env": {
+  "CLAUDE_CODE_ENTRYPOINT": null,
+  "CLAUDE_CODE_SESSION_ATTENDED": null,
+  "CLAUDE_CODE_CHILD_SESSION": null,
+  "CODEX_THREAD_ID": null,
+  "CODEX_SANDBOX": null
+ },
+ "payload": {
+  "hookEventName": "stop",
+  "sessionId": "01a20b01-5fca-7b22-8057-79705e3a5dc5",
+  "cwd": "/mnt/scratch/agent-runs-probe/f6/repo",
+  "workspaceRoot": "/mnt/scratch/agent-runs-probe/f6/repo",
+  "timestamp": "2026-11-24T00:45:05.535935253+00:00",
+  "transcriptPath": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Ff6%2Frepo/01a20b01-5fca-7b22-8057-79705e3a5dc5/updates.jsonl",
+  "promptId": "c53ea810-fc79-4aee-8ac3-76cb27ecabbf",
+  "permissionMode": "bypassPermissions",
+  "reason": "end_turn",
+  "stopHookActive": false,
+  "lastAssistantMessage": "Short captured reply.",
+  "backgroundTasks": [],
+  "sessionCrons": [],
+  "hook_event_name": "Stop",
+  "session_id": "01a20b01-5fca-7b22-8057-79705e3a5dc5",
+  "transcript_path": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Ff6%2Frepo/01a20b01-5fca-7b22-8057-79705e3a5dc5/updates.jsonl",
+  "permission_mode": "bypassPermissions",
+  "stop_hook_active": false,
+  "last_assistant_message": "Short captured reply."
+ }
+}

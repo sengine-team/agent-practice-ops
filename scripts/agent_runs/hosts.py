@@ -851,10 +851,9 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
     """The JSON reply for a decision; empty when the hook allows the call.
 
     PreToolUse denies anything but ``allow``. Stop stops the agent on
-    ``pause`` or ``end``. On ``wrap-up`` Claude and Codex block the stop so
-    the agent goes on to write its report (the caller allows it once the
-    report exists). Grok stops outright, because a Stop block is unprobed
-    there. ``render_block`` gives the same block for a pause.
+    ``pause`` or ``end``. On ``wrap-up`` every host blocks the stop so the
+    agent goes on to write its report (the caller allows it once the report
+    exists). ``render_block`` gives the same block for a pause.
     """
     reply: dict[str, object] | None = None
     if event_name == "PreToolUse" and decision.action != "allow":
@@ -868,7 +867,7 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
                     "permissionDecisionReason": decision.reason,
                 }
             }
-    elif event_name == "Stop" and decision.action == "wrap-up" and host != "grok":
+    elif event_name == "Stop" and decision.action == "wrap-up":
         reply = {"decision": "block", "reason": decision.reason}
     elif event_name == "Stop" and decision.action in ("pause", "end", "wrap-up"):
         reply = {"continue": False, "stopReason": decision.reason}
@@ -878,9 +877,11 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
 def render_block(host: Host, text: str) -> str:
     """The Stop reply that gives the agent one more pass to write its report.
 
-    Claude and Codex honour ``decision: block`` (the next Stop then carries
-    ``stop_hook_active``). Grok's block is unverified, so it stops outright.
+    All three hosts honour ``decision: block``; the next Stop then carries
+    ``stop_hook_active`` (Grok: ``stopHookActive``). Grok was checked live in
+    /mnt/work/projects/agentic-building/research_notes/growth-checks/f6-stop-hooks.md.
+    A Grok Stop with ``reason: "shutdown"`` is not a turn end (``_kind``), so
+    it never reaches a block.
     """
-    if host == "grok":
-        return json.dumps({"continue": False, "stopReason": text})
+    del host  # the reply is the same on every host
     return json.dumps({"decision": "block", "reason": text})

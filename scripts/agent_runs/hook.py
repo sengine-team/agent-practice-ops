@@ -463,7 +463,6 @@ def _held_stop_reply(
         return _wrap_stop_reply(call, session, report, text)
     if (
         status == "paused"
-        and call.host != "grok"
         and not call.stop_hook_active
         and not session.pause_blocked
         and _empty_report(report)

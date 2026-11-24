@@ -33,6 +33,8 @@ from agent_runs.runs import create_run, locked_run, locked_session
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from agent_runs.hook import Status
+
 FIXTURES = Path(__file__).parent / "fixtures"
 PLUGIN = Path(__file__).parents[1]
 ENTRY = PLUGIN / "hooks" / "common" / "hook.py"
@@ -195,6 +197,9 @@ EXPECTED: dict[str, str | None] = {
     "grok-prompt-owner.json": "owner-prompt",
     "grok-session-start.json": None,
     "grok-stop.json": "turn-end",
+    "grok-stop-after-block.json": "turn-end",
+    "grok-stop-end-turn.json": "turn-end",
+    "grok-stop-shutdown.json": None,
     "grok-subagent-pre-shell.json": "tool",
     "grok-subagent-prompt.json": None,
     "grok-subagent-start.json": None,
@@ -447,12 +452,19 @@ def test_wrap_up_block_gives_way_after_two_or_when_stop_hook_active(
     assert first["continue"] is False
 
 
-def test_wrap_up_stop_on_grok_stops_outright(tmp_path: Path) -> None:
+def test_wrap_up_stop_on_grok_blocks_twice_then_stops(tmp_path: Path) -> None:
     enforce(tmp_path)
     run = new_run("1h short job")
-    reply = json.loads(send("grok-stop.json", tmp_path, run=run, at=run.deadline + 5))
-    assert reply["continue"] is False
-    assert run.report in reply["stopReason"]
+    late = run.deadline + 5
+    replies = [
+        json.loads(send("grok-stop-end-turn.json", tmp_path, run=run, at=late + i))
+        for i in range(3)
+    ]
+    assert [r.get("decision") for r in replies[:2]] == ["block", "block"]
+    assert run.report in replies[0]["reason"]
+    assert replies[2]["continue"] is False
+    after = send("grok-stop-after-block.json", tmp_path, run=run, at=late + 9)
+    assert json.loads(after)["continue"] is False
 
 
 def test_wrap_up_stop_on_codex_blocks_twice_then_stops(tmp_path: Path) -> None:
@@ -479,13 +491,12 @@ def test_wrap_up_stop_on_codex_blocks_twice_then_stops(tmp_path: Path) -> None:
 @pytest.mark.parametrize("host", HOSTS)
 def test_render_block_per_host(host: Host) -> None:
     reply = json.loads(render_block(host, "why"))
-    if host == "grok":
-        assert reply == {"continue": False, "stopReason": "why"}
-    else:
-        assert reply == {"decision": "block", "reason": "why"}
+    assert reply == {"decision": "block", "reason": "why"}
 
 
-@pytest.mark.parametrize("name", ["claude-stop.json", "codex-stop.json"])
+@pytest.mark.parametrize(
+    "name", ["claude-stop.json", "codex-stop.json", "grok-stop-end-turn.json"]
+)
 def test_pause_at_end_of_turn_blocks_once_for_the_report(
     tmp_path: Path, name: str
 ) -> None:
@@ -504,9 +515,7 @@ def test_pause_at_end_of_turn_blocks_once_for_the_report(
     }
 
 
-def test_pause_stop_hook_active_and_grok_stop_without_blocking(
-    tmp_path: Path,
-) -> None:
+def test_pause_stop_hook_active_stops_without_blocking(tmp_path: Path) -> None:
     enforce(tmp_path)
     run = new_run()
     with locked_run(run.id) as saved:
@@ -517,8 +526,42 @@ def test_pause_stop_hook_active_and_grok_stop_without_blocking(
 
     held = send("claude-stop.json", tmp_path, run=run, at=NOW + 5, change=active)
     assert json.loads(held)["continue"] is False
-    grok = send("grok-stop.json", tmp_path, run=run, at=NOW + 6)
-    assert json.loads(grok)["continue"] is False
+
+
+def test_paused_grok_blocks_once_then_stops_when_stop_hook_active(
+    tmp_path: Path,
+) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    with locked_run(run.id) as saved:
+        saved.status = "paused"
+    first = json.loads(send("grok-stop-end-turn.json", tmp_path, run=run, at=NOW + 5))
+    assert first["decision"] == "block"
+    assert run.report in first["reason"]
+    after = send("grok-stop-after-block.json", tmp_path, run=run, at=NOW + 6)
+    assert json.loads(after)["continue"] is False
+
+
+def test_grok_stop_hook_active_stops_even_with_no_block_recorded(
+    tmp_path: Path,
+) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    with locked_run(run.id) as saved:
+        saved.status = "paused"
+    held = send("grok-stop-after-block.json", tmp_path, run=run, at=NOW + 5)
+    assert json.loads(held)["continue"] is False
+
+
+@pytest.mark.parametrize("status", ["paused", "wrapping-up"])
+def test_grok_shutdown_stop_is_never_blocked(tmp_path: Path, status: Status) -> None:
+    enforce(tmp_path)
+    run = new_run("1h short job")
+    with locked_run(run.id) as saved:
+        saved.status = status
+    for i in range(3):
+        reply = send("grok-stop-shutdown.json", tmp_path, run=run, at=run.deadline + i)
+        assert reply == ""
 
 
 def test_gate_failures_then_stop_lets_the_agent_write_the_report(
