@@ -6,7 +6,10 @@ deadline from the marker instead of being blocked.
 
 A marker whose deadline has passed is never adopted, and neither is one whose
 earlier adopted run has ended (``runs.marker_spent``), so an ended run is not
-reborn on the session's next call. Loop tool calls are not markers that can
+reborn on the session's next call. A coordinator marker is per session
+(``coord:<status file>:<session id>``) and its deadline is the status file's
+modification time plus 12 h, so a status file older than 12 h adopts nobody.
+Loop tool calls are not markers that can
 be spent: each wake renews the loop's run.
 """
 
@@ -155,7 +158,7 @@ def _codex_goal(session_id: str, now: float) -> Run | None:
     return _adopted("Codex goal", deadline, now, "codex-goal", marker)
 
 
-def _coordinator(roots: list[Path], cwd: str, now: float) -> Run | None:
+def _coordinator_folders(roots: list[Path], cwd: str) -> list[Path]:
     start = Path(cwd)
     folders = [start, *start.parents]
     home = Path.home()
@@ -166,10 +169,26 @@ def _coordinator(roots: list[Path], cwd: str, now: float) -> Run | None:
             f for f in (start, *start.parents) if f == roots[0] or roots[0] in f.parents
         ]
         folders.extend(roots[1:])
-    deadline = now + DEFAULT_HOURS * HOUR
-    for folder in folders:
+    return folders
+
+
+def _modified(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _coordinator(
+    roots: list[Path], cwd: str, session_id: str, now: float
+) -> Run | None:
+    for folder in _coordinator_folders(roots, cwd):
         for status in sorted(folder.glob(".coord/*-status.json")):
-            marker = f"coord:{status}"
+            modified = _modified(status)
+            if modified is None or now - modified >= DEFAULT_HOURS * HOUR:
+                continue
+            deadline = modified + DEFAULT_HOURS * HOUR
+            marker = f"coord:{status}:{session_id}"
             if _usable(marker, deadline, now):
                 return _adopted(
                     "coordinator worker", deadline, now, "coordinator", marker
@@ -189,10 +208,14 @@ def detect_markers(
 
     Checked in order: an overnight contract (its own deadline), an active
     Codex goal (12 h after it started), a loop tool call, and a coordinator
-    status file (12 h). The run's ``marker`` names the marker it came from;
-    the caller passes it to ``runs.remember_marker`` once the run is saved. A loop tool call gives 12 h from ``now``. Each wake
-    calls this again, and the caller renews the run's deadline from the new
-    run, which is how the 12 h renews.
+    status file. A status file adopts a session while it was modified less
+    than 12 h ago, and the run's deadline is its modification time plus 12 h.
+    The marker is per session, ``coord:<status file>:<session id>``, so one
+    session's ended run never blocks another session on the same file. The
+    run's ``marker`` names the marker it came from; the caller passes it to
+    ``runs.remember_marker`` once the run is saved. A loop tool call gives
+    12 h from ``now``. Each wake calls this again, and the caller renews the
+    run's deadline from the new run, which is how the 12 h renews.
     """
     moment = time.time() if now is None else now
     roots = _roots(cwd)
@@ -204,5 +227,5 @@ def detect_markers(
             f"{tool_name} loop", moment + DEFAULT_HOURS * HOUR, moment, "loop"
         )
     if found is None:
-        found = _coordinator(roots, cwd, moment)
+        found = _coordinator(roots, cwd, session_id, moment)
     return found

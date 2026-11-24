@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import time
 from datetime import datetime
@@ -19,6 +20,14 @@ NY = ZoneInfo("America/New_York")
 NOW = datetime(2026, 11, 23, 1, 0, tzinfo=NY).timestamp()
 DEADLINE = datetime(2026, 11, 23, 8, 0, tzinfo=NY).timestamp()
 HOUR = 3600
+
+
+def status_file(coord: Path, name: str, modified: float) -> Path:
+    coord.mkdir(exist_ok=True)
+    path = coord / name
+    path.write_text("{}")
+    os.utime(path, (modified, modified))
+    return path
 
 
 def contract(root: Path, name: str, deadline: str) -> None:
@@ -111,17 +120,15 @@ def test_codex_db_without_table_is_none(
 
 
 def test_coord_status_found_walking_up(repo: Path) -> None:
-    (repo / ".coord").mkdir()
-    (repo / ".coord" / "w1-status.json").write_text("{}")
+    status_file(repo / ".coord", "w1-status.json", NOW - HOUR)
     run = detect_markers(str(repo / "sub"), "s", "claude", None, now=NOW)
     assert run is not None
     assert run.source == "coordinator"
-    assert run.deadline == NOW + 12 * HOUR
+    assert run.deadline == NOW - HOUR + 12 * HOUR
 
 
 def test_coord_status_found_from_worker_worktree(repo: Path, tmp_path: Path) -> None:
-    (repo / ".coord").mkdir()
-    (repo / ".coord" / "w1-status.json").write_text("{}")
+    status_file(repo / ".coord", "w1-status.json", NOW - HOUR)
     worktree = tmp_path / "elsewhere" / "w1"
     (worktree / "deep").mkdir(parents=True)
     (worktree / ".git").write_text(f"gitdir: {repo}/.git/worktrees/w1\n")
@@ -135,8 +142,7 @@ def test_no_marker_is_none(repo: Path) -> None:
 
 
 def test_coord_found_walking_up_without_repo(tmp_path: Path) -> None:
-    (tmp_path / ".coord").mkdir()
-    (tmp_path / ".coord" / "w-status.json").write_text("{}")
+    status_file(tmp_path / ".coord", "w-status.json", NOW - HOUR)
     deep = tmp_path / "a" / "b"
     deep.mkdir(parents=True)
     run = detect_markers(str(deep), "s", "claude", None, now=NOW)
@@ -184,9 +190,7 @@ def test_ended_marker_is_not_adopted_again(
     monkeypatch.setenv("CODEX_HOME", str(home))
     goal_db(home, "t1", "active", int((NOW - HOUR) * 1000))
     contract(repo, "a", "2026-11-23 08:00")
-    coord = repo / ".coord"
-    coord.mkdir()
-    (coord / "w1-status.json").write_text("{}")
+    status_file(repo / ".coord", "w1-status.json", NOW - HOUR)
     seen: list[str] = []
     for _ in range(3):
         run = detect_markers(str(repo / "sub"), "t1", "codex", None, now=NOW)
@@ -211,3 +215,31 @@ def test_live_marker_is_adopted_again(repo: Path) -> None:
     again = detect_markers(str(repo), "s2", "claude", None, now=NOW)
     assert again is not None
     assert again.marker == run.marker
+
+
+def test_coord_new_session_adopted_with_status_file_deadline(repo: Path) -> None:
+    status = status_file(repo / ".coord", "w1-status.json", NOW - 2 * HOUR)
+    run = detect_markers(str(repo), "s1", "claude", None, now=NOW)
+    assert run is not None
+    assert run.deadline == NOW - 2 * HOUR + 12 * HOUR
+    assert run.marker == f"coord:{status}:s1"
+
+
+def test_coord_status_file_13h_old_is_not_adopted(repo: Path) -> None:
+    status_file(repo / ".coord", "w1-status.json", NOW - 13 * HOUR)
+    assert detect_markers(str(repo), "s1", "claude", None, now=NOW) is None
+
+
+def test_coord_ended_session_does_not_rejoin_but_new_session_does(
+    repo: Path,
+) -> None:
+    status = status_file(repo / ".coord", "w1-status.json", NOW - HOUR)
+    first = detect_markers(str(repo), "s1", "claude", None, now=NOW)
+    assert first is not None
+    create_run(first)
+    end_adopted(first.marker, first.id)
+    status_file(repo / ".coord", "w1-status.json", NOW)
+    assert detect_markers(str(repo), "s1", "claude", None, now=NOW) is None
+    other = detect_markers(str(repo), "s2", "claude", None, now=NOW)
+    assert other is not None
+    assert other.marker == f"coord:{status}:s2"

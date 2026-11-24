@@ -482,7 +482,9 @@ def test_owner_prompt_detaches_from_an_ended_run_for_good(tmp_path: Path) -> Non
 def test_agent_runs_start_rebinds_from_an_adopted_run(tmp_path: Path) -> None:
     coord = tmp_path / ".coord"
     coord.mkdir()
-    (coord / "w1-status.json").write_text("{}")
+    status = coord / "w1-status.json"
+    status.write_text("{}")
+    os.utime(status, (NOW, NOW))
     send(
         "claude-pre-bash.json",
         tmp_path,
