@@ -18,6 +18,8 @@ from agent_runs.hosts import HookInput, Host, read_only_command
 from agent_runs.notify import undeclared_report
 from agent_runs.runs import (
     bind_pending,
+    bind_session,
+    claim_pending,
     create_run,
     locked_run,
     locked_session,
@@ -156,6 +158,88 @@ def test_start_binding_loses_to_a_session_that_bound_first(
     assert bound(CLAUDE) is None
     with locked_run(run.id) as saved:
         assert saved.sessions == ["other-session"]
+
+
+GATE = "ruff check ."
+GATE_FAILURE = "Error: E501 line too long"
+
+
+def fail_gate(cwd: Path, at: float, *, error: str = GATE_FAILURE) -> None:
+    def change(payload: Payload) -> None:
+        payload["tool_input"] = {"command": GATE}
+        payload["error"] = error
+
+    send("claude-post-failure-bash.json", cwd, at=at, change=change)
+
+
+def streak(session_id: str) -> list[str]:
+    with locked_session(session_id) as session:
+        return list(session.gate_signatures)
+
+
+def enforce_gate_repeat(tmp_path: Path) -> None:
+    folder = tmp_path / "config" / "agent-runs"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "config.toml").write_text('[rules]\ngate-repeat = "enforce"\n')
+
+
+def test_gate_failures_before_declaring_a_run_do_not_count_toward_it(
+    tmp_path: Path,
+) -> None:
+    enforce_gate_repeat(tmp_path)
+    for i in range(3):
+        fail_gate(tmp_path, NOW + i)
+    assert len(streak(CLAUDE)) == 3
+    run = new_run()
+    send(
+        "claude-post-bash.json",
+        tmp_path,
+        at=NOW + 10,
+        change=post_output("agent-runs start 8h job", f"{describe(run)}\n"),
+    )
+    assert bound(CLAUDE) == run.id
+    assert streak(CLAUDE) == []
+    fail_gate(tmp_path, NOW + 11)
+    with locked_session(CLAUDE) as session:
+        assert session.paused_reason is None
+    fail_gate(tmp_path, NOW + 12)
+    fail_gate(tmp_path, NOW + 13)
+    with locked_session(CLAUDE) as session:
+        assert session.paused_reason is not None
+        assert "same gate failure" in session.paused_reason
+
+
+def test_a_session_bound_by_the_pending_claim_starts_with_no_streak(
+    tmp_path: Path,
+) -> None:
+    run = new_run()
+    bind_pending(run, str(tmp_path), "tok", now=NOW)
+    assert claim_pending(CLAUDE, str(tmp_path), NOW + 5) == run.id
+    assert streak(CLAUDE) == []
+    # a streak left on a session is cleared by the exclusive bind a claim makes
+    other = new_run()
+    with locked_session(CLAUDE) as session:
+        session.gate_signatures = ["a", "a"]
+    assert bind_session(CLAUDE, other.id, exclusive=True)
+    assert streak(CLAUDE) == []
+
+
+def test_binding_again_to_the_same_run_keeps_the_streak(tmp_path: Path) -> None:
+    run = new_run()
+    send("claude-pre-bash.json", tmp_path, environ={"AGENT_RUNS_RUN_ID": run.id})
+    fail_gate(tmp_path, NOW + 2)
+    fail_gate(tmp_path, NOW + 3)
+    before = streak(CLAUDE)
+    assert len(before) == 2
+    assert bind_session(CLAUDE, run.id)
+    assert streak(CLAUDE) == before
+    send(
+        "claude-pre-bash.json",
+        tmp_path,
+        at=NOW + 4,
+        environ={"AGENT_RUNS_RUN_ID": run.id},
+    )
+    assert streak(CLAUDE) == before
 
 
 def test_pending_run_claimed_by_a_new_session(tmp_path: Path) -> None:

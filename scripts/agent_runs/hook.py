@@ -193,6 +193,8 @@ def _known_run(run_id: str, session_id: str) -> str | None:
 
 
 def _bind(session: SessionState, run_id: str) -> None:
+    if session.run_id != run_id:
+        session.gate_signatures = []  # failures before this run are not its streak
     session.run_id = run_id
     session.wrap_blocks = 0
     session.held_unit = ""  # a claim belongs to one run

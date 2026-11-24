@@ -481,6 +481,8 @@ def bind_session(session_id: str, run_id: str, *, exclusive: bool = False) -> bo
         if session_id not in run.sessions:
             run.sessions.append(session_id)
     with locked_session(session_id) as session:
+        if session.run_id != run_id:
+            session.gate_signatures = []  # a new run starts a new streak
         session.run_id = run_id
         session.wrap_blocks = 0
     return True
