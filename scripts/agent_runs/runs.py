@@ -30,6 +30,7 @@ VERSION = 1
 ENV_RUN_ID = "AGENT_RUNS_RUN_ID"
 PENDING_WINDOW_SECONDS = 120.0
 LEDGER_KEEP_SECONDS = 3600.0
+KEEP_SECONDS = 7 * 86400.0
 MAX_CHILD_HOPS = 8
 DIR_MODE = 0o755
 FILE_MODE = 0o644
@@ -608,7 +609,25 @@ def remember_marker(key: str, run_id: str) -> None:
         data = _read_json(path) or {}
         kept = {k: v for k, v in data.items() if k != "version"}
         kept[key] = run_id
-        _write_json(path, kept)
+        _write_json(path, _pruned(kept))
+
+
+def _stale_coordinator(key: str, run_id: object) -> bool:
+    """A ``coord:`` key whose run has ended and whose file is 7 days old."""
+    if not key.startswith("coord:") or not isinstance(run_id, str):
+        return False
+    run = load_run(run_id)
+    if run is None or run.status != "ended":
+        return False
+    try:
+        modified = (paths.run_dir(run_id) / "run.json").stat().st_mtime
+    except OSError:
+        return False
+    return time.time() - modified > KEEP_SECONDS
+
+
+def _pruned(data: Mapping[str, object]) -> dict[str, object]:
+    return {k: v for k, v in data.items() if not _stale_coordinator(k, v)}
 
 
 def marker_spent(key: str) -> bool:

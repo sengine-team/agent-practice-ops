@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,7 @@ from agent_runs.runs import (
     locked_session,
     note_new_session,
     record_child,
+    remember_marker,
     resolve_session,
     retire_pending,
 )
@@ -305,3 +307,25 @@ def test_run_round_trips_counters_and_older_records_default() -> None:
     with locked_run(run_id) as old:
         assert old.goal == "goal"
         assert old.agents == 0
+
+
+def test_old_ended_coordinator_keys_are_pruned() -> None:
+    day = 86400.0
+    old, recent, live = saved_run(), saved_run(), saved_run()
+    for run_id in (old, recent):
+        with locked_run(run_id) as run:
+            run.status = "ended"
+    now = time.time()
+    os.utime(paths.run_dir(old) / "run.json", (now - 8 * day, now - 8 * day))
+    os.utime(paths.run_dir(recent) / "run.json", (now - 6 * day, now - 6 * day))
+    remember_marker("coord:/a/s-status.json:old", old)
+    remember_marker("coord:/a/s-status.json:recent", recent)
+    remember_marker("coord:/a/s-status.json:live", live)
+    remember_marker("codex:t1:5", old)
+    kept = json.loads((paths.state_dir() / "markers.json").read_text())
+    assert "coord:/a/s-status.json:old" not in kept
+    assert set(kept) - {"version"} == {
+        "coord:/a/s-status.json:recent",
+        "coord:/a/s-status.json:live",
+        "codex:t1:5",
+    }

@@ -9,8 +9,8 @@ earlier adopted run has ended (``runs.marker_spent``), so an ended run is not
 reborn on the session's next call. A coordinator marker is per session
 (``coord:<status file>:<session id>``) and its deadline is the status file's
 modification time plus 12 h, so a status file older than 12 h adopts nobody.
-Loop tool calls are not markers that can
-be spent: each wake renews the loop's run.
+Loop tool calls are not markers that can be spent: each wake renews the loop's
+run.
 """
 
 from __future__ import annotations
@@ -177,6 +177,20 @@ def _modified(path: Path) -> float | None:
         return path.stat().st_mtime
     except OSError:
         return None
+
+
+def coordinator_deadline(run: Run) -> float | None:
+    """The renewed deadline of a coordinator run: its status file's
+    modification time plus 12 h, or None when the file cannot be read.
+
+    The marker is ``coord:<status file>:<session id>``. A session id never
+    holds a colon, so the last one splits it off.
+    """
+    path, _, _ = run.marker.removeprefix("coord:").rpartition(":")
+    if not run.marker.startswith("coord:") or not path:
+        return None
+    modified = _modified(Path(path))
+    return None if modified is None else modified + DEFAULT_HOURS * HOUR
 
 
 def _coordinator(

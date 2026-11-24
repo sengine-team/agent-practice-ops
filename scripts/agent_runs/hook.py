@@ -46,7 +46,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_runs import collide, gitrun, paths, scope_gate
-from agent_runs.adopt import DEFAULT_HOURS, HOUR, LOOP_TOOLS, detect_markers
+from agent_runs.adopt import (
+    DEFAULT_HOURS,
+    HOUR,
+    LOOP_TOOLS,
+    coordinator_deadline,
+    detect_markers,
+)
 from agent_runs.config import load_config
 from agent_runs.decide import (
     Decision,
@@ -77,6 +83,7 @@ from agent_runs.hosts import (
 from agent_runs.notify import notify, undeclared_report
 from agent_runs.progress import progress_stamp
 from agent_runs.runs import (
+    KEEP_SECONDS,
     SessionState,
     claim_pending,
     create_run,
@@ -109,7 +116,6 @@ HOST_ENV = "AGENT_RUNS_HOOK_HOST"
 HOURS_ENV = "AGENT_RUNS_HOURS"
 STAMP_SECONDS = 30.0
 WRAP_BLOCKS = 2  # Stop blocks while wrapping up, before the hook lets it stop
-KEEP_SECONDS = 7 * 86400.0
 START_SECONDS = 60.0  # a started run binds only this soon after it was created
 SWEPT_FOLDERS = ("sessions", "pending", "children", "newcomers")
 
@@ -527,6 +533,16 @@ def _after_locks() -> None:
             log_event("after-locks-error", type=type(exc).__name__, message=str(exc))
 
 
+def _renew_coordinator(run: Run | None) -> None:
+    """Move a running coordinator worker's deadline to its status file's
+    modification time plus 12 h. A missing file leaves the deadline alone."""
+    if run is None or run.source != "coordinator" or run.status != "running":
+        return
+    renewed = coordinator_deadline(run)
+    if renewed is not None:
+        run.deadline = renewed
+
+
 def _step(
     call: HookInput,
     session_id: str,
@@ -538,6 +554,7 @@ def _step(
     fetched: scope_gate.Fetched,
     stamp: _Stamp | None = None,
 ) -> str:
+    _renew_coordinator(run)
     mine = scope_gate.renew(session_id, run, now)
     if run is not None:
         scope_gate.record_integrator(session_id, run, fetched)

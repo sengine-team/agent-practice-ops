@@ -574,3 +574,86 @@ class _Stdin:
 
     def read(self) -> str:
         return self.text
+
+
+def coord_status(tmp_path: Path, modified: float) -> Path:
+    coord = tmp_path / ".coord"
+    coord.mkdir(exist_ok=True)
+    status = coord / "w1-status.json"
+    status.write_text("{}")
+    os.utime(status, (modified, modified))
+    return status
+
+
+def enforce_deadline(tmp_path: Path) -> None:
+    folder = tmp_path / "config" / "agent-runs"
+    folder.mkdir(parents=True)
+    (folder / "config.toml").write_text('[rules]\ndeadline = "enforce"\n')
+
+
+def adopted_deadline() -> float:
+    run_id = bound(CLAUDE)
+    assert run_id is not None
+    with locked_run(run_id) as run:
+        assert run is not None
+        return run.deadline
+
+
+def test_coordinator_worker_deadline_follows_each_status_rewrite(
+    tmp_path: Path,
+) -> None:
+    hour = 3600.0
+    status = coord_status(tmp_path, NOW)
+    send("claude-pre-bash.json", tmp_path, at=NOW + 1)
+    first = bound(CLAUDE)
+    assert first is not None
+    assert adopted_deadline() == NOW + 12 * hour
+    for later in (NOW + 5 * hour, NOW + 9 * hour):
+        os.utime(status, (later, later))
+        assert send("claude-pre-bash.json", tmp_path, at=later + 1) == ""
+        assert bound(CLAUDE) == first
+        assert adopted_deadline() == later + 12 * hour
+
+
+def test_coordinator_worker_ends_12_hours_after_the_last_rewrite(
+    tmp_path: Path,
+) -> None:
+    hour = 3600.0
+    enforce_deadline(tmp_path)
+    coord_status(tmp_path, NOW)
+    send("claude-pre-bash.json", tmp_path, at=NOW + 1)
+    assert send("claude-pre-bash.json", tmp_path, at=NOW + 12 * hour - 60) == ""
+    late = send("claude-pre-write.json", tmp_path, at=NOW + 12 * hour + 1)
+    assert late
+    assert json.loads(late)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    run_id = bound(CLAUDE)
+    assert run_id is not None
+    with locked_run(run_id) as run:
+        assert run is not None
+        assert run.status == "wrapping-up"
+
+
+def test_coordinator_worker_ended_by_deadline_is_not_renewed_or_readopted(
+    tmp_path: Path,
+) -> None:
+    hour = 3600.0
+    enforce_deadline(tmp_path)
+    status = coord_status(tmp_path, NOW)
+    send("claude-pre-bash.json", tmp_path, at=NOW + 1)
+    run_id = bound(CLAUDE)
+    assert run_id is not None
+    deadline = adopted_deadline()
+    send("claude-pre-write.json", tmp_path, at=NOW + 12 * hour + 1)
+    send("claude-pre-write.json", tmp_path, at=NOW + 12 * hour + 16 * 60)
+    with locked_run(run_id) as run:
+        assert run is not None
+        assert run.status == "ended"
+    for later in (NOW + 13 * hour, NOW + 14 * hour):
+        os.utime(status, (later, later))
+        send("claude-pre-write.json", tmp_path, at=later + 1)
+        with locked_run(run_id) as run:
+            assert run is not None
+            assert run.status == "ended"
+            assert run.deadline == deadline
+        assert bound(CLAUDE) == run_id
+    assert kinds().count("adopt") == 1
