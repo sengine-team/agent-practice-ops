@@ -247,14 +247,17 @@ def test_coord_ended_session_does_not_rejoin_but_new_session_does(
 
 
 def test_coordinator_deadline_needs_a_status_file_name(tmp_path: Path) -> None:
-    status = status_file(tmp_path / ".coord", "w1-status.json", NOW)
-    odd = status_file(tmp_path / "a:b", "notes.json", NOW)
-    new = parse_short("8h goal", NOW)
-    new.marker = f"coord:{status}:s1"
-    assert coordinator_deadline(new) == NOW + 12 * HOUR
-    old = parse_short("8h goal", NOW)
-    old.marker = f"coord:{odd}"
-    assert coordinator_deadline(old) is None
-    odd_status = status_file(tmp_path / "c:d", "w1-status.json", NOW)
-    old.marker = f"coord:{odd_status}"
-    assert coordinator_deadline(old) is None
+    notes = tmp_path / "notes.json"
+    notes.write_text("{}")
+    os.utime(notes, (NOW, NOW))
+    other = parse_short("8h goal", NOW)
+    other.source = "coordinator"
+    other.marker = f"coord:{notes}:s1"
+    assert coordinator_deadline(other) is None
+    status = tmp_path / "x-status.json"
+    status.write_text("{}")
+    os.utime(status, (NOW, NOW))
+    worker = parse_short("8h goal", NOW)
+    worker.source = "coordinator"
+    worker.marker = f"coord:{status}:s1"
+    assert coordinator_deadline(worker) == NOW + 12 * HOUR
