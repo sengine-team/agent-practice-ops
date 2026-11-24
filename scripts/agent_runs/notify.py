@@ -1,9 +1,9 @@
-"""Tell the owner a run paused: run its ``notify`` command, then log the pause."""
+"""Tell the owner a run paused, is wrapping up or ended: run its ``notify`` command, then log it."""
 
 from __future__ import annotations
 
 import subprocess
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from agent_runs import paths
 from agent_runs.runs import log_event
@@ -14,6 +14,13 @@ if TYPE_CHECKING:
     from agent_runs.declare import Run
 
 type Runner = Callable[[list[str]], None]
+type Kind = Literal["pause", "wrap-up", "end"]
+
+PHRASES: dict[Kind, str] = {
+    "pause": "paused:",
+    "wrap-up": "is wrapping up:",
+    "end": "ended:",
+}
 
 NOTIFY_TIMEOUT_SECONDS = 2.0
 DEFAULT_NOTIFY = ("notify-send", "agent-runs")
@@ -41,25 +48,29 @@ def notify(
     *,
     session_id: str = "",
     runner: Runner | None = None,
+    kind: Kind = "pause",
 ) -> None:
-    """Tell the owner about a pause, then log it. Never raises.
+    """Tell the owner about a pause, wrap-up or end, then log it. Never raises.
 
     Runs the run's ``notify`` command with one line: run id, reason, report.
+    A run that ended on its deadline logs ``by="deadline"``.
     """
     ident = run.id if run is not None else session_id
     report = run.report if run is not None else undeclared_report(session_id)
     command = list(run.notify) if run is not None else list(DEFAULT_NOTIFY)
-    line = f"Run {ident} paused: {reason} Report: {report}"
+    line = f"Run {ident} {PHRASES[kind]} {reason} Report: {report}"
     if command:
         try:
             (runner or _run_command)([*command, line])
         except Exception as exc:
-            # A failed notification must not stop the hook; the pause still logs.
+            # A failed notification must not stop the hook; the event still logs.
             log_event("notify-error", run=ident, error=f"{type(exc).__name__}: {exc}")
+    fields = {"by": "deadline"} if kind == "end" else {}
     log_event(
-        "pause",
+        kind,
         run=run.id if run is not None else None,
         session=session_id,
         reason=reason,
         report=report,
+        **fields,
     )

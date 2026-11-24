@@ -654,6 +654,59 @@ def test_notify_called_once_per_pause(tmp_path: Path) -> None:
     assert len(events("pause")) == 2
 
 
+def enforce_deadline_rule(tmp_path: Path) -> None:
+    config = tmp_path / "config" / "agent-runs" / "config.toml"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text('[rules]\ndeadline = "enforce"\n')
+
+
+def test_wrap_up_and_end_by_deadline_each_log_and_notify_once(tmp_path: Path) -> None:
+    enforce_deadline_rule(tmp_path)
+    run = new_run()
+    runner = Calls()
+    late = NOW + 8 * 3600 + 1
+    for i in range(3):
+        send("claude-pre-bash.json", tmp_path, run=run, at=late + i, runner=runner)
+    assert len(runner.commands) == 1
+    assert runner.commands[0][:-1] == ["notify-send", "agent-runs"]
+    line = runner.commands[0][-1]
+    assert line.startswith(f"Run {run.id} is wrapping up: ")
+    assert line.endswith(f"Report: {run.report}")
+    (wrap,) = events("wrap-up")
+    assert wrap["run"] == run.id
+    assert wrap["report"] == run.report
+    assert "session" in wrap
+    assert "reason" in wrap
+    assert events("end") == []
+    over = late + 15 * 60
+    for i in range(3):
+        send("claude-pre-bash.json", tmp_path, run=run, at=over + i, runner=runner)
+    assert len(runner.commands) == 2
+    ended = runner.commands[1][-1]
+    assert ended.startswith(f"Run {run.id} ended: ")
+    assert ended.endswith(f"Report: {run.report}")
+    (end,) = events("end")
+    assert end["by"] == "deadline"
+    assert end["run"] == run.id
+    assert end["report"] == run.report
+    assert len(events("wrap-up")) == 1
+    with locked_run(run.id) as saved:
+        assert saved is not None
+        assert saved.status == "ended"
+
+
+def test_pause_notice_keeps_its_line_and_event(tmp_path: Path) -> None:
+    enforce(tmp_path)
+    run = new_run()
+    runner = Calls()
+    pause_by_repeats(tmp_path, run, runner)
+    assert runner.commands[0][-1].startswith(f"Run {run.id} paused: ")
+    (pause,) = events("pause")
+    assert "by" not in pause
+    assert events("wrap-up") == []
+    assert events("end") == []
+
+
 # --------------------------------------------------------------- entry point
 
 

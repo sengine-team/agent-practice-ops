@@ -671,10 +671,23 @@ def _judge(
     cfg = load_config()
     observe(event, session, run, progress, cfg)
     decision = decide(event, session, run, progress, cfg)
+    before = run.status if run is not None else None
     record(decision, session, run, now)
     _log_would(decision, event, session, session_id, run)
     if decision.action == "pause":
         notify(run, decision.reason, session_id=session_id, runner=runner)
+    elif (
+        run is not None
+        and run.status != before
+        and decision.action in ("wrap-up", "end")
+    ):
+        notify(
+            run,
+            decision.reason,
+            session_id=session_id,
+            runner=runner,
+            kind=decision.action,
+        )
     return decision
 
 
