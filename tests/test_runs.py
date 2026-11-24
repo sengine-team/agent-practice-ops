@@ -309,23 +309,63 @@ def test_run_round_trips_counters_and_older_records_default() -> None:
         assert old.agents == 0
 
 
-def test_old_ended_coordinator_keys_are_pruned() -> None:
-    day = 86400.0
-    old, recent, live = saved_run(), saved_run(), saved_run()
-    for run_id in (old, recent):
-        with locked_run(run_id) as run:
-            run.status = "ended"
-    now = time.time()
-    os.utime(paths.run_dir(old) / "run.json", (now - 8 * day, now - 8 * day))
-    os.utime(paths.run_dir(recent) / "run.json", (now - 6 * day, now - 6 * day))
+DAY = 86400.0
+
+
+def age_run(run_id: str, days: float) -> None:
+    then = time.time() - days * DAY
+    os.utime(paths.run_dir(run_id) / "run.json", (then, then))
+
+
+def ended_run(days: float) -> str:
+    run_id = saved_run()
+    with locked_run(run_id) as run:
+        run.status = "ended"
+    age_run(run_id, days)
+    return run_id
+
+
+def kept_markers() -> set[str]:
+    data = json.loads((paths.state_dir() / "markers.json").read_text())
+    return set(data) - {"version"}
+
+
+def test_old_ended_coordinator_keys_without_a_session_are_pruned() -> None:
+    old, recent, live = ended_run(8), ended_run(6), saved_run()
     remember_marker("coord:/a/s-status.json:old", old)
     remember_marker("coord:/a/s-status.json:recent", recent)
     remember_marker("coord:/a/s-status.json:live", live)
     remember_marker("codex:t1:5", old)
-    kept = json.loads((paths.state_dir() / "markers.json").read_text())
-    assert "coord:/a/s-status.json:old" not in kept
-    assert set(kept) - {"version"} == {
+    assert kept_markers() == {
         "coord:/a/s-status.json:recent",
         "coord:/a/s-status.json:live",
         "codex:t1:5",
     }
+
+
+def test_old_running_coordinator_key_is_pruned() -> None:
+    running = saved_run()
+    age_run(running, 8)
+    fresh = saved_run()
+    remember_marker("coord:/a/s-status.json:run", running)
+    remember_marker("coord:/a/s-status.json:fresh", fresh)
+    remember_marker("codex:t1:5", running)
+    assert kept_markers() == {"coord:/a/s-status.json:fresh", "codex:t1:5"}
+
+
+def test_old_ended_key_stays_while_its_session_file_exists() -> None:
+    old = ended_run(8)
+    with locked_session("busy"):
+        pass
+    remember_marker("coord:/a/s-status.json:busy", old)
+    remember_marker("coord:/a/s-status.json:gone", old)
+    assert kept_markers() == {"coord:/a/s-status.json:busy"}
+    paths.session_file("busy").unlink()
+    remember_marker("coord:/a/s-status.json:other", saved_run())
+    assert kept_markers() == {"coord:/a/s-status.json:other"}
+
+
+def test_coordinator_key_with_a_missing_run_file_is_kept() -> None:
+    remember_marker("coord:/a/s-status.json:lost", "no-such-run")
+    remember_marker("coord:/a/s-status.json:next", saved_run())
+    assert "coord:/a/s-status.json:lost" in kept_markers()

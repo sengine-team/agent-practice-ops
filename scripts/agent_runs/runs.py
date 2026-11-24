@@ -615,17 +615,26 @@ def remember_marker(key: str, run_id: str) -> None:
 
 
 def _stale_coordinator(key: str, run_id: object) -> bool:
-    """A ``coord:`` key whose run has ended and whose file is 7 days old."""
+    """A ``coord:`` key whose run file has sat untouched for 7 days.
+
+    A run that never ended counts as unspent already, so its key goes. An
+    ended run's key stays while its session's own file exists, because that
+    session may still be working detached and must not rejoin.
+    """
     if not key.startswith("coord:") or not isinstance(run_id, str):
         return False
     run = load_run(run_id)
-    if run is None or run.status != "ended":
+    if run is None:
         return False
     try:
         modified = (paths.run_dir(run_id) / "run.json").stat().st_mtime
     except OSError:
         return False
-    return time.time() - modified > KEEP_SECONDS
+    if time.time() - modified <= KEEP_SECONDS:
+        return False
+    if run.status != "ended":
+        return True
+    return not paths.session_file(key.rpartition(":")[2]).exists()
 
 
 def _pruned(data: Mapping[str, object]) -> dict[str, object]:

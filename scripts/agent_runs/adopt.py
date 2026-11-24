@@ -189,6 +189,8 @@ def coordinator_deadline(run: Run) -> float | None:
     path, _, _ = run.marker.removeprefix("coord:").rpartition(":")
     if not run.marker.startswith("coord:") or not path:
         return None
+    if not Path(path).name.endswith("-status.json"):
+        return None
     modified = _modified(Path(path))
     return None if modified is None else modified + DEFAULT_HOURS * HOUR
 

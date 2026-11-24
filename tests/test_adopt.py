@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 import pytest
-from agent_runs.adopt import detect_markers
+from agent_runs.adopt import coordinator_deadline, detect_markers
+from agent_runs.declare import parse_short
 from agent_runs.runs import create_run, locked_run, remember_marker
 
 if TYPE_CHECKING:
@@ -243,3 +244,17 @@ def test_coord_ended_session_does_not_rejoin_but_new_session_does(
     other = detect_markers(str(repo), "s2", "claude", None, now=NOW)
     assert other is not None
     assert other.marker == f"coord:{status}:s2"
+
+
+def test_coordinator_deadline_needs_a_status_file_name(tmp_path: Path) -> None:
+    status = status_file(tmp_path / ".coord", "w1-status.json", NOW)
+    odd = status_file(tmp_path / "a:b", "notes.json", NOW)
+    new = parse_short("8h goal", NOW)
+    new.marker = f"coord:{status}:s1"
+    assert coordinator_deadline(new) == NOW + 12 * HOUR
+    old = parse_short("8h goal", NOW)
+    old.marker = f"coord:{odd}"
+    assert coordinator_deadline(old) is None
+    odd_status = status_file(tmp_path / "c:d", "w1-status.json", NOW)
+    old.marker = f"coord:{odd_status}"
+    assert coordinator_deadline(old) is None

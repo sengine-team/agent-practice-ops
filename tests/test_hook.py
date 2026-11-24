@@ -621,10 +621,13 @@ def test_coordinator_worker_ends_12_hours_after_the_last_rewrite(
 ) -> None:
     hour = 3600.0
     enforce_deadline(tmp_path)
-    coord_status(tmp_path, NOW)
+    status = coord_status(tmp_path, NOW)
     send("claude-pre-bash.json", tmp_path, at=NOW + 1)
-    assert send("claude-pre-bash.json", tmp_path, at=NOW + 12 * hour - 60) == ""
-    late = send("claude-pre-write.json", tmp_path, at=NOW + 12 * hour + 1)
+    os.utime(status, (NOW + 5 * hour, NOW + 5 * hour))
+    assert send("claude-pre-bash.json", tmp_path, at=NOW + 5 * hour + 1) == ""
+    assert adopted_deadline() == NOW + 17 * hour
+    assert send("claude-pre-bash.json", tmp_path, at=NOW + 16 * hour) == ""
+    late = send("claude-pre-write.json", tmp_path, at=NOW + 17 * hour + 1)
     assert late
     assert json.loads(late)["hookSpecificOutput"]["permissionDecision"] == "deny"
     run_id = bound(CLAUDE)
@@ -658,6 +661,26 @@ def test_coordinator_worker_ended_by_deadline_is_not_renewed_or_readopted(
             assert run.deadline == deadline
         assert bound(CLAUDE) == run_id
     assert kinds().count("adopt") == 1
+
+
+def test_coordinator_worker_ended_by_deadline_stays_out_after_detaching(
+    tmp_path: Path,
+) -> None:
+    hour = 3600.0
+    enforce_deadline(tmp_path)
+    status = coord_status(tmp_path, NOW)
+    send("claude-pre-bash.json", tmp_path, at=NOW + 1)
+    run_id = bound(CLAUDE)
+    assert run_id is not None
+    send("claude-pre-write.json", tmp_path, at=NOW + 12 * hour + 1)
+    send("claude-pre-write.json", tmp_path, at=NOW + 12 * hour + 16 * 60)
+    send("claude-prompt-owner.json", tmp_path, at=NOW + 12 * hour + 20 * 60)
+    adopts = kinds().count("adopt")
+    later = NOW + 13 * hour
+    os.utime(status, (later, later))
+    send("claude-pre-bash.json", tmp_path, at=later + 1)
+    assert kinds().count("adopt") == adopts
+    assert bound(CLAUDE) is None
 
 
 def test_renewal_clears_a_stale_wrap_started(tmp_path: Path) -> None:
