@@ -60,7 +60,7 @@ from agent_runs.ledger import BLOCKED, INTERRUPTED, MERGE_FAILED, MERGED, MERGIN
 from agent_runs.runs import DIR_MODE, FILE_MODE, load_run, log_event
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Generator, Sequence
+    from collections.abc import Collection, Generator, Mapping, Sequence
     from pathlib import Path
 
     from agent_runs.commands import Runner
@@ -608,6 +608,36 @@ def _needs(unit: Unit, merged: Collection[str]) -> str:
     return f"needs {', '.join(d for d in unit.depends_on if d not in merged)}"
 
 
+def _merge_ready(
+    ctx: _Context,
+    order: Sequence[str],
+    rows: Mapping[str, Unit],
+    merged: set[str],
+    keep_going: bool,
+) -> list[MergeResult]:
+    """Merge the units in ``order``, adding each merged id to ``merged``.
+
+    A unit whose needs are not merged waits. After a failure every later
+    unit waits, unless ``keep_going``.
+    """
+    results: list[MergeResult] = []
+    stopped = False
+    for ident in order:
+        unit = rows[ident]
+        if stopped:
+            results.append(MergeResult(ident, "waiting", STOPPED))
+        elif not all(need in merged for need in unit.depends_on):
+            results.append(MergeResult(ident, "waiting", _needs(unit, merged)))
+        else:
+            result = _merge_one(ctx, unit)
+            results.append(result)
+            if result.outcome == "merged":
+                merged.add(ident)
+            else:
+                stopped = not keep_going
+    return results
+
+
 def integrate(
     repo: Path,
     run_id: str,
@@ -654,20 +684,7 @@ def integrate(
         merged = _merged(ctx)
         rows = {row.id: row for row in approval.units.units}
         order = merge_order(approval.units.units, done=done, merged=merged)
-        stopped = False
-        for ident in order:
-            unit = rows[ident]
-            if stopped:
-                results.append(MergeResult(ident, "waiting", STOPPED))
-            elif not all(need in merged for need in unit.depends_on):
-                results.append(MergeResult(ident, "waiting", _needs(unit, merged)))
-            else:
-                result = _merge_one(ctx, unit)
-                results.append(result)
-                if result.outcome == "merged":
-                    merged.add(ident)
-                else:
-                    stopped = not keep_going
+        results.extend(_merge_ready(ctx, order, rows, merged, keep_going))
         results.extend(
             MergeResult(row.id, "waiting", _needs(row, merged))
             for row in approval.units.units

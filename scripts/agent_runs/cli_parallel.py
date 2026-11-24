@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 
     from agent_runs.commands import Runner
     from agent_runs.declare import Run
+    from agent_runs.integrate import MergeResult
 
 # Where a host puts the calling session's id in its shell environment.
 SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
@@ -438,16 +439,9 @@ def cmd_integrate(
         err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
         return 1
     repo = Path(run.units_repo)
-    repo_checks: list[list[str]] | None = None
-    if checks is not None:
-        try:
-            repo_checks = [shlex.split(text) for text in checks]
-        except ValueError as exc:
-            err(f"--check: {exc}")
-            return 2
-        if not all(repo_checks):
-            err("--check needs a command.")
-            return 2
+    repo_checks, bad = _repo_checks(checks)
+    if bad is not None:
+        return bad
     sessions = _calling_sessions(environ)
     session = sessions[0] if sessions else None
     if session is not None:
@@ -460,16 +454,40 @@ def cmd_integrate(
     except IntegrateError as exc:
         err(str(exc))
         return 1
+    return _report_integrate(run.id, session, results)
+
+
+def _repo_checks(
+    checks: Sequence[str] | None,
+) -> tuple[list[list[str]] | None, int | None]:
+    """The ``--check`` commands split into words, and an exit code if one is bad."""
+    if checks is None:
+        return None, None
+    try:
+        repo_checks = [shlex.split(text) for text in checks]
+    except ValueError as exc:
+        err(f"--check: {exc}")
+        return None, 2
+    if not all(repo_checks):
+        err("--check needs a command.")
+        return None, 2
+    return repo_checks, None
+
+
+def _report_integrate(
+    run_id: str, session: str | None, results: Sequence[MergeResult]
+) -> int:
+    """Print each merge result, record the integrator, and give the exit code."""
     if not results:
-        out(f"Run {run.id}: Nothing to merge.")
+        out(f"Run {run_id}: Nothing to merge.")
     for result in results:
         out(merge_line(result))
     if session is not None:
-        refused = _record_integrator(run.id, session)
+        refused = _record_integrator(run_id, session)
         if refused is not None:
             err(refused)
             return 1
-    out(integrator_line(run.id, session))
+    out(integrator_line(run_id, session))
     return 1 if any(r.outcome == "blocked" for r in results) else 0
 
 

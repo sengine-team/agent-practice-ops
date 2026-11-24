@@ -575,15 +575,23 @@ def plan_changed(repo: Path, units: Units) -> bool:
     return file_sha(repo / units.plan) != units.plan_sha
 
 
+def _changed_fields(
+    before: Units | Unit, after: Units | Unit, skip: str, prefix: str
+) -> list[str]:
+    """One line per field of two like records that differs, except ``skip``."""
+    lines: list[str] = []
+    for spec in fields(before):
+        if spec.name == skip:
+            continue
+        old, new = getattr(before, spec.name), getattr(after, spec.name)
+        if old != new:
+            lines.append(f"{prefix}{spec.name} changed from {old!r} to {new!r}")
+    return lines
+
+
 def diff_units(approved: Units, current: Units) -> list[str]:
     """One line per change to a field other than a unit's ``status``."""
-    lines: list[str] = []
-    for spec in fields(Units):
-        if spec.name == "units":
-            continue
-        before, after = getattr(approved, spec.name), getattr(current, spec.name)
-        if before != after:
-            lines.append(f"{spec.name} changed from {before!r} to {after!r}")
+    lines = _changed_fields(approved, current, "units", "")
     old = {unit.id: unit for unit in approved.units}
     new: dict[str, Unit] = {}
     for unit in current.units:
@@ -596,17 +604,9 @@ def diff_units(approved: Units, current: Units) -> list[str]:
         after_unit = new.get(ident)
         if after_unit is None:
             continue
-        for spec in fields(Unit):
-            if spec.name == "status":
-                continue
-            before, after = (
-                getattr(before_unit, spec.name),
-                getattr(after_unit, spec.name),
-            )
-            if before != after:
-                lines.append(
-                    f"unit {ident}: {spec.name} changed from {before!r} to {after!r}"
-                )
+        lines.extend(
+            _changed_fields(before_unit, after_unit, "status", f"unit {ident}: ")
+        )
     return lines
 
 

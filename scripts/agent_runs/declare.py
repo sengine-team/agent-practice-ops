@@ -113,6 +113,23 @@ def _positive_int(key: str, value: str) -> int:
     return int(value)
 
 
+def _add_override(overrides: dict[str, int], key: str, value: str) -> None:
+    """Record one ``key=value`` word in ``overrides``, or refuse it."""
+    if key in _INT_KEYS:
+        overrides[_INT_KEYS[key]] = _positive_int(key, value)
+    elif key in _MINUTE_KEYS:
+        if value.isdecimal():
+            minutes = _positive_int(key, value)
+        else:
+            length = _duration_hours(value)
+            if length is None or length <= 0:
+                raise _bad(f"{key} needs a length like 60m or 1h, got {value!r}")
+            minutes = round(length * 60)
+        overrides[_MINUTE_KEYS[key]] = minutes
+    else:
+        raise _bad(f"Unknown option {key!r}")
+
+
 def parse_short(text: str, now: float) -> Run:
     """Parse ``8h``, ``90m``, ``till 6am``, ``till 6 pm``, ``until 06:00`` or
     ``overnight``.
@@ -147,19 +164,8 @@ def parse_short(text: str, now: float) -> Run:
         key, sep, value = word.partition("=")
         if not sep:
             goal_words.append(word)
-        elif key in _INT_KEYS:
-            overrides[_INT_KEYS[key]] = _positive_int(key, value)
-        elif key in _MINUTE_KEYS:
-            if value.isdecimal():
-                minutes = _positive_int(key, value)
-            else:
-                length = _duration_hours(value)
-                if length is None or length <= 0:
-                    raise _bad(f"{key} needs a length like 60m or 1h, got {value!r}")
-                minutes = round(length * 60)
-            overrides[_MINUTE_KEYS[key]] = minutes
         else:
-            raise _bad(f"Unknown option {key!r}")
+            _add_override(overrides, key, value)
     return make_run(
         goal=" ".join(goal_words),
         hours=hours,

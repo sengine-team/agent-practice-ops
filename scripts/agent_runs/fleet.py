@@ -377,6 +377,13 @@ def _tell(
             else "no WalkyTalky address has that pane"
         )
         return [f"{head}. Unreachable: {why}.", close]
+    return _send_walky(head, close, address, collie, run_id, wake)
+
+
+def _send_walky(
+    head: str, close: str, address: str, collie: Runner, run_id: str, wake: bool
+) -> list[str]:
+    """Message one session through collie and say what came back."""
     argv = ["walky", "send", address]
     if wake:
         argv.append("--wake")

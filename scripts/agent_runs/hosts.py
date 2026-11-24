@@ -294,6 +294,22 @@ _FD_NUMBER = re.compile(r"[0-9]+")
 _LIVE_CHARS = frozenset("$`\\*?[{#")
 
 
+def _step_quoted(ch: str, quote: str, cur: list[str]) -> str | None:
+    """Take one character inside ``quote``; return the quote now open.
+
+    Returns ``None`` when a double-quoted character would be expanded.
+    """
+    if quote == "'":
+        if ch == "'":
+            return ""
+    elif ch == '"':
+        return ""
+    elif ch in "$`\\":
+        return None
+    cur.append(ch)
+    return quote
+
+
 def _scan_words(line: str) -> list[tuple[str, bool]] | None:
     """Split one shell line into ``(text, is_redirect)`` words, or ``None``.
 
@@ -316,18 +332,11 @@ def _scan_words(line: str) -> list[tuple[str, bool]] | None:
     i = 0
     while i < len(line):
         ch = line[i]
-        if quote == "'":
-            if ch == "'":
-                quote = ""
-            else:
-                cur.append(ch)
-        elif quote == '"':
-            if ch == '"':
-                quote = ""
-            elif ch in "$`\\":
+        if quote:
+            stepped = _step_quoted(ch, quote, cur)
+            if stepped is None:
                 return None
-            else:
-                cur.append(ch)
+            quote = stepped
         elif ch in "'\"":
             quote, live = ch, True
         elif ch in _LIVE_CHARS or ch in ";&|<()\n\r":
@@ -386,6 +395,17 @@ def _is_allowed_target(target: str, cwd: str, allow_paths: Sequence[str]) -> boo
     )
 
 
+def _writer_allowed(name: str, args: Sequence[str], *, heredoc: bool) -> bool:
+    """Whether the command word and its arguments may write a report."""
+    if name == "cat":
+        return heredoc and not args
+    if name not in _REPORT_WRITERS or heredoc:
+        return False
+    return not (
+        name == "echo" and any(re.fullmatch(r"-[a-zA-Z]*e[a-zA-Z]*", a) for a in args)
+    )
+
+
 def report_write_command(
     command: str, allow_paths: Sequence[str], cwd: str = ""
 ) -> bool:
@@ -409,17 +429,7 @@ def report_write_command(
         return False
     name = head[0][0] if head else ""
     args = [text for text, _ in head[1:]]
-    if name == "cat":
-        if here is None or args:
-            return False
-    elif (
-        name not in _REPORT_WRITERS
-        or here is not None
-        or (
-            name == "echo"
-            and any(re.fullmatch(r"-[a-zA-Z]*e[a-zA-Z]*", a) for a in args)
-        )
-    ):
+    if not _writer_allowed(name, args, heredoc=here is not None):
         return False
     if here is not None and not _heredoc_ok(
         lines, here.group("tag"), dash=bool(here.group("dash"))

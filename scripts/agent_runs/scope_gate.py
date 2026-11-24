@@ -58,7 +58,7 @@ from agent_runs.units import (
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from agent_runs.claims import Claim
+    from agent_runs.claims import Claim, Refusal
     from agent_runs.declare import Run
     from agent_runs.modules import ModuleMap
     from agent_runs.runs import SessionState
@@ -354,18 +354,34 @@ def _prefetch_claim(
     repo = Path(run.units_repo)
     mine = claims.held_by(repo, run.id, session_id)
     if mine is not None:
-        pending = saved is not None and bool(saved.out_of_scope)
-        wanted = (call.name in POST_EVENTS and call.is_shell) or (
-            call.name == "PreToolUse" and pending
-        )
-        if not wanted:
-            return Fetched(claim=mine)
-        return Fetched(
-            wanted=True,
-            snapshot=tuple(saved.out_of_scope) if saved is not None else (),
-            claim=mine,
-            changed=claims.changed_paths(mine.worktree, mine.base),
-        )
+        return _prefetch_held(call, saved, mine)
+    return _prefetch_unclaimed(call, saved, run, repo, environ)
+
+
+def _prefetch_held(call: HookInput, saved: SessionState | None, mine: Claim) -> Fetched:
+    """The git answers for a session that already holds a claim."""
+    pending = saved is not None and bool(saved.out_of_scope)
+    wanted = (call.name in POST_EVENTS and call.is_shell) or (
+        call.name == "PreToolUse" and pending
+    )
+    if not wanted:
+        return Fetched(claim=mine)
+    return Fetched(
+        wanted=True,
+        snapshot=tuple(saved.out_of_scope) if saved is not None else (),
+        claim=mine,
+        changed=claims.changed_paths(mine.worktree, mine.base),
+    )
+
+
+def _prefetch_unclaimed(
+    call: HookInput,
+    saved: SessionState | None,
+    run: Run,
+    repo: Path,
+    environ: Mapping[str, str],
+) -> Fetched:
+    """The git answers a first claim will need, or none if it cannot apply."""
     unit = environ.get(UNIT_ENV, "").strip()
     if not unit or env_run_id(environ) != run.id:
         return Fetched()
@@ -453,13 +469,26 @@ def _first_claim(
     if not isinstance(got, str):
         return got, ""
     log_event("claim-refused", run=run.id, session=session_id, unit=unit, reason=got)
+    return None, _refusal_deny(call, run, unit, got, merged, now)
+
+
+def _refusal_deny(
+    call: HookInput,
+    run: Run,
+    unit: str,
+    reason: Refusal,
+    merged: frozenset[str],
+    now: float,
+) -> str:
+    """The deny for a refused first claim, or ``""`` for a call that may run."""
     if call.name != "PreToolUse" or is_read(call):
-        return None, ""
+        return ""
     if call.is_shell and agent_runs_command(call.command):
-        return None, ""
+        return ""
+    repo = Path(run.units_repo or "")
     ready = claims.next_claimable(repo, run.id, now, merged=merged)
     nexts = [u for u in ready if u != unit]
-    return None, _deny(call, claims.refusal_text(run.id, unit, got, nexts))
+    return _deny(call, claims.refusal_text(run.id, unit, reason, nexts))
 
 
 def _lost_reply(
