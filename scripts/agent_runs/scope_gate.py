@@ -469,26 +469,29 @@ def _first_claim(
     if not isinstance(got, str):
         return got, ""
     log_event("claim-refused", run=run.id, session=session_id, unit=unit, reason=got)
-    return None, _refusal_deny(call, run, unit, got, merged, now)
+    return None, _refusal_deny(call, run, repo, _Refused(unit, got, merged), now)
+
+
+@dataclass(frozen=True)
+class _Refused:
+    """A first claim that was refused, and what the refusal was judged against."""
+
+    unit: str
+    reason: Refusal
+    merged: frozenset[str]
 
 
 def _refusal_deny(
-    call: HookInput,
-    run: Run,
-    unit: str,
-    reason: Refusal,
-    merged: frozenset[str],
-    now: float,
+    call: HookInput, run: Run, repo: Path, refused: _Refused, now: float
 ) -> str:
     """The deny for a refused first claim, or ``""`` for a call that may run."""
     if call.name != "PreToolUse" or is_read(call):
         return ""
     if call.is_shell and agent_runs_command(call.command):
         return ""
-    repo = Path(run.units_repo or "")
-    ready = claims.next_claimable(repo, run.id, now, merged=merged)
-    nexts = [u for u in ready if u != unit]
-    return _deny(call, claims.refusal_text(run.id, unit, reason, nexts))
+    ready = claims.next_claimable(repo, run.id, now, merged=refused.merged)
+    nexts = [u for u in ready if u != refused.unit]
+    return _deny(call, claims.refusal_text(run.id, refused.unit, refused.reason, nexts))
 
 
 def _lost_reply(
