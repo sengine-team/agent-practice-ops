@@ -533,14 +533,19 @@ def _after_locks() -> None:
             log_event("after-locks-error", type=type(exc).__name__, message=str(exc))
 
 
-def _renew_coordinator(run: Run | None) -> None:
+def _renew_coordinator(run: Run | None, now: float) -> None:
     """Move a running coordinator worker's deadline to its status file's
-    modification time plus 12 h. A missing file leaves the deadline alone."""
+    modification time plus 12 h. A missing file leaves the deadline alone.
+    A renewed deadline still ahead clears a wrap-up start left by an earlier
+    pass, so the grace is never measured from it."""
     if run is None or run.source != "coordinator" or run.status != "running":
         return
     renewed = coordinator_deadline(run)
-    if renewed is not None:
-        run.deadline = renewed
+    if renewed is None:
+        return
+    run.deadline = renewed
+    if renewed > now:
+        run.wrap_started = None
 
 
 def _step(
@@ -554,7 +559,7 @@ def _step(
     fetched: scope_gate.Fetched,
     stamp: _Stamp | None = None,
 ) -> str:
-    _renew_coordinator(run)
+    _renew_coordinator(run, now)
     mine = scope_gate.renew(session_id, run, now)
     if run is not None:
         scope_gate.record_integrator(session_id, run, fetched)

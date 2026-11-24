@@ -657,3 +657,19 @@ def test_coordinator_worker_ended_by_deadline_is_not_renewed_or_readopted(
             assert run.deadline == deadline
         assert bound(CLAUDE) == run_id
     assert kinds().count("adopt") == 1
+
+
+def test_renewal_clears_a_stale_wrap_started(tmp_path: Path) -> None:
+    hour = 3600.0
+    status = coord_status(tmp_path, NOW)
+    send("claude-pre-bash.json", tmp_path, at=NOW + 1)
+    run_id = bound(CLAUDE)
+    assert run_id is not None
+    with locked_run(run_id) as run:
+        assert run is not None
+        run.wrap_started = NOW + 12 * hour + 5
+    os.utime(status, (NOW + 13 * hour, NOW + 13 * hour))
+    send("claude-pre-bash.json", tmp_path, at=NOW + 13 * hour + 1)
+    with locked_run(run_id) as run:
+        assert run is not None
+        assert run.wrap_started is None
