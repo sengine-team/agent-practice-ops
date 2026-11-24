@@ -471,7 +471,7 @@ def _held_stop_reply(
         status == "paused"
         and not call.stop_hook_active
         and not session.pause_blocked
-        and _empty_report(report)
+        and _stale_report(report, session.paused_at)
     ):
         session.pause_blocked = True  # one block per pause, then it stops
         return render_block(call.host, text)
@@ -490,11 +490,13 @@ def _wrap_stop_reply(
     return render(call.host, Decision("wrap-up", reason=text), "Stop")
 
 
-def _empty_report(report: str) -> bool:
+def _stale_report(report: str, paused_at: float | None) -> bool:
+    """True when the report is missing, empty, or older than the pause."""
     try:
-        return Path(report).stat().st_size == 0
+        info = Path(report).stat()
     except OSError:
         return True
+    return info.st_size == 0 or (paused_at is not None and info.st_mtime < paused_at)
 
 
 def _on_stop(event: Event | None, session: SessionState, run: Run | None) -> None:
@@ -626,6 +628,7 @@ def _turn_event(
     _note_turn(call, session, session_id)
     if run is not None and run.status != "paused":
         session.paused_reason = None  # resumed elsewhere, e.g. agent-runs resume
+        session.paused_at = None
     return event_from(
         call, now, cron_prompts=session.cron_prompts, session_id=session_id
     )
@@ -668,7 +671,7 @@ def _judge(
     cfg = load_config()
     observe(event, session, run, progress, cfg)
     decision = decide(event, session, run, progress, cfg)
-    record(decision, session, run)
+    record(decision, session, run, now)
     _log_would(decision, event, session, session_id, run)
     if decision.action == "pause":
         notify(run, decision.reason, session_id=session_id, runner=runner)

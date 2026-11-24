@@ -15,6 +15,7 @@ import pytest
 from agent_runs import gitrun, hook, paths, progress
 from agent_runs.declare import Run, describe, parse_short
 from agent_runs.hosts import HookInput, Host, read_only_command
+from agent_runs.notify import undeclared_report
 from agent_runs.runs import (
     bind_pending,
     create_run,
@@ -673,3 +674,65 @@ def test_renewal_clears_a_stale_wrap_started(tmp_path: Path) -> None:
     with locked_run(run_id) as run:
         assert run is not None
         assert run.wrap_started is None
+
+
+def enforce_mode(tmp_path: Path) -> None:
+    folder = tmp_path / "config" / "agent-runs"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "config.toml").write_text('mode = "enforce"\n')
+
+
+def pause_idle_session(tmp_path: Path, start: float) -> float:
+    """Owner prompt at ``start``, then a tool call 121 minutes on that pauses."""
+    send("claude-prompt-owner.json", tmp_path, at=start)
+    paused = start + 121 * 60
+    reply = send("claude-pre-bash.json", tmp_path, at=paused)
+    assert json.loads(reply)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    return paused
+
+
+def stop_decision(tmp_path: Path, at: float) -> object:
+    reply = send("claude-stop.json", tmp_path, at=at)
+    return json.loads(reply).get("decision") if reply else None
+
+
+def write_report(path: Path, modified: float) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("done: x\n")
+    os.utime(path, (modified, modified))
+
+
+def test_second_pause_of_an_undeclared_session_blocks_again(tmp_path: Path) -> None:
+    enforce_mode(tmp_path)
+    report = Path(undeclared_report(CLAUDE))
+    first = pause_idle_session(tmp_path, NOW)
+    assert stop_decision(tmp_path, first + 1) == "block"
+    write_report(report, first + 2)
+    assert stop_decision(tmp_path, first + 3) != "block"
+    second = pause_idle_session(tmp_path, first + 600)
+    assert report.stat().st_mtime < second
+    assert stop_decision(tmp_path, second + 1) == "block"
+    write_report(report, second + 2)
+    assert stop_decision(tmp_path, second + 3) != "block"
+
+
+def test_report_written_after_the_pause_does_not_block(tmp_path: Path) -> None:
+    enforce_mode(tmp_path)
+    paused = pause_idle_session(tmp_path, NOW)
+    write_report(Path(undeclared_report(CLAUDE)), paused + 1)
+    assert stop_decision(tmp_path, paused + 2) != "block"
+    with locked_session(CLAUDE) as session:
+        assert session.pause_blocked is False
+
+
+def test_session_file_without_paused_at_loads_as_none(tmp_path: Path) -> None:
+    enforce_mode(tmp_path)
+    pause_idle_session(tmp_path, NOW)
+    with locked_session(CLAUDE) as session:
+        assert session.paused_at is not None
+    path = paths.session_file(CLAUDE)
+    data = cast("dict[str, object]", json.loads(path.read_text()))
+    del data["paused_at"]
+    path.write_text(json.dumps(data))
+    with locked_session(CLAUDE) as session:
+        assert session.paused_at is None

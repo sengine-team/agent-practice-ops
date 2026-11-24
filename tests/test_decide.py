@@ -80,7 +80,7 @@ class Driver:
             self.session = SessionState(run_id=self.run.id if self.run else None)
         observe(event, self.session, self.run, self.stamp, self.cfg)
         decision = decide(event, self.session, self.run, self.stamp, self.cfg)
-        record(decision, self.session, self.run)
+        record(decision, self.session, self.run, event.now)
         return decision
 
 

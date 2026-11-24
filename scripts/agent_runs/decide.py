@@ -210,6 +210,7 @@ def owner_prompt(session: SessionState, run: Run | None, now: float) -> None:
     """
     session.last_owner_prompt = now
     session.paused_reason = None
+    session.paused_at = None
     if run is not None and run.status == "paused":
         run.status = "running"
     session.recent_calls = {}
@@ -357,18 +358,23 @@ def plan_gate(call: PlanCall) -> Decision:
     return Decision("allow")
 
 
-def record(decision: Decision, session: SessionState, run: Run | None) -> None:
+def record(
+    decision: Decision, session: SessionState, run: Run | None, now: float
+) -> None:
     """Keep a decision's effect on the session and the run."""
     if decision.action == "pause":
         session.paused_reason = decision.reason
+        session.paused_at = now
         session.pause_blocked = False
         if run is not None:
             run.status = "paused"
     elif run is not None and decision.action == "wrap-up":
         session.paused_reason = None
+        session.paused_at = None
         run.status = "wrapping-up"
     elif run is not None and decision.action == "end":
         session.paused_reason = None
+        session.paused_at = None
         run.status = "ended"
 
 

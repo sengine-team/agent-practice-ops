@@ -67,6 +67,7 @@ class SessionState:
     stamp_fingerprint: str = ""
     wrap_blocks: int = 0
     pause_blocked: bool = False  # this pause already blocked one Stop
+    paused_at: float | None = None  # when the current pause began
     # Plan 2b: the unit this session last held. Set, the hook never claims
     # AGENT_RUNS_UNIT on its own again, and denies work once the claim is gone.
     held_unit: str = ""
@@ -296,6 +297,7 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         stamp_fingerprint=_opt_text(data, "stamp_fingerprint") or "",
         wrap_blocks=round(_opt_number(data, "wrap_blocks") or 0),
         pause_blocked=data.get("pause_blocked") is True,
+        paused_at=_opt_number(data, "paused_at"),
         held_unit=_opt_text(data, "held_unit") or "",
         out_of_scope=_opt_texts(data, "out_of_scope"),
         blocked_told=_opt_number(data, "blocked_told") or 0.0,
