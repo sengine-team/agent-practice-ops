@@ -361,7 +361,10 @@ def plan_gate(call: PlanCall) -> Decision:
 def record(
     decision: Decision, session: SessionState, run: Run | None, now: float
 ) -> None:
-    """Keep a decision's effect on the session and the run."""
+    """Keep a decision's effect on the session and the run.
+
+    ``now`` is the time a pause is recorded as starting.
+    """
     if decision.action == "pause":
         session.paused_reason = decision.reason
         session.paused_at = now

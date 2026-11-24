@@ -731,7 +731,9 @@ def test_session_file_without_paused_at_loads_as_none(tmp_path: Path) -> None:
     with locked_session(CLAUDE) as session:
         assert session.paused_at is not None
     path = paths.session_file(CLAUDE)
-    data = cast("dict[str, object]", json.loads(path.read_text()))
+    loaded: object = json.loads(path.read_text())
+    assert isinstance(loaded, dict)
+    data = {str(k): v for k, v in loaded.items()}
     del data["paused_at"]
     path.write_text(json.dumps(data))
     with locked_session(CLAUDE) as session:

@@ -19,6 +19,7 @@ from agent_runs.decide import (
     decide,
     loop_wake,
     observe,
+    owner_prompt,
     record,
 )
 from agent_runs.declare import Run, make_run
@@ -268,6 +269,21 @@ def test_undeclared_pauses_after_120m_without_owner() -> None:
     late = driver.step(at("tool", 120 * 60.0 + 1, input_hash="c"))
     assert late.action == "pause"
     assert late.reason == "No owner prompt for 120 minutes."
+
+
+def test_record_sets_and_clears_paused_at() -> None:
+    session = SessionState()
+    run = declared()
+    record(Decision("pause", reason="r"), session, run, 50.0)
+    assert session.paused_at == 50.0
+    record(Decision("wrap-up", reason="r"), session, run, 60.0)
+    assert session.paused_at is None
+    record(Decision("pause", reason="r"), session, run, 70.0)
+    record(Decision("end", reason="r"), session, run, 80.0)
+    assert session.paused_at is None
+    record(Decision("pause", reason="r"), session, run, 90.0)
+    owner_prompt(session, run, 95.0)
+    assert session.paused_at is None
 
 
 def test_owner_prompt_resumes() -> None:
