@@ -19,8 +19,8 @@ never claim a unit and never write a unit's files.
    `id | title | modules | depends_on | skeleton | check`.
    - `id` matches `[a-z0-9][a-z0-9-]*`, and `integration` is reserved. `modules` and
      `depends_on` are comma-separated, and `-` means none.
-   - Each module must be a `[[module]]` name in the repo's `growth.toml`. A parallel run needs
-     `growth.toml` with modules: without it every path is in the one module `unassigned`, and
+   - Each module must be a `[[module]]` name in the repo's `sprawl.toml`. A parallel run needs
+     `sprawl.toml` with modules: without it every path is in the one module `unassigned`, and
      `units init` refuses any other name.
    - `skeleton` is `yes` or `no`. Mark one unit as the skeleton: the first producer, or the
      smallest unit that runs end to end. `check` is a command in backticks.
