@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 
 from agent_runs import paths
 from agent_runs.runs import log_event
@@ -21,6 +21,15 @@ _PHRASES: Final[Mapping[Kind, str]] = {
     "wrap-up": "is wrapping up:",
     "end": "ended:",
 }
+
+
+class Notice(NamedTuple):
+    """What changed for a run: the kind of change, why, and who ended it."""
+
+    kind: Kind
+    reason: str
+    by: str | None = None
+
 
 NOTIFY_TIMEOUT_SECONDS = 2.0
 DEFAULT_NOTIFY = ("notify-send", "agent-runs")
@@ -44,34 +53,32 @@ def _run_command(command: list[str]) -> None:
 
 def notify(
     run: Run | None,
-    reason: str,
+    notice: Notice,
     *,
     session_id: str = "",
     runner: Runner | None = None,
-    kind: Kind = "pause",
-    by: str | None = None,
 ) -> None:
     """Tell the owner about a pause, wrap-up or end, then log it. Never raises.
 
     Runs the run's ``notify`` command with one line: run id, reason, report.
-    ``by``, when given, is logged with the event.
+    ``notice.by``, when given, is logged with the event.
     """
     ident = run.id if run is not None else session_id
     report = run.report if run is not None else undeclared_report(session_id)
     command = list(run.notify) if run is not None else list(DEFAULT_NOTIFY)
-    line = f"Run {ident} {_PHRASES[kind]} {reason} Report: {report}"
+    line = f"Run {ident} {_PHRASES[notice.kind]} {notice.reason} Report: {report}"
     if command:
         try:
             (runner or _run_command)([*command, line])
         except Exception as exc:
             # A failed notification must not stop the hook; the event still logs.
             log_event("notify-error", run=ident, error=f"{type(exc).__name__}: {exc}")
-    fields = {} if by is None else {"by": by}
+    fields = {} if notice.by is None else {"by": notice.by}
     log_event(
-        kind,
+        notice.kind,
         run=run.id if run is not None else None,
         session=session_id,
-        reason=reason,
+        reason=notice.reason,
         report=report,
         **fields,
     )

@@ -459,6 +459,16 @@ def env_run_id(environ: Mapping[str, str]) -> str | None:
     return value
 
 
+def reset_for_run(session: SessionState, run_id: str) -> None:
+    """Point a session at a run and drop the state that belonged to another."""
+    if session.run_id != run_id:
+        session.gate_signatures = []  # failures before this run are not its streak
+    session.run_id = run_id
+    session.wrap_blocks = 0
+    session.held_unit = ""  # a claim belongs to one run
+    session.out_of_scope = []
+
+
 def bind_session(session_id: str, run_id: str, *, exclusive: bool = False) -> bool:
     """Attach a session to a run, in both records. Safe to repeat.
 
@@ -481,10 +491,7 @@ def bind_session(session_id: str, run_id: str, *, exclusive: bool = False) -> bo
         if session_id not in run.sessions:
             run.sessions.append(session_id)
     with locked_session(session_id) as session:
-        if session.run_id != run_id:
-            session.gate_signatures = []  # a new run starts a new streak
-        session.run_id = run_id
-        session.wrap_blocks = 0
+        reset_for_run(session, run_id)
     return True
 
 

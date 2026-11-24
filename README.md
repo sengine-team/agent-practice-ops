@@ -40,7 +40,7 @@ the limits.
 | `scripts/agent_runs/hook.py` | One hook call: bind, observe, decide, reply. |
 | `scripts/agent_runs/scope_gate.py` | The gates of a run with units: drain, plan approval, claims and scope. |
 | `scripts/agent_runs/jsontypes.py` | Narrows decoded JSON without casts. |
-| `scripts/agent_runs/notify.py` | Runs the run's notify command when it pauses. |
+| `scripts/agent_runs/notify.py` | Runs the run's notify command on a pause, on wrap-up and when the deadline ends the run. |
 | `scripts/agent_runs/units.py` | The plan's `## Units` table, `units.json`, the owner's approval and the done records. |
 | `scripts/agent_runs/claims.py`, `gitrun.py`, `modules.py` | Unit claims with a 20-minute lease, the scope gate's git calls and module lookup. |
 | `scripts/agent_runs/ledger.py` | The run's ledger of claims, spawns, merges, blocks and collisions. |
@@ -161,7 +161,7 @@ State lives in `$XDG_STATE_HOME/agent-runs/`, which falls back to `~/.local/stat
 | `runs/<run id>/report.md` | The report the agent writes when its run pauses or ends. |
 | `sessions/<session id>.json` | What the hook remembers about one session between calls. |
 | `reports/<session id>.md` | The report of a paused undeclared session. |
-| `events.jsonl` | One JSON line per event: `declare`, `adopt`, `pause`, `would-pause`, `resume`, `end`, `hook-error` and more. |
+| `events.jsonl` | One JSON line per event: `declare`, `adopt`, `pause`, `would-pause`, `resume`, `wrap-up`, `end` (also when the deadline ends a run), `hook-error` and more. |
 | `pending/`, `newcomers/`, `children/` | Binding notes for new sessions and Grok subagents. |
 | `markers.json` | Which run each adopted marker became, so a marker whose run ended is not adopted again. |
 

@@ -80,7 +80,7 @@ from agent_runs.hosts import (
     wrap_text,
     write_paths,
 )
-from agent_runs.notify import notify, undeclared_report
+from agent_runs.notify import Notice, notify, undeclared_report
 from agent_runs.progress import progress_stamp
 from agent_runs.runs import (
     KEEP_SECONDS,
@@ -96,6 +96,7 @@ from agent_runs.runs import (
     note_new_session,
     record_child,
     remember_marker,
+    reset_for_run,
     resolve_session,
     retire_pending,
 )
@@ -193,12 +194,7 @@ def _known_run(run_id: str, session_id: str) -> str | None:
 
 
 def _bind(session: SessionState, run_id: str) -> None:
-    if session.run_id != run_id:
-        session.gate_signatures = []  # failures before this run are not its streak
-    session.run_id = run_id
-    session.wrap_blocks = 0
-    session.held_unit = ""  # a claim belongs to one run
-    session.out_of_scope = []
+    reset_for_run(session, run_id)
 
 
 def _headless(environ: Mapping[str, str], now: float) -> Run | None:
@@ -677,20 +673,17 @@ def _judge(
     record(decision, session, run, now)
     _log_would(decision, event, session, session_id, run)
     if decision.action == "pause":
-        notify(run, decision.reason, session_id=session_id, runner=runner)
+        notify(
+            run, Notice("pause", decision.reason), session_id=session_id, runner=runner
+        )
     elif (
         run is not None
         and run.status != before
         and decision.action in ("wrap-up", "end")
     ):
-        notify(
-            run,
-            decision.reason,
-            session_id=session_id,
-            runner=runner,
-            kind=decision.action,
-            by="deadline" if decision.action == "end" else None,
-        )
+        by = "deadline" if decision.action == "end" else None
+        notice = Notice(decision.action, decision.reason, by)
+        notify(run, notice, session_id=session_id, runner=runner)
     return decision
 
 

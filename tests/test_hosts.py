@@ -695,6 +695,20 @@ def test_wrap_up_and_end_by_deadline_each_log_and_notify_once(tmp_path: Path) ->
         assert saved.status == "ended"
 
 
+def test_deadline_in_observe_mode_stays_silent(tmp_path: Path) -> None:
+    run = new_run()
+    runner = Calls()
+    far_past = NOW + 8 * 3600 + 15 * 60 + 600
+    for i in range(3):
+        send("claude-pre-bash.json", tmp_path, run=run, at=far_past + i, runner=runner)
+    assert runner.commands == []
+    assert events("wrap-up") == []
+    assert events("end") == []
+    with locked_run(run.id) as saved:
+        assert saved is not None
+        assert saved.status == "running"
+
+
 def test_pause_notice_keeps_its_line_and_event(tmp_path: Path) -> None:
     enforce(tmp_path)
     run = new_run()
