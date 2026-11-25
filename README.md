@@ -107,9 +107,10 @@ plugin check pins the Codex hook file whole, so `failClosed` cannot slip in ther
 
 ## Install
 
-The plugin is in `DEFAULT_PLUGIN_OPT_OUTS` in `scripts/install_marketplace.py`, with the reason
-"Pilot: owner reviews limits before default install". A default install leaves it out. Name it
-in the installer's `--plugins` list to install it.
+The plugin is in `DEFAULT_PLUGINS` in `scripts/install_marketplace.py` (decision 31), so a default
+install includes it. Every rule starts in observe mode (see Config below), so a default install
+logs `would-pause` and pauses nothing until the owner sets a rule to enforce. To install it
+alone:
 
 ```text
 /plugin install agent-runs --marketplace <owner>/<repo>
