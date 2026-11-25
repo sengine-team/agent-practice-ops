@@ -13,8 +13,8 @@ write a short report, and notify the owner. Nothing is killed. The owner resumes
 prompt or with `agent-runs resume <id>`.
 
 The plugin is a standard-library Python package, one hook entry file for Claude, Codex and Grok,
-the `agent-runs` command and three skills. Default installs leave it out while the owner reviews
-the limits.
+the `agent-runs` command and three skills. Default installs include it (decision 31),
+and every rule starts in observe mode.
 
 ## Agent Index
 
