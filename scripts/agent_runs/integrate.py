@@ -72,7 +72,6 @@ type BlockReason = Literal["scope", "conflict", "check", "branch", "interrupted"
 OUTPUT_TAIL = 4000  # characters of failing output kept in the ledger
 CHECK_SECONDS = 3600.0
 LOCK_FILE = "integrate.lock"
-SPRAWL = "sprawl"
 INTEGRATOR_LINE = "Integrator for run"
 STOPPED = "stopped after an earlier failure; run again with --continue to go on"
 
@@ -322,18 +321,16 @@ def _exclusive(folder: Path, run_id: str) -> Generator[None]:
 def default_checks(tree: Path) -> list[list[str]]:
     """The repo-level checks when none are given: ``agent-practice-sprawl check``
     when the tree has a ``agent-practice-sprawl.toml``, else none. Raises when it has one
-    and sprawl cannot be found."""
+    and Agent Practice Sprawl cannot be found."""
     if not modules.has_config(tree):
         return []
-    scripts = modules.sprawl_scripts()
-    found = scripts / SPRAWL if scripts is not None else None
-    if found is None or not found.is_file():
+    command = modules.sprawl_command()
+    if command is None:
         raise IntegrateError(
-            "agent-practice-sprawl.toml exists but sprawl was not found next to "
-            f"agent-runs (or through {modules.ENV_SCRIPTS}). Install the "
-            "sprawl plugin, or name the checks with --check."
+            "A Sprawl config exists but agent-practice-sprawl is not on PATH. "
+            "Install Agent Practice Sprawl, or name the checks with --check."
         )
-    return [[str(found), "check", "--no-update"]]
+    return [[command, "check", "--no-update"]]
 
 
 def _run_check(command: Sequence[str], cwd: Path) -> tuple[int, str]:

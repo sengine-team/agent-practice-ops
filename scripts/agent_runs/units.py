@@ -95,6 +95,18 @@ class Approval:
 
 
 @dataclass(frozen=True)
+class _ApprovalRequest:
+    """The fixed facts required to record one plan authorization."""
+
+    repo: Path
+    run_id: str
+    prompt_text: str
+    now: float
+    expected: Units | None = None
+    require_missing: bool = False
+
+
+@dataclass(frozen=True)
 class PlanState:
     """What the hook read for a run with units.
 
@@ -530,7 +542,8 @@ def _check_modules(repo: Path, found: Sequence[Unit]) -> None:
     if not cfg.available:
         raise ValueError(
             f"Cannot check the units' modules: {cfg.reason}. A parallel run "
-            "needs agent-practice-sprawl.toml with modules, and sprawl to read it."
+            "needs agent-practice-sprawl.toml with modules and Agent Practice Sprawl "
+            "on PATH."
         )
     named = {name: unit.id for unit in found for name in unit.modules}
     unknown = sorted(name for name in named if name not in cfg.names)
@@ -719,7 +732,9 @@ def record_approval(
     units = load_units(repo, run_id)
     if units is None or prompt_text.strip() != approve_phrase(units):
         return False
-    return _save_current_approval(repo, run_id, prompt_text, now, expected=expected)
+    return _save_current_approval(
+        _ApprovalRequest(repo, run_id, prompt_text, now, expected=expected)
+    )
 
 
 def record_initial_approval(
@@ -727,12 +742,14 @@ def record_initial_approval(
 ) -> bool:
     """Approve the exact first plan ``units init`` just parsed."""
     return _save_current_approval(
-        repo,
-        run_id,
-        "initial units init",
-        now,
-        expected=expected,
-        require_missing=True,
+        _ApprovalRequest(
+            repo,
+            run_id,
+            "initial units init",
+            now,
+            expected=expected,
+            require_missing=True,
+        )
     )
 
 
@@ -746,66 +763,79 @@ def recover_initial_approval(repo: Path, run_id: str, now: float) -> bool:
     if any(entry.kind == "plan-approved" for entry in ledger.read(folder)):
         return False
     return _save_current_approval(
-        repo,
-        run_id,
-        "recovered initial units init",
-        now,
-        expected=current,
-        require_missing=True,
+        _ApprovalRequest(
+            repo,
+            run_id,
+            "recovered initial units init",
+            now,
+            expected=current,
+            require_missing=True,
+        )
     )
 
 
-def _save_current_approval(
-    repo: Path,
-    run_id: str,
-    prompt_text: str,
-    now: float,
-    *,
-    expected: Units | None = None,
-    require_missing: bool = False,
-) -> bool:
+def _save_current_approval(request: _ApprovalRequest) -> bool:
     """Save the current plan after its integrity checks pass."""
-    units_file = units_path(repo, run_id)
+    units_file = units_path(request.repo, request.run_id)
     if units_file is None:
         return False
     with file_lock(units_file):
         current = _units_at(units_file)
-        if current is None or (expected is not None and current != expected):
-            return False
-        planned = _planned(repo, run_id, current)
-        if planned is None:
-            return False
-        drift = diff_units(planned, current)
-        path = approval_path(run_id)
-        with file_lock(path):
-            held = load_approval(run_id)
-            if require_missing and held is not None:
-                return False
-            early = [
-                unit.id
-                for unit in current.units
-                if unit.status != "todo" and held is None
-            ]
-            if drift or early:
-                log_event("approval-refused", run=run_id, changes=drift, not_todo=early)
-                return False
-            if held is not None and held.units == planned:
-                return True  # still approved; keep the recorded authorization
-            _save_approval(
-                run_id,
-                Approval(
-                    time=now,
-                    plan_sha=current.plan_sha,
-                    prompt=prompt_text,
-                    units=planned,
-                    units_sha=_sha_of(planned),
-                    skeleton_ack=None,
-                ),
-            )
-    log_event(
-        "plan-approved", run=run_id, plan_sha=current.plan_sha, prompt=prompt_text
-    )
+        outcome = _approval_outcome(request, current)
+    if outcome is None:
+        return False
+    current, was_saved = outcome
+    if was_saved:
+        log_event(
+            "plan-approved",
+            run=request.run_id,
+            plan_sha=current.plan_sha,
+            prompt=request.prompt_text,
+        )
     return True
+
+
+def _approval_outcome(
+    request: _ApprovalRequest, current: Units | None
+) -> tuple[Units, bool] | None:
+    """Save the approval under its lock and say whether it was newly saved."""
+    if current is None or (
+        request.expected is not None and current != request.expected
+    ):
+        return None
+    planned = _planned(request.repo, request.run_id, current)
+    if planned is None:
+        return None
+    with file_lock(approval_path(request.run_id)):
+        held = load_approval(request.run_id)
+        if request.require_missing and held is not None:
+            return None
+        early = [
+            unit.id for unit in current.units if unit.status != "todo" and held is None
+        ]
+        drift = diff_units(planned, current)
+        if drift or early:
+            log_event(
+                "approval-refused",
+                run=request.run_id,
+                changes=drift,
+                not_todo=early,
+            )
+            return None
+        if held is not None and held.units == planned:
+            return current, False
+        _save_approval(
+            request.run_id,
+            Approval(
+                time=request.now,
+                plan_sha=current.plan_sha,
+                prompt=request.prompt_text,
+                units=planned,
+                units_sha=_sha_of(planned),
+                skeleton_ack=None,
+            ),
+        )
+    return current, True
 
 
 def done_units(units: Units, done: Collection[str]) -> set[str]:

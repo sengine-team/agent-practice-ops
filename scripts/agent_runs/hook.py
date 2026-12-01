@@ -192,31 +192,39 @@ def _initialized_run(call: HookInput) -> str | None:
     """
     if call.name != "PostToolUse" or not call.is_shell or call.failed is True:
         return None
-    if _UNSAFE_COMMAND.search(call.command):
+    if not _is_direct_units_init(call.command):
         return None
+    run = _run_from_output(call.output)
+    return run.id if run is not None and run.status != "ended" else None
+
+
+def _is_direct_units_init(command: str) -> bool:
+    """Whether ``command`` is one unchained units-init invocation."""
+    if _UNSAFE_COMMAND.search(command):
+        return False
     try:
-        words = shlex.split(call.command)
+        words = shlex.split(command)
     except ValueError:
-        return None
+        return False
     index = 1 if words and words[0].startswith("AGENT_RUNS_RUN_ID=") else 0
-    if (
-        len(words) < index + 3
-        or Path(words[index]).name != "agent-runs"
-        or words[index + 1 : index + 3] != ["units", "init"]
-    ):
-        return None
+    return (
+        len(words) >= index + 3
+        and Path(words[index]).name == "agent-runs"
+        and words[index + 1 : index + 3] == ["units", "init"]
+    )
+
+
+def _run_from_output(output: str) -> Run | None:
+    """Return the live run named by a successful Agent Runs output line."""
     match = next(
         (
             found
-            for line in call.output.splitlines()
+            for line in output.splitlines()
             if (found := _DESCRIBED.match(line))
         ),
         None,
     )
-    if match is None:
-        return None
-    run = load_run(match.group(1))
-    return run.id if run is not None and run.status != "ended" else None
+    return load_run(match.group(1)) if match is not None else None
 
 
 def _remember_initialized_plan(session: SessionState, run: Run) -> None:

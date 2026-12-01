@@ -59,6 +59,17 @@ and every rule starts in observe mode.
 
 The command is `<plugin root>/scripts/agent-runs`, and it is not on `PATH`.
 
+## Install Agent Practice Sprawl for named units
+
+Named-module runs require the standalone `agent-practice-sprawl` 0.2.0 console command on `PATH`.
+Install it by following the [Agent Practice Sprawl installation guide](https://github.com/sengine-team/agent-practice-sprawl#install-and-run-agent-practice-sprawl).
+Agent Runs asks that command's own Python environment to validate and read modules, so it does not
+use a bundled Sprawl plugin. Repositories without a config may use only the `unassigned` module.
+
+`agent-practice-sprawl.toml` is the current config name. Agent Runs still reads `sprawl.toml` and
+`growth.toml` to preserve a legacy plan's scope, but a full `agent-practice-sprawl check` on either
+old name asks the repository owner to rename it before checking.
+
 | Command | What it does |
 | --- | --- |
 | `agent-runs start <length> [goal] [key=value]` | Declares a run and prints its description, then `Bound when this session's next tool call runs.` |

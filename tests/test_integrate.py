@@ -15,7 +15,17 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from agent_runs import claims, cli, collide, gitrun, hook, ledger, paths, units
+from agent_runs import (
+    claims,
+    cli,
+    collide,
+    gitrun,
+    hook,
+    ledger,
+    paths,
+    sprawl_api,
+    units,
+)
 from agent_runs import integrate as integrate_module
 from agent_runs.commands import make_runner
 from agent_runs.declare import parse_short
@@ -471,7 +481,7 @@ def test_default_checks_follow_sprawl_toml(tmp_path: Path) -> None:
     assert default_checks(tmp_path) == []
     _ = (tmp_path / "agent-practice-sprawl.toml").write_text(GROWTH)
     [found] = default_checks(tmp_path)
-    assert found[0].endswith("/sprawl")
+    assert Path(found[0]).name == sprawl_api.SPRAWL_COMMAND
     assert found[1:] == ["check", "--no-update"]
 
 
