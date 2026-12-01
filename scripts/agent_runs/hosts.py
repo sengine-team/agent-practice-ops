@@ -889,7 +889,7 @@ def render_block(host: Host, text: str) -> str:
 
     All three hosts honour ``decision: block``; the next Stop then carries
     ``stop_hook_active`` (Grok: ``stopHookActive``). Grok was checked live in
-    /mnt/work/projects/agentic-building/research_notes/growth-checks/f6-stop-hooks.md.
+    /mnt/work/projects/agent-practice-building/research_notes/growth-checks/f6-stop-hooks.md.
     A Grok Stop with ``reason: "shutdown"`` is not a turn end (``_kind``), so
     it never reaches a block.
     """

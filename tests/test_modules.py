@@ -54,7 +54,7 @@ def test_no_sprawl_toml_every_path_unassigned(tmp_path: Path) -> None:
 
 
 def test_sprawl_toml_maps_paths_and_test_globs(tmp_path: Path) -> None:
-    _ = (tmp_path / "sprawl.toml").write_text(GROWTH)
+    _ = (tmp_path / "agent-practice-sprawl.toml").write_text(GROWTH)
     found = modules.load_modules(tmp_path)
     assert found.state == "sprawl-toml"
     assert found.module_of("src/proofs/a.py") == "proofs"
@@ -74,7 +74,7 @@ def test_old_growth_toml_still_maps_paths(
 
 
 def test_bad_sprawl_toml_is_unavailable(tmp_path: Path) -> None:
-    _ = (tmp_path / "sprawl.toml").write_text("[[module]]\nname = 'x'\n")
+    _ = (tmp_path / "agent-practice-sprawl.toml").write_text("[[module]]\nname = 'x'\n")
     found = modules.load_modules(tmp_path)
     assert found.state == "unavailable"
     assert not found.available
@@ -84,7 +84,7 @@ def test_bad_sprawl_toml_is_unavailable(tmp_path: Path) -> None:
 def test_sprawl_not_found_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _ = (tmp_path / "sprawl.toml").write_text(GROWTH)
+    _ = (tmp_path / "agent-practice-sprawl.toml").write_text(GROWTH)
     monkeypatch.setattr(modules, "sprawl_scripts", lambda _environ: None)
     found = modules.load_modules(tmp_path)
     assert found.state == "unavailable"
