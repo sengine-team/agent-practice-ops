@@ -1,4 +1,4 @@
-"""Which ``sprawl.toml`` module a path belongs to (plan 2b, rulings R1 and R2).
+"""Which ``agent-practice-sprawl.toml`` module a path belongs to (plan 2b, rulings R1 and R2).
 
 agent-runs does not copy sprawl's module rules: it imports
 ``sprawl`` from the sprawl plugin and calls
@@ -9,9 +9,9 @@ checkout (``<plugin root>/../sprawl/scripts``), and the installed
 cache layout (``<plugin root>/../../sprawl/<version>/scripts``, newest
 version folder first). The package itself sits in that folder's ``lib``.
 
-A repo with no ``sprawl.toml``, nor the old ``growth.toml`` that sprawl
+A repo with no ``agent-practice-sprawl.toml``, nor the old ``growth.toml`` that sprawl
 still reads, has one module, ``unassigned``. A repo whose
-``sprawl.toml`` cannot be read, or where sprawl cannot be imported, gives
+``agent-practice-sprawl.toml`` cannot be read, or where sprawl cannot be imported, gives
 a ``ModuleMap`` that is not ``available``: the hook then lets the write
 through and logs ``scope-unavailable``, while the integrator must refuse.
 """
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 ENV_SCRIPTS = "AGENT_RUNS_SPRAWL_SCRIPTS"
-SPRAWL_TOML = "sprawl.toml"
+SPRAWL_TOML = "agent-practice-sprawl.toml"
 FORMER_TOML = "growth.toml"
 LIB = "lib"
 UNASSIGNED = "unassigned"
@@ -46,9 +46,9 @@ def _unassigned(_path: str) -> str:
 
 @dataclass(frozen=True)
 class ModuleMap:
-    """How one repo's paths map to its ``sprawl.toml`` modules.
+    """How one repo's paths map to its ``agent-practice-sprawl.toml`` modules.
 
-    ``state`` is ``unavailable`` when the repo has a ``sprawl.toml`` that
+    ``state`` is ``unavailable`` when the repo has a ``agent-practice-sprawl.toml`` that
     could not be used; ``reason`` then says why, and every path maps to
     ``unassigned``. Callers that must not fail open check ``available``.
     """
@@ -57,7 +57,7 @@ class ModuleMap:
     reason: str = ""
     test_globs: tuple[str, ...] = ()
     lookup: Callable[[str], str] = field(default=_unassigned)
-    # The module names a unit may list: sprawl.toml's, and ``unassigned``.
+    # The module names a unit may list: agent-practice-sprawl.toml's, and ``unassigned``.
     names: frozenset[str] = frozenset({UNASSIGNED})
 
     @property
@@ -74,7 +74,7 @@ def _has_package(scripts: Path) -> bool:
 
 
 def has_config(root: Path) -> bool:
-    """True when ``root`` holds ``sprawl.toml`` or the old ``growth.toml``."""
+    """True when ``root`` holds ``agent-practice-sprawl.toml`` or the old ``growth.toml``."""
     return any((root / name).is_file() for name in (SPRAWL_TOML, FORMER_TOML))
 
 
@@ -132,7 +132,7 @@ def _module_names(value: object) -> tuple[str, ...] | None:
 
 
 def load_modules(root: Path, environ: Mapping[str, str] | None = None) -> ModuleMap:
-    """Read ``root/sprawl.toml`` through sprawl; never raises."""
+    """Read ``root/agent-practice-sprawl.toml`` through sprawl; never raises."""
     if not has_config(root):
         return ModuleMap("no-sprawl-toml")
     scripts = sprawl_scripts(environ)
@@ -162,13 +162,13 @@ def load_modules(root: Path, environ: Mapping[str, str] | None = None) -> Module
     try:
         cfg: object = load(root)
     except error as exc:
-        return ModuleMap("unavailable", reason=f"sprawl.toml: {exc}")
+        return ModuleMap("unavailable", reason=f"agent-practice-sprawl.toml: {exc}")
     globs = _strings(getattr(cfg, "tests", ()))
     if globs is None:
-        return ModuleMap("unavailable", reason="sprawl.toml: tests is not a list")
+        return ModuleMap("unavailable", reason="agent-practice-sprawl.toml: tests is not a list")
     names = _module_names(getattr(cfg, "modules", ()))
     if names is None:
-        return ModuleMap("unavailable", reason="sprawl.toml: modules have no names")
+        return ModuleMap("unavailable", reason="agent-practice-sprawl.toml: modules have no names")
 
     def lookup(path: str) -> str:
         found = module_of(cfg, path)

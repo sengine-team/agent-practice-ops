@@ -512,16 +512,16 @@ def _keep_done(run_id: str, kept: Collection[str]) -> None:
 
 
 def _check_modules(repo: Path, found: Sequence[Unit]) -> None:
-    """Refuse module names the repo's ``sprawl.toml`` does not declare.
+    """Refuse module names the repo's ``agent-practice-sprawl.toml`` does not declare.
 
     A unit whose module no path maps to could write nothing. Without a
-    ``sprawl.toml`` every path is in ``unassigned``, the only valid name.
+    ``agent-practice-sprawl.toml`` every path is in ``unassigned``, the only valid name.
     """
     cfg = modules.load_modules(repo)
     if not cfg.available:
         raise ValueError(
             f"Cannot check the units' modules: {cfg.reason}. A parallel run "
-            "needs sprawl.toml with modules, and sprawl to read it."
+            "needs agent-practice-sprawl.toml with modules, and sprawl to read it."
         )
     named = {name: unit.id for unit in found for name in unit.modules}
     unknown = sorted(name for name in named if name not in cfg.names)
@@ -530,12 +530,12 @@ def _check_modules(repo: Path, found: Sequence[Unit]) -> None:
     listed = ", ".join(f"{name} (unit {named[name]})" for name in unknown)
     if cfg.state == "no-sprawl-toml":
         raise ValueError(
-            f"Unknown modules: {listed}. {repo} has no sprawl.toml, so every "
+            f"Unknown modules: {listed}. {repo} has no agent-practice-sprawl.toml, so every "
             f"path is in the one module {modules.UNASSIGNED}. A parallel run "
-            "needs sprawl.toml with modules."
+            "needs agent-practice-sprawl.toml with modules."
         )
     known = ", ".join(sorted(cfg.names))
-    raise ValueError(f"Unknown modules: {listed}. sprawl.toml declares: {known}.")
+    raise ValueError(f"Unknown modules: {listed}. agent-practice-sprawl.toml declares: {known}.")
 
 
 def load_approval(run_id: str) -> Approval | None:

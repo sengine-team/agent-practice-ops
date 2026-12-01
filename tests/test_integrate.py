@@ -125,7 +125,7 @@ def make_run(
     files = {
         "docs/plans/x.md": PLAN,
         ".gitignore": ".worktrees/\n",
-        "sprawl.toml": growth,
+        "agent-practice-sprawl.toml": growth,
         "pyproject.toml": "[project]\n",
         "src/core/a.py": "core\n",
         "src/proofs/p.py": "proofs\n",
@@ -432,8 +432,8 @@ def test_refuses_when_sprawl_toml_unusable(
     setup = make_run(tmp_path, monkeypatch)
     # Broken after units init checked the module names, before the
     # integration branch starts from HEAD.
-    _ = (setup.repo / "sprawl.toml").write_text("[[module]]\nname = 'x'\n")
-    _ = git(setup.repo, "commit", "-q", "-am", "break sprawl.toml")
+    _ = (setup.repo / "agent-practice-sprawl.toml").write_text("[[module]]\nname = 'x'\n")
+    _ = git(setup.repo, "commit", "-q", "-am", "break agent-practice-sprawl.toml")
     _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
     finish(setup, "a")
     tip = git(setup.repo, "rev-parse", setup.integration)
@@ -467,9 +467,9 @@ def test_refuses_when_plan_or_units_changed(
 
 
 def test_default_checks_follow_sprawl_toml(tmp_path: Path) -> None:
-    """R11: sprawl runs after each merge when the tree has sprawl.toml."""
+    """R11: sprawl runs after each merge when the tree has agent-practice-sprawl.toml."""
     assert default_checks(tmp_path) == []
-    _ = (tmp_path / "sprawl.toml").write_text(GROWTH)
+    _ = (tmp_path / "agent-practice-sprawl.toml").write_text(GROWTH)
     [found] = default_checks(tmp_path)
     assert found[0].endswith("/sprawl")
     assert found[1:] == ["check", "--no-update"]

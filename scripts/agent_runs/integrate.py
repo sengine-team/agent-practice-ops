@@ -22,7 +22,7 @@ worktree free of tracked changes (untracked build output is
 ignored, then removed after the checks), or nothing is done. For each unit:
 
 1. The diff of its branch since it left the integration branch may touch
-   only its modules and their tests, and no integrator path. ``sprawl.toml``
+   only its modules and their tests, and no integrator path. ``agent-practice-sprawl.toml``
    must be usable to tell, or nothing is merged.
 2. ``git merge --no-ff``. A conflict is aborted.
 3. The unit's approved check, then the repo-level checks, run in the
@@ -320,8 +320,8 @@ def _exclusive(folder: Path, run_id: str) -> Generator[None]:
 
 
 def default_checks(tree: Path) -> list[list[str]]:
-    """The repo-level checks when none are given: ``sprawl check``
-    when the tree has a ``sprawl.toml``, else none. Raises when it has one
+    """The repo-level checks when none are given: ``agent-practice-sprawl check``
+    when the tree has a ``agent-practice-sprawl.toml``, else none. Raises when it has one
     and sprawl cannot be found."""
     if not modules.has_config(tree):
         return []
@@ -329,7 +329,7 @@ def default_checks(tree: Path) -> list[list[str]]:
     found = scripts / SPRAWL if scripts is not None else None
     if found is None or not found.is_file():
         raise IntegrateError(
-            "sprawl.toml exists but sprawl was not found next to "
+            "agent-practice-sprawl.toml exists but sprawl was not found next to "
             f"agent-runs (or through {modules.ENV_SCRIPTS}). Install the "
             "sprawl plugin, or name the checks with --check."
         )
