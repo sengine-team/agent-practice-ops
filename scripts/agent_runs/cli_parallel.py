@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shlex
 import subprocess
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -22,10 +23,12 @@ from agent_runs.integrate import (
 from agent_runs.integrate import describe as merge_line
 from agent_runs.runs import (
     ENV_RUN_ID,
+    bind_session,
     env_run_id,
     load_run,
     load_session,
     locked_run,
+    locked_session,
     log_event,
     resolve_session,
 )
@@ -112,10 +115,26 @@ def cmd_units_init(plan: str, cwd: str, environ: Mapping[str, str]) -> int:
             err(f"Run {run.id} got units in {saved.units_repo} meanwhile.")
             return 1
         saved.units_repo = str(repo)
+    # A command-local AGENT_RUNS_RUN_ID is common in Codex tool shells. Bind
+    # its host session here so the following owner prompt reaches the plan
+    # gate even when a batched `agent-runs start` did not bind through a hook.
+    session_ids = _calling_sessions(environ)
+    for session_id in session_ids:
+        _ = bind_session(session_id, run.id)
+    _ = units.recover_initial_approval(repo, run.id, time.time())
     log_event("units-init", run=run.id, repo=str(repo), plan=found.plan)
     out(f"Run {run.id}: {len(found.units)} units from {found.plan}.")
-    out("Until the owner approves the plan, edits outside docs/ are denied.")
-    out(f"The owner approves it by typing: {units.approve_phrase(found)}")
+    approval = units.load_approval(run.id)
+    if approval is not None and approval.plan_sha == found.plan_sha:
+        for session_id in session_ids:
+            with locked_session(session_id) as session:
+                session.pending_plan_sha = ""
+        out("The initial plan is authorized. Spawn its skeleton unit next.")
+    else:
+        for session_id in session_ids:
+            with locked_session(session_id) as session:
+                session.pending_plan_sha = found.plan_sha
+        out(f"The plan changed. The owner must reply: {units.approve_phrase(found)}")
     return 0
 
 
@@ -284,6 +303,7 @@ def cmd_claim(
     if found is None:
         return 1
     run, repo, session = found
+    _ = units.recover_initial_approval(repo, run.id, now)
     if run.status == "draining":
         err(f"Run {run.id} is draining. Nothing new is claimed; wind down instead.")
         return 1
@@ -375,6 +395,7 @@ def cmd_spawn(
         err(f"Run {run.id} is draining. No new workers are started.")
         return 1
     repo = Path(run.units_repo)
+    _ = units.recover_initial_approval(repo, run.id, now)
     if resumed:
         try:
             sent = resume(repo, run.id, unit, make_runner("herdr"), now=now)

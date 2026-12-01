@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 ENV_SCRIPTS = "AGENT_RUNS_SPRAWL_SCRIPTS"
 SPRAWL_TOML = "agent-practice-sprawl.toml"
+CURRENT_TOML = "sprawl.toml"
 FORMER_TOML = "growth.toml"
 LIB = "lib"
 UNASSIGNED = "unassigned"
@@ -74,8 +75,10 @@ def _has_package(scripts: Path) -> bool:
 
 
 def has_config(root: Path) -> bool:
-    """True when ``root`` holds ``agent-practice-sprawl.toml`` or the old ``growth.toml``."""
-    return any((root / name).is_file() for name in (SPRAWL_TOML, FORMER_TOML))
+    """True when ``root`` holds a supported current or legacy config."""
+    return any(
+        (root / name).is_file() for name in (SPRAWL_TOML, CURRENT_TOML, FORMER_TOML)
+    )
 
 
 def _plugin_root() -> Path:
@@ -150,25 +153,37 @@ def load_modules(root: Path, environ: Mapping[str, str] | None = None) -> Module
         # Any import failure means sprawl cannot be used; say why.
         return ModuleMap("unavailable", reason=f"cannot import sprawl: {exc!r}")
     load: object = getattr(config, "load_config", None)
+    parse: object = getattr(config, "parse_config", None)
     error: object = getattr(config, "ConfigError", None)
     module_of: object = getattr(lines, "module_of", None)
     if not (
         callable(load)
+        and callable(parse)
         and callable(module_of)
         and isinstance(error, type)
         and issubclass(error, Exception)
     ):
-        return ModuleMap("unavailable", reason="sprawl lacks load_config or module_of")
+        return ModuleMap(
+            "unavailable", reason="sprawl lacks load_config, parse_config or module_of"
+        )
     try:
-        cfg: object = load(root)
-    except error as exc:
+        config_path = root / SPRAWL_TOML
+        if config_path.is_file():
+            cfg: object = parse(config_path.read_text(encoding="utf-8"))
+        else:
+            cfg = load(root)
+    except (OSError, error) as exc:
         return ModuleMap("unavailable", reason=f"agent-practice-sprawl.toml: {exc}")
     globs = _strings(getattr(cfg, "tests", ()))
     if globs is None:
-        return ModuleMap("unavailable", reason="agent-practice-sprawl.toml: tests is not a list")
+        return ModuleMap(
+            "unavailable", reason="agent-practice-sprawl.toml: tests is not a list"
+        )
     names = _module_names(getattr(cfg, "modules", ()))
     if names is None:
-        return ModuleMap("unavailable", reason="agent-practice-sprawl.toml: modules have no names")
+        return ModuleMap(
+            "unavailable", reason="agent-practice-sprawl.toml: modules have no names"
+        )
 
     def lookup(path: str) -> str:
         found = module_of(cfg, path)

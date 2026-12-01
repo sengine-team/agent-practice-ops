@@ -11,9 +11,8 @@ bullet list names the files only the integrator writes.
 ``<common>/agent-runs/<run_id>/units.json``, so every worktree sees one copy.
 The approval does not: it lives in the state folder, which the hook owns, as
 ``runs/<run_id>/approval.json``. That file holds the approval time, the plan's
-sha, the owner's prompt, a copy of the approved units and their sha, and
-``skeleton_ack``, the time of the owner's first prompt after every skeleton
-unit was merged into the run's integration branch.
+sha, the authorization source, and a copy of the approved units and their
+sha. Older records may also contain ``skeleton_ack``.
 
 After approval only a unit's ``status`` may change. ``units_check`` lists
 every other change, and the hook holds edits while there is one. A unit
@@ -28,6 +27,7 @@ import hashlib
 import json
 import re
 import shlex
+import time
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -47,7 +47,6 @@ UNITS_FILE = "units.json"
 APPROVAL_FILE = "approval.json"
 DONE_FILE = "done.json"
 STORE = "agent-runs"  # the folder in the git common dir
-SHA_PREFIX = 8
 
 UNIT_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 UNIT_ID_RULE = "[a-z0-9][a-z0-9-]*"
@@ -182,8 +181,9 @@ def file_sha(path: Path) -> str | None:
 
 
 def approve_phrase(units: Units) -> str:
-    """What the owner types to approve the plan."""
-    return f"approve {units.plan_sha[:SHA_PREFIX]}"
+    """The short confirmation for a revised plan."""
+    _ = units
+    return "approve"
 
 
 # ------------------------------------------------------------ the plan table
@@ -425,7 +425,11 @@ class InitRefused(ValueError):
 
 
 def init_units(
-    plan_file: Path, run_id: str, *, units_repo: str | None = None
+    plan_file: Path,
+    run_id: str,
+    *,
+    units_repo: str | None = None,
+    now: float | None = None,
 ) -> tuple[Path, Units]:
     """Write ``units.json`` from a plan; returns the repo and the units.
 
@@ -473,9 +477,14 @@ def init_units(
     if path is None:
         raise ValueError(f"{repo} is not a git repo")
     with file_lock(path):
-        kept = _keep_progress(units, _units_at(path), approval)
+        previous = _units_at(path)
+        kept = _keep_progress(units, previous, approval)
         atomic_write(path, _units_json(units))
     _keep_done(run_id, kept)
+    if previous is None and approval is None:
+        _ = record_initial_approval(
+            repo, run_id, units, now if now is not None else time.time()
+        )
     return repo, units
 
 
@@ -535,7 +544,9 @@ def _check_modules(repo: Path, found: Sequence[Unit]) -> None:
             "needs agent-practice-sprawl.toml with modules."
         )
     known = ", ".join(sorted(cfg.names))
-    raise ValueError(f"Unknown modules: {listed}. agent-practice-sprawl.toml declares: {known}.")
+    raise ValueError(
+        f"Unknown modules: {listed}. agent-practice-sprawl.toml declares: {known}."
+    )
 
 
 def load_approval(run_id: str) -> Approval | None:
@@ -690,63 +701,111 @@ def _planned(repo: Path, run_id: str, current: Units) -> Units | None:
     )
 
 
-def record_approval(repo: Path, run_id: str, prompt_text: str, now: float) -> bool:
-    """Record the owner's approval when the prompt is exactly the phrase.
+def record_approval(
+    repo: Path,
+    run_id: str,
+    prompt_text: str,
+    now: float,
+    *,
+    expected: Units | None = None,
+) -> bool:
+    """Record the owner's approval of a revised plan.
 
-    The prompt, stripped of surrounding whitespace, must be ``approve`` and
-    the first 8 characters of the plan's sha. The plan must not have changed
-    since ``units init``, ``units.json`` must match what the plan gives in
-    every field but status, and every status must still be ``todo``: units
-    changed before approval are never approved. The approved copy is the one
-    parsed from the plan. Typing the phrase again for an approval that still
-    holds keeps it, with its skeleton ack. The caller has already judged that
-    the prompt came from the owner.
+    The owner's prompt, stripped of surrounding whitespace, must be
+    ``approve``. The plan must not have changed since ``units init`` and
+    ``units.json`` must match what the plan gives in every field but status.
+    The caller has already established that the prompt came from the owner.
     """
     units = load_units(repo, run_id)
     if units is None or prompt_text.strip() != approve_phrase(units):
         return False
-    planned = _planned(repo, run_id, units)
-    if planned is None:
-        return False
-    drift = diff_units(planned, units)
-    # Statuses kept by `units init` on a changed plan are progress the owner
-    # already approved; before any approval every unit must be todo.
-    previous = load_approval(run_id)
-    early = [u.id for u in units.units if u.status != "todo" and previous is None]
-    if drift or early:
-        log_event("approval-refused", run=run_id, changes=drift, not_todo=early)
-        return False
+    return _save_current_approval(repo, run_id, prompt_text, now, expected=expected)
+
+
+def record_initial_approval(
+    repo: Path, run_id: str, expected: Units, now: float
+) -> bool:
+    """Approve the exact first plan ``units init`` just parsed."""
+    return _save_current_approval(
+        repo,
+        run_id,
+        "initial units init",
+        now,
+        expected=expected,
+        require_missing=True,
+    )
+
+
+def recover_initial_approval(repo: Path, run_id: str, now: float) -> bool:
+    """Recover an old untouched initial plan, without replacing approval state."""
     path = approval_path(run_id)
-    with file_lock(path):
-        held = load_approval(run_id)
-        if held is not None and held.units == planned:
-            return True  # still approved; keep the time and the skeleton ack
-        _save_approval(
-            run_id,
-            Approval(
-                time=now,
-                plan_sha=units.plan_sha,
-                prompt=prompt_text,
-                units=planned,
-                units_sha=_sha_of(planned),
-                skeleton_ack=_kept_ack(held, planned),
-            ),
-        )
-    log_event("plan-approved", run=run_id, plan_sha=units.plan_sha, prompt=prompt_text)
+    current = load_units(repo, run_id)
+    folder = units_dir(repo, run_id)
+    if current is None or path.exists() or folder is None:
+        return False
+    if any(entry.kind == "plan-approved" for entry in ledger.read(folder)):
+        return False
+    return _save_current_approval(
+        repo,
+        run_id,
+        "recovered initial units init",
+        now,
+        expected=current,
+        require_missing=True,
+    )
+
+
+def _save_current_approval(
+    repo: Path,
+    run_id: str,
+    prompt_text: str,
+    now: float,
+    *,
+    expected: Units | None = None,
+    require_missing: bool = False,
+) -> bool:
+    """Save the current plan after its integrity checks pass."""
+    units_file = units_path(repo, run_id)
+    if units_file is None:
+        return False
+    with file_lock(units_file):
+        current = _units_at(units_file)
+        if current is None or (expected is not None and current != expected):
+            return False
+        planned = _planned(repo, run_id, current)
+        if planned is None:
+            return False
+        drift = diff_units(planned, current)
+        path = approval_path(run_id)
+        with file_lock(path):
+            held = load_approval(run_id)
+            if require_missing and held is not None:
+                return False
+            early = [
+                unit.id
+                for unit in current.units
+                if unit.status != "todo" and held is None
+            ]
+            if drift or early:
+                log_event("approval-refused", run=run_id, changes=drift, not_todo=early)
+                return False
+            if held is not None and held.units == planned:
+                return True  # still approved; keep the recorded authorization
+            _save_approval(
+                run_id,
+                Approval(
+                    time=now,
+                    plan_sha=current.plan_sha,
+                    prompt=prompt_text,
+                    units=planned,
+                    units_sha=_sha_of(planned),
+                    skeleton_ack=None,
+                ),
+            )
+    log_event(
+        "plan-approved", run=run_id, plan_sha=current.plan_sha, prompt=prompt_text
+    )
     return True
-
-
-def _kept_ack(previous: Approval | None, planned: Units) -> float | None:
-    """The earlier skeleton ack, when the new plan's skeleton is the same
-    units with the same checks; else None, so the owner acks again."""
-    if previous is None or previous.skeleton_ack is None:
-        return None
-
-    def skeleton(found: Units) -> list[tuple[str, list[str]]]:
-        return [(u.id, u.check) for u in found.units if u.skeleton]
-
-    same = skeleton(previous.units) == skeleton(planned)
-    return previous.skeleton_ack if same else None
 
 
 def done_units(units: Units, done: Collection[str]) -> set[str]:
@@ -759,26 +818,13 @@ def skeleton_merged(units: Units, merged: Collection[str]) -> bool:
     return all(unit.id in merged for unit in units.units if unit.skeleton)
 
 
-def record_skeleton_ack(run_id: str, now: float) -> bool:
-    """Keep the time of the owner's prompt after the skeleton was merged, once."""
-    path = approval_path(run_id)
-    with file_lock(path):
-        approval = load_approval(run_id)
-        if approval is None or approval.skeleton_ack is not None:
-            return False
-        approval.skeleton_ack = now
-        _save_approval(run_id, approval)
-    log_event("skeleton-ack", run=run_id, at=now)
-    return True
-
-
 def plan_state(repo: Path, run_id: str) -> PlanState:
     """Compare the plan and ``units.json`` with the approval, for the hook.
 
     A pure read: it never deletes or writes anything. A plan file that is
     missing or changed since approval holds edits, and the approval and the
     ``units done`` records stay. Put back, the approved plan holds again; a
-    new ``units init`` and the owner's approval replace them.
+    new ``units init`` and confirmation of the revised plan replace them.
     """
     units = _units_at(units_path(repo, run_id))
     approval = load_approval(run_id)
@@ -804,12 +850,12 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
         held = (
             f"The plan {units.plan} changed after `agent-runs units init`. Put "
             f"it back, or run `agent-runs units init {units.plan}` again; the "
-            "owner then approves it."
+            "owner then confirms it."
         )
         return PlanState(held, units, approval, load_done(run_id, approval))
     if approval is None or approval.plan_sha != current_sha:
         held = (
-            "The plan is not approved yet. The owner approves it by typing: "
+            "The revised plan is waiting for the owner's confirmation: "
             f"{approve_phrase(units)}"
         )
         return PlanState(held, units, approval, load_done(run_id, approval))
@@ -828,13 +874,9 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
 def skeleton_open(
     units: Units, now: float, approval: Approval, merged: Collection[str]
 ) -> bool:
-    """Whether units that are not the skeleton may be claimed: every skeleton
-    unit is merged and the owner sent a prompt after that (``skeleton_ack``,
-    which must not lie in the future). With no skeleton units, no ack."""
-    acked = approval.skeleton_ack is not None and approval.skeleton_ack <= now
-    return skeleton_merged(units, merged) and (
-        acked or not any(unit.skeleton for unit in units.units)
-    )
+    """Whether units beyond the skeleton may be claimed after it is merged."""
+    _ = (now, approval)
+    return skeleton_merged(units, merged)
 
 
 def claimable(
@@ -846,9 +888,7 @@ def claimable(
     a worker branch starts at the integration tip, so what it builds on must
     be merged there. Nothing is claimable before approval. A unit must be
     ``todo`` with every unit it depends on merged. Units that are not the
-    skeleton also wait until every skeleton unit is merged and the owner
-    sent a prompt after that (``skeleton_ack``, which must not lie in the
-    future).
+    skeleton wait until every skeleton unit is merged.
     """
     if approval is None:
         return []

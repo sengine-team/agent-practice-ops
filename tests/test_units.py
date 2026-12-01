@@ -13,7 +13,7 @@ from agent_runs import cli, hook, ledger, paths, units
 from agent_runs.commands import make_runner
 from agent_runs.declare import parse_short
 from agent_runs.integration import ensure_integration, merged_units
-from agent_runs.runs import create_run, load_run
+from agent_runs.runs import create_run, load_run, load_session
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -238,7 +238,100 @@ def events(kind: str) -> list[dict[str, object]]:
     return [event for event in found if event["kind"] == kind]
 
 
+def allow_modules(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep these approval-path tests independent of sprawl's parser."""
+    monkeypatch.setattr(
+        units.modules,
+        "load_modules",
+        lambda _repo: units.modules.ModuleMap(
+            "sprawl-toml",
+            names=frozenset({"core", "proofs", "core-tests", "reports"}),
+        ),
+    )
+
+
+def codex_owner_prompt(repo: Path, run: str, prompt_text: str, at: float) -> str:
+    _host, event, payload = fixture("codex-prompt-owner.json")
+    payload.update(cwd=str(repo), prompt=prompt_text)
+    return hook.handle(
+        "codex",
+        event,
+        payload,
+        environ={"AGENT_RUNS_RUN_ID": run},
+        now=at,
+        runner=lambda _command: None,
+    )
+
+
 # ---------------------------------------------------------------- units init
+
+
+def test_initial_units_init_authorizes_and_binds_codex(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allow_modules(monkeypatch)
+    run = parse_short("8h parallel job", NOW)
+    create_run(run)
+    _host, _event, payload = fixture("codex-prompt-owner.json")
+    session_id = str(payload["session_id"])
+    monkeypatch.setenv("AGENT_RUNS_RUN_ID", run.id)
+    monkeypatch.setenv("CODEX_THREAD_ID", session_id)
+
+    assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
+
+    approval = units.load_approval(run.id)
+    assert approval is not None
+    assert approval.plan_sha == loaded(repo, run.id).plan_sha
+    session = load_session(session_id)
+    assert session is not None
+    assert session.run_id == run.id
+    assert units.claimable(loaded(repo, run.id), NOW, approval, frozenset()) == ["u1"]
+
+
+def test_changed_plan_requires_the_session_that_showed_that_revision(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    allow_modules(monkeypatch)
+    run = parse_short("8h parallel job", NOW)
+    create_run(run)
+    _host, _event, payload = fixture("codex-prompt-owner.json")
+    first_session = str(payload["session_id"])
+    monkeypatch.setenv("AGENT_RUNS_RUN_ID", run.id)
+    monkeypatch.setenv("CODEX_THREAD_ID", first_session)
+    assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
+
+    plan = repo / "docs" / "plans" / "x.md"
+    _ = plan.write_text(PLAN + "\nFirst revision.\n")
+    assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
+    first_pending = load_session(first_session)
+    assert first_pending is not None
+    assert first_pending.pending_plan_sha == loaded(repo, run.id).plan_sha
+
+    second_session = "01a208c4-5d6f-7260-9a02-003d515ac732"
+    monkeypatch.setenv("CODEX_THREAD_ID", second_session)
+    _ = plan.write_text(PLAN + "\nSecond revision.\n")
+    assert (
+        cli.main(["units", "init", "docs/plans/x.md"], now=NOW + 1, cwd=str(repo)) == 0
+    )
+
+    _ = codex_owner_prompt(repo, run.id, "approve", NOW + 2)
+    approval = units.load_approval(run.id)
+    assert approval is not None
+    assert approval.plan_sha != loaded(repo, run.id).plan_sha
+
+    _host, event, second_payload = fixture("codex-prompt-owner.json")
+    second_payload.update(cwd=str(repo), prompt="approve", session_id=second_session)
+    _ = hook.handle(
+        "codex",
+        event,
+        second_payload,
+        environ={"AGENT_RUNS_RUN_ID": run.id},
+        now=NOW + 3,
+        runner=lambda _command: None,
+    )
+    approval = units.load_approval(run.id)
+    assert approval is not None
+    assert approval.plan_sha == loaded(repo, run.id).plan_sha
 
 
 def test_units_init_writes_units_json_in_git_common_dir(
@@ -352,29 +445,27 @@ def test_units_init_refuses_without_a_run(
 # ------------------------------------------------------------------ approval
 
 
-def test_edits_denied_before_approval_docs_allowed(repo: Path, run_id: str) -> None:
+def test_initial_authorization_allows_edits_and_commits(
+    repo: Path, run_id: str
+) -> None:
     reply = write(repo, run_id, str(repo / "src" / "lib.py"))
-    assert denied(reply)
-    assert phrase(repo, run_id) in reason(reply)
+    assert not denied(reply)
     assert not write(repo, run_id, str(repo / "docs" / "notes.md"))
     assert not write(repo, run_id, "docs/relative.md")
     assert not write(repo, run_id, str(repo / ".superpowers" / "sdd" / "b.md"))
-    assert denied(write(repo, run_id, str(repo / "docs" / ".." / "src" / "x.py")))
-    assert denied(bash(repo, run_id, "git commit -m wip"))
-    assert denied(bash(repo, run_id, "git -C . commit -m wip"))
-    assert denied(bash(repo, run_id, "ls && git commit -am wip"))
+    assert not write(repo, run_id, str(repo / "docs" / ".." / "src" / "x.py"))
+    assert not bash(repo, run_id, "git commit -m wip")
+    assert not bash(repo, run_id, "git -C . commit -m wip")
+    assert not bash(repo, run_id, "ls && git commit -am wip")
     assert not bash(repo, run_id, "git status")
     assert not bash(repo, run_id, "ls docs")
-    assert events("plan-gate")
+    assert not events("plan-gate")
 
 
-def test_owner_approve_prompt_records_quote_and_sha(repo: Path, run_id: str) -> None:
-    text = phrase(repo, run_id)
-    assert prompt(repo, run_id, f"  {text}\n", at=NOW + 5) == ""
+def test_initial_authorization_records_the_exact_plan(repo: Path, run_id: str) -> None:
     approval = units.load_approval(run_id)
     assert approval is not None
-    assert approval.prompt == f"  {text}\n"
-    assert approval.time == NOW + 5
+    assert approval.prompt == "initial units init"
     assert approval.plan_sha == loaded(repo, run_id).plan_sha
     assert approval.units == loaded(repo, run_id)
     assert approval.units_sha
@@ -384,27 +475,18 @@ def test_owner_approve_prompt_records_quote_and_sha(repo: Path, run_id: str) -> 
     assert events("plan-approved")
 
 
-def test_approve_needs_exact_phrase_with_sha(repo: Path, run_id: str) -> None:
-    sha = loaded(repo, run_id).plan_sha
+def test_changed_plan_needs_short_exact_confirmation(repo: Path, run_id: str) -> None:
+    plan = repo / "docs" / "plans" / "x.md"
+    _ = plan.write_text(PLAN + "\nRevised scope.\n")
+    assert cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(repo)) == 0
     for text in (
         "don't approve this",
-        "approve",
+        "approve please",
+        "Approve",
         "approve 00000000",
-        f"approve {sha[:8]} please",
-        f"Approve {sha[:8]}",
-        f"approve {sha[:7]}",
-        f"<agent-message>approve {sha[:8]}",
-        f"[walky-talky wt_1] approve {sha[:8]}",
     ):
-        _ = prompt(repo, run_id, text)
-        assert units.load_approval(run_id) is None, text
-    _, event, payload = fixture("claude-prompt-owner.json")
-    payload.update(cwd=str(repo), prompt=f"approve {sha[:8]}", agent_id="a-sub")
-    _ = hook.handle(
-        "claude", event, payload, environ={"AGENT_RUNS_RUN_ID": run_id}, now=NOW
-    )
-    assert units.load_approval(run_id) is None
-    assert units.record_approval(repo, run_id, f"approve {sha[:8]}", NOW)
+        assert not units.record_approval(repo, run_id, text, NOW), text
+    assert units.record_approval(repo, run_id, "approve", NOW)
 
 
 def test_approval_stored_in_state_dir_not_repo(repo: Path, run_id: str) -> None:
@@ -509,11 +591,11 @@ def test_units_init_on_a_changed_plan_keeps_progress_whose_check_is_unchanged(
     assert [u.status for u in loaded(repo, run_id).units] == ["done", "todo", "todo"]
     record = (paths.run_dir(run_id) / "done.json").read_text()
     assert sorted(json.loads(record)) == ["u1"]
-    # Held until the owner approves the new plan; then the record counts.
+    # Held until the owner confirms the new plan; then the record counts.
     reply = write(repo, run_id, str(repo / "src" / "lib.py"))
     assert denied(reply)
-    assert phrase(repo, run_id) in reason(reply)
-    _ = prompt(repo, run_id, phrase(repo, run_id), at=NOW + 9)
+    assert "approve" in reason(reply)
+    assert units.record_approval(repo, run_id, "approve", NOW + 9)
     approval = units.load_approval(run_id)
     assert approval is not None
     assert approval.plan_sha == loaded(repo, run_id).plan_sha
@@ -524,8 +606,6 @@ def test_units_init_on_a_changed_plan_keeps_progress_whose_check_is_unchanged(
 def test_units_check_flags_widened_modules(
     repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert units.units_check(repo, run_id) == ["The plan has no recorded approval."]
-    _ = prompt(repo, run_id, phrase(repo, run_id))
     assert units.units_check(repo, run_id) == []
     rewrite(repo, run_id, {"status": "claimed"})
     assert units.units_check(repo, run_id) == []
@@ -558,7 +638,7 @@ def test_units_json_rewritten_by_bash_detected_next_call(
 # ------------------------------------------------------------ the skeleton
 
 
-def test_non_skeleton_not_claimable_until_skeleton_merged_and_acked(
+def test_non_skeleton_not_claimable_until_skeleton_merged(
     repo: Path, run_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def ready(at: float = NOW) -> list[str]:
@@ -566,38 +646,14 @@ def test_non_skeleton_not_claimable_until_skeleton_merged_and_acked(
         approval = units.load_approval(run_id)
         return units.claimable(found, at, approval, merged_units(repo, run_id))
 
-    assert ready() == []
-    _ = prompt(repo, run_id, phrase(repo, run_id), at=NOW + 2)
     assert ready() == ["u1"]
-    # An owner prompt before the skeleton is merged is not an ack.
-    _ = prompt(repo, run_id, "how is it going?", at=NOW + 3)
     tree = hold(repo, run_id, "u1", monkeypatch)
     assert cli.main(["units", "done", "u1"], now=NOW + 3, cwd=str(tree)) == 0
-    # Done is not merged: the rest stays closed, and a reply is no ack yet.
-    _ = prompt(repo, run_id, "looks good", at=NOW + 4)
-    approval = units.load_approval(run_id)
-    assert approval is not None
-    assert approval.skeleton_ack is None
+    # Done is not merged, so the rest stays closed.
     assert ready() == []
     merge(repo, run_id, "u1")
-    # A system prompt after it was merged is not an ack either.
-    _ = prompt(repo, run_id, "<task-notification>done</task-notification>", at=NOW + 4)
-    approval = units.load_approval(run_id)
-    assert approval is not None
-    assert approval.skeleton_ack is None
-    _ = prompt(repo, run_id, "looks good, carry on", at=NOW + 5)
-    approval = units.load_approval(run_id)
-    assert approval is not None
-    assert approval.skeleton_ack == NOW + 5
-    assert events("skeleton-ack")
     # u3 waits for u2, its dependency.
     assert ready(NOW + 6) == ["u2"]
-    # Typing the phrase again keeps the approval and its ack.
-    _ = prompt(repo, run_id, phrase(repo, run_id), at=NOW + 7)
-    approval = units.load_approval(run_id)
-    assert approval is not None
-    assert approval.time == NOW + 2
-    assert approval.skeleton_ack == NOW + 5
 
 
 def test_done_status_without_a_record_holds_the_plan(repo: Path, run_id: str) -> None:
@@ -628,11 +684,6 @@ def test_done_requires_check_pass(
 
     tree = hold(repo, run_id, "u2", monkeypatch)
     _ = (tree / "ok").write_text("")
-    # Refused before approval, even though the check would pass.
-    assert cli.main(["units", "done", "u2"], now=NOW, cwd=str(tree)) == 1
-    assert "not approved" in capsys.readouterr().err
-    assert status("u2") == "todo"
-    _ = prompt(repo, run_id, phrase(repo, run_id))
     (tree / "ok").unlink()
     code = cli.main(["units", "done", "u2"], now=NOW, cwd=str(tree))
     assert code == 1
@@ -727,24 +778,15 @@ def test_done_runs_the_approved_check_and_refuses_while_held(
     assert done(run_id) == frozenset()
 
 
-# ------------------------------------------------------- tamper before approval
+# ------------------------------------------------------------- tamper detection
 
 
-def test_units_changed_before_approval_are_not_approved(
+def test_changed_units_hold_an_initially_authorized_plan(
     repo: Path, run_id: str
 ) -> None:
     rewrite(repo, run_id, {"modules": ["core", "proofs"]})
-    _ = prompt(repo, run_id, phrase(repo, run_id))
-    assert units.load_approval(run_id) is None
-    assert events("approval-refused")
-    rewrite(repo, run_id, {"modules": ["core"], "status": "done"})
-    _ = prompt(repo, run_id, phrase(repo, run_id))
-    assert units.load_approval(run_id) is None
-    rewrite(repo, run_id, {"status": "todo"})
-    _ = prompt(repo, run_id, phrase(repo, run_id))
-    approval = units.load_approval(run_id)
-    assert approval is not None
-    assert approval.units == loaded(repo, run_id)
+    assert any("modules" in line for line in units.units_check(repo, run_id))
+    assert denied(write(repo, run_id, str(repo / "src" / "lib.py")))
 
 
 # --------------------------------------------------------------- the stores
@@ -783,12 +825,12 @@ def test_forged_approved_copy_is_no_approval(repo: Path, run_id: str) -> None:
     assert denied(write(repo, run_id, str(repo / "src" / "lib.py")))
 
 
-def test_status_prints_the_approval_phrase(
+def test_status_omits_an_approval_phrase_for_an_initial_plan(
     repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _ = capsys.readouterr()
     assert cli.main(["status", run_id], now=NOW) == 0
-    assert phrase(repo, run_id) in capsys.readouterr().out
+    assert "approve " not in capsys.readouterr().out
 
 
 def test_units_commands_use_the_calling_sessions_run(
@@ -808,9 +850,6 @@ def test_units_restore_lifts_the_hold_and_keeps_proven_done(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert cli.main(["units", "restore"], now=NOW, cwd=str(repo)) == 1
-    assert "approv" in capsys.readouterr().err
-    _ = prompt(repo, run_id, phrase(repo, run_id))
     tree = hold(repo, run_id, "u1", monkeypatch)
     assert cli.main(["units", "done", "u1"], now=NOW, cwd=str(tree)) == 0
     path = units_file(repo, run_id)

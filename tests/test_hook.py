@@ -134,6 +134,17 @@ def test_agent_runs_start_output_binds_the_session(tmp_path: Path) -> None:
     assert bound(CLAUDE) == run.id
 
 
+def test_command_local_units_init_output_binds_the_session(tmp_path: Path) -> None:
+    run = new_run()
+    command = f"AGENT_RUNS_RUN_ID={run.id} /tools/agent-runs units init docs/plan.md"
+    send(
+        "claude-post-bash.json",
+        tmp_path,
+        change=post_output(command, f"Run {run.id}: 2 units from docs/plan.md."),
+    )
+    assert bound(CLAUDE) == run.id
+
+
 def test_start_binding_loses_to_a_session_that_bound_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

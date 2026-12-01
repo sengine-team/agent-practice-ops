@@ -76,6 +76,8 @@ class SessionState:
     out_of_scope: list[str] = field(default_factory=list[str])
     # The time of the last ``blocked`` ledger entry the session was told about.
     blocked_told: float = 0.0
+    # The changed plan revision this session showed to the owner for approval.
+    pending_plan_sha: str = ""
 
 
 # ---------------------------------------------------------------- file helpers
@@ -301,6 +303,7 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         held_unit=_opt_text(data, "held_unit") or "",
         out_of_scope=_opt_texts(data, "out_of_scope"),
         blocked_told=_opt_number(data, "blocked_told") or 0.0,
+        pending_plan_sha=_opt_text(data, "pending_plan_sha") or "",
     )
 
 
@@ -467,6 +470,7 @@ def reset_for_run(session: SessionState, run_id: str) -> None:
     session.wrap_blocks = 0
     session.held_unit = ""  # a claim belongs to one run
     session.out_of_scope = []
+    session.pending_plan_sha = ""
 
 
 def bind_session(session_id: str, run_id: str, *, exclusive: bool = False) -> bool:

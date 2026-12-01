@@ -554,7 +554,6 @@ def test_skeleton_done_but_unmerged_keeps_the_rest_closed(
     setup = make_run(tmp_path, monkeypatch, plan=SKELETON_PLAN)
     assert isinstance(take(setup, "s", "s1", NOW), claims.Claim)
     finish(setup, "s")
-    assert units.record_skeleton_ack(setup.run, NOW + 1)
     assert take(setup, "b", "s2", NOW + 2) == "skeleton"
     assert "merged" in claims.refusal_text(setup.run, "b", "skeleton", [])
     tip = integration.ensure_integration(setup.repo, setup.run, GIT).tip

@@ -72,7 +72,7 @@ These commands serve a run with units, and the orchestrate-run skill uses them:
 
 | Command | What it does |
 | --- | --- |
-| `agent-runs units init <plan.md>` | Reads the plan's `## Units` table into `units.json`. The owner approves it by typing the phrase it prints. |
+| `agent-runs units init <plan.md>` | Reads the plan's `## Units` table into `units.json`. The owner's request to run the plan authorizes the initial units. A changed plan needs an owner reply of `approve`. |
 | `agent-runs units check` / `restore` | Lists changes since approval / rewrites `units.json` from the approved copy. |
 | `agent-runs units done <unit>` | From the unit's claimed worktree, runs its approved check and marks the unit done if it passes. |
 | `agent-runs units unblock <unit>` | Puts a unit the integrator blocked back to todo. A new spawn reuses its worktree and branch. |

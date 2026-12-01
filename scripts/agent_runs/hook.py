@@ -27,10 +27,9 @@ commit``. The owner's next prompt resumes a paused run; for an ended run it
 detaches the session, which goes on undeclared.
 
 A run with units (``agent-runs units init``) also gets the plan approval
-gate and records the skeleton ack. Once the plan is approved, a session
-claims the unit named by ``AGENT_RUNS_UNIT`` on its first call, renews its
-claim, and stays inside its unit's modules. Those gates live in
-``scope_gate``.
+gate. Once the plan is authorized, a session claims the unit named by
+``AGENT_RUNS_UNIT`` on its first call, renews its claim, and stays inside its
+unit's modules. Those gates live in ``scope_gate``.
 """
 
 from __future__ import annotations
@@ -38,6 +37,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 import time
 from dataclasses import dataclass
@@ -130,6 +130,7 @@ AFTER_LOCKS: list[Callable[[], None]] = []
 
 _DESCRIBED = re.compile(r"Run (r-\d{8}-\d{4}-[0-9a-f]{4}):")
 _EXIT_LINE = re.compile(r"exit: (\d+)")
+_UNSAFE_COMMAND = re.compile(r"[;&|<>`#\n\r]|\$\(")
 _ANY = frozenset({"tool", "gate", "subagent", "turn-end", "result"})
 # Judged on every event with an outcome, whatever its kind.
 _LOOP_RULES = ("repeat-call", "ping-pong")
@@ -180,6 +181,57 @@ def _started_run(call: HookInput, now: float) -> str | None:
     if not 0.0 <= now - run.created <= START_SECONDS:
         return None
     return run.id
+
+
+def _initialized_run(call: HookInput) -> str | None:
+    """The run a successful direct ``units init`` call just initialized.
+
+    Codex can give a command a one-call ``AGENT_RUNS_RUN_ID`` assignment.
+    That reaches the CLI but not its next hook event. Accept only that
+    unchained command form and its own ``Run <id>:`` output.
+    """
+    if call.name != "PostToolUse" or not call.is_shell or call.failed is True:
+        return None
+    if _UNSAFE_COMMAND.search(call.command):
+        return None
+    try:
+        words = shlex.split(call.command)
+    except ValueError:
+        return None
+    index = 1 if words and words[0].startswith("AGENT_RUNS_RUN_ID=") else 0
+    if (
+        len(words) < index + 3
+        or Path(words[index]).name != "agent-runs"
+        or words[index + 1 : index + 3] != ["units", "init"]
+    ):
+        return None
+    match = next(
+        (
+            found
+            for line in call.output.splitlines()
+            if (found := _DESCRIBED.match(line))
+        ),
+        None,
+    )
+    if match is None:
+        return None
+    run = load_run(match.group(1))
+    return run.id if run is not None and run.status != "ended" else None
+
+
+def _remember_initialized_plan(session: SessionState, run: Run) -> None:
+    """Keep the changed revision this session showed to the owner."""
+    if run.units_repo is None:
+        return
+    state = plan_state(Path(run.units_repo), run.id)
+    if state.units is None:
+        return
+    approval = state.approval
+    session.pending_plan_sha = (
+        ""
+        if approval is not None and approval.plan_sha == state.units.plan_sha
+        else state.units.plan_sha
+    )
 
 
 def _known_run(run_id: str, session_id: str) -> str | None:
@@ -569,9 +621,7 @@ def _step(
         if drained is not None:
             return drained
     state = plan_state(Path(run.units_repo), run.id)
-    reply = scope_gate.plan_step(
-        call, session_id, session, run, now, state, fetched.merged
-    )
+    reply = scope_gate.plan_step(call, session_id, session, run, now, state)
     if reply:
         return reply
     return scope_gate.claim_step(
@@ -741,6 +791,7 @@ def _locked_step(
     """Bind the session and run the step, under the session then run locks.
     Git work runs first, unlocked (``scope_gate.prefetch``)."""
     started = _started_run(call, now)  # a run only this session may join
+    initialized = _initialized_run(call)
     if not paths.session_file(session_id).exists():
         note_new_session(session_id, call.cwd, now)
         if env_run_id(environ) is None and started is None:
@@ -751,7 +802,7 @@ def _locked_step(
         _rebind_on_start(call, session, session_id, now)
         run_id = session.run_id
         if run_id is None and session.paused_reason is None:
-            run_id = _pick_run(call, session_id, environ, now)
+            run_id = initialized or _pick_run(call, session_id, environ, now)
             if run_id is not None:
                 reset_for_run(session, run_id)
         if run_id is None:
@@ -772,6 +823,8 @@ def _locked_step(
                 )
             if session_id not in run.sessions:
                 run.sessions.append(session_id)
+            if initialized == run.id:
+                _remember_initialized_plan(session, run)
             return _step(
                 call, session_id, session, run, now, runner, environ, fetched, stamp
             )

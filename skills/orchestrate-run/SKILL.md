@@ -29,16 +29,15 @@ never claim a unit and never write a unit's files.
    lockfile or a shared index, go in an `## Integrator paths` bullet list. Only the integrator
    writes them.
 3. **Declare the run, then load the units.** Run `agent-runs start 8h "<goal>"`, with the
-   length the owner gave, such as `8h` or `90m`. Then run `agent-runs units init <plan.md>`. It
-   prints the phrase the owner types to approve the plan. Once the plan is approved, run
-   `units init` again only after the plan changed; the owner then approves it again.
-4. **Get the owner's approval.** Show the owner the units table and the phrase, then stop and
-   wait. Do not type the phrase yourself. Until the owner approves, no unit can be claimed.
+   length the owner gave, such as `8h` or `90m`. Then run `agent-runs units init <plan.md>`.
+   The initial plan is authorized by the owner's request for the run.
+4. **Confirm a changed plan.** Run `units init` again only after the plan changed. Show the
+   owner the revised units table and wait for the owner to reply `approve`. Do not confirm it
+   yourself. Until then, no unit from the revised plan can be claimed.
 5. **Run the skeleton unit alone, then merge it.** Run `agent-runs spawn <skeleton id>` and
    wait until `agent-runs status` shows it done. Then run `agent-runs integrate` (step 7) and
-   wait until status shows the skeleton `merged`. Other units open only after the owner's next
-   prompt follows the merge, so tell the owner the skeleton is merged and ask them to reply.
-   A unit that depends on another also waits until that one is merged, not just done: its
+   wait until status shows the skeleton `merged`. Other eligible units open immediately after
+   that merge. A unit that depends on another still waits until that one is merged, since its
    branch starts from the integration branch.
 6. **Spawn the rest.** Run `agent-runs spawn <unit>` for each unit, with `--kind claude|codex|grok`
    when the owner names an agent. Start at most 4 workers, the run's limit. Start no more than

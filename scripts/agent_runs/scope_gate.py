@@ -5,9 +5,8 @@ returns the host reply that denies the call, or an empty string to allow it.
 
 - ``drain_reply``: while the run drains, a worker may only save its work,
   release its claim and stop.
-- ``plan_step``: until the owner approves the plan, writes outside ``docs/``
-  and ``.superpowers/`` and ``git commit`` are denied; the owner's prompts
-  record the approval and the skeleton ack.
+- ``plan_step``: until the owner confirms a revised plan, writes outside
+  ``docs/`` and ``.superpowers/`` and ``git commit`` are denied.
 - ``claim_step``: a session claims ``AGENT_RUNS_UNIT`` on its first call,
   then stays inside its unit's modules; a session with no claim stays out of
   claimed worktrees and the integrator's paths.
@@ -50,8 +49,6 @@ from agent_runs.integrate import INTEGRATOR_LINE, integrator_refusal
 from agent_runs.runs import env_run_id, load_run, load_session, log_event
 from agent_runs.units import (
     record_approval,
-    record_skeleton_ack,
-    skeleton_merged,
     store_dir,
 )
 
@@ -162,26 +159,20 @@ def _inside(path: str, cwd: str, stores: Sequence[Path]) -> bool:
 
 def _owner_plan_prompt(
     call: HookInput,
+    session: SessionState,
     state: PlanState,
     run: Run,
     now: float,
-    merged: frozenset[str] | None,
 ) -> None:
-    """Record the owner's approval, or their first prompt after the skeleton
-    was merged. ``merged`` was read before the locks; None when unknown."""
-    repo = Path(run.units_repo or "")
-    if record_approval(repo, run.id, call.prompt or "", now):
+    """Record an owner's confirmation of a revised plan."""
+    if state.units is None or session.pending_plan_sha != state.units.plan_sha:
         return
-    approval = state.approval
-    if (
-        not state.held
-        and state.units is not None
-        and approval is not None
-        and approval.skeleton_ack is None
-        and merged is not None
-        and skeleton_merged(state.units, merged)
-    ):
-        _ = record_skeleton_ack(run.id, now)
+    repo = Path(run.units_repo or "")
+    approved = record_approval(
+        repo, run.id, call.prompt or "", now, expected=state.units
+    )
+    if approved:
+        session.pending_plan_sha = ""
 
 
 def plan_step(
@@ -191,9 +182,8 @@ def plan_step(
     run: Run,
     now: float,
     state: PlanState,
-    merged: frozenset[str] | None,
 ) -> str:
-    """The approval gate and the skeleton ack, in a run with units (plan 2b).
+    """The approval gate in a run with units (plan 2b).
 
     Every call compares the plan and ``units.json`` with the approval; a
     changed plan clears it. A PreToolUse write outside ``docs/`` and
@@ -205,7 +195,7 @@ def plan_step(
         return ""
     if call.name == "UserPromptSubmit":
         if is_owner_prompt(call.host, call, session.cron_prompts):
-            _owner_plan_prompt(call, state, run, now, merged)
+            _owner_plan_prompt(call, session, state, run, now)
         return ""
     if call.name != "PreToolUse":
         return ""
@@ -255,8 +245,8 @@ class Fetched:
     branch: str = ""
     base: str | None = None
     integrator_of: str = ""  # a run this session may now be integrator of
-    # The units merged into the integration branch, for a first claim or the
-    # skeleton ack; None when the call needs no answer.
+    # The units merged into the integration branch for a first claim, or None
+    # when the call needs no answer.
     merged: frozenset[str] | None = None
 
 
@@ -303,25 +293,8 @@ def _integrator_of(call: HookInput, session_id: str) -> str:
 def prefetch(call: HookInput, session_id: str, environ: Mapping[str, str]) -> Fetched:
     """Run the call's git work, unlocked and within the call's git budget."""
     found = _prefetch_claim(call, session_id, environ)
-    if found.merged is None and call.name == "UserPromptSubmit":
-        found = replace(found, merged=_merged_for_ack(session_id, environ))
     integrator = _integrator_of(call, session_id)
     return replace(found, integrator_of=integrator) if integrator else found
-
-
-def _merged_for_ack(
-    session_id: str, environ: Mapping[str, str]
-) -> frozenset[str] | None:
-    """The merged units while the skeleton waits for its ack; else None."""
-    saved = load_session(session_id)
-    bound = saved.run_id if saved is not None else None
-    run = _units_run(bound or env_run_id(environ))
-    if run is None or run.units_repo is None:
-        return None
-    approval = units.load_approval(run.id)
-    if approval is None or approval.skeleton_ack is not None:
-        return None
-    return integration.merged_units(Path(run.units_repo), run.id)
 
 
 def record_integrator(session_id: str, run: Run, fetched: Fetched) -> None:

@@ -38,6 +38,10 @@ def test_sprawl_contract_signatures() -> None:
     assert str(load.parameters["root"].annotation) == "Path"
     assert str(load.return_annotation) == "Config"
     assert issubclass(config.ConfigError, Exception)
+    parse = inspect.signature(config.parse_config)
+    assert list(parse.parameters) == ["text"]
+    assert str(parse.parameters["text"].annotation) == "str"
+    assert str(parse.return_annotation) == "Config"
     module_of = inspect.signature(lines.module_of)
     assert list(module_of.parameters) == ["cfg", "path"]
     assert str(module_of.parameters["cfg"].annotation) == "Config"
@@ -62,6 +66,14 @@ def test_sprawl_toml_maps_paths_and_test_globs(tmp_path: Path) -> None:
     assert found.test_globs == ("checks/**",)
 
 
+def test_current_sprawl_toml_maps_paths_and_test_globs(tmp_path: Path) -> None:
+    _ = (tmp_path / "sprawl.toml").write_text(GROWTH)
+    found = modules.load_modules(tmp_path)
+    assert found.state == "sprawl-toml"
+    assert found.module_of("src/proofs/a.py") == "proofs"
+    assert found.test_globs == ("checks/**",)
+
+
 def test_old_growth_toml_still_maps_paths(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -79,6 +91,21 @@ def test_bad_sprawl_toml_is_unavailable(tmp_path: Path) -> None:
     assert found.state == "unavailable"
     assert not found.available
     assert "budget_lines" in found.reason
+
+
+def test_unreadable_agent_practice_sprawl_toml_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "agent-practice-sprawl.toml"
+    _ = path.write_text(GROWTH)
+
+    def unreadable(_self: Path, *, encoding: str) -> str:
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(modules.Path, "read_text", unreadable)
+    found = modules.load_modules(tmp_path)
+    assert found.state == "unavailable"
+    assert "unreadable" in found.reason
 
 
 def test_sprawl_not_found_is_unavailable(
