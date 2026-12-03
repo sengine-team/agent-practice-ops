@@ -1,0 +1,5 @@
+.venv/
+.env.just
+__pycache__/
+.agent-practice-docs/
+writing-sessions/

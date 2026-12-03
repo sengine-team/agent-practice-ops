@@ -880,7 +880,9 @@ def test_scope_unavailable_allows_and_logs(
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
     # Broken after units init checked the module names.
-    _ = (setup.repo / "agent-practice-sprawl.toml").write_text("[[module]]\nname = 'x'\n")
+    _ = (setup.repo / "agent-practice-sprawl.toml").write_text(
+        "[[module]]\nname = 'x'\n"
+    )
     tree = worktree(setup, "b")
     assert write(setup, tree, "w1", tree / "src/core/a.py", at=NOW + 1, unit="b") == ""
     found = events("scope-unavailable")

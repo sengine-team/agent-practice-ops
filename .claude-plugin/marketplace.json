@@ -1,0 +1,5 @@
+{
+  "name": "agent-practice-runs-local",
+  "owner": {"name": "sengine-team"},
+  "plugins": [{"name": "agent-runs", "source": "./plugin"}]
+}

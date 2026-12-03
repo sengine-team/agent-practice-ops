@@ -1,0 +1,41 @@
+[project]
+name = "agent-practice-runs"
+version = "0.0.0"
+description = "Development tools for Agent Practice Runs"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-timeout>=2.3",
+    "ruff>=0.9",
+    "basedpyright>=1.28",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["plugin/tests"]
+timeout = 120
+
+[tool.ruff]
+extend-exclude = ["plugin/tests/fixtures"]
+
+[tool.ruff.lint]
+# Base + only the "almost-always-right" families. T20/TRY/ERA/ISC/PLR/PLW/S are opt-in
+# per project because they fire on legitimate code and would force `# noqa`.
+select = [
+    "E", "W", "F", "I", "B", "UP", "SIM", "C4", "PERF", "RET", "PT", "RUF",
+    "FA", "PTH", "TC", "PIE", "PLE",
+]
+ignore = [
+    "E501",    # line length off (house convention)
+    "COM812",  # trailing comma — conflicts with the formatter
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["PT011"]   # raises-without-match is fine in tests
+"**/__init__.py" = ["F401"]   # re-exports

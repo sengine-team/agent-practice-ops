@@ -217,11 +217,7 @@ def _is_direct_units_init(command: str) -> bool:
 def _run_from_output(output: str) -> Run | None:
     """Return the live run named by a successful Agent Runs output line."""
     match = next(
-        (
-            found
-            for line in output.splitlines()
-            if (found := _DESCRIBED.match(line))
-        ),
+        (found for line in output.splitlines() if (found := _DESCRIBED.match(line))),
         None,
     )
     return load_run(match.group(1)) if match is not None else None

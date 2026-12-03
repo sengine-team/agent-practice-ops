@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# GENERATED FILE. Do not edit.
-# Source: marketplace/shared/hooks/install_grok_hooks.sh.tmpl
-# Regenerate with: make hooks
 # install_grok_hooks.sh — install agent-runs into ~/.grok/hooks/ (global, always trusted)
 #
 #   install_grok_hooks.sh [--plugin-root PATH] [--hooks-dir PATH] [--uninstall]
@@ -17,33 +14,48 @@ uninstall=0
 name="agent-runs-gate.json"
 
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --plugin-root) plugin_root="$(cd "$2" && pwd)"; shift 2 ;;
-    --hooks-dir) hooks_dir="$2"; shift 2 ;;
-    --uninstall) uninstall=1; shift ;;
-    -h|--help)
-      sed -n '5,10p' "$0"
-      exit 0
-      ;;
-    *) echo "unknown arg: $1" >&2; exit 2 ;;
-  esac
+	case "$1" in
+	--plugin-root)
+		plugin_root="$(cd "$2" && pwd)"
+		shift 2
+		;;
+	--hooks-dir)
+		hooks_dir="$2"
+		shift 2
+		;;
+	--uninstall)
+		uninstall=1
+		shift
+		;;
+	-h | --help)
+		sed -n '2,7p' "$0"
+		exit 0
+		;;
+	*)
+		echo "unknown arg: $1" >&2
+		exit 2
+		;;
+	esac
 done
 
 template="$here/agent-runs-gate.json"
 target="$hooks_dir/$name"
-[[ -f "$template" ]] || { echo "missing $template" >&2; exit 1; }
+[[ -f "$template" ]] || {
+	echo "missing $template" >&2
+	exit 1
+}
 
 if [[ "$uninstall" -eq 1 ]]; then
-  rm -f "$target"
-  echo "uninstalled $target"
-  exit 0
+	rm -f "$target"
+	echo "uninstalled $target"
+	exit 0
 fi
 
 mkdir -p "$hooks_dir"
 # Refuse to clobber peon file if misconfigured
 if [[ "$(basename "$target")" == "peon-bridge.json" ]]; then
-  echo "refusing to overwrite peon-bridge.json" >&2
-  exit 1
+	echo "refusing to overwrite peon-bridge.json" >&2
+	exit 1
 fi
 
 export AR_PLUGIN_ROOT="$plugin_root"

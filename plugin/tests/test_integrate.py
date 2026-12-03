@@ -442,7 +442,9 @@ def test_refuses_when_sprawl_toml_unusable(
     setup = make_run(tmp_path, monkeypatch)
     # Broken after units init checked the module names, before the
     # integration branch starts from HEAD.
-    _ = (setup.repo / "agent-practice-sprawl.toml").write_text("[[module]]\nname = 'x'\n")
+    _ = (setup.repo / "agent-practice-sprawl.toml").write_text(
+        "[[module]]\nname = 'x'\n"
+    )
     _ = git(setup.repo, "commit", "-q", "-am", "break agent-practice-sprawl.toml")
     _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
     finish(setup, "a")

@@ -158,7 +158,9 @@ def _run_parser(
     except OSError as error:
         return f"cannot run {SPRAWL_COMMAND}: {error}"
     except subprocess.TimeoutExpired:
-        return f"{SPRAWL_COMMAND} did not read the config within {LOAD_TIMEOUT_SECONDS:g}s"
+        return (
+            f"{SPRAWL_COMMAND} did not read the config within {LOAD_TIMEOUT_SECONDS:g}s"
+        )
 
 
 def load_config(root: Path, config_path: Path) -> SprawlConfig | str:
