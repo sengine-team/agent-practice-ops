@@ -11,8 +11,9 @@ progress.
 
 ## Run one command, and nothing before it
 
-The command is `<plugin root>/scripts/agent-runs`. The plugin root is two folders above this
-skill's folder. It is not on `PATH`, so write the absolute path.
+Use the installed `agent-runs` command on `PATH`. From a checkout or a shell without the
+command on `PATH`, use the absolute path to `scripts/agent-runs` in the plugin root, two
+folders above this skill's folder.
 
 Make the `start` call your first agent-runs call. Do not run `--help`, `status` or `list`
 first. This skill already gives the whole syntax:

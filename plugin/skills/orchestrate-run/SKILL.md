@@ -9,9 +9,9 @@ Run one plan with several worker sessions, one worktree each, and merge their br
 integration branch. The number of workers follows the plan's units, not the number the owner
 names. "Split this across 6 agents" with 3 independent modules means 3 workers.
 
-The command is `<plugin root>/scripts/agent-runs`. The plugin root is two folders above this
-skill's folder. It is not on `PATH`, so write the absolute path. You are the orchestrator: you
-never claim a unit and never write a unit's files.
+Use the installed `agent-runs` command on `PATH`. From a checkout or a shell without the
+command on `PATH`, use the absolute path to `scripts/agent-runs` in the plugin root, two
+folders above this skill's folder. As orchestrator, never claim a unit or write a unit's files.
 
 ## Follow these steps in order
 

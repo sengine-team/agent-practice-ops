@@ -34,8 +34,9 @@ have not, then stop.
 
 ## Find out why an agent stopped
 
-The command is `<plugin root>/scripts/agent-runs`. The plugin root is two folders above this
-skill's folder.
+Use the installed `agent-runs` command on `PATH`. From a checkout or a shell without the
+command on `PATH`, use the absolute path to `scripts/agent-runs` in the plugin root, two
+folders above this skill's folder.
 
 | Command | Shows |
 | --- | --- |
