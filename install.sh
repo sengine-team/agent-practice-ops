@@ -19,6 +19,7 @@ case "$#:${1-}" in
 	command -v "$1" >/dev/null || die "Install $1 and make it available on PATH."
 	;;
 1:grok)
+	command -v grok >/dev/null || die 'Install Grok and make it available on PATH.'
 	command -v python3 >/dev/null || die 'Install Python 3 and make it available on PATH.'
 	;;
 *)
@@ -62,6 +63,7 @@ codex)
 	codex plugin add agent-runs@agent-practice-runs-local
 	;;
 grok)
+	grok plugin install "$snapshot/plugin" --trust
 	"$snapshot/plugin/hooks/grok/install_grok_hooks.sh"
 	;;
 esac
