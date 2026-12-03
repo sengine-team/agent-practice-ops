@@ -9,18 +9,18 @@ export XDG_DATA_HOME="$scratch/data"
 export GROK_HOME="$scratch/grok"
 export AGENT_RUNS_BIN_DIR="$scratch/bin"
 export AGENT_RUNS_INSTALL_LOG="$scratch/calls"
-export PATH="$scratch/hosts:$PATH"
+export PATH="$scratch/hosts:/usr/bin:/bin"
 mkdir -p -- "$scratch/hosts" "$AGENT_RUNS_BIN_DIR"
 
 cat >"$scratch/hosts/claude" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-printf 'claude\n%s\n' "$@" >> "$AGENT_RUNS_INSTALL_LOG"
+printf '%s\n' claude "$@" >> "$AGENT_RUNS_INSTALL_LOG"
 SH
 cat >"$scratch/hosts/codex" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
-printf 'codex\n%s\n' "$@" >> "$AGENT_RUNS_INSTALL_LOG"
+printf '%s\n' codex "$@" >> "$AGENT_RUNS_INSTALL_LOG"
 exit "${AGENT_RUNS_TEST_CODEX_STATUS:-0}"
 SH
 chmod +x "$scratch/hosts/"{claude,codex}
@@ -39,6 +39,8 @@ rm -- "$command_link"
 if AGENT_RUNS_TEST_CODEX_STATUS=9 "$root/install.sh" codex; then
 	printf '%s\n' 'Installer ignored a failed marketplace registration.' >&2
 	exit 1
+else
+	[[ $? -eq 9 ]]
 fi
 [[ ! -L "$command_link" ]]
 : >"$AGENT_RUNS_INSTALL_LOG"
