@@ -29,8 +29,6 @@ esac
 
 root=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
 revision=$(git -C "$root" rev-parse HEAD)
-git -C "$root" diff --quiet HEAD -- install.sh plugin .claude-plugin .agents/plugins ||
-	die 'Commit changes to the installer or plugin before installing.'
 git -C "$root" cat-file -e "$revision:install.sh" ||
 	die 'Commit the installer before installing.'
 
@@ -55,6 +53,7 @@ if [[ ! -d "$snapshot" ]]; then
 	fi
 fi
 [[ -x "$target" ]] || die "The snapshot is incomplete at $snapshot."
+printf 'Installing Agent Runs from commit %s.\n' "$revision"
 
 case "$1" in
 claude) claude plugin install agent-runs --marketplace "$snapshot" ;;
