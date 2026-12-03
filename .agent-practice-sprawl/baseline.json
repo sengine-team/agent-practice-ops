@@ -1,0 +1,535 @@
+{
+  "graph_rule": 1,
+  "sections": {
+    "arch-api-break": {},
+    "arch-crossing": {},
+    "arch-dead-code": {},
+    "arch-dead-shim": {},
+    "arch-divergent": {},
+    "arch-middle-man": {},
+    "arch-passthrough": {
+      "plugin/scripts/agent_runs/modules.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/runs.py::<module>": {
+        "value": 1
+      }
+    },
+    "arch-repeated-literal": {},
+    "arch-shim": {},
+    "arch-single-impl": {},
+    "arch-unstable-interface": {},
+    "arch-unused-dependency": {},
+    "arch-version-pair": {},
+    "boundary-edges": {},
+    "clones": {},
+    "edges": {
+      "agent_runs.cli -> agent_runs.base : plugin/scripts/agent_runs/declare.py": {
+        "accepted": "2026-12-02",
+        "reason": "Import was inside agent_runs before the ADR 0002 split; the charter may_import allows it; owner approved 2026-12-02",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.base : plugin/scripts/agent_runs/paths.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.base : paths.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.base : plugin/scripts/agent_runs/runs.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.rules : plugin/scripts/agent_runs/decide.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.rules : decide.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.tools : commands.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.tools : jsontypes.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.units : plugin/scripts/agent_runs/claims.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.units : claims.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.units : plugin/scripts/agent_runs/ledger.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.units : ledger.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.units : plugin/scripts/agent_runs/units.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.units : units.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.workers : plugin/scripts/agent_runs/fleet.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.workers : fleet.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.workers : plugin/scripts/agent_runs/integrate.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.workers : integrate.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.workers : plugin/scripts/agent_runs/spawn.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.workers : spawn.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/adopt.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.base : adopt.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/declare.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.base : declare.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/paths.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.base : paths.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/runs.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.rules : plugin/scripts/agent_runs/config.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.rules : config.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.rules : plugin/scripts/agent_runs/decide.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.rules : decide.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.rules : plugin/scripts/agent_runs/progress.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.rules : progress.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.tools : plugin/scripts/agent_runs/gitrun.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.tools : gitrun.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.units : plugin/scripts/agent_runs/claims.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.units : claims.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.units : plugin/scripts/agent_runs/collide.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.units : collide.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.units : plugin/scripts/agent_runs/integration.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.units : integration.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.units : plugin/scripts/agent_runs/ledger.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.units : ledger.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.units : plugin/scripts/agent_runs/modules.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.units : modules.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.units : plugin/scripts/agent_runs/units.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.units : units.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.workers : plugin/scripts/agent_runs/fleet.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.workers : fleet.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.workers : plugin/scripts/agent_runs/integrate.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.workers : integrate.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.rules -> agent_runs.base : plugin/scripts/agent_runs/declare.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.rules -> agent_runs.base : declare.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.rules -> agent_runs.base : plugin/scripts/agent_runs/paths.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.rules -> agent_runs.base : paths.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.rules -> agent_runs.base : plugin/scripts/agent_runs/runs.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.rules -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.rules -> agent_runs.tools : plugin/scripts/agent_runs/gitrun.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.rules -> agent_runs.tools : gitrun.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.units -> agent_runs.base : plugin/scripts/agent_runs/paths.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.units -> agent_runs.base : paths.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.units -> agent_runs.base : plugin/scripts/agent_runs/runs.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.units -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.units -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.units -> agent_runs.tools : commands.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.units -> agent_runs.tools : plugin/scripts/agent_runs/gitrun.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.units -> agent_runs.tools : gitrun.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.units -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.units -> agent_runs.tools : jsontypes.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.base : plugin/scripts/agent_runs/declare.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.base : declare.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.base : plugin/scripts/agent_runs/runs.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.tools : commands.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.tools : jsontypes.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/claims.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : claims.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/collide.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : collide.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/integration.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : integration.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/ledger.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : ledger.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/modules.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : modules.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/units.py": {
+        "accepted": "2026-12-02",
+        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : units.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      }
+    },
+    "exceptions": {},
+    "fork-or-upstream": {},
+    "functions": {},
+    "module-capability": {},
+    "module-cluster": {
+      "agent-runs-hooks::clusters": {
+        "value": 0
+      },
+      "agent_runs.base::clusters": {
+        "value": 1
+      },
+      "agent_runs.cli::clusters": {
+        "value": 1
+      },
+      "agent_runs.hook::clusters": {
+        "value": 1
+      },
+      "agent_runs.rules::clusters": {
+        "value": 1
+      },
+      "agent_runs.tools::clusters": {
+        "value": 0
+      },
+      "agent_runs.units::clusters": {
+        "value": 1
+      },
+      "agent_runs.workers::clusters": {
+        "value": 0
+      }
+    },
+    "module-cochange": {},
+    "module-consumer": {},
+    "module-prefixes": {},
+    "module-surface": {
+      "agent_runs.cli::cli": {
+        "value": 20
+      }
+    },
+    "reimplementation": {
+      "plugin/scripts/agent_runs/runs.py::_read_any#json-io": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/units.py::file_sha#file-hash": {
+        "value": 1
+      }
+    },
+    "smell-async": {},
+    "smell-changelog-comment": {},
+    "smell-cognitive-complexity": {
+      "plugin/scripts/agent_runs/decide.py::_declared_rules": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/decide.py::decide": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/decide.py::observe": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/declare.py::parse_short": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hosts.py::_kind": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hosts.py::_scan_words": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hosts.py::commits": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/progress.py::progress_stamp": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::_scope_reply": {
+        "value": 1
+      }
+    },
+    "smell-cognitive-complexity-full": {},
+    "smell-commented-out-code": {},
+    "smell-commented-out-code-full": {},
+    "smell-complex-boolean": {},
+    "smell-deep-nesting": {},
+    "smell-doc-signature-mismatch": {},
+    "smell-file-complexity": {
+      "plugin/scripts/agent_runs/adopt.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/claims.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/cli.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/cli_parallel.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/decide.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/fleet.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hosts.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/integrate.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/progress.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/runs.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/spawn.py::<module>": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/units.py::<module>": {
+        "value": 1
+      }
+    },
+    "smell-furb": {},
+    "smell-hedging-comment": {},
+    "smell-narrating-comment": {},
+    "smell-numbered-name": {},
+    "smell-or-true": {},
+    "smell-perf": {},
+    "smell-placeholder": {},
+    "smell-skipped-test": {},
+    "smell-suppression": {},
+    "smell-swallowed-exception": {
+      "plugin/hooks/common/hook.py::_run": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::_after_locks": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::_report_crash": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::main": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/notify.py::notify": {
+        "value": 1
+      }
+    },
+    "smell-swallowed-exception-full": {},
+    "smell-test-without-assertion": {},
+    "smell-todo-without-owner": {},
+    "smell-too-many-parameters": {
+      "plugin/scripts/agent_runs/claims.py::claim": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/claims.py::renew": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/claims.py::why_not": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/cli_parallel.py::_done_refusal": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/cli_parallel.py::cmd_spawn": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/declare.py::make_run": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/fleet.py::_tell": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/fleet.py::_unit_note": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::_judge": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::_reply": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::_rules_step": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::_step": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::handle": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/integrate.py::_block": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/integrate.py::integrate": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::__init__": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::_first_claim": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::_session_claim": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::claim_step": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::plan_step": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/spawn.py::_make_worktree": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/spawn.py::_open_pane": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/spawn.py::_plan_worktree": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/spawn.py::_start_agent": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/spawn.py::spawn": {
+        "value": 1
+      }
+    },
+    "smell-too-many-returns": {
+      "plugin/scripts/agent_runs/claims.py::claim": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/cli_parallel.py::cmd_claim": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/cli_parallel.py::cmd_spawn": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/cli_parallel.py::cmd_units_done": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/hook.py::_started_run": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/runs.py::claim_pending": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::_integrator_of": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::claim_step": {
+        "value": 1
+      },
+      "plugin/scripts/agent_runs/scope_gate.py::drain_reply": {
+        "value": 1
+      },
+      "plugin/tests/test_spawn.py::<module>": {
+        "value": 1
+      }
+    },
+    "smell-vague-name": {
+      "plugin/scripts/agent_runs/hook.py::handle": {
+        "value": 1
+      }
+    }
+  },
+  "version": 1
+}

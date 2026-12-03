@@ -1,0 +1,192 @@
+[growth]
+mode = "enforce"
+dup_min_lines = 8
+base = "main"
+generated = []
+source = ["plugin/**/*.py", "plugin/**/*.sh"]
+tests = ["plugin/tests/**", "plugin/**/tests/**", "plugin/**/test_*.py", "plugin/**/*_test.py", "plugin/**/*.test.*", "plugin/**/*.spec.*"]
+
+[hygiene]
+# max_unpushed_commits is off because this branch has no upstream yet; restore it (init proposed 30) once it has one.
+require_files = ["AGENTS.md"]
+pytest_timeout = true
+
+[graph]
+loose = ["plugin/hooks/common/hook.py"]
+
+[sections.boundary]
+severity = "fail"
+
+[sections.functions]
+severity = "fail"
+
+[sections.clones]
+severity = "fail"
+
+[smells.swallowed-exception]
+severity = "fail"
+
+[smells.or-true]
+severity = "fail"
+
+[smells.placeholder]
+severity = "fail"
+
+[smells.hedging-comment]
+severity = "fail"
+
+[smells.narrating-comment]
+severity = "fail"
+
+[smells.changelog-comment]
+severity = "fail"
+
+[smells.commented-out-code]
+severity = "fail"
+
+[smells.todo-without-owner]
+severity = "fail"
+
+[smells.numbered-name]
+severity = "fail"
+
+[smells.vague-name]
+severity = "fail"
+
+[smells.suppression]
+severity = "fail"
+
+[smells.doc-signature-mismatch]
+severity = "fail"
+
+[smells.skipped-test]
+severity = "fail"
+
+[smells.test-without-assertion]
+severity = "fail"
+
+[smells.too-many-parameters]
+severity = "fail"
+
+[smells.too-many-returns]
+severity = "fail"
+
+[smells.deep-nesting]
+severity = "fail"
+
+[smells.complex-boolean]
+severity = "fail"
+
+[smells.cognitive-complexity]
+severity = "fail"
+
+[smells.file-complexity]
+severity = "fail"
+
+[[module]]
+name = "agent-runs-hooks"
+paths = ["plugin/hooks/**"]
+tests = ["plugin/tests/test_hook_files.py"]
+# raised by decision 39 from 117 by 93, the measured lines of the tests this module now counts (tests = [...]); the shared tests module is gone
+budget_lines = 210
+reason = "Set by growth-check init 2026-11-23: current size plus 15%. Owner to review."
+owns = ""
+capabilities = []
+consumers = []
+
+[[module]]
+name = "agent_runs.tools"
+paths = ["plugin/scripts/agent_runs/jsontypes.py", "plugin/scripts/agent_runs/commands.py", "plugin/scripts/agent_runs/gitrun.py"]
+tests = []
+# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 134, plus 15%, rounded up
+budget_lines = 155
+reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
+capabilities = ["subprocess"]
+may_import = []
+consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
+
+[[module]]
+name = "agent_runs.base"
+paths = ["plugin/scripts/agent_runs/__init__.py", "plugin/scripts/agent_runs/declare.py", "plugin/scripts/agent_runs/runs.py", "plugin/scripts/agent_runs/paths.py", "plugin/scripts/agent_runs/adopt.py"]
+tests = ["plugin/tests/test_declare.py", "plugin/tests/test_runs.py", "plugin/tests/test_adopt.py", "plugin/tests/conftest.py", "plugin/tests/test_agent_runs_pytest_timeout.py"]
+# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 1627, plus 15%, rounded up
+budget_lines = 1872
+reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-runs keeps its files."
+capabilities = ["database"]
+may_import = []
+consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
+
+[[module]]
+name = "agent_runs.rules"
+paths = ["plugin/scripts/agent_runs/decide.py", "plugin/scripts/agent_runs/signature.py", "plugin/scripts/agent_runs/config.py", "plugin/scripts/agent_runs/progress.py"]
+tests = ["plugin/tests/test_config.py", "plugin/tests/test_decide.py", "plugin/tests/test_signature.py", "plugin/tests/fixtures/codex-31h.json", "plugin/tests/fixtures/overnight-2026-11-22.json", "plugin/tests/fixtures/sdd-307.json"]
+# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 6543, plus 15%, rounded up
+budget_lines = 7525
+reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+owns = "The stop rules and the owner's settings for them: counting a session's progress, repeated gate failures and time, and deciding whether a hook call continues, pauses or ends the run."
+capabilities = []
+may_import = ["agent_runs.base", "agent_runs.tools"]
+consumers = ["agent_runs.cli", "agent_runs.hook"]
+
+[[module]]
+name = "agent_runs.units"
+paths = ["plugin/scripts/agent_runs/units.py", "plugin/scripts/agent_runs/ledger.py", "plugin/scripts/agent_runs/modules.py", "plugin/scripts/agent_runs/claims.py", "plugin/scripts/agent_runs/integration.py", "plugin/scripts/agent_runs/collide.py", "plugin/scripts/agent_runs/sprawl_api.py"]
+tests = ["plugin/tests/test_units.py", "plugin/tests/test_claims.py", "plugin/tests/test_modules.py"]
+# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 3781, plus 15%, rounded up
+budget_lines = 4349
+reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+owns = "A parallel run's units and the owner's approval of its plan, the ledger, claims with leases and the scope they grant, the integration branch, conflict detection, and which sprawl module a path belongs to."
+capabilities = ["subprocess"]
+may_import = ["agent_runs.base", "agent_runs.tools"]
+consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.workers"]
+
+[[module]]
+name = "agent_runs.workers"
+paths = ["plugin/scripts/agent_runs/spawn.py", "plugin/scripts/agent_runs/integrate.py", "plugin/scripts/agent_runs/fleet.py"]
+tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_integrate.py", "plugin/tests/test_fleet.py"]
+# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 3748, plus 15%, rounded up
+budget_lines = 4311
+reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+owns = "Starting a worker session for each unit, merging done units through the integrator's queue, and watching and winding down a parallel run."
+capabilities = ["subprocess"]
+may_import = ["agent_runs.base", "agent_runs.tools", "agent_runs.units"]
+consumers = ["agent_runs.cli", "agent_runs.hook"]
+
+[[module]]
+name = "agent_runs.hook"
+paths = ["plugin/scripts/agent_runs/hook.py", "plugin/scripts/agent_runs/hosts.py", "plugin/scripts/agent_runs/scope_gate.py", "plugin/scripts/agent_runs/gates.py", "plugin/scripts/agent_runs/notify.py"]
+tests = ["plugin/tests/test_hook.py", "plugin/tests/test_hosts.py", "plugin/tests/test_review_fixes.py", "plugin/tests/fixtures/**"]
+# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 5605, plus 15%, rounded up
+budget_lines = 6446
+reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+owns = "Answering each host's hook call: turning Claude, Codex and Grok hook JSON into events, recognising gate commands, applying the stop rules and the parallel-run gates, telling the owner, and replying to the host."
+capabilities = ["subprocess"]
+may_import = ["agent_runs.tools", "agent_runs.base", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
+consumers = []
+
+[[module]]
+name = "agent_runs.cli"
+paths = ["plugin/scripts/agent_runs/cli.py", "plugin/scripts/agent_runs/cli_parallel.py", "plugin/scripts/agent_runs/cli_io.py"]
+tests = ["plugin/tests/test_cli.py"]
+# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 1206, plus 15%, rounded up
+budget_lines = 1387
+reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+owns = "The agent-runs command line: declaring, inspecting, resuming and ending runs, and the commands for parallel runs."
+capabilities = ["subprocess"]
+may_import = ["agent_runs.tools", "agent_runs.base", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
+consumers = []
+
+[[module]]
+name = "tests"
+paths = []
+# guard: a test file no module claims counts here and fails its limit of 0, as unassigned does for source
+budget_lines = 0
+reason = "No test file may go uncounted once the core's catch-all test globs are gone (core redesign, ADR 0001)."
+
+[[module]]
+name = "unassigned"
+paths = []
+budget_lines = 0
+reason = "Set by growth-check init 2026-11-23: current size plus 15%. Owner to review."

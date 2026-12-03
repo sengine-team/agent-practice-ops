@@ -13,8 +13,7 @@ write a short report, and notify the owner. Nothing is killed. The owner resumes
 prompt or with `agent-runs resume <id>`.
 
 The plugin is a standard-library Python package, one hook entry file for Claude, Codex and Grok,
-the `agent-runs` command and three skills. Default installs include it (decision 31),
-and every rule starts in observe mode.
+the `agent-runs` command and three skills. Every rule starts in observe mode.
 
 ## Agent Index
 
@@ -55,9 +54,9 @@ and every rule starts in observe mode.
 | `skills/agent-runs/SKILL.md` | What to do when a run pauses or drains, and how to read status and events. |
 | `skills/orchestrate-run/SKILL.md` | Splits a plan across parallel workers: units, approval, skeleton first, spawn, integrate, report. |
 
-## Run the command by its absolute path
+## Run the command
 
-The command is `<plugin root>/scripts/agent-runs`, and it is not on `PATH`.
+After installation, run `agent-runs` from `PATH`. From a checkout, run `plugin/scripts/agent-runs`.
 
 ## Install Agent Practice Sprawl for named units
 
@@ -118,14 +117,7 @@ plugin check pins the Codex hook file whole, so `failClosed` cannot slip in ther
 
 ## Install
 
-The plugin is in `DEFAULT_PLUGINS` in `scripts/install_marketplace.py` (decision 31), so a default
-install includes it. Every rule starts in observe mode (see Config below), so a default install
-logs `would-pause` and pauses nothing until the owner sets a rule to enforce. To install it
-alone:
-
-```text
-/plugin install agent-runs --marketplace <owner>/<repo>
-```
+Follow the [repository installation instructions](../README.md#install-for-one-host). Observe mode logs `would-pause` events. A rule pauses runs when the owner sets it to enforce.
 
 | Host | Hook file | Timeouts |
 | --- | --- | --- |
@@ -138,8 +130,7 @@ subagent has its own session id, so Grok registers SubagentStart to link it to i
 tool event uses the matcher `*`. After installing, trust the hooks with `/hooks` in Codex, and
 start a new Grok session or run `/hooks reload`.
 
-The Grok installer is rendered from `marketplace/shared/hooks/` by `make hooks`. Do not edit it
-by hand.
+The Grok installer is maintained in `hooks/grok/install_grok_hooks.sh`.
 
 ## Config: every rule starts in observe mode
 
