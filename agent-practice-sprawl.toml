@@ -7,7 +7,7 @@ source = ["plugin/**/*.py", "plugin/**/*.sh"]
 tests = ["plugin/tests/**", "plugin/**/tests/**", "plugin/**/test_*.py", "plugin/**/*_test.py", "plugin/**/*.test.*", "plugin/**/*.spec.*"]
 
 [hygiene]
-# max_unpushed_commits is off because this branch has no upstream yet; restore it (init proposed 30) once it has one.
+max_unpushed_commits = 30
 require_files = ["AGENTS.md"]
 pytest_timeout = true
 
