@@ -1,0 +1,46 @@
+@startuml modules
+!include <c4/C4_Component>
+
+title Agent Runs plugin: the seven agent_runs modules and their allowed imports
+
+Person(owner, "Owner", "Declares, resumes and ends runs")
+System_Ext(hosts, "Claude Code, Codex, Grok", "Call the hook on each session event")
+SystemDb_Ext(state, "agent-runs state", "Run records, session state, ledger")
+System_Ext(git, "git and other programs", "Run as subprocesses under a time budget")
+
+Container_Boundary(plugin, "agent-runs plugin") {
+  Component(entry, "agent-runs-hooks", "plugin/hooks", "Host hook files and hooks/common/hook.py; always exit 0")
+  Component(cli, "agent_runs.cli", "Python", "The agent-runs command line")
+  Component(hook, "agent_runs.hook", "Python", "Turns host hook JSON into events and replies")
+  Component(workers, "agent_runs.workers", "Python", "Spawns, merges and winds down workers")
+  Component(rules, "agent_runs.rules", "Python", "Stop rules and the owner's settings")
+  Component(units, "agent_runs.units", "Python", "Units, ledger, claims, integration branch")
+  Component(base, "agent_runs.base", "Python", "Run records, session state, binding, paths")
+  Component(tools, "agent_runs.tools", "Python", "Subprocesses, git, typed JSON")
+}
+
+Rel(owner, cli, "runs")
+Rel(hosts, entry, "calls")
+Rel(entry, hook, "imports main")
+Rel(cli, workers, "imports")
+Rel(cli, rules, "imports")
+Rel(cli, units, "imports")
+Rel(cli, base, "imports")
+Rel(cli, tools, "imports")
+Rel(hook, workers, "imports")
+Rel(hook, rules, "imports")
+Rel(hook, units, "imports")
+Rel(hook, base, "imports")
+Rel(hook, tools, "imports")
+Rel(workers, units, "imports")
+Rel(workers, base, "imports")
+Rel(workers, tools, "imports")
+Rel(rules, base, "imports")
+Rel(rules, tools, "imports")
+Rel(units, base, "imports")
+Rel(units, tools, "imports")
+Rel(base, state, "reads and writes")
+Rel(tools, git, "runs")
+
+SHOW_LEGEND()
+@enduml

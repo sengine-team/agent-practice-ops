@@ -23,4 +23,5 @@ On a machine with the old plugin installed, follow the [migration plan](docs/pla
 - [Phase 2b migration plan](docs/plans/2026-12-03-extract-agent-runs.md)
 - [Module decision and dated ceiling sign-off](docs/adr/0002-split-agent-runs-into-seven-modules.md)
 - [Module redesign plan](docs/plans/2026-11-25-agent-runs-redesign.md)
+- [Module and stop-rule diagrams](docs/diagrams/README.md)
 - [Remote workers feature request](docs/feature-requests/2026-12-03-agent-runs-remote-workers.md)
