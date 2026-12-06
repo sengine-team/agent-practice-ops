@@ -16,11 +16,11 @@ Run `just ci` with Git, just, uv, Bash, shfmt, ShellCheck, jq, Agent Practice Do
 
 From a committed checkout, run `./install.sh claude`, `./install.sh codex`, or `./install.sh grok`. Each installs from the same revision under `~/.local/share/agent-practices/host-providers/agent-practice-runs/` and links the command into `~/.local/bin`. If a different revision already owns the command, move that link aside and remove the previous marketplace registration before selecting the new snapshot.
 
-On a machine with the old plugin installed, follow the [migration plan](docs/superpowers/plans/2026-12-03-extract-agent-runs.md#switch-over-after-approval). Codex requests approval for the new provider's hooks. Grok registers the skills and runs the native hook file. Keep the existing `[compat.claude]` setting `hooks = false` on those machines. Reload Grok hooks or start a new Grok session.
+On a machine with the old plugin installed, follow the [migration plan](docs/plans/2026-12-03-extract-agent-runs.md#switch-over-after-approval). Codex requests approval for the new provider's hooks. Grok registers the skills and runs the native hook file. Keep the existing `[compat.claude]` setting `hooks = false` on those machines. Reload Grok hooks or start a new Grok session.
 
 ## Project records
 
-- [Phase 2b migration plan](docs/superpowers/plans/2026-12-03-extract-agent-runs.md)
+- [Phase 2b migration plan](docs/plans/2026-12-03-extract-agent-runs.md)
 - [Module decision and dated ceiling sign-off](docs/adr/0002-split-agent-runs-into-seven-modules.md)
 - [Module redesign plan](docs/plans/2026-11-25-agent-runs-redesign.md)
 - [Remote workers feature request](docs/feature-requests/2026-12-03-agent-runs-remote-workers.md)

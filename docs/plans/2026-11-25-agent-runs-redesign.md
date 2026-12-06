@@ -34,7 +34,7 @@ Python 3 under uv, `sprawl.toml` charters and `[[exception]]` entries, sprawl's 
 ## Agent Index
 
 - **Kind:** plan
-- **Status:** draft
+- **Status:** implemented
 - **Read when:** splitting agent_runs, placing a new agent-runs file, or checking an agent_runs module's charter
 - **Search terms:** agent_runs redesign, agent_runs.base, agent_runs.rules, agent_runs.units, agent_runs.workers, agent_runs.hook, agent_runs.cli, ceiling sign-off, decisions 52 and 54
 
