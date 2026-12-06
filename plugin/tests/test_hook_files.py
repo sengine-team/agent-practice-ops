@@ -78,6 +78,8 @@ def test_every_command_names_host_entry_and_event(host: str) -> None:
         (handler,) = _handlers(group)
         assert set(handler) == {"type", "command", "timeout"}, (host, event)
         command = str(handler["command"])
+        assert command.endswith(" || true"), (host, event)
+        command = command.removesuffix(" || true")
         assert command.startswith(f"AGENT_RUNS_HOOK_HOST={host} python3 {root}/{ENTRY}")
         assert command.split()[-1] == event
         assert handler["timeout"] == TIMEOUTS[event]

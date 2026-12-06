@@ -100,6 +100,6 @@ def replace_root(value: object, *, inside_command: bool = False) -> object:
 target.write_text(json.dumps(replace_root(template), indent=2) + "\n", encoding="utf-8")
 print(f"installed {target}")
 print("New Grok session or /hooks reload required. Global hooks need no folder trust.")
-print("Note: the hook never sets failClosed, so a broken install allows every call.")
-print("Remove it with --uninstall; nothing else under ~/.grok is touched.")
+print("Note: each command ends with '|| true'. A missing file makes Python exit 2, and Grok treats exit 2 as a deny. The suffix keeps that failure from blocking the turn.")
+print("Remove the hook file with --uninstall; nothing else under ~/.grok is touched.")
 PY

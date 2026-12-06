@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" SessionStart",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" SessionStart || true",
             "timeout": 10
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" UserPromptSubmit",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" UserPromptSubmit || true",
             "timeout": 10
           }
         ]
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PreToolUse",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PreToolUse || true",
             "timeout": 5
           }
         ]
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PostToolUse",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PostToolUse || true",
             "timeout": 5
           }
         ]
@@ -54,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" Stop",
+            "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" Stop || true",
             "timeout": 10
           }
         ]
