@@ -15,8 +15,9 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
 
 ## Follow these steps in order
 
-1. **Get a plan with a `## Units` table.** If the plan has none, add one. The columns are
-   `id | title | modules | depends_on | skeleton | check`.
+1. **Get a plan with a `## Units` table.** If the plan has none, add one. The required columns are
+   `id | title | modules | depends_on | skeleton | check`, and optional columns are
+   `tier | mode | irreversibility`.
    - `id` matches `[a-z0-9][a-z0-9-]*`, and `integration` is reserved. `modules` and
      `depends_on` are comma-separated, and `-` means none.
    - Each module must be a `[[module]]` name in the repo's `agent-practice-sprawl.toml`. A parallel run needs
@@ -24,6 +25,18 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
      `units init` refuses any other name.
    - `skeleton` is `yes` or `no`. Mark one unit as the skeleton: the first producer, or the
      smallest unit that runs end to end. `check` is a command in backticks.
+   - `mode` is one of six verb execution modes: `route | plan | consult | research | build | review`
+     (default `build`). Read-only modes (`route`, `plan`, `consult`, `research`, `review`) are
+     blocked from editing code or running mutating git commands, and do not count against
+     writable worker slots.
+   - `tier` is `T0 | T1 | T2-light | T2-build | T3` (default `T2-build`). `irreversibility` is
+     `1` (trivial/reversible), `2` (module-local), `3` (cross-module/schema/contract; requires
+     a recorded `consult` approval before spawn), or `4` (external/destructive; hard stop).
+   - For unattended backlog refill, add an optional `## Run policy` section with key-value bullets
+     (`allow_proposed_up_to_rev`, `allow_proposed_research`, `max_workers`, `max_t3_consults`,
+     `backlog_paths`, `backlog_cmd`, `hard_stops`). Additive units within the policy auto-approve
+     without blocking for an owner reply, while writable policy-added units still require a
+     recorded `consult` approval before spawning.
 2. **Split along module boundaries and the dependency graph.** One unit per module group. A unit
    that needs another's output lists it in `depends_on`. Files every unit touches, such as a
    lockfile or a shared index, go in an `## Integrator paths` bullet list. Only the integrator
@@ -64,9 +77,33 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
 
 - Never give two workers the same module. Two units that share a module run one after the other:
   make the second depend on the first.
-- Never run more workers than there are units that can be claimed.
-- Read-only scouts and reviewers may run on top of the worker limit. They write nothing.
+- Never run more writable workers than there are units that can be claimed (or `max_workers` in
+  `## Run policy`, default 4).
+- Read-only `research` and `review` sessions may run on top of the writable worker limit. They
+  write nothing and complete without merging.
 - Use best-of-N, 2 to 4 attempts at one unit, only when the owner asks for it.
+
+## Deterministic T0 dispatch (`agent-runs tick`) and escalation
+
+- **T0 dispatch:** Run `agent-runs tick [id] [--dry-run] [--wake]` (or enable the `systemd --user`
+  units in `plugin/systemd/agent-runs-tick.{service,timer}`) to integrate `done` writable units,
+  fill open worker slots from claimable units, and wake a session only when a `consult` ruling is
+  needed or the run is `liveness-idle` with open backlog.
+- **Consult and block gates:** Units with `irreversibility >= 3` or writable `policy-added` units
+  cannot spawn until a `consult` session records a verdict for the current `plan_sha` with
+  `agent-runs consult record <unit> --verdict approve|block [--note "..."]`. A `consult` session
+  may also block any unit with `agent-runs units block <unit> --reason "..."`; only that session
+  or the owner may unblock it.
+- **Tier escalation rubric:** Start routine builds at `T2-build` (`[tiers]` in `config.toml`).
+  When a unit stalls twice, spans multiple modules, or carries `irreversibility >= 3`, escalate to
+  a bounded `T3` `consult` first (using a Decision Brief), and escalate to a full `T3` `build`
+  only if the consult rules it necessary.
+- **Decision Brief format (for `consult` escalations):** Keep each brief short and structured:
+  1. **Problem:** one-sentence statement of the blocker or design choice.
+  2. **Options:** 2–3 concrete paths with tradeoffs.
+  3. **Recommendation:** preferred option and why.
+  4. **Irreversibility:** level `1..4` and what cannot be undone.
+  5. **Verification:** exact command or check that proves the chosen path works.
 
 ## To stop early
 

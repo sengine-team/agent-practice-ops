@@ -2,7 +2,7 @@
 kind: reference
 status: active
 created: 2026-11-23
-last_verified: 2026-11-23
+last_verified: 2026-12-06
 ---
 
 # Pause agent runs that stop making progress
@@ -27,7 +27,8 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | File | What it does |
 | --- | --- |
 | `scripts/agent-runs` | The command. It puts `scripts/` on the import path and calls `agent_runs.cli.main`. |
-| `scripts/agent_runs/cli.py` | The subcommands: `start`, `status`, `resume`, `end`, `list`, `events`, and for parallel runs `units`, `claim`, `release`, `need`, `spawn`, `integrate`, `integrator reset` and `drain`. |
+| `scripts/agent_runs/cli.py` | The subcommands: `start`, `status`, `resume`, `end`, `list`, `events`, and for parallel runs `units`, `consult`, `tick`, `claim`, `release`, `need`, `spawn`, `integrate`, `integrator reset` and `drain`. |
+| `scripts/agent_runs/tiers.py` | Execution-mode verbs (`route`, `plan`, `consult`, `research`, `build`, `review`), tier names (`T0`–`T3`), and `TierTarget` parsing. |
 | `scripts/agent_runs/declare.py` | The short declaration form, such as `8h` or `till 6am`, the run record and its one-line description. |
 | `scripts/agent_runs/runs.py` | Run and session records under locks, binding a session to a run, and the event log. |
 | `scripts/agent_runs/adopt.py` | Markers that adopt a run already under way: overnight contracts, Codex goals, loops and `.coord` status files. |
@@ -37,15 +38,17 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_runs/config.py` | The owner's config file: which rules pause and which only log. |
 | `scripts/agent_runs/hosts.py` | Reads each host's hook payload and writes each host's reply. |
 | `scripts/agent_runs/hook.py` | One hook call: bind, observe, decide, reply. |
-| `scripts/agent_runs/scope_gate.py` | The gates of a run with units: drain, plan approval, claims and scope. |
+| `scripts/agent_runs/scope_gate.py`, `mode_gate.py` | The gates of a run with units: drain, plan approval, claims, scope, session-bound execution-mode restrictions, and bounded `route` Stop checks. |
 | `scripts/agent_runs/jsontypes.py` | Narrows decoded JSON without casts. |
 | `scripts/agent_runs/notify.py` | Runs the run's notify command on a pause, on wrap-up and when the deadline ends the run. |
-| `scripts/agent_runs/units.py` | The plan's `## Units` table, `units.json`, the owner's approval and the done records. |
+| `scripts/agent_runs/units.py`, `run_policy.py` | The plan's `## Units` table, `## Run policy` parser, `units.json`, approval, consult rulings, and done records. |
 | `scripts/agent_runs/claims.py`, `gitrun.py`, `modules.py` | Unit claims with a 20-minute lease, the scope gate's git calls and module lookup. |
 | `scripts/agent_runs/ledger.py` | The run's ledger of claims, spawns, merges, blocks and collisions. |
 | `scripts/agent_runs/spawn.py`, `integration.py` | Starts a worker in herdr; makes the integration branch. |
 | `scripts/agent_runs/integrate.py`, `collide.py` | The merge queue, and collision checks between live branches. |
+| `scripts/agent_runs/dispatch.py`, `dispatch_batch.py`, `dispatch_wake.py` | Deterministic T0 dispatcher (`agent-runs tick`), slot accounting, and delivery-verified wakes. |
 | `scripts/agent_runs/fleet.py` | The one-screen status of a run with units, `drain` and the drain report. |
+| `systemd/agent-runs-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-runs tick --wake` periodically. |
 | `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. |
 | `hooks/hooks.json` | Claude hooks. |
 | `hooks/codex/hooks.json` | Codex plugin hooks. `managed_block.toml` is the same set for `~/.codex/config.toml`. Use one or the other, never both. |
@@ -85,7 +88,10 @@ These commands serve a run with units, and the orchestrate-run skill uses them:
 | `agent-runs units init <plan.md>` | Reads the plan's `## Units` table into `units.json`. The owner's request to run the plan authorizes the initial units. A changed plan needs an owner reply of `approve`. |
 | `agent-runs units check` / `restore` | Lists changes since approval / rewrites `units.json` from the approved copy. |
 | `agent-runs units done <unit>` | From the unit's claimed worktree, runs its approved check and marks the unit done if it passes. |
+| `agent-runs units block <unit> --reason TEXT` | Marks a unit `blocked` and records the blocking session so consult blocks cannot be silently cleared by another worker. |
 | `agent-runs units unblock <unit>` | Puts a unit the integrator blocked back to todo. A new spawn reuses its worktree and branch. |
+| `agent-runs consult record <unit> --verdict approve\|block` | Records a `plan_sha`-bound consult ruling that satisfies (or blocks) high-irreversibility or policy-added unit spawns. |
+| `agent-runs tick [id] [--dry-run] [--wake]` | Runs one deterministic T0 dispatch pass under `tick.lock`: integrates done writable units, spawns ready units up to the worker cap, and wakes on consult-needed or liveness-idle with open backlog. |
 | `agent-runs claim [unit]` / `release` / `need <text>` | A worker claims a unit, gives it up, or notes what it needs from outside. |
 | `agent-runs spawn <unit> [--kind claude\|codex\|grok] [--resume]` | Makes the unit's worktree, starts a worker in herdr and sends it the unit's brief. If the host agent waits on a startup prompt (folder trust, hooks review), the owner answers it and `--resume` then sends the brief without making anything new. |
 | `agent-runs integrate [--continue] [--check CMD]` | Merges done units into `run/<id>/integration` and blocks a unit that leaves its modules, conflicts or fails a check. |
@@ -146,6 +152,12 @@ no-progress = "enforce"     # one rule's own mode
 [undeclared]
 idle_minutes = 120          # pause an undeclared session after this long with no owner prompt
 max_agents = 400            # pause an undeclared session at this many subagents
+
+[tiers]
+T1 = ["claude:--model haiku"]
+T2-light = ["claude:--model sonnet"]
+T2-build = ["claude:--model opus", "grok"]
+T3 = ["codex:--model gpt-6.2-astra"]
 ```
 
 In observe mode a rule logs `would-pause` and pauses nothing. In enforce mode it pauses the run.
