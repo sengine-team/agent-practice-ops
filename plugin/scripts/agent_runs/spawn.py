@@ -146,27 +146,50 @@ def _branch_exists(git: Runner, repo: Path, branch: str) -> bool:
 # ----------------------------------------------------------------- workspace
 
 
-def _find_workspace(repo: Path, main: Path, herdr: Runner) -> str | None:
-    """The herdr workspace with a pane in the repo or its main checkout.
+def project_workspace_label(project: str) -> str:
+    """Dedicated herdr workspace label for automated workers of ``project``."""
+    return f"agent-runs:{project}"
 
-    Several match: the one labelled with the project's folder name wins,
-    else the first. None when no pane is there.
-    """
-    wanted = {repo, repo.resolve(), main, main.resolve()}
-    panes = _items(_result(herdr(["pane", "list"]), "herdr pane list").get("panes"))
-    found: list[str] = []
-    for pane in panes:
-        workspace = _field(pane, "workspace_id")
-        if workspace and Path(_field(pane, "cwd")) in wanted and workspace not in found:
-            found.append(workspace)
-    if len(found) <= 1:
-        return found[0] if found else None
+
+def _find_workspace(main: Path, herdr: Runner) -> str | None:
+    """The dedicated ``agent-runs:<project>`` herdr workspace, or None."""
+    wanted = project_workspace_label(main.name)
     listed = _result(herdr(["workspace", "list"]), "herdr workspace list")
-    names = {main.name, repo.name}
     for item in _items(listed.get("workspaces")):
-        if _field(item, "workspace_id") in found and _field(item, "label") in names:
-            return _field(item, "workspace_id")
-    return found[0]
+        if _field(item, "label") == wanted:
+            ws = _field(item, "workspace_id")
+            if ws:
+                return ws
+    return None
+
+
+def _tag_workspace(herdr: Runner, workspace: str, project: str, run_id: str) -> None:
+    """Best-effort herdr metadata tags on the per-project managed workspace."""
+    _ = herdr(
+        [
+            *("workspace", "report-metadata", "--source", "agent-runs"),
+            *("--token", "managed=agent-runs"),
+            *("--token", f"project={project}"),
+            *("--token", f"run={run_id}"),
+            workspace,
+        ]
+    )
+
+
+def _tag_pane(herdr: Runner, pane: str, run_id: str, row: units.Unit) -> None:
+    """Best-effort herdr metadata tags on a spawned worker pane."""
+    _ = herdr(
+        [
+            *("pane", "report-metadata", "--source", "agent-runs"),
+            *("--title", f"{row.id} ({row.mode}/{row.tier})"),
+            *("--token", "managed=agent-runs"),
+            *("--token", f"run={run_id}"),
+            *("--token", f"unit={row.id}"),
+            *("--token", f"mode={row.mode}"),
+            *("--token", f"tier={row.tier}"),
+            pane,
+        ]
+    )
 
 
 def _env_args(run_id: str, unit: str) -> list[str]:
@@ -324,7 +347,7 @@ def spawn(
     row = _approved_unit(run_id, unit)
     _check_consult_gate(repo, run_id, row)
     main = units.main_checkout(repo)
-    workspace = _find_workspace(repo, main, herdr)  # before anything is made
+    workspace = _find_workspace(main, herdr)  # before anything is made
     _make_worktree(repo, run_id, unit, worktree, git, have)
     try:
         workspace, pane, created = _open_pane(
@@ -332,6 +355,8 @@ def spawn(
         )
     except SpawnError as exc:
         raise SpawnError(_partial(str(exc), worktree, branch)) from exc
+    _tag_workspace(herdr, workspace, main.name, run_id)
+    _tag_pane(herdr, pane, run_id, row)
     waiting = _start_agent(
         herdr, name, kind, pane, worktree, branch, workspace, extra_args=extra_args
     )
@@ -423,7 +448,7 @@ def _open_pane(
         made = herdr(
             [
                 *("workspace", "create", "--cwd", str(worktree)),
-                *_label_args(main.name),
+                *_label_args(project_workspace_label(main.name)),
                 *common,
             ]
         )

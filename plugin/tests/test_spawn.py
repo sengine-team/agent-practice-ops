@@ -150,6 +150,8 @@ class FakeHerdr:
             return _reply({"type": "agent_started"})
         if verb == "agent prompt":
             return _reply({"type": "agent_prompted"})
+        if verb in ("workspace report-metadata", "pane report-metadata"):
+            return _reply({"type": "metadata_reported"})
         return CommandResult(2, "", f"unexpected {verb}")
 
     def names(self) -> list[str]:
@@ -228,7 +230,7 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
-    herdr = FakeHerdr(panes=[("w1", "/elsewhere"), ("w2", str(setup.repo))])
+    herdr = FakeHerdr(labels={"w1": "repo", "w2": "agent-runs:repo"})
     start = git(setup.repo, "rev-parse", "HEAD")
     result = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     worktree = setup.repo / ".worktrees" / f"run-{setup.run}-a"
@@ -240,7 +242,14 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
     # The worker branch starts at the integration tip, which starts at HEAD.
     integration = git(setup.repo, "rev-parse", integration_branch(setup.run))
     assert integration == start == git(worktree, "rev-parse", "HEAD")
-    assert herdr.names() == ["pane list", "tab create", "agent start", "agent prompt"]
+    assert herdr.names() == [
+        "workspace list",
+        "tab create",
+        "workspace report-metadata",
+        "pane report-metadata",
+        "agent start",
+        "agent prompt",
+    ]
     env = [
         *("--env", f"AGENT_RUNS_RUN_ID={setup.run}"),
         *("--env", "AGENT_RUNS_UNIT=a"),
@@ -249,8 +258,13 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
         *("tab", "create", "--workspace", "w2", "--cwd", str(worktree)),
         *("--label", "a", "--no-focus", *env),
     ]
+    assert "managed=agent-runs" in herdr.calls[2]
+    assert "project=repo" in herdr.calls[2]
+    assert "unit=a" in herdr.calls[3]
+    assert "mode=build" in herdr.calls[3]
+    assert "tier=T2-build" in herdr.calls[3]
     name = agent_name(setup.run, "a")
-    assert herdr.calls[2] == [
+    assert herdr.calls[4] == [
         *("agent", "start", name, "--kind", "claude", "--pane", "w2:p9")
     ]
     assert (result.workspace, result.pane, result.new_workspace) == (
@@ -331,7 +345,7 @@ def test_first_worktree_adds_worktrees_to_info_exclude_once(
 
 def test_codex_gets_no_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     setup = make_run(tmp_path, monkeypatch)
-    herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
+    herdr = FakeHerdr(labels={"w2": "agent-runs:repo"})
     _ = spawn(setup.repo, setup.run, "a", "codex", herdr, GIT, now=NOW)
     name = agent_name(setup.run, "a")
     assert herdr.calls[-2] == [
@@ -362,14 +376,20 @@ def test_new_workspace_when_no_pane_matches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
-    herdr = FakeHerdr(panes=[("w1", "/elsewhere")])
+    # Even when an interactive "repo" workspace exists, spawn creates "agent-runs:repo".
+    herdr = FakeHerdr(labels={"w1": "repo"})
     result = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     worktree = setup.repo / ".worktrees" / f"run-{setup.run}-a"
     assert herdr.names() == [
-        *("pane list", "workspace create", "agent start", "agent prompt")
+        "workspace list",
+        "workspace create",
+        "workspace report-metadata",
+        "pane report-metadata",
+        "agent start",
+        "agent prompt",
     ]
     assert herdr.calls[1][:6] == [
-        *("workspace", "create", "--cwd", str(worktree), "--label", "repo")
+        *("workspace", "create", "--cwd", str(worktree), "--label", "agent-runs:repo")
     ]
     assert "--no-focus" in herdr.calls[1]
     assert "AGENT_RUNS_UNIT=a" in herdr.calls[1]
@@ -378,43 +398,47 @@ def test_new_workspace_when_no_pane_matches(
         "wNEW:p1",
         True,
     )
-    assert herdr.calls[2][5:] == ["--pane", "wNEW:p1"]
+    assert herdr.calls[4][5:] == ["--pane", "wNEW:p1"]
 
 
-def test_workspace_create_omits_a_dash_leading_label(
+def test_workspace_create_prefixes_dash_leading_folder_safely(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch, folder="-odd")
-    herdr = FakeHerdr(panes=[("w1", "/elsewhere")])
+    herdr = FakeHerdr()
     _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     assert herdr.names()[1] == "workspace create"
-    assert not any(arg.startswith("--label") for arg in herdr.calls[1])
-    assert "-odd" not in herdr.calls[1]
+    assert "--label" in herdr.calls[1]
+    assert "agent-runs:-odd" in herdr.calls[1]
 
 
-def test_workspace_labelled_with_the_repo_name_wins(
+def test_workspace_labelled_with_agent_runs_project_wins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
     herdr = FakeHerdr(
-        panes=[("w1", str(setup.repo)), ("w7", str(setup.repo))],
-        labels={"w1": "scratch", "w7": "repo"},
+        labels={"w1": "scratch", "w2": "repo", "w7": "agent-runs:repo"},
     )
     result = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     assert result.workspace == "w7"
     assert herdr.names() == [
-        *("pane list", "workspace list", "tab create", "agent start", "agent prompt")
+        "workspace list",
+        "tab create",
+        "workspace report-metadata",
+        "pane report-metadata",
+        "agent start",
+        "agent prompt",
     ]
 
 
 def test_main_checkout_matches_when_the_run_is_in_a_worktree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The units repo may be a linked worktree; panes in the main checkout match."""
+    """The units repo may be a linked worktree; workspace matches main checkout name."""
     setup = make_run(tmp_path, monkeypatch)
     linked = setup.repo / ".worktrees" / "feature"
     _ = git(setup.repo, "worktree", "add", "-q", "-b", "feature", str(linked))
-    herdr = FakeHerdr(panes=[("w3", str(setup.repo))])
+    herdr = FakeHerdr(labels={"w3": "agent-runs:repo"})
     assert integration_branch("x") == "run/x/integration"
     result = spawn(linked.resolve(), setup.run, "a", "claude", herdr, GIT, now=NOW)
     assert result.workspace == "w3"
@@ -447,8 +471,8 @@ def test_herdr_down_makes_no_worktree_so_a_retry_works(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
-    down = FakeHerdr(fail="pane list")
-    with pytest.raises(SpawnError, match="pane list failed"):
+    down = FakeHerdr(fail="workspace list")
+    with pytest.raises(SpawnError, match="workspace list failed"):
         _ = spawn(setup.repo, setup.run, "a", "claude", down, GIT, now=NOW)
     worktree = setup.repo / ".worktrees" / f"run-{setup.run}-a"
     assert not worktree.exists()
@@ -525,10 +549,17 @@ def test_the_claim_holder_may_respawn_into_its_worktree(
         base=base,
     )
     assert not isinstance(got, str)
-    again = FakeHerdr(panes=[("w2", str(setup.repo))])
+    again = FakeHerdr(labels={"w2": "agent-runs:repo"})
     result = spawn(setup.repo, setup.run, "a", "codex", again, GIT, now=NOW + 5)
     assert result.reused_worktree
-    assert again.names() == ["pane list", "tab create", "agent start", "agent prompt"]
+    assert again.names() == [
+        "workspace list",
+        "tab create",
+        "workspace report-metadata",
+        "pane report-metadata",
+        "agent start",
+        "agent prompt",
+    ]
     # A claim on the same unit in another worktree does not count as the same claim.
     other = tmp_path / "elsewhere"
     _ = git(setup.repo, "worktree", "add", "-q", "-b", "other", str(other))
@@ -594,7 +625,7 @@ def test_agent_start_failure_reports_what_exists_and_removes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
-    herdr = FakeHerdr(panes=[("w2", str(setup.repo))], fail="agent start")
+    herdr = FakeHerdr(labels={"w2": "agent-runs:repo"}, fail="agent start")
     with pytest.raises(SpawnError) as caught:
         _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     worktree = setup.repo / ".worktrees" / f"run-{setup.run}-a"
@@ -611,10 +642,16 @@ def test_agent_not_ready_is_a_recorded_spawn_waiting_on_a_startup_prompt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
-    herdr = FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready")
+    herdr = FakeHerdr(labels={"w2": "agent-runs:repo"}, start_code="agent_not_ready")
     result = spawn(setup.repo, setup.run, "a", "codex", herdr, GIT, now=NOW)
     assert result.waiting_on_prompt
-    assert herdr.names() == ["pane list", "tab create", "agent start"]  # no brief
+    assert herdr.names() == [
+        "workspace list",
+        "tab create",
+        "workspace report-metadata",
+        "pane report-metadata",
+        "agent start",
+    ]  # no brief
     entries = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn"]
     assert len(entries) == 1
     assert entries[0].fields["prompted"] is False
@@ -642,7 +679,7 @@ def test_resume_sends_the_brief_to_the_recorded_agent_and_makes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
-    first = FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready")
+    first = FakeHerdr(labels={"w2": "agent-runs:repo"}, start_code="agent_not_ready")
     started = spawn(setup.repo, setup.run, "a", "codex", first, GIT, now=NOW)
     branches = git(setup.repo, "branch", "--list")
     worktrees = git(setup.repo, "worktree", "list")
@@ -674,7 +711,7 @@ def test_resume_records_a_brief_that_fails_to_send(
         setup.run,
         "a",
         "codex",
-        FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready"),
+        FakeHerdr(labels={"w2": "agent-runs:repo"}, start_code="agent_not_ready"),
         GIT,
         now=NOW,
     )
@@ -704,7 +741,7 @@ def test_resume_refuses_when_the_agent_is_not_live(
         setup.run,
         "a",
         "codex",
-        FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready"),
+        FakeHerdr(labels={"w2": "agent-runs:repo"}, start_code="agent_not_ready"),
         GIT,
         now=NOW,
     )
@@ -721,7 +758,7 @@ def _waiting_spawn(setup: Setup) -> None:
         setup.run,
         "a",
         "codex",
-        FakeHerdr(panes=[("w2", str(setup.repo))], start_code="agent_not_ready"),
+        FakeHerdr(labels={"w2": "agent-runs:repo"}, start_code="agent_not_ready"),
         GIT,
         now=NOW,
     )
@@ -827,7 +864,7 @@ def test_tab_create_failure_reports_the_worktree(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
-    herdr = FakeHerdr(panes=[("w2", str(setup.repo))], fail="tab create")
+    herdr = FakeHerdr(labels={"w2": "agent-runs:repo"}, fail="tab create")
     with pytest.raises(SpawnError, match="tab create failed") as caught:
         _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     assert f"run-{setup.run}-a" in str(caught.value)
@@ -903,12 +940,14 @@ FAKE_HERDR = textwrap.dedent(
     verb = " ".join(args[:2])
     def reply(result):
         print(json.dumps({{"id": "cli:x", "result": result}}))
-    if verb == "pane list":
-        reply({{"type": "pane_list", "panes": [
-            {{"pane_id": "w5:p1", "workspace_id": "w5", "cwd": os.environ["FAKE_HERDR_CWD"]}}]}})
+    if verb == "workspace list":
+        reply({{"type": "workspace_list", "workspaces": [
+            {{"workspace_id": "w5", "label": "agent-runs:my repo"}}]}})
     elif verb == "tab create":
         reply({{"type": "tab_created", "tab": {{"tab_id": "w5:t2"}},
                "root_pane": {{"pane_id": "w5:p7", "workspace_id": "w5"}}}})
+    elif verb in ("workspace report-metadata", "pane report-metadata"):
+        reply({{"type": "metadata_reported"}})
     elif verb == "agent start":
         reply({{"type": "agent_started"}})
     elif verb == "agent prompt":
@@ -941,13 +980,15 @@ def test_cli_spawn_drives_fake_herdr_on_path(
     assert "w5:p7" in out
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     assert [" ".join(c[:2]) for c in calls] == [
-        "pane list",
+        "workspace list",
         "tab create",
+        "workspace report-metadata",
+        "pane report-metadata",
         "agent start",
         "agent prompt",
     ]
     assert not any("AGENT_RUNS_REPO" in arg for arg in calls[1])
-    assert calls[2][-2:] == ["--", "--no-daemon"]
+    assert calls[4][-2:] == ["--", "--no-daemon"]
     assert worktree.is_dir()
 
 
