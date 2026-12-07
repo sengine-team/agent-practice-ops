@@ -25,15 +25,16 @@ WAKE_FILE = "tick-wake.json"
 
 
 def _backlog_lines(repo: Path, rels: Sequence[str]) -> list[str]:
+    root = repo.resolve()
     items = [
         item
         for rel in rels
-        if (target := repo / rel).exists()
+        if (target := (repo / rel).resolve()).exists() and target.is_relative_to(root)
         for item in (sorted(target.rglob("*")) if target.is_dir() else [target])
         if item.is_file()
     ]
     return [
-        f"{p.relative_to(repo).as_posix()}:{p.stat().st_size}:{p.stat().st_mtime_ns}\n"
+        f"{p.relative_to(root).as_posix()}:{p.stat().st_size}:{p.stat().st_mtime_ns}\n"
         for p in items
     ]
 
@@ -44,14 +45,18 @@ def backlog_fingerprint(repo: Path, policy: RunPolicy | None) -> str:
         return ""
     lines = _backlog_lines(repo, policy.backlog_paths)
     if policy.backlog_cmd:
-        done = subprocess.run(
-            list(policy.backlog_cmd),
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if done.returncode == 0 and done.stdout.strip():
+        try:
+            done = subprocess.run(
+                list(policy.backlog_cmd),
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            done = None
+        if done is not None and done.returncode == 0 and done.stdout.strip():
             lines.append(done.stdout)
     if not lines:
         return ""

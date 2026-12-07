@@ -126,11 +126,11 @@ def plan_line(repo: Path, run_id: str) -> str:
 
 
 def _latest_outcomes(entries: Sequence[ledger.Entry]) -> dict[str, ledger.Entry]:
-    """Each unit's latest ``merged`` or ``blocked`` entry."""
+    """Each unit's latest ``merged``, ``blocked``, or ``consult-block`` entry."""
     found: dict[str, ledger.Entry] = {}
     for entry in entries:
         unit = entry.fields.get("unit")
-        if entry.kind in (MERGED, BLOCKED) and isinstance(unit, str):
+        if entry.kind in (MERGED, BLOCKED, "consult-block") and isinstance(unit, str):
             found[unit] = entry
     return found
 
@@ -163,7 +163,11 @@ def _unit_note(
             f"session {held.holder[:8]}, renewed {age(now - held.renewed)} ago"
         )
     elif state == BLOCKED and outcome is not None:
-        notes.append(_text(outcome.fields.get("text")) or "blocked")
+        notes.append(
+            _text(outcome.fields.get("text"))
+            or _text(outcome.fields.get("reason"))
+            or "blocked"
+        )
     elif state == MERGED and outcome is not None:
         notes.append(_text(outcome.fields.get("commit"))[:7])
     elif state == "todo":
@@ -174,16 +178,18 @@ def _unit_note(
 
 
 def _unit_lines(
-    found: units.Units,
+    plan: units.PlanState,
     live: Mapping[str, Claim],
     outcomes: Mapping[str, ledger.Entry],
     merged: frozenset[str],
     now: float,
 ) -> list[str]:
+    assert plan.units is not None
+    done_deps = units.satisfied_deps(plan.units, merged, plan.done)
     lines = ["Units:"]
-    for unit in found.units:
+    for unit in plan.units.units:
         state = _state(unit, live, merged)
-        note = _unit_note(unit, state, live, outcomes, merged, now)
+        note = _unit_note(unit, state, live, outcomes, done_deps, now)
         lines.append(f"  {unit.id:<14} {state:<8} {unit.title}{note}")
     return lines
 
@@ -243,9 +249,14 @@ def status(run_id: str, *, now: float | None = None) -> str:
     outcomes = _latest_outcomes(entries)
     if state.units is not None:
         merged = integration.merged_units(repo, run.id)
-        lines.extend(_unit_lines(state.units, held, outcomes, merged, moment))
-        count = sum(1 for unit in state.units.units if unit.id in merged)
-        total = len(state.units.units)
+        lines.extend(_unit_lines(state, held, outcomes, merged, moment))
+        writable = [
+            u
+            for u in state.units.units
+            if u.mode not in ("consult", "research", "review")
+        ]
+        count = sum(1 for unit in writable if unit.id in merged)
+        total = len(writable)
         integrator = run.integrator_session or "none yet"
         lines.append(f"Merged: {count} of {total}. Integrator: {integrator[:8]}.")
     lines.extend(_collision_lines(entries))

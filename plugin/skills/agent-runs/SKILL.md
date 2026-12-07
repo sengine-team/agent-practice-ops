@@ -63,15 +63,18 @@ These commands are for that run:
 
 | Command | Who runs it | What it does |
 | --- | --- | --- |
-| `agent-runs units init <plan.md>` | orchestrator | Reads the plan's `## Units` table into `units.json` and prints the phrase the owner types to approve it. |
+| `agent-runs units init <plan.md>` | route / plan | Reads the plan's `## Units` table into `units.json`. The owner's request authorizes the initial plan; additive units within `## Run policy` auto-approve; other changes require an owner reply of `approve`. |
 | `agent-runs units check` | anyone | Lists changes to `units.json` since approval. |
 | `agent-runs units done <unit>` | worker | In the worker's claimed worktree, runs the unit's approved check and marks the unit done if it passes. |
-| `agent-runs units unblock <unit>` | anyone | Puts a unit the integrator blocked back to todo, after its branch is fixed. |
-| `agent-runs units restore` | worker or orchestrator | Rewrites `units.json` from the approved copy. |
+| `agent-runs units block <unit> --reason TEXT` | consult / worker | Marks a unit `blocked` with a reason in the ledger (consult blocks require the `consult` session or owner to unblock). |
+| `agent-runs units unblock <unit>` | owner / consult / worker | Puts a blocked unit back to `todo` (consult-blocked units may only be unblocked by the bound `consult` session or the owner). |
+| `agent-runs units restore` | worker or route | Rewrites `units.json` from the approved copy. |
+| `agent-runs consult record <unit> --verdict approve\|block` | consult or owner | Records a `plan_sha`-bound consult ruling for high-irreversibility (`>= 3`) or policy-added units. |
+| `agent-runs tick [id] [--dry-run] [--wake]` | T0 timer / route | Runs one deterministic dispatch pass (for `id`, or all active runs when omitted): integrates done writable units, spawns ready units, and wakes on consult-needed or liveness-idle. |
 | `agent-runs claim [unit]` | worker | Claims a unit, the first claimable one when none is named. |
 | `agent-runs release` | worker | Gives the claim up. |
 | `agent-runs need <text>` | worker | Notes in the ledger what the unit needs from outside it. |
-| `agent-runs spawn <unit> [--kind claude\|codex\|grok]` | orchestrator | Makes the unit's worktree and starts a worker for it in herdr. |
+| `agent-runs spawn <unit> [--kind claude\|codex\|grok] [--resume]` | route / T0 | Makes the unit's worktree and starts a worker in the project's `agent-runs:<project>` herdr workspace (`--resume` sends the brief after a startup prompt). |
 | `agent-runs integrate [--continue] [--check CMD]` | integrator | Merges done units into `run/<id>/integration`, producers first. |
 | `agent-runs integrator reset <run>` | owner | Clears the run's integrator session, from a plain terminal. |
 | `agent-runs drain <run> [--grace S]` | owner or orchestrator | Tells every worker to commit WIP, release and stop. |

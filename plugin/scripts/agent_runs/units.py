@@ -1206,7 +1206,7 @@ def is_consult_blocked(repo: Path, run_id: str, unit_id: str) -> bool:
             entry.kind == "consult" and entry.fields.get("verdict") == "block"
         ):
             blocked = True
-        elif entry.kind in {"unblock", "blocked"} or (
+        elif entry.kind == "unblock" or (
             entry.kind == "consult" and entry.fields.get("verdict") == "approve"
         ):
             blocked = False
@@ -1215,18 +1215,13 @@ def is_consult_blocked(repo: Path, run_id: str, unit_id: str) -> bool:
 
 def needs_consult(repo: Path, run_id: str, unit: Unit, plan_sha: str) -> bool:
     """Whether ``unit`` requires a consult approval before spawning."""
+    _ = plan_sha
     if unit.irreversibility >= 3:
         return True
-    if unit.mode == "research":
-        return False
-    folder = units_dir(repo, run_id)
-    if folder is None:
-        return False
-    return any(
-        entry.kind == "policy-added"
-        and entry.fields.get("unit") == unit.id
-        and entry.fields.get("plan_sha") == plan_sha
-        for entry in ledger.read(folder)
+    folder = None if unit.mode == "research" else units_dir(repo, run_id)
+    return folder is not None and any(
+        e.kind == "policy-added" and e.fields.get("unit") == unit.id
+        for e in ledger.read(folder)
     )
 
 
@@ -1312,17 +1307,14 @@ def record_consult(repo: Path, run_id: str, ruling: ConsultRuling) -> bool:
         note=ruling.note,
     )
     if ruling.verdict == "block":
-        _ = block_unit(
-            repo,
-            run_id,
-            BlockRequest(
-                ruling.unit_id,
-                ruling.note or "consult block",
-                ruling.by,
-                ruling.now,
-                consult=True,
-            ),
+        req = BlockRequest(
+            ruling.unit_id,
+            ruling.note or "consult block",
+            ruling.by,
+            ruling.now,
+            consult=True,
         )
+        _ = block_unit(repo, run_id, req)
     return True
 
 
@@ -1339,6 +1331,7 @@ def block_unit(repo: Path, run_id: str, req: BlockRequest) -> UnitStatus | None:
         unit=req.unit_id,
         by=req.by,
         reason=req.reason,
+        text=req.reason,
     )
     return before
 

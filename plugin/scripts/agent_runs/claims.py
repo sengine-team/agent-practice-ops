@@ -262,7 +262,25 @@ def next_claimable(
     if not _open(state) or state.units is None:
         return []
     live = live_units(repo, run_id, now)
-    return units.claimable(_effective(state.units, live), now, state.approval, finished)
+    return units.claimable(
+        _effective(state.units, live), now, state.approval, finished, state.done
+    )
+
+
+def _writable_cap_full(
+    plan_units: Units | None, live: Sequence[Claim], max_workers: int
+) -> bool:
+    pol = plan_units.run_policy if plan_units else None
+    cap = (
+        pol.max_workers
+        if pol and pol.max_workers and max_workers == MAX_WORKERS
+        else max_workers
+    )
+    modes: dict[str, Mode] = {
+        u.id: u.mode for u in (plan_units.units if plan_units else ())
+    }
+    n = sum(not is_read_only_mode(modes.get(c.unit, DEFAULT_MODE)) for c in live)
+    return n >= cap
 
 
 def why_not(
@@ -292,7 +310,9 @@ def why_not(
     refused = _gate(state, target, now, finished)
     if refused is not None:
         return refused
-    return "workers" if len(live) >= max_workers else None
+    if is_read_only_mode(target.mode):
+        return None
+    return "workers" if _writable_cap_full(state.units, live, max_workers) else None
 
 
 def _gate(
@@ -402,15 +422,7 @@ def _no_room(
     """Why other live claims leave no room for a writable claim, if they do."""
     if any(c.worktree == worktree for c in others):
         return "worktree"
-    modes: dict[str, Mode] = (
-        {u.id: u.mode for u in plan_units.units} if plan_units is not None else {}
-    )
-    writable = [
-        c for c in others if not is_read_only_mode(modes.get(c.unit, DEFAULT_MODE))
-    ]
-    if len(writable) >= max_workers:
-        return "workers"
-    return None
+    return "workers" if _writable_cap_full(plan_units, others, max_workers) else None
 
 
 def _replace_expired(path: Path, current: Claim | None, made: Claim) -> bool:
@@ -495,10 +507,16 @@ def renew(
         if held is None:
             return False
         if expired(held.claim, now):
+            found = units.load_units(repo, run_id)
+            row = (
+                next((u for u in found.units if u.id == unit), None) if found else None
+            )
             others = [
                 c for c in _all(held.folder) if c.unit != unit and not expired(c, now)
             ]
-            if len(others) >= max_workers:
+            if (row is None or not is_read_only_mode(row.mode)) and _writable_cap_full(
+                found, others, max_workers
+            ):
                 return False
         _save(held.path, replace(held.claim, renewed=now))
     return True

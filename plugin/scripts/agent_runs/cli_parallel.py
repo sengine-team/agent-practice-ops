@@ -23,6 +23,7 @@ from agent_runs.integrate import (
 from agent_runs.integrate import describe as merge_line
 from agent_runs.runs import (
     ENV_RUN_ID,
+    all_runs,
     bind_session,
     env_run_id,
     load_run,
@@ -253,7 +254,7 @@ def _consult_unblockers(run: Run, environ: Mapping[str, str]) -> set[str]:
     consult_id = run.mode_sessions.get("consult")
     if consult_id:
         allowed.add(consult_id)
-    if not any(environ.get(key, "").strip() for key in OWNER_ONLY_ENVS):
+    if not _calling_sessions(environ):
         allowed.add("")
     return allowed
 
@@ -300,9 +301,14 @@ def cmd_consult_record(
     sessions = _calling_sessions(environ)
     by = sessions[0] if sessions else ""
     bound = run.mode_sessions.get("consult")
-    is_owner = not any(environ.get(key, "").strip() for key in OWNER_ONLY_ENVS)
-    if bound and by != bound and not is_owner:
-        err(f"Only consult session {bound} or the owner may record a consult ruling.")
+    is_owner = not sessions
+    if not is_owner and (not bound or by != bound):
+        who = (
+            f"consult session {bound}"
+            if bound
+            else "the owner (no consult session bound)"
+        )
+        err(f"Only {who} or the owner may record a consult ruling.")
         return 1
     ok = units.record_consult(
         Path(run.units_repo),
@@ -608,26 +614,12 @@ def cmd_drain(
     return 0
 
 
-def cmd_tick(
-    run_id: str,
-    dry_run: bool,
-    wake: bool,
-    environ: Mapping[str, str],
-    now: float,
-) -> int:
-    """Run one deterministic T0 dispatch pass for ``run_id``."""
-    target_id = run_id or _calling_run(environ) or ""
-    run = load_run(target_id) if target_id else None
-    if run is None or run.units_repo is None:
-        err(f"Run {target_id or '<none>'} has no units repo.")
-        return 1
-    opts = dispatch.TickOptions(
-        dry_run=dry_run, wake=wake, tiers=config.load_config().tiers
-    )
+def _tick_one(run: Run, now: float, opts: dispatch.TickOptions) -> None:
+    assert run.units_repo is not None
     res = dispatch.tick(Path(run.units_repo), run.id, now, opts)
     if res.skipped_locked:
         out(f"Run {run.id}: tick already running; skipped.")
-        return 0
+        return
     parts = [
         f"integrated={len(res.integrated)}",
         f"spawned={len(res.spawned)}",
@@ -636,6 +628,34 @@ def cmd_tick(
         f"wake_delivered={res.wake_delivered}",
     ]
     out(f"Run {run.id}: tick " + " ".join(parts))
+
+
+def cmd_tick(
+    run_id: str,
+    dry_run: bool,
+    wake: bool,
+    environ: Mapping[str, str],
+    now: float,
+) -> int:
+    """Run one deterministic T0 dispatch pass for ``run_id`` or all active runs."""
+    opts = dispatch.TickOptions(
+        dry_run=dry_run, wake=wake, tiers=config.load_config().tiers
+    )
+    target_id = run_id or _calling_run(environ) or ""
+    if target_id:
+        run = load_run(target_id)
+        if run is None or run.units_repo is None:
+            err(f"Run {target_id} has no units repo.")
+            return 1
+        _tick_one(run, now, opts)
+        return 0
+    targets = [
+        r
+        for r in all_runs()
+        if r.status == "running" and r.draining_since is None and r.units_repo
+    ]
+    for target in targets:
+        _tick_one(target, now, opts)
     return 0
 
 

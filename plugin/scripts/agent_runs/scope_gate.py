@@ -696,8 +696,10 @@ def claim_step(
     claim is gone is denied all but reads, restores and ``agent-runs``.
     """
     approval = state.approval
-    if state.held or approval is None or run.units_repo is None:
+    if run.units_repo is None:
         return ""
+    if state.held or approval is None:
+        return _check_mode_pre(call, session_id, session, run)
     shared = approval.units.integrator_paths
     mine, reply = _session_claim(
         call, session_id, session, run, now, environ, fetched, mine

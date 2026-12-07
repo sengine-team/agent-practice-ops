@@ -26,12 +26,16 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
    - `skeleton` is `yes` or `no`. Mark one unit as the skeleton: the first producer, or the
      smallest unit that runs end to end. `check` is a command in backticks.
    - `mode` is one of six verb execution modes: `route | plan | consult | research | build | review`
-     (default `build`). Read-only modes (`route`, `plan`, `consult`, `research`, `review`) are
-     blocked from editing code or running mutating git commands, and do not count against
-     writable worker slots.
-   - `tier` is `T0 | T1 | T2-light | T2-build | T3` (default `T2-build`). `irreversibility` is
-     `1` (trivial/reversible), `2` (module-local), `3` (cross-module/schema/contract; requires
-     a recorded `consult` approval before spawn), or `4` (external/destructive; hard stop).
+     (default `build`). Read-only modes (`consult`, `research`, `review`) are blocked from editing
+     repository files or running mutating git commands, and do not count against writable worker
+     slots. `route` and `plan` may write plans/docs under `docs/` and `.superpowers/` (never
+     `docs/adr/` or product code) and are blocked from `git push`.
+   - `tier` is `T1 | T2-light | T2-build | T3` (default `T2-build`; `T0` is the deterministic
+     `agent-runs tick` script, not a unit tier). `irreversibility` is `0..5` (`0`–`2` reversible or
+     module-local; `3` cross-module/schema/contract, requiring a recorded `consult` approval before
+     spawn; `4`–`5` external/destructive, hard stop).
+   - Workers spawned in `herdr` are isolated into a dedicated per-project `agent-runs:<project>`
+     workspace and tagged via `herdr {workspace,pane} report-metadata` (`managed=agent-runs`).
    - For unattended backlog refill, add an optional `## Run policy` section with key-value bullets
      (`allow_proposed_up_to_rev`, `allow_proposed_research`, `max_workers`, `max_t3_consults`,
      `backlog_paths`, `backlog_cmd`, `hard_stops`). Additive units within the policy auto-approve

@@ -755,6 +755,10 @@ _STALL_RULES = frozenset({"no-progress", "repeat-call", "ping-pong"})
 def log_stall(decision: Decision, session_id: str, run: Run | None, now: float) -> None:
     """Bridge stall decisions from pure ``decide.py`` into the run ledger."""
     rules = [r for r in decision.would if r in _STALL_RULES]
+    if decision.action == "pause":
+        for rule in _STALL_RULES:
+            if rule in decision.reason and rule not in rules:
+                rules.append(rule)
     folder = (
         units.units_dir(Path(run.units_repo), run.id)
         if rules and run is not None and run.units_repo is not None

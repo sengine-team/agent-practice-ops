@@ -74,9 +74,13 @@ def _write_deny(call: HookInput, mode: Mode, run: Run) -> str:
     report_path = Path(run.report).resolve() if run.report else None
     for raw in write_paths(call):
         target = (Path(call.cwd) / raw).resolve()
-        if target == report_path or not target.is_relative_to(root):
+        if target == report_path:
             continue
-        rel = target.relative_to(root).as_posix()
+        if not target.is_relative_to(root):
+            if is_read_only_mode(mode):
+                return _deny(call, f"Mode `{mode}` may not write `{target}`.")
+            continue
+        rel = re.sub(r"^\.worktrees/[^/]+/", "", target.relative_to(root).as_posix())
         if not _path_allowed(mode, rel):
             return _deny(call, f"Mode `{mode}` may not write `{rel}` in {root}.")
     return ""
@@ -94,13 +98,26 @@ def _route_open(run: Run, now: float) -> bool:
 
 
 def _ready_units(repo: Path, run_id: str, now: float) -> list[str]:
-    if claims.live_claims(repo, run_id, now):
-        return []
     state = units.plan_state(repo, run_id)
-    if state.held or state.units is None or state.approval is None:
+    if (
+        claims.live_claims(repo, run_id, now)
+        or state.held
+        or state.units is None
+        or state.approval is None
+    ):
         return []
     merged = integration.merged_units(repo, run_id)
-    return units.claimable(state.units, now, state.approval, merged, state.done)
+    ids = set(units.claimable(state.units, now, state.approval, merged, state.done))
+    sha = state.approval.plan_sha
+    return [
+        u.id
+        for u in state.units.units
+        if u.id in ids
+        and (
+            not units.needs_consult(repo, run_id, u, sha)
+            or units.consult_satisfied(repo, run_id, u.id, sha)
+        )
+    ]
 
 
 def route_stop_reply(

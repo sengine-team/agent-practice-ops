@@ -300,6 +300,15 @@ def brief(run_id: str, unit: units.Unit, worktree: Path, branch: str) -> str:
     """The first prompt a worker gets: its unit, where it works, and how it
     finishes or winds down."""
     command = shlex.quote(str(command_path()))
+    if unit.mode in ("consult", "research", "review"):
+        return (
+            f"You are running read-only `{unit.mode}` unit {unit.id} ({unit.title}) "
+            f"of agent-runs run {run_id} in {worktree}. Do not edit repository files "
+            "or run mutating git commands; hooks deny them. When finished, run "
+            f"`{command} units done {unit.id}` (or `{command} consult record <unit> "
+            "--verdict approve|block` for a consult ruling). If told the run is "
+            f"draining, run `{command} release` and stop."
+        )
     modules = ", ".join(unit.modules) or "none"
     return (
         f"You are the worker for unit {unit.id} ({unit.title}) of agent-runs "

@@ -488,6 +488,8 @@ def reset_for_run(session: SessionState, run_id: str) -> None:
     session.held_unit = ""  # a claim belongs to one run
     session.out_of_scope = []
     session.pending_plan_sha = ""
+    session.mode = ""
+    session.route_stop_blocks = 0
 
 
 def bind_session(session_id: str, run_id: str, *, exclusive: bool = False) -> bool:

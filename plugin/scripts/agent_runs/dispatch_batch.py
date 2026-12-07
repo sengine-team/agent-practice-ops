@@ -55,14 +55,16 @@ def active_writable_count(
     now: float,
     plan_units: units.Units,
 ) -> int:
-    """Count live writable claims plus recently spawned writable units."""
+    """Count live writable claims plus pending (still-todo) writable spawns."""
     modes: dict[str, Mode] = {u.id: u.mode for u in plan_units.units}
+    statuses = {u.id: u.status for u in plan_units.units}
     active = {c.unit for c in claims.live_claims(repo, run_id, now)}
     for entry in ledger.read(folder):
         uid = entry.fields.get("unit")
         if (
             entry.kind == "spawn"
             and isinstance(uid, str)
+            and statuses.get(uid) == "todo"
             and now - entry.time <= PENDING_SPAWN_WINDOW_S
         ):
             active.add(uid)
@@ -97,7 +99,7 @@ def spawn_ready(req: BatchSpawn) -> tuple[str, ...]:
         writable = not is_read_only_mode(row.mode)
         if writable and remaining <= 0:
             continue
-        remaining -= int(writable)
         if req.dry_run or _spawn_one(req, row, herdr):
+            remaining -= int(writable)
             spawned.append(row.id)
     return tuple(spawned)
