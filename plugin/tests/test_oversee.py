@@ -43,8 +43,7 @@ def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
             ("workspace", "create"): json.dumps(
                 {
                     "result": {
-                        "workspace_id": "wOV",
-                        "root_pane": {"pane_id": "wOV:p1"},
+                        "root_pane": {"workspace_id": "wOV", "pane_id": "wOV:p1"},
                     }
                 }
             ),
@@ -193,11 +192,13 @@ def test_ensure_oversee_top_only_moves_or_errors() -> None:
 def test_move_workspace_to_top_sends_socket_move_request(tmp_path: Path) -> None:
     sock_path = tmp_path / "herdr.sock"
     received: list[dict[str, object]] = []
+    ready = threading.Event()
 
     def serve() -> None:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as srv:
             srv.bind(str(sock_path))
             srv.listen(1)
+            ready.set()
             conn, _ = srv.accept()
             with conn:
                 line = conn.makefile("r", encoding="utf-8").readline()
@@ -206,8 +207,7 @@ def test_move_workspace_to_top_sends_socket_move_request(tmp_path: Path) -> None
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
-    while not sock_path.exists():
-        pass
+    assert ready.wait(timeout=2.0)
     oversee.move_workspace_to_top("wOV", str(sock_path))
     thread.join(timeout=2.0)
     assert received == [

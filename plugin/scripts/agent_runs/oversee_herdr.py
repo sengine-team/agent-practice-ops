@@ -131,10 +131,14 @@ def _root_pane(data: JsonObject) -> str:
 
 def _workspace_id(data: JsonObject) -> str:
     result = data.get("result")
-    ws_id = result.get("workspace_id") if isinstance(result, JsonObject) else None
-    if isinstance(ws_id, str) and ws_id:
-        return ws_id
-    raise OverseeError("herdr did not return result.workspace_id")
+    if isinstance(result, JsonObject):
+        root = result.get("root_pane")
+        for obj in (root, result):
+            if isinstance(obj, JsonObject):
+                ws_id = obj.get("workspace_id")
+                if isinstance(ws_id, str) and ws_id:
+                    return ws_id
+    raise OverseeError("herdr did not return result.root_pane.workspace_id")
 
 
 def create_or_reopen(
