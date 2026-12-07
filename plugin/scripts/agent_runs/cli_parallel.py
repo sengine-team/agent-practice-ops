@@ -6,15 +6,18 @@ dispatch table and calls these handlers.
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_runs import claims, config, dispatch, fleet, ledger, units
 from agent_runs.cli_io import err, out
+from agent_runs.commands import make_runner
 from agent_runs.integrate import (
     IntegrateError,
     integrate,
@@ -38,8 +41,10 @@ from agent_runs.runs import (
 from agent_runs.spawn import (
     KINDS,
     SpawnError,
+    agent_name,
     describe_resume,
     parse_kind,
+    project_workspace_label,
     resume,
     spawn,
 )
@@ -579,21 +584,139 @@ def cmd_mode(mode: str, environ: Mapping[str, str]) -> int:
     return 0
 
 
-def cmd_bootstrap(
-    run_id: str,
-    plan: str,
-    tick: bool,
-    cwd: str,
-    now: float,
-) -> int:
-    """Bind ``route``, load ``plan``, and optionally run the initial tick."""
-    env = {**os.environ, ENV_RUN_ID: run_id}
-    if _calling_sessions(env):
+def _find_route_ws(herdr: Runner, label: str) -> str:
+    listed = herdr(["workspace", "list"])
+    if listed.returncode != 0:
+        return ""
+    data = json.loads(listed.stdout or "{}")
+    for item in data.get("result", {}).get("workspaces", ()):
+        if item.get("label") == label:
+            return str(item.get("workspace_id", ""))
+    return ""
+
+
+def _spawn_route_session(run_id: str, repo: Path, kind: str) -> int:
+    """Spawn a dedicated ``route`` session in ``agent-runs:<project>``."""
+    herdr = make_runner("herdr")
+    label = project_workspace_label(repo.name)
+    ws_id = _find_route_ws(herdr, label)
+    env_args = [
+        "--no-focus",
+        "--env",
+        f"{ENV_RUN_ID}={run_id}",
+        "--env",
+        "AGENT_RUNS_MODE=route",
+    ]
+    made = (
+        herdr(
+            [
+                "tab",
+                "create",
+                "--workspace",
+                ws_id,
+                "--cwd",
+                str(repo),
+                "--label",
+                "route",
+                *env_args,
+            ]
+        )
+        if ws_id
+        else herdr(
+            ["workspace", "create", "--cwd", str(repo), "--label", label, *env_args]
+        )
+    )
+    if made.returncode != 0:
+        err(f"Could not open route pane in herdr: {made.stderr.strip()}")
+        return 1
+    root_pane = json.loads(made.stdout or "{}").get("result", {}).get("root_pane", {})
+    pane = str(root_pane.get("pane_id", ""))
+    ws_id = str(root_pane.get("workspace_id", ws_id))
+    _ = herdr(
+        [
+            "workspace",
+            "report-metadata",
+            "--source",
+            "agent-runs",
+            "--token",
+            "managed=agent-runs",
+            "--token",
+            f"project={repo.name}",
+            "--token",
+            f"run={run_id}",
+            ws_id,
+        ]
+    )
+    _ = herdr(
+        [
+            "pane",
+            "report-metadata",
+            "--source",
+            "agent-runs",
+            "--title",
+            "route",
+            "--token",
+            "managed=agent-runs",
+            "--token",
+            f"run={run_id}",
+            "--token",
+            "mode=route",
+            pane,
+        ]
+    )
+    name = agent_name(run_id, "route")
+    start_cmd = ["agent", "start", name, "--kind", kind, "--pane", pane]
+    if kind == "codex":
+        start_cmd.extend(["--", "--no-daemon"])
+    elif kind == "agy":
+        start_cmd.extend(["--", "--model", "gemini-4-neon-high"])
+    started = herdr(start_cmd)
+    if started.returncode != 0:
+        err(f"Could not start route agent {name}: {started.stderr.strip()}")
+        return 1
+    brief = (
+        f"You are the `route` session for agent-runs run {run_id} in {repo}. "
+        "Track progress with `agent-runs status`, let `agent-runs tick --wake` handle "
+        "routine merges and spawns, and surface open owner decisions one at a time."
+    )
+    _ = herdr(["agent", "prompt", name, brief])
+    out(f"Run {run_id}: started route session {name} ({kind}) in {ws_id} / {pane}.")
+    return 0
+
+
+@dataclass(frozen=True)
+class BootstrapOpts:
+    """Parameters for bootstrapping a new run with a plan and/or route session."""
+
+    run_id: str
+    plan: str
+    cwd: str
+    now: float
+    tick: bool = False
+    spawn_route: bool = False
+    kind: str = "agy"
+
+
+def cmd_bootstrap(opts: BootstrapOpts) -> int:
+    """Bind or spawn ``route``, load ``plan``, and optionally run initial tick."""
+    env = {**os.environ, ENV_RUN_ID: opts.run_id}
+    if opts.plan:
+        rc = cmd_units_init(opts.plan, opts.cwd, env)
+        if rc != 0:
+            return rc
+    if opts.spawn_route:
+        run = load_run(opts.run_id)
+        repo = Path(run.units_repo) if run and run.units_repo else Path(opts.cwd)
+        rc = _spawn_route_session(opts.run_id, units.main_checkout(repo), opts.kind)
+        if rc != 0:
+            return rc
+    elif _calling_sessions(env):
         _ = cmd_mode("route", env)
-    rc = cmd_units_init(plan, cwd, env)
-    if rc != 0:
-        return rc
-    return cmd_tick(run_id, False, True, env, now) if tick else 0
+    return (
+        cmd_tick(opts.run_id, False, True, env, opts.now)
+        if opts.tick and opts.plan
+        else 0
+    )
 
 
 def _repo_checks(

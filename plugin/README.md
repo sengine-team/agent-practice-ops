@@ -54,6 +54,8 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `hooks/codex/hooks.json` | Codex plugin hooks. `managed_block.toml` is the same set for `~/.codex/config.toml`. Use one or the other, never both. |
 | `hooks/grok/agent-runs-gate.json` | Grok hooks, installed by `hooks/grok/install_grok_hooks.sh`. |
 | `skills/declare-run/SKILL.md` | Turns the owner's words into one `agent-runs start` call. |
+| `skills/start-project-run/SKILL.md` | Starts a project run from any chat session and spawns a dedicated `route` session in `agent-runs:<project>` (`agy-neon` default). |
+| `skills/oversee-runs/SKILL.md` | Single cross-project oversight session above all per-project `route` sessions (`agy-neon` default). |
 | `skills/agent-runs/SKILL.md` | What to do when a run pauses or drains, and how to read status and events. |
 | `skills/orchestrate-run/SKILL.md` | Splits a plan across parallel workers: units, approval, skeleton first, spawn, integrate, report. |
 

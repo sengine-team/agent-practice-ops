@@ -109,6 +109,7 @@ from agent_runs.runs import (
     resolve_session,
     retire_pending,
 )
+from agent_runs.tiers import parse_mode
 from agent_runs.units import (
     plan_state,
 )
@@ -903,11 +904,29 @@ def _locked_step(
                 )
             if session_id not in run.sessions:
                 run.sessions.append(session_id)
+            _bind_env_mode(session_id, session, run, environ)
             if initialized == run.id:
                 _remember_initialized_plan(session, run)
             return _step(
                 call, session_id, session, run, now, runner, environ, fetched, stamp
             )
+
+
+def _bind_env_mode(
+    session_id: str, session: SessionState, run: Run, environ: Mapping[str, str]
+) -> None:
+    raw = "" if session.mode else environ.get("AGENT_RUNS_MODE", "").strip()
+    if not raw:
+        return
+    try:
+        parsed = parse_mode(raw)
+    except ValueError:
+        return
+    if parsed in run.mode_sessions and run.mode_sessions[parsed] != session_id:
+        return
+    run.mode_sessions[parsed] = session_id
+    session.mode = parsed
+    log_event("mode-bound", run=run.id, session=session_id, mode=parsed)
 
 
 def _host(value: str) -> Host:

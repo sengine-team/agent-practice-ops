@@ -58,6 +58,7 @@ from agent_runs import fleet, paths
 from agent_runs.cli_io import err as _err
 from agent_runs.cli_io import out as _out
 from agent_runs.cli_parallel import (
+    BootstrapOpts,
     cmd_bootstrap,
     cmd_claim,
     cmd_consult_record,
@@ -133,6 +134,7 @@ class _Args(argparse.Namespace):
     mode: str
     base: str | None
     tick: bool
+    spawn_route: bool
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -145,6 +147,14 @@ def _parser() -> argparse.ArgumentParser:
     _ = start.add_argument("--plan", default="", help="load ## Units from this plan")
     _ = start.add_argument(
         "--tick", action="store_true", help="with --plan: run initial tick --wake"
+    )
+    _ = start.add_argument(
+        "--spawn-route",
+        action="store_true",
+        help="spawn a dedicated route session in agent-runs:<project> instead of binding this session",
+    )
+    _ = start.add_argument(
+        "--kind", choices=KINDS, default="agy", help="host kind for --spawn-route"
     )
     status = sub.add_parser("status", help="show one run, or every live run")
     _ = status.add_argument("id", nargs="?")
@@ -243,22 +253,32 @@ def _parser() -> argparse.ArgumentParser:
 # ------------------------------------------------------------------ commands
 
 
-def _start(
-    words: Sequence[str], now: float, cwd: str, plan: str = "", tick: bool = False
-) -> int:
+def _start(args: _Args, now: float, cwd: str) -> int:
     try:
-        run = parse_short(" ".join(words), now)
+        run = parse_short(" ".join(args.words), now)
     except ValueError as exc:
         _err(str(exc))
         return 2
     create_run(run)
-    bind_pending(run, cwd, secrets.token_hex(8), now=now)
+    if not args.spawn_route:
+        bind_pending(run, cwd, secrets.token_hex(8), now=now)
     log_event("declare", run=run.id, goal=run.goal, deadline=run.deadline, cwd=cwd)
     _out(describe(run))
-    _out(PENDING_LINE)
+    if not args.spawn_route:
+        _out(PENDING_LINE)
     _out(f"Optional, to bind a new session instead: export {ENV_RUN_ID}={run.id}")
-    if plan:
-        return cmd_bootstrap(run.id, plan, tick, cwd, now)
+    if args.plan or args.spawn_route:
+        return cmd_bootstrap(
+            BootstrapOpts(
+                run.id,
+                args.plan,
+                cwd,
+                now,
+                tick=args.tick,
+                spawn_route=args.spawn_route,
+                kind=args.kind,
+            )
+        )
     return 0
 
 
@@ -433,7 +453,7 @@ def _here(cwd: str | None) -> str:
 type _Handler = Callable[[_Args, float, str | None], int]
 
 _COMMANDS: Mapping[str, _Handler] = {
-    "start": lambda a, m, c: _start(a.words, m, _here(c), a.plan, a.tick),
+    "start": lambda a, m, c: _start(a, m, _here(c)),
     "status": lambda a, _m, _c: _status(a.id),
     "resume": lambda a, m, _c: _resume(a.id or "", m),
     "end": lambda a, _m, _c: _end(a.id or ""),

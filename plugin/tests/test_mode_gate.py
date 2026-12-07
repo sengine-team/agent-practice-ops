@@ -408,3 +408,34 @@ def test_intake_mode_write_boundaries(
     sess = runs.load_session("sess-intake")
     assert sess is not None
     assert sess.mode == "intake"
+
+
+def test_env_mode_auto_binds_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run = _make_run(repo, "r-20261207-0930-5678")
+    env = {"AGENT_RUNS_RUN_ID": run.id, "AGENT_RUNS_MODE": "route"}
+    payload = {
+        "session_id": "sess-auto-route",
+        "cwd": str(repo),
+        "tool_name": "Read",
+        "tool_input": {"file_path": str(repo / "README.md")},
+    }
+    _ = hook.handle("claude", "PreToolUse", payload, environ=env, now=200.0)
+    reloaded = runs.load_run(run.id)
+    assert reloaded is not None
+    assert reloaded.mode_sessions["route"] == "sess-auto-route"
+    sess = runs.load_session("sess-auto-route")
+    assert sess is not None
+    assert sess.mode == "route"
+    # Second session cannot hijack an already-bound mode via AGENT_RUNS_MODE.
+    payload2 = dict(payload, session_id="sess-hijack")
+    _ = hook.handle("claude", "PreToolUse", payload2, environ=env, now=210.0)
+    reloaded2 = runs.load_run(run.id)
+    assert reloaded2 is not None
+    assert reloaded2.mode_sessions["route"] == "sess-auto-route"
+    sess2 = runs.load_session("sess-hijack")
+    assert sess2 is not None
+    assert sess2.mode == ""
