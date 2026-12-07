@@ -80,7 +80,9 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
 - Never run more writable workers than there are units that can be claimed (or `max_workers` in
   `## Run policy`, default 4).
 - Read-only `research` and `review` sessions may run on top of the writable worker limit. They
-  write nothing and complete without merging.
+  write nothing and complete without merging. `review` passes check both correctness and
+  **parity & ripple** (missing companion updates across docs, skills, UIs/clients, configs,
+  installers, and sibling consumers).
 - Use best-of-N, 2 to 4 attempts at one unit, only when the owner asks for it.
 
 ## Deterministic T0 dispatch (`agent-runs tick`) and escalation
