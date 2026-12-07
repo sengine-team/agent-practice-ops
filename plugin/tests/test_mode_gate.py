@@ -167,14 +167,40 @@ def test_mode_pre_reply_enforces_write_and_git_boundaries(
         "plan",
         run,
     )
+    # Non-PreToolUse, mode=None, and mode=build (even on git push) pass through.
     assert (
         mode_gate.mode_pre_reply(
-            _call("PreToolUse", repo, tool="Write", file_path="src/app.py"),
-            "build",
+            _call("PostToolUse", repo, tool="Write", file_path="src/a.py"),
+            "research",
             run,
         )
         == ""
     )
+    assert (
+        mode_gate.mode_pre_reply(
+            _call("PreToolUse", repo, tool="Write", file_path="src/a.py"), None, run
+        )
+        == ""
+    )
+    assert (
+        mode_gate.mode_pre_reply(
+            _call("PreToolUse", repo, tool="Bash", command="git push"), "build", run
+        )
+        == ""
+    )
+    no_repo = _make_run(repo, "r-20261206-0101-bbbd", units_repo=None, report="")
+    assert (
+        mode_gate.mode_pre_reply(
+            _call("PreToolUse", repo, tool="Write", file_path="src/a.py"),
+            "research",
+            no_repo,
+        )
+        == ""
+    )
+    deny_msg = mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Write", file_path="src/app.py"), "route", run
+    )
+    assert "may not write `src/app.py`" in deny_msg
 
 
 def test_route_stop_reply_blocks_with_command_and_honors_escapes(
@@ -193,6 +219,35 @@ def test_route_stop_reply_blocks_with_command_and_honors_escapes(
     )
     _ = units.init_units(plan, run_id, now=100.0)
     sess = runs.SessionState(mode="route")
+
+    # Bound via run.mode_sessions (empty sess.mode) also blocks on Stop.
+    sess_from_run = runs.SessionState()
+    reply = mode_gate.route_stop_reply(
+        _call("Stop", repo), "sess-route", sess_from_run, run, 200.0
+    )
+    assert "agent-runs spawn skel" in reply
+    assert sess_from_run.route_stop_blocks == 1
+
+    # Escape 4: draining, non-running, deadline reached, or held plan allow Stop.
+    sess = runs.SessionState(mode="route")
+    assert (
+        mode_gate.route_stop_reply(
+            _call("Stop", repo), "sess-route", sess, run, run.deadline
+        )
+        == ""
+    )
+    run.draining_since = 150.0
+    assert (
+        mode_gate.route_stop_reply(_call("Stop", repo), "sess-route", sess, run, 200.0)
+        == ""
+    )
+    run.draining_since = None
+    run.status = "paused"
+    assert (
+        mode_gate.route_stop_reply(_call("Stop", repo), "sess-route", sess, run, 200.0)
+        == ""
+    )
+    run.status = "running"
 
     # Blocks once and names concrete runnable command.
     reply = mode_gate.route_stop_reply(
@@ -236,6 +291,14 @@ def test_route_stop_reply_blocks_with_command_and_honors_escapes(
     assert isinstance(got, claims.Claim)
     assert (
         mode_gate.route_stop_reply(_call("Stop", repo), "sess-route", sess, run, 250.0)
+        == ""
+    )
+
+    # Escape 5: held plan (modified after approval) allows Stop.
+    _ = claims.release(repo, run_id, "skel", "sess-w", 255.0)
+    plan.write_text(plan.read_text() + "\n# changed\n")
+    assert (
+        mode_gate.route_stop_reply(_call("Stop", repo), "sess-route", sess, run, 260.0)
         == ""
     )
 
