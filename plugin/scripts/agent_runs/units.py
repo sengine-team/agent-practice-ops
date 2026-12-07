@@ -38,13 +38,13 @@ from agent_runs.jsontypes import JsonObject, is_list, loads_object
 from agent_runs.runs import atomic_write, file_lock, log_event
 from agent_runs.tiers import (
     DEFAULT_IRREVERSIBILITY,
-    DEFAULT_ROLE,
+    DEFAULT_MODE,
     DEFAULT_TIER,
-    Role,
+    Mode,
     Tier,
-    is_read_only_role,
+    is_read_only_mode,
     parse_irreversibility,
-    parse_role,
+    parse_mode,
     parse_tier,
 )
 
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 UnitStatus = Literal["todo", "claimed", "done", "blocked"]
 STATUSES: tuple[UnitStatus, ...] = ("todo", "claimed", "done", "blocked")
 COLUMNS = ("id", "title", "modules", "depends_on", "skeleton", "check")
-OPTIONAL_COLUMNS = frozenset({"tier", "role", "irreversibility"})
+OPTIONAL_COLUMNS = frozenset({"tier", "mode", "irreversibility"})
 UNITS_FILE = "units.json"
 APPROVAL_FILE = "approval.json"
 DONE_FILE = "done.json"
@@ -84,7 +84,7 @@ class Unit:
     check: list[str]
     status: UnitStatus = "todo"
     tier: Tier = DEFAULT_TIER
-    role: Role = DEFAULT_ROLE
+    mode: Mode = DEFAULT_MODE
     irreversibility: int = DEFAULT_IRREVERSIBILITY
 
 
@@ -277,13 +277,13 @@ def _optional_cell(
 
 def _parse_extras(
     ident: str, cells: Sequence[str], extras: Mapping[str, int]
-) -> tuple[Tier, Role, int]:
+) -> tuple[Tier, Mode, int]:
     tier_raw = _optional_cell(cells, extras, "tier")
-    role_raw = _optional_cell(cells, extras, "role")
+    mode_raw = _optional_cell(cells, extras, "mode")
     rev_raw = _optional_cell(cells, extras, "irreversibility")
     try:
         tier = DEFAULT_TIER if tier_raw is None else parse_tier(tier_raw)
-        role = DEFAULT_ROLE if role_raw is None else parse_role(role_raw)
+        mode = DEFAULT_MODE if mode_raw is None else parse_mode(mode_raw)
         rev = (
             DEFAULT_IRREVERSIBILITY
             if rev_raw is None
@@ -291,7 +291,7 @@ def _parse_extras(
         )
     except ValueError as exc:
         raise _bad(f"unit {ident}: {exc}") from exc
-    return tier, role, rev
+    return tier, mode, rev
 
 
 def _unit_row(cells: Sequence[str], extras: Mapping[str, int] | None = None) -> Unit:
@@ -316,7 +316,7 @@ def _unit_row(cells: Sequence[str], extras: Mapping[str, int] | None = None) -> 
         raise _bad(f"unit {ident}: cannot split its check: {exc}") from exc
     if not command:
         raise _bad(f"unit {ident}: check is empty")
-    tier, role, rev = _parse_extras(ident, cells, col_map)
+    tier, mode, rev = _parse_extras(ident, cells, col_map)
     return Unit(
         id=ident,
         title=title,
@@ -325,7 +325,7 @@ def _unit_row(cells: Sequence[str], extras: Mapping[str, int] | None = None) -> 
         skeleton=flag in _YES,
         check=command,
         tier=tier,
-        role=role,
+        mode=mode,
         irreversibility=rev,
     )
 
@@ -439,10 +439,10 @@ def _unit_from(raw: object) -> Unit:
     if not isinstance(skeleton, bool):
         raise ValueError("skeleton")
     tier_raw = raw.get("tier")
-    role_raw = raw.get("role")
+    mode_raw = raw.get("mode")
     rev_raw = raw.get("irreversibility")
     tier = DEFAULT_TIER if tier_raw is None else parse_tier(str(tier_raw))
-    role = DEFAULT_ROLE if role_raw is None else parse_role(str(role_raw))
+    mode = DEFAULT_MODE if mode_raw is None else parse_mode(str(mode_raw))
     rev = DEFAULT_IRREVERSIBILITY if rev_raw is None else parse_irreversibility(rev_raw)
     return Unit(
         id=_text(raw, "id"),
@@ -453,7 +453,7 @@ def _unit_from(raw: object) -> Unit:
         check=_texts(raw, "check"),
         status=_status(raw.get("status")),
         tier=tier,
-        role=role,
+        mode=mode,
         irreversibility=rev,
     )
 
@@ -486,8 +486,8 @@ def _unit_dict(unit: Unit) -> dict[str, object]:
     }
     if unit.tier != DEFAULT_TIER:
         out["tier"] = unit.tier
-    if unit.role != DEFAULT_ROLE:
-        out["role"] = unit.role
+    if unit.mode != DEFAULT_MODE:
+        out["mode"] = unit.mode
     if unit.irreversibility != DEFAULT_IRREVERSIBILITY:
         out["irreversibility"] = unit.irreversibility
     return out
@@ -624,7 +624,7 @@ def _auth_key(unit: Unit) -> tuple[object, ...]:
     return (
         tuple(unit.check),
         tuple(unit.modules),
-        unit.role,
+        unit.mode,
         unit.irreversibility,
     )
 
@@ -671,7 +671,7 @@ def _added_under_standing_orders(
     )
     added = [u for u in current.units if u.id not in old_by_id] if base_ok else []
     if not added or not all(
-        standing_orders.can_auto_approve_addition(orders, u.irreversibility, u.role)
+        standing_orders.can_auto_approve_addition(orders, u.irreversibility, u.mode)
         for u in added
     ):
         return None
@@ -707,7 +707,7 @@ def _try_standing_orders_approval(
                     "standing-orders-added",
                     now,
                     unit=unit.id,
-                    role=unit.role,
+                    mode=unit.mode,
                     irreversibility=unit.irreversibility,
                     plan_sha=current.plan_sha,
                 )
@@ -737,7 +737,7 @@ def _check_modules(repo: Path, found: Sequence[Unit]) -> None:
     named = {
         name: unit.id
         for unit in found
-        if not (is_read_only_role(unit.role) and not unit.modules)
+        if not (is_read_only_mode(unit.mode) and not unit.modules)
         for name in unit.modules
     }
     if not named:
@@ -1128,7 +1128,7 @@ def satisfied_deps(
     read-only units (which produce findings rather than merge commits)."""
     ready = set(merged)
     for unit in units.units:
-        if is_read_only_role(unit.role) and unit.id in done:
+        if is_read_only_mode(unit.mode) and unit.id in done:
             ready.add(unit.id)
     return frozenset(ready)
 

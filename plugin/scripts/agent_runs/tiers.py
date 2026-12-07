@@ -1,4 +1,4 @@
-"""Capability tiers, canonical session roles, and reversibility bounds.
+"""Capability tiers, canonical execution modes, and reversibility bounds.
 
 Pure types shared by ``agent_runs.base``, ``rules``, ``units``, ``workers``,
 ``hook``, and ``cli`` without crossing module import boundaries.
@@ -13,19 +13,17 @@ Tier = Literal["T1", "T2-light", "T2-build", "T3"]
 TIERS: tuple[Tier, ...] = ("T1", "T2-light", "T2-build", "T3")
 DEFAULT_TIER: Tier = "T2-build"
 
-Role = Literal["xo", "chief-engineer", "researcher", "worker", "reviewer"]
-ROLES: tuple[Role, ...] = ("xo", "chief-engineer", "researcher", "worker", "reviewer")
-READ_ONLY_ROLES: frozenset[Role] = frozenset(
-    {"researcher", "reviewer", "chief-engineer"}
-)
-DEFAULT_ROLE: Role = "worker"
+Mode = Literal["route", "plan", "consult", "research", "build", "review"]
+MODES: tuple[Mode, ...] = ("route", "plan", "consult", "research", "build", "review")
+READ_ONLY_MODES: frozenset[Mode] = frozenset({"consult", "research", "review"})
+DEFAULT_MODE: Mode = "build"
 
 DEFAULT_IRREVERSIBILITY = 1
 MIN_IRREVERSIBILITY = 0
 MAX_IRREVERSIBILITY = 5
 
 _TIER_BY_LOWER: dict[str, Tier] = {tier.lower(): tier for tier in TIERS}
-_ROLE_BY_LOWER: dict[str, Role] = {role.lower(): role for role in ROLES}
+_MODE_BY_LOWER: dict[str, Mode] = {mode.lower(): mode for mode in MODES}
 
 
 @dataclass(frozen=True)
@@ -45,12 +43,12 @@ def parse_tier(raw: str) -> Tier:
     return found
 
 
-def parse_role(raw: str) -> Role:
-    """Normalize a canonical role string or raise ValueError."""
-    found = _ROLE_BY_LOWER.get(raw.strip().lower())
+def parse_mode(raw: str) -> Mode:
+    """Normalize a canonical execution mode string or raise ValueError."""
+    found = _MODE_BY_LOWER.get(raw.strip().lower())
     if found is None:
-        allowed = ", ".join(ROLES)
-        raise ValueError(f"role must be one of {allowed}, not {raw!r}")
+        allowed = ", ".join(MODES)
+        raise ValueError(f"mode must be one of {allowed}, not {raw!r}")
     return found
 
 
@@ -80,6 +78,6 @@ def parse_irreversibility(raw: object) -> int:
     return value
 
 
-def is_read_only_role(role: Role) -> bool:
-    """Whether ``role`` never holds a writable module lease or merge commit."""
-    return role in READ_ONLY_ROLES
+def is_read_only_mode(mode: Mode) -> bool:
+    """Whether ``mode`` never holds a writable module lease or merge commit."""
+    return mode in READ_ONLY_MODES

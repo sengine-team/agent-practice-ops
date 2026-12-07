@@ -34,7 +34,7 @@ from agent_runs.integration import integration_branch, merged_units
 from agent_runs.jsontypes import loads_object
 from agent_runs.modules import is_test_for
 from agent_runs.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
-from agent_runs.tiers import DEFAULT_ROLE, Role, is_read_only_role
+from agent_runs.tiers import DEFAULT_MODE, Mode, is_read_only_mode
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Generator, Mapping, Sequence
@@ -356,7 +356,7 @@ def claim(
         refused = _gate(state, target, now, finished)
         if refused is not None:
             return refused
-        if not is_read_only_role(target.role):
+        if not is_read_only_mode(target.mode):
             others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
             refused = _no_room(others, worktree, max_workers, state.units)
             if refused is not None:
@@ -377,7 +377,7 @@ def _target(state: PlanState, repo: Path, unit: str, worktree: str) -> Unit | Re
     target = next((u for u in state.units.units if u.id == unit), None)
     if target is None:
         return "unknown"
-    if not is_read_only_role(target.role) and _main_checkout(repo, worktree):
+    if not is_read_only_mode(target.mode) and _main_checkout(repo, worktree):
         return "main-checkout"
     return target
 
@@ -402,11 +402,11 @@ def _no_room(
     """Why other live claims leave no room for a writable claim, if they do."""
     if any(c.worktree == worktree for c in others):
         return "worktree"
-    roles: dict[str, Role] = (
-        {u.id: u.role for u in plan_units.units} if plan_units is not None else {}
+    modes: dict[str, Mode] = (
+        {u.id: u.mode for u in plan_units.units} if plan_units is not None else {}
     )
     writable = [
-        c for c in others if not is_read_only_role(roles.get(c.unit, DEFAULT_ROLE))
+        c for c in others if not is_read_only_mode(modes.get(c.unit, DEFAULT_MODE))
     ]
     if len(writable) >= max_workers:
         return "workers"

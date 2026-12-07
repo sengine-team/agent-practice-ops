@@ -11,6 +11,7 @@ dev = [
     "pytest-timeout>=2.3",
     "ruff>=0.9",
     "basedpyright>=1.28",
+    "mutmut>=3.10.0",
 ]
 
 [tool.uv]

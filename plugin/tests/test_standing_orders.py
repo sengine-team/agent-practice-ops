@@ -61,17 +61,22 @@ def test_parse_standing_orders_and_disabled_sentinel() -> None:
     )
     assert parsed is not None
     assert parsed.allow_proposed_up_to_rev == 0
-    assert can_auto_approve_addition(parsed, 0, "worker")
-    assert not can_auto_approve_addition(parsed, 1, "worker")
-    assert can_auto_approve_addition(parsed, 5, "researcher")
+    assert can_auto_approve_addition(parsed, 0, "build")
+    assert not can_auto_approve_addition(parsed, 1, "build")
+    assert can_auto_approve_addition(parsed, 5, "research")
     assert from_dict(to_dict(parsed)) == parsed
 
-    disabled = parse_standing_orders(["- allow_proposed_up_to_rev: none"])
+    disabled = parse_standing_orders(
+        ["- allow_proposed_up_to_rev: none", "- allow_proposed_research: no"]
+    )
     assert disabled is not None
     assert disabled.allow_proposed_up_to_rev is None
-    assert not can_auto_approve_addition(disabled, 0, "worker")
+    assert not can_auto_approve_addition(disabled, 0, "build")
+    assert not can_auto_approve_addition(disabled, 1, "research")
     with pytest.raises(ValueError, match="unknown key"):
         _ = parse_standing_orders(["- mystery_key: 1"])
+    with pytest.raises(ValueError, match="positive integer"):
+        _ = parse_standing_orders(["- max_workers: 0"])
 
 
 def test_legacy_approval_json_loads_with_matching_sha(
@@ -115,9 +120,9 @@ def test_legacy_approval_json_loads_with_matching_sha(
     assert loaded.units.standing_orders is None
     assert (
         loaded.units.units[0].tier,
-        loaded.units.units[0].role,
+        loaded.units.units[0].mode,
         loaded.units.units[0].irreversibility,
-    ) == ("T2-build", "worker", 1)
+    ) == ("T2-build", "build", 1)
 
 
 def test_additive_standing_orders_auto_approval_and_ceiling(
@@ -130,9 +135,9 @@ def test_additive_standing_orders_auto_approval_and_ceiling(
         "# Plan\n\n## Standing Orders\n\n"
         "- allow_proposed_up_to_rev: 2\n- allow_proposed_research: yes\n\n"
         "## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | tier | role | irreversibility |\n"
+        "| id | title | modules | depends_on | skeleton | check | tier | mode | irreversibility |\n"
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
-        "| skel | Skeleton | unassigned | - | yes | `true` | T2-build | worker | 1 |\n"
+        "| skel | Skeleton | unassigned | - | yes | `true` | T2-build | build | 1 |\n"
     )
     _, initial = units.init_units(plan, run_id, now=100.0)
     assert initial.standing_orders == StandingOrders(
@@ -142,7 +147,7 @@ def test_additive_standing_orders_auto_approval_and_ceiling(
 
     plan.write_text(
         plan.read_text()
-        + "| extra | Extra | unassigned | skel | no | `true` | T2-light | worker | 2 |\n"
+        + "| extra | Extra | unassigned | skel | no | `true` | T2-light | build | 2 |\n"
     )
     _, revised = units.init_units(plan, run_id, now=200.0)
     assert len(revised.units) == 2
@@ -156,10 +161,69 @@ def test_additive_standing_orders_auto_approval_and_ceiling(
 
     plan.write_text(
         plan.read_text()
-        + "| risky | Risky | unassigned | skel | no | `true` | T3 | worker | 3 |\n"
+        + "| risky | Risky | unassigned | skel | no | `true` | T3 | build | 3 |\n"
     )
     _ = units.init_units(plan, run_id, now=300.0)
     assert "waiting for the owner's confirmation" in units.plan_state(repo, run_id).held
+
+
+def test_standing_orders_rejects_self_escalation_edits_and_invalidates_done(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, run_id = _init_repo(tmp_path), "r-20261206-0005-eeee"
+    plan = repo / "plan.md"
+    base_plan = (
+        "# Plan\n\n## Standing Orders\n\n- allow_proposed_up_to_rev: 2\n\n"
+        "## Integrator paths\n\n- `README.md`\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | irreversibility |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| skel | Skeleton | unassigned | - | yes | `true` | 1 |\n"
+    )
+    plan.write_text(base_plan)
+    _ = units.init_units(plan, run_id, now=100.0)
+    units.record_done(run_id, "skel", ["true"], 110.0)
+    _ = units.set_status(repo, run_id, "skel", "done")
+
+    # M5: raising Standing Orders ceiling holds for owner.
+    plan.write_text(
+        base_plan.replace("rev: 2", "rev: 3")
+        + "| a | A | unassigned | skel | no | `true` | 1 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=120.0)
+    assert "waiting for the owner's confirmation" in units.plan_state(repo, run_id).held
+
+    # M6: editing an existing unit while adding a new one holds for owner.
+    plan.write_text(
+        base_plan.replace("Skeleton", "Edited")
+        + "| a | A | unassigned | skel | no | `true` | 1 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=130.0)
+    assert "waiting for the owner's confirmation" in units.plan_state(repo, run_id).held
+
+    # M7: changing Integrator paths holds for owner.
+    plan.write_text(
+        base_plan.replace("`README.md`", "`OTHER.md`")
+        + "| a | A | unassigned | skel | no | `true` | 1 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=140.0)
+    assert "waiting for the owner's confirmation" in units.plan_state(repo, run_id).held
+
+    # M4: changing irreversibility invalidates prior done status.
+    plan.write_text(base_plan.replace("| 1 |", "| 2 |"))
+    _, changed = units.init_units(plan, run_id, now=150.0)
+    assert changed.units[0].status == "todo"
+    assert "skel" not in units.load_done(run_id, units.load_approval(run_id))
+
+    # M8: research unit naming an unknown module is still rejected.
+    plan.write_text(
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | mode |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| bad | Bad | nonexistent | - | yes | `true` | research |\n"
+    )
+    with pytest.raises(ValueError, match="Unknown modules"):
+        _ = units.init_units(plan, run_id, now=160.0)
 
 
 def test_researcher_unit_bypasses_worker_cap_and_satisfies_deps(
@@ -170,10 +234,10 @@ def test_researcher_unit_bypasses_worker_cap_and_satisfies_deps(
     plan = repo / "plan.md"
     plan.write_text(
         "# Plan\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | role |\n"
+        "| id | title | modules | depends_on | skeleton | check | mode |\n"
         "| --- | --- | --- | --- | --- | --- | --- |\n"
-        "| recon | Recon | - | - | yes | `true` | researcher |\n"
-        "| build | Build | unassigned | recon | no | `true` | worker |\n"
+        "| recon | Recon | - | - | yes | `true` | research |\n"
+        "| build | Build | unassigned | recon | no | `true` | build |\n"
     )
     _ = units.init_units(plan, run_id, now=100.0)
     approval = units.load_approval(run_id)
@@ -198,6 +262,23 @@ def test_researcher_unit_bypasses_worker_cap_and_satisfies_deps(
     assert units.claimable(
         reloaded, 130.0, approval, merged=frozenset(), done=frozenset({"recon"})
     ) == ["build"]
+
+    # M9: live researcher claim does not consume a writable worker's max_workers=1 slot.
+    wt = tmp_path / "wt-build"
+    _git(repo, "worktree", "add", "-b", "run/build", str(wt))
+    got_worker = claims.claim(
+        repo,
+        run_id,
+        "build",
+        "sess-w",
+        str(wt),
+        "run/build",
+        140.0,
+        base=_git(repo, "rev-parse", "HEAD"),
+        max_workers=1,
+        merged=frozenset(),
+    )
+    assert isinstance(got_worker, claims.Claim)
 
 
 def test_ensure_integration_base_ref_and_conflict_rejection(

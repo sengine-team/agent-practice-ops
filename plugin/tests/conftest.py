@@ -7,4 +7,4 @@ from pathlib import Path
 
 SCRIPTS = str(Path(__file__).parents[1] / "scripts")
 if SCRIPTS not in sys.path:
-    sys.path.insert(0, SCRIPTS)
+    sys.path.append(SCRIPTS)

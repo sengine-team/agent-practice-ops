@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_runs.jsontypes import JsonObject, is_list
-from agent_runs.tiers import Role, parse_irreversibility
+from agent_runs.tiers import Mode, parse_irreversibility
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -175,12 +175,12 @@ def from_dict(raw: object) -> StandingOrders:
 
 
 def can_auto_approve_addition(
-    orders: StandingOrders | None, added_irreversibility: int, added_role: Role
+    orders: StandingOrders | None, added_irreversibility: int, added_mode: Mode
 ) -> bool:
     """Whether Standing Orders authorize auto-approving one newly added unit."""
     if orders is None:
         return False
-    if added_role == "researcher":
+    if added_mode == "research":
         return orders.allow_proposed_research
     ceiling = orders.allow_proposed_up_to_rev
     return ceiling is not None and added_irreversibility <= ceiling

@@ -30,4 +30,13 @@ agent-practice-sprawl *args:
 test-install:
     bash tests/install-smoke.bash
 
+# agent-practice-builds: mutate-py
+[doc("Run diff-scoped Python mutation testing with mutmut (pass selectors or paths).")]
+mutate-py *args:
+    mkdir -p mutants && ln -sfn ../plugin/tests mutants/tests && ln -sfn ../plugin/scripts mutants/scripts && ln -sfn ../plugin/hooks mutants/hooks
+    cd plugin/scripts && uv run --project ../.. --locked mutmut run "$@"
+
+[doc("Run mutation testing (standalone; kept out of ci).")]
+mutate *args: (mutate-py args)
+
 ci: lint typecheck test test-install docs agent-practice-sprawl
