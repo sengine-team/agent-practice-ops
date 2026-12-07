@@ -6,6 +6,7 @@ dispatch table and calls these handlers.
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import time
@@ -576,6 +577,23 @@ def cmd_mode(mode: str, environ: Mapping[str, str]) -> int:
         return 1
     out(f"Run {run.id}: session {sessions[0]} bound to mode `{mode}`.")
     return 0
+
+
+def cmd_bootstrap(
+    run_id: str,
+    plan: str,
+    tick: bool,
+    cwd: str,
+    now: float,
+) -> int:
+    """Bind ``route``, load ``plan``, and optionally run the initial tick."""
+    env = {**os.environ, ENV_RUN_ID: run_id}
+    if _calling_sessions(env):
+        _ = cmd_mode("route", env)
+    rc = cmd_units_init(plan, cwd, env)
+    if rc != 0:
+        return rc
+    return cmd_tick(run_id, False, True, env, now) if tick else 0
 
 
 def _repo_checks(

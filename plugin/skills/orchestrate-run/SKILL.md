@@ -47,9 +47,16 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
    that needs another's output lists it in `depends_on`. Files every unit touches, such as a
    lockfile or a shared index, go in an `## Integrator paths` bullet list. Only the integrator
    writes them.
-3. **Declare the run, then load the units.** Run `agent-runs start 8h "<goal>"`, with the
-   length the owner gave, such as `8h` or `90m`. Then run `agent-runs units init <plan.md>`.
+3. **Declare the run and load the units.** Run `agent-runs start 8h "<goal>" --plan <plan.md> --tick`
+   (with the length the owner gave, such as `8h` or `90m`). That declares the run, binds this
+   session to `route`, loads `## Run policy` and `## Units`, and runs the initial `tick --wake`
+   pass. (Or run `start`, `mode route`, `units init <plan.md>`, and `tick --wake` separately.)
    The initial plan is authorized by the owner's request for the run.
+   - **When the owner is available during a run:** follow **push via `route`, pull into specialists**.
+     Workers log blockers via `agent-runs need` and never interrupt the owner directly; `route`
+     surfaces one prioritized decision at a time. The owner may drop directly into a `consult`,
+     `intake`, or `review` pane in `agent-runs:<project>` whenever they want direct back-and-forth,
+     and record outcomes via `agent-runs consult record`, the intake graph, or `plan.md`.
 4. **Confirm a changed plan.** Run `units init` again only after the plan changed. Show the
    owner the revised units table and wait for the owner to reply `approve`. Do not confirm it
    yourself. Until then, no unit from the revised plan can be claimed.

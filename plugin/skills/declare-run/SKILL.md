@@ -19,8 +19,10 @@ Make the `start` call your first agent-runs call. Do not run `--help`, `status` 
 first. This skill already gives the whole syntax:
 
 ```text
-agent-runs start <length> ["<goal>"] [agents=N] [stuck=60m] [per_item=N]
+agent-runs start <length> ["<goal>"] [agents=N] [stuck=60m] [per_item=N] [--plan <plan.md> [--tick]]
 ```
+
+When starting a parallel run from an existing plan file with a `## Units` table, pass `--plan <plan.md> --tick` to declare the run, bind this session to `route`, load the plan, and dispatch the initial batch in one command.
 
 The length is one argument. Quote it when it has a space, such as `"till 11pm"`.
 

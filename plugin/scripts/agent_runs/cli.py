@@ -58,6 +58,7 @@ from agent_runs import fleet, paths
 from agent_runs.cli_io import err as _err
 from agent_runs.cli_io import out as _out
 from agent_runs.cli_parallel import (
+    cmd_bootstrap,
     cmd_claim,
     cmd_consult_record,
     cmd_drain,
@@ -131,6 +132,7 @@ class _Args(argparse.Namespace):
     dry_run: bool
     mode: str
     base: str | None
+    tick: bool
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -140,6 +142,10 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     start = sub.add_parser("start", help="declare a run, such as: start 8h fix it")
     _ = start.add_argument("words", nargs="+", help="length, then the goal")
+    _ = start.add_argument("--plan", default="", help="load ## Units from this plan")
+    _ = start.add_argument(
+        "--tick", action="store_true", help="with --plan: run initial tick --wake"
+    )
     status = sub.add_parser("status", help="show one run, or every live run")
     _ = status.add_argument("id", nargs="?")
     resume = sub.add_parser("resume", help="resume a paused run or session")
@@ -237,7 +243,9 @@ def _parser() -> argparse.ArgumentParser:
 # ------------------------------------------------------------------ commands
 
 
-def _start(words: Sequence[str], now: float, cwd: str) -> int:
+def _start(
+    words: Sequence[str], now: float, cwd: str, plan: str = "", tick: bool = False
+) -> int:
     try:
         run = parse_short(" ".join(words), now)
     except ValueError as exc:
@@ -249,6 +257,8 @@ def _start(words: Sequence[str], now: float, cwd: str) -> int:
     _out(describe(run))
     _out(PENDING_LINE)
     _out(f"Optional, to bind a new session instead: export {ENV_RUN_ID}={run.id}")
+    if plan:
+        return cmd_bootstrap(run.id, plan, tick, cwd, now)
     return 0
 
 
@@ -423,7 +433,7 @@ def _here(cwd: str | None) -> str:
 type _Handler = Callable[[_Args, float, str | None], int]
 
 _COMMANDS: Mapping[str, _Handler] = {
-    "start": lambda a, m, c: _start(a.words, m, _here(c)),
+    "start": lambda a, m, c: _start(a.words, m, _here(c), a.plan, a.tick),
     "status": lambda a, _m, _c: _status(a.id),
     "resume": lambda a, m, _c: _resume(a.id or "", m),
     "end": lambda a, _m, _c: _end(a.id or ""),
