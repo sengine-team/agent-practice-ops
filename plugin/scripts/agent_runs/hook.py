@@ -606,7 +606,8 @@ def _launch_detached_tick(run_id: str) -> None:
 def _tick_on_stop(_event: Event, session: SessionState, run: Run) -> None:
     """Queue a detached T0 tick when a worker session finishes a turn."""
     if (
-        not session.held_unit
+        os.environ.get("AGENT_RUNS_NO_TICK")
+        or not session.held_unit
         or run.units_repo is None
         or run.status != "running"
         or run.draining_since is not None

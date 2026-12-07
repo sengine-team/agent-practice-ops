@@ -1,10 +1,28 @@
-"""Make the plugin's scripts folder importable."""
+"""Make the plugin's scripts folder importable and block live herdr/collie in tests."""
 
 from __future__ import annotations
 
+import os
+import stat
 import sys
 from pathlib import Path
+
+import pytest
 
 SCRIPTS = str(Path(__file__).parents[1] / "scripts")
 if SCRIPTS not in sys.path:
     sys.path.append(SCRIPTS)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """Prevent pytest and mutmut from ever invoking real herdr, collie, or detached ticks."""
+    stub_dir = tmp_path_factory.mktemp("blocked-bin")
+    for name in ("herdr", "collie"):
+        stub = stub_dir / name
+        _ = stub.write_text(
+            f"#!/bin/sh\necho '{name} blocked in pytest' >&2\nexit 127\n"
+        )
+        stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+    os.environ["AGENT_RUNS_NO_TICK"] = "1"
+    os.environ["PATH"] = f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}"
