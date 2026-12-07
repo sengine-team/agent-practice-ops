@@ -630,5 +630,6 @@ def test_status_of_a_run_without_units_is_the_plan_2_view(
     _ = capsys.readouterr()
     assert cli.main(["status", run.id], now=NOW) == 0
     shown = capsys.readouterr().out.splitlines()
-    assert shown == fleet.run_lines(run)
-    assert len(shown) == 4
+    assert shown == fleet.run_lines(run, now=NOW)
+    assert len(shown) == 5
+    assert "Blockers: none." in shown

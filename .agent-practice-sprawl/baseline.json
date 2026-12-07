@@ -44,6 +44,11 @@
         "reason": "ADR 0003: cli.py validates agent-runs mode choices against tiers.MODES and may_import allows it",
         "value": 1
       },
+      "agent_runs.cli -> agent_runs.herdr_launch : plugin/scripts/agent_runs/route_spawn.py": {
+        "accepted": "2026-12-07",
+        "reason": "CLI spawn-route delegates Herdr route pane creation and folder-trust handling to agent_runs.herdr_launch",
+        "value": 1
+      },
       "agent_runs.cli -> agent_runs.oversee : plugin/scripts/agent_runs/oversee.py": {
         "accepted": "2026-12-07",
         "reason": "Wire agent-runs oversee CLI subcommand to agent_runs.oversee",
@@ -57,6 +62,16 @@
       "agent_runs.cli -> agent_runs.rules : plugin/scripts/agent_runs/decide.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.rules : decide.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.summary : plugin/scripts/agent_runs/summary_format.py": {
+        "accepted": "2026-12-07",
+        "reason": "CLI list and status format text and JSON summaries via agent_runs.summary",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.summary : plugin/scripts/agent_runs/titles.py": {
+        "accepted": "2026-12-07",
+        "reason": "CLI start derives and stores human-readable run titles via agent_runs.summary",
         "value": 1
       },
       "agent_runs.cli -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
@@ -102,6 +117,16 @@
       "agent_runs.cli -> agent_runs.workers : plugin/scripts/agent_runs/spawn.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.workers : spawn.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.herdr_launch -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
+        "accepted": "2026-12-07",
+        "reason": "Herdr launch module types its command runner against agent_runs.tools commands",
+        "value": 1
+      },
+      "agent_runs.herdr_launch -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
+        "accepted": "2026-12-07",
+        "reason": "Herdr launch module decodes Herdr JSON replies using agent_runs.tools jsontypes",
         "value": 1
       },
       "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/adopt.py": {
@@ -189,6 +214,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.workers : integrate.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
+      "agent_runs.oversee -> agent_runs.herdr_launch : plugin/scripts/agent_runs/herdr_launch.py": {
+        "accepted": "2026-12-07",
+        "reason": "Oversee workspace launcher reuses shared Herdr startup and folder-trust confirmation",
+        "value": 1
+      },
       "agent_runs.oversee -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
         "accepted": "2026-12-07",
         "reason": "agent_runs.oversee runs herdr via agent_runs.tools.commands",
@@ -222,6 +252,41 @@
       "agent_runs.rules -> agent_runs.tools : plugin/scripts/agent_runs/gitrun.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.rules -> agent_runs.tools : gitrun.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.summary -> agent_runs.base : plugin/scripts/agent_runs/declare.py": {
+        "accepted": "2026-12-07",
+        "reason": "Run summary module reads Run dataclass fields and describe helper from agent_runs.base",
+        "value": 1
+      },
+      "agent_runs.summary -> agent_runs.base : plugin/scripts/agent_runs/runs.py": {
+        "accepted": "2026-12-07",
+        "reason": "Run summary module loads session pause reasons and progress timestamps from agent_runs.base",
+        "value": 1
+      },
+      "agent_runs.summary -> agent_runs.units : plugin/scripts/agent_runs/claims.py": {
+        "accepted": "2026-12-07",
+        "reason": "Run summary module inspects live worker claims from agent_runs.units",
+        "value": 1
+      },
+      "agent_runs.summary -> agent_runs.units : plugin/scripts/agent_runs/collide.py": {
+        "accepted": "2026-12-07",
+        "reason": "Run summary module extracts active branch collisions from agent_runs.units",
+        "value": 1
+      },
+      "agent_runs.summary -> agent_runs.units : plugin/scripts/agent_runs/integration.py": {
+        "accepted": "2026-12-07",
+        "reason": "Run summary module reads merged unit sets from agent_runs.units integration",
+        "value": 1
+      },
+      "agent_runs.summary -> agent_runs.units : plugin/scripts/agent_runs/ledger.py": {
+        "accepted": "2026-12-07",
+        "reason": "Run summary module reads blocked outcomes and open need entries from agent_runs.units ledger",
+        "value": 1
+      },
+      "agent_runs.summary -> agent_runs.units : plugin/scripts/agent_runs/units.py": {
+        "accepted": "2026-12-07",
+        "reason": "Run summary module inspects plan state and consult requirements from agent_runs.units",
         "value": 1
       },
       "agent_runs.units -> agent_runs.base : plugin/scripts/agent_runs/paths.py": {
@@ -267,6 +332,26 @@
       "agent_runs.workers -> agent_runs.base : plugin/scripts/agent_runs/tiers.py": {
         "accepted": "2026-12-06",
         "reason": "ADR 0003 Phase 3: dispatch.py resolves TierTarget from agent_runs.base and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.herdr_launch : plugin/scripts/agent_runs/herdr_launch.py": {
+        "accepted": "2026-12-07",
+        "reason": "Worker spawn reuses shared Herdr agent start, trust approval, and prompt delivery",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.summary : plugin/scripts/agent_runs/summary.py": {
+        "accepted": "2026-12-07",
+        "reason": "Fleet status reuses shared clock, age, and latest_outcomes helpers from agent_runs.summary",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.summary : plugin/scripts/agent_runs/summary_format.py": {
+        "accepted": "2026-12-07",
+        "reason": "Fleet status delegates status header and blocker lines to agent_runs.summary",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.summary : plugin/scripts/agent_runs/titles.py": {
+        "accepted": "2026-12-07",
+        "reason": "Dispatch wake messages include human-readable run titles ahead of run IDs",
         "value": 1
       },
       "agent_runs.workers -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {

@@ -138,7 +138,9 @@ ON_STOP: list[Callable[[Event, SessionState, Run], None]] = []
 # within the call's git budget. ``handle`` empties it on every call.
 AFTER_LOCKS: list[Callable[[], None]] = []
 
-_DESCRIBED = re.compile(r"Run (r-\d{8}-\d{4}-[0-9a-f]{4}):")
+_DESCRIBED = re.compile(
+    r'Run (?:(r-\d{8}-\d{4}-[0-9a-f]{4})|"[^"\n]*" \((r-\d{8}-\d{4}-[0-9a-f]{4})\)):'
+)
 _EXIT_LINE = re.compile(r"exit: (\d+)")
 _UNSAFE_COMMAND = re.compile(r"[;&|<>`#\n\r]|\$\(")
 _ANY = frozenset({"tool", "gate", "subagent", "turn-end", "result"})
@@ -162,18 +164,35 @@ _JUDGED_ON: Mapping[str, frozenset[str]] = {
 # -------------------------------------------------------------------- binding
 
 
+def _described_id(line: str) -> str | None:
+    match = _DESCRIBED.match(line)
+    if match is None:
+        return None
+    return match.group(1) or match.group(2)
+
+
+def _is_spawn_route(command: str) -> bool:
+    try:
+        return "--spawn-route" in shlex.split(command)
+    except ValueError:
+        return "--spawn-route" in command
+
+
 def _started_run(call: HookInput, now: float) -> str | None:
     """Ruling E: the run this session's own ``agent-runs start`` just made.
 
-    The id comes only from the first output line, ``describe()``'s ``Run
-    <id>: ...``. Grok puts an ``exit: <code>`` line before the output; it is
-    skipped when the code is 0 and refuses the bind otherwise. The run must be live, made in the last 60 s, with no
-    session yet, so a command that merely mentions ``agent-runs start`` or
-    prints another run's id binds nothing.
+    The id comes only from the first output line, ``describe()``'s ``Run ...``
+    header. ``--spawn-route`` starts a separate route session so it never binds
+    the caller. Grok puts an ``exit: <code>`` line before the output; it is
+    skipped when the code is 0 and refuses the bind otherwise. The run must be
+    live, made in the last 60 s, with no session yet, so a command that merely
+    mentions ``agent-runs start`` or prints another run's id binds nothing.
     """
     if call.name != "PostToolUse" or not call.is_shell:
         return None
     if not scope_gate.is_agent_runs(call.command, "start"):
+        return None
+    if _is_spawn_route(call.command):
         return None
     lines = call.output.splitlines()
     if lines:
@@ -182,10 +201,10 @@ def _started_run(call: HookInput, now: float) -> str | None:
             if int(leading.group(1)) != 0:
                 return None
             lines = lines[1:]
-    match = _DESCRIBED.match(lines[0]) if lines else None
-    if match is None:
+    run_id = _described_id(lines[0]) if lines else None
+    if run_id is None:
         return None
-    run = load_run(match.group(1))
+    run = load_run(run_id)
     if run is None or run.status == "ended" or run.sessions:
         return None
     if not 0.0 <= now - run.created <= START_SECONDS:
@@ -226,11 +245,10 @@ def _is_direct_units_init(command: str) -> bool:
 
 def _run_from_output(output: str) -> Run | None:
     """Return the live run named by a successful Agent Runs output line."""
-    match = next(
-        (found for line in output.splitlines() if (found := _DESCRIBED.match(line))),
-        None,
+    found = next(
+        (rid for line in output.splitlines() if (rid := _described_id(line))), None
     )
-    return load_run(match.group(1)) if match is not None else None
+    return load_run(found) if found is not None else None
 
 
 def _remember_initialized_plan(session: SessionState, run: Run) -> None:

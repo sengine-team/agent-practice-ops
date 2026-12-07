@@ -6,6 +6,7 @@ import json
 import socket
 from typing import TYPE_CHECKING
 
+from agent_runs import herdr_launch
 from agent_runs.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -19,10 +20,12 @@ DEFAULT_AGY_MODEL = "gemini-4-neon-high"
 _SOCKET_TIMEOUT_S = 5.0
 _BRIEF = (
     "You are the singleton cross-project oversee-runs session. Read the "
-    "oversee-runs skill. Run `agent-runs status` and `collie walky who --json`, "
-    "track all active project `route` sessions, present one prioritized inbox "
-    "of open owner decisions, relay owner answers via WalkyTalky, and kick off "
-    "new project runs via start-project-run when asked."
+    "oversee-runs skill. Run `agent-runs status --json`, `agent-runs list`, "
+    "and `collie walky who --json`. Always brief the owner by project, run "
+    "title, and concise description (never bare r-... IDs), track all active "
+    "project `route` sessions, present one prioritized inbox of open owner "
+    "decisions, relay owner answers via WalkyTalky, and kick off new project "
+    "runs via start-project-run when asked."
 )
 
 
@@ -176,8 +179,10 @@ def create_or_reopen(
     return ws_id, _root_pane(tab), "restarted"
 
 
-def launch_agent(ws_id: str, pane_id: str, kind: str, runner: Runner) -> None:
-    """Tag metadata, start the ``oversee-runs`` agent, and send its brief."""
+def launch_agent(
+    ws_id: str, pane_id: str, kind: str, runner: Runner
+) -> herdr_launch.LaunchResult:
+    """Tag metadata, start ``oversee-runs``, approve folder trust, and brief."""
     for target_kind, target_id in (("workspace", ws_id), ("pane", pane_id)):
         _ = runner(
             [
@@ -190,15 +195,18 @@ def launch_agent(ws_id: str, pane_id: str, kind: str, runner: Runner) -> None:
                 target_id,
             ]
         )
-    extra = (
-        ["--", "--model", DEFAULT_AGY_MODEL]
-        if kind == "agy"
-        else ["--", "--no-daemon"]
-        if kind == "codex"
-        else []
-    )
-    _ = herdr(
-        ["agent", "start", AGENT_NAME, "--kind", kind, "--pane", pane_id, *extra],
+    launched = herdr_launch.start_agent(
         runner,
+        herdr_launch.LaunchOptions(
+            name=AGENT_NAME,
+            kind=kind,
+            pane=pane_id,
+            approve_trust=True,
+            use_default_agy_model=True,
+        ),
     )
-    _ = herdr(["agent", "prompt", AGENT_NAME, _BRIEF], runner)
+    if launched.error:
+        raise OverseeError(launched.error)
+    if not launched.waiting_on_prompt:
+        _ = herdr(["agent", "prompt", AGENT_NAME, _BRIEF], runner)
+    return launched

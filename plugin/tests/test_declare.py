@@ -83,7 +83,7 @@ def test_describe_one_line() -> None:
     line = describe(run)
     assert "\n" not in line
     assert line == (
-        f'Run {run.id}: "finish refactor phase 4" until 06:10 (8h), '
+        f'Run "finish refactor phase 4" ({run.id}): until 06:10 (8h), '
         "up to 480 agents, pauses after 45 min without progress."
     )
 

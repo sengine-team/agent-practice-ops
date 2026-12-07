@@ -400,7 +400,7 @@ def test_wake_collie_consult_and_run_notify_fallback(
             "--wake",
             "--subject",
             "agent-runs",
-            f"Run {run_id}: consult needed for u1, u2.",
+            f'Run "backlog run" ({run_id}): consult needed for u1, u2.',
         ],
     ]
     saved = json.loads((folder / dispatch.WAKE_FILE).read_text())

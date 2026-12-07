@@ -19,7 +19,7 @@ Make the `start` call your first agent-runs call. Do not run `--help`, `status` 
 first. This skill already gives the whole syntax:
 
 ```text
-agent-runs start <length> ["<goal>"] [agents=N] [stuck=60m] [per_item=N] [--plan <plan.md> [--tick]]
+agent-runs start <length> ["<goal>"] [--title "<short title>"] [--description "<text>"] [agents=N] [stuck=60m] [per_item=N] [--plan <plan.md> [--tick]]
 ```
 
 When starting a parallel run from an existing plan file with a `## Units` table, pass `--plan <plan.md> --tick` to declare the run, bind this session to `route`, load the plan, and dispatch the initial batch in one command.
@@ -40,15 +40,16 @@ The length is one argument. Quote it when it has a space, such as `"till 11pm"`.
   `"till 6pm"`.
 - **Goal.** Take it only from the owner's own words, such as "the migration". When the owner
   named no goal, leave it out. Never write one from the plan, the repo or the conversation.
+- **Title.** Pass `--title "<short title>"` when the owner gives a long description and a shorter label helps; otherwise a clean short title is auto-derived from the goal or project.
 - **Limits.** Add `agents=`, `stuck=` or `per_item=` only when the owner set that limit. Never
   add a budget the owner did not ask for. The defaults are already set.
 
 ## Tell the owner the first line it prints
 
-The first output line describes the run, for example:
+The first output line describes the run with its title ahead of the ID, for example:
 
 ```text
-Run r-20261123-1500-3f9a: "the migration" until 23:00 (8h), up to 480 agents, pauses after 45 min without progress.
+Run "the migration" (r-20261123-1500-3f9a): until 23:00 (8h), up to 480 agents, pauses after 45 min without progress.
 ```
 
 Repeat that line to the owner word for word, then carry on with the work. The second line,

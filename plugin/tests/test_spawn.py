@@ -110,13 +110,10 @@ class FakeHerdr:
     start_code: str = ""  # fail "agent start" with this herdr error code on stdout
     agent_live: bool = True  # whether "agent get" finds the agent
     agent_pane: str = "w2:p9"  # the pane "agent get" reports for it
+    read_out: str = ""  # pane text returned by "agent read"
     calls: list[list[str]] = field(default_factory=list[list[str]])
 
-    def __call__(self, args: Sequence[str]) -> CommandResult:
-        self.calls.append(list(args))
-        verb = " ".join(args[:2])
-        if verb == self.fail:
-            return CommandResult(1, "", f"{verb}: refused")
+    def _agent_reply(self, verb: str, args: Sequence[str]) -> CommandResult:
         if verb == "agent start" and self.start_code:
             error = {"code": self.start_code, "message": "blocked during startup"}
             return CommandResult(1, json.dumps({"error": error}), "")
@@ -124,12 +121,24 @@ class FakeHerdr:
             if not self.agent_live:
                 error = {"code": "agent_not_found", "message": "no such agent"}
                 return CommandResult(1, json.dumps({"error": error}), "")
-            return _reply(
-                {
-                    "type": "agent_info",
-                    "agent": {"name": args[2], "pane_id": self.agent_pane},
-                }
-            )
+            info = {"name": args[2], "pane_id": self.agent_pane}
+            return _reply({"type": "agent_info", "agent": info})
+        simple = {
+            "agent start": _reply({"type": "agent_started"}),
+            "agent prompt": _reply({"type": "agent_prompted"}),
+            "agent read": CommandResult(0, self.read_out, ""),
+            "agent send-keys": _reply({"type": "keys_sent"}),
+            "agent wait": _reply({"type": "agent_idle"}),
+        }
+        return simple.get(verb, CommandResult(2, "", f"unexpected {verb}"))
+
+    def __call__(self, args: Sequence[str]) -> CommandResult:
+        self.calls.append(list(args))
+        verb = " ".join(args[:2])
+        if verb == self.fail:
+            return CommandResult(1, "", f"{verb}: refused")
+        if verb.startswith("agent "):
+            return self._agent_reply(verb, args)
         if verb == "pane list":
             panes = [
                 {"pane_id": f"{ws}:p{i}", "workspace_id": ws, "cwd": cwd}
@@ -146,10 +155,6 @@ class FakeHerdr:
             made = _created("workspace_created", "wNEW", "wNEW:p1")
             made["workspace"] = {"workspace_id": "wNEW", "label": "x"}
             return _reply(made)
-        if verb == "agent start":
-            return _reply({"type": "agent_started"})
-        if verb == "agent prompt":
-            return _reply({"type": "agent_prompted"})
         if verb in ("workspace report-metadata", "pane report-metadata"):
             return _reply({"type": "metadata_reported"})
         return CommandResult(2, "", f"unexpected {verb}")
@@ -651,7 +656,8 @@ def test_agent_not_ready_is_a_recorded_spawn_waiting_on_a_startup_prompt(
         "workspace report-metadata",
         "pane report-metadata",
         "agent start",
-    ]  # no brief
+        "agent read",
+    ]  # no brief; non-trust startup prompt waits for owner
     entries = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn"]
     assert len(entries) == 1
     assert entries[0].fields["prompted"] is False

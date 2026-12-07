@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -72,14 +73,21 @@ def paused_run(*sessions: str) -> str:
 # ---------------------------------------------------------------------- start
 
 
+def _run_id_from(line: str) -> str:
+    match = re.search(r"\b(r-\d{8}-\d{4}-[0-9a-f]{4})\b", line)
+    assert match is not None, line
+    return match.group(1)
+
+
 def test_start_prints_describe_and_pending(capsys: pytest.CaptureFixture[str]) -> None:
     code, lines, _ = run_cli(capsys, "start", "till 6am", "finish phase 4")
     assert code == 0
-    run_id = lines[0].split()[1].rstrip(":")
+    run_id = _run_id_from(lines[0])
     run = load_run(run_id)
     assert run is not None
     assert lines[0] == describe(run)
     assert lines[1] == PENDING_LINE
+    assert run.title == "finish phase 4"
     assert run.goal == "finish phase 4"
     assert run.source == "declared"
     assert run.status == "running"
@@ -91,9 +99,10 @@ def test_start_prints_describe_and_pending(capsys: pytest.CaptureFixture[str]) -
 def test_start_without_goal_keeps_it_empty(capsys: pytest.CaptureFixture[str]) -> None:
     code, lines, _ = run_cli(capsys, "start", "overnight")
     assert code == 0
-    run = load_run(lines[0].split()[1].rstrip(":"))
+    run = load_run(_run_id_from(lines[0]))
     assert run is not None
     assert run.goal == ""
+    assert run.title == "Untitled run"
 
 
 def test_start_output_binds_the_calling_session(
@@ -117,7 +126,7 @@ def test_start_output_binds_the_calling_session(
     payload["tool_input"] = {"command": command}
     payload["tool_response"] = {"stdout": "\n".join(lines) + "\n", "stderr": ""}
     _ = hook.handle("claude", "PostToolUse", payload, environ={}, now=NOW + 1)
-    run_id = lines[0].split()[1].rstrip(":")
+    run_id = _run_id_from(lines[0])
     with locked_session(CLAUDE) as session:
         assert session.run_id == run_id
 
@@ -278,8 +287,10 @@ def test_list_shows_adopted_runs(capsys: pytest.CaptureFixture[str]) -> None:
     code, lines, _ = run_cli(capsys, "list")
     assert code == 0
     assert len(lines) == 2
-    assert lines[0].split()[:3] == [adopted.id, "overnight", "paused"]
-    assert lines[1].split()[:3] == [older.id, "declared", "running"]
+    assert lines[0].startswith(f"overnight contract ({adopted.id})")
+    assert "paused [overnight]" in lines[0]
+    assert lines[1].startswith(f"declared job ({older.id})")
+    assert "running" in lines[1]
 
 
 def test_list_with_no_runs(capsys: pytest.CaptureFixture[str]) -> None:

@@ -16,15 +16,17 @@ Act as the **single** cross-project oversight session above all per-project `rou
   ```
   - If `oversee-runs` is already running, it does **not** spawn a duplicate; it moves the `oversee-runs` workspace back to the top if it drifted down and focuses it.
   - If the `oversee-runs` pane or workspace was closed, it recreates/restarts the session (default **`agy` / `gemini-4-neon-high`**, or pass `--kind <claude|codex|grok|agy>`) and moves the workspace to the top.
+  - Stock folder-trust startup prompts (for example Antigravity CLI's folder-trust dialog in a new directory) are detected and confirmed automatically during `oversee`, `--spawn-route`, and worker spawns; non-trust prompts (such as hooks review or auth) stay open for the owner with a clear pane notice.
   - To only move an existing `oversee-runs` workspace back to the top without restarting it, run `agent-runs oversee --top-only`.
 - **Only one `oversee-runs` session may exist at a time.** Never spawn a second `oversee-runs` agent.
 
 ## Core responsibilities
 
-1. **Cross-project status briefing:** Run `agent-runs status` and `agent-runs list` to summarize all active, paused, and draining runs across repositories — one short line per project (run ID, progress, active workers, open blockers/consults, time remaining).
-2. **Start new project runs on demand:** When the owner asks to kick off work on any project, follow `start-project-run` (`agent-runs start <length> "<goal>" --plan <plan.md> --spawn-route --kind agy --tick`) so each project gets its own isolated `route` session and `agent-runs:<project>` workspace.
+1. **Cross-project status briefing (always human-first):** Run `agent-runs status --json` (and `agent-runs list --json` when checking ended/recent runs) to summarize all active, paused, and draining runs across repositories.
+   - **Never brief the owner in bare `r-...` IDs.** Lead every item with the **project**, **human-readable run title**, and **concise description**, followed by current state/progress, active workers, open blockers/consults, and time remaining. Keep the internal `r-...` ID tucked in parentheses only when needed for a follow-up CLI action.
+2. **Start new project runs on demand:** When the owner asks to kick off work on any project, follow `start-project-run` (`agent-runs start <length> --title "<short title>" "<concise description>" --plan <plan.md> --spawn-route --kind agy --tick`) so each project gets a clear title/description, its own isolated `route` session, and its own `agent-runs:<project>` workspace.
 3. **Single owner inbox (push via `oversee-runs` / `route`):**
    - Collect open owner decisions, `consult` Decision Briefs, `liveness-idle` wakes, and `agent-runs need` blockers across projects.
-   - Present **one prioritized decision at a time** to the owner — never dump 5 projects' raw logs at once.
+   - Present **one prioritized decision at a time** to the owner, naming the project, run title, and concise context — never dump 5 projects' raw logs or bare `r-...` IDs.
    - Relay each owner answer back to the specific project's `route` session via `collie walky send <address> --wake --subject "owner-decision" "<decision>"` (resolved from `collie walky who --json`), or run the requested owner command (`agent-runs resume <id>`, `agent-runs drain <id>`, `agent-runs units unblock <unit>` with `AGENT_RUNS_RUN_ID=<id>`).
 4. **Pull directly into specialists:** Remind the owner they can always click straight into any project's `route`, `consult`, `intake`, or `review` pane in `agent-runs:<project>` for deep technical or requirements back-and-forth.

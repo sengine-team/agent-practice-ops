@@ -45,6 +45,8 @@ class OverseeResult:
     workspace_id: str
     pane_id: str | None
     moved_to_top: bool
+    waiting_on_prompt: bool = False
+    trust_approved: bool = False
 
 
 def configure_parser(cmd: argparse.ArgumentParser, kinds: Sequence[str]) -> None:
@@ -126,10 +128,17 @@ def ensure_oversee(
     moved = _move_if_needed(
         new_ws, None if action == "started" else ws_index, env, run_cmd, move_fn
     )
-    launch_agent(new_ws, pane_id, cfg.kind, run_cmd)
+    launched = launch_agent(new_ws, pane_id, cfg.kind, run_cmd)
     if cfg.focus:
         _ = herdr(["workspace", "focus", new_ws], run_cmd)
-    return OverseeResult(action, new_ws, pane_id, moved)
+    return OverseeResult(
+        action,
+        new_ws,
+        pane_id,
+        moved,
+        waiting_on_prompt=launched.waiting_on_prompt,
+        trust_approved=launched.trust_approved,
+    )
 
 
 def cmd_oversee(
@@ -149,7 +158,14 @@ def cmd_oversee(
         return 1
     top_note = " (moved to top)" if res.moved_to_top else " (already at top)"
     pane_note = f" pane {res.pane_id}" if res.pane_id else ""
+    trust_note = " (approved folder trust)" if res.trust_approved else ""
     _ = sys.stdout.write(
-        f"oversee-runs {res.action}: workspace {res.workspace_id}{pane_note}{top_note}\n"
+        f"oversee-runs {res.action}: workspace {res.workspace_id}"
+        f"{pane_note}{top_note}{trust_note}\n"
     )
+    if res.waiting_on_prompt:
+        _ = sys.stdout.write(
+            f"Pane {res.pane_id} is waiting on a startup prompt that only the "
+            "owner can answer; answer it there to finish starting oversee-runs.\n"
+        )
     return 0

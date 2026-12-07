@@ -40,8 +40,8 @@ folders above this skill's folder.
 
 | Command | Shows |
 | --- | --- |
-| `agent-runs status [id]` | One run, or every live run: its limits, status, pause reason and report path. A run with units also shows each unit's state, claims, collisions, merges and any drain. |
-| `agent-runs list` | Every run, newest first, including adopted ones: id, source, status, deadline. |
+| `agent-runs status [id] [--json]` | One run, or every live run: title ahead of ID, description, project/repo, status with time remaining, blockers, pause reason, and report path. A run with units also shows each unit's state, claims, collisions, merges and any drain. `--json` prints structured summaries. |
+| `agent-runs list [--json]` | Every run, newest first, including adopted ones: project, title ahead of ID, status, time remaining/deadline, progress, blockers, and concise description. `--json` prints structured summaries. |
 | `agent-runs events --since 2h` | The event log after a cutoff, as JSON lines. `--since` also takes an ISO time. |
 
 In the event log, look first at these kinds:

@@ -24,9 +24,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, collide, integration, ledger, units
+from agent_runs import (
+    claims,
+    collide,
+    integration,
+    ledger,
+    summary,
+    summary_format,
+    units,
+)
 from agent_runs.commands import CommandResult, make_runner
-from agent_runs.declare import DEFAULT_DRAIN_GRACE_S, describe
+from agent_runs.declare import DEFAULT_DRAIN_GRACE_S
 from agent_runs.jsontypes import JsonObject, is_list
 from agent_runs.ledger import BLOCKED, MERGED
 from agent_runs.runs import load_run, load_session, locked_run, log_event
@@ -69,7 +77,7 @@ class Drain:
 
 
 def clock(stamp: float) -> str:
-    return datetime.fromtimestamp(stamp).strftime("%Y-%m-%d %H:%M")
+    return summary.clock_label(stamp)
 
 
 def _hhmm(stamp: float) -> str:
@@ -78,12 +86,7 @@ def _hhmm(stamp: float) -> str:
 
 def age(seconds: float) -> str:
     """A short age, such as ``45s``, ``4m`` or ``2h05m``."""
-    whole = max(0, round(seconds))
-    if whole < 60:
-        return f"{whole}s"
-    if whole < 3600:
-        return f"{whole // 60}m"
-    return f"{whole // 3600}h{whole % 3600 // 60:02d}m"
+    return summary.age_label(seconds)
 
 
 def _text(value: object) -> str:
@@ -99,23 +102,10 @@ def _folder(run: Run) -> Path | None:
 # -------------------------------------------------------------------- status
 
 
-def run_lines(run: Run) -> list[str]:
-    """The lines every run's status starts with (plan 2)."""
-    reasons: list[str] = []
-    for session_id in run.sessions:
-        session = load_session(session_id)
-        if session is not None and session.paused_reason:
-            reasons.append(session.paused_reason)
-    status = run.status
-    if reasons:
-        status = f"{status} ({'; '.join(dict.fromkeys(reasons))})"
-    return [
-        describe(run),
-        f"Status: {status}",
-        f"Source: {run.source}. Sessions: {len(run.sessions)}. "
-        f"Agents: {run.agents} of {run.max_agents}.",
-        f"Report: {run.report}",
-    ]
+def run_lines(run: Run, *, now: float | None = None) -> list[str]:
+    """The lines every run's status starts with (title, project, timing, blockers)."""
+    moment = time.time() if now is None else now
+    return summary_format.format_status_header(run, moment)
 
 
 def plan_line(repo: Path, run_id: str) -> str:
@@ -123,16 +113,6 @@ def plan_line(repo: Path, run_id: str) -> str:
     if state.approval is not None and not state.held:
         return f"Plan: approved {clock(state.approval.time)}."
     return f"Plan: {state.held}"
-
-
-def _latest_outcomes(entries: Sequence[ledger.Entry]) -> dict[str, ledger.Entry]:
-    """Each unit's latest ``merged``, ``blocked``, or ``consult-block`` entry."""
-    found: dict[str, ledger.Entry] = {}
-    for entry in entries:
-        unit = entry.fields.get("unit")
-        if entry.kind in (MERGED, BLOCKED, "consult-block") and isinstance(unit, str):
-            found[unit] = entry
-    return found
 
 
 def _state(unit: units.Unit, live: Mapping[str, Claim], merged: Collection[str]) -> str:
@@ -236,9 +216,9 @@ def status(run_id: str, *, now: float | None = None) -> str:
     if run is None:
         return ""
     moment = time.time() if now is None else now
-    lines = run_lines(run)
+    lines = summary_format.format_status_header(run, moment, include_blockers=False)
     if run.units_repo is None:
-        return "\n".join(lines)
+        return "\n".join(summary_format.format_status_header(run, moment))
     repo = Path(run.units_repo)
     lines.append(plan_line(repo, run.id))
     if run.status == "draining":
@@ -246,7 +226,7 @@ def status(run_id: str, *, now: float | None = None) -> str:
     state = units.plan_state(repo, run.id)
     entries = ledger.read(folder) if (folder := _folder(run)) is not None else []
     held = {c.unit: c for c in claims.live_claims(repo, run.id, moment)}
-    outcomes = _latest_outcomes(entries)
+    outcomes = summary.latest_outcomes(entries)
     if state.units is not None:
         merged = integration.merged_units(repo, run.id)
         lines.extend(_unit_lines(state, held, outcomes, merged, moment))
@@ -259,6 +239,7 @@ def status(run_id: str, *, now: float | None = None) -> str:
         total = len(writable)
         integrator = run.integrator_session or "none yet"
         lines.append(f"Merged: {count} of {total}. Integrator: {integrator[:8]}.")
+    lines.append(summary_format.format_blockers_line(run, moment))
     lines.extend(_collision_lines(entries))
     lines.append(_progress_line(run, moment))
     return "\n".join(lines)

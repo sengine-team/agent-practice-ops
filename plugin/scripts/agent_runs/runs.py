@@ -336,6 +336,7 @@ def _run_from(data: Mapping[str, object]) -> Run:
         deadline=_number(data, "deadline"),
         created=_number(data, "created"),
         max_agents=_whole(data, "max_agents"),
+        title=_opt_text(data, "title") or "",
         stuck_minutes=_whole(data, "stuck_minutes"),
         agents_per_item=_whole(data, "agents_per_item"),
         gate_runs_per_hour=_whole(data, "gate_runs_per_hour"),

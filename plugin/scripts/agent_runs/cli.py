@@ -54,7 +54,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import fleet, oversee, paths
+from agent_runs import fleet, oversee, paths, summary_format, units
 from agent_runs.cli_io import err as _err
 from agent_runs.cli_io import out as _out
 from agent_runs.cli_parallel import (
@@ -96,6 +96,7 @@ from agent_runs.spawn import (
     KINDS,
 )
 from agent_runs.tiers import MODES
+from agent_runs.titles import run_title
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -138,6 +139,9 @@ class _Args(argparse.Namespace):
     focus: bool
     top_only: bool
     cwd: str | None
+    title: str
+    description: str
+    json_out: bool
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -147,6 +151,20 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     start = sub.add_parser("start", help="declare a run, such as: start 8h fix it")
     _ = start.add_argument("words", nargs="+", help="length, then the goal")
+    _ = start.add_argument(
+        "--title",
+        "--name",
+        dest="title",
+        default="",
+        help="short human-readable title for the run (auto-derived when omitted)",
+    )
+    _ = start.add_argument(
+        "--description",
+        "--desc",
+        dest="description",
+        default="",
+        help="concise description for the run (overrides or supplies the goal text)",
+    )
     _ = start.add_argument("--plan", default="", help="load ## Units from this plan")
     _ = start.add_argument(
         "--tick", action="store_true", help="with --plan: run initial tick --wake"
@@ -161,11 +179,23 @@ def _parser() -> argparse.ArgumentParser:
     )
     status = sub.add_parser("status", help="show one run, or every live run")
     _ = status.add_argument("id", nargs="?")
+    _ = status.add_argument(
+        "--json",
+        dest="json_out",
+        action="store_true",
+        help="print structured JSON summaries for scripts and oversee-runs",
+    )
     resume = sub.add_parser("resume", help="resume a paused run or session")
     _ = resume.add_argument("id")
     end = sub.add_parser("end", help="end a run")
     _ = end.add_argument("id")
-    _ = sub.add_parser("list", help="list every run, newest first")
+    list_cmd = sub.add_parser("list", help="list every run, newest first")
+    _ = list_cmd.add_argument(
+        "--json",
+        dest="json_out",
+        action="store_true",
+        help="print structured JSON summaries for scripts and oversee-runs",
+    )
     events = sub.add_parser("events", help="print logged events")
     _ = events.add_argument("--since", help="a length such as 2h, or an ISO time")
     unit_cmd = sub.add_parser("units", help="the units of a parallel run")
@@ -266,10 +296,24 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     except ValueError as exc:
         _err(str(exc))
         return 2
+    if args.description.strip():
+        run.goal = args.description.strip()
+    if Path(cwd).is_dir():
+        top = units.git_toplevel(Path(cwd))
+        if top is not None:
+            run.repos = [str(units.main_checkout(top))]
+    run.title = args.title.strip() or run_title(run)
     create_run(run)
     if not args.spawn_route:
         bind_pending(run, cwd, secrets.token_hex(8), now=now)
-    log_event("declare", run=run.id, goal=run.goal, deadline=run.deadline, cwd=cwd)
+    log_event(
+        "declare",
+        run=run.id,
+        title=run.title,
+        goal=run.goal,
+        deadline=run.deadline,
+        cwd=cwd,
+    )
     _out(describe(run))
     if not args.spawn_route:
         _out(PENDING_LINE)
@@ -289,30 +333,36 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     return 0
 
 
-def _show(run: Run) -> None:
-    """A plan-2 run prints its four lines; a run with units, the full view."""
+def _show(run: Run, now: float) -> None:
+    """A plan-2 run prints its status header; a run with units, the full view."""
     if run.units_repo is not None:
-        _out(fleet.status(run.id))
+        _out(fleet.status(run.id, now=now))
         return
-    for line in fleet.run_lines(run):
+    for line in fleet.run_lines(run, now=now):
         _out(line)
 
 
-def _status(run_id: str | None) -> int:
+def _status(run_id: str | None, now: float, *, json_out: bool = False) -> int:
     if run_id is not None:
         run = load_run(run_id)
         if run is None:
             _err(f"No run {run_id}.")
             return 1
-        _show(run)
+        if json_out:
+            _out(summary_format.format_json([run], now, single=True))
+        else:
+            _show(run, now)
         return 0
     live = [run for run in all_runs() if run.status in LIVE]
+    if json_out:
+        _out(summary_format.format_json(live, now))
+        return 0
     if not live:
         _out("No running or paused runs.")
     for index, run in enumerate(live):
         if index:
             _out("")
-        _show(run)
+        _show(run, now)
     return 0
 
 
@@ -398,12 +448,15 @@ def _end(run_id: str) -> int:
     return 0
 
 
-def _list() -> int:
+def _list(now: float, *, json_out: bool = False) -> int:
     runs = all_runs()
+    if json_out:
+        _out(summary_format.format_json(runs, now))
+        return 0
     if not runs:
         _out("No runs.")
     for run in runs:
-        _out(f"{run.id}  {run.source:<9} {run.status:<11} {fleet.clock(run.deadline)}")
+        _out(summary_format.format_list_line(run, now))
     return 0
 
 
@@ -461,10 +514,10 @@ type _Handler = Callable[[_Args, float, str | None], int]
 
 _COMMANDS: Mapping[str, _Handler] = {
     "start": lambda a, m, c: _start(a, m, _here(c)),
-    "status": lambda a, _m, _c: _status(a.id),
+    "status": lambda a, m, _c: _status(a.id, m, json_out=a.json_out),
     "resume": lambda a, m, _c: _resume(a.id or "", m),
     "end": lambda a, _m, _c: _end(a.id or ""),
-    "list": lambda _a, _m, _c: _list(),
+    "list": lambda a, m, _c: _list(m, json_out=a.json_out),
     "claim": lambda a, m, c: cmd_claim(a.claim_unit, _here(c), os.environ, m),
     "release": lambda _a, m, _c: cmd_release(os.environ, m),
     "need": lambda a, m, _c: cmd_need(a.words, os.environ, m),

@@ -2,7 +2,7 @@
 kind: reference
 status: active
 created: 2026-11-23
-last_verified: 2026-12-06
+last_verified: 2026-12-07
 ---
 
 # Pause agent runs that stop making progress
@@ -48,6 +48,9 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_runs/integrate.py`, `collide.py` | The merge queue, and collision checks between live branches. |
 | `scripts/agent_runs/dispatch.py`, `dispatch_batch.py`, `dispatch_wake.py` | Deterministic T0 dispatcher (`agent-runs tick`), slot accounting, and delivery-verified wakes. |
 | `scripts/agent_runs/fleet.py` | The one-screen status of a run with units, `drain` and the drain report. |
+| `scripts/agent_runs/summary.py`, `summary_format.py`, `summary_units.py`, `titles.py` | Human-readable run titles, concise descriptions, blockers, progress, and `--json` views for `list`, `status`, and `oversee-runs`. |
+| `scripts/agent_runs/herdr_launch.py`, `route_spawn.py` | Shared Herdr agent startup, route session spawning, host CLI flags, and verified folder-trust prompt confirmation for `oversee`, `route`, and worker spawns. |
+| `scripts/agent_runs/oversee.py`, `oversee_herdr.py` | Singleton `oversee-runs` Herdr workspace manager (start, restart on close, move to top). |
 | `systemd/agent-runs-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-runs tick --wake` periodically. |
 | `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. |
 | `hooks/hooks.json` | Claude hooks. |
@@ -76,12 +79,13 @@ old name asks the repository owner to rename it before checking.
 
 | Command | What it does |
 | --- | --- |
-| `agent-runs start <length> [goal] [key=value]` | Declares a run and prints its description, then `Bound when this session's next tool call runs.` |
-| `agent-runs status [id]` | Shows one run, or every run that is running, paused or wrapping up. |
+| `agent-runs start <length> [goal] [--title TEXT] [--description TEXT] [key=value]` | Declares a run with an explicit or auto-derived short title, prints its description (title ahead of ID), then `Bound when this session's next tool call runs.` |
+| `agent-runs status [id] [--json]` | Shows one run, or every live run, with title, description, project, time remaining, progress, and blockers (`--json` for structured output). |
 | `agent-runs resume <id>` | For the owner. Resumes a paused run, or a paused undeclared session by its session id. |
 | `agent-runs end <id>` | Ends a run. Its sessions leave it on the owner's next prompt. |
-| `agent-runs list` | Lists every run, newest first, including adopted runs. |
+| `agent-runs list [--json]` | Lists every run, newest first, with project, title ahead of ID, status, timing, progress, blockers, and concise description (`--json` for structured output). |
 | `agent-runs events [--since 2h]` | Prints the event log after a cutoff, a length or an ISO time. |
+| `agent-runs oversee [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts the singleton `oversee-runs` Herdr workspace (approving stock folder-trust prompts) and pins it to the top of the sidebar. |
 
 These commands serve a run with units, and the orchestrate-run skill uses them:
 

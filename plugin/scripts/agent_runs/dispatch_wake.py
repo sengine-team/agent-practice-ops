@@ -12,6 +12,7 @@ from agent_runs import fleet
 from agent_runs.commands import make_runner
 from agent_runs.jsontypes import loads_object
 from agent_runs.runs import atomic_write, log_event
+from agent_runs.titles import run_title
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -139,10 +140,11 @@ def evaluate_wake(req: WakeRequest) -> tuple[bool, bool, str]:
             consult=list(req.consult_needed),
             backlog_fp=bfp,
         )
+    title = run_title(req.run)
     msg = (
-        f"Run {req.run.id}: consult needed for {', '.join(req.consult_needed)}."
+        f'Run "{title}" ({req.run.id}): consult needed for {", ".join(req.consult_needed)}.'
         if req.consult_needed
-        else f"Run {req.run.id}: liveness-idle with open backlog ({bfp})."
+        else f'Run "{title}" ({req.run.id}): liveness-idle with open backlog ({bfp}).'
     )
     if not _deliver_wake(req.run, msg, req.collie, req.notify):
         return idle, False, bfp

@@ -14,19 +14,19 @@ Use the installed `agent-runs` command on `PATH`. Default host/model for spawned
 1. **The project already has a `plan.md` with `## Units`:**
    From the project's checkout directory, run:
    ```sh
-   agent-runs start <length> "<goal>" --plan <plan.md> --spawn-route --kind agy --tick
+   agent-runs start <length> --title "<short title>" "<concise description>" --plan <plan.md> --spawn-route --kind agy --tick
    ```
-   Pass `--kind claude|codex|grok|agy` if the owner asked for another host.
+   Pass `--kind claude|codex|grok|agy` if the owner asked for another host. When `--title` is omitted, a clean short title is auto-derived from the goal/repo. Stock folder-trust startup prompts are confirmed automatically during `--spawn-route`.
 
 2. **The project has an intake backlog (no `plan.md` yet):**
-   Read the `run-intake-backlog` skill, emit a `plan.md` with `## Run policy` (`backlog_paths`, `allow_proposed_research`, `allow_proposed_up_to_rev`, `max_workers`) and `## Units` (`tier`, `mode`, `irreversibility`), then run the `start --plan <plan.md> --spawn-route --kind agy --tick` command above.
+   Read the `run-intake-backlog` skill, emit a `plan.md` with `## Run policy` (`backlog_paths`, `allow_proposed_research`, `allow_proposed_up_to_rev`, `max_workers`) and `## Units` (`tier`, `mode`, `irreversibility`), then run the `start --title "<short title>" "<concise description>" --plan <plan.md> --spawn-route --kind agy --tick` command above.
 
 3. **Raw ideas only ("intake for intake"):**
-   Either run `collect-requirements` interactively with the owner first, or emit a minimal `plan.md` whose skeleton unit has `mode: intake` (grooming raw notes into `docs/intake/`) and launch it with `--spawn-route --tick`.
+   Either run `collect-requirements` interactively with the owner first, or emit a minimal `plan.md` whose skeleton unit has `mode: intake` (grooming raw notes into `docs/intake/`) and launch it with `--title "<short title>" --spawn-route --tick`.
 
 ## After launch
 
-- Report the run ID, the `agent-runs:<project>` workspace and `route` pane, and what the initial `tick` spawned.
+- Report the **project, run title, and concise description** (with the internal `r-...` ID in parentheses), the `agent-runs:<project>` workspace and `route` pane, and what the initial `tick` spawned.
 - Tell the owner if the `systemd --user` timer (`agent-runs-tick.timer`) is not yet active on this machine.
 - Do not bind the calling chat session to the new project run; the spawned `route` session owns the project run.
 - Remind the owner of the live interaction rule: **push comes through `route` (or `oversee-runs`), pull goes directly into `consult`/`intake`/`review` panes** in `agent-runs:<project>` whenever they want deep back-and-forth.

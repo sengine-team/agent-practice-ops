@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_runs import claims, ledger, units
+from agent_runs import claims, herdr_launch, ledger, units
 from agent_runs.integration import (
     IntegrationError,
     ensure_integration,
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 Kind = Literal["claude", "codex", "grok", "agy"]
 KINDS: tuple[Kind, ...] = ("claude", "codex", "grok", "agy")
 AGENT_NAME_MAX = 32
-AGENT_NOT_READY = "agent_not_ready"  # herdr's code for an agent blocked at startup
+AGENT_NOT_READY = herdr_launch.AGENT_NOT_READY
 _AGENT_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 
 
@@ -108,17 +108,6 @@ def _result(done: CommandResult, what: str) -> JsonObject:
     if not isinstance(found, JsonObject):
         raise SpawnError(f"{what} gave no result object")
     return found
-
-
-def _error_code(done: CommandResult) -> str:
-    """The ``error.code`` of a failed herdr reply, read from stdout or stderr."""
-    for text in (done.stdout, done.stderr):
-        raw = loads_object(text)
-        error = raw.get("error") if raw is not None else None
-        code = _field(error, "code")
-        if code:
-            return code
-    return ""
 
 
 def _created(done: CommandResult, what: str) -> tuple[str, str]:
@@ -331,15 +320,6 @@ def brief(run_id: str, unit: units.Unit, worktree: Path, branch: str) -> str:
     )
 
 
-def _send_brief(herdr: Runner, name: str, text: str) -> str:
-    """Send the brief as the agent's first prompt; why it failed, or empty."""
-    sent = herdr(["agent", "prompt", name, text])
-    if sent.returncode == 0:
-        return ""
-    detail = (sent.stderr or sent.stdout).strip()
-    return f"herdr agent prompt failed ({sent.returncode}): {detail}"
-
-
 def spawn(
     repo: Path,
     run_id: str,
@@ -382,7 +362,9 @@ def spawn(
     prompt_error = (
         ""
         if waiting
-        else _send_brief(herdr, name, brief(run_id, row, worktree, branch))
+        else herdr_launch.prompt_agent(
+            herdr, name, brief(run_id, row, worktree, branch)
+        )
     )
     folder = units.units_dir(repo, run_id)
     if folder is not None:
@@ -505,26 +487,23 @@ def _start_agent(
     *,
     extra_args: Sequence[str] = (),
 ) -> bool:
-    """Start the agent in its pane; True when herdr says a startup prompt
-    holds it. Raises on any other failure."""
-    start = ["agent", "start", name, "--kind", kind, "--pane", pane]
-    forwarded = (["--no-daemon"] if kind == "codex" else []) + list(extra_args)
-    if forwarded:
-        start += ["--", *forwarded]
-    started = herdr(start)
-    waiting = started.returncode != 0 and _error_code(started) == AGENT_NOT_READY
-    if started.returncode != 0 and not waiting:
+    """Start the agent in its pane; True when herdr says a non-trust startup
+    prompt holds it. Raises on any other failure."""
+    res = herdr_launch.start_agent(
+        herdr,
+        herdr_launch.LaunchOptions(
+            name=name,
+            kind=kind,
+            pane=pane,
+            extra_args=tuple(extra_args),
+            approve_trust=True,
+        ),
+    )
+    if res.error:
         raise SpawnError(
-            _partial(
-                f"herdr agent start failed ({started.returncode}): "
-                f"{started.stderr.strip()}",
-                worktree,
-                branch,
-                workspace=workspace,
-                pane=pane,
-            )
+            _partial(res.error, worktree, branch, workspace=workspace, pane=pane)
         )
-    return waiting
+    return res.waiting_on_prompt
 
 
 def _approved_unit(run_id: str, unit: str) -> units.Unit:
@@ -612,7 +591,7 @@ def resume(
     _refuse_taken_unit(repo, run_id, unit, moment)
     _check_agent_pane(herdr, name, pane)
     text = brief(run_id, _approved_unit(run_id, unit), Path(worktree), branch)
-    prompt_error = _send_brief(herdr, name, text)
+    prompt_error = herdr_launch.prompt_agent(herdr, name, text)
     ledger.append(
         folder,
         "spawn-resumed",

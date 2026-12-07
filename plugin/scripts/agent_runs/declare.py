@@ -43,6 +43,7 @@ class Run:
     deadline: float
     created: float
     max_agents: int
+    title: str = ""
     stuck_minutes: int = DEFAULT_STUCK_MINUTES
     agents_per_item: int = DEFAULT_AGENTS_PER_ITEM
     gate_runs_per_hour: int = DEFAULT_GATE_RUNS_PER_HOUR
@@ -214,10 +215,17 @@ def _hours_label(hours: float) -> str:
 
 
 def describe(run: Run) -> str:
-    """One line saying what the run is allowed to do."""
+    """One line saying what the run is allowed to do, title ahead of ID."""
     until = datetime.fromtimestamp(run.deadline).strftime("%H:%M")
+    goal = " ".join(run.goal.split())
+    title = (
+        " ".join(run.title.split()).replace('"', "'")
+        or goal.replace('"', "'")
+        or "Untitled run"
+    )
+    detail = f' "{goal}"' if goal and goal.lower() != title.lower() else ""
     return (
-        f'Run {run.id}: "{run.goal}" until {until} ({_hours_label(run.hours)}), '
+        f'Run "{title}" ({run.id}):{detail} until {until} ({_hours_label(run.hours)}), '
         f"up to {run.max_agents} agents, "
         f"pauses after {run.stuck_minutes} min without progress."
     )
