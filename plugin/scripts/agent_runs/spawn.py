@@ -40,8 +40,8 @@ if TYPE_CHECKING:
 
     from agent_runs.commands import CommandResult, Runner
 
-Kind = Literal["claude", "codex", "grok"]
-KINDS: tuple[Kind, ...] = ("claude", "codex", "grok")
+Kind = Literal["claude", "codex", "grok", "agy"]
+KINDS: tuple[Kind, ...] = ("claude", "codex", "grok", "agy")
 AGENT_NAME_MAX = 32
 AGENT_NOT_READY = "agent_not_ready"  # herdr's code for an agent blocked at startup
 _AGENT_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")

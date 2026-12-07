@@ -93,7 +93,7 @@ These commands serve a run with units, and the orchestrate-run skill uses them:
 | `agent-runs consult record <unit> --verdict approve\|block` | Records a `plan_sha`-bound consult ruling that satisfies (or blocks) high-irreversibility or policy-added unit spawns. |
 | `agent-runs tick [id] [--dry-run] [--wake]` | Runs one deterministic T0 dispatch pass under `tick.lock`: integrates done writable units, spawns ready units up to the worker cap, and wakes on consult-needed or liveness-idle with open backlog. |
 | `agent-runs claim [unit]` / `release` / `need <text>` | A worker claims a unit, gives it up, or notes what it needs from outside. |
-| `agent-runs spawn <unit> [--kind claude\|codex\|grok] [--resume]` | Makes the unit's worktree, starts a worker in the project's dedicated `agent-runs:<project>` herdr workspace (tagged via `herdr` metadata), and sends it the unit's brief. If the host agent waits on a startup prompt (folder trust, hooks review), the owner answers it and `--resume` then sends the brief without making anything new. |
+| `agent-runs spawn <unit> [--kind claude\|codex\|grok\|agy] [--resume]` | Makes the unit's worktree, starts a worker in the project's dedicated `agent-runs:<project>` herdr workspace (tagged via `herdr` metadata), and sends it the unit's brief. If the host agent waits on a startup prompt (folder trust, hooks review), the owner answers it and `--resume` then sends the brief without making anything new. |
 | `agent-runs integrate [--continue] [--check CMD]` | Merges done units into `run/<id>/integration` and blocks a unit that leaves its modules, conflicts or fails a check. |
 | `agent-runs integrator reset <run>` | For the owner. Clears the run's integrator session. |
 | `agent-runs drain <run> [--grace S]` | Sets the run to draining. Each worker's next call is told to commit WIP, release and stop. Claims and spawns are refused. The grace period is 600 s by default. |
@@ -130,6 +130,7 @@ Follow the [repository installation instructions](../README.md#install-for-one-h
 | Claude | `hooks/hooks.json`: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure and Stop | 5 s for tool events, 10 s for the rest |
 | Codex | `hooks/codex/hooks.json`: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop | the same |
 | Grok | `hooks/grok/agent-runs-gate.json`: the Claude events without PostToolUseFailure, plus SubagentStart | the same |
+| Antigravity (`agy`) | `hooks.json`: SessionStart, PreInvocation, PreToolUse, PostToolUse and Stop | the same |
 
 Claude sends a failed shell call only as PostToolUseFailure, so Claude registers it. A Grok
 subagent has its own session id, so Grok registers SubagentStart to link it to its parent. Every

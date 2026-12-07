@@ -39,29 +39,33 @@ from agent_runs.gates import gate_name, git_root
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-Host = Literal["claude", "codex", "grok"]
-HOSTS: tuple[Host, ...] = ("claude", "codex", "grok")
+Host = Literal["claude", "codex", "grok", "agy"]
+HOSTS: tuple[Host, ...] = ("claude", "codex", "grok", "agy")
 OUTPUT_LINES = 60
 
 SHELL_TOOLS: Mapping[Host, str] = {
     "claude": "Bash",
     "codex": "Bash",
     "grok": "run_terminal_command",
+    "agy": "run_command",
 }
 SPAWN_TOOLS: Mapping[Host, str] = {
     "claude": "Agent",
     "codex": "collaborationspawn_agent",
     "grok": "spawn_subagent",
+    "agy": "invoke_subagent",
 }
 WRITE_TOOLS: Mapping[Host, frozenset[str]] = {
     "claude": frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"}),
     "codex": frozenset({"apply_patch"}),
     "grok": frozenset({"write", "search_replace"}),
+    "agy": frozenset({"write_file", "edit_file"}),
 }
 READ_TOOLS: Mapping[Host, frozenset[str]] = {
     "claude": frozenset({"Read", "Glob", "Grep"}),
     "codex": frozenset(),
     "grok": frozenset({"read_file", "grep", "list_dir", "glob"}),
+    "agy": frozenset({"read_file"}),
 }
 COUNTED_AFTER: Mapping[Host, str] = {"claude": "Read", "grok": "read_file"}
 NOT_OWNER_PREFIXES = ("<", "[", "/loop")
@@ -175,9 +179,27 @@ def _output(
         return _text(response.get("output_for_prompt")), (
             None if code is None else code != 0
         )
+    if host == "agy":
+        err = _text(payload.get("error"))
+        return (err, True) if err else ("", False)
     if isinstance(raw, str):
         return raw, None
     return (json.dumps(raw, default=str) if raw is not None else ""), None
+
+
+def _tool_fields(
+    host: Host, payload: Mapping[str, object]
+) -> tuple[str, Mapping[str, object], str]:
+    if host == "agy":
+        tc = _mapping(payload.get("toolCall"))
+        args = _mapping(tc.get("args"))
+        return _text(tc.get("name")), args, _text(args.get("CommandLine"))
+    args = _mapping(_get(payload, "tool_input", "toolInput"))
+    return (
+        _text(_get(payload, "tool_name", "toolName")),
+        args,
+        _text(args.get("command")),
+    )
 
 
 def parse(host: Host, payload: Mapping[str, object], event_name: str = "") -> HookInput:
@@ -185,11 +207,17 @@ def parse(host: Host, payload: Mapping[str, object], event_name: str = "") -> Ho
     name = _event_name(
         event_name or _text(_get(payload, "hook_event_name", "hookEventName"))
     )
+    if (
+        host == "agy"
+        and name == "PreInvocation"
+        and _count(payload.get("invocationNum")) == 1
+    ):
+        name = "UserPromptSubmit"
     raw_response = _get(payload, "tool_response", "toolResult")
-    tool_input = _mapping(_get(payload, "tool_input", "toolInput"))
+    tool, tool_input, command = _tool_fields(host, payload)
     output, failed = _output(host, name, payload, raw_response)
-    prompt = payload.get("prompt")
-    session_id = _text(_get(payload, "session_id", "sessionId"))
+    prompt = payload.get("lastUserInput") if host == "agy" else payload.get("prompt")
+    session_id = _text(_get(payload, "session_id", "sessionId", "conversationId"))
     subagent = "subagentType" in payload or "subagent_type" in payload
     agent_id = _text(payload.get("agent_id"))
     if host == "grok" and subagent and name != "SubagentStart":
@@ -201,18 +229,21 @@ def parse(host: Host, payload: Mapping[str, object], event_name: str = "") -> Ho
         cwd=_text(payload.get("cwd")),
         turn=_text(_get(payload, "prompt_id", "turn_id", "promptId")),
         agent_id=agent_id,
-        tool=_text(_get(payload, "tool_name", "toolName")),
+        tool=tool,
         tool_input=tool_input,
         response=_mapping(raw_response),
-        command=_text(tool_input.get("command")),
+        command=command,
         output=_tail(output),
         failed=failed,
         prompt=prompt if isinstance(prompt, str) else None,
         subagent=subagent,
         child_session=_text(_get(payload, "subagentId", "subagent_id")),
         cron_prompts=_crons(_get(payload, "session_crons", "sessionCrons")),
-        stop_reason=_text(payload.get("reason")),
-        stop_hook_active=_get(payload, "stop_hook_active", "stopHookActive") is True,
+        stop_reason=_text(_get(payload, "reason", "terminationReason")),
+        stop_hook_active=_get(
+            payload, "stop_hook_active", "stopHookActive", "continuationActive"
+        )
+        is True,
     )
 
 
@@ -673,7 +704,9 @@ def write_paths(call: HookInput) -> tuple[str, ...]:
                 found.extend(_PATCH_FILE.findall(value))
         return tuple(found)
     path = _text(
-        _get(call.tool_input, "file_path", "notebook_path", "target_file", "path")
+        _get(
+            call.tool_input, "file_path", "notebook_path", "target_file", "path", "Path"
+        )
     )
     return (path,) if path else ()
 
@@ -867,7 +900,7 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
     """
     reply: dict[str, object] | None = None
     if event_name == "PreToolUse" and decision.action != "allow":
-        if host == "grok":
+        if host in ("grok", "agy"):
             reply = {"decision": "deny", "reason": decision.reason}
         else:
             reply = {
@@ -878,8 +911,12 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
                 }
             }
     elif event_name == "Stop" and decision.action == "wrap-up":
-        reply = {"decision": "block", "reason": decision.reason}
-    elif event_name == "Stop" and decision.action in ("pause", "end", "wrap-up"):
+        return render_block(host, decision.reason)
+    elif (
+        event_name == "Stop"
+        and decision.action in ("pause", "end", "wrap-up")
+        and host != "agy"
+    ):
         reply = {"continue": False, "stopReason": decision.reason}
     return "" if reply is None else json.dumps(reply)
 
@@ -887,11 +924,9 @@ def render(host: Host, decision: Decision, event_name: str) -> str:
 def render_block(host: Host, text: str) -> str:
     """The Stop reply that gives the agent one more pass to write its report.
 
-    All three hosts honour ``decision: block``; the next Stop then carries
-    ``stop_hook_active`` (Grok: ``stopHookActive``). Grok was checked live in
-    /mnt/work/projects/agent-practice-building/research_notes/growth-checks/f6-stop-hooks.md.
-    A Grok Stop with ``reason: "shutdown"`` is not a turn end (``_kind``), so
-    it never reaches a block.
+    Claude, Codex and Grok honour ``decision: block``; Antigravity (``agy``)
+    honours ``decision: continue`` and sets ``continuationActive`` on the next
+    Stop.
     """
-    del host  # the reply is the same on every host
-    return json.dumps({"decision": "block", "reason": text})
+    decision = "continue" if host == "agy" else "block"
+    return json.dumps({"decision": decision, "reason": text})

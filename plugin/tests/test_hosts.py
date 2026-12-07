@@ -327,6 +327,9 @@ def test_render_golden_per_host(host: Host) -> None:
     )
     decision = Decision("pause", reason=text)
     for event_name, golden in (("PreToolUse", "deny"), ("Stop", "stop")):
+        if host == "agy" and event_name == "Stop":
+            assert render(host, decision, event_name) == ""
+            continue
         data = cast(
             "dict[str, object]",
             json.loads((FIXTURES / f"{host}-render-{golden}.json").read_text()),
@@ -491,7 +494,8 @@ def test_wrap_up_stop_on_codex_blocks_twice_then_stops(tmp_path: Path) -> None:
 @pytest.mark.parametrize("host", HOSTS)
 def test_render_block_per_host(host: Host) -> None:
     reply = json.loads(render_block(host, "why"))
-    assert reply == {"decision": "block", "reason": "why"}
+    expected = "continue" if host == "agy" else "block"
+    assert reply == {"decision": expected, "reason": "why"}
 
 
 @pytest.mark.parametrize(
@@ -988,3 +992,70 @@ def test_pause_blocked_resets_on_a_new_pause_and_on_owner_resume(
         assert session.pause_blocked is False
     second = json.loads(send("claude-stop.json", tmp_path, run=run, at=NOW + 60))
     assert second["decision"] == "block"
+
+
+def test_agy_parse_and_render() -> None:
+    from agent_runs.hosts import write_paths
+
+    pre = parse(
+        "agy",
+        {
+            "conversationId": "conv-agy-1",
+            "hookEventName": "PreToolUse",
+            "cwd": "/repo",
+            "toolCall": {
+                "name": "run_command",
+                "args": {"CommandLine": "git status"},
+            },
+        },
+    )
+    assert pre.session_id == "conv-agy-1"
+    assert pre.is_shell
+    assert pre.command == "git status"
+
+    write = parse(
+        "agy",
+        {
+            "conversationId": "conv-agy-1",
+            "hookEventName": "PreToolUse",
+            "cwd": "/repo",
+            "toolCall": {"name": "edit_file", "args": {"Path": "/repo/src/a.py"}},
+        },
+    )
+    assert write_paths(write) == ("/repo/src/a.py",)
+
+    prompt1 = parse(
+        "agy",
+        {
+            "conversationId": "conv-agy-1",
+            "hookEventName": "PreInvocation",
+            "invocationNum": 1,
+            "lastUserInput": "please continue",
+        },
+    )
+    assert prompt1.name == "UserPromptSubmit"
+    assert prompt1.prompt == "please continue"
+
+    stop = parse(
+        "agy",
+        {
+            "conversationId": "conv-agy-1",
+            "hookEventName": "Stop",
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": True,
+        },
+    )
+    assert stop.stop_hook_active is True
+    assert stop.stop_reason == "NO_TOOL_CALL"
+
+    assert json.loads(
+        render("agy", Decision("pause", reason="stuck"), "PreToolUse")
+    ) == {
+        "decision": "deny",
+        "reason": "stuck",
+    }
+    assert json.loads(render_block("agy", "write report")) == {
+        "decision": "continue",
+        "reason": "write report",
+    }
+    assert render("agy", Decision("pause", reason="stuck"), "Stop") == ""

@@ -28,7 +28,12 @@ cat >"$scratch/hosts/grok" <<'SH'
 set -euo pipefail
 printf '%s\n' grok "$@" >> "$AGENT_RUNS_INSTALL_LOG"
 SH
-chmod +x "$scratch/hosts/"{claude,codex,grok}
+cat >"$scratch/hosts/agy" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' agy "$@" >> "$AGENT_RUNS_INSTALL_LOG"
+SH
+chmod +x "$scratch/hosts/"{claude,codex,grok,agy}
 
 revision=$(git -C "$root" rev-parse HEAD)
 snapshot="$XDG_DATA_HOME/agent-practices/host-providers/agent-practice-runs/$revision"
@@ -53,9 +58,11 @@ fi
 "$root/install.sh" codex
 "$root/install.sh" grok
 "$root/install.sh" grok
+"$root/install.sh" agy
 diff -u <(printf '%s\n' claude plugin install agent-runs --marketplace "$snapshot" \
 	codex plugin marketplace add "$snapshot" codex plugin add agent-runs@agent-practice-runs-local \
-	grok plugin install "$snapshot/plugin" --trust grok plugin install "$snapshot/plugin" --trust) "$AGENT_RUNS_INSTALL_LOG"
+	grok plugin install "$snapshot/plugin" --trust grok plugin install "$snapshot/plugin" --trust \
+	agy plugin install "$snapshot/plugin") "$AGENT_RUNS_INSTALL_LOG"
 jq -e --arg entry "'$snapshot/plugin'/hooks/common/hook.py" \
 	'[.hooks[][] | .hooks[].command] | length == 6 and all(contains($entry))' \
 	"$GROK_HOME/hooks/agent-runs-gate.json" >/dev/null

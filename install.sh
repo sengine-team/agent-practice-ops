@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf '%s\n' 'Usage: ./install.sh {claude|codex|grok}'
+	printf '%s\n' 'Usage: ./install.sh {claude|codex|grok|agy}'
 }
 
 die() {
@@ -20,6 +20,10 @@ case "$#:${1-}" in
 	;;
 1:grok)
 	command -v grok >/dev/null || die 'Install Grok and make it available on PATH.'
+	command -v python3 >/dev/null || die 'Install Python 3 and make it available on PATH.'
+	;;
+1:agy)
+	command -v agy >/dev/null || die 'Install Antigravity CLI (agy) and make it available on PATH.'
 	command -v python3 >/dev/null || die 'Install Python 3 and make it available on PATH.'
 	;;
 *)
@@ -65,6 +69,9 @@ codex)
 grok)
 	grok plugin install "$snapshot/plugin" --trust
 	"$snapshot/plugin/hooks/grok/install_grok_hooks.sh"
+	;;
+agy)
+	agy plugin install "$snapshot/plugin"
 	;;
 esac
 if [[ ! -L "$command_link" ]]; then
