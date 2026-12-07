@@ -99,6 +99,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.base : paths.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
+      "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/tiers.py": {
+        "accepted": "2026-12-06",
+        "reason": "ADR 0003 Phase 2: mode_gate.py in agent_runs.hook imports pure Mode/tier helpers from agent_runs.base and may_import allows it",
+        "value": 1
+      },
       "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/runs.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",

@@ -1,0 +1,128 @@
+"""Session-bound execution-mode gates and bounded route Stop checks."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from agent_runs import claims, integration, units
+from agent_runs.decide import Decision
+from agent_runs.hosts import HookInput, commits, render, render_block, write_paths
+from agent_runs.tiers import Mode, is_read_only_mode, parse_mode
+
+if TYPE_CHECKING:
+    from agent_runs.declare import Run
+    from agent_runs.runs import SessionState
+    from agent_runs.units import Unit
+
+ROUTE_STOP_BLOCKS = 2
+_PUSH = re.compile(r"(?:^|[;&|\n])\s*git\b[^\n;&|]*\bpush\b")
+_ALLOWED_PREFIXES: dict[Mode, tuple[str, ...]] = {
+    "route": ("docs/plans/", "docs/overnight/"),
+    "plan": ("docs/", ".superpowers/"),
+}
+
+
+def _safe_mode(raw: str) -> Mode | None:
+    try:
+        return parse_mode(raw)
+    except ValueError:
+        return None
+
+
+def effective_mode(
+    session_id: str,
+    session: SessionState,
+    run: Run,
+    unit: Unit | None = None,
+) -> Mode | None:
+    """Derive a session's execution mode from recorded state only."""
+    if unit is not None:
+        return unit.mode
+    if session.mode:
+        return _safe_mode(session.mode)
+    found = next((m for m, sid in run.mode_sessions.items() if sid == session_id), "")
+    return _safe_mode(found) if found else None
+
+
+def _deny(call: HookInput, text: str) -> str:
+    return render(call.host, Decision("pause", reason=text), "PreToolUse")
+
+
+def _shell_deny(call: HookInput, mode: Mode) -> str:
+    if not call.is_shell:
+        return ""
+    if _PUSH.search(call.command):
+        return _deny(call, f"Mode `{mode}` may not run `git push`.")
+    if is_read_only_mode(mode) and commits(call.command):
+        return _deny(call, f"Read-only mode `{mode}` may not run `git commit`.")
+    return ""
+
+
+def _path_allowed(mode: Mode, rel: str) -> bool:
+    prefixes = _ALLOWED_PREFIXES.get(mode)
+    if prefixes is None:
+        return not is_read_only_mode(mode)
+    return not rel.startswith("docs/adr/") and rel.startswith(prefixes)
+
+
+def _write_deny(call: HookInput, mode: Mode, run: Run) -> str:
+    if not run.units_repo:
+        return ""
+    root = Path(run.units_repo).resolve()
+    report_path = Path(run.report).resolve() if run.report else None
+    for raw in write_paths(call):
+        target = (Path(call.cwd) / raw).resolve()
+        if target == report_path or not target.is_relative_to(root):
+            continue
+        rel = target.relative_to(root).as_posix()
+        if not _path_allowed(mode, rel):
+            return _deny(call, f"Mode `{mode}` may not write `{rel}` in {root}.")
+    return ""
+
+
+def mode_pre_reply(call: HookInput, mode: Mode | None, run: Run) -> str:
+    """Enforce PreToolUse write and git restrictions for non-build modes."""
+    if call.name != "PreToolUse" or mode is None or mode == "build":
+        return ""
+    return _shell_deny(call, mode) or _write_deny(call, mode, run)
+
+
+def _route_open(run: Run, now: float) -> bool:
+    return run.status == "running" and run.draining_since is None and now < run.deadline
+
+
+def _ready_units(repo: Path, run_id: str, now: float) -> list[str]:
+    if claims.live_claims(repo, run_id, now):
+        return []
+    state = units.plan_state(repo, run_id)
+    if state.held or state.units is None or state.approval is None:
+        return []
+    merged = integration.merged_units(repo, run_id)
+    return units.claimable(state.units, now, state.approval, merged, state.done)
+
+
+def route_stop_reply(
+    call: HookInput,
+    session_id: str,
+    session: SessionState,
+    run: Run,
+    now: float,
+) -> str:
+    """Bounded Stop check for ``route`` sessions while ready work remains."""
+    if call.name != "Stop" or call.stop_hook_active or not run.units_repo:
+        return ""
+    if session.route_stop_blocks >= ROUTE_STOP_BLOCKS or not _route_open(run, now):
+        return ""
+    if effective_mode(session_id, session, run) != "route":
+        return ""
+    ready = _ready_units(Path(run.units_repo), run.id, now)
+    if not ready:
+        return ""
+    session.route_stop_blocks += 1
+    return render_block(
+        call.host,
+        f"Ready units remain ({', '.join(ready)}). Run `agent-runs spawn {ready[0]}` "
+        f"or `agent-runs drain {run.id}` before stopping.",
+    )

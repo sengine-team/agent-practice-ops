@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, integration, ledger, modules, paths, units
+from agent_runs import claims, integration, ledger, mode_gate, modules, paths, units
 from agent_runs.decide import Decision, PlanCall, plan_gate
 from agent_runs.fleet import DRAIN_TEXT
 from agent_runs.gates import common_dir, git_root
@@ -626,6 +626,28 @@ def _shared_reply(
     return ""
 
 
+def _check_mode_pre(
+    call: HookInput,
+    session_id: str,
+    session: SessionState,
+    run: Run,
+    unit: Unit | None = None,
+) -> str:
+    if unit is None and session_id == run.integrator_session:
+        return ""
+    return mode_gate.mode_pre_reply(
+        call, mode_gate.effective_mode(session_id, session, run, unit), run
+    )
+
+
+def _claimed_pre_reply(
+    call: HookInput, session: SessionState, scope: _Scope, changed: list[str] | None
+) -> str:
+    return _check_mode_pre(
+        call, scope.session_id, session, scope.run, scope.unit
+    ) or _scope_reply(call, session, scope, changed)
+
+
 def _blocked_reply(
     call: HookInput, session: SessionState, run: Run, state: PlanState, unit: str
 ) -> str:
@@ -683,7 +705,9 @@ def claim_step(
     if reply is not None:
         return reply
     if mine is None:
-        return _shared_reply(call, session_id, run, shared, now)
+        return _check_mode_pre(call, session_id, session, run) or _shared_reply(
+            call, session_id, run, shared, now
+        )
     session.held_unit = mine.unit
     unit = next((u for u in approval.units.units if u.id == mine.unit), None)
     if unit is None:
@@ -699,7 +723,7 @@ def claim_step(
         return ""
     if call.name != "PreToolUse":
         return ""
-    return _scope_reply(call, session, scope, changed)
+    return _claimed_pre_reply(call, session, scope, changed)
 
 
 def _session_claim(

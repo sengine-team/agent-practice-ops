@@ -78,6 +78,9 @@ class SessionState:
     blocked_told: float = 0.0
     # The changed plan revision this session showed to the owner for approval.
     pending_plan_sha: str = ""
+    # Bound execution mode (route | plan | consult | research | build | review).
+    mode: str = ""
+    route_stop_blocks: int = 0
 
 
 # ---------------------------------------------------------------- file helpers
@@ -240,6 +243,17 @@ def _opt_texts(data: Mapping[str, object], key: str) -> list[str]:
     return _texts(data, key)
 
 
+def _text_map(data: Mapping[str, object], key: str) -> dict[str, str]:
+    """A ``{name: str}`` field; missing means empty (older records)."""
+    value = data.get(key)
+    if value is None:
+        return {}
+    table = _mapping(value)
+    if table is None or not all(isinstance(v, str) for v in table.values()):
+        raise ValueError(key)
+    return {k: str(v) for k, v in table.items()}
+
+
 def _number_lists(data: Mapping[str, object], key: str) -> dict[str, list[float]]:
     """A ``{name: [numbers]}`` field; missing means empty (older records)."""
     value = data.get(key)
@@ -304,6 +318,8 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         out_of_scope=_opt_texts(data, "out_of_scope"),
         blocked_told=_opt_number(data, "blocked_told") or 0.0,
         pending_plan_sha=_opt_text(data, "pending_plan_sha") or "",
+        mode=_opt_text(data, "mode") or "",
+        route_stop_blocks=round(_opt_number(data, "route_stop_blocks") or 0),
     )
 
 
@@ -332,6 +348,7 @@ def _run_from(data: Mapping[str, object]) -> Run:
         repos=_texts(data, "repos"),
         units_repo=_opt_text(data, "units_repo"),
         integrator_session=_opt_text(data, "integrator_session"),
+        mode_sessions=_text_map(data, "mode_sessions"),
         agents=round(_opt_number(data, "agents") or 0),
         gate_times=_number_lists(data, "gate_times"),
         wrap_started=_opt_number(data, "wrap_started"),

@@ -248,6 +248,76 @@ def cmd_units_done(
     return 0
 
 
+def _consult_unblockers(run: Run, environ: Mapping[str, str]) -> set[str]:
+    allowed: set[str] = set()
+    consult_id = run.mode_sessions.get("consult")
+    if consult_id:
+        allowed.add(consult_id)
+    if not any(environ.get(key, "").strip() for key in OWNER_ONLY_ENVS):
+        allowed.add("")
+    return allowed
+
+
+def cmd_units_block(
+    unit_id: str, reason: str, environ: Mapping[str, str], now: float
+) -> int:
+    """Mark a unit blocked with a reason in the ledger."""
+    run = _units_run(environ)
+    if run is None:
+        return 1
+    if run.units_repo is None:
+        err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return 1
+    sessions = _calling_sessions(environ)
+    by = sessions[0] if sessions else ""
+    is_consult = bool(by) and run.mode_sessions.get("consult") == by
+    before = units.block_unit(
+        Path(run.units_repo),
+        run.id,
+        units.BlockRequest(unit_id, reason, by, now, consult=is_consult),
+    )
+    if before is None:
+        err(f"Run {run.id} has no unit {unit_id}.")
+        return 1
+    out(f"Unit {unit_id} is blocked ({reason}).")
+    return 0
+
+
+def cmd_consult_record(
+    unit_id: str,
+    verdict: units.ConsultVerdict,
+    note: str,
+    environ: Mapping[str, str],
+    now: float,
+) -> int:
+    """Record a consult ruling bound to the approved plan_sha."""
+    run = _units_run(environ)
+    if run is None:
+        return 1
+    if run.units_repo is None:
+        err(f"Run {run.id} has no units. Run agent-runs units init <plan.md>.")
+        return 1
+    sessions = _calling_sessions(environ)
+    by = sessions[0] if sessions else ""
+    bound = run.mode_sessions.get("consult")
+    is_owner = not any(environ.get(key, "").strip() for key in OWNER_ONLY_ENVS)
+    if bound and by != bound and not is_owner:
+        err(f"Only consult session {bound} or the owner may record a consult ruling.")
+        return 1
+    ok = units.record_consult(
+        Path(run.units_repo),
+        run.id,
+        units.ConsultRuling(unit_id, verdict, by, now, note=note),
+    )
+    if not ok:
+        err(
+            f"Run {run.id}: cannot record consult for {unit_id} (unapproved or unknown)."
+        )
+        return 1
+    out(f"Recorded consult {verdict} for unit {unit_id}.")
+    return 0
+
+
 def cmd_units_unblock(unit_id: str, environ: Mapping[str, str], now: float) -> int:
     """Put a blocked unit back to todo, so it can be claimed and merged again."""
     run = _units_run(environ)
@@ -258,7 +328,15 @@ def cmd_units_unblock(unit_id: str, environ: Mapping[str, str], now: float) -> i
         return 1
     sessions = _calling_sessions(environ)
     by = sessions[0] if sessions else ""
-    before = units.unblock(Path(run.units_repo), run.id, unit_id, by, now)
+    repo = Path(run.units_repo)
+    try:
+        units.check_unblock_allowed(
+            repo, run.id, unit_id, by, _consult_unblockers(run, environ)
+        )
+    except PermissionError as exc:
+        err(str(exc))
+        return 1
+    before = units.unblock(repo, run.id, unit_id, by, now)
     if before is None:
         err(f"Run {run.id} has no unit {unit_id}.")
         return 1

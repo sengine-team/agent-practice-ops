@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from agent_runs.run_policy import RunPolicy
 
 UnitStatus = Literal["todo", "claimed", "done", "blocked"]
+ConsultVerdict = Literal["approve", "block"]
 STATUSES: tuple[UnitStatus, ...] = ("todo", "claimed", "done", "blocked")
 COLUMNS = ("id", "title", "modules", "depends_on", "skeleton", "check")
 OPTIONAL_COLUMNS = frozenset({"tier", "mode", "irreversibility"})
@@ -1192,12 +1193,72 @@ def restore_units(repo: Path, run_id: str, claimed: Collection[str]) -> Units | 
     return restored
 
 
-def unblock(
-    repo: Path, run_id: str, unit_id: str, by: str, now: float
-) -> UnitStatus | None:
-    """Put a ``blocked`` unit back to ``todo`` under the units lock, and note
-    it in the ledger. Any session may: the integrator checks every merge
-    again. Returns the unit's status before, or None for an unknown unit."""
+def is_consult_blocked(repo: Path, run_id: str, unit_id: str) -> bool:
+    """Whether ``unit_id``'s latest block/unblock event was a consult block."""
+    folder = units_dir(repo, run_id)
+    if folder is None:
+        return False
+    blocked = False
+    for entry in ledger.read(folder):
+        if entry.fields.get("unit") != unit_id:
+            continue
+        if entry.kind == "consult-block" or (
+            entry.kind == "consult" and entry.fields.get("verdict") == "block"
+        ):
+            blocked = True
+        elif entry.kind in {"unblock", "blocked"} or (
+            entry.kind == "consult" and entry.fields.get("verdict") == "approve"
+        ):
+            blocked = False
+    return blocked
+
+
+def consult_satisfied(repo: Path, run_id: str, unit_id: str, plan_sha: str) -> bool:
+    """Whether the latest consult ruling for ``(unit_id, plan_sha)`` approved."""
+    folder = units_dir(repo, run_id)
+    if folder is None:
+        return False
+    latest: object = None
+    for entry in ledger.read(folder):
+        if (
+            entry.kind == "consult"
+            and entry.fields.get("unit") == unit_id
+            and entry.fields.get("plan_sha") == plan_sha
+        ):
+            latest = entry.fields.get("verdict")
+    return latest == "approve"
+
+
+@dataclass(frozen=True)
+class ConsultRuling:
+    """One consult verdict bound to a unit and timestamp."""
+
+    unit_id: str
+    verdict: ConsultVerdict
+    by: str
+    now: float
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class BlockRequest:
+    """One block action against a unit."""
+
+    unit_id: str
+    reason: str
+    by: str
+    now: float
+    consult: bool = False
+
+
+def _transition_status(
+    repo: Path,
+    run_id: str,
+    unit_id: str,
+    new_status: UnitStatus,
+    *,
+    only_from: UnitStatus | None = None,
+) -> tuple[UnitStatus, Path] | None:
     path = units_path(repo, run_id)
     folder = units_dir(repo, run_id)
     if path is None or folder is None:
@@ -1208,12 +1269,90 @@ def unblock(
         if found is None or row is None:
             return None
         before = row.status
-        if before != "blocked":
-            return before
-        row.status = "todo"
+        if only_from is not None and before != only_from:
+            return before, folder
+        row.status = new_status
         atomic_write(path, _units_json(found))
-    ledger.append(folder, "unblock", now, unit=unit_id, by=by)
-    log_event("unit-unblocked", run=run_id, unit=unit_id, by=by)
+    return before, folder
+
+
+def record_consult(repo: Path, run_id: str, ruling: ConsultRuling) -> bool:
+    """Record a consult ruling bound to the approved ``plan_sha``."""
+    state = plan_state(repo, run_id)
+    folder = units_dir(repo, run_id)
+    if folder is None or state.approval is None:
+        return False
+    if not any(u.id == ruling.unit_id for u in state.approval.units.units):
+        return False
+    ledger.append(
+        folder,
+        "consult",
+        ruling.now,
+        unit=ruling.unit_id,
+        verdict=ruling.verdict,
+        plan_sha=state.approval.plan_sha,
+        by=ruling.by,
+        note=ruling.note,
+    )
+    if ruling.verdict == "block":
+        _ = block_unit(
+            repo,
+            run_id,
+            BlockRequest(
+                ruling.unit_id,
+                ruling.note or "consult block",
+                ruling.by,
+                ruling.now,
+                consult=True,
+            ),
+        )
+    return True
+
+
+def block_unit(repo: Path, run_id: str, req: BlockRequest) -> UnitStatus | None:
+    """Mark ``req.unit_id`` blocked under the units lock and log the reason."""
+    done = _transition_status(repo, run_id, req.unit_id, "blocked")
+    if done is None:
+        return None
+    before, folder = done
+    ledger.append(
+        folder,
+        "consult-block" if req.consult else "blocked",
+        req.now,
+        unit=req.unit_id,
+        by=req.by,
+        reason=req.reason,
+    )
+    return before
+
+
+def check_unblock_allowed(
+    repo: Path,
+    run_id: str,
+    unit_id: str,
+    by: str,
+    allowed: Collection[str],
+) -> None:
+    """Raise PermissionError when ``by`` cannot lift a consult block."""
+    if is_consult_blocked(repo, run_id, unit_id) and by not in allowed:
+        raise PermissionError(
+            f"Unit {unit_id} is consult-blocked; only the recorded consult "
+            "session or the owner may unblock it."
+        )
+
+
+def unblock(
+    repo: Path, run_id: str, unit_id: str, by: str, now: float
+) -> UnitStatus | None:
+    """Put a ``blocked`` unit back to ``todo`` under the units lock, and note
+    it in the ledger. Returns the unit's status before, or None for unknown."""
+    done = _transition_status(repo, run_id, unit_id, "todo", only_from="blocked")
+    if done is None:
+        return None
+    before, folder = done
+    if before == "blocked":
+        ledger.append(folder, "unblock", now, unit=unit_id, by=by)
+        log_event("unit-unblocked", run=run_id, unit=unit_id, by=by)
     return before
 
 

@@ -59,12 +59,14 @@ from agent_runs.cli_io import err as _err
 from agent_runs.cli_io import out as _out
 from agent_runs.cli_parallel import (
     cmd_claim,
+    cmd_consult_record,
     cmd_drain,
     cmd_integrate,
     cmd_integrator_reset,
     cmd_need,
     cmd_release,
     cmd_spawn,
+    cmd_units_block,
     cmd_units_check,
     cmd_units_done,
     cmd_units_init,
@@ -119,6 +121,10 @@ class _Args(argparse.Namespace):
     integrator_command: str
     report: bool
     grace: float
+    reason: str
+    verdict: str
+    note: str
+    consult_command: str
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -147,6 +153,15 @@ def _parser() -> argparse.ArgumentParser:
     _ = done.add_argument("unit")
     unblock = unit_sub.add_parser("unblock", help="put a blocked unit back to todo")
     _ = unblock.add_argument("unit")
+    block = unit_sub.add_parser("block", help="mark a unit blocked with a reason")
+    _ = block.add_argument("unit")
+    _ = block.add_argument("--reason", required=True)
+    consult_cmd = sub.add_parser("consult", help="record technical consult rulings")
+    consult_sub = consult_cmd.add_subparsers(dest="consult_command", required=True)
+    rec = consult_sub.add_parser("record", help="record approve or block for a unit")
+    _ = rec.add_argument("unit")
+    _ = rec.add_argument("--verdict", choices=("approve", "block"), required=True)
+    _ = rec.add_argument("--note", default="")
     claim = sub.add_parser("claim", help="claim a unit for this session")
     _ = claim.add_argument("claim_unit", nargs="?", metavar="unit")
     _ = sub.add_parser("release", help="give up this session's claim")
@@ -410,6 +425,13 @@ _COMMANDS: Mapping[str, _Handler] = {
     "drain": lambda a, m, _c: cmd_drain(a.id or "", a.grace, a.report, m, wake=a.wake),
     "integrator": lambda a, _m, _c: cmd_integrator_reset(a.id or "", os.environ),
     "units": lambda a, m, c: _units_command(a, m, c),
+    "consult": lambda a, m, _c: cmd_consult_record(
+        a.unit,
+        "approve" if a.verdict == "approve" else "block",
+        a.note,
+        os.environ,
+        m,
+    ),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {
@@ -417,6 +439,7 @@ _UNITS_COMMANDS: Mapping[str, _Handler] = {
     "check": lambda _a, _m, _c: cmd_units_check(os.environ),
     "restore": lambda _a, m, _c: cmd_units_restore(os.environ, m),
     "unblock": lambda a, m, _c: cmd_units_unblock(a.unit, os.environ, m),
+    "block": lambda a, m, _c: cmd_units_block(a.unit, a.reason, os.environ, m),
 }
 
 

@@ -45,7 +45,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
-from agent_runs import collide, gitrun, paths, scope_gate
+from agent_runs import collide, gitrun, ledger, mode_gate, paths, scope_gate, units
 from agent_runs.adopt import (
     DEFAULT_HOURS,
     HOUR,
@@ -470,6 +470,8 @@ def _reply(
 ) -> str:
     status = _status(session, run)
     if status == "running":
+        if run is not None and event is not None and event.kind == "turn-end":
+            return mode_gate.route_stop_reply(call, session_id, session, run, event.now)
         return ""
     ident = run.id if run is not None else session_id
     report = run.report if run is not None else undeclared_report(session_id)
@@ -703,6 +705,31 @@ def _resume_status(
     return status
 
 
+_STALL_RULES = frozenset({"no-progress", "repeat-call", "ping-pong"})
+
+
+def log_stall(decision: Decision, session_id: str, run: Run | None, now: float) -> None:
+    """Bridge stall decisions from pure ``decide.py`` into the run ledger."""
+    rules = [r for r in decision.would if r in _STALL_RULES]
+    folder = (
+        units.units_dir(Path(run.units_repo), run.id)
+        if rules and run is not None and run.units_repo is not None
+        else None
+    )
+    if folder is None:
+        return
+    for rule in rules:
+        ledger.append(
+            folder,
+            "stall",
+            now,
+            rule=rule,
+            action=decision.action,
+            session=session_id,
+            reason=decision.reason,
+        )
+
+
 def _judge(
     call: HookInput,
     event: Event,
@@ -721,6 +748,7 @@ def _judge(
     decision = decide(event, session, run, progress, cfg)
     before = run.status if run is not None else None
     record(decision, session, run, now)
+    log_stall(decision, session_id, run, now)
     _log_would(decision, event, session, session_id, run)
     if decision.action == "pause":
         notify(
