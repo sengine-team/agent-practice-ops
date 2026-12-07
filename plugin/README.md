@@ -28,7 +28,7 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | --- | --- |
 | `scripts/agent-runs` | The command. It puts `scripts/` on the import path and calls `agent_runs.cli.main`. |
 | `scripts/agent_runs/cli.py` | The subcommands: `start`, `status`, `resume`, `end`, `list`, `events`, and for parallel runs `units`, `consult`, `tick`, `claim`, `release`, `need`, `spawn`, `integrate`, `integrator reset` and `drain`. |
-| `scripts/agent_runs/tiers.py` | Execution-mode verbs (`route`, `plan`, `consult`, `research`, `build`, `review`), tier names (`T0`–`T3`), and `TierTarget` parsing. |
+| `scripts/agent_runs/tiers.py` | Execution-mode verbs (`route`, `plan`, `consult`, `research`, `intake`, `build`, `review`), tier names (`T1`–`T3`), and `TierTarget` parsing. |
 | `scripts/agent_runs/declare.py` | The short declaration form, such as `8h` or `till 6am`, the run record and its one-line description. |
 | `scripts/agent_runs/runs.py` | Run and session records under locks, binding a session to a run, and the event log. |
 | `scripts/agent_runs/adopt.py` | Markers that adopt a run already under way: overnight contracts, Codex goals, loops and `.coord` status files. |

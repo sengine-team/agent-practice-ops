@@ -25,11 +25,13 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
      `units init` refuses any other name.
    - `skeleton` is `yes` or `no`. Mark one unit as the skeleton: the first producer, or the
      smallest unit that runs end to end. `check` is a command in backticks.
-   - `mode` is one of six verb execution modes: `route | plan | consult | research | build | review`
+   - `mode` is one of seven verb execution modes: `route | plan | consult | research | intake | build | review`
      (default `build`). Read-only modes (`consult`, `research`, `review`) are blocked from editing
      repository files or running mutating git commands, and do not count against writable worker
-     slots. `route` and `plan` may write plans/docs under `docs/` and `.superpowers/` (never
-     `docs/adr/` or product code) and are blocked from `git push`.
+     slots. `route` and `plan` may write plans/docs under `docs/` and `.superpowers/`; `intake`
+     may write only under backlog/intake paths (`docs/intake/`, `docs/issues/`,
+     `docs/requirements/`, `docs/backlog/`, `.superpowers/`). None of them may edit `docs/adr/`,
+     product code, or run `git push`.
    - `tier` is `T1 | T2-light | T2-build | T3` (default `T2-build`; `T0` is the deterministic
      `agent-runs tick` script, not a unit tier). `irreversibility` is `0..5` (`0`–`2` reversible or
      module-local; `3` cross-module/schema/contract, requiring a recorded `consult` approval before

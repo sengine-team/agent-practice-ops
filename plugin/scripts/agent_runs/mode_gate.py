@@ -21,6 +21,13 @@ _PUSH = re.compile(r"(?:^|[;&|\n])\s*git\b[^\n;&|]*\bpush\b")
 _ALLOWED_PREFIXES: dict[Mode, tuple[str, ...]] = {
     "route": ("docs/plans/", "docs/overnight/"),
     "plan": ("docs/", ".superpowers/"),
+    "intake": (
+        "docs/intake/",
+        "docs/issues/",
+        "docs/requirements/",
+        "docs/backlog/",
+        ".superpowers/",
+    ),
 }
 
 

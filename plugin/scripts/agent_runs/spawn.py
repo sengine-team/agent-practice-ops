@@ -309,6 +309,14 @@ def brief(run_id: str, unit: units.Unit, worktree: Path, branch: str) -> str:
             "--verdict approve|block` for a consult ruling). If told the run is "
             f"draining, run `{command} release` and stop."
         )
+    if unit.mode == "intake":
+        return (
+            f"You are running `intake` unit {unit.id} ({unit.title}) of agent-runs "
+            f"run {run_id} in {worktree}. Groom backlog items, open questions, and "
+            "newly discovered scope under the project's intake/backlog docs only; "
+            "hooks deny product code, `docs/adr/`, and `git push`. When finished "
+            f"and committed, run `{command} units done {unit.id}`."
+        )
     modules = ", ".join(unit.modules) or "none"
     return (
         f"You are the worker for unit {unit.id} ({unit.title}) of agent-runs "

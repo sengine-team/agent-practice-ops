@@ -13,8 +13,16 @@ Tier = Literal["T1", "T2-light", "T2-build", "T3"]
 TIERS: tuple[Tier, ...] = ("T1", "T2-light", "T2-build", "T3")
 DEFAULT_TIER: Tier = "T2-build"
 
-Mode = Literal["route", "plan", "consult", "research", "build", "review"]
-MODES: tuple[Mode, ...] = ("route", "plan", "consult", "research", "build", "review")
+Mode = Literal["route", "plan", "consult", "research", "intake", "build", "review"]
+MODES: tuple[Mode, ...] = (
+    "route",
+    "plan",
+    "consult",
+    "research",
+    "intake",
+    "build",
+    "review",
+)
 READ_ONLY_MODES: frozenset[Mode] = frozenset({"consult", "research", "review"})
 DEFAULT_MODE: Mode = "build"
 

@@ -361,3 +361,41 @@ def test_consult_record_block_unblock_authority_and_log_stall(
         e.kind == "stall" and e.fields.get("rule") == "no-progress"
         for e in ledger.read(folder)
     )
+
+
+def test_intake_mode_write_boundaries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    run = _make_run(repo, "r-20261207-0825-1234")
+    assert (
+        mode_gate.mode_pre_reply(
+            _call("PreToolUse", repo, tool="Write", file_path="docs/intake/01.md"),
+            "intake",
+            run,
+        )
+        == ""
+    )
+    assert (
+        mode_gate.mode_pre_reply(
+            _call("PreToolUse", repo, tool="Write", file_path="docs/issues/02.md"),
+            "intake",
+            run,
+        )
+        == ""
+    )
+    assert "may not write" in mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Write", file_path="src/app.py"), "intake", run
+    )
+    assert "may not write" in mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Write", file_path="docs/adr/0001.md"),
+        "intake",
+        run,
+    )
+    assert "git push" in mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Bash", command="git push origin main"),
+        "intake",
+        run,
+    )

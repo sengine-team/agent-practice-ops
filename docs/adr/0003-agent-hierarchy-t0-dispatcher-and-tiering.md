@@ -28,7 +28,7 @@ Adopt a plain-English role hierarchy for `agent-practice-runs` that pairs a **de
 
 ### 1. Execution modes and authority
 
-Canonical execution-mode enum (verbs, not persona job titles) across `units.json`, `run.json`, `SessionState`, and hooks: `route | plan | consult | research | build | review`. Using task verbs instead of noun titles eliminates both theatrical roleplay and persona drift (e.g., an "architect" over-abstracting or a "plan" pass freelancing operational routing).
+Canonical execution-mode enum (verbs, not persona job titles) across `units.json`, `run.json`, `SessionState`, and hooks: `route | plan | consult | research | intake | build | review`. Using task verbs instead of noun titles eliminates both theatrical roleplay and persona drift (e.g., an "architect" over-abstracting or a "plan" pass freelancing operational routing). `intake` writes only under backlog/intake paths (`docs/{intake,issues,requirements,backlog}/`, `.superpowers/`) to triage newly discovered scope and mid-run owner answers without touching product code or `docs/adr/`.
 
 | VSM | Mode | Authority & job | Model tier | Write boundary |
 | --- | --- | --- | --- | --- |
