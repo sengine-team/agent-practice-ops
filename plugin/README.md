@@ -35,7 +35,7 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_runs/progress.py` | What counts as progress: new code commits and new lines in progress files. |
 | `scripts/agent_runs/decide.py` | The stuck rules, judged on each hook call. |
 | `scripts/agent_runs/gates.py`, `signature.py` | Which shell commands are gate runs, and the signature of a gate failure. |
-| `scripts/agent_runs/config.py` | The owner's config file: which rules pause and which only log. |
+| `scripts/agent_runs/config.py`, `permissions.py` | The owner's config file: which rules pause, `[tiers]` targets, and `[permissions]` role policies. |
 | `scripts/agent_runs/hosts.py` | Reads each host's hook payload and writes each host's reply. |
 | `scripts/agent_runs/hook.py` | One hook call: bind, observe, decide, reply. |
 | `scripts/agent_runs/scope_gate.py`, `mode_gate.py` | The gates of a run with units: drain, plan approval, claims, scope, session-bound execution-mode restrictions, and bounded `route` Stop checks. |
@@ -165,7 +165,16 @@ T1 = ["claude:--model haiku"]
 T2-light = ["claude:--model sonnet"]
 T2-build = ["claude:--model opus", "grok"]
 T3 = ["codex:--model gpt-6.2-astra"]
+
+[permissions]
+default = "bypass"              # prompt | accept-edits | auto | bypass
+oversee = "bypass"
+route = "bypass"
+build = "bypass"
+high_irreversibility = "auto"   # cap for units with irreversibility >= 3
 ```
+
+`[permissions]` maps each role (`oversee`, `route`, `plan`, `intake`, `build`, `consult`, `research`, `review`) to host permission flags (`--dangerously-skip-permissions`, `--yolo`, `--always-approve`, `--mode auto`, `--permission-mode auto`, etc.) while `agent-runs` `PreToolUse` hooks (`scope_gate` and `mode_gate`) remain active on every call. Pass `--permissions <level>` on `oversee`, `start --spawn-route`, or `spawn` for a one-off override; explicit permission flags in `[tiers]` always take precedence.
 
 In observe mode a rule logs `would-pause` and pauses nothing. In enforce mode it pauses the run.
 The rules are `no-progress`, `gate-repeat`, `repeat-call`, `ping-pong`, `no-tool-turns`,

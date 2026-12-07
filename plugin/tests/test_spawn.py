@@ -270,7 +270,8 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
     assert "tier=T2-build" in herdr.calls[3]
     name = agent_name(setup.run, "a")
     assert herdr.calls[4] == [
-        *("agent", "start", name, "--kind", "claude", "--pane", "w2:p9")
+        *("agent", "start", name, "--kind", "claude", "--pane", "w2:p9"),
+        *("--", "--dangerously-skip-permissions"),
     ]
     assert (result.workspace, result.pane, result.new_workspace) == (
         "w2",
@@ -355,11 +356,11 @@ def test_codex_gets_no_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     name = agent_name(setup.run, "a")
     assert herdr.calls[-2] == [
         *("agent", "start", name, "--kind", "codex", "--pane", "w2:p9"),
-        *("--", "--no-daemon"),
+        *("--", "--no-daemon", "--yolo"),
     ]
     other = FakeHerdr(panes=[("w2", str(setup.repo))])
     _ = spawn(setup.repo, setup.run, "b", "grok", other, GIT, now=NOW)
-    assert "--" not in other.calls[-2]
+    assert other.calls[-2][-2:] == ["--", "--always-approve"]
 
 
 def test_env_passed_as_separate_env_arguments(
@@ -403,7 +404,7 @@ def test_new_workspace_when_no_pane_matches(
         "wNEW:p1",
         True,
     )
-    assert herdr.calls[4][5:] == ["--pane", "wNEW:p1"]
+    assert herdr.calls[4][5:7] == ["--pane", "wNEW:p1"]
 
 
 def test_workspace_create_prefixes_dash_leading_folder_safely(
@@ -994,7 +995,7 @@ def test_cli_spawn_drives_fake_herdr_on_path(
         "agent prompt",
     ]
     assert not any("AGENT_RUNS_REPO" in arg for arg in calls[1])
-    assert calls[4][-2:] == ["--", "--no-daemon"]
+    assert calls[4][-3:] == ["--", "--no-daemon", "--yolo"]
     assert worktree.is_dir()
 
 

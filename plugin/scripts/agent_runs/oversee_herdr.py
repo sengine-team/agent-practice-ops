@@ -180,7 +180,12 @@ def create_or_reopen(
 
 
 def launch_agent(
-    ws_id: str, pane_id: str, kind: str, runner: Runner
+    ws_id: str,
+    pane_id: str,
+    kind: str,
+    runner: Runner,
+    *,
+    permissions: str = herdr_launch.DEFAULT_PERMISSIONS,
 ) -> herdr_launch.LaunchResult:
     """Tag metadata, start ``oversee-runs``, approve folder trust, and brief."""
     for target_kind, target_id in (("workspace", ws_id), ("pane", pane_id)):
@@ -203,6 +208,7 @@ def launch_agent(
             pane=pane_id,
             approve_trust=True,
             use_default_agy_model=True,
+            permissions=permissions,
         ),
     )
     if launched.error:

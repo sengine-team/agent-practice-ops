@@ -466,6 +466,17 @@ def cmd_need(words: Sequence[str], environ: Mapping[str, str], now: float) -> in
     return 0
 
 
+def _spawn_permission(run_id: str, unit: str, override: str | None) -> str:
+    if override is not None:
+        return override
+    approval = units.load_approval(run_id)
+    rows = approval.units.units if approval is not None else ()
+    row = next((u for u in rows if u.id == unit), None)
+    mode = row.mode if row is not None else "build"
+    rev = row.irreversibility if row is not None else 1
+    return config.load_config().permissions.for_role(mode, rev)
+
+
 def cmd_spawn(
     unit: str,
     kind: str,
@@ -473,6 +484,8 @@ def cmd_spawn(
     environ: Mapping[str, str],
     now: float,
     make_runner: Callable[[str], Runner],
+    *,
+    permissions: str | None = None,
 ) -> int:
     run = _units_run(environ)
     if run is None:
@@ -507,6 +520,7 @@ def cmd_spawn(
             make_runner("herdr"),
             make_runner("git"),
             now=now,
+            permissions=_spawn_permission(run.id, unit, permissions),
         )
     except SpawnError as exc:
         err(str(exc))
@@ -582,15 +596,19 @@ def cmd_mode(mode: str, environ: Mapping[str, str]) -> int:
     return 0
 
 
-def _spawn_route_session(run_id: str, repo: Path, kind: str) -> int:
+def _spawn_route_session(
+    run_id: str, repo: Path, kind: str, permissions: str | None = None
+) -> int:
     """Spawn a dedicated ``route`` session in ``agent-runs:<project>``."""
     run = load_run(run_id)
+    perm = permissions or config.load_config().permissions.for_role("route")
     spec = route_spawn.RouteSpec(
         run_id=run_id,
         title=run_title(run) if run is not None else run_id,
         goal=run.goal if run is not None else "",
         repo=repo,
         kind=kind,
+        permissions=perm,
     )
     res = route_spawn.spawn_route(make_runner("herdr"), spec)
     if res.error:
@@ -617,6 +635,7 @@ class BootstrapOpts:
     tick: bool = False
     spawn_route: bool = False
     kind: str = "agy"
+    permissions: str | None = None
 
 
 def cmd_bootstrap(opts: BootstrapOpts) -> int:
@@ -629,7 +648,9 @@ def cmd_bootstrap(opts: BootstrapOpts) -> int:
     if opts.spawn_route:
         run = load_run(opts.run_id)
         repo = Path(run.units_repo) if run and run.units_repo else Path(opts.cwd)
-        rc = _spawn_route_session(opts.run_id, units.main_checkout(repo), opts.kind)
+        rc = _spawn_route_session(
+            opts.run_id, units.main_checkout(repo), opts.kind, opts.permissions
+        )
         if rc != 0:
             return rc
     elif _calling_sessions(env):
@@ -717,8 +738,12 @@ def cmd_tick(
     now: float,
 ) -> int:
     """Run one deterministic T0 dispatch pass for ``run_id`` or all active runs."""
+    cfg = config.load_config()
     opts = dispatch.TickOptions(
-        dry_run=dry_run, wake=wake, tiers=config.load_config().tiers
+        dry_run=dry_run,
+        wake=wake,
+        tiers=cfg.tiers,
+        permission_for=cfg.permissions.for_role,
     )
     target_id = run_id or _calling_run(environ) or ""
     if target_id:

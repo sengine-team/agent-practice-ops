@@ -233,3 +233,55 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
     assert res2.waiting_on_prompt is True
     assert res2.trust_approved is False
     assert not any(c[:2] == ["agent", "prompt"] for c in hooks_runner.calls)
+
+
+@pytest.mark.parametrize(
+    ("kind", "level", "extra", "expected"),
+    [
+        (
+            "agy",
+            "bypass",
+            (),
+            ["--model", "gemini-4-neon-high", "--dangerously-skip-permissions"],
+        ),
+        ("agy", "auto", (), ["--model", "gemini-4-neon-high", "--mode", "auto"]),
+        ("agy", "prompt", (), ["--model", "gemini-4-neon-high"]),
+        ("claude", "bypass", (), ["--dangerously-skip-permissions"]),
+        ("claude", "auto", (), ["--permission-mode", "auto"]),
+        ("claude", "accept-edits", (), ["--permission-mode", "acceptEdits"]),
+        ("codex", "bypass", (), ["--no-daemon", "--yolo"]),
+        (
+            "codex",
+            "auto",
+            (),
+            [
+                "--no-daemon",
+                "--ask-for-approval",
+                "never",
+                "--sandbox",
+                "workspace-write",
+            ],
+        ),
+        ("grok", "bypass", (), ["--always-approve"]),
+        ("grok", "auto", (), ["--permission-mode", "auto"]),
+        (
+            "codex",
+            "bypass",
+            ("--ask-for-approval", "on-request"),
+            ["--no-daemon", "--ask-for-approval", "on-request"],
+        ),
+        (
+            "agy",
+            "bypass",
+            ("--mode", "plan"),
+            ["--model", "gemini-4-neon-high", "--mode", "plan"],
+        ),
+    ],
+)
+def test_host_args_maps_permissions_and_preserves_explicit_overrides(
+    kind: str, level: str, extra: tuple[str, ...], expected: list[str]
+) -> None:
+    got = herdr_launch.host_args(
+        kind, extra, use_default_agy_model=True, permissions=level
+    )
+    assert got == expected

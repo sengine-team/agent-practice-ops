@@ -330,6 +330,7 @@ def spawn(
     *,
     now: float | None = None,
     extra_args: Sequence[str] = (),
+    permissions: str = herdr_launch.DEFAULT_PERMISSIONS,
 ) -> SpawnResult:
     """Start a worker for ``unit``; raises ``SpawnError`` when it cannot.
 
@@ -355,7 +356,15 @@ def spawn(
     _tag_workspace(herdr, workspace, main.name, run_id)
     _tag_pane(herdr, pane, run_id, row)
     waiting = _start_agent(
-        herdr, name, kind, pane, worktree, branch, workspace, extra_args=extra_args
+        herdr,
+        name,
+        kind,
+        pane,
+        worktree,
+        branch,
+        workspace,
+        extra_args=extra_args,
+        permissions=permissions,
     )
     # A host startup prompt (folder trust, hooks review) blocks the agent; only
     # the owner answers it, so the brief waits for `spawn --resume`.
@@ -486,6 +495,7 @@ def _start_agent(
     workspace: str,
     *,
     extra_args: Sequence[str] = (),
+    permissions: str = herdr_launch.DEFAULT_PERMISSIONS,
 ) -> bool:
     """Start the agent in its pane; True when herdr says a non-trust startup
     prompt holds it. Raises on any other failure."""
@@ -497,6 +507,7 @@ def _start_agent(
             pane=pane,
             extra_args=tuple(extra_args),
             approve_trust=True,
+            permissions=permissions,
         ),
     )
     if res.error:

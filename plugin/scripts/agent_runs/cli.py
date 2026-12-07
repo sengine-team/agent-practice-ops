@@ -54,7 +54,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import fleet, oversee, paths, summary_format, units
+from agent_runs import config, fleet, oversee, paths, summary_format, units
 from agent_runs.cli_io import err as _err
 from agent_runs.cli_io import out as _out
 from agent_runs.cli_parallel import (
@@ -142,6 +142,7 @@ class _Args(argparse.Namespace):
     title: str
     description: str
     json_out: bool
+    permissions: str | None
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -151,51 +152,22 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     start = sub.add_parser("start", help="declare a run, such as: start 8h fix it")
     _ = start.add_argument("words", nargs="+", help="length, then the goal")
-    _ = start.add_argument(
-        "--title",
-        "--name",
-        dest="title",
-        default="",
-        help="short human-readable title for the run (auto-derived when omitted)",
-    )
-    _ = start.add_argument(
-        "--description",
-        "--desc",
-        dest="description",
-        default="",
-        help="concise description for the run (overrides or supplies the goal text)",
-    )
+    _ = start.add_argument("--title", "--name", dest="title", default="")
+    _ = start.add_argument("--description", "--desc", dest="description", default="")
     _ = start.add_argument("--plan", default="", help="load ## Units from this plan")
-    _ = start.add_argument(
-        "--tick", action="store_true", help="with --plan: run initial tick --wake"
-    )
-    _ = start.add_argument(
-        "--spawn-route",
-        action="store_true",
-        help="spawn a dedicated route session in agent-runs:<project> instead of binding this session",
-    )
-    _ = start.add_argument(
-        "--kind", choices=KINDS, default="agy", help="host kind for --spawn-route"
-    )
+    _ = start.add_argument("--tick", action="store_true", help="run initial tick")
+    _ = start.add_argument("--spawn-route", action="store_true")
+    _ = start.add_argument("--kind", choices=KINDS, default="agy")
+    _ = start.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
     status = sub.add_parser("status", help="show one run, or every live run")
     _ = status.add_argument("id", nargs="?")
-    _ = status.add_argument(
-        "--json",
-        dest="json_out",
-        action="store_true",
-        help="print structured JSON summaries for scripts and oversee-runs",
-    )
+    _ = status.add_argument("--json", dest="json_out", action="store_true")
     resume = sub.add_parser("resume", help="resume a paused run or session")
     _ = resume.add_argument("id")
     end = sub.add_parser("end", help="end a run")
     _ = end.add_argument("id")
     list_cmd = sub.add_parser("list", help="list every run, newest first")
-    _ = list_cmd.add_argument(
-        "--json",
-        dest="json_out",
-        action="store_true",
-        help="print structured JSON summaries for scripts and oversee-runs",
-    )
+    _ = list_cmd.add_argument("--json", dest="json_out", action="store_true")
     events = sub.add_parser("events", help="print logged events")
     _ = events.add_argument("--since", help="a length such as 2h, or an ISO time")
     unit_cmd = sub.add_parser("units", help="the units of a parallel run")
@@ -231,6 +203,7 @@ def _parser() -> argparse.ArgumentParser:
     spawn = sub.add_parser("spawn", help="start a worker for a unit in herdr")
     _ = spawn.add_argument("unit")
     _ = spawn.add_argument("--kind", choices=KINDS, default="claude")
+    _ = spawn.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
     _ = spawn.add_argument(
         "--resume",
         action="store_true",
@@ -328,6 +301,7 @@ def _start(args: _Args, now: float, cwd: str) -> int:
                 tick=args.tick,
                 spawn_route=args.spawn_route,
                 kind=args.kind,
+                permissions=args.permissions,
             )
         )
     return 0
@@ -522,7 +496,13 @@ _COMMANDS: Mapping[str, _Handler] = {
     "release": lambda _a, m, _c: cmd_release(os.environ, m),
     "need": lambda a, m, _c: cmd_need(a.words, os.environ, m),
     "spawn": lambda a, m, _c: cmd_spawn(
-        a.unit, a.kind, a.resume, os.environ, m, make_runner
+        a.unit,
+        a.kind,
+        a.resume,
+        os.environ,
+        m,
+        make_runner,
+        permissions=a.permissions,
     ),
     "integrate": lambda a, m, _c: cmd_integrate(
         a.checks, a.keep_going, os.environ, m, base_ref=a.base
@@ -540,7 +520,12 @@ _COMMANDS: Mapping[str, _Handler] = {
     "tick": lambda a, m, _c: cmd_tick(a.id or "", a.dry_run, a.wake, os.environ, m),
     "mode": lambda a, _m, _c: cmd_mode(a.mode, os.environ),
     "oversee": lambda a, _m, _c: oversee.cmd_oversee(
-        a.kind, a.cwd, focus=a.focus, top_only=a.top_only
+        a.kind,
+        a.cwd,
+        focus=a.focus,
+        top_only=a.top_only,
+        permissions=a.permissions
+        or config.load_config().permissions.for_role("oversee"),
     ),
 }
 

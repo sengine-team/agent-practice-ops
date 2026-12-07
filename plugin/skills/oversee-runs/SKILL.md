@@ -17,6 +17,7 @@ Act as the **single** cross-project oversight session above all per-project `rou
   - If `oversee-runs` is already running, it does **not** spawn a duplicate; it moves the `oversee-runs` workspace back to the top if it drifted down and focuses it.
   - If the `oversee-runs` pane or workspace was closed, it recreates/restarts the session (default **`agy` / `gemini-4-neon-high`**, or pass `--kind <claude|codex|grok|agy>`) and moves the workspace to the top.
   - Stock folder-trust startup prompts (for example Antigravity CLI's folder-trust dialog in a new directory) are detected and confirmed automatically during `oversee`, `--spawn-route`, and worker spawns; non-trust prompts (such as hooks review or auth) stay open for the owner with a clear pane notice.
+  - Host tool permissions follow `[permissions]` in `~/.config/agent-runs/config.toml` (default `bypass` for `oversee`, `route`, and rev 0–2 workers while `agent-runs` PreToolUse hooks enforce scope/mode gates; `high_irreversibility = "auto"` for rev >= 3). Pass `--permissions <prompt|accept-edits|auto|bypass>` to override one spawn.
   - To only move an existing `oversee-runs` workspace back to the top without restarting it, run `agent-runs oversee --top-only`.
 - **Only one `oversee-runs` session may exist at a time.** Never spawn a second `oversee-runs` agent.
 

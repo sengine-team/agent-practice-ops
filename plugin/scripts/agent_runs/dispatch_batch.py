@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, ledger
+from agent_runs import claims, herdr_launch, ledger
 from agent_runs.commands import make_runner
 from agent_runs.runs import log_event
 from agent_runs.spawn import Kind, SpawnError, parse_kind
@@ -13,7 +13,7 @@ from agent_runs.spawn import spawn as spawn_unit
 from agent_runs.tiers import DEFAULT_MODE, Mode, Tier, TierTarget, is_read_only_mode
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from agent_runs import units
@@ -35,6 +35,7 @@ class BatchSpawn:
     tiers: Mapping[Tier, tuple[TierTarget, ...]] | None
     herdr: Runner | None
     git: Runner
+    permission_for: Callable[[str, int], str] | None = None
 
 
 def resolve_target(
@@ -73,6 +74,11 @@ def active_writable_count(
 
 def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
     kind, extra = resolve_target(row.tier, req.tiers)
+    perm = (
+        req.permission_for(row.mode, row.irreversibility)
+        if req.permission_for is not None
+        else herdr_launch.DEFAULT_PERMISSIONS
+    )
     try:
         _ = spawn_unit(
             req.repo,
@@ -83,6 +89,7 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
             req.git,
             now=req.now,
             extra_args=extra,
+            permissions=perm,
         )
     except SpawnError as exc:
         log_event("tick-spawn-failed", run=req.run_id, unit=row.id, error=str(exc))

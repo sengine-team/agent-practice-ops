@@ -22,12 +22,35 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_runs import paths
+from agent_runs.permissions import (
+    HIGH_IRREVERSIBILITY,
+    PERMISSION_LEVELS,
+    PERMISSION_ROLES,
+    PermissionLevel,
+    PermissionPolicy,
+    parse_permissions,
+)
 from agent_runs.runs import log_event
 from agent_runs.tiers import Tier, TierTarget, parse_tier
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
+
+__all__ = [
+    "ALWAYS_OBSERVED",
+    "HIGH_IRREVERSIBILITY",
+    "MODES",
+    "PERMISSION_LEVELS",
+    "PERMISSION_ROLES",
+    "RULES",
+    "Config",
+    "Mode",
+    "PermissionLevel",
+    "PermissionPolicy",
+    "Rule",
+    "load_config",
+]
 
 Mode = Literal["observe", "enforce"]
 Rule = Literal[
@@ -77,6 +100,7 @@ class Config:
     default_mode: Mode = "observe"
     modes: Mapping[Rule, Mode] = field(default_factory=_no_modes)
     tiers: Mapping[Tier, tuple[TierTarget, ...]] = field(default_factory=_no_tiers)
+    permissions: PermissionPolicy = field(default_factory=PermissionPolicy)
     undeclared_idle_minutes: int = 120
     undeclared_max_agents: int = 400
     reread_min_lines: int = 1500
@@ -192,6 +216,7 @@ def load_config(path: Path | None = None) -> Config:
         default_mode=default_mode,
         modes=modes,
         tiers=_parse_tiers(raw),
+        permissions=parse_permissions(_table(raw, "permissions")),
         undeclared_idle_minutes=_positive(undeclared, "idle_minutes", 120),
         undeclared_max_agents=_positive(undeclared, "max_agents", 400),
     )

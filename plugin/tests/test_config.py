@@ -61,3 +61,26 @@ def test_bad_values_are_ignored_and_logged() -> None:
     assert config.mode("no-progress") == "enforce"
     assert config.mode("deadline") == "observe"
     assert paths.events_file().read_text().count("config-error") == 2
+
+
+def test_permissions_defaults_and_high_irreversibility_cap() -> None:
+    cfg = load_config()
+    assert cfg.permissions.for_role("oversee") == "bypass"
+    assert cfg.permissions.for_role("route") == "bypass"
+    assert cfg.permissions.for_role("build", irreversibility=2) == "bypass"
+    assert cfg.permissions.for_role("build", irreversibility=3) == "auto"
+    assert cfg.permissions.for_role("research") == "bypass"
+
+
+def test_permissions_table_overrides_and_logs_bad_entries() -> None:
+    write(
+        '[permissions]\ndefault = "auto"\nroute = "bypass"\n'
+        'build = "accept-edits"\nhigh_irreversibility = "prompt"\n'
+        'bogus = "bypass"\noversee = "nope"\n'
+    )
+    cfg = load_config()
+    assert cfg.permissions.for_role("oversee") == "auto"
+    assert cfg.permissions.for_role("route") == "bypass"
+    assert cfg.permissions.for_role("build", irreversibility=1) == "accept-edits"
+    assert cfg.permissions.for_role("build", irreversibility=3) == "prompt"
+    assert paths.events_file().read_text().count("config-error") == 2

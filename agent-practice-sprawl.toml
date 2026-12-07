@@ -120,7 +120,7 @@ consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.rules", "agent_run
 
 [[module]]
 name = "agent_runs.rules"
-paths = ["plugin/scripts/agent_runs/decide.py", "plugin/scripts/agent_runs/signature.py", "plugin/scripts/agent_runs/config.py", "plugin/scripts/agent_runs/progress.py"]
+paths = ["plugin/scripts/agent_runs/decide.py", "plugin/scripts/agent_runs/signature.py", "plugin/scripts/agent_runs/config.py", "plugin/scripts/agent_runs/permissions.py", "plugin/scripts/agent_runs/progress.py"]
 tests = ["plugin/tests/test_config.py", "plugin/tests/test_decide.py", "plugin/tests/test_signature.py", "plugin/tests/fixtures/codex-31h.json", "plugin/tests/fixtures/overnight-2026-11-22.json", "plugin/tests/fixtures/sdd-307.json"]
 # split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 6543, plus 15%, rounded up
 budget_lines = 7525

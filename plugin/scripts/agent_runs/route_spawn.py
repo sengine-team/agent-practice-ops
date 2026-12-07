@@ -8,7 +8,12 @@ import shlex
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_runs.herdr_launch import LaunchOptions, prompt_agent, start_agent
+from agent_runs.herdr_launch import (
+    DEFAULT_PERMISSIONS,
+    LaunchOptions,
+    prompt_agent,
+    start_agent,
+)
 from agent_runs.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -28,6 +33,7 @@ class RouteSpec:
     goal: str
     repo: Path
     kind: str
+    permissions: str = DEFAULT_PERMISSIONS
 
 
 @dataclass(frozen=True)
@@ -145,6 +151,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             pane=pane,
             approve_trust=True,
             use_default_agy_model=True,
+            permissions=spec.permissions,
         ),
     )
     if launched.error:

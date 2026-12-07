@@ -15,6 +15,41 @@ if TYPE_CHECKING:
 AGENT_NOT_READY = "agent_not_ready"
 DEFAULT_AGY_MODEL = "gemini-4-neon-high"
 TRUST_WAIT_TIMEOUT_MS = "30000"
+PERMISSION_LEVELS: tuple[str, ...] = ("prompt", "accept-edits", "auto", "bypass")
+DEFAULT_PERMISSIONS = "bypass"
+
+_EXPLICIT_PERM_FLAGS = frozenset(
+    {
+        "--dangerously-skip-permissions",
+        "--permission-mode",
+        "--mode",
+        "--yolo",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--ask-for-approval",
+        "-a",
+        "--always-approve",
+    }
+)
+_EXPLICIT_PERM_PREFIXES = ("--permission-mode=", "--mode=", "--ask-for-approval=")
+_PERM_FLAGS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("agy", "accept-edits"): ("--mode", "accept-edits"),
+    ("agy", "auto"): ("--mode", "auto"),
+    ("agy", "bypass"): ("--dangerously-skip-permissions",),
+    ("claude", "accept-edits"): ("--permission-mode", "acceptEdits"),
+    ("claude", "auto"): ("--permission-mode", "auto"),
+    ("claude", "bypass"): ("--dangerously-skip-permissions",),
+    ("codex", "accept-edits"): (
+        "--ask-for-approval",
+        "on-request",
+        "--sandbox",
+        "workspace-write",
+    ),
+    ("codex", "auto"): ("--ask-for-approval", "never", "--sandbox", "workspace-write"),
+    ("codex", "bypass"): ("--yolo",),
+    ("grok", "accept-edits"): ("--permission-mode", "acceptEdits"),
+    ("grok", "auto"): ("--permission-mode", "auto"),
+    ("grok", "bypass"): ("--always-approve",),
+}
 
 _UNSAFE_MARKERS = (
     "hooks",
@@ -40,6 +75,7 @@ class LaunchOptions:
     extra_args: tuple[str, ...] = ()
     approve_trust: bool = True
     use_default_agy_model: bool = False
+    permissions: str = DEFAULT_PERMISSIONS
 
 
 @dataclass(frozen=True)
@@ -93,19 +129,37 @@ def is_folder_trust_prompt(output: str, kind: str) -> bool:
     return _matches_trust(text, kind)
 
 
+def _has_explicit_perm(args: Sequence[str]) -> bool:
+    return any(
+        arg in _EXPLICIT_PERM_FLAGS or arg.startswith(_EXPLICIT_PERM_PREFIXES)
+        for arg in args
+    )
+
+
+def permission_args(
+    kind: str, permissions: str, extra_args: Sequence[str] = ()
+) -> list[str]:
+    """Native host CLI flags for ``permissions``, unless ``extra_args`` sets one."""
+    if permissions == "prompt" or _has_explicit_perm(extra_args):
+        return []
+    return list(_PERM_FLAGS.get((kind, permissions), ()))
+
+
 def host_args(
     kind: str,
     extra_args: Sequence[str] = (),
     *,
     use_default_agy_model: bool = False,
+    permissions: str = DEFAULT_PERMISSIONS,
 ) -> list[str]:
     """Build native CLI flags forwarded after ``--`` for ``kind``."""
-    args = list(extra_args)
-    if kind == "codex" and "--no-daemon" not in args:
-        return ["--no-daemon", *args]
-    if kind == "agy" and use_default_agy_model and "--model" not in args:
-        return ["--model", DEFAULT_AGY_MODEL, *args]
-    return args
+    prefix: list[str] = []
+    if kind == "codex" and "--no-daemon" not in extra_args:
+        prefix.append("--no-daemon")
+    elif kind == "agy" and use_default_agy_model and "--model" not in extra_args:
+        prefix.extend(["--model", DEFAULT_AGY_MODEL])
+    prefix.extend(permission_args(kind, permissions, extra_args))
+    return [*prefix, *extra_args]
 
 
 def _approve_folder_trust(herdr: Runner, name: str, kind: str) -> LaunchResult:
@@ -132,6 +186,7 @@ def start_agent(herdr: Runner, opts: LaunchOptions) -> LaunchResult:
         opts.kind,
         opts.extra_args,
         use_default_agy_model=opts.use_default_agy_model,
+        permissions=opts.permissions,
     )
     if forwarded:
         cmd.extend(["--", *forwarded])

@@ -26,7 +26,7 @@ from agent_runs.runs import FILE_MODE, load_run
 from agent_runs.tiers import Tier, TierTarget, is_read_only_mode
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping
+    from collections.abc import Callable, Generator, Mapping
     from pathlib import Path
 
     from agent_runs.commands import Runner
@@ -51,6 +51,7 @@ class TickOptions:
     dry_run: bool = False
     wake: bool = False
     tiers: Mapping[Tier, tuple[TierTarget, ...]] | None = None
+    permission_for: Callable[[str, int], str] | None = None
     herdr: Runner | None = None
     git: Runner | None = None
     collie: Runner | None = None
@@ -158,6 +159,7 @@ def _dispatch_pass(
             now=ctx.now,
             dry_run=ctx.opts.dry_run,
             tiers=ctx.opts.tiers,
+            permission_for=ctx.opts.permission_for,
             herdr=ctx.opts.herdr,
             git=git,
         )

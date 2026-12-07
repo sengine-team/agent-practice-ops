@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_runs import herdr_launch
 from agent_runs.commands import Runner, make_runner
 from agent_runs.oversee_herdr import (
     OverseeError,
@@ -35,6 +36,7 @@ class OverseeOptions:
     cwd: str | None = None
     focus: bool = False
     top_only: bool = False
+    permissions: str = herdr_launch.DEFAULT_PERMISSIONS
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,12 @@ def configure_parser(cmd: argparse.ArgumentParser, kinds: Sequence[str]) -> None
         "--top-only",
         action="store_true",
         help="move an existing oversee-runs workspace to the top without restarting",
+    )
+    _ = cmd.add_argument(
+        "--permissions",
+        choices=herdr_launch.PERMISSION_LEVELS,
+        default=None,
+        help="override host tool-permission level (default from [permissions] config)",
     )
 
 
@@ -128,7 +136,9 @@ def ensure_oversee(
     moved = _move_if_needed(
         new_ws, None if action == "started" else ws_index, env, run_cmd, move_fn
     )
-    launched = launch_agent(new_ws, pane_id, cfg.kind, run_cmd)
+    launched = launch_agent(
+        new_ws, pane_id, cfg.kind, run_cmd, permissions=cfg.permissions
+    )
     if cfg.focus:
         _ = herdr(["workspace", "focus", new_ws], run_cmd)
     return OverseeResult(
@@ -147,11 +157,18 @@ def cmd_oversee(
     *,
     focus: bool = False,
     top_only: bool = False,
+    permissions: str = herdr_launch.DEFAULT_PERMISSIONS,
 ) -> int:
     """CLI entry point for ``agent-runs oversee``."""
     try:
         res = ensure_oversee(
-            OverseeOptions(kind=kind, cwd=cwd, focus=focus, top_only=top_only)
+            OverseeOptions(
+                kind=kind,
+                cwd=cwd,
+                focus=focus,
+                top_only=top_only,
+                permissions=permissions,
+            )
         )
     except OverseeError as exc:
         _ = sys.stderr.write(f"agent-runs: {exc}\n")
