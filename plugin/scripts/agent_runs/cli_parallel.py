@@ -24,6 +24,7 @@ from agent_runs.integrate import describe as merge_line
 from agent_runs.runs import (
     ENV_RUN_ID,
     all_runs,
+    bind_mode,
     bind_session,
     env_run_id,
     load_run,
@@ -530,13 +531,10 @@ def cmd_integrate(
     keep_going: bool,
     environ: Mapping[str, str],
     now: float,
+    *,
+    base_ref: str | None = None,
 ) -> int:
-    """Merge the done units, then record the calling session as integrator.
-
-    The session comes from the host's shell variable; a host without one
-    (Grok) is recorded by the hook from the printed ``Integrator for run``
-    line. A refused session merges nothing.
-    """
+    """Merge done units, then record the calling session as integrator."""
     run = _units_run(environ)
     if run is None:
         return 1
@@ -555,11 +553,29 @@ def cmd_integrate(
             err(refused)
             return 1
     try:
-        results = integrate(repo, run.id, repo_checks, keep_going=keep_going, now=now)
+        results = integrate(
+            repo,
+            run.id,
+            repo_checks,
+            keep_going=keep_going,
+            now=now,
+            base_ref=base_ref,
+        )
     except IntegrateError as exc:
         err(str(exc))
         return 1
     return _report_integrate(run.id, session, results)
+
+
+def cmd_mode(mode: str, environ: Mapping[str, str]) -> int:
+    """Bind the calling session to ``mode`` in its active run."""
+    run = _units_run(environ)
+    sessions = _calling_sessions(environ)
+    if run is None or not sessions or not bind_mode(run.id, sessions[0], mode):
+        err("Need an active run and host session to bind a mode.")
+        return 1
+    out(f"Run {run.id}: session {sessions[0]} bound to mode `{mode}`.")
+    return 0
 
 
 def _repo_checks(

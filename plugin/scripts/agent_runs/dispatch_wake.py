@@ -79,7 +79,15 @@ def _deliver_wake(
     notify_runner: Runner | None,
 ) -> bool:
     collie = collie_runner or fleet.find_collie()
-    if collie and collie(["walky", "send", "--wake", run.id, message]).returncode == 0:
+    address = fleet.wake_address(collie, run.units_repo) if collie else None
+    if (
+        collie
+        and address
+        and collie(
+            ["walky", "send", address, "--wake", "--subject", "agent-runs", message]
+        ).returncode
+        == 0
+    ):
         return True
     if notify_runner is not None:
         return notify_runner([message]).returncode == 0

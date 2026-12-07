@@ -39,6 +39,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
+      "agent_runs.cli -> agent_runs.base : plugin/scripts/agent_runs/tiers.py": {
+        "accepted": "2026-12-07",
+        "reason": "ADR 0003: cli.py validates agent-runs mode choices against tiers.MODES and may_import allows it",
+        "value": 1
+      },
       "agent_runs.cli -> agent_runs.rules : plugin/scripts/agent_runs/config.py": {
         "accepted": "2026-12-06",
         "reason": "ADR 0003 Phase 3: cmd_tick loads [tiers] config from agent_runs.rules and may_import allows it",

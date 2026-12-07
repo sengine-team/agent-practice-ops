@@ -399,3 +399,12 @@ def test_intake_mode_write_boundaries(
         "intake",
         run,
     )
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-intake")
+    monkeypatch.setenv("AGENT_RUNS_RUN_ID", run.id)
+    assert cli.main(["mode", "intake"], now=200.0) == 0
+    reloaded = runs.load_run(run.id)
+    assert reloaded is not None
+    assert reloaded.mode_sessions["intake"] == "sess-intake"
+    sess = runs.load_session("sess-intake")
+    assert sess is not None
+    assert sess.mode == "intake"

@@ -335,6 +335,18 @@ def _rows(done: CommandResult) -> list[JsonObject] | None:
     return [row for row in items if isinstance(row, JsonObject)]
 
 
+def wake_address(collie: Runner, repo: str | None) -> str | None:
+    """First WalkyTalky address matching ``repo`` cwd, else first peer."""
+    rows = _rows(collie(["walky", "who", "--json"])) or []
+    addrs = [a for r in rows if (a := _text(r.get("address")))]
+    matched = [
+        a
+        for r in rows
+        if repo and _text(r.get("cwd")) == repo and (a := _text(r.get("address")))
+    ]
+    return (matched or addrs or [None])[0]
+
+
 def _address_of(rows: Sequence[JsonObject], pane: str) -> str | None:
     """The address of the row whose pane is ``pane``; an address reads
     ``<member>/<pane>#<token>``."""

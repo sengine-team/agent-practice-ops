@@ -63,6 +63,7 @@ from agent_runs.cli_parallel import (
     cmd_drain,
     cmd_integrate,
     cmd_integrator_reset,
+    cmd_mode,
     cmd_need,
     cmd_release,
     cmd_spawn,
@@ -92,6 +93,7 @@ from agent_runs.runs import (
 from agent_runs.spawn import (
     KINDS,
 )
+from agent_runs.tiers import MODES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -127,6 +129,8 @@ class _Args(argparse.Namespace):
     note: str
     consult_command: str
     dry_run: bool
+    mode: str
+    base: str | None
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -168,6 +172,8 @@ def _parser() -> argparse.ArgumentParser:
     _ = tick_cmd.add_argument("id", nargs="?")
     _ = tick_cmd.add_argument("--dry-run", action="store_true")
     _ = tick_cmd.add_argument("--wake", action="store_true")
+    mode_cmd = sub.add_parser("mode", help="bind this session to an execution mode")
+    _ = mode_cmd.add_argument("mode", choices=MODES)
     claim = sub.add_parser("claim", help="claim a unit for this session")
     _ = claim.add_argument("claim_unit", nargs="?", metavar="unit")
     _ = sub.add_parser("release", help="give up this session's claim")
@@ -196,6 +202,7 @@ def _parser() -> argparse.ArgumentParser:
         help="a repo-level check to run after each merge (repeatable); "
         "replaces the default `agent-practice-sprawl check`",
     )
+    _ = merge.add_argument("--base", default=None, help="integration base git ref")
     wind = sub.add_parser(
         "drain", help="tell workers to commit WIP and stop; --report lists holdouts"
     )
@@ -427,7 +434,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     "spawn": lambda a, m, _c: cmd_spawn(
         a.unit, a.kind, a.resume, os.environ, m, make_runner
     ),
-    "integrate": lambda a, m, _c: cmd_integrate(a.checks, a.keep_going, os.environ, m),
+    "integrate": lambda a, m, _c: cmd_integrate(
+        a.checks, a.keep_going, os.environ, m, base_ref=a.base
+    ),
     "drain": lambda a, m, _c: cmd_drain(a.id or "", a.grace, a.report, m, wake=a.wake),
     "integrator": lambda a, _m, _c: cmd_integrator_reset(a.id or "", os.environ),
     "units": lambda a, m, c: _units_command(a, m, c),
@@ -439,6 +448,7 @@ _COMMANDS: Mapping[str, _Handler] = {
         m,
     ),
     "tick": lambda a, m, _c: cmd_tick(a.id or "", a.dry_run, a.wake, os.environ, m),
+    "mode": lambda a, _m, _c: cmd_mode(a.mode, os.environ),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {

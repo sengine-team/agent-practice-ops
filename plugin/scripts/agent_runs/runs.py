@@ -492,6 +492,23 @@ def reset_for_run(session: SessionState, run_id: str) -> None:
     session.route_stop_blocks = 0
 
 
+def bind_mode(run_id: str, session_id: str, mode: str) -> bool:
+    """Bind ``session_id`` to ``mode`` in ``run_id`` and in its session state."""
+    if not (paths.run_dir(_check_id("run", run_id)) / "run.json").is_file():
+        return False
+    with locked_run(run_id) as saved:
+        if saved is None:
+            return False
+        saved.mode_sessions[mode] = session_id
+        if session_id not in saved.sessions:
+            saved.sessions.append(session_id)
+    with locked_session(session_id) as state:
+        state.run_id = run_id
+        state.mode = mode
+    log_event("mode-bound", run=run_id, session=session_id, mode=mode)
+    return True
+
+
 def bind_session(session_id: str, run_id: str, *, exclusive: bool = False) -> bool:
     """Attach a session to a run, in both records. Safe to repeat.
 

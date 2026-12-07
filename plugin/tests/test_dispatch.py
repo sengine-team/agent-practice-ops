@@ -343,6 +343,9 @@ def test_wake_collie_consult_and_run_notify_fallback(
 
     def ok_collie(argv: Sequence[str]) -> CommandResult:
         collie_calls.append(list(argv))
+        if list(argv) == ["walky", "who", "--json"]:
+            rows = [{"address": "route/w1:p1#abc", "cwd": str(repo)}]
+            return CommandResult(0, json.dumps({"peers": rows}), "")
         return CommandResult(0, "sent", "")
 
     def fail_runner(_argv: Sequence[str]) -> CommandResult:
@@ -389,7 +392,16 @@ def test_wake_collie_consult_and_run_notify_fallback(
     assert not idle
     assert delivered
     assert collie_calls == [
-        ["walky", "send", "--wake", run_id, f"Run {run_id}: consult needed for u1, u2."]
+        ["walky", "who", "--json"],
+        [
+            "walky",
+            "send",
+            "route/w1:p1#abc",
+            "--wake",
+            "--subject",
+            "agent-runs",
+            f"Run {run_id}: consult needed for u1, u2.",
+        ],
     ]
     saved = json.loads((folder / dispatch.WAKE_FILE).read_text())
     assert saved["time"] == 210.0

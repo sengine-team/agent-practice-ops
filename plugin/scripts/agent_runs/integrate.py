@@ -282,10 +282,12 @@ def _merged(ctx: _Context) -> set[str]:
     return found
 
 
-def _worktree(repo: Path, run_id: str, git: Runner) -> Path:
+def _worktree(
+    repo: Path, run_id: str, git: Runner, base_ref: str | None = None
+) -> Path:
     """The integrator's worktree, made on the integration branch if missing."""
     try:
-        integration = ensure_integration(repo, run_id, git)
+        integration = ensure_integration(repo, run_id, git, base_ref=base_ref)
     except IntegrationError as exc:
         raise IntegrateError(str(exc)) from exc
     tree = integrator_worktree(repo, run_id)
@@ -644,6 +646,7 @@ def integrate(
     keep_going: bool = False,
     now: float | None = None,
     git: Runner | None = None,
+    base_ref: str | None = None,
 ) -> list[MergeResult]:
     """Merge every unit that is ready, in merge order; one result per unit
     that is done and not merged, merged ones first.
@@ -658,7 +661,7 @@ def integrate(
     if folder is None:
         raise IntegrateError(f"{repo} is not a git repo.")
     with _exclusive(folder, run_id):
-        tree = _worktree(repo, run_id, runner)
+        tree = _worktree(repo, run_id, runner, base_ref=base_ref)
         cfg = modules.load_modules(tree)
         if not cfg.available:
             raise IntegrateError(
