@@ -34,6 +34,7 @@ from agent_runs.integration import integration_branch, merged_units
 from agent_runs.jsontypes import loads_object
 from agent_runs.modules import is_test_for
 from agent_runs.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
+from agent_runs.tiers import DEFAULT_ROLE, Role, is_read_only_role
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Generator, Mapping, Sequence
@@ -308,10 +309,11 @@ def _gate(
         return "done"
     if unit.status == "blocked":
         return "blocked"
-    if not all(need in merged for need in unit.depends_on):
+    finished = units.satisfied_deps(state.units, merged, state.done)
+    if not all(need in finished for need in unit.depends_on):
         return "deps"
     if not unit.skeleton and not units.skeleton_open(
-        state.units, now, state.approval, merged
+        state.units, now, state.approval, finished
     ):
         return "skeleton"
     return None
@@ -354,9 +356,11 @@ def claim(
         refused = _gate(state, target, now, finished)
         if refused is not None:
             return refused
-        refused = _no_room(folder, unit, worktree, now, max_workers)
-        if refused is not None:
-            return refused
+        if not is_read_only_role(target.role):
+            others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
+            refused = _no_room(others, worktree, max_workers, state.units)
+            if refused is not None:
+                return refused
         made = Claim(unit, holder, worktree, branch, base, now)
         if not _replace_expired(path, current, made):
             return "taken"
@@ -373,7 +377,7 @@ def _target(state: PlanState, repo: Path, unit: str, worktree: str) -> Unit | Re
     target = next((u for u in state.units.units if u.id == unit), None)
     if target is None:
         return "unknown"
-    if _main_checkout(repo, worktree):
+    if not is_read_only_role(target.role) and _main_checkout(repo, worktree):
         return "main-checkout"
     return target
 
@@ -390,13 +394,21 @@ def _claim_again(
 
 
 def _no_room(
-    folder: Path, unit: str, worktree: str, now: float, max_workers: int
+    others: Sequence[Claim],
+    worktree: str,
+    max_workers: int,
+    plan_units: Units | None = None,
 ) -> Refusal | None:
-    """Why another live claim leaves no room for this one, if it does."""
-    others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
+    """Why other live claims leave no room for a writable claim, if they do."""
     if any(c.worktree == worktree for c in others):
         return "worktree"
-    if len(others) >= max_workers:
+    roles: dict[str, Role] = (
+        {u.id: u.role for u in plan_units.units} if plan_units is not None else {}
+    )
+    writable = [
+        c for c in others if not is_read_only_role(roles.get(c.unit, DEFAULT_ROLE))
+    ]
+    if len(writable) >= max_workers:
         return "workers"
     return None
 

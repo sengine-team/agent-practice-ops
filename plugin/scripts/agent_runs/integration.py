@@ -142,14 +142,53 @@ def merged_units(repo: Path, run_id: str) -> frozenset[str]:
     return frozenset(found)
 
 
-def ensure_integration(repo: Path, run_id: str, git: Runner) -> Integration:
-    """The integration branch, made from the repo's current HEAD if it is new.
+def _resolve_base(
+    repo: Path,
+    run_id: str,
+    git: Runner,
+    record: Path,
+    base_ref: str | None,
+) -> str:
+    branch = integration_branch(run_id)
+    base = _recorded(record)
+    if base is None:
+        if _rev(git, repo, f"refs/heads/{branch}") is not None:
+            raise IntegrationError(
+                f"branch {branch} exists but run {run_id} has "
+                "no recorded integration_base; the owner must say which commit it started from"
+            )
+        wanted = base_ref or "HEAD"
+        resolved = _rev(git, repo, wanted)
+        if resolved is None:
+            raise IntegrationError(f"cannot read {wanted} of {repo}")
+        atomic_write(
+            record,
+            json.dumps(
+                {"run": run_id, "branch": branch, "integration_base": resolved},
+                indent=1,
+            ),
+        )
+        return resolved
+    if base_ref is not None:
+        resolved = _rev(git, repo, base_ref)
+        if resolved is None:
+            raise IntegrationError(f"cannot read {base_ref} of {repo}")
+        if resolved != base:
+            raise IntegrationError(
+                f"run {run_id} already recorded integration_base {base}, "
+                f"cannot switch to {base_ref} ({resolved})"
+            )
+    return base
 
-    The base is written before the branch is made, so a call that stops
-    between the two is finished by the next one from the same commit.
-    Raises ``IntegrationError`` when the branch exists without a record,
-    since its base is then unknown.
-    """
+
+def ensure_integration(
+    repo: Path,
+    run_id: str,
+    git: Runner,
+    *,
+    base_ref: str | None = None,
+) -> Integration:
+    """The integration branch, made from ``base_ref`` or current HEAD if new."""
     folder = units.units_dir(repo, run_id)
     if folder is None:
         raise IntegrationError(f"{repo} is not a git repo")
@@ -158,24 +197,8 @@ def ensure_integration(repo: Path, run_id: str, git: Runner) -> Integration:
     record = folder / INTEGRATION_FILE
     folder.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
     with file_lock(record):
-        base = _recorded(record)
+        base = _resolve_base(repo, run_id, git, record, base_ref)
         tip = _rev(git, repo, ref)
-        if base is None:
-            if tip is not None:
-                raise IntegrationError(
-                    f"branch {branch} exists but run {run_id} has no recorded "
-                    "integration_base; the owner must say which commit it started from"
-                )
-            base = _rev(git, repo, "HEAD")
-            if base is None:
-                raise IntegrationError(f"cannot read HEAD of {repo}")
-            atomic_write(
-                record,
-                json.dumps(
-                    {"run": run_id, "branch": branch, "integration_base": base},
-                    indent=1,
-                ),
-            )
         if tip is None:
             made = git(["-C", str(repo), "branch", branch, base])
             if made.returncode != 0:

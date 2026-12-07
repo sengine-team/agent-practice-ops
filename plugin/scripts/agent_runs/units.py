@@ -28,21 +28,35 @@ import json
 import re
 import shlex
 import time
-from dataclasses import asdict, dataclass, fields, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_runs import ledger, modules, paths
+from agent_runs import ledger, modules, paths, standing_orders
 from agent_runs.gitrun import run_git
 from agent_runs.jsontypes import JsonObject, is_list, loads_object
 from agent_runs.runs import atomic_write, file_lock, log_event
+from agent_runs.tiers import (
+    DEFAULT_IRREVERSIBILITY,
+    DEFAULT_ROLE,
+    DEFAULT_TIER,
+    Role,
+    Tier,
+    is_read_only_role,
+    parse_irreversibility,
+    parse_role,
+    parse_tier,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
+    from agent_runs.standing_orders import StandingOrders
+
 UnitStatus = Literal["todo", "claimed", "done", "blocked"]
 STATUSES: tuple[UnitStatus, ...] = ("todo", "claimed", "done", "blocked")
 COLUMNS = ("id", "title", "modules", "depends_on", "skeleton", "check")
+OPTIONAL_COLUMNS = frozenset({"tier", "role", "irreversibility"})
 UNITS_FILE = "units.json"
 APPROVAL_FILE = "approval.json"
 DONE_FILE = "done.json"
@@ -69,6 +83,9 @@ class Unit:
     skeleton: bool
     check: list[str]
     status: UnitStatus = "todo"
+    tier: Tier = DEFAULT_TIER
+    role: Role = DEFAULT_ROLE
+    irreversibility: int = DEFAULT_IRREVERSIBILITY
 
 
 @dataclass
@@ -80,6 +97,7 @@ class Units:
     plan_sha: str
     integrator_paths: list[str]
     units: list[Unit]
+    standing_orders: StandingOrders | None = None
 
 
 @dataclass
@@ -247,10 +265,41 @@ def _names(cell: str) -> list[str]:
     return [part.strip().strip("`") for part in cell.split(",") if part.strip()]
 
 
-def _unit_row(cells: Sequence[str]) -> Unit:
-    if len(cells) != len(COLUMNS):
-        raise _bad(f"a row has {len(cells)} cells, not {len(COLUMNS)}")
-    ident, title, modules, depends, skeleton, check = cells
+def _optional_cell(
+    cells: Sequence[str], extras: Mapping[str, int], name: str
+) -> str | None:
+    idx = extras.get(name)
+    if idx is None:
+        return None
+    val = cells[idx].strip()
+    return None if val in _NONE else val
+
+
+def _parse_extras(
+    ident: str, cells: Sequence[str], extras: Mapping[str, int]
+) -> tuple[Tier, Role, int]:
+    tier_raw = _optional_cell(cells, extras, "tier")
+    role_raw = _optional_cell(cells, extras, "role")
+    rev_raw = _optional_cell(cells, extras, "irreversibility")
+    try:
+        tier = DEFAULT_TIER if tier_raw is None else parse_tier(tier_raw)
+        role = DEFAULT_ROLE if role_raw is None else parse_role(role_raw)
+        rev = (
+            DEFAULT_IRREVERSIBILITY
+            if rev_raw is None
+            else parse_irreversibility(rev_raw)
+        )
+    except ValueError as exc:
+        raise _bad(f"unit {ident}: {exc}") from exc
+    return tier, role, rev
+
+
+def _unit_row(cells: Sequence[str], extras: Mapping[str, int] | None = None) -> Unit:
+    col_map = extras or {}
+    expected = len(COLUMNS) + len(col_map)
+    if len(cells) != expected:
+        raise _bad(f"a row has {len(cells)} cells, not {expected}")
+    ident, title, mods, depends, skeleton, check = cells[: len(COLUMNS)]
     if UNIT_ID.fullmatch(ident) is None:
         raise _bad(f"unit id {ident!r} must match {UNIT_ID_RULE}")
     if ident in RESERVED_IDS:
@@ -267,13 +316,17 @@ def _unit_row(cells: Sequence[str]) -> Unit:
         raise _bad(f"unit {ident}: cannot split its check: {exc}") from exc
     if not command:
         raise _bad(f"unit {ident}: check is empty")
+    tier, role, rev = _parse_extras(ident, cells, col_map)
     return Unit(
         id=ident,
         title=title,
-        modules=_names(modules),
+        modules=_names(mods),
         depends_on=_names(depends),
         skeleton=flag in _YES,
         check=command,
+        tier=tier,
+        role=role,
+        irreversibility=rev,
     )
 
 
@@ -296,18 +349,29 @@ def _check_graph(found: Sequence[Unit]) -> None:
         pending = [u for u in pending if u.id not in done]
 
 
-def parse_plan(text: str) -> tuple[list[Unit], list[str]]:
-    """The units and integrator paths of a plan. Raises ValueError when malformed."""
+def _header_extras(header: Sequence[str]) -> dict[str, int]:
+    if tuple(header[: len(COLUMNS)]) != COLUMNS:
+        raise _bad(f"the columns must be {' | '.join(COLUMNS)}")
+    extras: dict[str, int] = {}
+    for idx, col in enumerate(header[len(COLUMNS) :], start=len(COLUMNS)):
+        if col not in OPTIONAL_COLUMNS or col in extras:
+            raise _bad(f"unexpected optional column {col!r}")
+        extras[col] = idx
+    return extras
+
+
+def parse_plan_full(
+    text: str,
+) -> tuple[list[Unit], list[str], StandingOrders | None]:
+    """The units, integrator paths, and optional Standing Orders of a plan."""
     lines = text.splitlines()
     rows = [line for line in _section(lines, "Units") if line.strip().startswith("|")]
     if len(rows) < 2:
         raise _bad("not found, or it has no header row and separator")
-    header = [cell.lower() for cell in _cells(rows[0])]
-    if tuple(header) != COLUMNS:
-        raise _bad(f"the columns must be {' | '.join(COLUMNS)}")
+    extras = _header_extras([cell.lower() for cell in _cells(rows[0])])
     if set(rows[1].replace("|", "").strip()) - set("-: "):
         raise _bad("the second row must be the separator, such as |---|")
-    found = [_unit_row(_cells(row)) for row in rows[2:]]
+    found = [_unit_row(_cells(row), extras) for row in rows[2:]]
     if not found:
         raise _bad("it lists no units")
     _check_graph(found)
@@ -316,6 +380,13 @@ def parse_plan(text: str) -> tuple[list[Unit], list[str]]:
         text_line = line.strip()
         if text_line.startswith(("- ", "* ")):
             integrator.append(text_line[2:].strip().strip("`"))
+    orders = standing_orders.parse_standing_orders(_section(lines, "Standing Orders"))
+    return found, integrator, orders
+
+
+def parse_plan(text: str) -> tuple[list[Unit], list[str]]:
+    """The units and integrator paths of a plan. Raises ValueError when malformed."""
+    found, integrator, _ = parse_plan_full(text)
     return found, integrator
 
 
@@ -367,6 +438,12 @@ def _unit_from(raw: object) -> Unit:
     skeleton = raw.get("skeleton")
     if not isinstance(skeleton, bool):
         raise ValueError("skeleton")
+    tier_raw = raw.get("tier")
+    role_raw = raw.get("role")
+    rev_raw = raw.get("irreversibility")
+    tier = DEFAULT_TIER if tier_raw is None else parse_tier(str(tier_raw))
+    role = DEFAULT_ROLE if role_raw is None else parse_role(str(role_raw))
+    rev = DEFAULT_IRREVERSIBILITY if rev_raw is None else parse_irreversibility(rev_raw)
     return Unit(
         id=_text(raw, "id"),
         title=_text(raw, "title"),
@@ -375,6 +452,9 @@ def _unit_from(raw: object) -> Unit:
         skeleton=skeleton,
         check=_texts(raw, "check"),
         status=_status(raw.get("status")),
+        tier=tier,
+        role=role,
+        irreversibility=rev,
     )
 
 
@@ -382,18 +462,53 @@ def _units_from(data: Mapping[str, object]) -> Units:
     rows = data.get("units")
     if not is_list(rows):
         raise ValueError("units")
+    raw_orders = data.get("standing_orders")
+    orders = None if raw_orders is None else standing_orders.from_dict(raw_orders)
     return Units(
         run=_text(data, "run"),
         plan=_text(data, "plan"),
         plan_sha=_text(data, "plan_sha"),
         integrator_paths=_texts(data, "integrator_paths"),
         units=[_unit_from(row) for row in rows],
+        standing_orders=orders,
     )
 
 
+def _unit_dict(unit: Unit) -> dict[str, object]:
+    out: dict[str, object] = {
+        "id": unit.id,
+        "title": unit.title,
+        "modules": list(unit.modules),
+        "depends_on": list(unit.depends_on),
+        "skeleton": unit.skeleton,
+        "check": list(unit.check),
+        "status": unit.status,
+    }
+    if unit.tier != DEFAULT_TIER:
+        out["tier"] = unit.tier
+    if unit.role != DEFAULT_ROLE:
+        out["role"] = unit.role
+    if unit.irreversibility != DEFAULT_IRREVERSIBILITY:
+        out["irreversibility"] = unit.irreversibility
+    return out
+
+
+def _units_dict(units: Units) -> dict[str, object]:
+    out: dict[str, object] = {
+        "run": units.run,
+        "plan": units.plan,
+        "plan_sha": units.plan_sha,
+        "integrator_paths": list(units.integrator_paths),
+        "units": [_unit_dict(unit) for unit in units.units],
+    }
+    if units.standing_orders is not None:
+        out["standing_orders"] = standing_orders.to_dict(units.standing_orders)
+    return out
+
+
 def _units_json(units: Units) -> str:
-    data = asdict(units)
-    ordered = {
+    data = _units_dict(units)
+    ordered: dict[str, object] = {
         "run": data["run"],
         "plan": data["plan"],
         "plan_sha": data["plan_sha"],
@@ -401,11 +516,13 @@ def _units_json(units: Units) -> str:
         "integrator_paths": data["integrator_paths"],
         "units": data["units"],
     }
+    if "standing_orders" in data:
+        ordered["standing_orders"] = data["standing_orders"]
     return json.dumps(ordered, indent=1)
 
 
 def _sha_of(units: Units) -> str:
-    text = json.dumps(asdict(units), sort_keys=True)
+    text = json.dumps(_units_dict(units), sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
@@ -459,7 +576,7 @@ def init_units(
         raw = plan_file.read_bytes()
     except OSError as exc:
         raise ValueError(f"Cannot read {plan_file}: {exc.strerror}") from exc
-    found, integrator = parse_plan(raw.decode(errors="replace"))
+    found, integrator, orders = parse_plan_full(raw.decode(errors="replace"))
     repo = git_toplevel(plan_file.parent)
     if repo is None:
         raise ValueError(f"{plan_file} is not in a git repo")
@@ -484,6 +601,7 @@ def init_units(
         plan_sha=sha,
         integrator_paths=integrator,
         units=found,
+        standing_orders=orders,
     )
     path = units_path(repo, run_id)
     if path is None:
@@ -493,29 +611,107 @@ def init_units(
         kept = _keep_progress(units, previous, approval)
         atomic_write(path, _units_json(units))
     _keep_done(run_id, kept)
+    stamp = now if now is not None else time.time()
     if previous is None and approval is None:
-        _ = record_initial_approval(
-            repo, run_id, units, now if now is not None else time.time()
-        )
+        _ = record_initial_approval(repo, run_id, units, stamp)
+    elif approval is not None:
+        _try_standing_orders_approval(repo, run_id, approval, units, stamp)
     return repo, units
+
+
+def _auth_key(unit: Unit) -> tuple[object, ...]:
+    """Authorization-relevant fields whose change invalidates prior progress."""
+    return (
+        tuple(unit.check),
+        tuple(unit.modules),
+        unit.role,
+        unit.irreversibility,
+    )
 
 
 def _keep_progress(
     units: Units, previous: Units | None, approval: Approval | None
 ) -> frozenset[str]:
-    """Give each new unit whose check is the approved one its old status;
-    returns those units. With no approval nothing is kept."""
+    """Keep prior status/done only when authorization-relevant fields match."""
     if approval is None or previous is None:
         return frozenset()
-    checks = {unit.id: unit.check for unit in approval.units.units}
+    approved_keys = {unit.id: _auth_key(unit) for unit in approval.units.units}
     statuses: dict[str, UnitStatus] = {u.id: u.status for u in previous.units}
     kept: set[str] = set()
     for unit in units.units:
         status = statuses.get(unit.id)
-        if status is not None and checks.get(unit.id) == unit.check:
+        if status is not None and approved_keys.get(unit.id) == _auth_key(unit):
             unit.status = status
             kept.add(unit.id)
     return frozenset(kept)
+
+
+def _unchanged_existing(
+    old_by_id: Mapping[str, Unit], new_by_id: Mapping[str, Unit]
+) -> bool:
+    return set(old_by_id).issubset(new_by_id) and all(
+        not _changed_fields(old_u, new_by_id[ident], "status", "")
+        for ident, old_u in old_by_id.items()
+    )
+
+
+def _added_under_standing_orders(
+    approval: Approval, current: Units
+) -> list[Unit] | None:
+    """Newly added units if ``current`` is a valid additive Standing Orders
+    revision of ``approval``, or None when owner confirmation is required."""
+    orders = approval.units.standing_orders
+    old_by_id = {u.id: u for u in approval.units.units}
+    new_by_id = {u.id: u for u in current.units}
+    base_ok = (
+        orders is not None
+        and current.standing_orders == orders
+        and current.integrator_paths == approval.units.integrator_paths
+        and _unchanged_existing(old_by_id, new_by_id)
+    )
+    added = [u for u in current.units if u.id not in old_by_id] if base_ok else []
+    if not added or not all(
+        standing_orders.can_auto_approve_addition(orders, u.irreversibility, u.role)
+        for u in added
+    ):
+        return None
+    return added
+
+
+def _try_standing_orders_approval(
+    repo: Path,
+    run_id: str,
+    approval: Approval,
+    current: Units,
+    now: float,
+) -> bool:
+    """Auto-approve an additive revision authorized by Standing Orders."""
+    added = _added_under_standing_orders(approval, current)
+    if added is None:
+        return False
+    saved = _save_current_approval(
+        _ApprovalRequest(
+            repo,
+            run_id,
+            "standing-orders additive auto-approval",
+            now,
+            expected=current,
+        )
+    )
+    if saved:
+        folder = units_dir(repo, run_id)
+        if folder is not None:
+            for unit in added:
+                ledger.append(
+                    folder,
+                    "standing-orders-added",
+                    now,
+                    unit=unit.id,
+                    role=unit.role,
+                    irreversibility=unit.irreversibility,
+                    plan_sha=current.plan_sha,
+                )
+    return saved
 
 
 def _keep_done(run_id: str, kept: Collection[str]) -> None:
@@ -538,6 +734,14 @@ def _check_modules(repo: Path, found: Sequence[Unit]) -> None:
     A unit whose module no path maps to could write nothing. Without a
     ``agent-practice-sprawl.toml`` every path is in ``unassigned``, the only valid name.
     """
+    named = {
+        name: unit.id
+        for unit in found
+        if not (is_read_only_role(unit.role) and not unit.modules)
+        for name in unit.modules
+    }
+    if not named:
+        return
     cfg = modules.load_modules(repo)
     if not cfg.available:
         raise ValueError(
@@ -545,7 +749,6 @@ def _check_modules(repo: Path, found: Sequence[Unit]) -> None:
             "needs agent-practice-sprawl.toml with modules and Agent Practice Sprawl "
             "on PATH."
         )
-    named = {name: unit.id for unit in found for name in unit.modules}
     unknown = sorted(name for name in named if name not in cfg.names)
     if not unknown:
         return
@@ -588,7 +791,15 @@ def load_approval(run_id: str) -> Approval | None:
 
 
 def _save_approval(run_id: str, approval: Approval) -> None:
-    atomic_write(approval_path(run_id), json.dumps(asdict(approval), indent=1))
+    payload = {
+        "time": approval.time,
+        "plan_sha": approval.plan_sha,
+        "prompt": approval.prompt,
+        "units": _units_dict(approval.units),
+        "units_sha": approval.units_sha,
+        "skeleton_ack": approval.skeleton_ack,
+    }
+    atomic_write(approval_path(run_id), json.dumps(payload, indent=1))
 
 
 # ------------------------------------------------------------------ checking
@@ -702,7 +913,7 @@ def _planned(repo: Path, run_id: str, current: Units) -> Units | None:
     if hashlib.sha256(raw).hexdigest() != current.plan_sha:
         return None
     try:
-        found, integrator = parse_plan(raw.decode(errors="replace"))
+        found, integrator, orders = parse_plan_full(raw.decode(errors="replace"))
     except ValueError:
         return None
     return Units(
@@ -711,6 +922,7 @@ def _planned(repo: Path, run_id: str, current: Units) -> Units | None:
         plan_sha=current.plan_sha,
         integrator_paths=integrator,
         units=found,
+        standing_orders=orders,
     )
 
 
@@ -909,25 +1121,42 @@ def skeleton_open(
     return skeleton_merged(units, merged)
 
 
+def satisfied_deps(
+    units: Units, merged: Collection[str], done: Collection[str] = ()
+) -> frozenset[str]:
+    """Units that satisfy ``depends_on``: merged writable units plus done
+    read-only units (which produce findings rather than merge commits)."""
+    ready = set(merged)
+    for unit in units.units:
+        if is_read_only_role(unit.role) and unit.id in done:
+            ready.add(unit.id)
+    return frozenset(ready)
+
+
 def claimable(
-    units: Units, now: float, approval: Approval | None, merged: Collection[str]
+    units: Units,
+    now: float,
+    approval: Approval | None,
+    merged: Collection[str],
+    done: Collection[str] = (),
 ) -> list[str]:
     """The ids of units that may be claimed now, in plan order.
 
-    ``merged`` is ``integration.merged_units``'s result. Done is not enough:
-    a worker branch starts at the integration tip, so what it builds on must
-    be merged there. Nothing is claimable before approval. A unit must be
-    ``todo`` with every unit it depends on merged. Units that are not the
-    skeleton wait until every skeleton unit is merged.
+    ``merged`` is ``integration.merged_units``'s result. Writable units must
+    be merged before dependents start; read-only units satisfy dependencies
+    once they have a passing ``units done`` record in ``done``. Nothing is
+    claimable before approval. Units that are not the skeleton wait until
+    every skeleton unit is satisfied.
     """
     if approval is None:
         return []
-    open_rest = skeleton_open(units, now, approval, merged)
+    finished = satisfied_deps(units, merged, done)
+    open_rest = skeleton_open(units, now, approval, finished)
     return [
         unit.id
         for unit in units.units
         if unit.status == "todo"
-        and all(need in merged for need in unit.depends_on)
+        and all(need in finished for need in unit.depends_on)
         and (unit.skeleton or open_rest)
     ]
 

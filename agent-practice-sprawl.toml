@@ -108,8 +108,8 @@ consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.rules", "agent_run
 
 [[module]]
 name = "agent_runs.base"
-paths = ["plugin/scripts/agent_runs/__init__.py", "plugin/scripts/agent_runs/declare.py", "plugin/scripts/agent_runs/runs.py", "plugin/scripts/agent_runs/paths.py", "plugin/scripts/agent_runs/adopt.py"]
-tests = ["plugin/tests/test_declare.py", "plugin/tests/test_runs.py", "plugin/tests/test_adopt.py", "plugin/tests/conftest.py", "plugin/tests/test_agent_runs_pytest_timeout.py"]
+paths = ["plugin/scripts/agent_runs/__init__.py", "plugin/scripts/agent_runs/declare.py", "plugin/scripts/agent_runs/runs.py", "plugin/scripts/agent_runs/paths.py", "plugin/scripts/agent_runs/adopt.py", "plugin/scripts/agent_runs/tiers.py"]
+tests = ["plugin/tests/test_declare.py", "plugin/tests/test_runs.py", "plugin/tests/test_adopt.py", "plugin/tests/test_tiers.py", "plugin/tests/conftest.py", "plugin/tests/test_agent_runs_pytest_timeout.py"]
 # split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 1627, plus 15%, rounded up
 budget_lines = 1872
 reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
@@ -132,10 +132,10 @@ consumers = ["agent_runs.cli", "agent_runs.hook"]
 
 [[module]]
 name = "agent_runs.units"
-paths = ["plugin/scripts/agent_runs/units.py", "plugin/scripts/agent_runs/ledger.py", "plugin/scripts/agent_runs/modules.py", "plugin/scripts/agent_runs/claims.py", "plugin/scripts/agent_runs/integration.py", "plugin/scripts/agent_runs/collide.py", "plugin/scripts/agent_runs/sprawl_api.py"]
-tests = ["plugin/tests/test_units.py", "plugin/tests/test_claims.py", "plugin/tests/test_modules.py"]
-# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 3781, plus 15%, rounded up
-budget_lines = 4349
+paths = ["plugin/scripts/agent_runs/units.py", "plugin/scripts/agent_runs/standing_orders.py", "plugin/scripts/agent_runs/ledger.py", "plugin/scripts/agent_runs/modules.py", "plugin/scripts/agent_runs/claims.py", "plugin/scripts/agent_runs/integration.py", "plugin/scripts/agent_runs/collide.py", "plugin/scripts/agent_runs/sprawl_api.py"]
+tests = ["plugin/tests/test_units.py", "plugin/tests/test_standing_orders.py", "plugin/tests/test_claims.py", "plugin/tests/test_modules.py"]
+# raised from 4349 to 4600 for ADR 0003 Phase 1 (standing_orders.py + tests, ~250 lines)
+budget_lines = 4600
 reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "A parallel run's units and the owner's approval of its plan, the ledger, claims with leases and the scope they grant, the integration branch, conflict detection, and which sprawl module a path belongs to."
 capabilities = ["subprocess"]

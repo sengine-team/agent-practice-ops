@@ -1,0 +1,227 @@
+"""Tests for Standing Orders, delegated approval, research units, and base_ref."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_runs import claims, integration, ledger, units
+from agent_runs.commands import CommandResult
+from agent_runs.standing_orders import (
+    StandingOrders,
+    can_auto_approve_addition,
+    from_dict,
+    parse_standing_orders,
+    to_dict,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _init_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "README.md").write_text("hi\n")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    return repo
+
+
+def _runner(argv: Sequence[str]) -> CommandResult:
+    done = subprocess.run(["git", *argv], check=False, capture_output=True, text=True)
+    return CommandResult(done.returncode, done.stdout, done.stderr)
+
+
+def test_parse_standing_orders_and_disabled_sentinel() -> None:
+    assert parse_standing_orders(["", "prose without key"]) is None
+    parsed = parse_standing_orders(
+        [
+            "- allow_proposed_up_to_rev: 0",
+            "- allow_proposed_research: yes",
+            "- max_workers: 3",
+            "- max_t3_consults: 2",
+            "- backlog_paths: docs/issues, docs/feature-requests",
+            "- backlog_cmd: `just backlog`",
+            "- hard_stops: push, adr",
+        ]
+    )
+    assert parsed is not None
+    assert parsed.allow_proposed_up_to_rev == 0
+    assert can_auto_approve_addition(parsed, 0, "worker")
+    assert not can_auto_approve_addition(parsed, 1, "worker")
+    assert can_auto_approve_addition(parsed, 5, "researcher")
+    assert from_dict(to_dict(parsed)) == parsed
+
+    disabled = parse_standing_orders(["- allow_proposed_up_to_rev: none"])
+    assert disabled is not None
+    assert disabled.allow_proposed_up_to_rev is None
+    assert not can_auto_approve_addition(disabled, 0, "worker")
+    with pytest.raises(ValueError, match="unknown key"):
+        _ = parse_standing_orders(["- mystery_key: 1"])
+
+
+def test_legacy_approval_json_loads_with_matching_sha(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    legacy_units = {
+        "run": "r-20261206-0001-aaaa",
+        "plan": "plan.md",
+        "plan_sha": "abc",
+        "integrator_paths": [],
+        "units": [
+            {
+                "id": "core",
+                "title": "Core",
+                "modules": ["unassigned"],
+                "depends_on": [],
+                "skeleton": True,
+                "check": ["true"],
+                "status": "todo",
+            }
+        ],
+    }
+    sha = hashlib.sha256(json.dumps(legacy_units, sort_keys=True).encode()).hexdigest()
+    approval_file = units.approval_path("r-20261206-0001-aaaa")
+    approval_file.parent.mkdir(parents=True, exist_ok=True)
+    approval_file.write_text(
+        json.dumps(
+            {
+                "time": 100.0,
+                "plan_sha": "abc",
+                "prompt": "initial units init",
+                "units": legacy_units,
+                "units_sha": sha,
+                "skeleton_ack": None,
+            }
+        )
+    )
+    loaded = units.load_approval("r-20261206-0001-aaaa")
+    assert loaded is not None
+    assert loaded.units.standing_orders is None
+    assert (
+        loaded.units.units[0].tier,
+        loaded.units.units[0].role,
+        loaded.units.units[0].irreversibility,
+    ) == ("T2-build", "worker", 1)
+
+
+def test_additive_standing_orders_auto_approval_and_ceiling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, run_id = _init_repo(tmp_path), "r-20261206-0002-bbbb"
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Standing Orders\n\n"
+        "- allow_proposed_up_to_rev: 2\n- allow_proposed_research: yes\n\n"
+        "## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | tier | role | irreversibility |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| skel | Skeleton | unassigned | - | yes | `true` | T2-build | worker | 1 |\n"
+    )
+    _, initial = units.init_units(plan, run_id, now=100.0)
+    assert initial.standing_orders == StandingOrders(
+        allow_proposed_up_to_rev=2, allow_proposed_research=True
+    )
+    assert units.plan_state(repo, run_id).held == ""
+
+    plan.write_text(
+        plan.read_text()
+        + "| extra | Extra | unassigned | skel | no | `true` | T2-light | worker | 2 |\n"
+    )
+    _, revised = units.init_units(plan, run_id, now=200.0)
+    assert len(revised.units) == 2
+    assert units.plan_state(repo, run_id).held == ""
+    folder = units.units_dir(repo, run_id)
+    assert folder is not None
+    assert any(
+        e.kind == "standing-orders-added" and e.fields.get("unit") == "extra"
+        for e in ledger.read(folder)
+    )
+
+    plan.write_text(
+        plan.read_text()
+        + "| risky | Risky | unassigned | skel | no | `true` | T3 | worker | 3 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=300.0)
+    assert "waiting for the owner's confirmation" in units.plan_state(repo, run_id).held
+
+
+def test_researcher_unit_bypasses_worker_cap_and_satisfies_deps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, run_id = _init_repo(tmp_path), "r-20261206-0003-cccc"
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | role |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| recon | Recon | - | - | yes | `true` | researcher |\n"
+        "| build | Build | unassigned | recon | no | `true` | worker |\n"
+    )
+    _ = units.init_units(plan, run_id, now=100.0)
+    approval = units.load_approval(run_id)
+    assert approval is not None
+    got = claims.claim(
+        repo,
+        run_id,
+        "recon",
+        "sess-r",
+        str(repo),
+        "main",
+        110.0,
+        base=_git(repo, "rev-parse", "HEAD"),
+        max_workers=0,
+        merged=frozenset(),
+    )
+    assert isinstance(got, claims.Claim)
+    units.record_done(run_id, "recon", ["true"], 120.0)
+    _ = units.set_status(repo, run_id, "recon", "done")
+    reloaded = units.load_units(repo, run_id)
+    assert reloaded is not None
+    assert units.claimable(
+        reloaded, 130.0, approval, merged=frozenset(), done=frozenset({"recon"})
+    ) == ["build"]
+
+
+def test_ensure_integration_base_ref_and_conflict_rejection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    first_sha = _git(repo, "rev-parse", "HEAD")
+    (repo / "README.md").write_text("second\n")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "second")
+    second_sha = _git(repo, "rev-parse", "HEAD")
+
+    info = integration.ensure_integration(
+        repo, "r-20261206-0004-dddd", _runner, base_ref=first_sha
+    )
+    assert info.base == first_sha
+    assert (
+        integration.ensure_integration(
+            repo, "r-20261206-0004-dddd", _runner, base_ref=first_sha
+        ).base
+        == first_sha
+    )
+    with pytest.raises(integration.IntegrationError, match="already recorded"):
+        _ = integration.ensure_integration(
+            repo, "r-20261206-0004-dddd", _runner, base_ref=second_sha
+        )

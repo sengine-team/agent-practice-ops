@@ -194,6 +194,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.units -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
+      "agent_runs.units -> agent_runs.base : plugin/scripts/agent_runs/tiers.py": {
+        "accepted": "2026-12-06",
+        "reason": "ADR 0003 Phase 1: pure tier/role types live in agent_runs.base and may_import allows agent_runs.units -> agent_runs.base",
+        "value": 1
+      },
       "agent_runs.units -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.units -> agent_runs.tools : commands.py was inside agent_runs before and may_import allows it",
