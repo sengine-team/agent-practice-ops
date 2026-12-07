@@ -1,4 +1,4 @@
-"""Standing Orders parsed from a plan's ``## Standing Orders`` section."""
+"""Run policy parsed from a plan's ``## Run policy`` section."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ _KEYS = frozenset(
 
 
 @dataclass(frozen=True)
-class StandingOrders:
+class RunPolicy:
     """Delegated authority bounds for a run (``None`` disables Proposed builds)."""
 
     allow_proposed_up_to_rev: int | None = None
@@ -44,7 +44,7 @@ class StandingOrders:
 
 
 def _bad(problem: str) -> ValueError:
-    return ValueError(f"The plan's ## Standing Orders section: {problem}")
+    return ValueError(f"The plan's ## Run policy section: {problem}")
 
 
 def _parse_bool(key: str, raw: str) -> bool:
@@ -91,8 +91,8 @@ def _parse_cmd(raw: str) -> tuple[str, ...]:
     return tuple(parts)
 
 
-def parse_standing_orders(lines: Sequence[str]) -> StandingOrders | None:
-    """Parse ``## Standing Orders`` lines; None when no keys are declared."""
+def parse_run_policy(lines: Sequence[str]) -> RunPolicy | None:
+    """Parse ``## Run policy`` lines; None when no keys are declared."""
     pairs: dict[str, str] = {}
     for line in lines:
         text = line.strip().removeprefix("- ").removeprefix("* ").strip()
@@ -105,7 +105,7 @@ def parse_standing_orders(lines: Sequence[str]) -> StandingOrders | None:
         pairs[key] = value.strip()
     if not pairs:
         return None
-    return StandingOrders(
+    return RunPolicy(
         allow_proposed_up_to_rev=_parse_rev_ceiling(
             pairs.get("allow_proposed_up_to_rev", "none")
         ),
@@ -122,17 +122,17 @@ def parse_standing_orders(lines: Sequence[str]) -> StandingOrders | None:
     )
 
 
-def to_dict(orders: StandingOrders) -> JsonObject:
-    """Serialize StandingOrders to a JSON-compatible object."""
+def to_dict(policy: RunPolicy) -> JsonObject:
+    """Serialize RunPolicy to a JSON-compatible object."""
     return JsonObject(
         {
-            "allow_proposed_up_to_rev": orders.allow_proposed_up_to_rev,
-            "allow_proposed_research": orders.allow_proposed_research,
-            "max_workers": orders.max_workers,
-            "max_t3_consults": orders.max_t3_consults,
-            "backlog_paths": list(orders.backlog_paths),
-            "backlog_cmd": list(orders.backlog_cmd),
-            "hard_stops": list(orders.hard_stops),
+            "allow_proposed_up_to_rev": policy.allow_proposed_up_to_rev,
+            "allow_proposed_research": policy.allow_proposed_research,
+            "max_workers": policy.max_workers,
+            "max_t3_consults": policy.max_t3_consults,
+            "backlog_paths": list(policy.backlog_paths),
+            "backlog_cmd": list(policy.backlog_cmd),
+            "hard_stops": list(policy.hard_stops),
         }
     )
 
@@ -153,15 +153,15 @@ def _str_tuple(raw: JsonObject, key: str) -> tuple[str, ...]:
     raise ValueError(key)
 
 
-def from_dict(raw: object) -> StandingOrders:
-    """Deserialize StandingOrders from a JSON object or raise ValueError."""
+def from_dict(raw: object) -> RunPolicy:
+    """Deserialize RunPolicy from a JSON object or raise ValueError."""
     if not isinstance(raw, JsonObject):
-        raise ValueError("standing_orders")
+        raise ValueError("run_policy")
     rev_raw = raw.get("allow_proposed_up_to_rev")
     research = raw.get("allow_proposed_research", True)
     if not isinstance(research, bool):
         raise ValueError("allow_proposed_research")
-    return StandingOrders(
+    return RunPolicy(
         allow_proposed_up_to_rev=None
         if rev_raw is None
         else parse_irreversibility(rev_raw),
@@ -175,12 +175,12 @@ def from_dict(raw: object) -> StandingOrders:
 
 
 def can_auto_approve_addition(
-    orders: StandingOrders | None, added_irreversibility: int, added_mode: Mode
+    policy: RunPolicy | None, added_irreversibility: int, added_mode: Mode
 ) -> bool:
-    """Whether Standing Orders authorize auto-approving one newly added unit."""
-    if orders is None:
+    """Whether Run policy authorizes auto-approving one newly added unit."""
+    if policy is None:
         return False
     if added_mode == "research":
-        return orders.allow_proposed_research
-    ceiling = orders.allow_proposed_up_to_rev
+        return policy.allow_proposed_research
+    ceiling = policy.allow_proposed_up_to_rev
     return ceiling is not None and added_irreversibility <= ceiling

@@ -32,7 +32,7 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_runs import ledger, modules, paths, standing_orders
+from agent_runs import ledger, modules, paths, run_policy
 from agent_runs.gitrun import run_git
 from agent_runs.jsontypes import JsonObject, is_list, loads_object
 from agent_runs.runs import atomic_write, file_lock, log_event
@@ -51,7 +51,7 @@ from agent_runs.tiers import (
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
-    from agent_runs.standing_orders import StandingOrders
+    from agent_runs.run_policy import RunPolicy
 
 UnitStatus = Literal["todo", "claimed", "done", "blocked"]
 STATUSES: tuple[UnitStatus, ...] = ("todo", "claimed", "done", "blocked")
@@ -97,7 +97,7 @@ class Units:
     plan_sha: str
     integrator_paths: list[str]
     units: list[Unit]
-    standing_orders: StandingOrders | None = None
+    run_policy: RunPolicy | None = None
 
 
 @dataclass
@@ -362,8 +362,8 @@ def _header_extras(header: Sequence[str]) -> dict[str, int]:
 
 def parse_plan_full(
     text: str,
-) -> tuple[list[Unit], list[str], StandingOrders | None]:
-    """The units, integrator paths, and optional Standing Orders of a plan."""
+) -> tuple[list[Unit], list[str], RunPolicy | None]:
+    """The units, integrator paths, and optional Run policy of a plan."""
     lines = text.splitlines()
     rows = [line for line in _section(lines, "Units") if line.strip().startswith("|")]
     if len(rows) < 2:
@@ -380,8 +380,8 @@ def parse_plan_full(
         text_line = line.strip()
         if text_line.startswith(("- ", "* ")):
             integrator.append(text_line[2:].strip().strip("`"))
-    orders = standing_orders.parse_standing_orders(_section(lines, "Standing Orders"))
-    return found, integrator, orders
+    policy = run_policy.parse_run_policy(_section(lines, "Run policy"))
+    return found, integrator, policy
 
 
 def parse_plan(text: str) -> tuple[list[Unit], list[str]]:
@@ -462,15 +462,15 @@ def _units_from(data: Mapping[str, object]) -> Units:
     rows = data.get("units")
     if not is_list(rows):
         raise ValueError("units")
-    raw_orders = data.get("standing_orders")
-    orders = None if raw_orders is None else standing_orders.from_dict(raw_orders)
+    raw_policy = data.get("run_policy")
+    policy = None if raw_policy is None else run_policy.from_dict(raw_policy)
     return Units(
         run=_text(data, "run"),
         plan=_text(data, "plan"),
         plan_sha=_text(data, "plan_sha"),
         integrator_paths=_texts(data, "integrator_paths"),
         units=[_unit_from(row) for row in rows],
-        standing_orders=orders,
+        run_policy=policy,
     )
 
 
@@ -501,8 +501,8 @@ def _units_dict(units: Units) -> dict[str, object]:
         "integrator_paths": list(units.integrator_paths),
         "units": [_unit_dict(unit) for unit in units.units],
     }
-    if units.standing_orders is not None:
-        out["standing_orders"] = standing_orders.to_dict(units.standing_orders)
+    if units.run_policy is not None:
+        out["run_policy"] = run_policy.to_dict(units.run_policy)
     return out
 
 
@@ -516,8 +516,8 @@ def _units_json(units: Units) -> str:
         "integrator_paths": data["integrator_paths"],
         "units": data["units"],
     }
-    if "standing_orders" in data:
-        ordered["standing_orders"] = data["standing_orders"]
+    if "run_policy" in data:
+        ordered["run_policy"] = data["run_policy"]
     return json.dumps(ordered, indent=1)
 
 
@@ -576,7 +576,7 @@ def init_units(
         raw = plan_file.read_bytes()
     except OSError as exc:
         raise ValueError(f"Cannot read {plan_file}: {exc.strerror}") from exc
-    found, integrator, orders = parse_plan_full(raw.decode(errors="replace"))
+    found, integrator, policy = parse_plan_full(raw.decode(errors="replace"))
     repo = git_toplevel(plan_file.parent)
     if repo is None:
         raise ValueError(f"{plan_file} is not in a git repo")
@@ -601,7 +601,7 @@ def init_units(
         plan_sha=sha,
         integrator_paths=integrator,
         units=found,
-        standing_orders=orders,
+        run_policy=policy,
     )
     path = units_path(repo, run_id)
     if path is None:
@@ -615,7 +615,7 @@ def init_units(
     if previous is None and approval is None:
         _ = record_initial_approval(repo, run_id, units, stamp)
     elif approval is not None:
-        _try_standing_orders_approval(repo, run_id, approval, units, stamp)
+        _try_run_policy_approval(repo, run_id, approval, units, stamp)
     return repo, units
 
 
@@ -655,45 +655,43 @@ def _unchanged_existing(
     )
 
 
-def _added_under_standing_orders(
-    approval: Approval, current: Units
-) -> list[Unit] | None:
-    """Newly added units if ``current`` is a valid additive Standing Orders
+def _added_under_run_policy(approval: Approval, current: Units) -> list[Unit] | None:
+    """Newly added units if ``current`` is a valid additive Run policy
     revision of ``approval``, or None when owner confirmation is required."""
-    orders = approval.units.standing_orders
+    policy = approval.units.run_policy
     old_by_id = {u.id: u for u in approval.units.units}
     new_by_id = {u.id: u for u in current.units}
     base_ok = (
-        orders is not None
-        and current.standing_orders == orders
+        policy is not None
+        and current.run_policy == policy
         and current.integrator_paths == approval.units.integrator_paths
         and _unchanged_existing(old_by_id, new_by_id)
     )
     added = [u for u in current.units if u.id not in old_by_id] if base_ok else []
     if not added or not all(
-        standing_orders.can_auto_approve_addition(orders, u.irreversibility, u.mode)
+        run_policy.can_auto_approve_addition(policy, u.irreversibility, u.mode)
         for u in added
     ):
         return None
     return added
 
 
-def _try_standing_orders_approval(
+def _try_run_policy_approval(
     repo: Path,
     run_id: str,
     approval: Approval,
     current: Units,
     now: float,
 ) -> bool:
-    """Auto-approve an additive revision authorized by Standing Orders."""
-    added = _added_under_standing_orders(approval, current)
+    """Auto-approve an additive revision authorized by Run policy."""
+    added = _added_under_run_policy(approval, current)
     if added is None:
         return False
     saved = _save_current_approval(
         _ApprovalRequest(
             repo,
             run_id,
-            "standing-orders additive auto-approval",
+            "run-policy additive auto-approval",
             now,
             expected=current,
         )
@@ -704,7 +702,7 @@ def _try_standing_orders_approval(
             for unit in added:
                 ledger.append(
                     folder,
-                    "standing-orders-added",
+                    "policy-added",
                     now,
                     unit=unit.id,
                     mode=unit.mode,
@@ -913,7 +911,7 @@ def _planned(repo: Path, run_id: str, current: Units) -> Units | None:
     if hashlib.sha256(raw).hexdigest() != current.plan_sha:
         return None
     try:
-        found, integrator, orders = parse_plan_full(raw.decode(errors="replace"))
+        found, integrator, policy = parse_plan_full(raw.decode(errors="replace"))
     except ValueError:
         return None
     return Units(
@@ -922,7 +920,7 @@ def _planned(repo: Path, run_id: str, current: Units) -> Units | None:
         plan_sha=current.plan_sha,
         integrator_paths=integrator,
         units=found,
-        standing_orders=orders,
+        run_policy=policy,
     )
 
 

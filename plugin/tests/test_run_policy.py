@@ -1,4 +1,4 @@
-"""Tests for Standing Orders, delegated approval, research units, and base_ref."""
+"""Tests for Run policy, delegated approval, research units, and base_ref."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from typing import TYPE_CHECKING
 import pytest
 from agent_runs import claims, integration, ledger, units
 from agent_runs.commands import CommandResult
-from agent_runs.standing_orders import (
-    StandingOrders,
+from agent_runs.run_policy import (
+    RunPolicy,
     can_auto_approve_addition,
     from_dict,
-    parse_standing_orders,
+    parse_run_policy,
     to_dict,
 )
 
@@ -46,9 +46,9 @@ def _runner(argv: Sequence[str]) -> CommandResult:
     return CommandResult(done.returncode, done.stdout, done.stderr)
 
 
-def test_parse_standing_orders_and_disabled_sentinel() -> None:
-    assert parse_standing_orders(["", "prose without key"]) is None
-    parsed = parse_standing_orders(
+def test_parse_run_policy_and_disabled_sentinel() -> None:
+    assert parse_run_policy(["", "prose without key"]) is None
+    parsed = parse_run_policy(
         [
             "- allow_proposed_up_to_rev: 0",
             "- allow_proposed_research: yes",
@@ -66,7 +66,7 @@ def test_parse_standing_orders_and_disabled_sentinel() -> None:
     assert can_auto_approve_addition(parsed, 5, "research")
     assert from_dict(to_dict(parsed)) == parsed
 
-    disabled = parse_standing_orders(
+    disabled = parse_run_policy(
         ["- allow_proposed_up_to_rev: none", "- allow_proposed_research: no"]
     )
     assert disabled is not None
@@ -74,9 +74,9 @@ def test_parse_standing_orders_and_disabled_sentinel() -> None:
     assert not can_auto_approve_addition(disabled, 0, "build")
     assert not can_auto_approve_addition(disabled, 1, "research")
     with pytest.raises(ValueError, match="unknown key"):
-        _ = parse_standing_orders(["- mystery_key: 1"])
+        _ = parse_run_policy(["- mystery_key: 1"])
     with pytest.raises(ValueError, match="positive integer"):
-        _ = parse_standing_orders(["- max_workers: 0"])
+        _ = parse_run_policy(["- max_workers: 0"])
 
 
 def test_legacy_approval_json_loads_with_matching_sha(
@@ -117,7 +117,7 @@ def test_legacy_approval_json_loads_with_matching_sha(
     )
     loaded = units.load_approval("r-20261206-0001-aaaa")
     assert loaded is not None
-    assert loaded.units.standing_orders is None
+    assert loaded.units.run_policy is None
     assert (
         loaded.units.units[0].tier,
         loaded.units.units[0].mode,
@@ -125,14 +125,14 @@ def test_legacy_approval_json_loads_with_matching_sha(
     ) == ("T2-build", "build", 1)
 
 
-def test_additive_standing_orders_auto_approval_and_ceiling(
+def test_additive_run_policy_auto_approval_and_ceiling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     repo, run_id = _init_repo(tmp_path), "r-20261206-0002-bbbb"
     plan = repo / "plan.md"
     plan.write_text(
-        "# Plan\n\n## Standing Orders\n\n"
+        "# Plan\n\n## Run policy\n\n"
         "- allow_proposed_up_to_rev: 2\n- allow_proposed_research: yes\n\n"
         "## Units\n\n"
         "| id | title | modules | depends_on | skeleton | check | tier | mode | irreversibility |\n"
@@ -140,7 +140,7 @@ def test_additive_standing_orders_auto_approval_and_ceiling(
         "| skel | Skeleton | unassigned | - | yes | `true` | T2-build | build | 1 |\n"
     )
     _, initial = units.init_units(plan, run_id, now=100.0)
-    assert initial.standing_orders == StandingOrders(
+    assert initial.run_policy == RunPolicy(
         allow_proposed_up_to_rev=2, allow_proposed_research=True
     )
     assert units.plan_state(repo, run_id).held == ""
@@ -155,7 +155,7 @@ def test_additive_standing_orders_auto_approval_and_ceiling(
     folder = units.units_dir(repo, run_id)
     assert folder is not None
     assert any(
-        e.kind == "standing-orders-added" and e.fields.get("unit") == "extra"
+        e.kind == "policy-added" and e.fields.get("unit") == "extra"
         for e in ledger.read(folder)
     )
 
@@ -167,14 +167,14 @@ def test_additive_standing_orders_auto_approval_and_ceiling(
     assert "waiting for the owner's confirmation" in units.plan_state(repo, run_id).held
 
 
-def test_standing_orders_rejects_self_escalation_edits_and_invalidates_done(
+def test_run_policy_rejects_self_escalation_edits_and_invalidates_done(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     repo, run_id = _init_repo(tmp_path), "r-20261206-0005-eeee"
     plan = repo / "plan.md"
     base_plan = (
-        "# Plan\n\n## Standing Orders\n\n- allow_proposed_up_to_rev: 2\n\n"
+        "# Plan\n\n## Run policy\n\n- allow_proposed_up_to_rev: 2\n\n"
         "## Integrator paths\n\n- `README.md`\n\n## Units\n\n"
         "| id | title | modules | depends_on | skeleton | check | irreversibility |\n"
         "| --- | --- | --- | --- | --- | --- | --- |\n"
@@ -185,7 +185,7 @@ def test_standing_orders_rejects_self_escalation_edits_and_invalidates_done(
     units.record_done(run_id, "skel", ["true"], 110.0)
     _ = units.set_status(repo, run_id, "skel", "done")
 
-    # M5: raising Standing Orders ceiling holds for owner.
+    # M5: raising Run policy ceiling holds for owner.
     plan.write_text(
         base_plan.replace("rev: 2", "rev: 3")
         + "| a | A | unassigned | skel | no | `true` | 1 |\n"

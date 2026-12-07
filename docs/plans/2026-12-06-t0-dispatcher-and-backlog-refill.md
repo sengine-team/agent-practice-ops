@@ -5,19 +5,19 @@ date: 2026-12-06
 last_verified: 2026-12-06
 ---
 
-# T0 watch, Standing Orders, and role-scoped hooks
+# T0 watch, Run policy, and role-scoped hooks
 
 ## Agent Index
 
 - **Kind:** plan
 - **Status:** active
-- **Read when:** implementing deterministic worker refill (`agent-runs tick`), Standing Orders, session-bound role gates, `liveness-idle` alarms, tier-to-model routing, or fixing branch/module blockers exposed by the Book Workbench pilot.
-- **Relates to:** [ADR 0003: Tiered role hierarchy, T0 dispatcher, Standing Orders, and role hooks](../adr/0003-agent-hierarchy-t0-dispatcher-and-tiering.md), [ADR 0002: Seven-module split](../adr/0002-split-agent-runs-into-seven-modules.md), and [Plugin reference](../../plugin/README.md).
-- **Search terms:** agent-runs tick, T0 dispatcher, Standing Orders, Decision Brief, session role, Coordinator, Architect, liveness-idle, backlog refill, tier config, consult gate, Book Workbench.
+- **Read when:** implementing deterministic worker refill (`agent-runs tick`), Run policy, session-bound role gates, `liveness-idle` alarms, tier-to-model routing, or fixing branch/module blockers exposed by the Book Workbench pilot.
+- **Relates to:** [ADR 0003: Tiered role hierarchy, T0 dispatcher, Run policy, and role hooks](../adr/0003-agent-hierarchy-t0-dispatcher-and-tiering.md), [ADR 0002: Seven-module split](../adr/0002-split-agent-runs-into-seven-modules.md), and [Plugin reference](../../plugin/README.md).
+- **Search terms:** agent-runs tick, T0 dispatcher, Run policy, Decision Brief, session role, Coordinator, Architect, liveness-idle, backlog refill, tier config, consult gate, Book Workbench.
 
 ## Goal
 
-Eliminate the "stopped early with open backlog" failure seen in Book Workbench run `r-20261205-2356-bc6c` without introducing LLM status-polling manager agents. Add a timer-driven deterministic T0 dispatcher (`agent-runs tick`), explicit **Standing Orders** with additive delegated approval, **session-bound execution-mode gates** (`route | plan | consult | research | build | review`), and **T2-build-first → T3 escalation** routing.
+Eliminate the "stopped early with open backlog" failure seen in Book Workbench run `r-20261205-2356-bc6c` without introducing LLM status-polling manager agents. Add a timer-driven deterministic T0 dispatcher (`agent-runs tick`), explicit **Run policy** with additive delegated approval, **session-bound execution-mode gates** (`route | plan | consult | research | build | review`), and **T2-build-first → T3 escalation** routing.
 
 ## Architecture
 
@@ -26,11 +26,11 @@ All changes respect `agent-practice-sprawl.toml`'s `may_import` graph (after a p
 - **`agent_runs.base`** (`tiers.py` — new file, pure dataclasses/mapping):
   - Define pure tier-resolution types `(kind, cli_args)` and tier constants (`T1 | T2-light | T2-build | T3`) so `rules`, `units`, `workers`, `hook`, and `cli` share them with zero `may_import` violations.
   - Record role session bindings in `run.json` (`roles: {coordinator, architect}`) and session role in `SessionState`.
-- **`agent_runs.units`** (`units.py`, `standing_orders.py` — split out of `units.py`, `integration.py`, `ledger.py`, `modules.py`):
+- **`agent_runs.units`** (`units.py`, `run_policy.py` — split out of `units.py`, `integration.py`, `ledger.py`, `modules.py`):
   - Keep `UnitStatus` closed at its four existing values (`todo | claimed | done | blocked`); derive consult-blocking from the ledger (`consult_required` minus a recorded `"consult"` ruling for `(unit, plan_sha)`, or `blocked` with a consult reason) so `restore_units` never resets it.
   - Extend `Unit` with optional columns: `tier` (default `T2-build`), `mode` (`route | plan | consult | research | build | review`, default `build`), `irreversibility` (`0..5`, default `1`), and `consult_required` (auto-true when `irreversibility >= 3`). Preserve backward compatibility so existing approved `units.json` loads cleanly without tripping the approval hash.
-  - Parse `## Standing Orders` in `standing_orders.py` bound to the owner-authorized `plan_sha`: `allow_proposed_up_to_rev` (explicit `None` when disabled — never `0`), `allow_proposed_research` (bool), single canonical `max_workers`, `max_t3_consults`, `backlog_paths` / `backlog_cmd` (repo-agnostic; no hardcoded Agent Practice Docs parsing in `units.py`), and `hard_stops`.
-  - Implement additive `units init` auto-approval under Standing Orders: preserve existing approved rows untouched, classify new unit risk independently (unknown → discovery or owner; Coordinator cannot self-grade downward), require `irreversibility <= allow_proposed_up_to_rev` and a favorable Architect ruling before spawn, and invalidate `done`/consult rulings whenever scope, role, reversibility, or check changes.
+  - Parse `## Run policy` in `run_policy.py` bound to the owner-authorized `plan_sha`: `allow_proposed_up_to_rev` (explicit `None` when disabled — never `0`), `allow_proposed_research` (bool), single canonical `max_workers`, `max_t3_consults`, `backlog_paths` / `backlog_cmd` (repo-agnostic; no hardcoded Agent Practice Docs parsing in `units.py`), and `hard_stops`.
+  - Implement additive `units init` auto-approval under Run policy: preserve existing approved rows untouched, classify new unit risk independently (unknown → discovery or owner; Coordinator cannot self-grade downward), require `irreversibility <= allow_proposed_up_to_rev` and a favorable Architect ruling before spawn, and invalidate `done`/consult rulings whenever scope, role, reversibility, or check changes.
   - For `--base <ref>`: `ensure_integration` already defaults to the supplied repository's `HEAD`; retain locked record-before-create semantics, allow an explicit `--base <ref>` override on first init, and reject conflicting retries.
   - Give `researcher` units a non-merge completion path (ledger completion record + Finding Memo without requiring an `integrate` merge commit) and exclude read-only roles from `MAX_WORKERS` write slots.
 - **`agent_runs.rules`** (`config.py`, `decide.py`):
@@ -57,7 +57,7 @@ All changes respect `agent-practice-sprawl.toml`'s `may_import` graph (after a p
 
 | item | budget | planned | over by | reason |
 | --- | --- | --- | --- | --- |
-| new modules or packages | 0 | 0 | 0 | Reuses ADR 0002's seven modules; adds internal files `tiers.py`, `standing_orders.py`, `dispatch.py` |
+| new modules or packages | 0 | 0 | 0 | Reuses ADR 0002's seven modules; adds internal files `tiers.py`, `run_policy.py`, `dispatch.py` |
 | new external services or daemons | 0 | 0 | 0 | Uses host `systemd --user` timer invoking single-pass `agent-runs tick` |
 | new protocols or wire formats | 0 | 0 | 0 | Extends existing `units.json`, `run.json`, and `ledger.jsonl` JSON schemas backward-compatibly |
 | new abstraction layers or wrappers around a framework | 0 | 0 | 0 | Pure stdlib dataclasses and functions over existing `herdr`, `collie`, and `fcntl.flock` |
@@ -65,7 +65,7 @@ All changes respect `agent-practice-sprawl.toml`'s `may_import` graph (after a p
 
 Per-module Sprawl headroom (from `agent-practice-sprawl measure`):
 - `agent_runs.base`: ~1,627 / 1,872 (~245 headroom; +120 planned for `tiers.py` and officer session fields)
-- `agent_runs.units`: 3,785 / 4,349 (564 headroom; `units.py` is at 849 lines, so `standing_orders.py` splits out to keep `units.py` ≤ 800)
+- `agent_runs.units`: 3,785 / 4,349 (564 headroom; `units.py` is at 849 lines, so `run_policy.py` splits out to keep `units.py` ≤ 800)
 - `agent_runs.workers`: 3,750 / 4,311 (561 headroom; +350 planned for `dispatch.py` and `spawn.py` `--model`)
 - `agent_runs.hook`: ~5,605 / 6,446 (~841 headroom; +350 planned for role gates, detached tick, bounded Coordinator `Stop`, stall→ledger bridge)
 - `agent_runs.cli`: 1,206 / 1,387 (181 headroom; +260 planned — requires +79 line budget amendment in Prerequisite before Phase 2)
@@ -91,12 +91,12 @@ not needed: `agent-practice-runs` is a Python 3.12+ standard-library-only plugin
 ## Implementation phases
 
 ### Prerequisite — Sprawl charter & budget alignment
-1. Amend ADR 0002 / `agent-practice-sprawl.toml` to charter `tiers.py` (`agent_runs.base`), `standing_orders.py` (`agent_runs.units`), and `dispatch.py` (`agent_runs.workers`), and adjust `agent_runs.cli` / `units` / `workers` line budgets based on measured headroom.
+1. Amend ADR 0002 / `agent-practice-sprawl.toml` to charter `tiers.py` (`agent_runs.base`), `run_policy.py` (`agent_runs.units`), and `dispatch.py` (`agent_runs.workers`), and adjust `agent_runs.cli` / `units` / `workers` line budgets based on measured headroom.
 
-### Phase 1 — Delegated approval, Standing Orders, and research units
-1. Implement `standing_orders.py` (`## Standing Orders` parser bound to `plan_sha`, explicit `None` sentinel for `allow_proposed_up_to_rev`, single canonical worker cap, repo-agnostic `backlog_paths` / `backlog_cmd`).
+### Phase 1 — Delegated approval, Run policy, and research units
+1. Implement `run_policy.py` (`## Run policy` parser bound to `plan_sha`, explicit `None` sentinel for `allow_proposed_up_to_rev`, single canonical worker cap, repo-agnostic `backlog_paths` / `backlog_cmd`).
 2. Add optional `tier`, `mode` (`route | plan | consult | research | build | review`), and `irreversibility` columns to `units.py` with backward-compatibility tests confirming existing approved `units.json` loads cleanly.
-3. Implement additive Standing-Orders auto-approval in `init_units` (preserving existing rows, independent risk classification, invalidating `done`/consult rulings when authorization fields change) and `--base <ref>` override validation on `ensure_integration`.
+3. Implement additive Run-policy auto-approval in `init_units` (preserving existing rows, independent risk classification, invalidating `done`/consult rulings when authorization fields change) and `--base <ref>` override validation on `ensure_integration`.
 4. Implement read-only `researcher` non-merge completion path and exclude read-only roles from `MAX_WORKERS` write slots.
 
 ### Phase 2 — Session-bound role gates and Architect operations
@@ -112,7 +112,7 @@ not needed: `agent-practice-runs` is a Python 3.12+ standard-library-only plugin
 
 ### Phase 4 — Recovery proof and docs alignment
 1. Prove unattended recovery with targeted tests: simultaneous `tick` + manual `spawn`, crash after launch, failed wake delivery, missed final hook, idle run with 0 live sessions, stale consult rulings, Coordinator `Stop` re-entry, zero-side-effect `--dry-run`, and the Book Workbench 3-accepted + 34-Proposed scenario.
-2. Update `plugin/skills/orchestrate-run/SKILL.md` and `plugin/README.md` with tiered roles, Standing Orders, `tick`, role gates, escalation rubric, and the Decision Brief format.
+2. Update `plugin/skills/orchestrate-run/SKILL.md` and `plugin/README.md` with tiered roles, Run policy, `tick`, role gates, escalation rubric, and the Decision Brief format.
 3. Run `just ci` and verify all tests, strict docs checks, and Sprawl checks pass.
 
 ### Deferred (Phase 5+, after single-dispatcher + single-role recovery is proven)
