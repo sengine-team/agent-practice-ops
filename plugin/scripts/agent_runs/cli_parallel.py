@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, fleet, ledger, units
+from agent_runs import claims, config, dispatch, fleet, ledger, units
 from agent_runs.cli_io import err, out
 from agent_runs.integrate import (
     IntegrateError,
@@ -605,6 +605,37 @@ def cmd_drain(
         return 1
     for line in fleet.drain_lines(result, run_id):
         out(line)
+    return 0
+
+
+def cmd_tick(
+    run_id: str,
+    dry_run: bool,
+    wake: bool,
+    environ: Mapping[str, str],
+    now: float,
+) -> int:
+    """Run one deterministic T0 dispatch pass for ``run_id``."""
+    target_id = run_id or _calling_run(environ) or ""
+    run = load_run(target_id) if target_id else None
+    if run is None or run.units_repo is None:
+        err(f"Run {target_id or '<none>'} has no units repo.")
+        return 1
+    opts = dispatch.TickOptions(
+        dry_run=dry_run, wake=wake, tiers=config.load_config().tiers
+    )
+    res = dispatch.tick(Path(run.units_repo), run.id, now, opts)
+    if res.skipped_locked:
+        out(f"Run {run.id}: tick already running; skipped.")
+        return 0
+    parts = [
+        f"integrated={len(res.integrated)}",
+        f"spawned={len(res.spawned)}",
+        f"consult_needed={len(res.consult_needed)}",
+        f"liveness_idle={res.liveness_idle}",
+        f"wake_delivered={res.wake_delivered}",
+    ]
+    out(f"Run {run.id}: tick " + " ".join(parts))
     return 0
 
 

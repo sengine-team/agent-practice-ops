@@ -66,6 +66,7 @@ from agent_runs.cli_parallel import (
     cmd_need,
     cmd_release,
     cmd_spawn,
+    cmd_tick,
     cmd_units_block,
     cmd_units_check,
     cmd_units_done,
@@ -125,6 +126,7 @@ class _Args(argparse.Namespace):
     verdict: str
     note: str
     consult_command: str
+    dry_run: bool
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -162,6 +164,10 @@ def _parser() -> argparse.ArgumentParser:
     _ = rec.add_argument("unit")
     _ = rec.add_argument("--verdict", choices=("approve", "block"), required=True)
     _ = rec.add_argument("--note", default="")
+    tick_cmd = sub.add_parser("tick", help="run one deterministic T0 dispatch pass")
+    _ = tick_cmd.add_argument("id", nargs="?")
+    _ = tick_cmd.add_argument("--dry-run", action="store_true")
+    _ = tick_cmd.add_argument("--wake", action="store_true")
     claim = sub.add_parser("claim", help="claim a unit for this session")
     _ = claim.add_argument("claim_unit", nargs="?", metavar="unit")
     _ = sub.add_parser("release", help="give up this session's claim")
@@ -432,6 +438,7 @@ _COMMANDS: Mapping[str, _Handler] = {
         os.environ,
         m,
     ),
+    "tick": lambda a, m, _c: cmd_tick(a.id or "", a.dry_run, a.wake, os.environ, m),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {

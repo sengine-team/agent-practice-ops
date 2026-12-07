@@ -1,0 +1,7 @@
+[Unit]
+Description=Agent Practice Runs T0 dispatcher tick
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/agent-runs tick --wake
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin

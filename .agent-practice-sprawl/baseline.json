@@ -39,6 +39,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
+      "agent_runs.cli -> agent_runs.rules : plugin/scripts/agent_runs/config.py": {
+        "accepted": "2026-12-06",
+        "reason": "ADR 0003 Phase 3: cmd_tick loads [tiers] config from agent_runs.rules and may_import allows it",
+        "value": 1
+      },
       "agent_runs.cli -> agent_runs.rules : plugin/scripts/agent_runs/decide.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.rules : decide.py was inside agent_runs before and may_import allows it",
@@ -67,6 +72,11 @@
       "agent_runs.cli -> agent_runs.units : plugin/scripts/agent_runs/units.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.units : units.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.cli -> agent_runs.workers : plugin/scripts/agent_runs/dispatch.py": {
+        "accepted": "2026-12-06",
+        "reason": "ADR 0003 Phase 3: cmd_tick invokes dispatch.tick in agent_runs.workers and may_import allows it",
         "value": 1
       },
       "agent_runs.cli -> agent_runs.workers : plugin/scripts/agent_runs/fleet.py": {
@@ -184,6 +194,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.rules -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
+      "agent_runs.rules -> agent_runs.base : plugin/scripts/agent_runs/tiers.py": {
+        "accepted": "2026-12-06",
+        "reason": "ADR 0003 Phase 3: config.py parses [tiers] into pure TierTarget types in agent_runs.base and may_import allows it",
+        "value": 1
+      },
       "agent_runs.rules -> agent_runs.tools : plugin/scripts/agent_runs/gitrun.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.rules -> agent_runs.tools : gitrun.py was inside agent_runs before and may_import allows it",
@@ -229,6 +244,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
+      "agent_runs.workers -> agent_runs.base : plugin/scripts/agent_runs/tiers.py": {
+        "accepted": "2026-12-06",
+        "reason": "ADR 0003 Phase 3: dispatch.py resolves TierTarget from agent_runs.base and may_import allows it",
+        "value": 1
+      },
       "agent_runs.workers -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.tools : commands.py was inside agent_runs before and may_import allows it",
@@ -252,6 +272,11 @@
       "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/integration.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : integration.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/run_policy.py": {
+        "accepted": "2026-12-06",
+        "reason": "ADR 0003 Phase 3: dispatch.py reads RunPolicy from agent_runs.units and may_import allows it",
         "value": 1
       },
       "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/ledger.py": {

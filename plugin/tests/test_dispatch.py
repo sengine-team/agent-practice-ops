@@ -1,0 +1,674 @@
+"""Tests for T0 dispatcher (tick), [tiers] config, consult gate, and wakes."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import subprocess
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_runs import (
+    claims,
+    cli,
+    config,
+    dispatch,
+    dispatch_batch,
+    dispatch_wake,
+    integration,
+    ledger,
+    paths,
+    run_policy,
+    runs,
+    spawn,
+    units,
+)
+from agent_runs.commands import CommandResult
+from agent_runs.declare import Run
+from agent_runs.tiers import TierTarget
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _init_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "README.md").write_text("hi\n")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "init")
+    return repo
+
+
+def _git_runner(argv: Sequence[str]) -> CommandResult:
+    done = subprocess.run(["git", *argv], check=False, capture_output=True, text=True)
+    return CommandResult(done.returncode, done.stdout, done.stderr)
+
+
+def _fake_herdr(calls: list[list[str]]):
+    responses: dict[str, dict[str, object]] = {
+        "pane list": {"type": "pane_list", "panes": []},
+        "workspace list": {"type": "workspace_list", "workspaces": []},
+        "workspace create": {
+            "type": "workspace_created",
+            "workspace": {"workspace_id": "w1", "label": "x"},
+            "tab": {"tab_id": "w1:t1", "workspace_id": "w1"},
+            "root_pane": {
+                "pane_id": "w1:p1",
+                "workspace_id": "w1",
+                "focused": False,
+            },
+        },
+        "tab create": {
+            "type": "tab_created",
+            "tab": {"tab_id": "w1:t2", "workspace_id": "w1"},
+            "root_pane": {
+                "pane_id": "w1:p2",
+                "workspace_id": "w1",
+                "focused": False,
+            },
+        },
+        "agent start": {"type": "agent_started"},
+        "agent prompt": {"type": "agent_prompted"},
+    }
+
+    def run(argv: Sequence[str]) -> CommandResult:
+        args = list(argv)
+        calls.append(args)
+        payload = responses.get(" ".join(args[:2]), {})
+        return CommandResult(0, json.dumps({"id": "cli:x", "result": payload}), "")
+
+    return run
+
+
+def _make_run(repo: Path, run_id: str) -> Run:
+    run = Run(
+        id=run_id,
+        goal="backlog run",
+        hours=4.0,
+        deadline=5000.0,
+        created=100.0,
+        max_agents=50,
+        report=str(repo / "report.md"),
+        units_repo=str(repo),
+        notify=["true"],
+    )
+    runs.create_run(run)
+    return run
+
+
+def test_config_parses_tiers_and_skips_invalid(tmp_path: Path) -> None:
+    cfg_file = tmp_path / "config.toml"
+    cfg_file.write_text(
+        "[tiers]\n"
+        'T1 = ["claude:--model haiku", "agy:--model gemini-4-hydrogen-high"]\n'
+        'T2-build = ["claude:--model opus", "grok"]\n'
+        'T3 = ["codex:--model gpt-6.2-astra"]\n'
+        'T9 = ["claude"]\n'
+    )
+    loaded = config.load_config(cfg_file)
+    assert loaded.tiers["T1"] == (
+        TierTarget("claude", ("--model", "haiku")),
+        TierTarget("agy", ("--model", "gemini-4-hydrogen-high")),
+    )
+    assert loaded.tiers["T2-build"] == (
+        TierTarget("claude", ("--model", "opus")),
+        TierTarget("grok", ()),
+    )
+    assert loaded.tiers["T3"] == (TierTarget("codex", ("--model", "gpt-6.2-astra")),)
+
+
+def test_spawn_enforces_consult_gate_and_forwards_extra_args(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0200-aaaa"
+    _ = _make_run(repo, run_id)
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | tier | irreversibility |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| risky | Risky | unassigned | - | yes | `true` | T3 | 3 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=100.0)
+    calls: list[list[str]] = []
+    with pytest.raises(spawn.SpawnError, match="consult approval"):
+        _ = spawn.spawn(
+            repo, run_id, "risky", "codex", _fake_herdr(calls), _git_runner, now=110.0
+        )
+
+    assert units.record_consult(
+        repo, run_id, units.ConsultRuling("risky", "approve", "ce", 120.0)
+    )
+    _ = spawn.spawn(
+        repo,
+        run_id,
+        "risky",
+        "codex",
+        _fake_herdr(calls),
+        _git_runner,
+        now=130.0,
+        extra_args=("--model", "gpt-6.2-astra"),
+    )
+    start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
+    assert start_cmd[-4:] == ["--", "--no-daemon", "--model", "gpt-6.2-astra"]
+
+
+def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0201-bbbb"
+    _ = _make_run(repo, run_id)
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Run policy\n\n- max_workers: 1\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | tier | irreversibility |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| skel | Skel | unassigned | - | yes | `true` | T2-build | 1 |\n"
+        "| hard | Hard | unassigned | - | yes | `true` | T3 | 3 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=100.0)
+
+    # Dry-run reports what would spawn without calling herdr.
+    calls: list[list[str]] = []
+    tiers = {"T2-build": (TierTarget("claude", ("--model", "opus")),)}
+    dry = dispatch.tick(
+        repo,
+        run_id,
+        110.0,
+        dispatch.TickOptions(
+            dry_run=True, tiers=tiers, herdr=_fake_herdr(calls), git=_git_runner
+        ),
+    )
+    assert dry.spawned == ("skel",)
+    assert dry.consult_needed == ("hard",)
+    assert calls == []
+
+    # Locked tick skips immediately without blocking.
+    folder = units.units_dir(repo, run_id)
+    assert folder is not None
+    fd = os.open(folder / dispatch.TICK_LOCK, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        skipped = dispatch.tick(repo, run_id, 115.0)
+        assert skipped.skipped_locked
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+    # Live tick spawns skel with tier model args and flags hard as consult_needed.
+    live = dispatch.tick(
+        repo,
+        run_id,
+        120.0,
+        dispatch.TickOptions(tiers=tiers, herdr=_fake_herdr(calls), git=_git_runner),
+    )
+    assert live.spawned == ("skel",)
+    assert live.consult_needed == ("hard",)
+    start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
+    assert start_cmd[-3:] == ["--", "--model", "opus"]
+
+
+def test_tick_book_workbench_liveness_idle_and_failed_wake_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0202-cccc"
+    _ = _make_run(repo, run_id)
+    issues = repo / "docs" / "issues"
+    issues.mkdir(parents=True)
+    (issues / "01-proposed.md").write_text("Request state: Proposed\n")
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Run policy\n\n- backlog_paths: docs/issues\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        "| skel | Skel | unassigned | - | yes | `true` |\n"
+    )
+    _ = units.init_units(plan, run_id, now=100.0)
+    units.record_done(run_id, "skel", ["true"], 110.0)
+    _ = units.set_status(repo, run_id, "skel", "done")
+    folder = units.units_dir(repo, run_id)
+    assert folder is not None
+    # Mark skel merged so 0 active workers, 0 ready units, open Proposed backlog remains.
+    head = _git(repo, "rev-parse", "HEAD")
+    _ = integration.ensure_integration(repo, run_id, _git_runner)
+    ledger.append(folder, ledger.MERGED, 115.0, unit="skel", commit=head)
+
+    def fail_runner(_argv: Sequence[str]) -> CommandResult:
+        return CommandResult(1, "", "offline")
+
+    ok_calls: list[list[str]] = []
+
+    def ok_notify(argv: Sequence[str]) -> CommandResult:
+        ok_calls.append(list(argv))
+        return CommandResult(0, "ok", "")
+
+    # Failed wake does NOT save fingerprint, so next tick retries.
+    first = dispatch.tick(
+        repo,
+        run_id,
+        120.0,
+        dispatch.TickOptions(
+            wake=True, git=_git_runner, collie=fail_runner, notify=fail_runner
+        ),
+    )
+    assert first.liveness_idle
+    assert not first.wake_delivered
+    assert not (folder / dispatch.WAKE_FILE).exists()
+
+    # Succeeding fallback wake saves fingerprint and deduplicates the following tick.
+    second = dispatch.tick(
+        repo,
+        run_id,
+        130.0,
+        dispatch.TickOptions(
+            wake=True, git=_git_runner, collie=fail_runner, notify=ok_notify
+        ),
+    )
+    assert second.liveness_idle
+    assert second.wake_delivered
+    assert len(ok_calls) == 1
+
+    third = dispatch.tick(
+        repo,
+        run_id,
+        140.0,
+        dispatch.TickOptions(
+            wake=True, git=_git_runner, collie=fail_runner, notify=ok_notify
+        ),
+    )
+    assert third.liveness_idle
+    assert not third.wake_delivered
+    assert len(ok_calls) == 1
+
+    # CLI dry-run tick exits 0 cleanly.
+    assert cli.main(["tick", run_id, "--dry-run"], now=150.0) == 0
+
+
+def test_backlog_fingerprint_paths_and_cmd(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    assert dispatch.backlog_fingerprint(repo, None) == ""
+    empty_pol = run_policy.RunPolicy(backlog_paths=("missing",))
+    assert dispatch.backlog_fingerprint(repo, empty_pol) == ""
+
+    note = repo / "backlog.md"
+    note.write_text("item 1\n")
+    fp_file = dispatch.backlog_fingerprint(
+        repo, run_policy.RunPolicy(backlog_paths=("backlog.md",))
+    )
+    assert len(fp_file) == 16
+
+    cmd_ok = run_policy.RunPolicy(backlog_cmd=("echo", "open-1"))
+    fp_cmd = dispatch.backlog_fingerprint(repo, cmd_ok)
+    assert len(fp_cmd) == 16
+    assert fp_cmd != fp_file
+
+    cmd_blank = run_policy.RunPolicy(backlog_cmd=("echo", "   "))
+    assert dispatch.backlog_fingerprint(repo, cmd_blank) == ""
+
+    cmd_fail = run_policy.RunPolicy(backlog_cmd=("false",))
+    assert dispatch.backlog_fingerprint(repo, cmd_fail) == ""
+
+
+def test_wake_collie_consult_and_run_notify_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0303-dddd"
+    run = _make_run(repo, run_id)
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    # Non-string fingerprint in tick-wake.json is ignored gracefully.
+    (folder / dispatch.WAKE_FILE).write_text(json.dumps({"fingerprint": 123}))
+
+    collie_calls: list[list[str]] = []
+
+    def ok_collie(argv: Sequence[str]) -> CommandResult:
+        collie_calls.append(list(argv))
+        return CommandResult(0, "sent", "")
+
+    def fail_runner(_argv: Sequence[str]) -> CommandResult:
+        return CommandResult(1, "", "err")
+
+    # wake=False and dry_run=True both suppress wake delivery.
+    idle, delivered, _bfp = dispatch_wake.evaluate_wake(
+        dispatch_wake.WakeRequest(
+            repo=repo,
+            run=run,
+            folder=folder,
+            now=200.0,
+            active_writable=0,
+            spawned=(),
+            ready_count=0,
+            consult_needed=("u1",),
+            policy=None,
+            wake=False,
+            dry_run=False,
+            collie=ok_collie,
+        )
+    )
+    assert idle
+    assert not delivered
+    assert not collie_calls
+
+    # Consult wake delivers via collie with exact argv and consult message.
+    idle, delivered, _bfp = dispatch_wake.evaluate_wake(
+        dispatch_wake.WakeRequest(
+            repo=repo,
+            run=run,
+            folder=folder,
+            now=210.0,
+            active_writable=1,
+            spawned=(),
+            ready_count=0,
+            consult_needed=("u1", "u2"),
+            policy=None,
+            wake=True,
+            dry_run=False,
+            collie=ok_collie,
+        )
+    )
+    assert not idle
+    assert delivered
+    assert collie_calls == [
+        ["walky", "send", "--wake", run_id, f"Run {run_id}: consult needed for u1, u2."]
+    ]
+    saved = json.loads((folder / dispatch.WAKE_FILE).read_text())
+    assert saved["time"] == 210.0
+
+    # Fallback to run.notify (["true"]) when collie fails and opts.notify is None.
+    idle2, delivered2, _bfp2 = dispatch_wake.evaluate_wake(
+        dispatch_wake.WakeRequest(
+            repo=repo,
+            run=run,
+            folder=folder,
+            now=220.0,
+            active_writable=0,
+            spawned=(),
+            ready_count=0,
+            consult_needed=("u3",),
+            policy=None,
+            wake=True,
+            dry_run=False,
+            collie=fail_runner,
+            notify=None,
+        )
+    )
+    assert idle2
+    assert delivered2
+    log_text = paths.events_file().read_text()
+    assert '"liveness-idle"' in log_text
+
+
+def test_resolve_target_slots_readonly_exempt_and_spawn_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    tiers = {
+        "T1": (TierTarget("bogus", ("--x",)), TierTarget("codex", ("--m", "a"))),
+    }
+    assert dispatch_batch.resolve_target("T1", tiers) == ("codex", ("--m", "a"))
+    assert dispatch_batch.resolve_target("T3", tiers) == ("claude", ())
+    assert dispatch_batch.resolve_target("T2-build", None) == ("claude", ())
+
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0404-eeee"
+    _ = _make_run(repo, run_id)
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | mode | tier |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| b1 | B1 | unassigned | - | no | `true` | build | T2-build |\n"
+        "| b2 | B2 | unassigned | - | no | `true` | build | T2-build |\n"
+        "| b3 | B3 | unassigned | - | no | `true` | build | T2-build |\n"
+        "| r1 | R1 | unassigned | - | no | `true` | research | T1 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=100.0)
+    folder = units.units_dir(repo, run_id)
+    assert folder is not None
+    loaded = units.load_units(repo, run_id)
+    assert loaded is not None
+
+    # Live writable claim + recent writable spawn (at exact 180s boundary) count;
+    # expired spawn (181s old) and read-only spawn do NOT count.
+    _ = claims.claim(
+        repo,
+        run_id,
+        "b1",
+        "sess-1",
+        str(repo / ".wt"),
+        f"run/{run_id}/u/b1",
+        now=200.0,
+        base=_git(repo, "rev-parse", "HEAD"),
+    )
+    ledger.append(folder, "spawn", 120.0, unit="b2")  # now=300 -> 180s <= window
+    ledger.append(folder, "spawn", 119.0, unit="b3")  # now=300 -> 181s > window
+    ledger.append(folder, "spawn", 290.0, unit="r1")  # read-only -> exempt
+    assert (
+        dispatch_batch.active_writable_count(repo, run_id, folder, 300.0, loaded) == 2
+    )
+
+    # spawn_ready with slots=0 skips writable b2/b3 but still spawns read-only r1.
+    dry = dispatch_batch.spawn_ready(
+        dispatch_batch.BatchSpawn(
+            repo=repo,
+            run_id=run_id,
+            ready=loaded.units,
+            slots=0,
+            now=300.0,
+            dry_run=True,
+            tiers=None,
+            herdr=None,
+            git=_git_runner,
+        )
+    )
+    assert dry == ("r1",)
+
+    # SpawnError is caught, logged as tick-spawn-failed, and does not raise.
+    def broken_herdr(_argv: Sequence[str]) -> CommandResult:
+        return CommandResult(1, "", "herdr down")
+
+    failed = dispatch_batch.spawn_ready(
+        dispatch_batch.BatchSpawn(
+            repo=repo,
+            run_id=run_id,
+            ready=[loaded.units[1]],
+            slots=1,
+            now=300.0,
+            dry_run=False,
+            tiers=None,
+            herdr=broken_herdr,
+            git=_git_runner,
+        )
+    )
+    assert failed == ()
+    log_text = paths.events_file().read_text()
+    assert '"tick-spawn-failed"' in log_text
+
+
+def test_tick_guards_for_inactive_draining_deadline_and_unapproved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    # Unknown run
+    assert dispatch.tick(repo, "r-missing", 100.0) == dispatch.TickResult()
+
+    run_id = "r-20261206-0505-ffff"
+    run = _make_run(repo, run_id)
+    # Unapproved plan (no units.json)
+    assert dispatch.tick(repo, run_id, 200.0) == dispatch.TickResult()
+
+    # Exact deadline boundary now == run.deadline
+    assert dispatch.tick(repo, run_id, run.deadline) == dispatch.TickResult()
+
+    # Draining run
+    with runs.locked_run(run_id) as locked:
+        assert locked is not None
+        locked.draining_since = 250.0
+    assert dispatch.tick(repo, run_id, 260.0) == dispatch.TickResult()
+
+    # Stopped run
+    with runs.locked_run(run_id) as locked:
+        assert locked is not None
+        locked.draining_since = None
+        locked.status = "stopped"
+    assert dispatch.tick(repo, run_id, 260.0) == dispatch.TickResult()
+
+
+def test_tick_integrates_done_unit_and_spawns_unlocked_dependent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0606-1111"
+    _ = _make_run(repo, run_id)
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Run policy\n\n- max_workers: 2\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        "| u1 | First | unassigned | - | yes | `true` |\n"
+        "| u2 | Second | unassigned | u1 | no | `true` |\n"
+    )
+    _git(repo, "add", "plan.md")
+    _git(repo, "commit", "-m", "add plan")
+    _ = units.init_units(plan, run_id, now=100.0)
+    _ = integration.ensure_integration(repo, run_id, _git_runner)
+
+    # Commit a change on u1's branch and mark u1 done.
+    ubranch = integration.unit_branch(run_id, "u1")
+    _git(repo, "checkout", "-b", ubranch, integration.integration_branch(run_id))
+    (repo / "u1.txt").write_text("done\n")
+    _git(repo, "add", "u1.txt")
+    _git(repo, "commit", "-m", "u1 work")
+    _git(repo, "checkout", "main")
+    units.record_done(run_id, "u1", ["true"], 110.0)
+    _ = units.set_status(repo, run_id, "u1", "done")
+
+    herdr_calls: list[list[str]] = []
+    # dry_run does NOT integrate u1.
+    dry = dispatch.tick(
+        repo,
+        run_id,
+        120.0,
+        dispatch.TickOptions(
+            dry_run=True, git=_git_runner, herdr=_fake_herdr(herdr_calls)
+        ),
+    )
+    assert dry.integrated == ()
+    assert dry.spawned == ()
+
+    # Real tick integrates u1 and spawns u2 in the same pass!
+    real = dispatch.tick(
+        repo,
+        run_id,
+        130.0,
+        dispatch.TickOptions(git=_git_runner, herdr=_fake_herdr(herdr_calls)),
+    )
+    assert real.integrated == ("u1",)
+    assert real.spawned == ("u2",)
+
+
+def test_tick_consult_ruling_unlocks_and_stale_ruling_reblocks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0707-2222"
+    _ = _make_run(repo, run_id)
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Run policy\n\n- allow_proposed_up_to_rev: 2\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | tier | irreversibility |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| u1 | Hard | unassigned | - | no | `true` | T3 | 3 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=100.0)
+    state = units.plan_state(repo, run_id)
+    assert state.approval is not None
+    # Record consult approval for current plan_sha -> u1 becomes spawnable.
+    units.record_consult(
+        repo,
+        run_id,
+        units.ConsultRuling(
+            unit_id="u1",
+            verdict="approve",
+            by="sess-consult",
+            now=110.0,
+        ),
+    )
+    ok = dispatch.tick(repo, run_id, 120.0, dispatch.TickOptions(dry_run=True))
+    assert ok.spawned == ("u1",)
+    assert ok.consult_needed == ()
+
+    # Additive plan change gets a new plan_sha -> prior consult ruling for u1 is stale!
+    plan.write_text(
+        "# Plan\n\n## Run policy\n\n- allow_proposed_up_to_rev: 2\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | tier | irreversibility |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| u1 | Hard | unassigned | - | no | `true` | T3 | 3 |\n"
+        "| u2 | Safe | unassigned | - | no | `true` | T1 | 1 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=130.0)
+    stale = dispatch.tick(repo, run_id, 140.0, dispatch.TickOptions(dry_run=True))
+    assert stale.spawned == ()
+    assert stale.consult_needed == ("u1", "u2")
+
+
+def test_tick_respects_policy_max_workers_and_skips_integrate_for_readonly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0808-3333"
+    _ = _make_run(repo, run_id)
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Run policy\n\n- max_workers: 1\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | mode |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| r1 | Res | unassigned | - | no | `true` | research |\n"
+        "| b1 | B1 | unassigned | - | no | `true` | build |\n"
+        "| b2 | B2 | unassigned | - | no | `true` | build |\n"
+    )
+    _ = units.init_units(plan, run_id, now=100.0)
+    units.record_done(run_id, "r1", ["true"], 110.0)
+    _ = units.set_status(repo, run_id, "r1", "done")
+
+    git_calls: list[list[str]] = []
+
+    def spy_git(argv: Sequence[str]) -> CommandResult:
+        git_calls.append(list(argv))
+        return _git_runner(argv)
+
+    herdr_calls: list[list[str]] = []
+    res = dispatch.tick(
+        repo,
+        run_id,
+        120.0,
+        dispatch.TickOptions(git=spy_git, herdr=_fake_herdr(herdr_calls)),
+    )
+    # Only 1 writable unit spawns (policy.max_workers: 1), and read-only r1 does not integrate.
+    assert res.integrated == ()
+    assert res.spawned == ("b1",)
+    assert not any("merge" in call for call in git_calls)

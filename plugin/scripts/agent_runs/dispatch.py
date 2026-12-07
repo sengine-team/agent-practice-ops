@@ -1,0 +1,223 @@
+"""Deterministic T0 dispatcher (``agent-runs tick``) and delivery-verified wakes."""
+
+from __future__ import annotations
+
+import fcntl
+import os
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from agent_runs import claims, integrate, integration, units
+from agent_runs.commands import make_runner
+from agent_runs.dispatch_batch import (
+    PENDING_SPAWN_WINDOW_S,
+    BatchSpawn,
+    active_writable_count,
+    spawn_ready,
+)
+from agent_runs.dispatch_wake import (
+    WAKE_FILE,
+    WakeRequest,
+    backlog_fingerprint,
+    evaluate_wake,
+)
+from agent_runs.runs import FILE_MODE, load_run
+from agent_runs.tiers import Tier, TierTarget, is_read_only_mode
+
+if TYPE_CHECKING:
+    from collections.abc import Generator, Mapping
+    from pathlib import Path
+
+    from agent_runs.commands import Runner
+    from agent_runs.declare import Run
+
+__all__ = [
+    "PENDING_SPAWN_WINDOW_S",
+    "WAKE_FILE",
+    "TickOptions",
+    "TickResult",
+    "backlog_fingerprint",
+    "tick",
+]
+
+TICK_LOCK = "tick.lock"
+
+
+@dataclass(frozen=True)
+class TickOptions:
+    """Optional runners and flags for one deterministic ``tick`` pass."""
+
+    dry_run: bool = False
+    wake: bool = False
+    tiers: Mapping[Tier, tuple[TierTarget, ...]] | None = None
+    herdr: Runner | None = None
+    git: Runner | None = None
+    collie: Runner | None = None
+    notify: Runner | None = None
+
+
+@dataclass(frozen=True)
+class TickResult:
+    """Summary of one deterministic ``tick`` pass."""
+
+    integrated: tuple[str, ...] = ()
+    spawned: tuple[str, ...] = ()
+    consult_needed: tuple[str, ...] = ()
+    liveness_idle: bool = False
+    wake_delivered: bool = False
+    skipped_locked: bool = False
+    backlog_fp: str = ""
+
+
+@dataclass(frozen=True)
+class _Ctx:
+    repo: Path
+    run: Run
+    folder: Path
+    now: float
+    opts: TickOptions
+
+
+@contextmanager
+def _try_tick_lock(folder: Path) -> Generator[bool]:
+    """Acquire a non-blocking exclusive lock on ``tick.lock``."""
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(folder / TICK_LOCK, os.O_RDWR | os.O_CREAT, FILE_MODE)
+    locked = False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked = True
+        except BlockingIOError:
+            locked = False
+        yield locked
+    finally:
+        if locked:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def _partition_claimable(
+    ctx: _Ctx, plan_units: units.Units, approval: units.Approval, done: frozenset[str]
+) -> tuple[list[units.Unit], list[str]]:
+    merged = integration.merged_units(ctx.repo, ctx.run.id)
+    ids = set(units.claimable(plan_units, ctx.now, approval, merged, done))
+    ready: list[units.Unit] = []
+    consult_needed: list[str] = []
+    for row in plan_units.units:
+        if row.id not in ids:
+            continue
+        needs = units.needs_consult(ctx.repo, ctx.run.id, row, approval.plan_sha)
+        if needs and not units.consult_satisfied(
+            ctx.repo, ctx.run.id, row.id, approval.plan_sha
+        ):
+            consult_needed.append(row.id)
+        else:
+            ready.append(row)
+    return ready, consult_needed
+
+
+def _integrate_done(ctx: _Ctx, plan_units: units.Units, git: Runner) -> tuple[str, ...]:
+    if ctx.opts.dry_run:
+        return ()
+    has_done = any(
+        u.status == "done" and not is_read_only_mode(u.mode) for u in plan_units.units
+    )
+    if not has_done:
+        return ()
+    results = integrate.integrate(
+        ctx.repo, ctx.run.id, keep_going=True, now=ctx.now, git=git
+    )
+    return tuple(r.unit for r in results if r.outcome == "merged")
+
+
+def _dispatch_pass(
+    ctx: _Ctx, state: units.PlanState, integrated: tuple[str, ...], git: Runner
+) -> TickResult:
+    assert state.units is not None
+    assert state.approval is not None
+    ready_rows, consult_needed = _partition_claimable(
+        ctx, state.units, state.approval, state.done
+    )
+    policy = state.units.run_policy
+    cap = (
+        policy.max_workers
+        if policy and policy.max_workers is not None
+        else claims.MAX_WORKERS
+    )
+    active = active_writable_count(
+        ctx.repo, ctx.run.id, ctx.folder, ctx.now, state.units
+    )
+    spawned = spawn_ready(
+        BatchSpawn(
+            repo=ctx.repo,
+            run_id=ctx.run.id,
+            ready=ready_rows,
+            slots=max(0, cap - active),
+            now=ctx.now,
+            dry_run=ctx.opts.dry_run,
+            tiers=ctx.opts.tiers,
+            herdr=ctx.opts.herdr,
+            git=git,
+        )
+    )
+    idle, delivered, bfp = evaluate_wake(
+        WakeRequest(
+            repo=ctx.repo,
+            run=ctx.run,
+            folder=ctx.folder,
+            now=ctx.now,
+            active_writable=active,
+            spawned=spawned,
+            ready_count=len(ready_rows),
+            consult_needed=consult_needed,
+            policy=policy,
+            wake=ctx.opts.wake,
+            dry_run=ctx.opts.dry_run,
+            collie=ctx.opts.collie,
+            notify=ctx.opts.notify,
+        )
+    )
+    return TickResult(
+        integrated=integrated,
+        spawned=spawned,
+        consult_needed=tuple(consult_needed),
+        liveness_idle=idle,
+        wake_delivered=delivered,
+        backlog_fp=bfp,
+    )
+
+
+def _tick_locked(ctx: _Ctx) -> TickResult:
+    state = units.plan_state(ctx.repo, ctx.run.id)
+    if state.held or state.units is None or state.approval is None:
+        return TickResult()
+    git = ctx.opts.git or make_runner("git")
+    integrated = _integrate_done(ctx, state.units, git)
+    if integrated:
+        state = units.plan_state(ctx.repo, ctx.run.id)
+    return _dispatch_pass(ctx, state, integrated, git)
+
+
+def tick(
+    repo: Path,
+    run_id: str,
+    now: float,
+    opts: TickOptions | None = None,
+) -> TickResult:
+    """Execute one deterministic T0 dispatch pass for ``run_id``."""
+    run = load_run(run_id)
+    folder = units.units_dir(repo, run_id)
+    if (
+        run is None
+        or folder is None
+        or run.status != "running"
+        or run.draining_since is not None
+        or now >= run.deadline
+    ):
+        return TickResult()
+    with _try_tick_lock(folder) as locked:
+        if not locked:
+            return TickResult(skipped_locked=True)
+        return _tick_locked(_Ctx(repo, run, folder, now, opts or TickOptions()))

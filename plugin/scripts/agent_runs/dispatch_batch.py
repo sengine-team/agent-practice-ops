@@ -1,0 +1,103 @@
+"""Slot accounting and batch worker spawning for ``agent-runs tick``."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from agent_runs import claims, ledger
+from agent_runs.commands import make_runner
+from agent_runs.runs import log_event
+from agent_runs.spawn import Kind, SpawnError, parse_kind
+from agent_runs.spawn import spawn as spawn_unit
+from agent_runs.tiers import DEFAULT_MODE, Mode, Tier, TierTarget, is_read_only_mode
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+    from agent_runs import units
+    from agent_runs.commands import Runner
+
+PENDING_SPAWN_WINDOW_S = 180.0
+
+
+@dataclass(frozen=True)
+class BatchSpawn:
+    """Inputs for spawning a batch of ready units within slot limits."""
+
+    repo: Path
+    run_id: str
+    ready: Sequence[units.Unit]
+    slots: int
+    now: float
+    dry_run: bool
+    tiers: Mapping[Tier, tuple[TierTarget, ...]] | None
+    herdr: Runner | None
+    git: Runner
+
+
+def resolve_target(
+    tier: Tier, tiers: Mapping[Tier, tuple[TierTarget, ...]] | None
+) -> tuple[Kind, tuple[str, ...]]:
+    """Map a unit tier to its configured host kind and extra CLI flags."""
+    for target in (tiers or {}).get(tier, ()):
+        kind = parse_kind(target.kind)
+        if kind is not None:
+            return kind, target.cli_args
+    return "claude", ()
+
+
+def active_writable_count(
+    repo: Path,
+    run_id: str,
+    folder: Path,
+    now: float,
+    plan_units: units.Units,
+) -> int:
+    """Count live writable claims plus recently spawned writable units."""
+    modes: dict[str, Mode] = {u.id: u.mode for u in plan_units.units}
+    active = {c.unit for c in claims.live_claims(repo, run_id, now)}
+    for entry in ledger.read(folder):
+        uid = entry.fields.get("unit")
+        if (
+            entry.kind == "spawn"
+            and isinstance(uid, str)
+            and now - entry.time <= PENDING_SPAWN_WINDOW_S
+        ):
+            active.add(uid)
+    return sum(not is_read_only_mode(modes.get(u, DEFAULT_MODE)) for u in active)
+
+
+def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
+    kind, extra = resolve_target(row.tier, req.tiers)
+    try:
+        _ = spawn_unit(
+            req.repo,
+            req.run_id,
+            row.id,
+            kind,
+            herdr,
+            req.git,
+            now=req.now,
+            extra_args=extra,
+        )
+    except SpawnError as exc:
+        log_event("tick-spawn-failed", run=req.run_id, unit=row.id, error=str(exc))
+        return False
+    return True
+
+
+def spawn_ready(req: BatchSpawn) -> tuple[str, ...]:
+    """Spawn ready units up to ``req.slots`` writable workers (read-only exempt)."""
+    herdr = req.herdr or make_runner("herdr")
+    spawned: list[str] = []
+    remaining = req.slots
+    for row in req.ready:
+        writable = not is_read_only_mode(row.mode)
+        if writable and remaining <= 0:
+            continue
+        remaining -= int(writable)
+        if req.dry_run or _spawn_one(req, row, herdr):
+            spawned.append(row.id)
+    return tuple(spawned)

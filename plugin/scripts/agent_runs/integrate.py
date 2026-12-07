@@ -193,7 +193,7 @@ def _plan_problem(repo: Path, approval: Approval) -> str:
     if hashlib.sha256(raw).hexdigest() != approval.plan_sha:
         return f"the plan {plan} changed after it was approved"
     try:
-        found, integrator = units.parse_plan(raw.decode(errors="replace"))
+        found, integrator, policy = units.parse_plan_full(raw.decode(errors="replace"))
     except ValueError as exc:
         return str(exc)
     planned = units.Units(
@@ -202,6 +202,7 @@ def _plan_problem(repo: Path, approval: Approval) -> str:
         plan_sha=approval.plan_sha,
         integrator_paths=integrator,
         units=found,
+        run_policy=policy,
     )
     drift = units.diff_units(approval.units, planned)
     if drift:

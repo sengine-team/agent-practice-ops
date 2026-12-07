@@ -16,12 +16,14 @@ defaults; a broken file or value is skipped and logged as ``config-error``.
 
 from __future__ import annotations
 
+import shlex
 import tomllib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_runs import paths
 from agent_runs.runs import log_event
+from agent_runs.tiers import Tier, TierTarget, parse_tier
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -64,12 +66,17 @@ def _no_modes() -> dict[Rule, Mode]:
     return {}
 
 
+def _no_tiers() -> dict[Tier, tuple[TierTarget, ...]]:
+    return {}
+
+
 @dataclass(frozen=True)
 class Config:
     """Rule modes and the limits that are not part of a run's declaration."""
 
     default_mode: Mode = "observe"
     modes: Mapping[Rule, Mode] = field(default_factory=_no_modes)
+    tiers: Mapping[Tier, tuple[TierTarget, ...]] = field(default_factory=_no_tiers)
     undeclared_idle_minutes: int = 120
     undeclared_max_agents: int = 400
     reread_min_lines: int = 1500
@@ -112,6 +119,47 @@ def _positive(table: Mapping[str, object], key: str, default: int) -> int:
     return value
 
 
+def _parse_tier_entry(spec: str) -> TierTarget | None:
+    kind_raw, sep, rest = spec.partition(":")
+    kind = kind_raw.strip().lower()
+    if not kind:
+        return None
+    if not sep or not rest.strip():
+        return TierTarget(kind=kind)
+    try:
+        args = tuple(shlex.split(rest))
+    except ValueError:
+        return None
+    return TierTarget(kind=kind, cli_args=args)
+
+
+def _parse_tiers(raw: Mapping[str, object]) -> dict[Tier, tuple[TierTarget, ...]]:
+    parsed: dict[Tier, tuple[TierTarget, ...]] = {}
+    for name, value in _table(raw, "tiers").items():
+        try:
+            tier = parse_tier(name)
+        except ValueError:
+            log_event(
+                "config-error", key=f"tiers.{name}", error=f"unknown tier {name!r}"
+            )
+            continue
+        if not isinstance(value, list):
+            log_event("config-error", key=f"tiers.{name}", error="not a list")
+            continue
+        targets: list[TierTarget] = []
+        for item in cast("list[object]", value):
+            target = _parse_tier_entry(item) if isinstance(item, str) else None
+            if target is None:
+                log_event(
+                    "config-error", key=f"tiers.{name}", error=f"bad target {item!r}"
+                )
+                continue
+            targets.append(target)
+        if targets:
+            parsed[tier] = tuple(targets)
+    return parsed
+
+
 def load_config(path: Path | None = None) -> Config:
     """Read the config file, falling back to the defaults."""
     source = path or paths.config_file()
@@ -143,6 +191,7 @@ def load_config(path: Path | None = None) -> Config:
     return Config(
         default_mode=default_mode,
         modes=modes,
+        tiers=_parse_tiers(raw),
         undeclared_idle_minutes=_positive(undeclared, "idle_minutes", 120),
         undeclared_max_agents=_positive(undeclared, "max_agents", 400),
     )

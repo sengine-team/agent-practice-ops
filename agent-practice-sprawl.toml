@@ -144,10 +144,10 @@ consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.workers"]
 
 [[module]]
 name = "agent_runs.workers"
-paths = ["plugin/scripts/agent_runs/spawn.py", "plugin/scripts/agent_runs/integrate.py", "plugin/scripts/agent_runs/fleet.py"]
-tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_integrate.py", "plugin/tests/test_fleet.py"]
-# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 3748, plus 15%, rounded up
-budget_lines = 4311
+paths = ["plugin/scripts/agent_runs/spawn.py", "plugin/scripts/agent_runs/integrate.py", "plugin/scripts/agent_runs/fleet.py", "plugin/scripts/agent_runs/dispatch.py", "plugin/scripts/agent_runs/dispatch_batch.py", "plugin/scripts/agent_runs/dispatch_wake.py"]
+tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_integrate.py", "plugin/tests/test_fleet.py", "plugin/tests/test_dispatch.py"]
+# raised from 4311 to 4900 for ADR 0003 Phase 3 (dispatch.py + tests, ~550 lines)
+budget_lines = 4900
 reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Starting a worker session for each unit, merging done units through the integrator's queue, and watching and winding down a parallel run."
 capabilities = ["subprocess"]
@@ -170,7 +170,7 @@ consumers = []
 name = "agent_runs.cli"
 paths = ["plugin/scripts/agent_runs/cli.py", "plugin/scripts/agent_runs/cli_parallel.py", "plugin/scripts/agent_runs/cli_io.py"]
 tests = ["plugin/tests/test_cli.py"]
-# raised from 1387 to 1560 for ADR 0003 Phase 2 (consult record, units block, consult-unblock checks)
+# raised from 1387 to 1560 for ADR 0003 Phase 2 (consult record, units block)
 budget_lines = 1560
 reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-runs command line: declaring, inspecting, resuming and ending runs, and the commands for parallel runs."

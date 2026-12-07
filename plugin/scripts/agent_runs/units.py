@@ -1213,6 +1213,23 @@ def is_consult_blocked(repo: Path, run_id: str, unit_id: str) -> bool:
     return blocked
 
 
+def needs_consult(repo: Path, run_id: str, unit: Unit, plan_sha: str) -> bool:
+    """Whether ``unit`` requires a consult approval before spawning."""
+    if unit.irreversibility >= 3:
+        return True
+    if unit.mode == "research":
+        return False
+    folder = units_dir(repo, run_id)
+    if folder is None:
+        return False
+    return any(
+        entry.kind == "policy-added"
+        and entry.fields.get("unit") == unit.id
+        and entry.fields.get("plan_sha") == plan_sha
+        for entry in ledger.read(folder)
+    )
+
+
 def consult_satisfied(repo: Path, run_id: str, unit_id: str, plan_sha: str) -> bool:
     """Whether the latest consult ruling for ``(unit_id, plan_sha)`` approved."""
     folder = units_dir(repo, run_id)

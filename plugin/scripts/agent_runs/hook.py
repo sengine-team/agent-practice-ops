@@ -38,6 +38,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -45,7 +46,15 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
-from agent_runs import collide, gitrun, ledger, mode_gate, paths, scope_gate, units
+from agent_runs import (
+    collide,
+    gitrun,
+    ledger,
+    mode_gate,
+    paths,
+    scope_gate,
+    units,
+)
 from agent_runs.adopt import (
     DEFAULT_HOURS,
     HOUR,
@@ -573,7 +582,41 @@ def _collisions_on_stop(event: Event, _session: SessionState, run: Run) -> None:
     )
 
 
+_STRIP_TICK_ENV = frozenset(
+    {"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "AGENT_RUNS_UNIT"}
+)
+
+
+def _launch_detached_tick(run_id: str) -> None:
+    """Spawn a detached, sessionless ``agent-runs tick <run_id> --wake``."""
+    cmd = Path(__file__).resolve().parent.parent / "agent-runs"
+    if not cmd.is_file():
+        return
+    env = {k: v for k, v in os.environ.items() if k not in _STRIP_TICK_ENV}
+    _ = subprocess.Popen(
+        [str(cmd), "tick", run_id, "--wake"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env=env,
+    )
+
+
+def _tick_on_stop(_event: Event, session: SessionState, run: Run) -> None:
+    """Queue a detached T0 tick when a worker session finishes a turn."""
+    if (
+        not session.held_unit
+        or run.units_repo is None
+        or run.status != "running"
+        or run.draining_since is not None
+    ):
+        return
+    AFTER_LOCKS.append(partial(_launch_detached_tick, run.id))
+
+
 ON_STOP.append(_collisions_on_stop)
+ON_STOP.append(_tick_on_stop)
 
 
 def _after_locks() -> None:

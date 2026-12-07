@@ -309,6 +309,7 @@ def spawn(
     git: Runner,
     *,
     now: float | None = None,
+    extra_args: Sequence[str] = (),
 ) -> SpawnResult:
     """Start a worker for ``unit``; raises ``SpawnError`` when it cannot.
 
@@ -321,6 +322,7 @@ def spawn(
     worktree = unit_worktree(repo, run_id, unit)
     branch, have = _plan_worktree(repo, run_id, unit, worktree, git, moment)
     row = _approved_unit(run_id, unit)
+    _check_consult_gate(repo, run_id, row)
     main = units.main_checkout(repo)
     workspace = _find_workspace(repo, main, herdr)  # before anything is made
     _make_worktree(repo, run_id, unit, worktree, git, have)
@@ -330,7 +332,9 @@ def spawn(
         )
     except SpawnError as exc:
         raise SpawnError(_partial(str(exc), worktree, branch)) from exc
-    waiting = _start_agent(herdr, name, kind, pane, worktree, branch, workspace)
+    waiting = _start_agent(
+        herdr, name, kind, pane, worktree, branch, workspace, extra_args=extra_args
+    )
     # A host startup prompt (folder trust, hooks review) blocks the agent; only
     # the owner answers it, so the brief waits for `spawn --resume`.
     prompt_error = (
@@ -436,6 +440,18 @@ def _open_pane(
     return workspace, pane, False
 
 
+def _check_consult_gate(repo: Path, run_id: str, row: units.Unit) -> None:
+    approval = units.load_approval(run_id)
+    if approval is None:
+        return
+    if units.needs_consult(repo, run_id, row, approval.plan_sha) and not (
+        units.consult_satisfied(repo, run_id, row.id, approval.plan_sha)
+    ):
+        raise SpawnError(
+            f"Unit {row.id} requires a recorded consult approval before spawning."
+        )
+
+
 def _start_agent(
     herdr: Runner,
     name: str,
@@ -444,12 +460,15 @@ def _start_agent(
     worktree: Path,
     branch: str,
     workspace: str,
+    *,
+    extra_args: Sequence[str] = (),
 ) -> bool:
     """Start the agent in its pane; True when herdr says a startup prompt
     holds it. Raises on any other failure."""
     start = ["agent", "start", name, "--kind", kind, "--pane", pane]
-    if kind == "codex":
-        start += ["--", "--no-daemon"]
+    forwarded = (["--no-daemon"] if kind == "codex" else []) + list(extra_args)
+    if forwarded:
+        start += ["--", *forwarded]
     started = herdr(start)
     waiting = started.returncode != 0 and _error_code(started) == AGENT_NOT_READY
     if started.returncode != 0 and not waiting:
