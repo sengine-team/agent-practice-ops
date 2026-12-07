@@ -54,7 +54,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import fleet, paths
+from agent_runs import fleet, oversee, paths
 from agent_runs.cli_io import err as _err
 from agent_runs.cli_io import out as _out
 from agent_runs.cli_parallel import (
@@ -135,6 +135,9 @@ class _Args(argparse.Namespace):
     base: str | None
     tick: bool
     spawn_route: bool
+    focus: bool
+    top_only: bool
+    cwd: str | None
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -247,6 +250,10 @@ def _parser() -> argparse.ArgumentParser:
         "reset", help="clear the integrator session (owner's terminal only)"
     )
     _ = reset.add_argument("id", help="the run id")
+    oversee.configure_parser(
+        sub.add_parser("oversee", help="start, restart, or move oversee-runs to top"),
+        KINDS,
+    )
     return parser
 
 
@@ -479,6 +486,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "tick": lambda a, m, _c: cmd_tick(a.id or "", a.dry_run, a.wake, os.environ, m),
     "mode": lambda a, _m, _c: cmd_mode(a.mode, os.environ),
+    "oversee": lambda a, _m, _c: oversee.cmd_oversee(
+        a.kind, a.cwd, focus=a.focus, top_only=a.top_only
+    ),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {

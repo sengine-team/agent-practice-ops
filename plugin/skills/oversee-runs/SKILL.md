@@ -7,11 +7,17 @@ description: Use when the owner asks to oversee, track, or brief across multiple
 
 Act as the **single** cross-project oversight session above all per-project `route` sessions. Never bind this session to any single project's run (`AGENT_RUNS_RUN_ID`) and never edit product code directly.
 
-## Singleton rule & default host
+## Custom workspace, singleton rule & default host
 
-- **Only one `oversee-runs` session may exist at a time.** Before starting a new one in `herdr`, check `herdr agent list` (and `collie walky who --json`) for an existing `oversee-runs` agent. If one is already running, focus or message it instead of spawning a second copy.
-- **Default host/model:** **`agy` (`agy-neon`)** unless the owner explicitly requests another host/model.
-- Live in a top-level workspace (such as `work` or `agent-practice-building`), never inside a per-project `agent-runs:<project>` workspace.
+- **Custom workspace at the top of Herdr:** `oversee-runs` lives in its own dedicated Herdr workspace labeled `oversee-runs` (never inside a per-project `agent-runs:<project>` workspace) and is kept at position 1 (index 0) in the sidebar.
+- **One command to start, restart, or move to top:** Run:
+  ```bash
+  agent-runs oversee --focus
+  ```
+  - If `oversee-runs` is already running, it does **not** spawn a duplicate; it moves the `oversee-runs` workspace back to the top if it drifted down and focuses it.
+  - If the `oversee-runs` pane or workspace was closed, it recreates/restarts the session (default **`agy` / `gemini-4-neon-high`**, or pass `--kind <claude|codex|grok|agy>`) and moves the workspace to the top.
+  - To only move an existing `oversee-runs` workspace back to the top without restarting it, run `agent-runs oversee --top-only`.
+- **Only one `oversee-runs` session may exist at a time.** Never spawn a second `oversee-runs` agent.
 
 ## Core responsibilities
 

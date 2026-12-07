@@ -44,6 +44,11 @@
         "reason": "ADR 0003: cli.py validates agent-runs mode choices against tiers.MODES and may_import allows it",
         "value": 1
       },
+      "agent_runs.cli -> agent_runs.oversee : plugin/scripts/agent_runs/oversee.py": {
+        "accepted": "2026-12-07",
+        "reason": "Wire agent-runs oversee CLI subcommand to agent_runs.oversee",
+        "value": 1
+      },
       "agent_runs.cli -> agent_runs.rules : plugin/scripts/agent_runs/config.py": {
         "accepted": "2026-12-06",
         "reason": "ADR 0003 Phase 3: cmd_tick loads [tiers] config from agent_runs.rules and may_import allows it",
@@ -114,14 +119,14 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.base : paths.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
-      "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/tiers.py": {
-        "accepted": "2026-12-06",
-        "reason": "ADR 0003 Phase 2: mode_gate.py in agent_runs.hook imports pure Mode/tier helpers from agent_runs.base and may_import allows it",
-        "value": 1
-      },
       "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/runs.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.base : runs.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/tiers.py": {
+        "accepted": "2026-12-06",
+        "reason": "ADR 0003 Phase 2: mode_gate.py in agent_runs.hook imports pure Mode/tier helpers from agent_runs.base and may_import allows it",
         "value": 1
       },
       "agent_runs.hook -> agent_runs.rules : plugin/scripts/agent_runs/config.py": {
@@ -182,6 +187,16 @@
       "agent_runs.hook -> agent_runs.workers : plugin/scripts/agent_runs/integrate.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.workers : integrate.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.oversee -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
+        "accepted": "2026-12-07",
+        "reason": "agent_runs.oversee runs herdr via agent_runs.tools.commands",
+        "value": 1
+      },
+      "agent_runs.oversee -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
+        "accepted": "2026-12-07",
+        "reason": "agent_runs.oversee parses herdr JSON via agent_runs.tools.jsontypes",
         "value": 1
       },
       "agent_runs.rules -> agent_runs.base : plugin/scripts/agent_runs/declare.py": {
@@ -279,11 +294,6 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : integration.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
-      "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/run_policy.py": {
-        "accepted": "2026-12-06",
-        "reason": "ADR 0003 Phase 3: dispatch.py reads RunPolicy from agent_runs.units and may_import allows it",
-        "value": 1
-      },
       "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/ledger.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : ledger.py was inside agent_runs before and may_import allows it",
@@ -292,6 +302,11 @@
       "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/modules.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.workers -> agent_runs.units : modules.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/run_policy.py": {
+        "accepted": "2026-12-06",
+        "reason": "ADR 0003 Phase 3: dispatch.py reads RunPolicy from agent_runs.units and may_import allows it",
         "value": 1
       },
       "agent_runs.workers -> agent_runs.units : plugin/scripts/agent_runs/units.py": {

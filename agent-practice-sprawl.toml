@@ -104,7 +104,7 @@ reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002);
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
+consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.oversee", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
 
 [[module]]
 name = "agent_runs.base"
@@ -167,6 +167,17 @@ may_import = ["agent_runs.tools", "agent_runs.base", "agent_runs.rules", "agent_
 consumers = []
 
 [[module]]
+name = "agent_runs.oversee"
+paths = ["plugin/scripts/agent_runs/oversee.py", "plugin/scripts/agent_runs/oversee_herdr.py"]
+tests = ["plugin/tests/test_oversee.py"]
+budget_lines = 580
+reason = "Dedicated singleton oversee-runs Herdr workspace manager (start, restart on close, move to top)."
+owns = "Starting, restarting, and moving the singleton oversee-runs Herdr workspace to the top of the sidebar."
+capabilities = ["subprocess", "network"]
+may_import = ["agent_runs.tools"]
+consumers = ["agent_runs.cli"]
+
+[[module]]
 name = "agent_runs.cli"
 paths = ["plugin/scripts/agent_runs/cli.py", "plugin/scripts/agent_runs/cli_parallel.py", "plugin/scripts/agent_runs/cli_io.py"]
 tests = ["plugin/tests/test_cli.py"]
@@ -175,7 +186,7 @@ budget_lines = 1560
 reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-runs command line: declaring, inspecting, resuming and ending runs, and the commands for parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_runs.tools", "agent_runs.base", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
+may_import = ["agent_runs.tools", "agent_runs.base", "agent_runs.rules", "agent_runs.units", "agent_runs.workers", "agent_runs.oversee"]
 consumers = []
 
 [[module]]
