@@ -58,7 +58,8 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `hooks/grok/agent-runs-gate.json` | Grok hooks, installed by `hooks/grok/install_grok_hooks.sh`. |
 | `skills/declare-run/SKILL.md` | Turns the owner's words into one `agent-runs start` call. |
 | `skills/start-project-run/SKILL.md` | Starts a project run from any chat session and spawns a dedicated `route` session in `agent-runs:<project>` (`agy-neon` default). |
-| `skills/oversee-runs/SKILL.md` | Single cross-project oversight session above all per-project `route` sessions (`agy-neon` default). |
+| `skills/oversee-runs/SKILL.md` | Single cross-project oversight session above all per-project `route` sessions (`agy-neon` default), plus fast-path single-task dispatch and alert intake. |
+| `skills/garden-guardrails/SKILL.md` | Reads run traces, stalls, and review findings and turns recurring agent failures into Layer 1–3 deterministic guardrails instead of longer prose. |
 | `skills/agent-runs/SKILL.md` | What to do when a run pauses or drains, and how to read status and events. |
 | `skills/orchestrate-run/SKILL.md` | Splits a plan across parallel workers: units, approval, skeleton first, spawn, integrate, report. |
 
