@@ -25,4 +25,6 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
         )
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
     os.environ["AGENT_RUNS_NO_TICK"] = "1"
+    os.environ["XDG_STATE_HOME"] = str(tmp_path_factory.mktemp("xdg-state"))
+    os.environ["XDG_CONFIG_HOME"] = str(tmp_path_factory.mktemp("xdg-config"))
     os.environ["PATH"] = f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}"

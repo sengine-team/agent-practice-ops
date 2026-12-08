@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Agent Practice Runs read-only garden digest nightly
+
+[Timer]
+OnCalendar=*-*-* 23:45:00
+RandomizedDelaySec=5m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

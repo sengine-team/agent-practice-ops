@@ -44,6 +44,11 @@
         "reason": "ADR 0003: cli.py validates agent-runs mode choices against tiers.MODES and may_import allows it",
         "value": 1
       },
+      "agent_runs.cli -> agent_runs.garden : plugin/scripts/agent_runs/garden.py": {
+        "accepted": "2026-12-08",
+        "reason": "Wire agent-runs garden CLI subcommand to agent_runs.garden",
+        "value": 1
+      },
       "agent_runs.cli -> agent_runs.herdr_launch : plugin/scripts/agent_runs/route_spawn.py": {
         "accepted": "2026-12-07",
         "reason": "CLI spawn-route delegates Herdr route pane creation and folder-trust handling to agent_runs.herdr_launch",
@@ -117,6 +122,21 @@
       "agent_runs.cli -> agent_runs.workers : plugin/scripts/agent_runs/spawn.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.workers : spawn.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.garden -> agent_runs.base : plugin/scripts/agent_runs/paths.py": {
+        "accepted": "2026-12-08",
+        "reason": "agent_runs.garden locates state_dir and events_file via agent_runs.base.paths",
+        "value": 1
+      },
+      "agent_runs.garden -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
+        "accepted": "2026-12-08",
+        "reason": "agent_runs.garden invokes sprawl/docs/collie via agent_runs.tools.commands",
+        "value": 1
+      },
+      "agent_runs.garden -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
+        "accepted": "2026-12-08",
+        "reason": "agent_runs.garden parses JSON via agent_runs.tools.jsontypes",
         "value": 1
       },
       "agent_runs.herdr_launch -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {

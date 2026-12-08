@@ -104,7 +104,7 @@ reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002);
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_runs.cli", "agent_runs.herdr_launch", "agent_runs.hook", "agent_runs.oversee", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
+consumers = ["agent_runs.cli", "agent_runs.garden", "agent_runs.herdr_launch", "agent_runs.hook", "agent_runs.oversee", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
 
 [[module]]
 name = "agent_runs.base"
@@ -116,7 +116,7 @@ reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002);
 owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-runs keeps its files."
 capabilities = ["database"]
 may_import = []
-consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.rules", "agent_runs.summary", "agent_runs.units", "agent_runs.workers"]
+consumers = ["agent_runs.cli", "agent_runs.garden", "agent_runs.hook", "agent_runs.rules", "agent_runs.summary", "agent_runs.units", "agent_runs.workers"]
 
 [[module]]
 name = "agent_runs.rules"
@@ -200,6 +200,17 @@ may_import = ["agent_runs.herdr_launch", "agent_runs.tools"]
 consumers = ["agent_runs.cli"]
 
 [[module]]
+name = "agent_runs.garden"
+paths = ["plugin/scripts/agent_runs/garden.py", "plugin/scripts/agent_runs/garden_scan.py"]
+tests = ["plugin/tests/test_garden.py"]
+budget_lines = 450
+reason = "Read-only trace, Sprawl, docs, and nightly-review digest with optional WalkyTalky alert into oversee-runs."
+owns = "Auditing run traces, repository Sprawl/docs health, and nightly review verdicts into a Markdown digest and optional oversee-runs alert."
+capabilities = ["subprocess"]
+may_import = ["agent_runs.base", "agent_runs.tools"]
+consumers = ["agent_runs.cli"]
+
+[[module]]
 name = "agent_runs.cli"
 paths = ["plugin/scripts/agent_runs/cli.py", "plugin/scripts/agent_runs/cli_parallel.py", "plugin/scripts/agent_runs/cli_io.py"]
 tests = ["plugin/tests/test_cli.py"]
@@ -208,7 +219,7 @@ budget_lines = 1560
 reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-runs command line: declaring, inspecting, resuming and ending runs, and the commands for parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_runs.tools", "agent_runs.base", "agent_runs.herdr_launch", "agent_runs.rules", "agent_runs.summary", "agent_runs.units", "agent_runs.workers", "agent_runs.oversee"]
+may_import = ["agent_runs.tools", "agent_runs.base", "agent_runs.garden", "agent_runs.herdr_launch", "agent_runs.rules", "agent_runs.summary", "agent_runs.units", "agent_runs.workers", "agent_runs.oversee"]
 consumers = []
 
 [[module]]

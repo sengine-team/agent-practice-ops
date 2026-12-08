@@ -1,0 +1,8 @@
+[Unit]
+Description=Agent Practice Runs read-only nightly garden digest
+
+[Service]
+Type=oneshot
+TimeoutStartSec=180
+ExecStart=%h/.local/bin/agent-runs garden --since 24h --notify
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin

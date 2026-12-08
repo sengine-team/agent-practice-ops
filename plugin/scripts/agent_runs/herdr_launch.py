@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_runs.host_perms import (
-    DEFAULT_PERMISSIONS,
-    PERMISSION_LEVELS,
-    PermSpec,
-    as_perm_spec,
-    permission_args,
+    DEFAULT_PERMISSIONS as DEFAULT_PERMISSIONS,
+)
+from agent_runs.host_perms import (
+    PERMISSION_LEVELS as PERMISSION_LEVELS,
+)
+from agent_runs.host_perms import (
+    PermSpec as PermSpec,
+)
+from agent_runs.host_perms import (
+    as_perm_spec as as_perm_spec,
+)
+from agent_runs.host_perms import (
+    permission_args as permission_args,
 )
 from agent_runs.jsontypes import JsonObject, loads_object
 
@@ -18,24 +27,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from agent_runs.commands import CommandResult, Runner
-
-__all__ = [
-    "AGENT_NOT_READY",
-    "DEFAULT_AGY_MODEL",
-    "DEFAULT_PERMISSIONS",
-    "PERMISSION_LEVELS",
-    "TRUST_WAIT_TIMEOUT_MS",
-    "LaunchOptions",
-    "LaunchResult",
-    "PermSpec",
-    "as_perm_spec",
-    "error_code",
-    "host_args",
-    "is_folder_trust_prompt",
-    "permission_args",
-    "prompt_agent",
-    "start_agent",
-]
 
 AGENT_NOT_READY = "agent_not_ready"
 DEFAULT_AGY_MODEL = "gemini-4-neon-high"
@@ -76,6 +67,7 @@ class LaunchResult:
     waiting_on_prompt: bool = False
     trust_approved: bool = False
     error: str = ""
+    name: str = ""
 
 
 def error_code(done: CommandResult) -> str:
@@ -97,11 +89,10 @@ def _matches_trust(text: str, kind: str) -> bool:
             and "yes, i trust this folder" in text
         )
     if kind == "claude":
-        asks = (
+        return (
             "do you trust the files in this folder?" in text
             or "quick safety check" in text
-        )
-        return asks and ("yes, i trust this folder" in text or "yes, proceed" in text)
+        ) and ("yes, i trust this folder" in text or "yes, proceed" in text)
     if kind == "codex":
         return "do you trust the contents of this directory?" in text and (
             "yes, continue" in text or "yes, i trust" in text
@@ -114,9 +105,11 @@ def _matches_trust(text: str, kind: str) -> bool:
 def is_folder_trust_prompt(output: str, kind: str) -> bool:
     """True only when ``output`` shows a known folder-trust dialog for ``kind``."""
     text = " ".join(output.lower().split())
-    if not text or any(marker in text for marker in _UNSAFE_MARKERS):
-        return False
-    return _matches_trust(text, kind)
+    return (
+        bool(text)
+        and not any(m in text for m in _UNSAFE_MARKERS)
+        and _matches_trust(text, kind)
+    )
 
 
 def host_args(
@@ -136,26 +129,29 @@ def host_args(
     return [*prefix, *extra_args]
 
 
-def _approve_folder_trust(herdr: Runner, name: str, kind: str) -> LaunchResult:
+def _approve_folder_trust(
+    herdr: Runner, name: str, kind: str, renamed: str = ""
+) -> LaunchResult:
     read = herdr(
         ["agent", "read", name, "--source", "recent-unwrapped", "--lines", "40"]
     )
     if read.returncode != 0 or not is_folder_trust_prompt(read.stdout, kind):
-        return LaunchResult(ready=False, waiting_on_prompt=True)
-    sent = herdr(["agent", "send-keys", name, "enter"])
-    if sent.returncode != 0:
-        return LaunchResult(ready=False, waiting_on_prompt=True)
+        return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
+    if herdr(["agent", "send-keys", name, "enter"]).returncode != 0:
+        return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
     waited = herdr(
         ["agent", "wait", name, "--until", "idle", "--timeout", TRUST_WAIT_TIMEOUT_MS]
     )
-    if waited.returncode == 0:
-        return LaunchResult(ready=True, waiting_on_prompt=False, trust_approved=True)
-    return LaunchResult(ready=False, waiting_on_prompt=True, trust_approved=True)
+    ok = waited.returncode == 0
+    return LaunchResult(
+        ready=ok, waiting_on_prompt=not ok, trust_approved=True, name=renamed
+    )
 
 
 def start_agent(herdr: Runner, opts: LaunchOptions) -> LaunchResult:
     """Start ``opts.name`` in ``opts.pane`` and handle folder-trust prompts."""
-    cmd = ["agent", "start", opts.name, "--kind", opts.kind, "--pane", opts.pane]
+    actual = opts.name
+    cmd = ["agent", "start", actual, "--kind", opts.kind, "--pane", opts.pane]
     forwarded = host_args(
         opts.kind,
         opts.extra_args,
@@ -165,19 +161,25 @@ def start_agent(herdr: Runner, opts: LaunchOptions) -> LaunchResult:
     if forwarded:
         cmd.extend(["--", *forwarded])
     started = herdr(cmd)
+    if started.returncode != 0 and error_code(started) == "agent_name_taken":
+        actual = f"{opts.name[:27]}-{int(time.time()) % 10000:04d}"
+        cmd[2] = actual
+        started = herdr(cmd)
+    renamed = actual if actual != opts.name else ""
     if started.returncode == 0:
-        return LaunchResult(ready=True)
+        return LaunchResult(ready=True, name=renamed)
     if error_code(started) != AGENT_NOT_READY:
         detail = (
             started.stderr or started.stdout
         ).strip() or f"exit {started.returncode}"
         return LaunchResult(
-            ready=False,
+            False,
             error=f"herdr agent start failed ({started.returncode}): {detail}",
+            name=renamed,
         )
     if not opts.approve_trust:
-        return LaunchResult(ready=False, waiting_on_prompt=True)
-    return _approve_folder_trust(herdr, opts.name, opts.kind)
+        return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
+    return _approve_folder_trust(herdr, actual, opts.kind, renamed)
 
 
 def prompt_agent(herdr: Runner, name: str, text: str) -> str:

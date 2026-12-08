@@ -355,7 +355,7 @@ def spawn(
         raise SpawnError(_partial(str(exc), worktree, branch)) from exc
     _tag_workspace(herdr, workspace, main.name, run_id)
     _tag_pane(herdr, pane, run_id, row)
-    waiting = _start_agent(
+    waiting, name = _start_agent(
         herdr,
         name,
         kind,
@@ -496,7 +496,7 @@ def _start_agent(
     *,
     extra_args: Sequence[str] = (),
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS,
-) -> bool:
+) -> tuple[bool, str]:
     """Start the agent in its pane; True when herdr says a non-trust startup
     prompt holds it. Raises on any other failure."""
     res = herdr_launch.start_agent(
@@ -514,7 +514,7 @@ def _start_agent(
         raise SpawnError(
             _partial(res.error, worktree, branch, workspace=workspace, pane=pane)
         )
-    return res.waiting_on_prompt
+    return res.waiting_on_prompt, res.name or name
 
 
 def _approved_unit(run_id: str, unit: str) -> units.Unit:

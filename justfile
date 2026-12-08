@@ -30,6 +30,9 @@ agent-practice-sprawl *args:
 test-install:
     bash tests/install-smoke.bash
 
+[doc("Run Layer 3 end-to-end installer smoke tests.")]
+smoke: test-install
+
 # agent-practice-builds: mutate-py
 [doc("Run diff-scoped Python mutation testing with mutmut (pass selectors or paths).")]
 mutate-py *args:

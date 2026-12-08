@@ -1,0 +1,101 @@
+"""Tests for the read-only ``agent-runs garden`` digest and WalkyTalky alert."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+from agent_runs import garden
+from agent_runs.commands import CommandResult
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    import pytest
+
+
+def test_run_garden_aggregates_events_repos_nightly_and_notifies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    events = tmp_path / "events.jsonl"
+    events.write_text(
+        json.dumps({"ts": 4950.0, "kind": "tick-spawn-failed"})
+        + "\n"
+        + json.dumps({"ts": 4960.0, "kind": "tick-spawn-failed"})
+        + "\n"
+        + json.dumps({"ts": 10.0, "kind": "hook-error"})
+        + "\n",
+        encoding="utf-8",
+    )
+    repo = tmp_path / "demo-repo"
+    repo.mkdir()
+    (repo / "agent-practice-sprawl.toml").write_text("", encoding="utf-8")
+    (repo / "agent-practice-docs.toml").write_text("", encoding="utf-8")
+    nightly = tmp_path / "nightly"
+    nightly.mkdir()
+    (nightly / "2026-12-08.md").write_text(
+        "VERDICT: CHECK - fix handle leak\n", encoding="utf-8"
+    )
+
+    sent: list[list[str]] = []
+
+    def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        cmd = list(argv)
+        if cmd[0] == "agent-practice-sprawl":
+            return CommandResult(1, "2 fail, 3 warn (enforce)", "")
+        if cmd[0] == "agent-practice-docs":
+            return CommandResult(1, "", "broken link")
+        if cmd[:3] == ["collie", "walky", "who"]:
+            return CommandResult(
+                0,
+                json.dumps(
+                    {"entries": [{"agent_name": "oversee-runs", "address": "wGQ:p1"}]}
+                ),
+                "",
+            )
+        if cmd[:3] == ["collie", "walky", "send"]:
+            sent.append(cmd)
+            return CommandResult(0, "ok", "")
+        return CommandResult(0, "", "")
+
+    res = garden.run_garden(
+        garden.GardenOptions(since="1h", repos=(repo,), notify=True),
+        now=5000.0,
+        events_path=events,
+        nightly_dir=nightly,
+        exec_fn=fake_exec,
+    )
+    assert res.notified is True
+    assert res.report_path.is_file()
+    assert any("tick-spawn-failed x2" in f for f in res.findings)
+    assert not any("hook-error" in f for f in res.findings)
+    assert any("demo-repo: sprawl 2 fail" in f for f in res.findings)
+    assert any("demo-repo: agent-practice-docs" in f for f in res.findings)
+    assert any("VERDICT: CHECK" in f for f in res.findings)
+    assert len(sent) == 1
+    assert sent[0][3] == "wGQ:p1"
+
+
+def test_run_garden_clean_skips_notification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    calls: list[list[str]] = []
+
+    def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        calls.append(list(argv))
+        return CommandResult(0, "0 fail, 0 warn", "")
+
+    res = garden.run_garden(
+        garden.GardenOptions(since="24h", repos=(tmp_path,), notify=True),
+        now=1000.0,
+        events_path=tmp_path / "missing.jsonl",
+        nightly_dir=tmp_path / "missing-nightly",
+        exec_fn=fake_exec,
+    )
+    assert res.findings == ()
+    assert res.notified is False
+    assert "No actionable findings." in res.markdown
+    assert calls == []

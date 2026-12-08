@@ -54,7 +54,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import config, fleet, oversee, paths, summary_format, units
+from agent_runs import config, fleet, garden, oversee, paths, summary_format, units
 from agent_runs.cli_io import err as _err
 from agent_runs.cli_io import out as _out
 from agent_runs.cli_parallel import (
@@ -144,6 +144,9 @@ class _Args(argparse.Namespace):
     description: str
     json_out: bool
     permissions: str | None
+    repos: list[str] | None
+    output: str | None
+    notify: bool
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -206,48 +209,19 @@ def _parser() -> argparse.ArgumentParser:
     _ = spawn.add_argument("--kind", choices=KINDS, default="claude")
     _ = spawn.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
     _ = spawn.add_argument(
-        "--resume",
-        action="store_true",
-        help="send the brief to the unit's recorded agent after a startup prompt",
+        "--resume", action="store_true", help="send brief after prompt"
     )
     merge = sub.add_parser("integrate", help="merge done units, producers first")
-    _ = merge.add_argument(
-        "--continue",
-        dest="keep_going",
-        action="store_true",
-        help="go on after a unit fails instead of stopping",
-    )
-    _ = merge.add_argument(
-        "--check",
-        dest="checks",
-        action="append",
-        metavar="CMD",
-        help="a repo-level check to run after each merge (repeatable); "
-        "replaces the default `agent-practice-sprawl check`",
-    )
+    _ = merge.add_argument("--continue", dest="keep_going", action="store_true")
+    _ = merge.add_argument("--check", dest="checks", action="append", metavar="CMD")
     _ = merge.add_argument("--base", default=None, help="integration base git ref")
-    wind = sub.add_parser(
-        "drain", help="tell workers to commit WIP and stop; --report lists holdouts"
-    )
+    wind = sub.add_parser("drain", help="tell workers to commit WIP and stop")
     _ = wind.add_argument("id", help="the run id")
+    _ = wind.add_argument("--grace", type=float, default=DEFAULT_DRAIN_GRACE_S)
     _ = wind.add_argument(
-        "--grace",
-        type=float,
-        default=DEFAULT_DRAIN_GRACE_S,
-        help="seconds workers get before --report (default 600)",
+        "--report", action="store_true", help="list and message holdouts"
     )
-    _ = wind.add_argument(
-        "--report",
-        action="store_true",
-        help="after the grace period: list sessions still holding claims and "
-        "message each one with WalkyTalky",
-    )
-    _ = wind.add_argument(
-        "--wake",
-        action="store_true",
-        help="with --report: type the message into a resting session "
-        "(collie walky send --wake)",
-    )
+    _ = wind.add_argument("--wake", action="store_true", help="type into resting panes")
     role = sub.add_parser("integrator", help="the run's integrator session")
     role_sub = role.add_subparsers(dest="integrator_command", required=True)
     reset = role_sub.add_parser(
@@ -257,6 +231,9 @@ def _parser() -> argparse.ArgumentParser:
     oversee.configure_parser(
         sub.add_parser("oversee", help="start, restart, or move oversee-runs to top"),
         KINDS,
+    )
+    garden.configure_parser(
+        sub.add_parser("garden", help="run read-only trace/sprawl/docs digest")
     )
     return parser
 
@@ -526,6 +503,9 @@ _COMMANDS: Mapping[str, _Handler] = {
         focus=a.focus,
         top_only=a.top_only,
         permissions=perm_spec("oversee", 1, a.permissions),
+    ),
+    "garden": lambda a, _m, _c: garden.cmd_garden(
+        a.since or "24h", a.repos, a.output, notify=a.notify
     ),
 }
 
