@@ -16,7 +16,7 @@ Use the installed `agent-runs` command on `PATH`. Default host/model for spawned
    ```sh
    agent-runs start <length> --title "<short title>" "<concise description>" --plan <plan.md> --spawn-route --kind agy --tick
    ```
-   Pass `--kind claude|codex|grok|agy` if the owner asked for another host, and `--permissions prompt|accept-edits|auto|bypass` to override `[permissions]` in `~/.config/agent-runs/config.toml` (defaults to `bypass` so `route` and lower-level workers avoid routine "ok to run" prompts while `agent-runs` PreToolUse hooks enforce scope and mode gates). When `--title` is omitted, a clean short title is auto-derived from the goal/repo. Stock folder-trust startup prompts are confirmed automatically during `--spawn-route`.
+   Pass `--kind claude|codex|grok|agy` if the owner asked for another host, and `--permissions prompt|accept-edits|auto|bypass` to override `[permissions]` in `~/.config/agent-runs/config.toml` (defaults to sandboxed `auto` mode with role-scoped allow/deny rules so `route` and workers avoid routine "ok to run" prompts without blanket `bypass`, while `agent-runs` PreToolUse hooks enforce scope and mode gates). When `--title` is omitted, a clean short title is auto-derived from the goal/repo. Stock folder-trust startup prompts are confirmed automatically during `--spawn-route`.
 
 2. **The project has an intake backlog (no `plan.md` yet):**
    Read the `run-intake-backlog` skill, emit a `plan.md` with `## Run policy` (`backlog_paths`, `allow_proposed_research`, `allow_proposed_up_to_rev`, `max_workers`) and `## Units` (`tier`, `mode`, `irreversibility`), then run the `start --title "<short title>" "<concise description>" --plan <plan.md> --spawn-route --kind agy --tick` command above.

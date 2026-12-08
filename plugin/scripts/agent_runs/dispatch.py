@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, integrate, integration, units
+from agent_runs import claims, herdr_launch, integrate, integration, units
 from agent_runs.commands import make_runner
 from agent_runs.dispatch_batch import (
     PENDING_SPAWN_WINDOW_S,
@@ -51,7 +51,7 @@ class TickOptions:
     dry_run: bool = False
     wake: bool = False
     tiers: Mapping[Tier, tuple[TierTarget, ...]] | None = None
-    permission_for: Callable[[str, int], str] | None = None
+    permission_for: Callable[[str, int], str | herdr_launch.PermSpec] | None = None
     herdr: Runner | None = None
     git: Runner | None = None
     collie: Runner | None = None

@@ -146,8 +146,21 @@ def test_mode_pre_reply_enforces_write_and_git_boundaries(
         "route",
         run,
     )
+    assert (
+        mode_gate.mode_pre_reply(
+            _call("PreToolUse", repo, tool="Bash", command="git push"), "route", run
+        )
+        == ""
+    )
     assert mode_gate.mode_pre_reply(
-        _call("PreToolUse", repo, tool="Bash", command="git push"), "route", run
+        _call("PreToolUse", repo, tool="Bash", command="gh release create v1.0"),
+        "route",
+        run,
+    )
+    assert mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Bash", command="git push --tags"),
+        "route",
+        run,
     )
 
     # plan allows docs/ and .superpowers/, denies code and docs/adr/.
@@ -187,6 +200,14 @@ def test_mode_pre_reply_enforces_write_and_git_boundaries(
             _call("PreToolUse", repo, tool="Bash", command="git push"), "build", run
         )
         == ""
+    )
+    assert mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Bash", command="npm publish"), "build", run
+    )
+    assert mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Bash", command="git push --force"),
+        "build",
+        run,
     )
     no_repo = _make_run(repo, "r-20261206-0101-bbbd", units_repo=None, report="")
     assert (
@@ -394,8 +415,16 @@ def test_intake_mode_write_boundaries(
         "intake",
         run,
     )
-    assert "git push" in mode_gate.mode_pre_reply(
-        _call("PreToolUse", repo, tool="Bash", command="git push origin main"),
+    assert (
+        mode_gate.mode_pre_reply(
+            _call("PreToolUse", repo, tool="Bash", command="git push origin main"),
+            "intake",
+            run,
+        )
+        == ""
+    )
+    assert "release" in mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Bash", command="git tag v1.0.0"),
         "intake",
         run,
     )

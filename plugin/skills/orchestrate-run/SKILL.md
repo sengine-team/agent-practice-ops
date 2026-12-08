@@ -31,7 +31,7 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
      slots. `route` and `plan` may write plans/docs under `docs/` and `.superpowers/`; `intake`
      may write only under backlog/intake paths (`docs/intake/`, `docs/issues/`,
      `docs/requirements/`, `docs/backlog/`, `.superpowers/`). None of them may edit `docs/adr/`,
-     product code, or run `git push`.
+     product code, or run release/publish/tag/force-push commands (ordinary branch `git push` is allowed on writable/`route` roles; read-only modes still deny `git commit` and `git push`).
    - `tier` is `T1 | T2-light | T2-build | T3` (default `T2-build`; `T0` is the deterministic
      `agent-runs tick` script, not a unit tier). `irreversibility` is `0..5` (`0`–`2` reversible or
      module-local; `3` cross-module/schema/contract, requiring a recorded `consult` approval before

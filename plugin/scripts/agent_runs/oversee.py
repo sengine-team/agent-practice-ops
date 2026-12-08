@@ -36,7 +36,7 @@ class OverseeOptions:
     cwd: str | None = None
     focus: bool = False
     top_only: bool = False
-    permissions: str = herdr_launch.DEFAULT_PERMISSIONS
+    permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
 
 
 @dataclass(frozen=True)
@@ -157,7 +157,7 @@ def cmd_oversee(
     *,
     focus: bool = False,
     top_only: bool = False,
-    permissions: str = herdr_launch.DEFAULT_PERMISSIONS,
+    permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS,
 ) -> int:
     """CLI entry point for ``agent-runs oversee``."""
     try:

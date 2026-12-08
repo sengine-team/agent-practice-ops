@@ -65,17 +65,21 @@ def test_bad_values_are_ignored_and_logged() -> None:
 
 def test_permissions_defaults_and_high_irreversibility_cap() -> None:
     cfg = load_config()
-    assert cfg.permissions.for_role("oversee") == "bypass"
-    assert cfg.permissions.for_role("route") == "bypass"
-    assert cfg.permissions.for_role("build", irreversibility=2) == "bypass"
-    assert cfg.permissions.for_role("build", irreversibility=3) == "auto"
-    assert cfg.permissions.for_role("research") == "bypass"
+    assert cfg.permissions.for_role("oversee") == "auto"
+    assert cfg.permissions.for_role("route") == "auto"
+    assert cfg.permissions.for_role("build", irreversibility=2) == "auto"
+    assert cfg.permissions.for_role("build", irreversibility=3) == "accept-edits"
+    assert cfg.permissions.for_role("research") == "auto"
+    assert cfg.permissions.allow_commands == ()
+    assert cfg.permissions.deny_commands == ()
 
 
 def test_permissions_table_overrides_and_logs_bad_entries() -> None:
     write(
         '[permissions]\ndefault = "auto"\nroute = "bypass"\n'
         'build = "accept-edits"\nhigh_irreversibility = "prompt"\n'
+        'allow_commands = ["cargo test", "make"]\n'
+        'deny_commands = ["docker rmi"]\n'
         'bogus = "bypass"\noversee = "nope"\n'
     )
     cfg = load_config()
@@ -83,4 +87,6 @@ def test_permissions_table_overrides_and_logs_bad_entries() -> None:
     assert cfg.permissions.for_role("route") == "bypass"
     assert cfg.permissions.for_role("build", irreversibility=1) == "accept-edits"
     assert cfg.permissions.for_role("build", irreversibility=3) == "prompt"
+    assert cfg.permissions.allow_commands == ("cargo test", "make")
+    assert cfg.permissions.deny_commands == ("docker rmi",)
     assert paths.events_file().read_text().count("config-error") == 2

@@ -303,7 +303,7 @@ def brief(run_id: str, unit: units.Unit, worktree: Path, branch: str) -> str:
             f"You are running `intake` unit {unit.id} ({unit.title}) of agent-runs "
             f"run {run_id} in {worktree}. Groom backlog items, open questions, and "
             "newly discovered scope under the project's intake/backlog docs only; "
-            "hooks deny product code, `docs/adr/`, and `git push`. When finished "
+            "hooks deny product code, `docs/adr/`, and releases/publishes. When finished "
             f"and committed, run `{command} units done {unit.id}`."
         )
     modules = ", ".join(unit.modules) or "none"
@@ -330,7 +330,7 @@ def spawn(
     *,
     now: float | None = None,
     extra_args: Sequence[str] = (),
-    permissions: str = herdr_launch.DEFAULT_PERMISSIONS,
+    permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS,
 ) -> SpawnResult:
     """Start a worker for ``unit``; raises ``SpawnError`` when it cannot.
 
@@ -364,7 +364,7 @@ def spawn(
         branch,
         workspace,
         extra_args=extra_args,
-        permissions=permissions,
+        permissions=herdr_launch.as_perm_spec(permissions, default_role=row.mode),
     )
     # A host startup prompt (folder trust, hooks review) blocks the agent; only
     # the owner answers it, so the brief waits for `spawn --resume`.
@@ -495,7 +495,7 @@ def _start_agent(
     workspace: str,
     *,
     extra_args: Sequence[str] = (),
-    permissions: str = herdr_launch.DEFAULT_PERMISSIONS,
+    permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS,
 ) -> bool:
     """Start the agent in its pane; True when herdr says a non-trust startup
     prompt holds it. Raises on any other failure."""

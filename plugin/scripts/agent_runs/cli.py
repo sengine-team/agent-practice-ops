@@ -76,6 +76,7 @@ from agent_runs.cli_parallel import (
     cmd_units_init,
     cmd_units_restore,
     cmd_units_unblock,
+    perm_spec,
 )
 from agent_runs.commands import make_runner
 from agent_runs.decide import owner_prompt
@@ -524,8 +525,7 @@ _COMMANDS: Mapping[str, _Handler] = {
         a.cwd,
         focus=a.focus,
         top_only=a.top_only,
-        permissions=a.permissions
-        or config.load_config().permissions.for_role("oversee"),
+        permissions=perm_spec("oversee", 1, a.permissions),
     ),
 }
 

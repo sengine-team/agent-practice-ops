@@ -466,15 +466,27 @@ def cmd_need(words: Sequence[str], environ: Mapping[str, str], now: float) -> in
     return 0
 
 
-def _spawn_permission(run_id: str, unit: str, override: str | None) -> str:
-    if override is not None:
-        return override
+def perm_spec(role: str, rev: int, override: str | None) -> route_spawn.PermSpec:
+    pol = config.load_config().permissions
+    return route_spawn.PermSpec(
+        level=override or pol.for_role(role, rev),
+        role=role,
+        allow_commands=pol.allow_commands,
+        deny_commands=pol.deny_commands,
+    )
+
+
+def _spawn_permission(
+    run_id: str, unit: str, override: str | None
+) -> route_spawn.PermSpec:
     approval = units.load_approval(run_id)
     rows = approval.units.units if approval is not None else ()
     row = next((u for u in rows if u.id == unit), None)
-    mode = row.mode if row is not None else "build"
-    rev = row.irreversibility if row is not None else 1
-    return config.load_config().permissions.for_role(mode, rev)
+    return perm_spec(
+        row.mode if row is not None else "build",
+        row.irreversibility if row is not None else 1,
+        override,
+    )
 
 
 def cmd_spawn(
@@ -601,14 +613,13 @@ def _spawn_route_session(
 ) -> int:
     """Spawn a dedicated ``route`` session in ``agent-runs:<project>``."""
     run = load_run(run_id)
-    perm = permissions or config.load_config().permissions.for_role("route")
     spec = route_spawn.RouteSpec(
         run_id=run_id,
         title=run_title(run) if run is not None else run_id,
         goal=run.goal if run is not None else "",
         repo=repo,
         kind=kind,
-        permissions=perm,
+        permissions=perm_spec("route", 1, permissions),
     )
     res = route_spawn.spawn_route(make_runner("herdr"), spec)
     if res.error:
@@ -739,11 +750,14 @@ def cmd_tick(
 ) -> int:
     """Run one deterministic T0 dispatch pass for ``run_id`` or all active runs."""
     cfg = config.load_config()
+    pol = cfg.permissions
     opts = dispatch.TickOptions(
         dry_run=dry_run,
         wake=wake,
         tiers=cfg.tiers,
-        permission_for=cfg.permissions.for_role,
+        permission_for=lambda role, rev: route_spawn.PermSpec(
+            pol.for_role(role, rev), role, pol.allow_commands, pol.deny_commands
+        ),
     )
     target_id = run_id or _calling_run(environ) or ""
     if target_id:

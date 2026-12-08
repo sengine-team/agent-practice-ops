@@ -164,7 +164,8 @@ def test_spawn_enforces_consult_gate_and_forwards_extra_args(
         extra_args=("--model", "gpt-6.2-astra"),
     )
     start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
-    assert start_cmd[-5:] == ["--", "--no-daemon", "--yolo", "--model", "gpt-6.2-astra"]
+    assert start_cmd[-2:] == ["--model", "gpt-6.2-astra"]
+    assert "--sandbox" in start_cmd
 
 
 def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(
@@ -221,7 +222,8 @@ def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(
     assert live.spawned == ("skel",)
     assert live.consult_needed == ("hard",)
     start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
-    assert start_cmd[-4:] == ["--", "--dangerously-skip-permissions", "--model", "opus"]
+    assert start_cmd[8:10] == ["--permission-mode", "auto"]
+    assert start_cmd[-2:] == ["--model", "opus"]
 
 
 def test_tick_book_workbench_liveness_idle_and_failed_wake_retry(

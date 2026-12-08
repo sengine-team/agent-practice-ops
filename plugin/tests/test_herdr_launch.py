@@ -236,23 +236,43 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
 
 
 @pytest.mark.parametrize(
-    ("kind", "level", "extra", "expected"),
+    ("kind", "level", "role", "extra", "expected_prefix"),
     [
         (
             "agy",
             "bypass",
+            "route",
             (),
             ["--model", "gemini-4-neon-high", "--dangerously-skip-permissions"],
         ),
-        ("agy", "auto", (), ["--model", "gemini-4-neon-high", "--mode", "auto"]),
-        ("agy", "prompt", (), ["--model", "gemini-4-neon-high"]),
-        ("claude", "bypass", (), ["--dangerously-skip-permissions"]),
-        ("claude", "auto", (), ["--permission-mode", "auto"]),
-        ("claude", "accept-edits", (), ["--permission-mode", "acceptEdits"]),
-        ("codex", "bypass", (), ["--no-daemon", "--yolo"]),
+        (
+            "agy",
+            "auto",
+            "oversee",
+            (),
+            ["--model", "gemini-4-neon-high", "--mode", "auto", "--settings"],
+        ),
+        ("agy", "prompt", "route", (), ["--model", "gemini-4-neon-high"]),
+        ("claude", "bypass", "build", (), ["--dangerously-skip-permissions"]),
+        (
+            "claude",
+            "auto",
+            "build",
+            (),
+            ["--permission-mode", "auto", "--allowedTools"],
+        ),
+        (
+            "claude",
+            "accept-edits",
+            "build",
+            (),
+            ["--permission-mode", "acceptEdits", "--allowedTools"],
+        ),
+        ("codex", "bypass", "build", (), ["--no-daemon", "--yolo"]),
         (
             "codex",
             "auto",
+            "build",
             (),
             [
                 "--no-daemon",
@@ -262,26 +282,63 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
                 "workspace-write",
             ],
         ),
-        ("grok", "bypass", (), ["--always-approve"]),
-        ("grok", "auto", (), ["--permission-mode", "auto"]),
+        ("codex", "auto", "oversee", (), ["--no-daemon", "--approve-for-me"]),
+        ("grok", "bypass", "build", (), ["--always-approve"]),
+        ("grok", "auto", "build", (), ["--permission-mode", "auto", "--allow"]),
         (
             "codex",
-            "bypass",
+            "auto",
+            "build",
             ("--ask-for-approval", "on-request"),
             ["--no-daemon", "--ask-for-approval", "on-request"],
         ),
         (
             "agy",
-            "bypass",
+            "auto",
+            "route",
             ("--mode", "plan"),
             ["--model", "gemini-4-neon-high", "--mode", "plan"],
         ),
     ],
 )
 def test_host_args_maps_permissions_and_preserves_explicit_overrides(
-    kind: str, level: str, extra: tuple[str, ...], expected: list[str]
+    kind: str,
+    level: str,
+    role: str,
+    extra: tuple[str, ...],
+    expected_prefix: list[str],
 ) -> None:
+    spec = herdr_launch.PermSpec(level=level, role=role)
     got = herdr_launch.host_args(
-        kind, extra, use_default_agy_model=True, permissions=level
+        kind, extra, use_default_agy_model=True, permissions=spec
     )
-    assert got == expected
+    assert got[: len(expected_prefix)] == expected_prefix
+
+
+def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
+    oversee_args = herdr_launch.host_args(
+        "agy",
+        permissions=herdr_launch.PermSpec(
+            "auto", "oversee", ("custom-tool",), ("docker rmi",)
+        ),
+    )
+    payload = json.loads(oversee_args[oversee_args.index("--settings") + 1])
+    assert "unsandboxed(agent-runs *)" in payload["permissions"]["allow"]
+    assert "command(custom-tool *)" in payload["permissions"]["allow"]
+    assert "command(git commit *)" not in payload["permissions"]["allow"]
+    assert "command(git push *)" not in payload["permissions"]["allow"]
+    assert "command(gh release *)" in payload["permissions"]["deny"]
+    assert "command(git push --force *)" in payload["permissions"]["deny"]
+    assert "command(docker rmi *)" in payload["permissions"]["deny"]
+    assert "read_file(~/.ssh/**)" in payload["permissions"]["deny"]
+
+    route_claude = herdr_launch.host_args(
+        "claude", permissions=herdr_launch.PermSpec("auto", "route")
+    )
+    allowed_str = route_claude[route_claude.index("--allowedTools") + 1]
+    denied_str = route_claude[route_claude.index("--disallowedTools") + 1]
+    assert "Bash(agent-runs *)" in allowed_str
+    assert "Bash(git commit *)" in allowed_str
+    assert "Bash(git push *)" in allowed_str
+    assert "Bash(gh release *)" in denied_str
+    assert "Bash(git push --tags *)" in denied_str

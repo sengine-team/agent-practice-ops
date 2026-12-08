@@ -269,10 +269,10 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
     assert "mode=build" in herdr.calls[3]
     assert "tier=T2-build" in herdr.calls[3]
     name = agent_name(setup.run, "a")
-    assert herdr.calls[4] == [
-        *("agent", "start", name, "--kind", "claude", "--pane", "w2:p9"),
-        *("--", "--dangerously-skip-permissions"),
-    ]
+    head = ["agent", "start", name, "--kind", "claude", "--pane", "w2:p9"]
+    assert herdr.calls[4][:7] == head
+    flags = {"--permission-mode", "auto", "--allowedTools", "--disallowedTools"}
+    assert flags <= set(herdr.calls[4])
     assert (result.workspace, result.pane, result.new_workspace) == (
         "w2",
         "w2:p9",
@@ -353,14 +353,11 @@ def test_codex_gets_no_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     setup = make_run(tmp_path, monkeypatch)
     herdr = FakeHerdr(labels={"w2": "agent-runs:repo"})
     _ = spawn(setup.repo, setup.run, "a", "codex", herdr, GIT, now=NOW)
-    name = agent_name(setup.run, "a")
-    assert herdr.calls[-2] == [
-        *("agent", "start", name, "--kind", "codex", "--pane", "w2:p9"),
-        *("--", "--no-daemon", "--yolo"),
-    ]
+    assert herdr.calls[-2][7:11] == ["--", "--no-daemon", "--ask-for-approval", "never"]
+    assert herdr.calls[-2][11:] == ["--sandbox", "workspace-write"]
     other = FakeHerdr(panes=[("w2", str(setup.repo))])
     _ = spawn(setup.repo, setup.run, "b", "grok", other, GIT, now=NOW)
-    assert other.calls[-2][-2:] == ["--", "--always-approve"]
+    assert {"--permission-mode", "auto", "--allow", "--deny"} <= set(other.calls[-2])
 
 
 def test_env_passed_as_separate_env_arguments(
@@ -995,7 +992,8 @@ def test_cli_spawn_drives_fake_herdr_on_path(
         "agent prompt",
     ]
     assert not any("AGENT_RUNS_REPO" in arg for arg in calls[1])
-    assert calls[4][-3:] == ["--", "--no-daemon", "--yolo"]
+    assert calls[4][-6:-2] == ["--", "--no-daemon", "--ask-for-approval", "never"]
+    assert calls[4][-2:] == ["--sandbox", "workspace-write"]
     assert worktree.is_dir()
 
 

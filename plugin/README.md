@@ -49,7 +49,7 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_runs/dispatch.py`, `dispatch_batch.py`, `dispatch_wake.py` | Deterministic T0 dispatcher (`agent-runs tick`), slot accounting, and delivery-verified wakes. |
 | `scripts/agent_runs/fleet.py` | The one-screen status of a run with units, `drain` and the drain report. |
 | `scripts/agent_runs/summary.py`, `summary_format.py`, `summary_units.py`, `titles.py` | Human-readable run titles, concise descriptions, blockers, progress, and `--json` views for `list`, `status`, and `oversee-runs`. |
-| `scripts/agent_runs/herdr_launch.py`, `route_spawn.py` | Shared Herdr agent startup, route session spawning, host CLI flags, and verified folder-trust prompt confirmation for `oversee`, `route`, and worker spawns. |
+| `scripts/agent_runs/herdr_launch.py`, `host_perms.py`, `route_spawn.py` | Shared Herdr agent startup, role-scoped host permission flags, route session spawning, and verified folder-trust prompt confirmation. |
 | `scripts/agent_runs/oversee.py`, `oversee_herdr.py` | Singleton `oversee-runs` Herdr workspace manager (start, restart on close, move to top). |
 | `systemd/agent-runs-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-runs tick --wake` periodically. |
 | `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. |
@@ -167,14 +167,16 @@ T2-build = ["claude:--model opus", "grok"]
 T3 = ["codex:--model gpt-6.2-astra"]
 
 [permissions]
-default = "bypass"              # prompt | accept-edits | auto | bypass
-oversee = "bypass"
-route = "bypass"
-build = "bypass"
-high_irreversibility = "auto"   # cap for units with irreversibility >= 3
+default = "auto"                # prompt | accept-edits | auto | bypass (bypass is opt-in)
+oversee = "auto"
+route = "auto"
+build = "auto"
+high_irreversibility = "accept-edits"   # cap for units with irreversibility >= 3
+allow_commands = []             # optional extra allowed command prefixes
+deny_commands = []              # optional extra denied command prefixes
 ```
 
-`[permissions]` maps each role (`oversee`, `route`, `plan`, `intake`, `build`, `consult`, `research`, `review`) to host permission flags (`--dangerously-skip-permissions`, `--yolo`, `--always-approve`, `--mode auto`, `--permission-mode auto`, etc.) while `agent-runs` `PreToolUse` hooks (`scope_gate` and `mode_gate`) remain active on every call. Pass `--permissions <level>` on `oversee`, `start --spawn-route`, or `spawn` for a one-off override; explicit permission flags in `[tiers]` always take precedence.
+`[permissions]` defaults to sandboxed `auto` mode paired with role-scoped allow/deny rules (`agy --mode auto --settings`, `claude --permission-mode auto --allowedTools/--disallowedTools`, `codex --approve-for-me` or `-a never -s workspace-write`, `grok --permission-mode auto --allow/--deny`) so routine orchestration (`agent-runs`, `collie walky`, `herdr`), verification (`just`, `uv run`, `pytest`, `make`, `mise`), and ordinary branch `git push` run without prompting on writable/`route` roles, while release/publish/tag/force-push actions (`gh release`, `git tag`, `git push --tags`, `git push --force`, `npm/cargo/uv publish`, `sudo`, `pkexec`, `rm -rf /`, secret files) stay hard-denied and `agent-runs` `PreToolUse` hooks (`scope_gate` and `mode_gate`) enforce scope/mode gates. Blanket `bypass` (`--dangerously-skip-permissions`, `--yolo`, `--always-approve`) is opt-in via `[permissions]` or `--permissions bypass`; explicit permission flags in `[tiers]` always take precedence.
 
 In observe mode a rule logs `would-pause` and pauses nothing. In enforce mode it pauses the run.
 The rules are `no-progress`, `gate-repeat`, `repeat-call`, `ping-pong`, `no-tool-turns`,

@@ -35,7 +35,7 @@ class BatchSpawn:
     tiers: Mapping[Tier, tuple[TierTarget, ...]] | None
     herdr: Runner | None
     git: Runner
-    permission_for: Callable[[str, int], str] | None = None
+    permission_for: Callable[[str, int], str | herdr_launch.PermSpec] | None = None
 
 
 def resolve_target(

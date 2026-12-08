@@ -5,6 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agent_runs.host_perms import (
+    DEFAULT_PERMISSIONS,
+    PERMISSION_LEVELS,
+    PermSpec,
+    as_perm_spec,
+    permission_args,
+)
 from agent_runs.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
@@ -12,44 +19,27 @@ if TYPE_CHECKING:
 
     from agent_runs.commands import CommandResult, Runner
 
+__all__ = [
+    "AGENT_NOT_READY",
+    "DEFAULT_AGY_MODEL",
+    "DEFAULT_PERMISSIONS",
+    "PERMISSION_LEVELS",
+    "TRUST_WAIT_TIMEOUT_MS",
+    "LaunchOptions",
+    "LaunchResult",
+    "PermSpec",
+    "as_perm_spec",
+    "error_code",
+    "host_args",
+    "is_folder_trust_prompt",
+    "permission_args",
+    "prompt_agent",
+    "start_agent",
+]
+
 AGENT_NOT_READY = "agent_not_ready"
 DEFAULT_AGY_MODEL = "gemini-4-neon-high"
 TRUST_WAIT_TIMEOUT_MS = "30000"
-PERMISSION_LEVELS: tuple[str, ...] = ("prompt", "accept-edits", "auto", "bypass")
-DEFAULT_PERMISSIONS = "bypass"
-
-_EXPLICIT_PERM_FLAGS = frozenset(
-    {
-        "--dangerously-skip-permissions",
-        "--permission-mode",
-        "--mode",
-        "--yolo",
-        "--dangerously-bypass-approvals-and-sandbox",
-        "--ask-for-approval",
-        "-a",
-        "--always-approve",
-    }
-)
-_EXPLICIT_PERM_PREFIXES = ("--permission-mode=", "--mode=", "--ask-for-approval=")
-_PERM_FLAGS: dict[tuple[str, str], tuple[str, ...]] = {
-    ("agy", "accept-edits"): ("--mode", "accept-edits"),
-    ("agy", "auto"): ("--mode", "auto"),
-    ("agy", "bypass"): ("--dangerously-skip-permissions",),
-    ("claude", "accept-edits"): ("--permission-mode", "acceptEdits"),
-    ("claude", "auto"): ("--permission-mode", "auto"),
-    ("claude", "bypass"): ("--dangerously-skip-permissions",),
-    ("codex", "accept-edits"): (
-        "--ask-for-approval",
-        "on-request",
-        "--sandbox",
-        "workspace-write",
-    ),
-    ("codex", "auto"): ("--ask-for-approval", "never", "--sandbox", "workspace-write"),
-    ("codex", "bypass"): ("--yolo",),
-    ("grok", "accept-edits"): ("--permission-mode", "acceptEdits"),
-    ("grok", "auto"): ("--permission-mode", "auto"),
-    ("grok", "bypass"): ("--always-approve",),
-}
 
 _UNSAFE_MARKERS = (
     "hooks",
@@ -75,7 +65,7 @@ class LaunchOptions:
     extra_args: tuple[str, ...] = ()
     approve_trust: bool = True
     use_default_agy_model: bool = False
-    permissions: str = DEFAULT_PERMISSIONS
+    permissions: str | PermSpec = DEFAULT_PERMISSIONS
 
 
 @dataclass(frozen=True)
@@ -129,28 +119,12 @@ def is_folder_trust_prompt(output: str, kind: str) -> bool:
     return _matches_trust(text, kind)
 
 
-def _has_explicit_perm(args: Sequence[str]) -> bool:
-    return any(
-        arg in _EXPLICIT_PERM_FLAGS or arg.startswith(_EXPLICIT_PERM_PREFIXES)
-        for arg in args
-    )
-
-
-def permission_args(
-    kind: str, permissions: str, extra_args: Sequence[str] = ()
-) -> list[str]:
-    """Native host CLI flags for ``permissions``, unless ``extra_args`` sets one."""
-    if permissions == "prompt" or _has_explicit_perm(extra_args):
-        return []
-    return list(_PERM_FLAGS.get((kind, permissions), ()))
-
-
 def host_args(
     kind: str,
     extra_args: Sequence[str] = (),
     *,
     use_default_agy_model: bool = False,
-    permissions: str = DEFAULT_PERMISSIONS,
+    permissions: str | PermSpec = DEFAULT_PERMISSIONS,
 ) -> list[str]:
     """Build native CLI flags forwarded after ``--`` for ``kind``."""
     prefix: list[str] = []

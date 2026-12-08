@@ -12,12 +12,24 @@ from agent_runs.hosts import HookInput, commits, render, render_block, write_pat
 from agent_runs.tiers import Mode, is_read_only_mode, parse_mode
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from agent_runs.declare import Run
     from agent_runs.runs import SessionState
     from agent_runs.units import Unit
 
 ROUTE_STOP_BLOCKS = 2
 _PUSH = re.compile(r"(?:^|[;&|\n])\s*git\b[^\n;&|]*\bpush\b")
+_RELEASE = re.compile(
+    r"(?:^|[;&|\n])\s*(?:"
+    r"git\b[^\n;&|]*\bpush\b[^\n;&|]*(?:--force(?:-with-lease)?|-f\b|--tags\b)"
+    r"|git\b[^\n;&|]*\btag\b"
+    r"|gh\s+release\b"
+    r"|(?:npm|pnpm|yarn|cargo|uv)\s+publish\b"
+    r"|twine\s+upload\b"
+    r"|gem\s+push\b"
+    r")"
+)
 _ALLOWED_PREFIXES: dict[Mode, tuple[str, ...]] = {
     "route": ("docs/plans/", "docs/overnight/"),
     "plan": ("docs/", ".superpowers/"),
@@ -57,13 +69,26 @@ def _deny(call: HookInput, text: str) -> str:
     return render(call.host, Decision("pause", reason=text), "PreToolUse")
 
 
+_ALL_SHELL_RULES: tuple[tuple[Callable[[str], object], str], ...] = (
+    (
+        _RELEASE.search,
+        "Mode `{mode}` may not release, publish, tag, or force-push.",
+    ),
+)
+_RO_SHELL_RULES: tuple[tuple[Callable[[str], object], str], ...] = (
+    *_ALL_SHELL_RULES,
+    (_PUSH.search, "Read-only mode `{mode}` may not run `git push`."),
+    (commits, "Read-only mode `{mode}` may not run `git commit`."),
+)
+
+
 def _shell_deny(call: HookInput, mode: Mode) -> str:
     if not call.is_shell:
         return ""
-    if _PUSH.search(call.command):
-        return _deny(call, f"Mode `{mode}` may not run `git push`.")
-    if is_read_only_mode(mode) and commits(call.command):
-        return _deny(call, f"Read-only mode `{mode}` may not run `git commit`.")
+    rules = _RO_SHELL_RULES if is_read_only_mode(mode) else _ALL_SHELL_RULES
+    for match, tmpl in rules:
+        if match(call.command):
+            return _deny(call, tmpl.format(mode=mode))
     return ""
 
 
@@ -75,7 +100,7 @@ def _path_allowed(mode: Mode, rel: str) -> bool:
 
 
 def _write_deny(call: HookInput, mode: Mode, run: Run) -> str:
-    if not run.units_repo:
+    if mode == "build" or not run.units_repo:
         return ""
     root = Path(run.units_repo).resolve()
     report_path = Path(run.report).resolve() if run.report else None
@@ -94,8 +119,8 @@ def _write_deny(call: HookInput, mode: Mode, run: Run) -> str:
 
 
 def mode_pre_reply(call: HookInput, mode: Mode | None, run: Run) -> str:
-    """Enforce PreToolUse write and git restrictions for non-build modes."""
-    if call.name != "PreToolUse" or mode is None or mode == "build":
+    """Enforce PreToolUse release/publish, git, and non-build write restrictions."""
+    if call.name != "PreToolUse" or mode is None:
         return ""
     return _shell_deny(call, mode) or _write_deny(call, mode, run)
 

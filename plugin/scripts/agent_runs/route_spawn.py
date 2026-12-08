@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 from agent_runs.herdr_launch import (
     DEFAULT_PERMISSIONS,
     LaunchOptions,
+    PermSpec,
+    as_perm_spec,
     prompt_agent,
     start_agent,
 )
@@ -33,7 +35,7 @@ class RouteSpec:
     goal: str
     repo: Path
     kind: str
-    permissions: str = DEFAULT_PERMISSIONS
+    permissions: str | PermSpec = DEFAULT_PERMISSIONS
 
 
 @dataclass(frozen=True)
@@ -151,7 +153,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             pane=pane,
             approve_trust=True,
             use_default_agy_model=True,
-            permissions=spec.permissions,
+            permissions=as_perm_spec(spec.permissions, default_role="route"),
         ),
     )
     if launched.error:
