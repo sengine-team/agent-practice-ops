@@ -26,7 +26,7 @@ def default_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:
     if cwd is not None and program == "agent-practice-sprawl":
         args = [*args, "--root", str(cwd)]
     elif cwd is not None and program == "agent-practice-docs":
-        args = [*args, "--repo-root", str(cwd)]
+        args = [*args, "--repo", str(cwd)]
     return make_runner(program, seconds=45.0)(args)
 
 
