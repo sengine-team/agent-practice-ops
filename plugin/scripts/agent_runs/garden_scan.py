@@ -1,4 +1,4 @@
-"""Event, repo, nightly-review, and WalkyTalky scan helpers for ``agent_runs.garden``."""
+"""Event, repo, ledger, and nightly-review scan helpers for ``agent_runs.garden``."""
 
 from __future__ import annotations
 
@@ -7,16 +7,22 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_runs import runs
 from agent_runs.commands import CommandResult, make_runner
-from agent_runs.jsontypes import JsonObject, is_list, loads_object
+from agent_runs.jsontypes import loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
+
+    from agent_runs.garden_host import ExecFn
 
 _SPRAWL_FAIL_RE = re.compile(r"(\d+)\s+fail,\s+(\d+)\s+warn")
-_ALERT_KINDS = ("tick-spawn-failed", "hook-error", "config-error", "merge-interrupted")
-
-type ExecFn = Callable[[Sequence[str], Path | None], CommandResult]
+_ALERT_KINDS = frozenset(
+    {"tick-spawn-failed", "hook-error", "config-error", "merge-interrupted"}
+)
+_LEDGER_KINDS = frozenset({"stall", "block", "collision"})
+_LIVE_STATUSES = frozenset({"running", "paused", "draining", "wrapping-up"})
+_RECENT_REPO_WINDOW_S = 7 * 86400.0
 
 
 def default_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:
@@ -30,12 +36,13 @@ def default_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:
     return make_runner(program, seconds=45.0)(args)
 
 
-def scan_events(events_path: Path, cutoff: float) -> list[str]:
-    """Count alert-worthy event kinds in ``events_path`` since ``cutoff``."""
-    if not events_path.is_file():
-        return []
+def _count_jsonl_kinds(
+    path: Path, cutoff: float, allowed: frozenset[str]
+) -> collections.Counter[str]:
     counts: collections.Counter[str] = collections.Counter()
-    for line in events_path.read_text(encoding="utf-8").splitlines():
+    if not path.is_file():
+        return counts
+    for line in path.read_text(encoding="utf-8").splitlines():
         obj = loads_object(line)
         if obj is None:
             continue
@@ -43,19 +50,51 @@ def scan_events(events_path: Path, cutoff: float) -> list[str]:
         if isinstance(ts, (int, float)) and float(ts) < cutoff:
             continue
         kind = obj.get("kind")
-        if isinstance(kind, str) and kind in _ALERT_KINDS:
+        if isinstance(kind, str) and kind in allowed:
             counts[kind] += 1
+    return counts
+
+
+def scan_events(events_path: Path, cutoff: float) -> list[str]:
+    """Count alert-worthy event kinds in ``events_path`` since ``cutoff``."""
+    counts = _count_jsonl_kinds(events_path, cutoff, _ALERT_KINDS)
     return [f"events: {kind} x{count}" for kind, count in counts.most_common()]
 
 
-def default_repos() -> tuple[Path, ...]:
-    """Return all ``agent-practice-*`` git repos under ``/mnt/work/projects``."""
+def _recent_runs(now: float) -> list[runs.Run]:
+    cutoff = now - _RECENT_REPO_WINDOW_S
+    return [
+        r for r in runs.all_runs() if r.status in _LIVE_STATUSES or r.created >= cutoff
+    ]
+
+
+def default_repos(now: float) -> tuple[Path, ...]:
+    """Return ``agent-practice-*`` repos plus all repos with runs in the last 7d."""
+    found: set[Path] = set()
     base = Path("/mnt/work/projects")
-    if not base.is_dir():
-        return ()
-    return tuple(
-        sorted(p for p in base.glob("agent-practice-*") if (p / ".git").exists())
-    )
+    if base.is_dir():
+        found.update(p for p in base.glob("agent-practice-*") if (p / ".git").exists())
+    for run in _recent_runs(now):
+        candidates = [*(run.repos or ()), *([run.units_repo] if run.units_repo else [])]
+        for raw in candidates:
+            path = Path(raw)
+            if (path / ".git").exists():
+                found.add(path)
+    return tuple(sorted(found))
+
+
+def scan_ledgers(now: float, cutoff: float) -> list[str]:
+    """Summarize recent ``stall``, ``block``, and ``collision`` ledger entries."""
+    items: list[str] = []
+    for run in _recent_runs(now):
+        if not run.units_repo:
+            continue
+        ledger = Path(run.units_repo) / ".git" / "agent-runs" / run.id / "ledger.jsonl"
+        counts = _count_jsonl_kinds(ledger, cutoff, _LEDGER_KINDS)
+        if counts:
+            summary = ", ".join(f"{k} x{v}" for k, v in counts.most_common())
+            items.append(f"ledger ({run.title or run.id}): {summary}")
+    return items
 
 
 def scan_repo(repo: Path, run: ExecFn) -> list[str]:
@@ -90,27 +129,3 @@ def scan_nightly_review(review_dir: Path) -> list[str]:
     if "CHECK" in line or "REVERT" in line:
         return [f"knowledge-nightly-review ({latest.name}): {line}"]
     return []
-
-
-def notify_oversee(summary: str, run: ExecFn) -> bool:
-    """Send one WalkyTalky alert to the live ``oversee-runs`` session."""
-    who = run(["collie", "walky", "who", "--json"], None)
-    if who.returncode != 0:
-        return False
-    parsed = loads_object(who.stdout)
-    entries = parsed.get("entries") if parsed is not None else None
-    if not is_list(entries):
-        return False
-    addr = ""
-    for item in entries:
-        if isinstance(item, JsonObject) and item.get("agent_name") == "oversee-runs":
-            raw_addr = item.get("address")
-            if isinstance(raw_addr, str) and raw_addr:
-                addr = raw_addr
-                break
-    if not addr:
-        return False
-    sent = run(
-        ["collie", "walky", "send", addr, "--subject", "garden-digest", summary], None
-    )
-    return sent.returncode == 0

@@ -40,25 +40,44 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
     )
 
     sent: list[list[str]] = []
+    replies: dict[str, CommandResult] = {
+        "agent-practice-sprawl": CommandResult(1, "2 fail, 3 warn (enforce)", ""),
+        "agent-practice-docs": CommandResult(1, "", "broken link"),
+        "collie": CommandResult(
+            0,
+            json.dumps(
+                {"entries": [{"agent_name": "oversee-runs", "address": "wGQ:p1"}]}
+            ),
+            "",
+        ),
+        "herdr": CommandResult(
+            0,
+            json.dumps(
+                {
+                    "result": {
+                        "agents": [
+                            {
+                                "name": "ar-1234-u1",
+                                "agent_status": "blocked",
+                                "pane_id": "w1:p2",
+                            }
+                        ]
+                    }
+                }
+            ),
+            "",
+        ),
+        "systemctl": CommandResult(
+            0, "broken.service loaded failed failed Broken\n", ""
+        ),
+    }
 
     def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
         cmd = list(argv)
-        if cmd[0] == "agent-practice-sprawl":
-            return CommandResult(1, "2 fail, 3 warn (enforce)", "")
-        if cmd[0] == "agent-practice-docs":
-            return CommandResult(1, "", "broken link")
-        if cmd[:3] == ["collie", "walky", "who"]:
-            return CommandResult(
-                0,
-                json.dumps(
-                    {"entries": [{"agent_name": "oversee-runs", "address": "wGQ:p1"}]}
-                ),
-                "",
-            )
         if cmd[:3] == ["collie", "walky", "send"]:
             sent.append(cmd)
             return CommandResult(0, "ok", "")
-        return CommandResult(0, "", "")
+        return replies.get(cmd[0], CommandResult(0, "", ""))
 
     res = garden.run_garden(
         garden.GardenOptions(since="1h", repos=(repo,), notify=True),
@@ -74,6 +93,8 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
     assert any("demo-repo: sprawl 2 fail" in f for f in res.findings)
     assert any("demo-repo: agent-practice-docs" in f for f in res.findings)
     assert any("VERDICT: CHECK" in f for f in res.findings)
+    assert any("blocked agent ar-1234-u1" in f for f in res.findings)
+    assert any("failed user unit broken.service" in f for f in res.findings)
     assert len(sent) == 1
     assert sent[0][3] == "wGQ:p1"
 
@@ -86,6 +107,8 @@ def test_run_garden_clean_skips_notification(
 
     def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
         calls.append(list(argv))
+        if argv[0] == "systemctl":
+            return CommandResult(0, "", "")
         return CommandResult(0, "0 fail, 0 warn", "")
 
     res = garden.run_garden(
@@ -98,4 +121,4 @@ def test_run_garden_clean_skips_notification(
     assert res.findings == ()
     assert res.notified is False
     assert "No actionable findings." in res.markdown
-    assert calls == []
+    assert not any(c[:3] == ["collie", "walky", "send"] for c in calls)

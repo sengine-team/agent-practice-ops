@@ -11,12 +11,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_runs import paths
-from agent_runs.garden_scan import (
+from agent_runs.garden_host import (
     ExecFn,
+    notify_oversee,
+    scan_herdr_agents,
+    scan_systemd_failed,
+)
+from agent_runs.garden_scan import (
     default_exec,
     default_repos,
-    notify_oversee,
     scan_events,
+    scan_ledgers,
     scan_nightly_review,
     scan_repo,
 )
@@ -82,8 +87,11 @@ def run_garden(
     cutoff = _cutoff(cfg.since, moment)
     findings: list[str] = []
     findings.extend(scan_events(events_path or paths.events_file(), cutoff))
-    for repo in cfg.repos or default_repos():
+    findings.extend(scan_ledgers(moment, cutoff))
+    for repo in cfg.repos or default_repos(moment):
         findings.extend(scan_repo(repo, exec_fn))
+    findings.extend(scan_herdr_agents(exec_fn))
+    findings.extend(scan_systemd_failed(exec_fn))
     review_dir = (
         nightly_dir
         if nightly_dir is not None

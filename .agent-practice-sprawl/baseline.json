@@ -129,6 +129,11 @@
         "reason": "agent_runs.garden locates state_dir and events_file via agent_runs.base.paths",
         "value": 1
       },
+      "agent_runs.garden -> agent_runs.base : plugin/scripts/agent_runs/runs.py": {
+        "accepted": "2026-12-08",
+        "reason": "agent_runs.garden scans active and 7d-recent runs for repos and ledger stalls",
+        "value": 1
+      },
       "agent_runs.garden -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
         "accepted": "2026-12-08",
         "reason": "agent_runs.garden invokes sprawl/docs/collie via agent_runs.tools.commands",

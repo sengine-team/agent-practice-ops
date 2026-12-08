@@ -201,9 +201,9 @@ consumers = ["agent_runs.cli"]
 
 [[module]]
 name = "agent_runs.garden"
-paths = ["plugin/scripts/agent_runs/garden.py", "plugin/scripts/agent_runs/garden_scan.py"]
+paths = ["plugin/scripts/agent_runs/garden.py", "plugin/scripts/agent_runs/garden_scan.py", "plugin/scripts/agent_runs/garden_host.py"]
 tests = ["plugin/tests/test_garden.py"]
-budget_lines = 450
+budget_lines = 480
 reason = "Read-only trace, Sprawl, docs, and nightly-review digest with optional WalkyTalky alert into oversee-runs."
 owns = "Auditing run traces, repository Sprawl/docs health, and nightly review verdicts into a Markdown digest and optional oversee-runs alert."
 capabilities = ["subprocess"]
