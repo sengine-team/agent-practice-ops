@@ -30,4 +30,4 @@ For each recurring failure mode, choose the **lowest** layer that can catch it a
 
 ## 4. Report and apply cleanly
 
-Present a short table (`Failure pattern | Count | Recommended layer | Concrete change`) and ask before editing repositories outside the current task scope. Never add a new prose rule if a Layer 1–3 check is feasible.
+Present a short table (`Failure pattern | Count | Recommended layer | Concrete change`) and ask before editing repositories outside the current task scope. Never add a new prose rule if a Layer 1–3 check is feasible. To proactively audit and empirically ablate existing `AGENTS.md`, skills, and docs, use `prune-agent-prose`.

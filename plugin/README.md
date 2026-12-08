@@ -60,6 +60,7 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `skills/start-project-run/SKILL.md` | Starts a project run from any chat session and spawns a dedicated `route` session in `agent-runs:<project>` (`agy-neon` default). |
 | `skills/oversee-runs/SKILL.md` | Single cross-project oversight session above all per-project `route` sessions (`agy-neon` default), plus fast-path single-task dispatch and alert intake. |
 | `skills/garden-guardrails/SKILL.md` | Reads run traces, stalls, and review findings and turns recurring agent failures into Layer 1–3 deterministic guardrails instead of longer prose. |
+| `skills/prune-agent-prose/SKILL.md` | Audits `AGENTS.md`, skills, and docs to replace enforceable prose with code/lints/tests and prove remaining text earns its context window via blinded A/B/C ablation evals. |
 | `skills/agent-runs/SKILL.md` | What to do when a run pauses or drains, and how to read status and events. |
 | `skills/orchestrate-run/SKILL.md` | Splits a plan across parallel workers: units, approval, skeleton first, spawn, integrate, report. |
 
