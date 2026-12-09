@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.pane_tmp_guard import TmpCleanResult, apply_tmp_guard, lstat_or_none
+from agent_ops.pane_tmp_locks import PROC_ROOT, release_stale_locks
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
@@ -29,6 +30,7 @@ class TmpCleanOptions:
     now: float | None = None
     orphan_grace_s: float = ORPHAN_GRACE_SECONDS
     quota_runner: Runner | None = None
+    proc_root: Path = PROC_ROOT
 
 
 def _collect_orphans(
@@ -93,6 +95,10 @@ def clean_pane_tmpdirs(
     candidates, closed_map, stale_panes = _plan_candidates(
         pane_tmp.read_registry(reg_file), set(live_panes), root, cfg, moment
     )
+    if not cfg.dry_run:
+        _ = release_stale_locks(
+            (closed_map[p] for p in closed_map if p not in stale_panes), cfg.proc_root
+        )
     result = (
         apply_tmp_guard(
             state, candidates, dry_run=cfg.dry_run, quota_runner=cfg.quota_runner

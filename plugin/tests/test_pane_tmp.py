@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -228,6 +229,73 @@ def test_clean_from_herdr_fails_closed_when_pane_list_fails(tmp_path: Path) -> N
     assert res.removed == ()
     assert live_dir.is_dir()
     assert pane_tmp.load_registry(state_dir=state) == {"w1:p1": str(live_dir)}
+
+
+def _ledger_lock(slot: Path) -> Path:
+    control = slot / "agent-codex-4007830/writing-python-1000/touch-control"
+    control.mkdir(parents=True)
+    lock = control / "ledger.lock"
+    lock.touch()
+    return lock
+
+
+def _lock_refusing_guard(args: Sequence[str]) -> CommandResult:
+    for line in Path(args[2]).read_text(encoding="ascii").splitlines():
+        target = Path(json.loads(line)["path"])
+        if not any(target.rglob("*.lock")):
+            shutil.rmtree(target)
+    return CommandResult(0, "tmp-guard (session)\n", "")
+
+
+def test_clean_releases_stale_ledger_locks_so_closed_pane_dirs_go(
+    tmp_path: Path,
+) -> None:
+    state, root, proc = tmp_path / "state", tmp_path / "tmp", tmp_path / "proc"
+    proc.mkdir()
+    live_dir = pane_tmp.allocate("live", tmp_root=root)
+    closed_dir = pane_tmp.allocate("closed", tmp_root=root)
+    live_lock = _ledger_lock(live_dir)
+    _ = _ledger_lock(closed_dir)
+    pane_tmp.register("w1:p1", live_dir, state_dir=state)
+    pane_tmp.register("w1:p2", closed_dir, state_dir=state)
+    opts = pane_tmp.TmpCleanOptions(
+        state, root, quota_runner=_lock_refusing_guard, proc_root=proc
+    )
+    res = pane_tmp.clean_pane_tmpdirs({"w1:p1"}, opts)
+    assert res.removed == (closed_dir,)
+    assert not closed_dir.exists()
+    assert live_lock.is_file()
+    assert pane_tmp.load_registry(state_dir=state) == {"w1:p1": str(live_dir)}
+
+
+def test_clean_keeps_locks_while_a_process_still_uses_the_tmpdir(
+    tmp_path: Path,
+) -> None:
+    state, root, proc = tmp_path / "state", tmp_path / "tmp", tmp_path / "proc"
+    env_dir = pane_tmp.allocate("env-owner", tmp_root=root)
+    fd_dir = pane_tmp.allocate("fd-owner", tmp_root=root)
+    env_lock, fd_lock = _ledger_lock(env_dir), _ledger_lock(fd_dir)
+    (proc / "99/fd").mkdir(parents=True)
+    (proc / "99/fd/3").symlink_to(fd_lock)
+    pane_tmp.register("w1:p1", env_dir, state_dir=state)
+    pane_tmp.register("w1:p2", fd_dir, state_dir=state)
+    with subprocess.Popen(
+        ["sleep", "30"], env={**os.environ, "TMPDIR": str(env_dir)}
+    ) as owner:
+        try:
+            _ = (proc / "1").symlink_to(Path("/proc") / str(owner.pid))
+            res = pane_tmp.clean_pane_tmpdirs(
+                set(),
+                pane_tmp.TmpCleanOptions(
+                    state, root, quota_runner=_lock_refusing_guard, proc_root=proc
+                ),
+            )
+        finally:
+            owner.kill()
+    assert res.removed == ()
+    assert env_lock.is_file()
+    assert fd_lock.is_file()
+    assert set(pane_tmp.load_registry(state_dir=state)) == {"w1:p1", "w1:p2"}
 
 
 def _setup_env(
