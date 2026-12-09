@@ -1,0 +1,112 @@
+"""Git worktree isolation for ``dispatch --mode build`` and deterministic merge."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from agent_ops import dispatch_worktree_merge as _merge
+from agent_ops import dispatch_worktree_store as _store
+from agent_ops.commands import Runner, make_runner
+
+DispatchWorktree = _store.DispatchWorktree
+IntegrateOutcome = _store.IntegrateOutcome
+IntegrateResult = _store.IntegrateResult
+WorktreeStatus = _store.WorktreeStatus
+integrate_completed = _merge.integrate_completed
+integrate_dispatch = _merge.integrate_dispatch
+load_worktrees = _store.load_worktrees
+scan_conflicts = _store.scan_conflicts
+
+_WORKTREES_DIR = ".worktrees"
+
+
+def _ensure_excluded(repo: Path, git_run: Runner) -> None:
+    done = git_run(["-C", str(repo), "rev-parse", "--git-common-dir"])
+    raw = done.stdout.strip()
+    if done.returncode != 0 or not raw:
+        return
+    common = Path(raw)
+    if not common.is_absolute():
+        common = (repo / common).resolve()
+    exclude_path = common / "info" / "exclude"
+    text = exclude_path.read_text(encoding="utf-8") if exclude_path.is_file() else ""
+    listed = {line.strip().lstrip("/").rstrip("/") for line in text.splitlines()}
+    if _WORKTREES_DIR in listed:
+        return
+    exclude_path.parent.mkdir(parents=True, exist_ok=True)
+    gap = "\n" if text and not text.endswith("\n") else ""
+    with exclude_path.open("a", encoding="utf-8") as handle:
+        _ = handle.write(f"{gap}{_WORKTREES_DIR}/\n")
+
+
+def prepare_build_worktree(
+    repo: Path,
+    dispatch_id: str,
+    division: str,
+    agent: str,
+    *,
+    state_dir: Path | None = None,
+) -> DispatchWorktree | None:
+    """Create and record an isolated git worktree for ``dispatch --mode build``."""
+    if not (repo / ".git").exists():
+        return None
+    git_run = make_runner("git")
+    head = git_run(["-C", str(repo), "rev-parse", "--verify", "-q", "HEAD"])
+    base_commit = head.stdout.strip()
+    if head.returncode != 0 or not base_commit:
+        return None
+    _ensure_excluded(repo, git_run)
+    worktree = repo / _WORKTREES_DIR / f"dispatch-{dispatch_id}"
+    branch = f"dispatch/{dispatch_id}"
+    added = git_run(
+        ["-C", str(repo), "worktree", "add", "-b", branch, str(worktree), "HEAD"]
+    )
+    if added.returncode != 0:
+        raise ValueError(
+            f"git worktree add failed for {repo.name}: {added.stderr.strip()}"
+        )
+    record = DispatchWorktree(
+        dispatch_id,
+        division,
+        str(repo),
+        str(worktree),
+        branch,
+        base_commit,
+        agent,
+        time.time(),
+    )
+    _store.upsert_record(record, state_dir)
+    return record
+
+
+def for_mode(
+    mode: str, repo: Path, dispatch_id: str, division: str, agent: str
+) -> DispatchWorktree | None:
+    """Prepare a build worktree when ``mode == 'build'``, else return None."""
+    if mode != "build":
+        return None
+    return prepare_build_worktree(repo, dispatch_id, division, agent)
+
+
+def worktree_env(wt: DispatchWorktree | None) -> tuple[tuple[str, str], ...]:
+    """Return worker environment pairs for an isolated build worktree."""
+    if wt is None:
+        return ()
+    return (
+        ("AGENT_OPS_WORKTREE", wt.worktree),
+        ("AGENT_OPS_BRANCH", wt.branch),
+        ("AGENT_OPS_MAIN_REPO", wt.repo),
+    )
+
+
+def build_note(wt: DispatchWorktree | None) -> str:
+    """Render build-mode verification and commit instructions for a worker."""
+    if wt is None:
+        return " Verify changes with `just check` (or repo tests) before finishing."
+    return (
+        f" Work in isolated worktree {wt.worktree} on branch `{wt.branch}`."
+        " Verify changes with `just ci` (or repo tests if no `ci` recipe)"
+        f" and commit cleanly on `{wt.branch}` (do NOT merge into main yourself;"
+        " deterministic integration will merge and remove the worktree)."
+    )
