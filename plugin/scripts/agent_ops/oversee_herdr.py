@@ -170,5 +170,6 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
     if launched.error:
         raise OverseeError(launched.error)
     if not launched.waiting_on_prompt:
-        _ = herdr(["agent", "prompt", target.agent_name, target.brief], runner)
+        actual = launched.name or target.agent_name
+        _ = herdr(["agent", "prompt", actual, target.brief], runner)
     return launched

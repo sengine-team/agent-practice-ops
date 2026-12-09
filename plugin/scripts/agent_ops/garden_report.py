@@ -103,19 +103,31 @@ def scan_grouped(
     configured_sidecars = sidecars.load_sidecars()
     all_found: list[str] = []
     by_div: dict[str, list[str]] = {}
-    seen: set[Path] = set()
+    scanned_cache: dict[Path, list[str]] = {}
+    seen_div_target: set[tuple[str, Path]] = set()
     for repo in target_repos:
         sc = sidecars.resolve_sidecar(repo, configured_sidecars)
         target = sc.dir.resolve() if sc is not None else repo.resolve()
-        if target in seen or not (target / ".git").exists():
+        if not (target / ".git").exists():
             continue
-        seen.add(target)
-        found = scan_one(target)
-        all_found.extend(found)
-        if found:
-            owner = divisions_match.resolve_division(repo, loaded).name
+        if target not in scanned_cache:
+            scanned_cache[target] = scan_one(target)
+            all_found.extend(scanned_cache[target])
+        found = scanned_cache[target]
+        owner = divisions_match.resolve_division(repo, loaded).name
+        if found and (owner, target) not in seen_div_target:
+            seen_div_target.add((owner, target))
             by_div.setdefault(owner, []).extend(found)
     return all_found, by_div
+
+
+def adhoc_targets(
+    target_div: divisions.Division | None, target_repos: tuple[Path, ...]
+) -> tuple[bool, tuple[Path, ...] | None]:
+    """Return ``(should_scan, repos_arg)`` for ``adhoc.scan_adhoc``."""
+    if target_div is not None and not target_repos:
+        return False, None
+    return True, target_repos or None
 
 
 def brief_line(item: briefs.Brief) -> str:

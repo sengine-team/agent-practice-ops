@@ -865,8 +865,12 @@ def handle(
 ) -> str:
     """Answer one hook call; the reply is empty when the call is allowed."""
     call = parse(host, payload, event_name)
-    if call.name == "Stop":
-        _ = briefs.auto_brief_on_stop(environ, now=now)
+    if call.name == "PreToolUse" and environ.get("AGENT_OPS_DISPATCH_ID"):
+        ro_reason = briefs.readonly_dispatch_reason(
+            environ, call.is_shell, call.command, write_paths(call)
+        )
+        if ro_reason:
+            return render(host, Decision("pause", [], ro_reason), "PreToolUse")
     if call.name == "PreToolUse" and call.is_shell and call.command:
         _ = adhoc.record_pre_tool(
             call.cwd, call.command, host=call.host, session_id=call.session_id, now=now
@@ -883,7 +887,10 @@ def handle(
     AFTER_LOCKS.clear()  # nothing carries over from an earlier call
     with gitrun.budget():
         try:
-            return _locked_step(call, session_id, environ, now, runner)
+            reply = _locked_step(call, session_id, environ, now, runner)
+            if call.name == "Stop" and not reply:
+                _ = briefs.auto_brief_on_stop(environ, now=now)
+            return reply
         finally:
             _after_locks()
 

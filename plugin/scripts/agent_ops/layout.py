@@ -133,6 +133,10 @@ def apply_layout(
 
 def cmd_layout_args(args: argparse.Namespace) -> int:
     """CLI entry point for ``agent-ops layout``."""
+    denied = divisions.require_orchestrator(os.environ)
+    if denied is not None:
+        _ = sys.stderr.write(f"agent-ops: {denied}\n")
+        return 1
     opts = LayoutOptions(
         ensure_home=not bool(getattr(args, "no_home", False)),
         dry_run=bool(getattr(args, "dry_run", False)),

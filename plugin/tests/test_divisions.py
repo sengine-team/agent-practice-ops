@@ -317,7 +317,7 @@ def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
         return CommandResult(0, json.dumps({"result": {}}), "")
 
     res = clean.run_clean(
-        clean.CleanOptions(session_age="7d"),
+        clean.CleanOptions(session_age="7d", include_done=True),
         now=now,
         runner=fake_herdr,
         state_dir=state_dir,

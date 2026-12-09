@@ -255,6 +255,10 @@ def cmd_oversee_args(
 
 def cmd_oversee(opts: OverseeOptions) -> int:
     """CLI entry point for ``agent-ops oversee``."""
+    denied = divisions.require_orchestrator(os.environ)
+    if denied is not None:
+        _ = sys.stderr.write(f"agent-ops: {denied}\n")
+        return 1
     try:
         res = ensure_oversee(opts)
     except OverseeError as exc:

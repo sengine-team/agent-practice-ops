@@ -161,6 +161,10 @@ def division_target(
         workspace_label=divisions.workspace_label(div),
         agent_name=divisions.agent_name(div),
         brief=division_brief(div, all_divs),
-        env=(("AGENT_RUNS_DIVISION", div.name), ("AGENT_RUNS_MODE", "route")),
+        env=(
+            ("AGENT_OPS_DIVISION", div.name),
+            ("AGENT_RUNS_DIVISION", div.name),
+            ("AGENT_RUNS_MODE", "route"),
+        ),
         pin_top=False,
     )

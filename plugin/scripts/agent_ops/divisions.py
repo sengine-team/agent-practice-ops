@@ -13,6 +13,9 @@ from agent_ops.divisions_io import (
     atomic_write as atomic_write,
 )
 from agent_ops.divisions_io import (
+    file_lock as file_lock,
+)
+from agent_ops.divisions_io import (
     make_id as make_id,
 )
 from agent_ops.divisions_io import (
@@ -22,6 +25,9 @@ from agent_ops.divisions_io import (
     write_json_list as write_json_list,
 )
 from agent_ops.jsontypes import is_list
+from agent_ops.sidecars import (
+    require_orchestrator as require_orchestrator,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

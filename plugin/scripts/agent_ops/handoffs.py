@@ -115,9 +115,10 @@ def add_handoff(item: HandoffInput, *, now: float | None = None) -> Handoff:
         repo=item.repo.strip(),
     )
     target = division_file(canonical)
-    existing = read_handoffs(target)
-    existing.append(created)
-    write_handoffs(target, existing)
+    with divisions.file_lock(target):
+        existing = read_handoffs(target)
+        existing.append(created)
+        write_handoffs(target, existing)
     return created
 
 
@@ -147,21 +148,22 @@ def mark_done(handoff_id: str, *, now: float | None = None) -> Handoff | None:
         return None
     moment = time.time() if now is None else now
     for path in sorted(folder.glob("*.json")):
-        items = read_handoffs(path)
-        for idx, item in enumerate(items):
-            if item.id != handoff_id:
-                continue
-            updated = Handoff(
-                item.id,
-                item.division,
-                item.title,
-                item.message,
-                item.created,
-                item.repo,
-                delivered=item.delivered or moment,
-                done=moment,
-            )
-            items[idx] = updated
-            write_handoffs(path, items)
-            return updated
+        with divisions.file_lock(path):
+            items = read_handoffs(path)
+            for idx, item in enumerate(items):
+                if item.id != handoff_id:
+                    continue
+                updated = Handoff(
+                    item.id,
+                    item.division,
+                    item.title,
+                    item.message,
+                    item.created,
+                    item.repo,
+                    delivered=item.delivered or moment,
+                    done=moment,
+                )
+                items[idx] = updated
+                write_handoffs(path, items)
+                return updated
     return None

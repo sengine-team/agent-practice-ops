@@ -50,7 +50,7 @@ class RouteSpawnResult:
     error: str = ""
 
 
-def _find_workspace_id(herdr: Runner, label: str) -> str:
+def _find_workspace_id(herdr: Runner, wanted: tuple[str, ...]) -> str:
     listed = herdr(["workspace", "list"])
     if listed.returncode != 0:
         return ""
@@ -60,7 +60,7 @@ def _find_workspace_id(herdr: Runner, label: str) -> str:
     if not is_list(rows):
         return ""
     for item in rows:
-        if isinstance(item, JsonObject) and item.get("label") == label:
+        if isinstance(item, JsonObject) and item.get("label") in wanted:
             ws_id = item.get("workspace_id")
             if isinstance(ws_id, str) and ws_id:
                 return ws_id
@@ -68,10 +68,8 @@ def _find_workspace_id(herdr: Runner, label: str) -> str:
 
 
 def _is_route_agent(name: object, expected_name: str) -> bool:
-    if not isinstance(name, str):
-        return False
-    return (
-        (bool(expected_name) and name == expected_name)
+    return isinstance(name, str) and (
+        name == expected_name
         or name.endswith("-route")
         or name == "ar-route"
         or name.startswith("ovr-")
@@ -120,6 +118,8 @@ def _open_route_pane(
     target_cwd = str(div.cwd or (div.repos[0] if div.repos else Path.cwd()))
     env_args = [
         "--no-focus",
+        "--env",
+        f"AGENT_OPS_DIVISION={div.name}",
         "--env",
         f"AGENT_RUNS_DIVISION={div.name}",
         "--env",
@@ -178,13 +178,15 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
     div = divisions_match.resolve_division(spec.repo, loaded)
     label = divisions.workspace_label(div)
     expected_name = divisions.agent_name(div)
-    ws_id = _find_workspace_id(herdr, label)
+    ws_id = _find_workspace_id(herdr, (label,))
     live_name, live_pane = _find_live_route(herdr, ws_id, expected_name)
     if not live_name:
-        legacy_ws = _find_workspace_id(herdr, f"agent-ops:{spec.repo.name}")
-        legacy_name, legacy_pane = _find_live_route(herdr, legacy_ws)
-        if legacy_name and legacy_pane:
-            ws_id, live_name, live_pane = legacy_ws, legacy_name, legacy_pane
+        lws = _find_workspace_id(
+            herdr, (f"agent-ops:{spec.repo.name}", f"agent-runs:{spec.repo.name}")
+        )
+        lname, lpane = _find_live_route(herdr, lws)
+        if lname and lpane:
+            ws_id, live_name, live_pane = lws, lname, lpane
     brief = _route_brief(spec, div)
     if live_name and live_pane:
         _tag_route(herdr, spec, div, ws_id, live_pane)
@@ -213,22 +215,23 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             permissions=as_perm_spec(spec.permissions, default_role="route"),
         ),
     )
+    actual_name = launched.name or name
     if launched.error:
         return RouteSpawnResult(
-            name=name, workspace=ws_id, pane=pane, error=launched.error
+            name=actual_name, workspace=ws_id, pane=pane, error=launched.error
         )
     if launched.waiting_on_prompt:
         return RouteSpawnResult(
-            name=name,
+            name=actual_name,
             workspace=ws_id,
             pane=pane,
             brief=brief,
             waiting_on_prompt=True,
             trust_approved=launched.trust_approved,
         )
-    prompt_err = prompt_agent(herdr, name, brief)
+    prompt_err = prompt_agent(herdr, actual_name, brief)
     return RouteSpawnResult(
-        name=name,
+        name=actual_name,
         workspace=ws_id,
         pane=pane,
         brief=brief,

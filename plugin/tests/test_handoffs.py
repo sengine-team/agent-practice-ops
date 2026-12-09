@@ -50,17 +50,15 @@ def test_handoff_queue_deliver_once_and_done(
     def fake_ops(_args: Sequence[str]) -> CommandResult:
         return CommandResult(0, "", "")
 
-    first_batch = handoffs_deliver.deliver_pending(
+    first_batch, failed = handoffs_deliver.deliver_pending(
         now=1010.0, collie=fake_collie, ops_runner=fake_ops
     )
+    assert failed == []
     assert [h.id for h in first_batch] == [queued.id]
     assert len(sent_calls) == 1
-    assert (
-        handoffs_deliver.deliver_pending(
-            now=1020.0, collie=fake_collie, ops_runner=fake_ops
-        )
-        == []
-    )
+    assert handoffs_deliver.deliver_pending(
+        now=1020.0, collie=fake_collie, ops_runner=fake_ops
+    ) == ([], [])
     completed = handoffs.mark_done(queued.id, now=1030.0)
     assert completed is not None
     assert completed.done == 1030.0

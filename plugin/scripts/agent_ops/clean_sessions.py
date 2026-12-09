@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_ops.divisions_io import file_lock
 from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
@@ -48,16 +49,17 @@ def prune_sessions(state_dir: Path, cutoff: float, *, dry_run: bool) -> list[Pat
     live_runs = _live_run_ids(state_dir)
     pruned: list[Path] = []
     for path in sorted(sessions_dir.glob("*.json")):
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            continue
-        if mtime >= cutoff:
-            continue
-        run_id = _session_run_id(path)
-        if run_id and run_id in live_runs:
-            continue
-        if not dry_run:
-            path.unlink(missing_ok=True)
-        pruned.append(path)
+        with file_lock(path):
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            if mtime >= cutoff:
+                continue
+            run_id = _session_run_id(path)
+            if run_id and run_id in live_runs:
+                continue
+            if not dry_run:
+                path.unlink(missing_ok=True)
+            pruned.append(path)
     return pruned

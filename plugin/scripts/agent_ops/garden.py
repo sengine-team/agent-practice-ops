@@ -94,10 +94,12 @@ def run_garden(
         if target_div is not None
         else _host_findings(moment, cutoff, events_path, nightly_dir, exec_fn)
     )
+    scan_adhoc, adhoc_repos = garden_report.adhoc_targets(target_div, target_repos)
+    adhoc_found = adhoc.scan_adhoc(cutoff, adhoc_repos) if scan_adhoc else []
     system_findings = [
         *host_found,
         *repo_found,
-        *adhoc.scan_adhoc(cutoff, target_repos or None),
+        *adhoc_found,
     ]
     findings = [
         garden_report.brief_line(item) for item in open_briefs

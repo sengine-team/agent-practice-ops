@@ -87,17 +87,33 @@ def deliver_pending(
     now: float | None = None,
     collie: Runner | None = None,
     ops_runner: Runner | None = None,
-) -> list[handoffs.Handoff]:
-    """Deliver all undelivered handoffs to their division leaders and mark delivered."""
+) -> tuple[list[handoffs.Handoff], list[str]]:
+    """Deliver all undelivered handoffs under per-division lock; return (sent, failed)."""
     moment = time.time() if now is None else now
     collie_cmd = make_runner("collie") if collie is None else collie
     ops_cmd = make_runner("agent-ops") if ops_runner is None else ops_runner
-    by_div: dict[str, list[handoffs.Handoff]] = {}
-    for item in handoffs.list_handoffs(division, include_done=False):
-        if item.delivered is None:
-            by_div.setdefault(item.division, []).append(item)
+    folder = handoffs.handoffs_dir()
+    if not folder.is_dir():
+        return [], []
     delivered: list[handoffs.Handoff] = []
-    for div_name, pending in sorted(by_div.items()):
-        if _deliver_group(div_name, pending, collie_cmd, ops_cmd):
-            delivered.extend(_mark_delivered(div_name, {h.id for h in pending}, moment))
-    return delivered
+    failed: list[str] = []
+    for path in sorted(folder.glob("*.json")):
+        with divisions.file_lock(path):
+            items = handoffs.read_handoffs(path)
+            pending = [
+                h
+                for h in items
+                if h.done is None
+                and h.delivered is None
+                and (not division or h.division == division)
+            ]
+            if not pending:
+                continue
+            div_name = pending[0].division
+            if _deliver_group(div_name, pending, collie_cmd, ops_cmd):
+                delivered.extend(
+                    _mark_delivered(div_name, {h.id for h in pending}, moment)
+                )
+            else:
+                failed.append(div_name)
+    return delivered, failed

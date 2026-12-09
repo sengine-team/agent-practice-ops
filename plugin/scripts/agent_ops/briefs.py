@@ -8,12 +8,16 @@ from typing import TYPE_CHECKING, Literal
 
 from agent_ops.divisions import (
     Division,
+    file_lock,
     make_id,
     read_json_list,
     state_path,
     write_json_list,
 )
 from agent_ops.divisions_match import descendant_names
+from agent_ops.sidecars import (
+    readonly_dispatch_reason as readonly_dispatch_reason,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -136,9 +140,10 @@ def add_brief(item: BriefInput, *, now: float | None = None) -> Brief:
         run_id=item.run_id.strip(),
     )
     target = _division_file(item.division)
-    existing = _read_briefs(target)
-    existing.append(created)
-    write_json_list(target, [b.to_dict() for b in existing])
+    with file_lock(target):
+        existing = _read_briefs(target)
+        existing.append(created)
+        write_json_list(target, [b.to_dict() for b in existing])
     return created
 
 
@@ -176,16 +181,21 @@ def auto_brief_on_stop(
 ) -> Brief | None:
     """File an idempotent fallback brief when a dispatched worker stops silently."""
     dispatch_id = environ.get("AGENT_OPS_DISPATCH_ID", "").strip()
-    division = environ.get("AGENT_OPS_DIVISION", "").strip()
+    division = (
+        environ.get("AGENT_OPS_DIVISION", "").strip()
+        or environ.get("AGENT_RUNS_DIVISION", "").strip()
+    )
     if not dispatch_id or not division:
         return None
-    if any(
-        b.run_id == dispatch_id for b in list_briefs(division, include_resolved=True)
-    ):
-        return None
-    repo = environ.get("AGENT_OPS_REPO", "").strip()
-    return add_brief(
-        BriefInput(
+    target = _division_file(division)
+    with file_lock(target):
+        existing = _read_briefs(target)
+        if any(b.run_id == dispatch_id for b in existing):
+            return None
+        moment = time.time() if now is None else now
+        repo = environ.get("AGENT_OPS_REPO", "").strip()
+        created = Brief(
+            id=make_id("b", moment),
             division=division,
             title=f"Dispatched worker stopped ({repo or dispatch_id})",
             summary=(
@@ -193,11 +203,13 @@ def auto_brief_on_stop(
                 "inspect its pane or git status if action is needed."
             ),
             severity="info",
+            created=moment,
             repo=repo,
             run_id=dispatch_id,
-        ),
-        now=now,
-    )
+        )
+        existing.append(created)
+        write_json_list(target, [b.to_dict() for b in existing])
+        return created
 
 
 def resolve_brief(brief_id: str, *, now: float | None = None) -> Brief | None:
@@ -207,22 +219,23 @@ def resolve_brief(brief_id: str, *, now: float | None = None) -> Brief | None:
         return None
     moment = time.time() if now is None else now
     for path in sorted(folder.glob("*.json")):
-        items = _read_briefs(path)
-        for idx, brief in enumerate(items):
-            if brief.id != brief_id:
-                continue
-            updated = Brief(
-                brief.id,
-                brief.division,
-                brief.title,
-                brief.summary,
-                brief.severity,
-                brief.created,
-                brief.repo,
-                brief.run_id,
-                resolved=moment,
-            )
-            items[idx] = updated
-            write_json_list(path, [b.to_dict() for b in items])
-            return updated
+        with file_lock(path):
+            items = _read_briefs(path)
+            for idx, brief in enumerate(items):
+                if brief.id != brief_id:
+                    continue
+                updated = Brief(
+                    brief.id,
+                    brief.division,
+                    brief.title,
+                    brief.summary,
+                    brief.severity,
+                    brief.created,
+                    brief.repo,
+                    brief.run_id,
+                    resolved=moment,
+                )
+                items[idx] = updated
+                write_json_list(path, [b.to_dict() for b in items])
+                return updated
     return None

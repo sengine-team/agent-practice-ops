@@ -72,6 +72,41 @@ def load_sidecars(target: Path | None = None) -> dict[str, Sidecar]:
     return parse_sidecars(parsed.get("sidecars"))
 
 
+def require_orchestrator(environ: Mapping[str, str]) -> str | None:
+    """Return an error string if the caller is a worker session, else ``None``."""
+    if environ.get("AGENT_RUNS_UNIT") or environ.get("AGENT_OPS_DISPATCH_ID"):
+        return "worker sessions cannot run orchestration commands"
+    mode = (
+        environ.get("AGENT_OPS_MODE") or environ.get("AGENT_RUNS_MODE") or ""
+    ).strip()
+    return (
+        f"mode {mode!r} cannot run orchestration commands"
+        if mode and mode not in ("route", "oversee")
+        else None
+    )
+
+
+def readonly_dispatch_reason(
+    environ: Mapping[str, str],
+    is_shell: bool,
+    command: str,
+    writes: tuple[str, ...],
+) -> str:
+    """Return a deny reason if a read-only dispatched worker tries to mutate."""
+    mode = (
+        environ.get("AGENT_OPS_MODE") or environ.get("AGENT_RUNS_MODE") or ""
+    ).strip()
+    if mode not in ("research", "review", "investigate"):
+        return ""
+    if writes:
+        return f"Dispatched `{mode}` worker is read-only and may not write files."
+    if is_shell and any(
+        tok in command for tok in ("git commit", "git push", "rm -", "mv ", "cp ")
+    ):
+        return f"Dispatched `{mode}` worker is read-only and may not run mutating shell commands."
+    return ""
+
+
 def resolve_sidecar(
     repo: Path, sidecars: Mapping[str, Sidecar] | None = None
 ) -> Sidecar | None:

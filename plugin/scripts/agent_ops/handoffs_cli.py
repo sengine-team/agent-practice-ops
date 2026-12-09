@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from typing import TYPE_CHECKING
 
@@ -51,6 +52,10 @@ def _canonical(query: str) -> str | None:
 
 
 def _cmd_add(args: argparse.Namespace, moment: float) -> int:
+    denied = divisions.require_orchestrator(os.environ)
+    if denied is not None:
+        _err(denied)
+        return 1
     created = handoffs.add_handoff(
         handoffs.HandoffInput(
             division=str(getattr(args, "division", "")),
@@ -76,11 +81,13 @@ def _cmd_done(args: argparse.Namespace, moment: float) -> int:
 
 def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
     div = _canonical(str(getattr(args, "division", "") or ""))
-    sent = handoffs_deliver.deliver_pending(division=div, now=moment)
+    sent, failed = handoffs_deliver.deliver_pending(division=div, now=moment)
     _out(f"Delivered {len(sent)} handoff(s).")
     for item in sent:
         _out(f"  {item.id} -> {item.division}: {item.title}")
-    return 0
+    for div_name in failed:
+        _err(f"failed to deliver pending handoff(s) for division {div_name!r}")
+    return 1 if failed else 0
 
 
 def _cmd_list(args: argparse.Namespace) -> int:

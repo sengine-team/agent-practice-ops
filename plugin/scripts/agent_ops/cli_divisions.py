@@ -155,10 +155,12 @@ def cmd_divisions(*, json_out: bool = False) -> int:
 def cmd_brief_add(item: briefs.BriefInput, now: float) -> int:
     """Add a brief to a division's deterministic store."""
     division = (
-        item.division.strip() or os.environ.get("AGENT_RUNS_DIVISION", "").strip()
+        item.division.strip()
+        or os.environ.get("AGENT_OPS_DIVISION", "").strip()
+        or os.environ.get("AGENT_RUNS_DIVISION", "").strip()
     )
     if not division:
-        _err("Missing --division (and AGENT_RUNS_DIVISION is not set).")
+        _err("Missing --division (and AGENT_OPS_DIVISION is not set).")
         return 2
     loaded = divisions.load_divisions()
     matched = divisions.find_division(division, loaded)

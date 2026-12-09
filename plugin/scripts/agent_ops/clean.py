@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
     import argparse
     from pathlib import Path
 
-_CLOSEABLE_STATUSES = frozenset({"done", "exited", "stopped", "unknown"})
+_CLOSEABLE_STATUSES = frozenset({"exited", "stopped"})
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,7 @@ class CleanOptions:
     """Options controlling one deterministic ``agent-ops clean`` sweep."""
 
     session_age: str = "7d"
+    include_done: bool = False
     include_idle: bool = False
     dry_run: bool = False
 
@@ -42,6 +44,11 @@ def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
         "--session-age",
         default="7d",
         help="prune ended/unbound session files older than this (default: 7d)",
+    )
+    _ = cmd.add_argument(
+        "--include-done",
+        action="store_true",
+        help="also close unfocused `done` panes inside managed worker workspaces",
     )
     _ = cmd.add_argument(
         "--include-idle",
@@ -100,22 +107,25 @@ def _pane_is_closeable(
     return pane_id if isinstance(pane_id, str) else ""
 
 
-def _clean_panes(
-    herdr: Runner, *, include_idle: bool, dry_run: bool
-) -> tuple[list[str], list[str]]:
+def _clean_panes(herdr: Runner, opts: CleanOptions) -> tuple[list[str], list[str]]:
     worker_ws = _worker_workspace_ids(herdr)
     if not worker_ws:
         return [], []
-    allowed = _CLOSEABLE_STATUSES | {"idle"} if include_idle else _CLOSEABLE_STATUSES
+    allowed = set(_CLOSEABLE_STATUSES)
+    if opts.include_done:
+        allowed.add("done")
+    if opts.include_idle:
+        allowed.add("idle")
+    frozen_allowed = frozenset(allowed)
     closed: list[str] = []
     errors: list[str] = []
     for row in _herdr_rows(herdr, ["pane", "list"], "panes"):
         if not isinstance(row, JsonObject):
             continue
-        pane_id = _pane_is_closeable(row, worker_ws, allowed)
+        pane_id = _pane_is_closeable(row, worker_ws, frozen_allowed)
         if not pane_id:
             continue
-        if dry_run:
+        if opts.dry_run:
             closed.append(pane_id)
             continue
         res = herdr(["pane", "close", pane_id])
@@ -139,17 +149,20 @@ def run_clean(
     cutoff = garden_report.cutoff_time(cfg.session_age, moment)
     herdr = make_runner("herdr") if runner is None else runner
     root = divisions.state_path() if state_dir is None else state_dir
-    closed, errors = _clean_panes(
-        herdr, include_idle=cfg.include_idle, dry_run=cfg.dry_run
-    )
+    closed, errors = _clean_panes(herdr, cfg)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
     return CleanResult(tuple(closed), tuple(pruned), tuple(errors))
 
 
 def cmd_clean_args(args: argparse.Namespace) -> int:
     """CLI entry point for ``agent-ops clean``."""
+    denied = divisions.require_orchestrator(os.environ)
+    if denied is not None:
+        _ = sys.stderr.write(f"agent-ops: {denied}\n")
+        return 1
     opts = CleanOptions(
         session_age=str(getattr(args, "session_age", "7d") or "7d"),
+        include_done=bool(getattr(args, "include_done", False)),
         include_idle=bool(getattr(args, "include_idle", False)),
         dry_run=bool(getattr(args, "dry_run", False)),
     )

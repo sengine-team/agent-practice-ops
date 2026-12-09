@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
+import shlex
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -50,6 +53,7 @@ class DispatchResult:
     kind: str
     waiting_on_prompt: bool = False
     trust_approved: bool = False
+    brief: str = ""
     error: str = ""
 
 
@@ -123,9 +127,10 @@ def _find_worker_workspace(herdr: Runner) -> str:
 
 
 def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
-    raw = slug.strip() or f"{mode}-{repo_name}-{secrets.token_hex(2)}"
-    cleaned = _SLUG_RE.sub("-", raw.lower()).strip("-") or "worker"
-    return f"ao-{cleaned}"[:_NAME_MAX]
+    base = slug.strip() or f"{mode}-{repo_name}"
+    cleaned = _SLUG_RE.sub("-", base.lower()).strip("-") or "worker"
+    suffix = secrets.token_hex(2)
+    return f"ao-{cleaned[: _NAME_MAX - 8]}-{suffix}"
 
 
 @dataclass(frozen=True)
@@ -163,18 +168,21 @@ def _worker_brief(ctx: _DispatchContext, task: str) -> str:
 def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
     ws_id = _find_worker_workspace(herdr)
     tab_label = f"{ctx.repo.name}:{ctx.mode}"
+    hook_mode = "research" if ctx.mode == "investigate" else ctx.mode
     env_args = [
         "--no-focus",
         "--env",
         f"AGENT_OPS_DIVISION={ctx.div.name}",
         "--env",
+        f"AGENT_RUNS_DIVISION={ctx.div.name}",
+        "--env",
         f"AGENT_OPS_DISPATCH_ID={ctx.dispatch_id}",
         "--env",
         f"AGENT_OPS_REPO={ctx.repo.name}",
         "--env",
-        f"AGENT_OPS_MODE={ctx.mode}",
+        f"AGENT_OPS_MODE={hook_mode}",
         "--env",
-        f"AGENT_RUNS_MODE={ctx.mode}",
+        f"AGENT_RUNS_MODE={hook_mode}",
     ]
     if ctx.sidecar is not None:
         env_args.extend(["--env", f"AGENT_OPS_SIDECAR={ctx.sidecar.dir}"])
@@ -206,7 +214,8 @@ def dispatch_worker(
     sidecar = sidecars.resolve_sidecar(repo)
     herdr = make_runner("herdr") if runner is None else runner
     name = _worker_name(repo.name, opts.mode, opts.name)
-    ctx = _DispatchContext(repo, div, opts.mode, name, sidecar)
+    dispatch_id = divisions.make_id("d", time.time())
+    ctx = _DispatchContext(repo, div, opts.mode, dispatch_id, sidecar)
     ws_id, pane, open_err = _open_pane(herdr, ctx)
     if open_err or not pane:
         return DispatchResult(
@@ -226,9 +235,10 @@ def dispatch_worker(
             ),
         ),
     )
+    actual_name = launched.name or name
     if launched.error:
         return DispatchResult(
-            name,
+            actual_name,
             repo,
             div.name,
             ws_id,
@@ -237,12 +247,12 @@ def dispatch_worker(
             opts.kind,
             error=launched.error,
         )
+    brief = _worker_brief(ctx, opts.task)
     if not launched.waiting_on_prompt:
-        brief = _worker_brief(ctx, opts.task)
-        prompt_err = herdr_launch.prompt_agent(herdr, name, brief)
+        prompt_err = herdr_launch.prompt_agent(herdr, actual_name, brief)
         if prompt_err:
             return DispatchResult(
-                name,
+                actual_name,
                 repo,
                 div.name,
                 ws_id,
@@ -250,10 +260,11 @@ def dispatch_worker(
                 opts.mode,
                 opts.kind,
                 trust_approved=launched.trust_approved,
+                brief=brief,
                 error=prompt_err,
             )
     return DispatchResult(
-        name,
+        actual_name,
         repo,
         div.name,
         ws_id,
@@ -262,6 +273,7 @@ def dispatch_worker(
         opts.kind,
         waiting_on_prompt=launched.waiting_on_prompt,
         trust_approved=launched.trust_approved,
+        brief=brief,
     )
 
 
@@ -288,6 +300,10 @@ def cmd_dispatch_args(
 
 def cmd_dispatch(opts: DispatchOptions) -> int:
     """CLI entry point for ``agent-ops dispatch``."""
+    denied = divisions.require_orchestrator(os.environ)
+    if denied is not None:
+        _ = sys.stderr.write(f"agent-ops: {denied}\n")
+        return 1
     try:
         res = dispatch_worker(opts)
     except ValueError as exc:
@@ -305,5 +321,7 @@ def cmd_dispatch(opts: DispatchOptions) -> int:
     if res.waiting_on_prompt:
         _ = sys.stdout.write(
             f"Pane {res.pane} is waiting on a startup prompt that only the owner can answer.\n"
+            f"After answering it, send the brief with: herdr agent prompt "
+            f"{res.agent} {shlex.quote(res.brief)}\n"
         )
     return 0
