@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, prompt_snapshot, prompts, rotate_herdr
+from agent_ops import context_usage, divisions, prompt_snapshot, prompts, rotate_herdr
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 IDLE_ROTATE_SECONDS = 2 * 3600
 HARD_NUDGE_SECONDS = 4 * 3600
-CONTEXT_NUDGE_BYTES = 120_000
+CONTEXT_NUDGE_TOKENS = 150_000
 _PROJECTS_ROOT = Path("/mnt/work/projects")
 _ROTATABLE: frozenset[str] = frozenset({"idle", "done"})
 _FORCE_ROTATABLE: frozenset[str] = frozenset({"idle", "done", "blocked", "unknown"})
@@ -33,7 +33,7 @@ class RotationState:
     age_s: float | None
     nudged: bool
     handoff_ready: bool = False
-    context_bytes: int = 0
+    context_tokens: int = 0
     is_division: bool = False
 
 
@@ -53,7 +53,7 @@ def _idle_action(state: RotationState) -> str:
         return "rotate"
     if state.age_s is None or state.age_s >= IDLE_ROTATE_SECONDS:
         return "sleep" if state.is_division else "rotate"
-    if state.context_bytes >= CONTEXT_NUDGE_BYTES and not state.nudged:
+    if state.context_tokens >= CONTEXT_NUDGE_TOKENS and not state.nudged:
         return "nudge"
     return "skip"
 
@@ -65,7 +65,7 @@ def rotation_action(state: RotationState, *, force: bool = False) -> str:
     if state.status in _ROTATABLE:
         return _idle_action(state)
     over_age = state.age_s is not None and state.age_s >= HARD_NUDGE_SECONDS
-    over_ctx = state.context_bytes >= CONTEXT_NUDGE_BYTES
+    over_ctx = state.context_tokens >= CONTEXT_NUDGE_TOKENS
     if state.status == "working" and not state.nudged and (over_age or over_ctx):
         return "nudge"
     return "skip"
@@ -87,30 +87,33 @@ def rotate_labels(
 
 def _apply_one(
     runner: Runner,
-    item: tuple[str | None, str, str, str],
-    agents: Mapping[str, tuple[str, int]],
+    item: tuple[str | None, str, str, str, str],
     *,
     force: bool,
     relaunch: Callable[[str | None, str], tuple[str, str]],
 ) -> str:
-    div_arg, label, ws_id, status = item
+    div_arg, div_key, label, ws_id, status = item
     agent_name = "oversee" if div_arg is None else f"ovr-{div_arg}"
     age_s, nudged = session_info(label)
     handoff_ready = prompts.handoff_path(agent_name).is_file()
-    pane_id = agents[agent_name][0] if agent_name in agents else ""
-    ctx_bytes = (
-        rotate_herdr.pane_context_bytes(runner, pane_id)
-        if pane_id and not force and not nudged and not handoff_ready
+    ctx_tokens = (
+        context_usage.read_context_tokens(div_key)
+        if not force and not nudged and not handoff_ready
         else 0
     )
     state = RotationState(
-        status, age_s, nudged, handoff_ready, ctx_bytes, is_division=div_arg is not None
+        status,
+        age_s,
+        nudged,
+        handoff_ready,
+        ctx_tokens,
+        is_division=div_arg is not None,
     )
     action = rotation_action(state, force=force)
     if action == "nudge":
         reason = (
-            f"Context size >= {CONTEXT_NUDGE_BYTES // 1000} KB"
-            if ctx_bytes >= CONTEXT_NUDGE_BYTES
+            f"Context usage >= {CONTEXT_NUDGE_TOKENS // 1000}k tokens ({ctx_tokens // 1000}k)"
+            if ctx_tokens >= CONTEXT_NUDGE_TOKENS
             else "Session age >= 4h"
         )
         msg = prompts.handoff_nudge_text(agent_name, reason=reason)
@@ -141,17 +144,17 @@ def run_rotation(
 ) -> list[str]:
     """Sleep idle divisions (>=2h), rotate oversee/handoffs, and nudge large/4h sessions."""
     ws_map = rotate_herdr.workspace_status_map(runner)
-    agents = rotate_herdr.agent_turn_counts(runner)
     lines: list[str] = []
     for div_arg, label in rotate_labels(configured, division):
         if label not in ws_map:
             continue
         ws_id, status = ws_map[label]
+        matched = divisions.find_division(div_arg, configured) if div_arg else None
+        div_key = matched.name if matched is not None else "oversee"
         lines.append(
             _apply_one(
                 runner,
-                (div_arg, label, ws_id, status),
-                agents,
+                (div_arg, div_key, label, ws_id, status),
                 force=force,
                 relaunch=relaunch,
             )

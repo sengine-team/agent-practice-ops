@@ -269,6 +269,11 @@
         "reason": "ADR 0003 Phase 2: mode_gate.py in agent_ops.hook imports pure Mode/tier helpers from agent_ops.base and may_import allows it",
         "value": 1
       },
+      "agent_ops.hook -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {
+        "accepted": "2026-12-09",
+        "reason": "hook records route transcript paths for agy grok claude codex",
+        "value": 1
+      },
       "agent_ops.hook -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 handoff+auto-brief: agent_ops.hook -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py",
@@ -382,6 +387,11 @@
       "agent_ops.oversee -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-07",
         "reason": "agent_ops.oversee parses herdr JSON via agent_ops.tools.jsontypes",
+        "value": 1
+      },
+      "agent_ops.prompts -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {
+        "accepted": "2026-12-09",
+        "reason": "rotate reads real context tokens from recorded transcript files",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {

@@ -207,7 +207,10 @@ def relaunch_in_workspace(
         spec.explicit_kind or None,
         use_quota=not spec.explicit_kind or spec.use_quota,
     )
-    _ = launch_agent(
-        LaunchTarget(new_ws, pane_id, kind, spec.permissions, target, extra), runner
+    perms = (
+        spec.permissions
+        if isinstance(spec.permissions, (str, herdr_launch.PermSpec))
+        else herdr_launch.DEFAULT_PERMISSIONS
     )
+    _ = launch_agent(LaunchTarget(new_ws, pane_id, kind, perms, target, extra), runner)
     return kind, pane_id

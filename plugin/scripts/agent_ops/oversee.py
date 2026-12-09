@@ -104,10 +104,6 @@ def configure_parser(cmd: argparse.ArgumentParser, kinds: Sequence[str]) -> None
     rotate_herdr.configure_oversee_parser(cmd, kinds, herdr_launch.PERMISSION_LEVELS)
 
 
-def _default_cwd(cwd: str | None, div: divisions.Division | None = None) -> str:
-    return rotate.default_cwd(cwd, div)
-
-
 def _resolve_target(
     division_query: str | None,
     loaded: Mapping[str, divisions.Division],
@@ -187,7 +183,7 @@ def ensure_oversee(
         )
 
     new_ws, pane_id, action = create_or_reopen(
-        ws_id, _default_cwd(cfg.cwd, div), run_cmd, target
+        ws_id, rotate.default_cwd(cfg.cwd, div), run_cmd, target
     )
     moved = _pin_if_needed(new_ws, None if action == "started" else ws_index, pin_ctx)
     explicit_kind = cfg.kind or (div.kind if div and div.kind else "")
@@ -243,7 +239,7 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
         kind = opts.kind or (div.kind if div and div.kind else "")
         spec = rotate_herdr.RelaunchSpec(
             ws_id,
-            _default_cwd(opts.cwd, div),
+            rotate.default_cwd(opts.cwd, div),
             target,
             kind,
             opts.use_quota,

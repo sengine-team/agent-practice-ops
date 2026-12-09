@@ -50,6 +50,7 @@ from agent_ops import (
     adhoc,
     briefs,
     collide,
+    context_usage,
     gitrun,
     ledger,
     mode_gate,
@@ -865,6 +866,7 @@ def handle(
 ) -> str:
     """Answer one hook call; the reply is empty when the call is allowed."""
     call = parse(host, payload, event_name)
+    context_usage.note_route_transcript(host, call.name, environ, payload)
     if call.name == "PreToolUse" and environ.get("AGENT_OPS_DISPATCH_ID"):
         ro_reason = briefs.readonly_dispatch_reason(
             environ, call.is_shell, call.command, write_paths(call)

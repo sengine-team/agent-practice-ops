@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import prompt_snapshot, prompts, rotate
+from agent_ops import context_usage, prompt_snapshot, prompts, rotate
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -63,17 +63,52 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
         rotate.rotation_action(s("idle", 60.0, False, handoff_ready=True)) == "rotate"
     )
     assert (
-        rotate.rotation_action(s("working", 600.0, False, context_bytes=150_000))
+        rotate.rotation_action(s("working", 600.0, False, context_tokens=160_000))
         == "nudge"
     )
     assert (
-        rotate.rotation_action(s("idle", 600.0, False, context_bytes=150_000))
+        rotate.rotation_action(s("idle", 600.0, False, context_tokens=160_000))
         == "nudge"
     )
     assert (
-        rotate.rotation_action(s("working", 600.0, True, context_bytes=150_000))
+        rotate.rotation_action(s("working", 600.0, True, context_tokens=160_000))
         == "skip"
     )
+
+
+def test_parse_latest_context_tokens_all_four_hosts(tmp_path: Path) -> None:
+    # agy
+    assert (
+        context_usage.parse_latest_context_tokens(
+            '{"input_tokens":3525,"cache_read_tokens":355964,"output_tokens":603}\n'
+        )
+        == 359489
+    )
+    # grok
+    assert (
+        context_usage.parse_latest_context_tokens('{"totalTokens":166978}\n') == 166978
+    )
+    # claude
+    assert (
+        context_usage.parse_latest_context_tokens(
+            '{"usage":{"input_tokens":1200,"cache_read_input_tokens":80000,"cache_creation_input_tokens":500}}\n'
+        )
+        == 81700
+    )
+    # codex
+    assert (
+        context_usage.parse_latest_context_tokens(
+            '{"info":{"last_token_usage":{"input_tokens":142000}}}\n'
+        )
+        == 142000
+    )
+    # end-to-end read_context_tokens via transcripts/<key>.path
+    tfile = tmp_path / "grok-updates.jsonl"
+    _ = tfile.write_text('{"totalTokens":175000}\n', encoding="utf-8")
+    ptr = tmp_path / "transcripts" / "sys.path"
+    ptr.parent.mkdir(parents=True)
+    _ = ptr.write_text(str(tfile) + "\n", encoding="utf-8")
+    assert context_usage.read_context_tokens("sys", state_dir=tmp_path) == 175000
 
 
 def test_render_oversee_prompt_embeds_deterministic_snapshot(tmp_path: Path) -> None:
