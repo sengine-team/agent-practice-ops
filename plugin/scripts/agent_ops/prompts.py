@@ -5,16 +5,19 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-import shutil
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from agent_ops.commands import Runner, make_runner
-from agent_ops.jsontypes import loads_object
+from agent_ops import quota_select
 
-OVERSEE_AGY_MODEL = "gemini-4-hydrogen-high"
-DIVISION_AGY_MODEL = "gemini-4-hydrogen-medium"
-_VALID_KINDS: frozenset[str] = frozenset({"agy", "claude", "codex", "grok"})
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from agent_ops.commands import Runner
+
+OVERSEE_AGY_MODEL = quota_select.OVERSEE_AGY_MODEL
+DIVISION_AGY_MODEL = quota_select.DIVISION_AGY_MODEL
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
 
 
@@ -83,51 +86,22 @@ def handoff_nudge_text(
     )
 
 
-def _default_agy_args(role: str) -> tuple[str, ...]:
-    model = OVERSEE_AGY_MODEL if role == "oversee" else DIVISION_AGY_MODEL
-    return ("--model", model)
-
-
-def _model_args_for(kind: str, model: str, role: str) -> tuple[str, ...]:
-    if not model:
-        return _default_agy_args(role) if kind == "agy" else ()
-    flag = "-m" if kind == "codex" else "--model"
-    return (flag, model)
-
-
-def _quota_pick(
-    role: str, quota_runner: Runner | None
-) -> tuple[str, tuple[str, ...]] | None:
-    runner = quota_runner
-    if runner is None and shutil.which("agent-quota") is not None:
-        runner = make_runner("agent-quota")
-    if runner is None:
-        return None
-    res = runner(["pick", "--task", "oversee"])
-    data = loads_object(res.stdout) if res.returncode == 0 else None
-    if data is None:
-        return None
-    raw_kind = data.get("kind") or data.get("agent")
-    if not isinstance(raw_kind, str) or raw_kind not in _VALID_KINDS:
-        return None
-    raw_model = data.get("model")
-    model = raw_model if isinstance(raw_model, str) else ""
-    return raw_kind, _model_args_for(raw_kind, model, role)
-
-
 def pick_oversee_host(
     role: str,
     explicit_kind: str | None = None,
     *,
     quota_runner: Runner | None = None,
-    use_quota: bool = False,
+    use_quota: bool = True,
+    environ: Mapping[str, str] | None = None,
 ) -> tuple[str, tuple[str, ...]]:
     """Choose host kind and model flags for an overseer session."""
-    if explicit_kind:
-        args = _default_agy_args(role) if explicit_kind == "agy" else ()
-        return explicit_kind, args
-    if use_quota:
-        picked = _quota_pick(role, quota_runner)
-        if picked is not None:
-            return picked
-    return "agy", _default_agy_args(role)
+    return quota_select.select_host(
+        quota_select.SelectContext(
+            task="oversee",
+            role=role,
+            explicit_kind=explicit_kind,
+            use_quota=use_quota,
+            environ=environ,
+            quota_runner=quota_runner,
+        )
+    )

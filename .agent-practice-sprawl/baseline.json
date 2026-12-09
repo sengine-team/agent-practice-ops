@@ -59,6 +59,11 @@
         "reason": "Split agent_ops.clean module protects tracked interactive int:* tabs and reuses Herdr row helpers",
         "value": 1
       },
+      "agent_ops.clean -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-09",
+        "reason": "clean.run_clean removes closed and orphaned pane tmpdirs via agent_ops.pane_tmp",
+        "value": 1
+      },
       "agent_ops.clean -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-09",
         "reason": "Split agent_ops.clean module invokes Herdr through tools.commands.make_runner",
@@ -132,6 +137,11 @@
       "agent_ops.cli -> agent_ops.oversee : plugin/scripts/agent_ops/oversee.py": {
         "accepted": "2026-12-07",
         "reason": "Wire agent-ops oversee CLI subcommand to agent_ops.oversee",
+        "value": 1
+      },
+      "agent_ops.cli -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "cli_parallel.py wires spawn and route-spawn to opt-in agent_ops.quota_select",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.rules : plugin/scripts/agent_ops/config.py": {
@@ -409,6 +419,11 @@
         "reason": "herdr_launch delegates per-host CLI permission flag translation to dedicated agent_ops.host_perms module",
         "value": 1
       },
+      "agent_ops.herdr_launch -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-09",
+        "reason": "route_spawn allocates and registers per-pane tmpdirs via agent_ops.pane_tmp",
+        "value": 1
+      },
       "agent_ops.herdr_launch -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-07",
         "reason": "Herdr launch module types its command runner against agent_ops.tools commands",
@@ -564,6 +579,11 @@
         "reason": "dispatch_worker.py and oversee.py wire --interactive and 2h sweep via agent_ops.interactive",
         "value": 1
       },
+      "agent_ops.oversee -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-09",
+        "reason": "dispatch_worker and oversee_herdr allocate and register per-pane tmpdirs via agent_ops.pane_tmp",
+        "value": 1
+      },
       "agent_ops.oversee -> agent_ops.prompts : plugin/scripts/agent_ops/prompt_snapshot.py": {
         "accepted": "2026-12-09",
         "reason": "oversee_herdr embeds deterministic startup snapshots via prompt_snapshot module",
@@ -584,6 +604,11 @@
         "reason": "oversee delegates CLI parser configuration to rotate_herdr helper",
         "value": 1
       },
+      "agent_ops.oversee -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "oversee, oversee_herdr, and dispatch_worker select host/model via agent_ops.quota_select",
+        "value": 1
+      },
       "agent_ops.oversee -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 sidecars: dispatch injects AGENT_OPS_SIDECAR",
@@ -597,6 +622,16 @@
       "agent_ops.oversee -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-07",
         "reason": "agent_ops.oversee parses herdr JSON via agent_ops.tools.jsontypes",
+        "value": 1
+      },
+      "agent_ops.pane_tmp -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.pane_tmp invokes agent-quota tmp-guard and herdr via commands.Runner",
+        "value": 1
+      },
+      "agent_ops.pane_tmp -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.pane_tmp narrows registry, guard log, and Herdr JSON via jsontypes",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {
@@ -614,6 +649,11 @@
         "reason": "rotate resolves division labels and defaults from divisions module",
         "value": 1
       },
+      "agent_ops.prompts -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "prompts.pick_oversee_host delegates host/model selection to agent_ops.quota_select",
+        "value": 1
+      },
       "agent_ops.prompts -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-09",
         "reason": "prompts runs agent-quota pick through the shared Runner abstraction",
@@ -622,6 +662,16 @@
       "agent_ops.prompts -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "prompts and rotate parse JSON safely via shared jsontypes helpers",
+        "value": 1
+      },
+      "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "quota_select runs agent-practice-quota-select and herdr via commands.Runner",
+        "value": 1
+      },
+      "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "quota_select narrows quota-select and herdr JSON replies via jsontypes",
         "value": 1
       },
       "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
@@ -742,6 +792,16 @@
       "agent_ops.workers -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
         "accepted": "2026-12-07",
         "reason": "Worker spawn reuses shared Herdr agent start, trust approval, and prompt delivery",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-09",
+        "reason": "spawn._open_pane allocates and registers per-pane tmpdirs via agent_ops.pane_tmp",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "dispatch_batch falls back to opt-in agent_ops.quota_select when [tiers] omits a tier",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.summary : plugin/scripts/agent_ops/summary.py": {

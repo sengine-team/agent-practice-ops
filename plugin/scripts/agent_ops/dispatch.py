@@ -56,6 +56,8 @@ class TickOptions:
     git: Runner | None = None
     collie: Runner | None = None
     notify: Runner | None = None
+    quota_runner: Runner | None = None
+    environ: Mapping[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -162,6 +164,8 @@ def _dispatch_pass(
             permission_for=ctx.opts.permission_for,
             herdr=ctx.opts.herdr,
             git=git,
+            quota_runner=ctx.opts.quota_runner,
+            environ=ctx.opts.environ,
         )
     )
     idle, delivered, bfp = evaluate_wake(
