@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions
+from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from agent_ops.jsontypes import JsonObject
@@ -22,6 +24,7 @@ class HandoffInput:
     title: str
     message: str
     repo: str = ""
+    run_length: str = ""
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,15 @@ class Handoff:
     repo: str = ""
     delivered: float | None = None
     done: float | None = None
+    run_length: str = ""
+    runs: tuple[str, ...] = ()
+    reminded: float | None = None
+    reminders: int = 0
+
+    @property
+    def standing(self) -> bool:
+        """True when the handoff orders building until its ready list is done."""
+        return bool(self.run_length)
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -47,6 +59,10 @@ class Handoff:
             "created": self.created,
             "delivered": self.delivered,
             "done": self.done,
+            "run_length": self.run_length,
+            "runs": list(self.runs),
+            "reminded": self.reminded,
+            "reminders": self.reminders,
         }
 
 
@@ -75,7 +91,8 @@ def _as_handoff(raw: JsonObject) -> Handoff | None:
         and isinstance(created, (int, float))
     ):
         return None
-    repo = raw.get("repo")
+    repo, length = raw.get("repo"), raw.get("run_length")
+    runs, count = raw.get("runs"), raw.get("reminders")
     return Handoff(
         id=hid,
         division=div,
@@ -85,6 +102,12 @@ def _as_handoff(raw: JsonObject) -> Handoff | None:
         repo=repo if isinstance(repo, str) else "",
         delivered=_opt_float(raw.get("delivered")),
         done=_opt_float(raw.get("done")),
+        run_length=length if isinstance(length, str) else "",
+        runs=tuple(r for r in runs if isinstance(r, str)) if is_list(runs) else (),
+        reminded=_opt_float(raw.get("reminded")),
+        reminders=count
+        if isinstance(count, int) and not isinstance(count, bool)
+        else 0,
     )
 
 
@@ -113,6 +136,7 @@ def add_handoff(item: HandoffInput, *, now: float | None = None) -> Handoff:
         message=item.message.strip(),
         created=moment,
         repo=item.repo.strip(),
+        run_length=item.run_length.strip(),
     )
     target = division_file(canonical)
     with divisions.file_lock(target):
@@ -141,29 +165,48 @@ def list_handoffs(
     return found
 
 
-def mark_done(handoff_id: str, *, now: float | None = None) -> Handoff | None:
-    """Mark ``handoff_id`` completed and return the updated record."""
+def update_handoff(
+    handoff_id: str, change: Callable[[Handoff], Handoff]
+) -> Handoff | None:
+    """Apply ``change`` to ``handoff_id`` under its division lock; return the result."""
     folder = handoffs_dir()
     if not folder.is_dir():
         return None
-    moment = time.time() if now is None else now
     for path in sorted(folder.glob("*.json")):
         with divisions.file_lock(path):
             items = read_handoffs(path)
             for idx, item in enumerate(items):
                 if item.id != handoff_id:
                     continue
-                updated = Handoff(
-                    item.id,
-                    item.division,
-                    item.title,
-                    item.message,
-                    item.created,
-                    item.repo,
-                    delivered=item.delivered or moment,
-                    done=moment,
-                )
-                items[idx] = updated
+                items[idx] = change(item)
                 write_handoffs(path, items)
-                return updated
+                return items[idx]
     return None
+
+
+def find_handoff(handoff_id: str) -> Handoff | None:
+    """Return ``handoff_id`` from any division's queue, done or not."""
+    return next(
+        (h for h in list_handoffs(include_done=True) if h.id == handoff_id), None
+    )
+
+
+def mark_done(handoff_id: str, *, now: float | None = None) -> Handoff | None:
+    """Mark ``handoff_id`` completed and return the updated record."""
+    moment = time.time() if now is None else now
+    return update_handoff(
+        handoff_id,
+        lambda item: replace(item, delivered=item.delivered or moment, done=moment),
+    )
+
+
+def link_run(handoff_id: str, run_id: str) -> Handoff | None:
+    """Record ``run_id`` as a run started for ``handoff_id``; reset its reminders."""
+    return update_handoff(
+        handoff_id,
+        lambda item: replace(
+            item,
+            runs=(*item.runs, run_id) if run_id not in item.runs else item.runs,
+            reminders=0,
+        ),
+    )

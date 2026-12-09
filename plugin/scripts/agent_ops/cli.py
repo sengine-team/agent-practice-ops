@@ -60,6 +60,7 @@ from agent_ops import (
     division_status,
     fleet,
     garden,
+    handoffs_cli,
     oversee,
     paths,
     summary_format,
@@ -158,6 +159,7 @@ class _Args(argparse.Namespace):
     description: str
     json_out: bool
     permissions: str | None
+    handoff: str
     repos: list[str] | None
     output: str | None
     notify: bool
@@ -177,6 +179,7 @@ def _parser() -> argparse.ArgumentParser:
     _ = start.add_argument("--description", "--desc", dest="description", default="")
     _ = start.add_argument("--plan", default="", help="load ## Units from this plan")
     _ = start.add_argument("--tick", action="store_true", help="run initial tick")
+    _ = start.add_argument("--handoff", default="", help="standing build order id")
     _ = start.add_argument("--spawn-route", action="store_true")
     _ = start.add_argument("--kind", choices=KINDS, default=None)
     _ = start.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
@@ -263,6 +266,7 @@ def _parser() -> argparse.ArgumentParser:
 def _start(args: _Args, now: float, cwd: str) -> int:
     try:
         run = parse_short(" ".join(args.words), now)
+        handoffs_cli.require_open_order(args.handoff)
     except ValueError as exc:
         _err(str(exc))
         return 2
@@ -274,6 +278,7 @@ def _start(args: _Args, now: float, cwd: str) -> int:
             run.repos = [str(units.main_checkout(top))]
     run.title = args.title.strip() or run_title(run)
     create_run(run)
+    linked = handoffs_cli.link_standing_order(args.handoff, run.id)
     if not args.spawn_route:
         bind_pending(run, cwd, secrets.token_hex(8), now=now)
     log_event(
@@ -289,19 +294,22 @@ def _start(args: _Args, now: float, cwd: str) -> int:
         _out(PENDING_LINE)
     _out(f"Optional, to bind a new session instead: export {ENV_RUN_ID}={run.id}")
     if args.plan or args.spawn_route:
-        return cmd_bootstrap(
-            BootstrapOpts(
-                run.id,
-                args.plan,
-                cwd,
-                now,
-                tick=args.tick,
-                spawn_route=args.spawn_route,
-                kind=args.kind,
-                permissions=args.permissions,
+        return (
+            cmd_bootstrap(
+                BootstrapOpts(
+                    run.id,
+                    args.plan,
+                    cwd,
+                    now,
+                    tick=args.tick,
+                    spawn_route=args.spawn_route,
+                    kind=args.kind,
+                    permissions=args.permissions,
+                )
             )
+            or linked
         )
-    return 0
+    return linked
 
 
 def _show(run: Run, now: float) -> None:

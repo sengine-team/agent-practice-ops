@@ -86,7 +86,7 @@ old name asks the repository owner to rename it before checking.
 
 | Command | What it does |
 | --- | --- |
-| `agent-ops start <length> [goal] [--title TEXT] [--description TEXT] [key=value]` | Declares a run with an explicit or auto-derived short title, prints its description (title ahead of ID), then `Bound when this session's next tool call runs.` |
+| `agent-ops start <length> [goal] [--title TEXT] [--description TEXT] [--handoff ID] [key=value]` | Declares a run with an explicit or auto-derived short title, prints its description (title ahead of ID), then `Bound when this session's next tool call runs.` `--handoff` links the run to an open standing build order and refuses an unknown or done handoff. |
 | `agent-ops status [id] [--json]` | Shows one run, or every live run, with title, description, project, time remaining, progress, and blockers (`--json` for structured output). |
 | `agent-ops resume <id>` | For the owner. Resumes a paused run, or a paused undeclared session by its session id. |
 | `agent-ops end <id>` | Ends a run. Its sessions leave it on the owner's next prompt. |
@@ -94,6 +94,7 @@ old name asks the repository owner to rename it before checking.
 | `agent-ops events [--since 2h]` | Prints the event log after a cutoff, a length or an ISO time. |
 | `agent-ops oversee [division] [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts standing General Staff (`oversee`, pinned to top) or a standing division leader (`<short>:ovr`). |
 | `agent-ops divisions [--json]` | Lists configured divisions (hierarchy, short acronyms, matched repos, open briefs, and live status). |
+| `agent-ops handoff add <division> <title> <message> [--repo REPO] [--run LENGTH]`, `list`, `done`, `deliver` | Queues a handoff to a division leader, delivers it once, and marks it done. `--run 8h` makes it a standing build order: the leader wraps its ready items into ticked runs started with `--handoff <id>`, and each `deliver` pass re-wakes the leader, 30 minutes apart and at most 3 times, while the order is open and no linked run is active. `list` shows the linked runs and marks an order `stalled` once its reminders are used up; the last reminder also files a `blocker` brief. |
 | `agent-ops brief add\|list\|resolve` | Files, lists, or resolves deterministic division briefs rolled up into `garden/latest.md`. |
 | `agent-ops clean [--include-done\|--keep-done] [--include-idle] [--idle-grace 10m] [--session-age 7d] [--dry-run]` | Closes unfocused finished (`done`, `exited`, `stopped`) and stale `idle` ephemeral worker panes (deleted worktree, ended run/dispatch, or idle past `--idle-grace`) in `<short>:ao` / `ao`, sweeps 2h-idle `int:*` tabs, and prunes stale session files. |
 | `agent-ops garden [--since 24h] [--division NAME] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, division briefs, Sprawl, docs, ledger, Herdr, ad-hoc shell, systemd, and nightly-review digest, writing `garden/divisions/<name>.md` and `garden/latest.md`. |

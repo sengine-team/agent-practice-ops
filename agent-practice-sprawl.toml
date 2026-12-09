@@ -115,7 +115,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-ops keeps its files."
 capabilities = ["database"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.fleet", "agent_ops.garden", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.rules"
@@ -263,13 +263,15 @@ paths = [
     "plugin/scripts/agent_ops/handoffs.py",
     "plugin/scripts/agent_ops/handoffs_deliver.py",
     "plugin/scripts/agent_ops/handoffs_cli.py",
+    "plugin/scripts/agent_ops/handoffs_orders.py",
 ]
 tests = ["plugin/tests/test_handoffs.py"]
-budget_lines = 550
+# raised from 550 to 935 on 2026-12-09 for standing build orders (h-20261209-2205-fc67): measured 811 plus 15%
+budget_lines = 935
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004)."
-owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders."
+owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.divisions", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -436,7 +438,8 @@ name = "agent_ops.cli"
 paths = ["plugin/scripts/agent_ops/cli.py", "plugin/scripts/agent_ops/cli_parallel.py", "plugin/scripts/agent_ops/cli_io.py"]
 tests = ["plugin/tests/test_cli.py"]
 # raised from 1387 to 1560 for ADR 0003 Phase 2 (consult record, units block)
-budget_lines = 1560
+# raised from 1560 to 1570 on 2026-12-09 for start --handoff (standing build orders, h-20261209-2205-fc67)
+budget_lines = 1570
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]

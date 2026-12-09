@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
-from agent_ops import handoffs, handoffs_deliver
+import pytest
+from agent_ops import briefs, cli, handoffs, handoffs_deliver, handoffs_orders
 from agent_ops.commands import CommandResult
+from agent_ops.declare import make_run
+from agent_ops.runs import create_run, load_run, locked_run
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from agent_ops.declare import Run
+    from agent_ops.jsontypes import JsonObject
 
 
 def test_handoff_queue_deliver_once_and_done(
@@ -126,3 +132,289 @@ def test_handoff_deliver_defers_cleanly_when_working_or_blocked(
     assert [h.id for h in started] == [queued.id]
     assert ops_calls == [["oversee", "ops"]]
     assert herdr_calls == [["agent", "list"]]
+
+
+# ------------------------------------------------------------ standing build orders
+
+DAY = 1_800_000_000.0
+
+
+class _Transport:
+    """Fake wake transport with one leader in a fixed Herdr status."""
+
+    def __init__(self, status: str = "idle") -> None:
+        self.status = status
+        self.prompts: list[str] = []
+
+    def list_agents(self) -> list[JsonObject] | None:
+        return [{"name": "ovr-pd", "agent_status": self.status}]
+
+    def start_oversee(self, division: str | None) -> CommandResult:
+        return CommandResult(0, str(division), "")
+
+    def prompt_agent(self, agent: str, pointer: str) -> CommandResult:
+        self.prompts.append(f"{agent}:{pointer}")
+        return CommandResult(0, "sent", "")
+
+
+@pytest.fixture
+def standing_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    for key in ("AGENT_OPS_DISPATCH_ID", "AGENT_RUNS_UNIT", "AGENT_OPS_MODE"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.delenv("AGENT_RUNS_MODE", raising=False)
+    monkeypatch.delenv("AGENT_OPS_STATE_DIR", raising=False)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    cfg_dir = tmp_path / "config" / "agent-ops"
+    cfg_dir.mkdir(parents=True)
+    _ = (cfg_dir / "config.toml").write_text(
+        '[divisions.pdomain]\nshort = "pd"\n', encoding="utf-8"
+    )
+    return tmp_path / "state" / "agent-ops"
+
+
+def _standing(length: str = "8h") -> handoffs.Handoff:
+    return handoffs.add_handoff(
+        handoffs.HandoffInput(
+            division="pd",
+            title="Keep building",
+            message="Build the list",
+            run_length=length,
+        ),
+        now=DAY,
+    )
+
+
+def _wake_body(state: Path) -> str:
+    return (state / "prompts" / "wake-ovr-pd.md").read_text(encoding="utf-8")
+
+
+def _linked_run(hid: str, *, status: str = "running", hours: float = 8.0) -> Run:
+    run = make_run(
+        goal="build the list",
+        hours=hours,
+        deadline=DAY + 60 + hours * 3600,
+        now=DAY + 60,
+    )
+    run.status = status
+    create_run(run)
+    _ = handoffs.link_run(hid, run.id)
+    return run
+
+
+def test_standing_order_delivery_names_the_linked_start_command(
+    standing_env: Path,
+) -> None:
+    order = _standing()
+    xport = _Transport()
+    sent, failed = handoffs_deliver.deliver_pending(now=DAY + 10, transport=xport)
+    assert (failed, [h.id for h in sent]) == ([], [order.id])
+    body = _wake_body(standing_env)
+    assert "agent-ops start 8h --title 'Keep building'" in body
+    assert f"--tick --handoff {order.id}" in body
+    assert f"agent-ops handoff done {order.id}" in body
+    stored = handoffs.find_handoff(order.id)
+    assert stored is not None
+    assert (stored.run_length, stored.runs, stored.reminders) == ("8h", (), 0)
+
+
+def test_plain_handoff_is_never_reminded(standing_env: Path) -> None:
+    plain = handoffs.add_handoff(
+        handoffs.HandoffInput(division="pd", title="Once", message="One round"),
+        now=DAY,
+    )
+    xport = _Transport()
+    _ = handoffs_deliver.deliver_pending(now=DAY + 10, transport=xport)
+    assert "--handoff" not in _wake_body(standing_env)
+    reminded, _ = handoffs_deliver.remind_standing(now=DAY + 99_999, transport=xport)
+    assert reminded == []
+    stored = handoffs.find_handoff(plain.id)
+    assert stored is not None
+    assert (stored.reminded, stored.reminders) == (None, 0)
+
+
+def test_reminders_wait_then_repeat_then_stall(standing_env: Path) -> None:
+    order = _standing()
+    xport = _Transport()
+    _ = handoffs_deliver.deliver_pending(now=DAY, transport=xport)
+    early = DAY + handoffs_orders.REMIND_AFTER_S - 1
+    assert handoffs_deliver.remind_standing(now=early, transport=xport) == ([], [])
+    moments = [DAY + handoffs_orders.REMIND_AFTER_S * n for n in (1, 2, 3, 4, 5)]
+    counts: list[int] = []
+    for moment in moments:
+        reminded, failed = handoffs_deliver.remind_standing(now=moment, transport=xport)
+        assert failed == []
+        counts.append(len(reminded))
+    assert counts == [1, 1, 1, 0, 0]
+    assert len(xport.prompts) == 1 + handoffs_orders.MAX_REMINDERS
+    assert "reminder 3 of 3" in _wake_body(standing_env)
+    stored = handoffs.find_handoff(order.id)
+    assert stored is not None
+    assert stored.reminders == handoffs_orders.MAX_REMINDERS
+    assert handoffs_orders.stalled(stored)
+    stall_briefs = briefs.list_briefs("pdomain")
+    assert [b.severity for b in stall_briefs] == ["blocker"]
+    assert order.id in stall_briefs[0].summary
+    run = _linked_run(order.id, hours=1.0)
+    relinked = handoffs.find_handoff(order.id)
+    assert relinked is not None
+    assert (relinked.reminders, handoffs_orders.stalled(relinked)) == (0, False)
+    after_run = DAY + 2 * 3600 + handoffs_orders.REMIND_AFTER_S * 5
+    resumed, _ = handoffs_deliver.remind_standing(now=after_run, transport=xport)
+    assert [h.id for h in resumed] == [order.id]
+    assert run.id in _wake_body(standing_env)
+    assert len(briefs.list_briefs("pdomain")) == 1
+
+
+def test_legacy_and_malformed_handoff_json_reads_as_plain(standing_env: Path) -> None:
+    folder = standing_env / "handoffs"
+    folder.mkdir(parents=True)
+    base = {"division": "pdomain", "title": "T", "message": "M", "created": DAY}
+    rows = [
+        {**base, "id": "h-legacy"},
+        {
+            **base,
+            "id": "h-bad",
+            "run_length": 8,
+            "runs": "r-1",
+            "reminded": "soon",
+            "reminders": True,
+        },
+        {**base, "id": "h-mixed", "run_length": "8h", "runs": ["r-1", 2]},
+    ]
+    _ = (folder / "pdomain.json").write_text(json.dumps(rows), encoding="utf-8")
+    loaded = {h.id: h for h in handoffs.list_handoffs()}
+    for hid in ("h-legacy", "h-bad"):
+        item = loaded[hid]
+        assert (item.standing, item.runs, item.reminded, item.reminders) == (
+            False,
+            (),
+            None,
+            0,
+        )
+    assert loaded["h-mixed"].runs == ("r-1",)
+    assert loaded["h-mixed"].standing
+
+
+class _LinkingTransport(_Transport):
+    """Leader that links a run to the order while the reminder is being sent."""
+
+    def __init__(self, hid: str) -> None:
+        super().__init__()
+        self.hid = hid
+
+    @override
+    def prompt_agent(self, agent: str, pointer: str) -> CommandResult:
+        _ = handoffs.link_run(self.hid, "r-20990101-0000-abcd")
+        return super().prompt_agent(agent, pointer)
+
+
+def test_reminder_is_not_counted_when_the_order_changed_meanwhile(
+    standing_env: Path,
+) -> None:
+    order = _standing()
+    _ = handoffs_deliver.deliver_pending(now=DAY, transport=_Transport())
+    later = DAY + handoffs_orders.REMIND_AFTER_S
+    reminded, _ = handoffs_deliver.remind_standing(
+        now=later, transport=_LinkingTransport(order.id)
+    )
+    assert [h.id for h in reminded] == [order.id]
+    stored = handoffs.find_handoff(order.id)
+    assert stored is not None
+    assert (stored.runs, stored.reminded, stored.reminders) == (
+        ("r-20990101-0000-abcd",),
+        None,
+        0,
+    )
+
+
+def test_active_run_silences_reminders_and_its_end_wakes_the_leader(
+    standing_env: Path,
+) -> None:
+    order = _standing()
+    xport = _Transport()
+    _ = handoffs_deliver.deliver_pending(now=DAY, transport=xport)
+    run = _linked_run(order.id, hours=4.0)
+    during = DAY + 2 * 3600
+    assert handoffs_deliver.remind_standing(now=during, transport=xport) == ([], [])
+    with locked_run(run.id) as record:
+        assert record is not None
+        record.status = "ended"
+    ended_at = DAY + 3 * 3600
+    reminded, _ = handoffs_deliver.remind_standing(now=ended_at, transport=xport)
+    assert [h.id for h in reminded] == [order.id]
+    assert run.id in _wake_body(standing_env)
+    again, _ = handoffs_deliver.remind_standing(now=ended_at + 60, transport=xport)
+    assert again == []
+
+
+def test_past_deadline_run_counts_as_inactive(standing_env: Path) -> None:
+    order = _standing()
+    _ = handoffs_deliver.deliver_pending(now=DAY, transport=_Transport())
+    run = _linked_run(order.id, hours=1.0)
+    stored = handoffs.find_handoff(order.id)
+    assert stored is not None
+    assert handoffs_orders.active_run(stored, DAY + 600, load_run) == run.id
+    assert handoffs_orders.active_run(stored, DAY + 2 * 3600, load_run) is None
+
+
+def test_busy_leader_is_not_counted_and_done_order_stops(standing_env: Path) -> None:
+    order = _standing()
+    _ = handoffs_deliver.deliver_pending(now=DAY, transport=_Transport())
+    later = DAY + handoffs_orders.REMIND_AFTER_S
+    busy = _Transport("working")
+    assert handoffs_deliver.remind_standing(now=later, transport=busy) == ([], [])
+    stored = handoffs.find_handoff(order.id)
+    assert stored is not None
+    assert stored.reminders == 0
+    _ = handoffs.mark_done(order.id, now=later + 1)
+    idle = _Transport()
+    assert handoffs_deliver.remind_standing(now=later + 9999, transport=idle) == (
+        [],
+        [],
+    )
+    assert idle.prompts == []
+
+
+def test_handoff_add_run_flag_validates_and_lists(
+    standing_env: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["handoff", "add", "pd", "T", "M", "--run", "soon"], now=DAY) == 2
+    assert "--run 'soon'" in capsys.readouterr().err
+    assert cli.main(["handoff", "add", "pd", "T", "M", "--run", "6h"], now=DAY) == 0
+    assert "standing order, 6h runs" in capsys.readouterr().out
+    assert cli.main(["handoff", "list"], now=DAY) == 0
+    assert "| standing 6h: no runs]" in capsys.readouterr().out
+
+
+def test_start_handoff_links_the_run_and_refuses_unknown_or_done(
+    standing_env: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    order = _standing()
+    argv = ["start", "4h", "build the list", "--handoff"]
+    assert cli.main([*argv, "h-missing"], now=DAY, cwd="/w") == 2
+    assert "No handoff h-missing." in capsys.readouterr().err
+    assert cli.main([*argv, order.id], now=DAY, cwd="/w") == 0
+    out = capsys.readouterr().out
+    assert f"to handoff {order.id}" in out
+    stored = handoffs.find_handoff(order.id)
+    assert stored is not None
+    assert len(stored.runs) == 1
+    loaded = load_run(stored.runs[0])
+    assert loaded is not None
+    assert loaded.goal == "build the list"
+    _ = handoffs.mark_done(order.id, now=DAY + 5)
+    assert cli.main([*argv, order.id], now=DAY + 6, cwd="/w") == 2
+    assert "is done" in capsys.readouterr().err
+
+
+def test_start_exits_nonzero_when_the_link_fails(
+    standing_env: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order = _standing()
+    monkeypatch.setattr(handoffs, "link_run", lambda _hid, _run: None)
+    argv = ["start", "4h", "build the list", "--handoff", order.id]
+    assert cli.main(argv, now=DAY, cwd="/w") == 1
+    assert "it was not linked" in capsys.readouterr().err
