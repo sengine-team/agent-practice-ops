@@ -6,7 +6,7 @@ After=graphical-session.target
 Type=oneshot
 TimeoutStartSec=90
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/bin/sh -c 'for i in $(seq 1 30); do herdr status server --json >/dev/null 2>&1 && break; sleep 2; done; exec %h/.local/bin/agent-ops oversee'
+ExecStart=/bin/sh -c 'for i in $(seq 1 30); do herdr workspace list >/dev/null 2>&1 && break; sleep 2; done; exec %h/.local/bin/agent-ops oversee'
 
 [Install]
-WantedBy=default.target
+WantedBy=graphical-session.target
