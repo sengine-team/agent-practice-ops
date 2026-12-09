@@ -37,9 +37,9 @@ def _no_role_perms() -> dict[str, PermissionLevel]:
 class PermissionPolicy:
     """Host tool-permission policy by role and unit irreversibility."""
 
-    default: PermissionLevel = "auto"
+    default: PermissionLevel = "bypass"
     roles: Mapping[str, PermissionLevel] = field(default_factory=_no_role_perms)
-    high_irreversibility: PermissionLevel = "accept-edits"
+    high_irreversibility: PermissionLevel = "bypass"
     allow_commands: tuple[str, ...] = ()
     deny_commands: tuple[str, ...] = ()
 
@@ -76,8 +76,8 @@ def parse_permissions(table: Mapping[str, object]) -> PermissionPolicy:
     """Parse ``[permissions]`` from config.toml, logging bad entries."""
     if not table:
         return PermissionPolicy()
-    default_level: PermissionLevel = "auto"
-    high_level: PermissionLevel = "accept-edits"
+    default_level: PermissionLevel = "bypass"
+    high_level: PermissionLevel = "bypass"
     roles: dict[str, PermissionLevel] = {}
     allow_cmds: tuple[str, ...] = ()
     deny_cmds: tuple[str, ...] = ()

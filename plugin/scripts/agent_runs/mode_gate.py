@@ -28,6 +28,9 @@ _RELEASE = re.compile(
     r"|(?:npm|pnpm|yarn|cargo|uv)\s+publish\b"
     r"|twine\s+upload\b"
     r"|gem\s+push\b"
+    r"|sudo\b"
+    r"|pkexec\b"
+    r"|rm\s+(?:-[^\n;&|]*r[^\n;&|]*f|-[^\n;&|]*f[^\n;&|]*r)\s+(?:/(?:\s|$|[;&|])|~(?:/|\s|$|[;&|]))"
     r")"
 )
 _ALLOWED_PREFIXES: dict[Mode, tuple[str, ...]] = {
@@ -59,10 +62,10 @@ def effective_mode(
     """Derive a session's execution mode from recorded state only."""
     if unit is not None:
         return unit.mode
-    if session.mode:
-        return _safe_mode(session.mode)
-    found = next((m for m, sid in run.mode_sessions.items() if sid == session_id), "")
-    return _safe_mode(found) if found else None
+    raw = session.mode or next(
+        (m for m, sid in run.mode_sessions.items() if sid == session_id), ""
+    )
+    return _safe_mode(raw)
 
 
 def _deny(call: HookInput, text: str) -> str:
@@ -72,7 +75,7 @@ def _deny(call: HookInput, text: str) -> str:
 _ALL_SHELL_RULES: tuple[tuple[Callable[[str], object], str], ...] = (
     (
         _RELEASE.search,
-        "Mode `{mode}` may not release, publish, tag, or force-push.",
+        "Mode `{mode}` may not run blocked release, escalation, or destructive commands.",
     ),
 )
 _RO_SHELL_RULES: tuple[tuple[Callable[[str], object], str], ...] = (
@@ -100,9 +103,10 @@ def _path_allowed(mode: Mode, rel: str) -> bool:
 
 
 def _write_deny(call: HookInput, mode: Mode, run: Run) -> str:
-    if mode == "build" or not run.units_repo:
+    repo = run.units_repo or next(iter(run.repos), "")
+    if mode == "build" or not repo:
         return ""
-    root = Path(run.units_repo).resolve()
+    root = Path(repo).resolve()
     report_path = Path(run.report).resolve() if run.report else None
     for raw in write_paths(call):
         target = (Path(call.cwd) / raw).resolve()

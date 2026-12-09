@@ -24,6 +24,16 @@
     "boundary-edges": {},
     "clones": {},
     "edges": {
+      "agent_runs.adhoc -> agent_runs.base : plugin/scripts/agent_runs/paths.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_runs.adhoc stores per-repo ad-hoc logs under paths.state_dir()",
+        "value": 1
+      },
+      "agent_runs.adhoc -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_runs.adhoc parses JSONL entries with jsontypes.loads_object",
+        "value": 1
+      },
       "agent_runs.cli -> agent_runs.base : plugin/scripts/agent_runs/declare.py": {
         "accepted": "2026-12-02",
         "reason": "Import was inside agent_runs before the ADR 0002 split; the charter may_import allows it; owner approved 2026-12-02",
@@ -124,6 +134,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.workers : spawn.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
+      "agent_runs.garden -> agent_runs.adhoc : plugin/scripts/agent_runs/adhoc.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_runs.garden summarizes per-repo ad-hoc shell calls and blocked prompt excerpts via agent_runs.adhoc",
+        "value": 1
+      },
       "agent_runs.garden -> agent_runs.base : plugin/scripts/agent_runs/paths.py": {
         "accepted": "2026-12-08",
         "reason": "agent_runs.garden locates state_dir and events_file via agent_runs.base.paths",
@@ -144,6 +159,11 @@
         "reason": "agent_runs.garden parses JSON via agent_runs.tools.jsontypes",
         "value": 1
       },
+      "agent_runs.herdr_launch -> agent_runs.host_perms : plugin/scripts/agent_runs/host_perms.py": {
+        "accepted": "2026-12-09",
+        "reason": "herdr_launch delegates per-host CLI permission flag translation to dedicated agent_runs.host_perms module",
+        "value": 1
+      },
       "agent_runs.herdr_launch -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
         "accepted": "2026-12-07",
         "reason": "Herdr launch module types its command runner against agent_runs.tools commands",
@@ -152,6 +172,11 @@
       "agent_runs.herdr_launch -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
         "accepted": "2026-12-07",
         "reason": "Herdr launch module decodes Herdr JSON replies using agent_runs.tools jsontypes",
+        "value": 1
+      },
+      "agent_runs.hook -> agent_runs.adhoc : plugin/scripts/agent_runs/adhoc.py": {
+        "accepted": "2026-12-09",
+        "reason": "PreToolUse hook passively records ad-hoc shell commands per repo via agent_runs.adhoc",
         "value": 1
       },
       "agent_runs.hook -> agent_runs.base : plugin/scripts/agent_runs/adopt.py": {

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import paths
+from agent_runs import adhoc, paths
 from agent_runs.garden_host import (
     ExecFn,
     notify_oversee,
@@ -98,6 +98,7 @@ def run_garden(
         findings.extend(scan_repo(repo, exec_fn))
     findings.extend(scan_herdr_agents(exec_fn))
     findings.extend(scan_systemd_failed(exec_fn))
+    findings.extend(adhoc.scan_adhoc(cutoff, cfg.repos or None))
     review_dir = (
         nightly_dir
         if nightly_dir is not None

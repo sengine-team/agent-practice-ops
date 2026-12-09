@@ -65,11 +65,11 @@ def test_bad_values_are_ignored_and_logged() -> None:
 
 def test_permissions_defaults_and_high_irreversibility_cap() -> None:
     cfg = load_config()
-    assert cfg.permissions.for_role("oversee") == "auto"
-    assert cfg.permissions.for_role("route") == "auto"
-    assert cfg.permissions.for_role("build", irreversibility=2) == "auto"
-    assert cfg.permissions.for_role("build", irreversibility=3) == "accept-edits"
-    assert cfg.permissions.for_role("research") == "auto"
+    assert cfg.permissions.for_role("oversee") == "bypass"
+    assert cfg.permissions.for_role("route") == "bypass"
+    assert cfg.permissions.for_role("build", irreversibility=2) == "bypass"
+    assert cfg.permissions.for_role("build", irreversibility=3) == "bypass"
+    assert cfg.permissions.for_role("research") == "bypass"
     assert cfg.permissions.allow_commands == ()
     assert cfg.permissions.deny_commands == ()
 

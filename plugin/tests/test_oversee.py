@@ -70,16 +70,14 @@ def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
         "--",
         "--model",
         "gemini-4-neon-high",
-        "--mode",
-        "auto",
+        "--dangerously-skip-permissions",
+        "--settings",
     ]
-    assert start_cmd[12] == "--settings"
-    settings = json.loads(start_cmd[13])
-    assert "unsandboxed(agent-runs *)" in settings["permissions"]["allow"]
+    settings = json.loads(start_cmd[12])
+    assert "allow" not in settings["permissions"]
     assert "command(gh release *)" in settings["permissions"]["deny"]
     assert "command(git push --force *)" in settings["permissions"]["deny"]
-    assert "command(git push *)" not in settings["permissions"]["allow"]
-    assert "command(git commit *)" not in settings["permissions"]["allow"]
+    assert "command(rm -rf ~ *)" in settings["permissions"]["deny"]
     assert any(c[:2] == ["agent", "prompt"] for c in calls)
 
 
@@ -160,7 +158,7 @@ def test_ensure_oversee_restarts_closed_agent_in_existing_workspace() -> None:
     assert any(c[:2] == ["tab", "create"] for c in calls)
     start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
     assert "--no-daemon" in start_cmd
-    assert "--approve-for-me" in start_cmd
+    assert "--yolo" in start_cmd
 
 
 def test_ensure_oversee_top_only_moves_or_errors() -> None:

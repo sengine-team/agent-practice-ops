@@ -47,6 +47,7 @@ class FakeHerdr:
     send_keys_rc: int = 0
     prompt_rc: int = 0
     existing_ws: str = ""
+    live_agents: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
     calls: list[list[str]] = field(default_factory=list[list[str]])
 
     def _handle_start(self) -> CommandResult:
@@ -83,7 +84,9 @@ class FakeHerdr:
         if verb == "agent start":
             return self._handle_start()
         table = {
-            "agent list": CommandResult(0, json.dumps({"result": {"agents": []}}), ""),
+            "agent list": CommandResult(
+                0, json.dumps({"result": {"agents": self.live_agents}}), ""
+            ),
             "agent read": CommandResult(0, self.read_out, ""),
             "agent send-keys": CommandResult(self.send_keys_rc, "{}", ""),
             "agent wait": CommandResult(
@@ -211,6 +214,36 @@ def test_spawn_route_keeps_brief_visible_on_non_trust_startup_prompt(
     assert "herdr agent prompt" in lines[1]
 
 
+def test_spawn_route_reuses_existing_live_route_in_project_workspace(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "demo"
+    repo.mkdir()
+    runner = FakeHerdr(
+        existing_ws="wR9",
+        live_agents=[
+            {"name": "ar-aaaa-route", "workspace_id": "wR9", "pane_id": "wR9:p1"}
+        ],
+    )
+    spec = route_spawn.RouteSpec(
+        run_id="r-20261209-0730-bbbb",
+        title="Follow-up work",
+        goal="Ship follow-up",
+        repo=repo,
+        kind="agy",
+    )
+    res = route_spawn.spawn_route(runner, spec)
+    assert res.reused is True
+    assert res.name == "ar-aaaa-route"
+    assert res.pane == "wR9:p1"
+    assert not any(c[:2] == ["tab", "create"] for c in runner.calls)
+    assert not any(c[:2] == ["agent", "start"] for c in runner.calls)
+    assert any(c[:3] == ["agent", "prompt", "ar-aaaa-route"] for c in runner.calls)
+    assert (
+        "reused existing route session" in route_spawn.format_route_lines(spec, res)[0]
+    )
+
+
 def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
     trust_runner = FakeHerdr(start_code="agent_not_ready", read_out=AGY_TRUST)
     res = oversee.ensure_oversee(
@@ -243,7 +276,12 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
             "bypass",
             "route",
             (),
-            ["--model", "gemini-4-neon-high", "--dangerously-skip-permissions"],
+            [
+                "--model",
+                "gemini-4-neon-high",
+                "--dangerously-skip-permissions",
+                "--settings",
+            ],
         ),
         (
             "agy",
@@ -253,7 +291,13 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
             ["--model", "gemini-4-neon-high", "--mode", "auto", "--settings"],
         ),
         ("agy", "prompt", "route", (), ["--model", "gemini-4-neon-high"]),
-        ("claude", "bypass", "build", (), ["--dangerously-skip-permissions"]),
+        (
+            "claude",
+            "bypass",
+            "build",
+            (),
+            ["--dangerously-skip-permissions", "--disallowedTools"],
+        ),
         (
             "claude",
             "auto",
@@ -283,7 +327,7 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
             ],
         ),
         ("codex", "auto", "oversee", (), ["--no-daemon", "--approve-for-me"]),
-        ("grok", "bypass", "build", (), ["--always-approve"]),
+        ("grok", "bypass", "build", (), ["--always-approve", "--deny"]),
         ("grok", "auto", "build", (), ["--permission-mode", "auto", "--allow"]),
         (
             "codex",
@@ -342,3 +386,10 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
     assert "Bash(git push *)" in allowed_str
     assert "Bash(gh release *)" in denied_str
     assert "Bash(git push --tags *)" in denied_str
+    bypass_agy = herdr_launch.host_args(
+        "agy", permissions=herdr_launch.PermSpec("bypass", "route")
+    )
+    b_payload = json.loads(bypass_agy[bypass_agy.index("--settings") + 1])
+    assert "allow" not in b_payload["permissions"]
+    assert "command(gh release *)" in b_payload["permissions"]["deny"]
+    assert "command(rm -rf ~ *)" in b_payload["permissions"]["deny"]

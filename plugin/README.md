@@ -92,7 +92,7 @@ old name asks the repository owner to rename it before checking.
 | `agent-runs list [--json]` | Lists every run, newest first, with project, title ahead of ID, status, timing, progress, blockers, and concise description (`--json` for structured output). |
 | `agent-runs events [--since 2h]` | Prints the event log after a cutoff, a length or an ISO time. |
 | `agent-runs oversee [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts the singleton `oversee-runs` Herdr workspace (approving stock folder-trust prompts) and pins it to the top of the sidebar. |
-| `agent-runs garden [--since 24h] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, Sprawl, docs, ledger, Herdr, systemd, and nightly-review digest, resolves owning repos for failed units, and optionally wakes `oversee-runs` via WalkyTalky. |
+| `agent-runs garden [--since 24h] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, Sprawl, docs, ledger, Herdr (including blocked prompt capture), per-repo `PreToolUse` ad-hoc shell command summary, systemd, and nightly-review digest, resolves owning repos for failed units, and optionally wakes `oversee-runs` via WalkyTalky. Works on hourly/6h/12h/24h windows (`--since 1h\|6h\|12h\|24h`). |
 
 These commands serve a run with units, and the orchestrate-run skill uses them:
 
@@ -174,16 +174,16 @@ T2-build = ["claude:--model opus", "grok"]
 T3 = ["codex:--model gpt-6.2-astra"]
 
 [permissions]
-default = "auto"                # prompt | accept-edits | auto | bypass (bypass is opt-in)
-oversee = "auto"
-route = "auto"
-build = "auto"
-high_irreversibility = "accept-edits"   # cap for units with irreversibility >= 3
-allow_commands = []             # optional extra allowed command prefixes
-deny_commands = []              # optional extra denied command prefixes
+default = "bypass"              # prompt | accept-edits | auto | bypass
+oversee = "bypass"
+route = "bypass"
+build = "bypass"
+high_irreversibility = "bypass" # optional stricter cap for units with irreversibility >= 3
+allow_commands = []             # optional extra allowed prefixes when using auto/accept-edits
+deny_commands = []              # optional extra hard-denied command prefixes
 ```
 
-`[permissions]` defaults to sandboxed `auto` mode paired with role-scoped allow/deny rules (`agy --mode auto --settings`, `claude --permission-mode auto --allowedTools/--disallowedTools`, `codex --approve-for-me` or `-a never -s workspace-write`, `grok --permission-mode auto --allow/--deny`) so routine orchestration (`agent-runs`, `collie walky`, `herdr`), verification (`just`, `uv run`, `pytest`, `make`, `mise`), and ordinary branch `git push` run without prompting on writable/`route` roles, while release/publish/tag/force-push actions (`gh release`, `git tag`, `git push --tags`, `git push --force`, `npm/cargo/uv publish`, `sudo`, `pkexec`, `rm -rf /`, secret files) stay hard-denied and `agent-runs` `PreToolUse` hooks (`scope_gate` and `mode_gate`) enforce scope/mode gates. Blanket `bypass` (`--dangerously-skip-permissions`, `--yolo`, `--always-approve`) is opt-in via `[permissions]` or `--permissions bypass`; explicit permission flags in `[tiers]` always take precedence.
+`[permissions]` defaults to `bypass` paired with hard deny rules (`agy --dangerously-skip-permissions --settings '{"permissions":{"deny":[...]}}'`, `claude --dangerously-skip-permissions --disallowedTools ...`, `grok --always-approve --deny ...`, `codex --yolo`) plus matching `PreToolUse` enforcement in `mode_gate.py` across all four hosts. Routine repo scripts, local-network ops, verification, and ordinary branch `git push` run without modal prompts while release/publish/tag/force-push actions (`gh release`, `git tag`, `git push --tags`, `git push --force`, `npm/cargo/uv publish`, `sudo`, `pkexec`, `rm -rf /`, `rm -rf ~`, secret files) and `scope_gate`/`mode_gate` boundaries stay hard-denied. Stricter `auto`, `accept-edits`, or `prompt` modes remain available per role via `[permissions]` or `--permissions`; explicit permission flags in `[tiers]` always take precedence.
 
 In observe mode a rule logs `would-pause` and pauses nothing. In enforce mode it pauses the run.
 The rules are `no-progress`, `gate-repeat`, `repeat-call`, `ping-pong`, `no-tool-turns`,
@@ -202,6 +202,7 @@ State lives in `$XDG_STATE_HOME/agent-runs/`, which falls back to `~/.local/stat
 | `sessions/<session id>.json` | What the hook remembers about one session between calls. |
 | `reports/<session id>.md` | The report of a paused undeclared session. |
 | `events.jsonl` | One JSON line per event: `declare`, `adopt`, `pause`, `would-pause`, `resume`, `wrap-up`, `end` (also when the deadline ends a run), `hook-error` and more. |
+| `adhoc/<repo>-<hash>.jsonl` | Passive `PreToolUse` log of ad-hoc shell calls (`http-call`, `remote-op`, `repo-script`, `inline-script`, `service-op`) per repository, redacted and summarized by `agent-runs garden --since <window>`. |
 | `pending/`, `newcomers/`, `children/` | Binding notes for new sessions and Grok subagents. |
 | `markers.json` | Which run each adopted marker became, so a marker whose run ended is not adopted again. |
 

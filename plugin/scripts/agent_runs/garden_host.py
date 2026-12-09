@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_runs.adhoc import extract_blocked_detail
 from agent_runs.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -17,6 +18,13 @@ type ExecFn = Callable[[Sequence[str], Path | None], CommandResult]
 
 _EXEC_PATH_RE = re.compile(r"path=([^;\s]+)")
 _HOST_REPO = Path("/mnt/work/projects/machine-configuration-omarchy-main")
+
+
+def _blocked_detail(target: str, run: ExecFn) -> str:
+    if not target:
+        return ""
+    res = run(["herdr", "agent", "read", target, "--lines", "25"], None)
+    return extract_blocked_detail(res.stdout) if res.returncode == 0 else ""
 
 
 def scan_herdr_agents(run: ExecFn) -> list[str]:
@@ -37,7 +45,10 @@ def scan_herdr_agents(run: ExecFn) -> list[str]:
             row.get("name") or row.get("display_agent") or row.get("agent") or "agent"
         )
         pane = row.get("pane_id") or "?"
-        items.append(f"herdr: blocked agent {label} ({pane})")
+        target = str(row.get("name") or (pane if pane != "?" else ""))
+        detail = _blocked_detail(target, run)
+        suffix = f" — {detail}" if detail else ""
+        items.append(f"herdr: blocked agent {label} ({pane}){suffix}")
     return items
 
 

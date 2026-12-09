@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_runs import (
+    adhoc,
     collide,
     gitrun,
     ledger,
@@ -863,6 +864,10 @@ def handle(
 ) -> str:
     """Answer one hook call; the reply is empty when the call is allowed."""
     call = parse(host, payload, event_name)
+    if call.name == "PreToolUse" and call.is_shell and call.command:
+        _ = adhoc.record_pre_tool(
+            call.cwd, call.command, host=call.host, session_id=call.session_id, now=now
+        )
     if call.name == "SessionStart":
         _sweep()
         note_new_session(call.session_id, call.cwd, now)

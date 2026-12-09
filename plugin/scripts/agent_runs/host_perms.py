@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 PERMISSION_LEVELS: tuple[str, ...] = ("prompt", "accept-edits", "auto", "bypass")
-DEFAULT_PERMISSIONS = "auto"
+DEFAULT_PERMISSIONS = "bypass"
 
 _READ_ONLY_ROLES = frozenset({"oversee", "consult", "research", "review"})
 _EXPLICIT_PERM_FLAGS = frozenset(
@@ -27,12 +27,6 @@ _EXPLICIT_PERM_FLAGS = frozenset(
     }
 )
 _EXPLICIT_PERM_PREFIXES = ("--permission-mode=", "--mode=", "--ask-for-approval=")
-_BYPASS_FLAGS: dict[str, tuple[str, ...]] = {
-    "agy": ("--dangerously-skip-permissions",),
-    "claude": ("--dangerously-skip-permissions",),
-    "codex": ("--yolo",),
-    "grok": ("--always-approve",),
-}
 
 _COMMON_ALLOW: tuple[str, ...] = (
     "agent-runs",
@@ -118,6 +112,7 @@ _DEFAULT_DENY: tuple[str, ...] = (
     "sudo",
     "pkexec",
     "rm -rf /",
+    "rm -rf ~",
 )
 _AGY_DENY_FILES: tuple[str, ...] = (
     "read_file(~/.ssh/**)",
@@ -161,28 +156,31 @@ def _has_explicit_perm(args: Sequence[str]) -> bool:
 
 
 def _agy_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
-    flags = ["--mode", spec.level]
+    bypass = spec.level == "bypass"
+    flags = ["--dangerously-skip-permissions"] if bypass else ["--mode", spec.level]
     if _has_flag(extra, ("--settings",)):
         return flags
     allowed, denied = role_commands(spec)
-    allow_rules = [
-        rule
-        for cmd in allowed
-        for rule in (f"command({cmd} *)", f"unsandboxed({cmd} *)")
-    ]
     deny_rules = [*(f"command({cmd} *)" for cmd in denied), *_AGY_DENY_FILES]
-    payload = json.dumps(
-        {"permissions": {"allow": allow_rules, "deny": deny_rules}},
-        separators=(",", ":"),
-    )
+    perms: dict[str, list[str]] = {"deny": deny_rules}
+    if not bypass:
+        perms["allow"] = [
+            rule
+            for cmd in allowed
+            for rule in (f"command({cmd} *)", f"unsandboxed({cmd} *)")
+        ]
+    payload = json.dumps({"permissions": perms}, separators=(",", ":"))
     return [*flags, "--settings", payload]
 
 
 def _claude_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
+    bypass = spec.level == "bypass"
     mode = "auto" if spec.level == "auto" else "acceptEdits"
-    flags = ["--permission-mode", mode]
+    flags = (
+        ["--dangerously-skip-permissions"] if bypass else ["--permission-mode", mode]
+    )
     allowed, denied = role_commands(spec)
-    if not _has_flag(extra, ("--allowedTools", "--allowed-tools")):
+    if not bypass and not _has_flag(extra, ("--allowedTools", "--allowed-tools")):
         flags.extend(["--allowedTools", ",".join(f"Bash({c} *)" for c in allowed)])
     if not _has_flag(extra, ("--disallowedTools", "--disallowed-tools")):
         flags.extend(["--disallowedTools", ",".join(f"Bash({c} *)" for c in denied)])
@@ -190,10 +188,13 @@ def _claude_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
 
 
 def _grok_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
+    bypass = spec.level == "bypass"
     mode = "auto" if spec.level == "auto" else "acceptEdits"
-    flags = ["--permission-mode", mode]
+    flags = ["--always-approve"] if bypass else ["--permission-mode", mode]
     allowed, denied = role_commands(spec)
-    if not _has_flag(extra, ("--allow", "--allowedTools", "--allowed-tools")):
+    if not bypass and not _has_flag(
+        extra, ("--allow", "--allowedTools", "--allowed-tools")
+    ):
         for cmd in allowed:
             flags.extend(["--allow", f"Bash({cmd} *)"])
     if not _has_flag(extra, ("--deny", "--disallowedTools")):
@@ -203,6 +204,8 @@ def _grok_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
 
 
 def _codex_args(spec: PermSpec) -> list[str]:
+    if spec.level == "bypass":
+        return ["--yolo"]
     if spec.level == "accept-edits":
         return ["--ask-for-approval", "on-request", "--sandbox", "workspace-write"]
     if spec.role in _READ_ONLY_ROLES:
@@ -226,8 +229,6 @@ def permission_args(
     spec = as_perm_spec(permissions)
     if spec.level == "prompt" or _has_explicit_perm(extra_args):
         return []
-    if spec.level == "bypass":
-        return list(_BYPASS_FLAGS.get(kind, ()))
     builders = {
         "agy": lambda: _agy_args(spec, extra_args),
         "claude": lambda: _claude_args(spec, extra_args),

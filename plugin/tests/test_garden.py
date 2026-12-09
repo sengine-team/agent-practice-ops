@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from agent_runs import garden
+from agent_runs import adhoc, garden
 from agent_runs.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -40,33 +40,13 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
     )
 
     sent: list[list[str]] = []
+    blocked = [{"name": "ar-1234-u1", "agent_status": "blocked", "pane_id": "w1:p2"}]
+    entries = [{"agent_name": "oversee-runs", "address": "wGQ:p1"}]
     replies: dict[str, CommandResult] = {
         "agent-practice-sprawl": CommandResult(1, "2 fail, 3 warn (enforce)", ""),
         "agent-practice-docs": CommandResult(1, "", "broken link"),
-        "collie": CommandResult(
-            0,
-            json.dumps(
-                {"entries": [{"agent_name": "oversee-runs", "address": "wGQ:p1"}]}
-            ),
-            "",
-        ),
-        "herdr": CommandResult(
-            0,
-            json.dumps(
-                {
-                    "result": {
-                        "agents": [
-                            {
-                                "name": "ar-1234-u1",
-                                "agent_status": "blocked",
-                                "pane_id": "w1:p2",
-                            }
-                        ]
-                    }
-                }
-            ),
-            "",
-        ),
+        "collie": CommandResult(0, json.dumps({"entries": entries}), ""),
+        "herdr": CommandResult(0, json.dumps({"result": {"agents": blocked}}), ""),
         "systemctl": CommandResult(
             0, "broken.service loaded failed failed Broken\n", ""
         ),
@@ -77,8 +57,15 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
         if cmd[:3] == ["collie", "walky", "send"]:
             sent.append(cmd)
             return CommandResult(0, "ok", "")
+        if cmd[:3] == ["herdr", "agent", "read"]:
+            prompt = "Reason: rsync\nRequesting permission for:\n   tools/upgrade/ship v3.4.2\n"
+            return CommandResult(0, prompt, "")
         return replies.get(cmd[0], CommandResult(0, "", ""))
 
+    (repo / ".git").mkdir()
+    _ = adhoc.record_pre_tool(
+        str(repo), "tools/upgrade/ship v3.4.2", host="agy", session_id="s1", now=4975.0
+    )
     res = garden.run_garden(
         garden.GardenOptions(since="1h", repos=(repo,), notify=True, wake=True),
         now=5000.0,
@@ -93,7 +80,11 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
     assert any("demo-repo: sprawl 2 fail" in f for f in res.findings)
     assert any("demo-repo: agent-practice-docs" in f for f in res.findings)
     assert any("VERDICT: CHECK" in f for f in res.findings)
-    assert any("blocked agent ar-1234-u1" in f for f in res.findings)
+    assert any(
+        "blocked agent ar-1234-u1" in f and "tools/upgrade/ship v3.4.2" in f
+        for f in res.findings
+    )
+    assert any("adhoc (demo-repo): repo-script x1" in f for f in res.findings)
     assert any("failed user unit broken.service (repo:" in f for f in res.findings)
     assert len(sent) == 1
     assert sent[0][3] == "wGQ:p1"

@@ -209,6 +209,24 @@ def test_mode_pre_reply_enforces_write_and_git_boundaries(
         "build",
         run,
     )
+    assert mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Bash", command="sudo rm -rf /tmp/x"),
+        "build",
+        run,
+    )
+    assert mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Bash", command="rm -rf ~"),
+        "build",
+        run,
+    )
+    repos_only = _make_run(
+        repo, "r-20261206-0101-bbbc", units_repo=None, repos=[str(repo)]
+    )
+    assert mode_gate.mode_pre_reply(
+        _call("PreToolUse", repo, tool="Write", file_path="src/app.py"),
+        "route",
+        repos_only,
+    )
     no_repo = _make_run(repo, "r-20261206-0101-bbbd", units_repo=None, report="")
     assert (
         mode_gate.mode_pre_reply(
