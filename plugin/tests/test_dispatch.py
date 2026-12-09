@@ -329,7 +329,7 @@ def test_backlog_fingerprint_paths_and_cmd(tmp_path: Path) -> None:
     assert dispatch.backlog_fingerprint(repo, cmd_fail) == ""
 
 
-def test_wake_collie_consult_and_run_notify_fallback(
+def test_wake_herdr_consult_defer_and_run_notify_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -373,6 +373,58 @@ def test_wake_collie_consult_and_run_notify_fallback(
     assert idle
     assert not delivered
     assert not herdr_calls
+
+    # Working or blocked leader defers cleanly without notify fallback or fingerprint.
+    notify_calls: list[list[str]] = []
+    for busy_status in ("working", "blocked"):
+        busy_rows = [{"name": "oversee", "agent_status": busy_status}]
+        _idle_b, delivered_b, _bfp_b = dispatch_wake.evaluate_wake(
+            dispatch_wake.WakeRequest(
+                repo=repo,
+                run=run,
+                folder=folder,
+                now=205.0,
+                active_writable=1,
+                spawned=(),
+                ready_count=0,
+                consult_needed=("u1",),
+                policy=None,
+                wake=True,
+                dry_run=False,
+                herdr=lambda _a, r=busy_rows: CommandResult(
+                    0, json.dumps({"result": {"agents": r}}), ""
+                ),
+                notify=lambda a: (
+                    notify_calls.append(list(a)) or CommandResult(0, "", "")
+                ),
+            )
+        )
+        assert not delivered_b
+        assert notify_calls == []
+
+    # Sleeping leader starts oversee cleanly and records wake fingerprint.
+    ops_calls: list[list[str]] = []
+    _idle_s, delivered_s, _bfp_s = dispatch_wake.evaluate_wake(
+        dispatch_wake.WakeRequest(
+            repo=repo,
+            run=run,
+            folder=folder,
+            now=208.0,
+            active_writable=1,
+            spawned=(),
+            ready_count=0,
+            consult_needed=("u0",),
+            policy=None,
+            wake=True,
+            dry_run=False,
+            herdr=lambda _a: CommandResult(
+                0, json.dumps({"result": {"agents": []}}), ""
+            ),
+            ops_runner=lambda a: ops_calls.append(list(a)) or CommandResult(0, "", ""),
+        )
+    )
+    assert delivered_s
+    assert ops_calls == [["oversee"]]
 
     # Consult wake delivers via Herdr pointer wake with exact consult message.
     idle, delivered, _bfp = dispatch_wake.evaluate_wake(

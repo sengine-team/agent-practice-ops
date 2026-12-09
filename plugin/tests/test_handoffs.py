@@ -102,3 +102,22 @@ def test_handoff_deliver_defers_cleanly_when_working_or_blocked(
     )
     assert delivered_err == []
     assert failed_err == ["ops"]
+
+    ops_calls: list[list[str]] = []
+    herdr_calls: list[list[str]] = []
+
+    def sleeping_herdr(args: Sequence[str]) -> CommandResult:
+        herdr_calls.append(list(args))
+        return CommandResult(0, json.dumps({"result": {"agents": []}}), "")
+
+    def start_ops(args: Sequence[str]) -> CommandResult:
+        ops_calls.append(list(args))
+        return CommandResult(0, "started", "")
+
+    started, failed_start = handoffs_deliver.deliver_pending(
+        now=2030.0, herdr=sleeping_herdr, ops_runner=start_ops
+    )
+    assert failed_start == []
+    assert [h.id for h in started] == [queued.id]
+    assert ops_calls == [["oversee", "ops"]]
+    assert herdr_calls == [["agent", "list"]]

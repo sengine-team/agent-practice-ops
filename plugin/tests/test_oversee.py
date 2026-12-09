@@ -160,15 +160,9 @@ def test_ensure_oversee_top_only_moves_or_errors() -> None:
     moved: list[tuple[str, str]] = []
     runner = _fake_runner(
         {
-            ("workspace", "list"): json.dumps(
-                {
-                    "result": {
-                        "workspaces": [
-                            {"workspace_id": "wOV", "label": "oversee"},
-                        ]
-                    }
-                }
-            ),
+            ("workspace", "list"): _res(
+                workspaces=[{"workspace_id": "wOV", "label": "oversee"}]
+            )
         },
         calls,
     )
@@ -181,10 +175,7 @@ def test_ensure_oversee_top_only_moves_or_errors() -> None:
     assert res == oversee.OverseeResult("top", "wOV", None, False)
     assert moved == []
 
-    missing_runner = _fake_runner(
-        {("workspace", "list"): json.dumps({"result": {"workspaces": []}})},
-        [],
-    )
+    missing_runner = _fake_runner({("workspace", "list"): _res(workspaces=[])}, [])
     with pytest.raises(oversee.OverseeError, match="No oversee workspace"):
         _ = oversee.ensure_oversee(
             oversee.OverseeOptions(top_only=True), environ={}, runner=missing_runner
@@ -238,9 +229,9 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(
     calls: list[list[str]] = []
     runner = _fake_runner(
         {
-            ("workspace", "list"): json.dumps({"result": {"workspaces": []}}),
-            ("workspace", "create"): json.dumps(
-                {"result": {"root_pane": {"workspace_id": "wD1", "pane_id": "wD1:p1"}}}
+            ("workspace", "list"): _res(workspaces=[]),
+            ("workspace", "create"): _res(
+                root_pane={"workspace_id": "wD1", "pane_id": "wD1:p1"}
             ),
         },
         calls,
