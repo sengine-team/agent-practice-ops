@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, quota_select
+from agent_ops import divisions, handoff_carry, quota_select
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -113,7 +113,11 @@ def handoff_nudge_text(
     return (
         f"{reason}: finish your current step, write a concise handoff to {dest} "
         "(and record open blockers via `agent-ops brief add`), then stop so "
-        "the next rotation replaces you cleanly."
+        "the next rotation replaces you cleanly. In the note, list delivered "
+        "handoffs you have not finished, running dispatches, and active runs. "
+        f"Add a `{handoff_carry.SESSION_STATE_HEADING}` section naming everything that ends "
+        "with this session, such as background monitors, watches, and scheduled "
+        "wakeups, with the command that restarts each one."
     )
 
 

@@ -103,7 +103,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.base"
@@ -169,7 +169,7 @@ reason = "Division configuration, prefix/remote repo resolution, hierarchy, dete
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.sidecars", "agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee", "agent_ops.prompts"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.prompts"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -203,7 +203,7 @@ reason = "Deterministic all-division status report generated on oversee startup 
 owns = "Collecting division leader state, active/recent runs, open briefs, pending handoffs, and garden freshness into a cached all-division status report for General Staff startup."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions", "agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.prompts"]
+consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.prompts"]
 
 [[module]]
 name = "agent_ops.sidecars"
@@ -272,7 +272,7 @@ reason = "Deterministic file-backed handoff queue and once-only T0 delivery from
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli"]
+consumers = ["agent_ops.cli", "agent_ops.leader_guard"]
 
 [[module]]
 name = "agent_ops.host_perms"
@@ -311,7 +311,7 @@ reason = "Shared Herdr agent startup, division route session spawning, and verif
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
 may_import = ["agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.fleet"
@@ -392,8 +392,25 @@ budget_lines = 600
 reason = "File-backed prompt persistence, quota-aware overseer model selection, and 2h/4h rotation state."
 owns = "Writing file-backed prompts and handoff pointers, selecting overseer host/model via agent-practice-quota-select, and tracking overseer session age for 2h idle rotation and 4h working nudges."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.context_usage", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.quota_select", "agent_ops.tools"]
+may_import = ["agent_ops.context_usage", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.leader_guard", "agent_ops.quota_select", "agent_ops.tools"]
 consumers = ["agent_ops.oversee"]
+
+[[module]]
+name = "agent_ops.leader_guard"
+paths = [
+    "plugin/scripts/agent_ops/leader_load.py",
+    "plugin/scripts/agent_ops/handoff_carry.py",
+    "plugin/scripts/agent_ops/oversee_sessions.py",
+    "plugin/scripts/agent_ops/rotate_policy.py",
+    "plugin/scripts/agent_ops/herdr_verify.py",
+]
+tests = ["plugin/tests/test_rotation_guard.py"]
+budget_lines = 700
+reason = "Keeps standing leaders from being lost on sleep or rotation (h-20261209-2215-2b67): idle time, held work, and verified startup."
+owns = "Deciding whether a standing leader may sleep, rotate, be nudged, or must be held: its real idle time, the delivered handoffs, running dispatches, and active runs it holds, failed-rotation backoff, and verifying a replacement's startup screen before it is trusted."
+capabilities = []
+may_import = ["agent_ops.division_status", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.tools"]
+consumers = ["agent_ops.oversee", "agent_ops.prompts"]
 
 [[module]]
 name = "agent_ops.oversee"
@@ -410,7 +427,7 @@ budget_lines = 1350
 reason = "Dedicated general staff (oversee) and division leader (<short>:ovr) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.sidecars", "agent_ops.tools"]
 consumers = ["agent_ops.cli"]
 
 [[module]]

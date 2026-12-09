@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import json
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import division_status, prompts
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops import division_status, handoff_carry, prompts
 
 if TYPE_CHECKING:
     from agent_ops import divisions
     from agent_ops.commands import Runner
+    from agent_ops.jsontypes import JsonObject
 
 _PROJECTS_ROOT = Path("/mnt/work/projects")
 _STALE_STATUSES = frozenset({"", "unknown", "exited", "stopped"})
@@ -72,7 +70,7 @@ def render_oversee_prompt(
 ) -> str:
     root = prompts.state_root(state_dir)
     h_path = prompts.handoff_path(agent_name, state_dir=state_dir)
-    handoff_note = h_path.read_text("utf-8").strip() if h_path.is_file() else "none"
+    handoff_note = handoff_carry.prior_handoff_note(h_path)
     _, pending_ho = division_status.snapshot_lists(root, division_name)
     open_briefs = prompts.open_briefs_prioritized(root, division_name)
     grel = f"divisions/{division_name}.md" if division_name else "latest.md"
@@ -91,45 +89,3 @@ def render_oversee_prompt(
         f"- Garden digest: {garden_note}\n{status_line}"
     )
     return base_brief.rstrip() + snapshot
-
-
-def _sessions_file(state_dir: Path | None = None) -> Path:
-    return prompts.state_root(state_dir) / "oversee-sessions.json"
-
-
-def _load_sessions(state_dir: Path | None = None) -> dict[str, dict[str, object]]:
-    path = _sessions_file(state_dir)
-    try:
-        raw = loads_object(path.read_text("utf-8")) if path.is_file() else None
-    except OSError:
-        return {}
-    if raw is None:
-        return {}
-    return {k: dict(v) for k, v in raw.items() if isinstance(v, JsonObject)}
-
-
-def record_session_start(
-    label: str, pane_id: str, *, now: float | None = None, state_dir: Path | None = None
-) -> None:
-    data, ts = _load_sessions(state_dir), time.time() if now is None else now
-    data[label] = {"pane_id": pane_id, "started_at": ts, "nudged_at": None}
-    prompts.atomic_write(_sessions_file(state_dir), json.dumps(data, indent=2) + "\n")
-
-
-def session_info(
-    label: str, *, now: float | None = None, state_dir: Path | None = None
-) -> tuple[float | None, bool]:
-    entry = _load_sessions(state_dir).get(label)
-    started = entry.get("started_at") if entry is not None else None
-    if not isinstance(started, (int, float)) or entry is None:
-        return None, False
-    ts = time.time() if now is None else now
-    return max(0.0, ts - float(started)), entry.get("nudged_at") is not None
-
-
-def mark_nudged(
-    label: str, *, now: float | None = None, state_dir: Path | None = None
-) -> None:
-    data = _load_sessions(state_dir)
-    data.setdefault(label, {})["nudged_at"] = time.time() if now is None else now
-    prompts.atomic_write(_sessions_file(state_dir), json.dumps(data, indent=2) + "\n")

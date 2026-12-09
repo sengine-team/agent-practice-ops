@@ -569,6 +569,41 @@
         "reason": "agent_ops.interactive parses Herdr and session JSON via jsontypes",
         "value": 1
       },
+      "agent_ops.leader_guard -> agent_ops.division_status : plugin/scripts/agent_ops/division_status_collect.py": {
+        "accepted": "2026-12-09",
+        "reason": "leader_load counts a division's active runs via division_status_collect.collect_runs (h-20261209-2215-2b67)",
+        "value": 1
+      },
+      "agent_ops.leader_guard -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "leader_guard reads the state path, division labels and atomic writes from agent_ops.divisions",
+        "value": 1
+      },
+      "agent_ops.leader_guard -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
+        "accepted": "2026-12-09",
+        "reason": "leader_load counts delivered, unfinished handoffs a leader holds before it may sleep or rotate",
+        "value": 1
+      },
+      "agent_ops.leader_guard -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "accepted": "2026-12-09",
+        "reason": "herdr_verify wraps herdr_launch.start_agent and checks the screen before a leader counts as started",
+        "value": 1
+      },
+      "agent_ops.leader_guard -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
+        "accepted": "2026-12-09",
+        "reason": "herdr_verify reads the startup pane and reuses the folder-trust classifier from herdr_trust",
+        "value": 1
+      },
+      "agent_ops.leader_guard -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "herdr_verify types its Herdr runner against agent_ops.tools commands",
+        "value": 1
+      },
+      "agent_ops.leader_guard -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "leader_guard parses session records and Herdr rows via agent_ops.tools.jsontypes",
+        "value": 1
+      },
       "agent_ops.oversee -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
         "accepted": "2026-12-09",
         "reason": "dispatch_worker.py isolates --mode build in a git worktree via agent_ops.dispatch_worktree",
@@ -592,6 +627,11 @@
       "agent_ops.oversee -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
         "accepted": "2026-12-09",
         "reason": "dispatch_worker.py and oversee.py wire --interactive and 2h sweep via agent_ops.interactive",
+        "value": 1
+      },
+      "agent_ops.oversee -> agent_ops.leader_guard : plugin/scripts/agent_ops/herdr_verify.py": {
+        "accepted": "2026-12-09",
+        "reason": "oversee_herdr starts leaders through herdr_verify so a stuck startup never replaces a working leader",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
@@ -662,6 +702,26 @@
       "agent_ops.prompts -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "accepted": "2026-12-09",
         "reason": "rotate resolves division labels and defaults from divisions module",
+        "value": 1
+      },
+      "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/handoff_carry.py": {
+        "accepted": "2026-12-09",
+        "reason": "prompt_snapshot and prompts carry the handoff note and session-local state to the next leader via handoff_carry",
+        "value": 1
+      },
+      "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/leader_load.py": {
+        "accepted": "2026-12-09",
+        "reason": "rotate holds leaders with delivered handoffs, running dispatches or active runs via leader_load",
+        "value": 1
+      },
+      "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/oversee_sessions.py": {
+        "accepted": "2026-12-09",
+        "reason": "rotate reads session age, idle time and failed rotations from oversee_sessions",
+        "value": 1
+      },
+      "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/rotate_policy.py": {
+        "accepted": "2026-12-09",
+        "reason": "rotate takes its sleep, rotate, nudge and hold decisions from rotate_policy",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {

@@ -5,7 +5,14 @@ import os
 import time
 from typing import TYPE_CHECKING
 
-from agent_ops import context_usage, divisions, prompt_snapshot, prompts, rotate
+from agent_ops import (
+    context_usage,
+    divisions,
+    prompt_snapshot,
+    prompts,
+    rotate,
+    rotate_policy,
+)
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -62,15 +69,29 @@ def test_write_prompt_and_pick_oversee_host(tmp_path: Path) -> None:
 
 
 def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) -> None:
-    s, act = rotate.RotationState, rotate.rotation_action
+    s, act = rotate_policy.RotationState, rotate_policy.rotation_action
     rotate.record_session_start("ap:ovr", "wH2:p1", now=1000.0, state_dir=tmp_path)
     age, nudged = rotate.session_info("ap:ovr", now=4600.0, state_dir=tmp_path)
     assert (age, nudged) == (3600.0, False)
+    two_h = rotate_policy.IDLE_ROTATE_SECONDS
     cases = (
         (s("idle", age, nudged), False, "skip"),
-        (s("idle", 7200.0, False), False, "rotate"),
-        (s("idle", 7200.0, False, is_division=True), False, "sleep"),
-        (s("idle", 7200.0, False, True, 0, True), False, "rotate"),
+        (s("idle", 7200.0, False), False, "skip"),
+        (s("idle", 60.0, False, idle_s=two_h), False, "rotate"),
+        (s("idle", 60.0, False, is_division=True, idle_s=two_h), False, "sleep"),
+        (s("idle", 60.0, False, True, 0, True, idle_s=two_h), False, "rotate"),
+        (
+            s("idle", 60.0, False, is_division=True, idle_s=two_h, busy=True),
+            False,
+            "nudge",
+        ),
+        (
+            s("idle", 60.0, True, is_division=True, idle_s=two_h, busy=True),
+            False,
+            "hold",
+        ),
+        (s("idle", 60.0, False, True, busy=True), False, "rotate"),
+        (s("idle", 60.0, False, busy=True), True, "hold"),
         (s("working", 7200.0, False), False, "skip"),
         (s("working", 14400.0, False), False, "nudge"),
         (s("blocked", 0.0, False), False, "skip"),
@@ -139,7 +160,9 @@ def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
     run_idle = _ws_runner("idle", "wH2:p7/wH2:t7/idle/0/ap:ovr")
     rr = rotate.run_rotation
 
-    def rel(_d: object, _w: object) -> tuple[str, str]:
+    def rel(_d: object, _w: object, _k: object) -> tuple[str, str]:
+        _ = prompts.archive_handoff("ovr-ap")
+        rotate.record_session_start("ap:ovr", "wH2:p8")
         return ("agy", "wH2:p8")
 
     assert rr(run_idle, divs, "ap", force=False, relaunch=rel) == [

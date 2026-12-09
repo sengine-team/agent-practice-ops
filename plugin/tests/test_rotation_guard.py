@@ -1,0 +1,320 @@
+"""Regression tests: leaders sleep on idle time and keep unfinished work through rotation."""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_ops import (
+    divisions,
+    handoff_carry,
+    handoffs,
+    leader_load,
+    oversee_herdr,
+    oversee_sessions,
+    prompt_snapshot,
+    prompts,
+    rotate,
+    rotate_herdr,
+)
+from agent_ops.commands import CommandResult
+from agent_ops.jsontypes import JsonObject
+from agent_ops.oversee_target import OverseeError, OverseeTarget, division_target
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from agent_ops.commands import Runner
+
+HOUR = 3600.0
+
+
+def _herdr(
+    leader_status: str,
+    *,
+    workers: Sequence[dict[str, str]] = (),
+    calls: list[list[str]] | None = None,
+) -> Runner:
+    leader = {
+        "name": "ovr-ap",
+        "agent": "claude",
+        "agent_status": leader_status,
+        "state_change_seq": 5,
+        "workspace_id": "wH2",
+        "pane_id": "wH2:p7",
+    }
+    data: dict[tuple[str, ...], object] = {
+        ("workspace", "list"): {
+            "workspaces": [
+                {"workspace_id": "wH2", "label": "ap:ovr", "agent_status": "idle"},
+                {"workspace_id": "wA1", "label": "ap:ao", "agent_status": "working"},
+            ]
+        },
+        ("agent", "list"): {"agents": [leader, *workers]},
+        ("pane", "list"): {
+            "panes": [{"workspace_id": "wH2", "pane_id": "wH2:p7", "tab_id": "t7"}]
+        },
+        ("tab", "list"): {"tabs": [{"tab_id": "t7", "label": "ap:ovr"}]},
+        ("tab", "create"): {"root_pane": {"pane_id": "wH2:p9"}},
+    }
+
+    def run(args: Sequence[str]) -> CommandResult:
+        if calls is not None:
+            calls.append(list(args))
+        return CommandResult(
+            0, json.dumps({"result": data.get(tuple(args[:2]), {})}), ""
+        )
+
+    return run
+
+
+def _divs(repo: Path | None = None) -> dict[str, divisions.Division]:
+    spec: dict[str, object] = {"short": "ap"}
+    if repo is not None:
+        spec["repos"] = [str(repo)]
+    return divisions.parse_divisions({"agent-practice": spec})
+
+
+def _idle_for(seconds: float, key: str = "idle:5") -> None:
+    now = time.time()
+    oversee_sessions.record_session_start("ap:ovr", "wH2:p7", now=now - 3 * HOUR)
+    _ = oversee_sessions.idle_seconds("ap:ovr", key, resting=True, now=now - seconds)
+
+
+def _no_relaunch(_d: object, _w: object, _k: object) -> tuple[str, str]:
+    raise AssertionError("rotation must not relaunch here")
+
+
+def _deliver_handoff() -> str:
+    item = handoffs.add_handoff(handoffs.HandoffInput("agent-practice", "T", "M"))
+    _ = handoffs.update_handoff(item.id, lambda h: replace(h, delivered=time.time()))
+    return item.id
+
+
+def test_sleep_waits_for_two_hours_of_idle_not_session_age() -> None:
+    _idle_for(3 * HOUR, key="working:4")
+    out = rotate.run_rotation(
+        _herdr("idle"), _divs(), "ap", force=False, relaunch=_no_relaunch
+    )
+    assert out == ["skipped ap:ovr (idle)"]
+    _idle_for(90 * 60)
+    out = rotate.run_rotation(
+        _herdr("idle"), _divs(), "ap", force=False, relaunch=_no_relaunch
+    )
+    assert out == ["skipped ap:ovr (idle)"]
+    _idle_for(2 * HOUR + 60)
+    out = rotate.run_rotation(
+        _herdr("idle"), _divs(), "ap", force=False, relaunch=_no_relaunch
+    )
+    assert out == ["slept ap:ovr (wH2:p9)"]
+
+
+def test_working_leader_resets_idle_clock() -> None:
+    now = time.time()
+    _ = oversee_sessions.idle_seconds("ap:ovr", "idle:5", resting=True, now=now - HOUR)
+    assert oversee_sessions.idle_seconds("ap:ovr", "idle:5", resting=True, now=now) == (
+        HOUR
+    )
+    got = oversee_sessions.idle_seconds("ap:ovr", "working:6", resting=False, now=now)
+    assert got == 0.0
+    later = oversee_sessions.idle_seconds("ap:ovr", "idle:7", resting=True, now=now + 5)
+    assert later == 0.0
+
+
+def test_leader_with_delivered_handoff_is_nudged_then_held_never_slept() -> None:
+    hid = _deliver_handoff()
+    _idle_for(3 * HOUR)
+    calls: list[list[str]] = []
+    runner = _herdr("idle", calls=calls)
+    out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
+    assert out == ["nudged ap:ovr (Idle >= 2h holding 1 delivered handoff(s))"]
+    prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
+    assert prompt[2] == "ovr-ap"
+    assert handoff_carry.SESSION_STATE_HEADING in prompt[3]
+    out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
+    assert out == ["held ap:ovr (idle 180m; 1 delivered handoff(s); no handoff note)"]
+    forced = rotate.run_rotation(
+        runner, _divs(), "ap", force=True, relaunch=_no_relaunch
+    )
+    assert forced[0].startswith("held ap:ovr")
+    assert not any(c[:2] == ["tab", "create"] for c in calls)
+    _ = handoffs.mark_done(hid)
+    out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
+    assert out == ["slept ap:ovr (wH2:p9)"]
+
+
+def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:
+    _ = _deliver_handoff()
+    _idle_for(3 * HOUR)
+    hp = prompts.handoff_path("ovr-ap")
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    _ = hp.write_text("Open: h-1\n## Session-local state\n- monitor: tail x\n")
+    seen: list[str] = []
+
+    def rel(_d: object, _w: object, kind: str) -> tuple[str, str]:
+        seen.append(kind)
+        return kind, "wH2:p8"
+
+    out = rotate.run_rotation(_herdr("idle"), _divs(), "ap", force=False, relaunch=rel)
+    assert (out, seen) == (["rotated ap:ovr -> claude (wH2:p8)"], ["claude"])
+
+
+def test_failed_rotation_keeps_old_leader_and_waits_before_retrying() -> None:
+    hp = prompts.handoff_path("ovr-ap")
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    _ = hp.write_text("note\n")
+    attempts: list[str] = []
+
+    def stuck(_d: object, _w: object, kind: str) -> tuple[str, str]:
+        attempts.append(kind)
+        raise RuntimeError("new codex session stopped on a startup screen")
+
+    calls: list[list[str]] = []
+    runner = _herdr("idle", calls=calls)
+    out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=stuck)
+    assert out == ["failed ap:ovr: new codex session stopped on a startup screen"]
+    assert not any(c[:2] == ["pane", "close"] for c in calls)
+    assert hp.is_file()
+    again = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=stuck)
+    assert again == ["waiting ap:ovr (rotation failed 0m ago)"]
+    assert len(attempts) == 1
+
+
+def test_leader_load_counts_dispatches_and_active_runs(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    divs = _divs(repo)
+    div = divs["agent-practice"]
+    rows = [
+        {"name": "d-1", "workspace_id": "wA1", "agent_status": "working"},
+        {"name": "d-2", "workspace_id": "wA1", "agent_status": "done"},
+        {"name": "x", "workspace_id": "wZZ", "agent_status": "working"},
+    ]
+    agents = [JsonObject(r) for r in rows]
+    ws_ids = {"ap:ao": "wA1"}
+    load = leader_load.collect_load(div, divs, agents, ws_ids)
+    assert (load.dispatches, load.busy) == (("d-1",), True)
+    assert load.describe() == "1 running dispatch(es)"
+    run_dir = prompts.state_root() / "runs" / "r-1"
+    run_dir.mkdir(parents=True)
+    record = {"id": "r-1", "status": "running", "units_repo": str(repo)}
+    _ = (run_dir / "run.json").write_text(json.dumps(record), "utf-8")
+    load = leader_load.collect_load(div, divs, [], ws_ids)
+    assert len(load.runs) == 1
+    assert leader_load.collect_load(None, divs, agents, ws_ids).busy is False
+
+
+def test_prompt_restores_recently_archived_note_and_session_state() -> None:
+    hp = prompts.handoff_path("ovr-ap")
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    _ = hp.write_text("Carry on.\n## Session-local state\n- monitor: tail log\n")
+    out = prompt_snapshot.render_oversee_prompt("ovr-ap", "Base")
+    assert "Carry on." in out
+    assert "Restart everything listed under Session-local state" in out
+    archived = prompts.archive_handoff("ovr-ap")
+    assert archived is not None
+    out = prompt_snapshot.render_oversee_prompt("ovr-ap", "Base")
+    assert "Carry on." in out
+    assert f"restored from {archived}" in out
+    old = archived.with_name(f"handoff-ovr-ap-{int(time.time() - 2 * HOUR)}.md")
+    _ = archived.rename(old)
+    out = prompt_snapshot.render_oversee_prompt("ovr-ap", "Base")
+    assert "Prior handoff (handoff-ovr-ap.md): none" in out
+
+
+CODEX_HOOK_REVIEW = (
+    "Hooks need review\n5 hooks are new or changed.\n"
+    "> 1. Trust all and continue\n  2. Continue without trusting (hooks won't run)\n"
+)
+CODEX_FOLDER_TRUST = (
+    "Folder access\nTrust this folder? Codex can read, edit, and run files here\n"
+    "\u203a 1. Trust and continue\n  2. Back\n"
+)
+
+
+class _Launcher:
+    """Herdr stand-in for one leader launch; its screen changes once keys are sent."""
+
+    def __init__(self, screen: str, *, after_keys: str = "", not_ready: bool = False):
+        self.screen, self.after_keys, self.not_ready = screen, after_keys, not_ready
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args: Sequence[str]) -> CommandResult:
+        cmd = list(args)
+        self.calls.append(cmd)
+        verb = " ".join(cmd[:2])
+        if verb == "agent send-keys":
+            self.screen = self.after_keys
+        if verb == "agent start" and self.not_ready:
+            err = {"error": {"code": "agent_not_ready", "message": "startup"}}
+            return CommandResult(1, json.dumps(err), "")
+        if verb == "agent read":
+            return CommandResult(0, self.screen, "")
+        if verb == "tab create":
+            root = {"root_pane": {"workspace_id": "wH2", "pane_id": "wH2:p2"}}
+            return CommandResult(0, json.dumps({"result": root}), "")
+        return CommandResult(0, '{"result": {}}', "")
+
+    def sent(self, verb: str) -> bool:
+        return any(" ".join(c[:2]) == verb for c in self.calls)
+
+
+def _demo_target() -> OverseeTarget:
+    divs = divisions.parse_divisions({"demo": {"short": "demo"}})
+    return division_target(divs["demo"], divs)
+
+
+def _write_note(target: OverseeTarget) -> Path:
+    note = prompts.handoff_path(target.agent_name)
+    note.parent.mkdir(parents=True, exist_ok=True)
+    _ = note.write_text("Open work: h-1\n", "utf-8")
+    return note
+
+
+def _relaunch_spec(target: OverseeTarget, kind: str) -> rotate_herdr.RelaunchSpec:
+    return rotate_herdr.RelaunchSpec("wH2", "/tmp", target, "", False, "bypass", kind)
+
+
+def test_rotation_aborts_when_started_session_shows_hook_review() -> None:
+    target = _demo_target()
+    note = _write_note(target)
+    stuck = _Launcher(CODEX_HOOK_REVIEW)
+    with pytest.raises(OverseeError, match="startup screen"):
+        _ = oversee_herdr.relaunch_in_workspace(_relaunch_spec(target, "codex"), stuck)
+    start = next(c for c in stuck.calls if c[:2] == ["agent", "start"])
+    assert start[start.index("--kind") + 1] == "codex"
+    assert ["pane", "close", "wH2:p2"] in stuck.calls
+    assert not stuck.sent("agent prompt")
+    assert note.is_file()
+    age = oversee_sessions.session_info(target.workspace_label)[0]
+    assert age is not None
+    assert prompts.handoff_ready(target.agent_name, time.time() - age) is False
+
+
+def test_rotation_keeps_old_engine_and_archives_note_after_prompt() -> None:
+    target = _demo_target()
+    note = _write_note(target)
+    ok = _Launcher("Claude Code\n> ")
+    got = oversee_herdr.relaunch_in_workspace(_relaunch_spec(target, "claude"), ok)
+    assert got == ("claude", "wH2:p2")
+    verbs = [" ".join(c[:2]) for c in ok.calls]
+    assert verbs.index("agent read") < verbs.index("agent prompt")
+    assert not note.exists()
+    prompt_file = prompts.prompts_dir() / f"{target.agent_name}.md"
+    assert "Open work: h-1" in prompt_file.read_text("utf-8")
+    assert oversee_sessions.session_info(target.workspace_label)[0] is not None
+
+
+def test_folder_trust_then_hook_review_is_not_reported_ready() -> None:
+    target = _demo_target()
+    note = _write_note(target)
+    runner = _Launcher(CODEX_FOLDER_TRUST, after_keys=CODEX_HOOK_REVIEW, not_ready=True)
+    spec = oversee_herdr.LaunchTarget("wH2", "wH2:p2", "codex", "bypass", target)
+    launched = oversee_herdr.launch_agent(spec, runner)
+    assert (launched.trust_approved, launched.waiting_on_prompt) == (True, True)
+    assert not runner.sent("agent prompt")
+    assert note.is_file()

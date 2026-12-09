@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     herdr_launch,
+    herdr_verify,
     pane_tmp,
     prompt_snapshot,
     prompts,
@@ -133,6 +133,7 @@ def create_or_reopen(
 
 
 def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResult:
+    """Start a leader; only one past its startup screens gets the prompt and note."""
     target = general_target() if spec.target is None else spec.target
     role = "oversee" if target.pin_top else "route"
     token = f"role={target.workspace_label}"
@@ -150,12 +151,7 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
         not spec.extra_args,
         perms,
     )
-    launched = herdr_launch.start_agent(runner, opts)
-    for _ in range(3):
-        if "agent_pane_busy" not in launched.error:
-            break
-        time.sleep(0.5)
-        launched = herdr_launch.start_agent(runner, opts)
+    launched = herdr_verify.start_agent_verified(runner, opts)
     if launched.error:
         raise OverseeError(launched.error)
     div = dict(target.env).get("AGENT_OPS_DIVISION", "")
@@ -164,9 +160,9 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
     )
     ptr = prompts.prompt_pointer(prompts.write_prompt(target.agent_name, full))
     rotate.record_session_start(target.workspace_label, spec.pane_id)
-    if not launched.waiting_on_prompt:
-        who = launched.name or target.agent_name
-        _ = herdr(["agent", "prompt", who, ptr], runner)
+    if launched.waiting_on_prompt:
+        return launched
+    _ = herdr(["agent", "prompt", launched.name or target.agent_name, ptr], runner)
     _ = prompts.archive_handoff(target.agent_name)
     return launched
 
@@ -174,13 +170,17 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
 def relaunch_in_workspace(
     spec: rotate_herdr.RelaunchSpec, runner: Runner
 ) -> tuple[str, str]:
+    """Start a replacement on the old engine, or close it, raise, and keep the old one."""
     target = spec.target if isinstance(spec.target, OverseeTarget) else general_target()
     new_ws, pane_id, _ = create_or_reopen(
         spec.ws_id, spec.cwd, runner, target, close_existing=False
     )
     role = "oversee" if target.pin_top else "route"
     kind, extra = pick_oversee(
-        role, spec.explicit_kind, herdr=runner, division_agent=target.agent_name
+        role,
+        spec.explicit_kind or spec.previous_kind,
+        herdr=runner,
+        division_agent=target.agent_name,
     )
     perms = (
         spec.permissions
@@ -188,9 +188,11 @@ def relaunch_in_workspace(
         else herdr_launch.DEFAULT_PERMISSIONS
     )
     try:
-        _ = launch_agent(
+        launched = launch_agent(
             LaunchTarget(new_ws, pane_id, kind, perms, target, extra), runner
         )
+        if launched.waiting_on_prompt:
+            raise OverseeError(f"{kind} stopped at a startup screen; old leader kept")
     except OverseeError:
         herdr_launch.close_superseded_panes(runner, [pane_id])
         raise

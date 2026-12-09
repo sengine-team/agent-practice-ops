@@ -69,6 +69,8 @@ class FakeHerdr:
     prompt_rc: int = 0
     existing_ws: str = ""
     idle_agent: bool = False
+    after_keys_out: str = ""
+    keys_sent: bool = False
     live_agents: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
     calls: list[list[str]] = field(default_factory=list[list[str]])
 
@@ -101,6 +103,9 @@ class FakeHerdr:
             return self._handle_workspace(verb, cmd)
         if verb == "agent start":
             return self._handle_start()
+        if verb == "agent send-keys" and self.send_keys_rc == 0:
+            self.keys_sent = True
+        screen = self.after_keys_out if self.keys_sent else self.read_out
         agent = (
             {"agent_status": "idle", "interactive_ready": True}
             if self.idle_agent
@@ -111,7 +116,7 @@ class FakeHerdr:
                 0, json.dumps({"result": {"agents": self.live_agents}}), ""
             ),
             "agent get": CommandResult(0, json.dumps({"result": {"agent": agent}}), ""),
-            "agent read": CommandResult(0, self.read_out, ""),
+            "agent read": CommandResult(0, screen, ""),
             "agent send-keys": CommandResult(self.send_keys_rc, "{}", ""),
             "agent wait": CommandResult(
                 self.wait_rc, "{}", "timed out" if self.wait_rc else ""
