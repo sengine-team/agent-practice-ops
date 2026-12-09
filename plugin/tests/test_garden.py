@@ -1,4 +1,4 @@
-"""Tests for the read-only ``agent-ops garden`` digest and WalkyTalky alert."""
+"""Tests for the read-only ``agent-ops garden`` digest and Herdr pointer wake alert."""
 
 from __future__ import annotations
 
