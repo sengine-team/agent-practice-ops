@@ -67,14 +67,15 @@ _AGY_Q = (
 _AGY_YES = ("yes, i trust this folder", "yes, trust", "enter confirm", *_YN_MARKERS)
 _CLAUDE_Q = ("do you trust the files in this folder?", "quick safety check")
 _CLAUDE_YES = ("yes, i trust this folder", "yes, proceed", "[y/n]", "(y/n)")
-_CODEX_YES = ("yes, continue", "yes, i trust", "[y/n]", "(y/n)")
+_CODEX_Q = ("do you trust the contents of this directory?", "trust this folder?")
+_CODEX_YES = ("yes, continue", "yes, i trust", "trust and continue", "[y/n]", "(y/n)")
 _GROK_Q = ("trust this folder", "trust this directory")
 
 
 _TRUST_PAIRS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "agy": (_AGY_Q, _AGY_YES),
     "claude": (_CLAUDE_Q, _CLAUDE_YES),
-    "codex": (("do you trust the contents of this directory?",), _CODEX_YES),
+    "codex": (_CODEX_Q, _CODEX_YES),
     "grok": (_GROK_Q, ("",)),
 }
 
