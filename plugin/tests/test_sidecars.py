@@ -81,9 +81,10 @@ def test_dispatch_injects_sidecar_and_garden_skips_upstream_repo(
     prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
     assert str(patches) in prompt[3]
 
+    (patches / ".git").mkdir(parents=True)
     scanned: list[Path] = []
     found, _ = garden_report.scan_grouped(
-        (repo,), {}, lambda r: scanned.append(r) or ["should-not-run"]
+        (repo, patches), {}, lambda r: scanned.append(r) or [f"{r.name}: checked"]
     )
-    assert scanned == []
-    assert found == []
+    assert scanned == [patches.resolve()]
+    assert found == ["herdr-patches: checked"]

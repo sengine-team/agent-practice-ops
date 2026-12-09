@@ -99,14 +99,18 @@ def scan_grouped(
     loaded: Mapping[str, divisions.Division],
     scan_one: Callable[[Path], list[str]],
 ) -> tuple[list[str], dict[str, list[str]]]:
-    """Scan ``target_repos`` (skipping upstream sidecar repos) grouped by division."""
+    """Scan ``target_repos``, redirecting upstream repos to their sidecar repo."""
     configured_sidecars = sidecars.load_sidecars()
     all_found: list[str] = []
     by_div: dict[str, list[str]] = {}
+    seen: set[Path] = set()
     for repo in target_repos:
-        if sidecars.resolve_sidecar(repo, configured_sidecars) is not None:
+        sc = sidecars.resolve_sidecar(repo, configured_sidecars)
+        target = sc.dir.resolve() if sc is not None else repo.resolve()
+        if target in seen or not (target / ".git").exists():
             continue
-        found = scan_one(repo)
+        seen.add(target)
+        found = scan_one(target)
         all_found.extend(found)
         if found:
             owner = divisions_match.resolve_division(repo, loaded).name
