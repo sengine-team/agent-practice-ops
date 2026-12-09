@@ -34,11 +34,11 @@ class LaunchTarget:
     extra_args: tuple[str, ...] = ()
 
 
-def _list_field(runner: Runner, args: Sequence[str], key: str) -> list[object]:
+def _list_field(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject]:
     data = herdr_json(args, runner)
     result = data.get("result")
     rows = result.get(key) if isinstance(result, JsonObject) else None
-    return rows if is_list(rows) else []
+    return [r for r in rows if isinstance(r, JsonObject)] if is_list(rows) else []
 
 
 def find_workspace(
@@ -49,10 +49,8 @@ def find_workspace(
     rows = _list_field(runner, ["workspace", "list"], "workspaces")
     for wanted in (spec.workspace_label, *spec.legacy_labels):
         for index, raw in enumerate(rows):
-            if isinstance(raw, JsonObject) and raw.get("label") == wanted:
-                ws_id = raw.get("workspace_id")
-                if isinstance(ws_id, str) and ws_id:
-                    return ws_id, index
+            if raw.get("label") == wanted and (ws := raw.get("workspace_id")):
+                return str(ws), index
     return None, None
 
 
@@ -63,40 +61,24 @@ def find_live_agent(
     spec = general_target() if target is None else target
     accepted = {spec.agent_name, *spec.legacy_agents}
     for raw in _list_field(runner, ["agent", "list"], "agents"):
-        if not isinstance(raw, JsonObject) or raw.get("name") not in accepted:
-            continue
-        ws_id = raw.get("workspace_id")
-        pane_id = raw.get("pane_id")
-        if isinstance(ws_id, str) and ws_id:
-            return ws_id, pane_id if isinstance(pane_id, str) else None
+        if raw.get("name") in accepted and (ws := raw.get("workspace_id")):
+            pane = raw.get("pane_id")
+            return str(ws), str(pane) if pane else None
     return None, None
 
 
-def _root_pane(data: JsonObject) -> str:
-    result = data.get("result")
-    root = result.get("root_pane") if isinstance(result, JsonObject) else None
-    pane_id = root.get("pane_id") if isinstance(root, JsonObject) else None
-    if isinstance(pane_id, str) and pane_id:
-        return pane_id
-    raise OverseeError("herdr did not return result.root_pane.pane_id")
-
-
-def _workspace_id(data: JsonObject) -> str:
-    result = data.get("result")
-    if isinstance(result, JsonObject):
-        for obj in (result.get("root_pane"), result):
-            if isinstance(obj, JsonObject):
-                ws_id = obj.get("workspace_id")
-                if isinstance(ws_id, str) and ws_id:
-                    return ws_id
-    raise OverseeError("herdr did not return result.root_pane.workspace_id")
+def _root_field(data: JsonObject, key: str) -> str:
+    res = data.get("result")
+    if isinstance(res, JsonObject):
+        for obj in (res.get("root_pane"), res):
+            val = obj.get(key) if isinstance(obj, JsonObject) else None
+            if isinstance(val, str) and val:
+                return val
+    raise OverseeError(f"herdr did not return result.root_pane.{key}")
 
 
 def env_flags(env: Sequence[tuple[str, str]]) -> list[str]:
-    flags: list[str] = []
-    for key, val in env:
-        flags.extend(["--env", f"{key}={val}"])
-    return flags
+    return [part for key, val in env for part in ("--env", f"{key}={val}")]
 
 
 def create_or_reopen(
@@ -104,8 +86,10 @@ def create_or_reopen(
     target_cwd: str,
     runner: Runner,
     target: OverseeTarget | None = None,
+    *,
+    close_existing: bool = True,
 ) -> tuple[str, str, str]:
-    """Create the target oversee workspace or add a fresh tab to an existing one."""
+    """Create the target oversee workspace or replace existing tab(s) cleanly."""
     spec = general_target() if target is None else target
     env_args = env_flags(spec.env)
     if ws_id is None:
@@ -116,7 +100,12 @@ def create_or_reopen(
             ],
             runner,
         )
-        return _workspace_id(created), _root_pane(created), "started"
+        return (
+            _root_field(created, "workspace_id"),
+            _root_field(created, "pane_id"),
+            "started",
+        )
+    old_panes = herdr_launch.list_oversee_panes(runner, ws_id) if close_existing else []
     _ = runner(["workspace", "rename", ws_id, spec.workspace_label])
     tab = herdr_json(
         [
@@ -125,23 +114,18 @@ def create_or_reopen(
         ],
         runner,
     )
-    return ws_id, _root_pane(tab), "restarted"
+    pane_id = _root_field(tab, "pane_id")
+    herdr_launch.close_superseded_panes(runner, old_panes, pane_id)
+    return ws_id, pane_id, "restarted"
 
 
 def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResult:
     target = general_target() if spec.target is None else spec.target
     role = "oversee" if target.pin_top else "route"
+    token = f"role={target.workspace_label}"
     for tk, tid in (("workspace", spec.ws_id), ("pane", spec.pane_id)):
         _ = runner(
-            [
-                tk,
-                "report-metadata",
-                "--source",
-                "agent-ops",
-                "--token",
-                f"role={target.workspace_label}",
-                tid,
-            ]
+            [tk, "report-metadata", "--source", "agent-ops", "--token", token, tid]
         )
     launch_opts = herdr_launch.LaunchOptions(
         name=target.agent_name,
@@ -183,7 +167,9 @@ def relaunch_in_workspace(
     spec: rotate_herdr.RelaunchSpec, runner: Runner
 ) -> tuple[str, str]:
     target = spec.target if isinstance(spec.target, OverseeTarget) else general_target()
-    new_ws, pane_id, _ = create_or_reopen(spec.ws_id, spec.cwd, runner, target)
+    new_ws, pane_id, _ = create_or_reopen(
+        spec.ws_id, spec.cwd, runner, target, close_existing=False
+    )
     role = "oversee" if target.pin_top else "route"
     kind, extra = prompts.pick_oversee_host(
         role,
@@ -195,5 +181,11 @@ def relaunch_in_workspace(
         if isinstance(spec.permissions, (str, herdr_launch.PermSpec))
         else herdr_launch.DEFAULT_PERMISSIONS
     )
-    _ = launch_agent(LaunchTarget(new_ws, pane_id, kind, perms, target, extra), runner)
+    try:
+        _ = launch_agent(
+            LaunchTarget(new_ws, pane_id, kind, perms, target, extra), runner
+        )
+    except OverseeError:
+        herdr_launch.close_superseded_panes(runner, [pane_id])
+        raise
     return kind, pane_id
