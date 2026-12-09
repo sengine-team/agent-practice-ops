@@ -77,20 +77,11 @@ def configure_dispatch_parser(
     """Register ``agent-ops dispatch`` flags on ``cmd``."""
     _ = cmd.add_argument("repo", help="target repository path or project name")
     _ = cmd.add_argument("task", help="concise task brief for the worker")
-    _ = cmd.add_argument(
-        "--mode", choices=DISPATCH_MODES, default="build", help="worker mode"
-    )
+    _ = cmd.add_argument("--mode", choices=DISPATCH_MODES, default="build", help="mode")
     _ = cmd.add_argument("--kind", choices=kinds, default="agy", help="host kind")
     _ = cmd.add_argument("--name", default="", help="optional short worker slug")
-    _ = cmd.add_argument(
-        "--permissions",
-        choices=herdr_launch.PERMISSION_LEVELS,
-        default=None,
-        help="permission level",
-    )
-    _ = cmd.add_argument(
-        "--interactive", action="store_true", help="open int:<slug> in <short>:ovr"
-    )
+    _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)
+    _ = cmd.add_argument("--interactive", action="store_true", help="int:<slug> tab")
 
 
 def _resolve_repo(raw: str) -> Path:
@@ -216,30 +207,22 @@ def dispatch_worker(
         )
     perm_role = "research" if opts.mode in ("investigate", "review") else "build"
     perms = herdr_launch.as_perm_spec(opts.permissions, default_role=perm_role)
-    launched = herdr_launch.start_agent(
-        herdr,
-        herdr_launch.LaunchOptions(
-            name,
-            opts.kind,
-            pane,
-            approve_trust=True,
-            use_default_agy_model=True,
-            permissions=perms,
-        ),
-    )
+    l_opts = herdr_launch.LaunchOptions(name, opts.kind, pane, (), True, True, perms)
+    launched = herdr_launch.start_agent(herdr, l_opts)
     who = launched.name or name
     if launched.error:
-        err = launched.error
+        herdr_launch.close_superseded_panes(herdr, [pane])
         return DispatchResult(
-            who, repo, div.name, ws_id, pane, opts.mode, opts.kind, error=err
+            who, repo, div.name, ws_id, pane, opts.mode, opts.kind, error=launched.error
         )
     body = (
         interactive.interactive_brief(int_spec, opts.task)
         if int_spec
         else _worker_brief(ctx, opts.task)
     )
-    prompt_path = prompts.write_prompt(f"dispatch-{dispatch_id}", body)
-    brief = prompts.prompt_pointer(prompt_path)
+    brief = prompts.prompt_pointer(
+        prompts.write_prompt(f"dispatch-{dispatch_id}", body)
+    )
     prompt_err = (
         ""
         if launched.waiting_on_prompt
@@ -257,10 +240,10 @@ def dispatch_worker(
         pane,
         opts.mode,
         opts.kind,
-        waiting_on_prompt=launched.waiting_on_prompt and not prompt_err,
-        trust_approved=launched.trust_approved,
-        brief=brief,
-        error=prompt_err,
+        launched.waiting_on_prompt and not prompt_err,
+        launched.trust_approved,
+        brief,
+        prompt_err,
     )
 
 

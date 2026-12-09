@@ -68,12 +68,13 @@ def open_interactive_pane(
     """Open ``int:<slug>`` inside ``<short>:ovr``, creating ``<short>:ovr`` if needed."""
     ws_lbl, cwd = f"{spec.division_tag}:ovr", str(spec.repo)
     ws_id = find_workspace_id(herdr, ws_lbl, fallback=f"ovr:{spec.division_tag}")
+    seed_pane = ""
     if not ws_id:
         cmd = ["workspace", "create", "--cwd", cwd, "--label", ws_lbl, "--no-focus"]
         made = herdr(cmd)
         if made.returncode != 0:
             return "", "", f"could not create {ws_lbl}: {made.stderr.strip()}"
-        ws_id, _ = _parse_root(made.stdout)
+        ws_id, seed_pane = _parse_root(made.stdout)
         if not ws_id:
             return "", "", f"missing workspace_id for {ws_lbl}"
     slug = normalize_slug(spec.slug)
@@ -83,8 +84,12 @@ def open_interactive_pane(
     base = ["tab", "create", "--workspace", ws_id, "--cwd", cwd, "--label", lbl]
     tab = herdr([*base, "--no-focus", *env_args])
     if tab.returncode != 0:
+        if seed_pane:
+            _ = herdr(["pane", "close", seed_pane])
         return "", "", f"could not open {lbl}: {tab.stderr.strip()}"
     out_ws, pid = _parse_root(tab.stdout, fallback_ws=ws_id)
+    if seed_pane and pid and seed_pane != pid:
+        _ = herdr(["pane", "close", seed_pane])
     return out_ws, pid, ""
 
 

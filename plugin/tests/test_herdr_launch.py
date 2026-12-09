@@ -309,6 +309,7 @@ def test_route_and_oversee_replace_and_prune_duplicate_tabs(tmp_path: Path) -> N
         {"workspace_id": "wH2", "pane_id": p, "tab_id": t, "agent_status": st}
         for p, t, st in (
             ("wH2:p6", "wH2:t6", "unknown"),
+            ("wH2:p5", "wH2:t5", "unknown"),
             ("wH2:p7", "wH2:t7", "idle"),
             ("wH2:p9", "wH2:t9", "unknown"),
         )
@@ -317,18 +318,21 @@ def test_route_and_oversee_replace_and_prune_duplicate_tabs(tmp_path: Path) -> N
         {"workspace_id": "wH2", "tab_id": t, "label": lbl}
         for t, lbl in (
             ("wH2:t6", "demo:ovr"),
+            ("wH2:t5", "demo"),
             ("wH2:t7", "demo:ovr"),
             ("wH2:t9", "int:pair"),
         )
     ]
     agents: list[dict[str, str]] = []
     fail_start = False
+    empty_new_pane = False
 
     def fake_herdr(args: Sequence[str]) -> CommandResult:
         calls.append(list(args))
         head = tuple(args[:2])
         if fail_start and head == ("agent", "start"):
             return CommandResult(1, "", "boom")
+        new_pid = "" if empty_new_pane else "wH2:p8"
         replies: dict[tuple[str, ...], object] = {
             ("workspace", "list"): {
                 "workspaces": [{"workspace_id": "wH2", "label": "demo:ovr"}]
@@ -337,20 +341,39 @@ def test_route_and_oversee_replace_and_prune_duplicate_tabs(tmp_path: Path) -> N
             ("pane", "list"): {"panes": panes},
             ("tab", "list"): {"tabs": tabs},
             ("tab", "create"): {
-                "root_pane": {"workspace_id": "wH2", "pane_id": "wH2:p8"}
+                "root_pane": {"workspace_id": "wH2", "pane_id": new_pid}
             },
         }
         return CommandResult(0, json.dumps({"result": replies.get(head, {})}), "")
+
+    empty_new_pane = True
+    _ = route_spawn.spawn_route(
+        fake_herdr, route_spawn.RouteSpec("r-0", "T", "G", repo, "agy")
+    )
+    assert not any(c[:2] == ["pane", "close"] for c in calls)
+    empty_new_pane = False
+    calls.clear()
 
     res = route_spawn.spawn_route(
         fake_herdr, route_spawn.RouteSpec("r-1", "T", "G", repo, "agy")
     )
     assert (res.error, res.pane) == ("", "wH2:p8")
     assert ["pane", "close", "wH2:p6"] in calls
+    assert ["pane", "close", "wH2:p5"] in calls
     assert ["pane", "close", "wH2:p9"] not in calls
 
     calls.clear()
     agents.append({"name": "ovr-demo", "workspace_id": "wH2", "pane_id": "wH2:p7"})
+    reused = route_spawn.spawn_route(
+        fake_herdr, route_spawn.RouteSpec("r-2", "T2", "G2", repo, "agy")
+    )
+    assert (reused.reused, reused.pane) == (True, "wH2:p7")
+    assert ["pane", "close", "wH2:p6"] in calls
+    assert ["pane", "close", "wH2:p5"] in calls
+    assert ["pane", "close", "wH2:p7"] not in calls
+    assert ["pane", "close", "wH2:p9"] not in calls
+
+    calls.clear()
     divs = divisions.parse_divisions({"demo": {"short": "demo"}})
     live = oversee.ensure_oversee(
         oversee.OverseeOptions(division="demo"), runner=fake_herdr, configured=divs
@@ -359,6 +382,7 @@ def test_route_and_oversee_replace_and_prune_duplicate_tabs(tmp_path: Path) -> N
         "running", "wH2", "wH2:p7", False, label="demo:ovr"
     )
     assert ["pane", "close", "wH2:p6"] in calls
+    assert ["pane", "close", "wH2:p5"] in calls
     assert ["pane", "close", "wH2:p7"] not in calls
     assert ["pane", "close", "wH2:p9"] not in calls
 
@@ -393,6 +417,9 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
     assert not any(c[:2] == ["agent", "prompt"] for c in hooks_runner.calls)
 
 
+_NEON = ["--model", "gemini-4-neon-high"]
+
+
 @pytest.mark.parametrize(
     ("kind", "level", "role", "extra", "expected_prefix"),
     [
@@ -401,21 +428,10 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
             "bypass",
             "route",
             (),
-            [
-                "--model",
-                "gemini-4-neon-high",
-                "--dangerously-skip-permissions",
-                "--settings",
-            ],
+            [*_NEON, "--dangerously-skip-permissions", "--settings"],
         ),
-        (
-            "agy",
-            "auto",
-            "oversee",
-            (),
-            ["--model", "gemini-4-neon-high", "--mode", "auto", "--settings"],
-        ),
-        ("agy", "prompt", "route", (), ["--model", "gemini-4-neon-high"]),
+        ("agy", "auto", "oversee", (), [*_NEON, "--mode", "auto", "--settings"]),
+        ("agy", "prompt", "route", (), _NEON),
         (
             "claude",
             "bypass",
@@ -461,13 +477,7 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
             ("--ask-for-approval", "on-request"),
             ["--no-daemon", "--ask-for-approval", "on-request"],
         ),
-        (
-            "agy",
-            "auto",
-            "route",
-            ("--mode", "plan"),
-            ["--model", "gemini-4-neon-high", "--mode", "plan"],
-        ),
+        ("agy", "auto", "route", ("--mode", "plan"), [*_NEON, "--mode", "plan"]),
     ],
 )
 def test_host_args_maps_permissions_and_preserves_explicit_overrides(

@@ -13,6 +13,7 @@ from agent_ops.herdr_trust import (
     agent_is_idle_ready,
     herdr_rows,
     is_agy_ready_or_banner,
+    is_int_pane,
     read_startup_pane,
     tab_label_map,
     trust_keys,
@@ -205,12 +206,6 @@ def start_agent(herdr: Runner, opts: LaunchOptions) -> LaunchResult:
     return _approve_folder_trust(herdr, actual, opts.kind, renamed)
 
 
-def _pane_is_int(row: JsonObject, tab_labels: dict[str, str]) -> bool:
-    lbl = tab_labels.get(str(row.get("tab_id", "")), "")
-    plbl = str(row.get("tab_label", row.get("label", "")))
-    return lbl.startswith("int:") or plbl.startswith("int:")
-
-
 def list_oversee_panes(herdr: Runner, ws_id: str) -> list[str]:
     """Return non-interactive pane IDs currently belonging to ``ws_id``."""
     panes = [
@@ -222,7 +217,7 @@ def list_oversee_panes(herdr: Runner, ws_id: str) -> list[str]:
     return [
         str(pid)
         for row in panes
-        if (pid := row.get("pane_id")) and not _pane_is_int(row, tab_labels)
+        if (pid := row.get("pane_id")) and not is_int_pane(row, tab_labels)
     ]
 
 

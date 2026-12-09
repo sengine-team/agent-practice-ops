@@ -51,6 +51,7 @@ class CleanResult:
 @dataclass(frozen=True)
 class _PaneEnv:
     worker_ws: frozenset[str]
+    oversee_ws: Mapping[str, str]
     tab_labels: Mapping[str, str]
     agents_by_pane: Mapping[str, JsonObject]
     interactive_panes: frozenset[str]
@@ -65,18 +66,6 @@ class _SweepAcc:
     closed: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     next_tracked: dict[str, clean_idle.IdleEntry] = field(default_factory=dict)
-
-
-def _worker_workspace_ids(herdr: Runner) -> frozenset[str] | None:
-    rows = interactive_store.herdr_rows(herdr, ["workspace", "list"], "workspaces")
-    if rows is None:
-        return None
-    return frozenset(
-        ws_id
-        for row in rows
-        if (ws_id := _field(row, "workspace_id"))
-        and divisions.is_worker_workspace(_field(row, "label"))
-    )
 
 
 def _is_protected_pane(row: JsonObject, pane_id: str, env: _PaneEnv) -> bool:
@@ -144,7 +133,8 @@ def _evaluate_pane(
     if status in _immediate_statuses(opts):
         _ = _attempt_close(herdr, pane_id, dry_run=opts.dry_run, acc=acc)
         return
-    if status != "idle" or not opts.include_done:
+    is_bare_shell = status in ("", "unknown") and agent is None
+    if (status != "idle" and not is_bare_shell) or not opts.include_done:
         return
     entry = clean_idle.idle_entry_for_pane(
         pane_id, row, agent, env.tracked_idle, env.moment
@@ -164,29 +154,26 @@ def _index_by(rows: list[JsonObject], key: str) -> dict[str, JsonObject]:
 
 def _build_pane_env(
     herdr: Runner,
-    worker_ws: frozenset[str],
+    workspaces: tuple[frozenset[str], dict[str, str]],
     state_dir: Path,
     moment: float,
     idle_cutoff: float,
 ) -> _PaneEnv:
-    tabs = _index_by(
-        interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or [], "tab_id"
-    )
-    agents = _index_by(
-        interactive_store.herdr_rows(herdr, ["agent", "list"], "agents") or [],
-        "pane_id",
-    )
+    worker_ws, oversee_ws = workspaces
+    t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or []
+    a_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents") or []
+    tabs = {tid: _field(r, "label") for tid, r in _index_by(t_rows, "tab_id").items()}
+    int_panes = frozenset(s.pane_id for s in interactive_store.load_sessions(state_dir))
     return _PaneEnv(
-        worker_ws=worker_ws,
-        tab_labels={tid: _field(row, "label") for tid, row in tabs.items()},
-        agents_by_pane=agents,
-        interactive_panes=frozenset(
-            sess.pane_id for sess in interactive_store.load_sessions(state_dir)
-        ),
-        idle_ctx=clean_idle.load_idle_context(state_dir),
-        tracked_idle=clean_idle.load_idle_tracker(state_dir),
-        moment=moment,
-        idle_cutoff=idle_cutoff,
+        worker_ws,
+        oversee_ws,
+        tabs,
+        _index_by(a_rows, "pane_id"),
+        int_panes,
+        clean_idle.load_idle_context(state_dir),
+        clean_idle.load_idle_tracker(state_dir),
+        moment,
+        idle_cutoff,
     )
 
 
@@ -197,16 +184,25 @@ def _clean_panes(
     moment: float,
     idle_cutoff: float,
 ) -> tuple[list[str], list[str]]:
-    worker_ws = _worker_workspace_ids(herdr)
-    if worker_ws is None:
+    workspaces = clean_sessions.classify_workspaces(herdr)
+    if workspaces is None:
         return [], []
     pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
     if pane_rows is None:
         return [], []
-    env = _build_pane_env(herdr, worker_ws, state_dir, moment, idle_cutoff)
+    env = _build_pane_env(herdr, workspaces, state_dir, moment, idle_cutoff)
     acc = _SweepAcc()
     for row in pane_rows:
         _evaluate_pane(row, env, opts, herdr, acc)
+    stale = clean_sessions.stale_oversee_pane_ids(
+        pane_rows,
+        env.oversee_ws,
+        env.tab_labels,
+        env.agents_by_pane,
+        env.interactive_panes,
+    )
+    for pid in stale:
+        _ = _attempt_close(herdr, pid, dry_run=opts.dry_run, acc=acc)
     should_persist = not opts.dry_run and (opts.include_done or opts.include_idle)
     if should_persist and acc.next_tracked != env.tracked_idle:
         clean_idle.save_idle_tracker(state_dir, acc.next_tracked)

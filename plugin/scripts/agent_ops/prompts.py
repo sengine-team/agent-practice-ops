@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 import shutil
-import tempfile
 from pathlib import Path
 
+from agent_ops import divisions
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import loads_object
 
@@ -28,9 +27,7 @@ def state_root(state_dir: Path | None = None) -> Path:
     if state_dir is not None:
         return state_dir
     env = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
-    if env:
-        return Path(env).expanduser()
-    return Path.home() / ".local" / "state" / "agent-ops"
+    return Path(env).expanduser() if env else Path.home() / ".local/state/agent-ops"
 
 
 def prompts_dir(state_dir: Path | None = None) -> Path:
@@ -45,18 +42,7 @@ def handoff_path(slug: str, *, state_dir: Path | None = None) -> Path:
 
 def atomic_write(target: Path, text: str) -> None:
     """Atomically write ``text`` to ``target`` via a sibling temp file."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{target.stem}-", suffix=".tmp", dir=target.parent
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            _ = handle.write(text)
-        _ = Path(tmp_name).replace(target)
-    except OSError:
-        with contextlib.suppress(OSError):
-            Path(tmp_name).unlink()
-        raise
+    divisions.atomic_write(target, text)
 
 
 def write_prompt(slug: str, body: str, *, state_dir: Path | None = None) -> Path:
@@ -98,19 +84,17 @@ def _model_args_for(kind: str, model: str, role: str) -> tuple[str, ...]:
 def _quota_pick(
     role: str, quota_runner: Runner | None
 ) -> tuple[str, tuple[str, ...]] | None:
-    runner = quota_runner
-    if runner is None and shutil.which("agent-quota") is not None:
-        runner = make_runner("agent-quota")
+    runner = quota_runner or (
+        make_runner("agent-quota") if shutil.which("agent-quota") else None
+    )
     if runner is None:
         return None
     res = runner(["pick", "--task", "oversee"])
     data = loads_object(res.stdout) if res.returncode == 0 else None
-    if data is None:
-        return None
-    raw_kind = data.get("kind") or data.get("agent")
+    raw_kind = (data.get("kind") or data.get("agent")) if data is not None else None
     if not isinstance(raw_kind, str) or raw_kind not in _VALID_KINDS:
         return None
-    raw_model = data.get("model")
+    raw_model = data.get("model") if data is not None else None
     model = raw_model if isinstance(raw_model, str) else ""
     return raw_kind, _model_args_for(raw_kind, model, role)
 

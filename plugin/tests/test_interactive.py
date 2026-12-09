@@ -47,13 +47,8 @@ def _sess(
 
 def _pane(pid: str, lbl: str, st: str, foc: bool = False) -> dict[str, object]:
     ws = pid.split(":")[0]
-    return {
-        "workspace_id": ws,
-        "pane_id": pid,
-        "label": lbl,
-        "agent_status": st,
-        "focused": foc,
-    }
+    row = {"workspace_id": ws, "pane_id": pid, "label": lbl}
+    return {**row, "agent_status": st, "focused": foc}
 
 
 def test_dispatch_interactive_and_missing_ovr(
@@ -78,7 +73,6 @@ def test_dispatch_interactive_and_missing_ovr(
     parser = argparse.ArgumentParser()
     dispatch_worker.configure_dispatch_parser(parser, ("agy", "claude"))
     assert parser.parse_args([str(repo), "Pair", "--interactive"]).interactive is True
-
     opts = dispatch_worker.DispatchOptions(
         str(repo), "Pair API", "review", "agy", "API Design!", interactive=True
     )
@@ -90,15 +84,15 @@ def test_dispatch_interactive_and_missing_ovr(
     note = next(c for c in calls if c[:2] == ["notification", "show"])
     assert note[:5] == ["notification", "show", "--sound", "request", "--body"]
     assert note[-1] == "int:api-design"
-    prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
-    pfile = Path(prompt[3].removeprefix("Read ").removesuffix(" and follow it."))
-    body = pfile.read_text("utf-8")
+    p3 = next(c for c in calls if c[:2] == ["agent", "prompt"])[3]
+    body = Path(p3.removeprefix("Read ").removesuffix(" and follow it.")).read_text()
     assert "ask_question" in body
     assert "herdr notification show --sound request" in body
     assert "handoff-int-api-design.md" in body
     s0 = interactive.load_sessions(state)[0]
     assert (s0.tab_label, s0.pane_id, s0.nudged_at) == ("int:api-design", "wO:p2", None)
     c2: list[list[str]] = []
+    c3: list[list[str]] = []
     r2 = {
         ("workspace", "list"): _ok({"workspaces": []}),
         ("workspace", "create"): _root("wN", "wN:p1"),
@@ -108,25 +102,26 @@ def test_dispatch_interactive_and_missing_ovr(
     assert interactive.open_interactive_pane(_stub(r2, c2), spec) == ("wN", "wN:p2", "")
     assert any(c[:2] == ["workspace", "create"] and "pd:ovr" in c for c in c2)
     assert any(c[:2] == ["tab", "create"] and "int:my_repo" in c for c in c2)
+    assert ["pane", "close", "wN:p1"] in c2
+    r3 = {**r2, ("tab", "create"): CommandResult(1, "", "boom")}
+    err = interactive.open_interactive_pane(_stub(r3, c3), spec)[2]
+    assert err.startswith("could not open")
+    assert ["pane", "close", "wN:p1"] in c3
 
 
 def test_sweep_interactive_nudge_handoff_grace(tmp_path: Path) -> None:
-    base = 10_000.0
-    h_r = interactive.handoff_path("ready", state_dir=tmp_path)
+    base, hpath = 10_000.0, interactive.handoff_path
+    h_r, h_g = hpath("ready", state_dir=tmp_path), hpath("grace", state_dir=tmp_path)
     h_r.parent.mkdir(parents=True, exist_ok=True)
     _ = h_r.write_text("# Ready handoff\nNext: ship\n", encoding="utf-8")
-    h_g = interactive.handoff_path("grace", state_dir=tmp_path)
-    h_n = interactive.handoff_path("nudge", state_dir=tmp_path)
-    h_f = interactive.handoff_path("fresh", state_dir=tmp_path)
-    rows = (
-        ("fresh", "wO:p2", base - 600.0, h_f, "", None),
-        ("nudge", "wO:p3", base - 7300.0, h_n, "", None),
+    for args in (
+        ("fresh", "wO:p2", base - 600.0, hpath("fresh", state_dir=tmp_path), "", None),
+        ("nudge", "wO:p3", base - 7300.0, hpath("nudge", state_dir=tmp_path), "", None),
         ("ready", "wO:p4", base - 7300.0, h_r, "", None),
         ("grace", "wO:p5", base - 8000.0, h_g, "", base - 700.0),
         ("focused", "wO:p6", base - 7300.0, h_r, "", None),
         ("leader", "wO:p1", base - 9000.0, h_r, "ovr-ap", None),
-    )
-    for args in rows:
+    ):
         interactive.record_session(_sess(*args), state_dir=tmp_path)
     panes = [
         _pane("wO:p1", "ap:ovr", "idle"),
@@ -146,14 +141,12 @@ def test_sweep_interactive_nudge_handoff_grace(tmp_path: Path) -> None:
         _stub(rep, calls), now=base, state_dir=tmp_path
     )
     assert (res.nudged, res.closed_panes) == (("a-nudge",), ("wO:p4", "wO:p5"))
-    assert ["pane", "close", "wO:p1"] not in calls
-    assert ["pane", "close", "wO:p6"] not in calls
+    assert all(["pane", "close", p] not in calls for p in ("wO:p1", "wO:p6"))
     assert any(c[:3] == ["agent", "prompt", "a-nudge"] for c in calls)
-    assert h_r.is_file()
-    assert h_g.is_file()
+    assert (h_r.is_file(), h_g.is_file()) == (True, True)
     rem = {s.slug: s for s in interactive.load_sessions(tmp_path)}
-    assert set(rem) == {"fresh", "nudge", "focused", "leader"}
-    assert rem["nudge"].nudged_at == base
+    want_keys = {"fresh", "nudge", "focused", "leader"}
+    assert (set(rem), rem["nudge"].nudged_at) == (want_keys, base)
 
 
 def test_clean_and_garden_interactive(
@@ -186,7 +179,6 @@ def test_clean_and_garden_interactive(
     assert ["pane", "close", "wPD:p1"] not in calls
     assert h_done.is_file()
     assert interactive.load_sessions(st) == []
-
     found = interactive.scan_unfinished_handoffs(st)
     assert len(found) == 1
     assert f"interactive: unfinished handoff done-tab ({h_done})" in found[0]
@@ -195,8 +187,7 @@ def test_clean_and_garden_interactive(
     def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
         return _ok({"agents": []}) if argv[0] == "herdr" else CommandResult(0, "", "")
 
-    no = tmp_path / "none"
-    g_opts = garden.GardenOptions(since="1h", repos=())
+    no, g_opts = tmp_path / "none", garden.GardenOptions(since="1h", repos=())
     digest = garden.run_garden(
         g_opts, now=2000.0, events_path=no, nightly_dir=no, exec_fn=fake_exec
     )
