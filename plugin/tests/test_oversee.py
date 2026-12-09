@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import socket
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -13,7 +14,6 @@ from agent_ops.commands import CommandResult, Runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 
 def _fake_runner(
@@ -59,7 +59,7 @@ def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
     assert res == oversee.OverseeResult("started", "wOV", "wOV:p1", True)
     assert moved == [("wOV", "/tmp/herdr.sock")]
     start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
-    assert start_cmd[:12] == [
+    assert start_cmd[:8] == [
         "agent",
         "start",
         "oversee",
@@ -68,12 +68,11 @@ def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
         "--pane",
         "wOV:p1",
         "--",
-        "--model",
-        "gemini-4-neon-high",
-        "--dangerously-skip-permissions",
-        "--settings",
     ]
-    settings = json.loads(start_cmd[12])
+    assert "--model" in start_cmd
+    assert "gemini-4-hydrogen-high" in start_cmd
+    assert "--dangerously-skip-permissions" in start_cmd
+    settings = json.loads(start_cmd[start_cmd.index("--settings") + 1])
     assert "allow" not in settings["permissions"]
     assert "command(gh release *)" in settings["permissions"]["deny"]
     assert "command(git push --force *)" in settings["permissions"]["deny"]
@@ -258,8 +257,12 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(tmp_path: Path) -> None
     ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
     assert "ao" in ws_create
     prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
-    assert "agent-ops brief add" in prompt[3]
-    assert "Read-only" in prompt[3]
+    assert prompt[3].startswith("Read ")
+    assert prompt[3].endswith(" and follow it.")
+    prompt_file = Path(prompt[3].removeprefix("Read ").removesuffix(" and follow it."))
+    prompt_body = prompt_file.read_text(encoding="utf-8")
+    assert "agent-ops brief add" in prompt_body
+    assert "Read-only" in prompt_body
 
 
 def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:

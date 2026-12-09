@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import herdr_launch
+from agent_ops import herdr_launch, prompts, rotate
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.oversee_target import (
     AGENT_NAME as AGENT_NAME,
@@ -50,6 +50,7 @@ class LaunchTarget:
     kind: str
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
     target: OverseeTarget | None = None
+    extra_args: tuple[str, ...] = ()
 
 
 def _list_field(runner: Runner, args: Sequence[str], key: str) -> list[object]:
@@ -162,14 +163,47 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
             name=target.agent_name,
             kind=spec.kind,
             pane=spec.pane_id,
+            extra_args=spec.extra_args,
             approve_trust=True,
-            use_default_agy_model=True,
+            use_default_agy_model=not spec.extra_args,
             permissions=herdr_launch.as_perm_spec(spec.permissions, default_role=role),
         ),
     )
     if launched.error:
         raise OverseeError(launched.error)
+    prompt_path = prompts.write_prompt(target.agent_name, target.brief)
+    rotate.record_session_start(target.workspace_label, spec.pane_id)
     if not launched.waiting_on_prompt:
         actual = launched.name or target.agent_name
-        _ = herdr(["agent", "prompt", actual, target.brief], runner)
+        _ = herdr(
+            ["agent", "prompt", actual, prompts.prompt_pointer(prompt_path)], runner
+        )
     return launched
+
+
+@dataclass(frozen=True)
+class RelaunchSpec:
+    """Parameters for launching a rotated overseer tab inside an existing workspace."""
+
+    ws_id: str
+    cwd: str
+    target: OverseeTarget
+    explicit_kind: str
+    use_quota: bool
+    permissions: str | herdr_launch.PermSpec
+
+
+def relaunch_in_workspace(spec: RelaunchSpec, runner: Runner) -> tuple[str, str]:
+    """Open a fresh tab in ``spec.ws_id`` and launch a rotated overseer there."""
+    new_ws, pane_id, _ = create_or_reopen(spec.ws_id, spec.cwd, runner, spec.target)
+    role = "oversee" if spec.target.pin_top else "route"
+    kind, extra = prompts.pick_oversee_host(
+        role,
+        spec.explicit_kind or None,
+        use_quota=not spec.explicit_kind or spec.use_quota,
+    )
+    _ = launch_agent(
+        LaunchTarget(new_ws, pane_id, kind, spec.permissions, spec.target, extra),
+        runner,
+    )
+    return kind, pane_id

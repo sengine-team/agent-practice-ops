@@ -91,11 +91,14 @@ def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
 
 _GENERAL_BRIEF = (
     "You are the standing General Staff (`oversee`) secretary and general router. "
-    "Read the oversee skill. Read `~/.local/state/agent-ops/garden/latest.md` "
+    "Read the oversee skill. On startup, check `~/.local/state/agent-ops/prompts/handoff-oversee.md` "
+    "and fold it in if present (delete it once absorbed). Read `~/.local/state/agent-ops/garden/latest.md` "
     "and run `agent-ops divisions`, `agent-ops brief list`, and `agent-ops status --json`. "
-    "Route unsorted owner requests to the matching division leader (`agent-ops oversee <division>` "
-    "or WalkyTalky to `ovr-<short>`), handle cross-division or ungrouped work, and present one "
-    "prioritized decision at a time using human-readable division/project/run titles."
+    "Route unsorted owner requests to the matching division leader (`agent-ops handoff add` / "
+    "`agent-ops oversee <division>`), handle cross-division or ungrouped work, and present one "
+    "prioritized decision at a time using human-readable division/project/run titles. "
+    "When context grows large or on a 4h rotation nudge, write open threads to "
+    "`~/.local/state/agent-ops/prompts/handoff-oversee.md` and stop cleanly so the next rotation picks up."
 )
 
 
@@ -144,12 +147,16 @@ def division_brief(
     return (
         f"You are the standing division leader for `{div.name}` (`ovr:{div.tag}`).{desc_note}"
         f"{parent_note}{child_note} Repos in remit: {repo_list}. "
-        "Coordinate only — never edit product code directly; dispatch workers into per-repo "
-        "`agent-ops:<repo>` workspaces. Surface division decisions directly to the owner here, "
+        f"On startup, check `~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` and fold it in "
+        "if present (delete it once absorbed). "
+        "Coordinate only — never edit product code directly; dispatch workers into the shared "
+        "`ao` workspace via `agent-ops dispatch`. Surface division decisions directly to the owner here, "
         f"and record open decisions/blockers deterministically with "
         f"`agent-ops brief add --division {div.name} --title ... --summary ...` "
         "(and `agent-ops brief resolve <id>` when closed) so `agent-ops garden` rolls them "
-        "into the general report without messaging general `oversee`."
+        "into the general report without messaging general `oversee`. "
+        "When context grows large or on a 4h rotation nudge, write open threads to "
+        f"`~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` and stop cleanly."
     )
 
 

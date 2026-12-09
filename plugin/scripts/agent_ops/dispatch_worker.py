@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import divisions, divisions_match, herdr_launch, sidecars
+from agent_ops import divisions, divisions_match, herdr_launch, prompts, sidecars
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
@@ -247,7 +247,9 @@ def dispatch_worker(
             opts.kind,
             error=launched.error,
         )
-    brief = _worker_brief(ctx, opts.task)
+    brief_body = _worker_brief(ctx, opts.task)
+    prompt_path = prompts.write_prompt(f"dispatch-{dispatch_id}", brief_body)
+    brief = prompts.prompt_pointer(prompt_path)
     if not launched.waiting_on_prompt:
         prompt_err = herdr_launch.prompt_agent(herdr, actual_name, brief)
         if prompt_err:

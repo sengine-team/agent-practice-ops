@@ -1,0 +1,10 @@
+[Unit]
+Description=Rotate idle agent-ops overseers every 2 hours (4h handoff nudge)
+
+[Timer]
+OnCalendar=*-*-* 00/2:00:00
+RandomizedDelaySec=120
+Persistent=true
+
+[Install]
+WantedBy=timers.target

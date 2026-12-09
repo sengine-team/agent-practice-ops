@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import dispatch_worker, garden_report, sidecars
@@ -10,7 +11,6 @@ from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 
 def test_parse_and_resolve_sidecar_explicit_and_default(
@@ -79,7 +79,10 @@ def test_dispatch_injects_sidecar_and_garden_skips_upstream_repo(
     ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
     assert f"AGENT_OPS_SIDECAR={patches}" in ws_create
     prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
-    assert str(patches) in prompt[3]
+    assert prompt[3].startswith("Read ")
+    assert prompt[3].endswith(" and follow it.")
+    prompt_file = Path(prompt[3].removeprefix("Read ").removesuffix(" and follow it."))
+    assert str(patches) in prompt_file.read_text(encoding="utf-8")
 
     (patches / ".git").mkdir(parents=True)
     scanned: list[Path] = []

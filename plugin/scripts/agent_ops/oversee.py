@@ -8,7 +8,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import divisions, divisions_match, herdr_launch
+from agent_ops import (
+    divisions,
+    divisions_match,
+    herdr_launch,
+    prompts,
+    rotate,
+    rotate_herdr,
+)
 from agent_ops.commands import Runner, make_runner
 from agent_ops.dispatch_worker import (
     cmd_dispatch_args as cmd_dispatch_args,
@@ -25,6 +32,7 @@ from agent_ops.layout import (
 from agent_ops.oversee_herdr import (
     LaunchTarget,
     OverseeError,
+    RelaunchSpec,
     create_or_reopen,
     find_live_agent,
     find_socket,
@@ -32,6 +40,7 @@ from agent_ops.oversee_herdr import (
     herdr,
     launch_agent,
     move_workspace_to_top,
+    relaunch_in_workspace,
 )
 
 if TYPE_CHECKING:
@@ -54,6 +63,9 @@ class OverseeOptions:
     focus: bool = False
     top_only: bool = False
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
+    rotate: bool = False
+    force: bool = False
+    use_quota: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,47 +102,11 @@ def register_oversee_commands(sub: _SubParsers, kinds: tuple[str, ...]) -> None:
 
 def configure_parser(cmd: argparse.ArgumentParser, kinds: Sequence[str]) -> None:
     """Add ``agent-ops oversee`` flags to ``cmd``."""
-    _ = cmd.add_argument(
-        "division",
-        nargs="?",
-        default=None,
-        help="optional division name, short acronym, or standalone repo (omit for general oversee)",
-    )
-    _ = cmd.add_argument(
-        "--kind",
-        choices=kinds,
-        default=None,
-        help="host kind when starting or restarting (default: division config or agy)",
-    )
-    _ = cmd.add_argument(
-        "--cwd", default=None, help="working directory for the oversee workspace"
-    )
-    _ = cmd.add_argument(
-        "--focus",
-        action="store_true",
-        help="focus the oversee workspace after ensuring it",
-    )
-    _ = cmd.add_argument(
-        "--top-only",
-        action="store_true",
-        help="move an existing general oversee workspace to the top without restarting",
-    )
-    _ = cmd.add_argument(
-        "--permissions",
-        choices=herdr_launch.PERMISSION_LEVELS,
-        default=None,
-        help="override host tool-permission level (default from [permissions] config)",
-    )
+    rotate_herdr.configure_oversee_parser(cmd, kinds, herdr_launch.PERMISSION_LEVELS)
 
 
 def _default_cwd(cwd: str | None, div: divisions.Division | None = None) -> str:
-    if cwd:
-        return cwd
-    if div is not None and div.cwd is not None:
-        return str(div.cwd)
-    if div is not None and div.repos:
-        return str(div.repos[0])
-    return str(_PROJECTS_ROOT) if _PROJECTS_ROOT.is_dir() else str(Path.cwd())
+    return rotate.default_cwd(cwd, div)
 
 
 def _resolve_target(
@@ -215,9 +191,13 @@ def ensure_oversee(
         ws_id, _default_cwd(cfg.cwd, div), run_cmd, target
     )
     moved = _pin_if_needed(new_ws, None if action == "started" else ws_index, pin_ctx)
-    chosen_kind = cfg.kind or (div.kind if div and div.kind else DEFAULT_KIND)
+    explicit_kind = cfg.kind or (div.kind if div and div.kind else "")
+    role = "oversee" if target.pin_top else "route"
+    chosen_kind, extra_args = prompts.pick_oversee_host(
+        role, explicit_kind or None, use_quota=cfg.use_quota
+    )
     launched = launch_agent(
-        LaunchTarget(new_ws, pane_id, chosen_kind, cfg.permissions, target),
+        LaunchTarget(new_ws, pane_id, chosen_kind, cfg.permissions, target, extra_args),
         run_cmd,
     )
     _focus_if(cfg.focus, new_ws, run_cmd)
@@ -249,8 +229,34 @@ def cmd_oversee_args(
             bool(getattr(args, "focus", False)),
             bool(getattr(args, "top_only", False)),
             perm_fn("route" if div else "oversee", 1, perm_override),
+            bool(getattr(args, "rotate", False)),
+            bool(getattr(args, "force", False)),
+            bool(getattr(args, "quota", False)),
         )
     )
+
+
+def _rotate_cmd(opts: OverseeOptions) -> int:
+    run_cmd, loaded = make_runner("herdr"), divisions.load_divisions()
+
+    def _relaunch(div_arg: str | None, ws_id: str) -> tuple[str, str]:
+        target, div = _resolve_target(div_arg, loaded)
+        kind = opts.kind or (div.kind if div and div.kind else "")
+        spec = RelaunchSpec(
+            ws_id,
+            _default_cwd(opts.cwd, div),
+            target,
+            kind,
+            opts.use_quota,
+            opts.permissions,
+        )
+        return relaunch_in_workspace(spec, run_cmd)
+
+    for line in rotate.run_rotation(
+        run_cmd, loaded, opts.division, force=opts.force, relaunch=_relaunch
+    ):
+        _ = sys.stdout.write(f"{line}\n")
+    return 0
 
 
 def cmd_oversee(opts: OverseeOptions) -> int:
@@ -259,6 +265,8 @@ def cmd_oversee(opts: OverseeOptions) -> int:
     if denied is not None:
         _ = sys.stderr.write(f"agent-ops: {denied}\n")
         return 1
+    if opts.rotate:
+        return _rotate_cmd(opts)
     try:
         res = ensure_oversee(opts)
     except OverseeError as exc:
