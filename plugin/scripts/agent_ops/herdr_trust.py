@@ -103,11 +103,25 @@ def is_agy_ready_or_banner(output: str, kind: str) -> bool:
     return _has_any(text, _AGY_BANNER_MARKERS) and not has_unsafe_marker(text)
 
 
+_NO_EXIT_CURSORS = (
+    "\u276f no, exit",
+    "\u276f 1. no, exit",
+    "> no, exit",
+    "> 1. no, exit",
+    "\u203a no, exit",
+    "\u203a 1. no, exit",
+)
+
+
 def trust_keys(output: str) -> tuple[str, ...]:
     """Return the key sequence confirming a verified folder-trust prompt."""
     text = " ".join(output.lower().split())
     if _has_any(text, _YN_MARKERS) and "> 1." not in text:
         return ("y", "enter")
+    no_pos = text.find("no, exit")
+    yes_pos = max(text.find("yes, i trust this folder"), text.find("yes, proceed"))
+    if _has_any(text, _NO_EXIT_CURSORS) or (0 <= no_pos < yes_pos):
+        return ("down", "enter")
     return ("enter",)
 
 
@@ -121,27 +135,25 @@ def read_startup_pane(herdr: Runner, name: str) -> CommandResult:
     )
 
 
+def _herdr_result(herdr: Runner, args: Sequence[str]) -> JsonObject:
+    res = herdr(args)
+    raw = loads_object(res.stdout) if res.returncode == 0 else None
+    result = raw.get("result") if raw is not None else None
+    return result if isinstance(result, JsonObject) else JsonObject()
+
+
 def agent_is_idle_ready(herdr: Runner, name: str) -> bool:
     """True when ``herdr agent get`` reports an interactive-ready idle/done agent."""
-    got = herdr(["agent", "get", name])
-    if got.returncode != 0:
-        return False
-    parsed = loads_object(got.stdout)
-    result = parsed.get("result") if parsed is not None else None
-    agent = result.get("agent") if isinstance(result, JsonObject) else None
-    if not isinstance(agent, JsonObject):
-        return False
+    agent = _herdr_result(herdr, ["agent", "get", name]).get("agent")
     return (
-        agent.get("agent_status") in ("idle", "done")
+        isinstance(agent, JsonObject)
+        and agent.get("agent_status") in ("idle", "done")
         and agent.get("interactive_ready") is True
     )
 
 
 def herdr_rows(herdr: Runner, args: Sequence[str], key: str) -> list[JsonObject]:
-    res = herdr(args)
-    raw = loads_object(res.stdout) if res.returncode == 0 else None
-    result = raw.get("result") if raw is not None else None
-    rows = result.get(key) if isinstance(result, JsonObject) else None
+    rows = _herdr_result(herdr, args).get(key)
     return [r for r in rows if isinstance(r, JsonObject)] if is_list(rows) else []
 
 
