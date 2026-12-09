@@ -1,120 +1,87 @@
-"""Low-level Herdr CLI and Unix-socket helpers for the oversee-runs workspace."""
+"""Low-level Herdr CLI and Unix-socket helpers for general and division oversee workspaces."""
 
 from __future__ import annotations
 
-import json
-import socket
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_runs import herdr_launch
-from agent_runs.jsontypes import JsonObject, is_list, loads_object
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
-    from agent_runs.commands import CommandResult, Runner
-
-WORKSPACE_LABEL = "oversee-runs"
-AGENT_NAME = "oversee-runs"
-DEFAULT_AGY_MODEL = "gemini-4-neon-high"
-_SOCKET_TIMEOUT_S = 5.0
-_BRIEF = (
-    "You are the singleton cross-project oversee-runs session. Read the "
-    "oversee-runs skill. Run `agent-runs status --json`, `agent-runs list`, "
-    "and `collie walky who --json`. Always brief the owner by project, run "
-    "title, and concise description (never bare r-... IDs), track all active "
-    "project `route` sessions, present one prioritized inbox of open owner "
-    "decisions, relay owner answers via WalkyTalky, and kick off new project "
-    "runs via start-project-run when asked."
+from agent_runs.jsontypes import JsonObject, is_list
+from agent_runs.oversee_target import (
+    AGENT_NAME as AGENT_NAME,
+)
+from agent_runs.oversee_target import (
+    WORKSPACE_LABEL as WORKSPACE_LABEL,
+)
+from agent_runs.oversee_target import (
+    OverseeError as OverseeError,
+)
+from agent_runs.oversee_target import (
+    OverseeTarget,
+    general_target,
+)
+from agent_runs.oversee_target import (
+    find_socket as find_socket,
+)
+from agent_runs.oversee_target import (
+    herdr as herdr,
+)
+from agent_runs.oversee_target import (
+    herdr_json as herdr_json,
+)
+from agent_runs.oversee_target import (
+    move_workspace_to_top as move_workspace_to_top,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-class OverseeError(RuntimeError):
-    """Raised when Herdr cannot create, restart, or move oversee-runs."""
+    from agent_runs.commands import Runner
 
-
-def herdr(args: Sequence[str], runner: Runner) -> CommandResult:
-    """Run ``herdr`` and raise ``OverseeError`` on non-zero exit."""
-    res = runner(args)
-    if res.returncode != 0:
-        detail = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
-        raise OverseeError(f"herdr {' '.join(args[:2])} failed: {detail}")
-    return res
+DEFAULT_AGY_MODEL = "gemini-4-neon-high"
 
 
-def herdr_json(args: Sequence[str], runner: Runner) -> JsonObject:
-    """Run ``herdr`` and decode its JSON object output."""
-    res = herdr(args, runner)
-    parsed = loads_object(res.stdout)
-    if parsed is None:
-        raise OverseeError(f"herdr {' '.join(args[:2])} returned unreadable JSON")
-    return parsed
+@dataclass(frozen=True)
+class LaunchTarget:
+    """Bundle of workspace, pane, host kind, permissions, and oversee target."""
+
+    ws_id: str
+    pane_id: str
+    kind: str
+    permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
+    target: OverseeTarget | None = None
 
 
-def find_socket(environ: Mapping[str, str], runner: Runner) -> str:
-    """Return the active Herdr Unix socket path."""
-    env_path = environ.get("HERDR_SOCKET_PATH", "").strip()
-    if env_path:
-        return env_path
-    data = herdr_json(["status", "server", "--json"], runner)
-    sock = data.get("socket")
-    if isinstance(sock, str) and sock.strip():
-        return sock.strip()
-    raise OverseeError("Herdr socket path not found; is the Herdr server running?")
-
-
-def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
-    """Move ``workspace_id`` to index 0 via Herdr's ``workspace.move`` socket API."""
-    payload = (
-        json.dumps(
-            {
-                "id": "oversee-top",
-                "method": "workspace.move",
-                "params": {"workspace_id": workspace_id, "insert_index": 0},
-            }
-        )
-        + "\n"
-    ).encode()
-    try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-            conn.settimeout(_SOCKET_TIMEOUT_S)
-            conn.connect(socket_path)
-            conn.sendall(payload)
-            raw = conn.makefile("r", encoding="utf-8").readline()
-    except OSError as exc:
-        raise OverseeError(f"Herdr socket move failed: {exc}") from exc
-    reply = loads_object(raw)
-    if reply is None:
-        raise OverseeError("Herdr socket returned an unreadable workspace.move reply")
-    err_obj = reply.get("error")
-    if isinstance(err_obj, JsonObject):
-        raise OverseeError(str(err_obj.get("message") or err_obj))
-
-
-def find_workspace(runner: Runner) -> tuple[str | None, int | None]:
-    """Return ``(workspace_id, index)`` for the ``oversee-runs`` workspace."""
-    data = herdr_json(["workspace", "list"], runner)
+def _list_field(runner: Runner, args: Sequence[str], key: str) -> list[object]:
+    data = herdr_json(args, runner)
     result = data.get("result")
-    rows = result.get("workspaces") if isinstance(result, JsonObject) else None
-    if not is_list(rows):
-        return None, None
-    for index, raw in enumerate(rows):
-        if isinstance(raw, JsonObject) and raw.get("label") == WORKSPACE_LABEL:
-            ws_id = raw.get("workspace_id")
-            if isinstance(ws_id, str) and ws_id:
-                return ws_id, index
+    rows = result.get(key) if isinstance(result, JsonObject) else None
+    return rows if is_list(rows) else []
+
+
+def find_workspace(
+    runner: Runner, target: OverseeTarget | None = None
+) -> tuple[str | None, int | None]:
+    """Return ``(workspace_id, index)`` for ``target`` (default: general oversee)."""
+    spec = general_target() if target is None else target
+    rows = _list_field(runner, ["workspace", "list"], "workspaces")
+    for wanted in (spec.workspace_label, *spec.legacy_labels):
+        for index, raw in enumerate(rows):
+            if isinstance(raw, JsonObject) and raw.get("label") == wanted:
+                ws_id = raw.get("workspace_id")
+                if isinstance(ws_id, str) and ws_id:
+                    return ws_id, index
     return None, None
 
 
-def find_live_agent(runner: Runner) -> tuple[str | None, str | None]:
-    """Return ``(workspace_id, pane_id)`` when ``oversee-runs`` is alive."""
-    data = herdr_json(["agent", "list"], runner)
-    result = data.get("result")
-    rows = result.get("agents") if isinstance(result, JsonObject) else None
-    if not is_list(rows):
-        return None, None
-    for raw in rows:
-        if not isinstance(raw, JsonObject) or raw.get("name") != AGENT_NAME:
+def find_live_agent(
+    runner: Runner, target: OverseeTarget | None = None
+) -> tuple[str | None, str | None]:
+    """Return ``(workspace_id, pane_id)`` when ``target``'s agent is alive."""
+    spec = general_target() if target is None else target
+    accepted = {spec.agent_name, *spec.legacy_agents}
+    for raw in _list_field(runner, ["agent", "list"], "agents"):
+        if not isinstance(raw, JsonObject) or raw.get("name") not in accepted:
             continue
         ws_id = raw.get("workspace_id")
         pane_id = raw.get("pane_id")
@@ -135,8 +102,7 @@ def _root_pane(data: JsonObject) -> str:
 def _workspace_id(data: JsonObject) -> str:
     result = data.get("result")
     if isinstance(result, JsonObject):
-        root = result.get("root_pane")
-        for obj in (root, result):
+        for obj in (result.get("root_pane"), result):
             if isinstance(obj, JsonObject):
                 ws_id = obj.get("workspace_id")
                 if isinstance(ws_id, str) and ws_id:
@@ -144,75 +110,65 @@ def _workspace_id(data: JsonObject) -> str:
     raise OverseeError("herdr did not return result.root_pane.workspace_id")
 
 
+def _env_flags(env: Sequence[tuple[str, str]]) -> list[str]:
+    flags: list[str] = []
+    for key, val in env:
+        flags.extend(["--env", f"{key}={val}"])
+    return flags
+
+
 def create_or_reopen(
-    ws_id: str | None, target_cwd: str, runner: Runner
+    ws_id: str | None,
+    target_cwd: str,
+    runner: Runner,
+    target: OverseeTarget | None = None,
 ) -> tuple[str, str, str]:
-    """Create the ``oversee-runs`` workspace or add a fresh tab to an existing one."""
+    """Create the target oversee workspace or add a fresh tab to an existing one."""
+    spec = general_target() if target is None else target
+    env_args = _env_flags(spec.env)
     if ws_id is None:
         created = herdr_json(
             [
-                "workspace",
-                "create",
-                "--cwd",
-                target_cwd,
-                "--label",
-                WORKSPACE_LABEL,
-                "--no-focus",
+                *("workspace", "create", "--cwd", target_cwd),
+                *("--label", spec.workspace_label, "--no-focus", *env_args),
             ],
             runner,
         )
         return _workspace_id(created), _root_pane(created), "started"
     tab = herdr_json(
         [
-            "tab",
-            "create",
-            "--workspace",
-            ws_id,
-            "--cwd",
-            target_cwd,
-            "--label",
-            WORKSPACE_LABEL,
-            "--no-focus",
+            *("tab", "create", "--workspace", ws_id, "--cwd", target_cwd),
+            *("--label", spec.workspace_label, "--no-focus", *env_args),
         ],
         runner,
     )
     return ws_id, _root_pane(tab), "restarted"
 
 
-def launch_agent(
-    ws_id: str,
-    pane_id: str,
-    kind: str,
-    runner: Runner,
-    *,
-    permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS,
-) -> herdr_launch.LaunchResult:
-    """Tag metadata, start ``oversee-runs``, approve folder trust, and brief."""
-    for target_kind, target_id in (("workspace", ws_id), ("pane", pane_id)):
+def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResult:
+    """Tag metadata, start the oversee agent, approve folder trust, and brief."""
+    target = general_target() if spec.target is None else spec.target
+    role = "oversee" if target.pin_top else "route"
+    for target_kind, target_id in (("workspace", spec.ws_id), ("pane", spec.pane_id)):
         _ = runner(
             [
-                target_kind,
-                "report-metadata",
-                "--source",
-                "agent-runs",
-                "--token",
-                f"role={WORKSPACE_LABEL}",
-                target_id,
+                *(target_kind, "report-metadata", "--source", "agent-runs"),
+                *("--token", f"role={target.workspace_label}", target_id),
             ]
         )
     launched = herdr_launch.start_agent(
         runner,
         herdr_launch.LaunchOptions(
-            name=AGENT_NAME,
-            kind=kind,
-            pane=pane_id,
+            name=target.agent_name,
+            kind=spec.kind,
+            pane=spec.pane_id,
             approve_trust=True,
             use_default_agy_model=True,
-            permissions=herdr_launch.as_perm_spec(permissions, default_role="oversee"),
+            permissions=herdr_launch.as_perm_spec(spec.permissions, default_role=role),
         ),
     )
     if launched.error:
         raise OverseeError(launched.error)
     if not launched.waiting_on_prompt:
-        _ = herdr(["agent", "prompt", AGENT_NAME, _BRIEF], runner)
+        _ = herdr(["agent", "prompt", target.agent_name, target.brief], runner)
     return launched

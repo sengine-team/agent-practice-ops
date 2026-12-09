@@ -1,4 +1,4 @@
-"""Manage the singleton oversee-runs Herdr workspace at the top of the sidebar."""
+"""Manage standing general staff (`oversee`) and division leader (`ovr:<short>`) workspaces."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import herdr_launch
+from agent_runs import divisions, divisions_match, herdr_launch
 from agent_runs.commands import Runner, make_runner
 from agent_runs.oversee_herdr import (
+    LaunchTarget,
     OverseeError,
     create_or_reopen,
     find_live_agent,
@@ -20,18 +21,21 @@ from agent_runs.oversee_herdr import (
     launch_agent,
     move_workspace_to_top,
 )
+from agent_runs.oversee_target import OverseeTarget, division_target, general_target
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Mapping, Sequence
 
 DEFAULT_KIND = "agy"
+_PROJECTS_ROOT = Path("/mnt/work/projects")
 
 
 @dataclass(frozen=True)
 class OverseeOptions:
     """Options controlling ``ensure_oversee``."""
 
+    division: str | None = None
     kind: str = DEFAULT_KIND
     cwd: str | None = None
     focus: bool = False
@@ -41,12 +45,13 @@ class OverseeOptions:
 
 @dataclass(frozen=True)
 class OverseeResult:
-    """Outcome of ensuring or moving the oversee-runs workspace."""
+    """Outcome of ensuring or moving an oversee workspace."""
 
     action: str
     workspace_id: str
     pane_id: str | None
     moved_to_top: bool
+    label: str = "oversee"
     waiting_on_prompt: bool = False
     trust_approved: bool = False
 
@@ -54,25 +59,29 @@ class OverseeResult:
 def configure_parser(cmd: argparse.ArgumentParser, kinds: Sequence[str]) -> None:
     """Add ``agent-runs oversee`` flags to ``cmd``."""
     _ = cmd.add_argument(
-        "--kind",
-        choices=kinds,
-        default=DEFAULT_KIND,
-        help="host kind when starting or restarting oversee-runs",
+        "division",
+        nargs="?",
+        default=None,
+        help="optional division name, short acronym, or standalone repo (omit for general oversee)",
     )
     _ = cmd.add_argument(
-        "--cwd",
+        "--kind",
+        choices=kinds,
         default=None,
-        help="working directory for the oversee-runs workspace",
+        help="host kind when starting or restarting (default: division config or agy)",
+    )
+    _ = cmd.add_argument(
+        "--cwd", default=None, help="working directory for the oversee workspace"
     )
     _ = cmd.add_argument(
         "--focus",
         action="store_true",
-        help="focus the oversee-runs workspace after ensuring it",
+        help="focus the oversee workspace after ensuring it",
     )
     _ = cmd.add_argument(
         "--top-only",
         action="store_true",
-        help="move an existing oversee-runs workspace to the top without restarting",
+        help="move an existing general oversee workspace to the top without restarting",
     )
     _ = cmd.add_argument(
         "--permissions",
@@ -82,24 +91,56 @@ def configure_parser(cmd: argparse.ArgumentParser, kinds: Sequence[str]) -> None
     )
 
 
-def _default_cwd(cwd: str | None) -> str:
+def _default_cwd(cwd: str | None, div: divisions.Division | None = None) -> str:
     if cwd:
         return cwd
-    projects = Path("/mnt/work/projects")
-    return str(projects) if projects.is_dir() else str(Path.cwd())
+    if div is not None and div.cwd is not None:
+        return str(div.cwd)
+    if div is not None and div.repos:
+        return str(div.repos[0])
+    return str(_PROJECTS_ROOT) if _PROJECTS_ROOT.is_dir() else str(Path.cwd())
 
 
-def _move_if_needed(
-    ws_id: str,
-    index: int | None,
-    environ: Mapping[str, str],
-    runner: Runner,
-    move_fn: Callable[[str, str], None],
-) -> bool:
-    if index == 0:
+def _resolve_target(
+    division_query: str | None,
+    loaded: Mapping[str, divisions.Division],
+) -> tuple[OverseeTarget, divisions.Division | None]:
+    if not division_query:
+        return general_target(), None
+    matched = divisions.find_division(division_query, loaded)
+    if matched is not None:
+        return division_target(matched, loaded), matched
+    candidate = Path(division_query).expanduser()
+    if not candidate.is_dir():
+        alt = _PROJECTS_ROOT / division_query
+        candidate = alt if alt.is_dir() else candidate
+    if candidate.is_dir():
+        resolved = divisions_match.resolve_division(candidate, loaded)
+        return division_target(resolved, loaded), resolved
+    raise OverseeError(
+        f"Unknown division or repo {division_query!r}. "
+        "Run `agent-runs divisions` to list configured divisions."
+    )
+
+
+@dataclass(frozen=True)
+class _PinContext:
+    pin: bool
+    env: Mapping[str, str]
+    runner: Runner
+    move_fn: Callable[[str, str], None]
+
+
+def _pin_if_needed(ws_id: str, index: int | None, ctx: _PinContext) -> bool:
+    if not ctx.pin or index == 0:
         return False
-    move_fn(ws_id, find_socket(environ, runner))
+    ctx.move_fn(ws_id, find_socket(ctx.env, ctx.runner))
     return True
+
+
+def _focus_if(focus: bool, ws_id: str, runner: Runner) -> None:
+    if focus:
+        _ = herdr(["workspace", "focus", ws_id], runner)
 
 
 def ensure_oversee(
@@ -108,81 +149,78 @@ def ensure_oversee(
     environ: Mapping[str, str] | None = None,
     runner: Runner | None = None,
     move_fn: Callable[[str, str], None] = move_workspace_to_top,
+    configured: Mapping[str, divisions.Division] | None = None,
 ) -> OverseeResult:
-    """Start or restart the singleton oversee-runs session and move it to top."""
+    """Start or restart the general `oversee` desk or a division leader `ovr:<short>`."""
     cfg = OverseeOptions() if opts is None else opts
     env = os.environ if environ is None else environ
     run_cmd = make_runner("herdr") if runner is None else runner
-    ws_id, ws_index = find_workspace(run_cmd)
+    loaded = divisions.load_divisions() if configured is None else configured
+    target, div = _resolve_target(cfg.division, loaded)
+    ws_id, ws_index = find_workspace(run_cmd, target)
+    pin_ctx = _PinContext(target.pin_top, env, run_cmd, move_fn)
+
     if cfg.top_only:
         if ws_id is None:
             raise OverseeError(
-                "No oversee-runs workspace found. Run `agent-runs oversee` to start it."
+                f"No {target.workspace_label} workspace found. "
+                "Run `agent-runs oversee` to start it."
             )
-        moved = _move_if_needed(ws_id, ws_index, env, run_cmd, move_fn)
-        if cfg.focus:
-            _ = herdr(["workspace", "focus", ws_id], run_cmd)
-        return OverseeResult("top", ws_id, None, moved)
+        moved = _pin_if_needed(ws_id, ws_index, pin_ctx)
+        _focus_if(cfg.focus, ws_id, run_cmd)
+        return OverseeResult("top", ws_id, None, moved, label=target.workspace_label)
 
-    live_ws, live_pane = find_live_agent(run_cmd)
+    live_ws, live_pane = find_live_agent(run_cmd, target)
     if live_ws is not None:
         target_ws = ws_id or live_ws
-        moved = _move_if_needed(target_ws, ws_index, env, run_cmd, move_fn)
-        if cfg.focus:
-            _ = herdr(["workspace", "focus", target_ws], run_cmd)
-        return OverseeResult("running", target_ws, live_pane, moved)
+        moved = _pin_if_needed(target_ws, ws_index, pin_ctx)
+        _focus_if(cfg.focus, target_ws, run_cmd)
+        return OverseeResult(
+            "running", target_ws, live_pane, moved, label=target.workspace_label
+        )
 
-    new_ws, pane_id, action = create_or_reopen(ws_id, _default_cwd(cfg.cwd), run_cmd)
-    moved = _move_if_needed(
-        new_ws, None if action == "started" else ws_index, env, run_cmd, move_fn
+    new_ws, pane_id, action = create_or_reopen(
+        ws_id, _default_cwd(cfg.cwd, div), run_cmd, target
     )
+    moved = _pin_if_needed(new_ws, None if action == "started" else ws_index, pin_ctx)
+    chosen_kind = cfg.kind or (div.kind if div and div.kind else DEFAULT_KIND)
     launched = launch_agent(
-        new_ws, pane_id, cfg.kind, run_cmd, permissions=cfg.permissions
+        LaunchTarget(new_ws, pane_id, chosen_kind, cfg.permissions, target),
+        run_cmd,
     )
-    if cfg.focus:
-        _ = herdr(["workspace", "focus", new_ws], run_cmd)
+    _focus_if(cfg.focus, new_ws, run_cmd)
     return OverseeResult(
         action,
         new_ws,
         pane_id,
         moved,
+        label=target.workspace_label,
         waiting_on_prompt=launched.waiting_on_prompt,
         trust_approved=launched.trust_approved,
     )
 
 
-def cmd_oversee(
-    kind: str,
-    cwd: str | None,
-    *,
-    focus: bool = False,
-    top_only: bool = False,
-    permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS,
-) -> int:
+def cmd_oversee(opts: OverseeOptions) -> int:
     """CLI entry point for ``agent-runs oversee``."""
     try:
-        res = ensure_oversee(
-            OverseeOptions(
-                kind=kind,
-                cwd=cwd,
-                focus=focus,
-                top_only=top_only,
-                permissions=permissions,
-            )
-        )
+        res = ensure_oversee(opts)
     except OverseeError as exc:
         _ = sys.stderr.write(f"agent-runs: {exc}\n")
         return 1
-    top_note = " (moved to top)" if res.moved_to_top else " (already at top)"
+    top_note = (
+        ""
+        if opts.division
+        else (" (moved to top)" if res.moved_to_top else " (already at top)")
+    )
     pane_note = f" pane {res.pane_id}" if res.pane_id else ""
     trust_note = " (approved folder trust)" if res.trust_approved else ""
     _ = sys.stdout.write(
-        f"oversee-runs {res.action}: workspace {res.workspace_id}"
+        f"{res.label} {res.action}: workspace {res.workspace_id}"
         f"{pane_note}{top_note}{trust_note}\n"
     )
     if res.waiting_on_prompt:
         _ = sys.stdout.write(
             f"Pane {res.pane_id} is waiting on a startup prompt that only the "
-            "owner can answer; answer it there to finish starting oversee-runs.\n"
+            f"owner can answer; answer it there to finish starting {res.label}.\n"
         )
     return 0

@@ -54,7 +54,20 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import config, fleet, garden, oversee, paths, summary_format, units
+from agent_runs import (
+    config,
+    fleet,
+    garden,
+    oversee,
+    paths,
+    summary_format,
+    units,
+)
+from agent_runs.cli_divisions import (
+    cmd_divisions,
+    dispatch_brief,
+    register_commands,
+)
 from agent_runs.cli_io import err as _err
 from agent_runs.cli_io import out as _out
 from agent_runs.cli_parallel import (
@@ -147,6 +160,7 @@ class _Args(argparse.Namespace):
     repos: list[str] | None
     output: str | None
     notify: bool
+    division: str | None
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -229,9 +243,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     _ = reset.add_argument("id", help="the run id")
     oversee.configure_parser(
-        sub.add_parser("oversee", help="start, restart, or move oversee-runs to top"),
+        sub.add_parser("oversee", help="start or focus oversee or a division leader"),
         KINDS,
     )
+    register_commands(sub)
     garden.configure_parser(
         sub.add_parser("garden", help="run read-only trace/sprawl/docs digest")
     )
@@ -498,15 +513,18 @@ _COMMANDS: Mapping[str, _Handler] = {
     "tick": lambda a, m, _c: cmd_tick(a.id or "", a.dry_run, a.wake, os.environ, m),
     "mode": lambda a, _m, _c: cmd_mode(a.mode, os.environ),
     "oversee": lambda a, _m, _c: oversee.cmd_oversee(
-        a.kind,
-        a.cwd,
-        focus=a.focus,
-        top_only=a.top_only,
-        permissions=perm_spec("oversee", 1, a.permissions),
+        oversee.OverseeOptions(
+            a.division,
+            a.kind or "",
+            a.cwd,
+            a.focus,
+            a.top_only,
+            perm_spec("route" if a.division else "oversee", 1, a.permissions),
+        )
     ),
-    "garden": lambda a, _m, _c: garden.cmd_garden(
-        a.since or "24h", a.repos, a.output, notify=a.notify, wake=a.wake
-    ),
+    "divisions": lambda a, _m, _c: cmd_divisions(json_out=a.json_out),
+    "brief": lambda a, m, _c: dispatch_brief(a, m),
+    "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {

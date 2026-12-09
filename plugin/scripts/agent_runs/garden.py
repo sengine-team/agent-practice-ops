@@ -1,8 +1,7 @@
-"""Read-only trace, Sprawl, docs, and nightly-review digest for ``agent-runs garden``."""
+"""Read-only trace, Sprawl, docs, division briefs, and nightly-review digest."""
 
 from __future__ import annotations
 
-import re
 import sys
 import time
 from dataclasses import dataclass
@@ -10,13 +9,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_runs import adhoc, paths
+from agent_runs import adhoc, briefs, divisions, garden_report, paths
 from agent_runs.garden_host import (
     ExecFn,
     notify_oversee,
     scan_herdr_agents,
     scan_systemd_failed,
 )
+from agent_runs.garden_report import GardenOptions as GardenOptions
 from agent_runs.garden_scan import (
     default_exec,
     default_repos,
@@ -25,24 +25,10 @@ from agent_runs.garden_scan import (
     scan_nightly_review,
     scan_repo,
 )
+from agent_runs.runs import atomic_write
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Sequence
-
-_SINCE_RE = re.compile(r"^(\d+(?:\.\d+)?)([smhd])$", re.IGNORECASE)
-_UNITS = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
-
-
-@dataclass(frozen=True)
-class GardenOptions:
-    """Options controlling one read-only ``agent-runs garden`` pass."""
-
-    since: str = "24h"
-    repos: tuple[Path, ...] = ()
-    output: Path | None = None
-    notify: bool = False
-    wake: bool = False
 
 
 @dataclass(frozen=True)
@@ -57,26 +43,28 @@ class GardenDigest:
 
 def configure_parser(cmd: argparse.ArgumentParser) -> None:
     """Register ``agent-runs garden`` flags on ``cmd``."""
-    _ = cmd.add_argument(
-        "--since", default="24h", help="lookback window for events.jsonl (default 24h)"
-    )
-    _ = cmd.add_argument("--repos", nargs="*", default=None, help="repos to audit")
-    _ = cmd.add_argument("--output", default=None, help="Markdown digest path")
-    _ = cmd.add_argument(
-        "--notify", action="store_true", help="alert oversee-runs via WalkyTalky"
-    )
-    _ = cmd.add_argument(
-        "--wake",
-        action="store_true",
-        help="with --notify: ensure oversee-runs is live and type the alert (--wake)",
-    )
+    garden_report.configure_garden_parser(cmd)
 
 
-def _cutoff(since: str, now: float) -> float:
-    match = _SINCE_RE.match(since.strip())
-    if not match:
-        raise ValueError(f"invalid --since duration {since!r}; use e.g. 24h or 7d")
-    return now - float(match.group(1)) * _UNITS[match.group(2).lower()]
+def _host_findings(
+    moment: float,
+    cutoff: float,
+    events_path: Path | None,
+    nightly_dir: Path | None,
+    exec_fn: ExecFn,
+) -> list[str]:
+    review_dir = (
+        nightly_dir
+        if nightly_dir is not None
+        else Path.home() / ".local/state/knowledge-review/nightly"
+    )
+    return [
+        *scan_events(events_path or paths.events_file(), cutoff),
+        *scan_ledgers(moment, cutoff),
+        *scan_herdr_agents(exec_fn),
+        *scan_systemd_failed(exec_fn),
+        *scan_nightly_review(review_dir),
+    ]
 
 
 def run_garden(
@@ -90,33 +78,45 @@ def run_garden(
     """Execute one read-only gardening sweep and write its Markdown digest."""
     cfg = GardenOptions() if opts is None else opts
     moment = time.time() if now is None else now
-    cutoff = _cutoff(cfg.since, moment)
-    findings: list[str] = []
-    findings.extend(scan_events(events_path or paths.events_file(), cutoff))
-    findings.extend(scan_ledgers(moment, cutoff))
-    for repo in cfg.repos or default_repos(moment):
-        findings.extend(scan_repo(repo, exec_fn))
-    findings.extend(scan_herdr_agents(exec_fn))
-    findings.extend(scan_systemd_failed(exec_fn))
-    findings.extend(adhoc.scan_adhoc(cutoff, cfg.repos or None))
-    review_dir = (
-        nightly_dir
-        if nightly_dir is not None
-        else Path.home() / ".local/state/knowledge-review/nightly"
+    cutoff = garden_report.cutoff_time(cfg.since, moment)
+    loaded = divisions.load_divisions()
+    target_div, target_repos = garden_report.scope_repos(
+        cfg.division, loaded, cfg.repos, default_repos(moment)
     )
-    findings.extend(scan_nightly_review(review_dir))
-
+    open_briefs = briefs.list_briefs(
+        target_div.name if target_div else None, divisions=loaded
+    )
+    repo_found, by_div = garden_report.scan_grouped(
+        target_repos, loaded, lambda r: scan_repo(r, exec_fn)
+    )
+    host_found = (
+        []
+        if target_div is not None
+        else _host_findings(moment, cutoff, events_path, nightly_dir, exec_fn)
+    )
+    system_findings = [
+        *host_found,
+        *repo_found,
+        *adhoc.scan_adhoc(cutoff, target_repos or None),
+    ]
+    findings = [
+        garden_report.brief_line(item) for item in open_briefs
+    ] + system_findings
     day = datetime.fromtimestamp(moment, tz=UTC).strftime("%Y-%m-%d")
-    report_path = cfg.output or (paths.state_dir() / "garden" / f"{day}.md")
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    header = f"# Agent garden digest ({day}, window {cfg.since})\n\n"
-    body = (
-        "No actionable findings.\n"
-        if not findings
-        else "\n".join(f"- {item}" for item in findings) + "\n"
+    default_out = (
+        paths.state_dir() / "garden" / "divisions" / f"{target_div.name}.md"
+        if target_div is not None
+        else paths.state_dir() / "garden" / f"{day}.md"
     )
-    markdown = header + body
-    _ = report_path.write_text(markdown, encoding="utf-8")
+    report_path = cfg.output or default_out
+    markdown = garden_report.render_markdown(
+        day, cfg.since, open_briefs, system_findings, loaded
+    )
+    atomic_write(report_path, markdown)
+    if cfg.output is None and target_div is None:
+        atomic_write(paths.state_dir() / "garden" / "latest.md", markdown)
+        if loaded:
+            garden_report.write_digests(day, cfg.since, open_briefs, by_div, loaded)
 
     notified = False
     if cfg.notify and findings:
@@ -129,31 +129,21 @@ def run_garden(
     return GardenDigest(tuple(findings), report_path, markdown, notified)
 
 
-def cmd_garden(
-    since: str,
-    repos: Sequence[str] | None,
-    output: str | None,
-    *,
-    notify: bool = False,
-    wake: bool = False,
-) -> int:
+def cmd_garden_args(args: argparse.Namespace) -> int:
+    """Build ``GardenOptions`` from parsed CLI args and run ``cmd_garden``."""
+    return cmd_garden(garden_report.options_from_args(args))
+
+
+def cmd_garden(opts: GardenOptions) -> int:
     """CLI entry point for ``agent-runs garden``."""
     try:
-        res = run_garden(
-            GardenOptions(
-                since=since,
-                repos=tuple(Path(p) for p in (repos or ())),
-                output=Path(output) if output else None,
-                notify=notify,
-                wake=wake,
-            )
-        )
+        res = run_garden(opts)
     except ValueError as exc:
         _ = sys.stderr.write(f"agent-runs: {exc}\n")
         return 2
     _ = sys.stdout.write(
         f"garden: {len(res.findings)} finding(s) written to {res.report_path}"
-        + (" (notified oversee-runs)" if res.notified else "")
+        + (" (notified oversee)" if res.notified else "")
         + "\n"
     )
     for item in res.findings:

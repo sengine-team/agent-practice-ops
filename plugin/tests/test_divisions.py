@@ -1,0 +1,216 @@
+"""Tests for divisions, prefix/remote resolution, hierarchy, briefs, and division oversee."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+from agent_runs import briefs, divisions, divisions_match, garden, oversee
+from agent_runs.commands import CommandResult
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+
+def _init_git(repo: Path, remote_url: str = "") -> Path:
+    git_dir = repo / ".git"
+    git_dir.mkdir(parents=True, exist_ok=True)
+    cfg = "[core]\n\trepositoryformatversion = 0\n"
+    if remote_url:
+        cfg += f'[remote "origin"]\n\turl = {remote_url}\n'
+    _ = (git_dir / "config").write_text(cfg, encoding="utf-8")
+    return repo
+
+
+def _sample_divisions(tmp_path: Path) -> dict[str, divisions.Division]:
+    raw = {
+        "books": {
+            "short": "books",
+            "description": "Books parent",
+            "cwd": str(tmp_path),
+        },
+        "pdomain": {
+            "short": "pd",
+            "parent": "books",
+            "cwd": str(tmp_path / "pdomain"),
+            "repo_prefixes": ["pdomain", "pd-"],
+            "remote_prefixes": ["https://github.com/pdomain/"],
+        },
+        "series-engine": {
+            "short": "se",
+            "parent": "books",
+            "repos": [str(tmp_path / "book-workbench")],
+            "repo_prefixes": ["series-engine"],
+            "remote_prefixes": ["https://github.com/sengine-team/"],
+        },
+        "agent-practice": {
+            "short": "ap",
+            "repo_prefixes": ["agent-practice-"],
+        },
+    }
+    return divisions.parse_divisions(raw)
+
+
+def test_resolve_by_explicit_prefix_remote_and_standalone(tmp_path: Path) -> None:
+    divs = _sample_divisions(tmp_path)
+    wb = _init_git(tmp_path / "book-workbench")
+    pd_data = _init_git(tmp_path / "pdomain-data")
+    oxipng = _init_git(
+        tmp_path / "oxipng-pybind", "https://github.com/pdomain/oxipng-pybind"
+    )
+    lone = _init_git(tmp_path / "random-tool")
+
+    assert divisions_match.resolve_division(wb, divs).name == "series-engine"
+    assert divisions_match.resolve_division(pd_data, divs).name == "pdomain"
+    assert divisions_match.resolve_division(oxipng, divs).name == "pdomain"
+    standalone = divisions_match.resolve_division(lone, divs)
+    assert standalone.standalone is True
+    assert standalone.name == "random-tool"
+    assert divisions.workspace_label(standalone) == "ovr:random-tool"
+
+
+def test_short_labels_and_lookup_by_acronym(tmp_path: Path) -> None:
+    divs = _sample_divisions(tmp_path)
+    found = divisions.find_division("PD", divs)
+    assert found is not None
+    assert found.name == "pdomain"
+    assert divisions.workspace_label(found) == "ovr:pd"
+    assert divisions.agent_name(found) == "ovr-pd"
+    assert divisions.workspace_label(None) == "oversee"
+    assert divisions.agent_name(None) == "oversee"
+
+
+def test_hierarchy_descendants_and_repos(tmp_path: Path) -> None:
+    divs = _sample_divisions(tmp_path)
+    _ = _init_git(tmp_path / "pdomain-data")
+    _ = _init_git(tmp_path / "book-workbench")
+    _ = _init_git(tmp_path / "agent-practice-runs")
+
+    assert divisions_match.descendant_names("books", divs) == (
+        "books",
+        "pdomain",
+        "series-engine",
+    )
+    books_repos = divisions_match.division_repos(
+        divs["books"], divs, search_root=tmp_path
+    )
+    assert {r.name for r in books_repos} == {"pdomain-data", "book-workbench"}
+
+
+def test_briefs_parent_rollup_and_resolve(tmp_path: Path, monkeypatch: object) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))  # type: ignore[attr-defined]
+    divs = _sample_divisions(tmp_path)
+
+    b1 = briefs.add_brief(
+        briefs.BriefInput(
+            division="pdomain",
+            title="Mirror lag",
+            summary="B2 mirror paused on rate limit",
+            severity="blocker",
+        ),
+        now=1000.0,
+    )
+    b2 = briefs.add_brief(
+        briefs.BriefInput(
+            division="agent-practice",
+            title="Sprawl ceiling",
+            summary="Need budget review",
+            severity="decision",
+        ),
+        now=1001.0,
+    )
+
+    books_briefs = briefs.list_briefs("books", divisions=divs)
+    assert [b.id for b in books_briefs] == [b1.id]
+    assert len(briefs.list_briefs()) == 2
+
+    resolved = briefs.resolve_brief(b1.id, now=2000.0)
+    assert resolved is not None
+    assert resolved.resolved == 2000.0
+    assert [b.id for b in briefs.list_briefs()] == [b2.id]
+
+
+def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
+    divs = _sample_divisions(tmp_path)
+    calls: list[list[str]] = []
+    moved: list[str] = []
+
+    def fake_herdr(args: Sequence[str]) -> CommandResult:
+        calls.append(list(args))
+        head = tuple(args[:2])
+        if head == ("workspace", "list"):
+            return CommandResult(0, json.dumps({"result": {"workspaces": []}}), "")
+        if head == ("agent", "list"):
+            return CommandResult(0, json.dumps({"result": {"agents": []}}), "")
+        if head == ("workspace", "create"):
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "result": {
+                            "root_pane": {"workspace_id": "wPD", "pane_id": "wPD:p1"}
+                        }
+                    }
+                ),
+                "",
+            )
+        return CommandResult(0, json.dumps({"result": {}}), "")
+
+    res = oversee.ensure_oversee(
+        oversee.OverseeOptions(division="pd", kind="agy"),
+        runner=fake_herdr,
+        move_fn=lambda ws, _sock: moved.append(ws),
+        configured=divs,
+    )
+    assert res.label == "ovr:pd"
+    assert res.moved_to_top is False
+    assert moved == []
+    ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
+    assert "--label" in ws_create
+    assert "ovr:pd" in ws_create
+    assert "AGENT_RUNS_DIVISION=pdomain" in ws_create
+
+
+def test_garden_includes_briefs_and_writes_division_digests(
+    tmp_path: Path, monkeypatch: object
+) -> None:
+    state_dir = tmp_path / "state"
+    cfg_dir = tmp_path / "config" / "agent-runs"
+    cfg_dir.mkdir(parents=True)
+    monkeypatch.setenv("XDG_STATE_HOME", str(state_dir))  # type: ignore[attr-defined]
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # type: ignore[attr-defined]
+    repo = _init_git(tmp_path / "pdomain-data")
+    _ = (cfg_dir / "config.toml").write_text(
+        f'[divisions.pdomain]\nshort = "pd"\nrepos = ["{repo}"]\n',
+        encoding="utf-8",
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            division="pdomain",
+            title="Check corpus",
+            summary="Verify batch 4",
+            severity="decision",
+        ),
+        now=1700000000.0,
+    )
+
+    def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        if argv[0] == "herdr":
+            return CommandResult(0, json.dumps({"result": {"agents": []}}), "")
+        return CommandResult(0, "", "")
+
+    digest = garden.run_garden(
+        garden.GardenOptions(since="24h", repos=(repo,)),
+        now=1700000000.0,
+        events_path=tmp_path / "none.jsonl",
+        nightly_dir=tmp_path / "no-nightly",
+        exec_fn=fake_exec,
+    )
+    assert any("Check corpus" in f for f in digest.findings)
+    latest = state_dir / "agent-runs" / "garden" / "latest.md"
+    div_md = state_dir / "agent-runs" / "garden" / "divisions" / "pdomain.md"
+    assert latest.is_file()
+    assert "Check corpus" in latest.read_text(encoding="utf-8")
+    assert div_md.is_file()
+    assert "Check corpus" in div_md.read_text(encoding="utf-8")

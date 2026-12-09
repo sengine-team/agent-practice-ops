@@ -54,6 +54,11 @@
         "reason": "ADR 0003: cli.py validates agent-runs mode choices against tiers.MODES and may_import allows it",
         "value": 1
       },
+      "agent_runs.cli -> agent_runs.divisions : plugin/scripts/agent_runs/cli_divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: chartered agent_runs.divisions module",
+        "value": 1
+      },
       "agent_runs.cli -> agent_runs.garden : plugin/scripts/agent_runs/garden.py": {
         "accepted": "2026-12-08",
         "reason": "Wire agent-runs garden CLI subcommand to agent_runs.garden",
@@ -134,6 +139,16 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.cli -> agent_runs.workers : spawn.py was inside agent_runs before and may_import allows it",
         "value": 1
       },
+      "agent_runs.divisions -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_runs.divisions -> agent_runs.tools : plugin/scripts/agent_runs/commands.py",
+        "value": 1
+      },
+      "agent_runs.divisions -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_runs.divisions -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py",
+        "value": 1
+      },
       "agent_runs.garden -> agent_runs.adhoc : plugin/scripts/agent_runs/adhoc.py": {
         "accepted": "2026-12-09",
         "reason": "agent_runs.garden summarizes per-repo ad-hoc shell calls and blocked prompt excerpts via agent_runs.adhoc",
@@ -149,6 +164,21 @@
         "reason": "agent_runs.garden scans active and 7d-recent runs for repos and ledger stalls",
         "value": 1
       },
+      "agent_runs.garden -> agent_runs.divisions : plugin/scripts/agent_runs/briefs.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_runs.garden -> agent_runs.divisions : plugin/scripts/agent_runs/briefs.py",
+        "value": 1
+      },
+      "agent_runs.garden -> agent_runs.divisions : plugin/scripts/agent_runs/divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_runs.garden -> agent_runs.divisions : plugin/scripts/agent_runs/divisions.py",
+        "value": 1
+      },
+      "agent_runs.garden -> agent_runs.divisions : plugin/scripts/agent_runs/garden_report.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_runs.garden -> agent_runs.divisions : plugin/scripts/agent_runs/garden_report.py",
+        "value": 1
+      },
       "agent_runs.garden -> agent_runs.tools : plugin/scripts/agent_runs/commands.py": {
         "accepted": "2026-12-08",
         "reason": "agent_runs.garden invokes sprawl/docs/collie via agent_runs.tools.commands",
@@ -157,6 +187,16 @@
       "agent_runs.garden -> agent_runs.tools : plugin/scripts/agent_runs/jsontypes.py": {
         "accepted": "2026-12-08",
         "reason": "agent_runs.garden parses JSON via agent_runs.tools.jsontypes",
+        "value": 1
+      },
+      "agent_runs.herdr_launch -> agent_runs.divisions : plugin/scripts/agent_runs/divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_runs.herdr_launch -> agent_runs.divisions : plugin/scripts/agent_runs/divisions.py",
+        "value": 1
+      },
+      "agent_runs.herdr_launch -> agent_runs.divisions : plugin/scripts/agent_runs/divisions_match.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_runs.herdr_launch -> agent_runs.divisions : plugin/scripts/agent_runs/divisions_match.py",
         "value": 1
       },
       "agent_runs.herdr_launch -> agent_runs.host_perms : plugin/scripts/agent_runs/host_perms.py": {
@@ -262,6 +302,16 @@
       "agent_runs.hook -> agent_runs.workers : plugin/scripts/agent_runs/integrate.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_runs.hook -> agent_runs.workers : integrate.py was inside agent_runs before and may_import allows it",
+        "value": 1
+      },
+      "agent_runs.oversee -> agent_runs.divisions : plugin/scripts/agent_runs/divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_runs.oversee -> agent_runs.divisions : plugin/scripts/agent_runs/divisions.py",
+        "value": 1
+      },
+      "agent_runs.oversee -> agent_runs.divisions : plugin/scripts/agent_runs/divisions_match.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_runs.oversee -> agent_runs.divisions : plugin/scripts/agent_runs/divisions_match.py",
         "value": 1
       },
       "agent_runs.oversee -> agent_runs.herdr_launch : plugin/scripts/agent_runs/herdr_launch.py": {

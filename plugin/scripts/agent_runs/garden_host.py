@@ -116,7 +116,10 @@ def _oversee_addr(run: ExecFn) -> str:
     if not is_list(entries):
         return ""
     for item in entries:
-        if isinstance(item, JsonObject) and item.get("agent_name") == "oversee-runs":
+        if isinstance(item, JsonObject) and item.get("agent_name") in (
+            "oversee",
+            "oversee-runs",
+        ):
             addr = item.get("address")
             if isinstance(addr, str) and addr:
                 return addr

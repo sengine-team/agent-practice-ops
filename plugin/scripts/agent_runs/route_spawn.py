@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-import re
 import shlex
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_runs import divisions, divisions_match
 from agent_runs.herdr_launch import (
     DEFAULT_PERMISSIONS,
     LaunchOptions,
@@ -19,16 +20,12 @@ from agent_runs.herdr_launch import (
 from agent_runs.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from agent_runs.commands import Runner
-
-_AGENT_NAME_MAX = 32
 
 
 @dataclass(frozen=True)
 class RouteSpec:
-    """Parameters for spawning a dedicated per-project ``route`` session."""
+    """Parameters for spawning a standing division leader ``route`` session."""
 
     run_id: str
     title: str
@@ -40,7 +37,7 @@ class RouteSpec:
 
 @dataclass(frozen=True)
 class RouteSpawnResult:
-    """Outcome of spawning a ``route`` session in ``agent-runs:<project>``."""
+    """Outcome of spawning or reusing a division leader in ``ovr:<short>``."""
 
     name: str = ""
     workspace: str = ""
@@ -51,11 +48,6 @@ class RouteSpawnResult:
     reused: bool = False
     prompt_error: str = ""
     error: str = ""
-
-
-def _route_agent_name(run_id: str) -> str:
-    digits = re.sub(r"[^0-9a-f]", "", run_id.lower())[-4:]
-    return (f"ar-{digits}-route" if digits else "ar-route")[:_AGENT_NAME_MAX]
 
 
 def _find_workspace_id(herdr: Runner, label: str) -> str:
@@ -75,7 +67,20 @@ def _find_workspace_id(herdr: Runner, label: str) -> str:
     return ""
 
 
-def _find_live_route(herdr: Runner, ws_id: str) -> tuple[str, str]:
+def _is_route_agent(name: object, expected_name: str) -> bool:
+    if not isinstance(name, str):
+        return False
+    return (
+        (bool(expected_name) and name == expected_name)
+        or name.endswith("-route")
+        or name == "ar-route"
+        or name.startswith("ovr-")
+    )
+
+
+def _find_live_route(
+    herdr: Runner, ws_id: str, expected_name: str = ""
+) -> tuple[str, str]:
     if not ws_id:
         return "", ""
     listed = herdr(["agent", "list"])
@@ -91,49 +96,46 @@ def _find_live_route(herdr: Runner, ws_id: str) -> tuple[str, str]:
             continue
         name = item.get("name")
         pane = item.get("pane_id")
-        if (
-            isinstance(name, str)
-            and (name.endswith("-route") or name == "ar-route")
-            and isinstance(pane, str)
-            and pane
-        ):
-            return name, pane
+        if _is_route_agent(name, expected_name) and isinstance(pane, str) and pane:
+            return str(name), pane
     return "", ""
 
 
-def _route_brief(spec: RouteSpec) -> str:
+def _route_brief(spec: RouteSpec, div: divisions.Division) -> str:
     goal_note = f" Description: {spec.goal}." if spec.goal.strip() else ""
     return (
-        f'You are the `route` session for "{spec.title}" ({spec.run_id}) '
+        f'Division `{div.name}` (`ovr:{div.tag}`): new run "{spec.title}" ({spec.run_id}) '
         f"in {spec.repo}.{goal_note} Coordinate only: do not edit product code or "
-        "run deploys/migrations directly — delegate work to workers (`agent-runs "
-        "spawn` / `agent-runs tick --wake` or subagents), track progress with "
-        "`agent-runs status`, and surface open owner decisions one at a time."
+        "run deploys/migrations directly — dispatch workers in per-repo "
+        "`agent-runs:<repo>` workspaces (`agent-runs spawn` / `agent-runs tick --wake`), "
+        "surface decisions directly here, and record open blockers/decisions via "
+        f"`agent-runs brief add --division {div.name} ...` for the `garden` general report."
     )
 
 
 def _open_route_pane(
-    herdr: Runner, spec: RouteSpec, ws_id: str
+    herdr: Runner, div: divisions.Division, ws_id: str
 ) -> tuple[str, str, str]:
-    label = f"agent-runs:{spec.repo.name}"
+    label = divisions.workspace_label(div)
+    target_cwd = str(div.cwd or (div.repos[0] if div.repos else Path.cwd()))
     env_args = [
         "--no-focus",
         "--env",
-        f"AGENT_RUNS_RUN_ID={spec.run_id}",
+        f"AGENT_RUNS_DIVISION={div.name}",
         "--env",
         "AGENT_RUNS_MODE=route",
     ]
     cmd = (
         [
-            *("tab", "create", "--workspace", ws_id, "--cwd", str(spec.repo)),
-            *("--label", "route", *env_args),
+            *("tab", "create", "--workspace", ws_id, "--cwd", target_cwd),
+            *("--label", label, *env_args),
         ]
         if ws_id
         else [
             "workspace",
             "create",
             "--cwd",
-            str(spec.repo),
+            target_cwd,
             "--label",
             label,
             *env_args,
@@ -150,30 +152,42 @@ def _open_route_pane(
     )
 
 
-def _tag_route(herdr: Runner, spec: RouteSpec, ws_id: str, pane: str) -> None:
+def _tag_route(
+    herdr: Runner, spec: RouteSpec, div: divisions.Division, ws_id: str, pane: str
+) -> None:
     _ = herdr(
         [
             *("workspace", "report-metadata", "--source", "agent-runs"),
-            *("--token", "managed=agent-runs", "--token", f"project={spec.repo.name}"),
-            *("--token", f"run={spec.run_id}", ws_id),
+            *("--token", "managed=agent-runs", "--token", f"division={div.name}"),
+            *("--token", f"project={spec.repo.name}", ws_id),
         ]
     )
     _ = herdr(
         [
             *("pane", "report-metadata", "--source", "agent-runs"),
-            *("--title", f"route: {spec.title}", "--token", "managed=agent-runs"),
-            *("--token", f"run={spec.run_id}", "--token", "mode=route", pane),
+            *("--title", f"{divisions.workspace_label(div)}: {spec.title}"),
+            *("--token", "managed=agent-runs", "--token", f"division={div.name}"),
+            *("--token", "mode=route", pane),
         ]
     )
 
 
 def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
-    """Reuse an existing project ``route`` session, or start and brief one."""
-    ws_id = _find_workspace_id(herdr, f"agent-runs:{spec.repo.name}")
-    live_name, live_pane = _find_live_route(herdr, ws_id)
-    brief = _route_brief(spec)
+    """Reuse a live division leader (`ovr:<short>`), or start and brief one."""
+    loaded = divisions.load_divisions()
+    div = divisions_match.resolve_division(spec.repo, loaded)
+    label = divisions.workspace_label(div)
+    expected_name = divisions.agent_name(div)
+    ws_id = _find_workspace_id(herdr, label)
+    live_name, live_pane = _find_live_route(herdr, ws_id, expected_name)
+    if not live_name:
+        legacy_ws = _find_workspace_id(herdr, f"agent-runs:{spec.repo.name}")
+        legacy_name, legacy_pane = _find_live_route(herdr, legacy_ws)
+        if legacy_name and legacy_pane:
+            ws_id, live_name, live_pane = legacy_ws, legacy_name, legacy_pane
+    brief = _route_brief(spec, div)
     if live_name and live_pane:
-        _tag_route(herdr, spec, ws_id, live_pane)
+        _tag_route(herdr, spec, div, ws_id, live_pane)
         prompt_err = prompt_agent(herdr, live_name, brief)
         return RouteSpawnResult(
             name=live_name,
@@ -183,11 +197,11 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             reused=True,
             prompt_error=prompt_err,
         )
-    ws_id, pane, open_err = _open_route_pane(herdr, spec, ws_id)
+    ws_id, pane, open_err = _open_route_pane(herdr, div, ws_id)
     if open_err:
         return RouteSpawnResult(error=open_err)
-    _tag_route(herdr, spec, ws_id, pane)
-    name = _route_agent_name(spec.run_id)
+    _tag_route(herdr, spec, div, ws_id, pane)
+    name = expected_name
     launched = start_agent(
         herdr,
         LaunchOptions(

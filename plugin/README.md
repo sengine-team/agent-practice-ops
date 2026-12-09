@@ -50,8 +50,9 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_runs/fleet.py` | The one-screen status of a run with units, `drain` and the drain report. |
 | `scripts/agent_runs/summary.py`, `summary_format.py`, `summary_units.py`, `titles.py` | Human-readable run titles, concise descriptions, blockers, progress, and `--json` views for `list`, `status`, and `oversee-runs`. |
 | `scripts/agent_runs/herdr_launch.py`, `host_perms.py`, `route_spawn.py` | Shared Herdr agent startup, role-scoped host permission flags, route session spawning, and verified folder-trust prompt confirmation. |
-| `scripts/agent_runs/oversee.py`, `oversee_herdr.py` | Singleton `oversee-runs` Herdr workspace manager (start, restart on close, move to top). |
-| `scripts/agent_runs/garden.py` | Read-only trace, Sprawl, docs, and nightly-review digest (`agent-runs garden`) with optional WalkyTalky alert into `oversee-runs`. |
+| `scripts/agent_runs/divisions.py`, `briefs.py` | Division config (`[divisions.*]`), prefix/remote repo resolution, parent hierarchy, short Herdr labels (`ovr:<short>`), and atomic per-division briefs. |
+| `scripts/agent_runs/oversee.py`, `oversee_herdr.py` | Standing General Staff (`oversee` at Herdr #1) and division leader (`ovr:<short>`) Herdr workspace manager. |
+| `scripts/agent_runs/garden.py` | Read-only trace, division briefs, Sprawl, docs, and nightly-review digest (`agent-runs garden [--division NAME]`) writing per-division and general (`garden/latest.md`) reports. |
 | `systemd/agent-runs-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-runs tick --wake` periodically. |
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-runs garden --since 24h --notify --wake`. |
 | `systemd/agent-oversee-startup.service` | Optional login `systemd --user` service that waits for Herdr and starts `oversee-runs` at position #1 after a reboot. |
@@ -91,8 +92,10 @@ old name asks the repository owner to rename it before checking.
 | `agent-runs end <id>` | Ends a run. Its sessions leave it on the owner's next prompt. |
 | `agent-runs list [--json]` | Lists every run, newest first, with project, title ahead of ID, status, timing, progress, blockers, and concise description (`--json` for structured output). |
 | `agent-runs events [--since 2h]` | Prints the event log after a cutoff, a length or an ISO time. |
-| `agent-runs oversee [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts the singleton `oversee-runs` Herdr workspace (approving stock folder-trust prompts) and pins it to the top of the sidebar. |
-| `agent-runs garden [--since 24h] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, Sprawl, docs, ledger, Herdr (including blocked prompt capture), per-repo `PreToolUse` ad-hoc shell command summary, systemd, and nightly-review digest, resolves owning repos for failed units, and optionally wakes `oversee-runs` via WalkyTalky. Works on hourly/6h/12h/24h windows (`--since 1h\|6h\|12h\|24h`). |
+| `agent-runs oversee [division] [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts standing General Staff (`oversee`, pinned to top) or a standing division leader (`ovr:<short>`). |
+| `agent-runs divisions [--json]` | Lists configured divisions (hierarchy, short acronyms, matched repos, open briefs, and live status). |
+| `agent-runs brief add\|list\|resolve` | Files, lists, or resolves deterministic division briefs rolled up into `garden/latest.md`. |
+| `agent-runs garden [--since 24h] [--division NAME] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, division briefs, Sprawl, docs, ledger, Herdr, ad-hoc shell, systemd, and nightly-review digest, writing `garden/divisions/<name>.md` and `garden/latest.md`. |
 
 These commands serve a run with units, and the orchestrate-run skill uses them:
 

@@ -62,7 +62,7 @@ def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
     assert start_cmd[:12] == [
         "agent",
         "start",
-        "oversee-runs",
+        "oversee",
         "--kind",
         "agy",
         "--pane",
@@ -191,7 +191,7 @@ def test_ensure_oversee_top_only_moves_or_errors() -> None:
         {("workspace", "list"): json.dumps({"result": {"workspaces": []}})},
         [],
     )
-    with pytest.raises(oversee.OverseeError, match="No oversee-runs workspace"):
+    with pytest.raises(oversee.OverseeError, match="No oversee workspace"):
         _ = oversee.ensure_oversee(
             oversee.OverseeOptions(top_only=True), environ={}, runner=missing_runner
         )
