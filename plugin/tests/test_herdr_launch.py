@@ -32,6 +32,18 @@ CODEX_TRUST = "Do you trust the contents of this directory?\n> 1. Yes, continue\
 HOOKS_PROMPT = (
     "Review project hooks before running?\nYes, I trust this folder and its hooks\n"
 )
+CODEX_HOOK_REVIEW = (
+    "Hooks need review\n5 hooks are new or changed.\n"
+    "Hooks can run outside the sandbox after you trust them.\n"
+    "> 1. Trust all and continue\n"
+    "  2. Continue without trusting (hooks won't run)\n"
+)
+CODEX_SINGLE_HOOK = (
+    "Hooks need review\n1 hook is new or changed.\n> 1. Trust all and continue\n"
+)
+CODEX_PARTIAL_HOOK = (
+    "Modified since last trusted - review required\n> 1. Trust all and continue\n"
+)
 
 PERM_PROMPT = "Requesting permission for: rm -rf /tmp/x\n↑/↓ Navigate · tab Amend\n"
 
@@ -66,13 +78,9 @@ class FakeHerdr:
                 else []
             )
             return CommandResult(0, json.dumps({"result": {"workspaces": rows}}), "")
-        if verb == "workspace create":
-            body = {
-                "result": {"root_pane": {"workspace_id": "wR1", "pane_id": "wR1:p1"}}
-            }
-            return CommandResult(0, json.dumps(body), "")
-        ws = cmd[cmd.index("--workspace") + 1]
-        body = {"result": {"root_pane": {"workspace_id": ws, "pane_id": f"{ws}:p2"}}}
+        ws = "wR1" if verb == "workspace create" else cmd[cmd.index("--workspace") + 1]
+        pid = f"{ws}:p1" if verb == "workspace create" else f"{ws}:p2"
+        body = {"result": {"root_pane": {"workspace_id": ws, "pane_id": pid}}}
         return CommandResult(0, json.dumps(body), "")
 
     def __call__(self, args: Sequence[str]) -> CommandResult:
@@ -110,6 +118,10 @@ class FakeHerdr:
         (CODEX_TRUST, "codex", True),
         ("Trust this folder to continue", "grok", True),
         (HOOKS_PROMPT, "agy", False),
+        (CODEX_HOOK_REVIEW, "codex", False),
+        (CODEX_SINGLE_HOOK, "codex", False),
+        (CODEX_PARTIAL_HOOK, "codex", False),
+        (f"{CODEX_TRUST}{CODEX_SINGLE_HOOK}", "codex", False),
         (PERM_PROMPT, "agy", False),
         ("Please sign in with OAuth to continue", "agy", False),
         ("", "agy", False),
@@ -119,23 +131,18 @@ def test_is_folder_trust_prompt_is_strict_and_rejects_unsafe_dialogs(
     text: str, kind: str, expected: bool
 ) -> None:
     assert herdr_launch.is_folder_trust_prompt(text, kind) is expected
+    assert herdr_launch.is_hook_review_prompt(CODEX_HOOK_REVIEW) is True
+    assert herdr_launch.is_hook_review_prompt(CODEX_PARTIAL_HOOK) is True
+    assert herdr_launch.is_hook_review_prompt(CODEX_TRUST) is False
 
 
 def test_start_agent_approves_agy_folder_trust_and_waits_for_idle() -> None:
     runner = FakeHerdr(start_code="agent_not_ready", read_out=AGY_TRUST)
-    res = herdr_launch.start_agent(
-        runner,
-        herdr_launch.LaunchOptions(
-            name="ar-c072-route",
-            kind="agy",
-            pane="wR1:p1",
-            approve_trust=True,
-            use_default_agy_model=True,
-        ),
+    opts = herdr_launch.LaunchOptions(
+        "ar-c072-route", "agy", "wR1:p1", approve_trust=True, use_default_agy_model=True
     )
-    assert res == herdr_launch.LaunchResult(
-        ready=True, waiting_on_prompt=False, trust_approved=True, error=""
-    )
+    res = herdr_launch.start_agent(runner, opts)
+    assert res == herdr_launch.LaunchResult(True, False, True, "")
     assert runner.verbs() == [
         "agent start",
         "agent read",
@@ -152,12 +159,9 @@ def test_start_agent_sends_y_for_yn_trust_and_handles_agy_ready_banner() -> None
         start_code="agent_not_ready", read_out="Trust this folder? [y/N]:"
     )
     res_yn = herdr_launch.start_agent(
-        yn_runner,
-        herdr_launch.LaunchOptions(name="ao-w1", kind="agy", pane="w1:p1"),
+        yn_runner, herdr_launch.LaunchOptions("ao-w1", "agy", "w1:p1")
     )
-    assert res_yn == herdr_launch.LaunchResult(
-        ready=True, waiting_on_prompt=False, trust_approved=True, error=""
-    )
+    assert res_yn == herdr_launch.LaunchResult(True, False, True, "")
     assert yn_runner.calls[2] == ["agent", "send-keys", "ao-w1", "y", "enter"]
 
     banner = (
@@ -175,51 +179,48 @@ def test_start_agent_sends_y_for_yn_trust_and_handles_agy_ready_banner() -> None
         if cmd[:2] == ["agent", "read"]:
             return CommandResult(0, banner, "")
         if cmd[:2] == ["agent", "get"]:
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "result": {
-                            "agent": {
-                                "agent_status": "idle",
-                                "interactive_ready": True,
-                            }
-                        }
-                    }
-                ),
-                "",
-            )
+            agent = {"agent_status": "idle", "interactive_ready": True}
+            return CommandResult(0, json.dumps({"result": {"agent": agent}}), "")
         return CommandResult(0, "{}", "")
 
     res_ready = herdr_launch.start_agent(
-        ready_herdr,
-        herdr_launch.LaunchOptions(name="ao-w2", kind="agy", pane="w1:p2"),
+        ready_herdr, herdr_launch.LaunchOptions("ao-w2", "agy", "w1:p2")
     )
-    assert res_ready == herdr_launch.LaunchResult(
-        ready=True, waiting_on_prompt=False, trust_approved=False, error=""
-    )
+    assert res_ready == herdr_launch.LaunchResult(True, False, False, "")
     assert ["agent", "send-keys", "ao-w2", "enter"] not in calls
 
 
 def test_start_agent_refuses_to_auto_approve_hooks_or_timeout() -> None:
     hooks_runner = FakeHerdr(start_code="agent_not_ready", read_out=HOOKS_PROMPT)
     res = herdr_launch.start_agent(
-        hooks_runner,
-        herdr_launch.LaunchOptions(name="ar-1-route", kind="agy", pane="w1:p1"),
+        hooks_runner, herdr_launch.LaunchOptions("ar-1-route", "agy", "w1:p1")
     )
-    assert res.ready is False
-    assert res.waiting_on_prompt is True
-    assert res.trust_approved is False
+    assert res == herdr_launch.LaunchResult(False, True, False, "")
     assert hooks_runner.verbs() == ["agent start", "agent read"]
 
+    codex_extra = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
+    for code in ("agent_not_ready", "agent_wait_timeout"):
+        codex_runner = FakeHerdr(start_code=code, read_out=CODEX_HOOK_REVIEW)
+        opts = herdr_launch.LaunchOptions(
+            "ovr-ap",
+            "codex",
+            "w1:p2",
+            codex_extra,
+            True,
+            False,
+            herdr_launch.PermSpec("bypass", "route"),
+        )
+        codex_res = herdr_launch.start_agent(codex_runner, opts)
+        assert codex_res == herdr_launch.LaunchResult(False, True, False, "")
+        assert codex_runner.verbs() == ["agent start", "agent read"]
+        assert {"--no-daemon", "--yolo"} <= set(codex_runner.calls[0])
+        assert "--dangerously-bypass-hook-trust" not in codex_runner.calls[0]
+
     slow_runner = FakeHerdr(start_code="agent_not_ready", read_out=AGY_TRUST, wait_rc=1)
-    res2 = herdr_launch.start_agent(
-        slow_runner,
-        herdr_launch.LaunchOptions(name="ar-1-route", kind="agy", pane="w1:p1"),
+    slow_res = herdr_launch.start_agent(
+        slow_runner, herdr_launch.LaunchOptions("ar-1-route", "agy", "w1:p1")
     )
-    assert res2.ready is False
-    assert res2.waiting_on_prompt is True
-    assert res2.trust_approved is True
+    assert slow_res == herdr_launch.LaunchResult(False, True, True, "")
 
 
 def test_spawn_route_approves_folder_trust_and_sends_brief_with_title(
@@ -229,24 +230,24 @@ def test_spawn_route_approves_folder_trust_and_sends_brief_with_title(
     repo.mkdir()
     runner = FakeHerdr(start_code="agent_not_ready", read_out=AGY_TRUST)
     spec = route_spawn.RouteSpec(
-        run_id="r-20261207-1545-c072",
-        title="Run names & overseer",
-        goal="Add human-readable run titles and descriptions",
-        repo=repo,
-        kind="agy",
+        "r-20261207-1545-c072",
+        "Run names & overseer",
+        "Add human-readable run titles and descriptions",
+        repo,
+        "agy",
     )
     res = route_spawn.spawn_route(runner, spec)
-    assert res.error == ""
-    assert res.trust_approved is True
-    assert res.waiting_on_prompt is False
-    assert res.prompt_error == ""
-    prompt_call = next(c for c in runner.calls if c[:2] == ["agent", "prompt"])
-    assert "Run names & overseer" in prompt_call[3]
-    assert "Add human-readable run titles and descriptions" in prompt_call[3]
-    assert "ask_question" in prompt_call[3]
-    assert "AskUserQuestion" in prompt_call[3]
-    lines = route_spawn.format_route_lines(spec, res)
-    assert "(approved folder trust)" in lines[0]
+    got = (res.error, res.trust_approved, res.waiting_on_prompt, res.prompt_error)
+    assert got == ("", True, False, "")
+    prompt_text = next(c[3] for c in runner.calls if c[:2] == ["agent", "prompt"])
+    needles = (
+        "Run names & overseer",
+        "Add human-readable",
+        "ask_question",
+        "AskUserQuestion",
+    )
+    assert all(needle in prompt_text for needle in needles)
+    assert "(approved folder trust)" in route_spawn.format_route_lines(spec, res)[0]
 
 
 def test_spawn_route_keeps_brief_visible_on_non_trust_startup_prompt(
@@ -256,15 +257,10 @@ def test_spawn_route_keeps_brief_visible_on_non_trust_startup_prompt(
     repo.mkdir()
     runner = FakeHerdr(start_code="agent_not_ready", read_out=HOOKS_PROMPT)
     spec = route_spawn.RouteSpec(
-        run_id="r-20261207-1545-c072",
-        title="Run names & overseer",
-        goal="Add titles",
-        repo=repo,
-        kind="agy",
+        "r-20261207-1545-c072", "Run names & overseer", "Add titles", repo, "agy"
     )
     res = route_spawn.spawn_route(runner, spec)
-    assert res.error == ""
-    assert res.waiting_on_prompt is True
+    assert (res.error, res.waiting_on_prompt) == ("", True)
     assert not any(c[:2] == ["agent", "prompt"] for c in runner.calls)
     lines = route_spawn.format_route_lines(spec, res)
     assert "waiting on a startup prompt" in lines[0]
@@ -283,18 +279,13 @@ def test_spawn_route_reuses_existing_live_route_in_project_workspace(
         ],
     )
     spec = route_spawn.RouteSpec(
-        run_id="r-20261209-0730-bbbb",
-        title="Follow-up work",
-        goal="Ship follow-up",
-        repo=repo,
-        kind="agy",
+        "r-20261209-0730-bbbb", "Follow-up work", "Ship follow-up", repo, "agy"
     )
     res = route_spawn.spawn_route(runner, spec)
-    assert res.reused is True
-    assert res.name == "ar-aaaa-route"
-    assert res.pane == "wR9:p1"
-    assert not any(c[:2] == ["tab", "create"] for c in runner.calls)
-    assert not any(c[:2] == ["agent", "start"] for c in runner.calls)
+    assert (res.reused, res.name, res.pane) == (True, "ar-aaaa-route", "wR9:p1")
+    assert not any(
+        c[:2] in (["tab", "create"], ["agent", "start"]) for c in runner.calls
+    )
     assert any(c[:3] == ["agent", "prompt", "ar-aaaa-route"] for c in runner.calls)
     assert (
         "reused existing route session" in route_spawn.format_route_lines(spec, res)[0]
@@ -348,32 +339,36 @@ def test_route_and_oversee_replace_and_prune_duplicate_tabs(tmp_path: Path) -> N
         }
         return CommandResult(0, json.dumps({"result": replies.get(head, {})}), "")
 
+    def closed() -> list[str]:
+        return [c[2] for c in calls if c[:2] == ["pane", "close"]]
+
     empty_new_pane = True
     _ = route_spawn.spawn_route(
         fake_herdr, route_spawn.RouteSpec("r-0", "T", "G", repo, "agy")
     )
-    assert not any(c[:2] == ["pane", "close"] for c in calls)
+    assert closed() == []
     empty_new_pane = False
     calls.clear()
 
     res = route_spawn.spawn_route(
         fake_herdr, route_spawn.RouteSpec("r-1", "T", "G", repo, "agy")
     )
-    assert (res.error, res.pane) == ("", "wH2:p8")
-    assert ["pane", "close", "wH2:p6"] in calls
-    assert ["pane", "close", "wH2:p5"] in calls
-    assert ["pane", "close", "wH2:p9"] not in calls
+    assert (res.error, res.pane, closed()) == (
+        "",
+        "wH2:p8",
+        ["wH2:p6", "wH2:p5", "wH2:p7"],
+    )
 
     calls.clear()
     agents.append({"name": "ovr-demo", "workspace_id": "wH2", "pane_id": "wH2:p7"})
     reused = route_spawn.spawn_route(
         fake_herdr, route_spawn.RouteSpec("r-2", "T2", "G2", repo, "agy")
     )
-    assert (reused.reused, reused.pane) == (True, "wH2:p7")
-    assert ["pane", "close", "wH2:p6"] in calls
-    assert ["pane", "close", "wH2:p5"] in calls
-    assert ["pane", "close", "wH2:p7"] not in calls
-    assert ["pane", "close", "wH2:p9"] not in calls
+    assert (reused.reused, reused.pane, closed()) == (
+        True,
+        "wH2:p7",
+        ["wH2:p6", "wH2:p5"],
+    )
 
     calls.clear()
     divs = divisions.parse_divisions({"demo": {"short": "demo"}})
@@ -383,117 +378,101 @@ def test_route_and_oversee_replace_and_prune_duplicate_tabs(tmp_path: Path) -> N
     assert live == oversee.OverseeResult(
         "running", "wH2", "wH2:p7", False, label="demo:ovr"
     )
-    assert ["pane", "close", "wH2:p6"] in calls
-    assert ["pane", "close", "wH2:p5"] in calls
-    assert ["pane", "close", "wH2:p7"] not in calls
-    assert ["pane", "close", "wH2:p9"] not in calls
+    assert closed() == ["wH2:p6", "wH2:p5"]
 
     fail_start = True
     spec = rotate_herdr.RelaunchSpec("wH2", "/tmp", None, "agy", False, "bypass")
     with pytest.raises(oversee.OverseeError, match="boom"):
         _ = oversee_herdr.relaunch_in_workspace(spec, fake_herdr)
-    assert ["pane", "close", "wH2:p8"] in calls
+    assert "wH2:p8" in closed()
 
 
 def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
+    def run_oversee(runner: FakeHerdr, kind: str = "agy") -> oversee.OverseeResult:
+        return oversee.ensure_oversee(
+            oversee.OverseeOptions(kind=kind, cwd="/tmp/projects"),
+            environ={"HERDR_SOCKET_PATH": "/tmp/herdr.sock"},
+            runner=runner,
+            move_fn=lambda _ws, _sock: None,
+        )
+
     trust_runner = FakeHerdr(start_code="agent_not_ready", read_out=AGY_TRUST)
-    res = oversee.ensure_oversee(
-        oversee.OverseeOptions(cwd="/tmp/projects"),
-        environ={"HERDR_SOCKET_PATH": "/tmp/herdr.sock"},
-        runner=trust_runner,
-        move_fn=lambda _ws, _sock: None,
-    )
-    assert res.trust_approved is True
-    assert res.waiting_on_prompt is False
+    res = run_oversee(trust_runner)
+    assert (res.trust_approved, res.waiting_on_prompt) == (True, False)
     assert any(c[:2] == ["agent", "prompt"] for c in trust_runner.calls)
 
     hooks_runner = FakeHerdr(start_code="agent_not_ready", read_out=HOOKS_PROMPT)
-    res2 = oversee.ensure_oversee(
-        oversee.OverseeOptions(cwd="/tmp/projects"),
-        environ={"HERDR_SOCKET_PATH": "/tmp/herdr.sock"},
-        runner=hooks_runner,
-        move_fn=lambda _ws, _sock: None,
-    )
-    assert res2.waiting_on_prompt is True
-    assert res2.trust_approved is False
+    hooks_res = run_oversee(hooks_runner)
+    assert (hooks_res.waiting_on_prompt, hooks_res.trust_approved) == (True, False)
     assert not any(c[:2] == ["agent", "prompt"] for c in hooks_runner.calls)
+
+    codex_hooks = FakeHerdr(start_code="agent_not_ready", read_out=CODEX_HOOK_REVIEW)
+    codex_res = run_oversee(codex_hooks, kind="codex")
+    assert (codex_res.waiting_on_prompt, codex_res.trust_approved) == (True, False)
+    assert not any(
+        c[:2] in (["agent", "send-keys"], ["agent", "prompt"])
+        for c in codex_hooks.calls
+    )
+    c_start = next(c for c in codex_hooks.calls if c[:2] == ["agent", "start"])
+    assert c_start[c_start.index("--") :] == [
+        "--",
+        "--no-daemon",
+        "--yolo",
+        *_CODEX_MODEL,
+    ]
 
 
 _NEON = ["--model", "gemini-4-neon-high"]
+_SKIP = "--dangerously-skip-permissions"
+_PM = "--permission-mode"
+_ASK = "--ask-for-approval"
+_CODEX_AUTO = ["--no-daemon", _ASK, "never", "--sandbox", "workspace-write"]
+_CODEX_MODEL = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
 
 
 @pytest.mark.parametrize(
     ("kind", "level", "role", "extra", "expected_prefix"),
     [
-        (
-            "agy",
-            "bypass",
-            "route",
-            (),
-            [*_NEON, "--dangerously-skip-permissions", "--settings"],
-        ),
+        ("agy", "bypass", "route", (), [*_NEON, _SKIP, "--settings"]),
         ("agy", "auto", "oversee", (), [*_NEON, "--mode", "auto", "--settings"]),
         ("agy", "prompt", "route", (), _NEON),
-        (
-            "claude",
-            "bypass",
-            "build",
-            (),
-            ["--dangerously-skip-permissions", "--disallowedTools"],
-        ),
-        (
-            "claude",
-            "auto",
-            "build",
-            (),
-            ["--permission-mode", "auto", "--allowedTools"],
-        ),
-        (
-            "claude",
-            "accept-edits",
-            "build",
-            (),
-            ["--permission-mode", "acceptEdits", "--allowedTools"],
-        ),
+        ("claude", "bypass", "build", (), [_SKIP, "--disallowedTools"]),
+        ("claude", "auto", "build", (), [_PM, "auto", "--allowedTools"]),
+        ("claude", "accept-edits", "build", (), [_PM, "acceptEdits", "--allowedTools"]),
         ("codex", "bypass", "build", (), ["--no-daemon", "--yolo"]),
         (
             "codex",
-            "auto",
-            "build",
-            (),
-            [
-                "--no-daemon",
-                "--ask-for-approval",
-                "never",
-                "--sandbox",
-                "workspace-write",
-            ],
+            "bypass",
+            "route",
+            _CODEX_MODEL,
+            ["--no-daemon", "--yolo", *_CODEX_MODEL],
         ),
+        ("codex", "bypass", "oversee", (), ["--no-daemon", "--yolo"]),
+        ("codex", "auto", "build", (), _CODEX_AUTO),
         ("codex", "auto", "oversee", (), ["--no-daemon", "--approve-for-me"]),
         ("grok", "bypass", "build", (), ["--always-approve", "--deny"]),
-        ("grok", "auto", "build", (), ["--permission-mode", "auto", "--allow"]),
+        ("grok", "auto", "build", (), [_PM, "auto", "--allow"]),
         (
             "codex",
             "auto",
             "build",
-            ("--ask-for-approval", "on-request"),
-            ["--no-daemon", "--ask-for-approval", "on-request"],
+            (_ASK, "on-request"),
+            ["--no-daemon", _ASK, "on-request"],
         ),
         ("agy", "auto", "route", ("--mode", "plan"), [*_NEON, "--mode", "plan"]),
     ],
 )
 def test_host_args_maps_permissions_and_preserves_explicit_overrides(
-    kind: str,
-    level: str,
-    role: str,
-    extra: tuple[str, ...],
-    expected_prefix: list[str],
+    kind: str, level: str, role: str, extra: tuple[str, ...], expected_prefix: list[str]
 ) -> None:
-    spec = herdr_launch.PermSpec(level=level, role=role)
     got = herdr_launch.host_args(
-        kind, extra, use_default_agy_model=True, permissions=spec
+        kind,
+        extra,
+        use_default_agy_model=True,
+        permissions=herdr_launch.PermSpec(level, role),
     )
     assert got[: len(expected_prefix)] == expected_prefix
+    assert "--dangerously-bypass-hook-trust" not in got
 
 
 def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
@@ -503,37 +482,38 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
             "auto", "oversee", ("custom-tool",), ("docker rmi",)
         ),
     )
-    payload = json.loads(oversee_args[oversee_args.index("--settings") + 1])
-    assert "unsandboxed(agent-ops *)" in payload["permissions"]["allow"]
-    assert "command(custom-tool *)" in payload["permissions"]["allow"]
-    assert "command(git commit *)" not in payload["permissions"]["allow"]
-    assert "command(git push *)" not in payload["permissions"]["allow"]
-    assert "command(gh release *)" in payload["permissions"]["deny"]
-    assert "command(git push --force *)" in payload["permissions"]["deny"]
-    assert "command(docker rmi *)" in payload["permissions"]["deny"]
-    assert "read_file(~/.ssh/**)" in payload["permissions"]["deny"]
+    perms = json.loads(oversee_args[oversee_args.index("--settings") + 1])[
+        "permissions"
+    ]
+    allow, deny = set(perms["allow"]), set(perms["deny"])
+    assert {"unsandboxed(agent-ops *)", "command(custom-tool *)"} <= allow
+    assert not ({"command(git commit *)", "command(git push *)"} & allow)
+    assert {
+        "command(gh release *)",
+        "command(git push --force *)",
+        "command(docker rmi *)",
+        "read_file(~/.ssh/**)",
+    } <= deny
 
     route_claude = herdr_launch.host_args(
         "claude", permissions=herdr_launch.PermSpec("auto", "route")
     )
-    allowed_str = route_claude[route_claude.index("--allowedTools") + 1]
-    denied_str = route_claude[route_claude.index("--disallowedTools") + 1]
-    assert "Bash(agent-ops *)" in allowed_str
-    assert "Bash(git commit *)" not in allowed_str
-    assert "Bash(git push *)" not in allowed_str
-    assert "Bash(gh release *)" in denied_str
-    assert "Bash(git push --tags *)" in denied_str
+    allowed = set(route_claude[route_claude.index("--allowedTools") + 1].split(","))
+    denied = set(route_claude[route_claude.index("--disallowedTools") + 1].split(","))
+    assert "Bash(agent-ops *)" in allowed
+    assert not ({"Bash(git commit *)", "Bash(git push *)"} & allowed)
+    assert {"Bash(gh release *)", "Bash(git push --tags *)"} <= denied
+
     build_claude = herdr_launch.host_args(
         "claude", permissions=herdr_launch.PermSpec("auto", "build")
     )
     build_allowed = build_claude[build_claude.index("--allowedTools") + 1]
-    assert "Bash(git commit *)" in build_allowed
-    assert "Bash(git push *)" in build_allowed
-    assert "Bash(wait-for-cpu *)" in build_allowed
+    for cmd in ("Bash(git commit *)", "Bash(git push *)", "Bash(wait-for-cpu *)"):
+        assert cmd in build_allowed
+
     bypass_agy = herdr_launch.host_args(
         "agy", permissions=herdr_launch.PermSpec("bypass", "route")
     )
-    b_payload = json.loads(bypass_agy[bypass_agy.index("--settings") + 1])
-    assert "allow" not in b_payload["permissions"]
-    assert "command(gh release *)" in b_payload["permissions"]["deny"]
-    assert "command(rm -rf ~ *)" in b_payload["permissions"]["deny"]
+    b_perms = json.loads(bypass_agy[bypass_agy.index("--settings") + 1])["permissions"]
+    assert "allow" not in b_perms
+    assert {"command(gh release *)", "command(rm -rf ~ *)"} <= set(b_perms["deny"])

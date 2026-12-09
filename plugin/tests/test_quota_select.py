@@ -39,6 +39,9 @@ def _fake_herdr(agents: list[dict[str, object]], calls: list[list[str]] | None =
     return run
 
 
+_CODEX_SOL_MED = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
+
+
 def test_pick_via_quota_formats_model_and_effort_or_returns_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -55,6 +58,23 @@ def test_pick_via_quota_formats_model_and_effort_or_returns_none(
         ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=high"),
     )
     assert seen == [["pick", "--task", "build"]]
+
+    def codex_null(_argv: Sequence[str]) -> CommandResult:
+        return CommandResult(0, '{"kind": "codex", "model": null, "effort": null}', "")
+
+    assert quota_select.pick_via_quota(
+        "oversee", role="route", quota_runner=codex_null
+    ) == ("codex", _CODEX_SOL_MED)
+
+    def codex_effort_only(_argv: Sequence[str]) -> CommandResult:
+        return CommandResult(
+            0, '{"kind": "codex", "model": null, "effort": "high"}', ""
+        )
+
+    assert quota_select.pick_via_quota("build", quota_runner=codex_effort_only) == (
+        "codex",
+        ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=high"),
+    )
 
     def fake_claude(_argv: Sequence[str]) -> CommandResult:
         return CommandResult(
@@ -87,7 +107,7 @@ def test_select_host_prefers_explicit_then_quota_then_overseer_engine(
 
     assert quota_select.select_host(
         quota_select.SelectContext("build", "build", "codex", quota_runner=bomb)
-    ) == ("codex", ())
+    ) == ("codex", _CODEX_SOL_MED)
     assert called == []
 
     assert quota_select.select_host(
@@ -135,7 +155,11 @@ def test_prompts_dispatch_and_spawn_wire_opt_in_quota_and_fallback(
 
     assert prompts.pick_oversee_host(
         "route", None, environ={"CODEX_THREAD_ID": "t1"}
-    ) == ("codex", ())
+    ) == ("codex", _CODEX_SOL_MED)
+    assert prompts.pick_oversee_host("oversee", "codex", environ={}) == (
+        "codex",
+        _CODEX_SOL_MED,
+    )
 
     repo = tmp_path / "demo-repo"
     (repo / ".git").mkdir(parents=True)

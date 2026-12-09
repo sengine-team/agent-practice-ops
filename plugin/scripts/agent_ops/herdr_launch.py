@@ -25,6 +25,9 @@ from agent_ops.herdr_trust import (
     is_folder_trust_prompt as is_folder_trust_prompt,
 )
 from agent_ops.herdr_trust import (
+    is_hook_review_prompt as is_hook_review_prompt,
+)
+from agent_ops.herdr_trust import (
     prune_stale_oversee_panes as prune_stale_oversee_panes,
 )
 from agent_ops.host_perms import (

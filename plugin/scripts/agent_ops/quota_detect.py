@@ -16,6 +16,9 @@ KINDS: tuple[Kind, ...] = ("claude", "codex", "grok", "agy")
 OVERSEE_AGY_MODEL = "gemini-4-hydrogen-high"
 DIVISION_AGY_MODEL = "gemini-4-hydrogen-medium"
 WORKER_AGY_MODEL = "gemini-4-neon-high"
+DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
+DEFAULT_CODEX_EFFORT = "medium"
+_AGY_ROLE_MODELS = {"oversee": OVERSEE_AGY_MODEL, "route": DIVISION_AGY_MODEL}
 
 _ENV_KINDS: tuple[tuple[str, Kind], ...] = (
     ("CLAUDE_CODE_SESSION_ID", "claude"),
@@ -39,30 +42,32 @@ def parse_kind(raw: object) -> Kind | None:
 
 def default_model_args(kind: str, role: str = "build") -> tuple[str, ...]:
     """Return role-appropriate default model flags within ``kind``."""
-    if kind != "agy":
-        return ()
-    if role == "oversee":
-        return ("--model", OVERSEE_AGY_MODEL)
-    if role == "route":
-        return ("--model", DIVISION_AGY_MODEL)
-    return ("--model", WORKER_AGY_MODEL)
+    if kind == "codex":
+        return (
+            "-m",
+            DEFAULT_CODEX_MODEL,
+            "-c",
+            f"model_reasoning_effort={DEFAULT_CODEX_EFFORT}",
+        )
+    if kind == "agy":
+        return ("--model", _AGY_ROLE_MODELS.get(role, WORKER_AGY_MODEL))
+    return ()
 
 
 def model_args_for(
     kind: str, model: str = "", effort: str = "", *, role: str = "build"
 ) -> tuple[str, ...]:
     """Build native model and effort CLI flags for ``kind``."""
-    args: list[str] = (
-        ["-m" if kind == "codex" else "--model", model]
-        if model
-        else list(default_model_args(kind, role))
-    )
-    if effort:
-        args.extend(
-            ["-c", f"model_reasoning_effort={effort}"]
-            if kind == "codex"
-            else ["--effort", effort]
+    if kind == "codex":
+        return (
+            "-m",
+            model or DEFAULT_CODEX_MODEL,
+            "-c",
+            f"model_reasoning_effort={effort or DEFAULT_CODEX_EFFORT}",
         )
+    args = ["--model", model] if model else list(default_model_args(kind, role))
+    if effort:
+        args.extend(["--effort", effort])
     return tuple(args)
 
 

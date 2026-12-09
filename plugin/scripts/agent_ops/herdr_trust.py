@@ -14,9 +14,20 @@ if TYPE_CHECKING:
 TRUST_WAIT_TIMEOUT_MS = "30000"
 _STALE_STATUSES = frozenset({"", "unknown", "exited", "stopped"})
 
-_UNSAFE_MARKERS = (
+_HOOK_REVIEW_MARKERS = (
     "hooks",
     "hook ",
+    "hook:",
+    "hook?",
+    "hook.",
+    "new or changed",
+    "review required",
+    "trust all and continue",
+    "continue without trusting",
+    "modified since last trusted",
+)
+_UNSAFE_MARKERS = (
+    *_HOOK_REVIEW_MARKERS,
     "api key",
     "login",
     "sign in",
@@ -35,6 +46,11 @@ _AGY_BANNER_MARKERS = (
     "gemini 4",
 )
 _YN_MARKERS = ("[y/n]", "(y/n)", "press y", "y to trust")
+
+
+def is_hook_review_prompt(output: str) -> bool:
+    """True when pane text shows a hook-review dialog requiring owner review."""
+    return _has_any(" ".join(output.lower().split()), _HOOK_REVIEW_MARKERS)
 
 
 def has_unsafe_marker(text: str) -> bool:

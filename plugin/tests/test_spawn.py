@@ -1006,7 +1006,15 @@ def test_cli_spawn_drives_fake_herdr_on_path(
         "agent prompt",
     ]
     assert not any("AGENT_RUNS_REPO" in arg for arg in calls[1])
-    assert calls[4][-3:] == ["--", "--no-daemon", "--yolo"]
+    assert calls[4][calls[4].index("--") :] == [
+        "--",
+        "--no-daemon",
+        "--yolo",
+        "-m",
+        "gpt-6.2-sol",
+        "-c",
+        "model_reasoning_effort=medium",
+    ]
     assert worktree.is_dir()
 
 
