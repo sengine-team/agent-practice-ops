@@ -29,6 +29,11 @@ def _deliver_group(
         + (f" [repo: {h.repo}]" if h.repo else "")
         for h in pending
     )
+    lines.append(
+        "If owner input or a decision is needed, use the built-in multiple-choice "
+        "question tool (`ask_question` in Antigravity / `AskUserQuestion` where available) "
+        "rather than only plain chat text."
+    )
     return wake.wake_agent(
         target_agent,
         "\n".join(lines),

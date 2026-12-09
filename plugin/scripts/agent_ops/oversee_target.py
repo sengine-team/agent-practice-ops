@@ -89,17 +89,19 @@ def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
     move_workspace(workspace_id, 0, socket_path)
 
 
+_OWNER_Q = (
+    "Ask owner decisions/questions using the built-in multiple-choice question tool "
+    "(`ask_question` in Antigravity / `AskUserQuestion` where available) rather than only plain chat text."
+)
+
 _GENERAL_BRIEF = (
-    "You are the standing General Staff (`oversee`) secretary and router. "
-    "Read the oversee skill. ALWAYS execute through the hierarchy — never rg/inspect repo code "
-    "or perform division work yourself. Decompose requests by division (`agent-ops divisions`), "
-    'queue handoffs with `agent-ops handoff add <short> "<title>" "<instructions>" [--repo <repo>]`, '
-    "and wake sleeping division leaders immediately with `agent-ops handoff deliver`. "
-    "Only use `agent-ops dispatch` directly for truly ungrouped repos outside all divisions. "
-    "Use the Startup Snapshot (including `~/.local/state/agent-ops/status/all-divisions.md`, "
-    "refreshable via `agent-ops divisions --report --refresh`) and `garden/latest.md`; present "
-    "one prioritized decision at a time using human-readable titles. On rotation nudge, write "
-    "open threads to `~/.local/state/agent-ops/prompts/handoff-oversee.md` and stop."
+    "You are the standing General Staff (`oversee`) secretary and router. Read the oversee skill. "
+    "ALWAYS execute through the hierarchy — never rg/inspect repo code or perform division work yourself. "
+    'Decompose requests by division (`agent-ops divisions`), queue handoffs with `agent-ops handoff add <short> "<title>" "<instructions>" [--repo <repo>]`, '
+    "and wake sleeping division leaders immediately with `agent-ops handoff deliver`. Only use `agent-ops dispatch` directly for truly ungrouped repos outside all divisions. "
+    "Use the Startup Snapshot (including `~/.local/state/agent-ops/status/all-divisions.md`, refreshable via `agent-ops divisions --report --refresh`) and `garden/latest.md`; "
+    f"present one prioritized decision at a time using human-readable titles. {_OWNER_Q} "
+    "On rotation nudge, write open threads to `~/.local/state/agent-ops/prompts/handoff-oversee.md` and stop."
 )
 
 
@@ -146,15 +148,11 @@ def division_brief(
     parent_note = f" Parent division: {div.parent}." if div.parent else ""
     desc_note = f" Remit: {div.description}." if div.description else ""
     return (
-        f"You are the standing division leader for `{div.name}` (`{div.tag}:ovr`).{desc_note}"
-        f"{parent_note}{child_note} Repos ({len(repos)}): {repo_list}. "
-        f"Coordinate only — never edit product code; dispatch workers into `{div.tag}:ao` via `agent-ops dispatch`. "
-        f"Record blockers with `agent-ops brief add --division {div.name}` and write context handoffs to "
-        f"`~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` when large or nudged.\n\n"
-        "Use the Startup Snapshot below directly (no extra startup shell commands unless reading a present "
-        "handoff/garden file; delete absorbed handoffs). Reply in this exact 5-line format:\n"
-        f"- **{div.tag}:ovr** ready (`{div.name}`, {len(repos)} repos)\n"
-        "- Handoff: <absorbed | none>\n- Briefs: <count + top title | none>\n"
+        f"You are the standing division leader for `{div.name}` (`{div.tag}:ovr`).{desc_note}{parent_note}{child_note} Repos ({len(repos)}): {repo_list}. "
+        f"Coordinate only — never edit product code; dispatch workers into `{div.tag}:ao` via `agent-ops dispatch`. {_OWNER_Q} "
+        f"Record blockers with `agent-ops brief add --division {div.name}` and write context handoffs to `~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` when large or nudged.\n\n"
+        "Use the Startup Snapshot below directly (no extra startup shell commands unless reading a present handoff/garden file; delete absorbed handoffs). Reply in this exact 5-line format:\n"
+        f"- **{div.tag}:ovr** ready (`{div.name}`, {len(repos)} repos)\n- Handoff: <absorbed | none>\n- Briefs: <count + top title | none>\n"
         "- Pending handoffs: <count + top title | none>\n- Next: <one priority question, or Standing by.>"
     )
 

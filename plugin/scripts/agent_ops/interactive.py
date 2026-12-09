@@ -105,7 +105,7 @@ def interactive_brief(
         f"You are an interactive `{spec.mode}` session (`{lbl}`) inside `{spec.division_tag}:ovr` "
         f"collaborating with the owner in {spec.repo} (division `{spec.division}`, dispatch `{spec.dispatch_id}`). "
         f"Task: {task.strip()}.{note}{sc} "
-        "Whenever you need owner input, use `ask_question` AND run "
+        "Whenever you need owner input, use the built-in multiple-choice question tool (`ask_question` in Antigravity / `AskUserQuestion` where available) rather than only plain chat text AND run "
         f'`herdr notification show --sound request --body "<concise question>" "{lbl}"`. '
         f"If idle or nudged before finishing, write unfinished state and next steps to {dest} and stop cleanly."
     )

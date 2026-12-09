@@ -57,6 +57,11 @@ def test_handoff_queue_deliver_once_and_done(
     assert sent_calls[0][:3] == ["agent", "prompt", "ovr-pd"]
     assert sent_calls[0][3].startswith("Read ")
     assert sent_calls[0][3].endswith("wake-ovr-pd.md and follow it.")
+    wake_body = (
+        tmp_path / "state" / "agent-ops" / "prompts" / "wake-ovr-pd.md"
+    ).read_text(encoding="utf-8")
+    assert "ask_question" in wake_body
+    assert "AskUserQuestion" in wake_body
     assert handoffs_deliver.deliver_pending(
         now=1020.0, herdr=fake_herdr, ops_runner=fake_ops
     ) == ([], [])

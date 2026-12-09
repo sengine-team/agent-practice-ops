@@ -44,4 +44,4 @@ Once workers reply (or for trivial failures you already diagnosed from `journalc
 | --- | --- | --- | --- | --- |
 | 1 | `remote-approval-watch.service` (exit 203) | `machine-configuration-omarchy-main` | Missing binary at `~/.local/bin/remote-approval-watch` | Re-link binary or disable retired timer |
 
-End with one line: *"Reply with item numbers (e.g. `fix 1 and 3`) to dispatch fixes via fast-path, or `skip` to dismiss."*
+After posting the table, ask which fixes to dispatch using the built-in multiple-choice question tool (`ask_question` in Antigravity / `AskUserQuestion` where available, multi-select when multiple items exist, plus a skip/dismiss option) rather than only asking through plain chat text. Fall back to a one-line prompt (*"Reply with item numbers (e.g. `fix 1 and 3`) to dispatch fixes via fast-path, or `skip` to dismiss."*) only when the host lacks a question tool.

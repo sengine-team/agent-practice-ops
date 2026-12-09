@@ -243,6 +243,8 @@ def test_spawn_route_approves_folder_trust_and_sends_brief_with_title(
     prompt_call = next(c for c in runner.calls if c[:2] == ["agent", "prompt"])
     assert "Run names & overseer" in prompt_call[3]
     assert "Add human-readable run titles and descriptions" in prompt_call[3]
+    assert "ask_question" in prompt_call[3]
+    assert "AskUserQuestion" in prompt_call[3]
     lines = route_spawn.format_route_lines(spec, res)
     assert "(approved folder trust)" in lines[0]
 

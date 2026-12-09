@@ -93,7 +93,7 @@ def test_dispatch_interactive_and_missing_ovr(
     prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
     pfile = Path(prompt[3].removeprefix("Read ").removesuffix(" and follow it."))
     body = pfile.read_text("utf-8")
-    assert "ask_question" in body
+    assert all(tok in body for tok in ("ask_question", "AskUserQuestion"))
     assert "herdr notification show --sound request" in body
     assert "handoff-int-api-design.md" in body
     s0 = interactive.load_sessions(state)[0]
