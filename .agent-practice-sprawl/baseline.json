@@ -144,6 +144,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.workers : spawn.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
+      "agent_ops.divisions -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004 sidecars: garden skips upstream repos",
+        "value": 1
+      },
       "agent_ops.divisions -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004: agent_ops.divisions -> agent_ops.tools : plugin/scripts/agent_ops/commands.py",
@@ -342,6 +347,11 @@
       "agent_ops.oversee -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
         "accepted": "2026-12-07",
         "reason": "Oversee workspace launcher reuses shared Herdr startup and folder-trust confirmation",
+        "value": 1
+      },
+      "agent_ops.oversee -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004 sidecars: dispatch injects AGENT_OPS_SIDECAR",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {

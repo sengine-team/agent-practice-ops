@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions, divisions_match
+from agent_ops import briefs, divisions, divisions_match, sidecars
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -99,10 +99,13 @@ def scan_grouped(
     loaded: Mapping[str, divisions.Division],
     scan_one: Callable[[Path], list[str]],
 ) -> tuple[list[str], dict[str, list[str]]]:
-    """Scan ``target_repos`` and group findings by owning division name."""
+    """Scan ``target_repos`` (skipping upstream sidecar repos) grouped by division."""
+    configured_sidecars = sidecars.load_sidecars()
     all_found: list[str] = []
     by_div: dict[str, list[str]] = {}
     for repo in target_repos:
+        if sidecars.resolve_sidecar(repo, configured_sidecars) is not None:
+            continue
         found = scan_one(repo)
         all_found.extend(found)
         if found:

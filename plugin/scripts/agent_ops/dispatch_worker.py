@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import divisions, divisions_match, herdr_launch
+from agent_ops import divisions, divisions_match, herdr_launch, sidecars
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
@@ -128,58 +128,64 @@ def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
     return f"ao-{cleaned}"[:_NAME_MAX]
 
 
-def _worker_brief(
-    repo: Path,
-    div: divisions.Division,
-    mode: DispatchMode,
-    task: str,
-    dispatch_id: str,
-) -> str:
+@dataclass(frozen=True)
+class _DispatchContext:
+    repo: Path
+    div: divisions.Division
+    mode: DispatchMode
+    dispatch_id: str
+    sidecar: sidecars.Sidecar | None
+
+
+def _worker_brief(ctx: _DispatchContext, task: str) -> str:
     readonly_note = (
         " Read-only investigation/review: do not edit files or run destructive commands."
-        if mode in ("investigate", "review")
+        if ctx.mode in ("investigate", "review")
         else " Verify changes with `just check` (or repo tests) before finishing."
     )
+    sidecar_note = (
+        f" Sidecar dir: {ctx.sidecar.dir} (store plans, notes, and intake files there, "
+        "not inside the upstream repo)."
+        if ctx.sidecar is not None
+        else ""
+    )
     return (
-        f"Dispatched `{mode}` worker `{dispatch_id}` in {repo} "
-        f"(division `{div.name}`, `ovr:{div.tag}`). Task: {task.strip()}.{readonly_note} "
+        f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {ctx.repo} "
+        f"(division `{ctx.div.name}`, `ovr:{ctx.div.tag}`). Task: {task.strip()}."
+        f"{readonly_note}{sidecar_note} "
         "When done or blocked, record a concise brief for your division with: "
-        f"`agent-ops brief add --division {div.name} --repo {repo.name} "
-        f'--run {dispatch_id} --severity info|decision|blocker --title "<short>" '
+        f"`agent-ops brief add --division {ctx.div.name} --repo {ctx.repo.name} "
+        f'--run {ctx.dispatch_id} --severity info|decision|blocker --title "<short>" '
         '--summary "<result>"`.'
     )
 
 
-def _open_pane(
-    herdr: Runner,
-    repo: Path,
-    div: divisions.Division,
-    mode: DispatchMode,
-    dispatch_id: str,
-) -> tuple[str, str, str]:
+def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
     ws_id = _find_worker_workspace(herdr)
-    tab_label = f"{repo.name}:{mode}"
+    tab_label = f"{ctx.repo.name}:{ctx.mode}"
     env_args = [
         "--no-focus",
         "--env",
-        f"AGENT_OPS_DIVISION={div.name}",
+        f"AGENT_OPS_DIVISION={ctx.div.name}",
         "--env",
-        f"AGENT_OPS_DISPATCH_ID={dispatch_id}",
+        f"AGENT_OPS_DISPATCH_ID={ctx.dispatch_id}",
         "--env",
-        f"AGENT_OPS_REPO={repo.name}",
+        f"AGENT_OPS_REPO={ctx.repo.name}",
         "--env",
-        f"AGENT_OPS_MODE={mode}",
+        f"AGENT_OPS_MODE={ctx.mode}",
         "--env",
-        f"AGENT_RUNS_MODE={mode}",
+        f"AGENT_RUNS_MODE={ctx.mode}",
     ]
+    if ctx.sidecar is not None:
+        env_args.extend(["--env", f"AGENT_OPS_SIDECAR={ctx.sidecar.dir}"])
     cmd = (
         [
-            *("tab", "create", "--workspace", ws_id, "--cwd", str(repo)),
+            *("tab", "create", "--workspace", ws_id, "--cwd", str(ctx.repo)),
             *("--label", tab_label, *env_args),
         ]
         if ws_id
         else [
-            *("workspace", "create", "--cwd", str(repo)),
+            *("workspace", "create", "--cwd", str(ctx.repo)),
             *("--label", WORKER_WORKSPACE, *env_args),
         ]
     )
@@ -197,9 +203,11 @@ def dispatch_worker(
     repo = _resolve_repo(opts.repo)
     loaded = divisions.load_divisions()
     div = divisions_match.resolve_division(repo, loaded)
+    sidecar = sidecars.resolve_sidecar(repo)
     herdr = make_runner("herdr") if runner is None else runner
     name = _worker_name(repo.name, opts.mode, opts.name)
-    ws_id, pane, open_err = _open_pane(herdr, repo, div, opts.mode, name)
+    ctx = _DispatchContext(repo, div, opts.mode, name, sidecar)
+    ws_id, pane, open_err = _open_pane(herdr, ctx)
     if open_err or not pane:
         return DispatchResult(
             name, repo, div.name, ws_id, pane, opts.mode, opts.kind, error=open_err
@@ -230,7 +238,7 @@ def dispatch_worker(
             error=launched.error,
         )
     if not launched.waiting_on_prompt:
-        brief = _worker_brief(repo, div, opts.mode, opts.task, name)
+        brief = _worker_brief(ctx, opts.task)
         prompt_err = herdr_launch.prompt_agent(herdr, name, brief)
         if prompt_err:
             return DispatchResult(
