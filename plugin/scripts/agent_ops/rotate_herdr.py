@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
@@ -11,6 +12,17 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from agent_ops.commands import Runner
+    from agent_ops.herdr_launch import PermSpec
+
+
+@dataclass(frozen=True)
+class RelaunchSpec:
+    ws_id: str
+    cwd: str
+    target: object
+    explicit_kind: str
+    use_quota: bool
+    permissions: str | PermSpec
 
 
 def configure_oversee_parser(

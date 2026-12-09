@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import herdr_launch, prompt_snapshot, prompts, rotate
+from agent_ops import herdr_launch, prompt_snapshot, prompts, rotate, rotate_herdr
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.oversee_target import (
     AGENT_NAME as AGENT_NAME,
@@ -38,8 +38,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from agent_ops.commands import Runner
-
-DEFAULT_AGY_MODEL = "gemini-4-neon-high"
 
 
 @dataclass(frozen=True)
@@ -198,26 +196,18 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
     return launched
 
 
-@dataclass(frozen=True)
-class RelaunchSpec:
-    ws_id: str
-    cwd: str
-    target: OverseeTarget
-    explicit_kind: str
-    use_quota: bool
-    permissions: str | herdr_launch.PermSpec
-
-
-def relaunch_in_workspace(spec: RelaunchSpec, runner: Runner) -> tuple[str, str]:
-    new_ws, pane_id, _ = create_or_reopen(spec.ws_id, spec.cwd, runner, spec.target)
-    role = "oversee" if spec.target.pin_top else "route"
+def relaunch_in_workspace(
+    spec: rotate_herdr.RelaunchSpec, runner: Runner
+) -> tuple[str, str]:
+    target = spec.target if isinstance(spec.target, OverseeTarget) else general_target()
+    new_ws, pane_id, _ = create_or_reopen(spec.ws_id, spec.cwd, runner, target)
+    role = "oversee" if target.pin_top else "route"
     kind, extra = prompts.pick_oversee_host(
         role,
         spec.explicit_kind or None,
         use_quota=not spec.explicit_kind or spec.use_quota,
     )
     _ = launch_agent(
-        LaunchTarget(new_ws, pane_id, kind, spec.permissions, spec.target, extra),
-        runner,
+        LaunchTarget(new_ws, pane_id, kind, spec.permissions, target, extra), runner
     )
     return kind, pane_id

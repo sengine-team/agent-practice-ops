@@ -32,7 +32,6 @@ from agent_ops.layout import (
 from agent_ops.oversee_herdr import (
     LaunchTarget,
     OverseeError,
-    RelaunchSpec,
     create_or_reopen,
     find_live_agent,
     find_socket,
@@ -242,7 +241,7 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
     def _relaunch(div_arg: str | None, ws_id: str) -> tuple[str, str]:
         target, div = _resolve_target(div_arg, loaded)
         kind = opts.kind or (div.kind if div and div.kind else "")
-        spec = RelaunchSpec(
+        spec = rotate_herdr.RelaunchSpec(
             ws_id,
             _default_cwd(opts.cwd, div),
             target,
