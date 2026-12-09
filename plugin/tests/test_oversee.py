@@ -298,17 +298,25 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
         layout.WorkspaceRow("w8", "ovr:pd", "idle"),
         layout.WorkspaceRow("w9", "ovr:ap", "idle"),
         layout.WorkspaceRow("w10", "ovr:pda", "idle"),
+        layout.WorkspaceRow("w11", "books:ao", "idle"),
+        layout.WorkspaceRow("w12", "pd:ao", "working"),
+        layout.WorkspaceRow("w13", "ao", "idle"),
+        layout.WorkspaceRow("w14", "misc:ao", "done"),
     ]
     ordered = layout.compute_order(rows, configured)
     assert [r.label for r in ordered] == [
         "oversee",
         "ovr:books",
+        "books:ao",
         "ovr:pd",
+        "pd:ao",
         "ovr:pda",
         "ovr:seb",
         "ovr:ap",
+        "ap:ao",
         "~",
         "immich-config",
         "agent-runs:se-llm",
-        "ap:ao",
+        "ao",
+        "misc:ao",
     ]
