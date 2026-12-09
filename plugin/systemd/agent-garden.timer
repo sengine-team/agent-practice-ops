@@ -1,9 +1,9 @@
 [Unit]
-Description=Run Agent Practice Runs read-only garden digest nightly
+Description=Run Agent Practice Runs morning-prep garden digest at 05:15
 
 [Timer]
-OnCalendar=*-*-* 23:45:00
-RandomizedDelaySec=5m
+OnCalendar=*-*-* 05:15:00
+RandomizedDelaySec=2m
 Persistent=true
 
 [Install]

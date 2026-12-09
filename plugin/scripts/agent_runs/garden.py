@@ -42,6 +42,7 @@ class GardenOptions:
     repos: tuple[Path, ...] = ()
     output: Path | None = None
     notify: bool = False
+    wake: bool = False
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,11 @@ def configure_parser(cmd: argparse.ArgumentParser) -> None:
     _ = cmd.add_argument("--output", default=None, help="Markdown digest path")
     _ = cmd.add_argument(
         "--notify", action="store_true", help="alert oversee-runs via WalkyTalky"
+    )
+    _ = cmd.add_argument(
+        "--wake",
+        action="store_true",
+        help="with --notify: ensure oversee-runs is live and type the alert (--wake)",
     )
 
 
@@ -113,10 +119,12 @@ def run_garden(
 
     notified = False
     if cfg.notify and findings:
-        alert = f"Garden digest ({len(findings)} items) at {report_path}: " + "; ".join(
-            findings[:3]
+        alert = (
+            f"Garden digest ({len(findings)} items) at {report_path} — "
+            "run triage-alerts (read-only) to prepare the Morning Brief: "
+            + "; ".join(findings[:3])
         )
-        notified = notify_oversee(alert, exec_fn)
+        notified = notify_oversee(alert, exec_fn, wake=cfg.wake)
     return GardenDigest(tuple(findings), report_path, markdown, notified)
 
 
@@ -126,6 +134,7 @@ def cmd_garden(
     output: str | None,
     *,
     notify: bool = False,
+    wake: bool = False,
 ) -> int:
     """CLI entry point for ``agent-runs garden``."""
     try:
@@ -135,6 +144,7 @@ def cmd_garden(
                 repos=tuple(Path(p) for p in (repos or ())),
                 output=Path(output) if output else None,
                 notify=notify,
+                wake=wake,
             )
         )
     except ValueError as exc:

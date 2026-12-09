@@ -505,7 +505,7 @@ _COMMANDS: Mapping[str, _Handler] = {
         permissions=perm_spec("oversee", 1, a.permissions),
     ),
     "garden": lambda a, _m, _c: garden.cmd_garden(
-        a.since or "24h", a.repos, a.output, notify=a.notify
+        a.since or "24h", a.repos, a.output, notify=a.notify, wake=a.wake
     ),
 }
 

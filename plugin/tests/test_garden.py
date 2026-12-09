@@ -80,7 +80,7 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
         return replies.get(cmd[0], CommandResult(0, "", ""))
 
     res = garden.run_garden(
-        garden.GardenOptions(since="1h", repos=(repo,), notify=True),
+        garden.GardenOptions(since="1h", repos=(repo,), notify=True, wake=True),
         now=5000.0,
         events_path=events,
         nightly_dir=nightly,
@@ -94,9 +94,10 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
     assert any("demo-repo: agent-practice-docs" in f for f in res.findings)
     assert any("VERDICT: CHECK" in f for f in res.findings)
     assert any("blocked agent ar-1234-u1" in f for f in res.findings)
-    assert any("failed user unit broken.service" in f for f in res.findings)
+    assert any("failed user unit broken.service (repo:" in f for f in res.findings)
     assert len(sent) == 1
     assert sent[0][3] == "wGQ:p1"
+    assert "--wake" in sent[0]
 
 
 def test_run_garden_clean_skips_notification(

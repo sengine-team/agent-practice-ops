@@ -53,7 +53,7 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_runs/oversee.py`, `oversee_herdr.py` | Singleton `oversee-runs` Herdr workspace manager (start, restart on close, move to top). |
 | `scripts/agent_runs/garden.py` | Read-only trace, Sprawl, docs, and nightly-review digest (`agent-runs garden`) with optional WalkyTalky alert into `oversee-runs`. |
 | `systemd/agent-runs-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-runs tick --wake` periodically. |
-| `systemd/agent-garden.service`, `.timer` | Optional nightly `systemd --user` timer that runs `agent-runs garden --since 24h --notify`. |
+| `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-runs garden --since 24h --notify --wake`. |
 | `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. |
 | `hooks/hooks.json` | Claude hooks. |
 | `hooks/codex/hooks.json` | Codex plugin hooks. `managed_block.toml` is the same set for `~/.codex/config.toml`. Use one or the other, never both. |
@@ -63,6 +63,7 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `skills/oversee-runs/SKILL.md` | Single cross-project oversight session above all per-project `route` sessions (`agy-neon` default), plus fast-path single-task dispatch and alert intake. |
 | `skills/garden-guardrails/SKILL.md` | Reads run traces, stalls, and review findings and turns recurring agent failures into Layer 1–3 deterministic guardrails instead of longer prose. |
 | `skills/prune-agent-prose/SKILL.md` | Audits `AGENTS.md`, skills, and docs to replace enforceable prose with code/lints/tests and prove remaining text earns its context window via blinded A/B/C ablation evals. |
+| `skills/triage-alerts/SKILL.md` | Maps `garden-digest` and systemd/notification failures to their owning repos, dispatches read-only `investigate` workers, and compiles a Morning Brief in `oversee-runs`. |
 | `skills/agent-runs/SKILL.md` | What to do when a run pauses or drains, and how to read status and events. |
 | `skills/orchestrate-run/SKILL.md` | Splits a plan across parallel workers: units, approval, skeleton first, spawn, integrate, report. |
 
@@ -90,7 +91,7 @@ old name asks the repository owner to rename it before checking.
 | `agent-runs list [--json]` | Lists every run, newest first, with project, title ahead of ID, status, timing, progress, blockers, and concise description (`--json` for structured output). |
 | `agent-runs events [--since 2h]` | Prints the event log after a cutoff, a length or an ISO time. |
 | `agent-runs oversee [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts the singleton `oversee-runs` Herdr workspace (approving stock folder-trust prompts) and pins it to the top of the sidebar. |
-| `agent-runs garden [--since 24h] [--repos DIR ...] [--output PATH] [--notify]` | Runs a read-only trace, Sprawl, docs, and nightly-review digest and optionally alerts `oversee-runs` via WalkyTalky when findings exist. |
+| `agent-runs garden [--since 24h] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, Sprawl, docs, ledger, Herdr, systemd, and nightly-review digest, resolves owning repos for failed units, and optionally wakes `oversee-runs` via WalkyTalky. |
 
 These commands serve a run with units, and the orchestrate-run skill uses them:
 
