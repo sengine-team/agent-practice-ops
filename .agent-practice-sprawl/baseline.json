@@ -64,6 +64,11 @@
         "reason": "Wire agent-ops garden CLI subcommand to agent_ops.garden",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs_cli.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004 handoff+auto-brief: agent_ops.cli -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs_cli.py",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.herdr_launch : plugin/scripts/agent_ops/route_spawn.py": {
         "accepted": "2026-12-07",
         "reason": "CLI spawn-route delegates Herdr route pane creation and folder-trust handling to agent_ops.herdr_launch",
@@ -189,6 +194,21 @@
         "reason": "agent_ops.garden parses JSON via agent_ops.tools.jsontypes",
         "value": 1
       },
+      "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/commands.py",
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py",
+        "value": 1
+      },
       "agent_ops.herdr_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004: agent_ops.herdr_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
@@ -242,6 +262,11 @@
       "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "accepted": "2026-12-06",
         "reason": "ADR 0003 Phase 2: mode_gate.py in agent_ops.hook imports pure Mode/tier helpers from agent_ops.base and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004 handoff+auto-brief: agent_ops.hook -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.rules : plugin/scripts/agent_ops/config.py": {

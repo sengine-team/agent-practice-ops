@@ -14,7 +14,11 @@ Act as the **single** top-level secretary and general router. Never bind this se
 - **Start, restart, or move to top:** `agent-ops oversee --focus` (adopts any existing `oversee` workspace cleanly; `--top-only` moves it back to index 0 without restarting).
 - **Singleton rule:** Only one `oversee` session may exist at a time.
 - **Read the deterministic general report first:** Read `~/.local/state/agent-ops/garden/latest.md`, plus `agent-ops divisions`, `agent-ops brief list`, and `agent-ops status --json`.
-- **Route unsorted owner requests:** When the owner drops a request without naming a division, match it to the right division (`agent-ops divisions`) and hand it off to that division's standing leader (`agent-ops oversee <division>` or WalkyTalky to `ovr-<short>`). Handle cross-division, host-level, or ungrouped items directly (dispatching scoped workers into `agent-ops:<repo>`).
+- **Route unsorted owner requests (deterministic handoff queue):** When the owner drops a request without naming a division, match it to the right division (`agent-ops divisions`) and queue a deterministic handoff:
+  ```sh
+  agent-ops handoff add <division-or-short> "<short title>" "<instructions>" [--repo <repo>]
+  ```
+  T0 (`agent-ops handoff deliver`, run automatically by `agent-ops-tick.timer` or on demand) ensures `ovr:<short>` is live and delivers queued handoffs once, and the division leader closes them with `agent-ops handoff done <id>`. Handle cross-division, host-level, or ungrouped items directly via `agent-ops dispatch`.
 - **Cross-cutting gardeners:** General Staff owns horizontal gardeners that span all repos:
   - **Knowledge management cleanup gardener** (shared knowledge, docs lifecycle, nightly reviews).
   - **Determinism / guardrail scanner** (`adhoc` shell summaries, `garden-guardrails`, `prune-agent-prose` — identifying repeated LLM actions or prose rules to turn into deterministic scripts, lints, or hooks).

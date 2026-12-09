@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
-import json
-import secrets
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops.divisions import Division, atomic_write, state_path
+from agent_ops.divisions import (
+    Division,
+    make_id,
+    read_json_list,
+    state_path,
+    write_json_list,
+)
 from agent_ops.divisions_match import descendant_names
-from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
+
+    from agent_ops.jsontypes import JsonObject
 
 Severity = Literal["info", "decision", "blocker"]
 SEVERITIES: tuple[Severity, ...] = ("info", "decision", "blocker")
@@ -79,15 +83,10 @@ def _division_file(division: str) -> Path:
     return briefs_dir() / f"{safe}.json"
 
 
-def _as_brief(raw: object) -> Brief | None:
-    if not isinstance(raw, JsonObject):
-        return None
-    bid = raw.get("id")
-    div = raw.get("division")
-    title = raw.get("title")
-    summary = raw.get("summary")
-    sev_raw = raw.get("severity")
-    created = raw.get("created")
+def _as_brief(raw: JsonObject) -> Brief | None:
+    bid, div = raw.get("id"), raw.get("division")
+    title, summary = raw.get("title"), raw.get("summary")
+    sev_raw, created = raw.get("severity"), raw.get("created")
     if not (
         isinstance(bid, str)
         and isinstance(div, str)
@@ -103,8 +102,7 @@ def _as_brief(raw: object) -> Brief | None:
         sev = "decision"
     resolved_raw = raw.get("resolved")
     resolved = float(resolved_raw) if isinstance(resolved_raw, (int, float)) else None
-    repo_raw = raw.get("repo")
-    run_raw = raw.get("run_id")
+    repo_raw, run_raw = raw.get("repo"), raw.get("run_id")
     return Brief(
         id=bid,
         division=div,
@@ -118,35 +116,17 @@ def _as_brief(raw: object) -> Brief | None:
     )
 
 
-def _read_file(path: Path) -> list[Brief]:
-    if not path.is_file():
-        return []
-    try:
-        data: object = json.loads(
-            path.read_text(encoding="utf-8"), object_pairs_hook=JsonObject
-        )
-    except (OSError, json.JSONDecodeError):
-        return []
-    if not is_list(data):
-        return []
-    return [item for raw in data if (item := _as_brief(raw)) is not None]
-
-
-def _write_file(path: Path, items: list[Brief]) -> None:
-    payload = json.dumps([item.to_dict() for item in items], indent=2) + "\n"
-    atomic_write(path, payload)
-
-
-def _new_id(moment: float) -> str:
-    stamp = datetime.fromtimestamp(moment, tz=UTC).strftime("%Y%m%d-%H%M")
-    return f"b-{stamp}-{secrets.token_hex(2)}"
+def _read_briefs(path: Path) -> list[Brief]:
+    return [
+        item for raw in read_json_list(path) if (item := _as_brief(raw)) is not None
+    ]
 
 
 def add_brief(item: BriefInput, *, now: float | None = None) -> Brief:
     """Append a new open brief to ``item.division``'s store."""
     moment = time.time() if now is None else now
     created = Brief(
-        id=_new_id(moment),
+        id=make_id("b", moment),
         division=item.division,
         title=item.title.strip(),
         summary=item.summary.strip(),
@@ -156,9 +136,9 @@ def add_brief(item: BriefInput, *, now: float | None = None) -> Brief:
         run_id=item.run_id.strip(),
     )
     target = _division_file(item.division)
-    existing = _read_file(target)
+    existing = _read_briefs(target)
     existing.append(created)
-    _write_file(target, existing)
+    write_json_list(target, [b.to_dict() for b in existing])
     return created
 
 
@@ -181,7 +161,7 @@ def list_briefs(
         )
     found: list[Brief] = []
     for path in sorted(folder.glob("*.json")):
-        for brief in _read_file(path):
+        for brief in _read_briefs(path):
             if allowed is not None and brief.division not in allowed:
                 continue
             if not include_resolved and brief.resolved is not None:
@@ -191,6 +171,35 @@ def list_briefs(
     return found
 
 
+def auto_brief_on_stop(
+    environ: Mapping[str, str], *, now: float | None = None
+) -> Brief | None:
+    """File an idempotent fallback brief when a dispatched worker stops silently."""
+    dispatch_id = environ.get("AGENT_OPS_DISPATCH_ID", "").strip()
+    division = environ.get("AGENT_OPS_DIVISION", "").strip()
+    if not dispatch_id or not division:
+        return None
+    if any(
+        b.run_id == dispatch_id for b in list_briefs(division, include_resolved=True)
+    ):
+        return None
+    repo = environ.get("AGENT_OPS_REPO", "").strip()
+    return add_brief(
+        BriefInput(
+            division=division,
+            title=f"Dispatched worker stopped ({repo or dispatch_id})",
+            summary=(
+                f"Worker {dispatch_id} stopped without filing a manual brief; "
+                "inspect its pane or git status if action is needed."
+            ),
+            severity="info",
+            repo=repo,
+            run_id=dispatch_id,
+        ),
+        now=now,
+    )
+
+
 def resolve_brief(brief_id: str, *, now: float | None = None) -> Brief | None:
     """Mark ``brief_id`` resolved in its division store and return it."""
     folder = briefs_dir()
@@ -198,22 +207,22 @@ def resolve_brief(brief_id: str, *, now: float | None = None) -> Brief | None:
         return None
     moment = time.time() if now is None else now
     for path in sorted(folder.glob("*.json")):
-        items = _read_file(path)
+        items = _read_briefs(path)
         for idx, brief in enumerate(items):
             if brief.id != brief_id:
                 continue
             updated = Brief(
-                id=brief.id,
-                division=brief.division,
-                title=brief.title,
-                summary=brief.summary,
-                severity=brief.severity,
-                created=brief.created,
-                repo=brief.repo,
-                run_id=brief.run_id,
+                brief.id,
+                brief.division,
+                brief.title,
+                brief.summary,
+                brief.severity,
+                brief.created,
+                brief.repo,
+                brief.run_id,
                 resolved=moment,
             )
             items[idx] = updated
-            _write_file(path, items)
+            write_json_list(path, [b.to_dict() for b in items])
             return updated
     return None

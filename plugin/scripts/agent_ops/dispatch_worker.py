@@ -129,7 +129,11 @@ def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
 
 
 def _worker_brief(
-    repo: Path, div: divisions.Division, mode: DispatchMode, task: str
+    repo: Path,
+    div: divisions.Division,
+    mode: DispatchMode,
+    task: str,
+    dispatch_id: str,
 ) -> str:
     readonly_note = (
         " Read-only investigation/review: do not edit files or run destructive commands."
@@ -137,11 +141,12 @@ def _worker_brief(
         else " Verify changes with `just check` (or repo tests) before finishing."
     )
     return (
-        f"Dispatched `{mode}` worker in {repo} (division `{div.name}`, `ovr:{div.tag}`). "
-        f"Task: {task.strip()}.{readonly_note} "
+        f"Dispatched `{mode}` worker `{dispatch_id}` in {repo} "
+        f"(division `{div.name}`, `ovr:{div.tag}`). Task: {task.strip()}.{readonly_note} "
         "When done or blocked, record a concise brief for your division with: "
         f"`agent-ops brief add --division {div.name} --repo {repo.name} "
-        '--severity info|decision|blocker --title "<short>" --summary "<result>"`.'
+        f'--run {dispatch_id} --severity info|decision|blocker --title "<short>" '
+        '--summary "<result>"`.'
     )
 
 
@@ -150,13 +155,18 @@ def _open_pane(
     repo: Path,
     div: divisions.Division,
     mode: DispatchMode,
-    tab_label: str,
+    dispatch_id: str,
 ) -> tuple[str, str, str]:
     ws_id = _find_worker_workspace(herdr)
+    tab_label = f"{repo.name}:{mode}"
     env_args = [
         "--no-focus",
         "--env",
         f"AGENT_OPS_DIVISION={div.name}",
+        "--env",
+        f"AGENT_OPS_DISPATCH_ID={dispatch_id}",
+        "--env",
+        f"AGENT_OPS_REPO={repo.name}",
         "--env",
         f"AGENT_OPS_MODE={mode}",
         "--env",
@@ -189,9 +199,7 @@ def dispatch_worker(
     div = divisions_match.resolve_division(repo, loaded)
     herdr = make_runner("herdr") if runner is None else runner
     name = _worker_name(repo.name, opts.mode, opts.name)
-    ws_id, pane, open_err = _open_pane(
-        herdr, repo, div, opts.mode, f"{repo.name}:{opts.mode}"
-    )
+    ws_id, pane, open_err = _open_pane(herdr, repo, div, opts.mode, name)
     if open_err or not pane:
         return DispatchResult(
             name, repo, div.name, ws_id, pane, opts.mode, opts.kind, error=open_err
@@ -222,7 +230,7 @@ def dispatch_worker(
             error=launched.error,
         )
     if not launched.waiting_on_prompt:
-        brief = _worker_brief(repo, div, opts.mode, opts.task)
+        brief = _worker_brief(repo, div, opts.mode, opts.task, name)
         prompt_err = herdr_launch.prompt_agent(herdr, name, brief)
         if prompt_err:
             return DispatchResult(

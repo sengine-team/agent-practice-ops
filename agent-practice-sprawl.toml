@@ -104,7 +104,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.divisions", "agent_ops.garden", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.divisions", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.base"
@@ -157,6 +157,7 @@ consumers = ["agent_ops.cli", "agent_ops.workers"]
 name = "agent_ops.divisions"
 paths = [
     "plugin/scripts/agent_ops/divisions.py",
+    "plugin/scripts/agent_ops/divisions_io.py",
     "plugin/scripts/agent_ops/divisions_git.py",
     "plugin/scripts/agent_ops/divisions_match.py",
     "plugin/scripts/agent_ops/briefs.py",
@@ -167,11 +168,26 @@ paths = [
 ]
 tests = ["plugin/tests/test_divisions.py"]
 budget_lines = 1450
-reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
-owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
+reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, pane/session cleaner, division CLI, and garden report rendering (ADR 0004)."
+owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, pane/session cleaner, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.garden", "agent_ops.herdr_launch", "agent_ops.oversee"]
+consumers = ["agent_ops.cli", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee"]
+
+[[module]]
+name = "agent_ops.handoffs"
+paths = [
+    "plugin/scripts/agent_ops/handoffs.py",
+    "plugin/scripts/agent_ops/handoffs_deliver.py",
+    "plugin/scripts/agent_ops/handoffs_cli.py",
+]
+tests = ["plugin/tests/test_handoffs.py"]
+budget_lines = 550
+reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004)."
+owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.divisions", "agent_ops.tools"]
+consumers = ["agent_ops.cli"]
 
 [[module]]
 name = "agent_ops.host_perms"
@@ -216,7 +232,7 @@ budget_lines = 6446
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Answering each host's hook call: turning Claude, Codex and Grok hook JSON into events, recognising gate commands, applying the stop rules and the parallel-run gates, telling the owner, and replying to the host."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
+may_import = ["agent_ops.adhoc", "agent_ops.divisions", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
 consumers = []
 
 [[module]]
@@ -266,7 +282,7 @@ budget_lines = 1560
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.tools", "agent_ops.base", "agent_ops.divisions", "agent_ops.garden", "agent_ops.herdr_launch", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee"]
+may_import = ["agent_ops.tools", "agent_ops.base", "agent_ops.divisions", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee"]
 consumers = []
 
 [[module]]

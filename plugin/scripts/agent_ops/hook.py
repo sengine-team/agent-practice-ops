@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from agent_ops import (
     adhoc,
+    briefs,
     collide,
     gitrun,
     ledger,
@@ -864,6 +865,8 @@ def handle(
 ) -> str:
     """Answer one hook call; the reply is empty when the call is allowed."""
     call = parse(host, payload, event_name)
+    if call.name == "Stop":
+        _ = briefs.auto_brief_on_stop(environ, now=now)
     if call.name == "PreToolUse" and call.is_shell and call.command:
         _ = adhoc.record_pre_tool(
             call.cwd, call.command, host=call.host, session_id=call.session_id, now=now

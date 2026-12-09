@@ -327,3 +327,18 @@ def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
     assert res.pruned_sessions == (old_stale,)
     assert not old_stale.exists()
     assert old_live.exists()
+
+
+def test_auto_brief_on_stop_is_idempotent(tmp_path: Path, monkeypatch: object) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))  # type: ignore[attr-defined]
+    env = {
+        "AGENT_OPS_DISPATCH_ID": "ao-flaky",
+        "AGENT_OPS_DIVISION": "pdomain",
+        "AGENT_OPS_REPO": "pdomain-data",
+    }
+    first = briefs.auto_brief_on_stop(env, now=1000.0)
+    assert first is not None
+    assert first.run_id == "ao-flaky"
+    assert first.division == "pdomain"
+    assert briefs.auto_brief_on_stop(env, now=1001.0) is None
+    assert len(briefs.list_briefs("pdomain")) == 1

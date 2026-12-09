@@ -4,12 +4,23 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
+from agent_ops.divisions_io import (
+    atomic_write as atomic_write,
+)
+from agent_ops.divisions_io import (
+    make_id as make_id,
+)
+from agent_ops.divisions_io import (
+    read_json_list as read_json_list,
+)
+from agent_ops.divisions_io import (
+    write_json_list as write_json_list,
+)
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -17,20 +28,6 @@ if TYPE_CHECKING:
 
 _AGENT_NAME_MAX = 32
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
-
-
-def atomic_write(path: Path, text: str) -> None:
-    """Write ``text`` atomically via a same-directory temp file."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            _ = handle.write(text)
-        _ = tmp.replace(path)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
 
 
 def xdg_path(env_var: str, fallback: tuple[str, ...]) -> Path:

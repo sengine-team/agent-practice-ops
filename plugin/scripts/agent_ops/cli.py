@@ -95,6 +95,7 @@ from agent_ops.cli_parallel import (
 from agent_ops.commands import make_runner
 from agent_ops.decide import owner_prompt
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
+from agent_ops.handoffs_cli import configure_handoff_parser, dispatch_handoff
 from agent_ops.jsontypes import loads_object
 from agent_ops.runs import (
     ENV_RUN_ID,
@@ -107,9 +108,7 @@ from agent_ops.runs import (
     locked_session,
     log_event,
 )
-from agent_ops.spawn import (
-    KINDS,
-)
+from agent_ops.spawn import KINDS
 from agent_ops.tiers import MODES
 from agent_ops.titles import run_title
 
@@ -254,6 +253,9 @@ def _parser() -> argparse.ArgumentParser:
         KINDS,
     )
     register_commands(sub)
+    configure_handoff_parser(
+        sub.add_parser("handoff", help="queue or deliver handoffs")
+    )
     garden.configure_parser(
         sub.add_parser("garden", help="run read-only trace/sprawl/docs digest")
     )
@@ -524,6 +526,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "divisions": lambda a, _m, _c: cmd_divisions(json_out=a.json_out),
     "brief": lambda a, m, _c: dispatch_brief(a, m),
     "clean": lambda a, _m, _c: cmd_clean_args(a),
+    "handoff": lambda a, m, _c: dispatch_handoff(a, m),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
 }
 
