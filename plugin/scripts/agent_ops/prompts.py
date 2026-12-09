@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
 import re
-import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import quota_select
+from agent_ops import divisions, quota_select
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -31,9 +29,7 @@ def state_root(state_dir: Path | None = None) -> Path:
     if state_dir is not None:
         return state_dir
     env = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
-    if env:
-        return Path(env).expanduser()
-    return Path.home() / ".local" / "state" / "agent-ops"
+    return Path(env).expanduser() if env else Path.home() / ".local/state/agent-ops"
 
 
 def prompts_dir(state_dir: Path | None = None) -> Path:
@@ -48,18 +44,7 @@ def handoff_path(slug: str, *, state_dir: Path | None = None) -> Path:
 
 def atomic_write(target: Path, text: str) -> None:
     """Atomically write ``text`` to ``target`` via a sibling temp file."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{target.stem}-", suffix=".tmp", dir=target.parent
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            _ = handle.write(text)
-        _ = Path(tmp_name).replace(target)
-    except OSError:
-        with contextlib.suppress(OSError):
-            Path(tmp_name).unlink()
-        raise
+    divisions.atomic_write(target, text)
 
 
 def write_prompt(slug: str, body: str, *, state_dir: Path | None = None) -> Path:

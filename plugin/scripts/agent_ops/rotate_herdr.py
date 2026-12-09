@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agent_ops import prompt_snapshot
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -24,58 +25,30 @@ class RelaunchSpec:
     permissions: object
 
 
+_OVERSEE_FLAGS = (
+    ("--focus", "focus the oversee workspace after ensuring it"),
+    (
+        "--top-only",
+        "move an existing general oversee workspace to the top without restarting",
+    ),
+    ("--rotate", "rotate idle overseers (>=2h) and nudge working ones (>=4h)"),
+    ("--force", "rotate non-working overseers regardless of age"),
+    ("--quota", "pick host/model via agent-practice-quota-select"),
+)
+
+
 def configure_oversee_parser(
-    cmd: argparse.ArgumentParser,
-    kinds: Sequence[str],
-    perm_levels: Sequence[str],
+    cmd: argparse.ArgumentParser, kinds: Sequence[str], perm_levels: Sequence[str]
 ) -> None:
     """Add ``agent-ops oversee`` flags to ``cmd``."""
+    _ = cmd.add_argument("division", nargs="?", default=None, help="division or repo")
+    _ = cmd.add_argument("--kind", choices=kinds, default=None, help="host kind")
+    _ = cmd.add_argument("--cwd", default=None, help="oversee working directory")
     _ = cmd.add_argument(
-        "division",
-        nargs="?",
-        default=None,
-        help="optional division name, short acronym, or standalone repo (omit for general oversee)",
+        "--permissions", choices=perm_levels, default=None, help="permission level"
     )
-    _ = cmd.add_argument(
-        "--kind",
-        choices=kinds,
-        default=None,
-        help="host kind when starting or restarting (default: division config or agy)",
-    )
-    _ = cmd.add_argument(
-        "--cwd", default=None, help="working directory for the oversee workspace"
-    )
-    _ = cmd.add_argument(
-        "--focus",
-        action="store_true",
-        help="focus the oversee workspace after ensuring it",
-    )
-    _ = cmd.add_argument(
-        "--top-only",
-        action="store_true",
-        help="move an existing general oversee workspace to the top without restarting",
-    )
-    _ = cmd.add_argument(
-        "--permissions",
-        choices=perm_levels,
-        default=None,
-        help="override host tool-permission level (default from [permissions] config)",
-    )
-    _ = cmd.add_argument(
-        "--rotate",
-        action="store_true",
-        help="rotate idle overseers (>=2h) and nudge working ones (>=4h)",
-    )
-    _ = cmd.add_argument(
-        "--force",
-        action="store_true",
-        help="rotate non-working overseers regardless of age",
-    )
-    _ = cmd.add_argument(
-        "--quota",
-        action="store_true",
-        help="pick host/model via agent-practice-quota-select",
-    )
+    for flag, help_text in _OVERSEE_FLAGS:
+        _ = cmd.add_argument(flag, action="store_true", help=help_text)
 
 
 def _rows(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject]:
@@ -86,28 +59,50 @@ def _rows(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject]:
     return [r for r in rows if isinstance(r, JsonObject)] if is_list(rows) else []
 
 
-def list_workspace_panes(runner: Runner, workspace_id: str) -> list[str]:
-    """Return non-interactive pane IDs currently belonging to ``workspace_id``."""
+def _non_int_panes(
+    runner: Runner, workspace_id: str
+) -> tuple[list[tuple[JsonObject, str]], dict[str, str]]:
     panes = [
         r
         for r in _rows(runner, ["pane", "list"], "panes")
         if r.get("workspace_id") == workspace_id
     ]
     if not panes:
-        return []
-    int_tabs = {
-        t.get("tab_id")
-        for t in _rows(runner, ["tab", "list", "--workspace", workspace_id], "tabs")
-        if str(t.get("label") or "").startswith("int:")
+        return [], {}
+    tabs = _rows(runner, ["tab", "list", "--workspace", workspace_id], "tabs")
+    tab_labels = {
+        str(tid): str(t.get("label", "")) for t in tabs if (tid := t.get("tab_id"))
     }
-    return [
-        p
+    int_tabs = {tid for tid, lbl in tab_labels.items() if lbl.startswith("int:")}
+    kept = [
+        (r, p)
         for r in panes
         if isinstance((p := r.get("pane_id")), str)
         and p
-        and r.get("tab_id") not in int_tabs
-        and not str(r.get("tab_label") or r.get("label") or "").startswith("int:")
+        and str(r.get("tab_id", "")) not in int_tabs
+        and not str(r.get("tab_label", r.get("label", ""))).startswith("int:")
     ]
+    return kept, tab_labels
+
+
+def list_workspace_panes(runner: Runner, workspace_id: str) -> list[str]:
+    """Return non-interactive pane IDs currently belonging to ``workspace_id``."""
+    return [pid for _, pid in _non_int_panes(runner, workspace_id)[0]]
+
+
+def prune_stale_panes(runner: Runner, ws_id: str, ws_label: str = "") -> list[str]:
+    """Close unfocused agent-less stale/bare-shell tabs in an oversee workspace."""
+    non_int, tab_labels = _non_int_panes(runner, ws_id)
+    if len(non_int) <= 1:
+        return []
+    live = {
+        str(p)
+        for a in _rows(runner, ["agent", "list"], "agents")
+        if a.get("workspace_id") == ws_id and (p := a.get("pane_id"))
+    }
+    stale = prompt_snapshot.select_stale_panes(non_int, tab_labels, live, ws_label)
+    close_panes(runner, stale)
+    return stale
 
 
 def workspace_status_map(runner: Runner) -> dict[str, tuple[str, str]]:
@@ -129,19 +124,18 @@ def close_panes(runner: Runner, pane_ids: list[str]) -> None:
 def sleep_workspace(runner: Runner, ws_id: str, label: str, cwd: str) -> str:
     """Replace live agent panes in ``ws_id`` with one idle shell tab so the workspace stays open."""
     old_panes = list_workspace_panes(runner, ws_id)
-    made = runner(
-        [
-            "tab",
-            "create",
-            "--workspace",
-            ws_id,
-            "--cwd",
-            cwd,
-            "--label",
-            label,
-            "--no-focus",
-        ]
-    )
+    cmd = [
+        "tab",
+        "create",
+        "--workspace",
+        ws_id,
+        "--cwd",
+        cwd,
+        "--label",
+        label,
+        "--no-focus",
+    ]
+    made = runner(cmd)
     data = loads_object(made.stdout) if made.returncode == 0 else None
     result = data.get("result") if data is not None else None
     root = result.get("root_pane") if isinstance(result, JsonObject) else None

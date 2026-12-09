@@ -55,26 +55,27 @@ _CODEX_YES = ("yes, continue", "yes, i trust", "[y/n]", "(y/n)")
 _GROK_Q = ("trust this folder", "trust this directory")
 
 
+_TRUST_PAIRS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "agy": (_AGY_Q, _AGY_YES),
+    "claude": (_CLAUDE_Q, _CLAUDE_YES),
+    "codex": (("do you trust the contents of this directory?",), _CODEX_YES),
+    "grok": (_GROK_Q, ("",)),
+}
+
+
 def _has_any(text: str, phrases: tuple[str, ...]) -> bool:
     return any(p in text for p in phrases)
 
 
 def _matches_trust(text: str, kind: str) -> bool:
-    pairs = {
-        "agy": (_AGY_Q, _AGY_YES),
-        "claude": (_CLAUDE_Q, _CLAUDE_YES),
-        "codex": (("do you trust the contents of this directory?",), _CODEX_YES),
-    }
-    if kind in pairs:
-        qs, ys = pairs[kind]
-        return _has_any(text, qs) and _has_any(text, ys)
-    return kind == "grok" and _has_any(text, _GROK_Q)
+    pair = _TRUST_PAIRS.get(kind)
+    return pair is not None and _has_any(text, pair[0]) and _has_any(text, pair[1])
 
 
 def is_folder_trust_prompt(output: str, kind: str) -> bool:
     """True only when ``output`` shows a known folder-trust dialog for ``kind``."""
     text = " ".join(output.lower().split())
-    return bool(text) and not has_unsafe_marker(text) and _matches_trust(text, kind)
+    return _matches_trust(text, kind) and not has_unsafe_marker(text)
 
 
 def is_agy_ready_or_banner(output: str, kind: str) -> bool:
@@ -82,11 +83,7 @@ def is_agy_ready_or_banner(output: str, kind: str) -> bool:
     if kind != "agy":
         return False
     text = " ".join(output.lower().split())
-    return (
-        bool(text)
-        and not has_unsafe_marker(text)
-        and _has_any(text, _AGY_BANNER_MARKERS)
-    )
+    return _has_any(text, _AGY_BANNER_MARKERS) and not has_unsafe_marker(text)
 
 
 def trust_keys(output: str) -> tuple[str, ...]:
@@ -145,10 +142,17 @@ def close_superseded_panes(
             _ = herdr(["pane", "close", pane_id])
 
 
-def prune_stale_oversee_panes(
-    herdr: Runner, ws_id: str, keep_pane: str | None, labels: Sequence[str]
-) -> None:
-    """Close agent-less duplicate oversee tabs in ``ws_id`` besides ``keep_pane``."""
+def is_int_pane(row: JsonObject, tab_labels: dict[str, str]) -> bool:
+    vals = (
+        tab_labels.get(str(row.get("tab_id", "")), ""),
+        str(row.get("tab_label", "")),
+        str(row.get("label", "")),
+    )
+    return any(v.startswith("int:") for v in vals)
+
+
+def prune_stale_oversee_panes(herdr: Runner, ws_id: str, keep_pane: str | None) -> None:
+    """Close unfocused agent-less stale/bare-shell tabs in ``ws_id`` besides ``keep_pane``."""
     if not keep_pane:
         return
     others = [
@@ -158,14 +162,16 @@ def prune_stale_oversee_panes(
     ]
     if not others:
         return
-    wanted, tab_labels = set(labels), tab_label_map(herdr, ws_id)
-    live = {a.get("pane_id") for a in herdr_rows(herdr, ["agent", "list"], "agents")}
+    tab_labels = tab_label_map(herdr, ws_id)
+    skip: set[object] = {keep_pane, None, ""} | {
+        a.get("pane_id") for a in herdr_rows(herdr, ["agent", "list"], "agents")
+    }
     stale = [
-        str(pid)
+        str(r["pane_id"])
         for r in others
-        if (pid := r.get("pane_id"))
-        and pid not in live
+        if r.get("pane_id") not in skip
+        and r.get("focused") is not True
+        and not is_int_pane(r, tab_labels)
         and str(r.get("agent_status", "")).lower() in _STALE_STATUSES
-        and tab_labels.get(str(r.get("tab_id", "")), "") in wanted
     ]
     close_superseded_panes(herdr, stale, keep_pane)

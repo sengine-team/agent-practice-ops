@@ -69,3 +69,12 @@ def read_json_list(path: Path) -> list[JsonObject]:
 def write_json_list(path: Path, items: Sequence[Mapping[str, object]]) -> None:
     """Write a JSON array of objects atomically to ``path``."""
     atomic_write(path, json.dumps(list(items), indent=2) + "\n")
+
+
+def is_oversee_workspace(label: str) -> bool:
+    """True for ``oversee``, ``<short>:ovr``, and legacy ``oversee-runs`` / ``ovr:*``."""
+    return (
+        label in ("oversee", "oversee-runs")
+        or label.endswith(":ovr")
+        or label.startswith("ovr:")
+    )

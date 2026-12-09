@@ -37,66 +37,62 @@ def _res(**payload: object) -> str:
     return json.dumps({"result": payload})
 
 
-def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
+def _run_ensure(
+    opts: oversee.OverseeOptions,
+    rep: dict[tuple[str, ...], str],
+    env: dict[str, str] | None = None,
+) -> tuple[oversee.OverseeResult, list[list[str]], list[tuple[str, str]]]:
     calls: list[list[str]] = []
     moved: list[tuple[str, str]] = []
-    runner = _fake_runner(
-        {
-            ("workspace", "list"): _res(
-                workspaces=[{"workspace_id": "w1", "label": "other"}]
-            ),
-            ("agent", "list"): _res(agents=[]),
-            ("workspace", "create"): _res(
-                root_pane={"workspace_id": "wOV", "pane_id": "wOV:p1"}
-            ),
-        },
-        calls,
-    )
+    sock_env = {"HERDR_SOCKET_PATH": "/tmp/herdr.sock"} if env is None else env
     res = oversee.ensure_oversee(
-        oversee.OverseeOptions(cwd="/tmp/projects"),
-        environ={"HERDR_SOCKET_PATH": "/tmp/herdr.sock"},
-        runner=runner,
+        opts,
+        environ=sock_env,
+        runner=_fake_runner(rep, calls),
         move_fn=lambda ws, sock: moved.append((ws, sock)),
     )
+    return res, calls, moved
+
+
+def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
+    rep = {
+        ("workspace", "list"): _res(
+            workspaces=[{"workspace_id": "w1", "label": "other"}]
+        ),
+        ("agent", "list"): _res(agents=[]),
+        ("workspace", "create"): _res(
+            root_pane={"workspace_id": "wOV", "pane_id": "wOV:p1"}
+        ),
+    }
+    res, calls, moved = _run_ensure(oversee.OverseeOptions(cwd="/tmp/projects"), rep)
     assert res == oversee.OverseeResult("started", "wOV", "wOV:p1", True)
     assert moved == [("wOV", "/tmp/herdr.sock")]
-    start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
-    assert " ".join(start_cmd[:8]) == "agent start oversee --kind agy --pane wOV:p1 --"
-    assert "--model" in start_cmd
-    assert "gemini-4-hydrogen-high" in start_cmd
-    assert "--dangerously-skip-permissions" in start_cmd
-    settings = json.loads(start_cmd[start_cmd.index("--settings") + 1])
-    assert "allow" not in settings["permissions"]
-    assert "command(gh release *)" in settings["permissions"]["deny"]
-    assert "command(git push --force *)" in settings["permissions"]["deny"]
-    assert "command(rm -rf ~ *)" in settings["permissions"]["deny"]
+    sc = next(c for c in calls if c[:2] == ["agent", "start"])
+    assert " ".join(sc[:8]) == "agent start oversee --kind agy --pane wOV:p1 --"
+    assert {
+        "--model",
+        "gemini-4-hydrogen-high",
+        "--dangerously-skip-permissions",
+    } <= set(sc)
+    perms = json.loads(sc[sc.index("--settings") + 1])["permissions"]
+    assert "allow" not in perms
+    for pat in ("gh release *", "git push --force *", "rm -rf ~ *"):
+        assert f"command({pat})" in perms["deny"]
     assert any(c[:2] == ["agent", "prompt"] for c in calls)
 
 
 def test_ensure_oversee_keeps_singleton_and_moves_back_to_top() -> None:
-    calls: list[list[str]] = []
-    moved: list[tuple[str, str]] = []
-    runner = _fake_runner(
-        {
-            ("workspace", "list"): _res(
-                workspaces=[
-                    {"workspace_id": "w1", "label": "other"},
-                    {"workspace_id": "wOV", "label": "oversee"},
-                ]
-            ),
-            ("agent", "list"): _res(
-                agents=[{"name": "oversee", "workspace_id": "wOV", "pane_id": "wOV:p1"}]
-            ),
-            ("status", "server"): json.dumps({"socket": "/tmp/s.sock"}),
-        },
-        calls,
-    )
-    res = oversee.ensure_oversee(
-        oversee.OverseeOptions(focus=True),
-        environ={},
-        runner=runner,
-        move_fn=lambda ws, sock: moved.append((ws, sock)),
-    )
+    ws = [
+        {"workspace_id": "w1", "label": "other"},
+        {"workspace_id": "wOV", "label": "oversee"},
+    ]
+    ag = [{"name": "oversee", "workspace_id": "wOV", "pane_id": "wOV:p1"}]
+    rep = {
+        ("workspace", "list"): _res(workspaces=ws),
+        ("agent", "list"): _res(agents=ag),
+        ("status", "server"): json.dumps({"socket": "/tmp/s.sock"}),
+    }
+    res, calls, moved = _run_ensure(oversee.OverseeOptions(focus=True), rep, env={})
     assert res == oversee.OverseeResult("running", "wOV", "wOV:p1", True)
     assert moved == [("wOV", "/tmp/s.sock")]
     assert not any(c[:2] == ["agent", "start"] for c in calls)
@@ -104,73 +100,50 @@ def test_ensure_oversee_keeps_singleton_and_moves_back_to_top() -> None:
 
 
 def test_ensure_oversee_restarts_closed_agent_in_existing_workspace() -> None:
-    calls: list[list[str]] = []
-    moved: list[tuple[str, str]] = []
-    runner = _fake_runner(
-        {
-            ("workspace", "list"): _res(
-                workspaces=[
-                    {"workspace_id": "w1", "label": "other"},
-                    {"workspace_id": "wOV", "label": "oversee"},
-                ]
-            ),
-            ("agent", "list"): _res(agents=[]),
-            ("pane", "list"): _res(
-                panes=[
-                    {"workspace_id": "wOV", "pane_id": "wOV:p1", "tab_id": "wOV:t1"},
-                    {"workspace_id": "wOV", "pane_id": "wOV:p9", "tab_id": "wOV:t9"},
-                ]
-            ),
-            ("tab", "list"): _res(
-                tabs=[
-                    {"workspace_id": "wOV", "tab_id": "wOV:t1", "label": "oversee"},
-                    {"workspace_id": "wOV", "tab_id": "wOV:t9", "label": "int:pair"},
-                ]
-            ),
-            ("tab", "create"): _res(root_pane={"pane_id": "wOV:p2"}),
-        },
-        calls,
-    )
-    res = oversee.ensure_oversee(
-        oversee.OverseeOptions(kind="codex", cwd="/tmp/projects"),
-        environ={"HERDR_SOCKET_PATH": "/tmp/herdr.sock"},
-        runner=runner,
-        move_fn=lambda ws, sock: moved.append((ws, sock)),
-    )
+    ws = [
+        {"workspace_id": "w1", "label": "other"},
+        {"workspace_id": "wOV", "label": "oversee"},
+    ]
+    ps = [
+        {"workspace_id": "wOV", "pane_id": "wOV:p1", "tab_id": "wOV:t1"},
+        {"workspace_id": "wOV", "pane_id": "wOV:p9", "tab_id": "wOV:t9"},
+    ]
+    ts = [
+        {"workspace_id": "wOV", "tab_id": "wOV:t1", "label": "oversee"},
+        {"workspace_id": "wOV", "tab_id": "wOV:t9", "label": "int:pair"},
+    ]
+    rep = {
+        ("workspace", "list"): _res(workspaces=ws),
+        ("agent", "list"): _res(agents=[]),
+        ("pane", "list"): _res(panes=ps),
+        ("tab", "list"): _res(tabs=ts),
+        ("tab", "create"): _res(root_pane={"pane_id": "wOV:p2"}),
+    }
+    opts = oversee.OverseeOptions(kind="codex", cwd="/tmp/projects")
+    res, calls, moved = _run_ensure(opts, rep)
     assert res == oversee.OverseeResult("restarted", "wOV", "wOV:p2", True)
     assert moved == [("wOV", "/tmp/herdr.sock")]
     assert any(c[:2] == ["tab", "create"] for c in calls)
     assert ["pane", "close", "wOV:p1"] in calls
     assert ["pane", "close", "wOV:p9"] not in calls
-    start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
-    assert "--no-daemon" in start_cmd
-    assert "--yolo" in start_cmd
+    assert {"--no-daemon", "--yolo"} <= set(
+        next(c for c in calls if c[:2] == ["agent", "start"])
+    )
 
 
 def test_ensure_oversee_top_only_moves_or_errors() -> None:
-    calls: list[list[str]] = []
-    moved: list[tuple[str, str]] = []
-    runner = _fake_runner(
-        {
-            ("workspace", "list"): _res(
-                workspaces=[{"workspace_id": "wOV", "label": "oversee"}]
-            )
-        },
-        calls,
-    )
-    res = oversee.ensure_oversee(
-        oversee.OverseeOptions(top_only=True),
-        environ={"HERDR_SOCKET_PATH": "/tmp/herdr.sock"},
-        runner=runner,
-        move_fn=lambda ws, sock: moved.append((ws, sock)),
-    )
-    assert res == oversee.OverseeResult("top", "wOV", None, False)
-    assert moved == []
-
-    missing_runner = _fake_runner({("workspace", "list"): _res(workspaces=[])}, [])
+    rep = {
+        ("workspace", "list"): _res(
+            workspaces=[{"workspace_id": "wOV", "label": "oversee"}]
+        )
+    }
+    res, _, moved = _run_ensure(oversee.OverseeOptions(top_only=True), rep)
+    assert (res, moved) == (oversee.OverseeResult("top", "wOV", None, False), [])
     with pytest.raises(oversee.OverseeError, match="No oversee workspace"):
-        _ = oversee.ensure_oversee(
-            oversee.OverseeOptions(top_only=True), environ={}, runner=missing_runner
+        _ = _run_ensure(
+            oversee.OverseeOptions(top_only=True),
+            {("workspace", "list"): _res(workspaces=[])},
+            env={},
         )
 
 
@@ -207,21 +180,19 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(
 ) -> None:
     from agent_ops import dispatch_worker
 
-    cfg_dir = tmp_path / "config" / "agent-ops"
+    cfg_dir = tmp_path / "config/agent-ops"
     cfg_dir.mkdir(parents=True)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     repo = tmp_path / "agent-practice-demo"
     (repo / ".git").mkdir(parents=True)
-    _ = (cfg_dir / "config.toml").write_text(
-        '[divisions.agent-practice]\nshort = "ap"\nrepo_prefixes = ["agent-practice-"]\n',
-        encoding="utf-8",
-    )
+    toml = '[divisions.agent-practice]\nshort = "ap"\nrepo_prefixes = ["agent-practice-"]\n'
+    _ = (cfg_dir / "config.toml").write_text(toml, encoding="utf-8")
     calls: list[list[str]] = []
-    pane = {"workspace_id": "wD1", "pane_id": "wD1:p1"}
+    rp1 = {"workspace_id": "wD1", "pane_id": "wD1:p1"}
     runner = _fake_runner(
         {
             ("workspace", "list"): _res(workspaces=[]),
-            ("workspace", "create"): _res(root_pane=pane),
+            ("workspace", "create"): _res(root_pane=rp1),
         },
         calls,
     )
@@ -231,16 +202,33 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(
     res = dispatch_worker.dispatch_worker(opts, runner=runner)
     assert (res.error, res.workspace, res.pane) == ("", "wD1", "wD1:p1")
     assert "ap:ao" in next(c for c in calls if c[:2] == ["workspace", "create"])
-    prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])[3]
-    assert (prompt.startswith("Read "), prompt.endswith(" and follow it.")) == (
-        True,
-        True,
-    )
-    body = Path(prompt.removeprefix("Read ").removesuffix(" and follow it.")).read_text(
-        encoding="utf-8"
+    p = next(c for c in calls if c[:2] == ["agent", "prompt"])[3]
+    assert (p.startswith("Read "), p.endswith(" and follow it.")) == (True, True)
+    body = Path(p.removeprefix("Read ").removesuffix(" and follow it.")).read_text(
+        "utf-8"
     )
     assert all(tok in body for tok in ("agent-ops brief add", "Read-only"))
     assert "wait-for-cpu" not in body
+
+    fail_calls: list[list[str]] = []
+    fail_map = {
+        ("workspace", "list"): CommandResult(0, _res(workspaces=[]), ""),
+        ("workspace", "create"): CommandResult(
+            0, _res(root_pane={"workspace_id": "wD2", "pane_id": "wD2:p1"}), ""
+        ),
+        ("agent", "start"): CommandResult(1, "", "start boom"),
+    }
+
+    def fail_start(args: Sequence[str]) -> CommandResult:
+        fail_calls.append(list(args))
+        return fail_map.get(tuple(args[:2]), CommandResult(0, "{}", ""))
+
+    bad = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(str(repo), "Fix", "investigate", "agy", "bad"),
+        runner=fail_start,
+    )
+    assert "start boom" in bad.error
+    assert ["pane", "close", "wD2:p1"] in fail_calls
 
 
 def test_oversee_and_division_briefs_require_question_tool() -> None:
@@ -250,6 +238,58 @@ def test_oversee_and_division_briefs_require_question_tool() -> None:
     gen = oversee_target.general_target().brief
     div_b = oversee_target.division_brief(div, {"agent-practice": div})
     assert all("ask_question" in b and "AskUserQuestion" in b for b in (gen, div_b))
+
+
+def test_ensure_oversee_lock_prevents_concurrent_duplicate_launch() -> None:
+    from agent_ops import divisions
+
+    divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
+    in_start, release = threading.Event(), threading.Event()
+    agents: list[dict[str, str]] = []
+    start_count = 0
+    ws_ap = [{"workspace_id": "wAP", "label": "ap:ovr"}]
+    rp_ap = {"workspace_id": "wAP", "pane_id": "wAP:p2"}
+    static = {
+        ("workspace", "list"): CommandResult(0, _res(workspaces=ws_ap), ""),
+        ("tab", "create"): CommandResult(0, _res(root_pane=rp_ap), ""),
+    }
+
+    def racing(args: Sequence[str]) -> CommandResult:
+        nonlocal start_count
+        head = tuple(args[:2])
+        if head == ("agent", "list"):
+            return CommandResult(0, _res(agents=list(agents)), "")
+        if head == ("agent", "start"):
+            start_count += 1
+            in_start.set()
+            assert release.wait(timeout=2.0)
+            agents.append(
+                {"name": "ovr-ap", "workspace_id": "wAP", "pane_id": "wAP:p2"}
+            )
+        return static.get(head, CommandResult(0, _res(), ""))
+
+    results: list[oversee.OverseeResult] = []
+    opts = oversee.OverseeOptions(division="ap", cwd="/tmp")
+    t1 = threading.Thread(
+        target=lambda: results.append(
+            oversee.ensure_oversee(opts, runner=racing, configured=divs)
+        )
+    )
+    t2 = threading.Thread(
+        target=lambda: results.append(
+            oversee.ensure_oversee(opts, runner=racing, configured=divs)
+        )
+    )
+    t1.start()
+    assert in_start.wait(timeout=2.0)
+    t2.start()
+    release.set()
+    t1.join(timeout=2.0)
+    t2.join(timeout=2.0)
+    assert (start_count, sorted(r.action for r in results)) == (
+        1,
+        ["restarted", "running"],
+    )
 
 
 def test_build_worker_prompts_include_wait_for_cpu(tmp_path: Path) -> None:
@@ -292,9 +332,10 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
 
 def test_oversee_startup_service_waits_for_graphical_session_and_herdr() -> None:
     cfg = configparser.ConfigParser(interpolation=None)
-    assert cfg.read(Path(__file__).parents[1] / "systemd/agent-oversee-startup.service")
-    assert cfg["Unit"]["After"] == "graphical-session.target"
-    assert cfg["Install"]["WantedBy"] == "graphical-session.target"
+    unit = Path(__file__).parents[1] / "systemd/agent-oversee-startup.service"
+    assert cfg.read(unit)
+    want = "graphical-session.target"
+    assert (cfg["Unit"]["After"], cfg["Install"]["WantedBy"]) == (want, want)
     cmd = cfg["Service"]["ExecStart"]
     assert "herdr workspace list >/dev/null 2>&1 && break" in cmd
     assert "herdr status server" not in cmd

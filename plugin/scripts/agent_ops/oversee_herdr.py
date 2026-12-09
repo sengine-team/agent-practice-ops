@@ -100,14 +100,17 @@ def create_or_reopen(
     """Create the target oversee workspace or replace existing tab(s) cleanly."""
     spec = general_target() if target is None else target
     tmpdir = pane_tmp.allocate(spec.agent_name)
-    env_args = env_flags((*spec.env, *pane_tmp.env_pairs(tmpdir)))
+    tail = [
+        "--label",
+        spec.workspace_label,
+        "--no-focus",
+        *env_flags((*spec.env, *pane_tmp.env_pairs(tmpdir))),
+    ]
     try:
         if ws_id is None:
-            cmd = [
-                *("workspace", "create", "--cwd", target_cwd),
-                *("--label", spec.workspace_label, "--no-focus", *env_args),
-            ]
-            created = herdr_json(cmd, runner)
+            created = herdr_json(
+                ["workspace", "create", "--cwd", target_cwd, *tail], runner
+            )
             out_ws = _root_field(created, "workspace_id")
             pane_id, action, old_panes = _root_field(created, "pane_id"), "started", []
         else:
@@ -115,11 +118,10 @@ def create_or_reopen(
                 herdr_launch.list_oversee_panes(runner, ws_id) if close_existing else []
             )
             _ = runner(["workspace", "rename", ws_id, spec.workspace_label])
-            cmd = [
-                *("tab", "create", "--workspace", ws_id, "--cwd", target_cwd),
-                *("--label", spec.workspace_label, "--no-focus", *env_args),
-            ]
-            tab = herdr_json(cmd, runner)
+            tab = herdr_json(
+                ["tab", "create", "--workspace", ws_id, "--cwd", target_cwd, *tail],
+                runner,
+            )
             out_ws, pane_id, action = ws_id, _root_field(tab, "pane_id"), "restarted"
     except Exception:
         pane_tmp.release_unused(tmpdir)
@@ -138,39 +140,33 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
         _ = runner(
             [tk, "report-metadata", "--source", "agent-ops", "--token", token, tid]
         )
-    launch_opts = herdr_launch.LaunchOptions(
-        name=target.agent_name,
-        kind=spec.kind,
-        pane=spec.pane_id,
-        extra_args=spec.extra_args,
-        approve_trust=True,
-        use_default_agy_model=not spec.extra_args,
-        permissions=herdr_launch.as_perm_spec(spec.permissions, default_role=role),
+    perms = herdr_launch.as_perm_spec(spec.permissions, default_role=role)
+    opts = herdr_launch.LaunchOptions(
+        target.agent_name,
+        spec.kind,
+        spec.pane_id,
+        spec.extra_args,
+        True,
+        not spec.extra_args,
+        perms,
     )
-    launched = herdr_launch.start_agent(runner, launch_opts)
+    launched = herdr_launch.start_agent(runner, opts)
     for _ in range(3):
         if "agent_pane_busy" not in launched.error:
             break
         time.sleep(0.5)
-        launched = herdr_launch.start_agent(runner, launch_opts)
+        launched = herdr_launch.start_agent(runner, opts)
     if launched.error:
         raise OverseeError(launched.error)
-    div_name = dict(target.env).get("AGENT_OPS_DIVISION", "")
+    div = dict(target.env).get("AGENT_OPS_DIVISION", "")
     full = prompt_snapshot.render_oversee_prompt(
-        target.agent_name, target.brief, division_name=div_name, runner=runner
+        target.agent_name, target.brief, division_name=div, runner=runner
     )
-    prompt_path = prompts.write_prompt(target.agent_name, full)
+    ptr = prompts.prompt_pointer(prompts.write_prompt(target.agent_name, full))
     rotate.record_session_start(target.workspace_label, spec.pane_id)
     if not launched.waiting_on_prompt:
-        _ = herdr(
-            [
-                "agent",
-                "prompt",
-                launched.name or target.agent_name,
-                prompts.prompt_pointer(prompt_path),
-            ],
-            runner,
-        )
+        who = launched.name or target.agent_name
+        _ = herdr(["agent", "prompt", who, ptr], runner)
     return launched
 
 
