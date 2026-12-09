@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import (
+    dispatch_worktree,
     divisions,
     divisions_match,
     herdr_launch,
@@ -116,13 +117,14 @@ class _DispatchContext:
     dispatch_id: str
     sidecar: sidecars.Sidecar | None
     int_spec: interactive.InteractiveSpec | None = None
+    worktree: dispatch_worktree.DispatchWorktree | None = None
 
 
 def _worker_brief(ctx: _DispatchContext, task: str) -> str:
     readonly_note = (
         " Read-only investigation/review: do not edit files or run destructive commands."
         if ctx.mode in ("investigate", "review")
-        else " Verify changes with `just check` (or repo tests) before finishing."
+        else dispatch_worktree.build_note(ctx.worktree)
     )
     sidecar_note = (
         f" Sidecar dir: {ctx.sidecar.dir} (store plans, notes, and intake files there, "
@@ -130,8 +132,9 @@ def _worker_brief(ctx: _DispatchContext, task: str) -> str:
         if ctx.sidecar is not None
         else ""
     )
+    loc = ctx.worktree.worktree if ctx.worktree is not None else ctx.repo
     return (
-        f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {ctx.repo} "
+        f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {loc} "
         f"(division `{ctx.div.name}`, `ovr:{ctx.div.tag}`). Task: {task.strip()}."
         f"{readonly_note}{sidecar_note} "
         "When done or blocked, record a concise brief for your division with: "
@@ -146,6 +149,7 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
     ws_id = interactive.find_workspace_id(herdr, ws_label)
     tab_label = f"{ctx.repo.name}:{ctx.mode}"
     hook_mode = "research" if ctx.mode == "investigate" else ctx.mode
+    cwd = ctx.worktree.worktree if ctx.worktree is not None else str(ctx.repo)
     env_pairs = [
         ("AGENT_OPS_DIVISION", ctx.div.name),
         ("AGENT_RUNS_DIVISION", ctx.div.name),
@@ -153,6 +157,7 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
         ("AGENT_OPS_REPO", ctx.repo.name),
         ("AGENT_OPS_MODE", hook_mode),
         ("AGENT_RUNS_MODE", hook_mode),
+        *dispatch_worktree.worktree_env(ctx.worktree),
     ]
     if ctx.sidecar is not None:
         env_pairs.append(("AGENT_OPS_SIDECAR", str(ctx.sidecar.dir)))
@@ -161,12 +166,12 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
     env_args = ["--no-focus", *env_flags(env_pairs)]
     cmd = (
         [
-            *("tab", "create", "--workspace", ws_id, "--cwd", str(ctx.repo)),
+            *("tab", "create", "--workspace", ws_id, "--cwd", cwd),
             *("--label", tab_label, *env_args),
         ]
         if ws_id
         else [
-            *("workspace", "create", "--cwd", str(ctx.repo)),
+            *("workspace", "create", "--cwd", cwd),
             *("--label", ws_label, *env_args),
         ]
     )
@@ -188,10 +193,11 @@ def dispatch_worker(
     herdr = make_runner("herdr") if runner is None else runner
     name = _worker_name(repo.name, opts.mode, opts.name)
     dispatch_id = divisions.make_id("d", time.time())
+    wt = dispatch_worktree.for_mode(opts.mode, repo, dispatch_id, div.name, name)
     sc_dir = sidecar.dir if sidecar else None
     int_spec = (
         interactive.InteractiveSpec(
-            repo,
+            Path(wt.worktree) if wt else repo,
             div.name,
             div.tag,
             opts.mode,
@@ -202,7 +208,7 @@ def dispatch_worker(
         if opts.interactive
         else None
     )
-    ctx = _DispatchContext(repo, div, opts.mode, dispatch_id, sidecar, int_spec)
+    ctx = _DispatchContext(repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt)
     ws_id, pane, open_err = _open_pane(herdr, ctx)
     if open_err or not pane:
         return DispatchResult(

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from agent_ops import claims, config, dispatch, fleet, ledger, route_spawn, units
 from agent_ops.cli_io import err, out
 from agent_ops.commands import make_runner
+from agent_ops.dispatch_worktree import integrate_completed
 from agent_ops.integrate import (
     IntegrateError,
     integrate,
@@ -767,13 +768,11 @@ def cmd_tick(
             return 1
         _tick_one(run, now, opts)
         return 0
-    targets = [
-        r
-        for r in all_runs()
-        if r.status == "running" and r.draining_since is None and r.units_repo
-    ]
-    for target in targets:
-        _tick_one(target, now, opts)
+    for r in all_runs():
+        if r.status == "running" and r.draining_since is None and r.units_repo:
+            _tick_one(r, now, opts)
+    if not dry_run:
+        _ = integrate_completed()
     return 0
 
 

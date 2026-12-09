@@ -1,0 +1,145 @@
+"""Persistence, Herdr status parsing, and conflict scanning for build worktrees."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal
+
+from agent_ops import divisions
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
+
+if TYPE_CHECKING:
+    from agent_ops.commands import Runner
+
+WorktreeStatus = Literal["active", "merged", "conflict"]
+IntegrateOutcome = Literal["merged", "conflict", "deferred", "pending", "missing"]
+_STORE_FILENAME = "dispatch-worktrees.json"
+
+
+@dataclass(frozen=True)
+class DispatchWorktree:
+    """Tracked git worktree metadata for a ``dispatch --mode build`` worker."""
+
+    dispatch_id: str
+    division: str
+    repo: str
+    worktree: str
+    branch: str
+    base_commit: str
+    agent: str
+    created_at: float
+    status: WorktreeStatus = "active"
+    conflict_files: tuple[str, ...] = ()
+    brief_id: str = ""
+
+
+@dataclass(frozen=True)
+class IntegrateResult:
+    """Outcome of attempting to integrate one completed build worktree."""
+
+    dispatch_id: str
+    outcome: IntegrateOutcome
+    branch: str
+    repo: str
+    conflict_files: tuple[str, ...] = ()
+    brief_id: str = ""
+    detail: str = ""
+
+
+def _store_path(state_dir: Path | None = None) -> Path:
+    if state_dir is not None:
+        return state_dir / _STORE_FILENAME
+    direct = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
+    base = Path(direct).expanduser() if direct else divisions.state_path()
+    return base / _STORE_FILENAME
+
+
+def _str_field(row: JsonObject, key: str) -> str:
+    val = row.get(key)
+    return val if isinstance(val, str) else ""
+
+
+def _parse_status(raw: str) -> WorktreeStatus:
+    if raw == "merged":
+        return "merged"
+    if raw == "conflict":
+        return "conflict"
+    return "active"
+
+
+def _decode(row: JsonObject) -> DispatchWorktree | None:
+    keys = ("dispatch_id", "repo", "worktree", "branch", "base_commit")
+    did, repo, wt, br, base = (_str_field(row, k) for k in keys)
+    ts = row.get("created_at")
+    if not (did and repo and wt and br and base):
+        return None
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        return None
+    raw_c = row.get("conflict_files")
+    cfiles = tuple(x for x in raw_c if isinstance(x, str)) if is_list(raw_c) else ()
+    return DispatchWorktree(
+        did,
+        _str_field(row, "division"),
+        repo,
+        wt,
+        br,
+        base,
+        _str_field(row, "agent"),
+        float(ts),
+        _parse_status(_str_field(row, "status")),
+        cfiles,
+        _str_field(row, "brief_id"),
+    )
+
+
+def load_worktrees(state_dir: Path | None = None) -> list[DispatchWorktree]:
+    """Load tracked build-dispatch worktrees from ``dispatch-worktrees.json``."""
+    rows = divisions.read_json_list(_store_path(state_dir))
+    return [item for row in rows if (item := _decode(row)) is not None]
+
+
+def upsert_record(record: DispatchWorktree, state_dir: Path | None = None) -> None:
+    """Atomically upsert ``record`` in ``dispatch-worktrees.json``."""
+    target = _store_path(state_dir)
+    with divisions.file_lock(target):
+        existing = [
+            item
+            for row in divisions.read_json_list(target)
+            if (item := _decode(row)) is not None
+            and item.dispatch_id != record.dispatch_id
+        ]
+        existing.append(record)
+        divisions.write_json_list(target, [asdict(item) for item in existing])
+
+
+def live_agent_statuses(herdr_run: Runner) -> dict[str, str] | None:
+    """Return ``{agent_name: status}`` from ``herdr agent list``, or None on error."""
+    res = herdr_run(["agent", "list"])
+    if res.returncode != 0:
+        return None
+    parsed = loads_object(res.stdout)
+    result = parsed.get("result") if parsed is not None else None
+    agents = result.get("agents") if isinstance(result, JsonObject) else None
+    if not is_list(agents):
+        return {}
+    statuses: dict[str, str] = {}
+    for row in agents:
+        if isinstance(row, JsonObject) and (who := _str_field(row, "name")):
+            statuses[who] = _str_field(row, "agent_status").lower()
+    return statuses
+
+
+def scan_conflicts(state_dir: Path | None = None) -> list[str]:
+    """Return garden findings for unresolved build-dispatch merge conflicts."""
+    findings: list[str] = []
+    for rec in load_worktrees(state_dir):
+        if rec.status != "conflict":
+            continue
+        repo_name = Path(rec.repo).name or rec.repo
+        files = ", ".join(rec.conflict_files) if rec.conflict_files else "unknown"
+        findings.append(
+            f"dispatch-worktree: conflict in {repo_name} ({rec.branch}: {files})"
+        )
+    return findings

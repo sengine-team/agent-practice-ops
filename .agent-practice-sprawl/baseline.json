@@ -54,6 +54,11 @@
         "reason": "ADR 0003: cli.py validates agent-ops mode choices against tiers.MODES and may_import allows it",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
+        "accepted": "2026-12-09",
+        "reason": "cli_parallel.cmd_tick integrates completed build worktrees via agent_ops.dispatch_worktree",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.division_status : plugin/scripts/agent_ops/division_status.py": {
         "accepted": "2026-12-09",
         "reason": "cli wires divisions --report to chartered division_status module",
@@ -152,6 +157,26 @@
       "agent_ops.cli -> agent_ops.workers : plugin/scripts/agent_ops/spawn.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.workers : spawn.py was inside agent_ops before and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.dispatch_worktree escalates merge conflicts via briefs.add_brief",
+        "value": 1
+      },
+      "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.dispatch_worktree persists dispatch-worktrees.json via divisions file_lock and JSON helpers",
+        "value": 1
+      },
+      "agent_ops.dispatch_worktree -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.dispatch_worktree runs git and herdr commands via commands.Runner",
+        "value": 1
+      },
+      "agent_ops.dispatch_worktree -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.dispatch_worktree narrows Herdr and worktree JSON records via jsontypes",
         "value": 1
       },
       "agent_ops.division_status -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
@@ -267,6 +292,11 @@
       "agent_ops.garden -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "accepted": "2026-12-08",
         "reason": "agent_ops.garden scans active and 7d-recent runs for repos and ledger stalls",
+        "value": 1
+      },
+      "agent_ops.garden -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
+        "accepted": "2026-12-09",
+        "reason": "garden.py surfaces unresolved build worktree merge conflicts via agent_ops.dispatch_worktree",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
@@ -467,6 +497,11 @@
       "agent_ops.interactive -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "agent_ops.interactive parses Herdr and session JSON via jsontypes",
+        "value": 1
+      },
+      "agent_ops.oversee -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
+        "accepted": "2026-12-09",
+        "reason": "dispatch_worker.py isolates --mode build in a git worktree via agent_ops.dispatch_worktree",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {

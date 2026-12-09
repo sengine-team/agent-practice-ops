@@ -1,0 +1,225 @@
+"""Tests for build-mode git worktree isolation, deterministic merge, and conflicts."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from agent_ops import briefs, cli_parallel, dispatch_worker, dispatch_worktree, garden
+from agent_ops.commands import CommandResult
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    import pytest
+
+
+def _git(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    )
+    return done.stdout.strip()
+
+
+def _commit_file(repo: Path, name: str, text: str, msg: str) -> None:
+    _ = (repo / name).write_text(text, encoding="utf-8")
+    _ = _git(repo, "add", name)
+    _ = _git(repo, "commit", "-m", msg)
+
+
+def _init_repo(repo: Path) -> None:
+    repo.mkdir(parents=True, exist_ok=True)
+    for cmd in (
+        ("init",),
+        ("config", "user.name", "T"),
+        ("config", "user.email", "t@e"),
+    ):
+        _ = _git(repo, *cmd)
+    _commit_file(repo, "app.txt", "line1\nline2\n", "initial")
+
+
+def _herdr_stub(agents: list[dict[str, object]], calls: list[list[str]] | None = None):
+    root = {"result": {"root_pane": {"workspace_id": "w1", "pane_id": "w1:p1"}}}
+    replies = {
+        ("agent", "list"): json.dumps({"result": {"agents": agents}}),
+        ("workspace", "list"): json.dumps({"result": {"workspaces": []}}),
+        ("workspace", "create"): json.dumps(root),
+    }
+
+    def run(args: Sequence[str]) -> CommandResult:
+        cmd = list(args)
+        if calls is not None:
+            calls.append(cmd)
+        return CommandResult(0, replies.get(tuple(cmd[:2]), "{}"), "")
+
+    return run
+
+
+def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    cfg = tmp_path / "cfg" / "agent-ops"
+    cfg.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "st"))
+    monkeypatch.delenv("AGENT_OPS_STATE_DIR", raising=False)
+    toml = '[divisions.agent-practice]\nshort = "ap"\nrepo_prefixes = ["agent-practice-"]\n'
+    _ = (cfg / "config.toml").write_text(toml, encoding="utf-8")
+    return tmp_path / "st" / "agent-ops"
+
+
+def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-demo"
+    _init_repo(repo)
+    calls: list[list[str]] = []
+    res = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(str(repo), "Implement cache", mode="build"),
+        runner=_herdr_stub([], calls),
+    )
+    assert res.error == ""
+    records = dispatch_worktree.load_worktrees(state)
+    assert len(records) == 1
+    rec, wt = records[0], Path(records[0].worktree)
+    assert wt.is_dir()
+    assert (rec.branch, rec.status) == (f"dispatch/{rec.dispatch_id}", "active")
+    assert ".worktrees/" in (repo / ".git/info/exclude").read_text("utf-8")
+    assert not (repo / ".gitignore").exists()
+    ws = next(c for c in calls if c[:2] == ["workspace", "create"])
+    assert ws[ws.index("--cwd") + 1] == str(wt)
+    assert {
+        f"AGENT_OPS_WORKTREE={wt}",
+        f"AGENT_OPS_BRANCH={rec.branch}",
+        f"AGENT_OPS_MAIN_REPO={repo}",
+    } <= set(ws)
+    p = next(c for c in calls if c[:2] == ["agent", "prompt"])
+    body = Path(p[3].removeprefix("Read ").removesuffix(" and follow it.")).read_text(
+        "utf-8"
+    )
+    assert all(tok in body for tok in (str(wt), rec.branch, "just ci", "do NOT merge"))
+    for ro_mode in ("investigate", "review"):
+        ro_calls: list[list[str]] = []
+        ro = dispatch_worker.dispatch_worker(
+            dispatch_worker.DispatchOptions(str(repo), "Check logs", mode=ro_mode),
+            runner=_herdr_stub([], ro_calls),
+        )
+        assert ro.error == ""
+        ro_ws = next(c for c in ro_calls if c[:2] == ["workspace", "create"])
+        assert ro_ws[ro_ws.index("--cwd") + 1] == str(repo)
+    assert len(dispatch_worktree.load_worktrees(state)) == 1
+    plain = tmp_path / "agent-practice-plain"
+    plain.mkdir()
+    p_calls: list[list[str]] = []
+    p_res = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(str(plain), "No git", mode="build"),
+        runner=_herdr_stub([], p_calls),
+    )
+    assert p_res.error == ""
+    p_ws = next(c for c in p_calls if c[:2] == ["workspace", "create"])
+    assert p_ws[p_ws.index("--cwd") + 1] == str(plain)
+
+
+def test_clean_merge_and_deferrals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-clean"
+    _init_repo(repo)
+    rec = dispatch_worktree.prepare_build_worktree(
+        repo, "d-clean", "agent-practice", "ao-clean", state_dir=state
+    )
+    assert rec is not None
+    wt = Path(rec.worktree)
+    working = _herdr_stub([{"name": "ao-clean", "agent_status": "working"}])
+    idle = _herdr_stub([{"name": "ao-clean", "agent_status": "done"}])
+    assert (
+        dispatch_worktree.integrate_completed(herdr=working, state_dir=state)[0].outcome
+        == "pending"
+    )
+    assert (
+        dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)[0].outcome
+        == "pending"
+    )
+    _ = (wt / "app.txt").write_text("line1\nline2\nfeature\n", encoding="utf-8")
+    assert (
+        dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)[0].outcome
+        == "deferred"
+    )
+    _commit_file(wt, "app.txt", "line1\nline2\nfeature\n", "add feature")
+    _ = (repo / "app.txt").write_text("local edit\n", encoding="utf-8")
+    assert (
+        dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)[0].outcome
+        == "deferred"
+    )
+    _ = _git(repo, "checkout", "--", "app.txt")
+    merged = dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)
+    assert [m.outcome for m in merged] == ["merged"]
+    assert not wt.exists()
+    assert rec.branch not in _git(repo, "branch", "--list")
+    assert "feature\n" in (repo / "app.txt").read_text("utf-8")
+    assert dispatch_worktree.load_worktrees(state)[0].status == "merged"
+
+
+def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-conflict"
+    _init_repo(repo)
+    rec = dispatch_worktree.prepare_build_worktree(
+        repo, "d-conf", "agent-practice", "ao-conf", state_dir=state
+    )
+    assert rec is not None
+    wt = Path(rec.worktree)
+    _commit_file(wt, "app.txt", "worker change\nline2\n", "worker edit")
+    _commit_file(repo, "app.txt", "main change\nline2\n", "main edit")
+
+    res = dispatch_worktree.integrate_completed(herdr=_herdr_stub([]), state_dir=state)
+    assert (res[0].outcome, res[0].conflict_files) == ("conflict", ("app.txt",))
+    assert res[0].brief_id != ""
+    assert _git(repo, "status", "--porcelain") == ""
+    assert wt.is_dir()
+    assert rec.branch in _git(repo, "branch", "--list")
+
+    open_briefs = briefs.list_briefs("agent-practice")
+    assert len(open_briefs) == 1
+    assert (open_briefs[0].severity, open_briefs[0].id) == ("blocker", res[0].brief_id)
+    assert (
+        dispatch_worktree.integrate_completed(herdr=_herdr_stub([]), state_dir=state)
+        == []
+    )
+    assert len(briefs.list_briefs("agent-practice")) == 1
+
+    expected = f"dispatch-worktree: conflict in {repo.name} ({rec.branch}: app.txt)"
+    assert dispatch_worktree.scan_conflicts(state) == [expected]
+
+    def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        out = json.dumps({"result": {"agents": []}}) if argv[0] == "herdr" else ""
+        return CommandResult(0, out, "")
+
+    no_dir = tmp_path / "missing"
+    digest = garden.run_garden(
+        garden.GardenOptions(since="1h", repos=()),
+        now=5000.0,
+        events_path=no_dir,
+        nightly_dir=no_dir,
+        exec_fn=fake_exec,
+    )
+    assert any(expected in item for item in digest.findings)
+
+
+def test_cmd_tick_invokes_integrate_completed_unless_dry_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = _setup_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "st" / "agent-ops"))
+    called: list[bool] = []
+    monkeypatch.setattr(
+        cli_parallel, "integrate_completed", lambda: called.append(True) or []
+    )
+    assert cli_parallel.cmd_tick("", True, False, {}, 100.0) == 0
+    assert called == []
+    assert cli_parallel.cmd_tick("", False, False, {}, 100.0) == 0
+    assert called == [True]
