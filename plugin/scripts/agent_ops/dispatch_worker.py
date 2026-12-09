@@ -19,6 +19,7 @@ from agent_ops import (
     herdr_launch,
     interactive,
     prompts,
+    quota_select,
     sidecars,
 )
 from agent_ops.commands import Runner, make_runner
@@ -26,7 +27,7 @@ from agent_ops.oversee_herdr import env_flags
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 DispatchMode = Literal["build", "investigate", "review", "garden"]
 DISPATCH_MODES: tuple[DispatchMode, ...] = ("build", "investigate", "review", "garden")
@@ -41,7 +42,7 @@ class DispatchOptions:
     repo: str
     task: str
     mode: DispatchMode = "build"
-    kind: str = "agy"
+    kind: str = ""
     name: str = ""
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
     interactive: bool = False
@@ -80,7 +81,9 @@ def configure_dispatch_parser(
     _ = cmd.add_argument(
         "--mode", choices=DISPATCH_MODES, default="build", help="worker mode"
     )
-    _ = cmd.add_argument("--kind", choices=kinds, default="agy", help="host kind")
+    _ = cmd.add_argument(
+        "--kind", choices=kinds, default=None, help="host kind (auto if omitted)"
+    )
     _ = cmd.add_argument("--name", default="", help="optional short worker slug")
     _ = cmd.add_argument(
         "--permissions",
@@ -183,7 +186,11 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
 
 
 def dispatch_worker(
-    opts: DispatchOptions, *, runner: Runner | None = None
+    opts: DispatchOptions,
+    *,
+    runner: Runner | None = None,
+    quota_runner: Runner | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> DispatchResult:
     """Spawn one scoped worker into ``<short>:ao`` and send its brief."""
     repo = _resolve_repo(opts.repo)
@@ -209,10 +216,13 @@ def dispatch_worker(
         else None
     )
     ctx = _DispatchContext(repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt)
+    chosen, extra = quota_select.pick_worker(
+        opts.mode, opts.kind, environ=environ, herdr=herdr, quota_runner=quota_runner
+    )
     ws_id, pane, open_err = _open_pane(herdr, ctx)
     if open_err or not pane:
         return DispatchResult(
-            name, repo, div.name, ws_id, pane, opts.mode, opts.kind, error=open_err
+            name, repo, div.name, ws_id, pane, opts.mode, chosen, error=open_err
         )
     perm_role = "research" if opts.mode in ("investigate", "review") else "build"
     perms = herdr_launch.as_perm_spec(opts.permissions, default_role=perm_role)
@@ -220,8 +230,9 @@ def dispatch_worker(
         herdr,
         herdr_launch.LaunchOptions(
             name,
-            opts.kind,
+            chosen,
             pane,
+            extra_args=extra,
             approve_trust=True,
             use_default_agy_model=True,
             permissions=perms,
@@ -229,9 +240,8 @@ def dispatch_worker(
     )
     who = launched.name or name
     if launched.error:
-        err = launched.error
         return DispatchResult(
-            who, repo, div.name, ws_id, pane, opts.mode, opts.kind, error=err
+            who, repo, div.name, ws_id, pane, opts.mode, chosen, error=launched.error
         )
     body = (
         interactive.interactive_brief(int_spec, opts.task)
@@ -256,7 +266,7 @@ def dispatch_worker(
         ws_id,
         pane,
         opts.mode,
-        opts.kind,
+        chosen,
         waiting_on_prompt=launched.waiting_on_prompt and not prompt_err,
         trust_approved=launched.trust_approved,
         brief=brief,
@@ -278,7 +288,7 @@ def cmd_dispatch_args(
             str(getattr(args, "repo", "")),
             str(getattr(args, "task", "")),
             mode,
-            str(getattr(args, "kind", None) or "agy"),
+            str(getattr(args, "kind", None) or ""),
             str(getattr(args, "name", "")),
             perm_fn(role, 1, override),
             bool(getattr(args, "interactive", False)),

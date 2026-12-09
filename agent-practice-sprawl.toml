@@ -104,7 +104,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.base"
@@ -300,7 +300,7 @@ budget_lines = 4900
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Starting a worker session for each unit, merging done units through the integrator's queue, and watching and winding down a parallel run."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.herdr_launch", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
+may_import = ["agent_ops.base", "agent_ops.herdr_launch", "agent_ops.quota_select", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
 consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
@@ -338,14 +338,28 @@ may_import = []
 consumers = ["agent_ops.hook", "agent_ops.prompts"]
 
 [[module]]
+name = "agent_ops.quota_select"
+paths = [
+    "plugin/scripts/agent_ops/quota_select.py",
+    "plugin/scripts/agent_ops/quota_detect.py",
+]
+tests = ["plugin/tests/test_quota_select.py"]
+budget_lines = 450
+reason = "Opt-in agent-practice-quota-select integration and overseer-engine fallback for prompts, oversee, dispatch, and spawn."
+owns = "Opt-in host/model picking via agent-practice-quota-select and detecting the running overseer engine as fallback across prompts, dispatch, and spawn."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.tools"]
+consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.workers"]
+
+[[module]]
 name = "agent_ops.prompts"
 paths = ["plugin/scripts/agent_ops/prompts.py", "plugin/scripts/agent_ops/prompt_snapshot.py", "plugin/scripts/agent_ops/rotate.py", "plugin/scripts/agent_ops/rotate_herdr.py"]
 tests = ["plugin/tests/test_prompts.py"]
 budget_lines = 600
 reason = "File-backed prompt persistence, quota-aware overseer model selection, and 2h/4h rotation state."
-owns = "Writing file-backed prompts and handoff pointers, selecting overseer host/model via agent-quota, and tracking overseer session age for 2h idle rotation and 4h working nudges."
+owns = "Writing file-backed prompts and handoff pointers, selecting overseer host/model via agent-practice-quota-select, and tracking overseer session age for 2h idle rotation and 4h working nudges."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.context_usage", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.tools"]
+may_import = ["agent_ops.context_usage", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.quota_select", "agent_ops.tools"]
 consumers = ["agent_ops.oversee"]
 
 [[module]]
@@ -363,7 +377,7 @@ budget_lines = 1350
 reason = "Dedicated general staff (oversee) and division leader (<short>:ovr) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.prompts", "agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.sidecars", "agent_ops.tools"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -397,7 +411,7 @@ budget_lines = 1560
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.tools", "agent_ops.base", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee"]
+may_import = ["agent_ops.tools", "agent_ops.base", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee"]
 consumers = []
 
 [[module]]

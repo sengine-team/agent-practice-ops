@@ -35,6 +35,7 @@ class RouteSpec:
     repo: Path
     kind: str
     permissions: str | PermSpec = DEFAULT_PERMISSIONS
+    extra_args: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -198,8 +199,9 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             name=name,
             kind=spec.kind,
             pane=pane,
+            extra_args=spec.extra_args,
             approve_trust=True,
-            use_default_agy_model=True,
+            use_default_agy_model=not spec.extra_args,
             permissions=as_perm_spec(spec.permissions, default_role="route"),
         ),
     )

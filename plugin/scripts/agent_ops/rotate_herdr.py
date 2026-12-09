@@ -74,7 +74,7 @@ def configure_oversee_parser(
     _ = cmd.add_argument(
         "--quota",
         action="store_true",
-        help="pick host/model via agent-quota",
+        help="pick host/model via agent-practice-quota-select",
     )
 
 

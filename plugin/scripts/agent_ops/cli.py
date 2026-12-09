@@ -136,7 +136,7 @@ class _Args(argparse.Namespace):
     plan: str
     unit: str
     claim_unit: str | None
-    kind: str
+    kind: str | None
     keep_going: bool
     checks: list[str] | None
     integrator_command: str
@@ -178,7 +178,7 @@ def _parser() -> argparse.ArgumentParser:
     _ = start.add_argument("--plan", default="", help="load ## Units from this plan")
     _ = start.add_argument("--tick", action="store_true", help="run initial tick")
     _ = start.add_argument("--spawn-route", action="store_true")
-    _ = start.add_argument("--kind", choices=KINDS, default="agy")
+    _ = start.add_argument("--kind", choices=KINDS, default=None)
     _ = start.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
     status = sub.add_parser("status", help="show one run, or every live run")
     _ = status.add_argument("id", nargs="?")
@@ -223,7 +223,7 @@ def _parser() -> argparse.ArgumentParser:
     _ = need.add_argument("words", nargs="+", help="what is needed")
     spawn = sub.add_parser("spawn", help="start a worker for a unit in herdr")
     _ = spawn.add_argument("unit")
-    _ = spawn.add_argument("--kind", choices=KINDS, default="claude")
+    _ = spawn.add_argument("--kind", choices=KINDS, default=None)
     _ = spawn.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
     _ = spawn.add_argument(
         "--resume", action="store_true", help="send brief after prompt"

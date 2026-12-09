@@ -13,7 +13,7 @@ from agent_ops import (
     divisions_match,
     herdr_launch,
     interactive,
-    prompts,
+    quota_select,
     rotate,
     rotate_herdr,
 )
@@ -188,10 +188,10 @@ def ensure_oversee(
         ws_id, rotate.default_cwd(cfg.cwd, div), run_cmd, target
     )
     moved = _pin_if_needed(new_ws, None if action == "started" else ws_index, pin_ctx)
-    explicit_kind = cfg.kind or (div.kind if div and div.kind else "")
+    explicit_kind = cfg.kind or (div.kind if div else "")
     role = "oversee" if target.pin_top else "route"
-    chosen_kind, extra_args = prompts.pick_oversee_host(
-        role, explicit_kind or None, use_quota=cfg.use_quota
+    chosen_kind, extra_args = quota_select.pick_oversee(
+        role, explicit_kind, environ=env, herdr=run_cmd
     )
     launched = launch_agent(
         LaunchTarget(new_ws, pane_id, chosen_kind, cfg.permissions, target, extra_args),
