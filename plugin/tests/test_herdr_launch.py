@@ -299,6 +299,76 @@ def test_spawn_route_reuses_existing_live_route_in_project_workspace(
     )
 
 
+def test_route_and_oversee_replace_and_prune_duplicate_tabs(tmp_path: Path) -> None:
+    from agent_ops import divisions, oversee_herdr, rotate_herdr
+
+    repo = tmp_path / "demo"
+    repo.mkdir()
+    calls: list[list[str]] = []
+    panes = [
+        {"workspace_id": "wH2", "pane_id": p, "tab_id": t, "agent_status": st}
+        for p, t, st in (
+            ("wH2:p6", "wH2:t6", "unknown"),
+            ("wH2:p7", "wH2:t7", "idle"),
+            ("wH2:p9", "wH2:t9", "unknown"),
+        )
+    ]
+    tabs = [
+        {"workspace_id": "wH2", "tab_id": t, "label": lbl}
+        for t, lbl in (
+            ("wH2:t6", "demo:ovr"),
+            ("wH2:t7", "demo:ovr"),
+            ("wH2:t9", "int:pair"),
+        )
+    ]
+    agents: list[dict[str, str]] = []
+    fail_start = False
+
+    def fake_herdr(args: Sequence[str]) -> CommandResult:
+        calls.append(list(args))
+        head = tuple(args[:2])
+        if fail_start and head == ("agent", "start"):
+            return CommandResult(1, "", "boom")
+        replies: dict[tuple[str, ...], object] = {
+            ("workspace", "list"): {
+                "workspaces": [{"workspace_id": "wH2", "label": "demo:ovr"}]
+            },
+            ("agent", "list"): {"agents": agents},
+            ("pane", "list"): {"panes": panes},
+            ("tab", "list"): {"tabs": tabs},
+            ("tab", "create"): {
+                "root_pane": {"workspace_id": "wH2", "pane_id": "wH2:p8"}
+            },
+        }
+        return CommandResult(0, json.dumps({"result": replies.get(head, {})}), "")
+
+    res = route_spawn.spawn_route(
+        fake_herdr, route_spawn.RouteSpec("r-1", "T", "G", repo, "agy")
+    )
+    assert (res.error, res.pane) == ("", "wH2:p8")
+    assert ["pane", "close", "wH2:p6"] in calls
+    assert ["pane", "close", "wH2:p9"] not in calls
+
+    calls.clear()
+    agents.append({"name": "ovr-demo", "workspace_id": "wH2", "pane_id": "wH2:p7"})
+    divs = divisions.parse_divisions({"demo": {"short": "demo"}})
+    live = oversee.ensure_oversee(
+        oversee.OverseeOptions(division="demo"), runner=fake_herdr, configured=divs
+    )
+    assert live == oversee.OverseeResult(
+        "running", "wH2", "wH2:p7", False, label="demo:ovr"
+    )
+    assert ["pane", "close", "wH2:p6"] in calls
+    assert ["pane", "close", "wH2:p7"] not in calls
+    assert ["pane", "close", "wH2:p9"] not in calls
+
+    fail_start = True
+    spec = rotate_herdr.RelaunchSpec("wH2", "/tmp", None, "agy", False, "bypass")
+    with pytest.raises(oversee.OverseeError, match="boom"):
+        _ = oversee_herdr.relaunch_in_workspace(spec, fake_herdr)
+    assert ["pane", "close", "wH2:p8"] in calls
+
+
 def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
     trust_runner = FakeHerdr(start_code="agent_not_ready", read_out=AGY_TRUST)
     res = oversee.ensure_oversee(

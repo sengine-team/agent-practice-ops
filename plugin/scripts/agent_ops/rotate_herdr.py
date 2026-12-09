@@ -78,36 +78,42 @@ def configure_oversee_parser(
     )
 
 
-def list_workspace_panes(runner: Runner, workspace_id: str) -> list[str]:
-    """Return all pane IDs currently belonging to ``workspace_id``."""
-    res = runner(["pane", "list"])
+def _rows(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject]:
+    res = runner(args)
     data = loads_object(res.stdout) if res.returncode == 0 else None
     result = data.get("result") if data is not None else None
-    rows = result.get("panes") if isinstance(result, JsonObject) else None
-    if not is_list(rows):
+    rows = result.get(key) if isinstance(result, JsonObject) else None
+    return [r for r in rows if isinstance(r, JsonObject)] if is_list(rows) else []
+
+
+def list_workspace_panes(runner: Runner, workspace_id: str) -> list[str]:
+    """Return non-interactive pane IDs currently belonging to ``workspace_id``."""
+    panes = [
+        r
+        for r in _rows(runner, ["pane", "list"], "panes")
+        if r.get("workspace_id") == workspace_id
+    ]
+    if not panes:
         return []
+    int_tabs = {
+        t.get("tab_id")
+        for t in _rows(runner, ["tab", "list", "--workspace", workspace_id], "tabs")
+        if str(t.get("label") or "").startswith("int:")
+    }
     return [
         p
-        for row in rows
-        if isinstance(row, JsonObject)
-        and row.get("workspace_id") == workspace_id
-        and isinstance((p := row.get("pane_id")), str)
+        for r in panes
+        if isinstance((p := r.get("pane_id")), str)
         and p
+        and r.get("tab_id") not in int_tabs
+        and not str(r.get("tab_label") or r.get("label") or "").startswith("int:")
     ]
 
 
 def workspace_status_map(runner: Runner) -> dict[str, tuple[str, str]]:
     """Return ``label -> (workspace_id, agent_status)`` for current Herdr workspaces."""
-    res = runner(["workspace", "list"])
-    data = loads_object(res.stdout) if res.returncode == 0 else None
-    result = data.get("result") if data is not None else None
-    rows = result.get("workspaces") if isinstance(result, JsonObject) else None
-    if not is_list(rows):
-        return {}
     out: dict[str, tuple[str, str]] = {}
-    for row in rows:
-        if not isinstance(row, JsonObject):
-            continue
+    for row in _rows(runner, ["workspace", "list"], "workspaces"):
         label, ws_id = row.get("label"), row.get("workspace_id")
         if isinstance(label, str) and isinstance(ws_id, str):
             out[label] = (ws_id, str(row.get("agent_status") or "unknown"))

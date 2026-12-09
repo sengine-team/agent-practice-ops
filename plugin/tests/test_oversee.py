@@ -31,21 +31,21 @@ def _fake_runner(
     return run
 
 
+def _res(**payload: object) -> str:
+    return json.dumps({"result": payload})
+
+
 def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
     calls: list[list[str]] = []
     moved: list[tuple[str, str]] = []
     runner = _fake_runner(
         {
-            ("workspace", "list"): json.dumps(
-                {"result": {"workspaces": [{"workspace_id": "w1", "label": "other"}]}}
+            ("workspace", "list"): _res(
+                workspaces=[{"workspace_id": "w1", "label": "other"}]
             ),
-            ("agent", "list"): json.dumps({"result": {"agents": []}}),
-            ("workspace", "create"): json.dumps(
-                {
-                    "result": {
-                        "root_pane": {"workspace_id": "wOV", "pane_id": "wOV:p1"},
-                    }
-                }
+            ("agent", "list"): _res(agents=[]),
+            ("workspace", "create"): _res(
+                root_pane={"workspace_id": "wOV", "pane_id": "wOV:p1"}
             ),
         },
         calls,
@@ -85,28 +85,14 @@ def test_ensure_oversee_keeps_singleton_and_moves_back_to_top() -> None:
     moved: list[tuple[str, str]] = []
     runner = _fake_runner(
         {
-            ("workspace", "list"): json.dumps(
-                {
-                    "result": {
-                        "workspaces": [
-                            {"workspace_id": "w1", "label": "other"},
-                            {"workspace_id": "wOV", "label": "oversee"},
-                        ]
-                    }
-                }
+            ("workspace", "list"): _res(
+                workspaces=[
+                    {"workspace_id": "w1", "label": "other"},
+                    {"workspace_id": "wOV", "label": "oversee"},
+                ]
             ),
-            ("agent", "list"): json.dumps(
-                {
-                    "result": {
-                        "agents": [
-                            {
-                                "name": "oversee",
-                                "workspace_id": "wOV",
-                                "pane_id": "wOV:p1",
-                            }
-                        ]
-                    }
-                }
+            ("agent", "list"): _res(
+                agents=[{"name": "oversee", "workspace_id": "wOV", "pane_id": "wOV:p1"}]
             ),
             ("status", "server"): json.dumps({"socket": "/tmp/s.sock"}),
         },
@@ -129,20 +115,26 @@ def test_ensure_oversee_restarts_closed_agent_in_existing_workspace() -> None:
     moved: list[tuple[str, str]] = []
     runner = _fake_runner(
         {
-            ("workspace", "list"): json.dumps(
-                {
-                    "result": {
-                        "workspaces": [
-                            {"workspace_id": "w1", "label": "other"},
-                            {"workspace_id": "wOV", "label": "oversee"},
-                        ]
-                    }
-                }
+            ("workspace", "list"): _res(
+                workspaces=[
+                    {"workspace_id": "w1", "label": "other"},
+                    {"workspace_id": "wOV", "label": "oversee"},
+                ]
             ),
-            ("agent", "list"): json.dumps({"result": {"agents": []}}),
-            ("tab", "create"): json.dumps(
-                {"result": {"root_pane": {"pane_id": "wOV:p2"}}}
+            ("agent", "list"): _res(agents=[]),
+            ("pane", "list"): _res(
+                panes=[
+                    {"workspace_id": "wOV", "pane_id": "wOV:p1", "tab_id": "wOV:t1"},
+                    {"workspace_id": "wOV", "pane_id": "wOV:p9", "tab_id": "wOV:t9"},
+                ]
             ),
+            ("tab", "list"): _res(
+                tabs=[
+                    {"workspace_id": "wOV", "tab_id": "wOV:t1", "label": "oversee"},
+                    {"workspace_id": "wOV", "tab_id": "wOV:t9", "label": "int:pair"},
+                ]
+            ),
+            ("tab", "create"): _res(root_pane={"pane_id": "wOV:p2"}),
         },
         calls,
     )
@@ -155,6 +147,8 @@ def test_ensure_oversee_restarts_closed_agent_in_existing_workspace() -> None:
     assert res == oversee.OverseeResult("restarted", "wOV", "wOV:p2", True)
     assert moved == [("wOV", "/tmp/herdr.sock")]
     assert any(c[:2] == ["tab", "create"] for c in calls)
+    assert ["pane", "close", "wOV:p1"] in calls
+    assert ["pane", "close", "wOV:p9"] not in calls
     start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
     assert "--no-daemon" in start_cmd
     assert "--yolo" in start_cmd

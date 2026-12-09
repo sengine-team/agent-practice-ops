@@ -172,6 +172,12 @@ def ensure_oversee(
     live_ws, live_pane = find_live_agent(run_cmd, target)
     if live_ws is not None:
         target_ws = ws_id or live_ws
+        herdr_launch.prune_stale_oversee_panes(
+            run_cmd,
+            target_ws,
+            live_pane,
+            (target.workspace_label, *target.legacy_labels),
+        )
         moved = _pin_if_needed(target_ws, ws_index, pin_ctx)
         _focus_if(cfg.focus, target_ws, run_cmd)
         return OverseeResult(

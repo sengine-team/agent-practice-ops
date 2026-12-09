@@ -14,10 +14,12 @@ from agent_ops.herdr_launch import (
     LaunchOptions,
     PermSpec,
     as_perm_spec,
+    close_superseded_panes,
+    list_oversee_panes,
     prompt_agent,
     start_agent,
 )
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.herdr_trust import herdr_rows
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -51,16 +53,8 @@ class RouteSpawnResult:
 
 
 def _find_workspace_id(herdr: Runner, wanted: tuple[str, ...]) -> str:
-    listed = herdr(["workspace", "list"])
-    if listed.returncode != 0:
-        return ""
-    raw = loads_object(listed.stdout)
-    res = raw.get("result") if raw is not None else None
-    rows = res.get("workspaces") if isinstance(res, JsonObject) else None
-    if not is_list(rows):
-        return ""
-    for item in rows:
-        if isinstance(item, JsonObject) and item.get("label") in wanted:
+    for item in herdr_rows(herdr, ["workspace", "list"], "workspaces"):
+        if item.get("label") in wanted:
             ws_id = item.get("workspace_id")
             if isinstance(ws_id, str) and ws_id:
                 return ws_id
@@ -81,16 +75,8 @@ def _find_live_route(
 ) -> tuple[str, str]:
     if not ws_id:
         return "", ""
-    listed = herdr(["agent", "list"])
-    if listed.returncode != 0:
-        return "", ""
-    raw = loads_object(listed.stdout)
-    res = raw.get("result") if raw is not None else None
-    rows = res.get("agents") if isinstance(res, JsonObject) else None
-    if not is_list(rows):
-        return "", ""
-    for item in rows:
-        if not isinstance(item, JsonObject) or item.get("workspace_id") != ws_id:
+    for item in herdr_rows(herdr, ["agent", "list"], "agents"):
+        if item.get("workspace_id") != ws_id:
             continue
         name = item.get("name")
         pane = item.get("pane_id")
@@ -141,15 +127,17 @@ def _open_route_pane(
             *env_args,
         ]
     )
+    old_panes = list_oversee_panes(herdr, ws_id) if ws_id else []
+    if ws_id:
+        _ = herdr(["workspace", "rename", ws_id, label])
     made = herdr(cmd)
     if made.returncode != 0:
         return "", "", f"Could not open route pane in herdr: {made.stderr.strip()}"
     root_pane = json.loads(made.stdout or "{}").get("result", {}).get("root_pane", {})
-    return (
-        str(root_pane.get("workspace_id", ws_id)),
-        str(root_pane.get("pane_id", "")),
-        "",
-    )
+    out_ws = str(root_pane.get("workspace_id", ws_id))
+    new_pane = str(root_pane.get("pane_id", ""))
+    close_superseded_panes(herdr, old_panes, new_pane)
+    return out_ws, new_pane, ""
 
 
 def _tag_route(
