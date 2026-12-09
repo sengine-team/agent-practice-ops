@@ -27,3 +27,20 @@ def loads_object(text: str) -> JsonObject | None:
     except ValueError:
         return None
     return raw if isinstance(raw, JsonObject) else None
+
+
+def walky_target_address(stdout: str, names: frozenset[str], label: str = "") -> str:
+    """Extract a WalkyTalky target address from ``collie walky who --json``."""
+    parsed = loads_object(stdout)
+    rows = (parsed.get("targets") or parsed.get("entries")) if parsed else None
+    for row in rows if is_list(rows) else ():
+        if not isinstance(row, JsonObject):
+            continue
+        sp = row.get("space")
+        sp_hit = isinstance(sp, JsonObject) and bool(label) and label in sp.values()
+        addr = row.get("address")
+        if (sp_hit or row.get("agent_name") in names or row.get("name") in names) and (
+            isinstance(addr, str) and addr
+        ):
+            return addr
+    return ""

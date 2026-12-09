@@ -142,8 +142,63 @@ def test_start_agent_approves_agy_folder_trust_and_waits_for_idle() -> None:
         "agent send-keys",
         "agent wait",
     ]
+    assert runner.calls[1] == ["agent", "read", "ar-c072-route", "--source", "visible"]
     assert runner.calls[2] == ["agent", "send-keys", "ar-c072-route", "enter"]
     assert runner.calls[3][:4] == ["agent", "wait", "ar-c072-route", "--until"]
+
+
+def test_start_agent_sends_y_for_yn_trust_and_handles_agy_ready_banner() -> None:
+    yn_runner = FakeHerdr(
+        start_code="agent_not_ready", read_out="Trust this folder? [y/N]:"
+    )
+    res_yn = herdr_launch.start_agent(
+        yn_runner,
+        herdr_launch.LaunchOptions(name="ao-w1", kind="agy", pane="w1:p1"),
+    )
+    assert res_yn == herdr_launch.LaunchResult(
+        ready=True, waiting_on_prompt=False, trust_approved=True, error=""
+    )
+    assert yn_runner.calls[2] == ["agent", "send-keys", "ao-w1", "y", "enter"]
+
+    banner = (
+        "Antigravity CLI 1.5.27\nAuto mode: edits & safe commands auto-approved\n> "
+    )
+    calls: list[list[str]] = []
+
+    def ready_herdr(args: Sequence[str]) -> CommandResult:
+        cmd = list(args)
+        calls.append(cmd)
+        if cmd[:2] == ["agent", "start"]:
+            return CommandResult(
+                1, json.dumps({"error": {"code": "agent_not_ready"}}), ""
+            )
+        if cmd[:2] == ["agent", "read"]:
+            return CommandResult(0, banner, "")
+        if cmd[:2] == ["agent", "get"]:
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "result": {
+                            "agent": {
+                                "agent_status": "idle",
+                                "interactive_ready": True,
+                            }
+                        }
+                    }
+                ),
+                "",
+            )
+        return CommandResult(0, "{}", "")
+
+    res_ready = herdr_launch.start_agent(
+        ready_herdr,
+        herdr_launch.LaunchOptions(name="ao-w2", kind="agy", pane="w1:p2"),
+    )
+    assert res_ready == herdr_launch.LaunchResult(
+        ready=True, waiting_on_prompt=False, trust_approved=False, error=""
+    )
+    assert ["agent", "send-keys", "ao-w2", "enter"] not in calls
 
 
 def test_start_agent_refuses_to_auto_approve_hooks_or_timeout() -> None:

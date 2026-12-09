@@ -135,18 +135,17 @@ def _branch_exists(git: Runner, repo: Path, branch: str) -> bool:
 # ----------------------------------------------------------------- workspace
 
 
-WORKER_WORKSPACE = "ao"
-
-
-def project_workspace_label(project: str) -> str:
-    """Single shared Herdr workspace label (``ao``) for all automated workers."""
-    _ = project
-    return WORKER_WORKSPACE
+def project_workspace_label(project: str | Path) -> str:
+    """Per-division ``<short>:ao`` Herdr workspace label for automated workers."""
+    if isinstance(project, Path):
+        return herdr_launch.worker_workspace_for_repo(project)
+    tag = project.strip().lstrip("-")
+    return f"{tag}:ao" if tag else "ao"
 
 
 def _find_workspace(main: Path, herdr: Runner) -> str | None:
-    """The dedicated ``agent-ops:<project>`` herdr workspace, or None."""
-    wanted = project_workspace_label(main.name)
+    """The per-division ``<short>:ao`` herdr workspace, or None."""
+    wanted = project_workspace_label(main)
     listed = _result(herdr(["workspace", "list"]), "herdr workspace list")
     for item in _items(listed.get("workspaces")):
         if _field(item, "label") == wanted:
@@ -460,7 +459,7 @@ def _open_pane(
         made = herdr(
             [
                 *("workspace", "create", "--cwd", str(worktree)),
-                *_label_args(project_workspace_label(main.name)),
+                *_label_args(project_workspace_label(main)),
                 *common,
             ]
         )

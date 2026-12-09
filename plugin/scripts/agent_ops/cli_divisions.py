@@ -28,21 +28,13 @@ def _err(text: str) -> None:
     _ = sys.stderr.write(f"agent-ops: {text}\n")
 
 
-def register_commands(sub: _SubParsers) -> None:
+def register_commands(sub: _SubParsers) -> argparse.ArgumentParser:
     """Register ``divisions``, ``brief``, and ``clean`` subcommands on ``sub``."""
-    configure_divisions_parser(
-        sub.add_parser("divisions", help="list configured divisions and their status")
-    )
-    configure_brief_parser(
-        sub.add_parser(
-            "brief", help="file, list, or resolve division briefs for garden"
-        )
-    )
-    clean.configure_clean_parser(
-        sub.add_parser(
-            "clean", help="close finished worker panes and prune stale session files"
-        )
-    )
+    div_cmd = sub.add_parser("divisions", help="list configured divisions and status")
+    configure_divisions_parser(div_cmd)
+    configure_brief_parser(sub.add_parser("brief", help="manage division briefs"))
+    clean.configure_clean_parser(sub.add_parser("clean", help="clean worker panes"))
+    return div_cmd
 
 
 def configure_divisions_parser(cmd: argparse.ArgumentParser) -> None:

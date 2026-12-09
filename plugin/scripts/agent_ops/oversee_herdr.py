@@ -9,29 +9,11 @@ from typing import TYPE_CHECKING
 from agent_ops import herdr_launch, prompt_snapshot, prompts, rotate, rotate_herdr
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.oversee_target import (
-    AGENT_NAME as AGENT_NAME,
-)
-from agent_ops.oversee_target import (
-    WORKSPACE_LABEL as WORKSPACE_LABEL,
-)
-from agent_ops.oversee_target import (
-    OverseeError as OverseeError,
-)
-from agent_ops.oversee_target import (
+    OverseeError,
     OverseeTarget,
     general_target,
-)
-from agent_ops.oversee_target import (
-    find_socket as find_socket,
-)
-from agent_ops.oversee_target import (
-    herdr as herdr,
-)
-from agent_ops.oversee_target import (
-    herdr_json as herdr_json,
-)
-from agent_ops.oversee_target import (
-    move_workspace_to_top as move_workspace_to_top,
+    herdr,
+    herdr_json,
 )
 
 if TYPE_CHECKING:
@@ -110,7 +92,7 @@ def _workspace_id(data: JsonObject) -> str:
     raise OverseeError("herdr did not return result.root_pane.workspace_id")
 
 
-def _env_flags(env: Sequence[tuple[str, str]]) -> list[str]:
+def env_flags(env: Sequence[tuple[str, str]]) -> list[str]:
     flags: list[str] = []
     for key, val in env:
         flags.extend(["--env", f"{key}={val}"])
@@ -125,7 +107,7 @@ def create_or_reopen(
 ) -> tuple[str, str, str]:
     """Create the target oversee workspace or add a fresh tab to an existing one."""
     spec = general_target() if target is None else target
-    env_args = _env_flags(spec.env)
+    env_args = env_flags(spec.env)
     if ws_id is None:
         created = herdr_json(
             [
@@ -179,7 +161,7 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
         raise OverseeError(launched.error)
     div_name = dict(target.env).get("AGENT_OPS_DIVISION", "")
     full = prompt_snapshot.render_oversee_prompt(
-        target.agent_name, target.brief, division_name=div_name
+        target.agent_name, target.brief, division_name=div_name, runner=runner
     )
     prompt_path = prompts.write_prompt(target.agent_name, full)
     rotate.record_session_start(target.workspace_label, spec.pane_id)

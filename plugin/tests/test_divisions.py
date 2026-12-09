@@ -76,6 +76,9 @@ def test_short_labels_and_lookup_by_acronym(tmp_path: Path) -> None:
     assert found is not None
     assert found.name == "pdomain"
     assert divisions.workspace_label(found) == "ovr:pd"
+    assert divisions.worker_workspace_label(found) == "pd:ao"
+    assert divisions.is_worker_workspace("ap:ao") is True
+    assert divisions.is_worker_workspace("ovr:ap") is False
     assert divisions.agent_name(found) == "ovr-pd"
     assert divisions.workspace_label(None) == "oversee"
     assert divisions.agent_name(None) == "oversee"
@@ -251,7 +254,7 @@ def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
                     {
                         "result": {
                             "workspaces": [
-                                {"workspace_id": "wAO", "label": "ao"},
+                                {"workspace_id": "wAO", "label": "ap:ao"},
                                 {"workspace_id": "wLEG", "label": "agent-runs:se-llm"},
                                 {"workspace_id": "wOV", "label": "oversee"},
                                 {"workspace_id": "wDIV", "label": "ovr:pd"},

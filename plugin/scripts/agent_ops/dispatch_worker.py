@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal
 from agent_ops import divisions, divisions_match, herdr_launch, prompts, sidecars
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.oversee_herdr import env_flags
 
 if TYPE_CHECKING:
     import argparse
@@ -30,7 +31,7 @@ _NAME_MAX = 32
 
 @dataclass(frozen=True)
 class DispatchOptions:
-    """Parameters for dispatching one scoped worker into ``agent-ops:<repo>``."""
+    """Parameters for dispatching one scoped worker into ``<short>:ao``."""
 
     repo: str
     task: str
@@ -102,19 +103,7 @@ def _resolve_repo(raw: str) -> Path:
     return candidate.resolve()
 
 
-WORKER_WORKSPACE = "ao"
-
-
-def _ws_id_for_label(rows: list[object], label: str) -> str:
-    for row in rows:
-        if isinstance(row, JsonObject) and row.get("label") == label:
-            ws_id = row.get("workspace_id")
-            if isinstance(ws_id, str) and ws_id:
-                return ws_id
-    return ""
-
-
-def _find_worker_workspace(herdr: Runner) -> str:
+def _find_worker_workspace(herdr: Runner, label: str) -> str:
     listed = herdr(["workspace", "list"])
     if listed.returncode != 0:
         return ""
@@ -123,7 +112,7 @@ def _find_worker_workspace(herdr: Runner) -> str:
     rows = res.get("workspaces") if isinstance(res, JsonObject) else None
     if not is_list(rows):
         return ""
-    return _ws_id_for_label(rows, WORKER_WORKSPACE)
+    return _ws_id_for_label(rows, label)
 
 
 def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
@@ -165,27 +154,31 @@ def _worker_brief(ctx: _DispatchContext, task: str) -> str:
     )
 
 
+def _ws_id_for_label(rows: list[object], label: str) -> str:
+    for row in rows:
+        if isinstance(row, JsonObject) and row.get("label") == label:
+            ws_id = row.get("workspace_id")
+            if isinstance(ws_id, str) and ws_id:
+                return ws_id
+    return ""
+
+
 def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
-    ws_id = _find_worker_workspace(herdr)
+    ws_label = divisions.worker_workspace_label(ctx.div)
+    ws_id = _find_worker_workspace(herdr, ws_label)
     tab_label = f"{ctx.repo.name}:{ctx.mode}"
     hook_mode = "research" if ctx.mode == "investigate" else ctx.mode
-    env_args = [
-        "--no-focus",
-        "--env",
-        f"AGENT_OPS_DIVISION={ctx.div.name}",
-        "--env",
-        f"AGENT_RUNS_DIVISION={ctx.div.name}",
-        "--env",
-        f"AGENT_OPS_DISPATCH_ID={ctx.dispatch_id}",
-        "--env",
-        f"AGENT_OPS_REPO={ctx.repo.name}",
-        "--env",
-        f"AGENT_OPS_MODE={hook_mode}",
-        "--env",
-        f"AGENT_RUNS_MODE={hook_mode}",
+    env_pairs = [
+        ("AGENT_OPS_DIVISION", ctx.div.name),
+        ("AGENT_RUNS_DIVISION", ctx.div.name),
+        ("AGENT_OPS_DISPATCH_ID", ctx.dispatch_id),
+        ("AGENT_OPS_REPO", ctx.repo.name),
+        ("AGENT_OPS_MODE", hook_mode),
+        ("AGENT_RUNS_MODE", hook_mode),
     ]
     if ctx.sidecar is not None:
-        env_args.extend(["--env", f"AGENT_OPS_SIDECAR={ctx.sidecar.dir}"])
+        env_pairs.append(("AGENT_OPS_SIDECAR", str(ctx.sidecar.dir)))
+    env_args = ["--no-focus", *env_flags(env_pairs)]
     cmd = (
         [
             *("tab", "create", "--workspace", ws_id, "--cwd", str(ctx.repo)),
@@ -194,7 +187,7 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
         if ws_id
         else [
             *("workspace", "create", "--cwd", str(ctx.repo)),
-            *("--label", WORKER_WORKSPACE, *env_args),
+            *("--label", ws_label, *env_args),
         ]
     )
     made = herdr(cmd)
@@ -207,7 +200,7 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
 def dispatch_worker(
     opts: DispatchOptions, *, runner: Runner | None = None
 ) -> DispatchResult:
-    """Spawn one scoped worker into ``agent-ops:<repo>`` and send its brief."""
+    """Spawn one scoped worker into ``<short>:ao`` and send its brief."""
     repo = _resolve_repo(opts.repo)
     loaded = divisions.load_divisions()
     div = divisions_match.resolve_division(repo, loaded)
@@ -247,24 +240,15 @@ def dispatch_worker(
             opts.kind,
             error=launched.error,
         )
-    brief_body = _worker_brief(ctx, opts.task)
-    prompt_path = prompts.write_prompt(f"dispatch-{dispatch_id}", brief_body)
+    prompt_path = prompts.write_prompt(
+        f"dispatch-{dispatch_id}", _worker_brief(ctx, opts.task)
+    )
     brief = prompts.prompt_pointer(prompt_path)
-    if not launched.waiting_on_prompt:
-        prompt_err = herdr_launch.prompt_agent(herdr, actual_name, brief)
-        if prompt_err:
-            return DispatchResult(
-                actual_name,
-                repo,
-                div.name,
-                ws_id,
-                pane,
-                opts.mode,
-                opts.kind,
-                trust_approved=launched.trust_approved,
-                brief=brief,
-                error=prompt_err,
-            )
+    prompt_err = (
+        ""
+        if launched.waiting_on_prompt
+        else herdr_launch.prompt_agent(herdr, actual_name, brief)
+    )
     return DispatchResult(
         actual_name,
         repo,
@@ -273,9 +257,10 @@ def dispatch_worker(
         pane,
         opts.mode,
         opts.kind,
-        waiting_on_prompt=launched.waiting_on_prompt,
+        waiting_on_prompt=launched.waiting_on_prompt and not prompt_err,
         trust_approved=launched.trust_approved,
         brief=brief,
+        error=prompt_err,
     )
 
 
@@ -322,8 +307,10 @@ def cmd_dispatch(opts: DispatchOptions) -> int:
     )
     if res.waiting_on_prompt:
         _ = sys.stdout.write(
-            f"Pane {res.pane} is waiting on a startup prompt that only the owner can answer.\n"
-            f"After answering it, send the brief with: herdr agent prompt "
-            f"{res.agent} {shlex.quote(res.brief)}\n"
+            f"Pane {res.pane} ({res.agent}) is waiting on a startup prompt. "
+            f"Inspect with `herdr agent read {res.agent} --source visible`; "
+            f"approve folder trust with `herdr agent send-keys {res.agent} y enter` (or `enter`), "
+            f"escalating hooks/auth prompts to the owner.\n"
+            f"Then send the brief: herdr agent prompt {res.agent} {shlex.quote(res.brief)}\n"
         )
     return 0

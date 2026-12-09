@@ -81,6 +81,22 @@ def workspace_label(division: Division | str | None) -> str:
     return f"ovr:{tag}"
 
 
+def worker_workspace_label(division: Division | str | None) -> str:
+    """Return ``<short>:ao`` for a division, or ``ao`` when none."""
+    raw = division.tag if isinstance(division, Division) else (division or "")
+    tag = raw.strip().lstrip("-")
+    return f"{tag}:ao" if tag else "ao"
+
+
+def is_worker_workspace(label: str) -> bool:
+    """True for ``<short>:ao`` and legacy ``ao`` / ``agent-ops:*`` / ``agent-runs:*``."""
+    return (
+        label == "ao"
+        or label.endswith(":ao")
+        or label.startswith(("agent-ops:", "agent-runs:"))
+    )
+
+
 def agent_name(division: Division | str | None) -> str:
     """Return the Herdr agent name for general staff or a division leader."""
     if division is None:

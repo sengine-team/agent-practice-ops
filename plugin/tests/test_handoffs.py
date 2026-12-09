@@ -36,11 +36,19 @@ def test_handoff_queue_deliver_once_and_done(
     sent_calls: list[list[str]] = []
 
     def fake_collie(args: Sequence[str]) -> CommandResult:
-        if list(args[:3]) == ["walky", "who", "--json"]:
+        if list(args[:4]) == ["walky", "who", "--all", "--json"]:
             return CommandResult(
                 0,
                 json.dumps(
-                    {"entries": [{"agent_name": "ovr-pd", "address": "wPD:p1"}]}
+                    {
+                        "targets": [
+                            {
+                                "name": "ovr:pd",
+                                "address": "collie-1/wPD:p1#abcd",
+                                "space": {"key": "ovr:pd", "label": "ovr:pd"},
+                            }
+                        ]
+                    }
                 ),
                 "",
             )
@@ -56,6 +64,8 @@ def test_handoff_queue_deliver_once_and_done(
     assert failed == []
     assert [h.id for h in first_batch] == [queued.id]
     assert len(sent_calls) == 1
+    assert "--outside" in sent_calls[0]
+    assert sent_calls[0][2] == "collie-1/wPD:p1#abcd"
     assert handoffs_deliver.deliver_pending(
         now=1020.0, collie=fake_collie, ops_runner=fake_ops
     ) == ([], [])

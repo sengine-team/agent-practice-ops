@@ -56,6 +56,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     config,
+    division_status,
     fleet,
     garden,
     oversee,
@@ -161,6 +162,8 @@ class _Args(argparse.Namespace):
     output: str | None
     notify: bool
     division: str | None
+    refresh: bool
+    max_age: str
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -243,7 +246,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     _ = reset.add_argument("id", help="the run id")
     oversee.register_oversee_commands(sub, KINDS)
-    register_commands(sub)
+    division_status.add_report_flags(register_commands(sub))
     configure_handoff_parser(
         sub.add_parser("handoff", help="queue or deliver handoffs")
     )
@@ -515,7 +518,11 @@ _COMMANDS: Mapping[str, _Handler] = {
     "oversee": lambda a, _m, _c: oversee.cmd_oversee_args(a, perm_spec),
     "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, perm_spec),
     "layout": lambda a, _m, _c: oversee.cmd_layout_args(a),
-    "divisions": lambda a, _m, _c: cmd_divisions(json_out=a.json_out),
+    "divisions": lambda a, _m, _c: (
+        division_status.cmd_divisions_report(a)
+        if a.report
+        else cmd_divisions(json_out=a.json_out)
+    ),
     "brief": lambda a, m, _c: dispatch_brief(a, m),
     "clean": lambda a, _m, _c: cmd_clean_args(a),
     "handoff": lambda a, m, _c: dispatch_handoff(a, m),

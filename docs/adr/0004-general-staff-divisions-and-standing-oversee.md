@@ -41,9 +41,9 @@ Adopt a three-tier **General Staff + Divisions + Repo Workers** model where stan
 | --- | --- | --- | --- |
 | General Staff (secretary / router) + cross-cutting gardeners | `oversee` (position #1) | All divisions + ungrouped / host | Standing singleton (gardeners as tabs) |
 | Division Leader (`route` / `oversee`) + division gardener | `ovr:<short>` (e.g. `ovr:pd`, `ovr:ap`, `ovr:lgs`, `ovr:se`, `ovr:books`, or `ovr:<repo>`) | Configured repo group (or single repo) | Standing per division (gardener as tab) |
-| Ephemeral Workers (`build`, `investigate`, `review`, `consult`, `plan`, `intake`) | `ao` (single shared workspace; tabs labeled `<repo>:<slug>`) | Single repo / unit worktree | Ephemeral; pruned deterministically by `agent-ops clean` |
+| Ephemeral Workers (`build`, `investigate`, `review`, `consult`, `plan`, `intake`) | `<short>:ao` (per-division worker workspace, e.g. `ap:ao`, `pd:ao`, or `<repo>:ao`; tabs labeled `<repo>:<slug>`) | Single repo / unit worktree | Ephemeral; pruned deterministically by `agent-ops clean` |
 
-Short acronyms (`short` in `[divisions.<name>]`, prefixed with `ovr:`) keep every division label readable in Herdr's sidebar without truncation. Putting all ephemeral automated workers into one shared `ao` workspace (with `<repo>:<slug>` tab labels) eliminates duplicate per-repo workspaces in the sidebar and leaves interactive `<repo>` workspaces untouched. `agent-ops clean` deterministically closes finished unfocused panes in `ao` (and legacy `agent-ops:*` / `agent-runs:*` workspaces) and prunes stale ended session files.
+Short acronyms (`short` in `[divisions.<name>]`, prefixed with `ovr:`) keep every division label readable in Herdr's sidebar without truncation. Putting ephemeral automated workers into per-division `<short>:ao` workspaces (such as `ap:ao` for `agent-practice`, with `<repo>:<slug>` tab labels) groups each division's workers together without duplicating per-repo workspaces in the sidebar and leaves interactive `<repo>` workspaces untouched. `agent-ops clean` deterministically closes finished unfocused panes in `<short>:ao` (and legacy `ao` / `agent-ops:*` / `agent-runs:*` workspaces) and prunes stale ended session files.
 
 ### 3. Division configuration, prefixes, and hierarchy
 

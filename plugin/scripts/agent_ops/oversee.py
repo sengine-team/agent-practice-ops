@@ -17,36 +17,31 @@ from agent_ops import (
     rotate_herdr,
 )
 from agent_ops.commands import Runner, make_runner
-from agent_ops.dispatch_worker import (
-    cmd_dispatch_args as cmd_dispatch_args,
-)
-from agent_ops.dispatch_worker import (
-    configure_dispatch_parser as configure_dispatch_parser,
-)
-from agent_ops.layout import (
-    cmd_layout_args as cmd_layout_args,
-)
-from agent_ops.layout import (
-    configure_layout_parser as configure_layout_parser,
-)
+from agent_ops.dispatch_worker import cmd_dispatch_args as cmd_dispatch_args
+from agent_ops.dispatch_worker import configure_dispatch_parser
+from agent_ops.layout import cmd_layout_args as cmd_layout_args
+from agent_ops.layout import configure_layout_parser
 from agent_ops.oversee_herdr import (
     LaunchTarget,
-    OverseeError,
     create_or_reopen,
     find_live_agent,
-    find_socket,
     find_workspace,
-    herdr,
     launch_agent,
-    move_workspace_to_top,
     relaunch_in_workspace,
+)
+from agent_ops.oversee_target import (
+    OverseeError,
+    OverseeTarget,
+    division_target,
+    find_socket,
+    general_target,
+    herdr,
+    move_workspace_to_top,
 )
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Mapping, Sequence
-
-from agent_ops.oversee_target import OverseeTarget, division_target, general_target
 
 DEFAULT_KIND = "agy"
 _PROJECTS_ROOT = Path("/mnt/work/projects")

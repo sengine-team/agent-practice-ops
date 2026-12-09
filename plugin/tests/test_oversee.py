@@ -226,11 +226,20 @@ def test_move_workspace_to_top_sends_socket_move_request(tmp_path: Path) -> None
     ]
 
 
-def test_dispatch_worker_spawns_into_agent_ops_workspace(tmp_path: Path) -> None:
+def test_dispatch_worker_spawns_into_agent_ops_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from agent_ops import dispatch_worker
 
-    repo = tmp_path / "demo-repo"
+    cfg_dir = tmp_path / "config" / "agent-ops"
+    cfg_dir.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    repo = tmp_path / "agent-practice-demo"
     (repo / ".git").mkdir(parents=True)
+    _ = (cfg_dir / "config.toml").write_text(
+        '[divisions.agent-practice]\nshort = "ap"\nrepo_prefixes = ["agent-practice-"]\n',
+        encoding="utf-8",
+    )
     calls: list[list[str]] = []
     runner = _fake_runner(
         {
@@ -255,7 +264,7 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(tmp_path: Path) -> None
     assert res.workspace == "wD1"
     assert res.pane == "wD1:p1"
     ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
-    assert "ao" in ws_create
+    assert "ap:ao" in ws_create
     prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
     assert prompt[3].startswith("Read ")
     assert prompt[3].endswith(" and follow it.")
@@ -279,7 +288,7 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
         }
     )
     rows = [
-        layout.WorkspaceRow("w1", "ao", "idle"),
+        layout.WorkspaceRow("w1", "ap:ao", "idle"),
         layout.WorkspaceRow("w2", "immich-config", "idle"),
         layout.WorkspaceRow("w3", "ovr:seb", "idle"),
         layout.WorkspaceRow("w4", "oversee", "idle"),
@@ -301,5 +310,5 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
         "~",
         "immich-config",
         "agent-runs:se-llm",
-        "ao",
+        "ap:ao",
     ]

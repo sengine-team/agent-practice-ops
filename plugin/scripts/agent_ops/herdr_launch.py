@@ -6,6 +6,18 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agent_ops.herdr_trust import (
+    TRUST_WAIT_TIMEOUT_MS as TRUST_WAIT_TIMEOUT_MS,
+)
+from agent_ops.herdr_trust import (
+    agent_is_idle_ready,
+    is_agy_ready_or_banner,
+    read_startup_pane,
+    trust_keys,
+)
+from agent_ops.herdr_trust import (
+    is_folder_trust_prompt as is_folder_trust_prompt,
+)
 from agent_ops.host_perms import (
     DEFAULT_PERMISSIONS as DEFAULT_PERMISSIONS,
 )
@@ -25,25 +37,21 @@ from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
     from agent_ops.commands import CommandResult, Runner
 
-AGENT_NOT_READY = "agent_not_ready"
-DEFAULT_AGY_MODEL = "gemini-4-neon-high"
-TRUST_WAIT_TIMEOUT_MS = "30000"
+from agent_ops import divisions, divisions_match
 
-_UNSAFE_MARKERS = (
-    "hooks",
-    "hook ",
-    "api key",
-    "login",
-    "sign in",
-    "oauth",
-    "requesting permission for",
-    "tab amend",
-    "do you want to proceed?",
-    "delete",
-)
+AGENT_NOT_READY = "agent_not_ready"
+AGENT_WAIT_TIMEOUT = "agent_wait_timeout"
+DEFAULT_AGY_MODEL = "gemini-4-neon-high"
+
+
+def worker_workspace_for_repo(repo: Path) -> str:
+    """Resolve ``repo`` to its per-division ``<short>:ao`` worker workspace label."""
+    div = divisions_match.resolve_division(repo, divisions.load_divisions())
+    return divisions.worker_workspace_label(div)
 
 
 @dataclass(frozen=True)
@@ -82,36 +90,6 @@ def error_code(done: CommandResult) -> str:
     return ""
 
 
-def _matches_trust(text: str, kind: str) -> bool:
-    if kind == "agy":
-        return (
-            "do you trust the contents of this project?" in text
-            and "yes, i trust this folder" in text
-        )
-    if kind == "claude":
-        return (
-            "do you trust the files in this folder?" in text
-            or "quick safety check" in text
-        ) and ("yes, i trust this folder" in text or "yes, proceed" in text)
-    if kind == "codex":
-        return "do you trust the contents of this directory?" in text and (
-            "yes, continue" in text or "yes, i trust" in text
-        )
-    return kind == "grok" and (
-        "trust this folder" in text or "trust this directory" in text
-    )
-
-
-def is_folder_trust_prompt(output: str, kind: str) -> bool:
-    """True only when ``output`` shows a known folder-trust dialog for ``kind``."""
-    text = " ".join(output.lower().split())
-    return (
-        bool(text)
-        and not any(m in text for m in _UNSAFE_MARKERS)
-        and _matches_trust(text, kind)
-    )
-
-
 def host_args(
     kind: str,
     extra_args: Sequence[str] = (),
@@ -129,15 +107,11 @@ def host_args(
     return [*prefix, *extra_args]
 
 
-def _approve_folder_trust(
-    herdr: Runner, name: str, kind: str, renamed: str = ""
+def _send_trust_and_wait(
+    herdr: Runner, name: str, output: str, renamed: str
 ) -> LaunchResult:
-    read = herdr(
-        ["agent", "read", name, "--source", "recent-unwrapped", "--lines", "40"]
-    )
-    if read.returncode != 0 or not is_folder_trust_prompt(read.stdout, kind):
-        return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
-    if herdr(["agent", "send-keys", name, "enter"]).returncode != 0:
+    keys = trust_keys(output)
+    if herdr(["agent", "send-keys", name, *keys]).returncode != 0:
         return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
     waited = herdr(
         ["agent", "wait", name, "--until", "idle", "--timeout", TRUST_WAIT_TIMEOUT_MS]
@@ -146,6 +120,36 @@ def _approve_folder_trust(
     return LaunchResult(
         ready=ok, waiting_on_prompt=not ok, trust_approved=True, name=renamed
     )
+
+
+def _settle_agy_banner(
+    herdr: Runner, name: str, kind: str, renamed: str
+) -> LaunchResult:
+    if agent_is_idle_ready(herdr, name):
+        return LaunchResult(ready=True, waiting_on_prompt=False, name=renamed)
+    waited = herdr(
+        ["agent", "wait", name, "--until", "idle", "--timeout", TRUST_WAIT_TIMEOUT_MS]
+    )
+    if waited.returncode == 0:
+        return LaunchResult(ready=True, waiting_on_prompt=False, name=renamed)
+    recheck = read_startup_pane(herdr, name)
+    if recheck.returncode == 0 and is_folder_trust_prompt(recheck.stdout, kind):
+        return _send_trust_and_wait(herdr, name, recheck.stdout, renamed)
+    return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
+
+
+def _approve_folder_trust(
+    herdr: Runner, name: str, kind: str, renamed: str = ""
+) -> LaunchResult:
+    read = read_startup_pane(herdr, name)
+    if read.returncode != 0:
+        ready = kind == "agy" and agent_is_idle_ready(herdr, name)
+        return LaunchResult(ready=ready, waiting_on_prompt=not ready, name=renamed)
+    if is_folder_trust_prompt(read.stdout, kind):
+        return _send_trust_and_wait(herdr, name, read.stdout, renamed)
+    if is_agy_ready_or_banner(read.stdout, kind):
+        return _settle_agy_banner(herdr, name, kind, renamed)
+    return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
 
 
 def start_agent(herdr: Runner, opts: LaunchOptions) -> LaunchResult:
@@ -168,7 +172,7 @@ def start_agent(herdr: Runner, opts: LaunchOptions) -> LaunchResult:
     renamed = actual if actual != opts.name else ""
     if started.returncode == 0:
         return LaunchResult(ready=True, name=renamed)
-    if error_code(started) != AGENT_NOT_READY:
+    if error_code(started) not in (AGENT_NOT_READY, AGENT_WAIT_TIMEOUT):
         detail = (
             started.stderr or started.stdout
         ).strip() or f"exit {started.returncode}"

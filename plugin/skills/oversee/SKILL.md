@@ -21,14 +21,14 @@ Act as the **single** top-level secretary and general router. Never bind this se
      ```sh
      agent-ops handoff deliver
      ```
-  4. Report the routing plan (which divisions were handed off and what each owns) and wait for division leaders to dispatch workers into `ao` and roll up results via `agent-ops brief add` → `agent-ops garden`.
-  - **General Staff research in `ao`:** `PreToolUse` hooks block `oversee` from reading or grepping repo source trees directly. When something is not in `knowledge-remember search` or `garden/latest.md`, prefer dispatching a read-only `investigate` worker into `ao` (`agent-ops dispatch <repo> "<question>" --mode investigate`), which stays visible, host/quota-independent, and files a deterministic brief (a read-only `research` subagent is an optional fallback for tiny lookups).
+  4. Report the routing plan (which divisions were handed off and what each owns) and wait for division leaders to dispatch workers into `<short>:ao` and roll up results via `agent-ops brief add` → `agent-ops garden`.
+  - **General Staff research in `<short>:ao`:** `PreToolUse` hooks block `oversee` from reading or grepping repo source trees directly. When something is not in `knowledge-remember search` or `garden/latest.md`, prefer dispatching a read-only `investigate` worker into its division's `<short>:ao` workspace (`agent-ops dispatch <repo> "<question>" --mode investigate`), which stays visible, host/quota-independent, and files a deterministic brief (a read-only `research` subagent is an optional fallback for tiny lookups).
   - **Do not bypass `ovr:<short>` for changes:** Always route division-owned changes, builds, and plans through `ovr:<short>` (`agent-ops handoff add` + `agent-ops handoff deliver`). Only dispatch `build` workers directly from `oversee` for truly ungrouped repos outside all divisions.
 - **Start, restart, or move to top:** `agent-ops oversee --focus` (adopts any existing `oversee` workspace cleanly; `--top-only` moves it back to index 0 without restarting).
 - **Singleton rule:** Only one `oversee` session may exist at a time.
-- **Read the deterministic general report first:** Use the Startup Snapshot in `~/.local/state/agent-ops/prompts/oversee.md` plus `~/.local/state/agent-ops/garden/latest.md`, `agent-ops divisions`, and `agent-ops brief list`.
-- **General Staff specialists (`oversee` dispatches into `ao`):**
-  - **General Staff Researcher** (`--mode investigate` in `ao`): read-only codebase, host, or docs lookups when the answer is not in `knowledge-remember search` or `garden/latest.md`.
+- **Read the deterministic general report first:** Use the Startup Snapshot in `~/.local/state/agent-ops/prompts/oversee.md`, the auto-generated all-division status report at `~/.local/state/agent-ops/status/all-divisions.md` (created automatically on `oversee` startup when missing or stale; refresh anytime with `agent-ops divisions --report --refresh`), `~/.local/state/agent-ops/garden/latest.md`, `agent-ops divisions`, and `agent-ops brief list`.
+- **General Staff specialists (`oversee` dispatches into `<short>:ao`):**
+  - **General Staff Researcher** (`--mode investigate` in `<short>:ao`): read-only codebase, host, or docs lookups when the answer is not in `knowledge-remember search` or `garden/latest.md`.
   - **Knowledge Management Cleanup Gardener:** shared knowledge facts, nightly review alerts, and cross-repo doc lifecycle hygiene.
   - **Determinism / Guardrail Scanner:** reads `adhoc` shell logs, `events.jsonl`, `garden-guardrails`, and `prune-agent-prose` to turn repeated LLM work into deterministic scripts, lints, or hooks.
   - **Alert & Failure Triage (`triage-alerts`):** investigates failed `systemd --user` units, backup/quota/rollout alerts, and compiles the numbered Morning Brief (read-only, zero `pkexec`).
@@ -41,14 +41,14 @@ Act as the **single** top-level secretary and general router. Never bind this se
 Each configured repo group (e.g. `ovr:books`, `ovr:pd`, `ovr:se`, `ovr:ap`, `ovr:lgs`) — or standalone repo (`ovr:<repo>`) — has one standing division leader in its own dedicated Herdr workspace `ovr:<short>`.
 
 - **Start or focus a division leader:** `agent-ops oversee <division-or-short> --focus`.
-- **Remit & workspace split:** A division leader supervises all repos in its division (and child divisions, for parent divisions like `ovr:books`). Ephemeral workers live as `<repo>:<slug>` tabs inside the single shared **`ao`** workspace (never cluttering interactive `<repo>` workspaces or `ovr:<short>` desks). Run `agent-ops clean` (or let the periodic timer run it) to deterministically close finished panes in `ao` and prune stale session files.
+- **Remit & workspace split:** A division leader supervises all repos in its division (and child divisions, for parent divisions like `ovr:books`). Ephemeral workers live as `<repo>:<slug>` tabs inside their division's **`<short>:ao`** workspace (for example `ap:ao` for `agent-practice`, or `<repo>:ao` for standalone repos — never cluttering interactive `<repo>` workspaces or `ovr:<short>` desks). Run `agent-ops clean` (or let the periodic timer run it) to deterministically close finished panes in `<short>:ao` (and legacy `ao` / `agent-ops:*` / `agent-runs:*`) and prune stale session files.
 - **Dispatching workers (one command):**
   - Single ad-hoc or standing task (no `plan.md` needed):
     ```sh
     agent-ops dispatch <repo> "<concise task brief>" --mode build|investigate|review|garden [--kind agy|codex|claude|grok]
     ```
-    This opens a `<repo>:<mode>` tab in the single `ao` workspace, starts the worker with role-scoped permissions and auto folder-trust, and instructs it to file a deterministic brief via `agent-ops brief add --division <name> ...` when done or blocked.
-  - Planned multi-unit batch: run `agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick` from the target repo so T0 `tick` spawns and merges units automatically inside `ao`.
+    This opens a `<repo>:<mode>` tab in the division's `<short>:ao` workspace (e.g. `ap:ao`), starts the worker with role-scoped permissions and auto folder-trust (sending `y`/`enter` as needed and handling `agy` startup banners cleanly), and instructs it to file a deterministic brief via `agent-ops brief add --division <name> ...` when done or blocked. If a worker pane still stops on a folder-trust prompt, inspect it with `herdr agent read <agent> --source visible` and approve folder trust with `herdr agent send-keys <agent> y enter` (or `enter`), then send the brief; escalate only hooks review, login/auth, or non-trust prompts to the owner.
+  - Planned multi-unit batch: run `agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick` from the target repo so T0 `tick` spawns and merges units automatically inside `<short>:ao`.
 - **Direct surfacing + deterministic roll-up (no message spam to general `oversee`):**
   - Surface division decisions directly to the owner in `ovr:<short>`.
   - Record open decisions and blockers deterministically via:

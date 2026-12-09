@@ -40,37 +40,15 @@ class CleanResult:
 
 def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
     """Register ``agent-ops clean`` flags on ``cmd``."""
-    _ = cmd.add_argument(
-        "--session-age",
-        default="7d",
-        help="prune ended/unbound session files older than this (default: 7d)",
-    )
-    _ = cmd.add_argument(
-        "--include-done",
-        action="store_true",
-        help="also close unfocused `done` panes inside managed worker workspaces",
-    )
-    _ = cmd.add_argument(
-        "--include-idle",
-        action="store_true",
-        help="also close unfocused idle panes inside managed worker workspaces",
-    )
-    _ = cmd.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="show panes and sessions that would be removed without touching them",
-    )
-
-
-def _is_worker_workspace(label: str) -> bool:
-    return label == "ao" or label.startswith(("agent-ops:", "agent-runs:"))
+    _ = cmd.add_argument("--session-age", default="7d", help="prune old session files")
+    _ = cmd.add_argument("--include-done", action="store_true", help="close done panes")
+    _ = cmd.add_argument("--include-idle", action="store_true", help="close idle panes")
+    _ = cmd.add_argument("--dry-run", action="store_true", help="preview without edits")
 
 
 def _herdr_rows(herdr: Runner, args: list[str], key: str) -> list[object]:
     res = herdr(args)
-    if res.returncode != 0:
-        return []
-    parsed = loads_object(res.stdout)
+    parsed = loads_object(res.stdout) if res.returncode == 0 else None
     result = parsed.get("result") if parsed is not None else None
     rows = result.get(key) if isinstance(result, JsonObject) else None
     return rows if is_list(rows) else []
@@ -86,7 +64,7 @@ def _worker_workspace_ids(herdr: Runner) -> set[str]:
             isinstance(label, str)
             and isinstance(ws_id, str)
             and ws_id
-            and _is_worker_workspace(label)
+            and divisions.is_worker_workspace(label)
         ):
             found.add(ws_id)
     return found
@@ -143,7 +121,7 @@ def run_clean(
     runner: Runner | None = None,
     state_dir: Path | None = None,
 ) -> CleanResult:
-    """Close finished worker panes in ``ao``/legacy workspaces and prune old sessions."""
+    """Close finished worker panes in ``<short>:ao``/legacy workspaces and prune old sessions."""
     cfg = CleanOptions() if opts is None else opts
     moment = time.time() if now is None else now
     cutoff = garden_report.cutoff_time(cfg.session_age, moment)

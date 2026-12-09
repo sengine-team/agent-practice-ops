@@ -45,14 +45,10 @@ def _dfs_division_labels(configured: Mapping[str, divisions.Division]) -> list[s
     return ordered
 
 
-def _is_worker(label: str) -> bool:
-    return label == "ao" or label.startswith(("agent-ops:", "agent-runs:"))
-
-
 def _worker_sort_key(item: tuple[int, WorkspaceRow]) -> tuple[int, int, int]:
     idx, row = item
     rank = _ACTIVITY_RANK.get(row.status, 4)
-    is_legacy = 0 if row.label == "ao" else 1
+    is_legacy = 0 if (row.label == "ao" or row.label.endswith(":ao")) else 1
     return (rank, is_legacy, idx)
 
 
@@ -74,7 +70,7 @@ def compute_order(
             ovr_by_label.setdefault(row.label, []).append(row)
         elif row.label == "~":
             home.append(row)
-        elif _is_worker(row.label):
+        elif divisions.is_worker_workspace(row.label):
             workers.append((idx, row))
         else:
             interactive.append(row)

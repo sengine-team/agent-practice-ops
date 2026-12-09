@@ -1,0 +1,109 @@
+"""Herdr and run-record collectors for all-division status reports."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from agent_ops import divisions, divisions_match
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from agent_ops.commands import Runner
+
+RECENT_RUN_WINDOW_SECONDS = 24 * 3600.0
+_LIVE_RUN_STATUSES = frozenset({"running", "paused", "wrapping-up", "draining"})
+
+
+def _herdr_list(herdr: Runner, args: list[str], key: str) -> tuple[bool, list[object]]:
+    res = herdr(args)
+    if res.returncode != 0:
+        return False, []
+    parsed = loads_object(res.stdout)
+    result = parsed.get("result") if parsed is not None else None
+    rows = result.get(key) if isinstance(result, JsonObject) else None
+    return True, rows if is_list(rows) else []
+
+
+def _parse_live_agents(rows: list[object]) -> dict[str, tuple[str, str, str]]:
+    live: dict[str, tuple[str, str, str]] = {}
+    for row in rows:
+        if not isinstance(row, JsonObject):
+            continue
+        name, ws_id, pane = row.get("name"), row.get("workspace_id"), row.get("pane_id")
+        if isinstance(name, str) and isinstance(ws_id, str) and isinstance(pane, str):
+            raw_st = row.get("agent_status")
+            st = raw_st if isinstance(raw_st, str) and raw_st else "live"
+            live[name] = (st, ws_id, pane)
+    return live
+
+
+def _parse_workspaces(rows: list[object]) -> dict[str, str]:
+    ws_map: dict[str, str] = {}
+    for row in rows:
+        if not isinstance(row, JsonObject):
+            continue
+        label, ws_id = row.get("label"), row.get("workspace_id")
+        if isinstance(label, str) and isinstance(ws_id, str) and ws_id:
+            ws_map[label] = ws_id
+    return ws_map
+
+
+def collect_herdr_state(
+    runner: Runner,
+) -> tuple[bool, dict[str, tuple[str, str, str]], dict[str, str]]:
+    """Query live Herdr agents and workspaces once."""
+    ok_a, agents = _herdr_list(runner, ["agent", "list"], "agents")
+    ok_w, workspaces = _herdr_list(runner, ["workspace", "list"], "workspaces")
+    return ok_a or ok_w, _parse_live_agents(agents), _parse_workspaces(workspaces)
+
+
+def _run_division(raw: JsonObject, loaded: Mapping[str, divisions.Division]) -> str:
+    repo = raw.get("units_repo")
+    path_str = repo if isinstance(repo, str) and repo else ""
+    if not path_str:
+        repos = raw.get("repos")
+        if is_list(repos) and repos and isinstance(repos[0], str):
+            path_str = repos[0]
+    if not path_str:
+        return ""
+    resolved = divisions_match.resolve_division(Path(path_str), loaded)
+    return "" if resolved.standalone else resolved.name
+
+
+def _read_run_record(record: Path) -> JsonObject | None:
+    try:
+        return loads_object(record.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+
+
+def collect_runs(
+    root: Path, loaded: Mapping[str, divisions.Division], moment: float
+) -> tuple[dict[str, list[str]], dict[str, list[str]], list[str]]:
+    """Group live and recent (24h) runs by division."""
+    active: dict[str, list[str]] = {}
+    recent: dict[str, list[str]] = {}
+    ungrouped: list[str] = []
+    runs_dir = root / "runs"
+    if not runs_dir.is_dir():
+        return active, recent, ungrouped
+    for record in sorted(runs_dir.glob("*/run.json"), reverse=True):
+        raw = _read_run_record(record)
+        if raw is None:
+            continue
+        rid = str(raw.get("id") or record.parent.name)
+        status = str(raw.get("status") or "unknown")
+        label = f"{raw.get('title') or raw.get('goal') or rid} [{status}, {rid}]"
+        div_name = _run_division(raw, loaded)
+        started = raw.get("started")
+        is_recent = isinstance(started, (int, float)) and (
+            moment - float(started) <= RECENT_RUN_WINDOW_SECONDS
+        )
+        if status in _LIVE_RUN_STATUSES:
+            (active.setdefault(div_name, []) if div_name else ungrouped).append(label)
+        elif is_recent and div_name:
+            recent.setdefault(div_name, []).append(label)
+    return active, recent, ungrouped

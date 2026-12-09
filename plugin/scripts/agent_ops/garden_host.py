@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.adhoc import extract_blocked_detail
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.jsontypes import JsonObject, is_list, loads_object, walky_target_address
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -108,22 +108,10 @@ def scan_systemd_failed(run: ExecFn) -> list[str]:
 
 
 def _oversee_addr(run: ExecFn) -> str:
-    who = run(["collie", "walky", "who", "--json"], None)
+    who = run(["collie", "walky", "who", "--all", "--json"], None)
     if who.returncode != 0:
         return ""
-    parsed = loads_object(who.stdout)
-    entries = parsed.get("entries") if parsed is not None else None
-    if not is_list(entries):
-        return ""
-    for item in entries:
-        if isinstance(item, JsonObject) and item.get("agent_name") in (
-            "oversee",
-            "oversee",
-        ):
-            addr = item.get("address")
-            if isinstance(addr, str) and addr:
-                return addr
-    return ""
+    return walky_target_address(who.stdout, frozenset({"oversee"}), "oversee")
 
 
 def notify_oversee(summary: str, run: ExecFn, *, wake: bool = False) -> bool:
@@ -134,7 +122,7 @@ def notify_oversee(summary: str, run: ExecFn, *, wake: bool = False) -> bool:
         addr = _oversee_addr(run)
     if not addr:
         return False
-    cmd = ["collie", "walky", "send", addr]
+    cmd = ["collie", "walky", "send", addr, "--outside"]
     if wake:
         cmd.append("--wake")
     cmd.extend(["--subject", "garden-digest", summary])

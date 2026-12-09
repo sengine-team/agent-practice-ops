@@ -6,23 +6,15 @@ import time
 
 from agent_ops import divisions, handoffs
 from agent_ops.commands import Runner, make_runner
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.jsontypes import walky_target_address
 
 
-def _leader_address(collie: Runner, target_agent: str) -> str:
-    who = collie(["walky", "who", "--json"])
+def _leader_address(collie: Runner, target_agent: str, target_label: str = "") -> str:
+    who = collie(["walky", "who", "--all", "--json"])
     if who.returncode != 0:
         return ""
-    parsed = loads_object(who.stdout)
-    entries = parsed.get("entries") if parsed is not None else None
-    if not is_list(entries):
-        return ""
-    for row in entries:
-        if isinstance(row, JsonObject) and row.get("agent_name") == target_agent:
-            addr = row.get("address")
-            if isinstance(addr, str) and addr:
-                return addr
-    return ""
+    names = frozenset(n for n in (target_agent, target_label) if n)
+    return walky_target_address(who.stdout, names, target_label)
 
 
 def _deliver_group(
@@ -33,11 +25,13 @@ def _deliver_group(
 ) -> bool:
     loaded = divisions.load_divisions()
     div = loaded.get(div_name)
-    target_agent = divisions.agent_name(div if div is not None else div_name)
-    addr = _leader_address(collie, target_agent)
+    target_div = div if div is not None else div_name
+    target_agent = divisions.agent_name(target_div)
+    target_label = divisions.workspace_label(target_div)
+    addr = _leader_address(collie, target_agent, target_label)
     if not addr:
         _ = ops_runner(["oversee", div_name])
-        addr = _leader_address(collie, target_agent)
+        addr = _leader_address(collie, target_agent, target_label)
     if not addr:
         return False
     lines = [
@@ -50,7 +44,16 @@ def _deliver_group(
         for h in pending
     )
     res = collie(
-        ["walky", "send", addr, "--wake", "--subject", "handoff", "\n".join(lines)]
+        [
+            "walky",
+            "send",
+            addr,
+            "--outside",
+            "--wake",
+            "--subject",
+            "handoff",
+            "\n".join(lines),
+        ]
     )
     return res.returncode == 0
 

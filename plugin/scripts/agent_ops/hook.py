@@ -869,15 +869,15 @@ def handle(
     call = parse(host, payload, event_name)
     context_usage.note_route_transcript(host, call.name, environ, payload)
     if call.name == "PreToolUse":
-        iso_reason = isolation.pre_tool_reason(
-            environ,
-            cwd=call.cwd,
-            is_shell=call.is_shell,
-            command=call.command,
-            subagent=call.subagent,
-            writes=write_paths(call),
-            tool_input=call.tool_input,
+        iso_call = isolation.PreToolCall(
+            call.cwd,
+            call.is_shell,
+            call.command,
+            call.subagent,
+            write_paths(call),
+            call.tool_input,
         )
+        iso_reason = isolation.pre_tool_reason(environ, iso_call)
         if iso_reason:
             return render(host, Decision("pause", [], iso_reason), "PreToolUse")
     if call.name == "PreToolUse" and call.is_shell and call.command:

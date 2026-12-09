@@ -112,8 +112,18 @@ def test_parse_latest_context_tokens_all_four_hosts(tmp_path: Path) -> None:
 
 
 def test_render_oversee_prompt_embeds_deterministic_snapshot(tmp_path: Path) -> None:
-    _ = (tmp_path / "briefs.json").write_text(
-        '[{"id": "b1", "division": "sys", "status": "open", "title": "Fix timer"}]\n',
+    briefs_dir = tmp_path / "briefs"
+    briefs_dir.mkdir()
+    _ = (briefs_dir / "sys.json").write_text(
+        '[{"id": "b1", "division": "sys", "title": "Fix timer", "resolved": null}, '
+        '{"id": "b2", "division": "sys", "title": "Old", "resolved": 100.0}]\n',
+        encoding="utf-8",
+    )
+    handoffs_dir = tmp_path / "handoffs"
+    handoffs_dir.mkdir()
+    _ = (handoffs_dir / "sys.json").write_text(
+        '[{"id": "h-1", "division": "sys", "title": "Check units", "delivered": null, "done": null}, '
+        '{"id": "h-2", "division": "sys", "title": "Done one", "delivered": 10.0, "done": 20.0}]\n',
         encoding="utf-8",
     )
     rendered = prompt_snapshot.render_oversee_prompt(
@@ -121,4 +131,4 @@ def test_render_oversee_prompt_embeds_deterministic_snapshot(tmp_path: Path) -> 
     )
     assert "## Startup Snapshot" in rendered
     assert "Open briefs: 1 (Fix timer)" in rendered
-    assert "Pending handoffs: none" in rendered
+    assert "Pending handoffs: 1 (h-1: Check units)" in rendered
