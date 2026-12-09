@@ -341,19 +341,19 @@ def test_wake_collie_consult_and_run_notify_fallback(
     # Non-string fingerprint in tick-wake.json is ignored gracefully.
     (folder / dispatch.WAKE_FILE).write_text(json.dumps({"fingerprint": 123}))
 
-    collie_calls: list[list[str]] = []
+    herdr_calls: list[list[str]] = []
 
-    def ok_collie(argv: Sequence[str]) -> CommandResult:
-        collie_calls.append(list(argv))
-        if list(argv) == ["walky", "who", "--json"]:
-            rows = [{"address": "route/w1:p1#abc", "cwd": str(repo)}]
-            return CommandResult(0, json.dumps({"peers": rows}), "")
+    def ok_herdr(argv: Sequence[str]) -> CommandResult:
+        herdr_calls.append(list(argv))
+        if list(argv) == ["agent", "list"]:
+            rows = [{"name": "oversee", "agent_status": "idle"}]
+            return CommandResult(0, json.dumps({"result": {"agents": rows}}), "")
         return CommandResult(0, "sent", "")
 
     def fail_runner(_argv: Sequence[str]) -> CommandResult:
         return CommandResult(1, "", "err")
 
-    # wake=False and dry_run=True both suppress wake delivery.
+    # wake=False suppresses wake delivery.
     idle, delivered, _bfp = dispatch_wake.evaluate_wake(
         dispatch_wake.WakeRequest(
             repo=repo,
@@ -367,14 +367,14 @@ def test_wake_collie_consult_and_run_notify_fallback(
             policy=None,
             wake=False,
             dry_run=False,
-            collie=ok_collie,
+            herdr=ok_herdr,
         )
     )
     assert idle
     assert not delivered
-    assert not collie_calls
+    assert not herdr_calls
 
-    # Consult wake delivers via collie with exact argv and consult message.
+    # Consult wake delivers via Herdr pointer wake with exact consult message.
     idle, delivered, _bfp = dispatch_wake.evaluate_wake(
         dispatch_wake.WakeRequest(
             repo=repo,
@@ -388,27 +388,22 @@ def test_wake_collie_consult_and_run_notify_fallback(
             policy=None,
             wake=True,
             dry_run=False,
-            collie=ok_collie,
+            herdr=ok_herdr,
         )
     )
     assert not idle
     assert delivered
-    assert collie_calls == [
-        ["walky", "who", "--json"],
-        [
-            "walky",
-            "send",
-            "route/w1:p1#abc",
-            "--wake",
-            "--subject",
-            "agent-ops",
-            f'Run "backlog run" ({run_id}): consult needed for u1, u2.',
-        ],
-    ]
+    assert herdr_calls[0] == ["agent", "list"]
+    assert herdr_calls[1][:3] == ["agent", "prompt", "oversee"]
+    wake_file = paths.state_dir() / "prompts" / "wake-oversee.md"
+    assert (
+        f'Run "backlog run" ({run_id}): consult needed for u1, u2.'
+        in wake_file.read_text()
+    )
     saved = json.loads((folder / dispatch.WAKE_FILE).read_text())
     assert saved["time"] == 210.0
 
-    # Fallback to run.notify (["true"]) when collie fails and opts.notify is None.
+    # Fallback to run.notify (["true"]) when herdr fails and opts.notify is None.
     idle2, delivered2, _bfp2 = dispatch_wake.evaluate_wake(
         dispatch_wake.WakeRequest(
             repo=repo,
@@ -422,7 +417,7 @@ def test_wake_collie_consult_and_run_notify_fallback(
             policy=None,
             wake=True,
             dry_run=False,
-            collie=fail_runner,
+            herdr=fail_runner,
             notify=None,
         )
     )

@@ -54,6 +54,17 @@ def worker_workspace_for_repo(repo: Path) -> str:
     return divisions.worker_workspace_label(div)
 
 
+def leader_for_repo(repo: Path) -> tuple[str, str | None]:
+    """Resolve ``repo`` to ``(agent_name, division_name)``, defaulting to ``oversee``."""
+    loaded = divisions.load_divisions()
+    if not loaded:
+        return "oversee", None
+    div = divisions_match.resolve_division(repo, loaded)
+    if div.standalone:
+        return "oversee", None
+    return divisions.agent_name(div), div.name
+
+
 @dataclass(frozen=True)
 class LaunchOptions:
     """Parameters for starting an interactive agent inside an existing Herdr pane."""

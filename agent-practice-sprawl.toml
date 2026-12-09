@@ -104,7 +104,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.base"
@@ -116,7 +116,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-ops keeps its files."
 capabilities = ["database"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.garden", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.fleet", "agent_ops.garden", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.rules"
@@ -140,7 +140,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "A parallel run's units and the owner's approval of its plan, the ledger, claims with leases and the scope they grant, the integration branch, conflict detection, and which sprawl module a path belongs to."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.hook", "agent_ops.summary", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.fleet", "agent_ops.hook", "agent_ops.summary", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.summary"
@@ -151,7 +151,7 @@ reason = "Dedicated run summary, concise description, blocker, and structured JS
 owns = "Formatting human-readable run titles, concise descriptions, blockers, progress, and structured JSON views for list, status, and oversee."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.units"]
-consumers = ["agent_ops.cli", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.fleet", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.divisions"
@@ -203,6 +203,17 @@ may_import = []
 consumers = ["agent_ops.divisions", "agent_ops.oversee"]
 
 [[module]]
+name = "agent_ops.wake"
+paths = ["plugin/scripts/agent_ops/wake.py", "plugin/scripts/agent_ops/wake_scan.py"]
+tests = ["plugin/tests/test_wake.py"]
+budget_lines = 500
+reason = "Shared Herdr state-gated pointer wake transport and stuck-handoff scanning."
+owns = "Shared Herdr state-gated pointer wake transport and stuck-handoff scanning behind a thin transport interface."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.tools"]
+consumers = ["agent_ops.garden", "agent_ops.handoffs", "agent_ops.workers"]
+
+[[module]]
 name = "agent_ops.handoffs"
 paths = [
     "plugin/scripts/agent_ops/handoffs.py",
@@ -214,7 +225,7 @@ budget_lines = 550
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004)."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.divisions", "agent_ops.tools"]
+may_import = ["agent_ops.divisions", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -240,15 +251,26 @@ may_import = ["agent_ops.divisions", "agent_ops.host_perms", "agent_ops.tools"]
 consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
+name = "agent_ops.fleet"
+paths = ["plugin/scripts/agent_ops/fleet.py"]
+tests = ["plugin/tests/test_fleet.py"]
+budget_lines = 1265
+reason = "Split from agent_ops.workers after dispatch_wake migrated off fleet.py onto agent_ops.wake; budget is measured 1097 lines plus 15%."
+owns = "Watching and winding down a parallel run: live claim status, drain grace periods, and drain reports."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.base", "agent_ops.summary", "agent_ops.tools", "agent_ops.units"]
+consumers = ["agent_ops.cli", "agent_ops.hook"]
+
+[[module]]
 name = "agent_ops.workers"
-paths = ["plugin/scripts/agent_ops/spawn.py", "plugin/scripts/agent_ops/integrate.py", "plugin/scripts/agent_ops/fleet.py", "plugin/scripts/agent_ops/dispatch.py", "plugin/scripts/agent_ops/dispatch_batch.py", "plugin/scripts/agent_ops/dispatch_wake.py"]
-tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_integrate.py", "plugin/tests/test_fleet.py", "plugin/tests/test_dispatch.py"]
+paths = ["plugin/scripts/agent_ops/spawn.py", "plugin/scripts/agent_ops/integrate.py", "plugin/scripts/agent_ops/dispatch.py", "plugin/scripts/agent_ops/dispatch_batch.py", "plugin/scripts/agent_ops/dispatch_wake.py"]
+tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_integrate.py", "plugin/tests/test_dispatch.py"]
 # raised from 4311 to 4900 for ADR 0003 Phase 3 (dispatch.py + tests, ~550 lines)
 budget_lines = 4900
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Starting a worker session for each unit, merging done units through the integrator's queue, and watching and winding down a parallel run."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.herdr_launch", "agent_ops.summary", "agent_ops.tools", "agent_ops.units"]
+may_import = ["agent_ops.base", "agent_ops.herdr_launch", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
 consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
@@ -260,7 +282,7 @@ budget_lines = 6446
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Answering each host's hook call: turning Claude, Codex and Grok hook JSON into events, recognising gate commands, applying the stop rules and the parallel-run gates, telling the owner, and replying to the host."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.isolation", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
+may_import = ["agent_ops.adhoc", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.isolation", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
 consumers = []
 
 [[module]]
@@ -333,7 +355,7 @@ budget_lines = 480
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.divisions", "agent_ops.tools"]
+may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -345,7 +367,7 @@ budget_lines = 1560
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.tools", "agent_ops.base", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee"]
+may_import = ["agent_ops.tools", "agent_ops.base", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee"]
 consumers = []
 
 [[module]]

@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import adhoc, briefs, divisions, garden_report, paths
+from agent_ops import adhoc, briefs, divisions, garden_report, paths, wake
 from agent_ops.garden_host import (
     ExecFn,
     notify_oversee,
@@ -62,6 +62,7 @@ def _host_findings(
         *scan_events(events_path or paths.events_file(), cutoff),
         *scan_ledgers(moment, cutoff),
         *scan_herdr_agents(exec_fn),
+        *wake.scan_stuck_handoffs(paths.state_dir(), now=moment),
         *scan_systemd_failed(exec_fn),
         *scan_nightly_review(review_dir),
     ]

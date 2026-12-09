@@ -3,37 +3,23 @@
 from __future__ import annotations
 
 import time
+from typing import TYPE_CHECKING
 
-from agent_ops import divisions, handoffs
-from agent_ops.commands import Runner, make_runner
-from agent_ops.jsontypes import walky_target_address
+from agent_ops import divisions, handoffs, wake
 
-
-def _leader_address(collie: Runner, target_agent: str, target_label: str = "") -> str:
-    who = collie(["walky", "who", "--all", "--json"])
-    if who.returncode != 0:
-        return ""
-    names = frozenset(n for n in (target_agent, target_label) if n)
-    return walky_target_address(who.stdout, names, target_label)
+if TYPE_CHECKING:
+    from agent_ops.commands import Runner
 
 
 def _deliver_group(
     div_name: str,
     pending: list[handoffs.Handoff],
-    collie: Runner,
-    ops_runner: Runner,
-) -> bool:
+    transport: wake.WakeTransport,
+) -> wake.WakeResult:
     loaded = divisions.load_divisions()
     div = loaded.get(div_name)
     target_div = div if div is not None else div_name
     target_agent = divisions.agent_name(target_div)
-    target_label = divisions.workspace_label(target_div)
-    addr = _leader_address(collie, target_agent, target_label)
-    if not addr:
-        _ = ops_runner(["oversee", div_name])
-        addr = _leader_address(collie, target_agent, target_label)
-    if not addr:
-        return False
     lines = [
         f"New handoff(s) queued for division `{div_name}` "
         "(mark finished with `agent-ops handoff done <id>`):"
@@ -43,19 +29,13 @@ def _deliver_group(
         + (f" [repo: {h.repo}]" if h.repo else "")
         for h in pending
     )
-    res = collie(
-        [
-            "walky",
-            "send",
-            addr,
-            "--outside",
-            "--wake",
-            "--subject",
-            "handoff",
-            "\n".join(lines),
-        ]
+    return wake.wake_agent(
+        target_agent,
+        "\n".join(lines),
+        division=div_name,
+        wake_if_sleeping=True,
+        opts=wake.WakeOptions(transport=transport),
     )
-    return res.returncode == 0
 
 
 def _mark_delivered(
@@ -88,13 +68,17 @@ def deliver_pending(
     *,
     division: str | None = None,
     now: float | None = None,
-    collie: Runner | None = None,
+    herdr: Runner | None = None,
     ops_runner: Runner | None = None,
+    transport: wake.WakeTransport | None = None,
 ) -> tuple[list[handoffs.Handoff], list[str]]:
     """Deliver all undelivered handoffs under per-division lock; return (sent, failed)."""
     moment = time.time() if now is None else now
-    collie_cmd = make_runner("collie") if collie is None else collie
-    ops_cmd = make_runner("agent-ops") if ops_runner is None else ops_runner
+    xport = (
+        wake.HerdrWakeTransport(herdr=herdr, ops_runner=ops_runner)
+        if transport is None
+        else transport
+    )
     folder = handoffs.handoffs_dir()
     if not folder.is_dir():
         return [], []
@@ -113,10 +97,11 @@ def deliver_pending(
             if not pending:
                 continue
             div_name = pending[0].division
-            if _deliver_group(div_name, pending, collie_cmd, ops_cmd):
+            res = _deliver_group(div_name, pending, xport)
+            if res.outcome in ("started", "prompted"):
                 delivered.extend(
                     _mark_delivered(div_name, {h.id for h in pending}, moment)
                 )
-            else:
+            elif res.outcome == "failed":
                 failed.append(div_name)
     return delivered, failed
