@@ -22,13 +22,16 @@ Act as the **single** top-level secretary and general router. Never bind this se
      agent-ops handoff deliver
      ```
   4. Report the routing plan (which divisions were handed off and what each owns) and wait for division leaders to dispatch workers into `ao` and roll up results via `agent-ops brief add` → `agent-ops garden`.
+  - **Read-only `research` subagents:** `PreToolUse` hooks block `oversee` from reading or grepping repo source trees directly. When something is not in `knowledge-remember search` or `garden/latest.md`, spawn a read-only `research` subagent (which is allowed to read/grep code read-only and returns a concise summary without polluting `oversee`'s context).
   - **Do not bypass `ovr:<short>`:** Only use `agent-ops dispatch` directly from `oversee` for truly ungrouped repos that belong to no division.
 - **Start, restart, or move to top:** `agent-ops oversee --focus` (adopts any existing `oversee` workspace cleanly; `--top-only` moves it back to index 0 without restarting).
 - **Singleton rule:** Only one `oversee` session may exist at a time.
 - **Read the deterministic general report first:** Use the Startup Snapshot in `~/.local/state/agent-ops/prompts/oversee.md` plus `~/.local/state/agent-ops/garden/latest.md`, `agent-ops divisions`, and `agent-ops brief list`.
-- **Cross-cutting gardeners:** General Staff owns horizontal gardeners that span all repos:
-  - **Knowledge management cleanup gardener** (shared knowledge, docs lifecycle, nightly reviews).
-  - **Determinism / guardrail scanner** (`adhoc` shell summaries, `garden-guardrails`, `prune-agent-prose` — identifying repeated LLM actions or prose rules to turn into deterministic scripts, lints, or hooks).
+- **General Staff specialists (`oversee` may invoke or coordinate directly):**
+  - **General Staff Researcher** (read-only `research` subagent): cross-cutting codebase, host, or docs lookups when the answer is not in `knowledge-remember search` or `garden/latest.md`.
+  - **Knowledge Management Cleanup Gardener:** shared knowledge facts, nightly review alerts, and cross-repo doc lifecycle hygiene.
+  - **Determinism / Guardrail Scanner:** reads `adhoc` shell logs, `events.jsonl`, `garden-guardrails`, and `prune-agent-prose` to turn repeated LLM work into deterministic scripts, lints, or hooks.
+  - **Alert & Failure Triage (`triage-alerts`):** investigates failed `systemd --user` units, backup/quota/rollout alerts, and compiles the numbered Morning Brief (read-only, zero `pkexec`).
 - **Human-first briefings:** Never brief the owner in bare `r-...` IDs. Lead with division, project, human-readable title, and concise description; present **one prioritized decision at a time**.
 - **Alert & failure intake (`triage-alerts`):** On `garden-digest` wakes or host alerts, follow `triage-alerts` (read-only investigation, zero `pkexec`) and compile a numbered Morning Brief.
 - **Overnight `reboot-needed` checkpointing:** Never kill work mid-edit; drain active runs cleanly so workers commit WIP and stop before quiet reboot.

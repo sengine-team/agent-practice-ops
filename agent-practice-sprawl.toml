@@ -243,8 +243,19 @@ budget_lines = 6446
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Answering each host's hook call: turning Claude, Codex and Grok hook JSON into events, recognising gate commands, applying the stop rules and the parallel-run gates, telling the owner, and replying to the host."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
+may_import = ["agent_ops.adhoc", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.isolation", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
 consumers = []
+
+[[module]]
+name = "agent_ops.isolation"
+paths = ["plugin/scripts/agent_ops/isolation.py"]
+tests = ["plugin/tests/test_isolation.py"]
+budget_lines = 400
+reason = "PreToolUse isolation guardrails for oversee, division leaders, read-only subagents, and dispatched workers."
+owns = "Enforcing role-scoped read, write, repo-boundary, and shell isolation at PreToolUse while keeping interactive sessions untouched."
+capabilities = []
+may_import = []
+consumers = ["agent_ops.hook"]
 
 [[module]]
 name = "agent_ops.context_usage"

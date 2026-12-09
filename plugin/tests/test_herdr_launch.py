@@ -382,10 +382,16 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
     allowed_str = route_claude[route_claude.index("--allowedTools") + 1]
     denied_str = route_claude[route_claude.index("--disallowedTools") + 1]
     assert "Bash(agent-ops *)" in allowed_str
-    assert "Bash(git commit *)" in allowed_str
-    assert "Bash(git push *)" in allowed_str
+    assert "Bash(git commit *)" not in allowed_str
+    assert "Bash(git push *)" not in allowed_str
     assert "Bash(gh release *)" in denied_str
     assert "Bash(git push --tags *)" in denied_str
+    build_claude = herdr_launch.host_args(
+        "claude", permissions=herdr_launch.PermSpec("auto", "build")
+    )
+    build_allowed = build_claude[build_claude.index("--allowedTools") + 1]
+    assert "Bash(git commit *)" in build_allowed
+    assert "Bash(git push *)" in build_allowed
     bypass_agy = herdr_launch.host_args(
         "agy", permissions=herdr_launch.PermSpec("bypass", "route")
     )

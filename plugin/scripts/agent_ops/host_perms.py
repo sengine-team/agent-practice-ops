@@ -73,10 +73,20 @@ _ROUTE_EXTRA: tuple[str, ...] = (
     "basedpyright",
     "make",
     "mise",
+)
+_BUILD_EXTRA: tuple[str, ...] = (
+    *_ROUTE_EXTRA,
     "git add",
     "git commit",
     "git worktree",
     "git push",
+    "shfmt",
+    "shellcheck",
+    "cargo",
+    "npm test",
+    "npm run",
+    "git checkout",
+    "git switch",
 )
 _ROLE_EXTRAS: dict[str, tuple[str, ...]] = {
     "oversee": (),
@@ -86,16 +96,7 @@ _ROLE_EXTRAS: dict[str, tuple[str, ...]] = {
     "route": _ROUTE_EXTRA,
     "plan": _ROUTE_EXTRA,
     "intake": _ROUTE_EXTRA,
-    "build": (
-        *_ROUTE_EXTRA,
-        "shfmt",
-        "shellcheck",
-        "cargo",
-        "npm test",
-        "npm run",
-        "git checkout",
-        "git switch",
-    ),
+    "build": _BUILD_EXTRA,
 }
 _DEFAULT_DENY: tuple[str, ...] = (
     "git push --force",

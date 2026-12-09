@@ -52,6 +52,7 @@ from agent_ops import (
     collide,
     context_usage,
     gitrun,
+    isolation,
     ledger,
     mode_gate,
     paths,
@@ -867,12 +868,18 @@ def handle(
     """Answer one hook call; the reply is empty when the call is allowed."""
     call = parse(host, payload, event_name)
     context_usage.note_route_transcript(host, call.name, environ, payload)
-    if call.name == "PreToolUse" and environ.get("AGENT_OPS_DISPATCH_ID"):
-        ro_reason = briefs.readonly_dispatch_reason(
-            environ, call.is_shell, call.command, write_paths(call)
+    if call.name == "PreToolUse":
+        iso_reason = isolation.pre_tool_reason(
+            environ,
+            cwd=call.cwd,
+            is_shell=call.is_shell,
+            command=call.command,
+            subagent=call.subagent,
+            writes=write_paths(call),
+            tool_input=call.tool_input,
         )
-        if ro_reason:
-            return render(host, Decision("pause", [], ro_reason), "PreToolUse")
+        if iso_reason:
+            return render(host, Decision("pause", [], iso_reason), "PreToolUse")
     if call.name == "PreToolUse" and call.is_shell and call.command:
         _ = adhoc.record_pre_tool(
             call.cwd, call.command, host=call.host, session_id=call.session_id, now=now

@@ -279,6 +279,11 @@
         "reason": "ADR 0004 handoff+auto-brief: agent_ops.hook -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py",
         "value": 1
       },
+      "agent_ops.hook -> agent_ops.isolation : plugin/scripts/agent_ops/isolation.py": {
+        "accepted": "2026-12-09",
+        "reason": "hook delegates PreToolUse role and repo isolation checks to isolation module",
+        "value": 1
+      },
       "agent_ops.hook -> agent_ops.rules : plugin/scripts/agent_ops/config.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.rules : config.py was inside agent_ops before and may_import allows it",
