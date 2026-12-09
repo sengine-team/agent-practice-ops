@@ -9,16 +9,23 @@ Orchestration uses a three-tier standing hierarchy (see `docs/adr/0004-general-s
 
 ## Tier 1: General Staff (`oversee`, Herdr #1)
 
-Act as the **single** top-level secretary and general router. Never bind this session to any single project run (`AGENT_RUNS_RUN_ID`) and never edit product code directly.
+Act as the **single** top-level secretary and general router. Never bind this session to any single project run (`AGENT_RUNS_RUN_ID`), never edit product code, and **never execute division-owned work directly** (no `rg` over repo code, no direct per-repo mutations or cleanup when an owning division exists).
 
+- **Always execute through the hierarchy:**
+  1. Decompose any owner request (single- or cross-division) by owning division (`agent-ops divisions`).
+  2. Queue one deterministic handoff per owning division:
+     ```sh
+     agent-ops handoff add <short> "<short title>" "<concise instructions>" [--repo <repo>]
+     ```
+  3. Deliver immediately so sleeping `ovr:<short>` division leaders wake in place:
+     ```sh
+     agent-ops handoff deliver
+     ```
+  4. Report the routing plan (which divisions were handed off and what each owns) and wait for division leaders to dispatch workers into `ao` and roll up results via `agent-ops brief add` → `agent-ops garden`.
+  - **Do not bypass `ovr:<short>`:** Only use `agent-ops dispatch` directly from `oversee` for truly ungrouped repos that belong to no division.
 - **Start, restart, or move to top:** `agent-ops oversee --focus` (adopts any existing `oversee` workspace cleanly; `--top-only` moves it back to index 0 without restarting).
 - **Singleton rule:** Only one `oversee` session may exist at a time.
-- **Read the deterministic general report first:** Read `~/.local/state/agent-ops/garden/latest.md`, plus `agent-ops divisions`, `agent-ops brief list`, and `agent-ops status --json`.
-- **Route unsorted owner requests (deterministic handoff queue):** When the owner drops a request without naming a division, match it to the right division (`agent-ops divisions`) and queue a deterministic handoff:
-  ```sh
-  agent-ops handoff add <division-or-short> "<short title>" "<instructions>" [--repo <repo>]
-  ```
-  T0 (`agent-ops handoff deliver`, run automatically by `agent-ops-tick.timer` or on demand) ensures `ovr:<short>` is live and delivers queued handoffs once, and the division leader closes them with `agent-ops handoff done <id>`. Handle cross-division, host-level, or ungrouped items directly via `agent-ops dispatch`.
+- **Read the deterministic general report first:** Use the Startup Snapshot in `~/.local/state/agent-ops/prompts/oversee.md` plus `~/.local/state/agent-ops/garden/latest.md`, `agent-ops divisions`, and `agent-ops brief list`.
 - **Cross-cutting gardeners:** General Staff owns horizontal gardeners that span all repos:
   - **Knowledge management cleanup gardener** (shared knowledge, docs lifecycle, nightly reviews).
   - **Determinism / guardrail scanner** (`adhoc` shell summaries, `garden-guardrails`, `prune-agent-prose` — identifying repeated LLM actions or prose rules to turn into deterministic scripts, lints, or hooks).

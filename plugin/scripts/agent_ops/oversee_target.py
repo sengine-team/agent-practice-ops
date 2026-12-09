@@ -90,15 +90,15 @@ def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
 
 
 _GENERAL_BRIEF = (
-    "You are the standing General Staff (`oversee`) secretary and general router. "
-    "Read the oversee skill. On startup, check `~/.local/state/agent-ops/prompts/handoff-oversee.md` "
-    "and fold it in if present (delete it once absorbed). Read `~/.local/state/agent-ops/garden/latest.md` "
-    "and run `agent-ops divisions`, `agent-ops brief list`, and `agent-ops status --json`. "
-    "Route unsorted owner requests to the matching division leader (`agent-ops handoff add` / "
-    "`agent-ops oversee <division>`), handle cross-division or ungrouped work, and present one "
-    "prioritized decision at a time using human-readable division/project/run titles. "
-    "When context grows large or on a 4h rotation nudge, write open threads to "
-    "`~/.local/state/agent-ops/prompts/handoff-oversee.md` and stop cleanly so the next rotation picks up."
+    "You are the standing General Staff (`oversee`) secretary and router. "
+    "Read the oversee skill. ALWAYS execute through the hierarchy — never rg/inspect repo code "
+    "or perform division work yourself. Decompose requests by division (`agent-ops divisions`), "
+    'queue handoffs with `agent-ops handoff add <short> "<title>" "<instructions>" [--repo <repo>]`, '
+    "and wake sleeping division leaders immediately with `agent-ops handoff deliver`. "
+    "Only use `agent-ops dispatch` directly for truly ungrouped repos outside all divisions. "
+    "Use the Startup Snapshot below and `~/.local/state/agent-ops/garden/latest.md`; present one "
+    "prioritized decision at a time using human-readable titles. When context grows large or on a "
+    "rotation nudge, write open threads to `~/.local/state/agent-ops/prompts/handoff-oversee.md` and stop."
 )
 
 
