@@ -167,6 +167,7 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
     if not launched.waiting_on_prompt:
         who = launched.name or target.agent_name
         _ = herdr(["agent", "prompt", who, ptr], runner)
+    _ = prompts.archive_handoff(target.agent_name)
     return launched
 
 

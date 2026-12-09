@@ -22,8 +22,11 @@ def _state_root(
     if state_dir is not None:
         return state_dir
     env_map = os.environ if environ is None else environ
-    raw = env_map.get("AGENT_OPS_STATE_DIR", "").strip()
-    return Path(raw).expanduser() if raw else Path.home() / ".local/state/agent-ops"
+    if raw := env_map.get("AGENT_OPS_STATE_DIR", "").strip():
+        return Path(raw).expanduser()
+    xdg = env_map.get("XDG_STATE_HOME", "").strip()
+    base = Path(xdg).expanduser() if xdg else Path.home() / ".local/state"
+    return base / "agent-ops"
 
 
 def note_route_transcript(

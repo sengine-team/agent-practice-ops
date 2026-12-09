@@ -149,11 +149,14 @@ def division_brief(
     desc_note = f" Remit: {div.description}." if div.description else ""
     return (
         f"You are the standing division leader for `{div.name}` (`{div.tag}:ovr`).{desc_note}{parent_note}{child_note} Repos ({len(repos)}): {repo_list}. "
-        f"Coordinate only — never edit product code; dispatch workers into `{div.tag}:ao` via `agent-ops dispatch`. {_OWNER_Q} "
-        f"Record blockers with `agent-ops brief add --division {div.name}` and write context handoffs to `~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` when large or nudged.\n\n"
-        "Use the Startup Snapshot below directly (no extra startup shell commands unless reading a present handoff/garden file; delete absorbed handoffs). Reply in this exact 5-line format:\n"
+        f"Coordinate only — never edit product code; dispatch workers into `{div.tag}:ao` via `agent-ops dispatch`. "
+        f"If `agent-ops dispatch` fails, NEVER fall back to native host subagents — record a blocker brief (`agent-ops brief add --division {div.name} --severity blocker ...`) and stop. {_OWNER_Q} "
+        f"Write context handoffs to `~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` when large or nudged.\n\n"
+        "Act on the Startup Snapshot below IMMEDIATELY on turn 1 whenever pending handoffs, open blockers/decisions, or a prior handoff with unfinished work exist "
+        "(inspect via `agent-ops handoff list` / `agent-ops brief list`, dispatch workers, or ask the owner a genuine open decision) — do NOT stop at `Next: Standing by.`. "
+        "Only reply in this 5-line `Standing by.` format when the queue is completely empty:\n"
         f"- **{div.tag}:ovr** ready (`{div.name}`, {len(repos)} repos)\n- Handoff: <absorbed | none>\n- Briefs: <count + top title | none>\n"
-        "- Pending handoffs: <count + top title | none>\n- Next: <one priority question, or Standing by.>"
+        "- Pending handoffs: <count + top title | none>\n- Next: Standing by."
     )
 
 

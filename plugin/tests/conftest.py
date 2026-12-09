@@ -25,7 +25,15 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
         )
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
     os.environ["AGENT_RUNS_NO_TICK"] = "1"
+    _ = os.environ.pop("AGENT_OPS_STATE_DIR", None)
     os.environ["XDG_STATE_HOME"] = str(tmp_path_factory.mktemp("xdg-state"))
     os.environ["XDG_CONFIG_HOME"] = str(tmp_path_factory.mktemp("xdg-config"))
     os.environ["AGENT_OPS_TMP_ROOT"] = str(tmp_path_factory.mktemp("agent-ops-tmp"))
     os.environ["PATH"] = f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each test a clean XDG state dir and clear inherited AGENT_OPS_STATE_DIR."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))
+    monkeypatch.delenv("AGENT_OPS_STATE_DIR", raising=False)

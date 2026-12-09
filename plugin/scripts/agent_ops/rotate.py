@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -47,7 +48,6 @@ def _idle_action(state: RotationState) -> str:
 
 
 def rotation_action(state: RotationState, *, force: bool = False) -> str:
-    """Decide ``rotate``, ``sleep``, ``nudge``, or ``skip`` for one overseer."""
     if force:
         return "rotate" if state.status in _FORCE_ROTATABLE else "skip"
     if state.status in _ROTATABLE:
@@ -62,30 +62,26 @@ def rotation_action(state: RotationState, *, force: bool = False) -> str:
 def rotate_labels(
     configured: Mapping[str, divisions.Division], division: str | None = None
 ) -> list[tuple[str | None, str]]:
-    """Return ``[(division_arg, workspace_label), ...]`` in rotation order."""
     if division:
-        matched = divisions.find_division(division, configured)
-        if matched is None:
-            return [(division, f"{division}:ovr")]
-        return [(matched.short, divisions.workspace_label(matched))]
-    items: list[tuple[str | None, str]] = [(None, "oversee")]
-    items.extend((d.short, divisions.workspace_label(d)) for d in configured.values())
-    return items
+        m = divisions.find_division(division, configured)
+        lbl = f"{division}:ovr" if m is None else divisions.workspace_label(m)
+        return [(division if m is None else m.short, lbl)]
+    rest = ((d.short, divisions.workspace_label(d)) for d in configured.values())
+    return [(None, "oversee"), *rest]
 
 
 def _build_state(
     div_arg: str | None, div_key: str, label: str, status: str, *, force: bool
 ) -> tuple[str, RotationState]:
-    agent_name = divisions.agent_name(div_arg)
-    age_s, nudged = session_info(label)
+    agent_name, now = divisions.agent_name(div_arg), time.time()
+    age_s, nudged = session_info(label, now=now)
     if age_s is None and label.endswith(":ovr"):
-        age_s, nudged = session_info(f"ovr:{label[:-4]}")
-    ready = prompts.handoff_path(agent_name).is_file()
+        age_s, nudged = session_info(f"ovr:{label[:-4]}", now=now)
+    ready = prompts.handoff_ready(agent_name, None if age_s is None else now - age_s)
     ctx = 0 if force or nudged or ready else context_usage.read_context_tokens(div_key)
-    state = RotationState(
+    return agent_name, RotationState(
         status, age_s, nudged, ready, ctx, is_division=div_arg is not None
     )
-    return agent_name, state
 
 
 def _apply_one(
@@ -103,9 +99,10 @@ def _apply_one(
         if action == "nudge":
             _ = rotate_herdr.prune_stale_panes(runner, ws_id, label)
             lim, cur = CONTEXT_NUDGE_TOKENS // 1000, state.context_tokens // 1000
+            hi = state.context_tokens >= CONTEXT_NUDGE_TOKENS
             reason = (
                 f"Context usage >= {lim}k tokens ({cur}k)"
-                if state.context_tokens >= CONTEXT_NUDGE_TOKENS
+                if hi
                 else "Session age >= 4h"
             )
             msg = prompts.handoff_nudge_text(agent_name, reason=reason)
@@ -124,6 +121,7 @@ def _apply_one(
             chosen_kind, new_pane = relaunch(div_arg, ws_id)
         except RuntimeError as exc:
             return f"failed {label}: {exc}"
+        _ = prompts.archive_handoff(agent_name)
         if new_pane:
             rotate_herdr.close_panes(runner, [p for p in old_panes if p != new_pane])
         return f"rotated {label} -> {chosen_kind} ({new_pane})"
