@@ -45,10 +45,16 @@ Each configured repo group (e.g. `ovr:books`, `ovr:pd`, `ovr:se`, `ovr:ap`, `ovr
 - **Dispatching workers (one command):**
   - Single ad-hoc or standing task (no `plan.md` needed):
     ```sh
-    agent-ops dispatch <repo> "<concise task brief>" --mode build|investigate|review|garden [--kind agy|codex|claude|grok]
+    agent-ops dispatch <repo> "<concise task brief>" --mode build|investigate|review|garden [--interactive] [--kind agy|codex|claude|grok]
     ```
     This opens a `<repo>:<mode>` tab in the division's `<short>:ao` workspace (e.g. `ap:ao`), starts the worker with role-scoped permissions and auto folder-trust (sending `y`/`enter` as needed and handling `agy` startup banners cleanly), and instructs it to file a deterministic brief via `agent-ops brief add --division <name> ...` when done or blocked. If a worker pane still stops on a folder-trust prompt, inspect it with `herdr agent read <agent> --source visible` and approve folder trust with `herdr agent send-keys <agent> y enter` (or `enter`), then send the brief; escalate only hooks review, login/auth, or non-trust prompts to the owner.
+  - Interactive owner collaboration: pass `--interactive` (`agent-ops dispatch <repo> "<task>" --mode <mode> --interactive`) for tasks that need direct owner interaction; this opens an `int:<slug>` tab inside `ovr:<short>` alongside the division leader rather than in `<short>:ao`.
   - Planned multi-unit batch: run `agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick` from the target repo so T0 `tick` spawns and merges units automatically inside `<short>:ao`.
+- **Multi-worker splitting rule:** Split independent or follow-up tasks across parallel workers or worktree units instead of piling multiple tasks onto one busy worker session:
+  - **Independent tasks across different repos or read-only tasks (`investigate`, `review`, `garden`):** Dispatch separate parallel `agent-ops dispatch` workers in `<short>:ao`.
+  - **Single writable task in a repo:** Use `agent-ops dispatch <repo> "<task>" --mode build`, which isolates the worker in its own git worktree and deterministically merges clean branches.
+  - **Multiple coordinated or follow-up writable tasks in the same repo with shared module dependencies:** Declare a worktree-backed parallel run (`agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick`) with `## Units` split along `agent-practice-sprawl.toml` module boundaries so each unit runs in its own isolated worktree and merges deterministically via `agent-ops integrate`.
+  - **One bounded task per worker:** Keep each worker focused on a single task or unit. When a follow-up arrives while a worker is active, start a new worker or unit rather than interrupting or overloading the running one.
 - **Direct surfacing + deterministic roll-up (no message spam to general `oversee`):**
   - Surface division decisions directly to the owner in `ovr:<short>`.
   - Record open decisions and blockers deterministically via:
