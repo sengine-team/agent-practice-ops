@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from typing import TYPE_CHECKING
 
 from agent_ops import context_usage, divisions, prompt_snapshot, prompts, rotate
@@ -10,139 +12,151 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    import pytest
+    from agent_ops.commands import Runner
 
-def test_write_prompt_and_pointer(tmp_path: Path) -> None:
+
+def _ws_runner(
+    status: str,
+    raw_specs: str,
+    agents: list[dict[str, str]] | None = None,
+    calls: list[list[str]] | None = None,
+) -> Runner:
+    rows = [tok.split("/") for tok in raw_specs.split()]
+    ws = [{"workspace_id": "wH2", "label": "ap:ovr", "agent_status": status}]
+    keys = ("workspace_id", "pane_id", "tab_id", "agent_status", "focused")
+    ps = [
+        dict(zip(keys, ("wH2", p, t, s, f == "1"), strict=True))
+        for p, t, s, f, _ in rows
+    ]
+    ts = [{"tab_id": t, "label": lbl} for _, t, _, _, lbl in rows]
+    data: dict[tuple[str, ...], object] = {
+        ("workspace", "list"): {"workspaces": ws},
+        ("pane", "list"): {"panes": ps},
+        ("tab", "list"): {"tabs": ts},
+        ("agent", "list"): {"agents": agents or []},
+    }
+
+    def run(args: Sequence[str]) -> CommandResult:
+        if calls is not None:
+            calls.append(list(args))
+        out = json.dumps({"result": data.get(tuple(args[:2]), {})})
+        return CommandResult(0, out, "")
+
+    return run
+
+
+def test_write_prompt_and_pick_oversee_host(tmp_path: Path) -> None:
     path = prompts.write_prompt("ap:ovr / test", "Line 1\nLine 2  ", state_dir=tmp_path)
     assert path == tmp_path / "prompts" / "ap-ovr-test.md"
-    assert path.read_text(encoding="utf-8") == "Line 1\nLine 2\n"
+    assert path.read_text("utf-8") == "Line 1\nLine 2\n"
     assert prompts.prompt_pointer(path) == f"Read {path} and follow it."
+    p = prompts.pick_oversee_host
+    assert p("oversee", "agy") == ("agy", ("--model", prompts.OVERSEE_AGY_MODEL))
+    assert p("route", "agy") == ("agy", ("--model", prompts.DIVISION_AGY_MODEL))
 
-
-def test_pick_oversee_host_defaults_to_hydrogen_and_uses_quota() -> None:
-    assert prompts.pick_oversee_host("oversee", "agy") == (
-        "agy",
-        ("--model", prompts.OVERSEE_AGY_MODEL),
-    )
-    assert prompts.pick_oversee_host("route", "agy") == (
-        "agy",
-        ("--model", prompts.DIVISION_AGY_MODEL),
-    )
-
-    def fake_quota(_argv: object) -> CommandResult:
+    def q(_a: object) -> CommandResult:
         return CommandResult(0, '{"kind": "grok", "model": "grok-4"}', "")
 
-    got = prompts.pick_oversee_host(
-        "route", None, quota_runner=fake_quota, use_quota=True
-    )
-    assert got == ("grok", ("--model", "grok-4"))
+    assert p("route", None, quota_runner=q) == ("grok", ("--model", "grok-4"))
 
 
 def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) -> None:
     s, act = rotate.RotationState, rotate.rotation_action
     rotate.record_session_start("ap:ovr", "wH2:p1", now=1000.0, state_dir=tmp_path)
-    age_1h, nudged = rotate.session_info("ap:ovr", now=4600.0, state_dir=tmp_path)
-    assert (age_1h, nudged) == (3600.0, False)
-    assert act(s("idle", age_1h, nudged)) == "skip"
-    assert act(s("idle", 7200.0, False)) == "rotate"
-    assert act(s("idle", 7200.0, False, is_division=True)) == "sleep"
-    assert (
-        act(s("idle", 7200.0, False, handoff_ready=True, is_division=True)) == "rotate"
+    age, nudged = rotate.session_info("ap:ovr", now=4600.0, state_dir=tmp_path)
+    assert (age, nudged) == (3600.0, False)
+    cases = (
+        (s("idle", age, nudged), False, "skip"),
+        (s("idle", 7200.0, False), False, "rotate"),
+        (s("idle", 7200.0, False, is_division=True), False, "sleep"),
+        (s("idle", 7200.0, False, True, 0, True), False, "rotate"),
+        (s("working", 7200.0, False), False, "skip"),
+        (s("working", 14400.0, False), False, "nudge"),
+        (s("blocked", 0.0, False), False, "skip"),
+        (s("blocked", 0.0, False), True, "rotate"),
+        (s("working", 0.0, False), True, "skip"),
+        (s("idle", 60.0, False, True), False, "rotate"),
+        (s("working", 600.0, False, False, 160_000), False, "nudge"),
+        (s("idle", 600.0, False, False, 160_000), False, "nudge"),
+        (s("working", 600.0, True, False, 160_000), False, "skip"),
     )
-    assert act(s("working", 7200.0, False)) == "skip"
-    assert act(s("working", 14400.0, False)) == "nudge"
+    assert all(act(st, force=f) == want for st, f, want in cases)
     rotate.mark_nudged("ap:ovr", now=15400.0, state_dir=tmp_path)
-    _, nudged2 = rotate.session_info("ap:ovr", now=16000.0, state_dir=tmp_path)
-    assert (nudged2, act(s("working", 15000.0, nudged2))) == (True, "skip")
-    assert act(s("blocked", 0.0, False)) == "skip"
-    assert act(s("blocked", 0.0, False), force=True) == "rotate"
-    assert act(s("working", 0.0, False), force=True) == "skip"
-    assert act(s("idle", 60.0, False, handoff_ready=True)) == "rotate"
-    assert act(s("working", 600.0, False, context_tokens=160_000)) == "nudge"
-    assert act(s("idle", 600.0, False, context_tokens=160_000)) == "nudge"
-    assert act(s("working", 600.0, True, context_tokens=160_000)) == "skip"
+    _, n2 = rotate.session_info("ap:ovr", now=16000.0, state_dir=tmp_path)
+    assert (n2, act(s("working", 15000.0, n2))) == (True, "skip")
 
 
-def test_parse_latest_context_tokens_all_four_hosts(tmp_path: Path) -> None:
+def test_parse_latest_context_tokens_and_xdg_state_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     p = context_usage.parse_latest_context_tokens
-    samples = (
-        (
-            '{"input_tokens":3525,"cache_read_tokens":355964,"output_tokens":603}\n',
-            359489,
-        ),
-        ('{"totalTokens":166978}\n', 166978),
-        (
-            '{"usage":{"input_tokens":1200,"cache_read_input_tokens":80000,"cache_creation_input_tokens":500}}\n',
-            81700,
-        ),
-        ('{"info":{"last_token_usage":{"input_tokens":142000}}}\n', 142000),
-    )
-    for line, want in samples:
-        assert p(line) == want
-    tfile = tmp_path / "grok-updates.jsonl"
-    _ = tfile.write_text('{"totalTokens":175000}\n', encoding="utf-8")
-    ptr = tmp_path / "transcripts/sys.path"
-    ptr.parent.mkdir(parents=True)
-    _ = ptr.write_text(f"{tfile}\n", encoding="utf-8")
-    assert context_usage.read_context_tokens("sys", state_dir=tmp_path) == 175000
+    s1 = '{"input_tokens":3525,"cache_read_tokens":355964,"output_tokens":603}\n'
+    s2 = '{"totalTokens":166978}\n'
+    s3 = '{"usage":{"input_tokens":1200,"cache_read_input_tokens":80000,"cache_creation_input_tokens":500}}\n'
+    s4 = '{"info":{"last_token_usage":{"input_tokens":142000}}}\n'
+    assert [p(x) for x in (s1, s2, s3, s4)] == [359489, 166978, 81700, 142000]
+    xdg, tfile = tmp_path / "xdg", tmp_path / "g.jsonl"
+    monkeypatch.setenv("XDG_STATE_HOME", str(xdg))
+    monkeypatch.delenv("AGENT_OPS_STATE_DIR", raising=False)
+    _ = tfile.write_text('{"totalTokens":175000}\n', "utf-8")
+    env = {"AGENT_RUNS_MODE": "route", "XDG_STATE_HOME": str(xdg)}
+    payload = {"transcript_path": str(tfile)}
+    context_usage.note_route_transcript("agy", "Stop", env, payload)
+    assert prompts.state_root() == xdg / "agent-ops"
+    assert context_usage.read_context_tokens("oversee") == 175000
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "ov"))
+    assert prompts.state_root() == tmp_path / "ov"
 
 
-def test_render_oversee_prompt_embeds_deterministic_snapshot(tmp_path: Path) -> None:
-    b = '[{"id":"b1","division":"sys","title":"Fix timer","resolved":null},{"id":"b2","division":"sys","title":"Old","resolved":100.0}]\n'
-    h = '[{"id":"h-1","division":"sys","title":"Check units","delivered":null,"done":null},{"id":"h-2","division":"sys","title":"Done","delivered":10.0,"done":20.0}]\n'
+def test_render_oversee_prompt_snapshot(tmp_path: Path) -> None:
+    b = '[{"id":"b1","division":"sys","title":"Info","severity":"info","resolved":null},{"id":"b2","division":"sys","title":"Choice","severity":"decision","resolved":null},{"id":"b3","division":"sys","title":"Broken","severity":"blocker","resolved":null},{"id":"b4","division":"sys","title":"Old","severity":"blocker","resolved":100.0}]\n'
+    h = '[{"id":"h-1","division":"sys","title":"T1","done":null},{"id":"h-2","division":"sys","title":"T2","done":null},{"id":"h-3","division":"sys","title":"T3","done":null},{"id":"h-4","division":"sys","title":"T4","done":null},{"id":"h-5","division":"sys","title":"T5","done":null},{"id":"h-6","division":"sys","title":"T6","done":null},{"id":"h-done","division":"sys","title":"Done","done":20.0}]\n'
     for folder, body in (("briefs", b), ("handoffs", h)):
         (tmp_path / folder).mkdir()
-        _ = (tmp_path / folder / "sys.json").write_text(body, encoding="utf-8")
+        _ = (tmp_path / folder / "sys.json").write_text(body, "utf-8")
     out = prompt_snapshot.render_oversee_prompt(
-        "ovr-sys", "Base brief", division_name="sys", state_dir=tmp_path
+        "ovr-sys", "Base", division_name="sys", state_dir=tmp_path
     )
-    for needle in (
-        "## Startup Snapshot",
-        "Open briefs: 1 (Fix timer)",
-        "Pending handoffs: 1 (h-1: Check units)",
-    ):
-        assert needle in out
+    wb = "Open briefs: 3 ([blocker] Broken; [decision] Choice; [info] Info)"
+    wh = "Pending handoffs: 6 (h-1: T1; h-2: T2; h-3: T3; h-4: T4; h-5: T5; +1 more)"
+    assert all(n in out for n in ("## Startup Snapshot", wb, wh))
 
 
-def test_run_rotation_prunes_stale_and_bare_shell_tabs_on_live_division() -> None:
-    calls: list[list[str]] = []
-    specs = (
-        ("wH2:p6", "wH2:t6", "unknown", False, "ap:ovr"),
-        ("wH2:p5", "wH2:t5", "unknown", False, "agent-practice-ops"),
-        ("wH2:p7", "wH2:t7", "working", False, "ap:ovr"),
-        ("wH2:p8", "wH2:t8", "unknown", True, "ap:ovr"),
-        ("wH2:p9", "wH2:t9", "unknown", False, "int:pair"),
-    )
-    ws = [{"workspace_id": "wH2", "label": "ap:ovr", "agent_status": "working"}]
-    ag = [{"workspace_id": "wH2", "pane_id": "wH2:p7", "name": "ovr-ap"}]
-    panes = [
-        {
-            "workspace_id": "wH2",
-            "pane_id": p,
-            "tab_id": t,
-            "agent_status": s,
-            "focused": f,
-        }
-        for p, t, s, f, _ in specs
-    ]
-    data: dict[tuple[str, ...], object] = {
-        ("workspace", "list"): {"workspaces": ws},
-        ("pane", "list"): {"panes": panes},
-        ("tab", "list"): {
-            "tabs": [{"tab_id": t, "label": lbl} for _, t, _, _, lbl in specs]
-        },
-        ("agent", "list"): {"agents": ag},
-    }
-
-    def runner(args: Sequence[str]) -> CommandResult:
-        calls.append(list(args))
-        out = json.dumps({"result": data.get(tuple(args[:2]), {})})
-        return CommandResult(0, out, "")
-
+def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
+    now = time.time()
+    rotate.record_session_start("ap:ovr", "wH2:p7", now=now - 60.0)
+    hp = prompts.handoff_path("ovr-ap")
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    _ = hp.write_text(" \n", "utf-8")
+    assert prompts.handoff_ready("ovr-ap", now - 60.0) is False
+    _ = hp.write_text("stale", "utf-8")
+    os.utime(hp, (now - 120.0, now - 120.0))
+    assert prompts.handoff_ready("ovr-ap", now - 60.0) is False
+    os.utime(hp, (now - 10.0, now - 10.0))
+    assert prompts.handoff_ready("ovr-ap", now - 60.0) is True
     divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
-    lines = rotate.run_rotation(
-        runner, divs, "ap", force=False, relaunch=lambda _d, _w: ("agy", "x")
+    run_idle = _ws_runner("idle", "wH2:p7/wH2:t7/idle/0/ap:ovr")
+    rr = rotate.run_rotation
+
+    def rel(_d: object, _w: object) -> tuple[str, str]:
+        return ("agy", "wH2:p8")
+
+    assert rr(run_idle, divs, "ap", force=False, relaunch=rel) == [
+        "rotated ap:ovr -> agy (wH2:p8)"
+    ]
+    arch = list((hp.parent / "archive").glob("handoff-ovr-ap-*.md"))
+    assert (hp.exists(), len(arch)) == (False, 1)
+    assert rr(run_idle, divs, "ap", force=False, relaunch=rel) == [
+        "skipped ap:ovr (idle)"
+    ]
+    calls: list[list[str]] = []
+    specs = "wH2:p6/wH2:t6/unknown/0/ap:ovr wH2:p5/wH2:t5/unknown/0/agent-practice-ops wH2:p7/wH2:t7/working/0/ap:ovr wH2:p8/wH2:t8/unknown/1/ap:ovr wH2:p9/wH2:t9/unknown/0/int:pair"
+    ag = [{"workspace_id": "wH2", "pane_id": "wH2:p7", "name": "ovr-ap"}]
+    out = rr(
+        _ws_runner("working", specs, ag, calls), divs, "ap", force=False, relaunch=rel
     )
-    assert lines == ["skipped ap:ovr (working; pruned 2 stale)"]
+    assert out == ["skipped ap:ovr (working; pruned 2 stale)"]
     assert all(["pane", "close", p] in calls for p in ("wH2:p6", "wH2:p5"))
     assert all(
         ["pane", "close", p] not in calls for p in ("wH2:p7", "wH2:p8", "wH2:p9")

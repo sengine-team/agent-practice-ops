@@ -55,30 +55,39 @@ def _run_ensure(
 
 
 def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
+    from agent_ops import prompts
+
+    hp = prompts.handoff_path("oversee")
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    _ = hp.write_text("Continue open task\n", encoding="utf-8")
+    ws, rp = (
+        [{"workspace_id": "w1", "label": "other"}],
+        {"workspace_id": "wOV", "pane_id": "wOV:p1"},
+    )
     rep = {
-        ("workspace", "list"): _res(
-            workspaces=[{"workspace_id": "w1", "label": "other"}]
-        ),
+        ("workspace", "list"): _res(workspaces=ws),
         ("agent", "list"): _res(agents=[]),
-        ("workspace", "create"): _res(
-            root_pane={"workspace_id": "wOV", "pane_id": "wOV:p1"}
-        ),
+        ("workspace", "create"): _res(root_pane=rp),
     }
     res, calls, moved = _run_ensure(oversee.OverseeOptions(cwd="/tmp/projects"), rep)
-    assert res == oversee.OverseeResult("started", "wOV", "wOV:p1", True)
-    assert moved == [("wOV", "/tmp/herdr.sock")]
+    assert (res, moved) == (
+        oversee.OverseeResult("started", "wOV", "wOV:p1", True),
+        [("wOV", "/tmp/herdr.sock")],
+    )
     sc = next(c for c in calls if c[:2] == ["agent", "start"])
     assert " ".join(sc[:8]) == "agent start oversee --kind agy --pane wOV:p1 --"
-    assert {
-        "--model",
-        "gemini-4-hydrogen-high",
-        "--dangerously-skip-permissions",
-    } <= set(sc)
+    want = {"--model", "gemini-4-hydrogen-high", "--dangerously-skip-permissions"}
+    assert want <= set(sc)
     perms = json.loads(sc[sc.index("--settings") + 1])["permissions"]
-    assert "allow" not in perms
-    for pat in ("gh release *", "git push --force *", "rm -rf ~ *"):
-        assert f"command({pat})" in perms["deny"]
+    deny = ("gh release *", "git push --force *", "rm -rf ~ *")
+    assert (
+        "allow" not in perms,
+        all(f"command({p})" in perms["deny"] for p in deny),
+    ) == (True, True)
     assert any(c[:2] == ["agent", "prompt"] for c in calls)
+    body = (prompts.prompts_dir() / "oversee.md").read_text("utf-8")
+    arch = list((hp.parent / "archive").glob("handoff-oversee-*.md"))
+    assert ("Continue open task" in body, hp.exists(), len(arch)) == (True, False, 1)
 
 
 def test_ensure_oversee_keeps_singleton_and_moves_back_to_top() -> None:
@@ -160,8 +169,9 @@ def test_move_workspace_to_top_sends_socket_move_request() -> None:
                 ready.set()
                 conn, _ = srv.accept()
                 with conn:
-                    line = conn.makefile("r", encoding="utf-8").readline()
-                    received.append(json.loads(line))
+                    received.append(
+                        json.loads(conn.makefile("r", encoding="utf-8").readline())
+                    )
                     conn.sendall(b'{"id":"oversee-top","result":{"ok":true}}\n')
 
         thread = threading.Thread(target=serve, daemon=True)
@@ -169,10 +179,12 @@ def test_move_workspace_to_top_sends_socket_move_request() -> None:
         assert ready.wait(timeout=2.0)
         oversee.move_workspace_to_top("wOV", str(sock_path))
         thread.join(timeout=2.0)
-    params = {"workspace_id": "wOV", "insert_index": 0}
-    assert received == [
-        {"id": "oversee-top", "method": "workspace.move", "params": params}
-    ]
+    want = {
+        "id": "oversee-top",
+        "method": "workspace.move",
+        "params": {"workspace_id": "wOV", "insert_index": 0},
+    }
+    assert received == [want]
 
 
 def test_dispatch_worker_spawns_into_agent_ops_workspace(
@@ -204,18 +216,15 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(
     assert "ap:ao" in next(c for c in calls if c[:2] == ["workspace", "create"])
     p = next(c for c in calls if c[:2] == ["agent", "prompt"])[3]
     assert (p.startswith("Read "), p.endswith(" and follow it.")) == (True, True)
-    body = Path(p.removeprefix("Read ").removesuffix(" and follow it.")).read_text(
-        "utf-8"
-    )
+    body = Path(p[5:-15]).read_text("utf-8")
     assert all(tok in body for tok in ("agent-ops brief add", "Read-only"))
     assert "wait-for-cpu" not in body
 
     fail_calls: list[list[str]] = []
+    rp2 = {"workspace_id": "wD2", "pane_id": "wD2:p1"}
     fail_map = {
         ("workspace", "list"): CommandResult(0, _res(workspaces=[]), ""),
-        ("workspace", "create"): CommandResult(
-            0, _res(root_pane={"workspace_id": "wD2", "pane_id": "wD2:p1"}), ""
-        ),
+        ("workspace", "create"): CommandResult(0, _res(root_pane=rp2), ""),
         ("agent", "start"): CommandResult(1, "", "start boom"),
     }
 
@@ -223,12 +232,14 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(
         fail_calls.append(list(args))
         return fail_map.get(tuple(args[:2]), CommandResult(0, "{}", ""))
 
-    bad = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(str(repo), "Fix", "investigate", "agy", "bad"),
-        runner=fail_start,
+    d_bad = dispatch_worker.DispatchOptions(
+        str(repo), "Fix", "investigate", "agy", "bad"
     )
-    assert "start boom" in bad.error
-    assert ["pane", "close", "wD2:p1"] in fail_calls
+    bad = dispatch_worker.dispatch_worker(d_bad, runner=fail_start)
+    assert ("start boom" in bad.error, ["pane", "close", "wD2:p1"] in fail_calls) == (
+        True,
+        True,
+    )
 
 
 def test_oversee_and_division_briefs_require_question_tool() -> None:
@@ -238,6 +249,8 @@ def test_oversee_and_division_briefs_require_question_tool() -> None:
     gen = oversee_target.general_target().brief
     div_b = oversee_target.division_brief(div, {"agent-practice": div})
     assert all("ask_question" in b and "AskUserQuestion" in b for b in (gen, div_b))
+    for tok in ("IMMEDIATELY on turn 1", "NEVER fall back to native host", "empty"):
+        assert tok in div_b
 
 
 def test_ensure_oversee_lock_prevents_concurrent_duplicate_launch() -> None:
@@ -263,33 +276,24 @@ def test_ensure_oversee_lock_prevents_concurrent_duplicate_launch() -> None:
             start_count += 1
             in_start.set()
             assert release.wait(timeout=2.0)
-            agents.append(
-                {"name": "ovr-ap", "workspace_id": "wAP", "pane_id": "wAP:p2"}
-            )
+            agents.append({"name": "ovr-ap", **rp_ap})
         return static.get(head, CommandResult(0, _res(), ""))
 
     results: list[oversee.OverseeResult] = []
     opts = oversee.OverseeOptions(division="ap", cwd="/tmp")
-    t1 = threading.Thread(
-        target=lambda: results.append(
-            oversee.ensure_oversee(opts, runner=racing, configured=divs)
-        )
-    )
-    t2 = threading.Thread(
-        target=lambda: results.append(
-            oversee.ensure_oversee(opts, runner=racing, configured=divs)
-        )
-    )
+
+    def go() -> None:
+        results.append(oversee.ensure_oversee(opts, runner=racing, configured=divs))
+
+    t1, t2 = threading.Thread(target=go), threading.Thread(target=go)
     t1.start()
     assert in_start.wait(timeout=2.0)
     t2.start()
     release.set()
     t1.join(timeout=2.0)
     t2.join(timeout=2.0)
-    assert (start_count, sorted(r.action for r in results)) == (
-        1,
-        ["restarted", "running"],
-    )
+    acts = sorted(r.action for r in results)
+    assert (start_count, acts) == (1, ["restarted", "running"])
 
 
 def test_build_worker_prompts_include_wait_for_cpu(tmp_path: Path) -> None:
