@@ -384,6 +384,21 @@
         "reason": "herdr-wake-transport: chartered agent_ops.wake module edge",
         "value": 1
       },
+      "agent_ops.handoffs -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
+        "accepted": "2026-12-09",
+        "reason": "handoff add --run validates the run length with declare.parse_short, the same parser agent-ops start uses",
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "accepted": "2026-12-09",
+        "reason": "standing build orders read linked run records with runs.load_run and log handoff-run events",
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-09",
+        "reason": "a standing build order whose last reminder goes unanswered files a blocker brief via agent_ops.briefs",
+        "value": 1
+      },
       "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",

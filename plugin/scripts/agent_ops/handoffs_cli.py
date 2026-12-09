@@ -7,7 +7,9 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, handoffs, handoffs_deliver
+from agent_ops import divisions, handoffs, handoffs_deliver, handoffs_orders
+from agent_ops.declare import parse_short
+from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
     import argparse
@@ -29,6 +31,14 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     _ = add_cmd.add_argument("title", help="short handoff title")
     _ = add_cmd.add_argument("message", help="concise handoff instructions")
     _ = add_cmd.add_argument("--repo", default="", help="optional target repo")
+    _ = add_cmd.add_argument(
+        "--run",
+        dest="run_length",
+        default="",
+        metavar="LENGTH",
+        help="standing build order: the leader keeps starting ticked runs of this "
+        "length (such as 8h) until the ready list is done",
+    )
 
     list_cmd = sub.add_parser("list", help="list queued handoffs")
     _ = list_cmd.add_argument("--division", default="", help="filter to one division")
@@ -56,16 +66,25 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
     if denied is not None:
         _err(denied)
         return 1
+    length = str(getattr(args, "run_length", "") or "").strip()
+    if length:
+        try:
+            _ = parse_short(f"{length} standing order", moment)
+        except ValueError as exc:
+            _err(f"--run {length!r}: {exc}")
+            return 2
     created = handoffs.add_handoff(
         handoffs.HandoffInput(
             division=str(getattr(args, "division", "")),
             title=str(getattr(args, "title", "")),
             message=str(getattr(args, "message", "")),
             repo=str(getattr(args, "repo", "")),
+            run_length=length,
         ),
         now=moment,
     )
-    _out(f"Queued {created.id} -> {created.division}: {created.title}")
+    order = f" (standing order, {length} runs)" if length else ""
+    _out(f"Queued {created.id} -> {created.division}: {created.title}{order}")
     return 0
 
 
@@ -85,9 +104,14 @@ def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
     _out(f"Delivered {len(sent)} handoff(s).")
     for item in sent:
         _out(f"  {item.id} -> {item.division}: {item.title}")
+    reminded, remind_failed = handoffs_deliver.remind_standing(division=div, now=moment)
+    for item in reminded:
+        _out(f"  reminded {item.division} of standing order {item.id}: {item.title}")
     for div_name in failed:
         _err(f"failed to deliver pending handoff(s) for division {div_name!r}")
-    return 1 if failed else 0
+    for div_name in remind_failed:
+        _err(f"failed to remind division {div_name!r} of its standing order(s)")
+    return 1 if failed or remind_failed else 0
 
 
 def _cmd_list(args: argparse.Namespace) -> int:
@@ -102,8 +126,48 @@ def _cmd_list(args: argparse.Namespace) -> int:
         _out("No pending handoffs.")
         return 0
     for item in items:
-        state = "done" if item.done else ("delivered" if item.delivered else "queued")
-        _out(f"{item.id} [{item.division} | {state}] {item.title} — {item.message}")
+        _out(f"{item.id} [{_state(item)}] {item.title} — {item.message}")
+    return 0
+
+
+def _state(item: handoffs.Handoff) -> str:
+    state = "done" if item.done else ("delivered" if item.delivered else "queued")
+    parts = [item.division, state]
+    if item.standing:
+        stalled = ", stalled" if handoffs_orders.stalled(item) else ""
+        runs = ", ".join(item.runs) if item.runs else "no runs"
+        parts.append(f"standing {item.run_length}: {runs}{stalled}")
+    return " | ".join(parts)
+
+
+def require_open_order(handoff_id: str) -> None:
+    """Raise ValueError unless an empty id or an open handoff is named."""
+    hid = handoff_id.strip()
+    if not hid:
+        return
+    item = handoffs.find_handoff(hid)
+    if item is None:
+        msg = f"No handoff {hid}."
+        raise ValueError(msg)
+    if item.done is not None:
+        msg = f"Handoff {hid} is done; queue a new one to keep building."
+        raise ValueError(msg)
+
+
+def link_standing_order(handoff_id: str, run_id: str) -> int:
+    """Link ``run_id`` to the handoff, when one is named; 1 when the link failed."""
+    hid = handoff_id.strip()
+    if not hid:
+        return 0
+    if handoffs.link_run(hid, run_id) is None:
+        _err(f"Run {run_id} started, but handoff {hid} is gone; it was not linked.")
+        return 1
+    log_event("handoff-run", run=run_id, handoff=hid)
+    _out(
+        f"Linked run {run_id} to handoff {hid}. When it ends and ready items remain, "
+        f"start the next run with --handoff {hid}; when none remain, run "
+        f"`agent-ops handoff done {hid}`."
+    )
     return 0
 
 

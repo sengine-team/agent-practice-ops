@@ -3,12 +3,42 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, handoffs, wake
+from agent_ops import briefs, divisions, handoffs, handoffs_orders, wake
+from agent_ops.runs import load_run
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
+
+_QUESTION_TOOL_LINE = (
+    "If owner input or a decision is needed, use the built-in multiple-choice "
+    "question tool (`ask_question` in Antigravity / `AskUserQuestion` where available) "
+    "rather than only plain chat text."
+)
+
+
+def _wake_division(
+    div_name: str, lines: list[str], transport: wake.WakeTransport
+) -> wake.WakeResult:
+    div = divisions.load_divisions().get(div_name)
+    return wake.wake_agent(
+        divisions.agent_name(div if div is not None else div_name),
+        "\n".join([*lines, _QUESTION_TOOL_LINE]),
+        division=div_name,
+        wake_if_sleeping=True,
+        opts=wake.WakeOptions(transport=transport),
+    )
+
+
+def _handoff_line(item: handoffs.Handoff) -> str:
+    line = f"- {item.id}: **{item.title}** — {item.message}"
+    if item.repo:
+        line += f" [repo: {item.repo}]"
+    if item.standing:
+        line += " " + handoffs_orders.order_text(item)
+    return line
 
 
 def _deliver_group(
@@ -16,31 +46,12 @@ def _deliver_group(
     pending: list[handoffs.Handoff],
     transport: wake.WakeTransport,
 ) -> wake.WakeResult:
-    loaded = divisions.load_divisions()
-    div = loaded.get(div_name)
-    target_div = div if div is not None else div_name
-    target_agent = divisions.agent_name(target_div)
     lines = [
         f"New handoff(s) queued for division `{div_name}` "
-        "(mark finished with `agent-ops handoff done <id>`):"
+        "(mark finished with `agent-ops handoff done <id>`):",
+        *map(_handoff_line, pending),
     ]
-    lines.extend(
-        f"- {h.id}: **{h.title}** — {h.message}"
-        + (f" [repo: {h.repo}]" if h.repo else "")
-        for h in pending
-    )
-    lines.append(
-        "If owner input or a decision is needed, use the built-in multiple-choice "
-        "question tool (`ask_question` in Antigravity / `AskUserQuestion` where available) "
-        "rather than only plain chat text."
-    )
-    return wake.wake_agent(
-        target_agent,
-        "\n".join(lines),
-        division=div_name,
-        wake_if_sleeping=True,
-        opts=wake.WakeOptions(transport=transport),
-    )
+    return _wake_division(div_name, lines, transport)
 
 
 def _mark_delivered(
@@ -51,22 +62,21 @@ def _mark_delivered(
     marked_list: list[handoffs.Handoff] = []
     for entry in handoffs.read_handoffs(path):
         if entry.id in done_ids:
-            marked = handoffs.Handoff(
-                entry.id,
-                entry.division,
-                entry.title,
-                entry.message,
-                entry.created,
-                entry.repo,
-                delivered=moment,
-                done=entry.done,
-            )
+            marked = replace(entry, delivered=moment)
             updated.append(marked)
             marked_list.append(marked)
         else:
             updated.append(entry)
     handoffs.write_handoffs(path, updated)
     return marked_list
+
+
+def _transport(
+    transport: wake.WakeTransport | None, herdr: Runner | None, ops: Runner | None
+) -> wake.WakeTransport:
+    if transport is not None:
+        return transport
+    return wake.HerdrWakeTransport(herdr=herdr, ops_runner=ops)
 
 
 def deliver_pending(
@@ -79,11 +89,7 @@ def deliver_pending(
 ) -> tuple[list[handoffs.Handoff], list[str]]:
     """Deliver all undelivered handoffs under per-division lock; return (sent, failed)."""
     moment = time.time() if now is None else now
-    xport = (
-        wake.HerdrWakeTransport(herdr=herdr, ops_runner=ops_runner)
-        if transport is None
-        else transport
-    )
+    xport = _transport(transport, herdr, ops_runner)
     folder = handoffs.handoffs_dir()
     if not folder.is_dir():
         return [], []
@@ -110,3 +116,77 @@ def deliver_pending(
             elif res.outcome == "failed":
                 failed.append(div_name)
     return delivered, failed
+
+
+def _count_reminder(seen: handoffs.Handoff, moment: float) -> handoffs.Handoff | None:
+    """Record one sent reminder unless the order changed since it was read."""
+
+    def change(current: handoffs.Handoff) -> handoffs.Handoff:
+        if current.done is not None or current.runs != seen.runs:
+            return current
+        return replace(current, reminded=moment, reminders=current.reminders + 1)
+
+    return handoffs.update_handoff(seen.id, change)
+
+
+def _brief_stalled(item: handoffs.Handoff, moment: float) -> None:
+    """File one blocker brief when an order's last reminder goes unanswered."""
+    runs = ", ".join(item.runs) if item.runs else "none"
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            division=item.division,
+            title=f"Standing build order stalled: {item.title}",
+            summary=(
+                f"Handoff {item.id} got {item.reminders} reminders with no active run "
+                f"(runs so far: {runs}). Start a run with --handoff {item.id}, or "
+                f"close it with `agent-ops handoff done {item.id}`."
+            ),
+            severity="blocker",
+        ),
+        now=moment,
+    )
+
+
+def _record_reminders(items: list[handoffs.Handoff], moment: float) -> None:
+    for item in items:
+        updated = _count_reminder(item, moment)
+        if (
+            updated is not None
+            and updated.reminded == moment
+            and handoffs_orders.stalled(updated)
+        ):
+            _brief_stalled(updated, moment)
+
+
+def remind_standing(
+    *,
+    division: str | None = None,
+    now: float | None = None,
+    transport: wake.WakeTransport | None = None,
+    load: handoffs_orders.RunLoader = load_run,
+) -> tuple[list[handoffs.Handoff], list[str]]:
+    """Re-wake leaders whose standing build orders have no active run.
+
+    A busy or blocked leader is left alone and retried on the next pass. The
+    reminder that uses up an order's last one also files a blocker brief.
+    """
+    moment = time.time() if now is None else now
+    xport = _transport(transport, None, None)
+    due: dict[str, list[handoffs.Handoff]] = {}
+    for item in handoffs.list_handoffs(division):
+        if handoffs_orders.needs_reminder(item, moment, load):
+            due.setdefault(item.division, []).append(item)
+    reminded: list[handoffs.Handoff] = []
+    failed: list[str] = []
+    for div_name, items in due.items():
+        lines = [
+            f"Standing build order(s) for division `{div_name}` have no active run:",
+            *map(handoffs_orders.reminder_line, items),
+        ]
+        res = _wake_division(div_name, lines, xport)
+        if res.outcome in ("started", "prompted"):
+            _record_reminders(items, moment)
+            reminded.extend(items)
+        elif res.outcome == "failed":
+            failed.append(div_name)
+    return reminded, failed
