@@ -29,10 +29,10 @@ def _commit_file(repo: Path, name: str, text: str, msg: str) -> None:
     _ = _git(repo, "commit", "-m", msg)
 
 
-def _init_repo(repo: Path) -> None:
+def _init_repo(repo: Path, branch: str = "main") -> None:
     repo.mkdir(parents=True, exist_ok=True)
     for cmd in (
-        ("init",),
+        ("init", "-b", branch),
         ("config", "user.name", "T"),
         ("config", "user.email", "t@e"),
     ):
@@ -98,8 +98,9 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     body = Path(p[3].removeprefix("Read ").removesuffix(" and follow it.")).read_text(
         "utf-8"
     )
-    toks = (str(wt), rec.branch, "wait-for-cpu", "just ci", "do NOT merge")
+    toks = (str(wt), rec.branch, "wait-for-cpu", "just ci", "into the integration")
     assert all(tok in body for tok in toks)
+    assert "into main" not in body
     for ro_mode in ("investigate", "review"):
         ro_calls: list[list[str]] = []
         ro = dispatch_worker.dispatch_worker(
@@ -127,7 +128,7 @@ def test_clean_merge_and_deferrals(
 ) -> None:
     state = _setup_env(tmp_path, monkeypatch)
     repo = tmp_path / "agent-practice-clean"
-    _init_repo(repo)
+    _init_repo(repo, "master")
     rec = dispatch_worktree.prepare_build_worktree(
         repo, "d-clean", "agent-practice", "ao-clean", state_dir=state
     )
@@ -160,6 +161,7 @@ def test_clean_merge_and_deferrals(
     assert not wt.exists()
     assert rec.branch not in _git(repo, "branch", "--list")
     assert "feature\n" in (repo / "app.txt").read_text("utf-8")
+    assert _git(repo, "show", "master:app.txt").endswith("feature")
     assert dispatch_worktree.load_worktrees(state)[0].status == "merged"
 
 

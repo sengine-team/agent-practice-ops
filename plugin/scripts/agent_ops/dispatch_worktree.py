@@ -110,6 +110,6 @@ def build_note(wt: DispatchWorktree | None) -> str:
     return (
         f" Work in isolated worktree {wt.worktree} on branch `{wt.branch}`.{_CPU_WAIT}"
         " Verify changes with `just ci` (or repo tests if no `ci` recipe)"
-        f" and commit cleanly on `{wt.branch}` (do NOT merge into main yourself;"
+        f" and commit cleanly on `{wt.branch}` (do NOT merge into the integration branch yourself;"
         " deterministic integration will merge and remove the worktree)."
     )
