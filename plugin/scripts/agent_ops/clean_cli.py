@@ -1,0 +1,78 @@
+"""CLI argument parser and entry point for ``agent-ops clean``."""
+
+from __future__ import annotations
+
+import os
+import sys
+from typing import TYPE_CHECKING
+
+from agent_ops import clean, divisions
+
+if TYPE_CHECKING:
+    import argparse
+
+
+def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
+    """Register ``agent-ops clean`` flags on ``cmd``."""
+    _ = cmd.add_argument("--session-age", default="7d", help="prune old session files")
+    _ = cmd.add_argument(
+        "--include-done",
+        dest="include_done",
+        action="store_true",
+        default=True,
+        help="close unfocused done and stale idle worker panes (default)",
+    )
+    _ = cmd.add_argument(
+        "--keep-done",
+        dest="include_done",
+        action="store_false",
+        help="keep done and idle worker panes open",
+    )
+    _ = cmd.add_argument(
+        "--include-idle", action="store_true", help="close all unfocused idle panes"
+    )
+    _ = cmd.add_argument(
+        "--idle-grace",
+        default=clean.DEFAULT_IDLE_GRACE,
+        help="grace period before closing unfocused idle worker panes (default 10m)",
+    )
+    _ = cmd.add_argument("--dry-run", action="store_true", help="preview without edits")
+
+
+def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
+    verb = "would close" if opts.dry_run else "closed"
+    p_verb = "would prune" if opts.dry_run else "pruned"
+    _ = sys.stdout.write(
+        f"clean: {verb} {len(res.closed_panes)} pane(s), "
+        f"{p_verb} {len(res.pruned_sessions)} session file(s)\n"
+    )
+    for pane in res.closed_panes:
+        _ = sys.stdout.write(f"  pane: {pane}\n")
+    for err in res.skipped_errors:
+        _ = sys.stderr.write(f"agent-ops clean: failed to close {err}\n")
+    return 1 if res.skipped_errors else 0
+
+
+def cmd_clean_args(args: argparse.Namespace) -> int:
+    """CLI entry point for ``agent-ops clean``."""
+    denied = divisions.require_orchestrator(os.environ)
+    if denied is not None:
+        _ = sys.stderr.write(f"agent-ops: {denied}\n")
+        return 1
+    grace = str(
+        getattr(args, "idle_grace", clean.DEFAULT_IDLE_GRACE)
+        or clean.DEFAULT_IDLE_GRACE
+    )
+    opts = clean.CleanOptions(
+        session_age=str(getattr(args, "session_age", "7d") or "7d"),
+        include_done=bool(getattr(args, "include_done", True)),
+        include_idle=bool(getattr(args, "include_idle", False)),
+        idle_grace=grace,
+        dry_run=bool(getattr(args, "dry_run", False)),
+    )
+    try:
+        res = clean.run_clean(opts)
+    except ValueError as exc:
+        _ = sys.stderr.write(f"agent-ops: {exc}\n")
+        return 2
+    return _report_clean(opts, res)

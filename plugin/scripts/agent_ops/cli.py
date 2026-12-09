@@ -55,6 +55,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    clean_cli,
     config,
     division_status,
     fleet,
@@ -65,7 +66,6 @@ from agent_ops import (
     units,
 )
 from agent_ops.cli_divisions import (
-    cmd_clean_args,
     cmd_divisions,
     dispatch_brief,
     register_commands,
@@ -247,6 +247,7 @@ def _parser() -> argparse.ArgumentParser:
     _ = reset.add_argument("id", help="the run id")
     oversee.register_oversee_commands(sub, KINDS)
     division_status.add_report_flags(register_commands(sub))
+    clean_cli.configure_clean_parser(sub.add_parser("clean", help="clean worker panes"))
     configure_handoff_parser(
         sub.add_parser("handoff", help="queue or deliver handoffs")
     )
@@ -524,7 +525,7 @@ _COMMANDS: Mapping[str, _Handler] = {
         else cmd_divisions(json_out=a.json_out)
     ),
     "brief": lambda a, m, _c: dispatch_brief(a, m),
-    "clean": lambda a, _m, _c: cmd_clean_args(a),
+    "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(a),
     "handoff": lambda a, m, _c: dispatch_handoff(a, m),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
 }

@@ -2,21 +2,30 @@
 
 from __future__ import annotations
 
-import os
-import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_sessions, divisions, garden_report, interactive
+from agent_ops import (
+    clean_idle,
+    clean_idle_store,
+    clean_sessions,
+    divisions,
+    garden_report,
+    interactive,
+    interactive_store,
+)
 from agent_ops.commands import Runner, make_runner
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
-    import argparse
+    from collections.abc import Mapping
     from pathlib import Path
 
+    from agent_ops.jsontypes import JsonObject
+
 _CLOSEABLE_STATUSES = frozenset({"exited", "stopped"})
+DEFAULT_IDLE_GRACE = "10m"
+_field = clean_idle_store.field
 
 
 @dataclass(frozen=True)
@@ -26,6 +35,7 @@ class CleanOptions:
     session_age: str = "7d"
     include_done: bool = True
     include_idle: bool = False
+    idle_grace: str = DEFAULT_IDLE_GRACE
     dry_run: bool = False
 
 
@@ -38,92 +48,169 @@ class CleanResult:
     skipped_errors: tuple[str, ...] = ()
 
 
-def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
-    """Register ``agent-ops clean`` flags on ``cmd``."""
-    _ = cmd.add_argument("--session-age", default="7d", help="prune old session files")
-    _ = cmd.add_argument(
-        "--include-done",
-        dest="include_done",
-        action="store_true",
-        default=True,
-        help="close unfocused done worker panes (default)",
+@dataclass(frozen=True)
+class _PaneEnv:
+    worker_ws: frozenset[str]
+    tab_labels: Mapping[str, str]
+    agents_by_pane: Mapping[str, JsonObject]
+    interactive_panes: frozenset[str]
+    idle_ctx: clean_idle.IdleContext
+    tracked_idle: Mapping[str, clean_idle.IdleEntry]
+    moment: float
+    idle_cutoff: float
+
+
+@dataclass
+class _SweepAcc:
+    closed: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    next_tracked: dict[str, clean_idle.IdleEntry] = field(default_factory=dict)
+
+
+def _worker_workspace_ids(herdr: Runner) -> frozenset[str] | None:
+    rows = interactive_store.herdr_rows(herdr, ["workspace", "list"], "workspaces")
+    if rows is None:
+        return None
+    return frozenset(
+        ws_id
+        for row in rows
+        if (ws_id := _field(row, "workspace_id"))
+        and divisions.is_worker_workspace(_field(row, "label"))
     )
-    _ = cmd.add_argument(
-        "--keep-done",
-        dest="include_done",
-        action="store_false",
-        help="keep done worker panes open",
+
+
+def _is_protected_pane(row: JsonObject, pane_id: str, env: _PaneEnv) -> bool:
+    tab_labels = (
+        env.tab_labels.get(_field(row, "tab_id"), ""),
+        _field(row, "tab_label"),
+        _field(row, "label"),
     )
-    _ = cmd.add_argument("--include-idle", action="store_true", help="close idle panes")
-    _ = cmd.add_argument("--dry-run", action="store_true", help="preview without edits")
+    names = (
+        _field(env.agents_by_pane.get(pane_id), "name"),
+        _field(row, "name"),
+        _field(row, "agent_name"),
+    )
+    return (
+        row.get("focused") is True
+        or pane_id in env.interactive_panes
+        or any(
+            lbl.startswith(interactive_store.INTERACTIVE_PREFIX) for lbl in tab_labels
+        )
+        or any(who == "oversee" or who.startswith("ovr-") for who in names)
+    )
 
 
-def _herdr_rows(herdr: Runner, args: list[str], key: str) -> list[object]:
-    res = herdr(args)
-    parsed = loads_object(res.stdout) if res.returncode == 0 else None
-    result = parsed.get("result") if parsed is not None else None
-    rows = result.get(key) if isinstance(result, JsonObject) else None
-    return rows if is_list(rows) else []
-
-
-def _worker_workspace_ids(herdr: Runner) -> set[str]:
-    found: set[str] = set()
-    for row in _herdr_rows(herdr, ["workspace", "list"], "workspaces"):
-        if not isinstance(row, JsonObject):
-            continue
-        label, ws_id = row.get("label"), row.get("workspace_id")
-        if (
-            isinstance(label, str)
-            and isinstance(ws_id, str)
-            and ws_id
-            and divisions.is_worker_workspace(label)
-        ):
-            found.add(ws_id)
-    return found
-
-
-def _pane_is_closeable(
-    row: JsonObject, worker_ws: set[str], allowed: frozenset[str]
-) -> str:
-    ws_id = row.get("workspace_id")
-    if not isinstance(ws_id, str) or ws_id not in worker_ws:
-        return ""
-    if row.get("focused") is True:
-        return ""
-    status = row.get("agent_status")
-    if not isinstance(status, str) or status not in allowed:
-        return ""
-    pane_id = row.get("pane_id")
-    return pane_id if isinstance(pane_id, str) else ""
-
-
-def _clean_panes(herdr: Runner, opts: CleanOptions) -> tuple[list[str], list[str]]:
-    worker_ws = _worker_workspace_ids(herdr)
-    if not worker_ws:
-        return [], []
+def _immediate_statuses(opts: CleanOptions) -> frozenset[str]:
     allowed = set(_CLOSEABLE_STATUSES)
     if opts.include_done:
         allowed.add("done")
     if opts.include_idle:
         allowed.add("idle")
-    frozen_allowed = frozenset(allowed)
-    closed: list[str] = []
-    errors: list[str] = []
-    for row in _herdr_rows(herdr, ["pane", "list"], "panes"):
-        if not isinstance(row, JsonObject):
-            continue
-        pane_id = _pane_is_closeable(row, worker_ws, frozen_allowed)
-        if not pane_id:
-            continue
-        if opts.dry_run:
-            closed.append(pane_id)
-            continue
-        res = herdr(["pane", "close", pane_id])
-        if res.returncode == 0:
-            closed.append(pane_id)
-        else:
-            errors.append(f"{pane_id}: {res.stderr.strip() or res.returncode}")
-    return closed, errors
+    return frozenset(allowed)
+
+
+def _attempt_close(
+    herdr: Runner, pane_id: str, *, dry_run: bool, acc: _SweepAcc
+) -> bool:
+    if dry_run:
+        acc.closed.append(pane_id)
+        return True
+    res = herdr(["pane", "close", pane_id])
+    if res.returncode == 0:
+        acc.closed.append(pane_id)
+        return True
+    acc.errors.append(f"{pane_id}: {res.stderr.strip() or res.returncode}")
+    return False
+
+
+def _evaluate_pane(
+    row: JsonObject,
+    env: _PaneEnv,
+    opts: CleanOptions,
+    herdr: Runner,
+    acc: _SweepAcc,
+) -> None:
+    pane_id = _field(row, "pane_id")
+    if (
+        not pane_id
+        or _field(row, "workspace_id") not in env.worker_ws
+        or _is_protected_pane(row, pane_id, env)
+    ):
+        return
+    agent = env.agents_by_pane.get(pane_id)
+    status = (
+        (_field(row, "agent_status") or _field(agent, "agent_status")).strip().lower()
+    )
+    if status in _immediate_statuses(opts):
+        _ = _attempt_close(herdr, pane_id, dry_run=opts.dry_run, acc=acc)
+        return
+    if status != "idle" or not opts.include_done:
+        return
+    entry = clean_idle.idle_entry_for_pane(
+        pane_id, row, agent, env.tracked_idle, env.moment
+    )
+    close_now = clean_idle.should_close_idle_pane(
+        env.idle_ctx, row, agent, entry, env.idle_cutoff
+    )
+    if not (
+        close_now and _attempt_close(herdr, pane_id, dry_run=opts.dry_run, acc=acc)
+    ):
+        acc.next_tracked[pane_id] = entry
+
+
+def _index_by(rows: list[JsonObject], key: str) -> dict[str, JsonObject]:
+    return {val: row for row in rows if (val := _field(row, key))}
+
+
+def _build_pane_env(
+    herdr: Runner,
+    worker_ws: frozenset[str],
+    state_dir: Path,
+    moment: float,
+    idle_cutoff: float,
+) -> _PaneEnv:
+    tabs = _index_by(
+        interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or [], "tab_id"
+    )
+    agents = _index_by(
+        interactive_store.herdr_rows(herdr, ["agent", "list"], "agents") or [],
+        "pane_id",
+    )
+    return _PaneEnv(
+        worker_ws=worker_ws,
+        tab_labels={tid: _field(row, "label") for tid, row in tabs.items()},
+        agents_by_pane=agents,
+        interactive_panes=frozenset(
+            sess.pane_id for sess in interactive_store.load_sessions(state_dir)
+        ),
+        idle_ctx=clean_idle.load_idle_context(state_dir),
+        tracked_idle=clean_idle.load_idle_tracker(state_dir),
+        moment=moment,
+        idle_cutoff=idle_cutoff,
+    )
+
+
+def _clean_panes(
+    herdr: Runner,
+    opts: CleanOptions,
+    state_dir: Path,
+    moment: float,
+    idle_cutoff: float,
+) -> tuple[list[str], list[str]]:
+    worker_ws = _worker_workspace_ids(herdr)
+    if worker_ws is None:
+        return [], []
+    pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
+    if pane_rows is None:
+        return [], []
+    env = _build_pane_env(herdr, worker_ws, state_dir, moment, idle_cutoff)
+    acc = _SweepAcc()
+    for row in pane_rows:
+        _evaluate_pane(row, env, opts, herdr, acc)
+    should_persist = not opts.dry_run and (opts.include_done or opts.include_idle)
+    if should_persist and acc.next_tracked != env.tracked_idle:
+        clean_idle.save_idle_tracker(state_dir, acc.next_tracked)
+    return acc.closed, acc.errors
 
 
 def run_clean(
@@ -133,13 +220,14 @@ def run_clean(
     runner: Runner | None = None,
     state_dir: Path | None = None,
 ) -> CleanResult:
-    """Close finished worker panes in ``<short>:ao``/legacy workspaces and prune old sessions."""
+    """Close finished or stale idle worker panes in worker workspaces and prune sessions."""
     cfg = CleanOptions() if opts is None else opts
     moment = time.time() if now is None else now
     cutoff = garden_report.cutoff_time(cfg.session_age, moment)
+    idle_cutoff = garden_report.cutoff_time(cfg.idle_grace, moment)
     herdr = make_runner("herdr") if runner is None else runner
     root = divisions.state_path() if state_dir is None else state_dir
-    closed, errors = _clean_panes(herdr, cfg)
+    closed, errors = _clean_panes(herdr, cfg, root, moment, idle_cutoff)
     swept = interactive.sweep_interactive_tabs(
         herdr, now=moment, state_dir=root, dry_run=cfg.dry_run
     )
@@ -147,33 +235,3 @@ def run_clean(
     errors.extend(swept.errors)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
     return CleanResult(tuple(closed), tuple(pruned), tuple(errors))
-
-
-def cmd_clean_args(args: argparse.Namespace) -> int:
-    """CLI entry point for ``agent-ops clean``."""
-    denied = divisions.require_orchestrator(os.environ)
-    if denied is not None:
-        _ = sys.stderr.write(f"agent-ops: {denied}\n")
-        return 1
-    opts = CleanOptions(
-        session_age=str(getattr(args, "session_age", "7d") or "7d"),
-        include_done=bool(getattr(args, "include_done", True)),
-        include_idle=bool(getattr(args, "include_idle", False)),
-        dry_run=bool(getattr(args, "dry_run", False)),
-    )
-    try:
-        res = run_clean(opts)
-    except ValueError as exc:
-        _ = sys.stderr.write(f"agent-ops: {exc}\n")
-        return 2
-    verb = "would close" if opts.dry_run else "closed"
-    p_verb = "would prune" if opts.dry_run else "pruned"
-    _ = sys.stdout.write(
-        f"clean: {verb} {len(res.closed_panes)} pane(s), "
-        f"{p_verb} {len(res.pruned_sessions)} session file(s)\n"
-    )
-    for pane in res.closed_panes:
-        _ = sys.stdout.write(f"  pane: {pane}\n")
-    for err in res.skipped_errors:
-        _ = sys.stderr.write(f"agent-ops clean: failed to close {err}\n")
-    return 1 if res.skipped_errors else 0
