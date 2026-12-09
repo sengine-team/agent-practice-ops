@@ -12,6 +12,7 @@ from agent_ops import (
     divisions,
     divisions_match,
     herdr_launch,
+    interactive,
     prompts,
     rotate,
     rotate_herdr,
@@ -245,6 +246,8 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
     for line in rotate.run_rotation(
         run_cmd, loaded, opts.division, force=opts.force, relaunch=_relaunch
     ):
+        _ = sys.stdout.write(f"{line}\n")
+    for line in interactive.sweep_interactive_tabs(run_cmd).lines:
         _ = sys.stdout.write(f"{line}\n")
     return 0
 

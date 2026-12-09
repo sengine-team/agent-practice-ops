@@ -1,0 +1,155 @@
+"""Interactive dispatch tabs (`int:<slug>` inside `ovr:<short>`) and garden scan."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from agent_ops import interactive_store as _store
+from agent_ops import interactive_sweep as _sweep
+from agent_ops.jsontypes import JsonObject, loads_object
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from agent_ops.commands import Runner
+
+INTERACTIVE_IDLE_SECONDS = _store.INTERACTIVE_IDLE_SECONDS
+InteractiveSession = _store.InteractiveSession
+handoff_path = _store.handoff_path
+load_sessions = _store.load_sessions
+normalize_slug = _store.normalize_slug
+record_session = _store.record_session
+sweep_interactive_tabs = _sweep.sweep_interactive_tabs
+
+
+@dataclass(frozen=True)
+class InteractiveSpec:
+    """Target parameters for one interactive ``int:<slug>`` dispatch."""
+
+    repo: Path
+    division: str
+    division_tag: str
+    mode: str
+    dispatch_id: str
+    slug: str
+    sidecar_dir: Path | None = None
+
+
+def find_workspace_id(herdr: Runner, label: str) -> str:
+    """Return the Herdr ``workspace_id`` whose label equals ``label``, or empty."""
+    rows = _store.herdr_rows(herdr, ["workspace", "list"], "workspaces") or []
+    for row in rows:
+        if row.get("label") == label and (ws := _store.str_field(row, "workspace_id")):
+            return ws
+    return ""
+
+
+def _parse_root(stdout: str, fallback_ws: str = "") -> tuple[str, str]:
+    parsed = loads_object(stdout)
+    res = parsed.get("result") if parsed is not None else None
+    if not isinstance(res, JsonObject):
+        return fallback_ws, ""
+    root = res.get("root_pane")
+    if isinstance(root, JsonObject):
+        ws = _store.str_field(root, "workspace_id") or _store.str_field(
+            res, "workspace_id"
+        )
+        return ws or fallback_ws, _store.str_field(root, "pane_id")
+    return _store.str_field(res, "workspace_id") or fallback_ws, ""
+
+
+def open_interactive_pane(
+    herdr: Runner, spec: InteractiveSpec, env_pairs: Sequence[tuple[str, str]] = ()
+) -> tuple[str, str, str]:
+    """Open ``int:<slug>`` inside ``ovr:<short>``, creating ``ovr:<short>`` if needed."""
+    ws_lbl, cwd = f"ovr:{spec.division_tag}", str(spec.repo)
+    ws_id = find_workspace_id(herdr, ws_lbl)
+    if not ws_id:
+        made = herdr(
+            ["workspace", "create", "--cwd", cwd, "--label", ws_lbl, "--no-focus"]
+        )
+        if made.returncode != 0:
+            return "", "", f"could not create {ws_lbl}: {made.stderr.strip()}"
+        ws_id, _ = _parse_root(made.stdout)
+        if not ws_id:
+            return "", "", f"missing workspace_id for {ws_lbl}"
+    slug = normalize_slug(spec.slug)
+    lbl = f"int:{slug}"
+    extra = (("AGENT_OPS_INTERACTIVE", "1"), ("AGENT_OPS_INTERACTIVE_SLUG", slug))
+    env_args = [t for k, v in (*env_pairs, *extra) for t in ("--env", f"{k}={v}")]
+    base = ["tab", "create", "--workspace", ws_id, "--cwd", cwd, "--label", lbl]
+    tab = herdr([*base, "--no-focus", *env_args])
+    if tab.returncode != 0:
+        return "", "", f"could not open {lbl}: {tab.stderr.strip()}"
+    out_ws, pid = _parse_root(tab.stdout, fallback_ws=ws_id)
+    return out_ws, pid, ""
+
+
+def interactive_brief(
+    spec: InteractiveSpec, task: str, *, state_dir: Path | None = None
+) -> str:
+    """Render the worker prompt for an interactive ``int:<slug>`` session."""
+    slug = normalize_slug(spec.slug)
+    lbl, dest = f"int:{slug}", handoff_path(slug, state_dir=state_dir)
+    ro = spec.mode in ("investigate", "review")
+    note = (
+        " Read-only: do not edit files or run destructive commands."
+        if ro
+        else " Verify changes with `just check` (or repo tests) before finishing."
+    )
+    sc = f" Sidecar dir: {spec.sidecar_dir}." if spec.sidecar_dir else ""
+    return (
+        f"You are an interactive `{spec.mode}` session (`{lbl}`) inside `ovr:{spec.division_tag}` "
+        f"collaborating with the owner in {spec.repo} (division `{spec.division}`, dispatch `{spec.dispatch_id}`). "
+        f"Task: {task.strip()}.{note}{sc} "
+        "Whenever you need owner input, use `ask_question` AND run "
+        f'`herdr notification show --sound request --body "<concise question>" "{lbl}"`. '
+        f"If idle or nudged before finishing, write unfinished state and next steps to {dest} and stop cleanly."
+    )
+
+
+def notify_owner(herdr: Runner, slug: str, body: str) -> bool:
+    """Send a best-effort ``herdr notification show --sound request`` for ``int:<slug>``."""
+    summary = " ".join(body.split())[:160] or "Owner input requested"
+    lbl = f"int:{normalize_slug(slug)}"
+    cmd = ["notification", "show", "--sound", "request", "--body", summary, lbl]
+    return herdr(cmd).returncode == 0
+
+
+def register_interactive(
+    herdr: Runner, spec: InteractiveSpec, target: tuple[str, str, str], task: str
+) -> InteractiveSession:
+    """Record ``(agent, workspace_id, pane_id)`` metadata and ping the owner."""
+    agent, ws, pid = target
+    slug, now = normalize_slug(spec.slug), time.time()
+    dest, r = str(handoff_path(slug)), str(spec.repo)
+    sess = InteractiveSession(
+        slug, f"int:{slug}", spec.division, ws, pid, agent, r, spec.mode, now, dest
+    )
+    record_session(sess)
+    _ = notify_owner(herdr, slug, task)
+    return sess
+
+
+def scan_unfinished_handoffs(state_dir: Path | None = None) -> list[str]:
+    """Return garden findings for non-empty ``prompts/handoff-int-*.md`` files."""
+    folder = _store.resolve_state_dir(state_dir) / "prompts"
+    if not folder.is_dir():
+        return []
+    findings: list[str] = []
+    for path in sorted(folder.glob("handoff-int-*.md")):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        slug = path.stem.removeprefix("handoff-int-")
+        first = lines[0].lstrip("#").strip()
+        summary = f" — {first}" if first and len(first) <= 100 else ""
+        findings.append(f"interactive: unfinished handoff {slug} ({path}){summary}")
+    return findings

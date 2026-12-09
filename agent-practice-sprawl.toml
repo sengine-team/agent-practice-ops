@@ -104,7 +104,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.base"
@@ -171,7 +171,7 @@ budget_lines = 1450
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, pane/session cleaner, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, pane/session cleaner, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.interactive", "agent_ops.sidecars", "agent_ops.tools"]
 consumers = ["agent_ops.cli", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee", "agent_ops.prompts"]
 
 [[module]]
@@ -212,6 +212,21 @@ owns = "Shared Herdr state-gated pointer wake transport and stuck-handoff scanni
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
 consumers = ["agent_ops.garden", "agent_ops.handoffs", "agent_ops.workers"]
+
+[[module]]
+name = "agent_ops.interactive"
+paths = [
+    "plugin/scripts/agent_ops/interactive.py",
+    "plugin/scripts/agent_ops/interactive_store.py",
+    "plugin/scripts/agent_ops/interactive_sweep.py",
+]
+tests = ["plugin/tests/test_interactive.py"]
+budget_lines = 550
+reason = "Interactive dispatch tabs (int:<slug> inside ovr:<short>), owner ping helpers, 2h idle handoff/sleep/clean lifecycle, and garden surfacing of unfinished interactive handoffs."
+owns = "Interactive dispatch tabs (int:<slug> inside ovr:<short>), owner ping helpers, 2h idle handoff/sleep/clean lifecycle, and garden surfacing of unfinished interactive handoffs."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.tools"]
+consumers = ["agent_ops.divisions", "agent_ops.garden", "agent_ops.oversee"]
 
 [[module]]
 name = "agent_ops.handoffs"
@@ -333,7 +348,7 @@ budget_lines = 1350
 reason = "Dedicated general staff (oversee) and division leader (ovr:<short>) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]
-may_import = ["agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.prompts", "agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.prompts", "agent_ops.sidecars", "agent_ops.tools"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -355,7 +370,7 @@ budget_lines = 480
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]

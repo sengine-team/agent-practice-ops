@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import secrets
 import shlex
 import sys
@@ -13,9 +12,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import divisions, divisions_match, herdr_launch, prompts, sidecars
+from agent_ops import (
+    divisions,
+    divisions_match,
+    herdr_launch,
+    interactive,
+    prompts,
+    sidecars,
+)
 from agent_ops.commands import Runner, make_runner
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.oversee_herdr import env_flags
 
 if TYPE_CHECKING:
@@ -25,7 +30,6 @@ if TYPE_CHECKING:
 DispatchMode = Literal["build", "investigate", "review", "garden"]
 DISPATCH_MODES: tuple[DispatchMode, ...] = ("build", "investigate", "review", "garden")
 _PROJECTS_ROOT = Path("/mnt/work/projects")
-_SLUG_RE = re.compile(r"[^a-z0-9_-]+")
 _NAME_MAX = 32
 
 
@@ -39,6 +43,7 @@ class DispatchOptions:
     kind: str = "agy"
     name: str = ""
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
+    interactive: bool = False
 
 
 @dataclass(frozen=True)
@@ -72,23 +77,18 @@ def configure_dispatch_parser(
     _ = cmd.add_argument("repo", help="target repository path or project name")
     _ = cmd.add_argument("task", help="concise task brief for the worker")
     _ = cmd.add_argument(
-        "--mode",
-        choices=DISPATCH_MODES,
-        default="build",
-        help="worker mode (default: build)",
+        "--mode", choices=DISPATCH_MODES, default="build", help="worker mode"
     )
-    _ = cmd.add_argument(
-        "--kind",
-        choices=kinds,
-        default="agy",
-        help="host kind (default: agy)",
-    )
+    _ = cmd.add_argument("--kind", choices=kinds, default="agy", help="host kind")
     _ = cmd.add_argument("--name", default="", help="optional short worker slug")
     _ = cmd.add_argument(
         "--permissions",
         choices=herdr_launch.PERMISSION_LEVELS,
         default=None,
-        help="override host tool-permission level",
+        help="permission level",
+    )
+    _ = cmd.add_argument(
+        "--interactive", action="store_true", help="open int:<slug> in ovr:<short>"
     )
 
 
@@ -103,23 +103,9 @@ def _resolve_repo(raw: str) -> Path:
     return candidate.resolve()
 
 
-def _find_worker_workspace(herdr: Runner, label: str) -> str:
-    listed = herdr(["workspace", "list"])
-    if listed.returncode != 0:
-        return ""
-    parsed = loads_object(listed.stdout)
-    res = parsed.get("result") if parsed is not None else None
-    rows = res.get("workspaces") if isinstance(res, JsonObject) else None
-    if not is_list(rows):
-        return ""
-    return _ws_id_for_label(rows, label)
-
-
 def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
-    base = slug.strip() or f"{mode}-{repo_name}"
-    cleaned = _SLUG_RE.sub("-", base.lower()).strip("-") or "worker"
-    suffix = secrets.token_hex(2)
-    return f"ao-{cleaned[: _NAME_MAX - 8]}-{suffix}"
+    cleaned = interactive.normalize_slug(slug.strip() or f"{mode}-{repo_name}")
+    return f"ao-{cleaned[: _NAME_MAX - 8]}-{secrets.token_hex(2)}"
 
 
 @dataclass(frozen=True)
@@ -129,6 +115,7 @@ class _DispatchContext:
     mode: DispatchMode
     dispatch_id: str
     sidecar: sidecars.Sidecar | None
+    int_spec: interactive.InteractiveSpec | None = None
 
 
 def _worker_brief(ctx: _DispatchContext, task: str) -> str:
@@ -154,18 +141,9 @@ def _worker_brief(ctx: _DispatchContext, task: str) -> str:
     )
 
 
-def _ws_id_for_label(rows: list[object], label: str) -> str:
-    for row in rows:
-        if isinstance(row, JsonObject) and row.get("label") == label:
-            ws_id = row.get("workspace_id")
-            if isinstance(ws_id, str) and ws_id:
-                return ws_id
-    return ""
-
-
 def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
     ws_label = divisions.worker_workspace_label(ctx.div)
-    ws_id = _find_worker_workspace(herdr, ws_label)
+    ws_id = interactive.find_workspace_id(herdr, ws_label)
     tab_label = f"{ctx.repo.name}:{ctx.mode}"
     hook_mode = "research" if ctx.mode == "investigate" else ctx.mode
     env_pairs = [
@@ -178,6 +156,8 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
     ]
     if ctx.sidecar is not None:
         env_pairs.append(("AGENT_OPS_SIDECAR", str(ctx.sidecar.dir)))
+    if ctx.int_spec is not None:
+        return interactive.open_interactive_pane(herdr, ctx.int_spec, env_pairs)
     env_args = ["--no-focus", *env_flags(env_pairs)]
     cmd = (
         [
@@ -208,49 +188,63 @@ def dispatch_worker(
     herdr = make_runner("herdr") if runner is None else runner
     name = _worker_name(repo.name, opts.mode, opts.name)
     dispatch_id = divisions.make_id("d", time.time())
-    ctx = _DispatchContext(repo, div, opts.mode, dispatch_id, sidecar)
+    sc_dir = sidecar.dir if sidecar else None
+    int_spec = (
+        interactive.InteractiveSpec(
+            repo,
+            div.name,
+            div.tag,
+            opts.mode,
+            dispatch_id,
+            opts.name or repo.name,
+            sc_dir,
+        )
+        if opts.interactive
+        else None
+    )
+    ctx = _DispatchContext(repo, div, opts.mode, dispatch_id, sidecar, int_spec)
     ws_id, pane, open_err = _open_pane(herdr, ctx)
     if open_err or not pane:
         return DispatchResult(
             name, repo, div.name, ws_id, pane, opts.mode, opts.kind, error=open_err
         )
     perm_role = "research" if opts.mode in ("investigate", "review") else "build"
+    perms = herdr_launch.as_perm_spec(opts.permissions, default_role=perm_role)
     launched = herdr_launch.start_agent(
         herdr,
         herdr_launch.LaunchOptions(
-            name=name,
-            kind=opts.kind,
-            pane=pane,
+            name,
+            opts.kind,
+            pane,
             approve_trust=True,
             use_default_agy_model=True,
-            permissions=herdr_launch.as_perm_spec(
-                opts.permissions, default_role=perm_role
-            ),
+            permissions=perms,
         ),
     )
-    actual_name = launched.name or name
+    who = launched.name or name
     if launched.error:
+        err = launched.error
         return DispatchResult(
-            actual_name,
-            repo,
-            div.name,
-            ws_id,
-            pane,
-            opts.mode,
-            opts.kind,
-            error=launched.error,
+            who, repo, div.name, ws_id, pane, opts.mode, opts.kind, error=err
         )
-    prompt_path = prompts.write_prompt(
-        f"dispatch-{dispatch_id}", _worker_brief(ctx, opts.task)
+    body = (
+        interactive.interactive_brief(int_spec, opts.task)
+        if int_spec
+        else _worker_brief(ctx, opts.task)
     )
+    prompt_path = prompts.write_prompt(f"dispatch-{dispatch_id}", body)
     brief = prompts.prompt_pointer(prompt_path)
     prompt_err = (
         ""
         if launched.waiting_on_prompt
-        else herdr_launch.prompt_agent(herdr, actual_name, brief)
+        else herdr_launch.prompt_agent(herdr, who, brief)
     )
+    if int_spec is not None:
+        _ = interactive.register_interactive(
+            herdr, int_spec, (who, ws_id, pane), opts.task
+        )
     return DispatchResult(
-        actual_name,
+        who,
         repo,
         div.name,
         ws_id,
@@ -281,6 +275,7 @@ def cmd_dispatch_args(
             str(getattr(args, "kind", None) or "agy"),
             str(getattr(args, "name", "")),
             perm_fn(role, 1, override),
+            bool(getattr(args, "interactive", False)),
         )
     )
 

@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_sessions, divisions, garden_report
+from agent_ops import clean_sessions, divisions, garden_report, interactive
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
@@ -128,6 +128,11 @@ def run_clean(
     herdr = make_runner("herdr") if runner is None else runner
     root = divisions.state_path() if state_dir is None else state_dir
     closed, errors = _clean_panes(herdr, cfg)
+    swept = interactive.sweep_interactive_tabs(
+        herdr, now=moment, state_dir=root, dry_run=cfg.dry_run
+    )
+    closed.extend(swept.closed_panes)
+    errors.extend(swept.errors)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
     return CleanResult(tuple(closed), tuple(pruned), tuple(errors))
 
