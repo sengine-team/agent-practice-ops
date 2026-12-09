@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import herdr_launch, prompts, rotate
+from agent_ops import herdr_launch, prompt_snapshot, prompts, rotate
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.oversee_target import (
     AGENT_NAME as AGENT_NAME,
@@ -148,14 +148,18 @@ def create_or_reopen(
 
 
 def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResult:
-    """Tag metadata, start the oversee agent, approve folder trust, and brief."""
     target = general_target() if spec.target is None else spec.target
     role = "oversee" if target.pin_top else "route"
-    for target_kind, target_id in (("workspace", spec.ws_id), ("pane", spec.pane_id)):
+    for tk, tid in (("workspace", spec.ws_id), ("pane", spec.pane_id)):
         _ = runner(
             [
-                *(target_kind, "report-metadata", "--source", "agent-ops"),
-                *("--token", f"role={target.workspace_label}", target_id),
+                tk,
+                "report-metadata",
+                "--source",
+                "agent-ops",
+                "--token",
+                f"role={target.workspace_label}",
+                tid,
             ]
         )
     launch_opts = herdr_launch.LaunchOptions(
@@ -175,20 +179,27 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
         launched = herdr_launch.start_agent(runner, launch_opts)
     if launched.error:
         raise OverseeError(launched.error)
-    prompt_path = prompts.write_prompt(target.agent_name, target.brief)
+    div_name = dict(target.env).get("AGENT_OPS_DIVISION", "")
+    full = prompt_snapshot.render_oversee_prompt(
+        target.agent_name, target.brief, division_name=div_name
+    )
+    prompt_path = prompts.write_prompt(target.agent_name, full)
     rotate.record_session_start(target.workspace_label, spec.pane_id)
     if not launched.waiting_on_prompt:
-        actual = launched.name or target.agent_name
         _ = herdr(
-            ["agent", "prompt", actual, prompts.prompt_pointer(prompt_path)], runner
+            [
+                "agent",
+                "prompt",
+                launched.name or target.agent_name,
+                prompts.prompt_pointer(prompt_path),
+            ],
+            runner,
         )
     return launched
 
 
 @dataclass(frozen=True)
 class RelaunchSpec:
-    """Parameters for launching a rotated overseer tab inside an existing workspace."""
-
     ws_id: str
     cwd: str
     target: OverseeTarget
@@ -198,7 +209,6 @@ class RelaunchSpec:
 
 
 def relaunch_in_workspace(spec: RelaunchSpec, runner: Runner) -> tuple[str, str]:
-    """Open a fresh tab in ``spec.ws_id`` and launch a rotated overseer there."""
     new_ws, pane_id, _ = create_or_reopen(spec.ws_id, spec.cwd, runner, spec.target)
     role = "oversee" if spec.target.pin_top else "route"
     kind, extra = prompts.pick_oversee_host(

@@ -71,11 +71,13 @@ def prompt_pointer(path: Path) -> str:
     return f"Read {path} and follow it."
 
 
-def handoff_nudge_text(slug: str, *, state_dir: Path | None = None) -> str:
-    """Return the 4-hour soft-stop handoff nudge sent to a long-running overseer."""
+def handoff_nudge_text(
+    slug: str, *, reason: str = "Session age >= 4h", state_dir: Path | None = None
+) -> str:
+    """Return the soft-stop handoff nudge sent to a long-running or large-context overseer."""
     dest = handoff_path(slug, state_dir=state_dir)
     return (
-        f"Session age >= 4h: finish your current step, write a concise handoff to "
+        f"{reason}: finish your current step, write a concise handoff to "
         f"{dest} (and record open blockers via `agent-ops brief add`), then stop so "
         "the next rotation replaces you cleanly."
     )

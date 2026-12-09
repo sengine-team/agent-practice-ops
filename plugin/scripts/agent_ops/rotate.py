@@ -1,14 +1,12 @@
-"""Session-age tracking and 2h/4h idle rotation helpers for standing overseers."""
+"""2h idle sleep/rotation and 4h/context-size nudging for standing overseers."""
 
 from __future__ import annotations
 
-import json
-import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, prompts, rotate_herdr
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops import divisions, prompt_snapshot, prompts, rotate_herdr
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -17,13 +15,26 @@ if TYPE_CHECKING:
 
 IDLE_ROTATE_SECONDS = 2 * 3600
 HARD_NUDGE_SECONDS = 4 * 3600
-_ROTATABLE_STATUSES: frozenset[str] = frozenset({"idle", "done"})
-_FORCE_ROTATABLE_STATUSES: frozenset[str] = frozenset(
-    {"idle", "done", "blocked", "unknown"}
-)
-
-
+CONTEXT_NUDGE_BYTES = 120_000
 _PROJECTS_ROOT = Path("/mnt/work/projects")
+_ROTATABLE: frozenset[str] = frozenset({"idle", "done"})
+_FORCE_ROTATABLE: frozenset[str] = frozenset({"idle", "done", "blocked", "unknown"})
+
+record_session_start = prompt_snapshot.record_session_start
+session_info = prompt_snapshot.session_info
+mark_nudged = prompt_snapshot.mark_nudged
+
+
+@dataclass(frozen=True)
+class RotationState:
+    """Observed state for deciding rotate, sleep, nudge, or skip."""
+
+    status: str
+    age_s: float | None
+    nudged: bool
+    handoff_ready: bool = False
+    context_bytes: int = 0
+    is_division: bool = False
 
 
 def default_cwd(cwd: str | None, div: divisions.Division | None = None) -> str:
@@ -37,86 +48,31 @@ def default_cwd(cwd: str | None, div: divisions.Division | None = None) -> str:
     return str(_PROJECTS_ROOT) if _PROJECTS_ROOT.is_dir() else str(Path.cwd())
 
 
-def _sessions_file(state_dir: Path | None = None) -> Path:
-    return prompts.state_root(state_dir) / "oversee-sessions.json"
+def _idle_action(state: RotationState) -> str:
+    if state.handoff_ready:
+        return "rotate"
+    if state.age_s is None or state.age_s >= IDLE_ROTATE_SECONDS:
+        return "sleep" if state.is_division else "rotate"
+    if state.context_bytes >= CONTEXT_NUDGE_BYTES and not state.nudged:
+        return "nudge"
+    return "skip"
 
 
-def _load_sessions(state_dir: Path | None = None) -> dict[str, dict[str, object]]:
-    path = _sessions_file(state_dir)
-    if not path.is_file():
-        return {}
-    try:
-        raw = loads_object(path.read_text(encoding="utf-8"))
-    except OSError:
-        return {}
-    if raw is None:
-        return {}
-    return {k: dict(v) for k, v in raw.items() if isinstance(v, JsonObject)}
-
-
-def record_session_start(
-    label: str,
-    pane_id: str,
-    *,
-    now: float | None = None,
-    state_dir: Path | None = None,
-) -> None:
-    """Record when an overseer session started so 2h/4h rotation can age it."""
-    data = _load_sessions(state_dir)
-    ts = time.time() if now is None else now
-    data[label] = {"pane_id": pane_id, "started_at": ts, "nudged_at": None}
-    prompts.atomic_write(_sessions_file(state_dir), json.dumps(data, indent=2) + "\n")
-
-
-def session_info(
-    label: str, *, now: float | None = None, state_dir: Path | None = None
-) -> tuple[float | None, bool]:
-    """Return ``(age_seconds, already_nudged)`` for ``label``."""
-    entry = _load_sessions(state_dir).get(label)
-    if entry is None:
-        return None, False
-    started = entry.get("started_at")
-    if not isinstance(started, (int, float)):
-        return None, False
-    ts = time.time() if now is None else now
-    return max(0.0, ts - float(started)), entry.get("nudged_at") is not None
-
-
-def mark_nudged(
-    label: str, *, now: float | None = None, state_dir: Path | None = None
-) -> None:
-    """Mark that ``label`` has already received its 4-hour handoff nudge."""
-    data = _load_sessions(state_dir)
-    entry = data.setdefault(label, {})
-    entry["nudged_at"] = time.time() if now is None else now
-    prompts.atomic_write(_sessions_file(state_dir), json.dumps(data, indent=2) + "\n")
-
-
-def rotation_action(
-    status: str,
-    age_s: float | None,
-    nudged: bool,
-    *,
-    force: bool = False,
-) -> str:
-    """Decide ``rotate``, ``nudge``, or ``skip`` for one standing overseer."""
+def rotation_action(state: RotationState, *, force: bool = False) -> str:
+    """Decide ``rotate``, ``sleep``, ``nudge``, or ``skip`` for one overseer."""
     if force:
-        return "rotate" if status in _FORCE_ROTATABLE_STATUSES else "skip"
-    if status in _ROTATABLE_STATUSES:
-        return "rotate" if age_s is None or age_s >= IDLE_ROTATE_SECONDS else "skip"
-    if (
-        status == "working"
-        and age_s is not None
-        and age_s >= HARD_NUDGE_SECONDS
-        and not nudged
-    ):
+        return "rotate" if state.status in _FORCE_ROTATABLE else "skip"
+    if state.status in _ROTATABLE:
+        return _idle_action(state)
+    over_age = state.age_s is not None and state.age_s >= HARD_NUDGE_SECONDS
+    over_ctx = state.context_bytes >= CONTEXT_NUDGE_BYTES
+    if state.status == "working" and not state.nudged and (over_age or over_ctx):
         return "nudge"
     return "skip"
 
 
 def rotate_labels(
-    configured: Mapping[str, divisions.Division],
-    division: str | None = None,
+    configured: Mapping[str, divisions.Division], division: str | None = None
 ) -> list[tuple[str | None, str]]:
     """Return ``[(division_arg, workspace_label), ...]`` in rotation order."""
     if division:
@@ -125,10 +81,54 @@ def rotate_labels(
             return [(division, f"ovr:{division}")]
         return [(matched.short, divisions.workspace_label(matched))]
     items: list[tuple[str | None, str]] = [(None, "oversee")]
-    items.extend(
-        (div.short, divisions.workspace_label(div)) for div in configured.values()
-    )
+    items.extend((d.short, divisions.workspace_label(d)) for d in configured.values())
     return items
+
+
+def _apply_one(
+    runner: Runner,
+    item: tuple[str | None, str, str, str],
+    agents: Mapping[str, tuple[str, int]],
+    *,
+    force: bool,
+    relaunch: Callable[[str | None, str], tuple[str, str]],
+) -> str:
+    div_arg, label, ws_id, status = item
+    agent_name = "oversee" if div_arg is None else f"ovr-{div_arg}"
+    age_s, nudged = session_info(label)
+    handoff_ready = prompts.handoff_path(agent_name).is_file()
+    pane_id = agents[agent_name][0] if agent_name in agents else ""
+    ctx_bytes = (
+        rotate_herdr.pane_context_bytes(runner, pane_id)
+        if pane_id and not force and not nudged and not handoff_ready
+        else 0
+    )
+    state = RotationState(
+        status, age_s, nudged, handoff_ready, ctx_bytes, is_division=div_arg is not None
+    )
+    action = rotation_action(state, force=force)
+    if action == "nudge":
+        reason = (
+            f"Context size >= {CONTEXT_NUDGE_BYTES // 1000} KB"
+            if ctx_bytes >= CONTEXT_NUDGE_BYTES
+            else "Session age >= 4h"
+        )
+        msg = prompts.handoff_nudge_text(agent_name, reason=reason)
+        _ = runner(["agent", "prompt", agent_name, msg])
+        mark_nudged(label)
+        return f"nudged {label} ({reason})"
+    if action == "sleep":
+        pane = rotate_herdr.sleep_workspace(runner, ws_id, label, default_cwd(None))
+        return f"slept {label} ({pane or ws_id})"
+    if action != "rotate":
+        return f"skipped {label} ({status})"
+    old_panes = rotate_herdr.list_workspace_panes(runner, ws_id)
+    try:
+        chosen_kind, new_pane = relaunch(div_arg, ws_id)
+    except RuntimeError as exc:
+        return f"failed {label}: {exc}"
+    rotate_herdr.close_panes(runner, [p for p in old_panes if p != new_pane])
+    return f"rotated {label} -> {chosen_kind} ({new_pane})"
 
 
 def run_rotation(
@@ -139,32 +139,21 @@ def run_rotation(
     force: bool,
     relaunch: Callable[[str | None, str], tuple[str, str]],
 ) -> list[str]:
-    """Rotate idle/done overseers (>=2h) and nudge working ones (>=4h)."""
+    """Sleep idle divisions (>=2h), rotate oversee/handoffs, and nudge large/4h sessions."""
     ws_map = rotate_herdr.workspace_status_map(runner)
+    agents = rotate_herdr.agent_turn_counts(runner)
     lines: list[str] = []
     for div_arg, label in rotate_labels(configured, division):
         if label not in ws_map:
             continue
         ws_id, status = ws_map[label]
-        age_s, nudged = session_info(label)
-        action = rotation_action(status, age_s, nudged, force=force)
-        if action == "nudge":
-            agent_name = "oversee" if div_arg is None else f"ovr-{div_arg}"
-            _ = runner(
-                ["agent", "prompt", agent_name, prompts.handoff_nudge_text(agent_name)]
+        lines.append(
+            _apply_one(
+                runner,
+                (div_arg, label, ws_id, status),
+                agents,
+                force=force,
+                relaunch=relaunch,
             )
-            mark_nudged(label)
-            lines.append(f"nudged {label} (working >=4h)")
-            continue
-        if action != "rotate":
-            lines.append(f"skipped {label} ({status})")
-            continue
-        old_panes = rotate_herdr.list_workspace_panes(runner, ws_id)
-        try:
-            chosen_kind, new_pane = relaunch(div_arg, ws_id)
-        except RuntimeError as exc:
-            lines.append(f"failed {label}: {exc}")
-            continue
-        rotate_herdr.close_panes(runner, [p for p in old_panes if p != new_pane])
-        lines.append(f"rotated {label} -> {chosen_kind} ({new_pane})")
+        )
     return lines

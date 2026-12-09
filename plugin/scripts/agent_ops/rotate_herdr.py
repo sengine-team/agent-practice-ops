@@ -107,3 +107,55 @@ def close_panes(runner: Runner, pane_ids: list[str]) -> None:
     """Best-effort close of superseded panes after a fresh rotated tab launches."""
     for pane_id in pane_ids:
         _ = runner(["pane", "close", pane_id])
+
+
+def sleep_workspace(runner: Runner, ws_id: str, label: str, cwd: str) -> str:
+    """Replace live agent panes in ``ws_id`` with one idle shell tab so the workspace stays open."""
+    old_panes = list_workspace_panes(runner, ws_id)
+    made = runner(
+        [
+            "tab",
+            "create",
+            "--workspace",
+            ws_id,
+            "--cwd",
+            cwd,
+            "--label",
+            label,
+            "--no-focus",
+        ]
+    )
+    data = loads_object(made.stdout) if made.returncode == 0 else None
+    result = data.get("result") if data is not None else None
+    root = result.get("root_pane") if isinstance(result, JsonObject) else None
+    new_pane = str(root.get("pane_id") or "") if isinstance(root, JsonObject) else ""
+    if new_pane:
+        close_panes(runner, [p for p in old_panes if p != new_pane])
+    return new_pane
+
+
+def pane_context_bytes(runner: Runner, pane_id: str) -> int:
+    """Return approximate recent scrollback byte size for ``pane_id``."""
+    res = runner(
+        ["pane", "read", "--source", "recent-unwrapped", "--format", "text", pane_id]
+    )
+    return len(res.stdout.encode("utf-8")) if res.returncode == 0 else 0
+
+
+def agent_turn_counts(runner: Runner) -> dict[str, tuple[str, int]]:
+    """Return ``agent_name -> (pane_id, completion_seq)`` from ``herdr agent list``."""
+    res = runner(["agent", "list"])
+    data = loads_object(res.stdout) if res.returncode == 0 else None
+    result = data.get("result") if data is not None else None
+    rows = result.get("agents") if isinstance(result, JsonObject) else None
+    if not is_list(rows):
+        return {}
+    out: dict[str, tuple[str, int]] = {}
+    for row in rows:
+        if not isinstance(row, JsonObject):
+            continue
+        name, pane_id = row.get("name"), row.get("pane_id")
+        seq = row.get("completion_seq")
+        if isinstance(name, str) and isinstance(pane_id, str) and isinstance(seq, int):
+            out[name] = (pane_id, seq)
+    return out

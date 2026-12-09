@@ -146,17 +146,15 @@ def division_brief(
     desc_note = f" Remit: {div.description}." if div.description else ""
     return (
         f"You are the standing division leader for `{div.name}` (`ovr:{div.tag}`).{desc_note}"
-        f"{parent_note}{child_note} Repos in remit: {repo_list}. "
-        f"On startup, check `~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` and fold it in "
-        "if present (delete it once absorbed). "
-        "Coordinate only — never edit product code directly; dispatch workers into the shared "
-        "`ao` workspace via `agent-ops dispatch`. Surface division decisions directly to the owner here, "
-        f"and record open decisions/blockers deterministically with "
-        f"`agent-ops brief add --division {div.name} --title ... --summary ...` "
-        "(and `agent-ops brief resolve <id>` when closed) so `agent-ops garden` rolls them "
-        "into the general report without messaging general `oversee`. "
-        "When context grows large or on a 4h rotation nudge, write open threads to "
-        f"`~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` and stop cleanly."
+        f"{parent_note}{child_note} Repos ({len(repos)}): {repo_list}. "
+        "Coordinate only — never edit product code; dispatch workers into `ao` via `agent-ops dispatch`. "
+        f"Record blockers with `agent-ops brief add --division {div.name}` and write context handoffs to "
+        f"`~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` when large or nudged.\n\n"
+        "Use the Startup Snapshot below directly (no extra startup shell commands unless reading a present "
+        "handoff/garden file; delete absorbed handoffs). Reply in this exact 5-line format:\n"
+        f"- **ovr:{div.tag}** ready (`{div.name}`, {len(repos)} repos)\n"
+        "- Handoff: <absorbed | none>\n- Briefs: <count + top title | none>\n"
+        "- Pending handoffs: <count + top title | none>\n- Next: <one priority question, or Standing by.>"
     )
 
 

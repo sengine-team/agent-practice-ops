@@ -349,6 +349,11 @@
         "reason": "Oversee workspace launcher reuses shared Herdr startup and folder-trust confirmation",
         "value": 1
       },
+      "agent_ops.oversee -> agent_ops.prompts : plugin/scripts/agent_ops/prompt_snapshot.py": {
+        "accepted": "2026-12-09",
+        "reason": "oversee_herdr embeds deterministic startup snapshots via prompt_snapshot module",
+        "value": 1
+      },
       "agent_ops.oversee -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
         "accepted": "2026-12-09",
         "reason": "chartered agent_ops.prompts module for file-backed prompts and rotation",
