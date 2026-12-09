@@ -517,6 +517,7 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
     build_allowed = build_claude[build_claude.index("--allowedTools") + 1]
     assert "Bash(git commit *)" in build_allowed
     assert "Bash(git push *)" in build_allowed
+    assert "Bash(wait-for-cpu *)" in build_allowed
     bypass_agy = herdr_launch.host_args(
         "agy", permissions=herdr_launch.PermSpec("bypass", "route")
     )

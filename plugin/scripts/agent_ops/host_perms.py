@@ -76,6 +76,7 @@ _ROUTE_EXTRA: tuple[str, ...] = (
 )
 _BUILD_EXTRA: tuple[str, ...] = (
     *_ROUTE_EXTRA,
+    "wait-for-cpu",
     "git add",
     "git commit",
     "git worktree",

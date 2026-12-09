@@ -98,7 +98,7 @@ def interactive_brief(
     note = (
         " Read-only: do not edit files or run destructive commands."
         if ro
-        else " Verify changes with `just check` (or repo tests) before finishing."
+        else " Before running heavy build, test, or `just ci` commands when parallel builds may be active, run `wait-for-cpu` (if installed on PATH). Verify changes with `just check` (or repo tests) before finishing."
     )
     sc = f" Sidecar dir: {spec.sidecar_dir}." if spec.sidecar_dir else ""
     return (

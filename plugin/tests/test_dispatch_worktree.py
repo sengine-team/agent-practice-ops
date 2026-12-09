@@ -98,7 +98,8 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     body = Path(p[3].removeprefix("Read ").removesuffix(" and follow it.")).read_text(
         "utf-8"
     )
-    assert all(tok in body for tok in (str(wt), rec.branch, "just ci", "do NOT merge"))
+    toks = (str(wt), rec.branch, "wait-for-cpu", "just ci", "do NOT merge")
+    assert all(tok in body for tok in toks)
     for ro_mode in ("investigate", "review"):
         ro_calls: list[list[str]] = []
         ro = dispatch_worker.dispatch_worker(
