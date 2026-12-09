@@ -134,6 +134,11 @@
         "reason": "Wire agent-ops oversee CLI subcommand to agent_ops.oversee",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "cli_parallel.py wires spawn and route-spawn to opt-in agent_ops.quota_select",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.rules : plugin/scripts/agent_ops/config.py": {
         "accepted": "2026-12-06",
         "reason": "ADR 0003 Phase 3: cmd_tick loads [tiers] config from agent_ops.rules and may_import allows it",
@@ -584,6 +589,11 @@
         "reason": "oversee delegates CLI parser configuration to rotate_herdr helper",
         "value": 1
       },
+      "agent_ops.oversee -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "oversee, oversee_herdr, and dispatch_worker select host/model via agent_ops.quota_select",
+        "value": 1
+      },
       "agent_ops.oversee -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 sidecars: dispatch injects AGENT_OPS_SIDECAR",
@@ -614,6 +624,11 @@
         "reason": "rotate resolves division labels and defaults from divisions module",
         "value": 1
       },
+      "agent_ops.prompts -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "prompts.pick_oversee_host delegates host/model selection to agent_ops.quota_select",
+        "value": 1
+      },
       "agent_ops.prompts -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-09",
         "reason": "prompts runs agent-quota pick through the shared Runner abstraction",
@@ -622,6 +637,16 @@
       "agent_ops.prompts -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "prompts and rotate parse JSON safely via shared jsontypes helpers",
+        "value": 1
+      },
+      "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "quota_select runs agent-practice-quota-select and herdr via commands.Runner",
+        "value": 1
+      },
+      "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "quota_select narrows quota-select and herdr JSON replies via jsontypes",
         "value": 1
       },
       "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
@@ -742,6 +767,11 @@
       "agent_ops.workers -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
         "accepted": "2026-12-07",
         "reason": "Worker spawn reuses shared Herdr agent start, trust approval, and prompt delivery",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "dispatch_batch falls back to opt-in agent_ops.quota_select when [tiers] omits a tier",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.summary : plugin/scripts/agent_ops/summary.py": {

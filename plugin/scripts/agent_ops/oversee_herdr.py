@@ -15,6 +15,7 @@ from agent_ops.oversee_target import (
     herdr,
     herdr_json,
 )
+from agent_ops.quota_select import pick_oversee
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -171,10 +172,8 @@ def relaunch_in_workspace(
         spec.ws_id, spec.cwd, runner, target, close_existing=False
     )
     role = "oversee" if target.pin_top else "route"
-    kind, extra = prompts.pick_oversee_host(
-        role,
-        spec.explicit_kind or None,
-        use_quota=not spec.explicit_kind or spec.use_quota,
+    kind, extra = pick_oversee(
+        role, spec.explicit_kind, herdr=runner, division_agent=target.agent_name
     )
     perms = (
         spec.permissions

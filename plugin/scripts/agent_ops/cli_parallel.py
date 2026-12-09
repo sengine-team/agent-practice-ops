@@ -25,6 +25,7 @@ from agent_ops.integrate import (
     integrator_refusal,
 )
 from agent_ops.integrate import describe as merge_line
+from agent_ops.quota_select import pick_oversee, resolve_spawn_host
 from agent_ops.runs import (
     ENV_RUN_ID,
     all_runs,
@@ -38,14 +39,7 @@ from agent_ops.runs import (
     log_event,
     resolve_session,
 )
-from agent_ops.spawn import (
-    KINDS,
-    SpawnError,
-    describe_resume,
-    parse_kind,
-    resume,
-    spawn,
-)
+from agent_ops.spawn import KINDS, SpawnError, describe_resume, resume, spawn
 from agent_ops.spawn import describe as spawn_lines
 from agent_ops.titles import run_title
 
@@ -492,7 +486,7 @@ def _spawn_permission(
 
 def cmd_spawn(
     unit: str,
-    kind: str,
+    kind: str | None,
     resumed: bool,
     environ: Mapping[str, str],
     now: float,
@@ -520,20 +514,24 @@ def cmd_spawn(
         for line in describe_resume(sent):
             out(line)
         return 0
-    chosen = parse_kind(kind)
-    if chosen is None:
+    herdr_cmd = make_runner("herdr")
+    perm = _spawn_permission(run.id, unit, permissions)
+    picked = resolve_spawn_host(kind, perm.role, environ, herdr_cmd)
+    if picked is None:
         err(f"kind must be one of {', '.join(KINDS)}.")
         return 2
+    chosen, extra = picked
     try:
         result = spawn(
             repo,
             run.id,
             unit,
             chosen,
-            make_runner("herdr"),
+            herdr_cmd,
             make_runner("git"),
             now=now,
-            permissions=_spawn_permission(run.id, unit, permissions),
+            extra_args=extra,
+            permissions=perm,
         )
     except SpawnError as exc:
         err(str(exc))
@@ -610,19 +608,21 @@ def cmd_mode(mode: str, environ: Mapping[str, str]) -> int:
 
 
 def _spawn_route_session(
-    run_id: str, repo: Path, kind: str, permissions: str | None = None
+    run_id: str, repo: Path, kind: str | None, permissions: str | None = None
 ) -> int:
     """Spawn a dedicated ``route`` session in ``agent-ops:<project>``."""
-    run = load_run(run_id)
+    run, herdr_cmd = load_run(run_id), make_runner("herdr")
+    chosen, extra = pick_oversee("route", kind, environ=os.environ, herdr=herdr_cmd)
     spec = route_spawn.RouteSpec(
         run_id=run_id,
         title=run_title(run) if run is not None else run_id,
         goal=run.goal if run is not None else "",
         repo=repo,
-        kind=kind,
+        kind=chosen,
         permissions=perm_spec("route", 1, permissions),
+        extra_args=extra,
     )
-    res = route_spawn.spawn_route(make_runner("herdr"), spec)
+    res = route_spawn.spawn_route(herdr_cmd, spec)
     if res.error:
         err(res.error)
         return 1
@@ -646,7 +646,7 @@ class BootstrapOpts:
     now: float
     tick: bool = False
     spawn_route: bool = False
-    kind: str = "agy"
+    kind: str | None = None
     permissions: str | None = None
 
 
@@ -759,6 +759,7 @@ def cmd_tick(
         permission_for=lambda role, rev: route_spawn.PermSpec(
             pol.for_role(role, rev), role, pol.allow_commands, pol.deny_commands
         ),
+        environ=environ,
     )
     target_id = run_id or _calling_run(environ) or ""
     if target_id:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, herdr_launch, ledger
+from agent_ops import claims, herdr_launch, ledger, quota_select
 from agent_ops.commands import make_runner
 from agent_ops.runs import log_event
 from agent_ops.spawn import Kind, SpawnError, parse_kind
@@ -36,16 +36,23 @@ class BatchSpawn:
     herdr: Runner | None
     git: Runner
     permission_for: Callable[[str, int], str | herdr_launch.PermSpec] | None = None
+    quota_runner: Runner | None = None
+    environ: Mapping[str, str] | None = None
 
 
 def resolve_target(
-    tier: Tier, tiers: Mapping[Tier, tuple[TierTarget, ...]] | None
+    tier: Tier,
+    tiers: Mapping[Tier, tuple[TierTarget, ...]] | None,
+    *,
+    fallback: quota_select.SelectContext | None = None,
 ) -> tuple[Kind, tuple[str, ...]]:
     """Map a unit tier to its configured host kind and extra CLI flags."""
     for target in (tiers or {}).get(tier, ()):
         kind = parse_kind(target.kind)
         if kind is not None:
             return kind, target.cli_args
+    if fallback is not None:
+        return quota_select.select_host(fallback)
     return "claude", ()
 
 
@@ -73,7 +80,15 @@ def active_writable_count(
 
 
 def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
-    kind, extra = resolve_target(row.tier, req.tiers)
+    ctx = quota_select.SelectContext(
+        task=row.mode,
+        role=row.mode,
+        default_kind="claude",
+        environ=req.environ,
+        herdr=herdr,
+        quota_runner=req.quota_runner,
+    )
+    kind, extra = resolve_target(row.tier, req.tiers, fallback=ctx)
     perm = (
         req.permission_for(row.mode, row.irreversibility)
         if req.permission_for is not None
