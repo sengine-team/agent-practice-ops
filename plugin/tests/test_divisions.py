@@ -214,3 +214,116 @@ def test_garden_includes_briefs_and_writes_division_digests(
     assert "Check corpus" in latest.read_text(encoding="utf-8")
     assert div_md.is_file()
     assert "Check corpus" in div_md.read_text(encoding="utf-8")
+
+
+def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
+    tmp_path: Path,
+) -> None:
+    import os
+
+    from agent_ops import clean
+
+    state_dir = tmp_path / "state"
+    sessions_dir = state_dir / "sessions"
+    runs_dir = state_dir / "runs" / "r-live"
+    sessions_dir.mkdir(parents=True)
+    runs_dir.mkdir(parents=True)
+    _ = (runs_dir / "run.json").write_text(
+        json.dumps({"id": "r-live", "status": "running"}), encoding="utf-8"
+    )
+    old_stale = sessions_dir / "s-old.json"
+    _ = old_stale.write_text(json.dumps({"run_id": "r-ended"}), encoding="utf-8")
+    old_live = sessions_dir / "s-live.json"
+    _ = old_live.write_text(json.dumps({"run_id": "r-live"}), encoding="utf-8")
+    now = 1_700_000_000.0
+    old_time = now - 10 * 86400
+    os.utime(old_stale, (old_time, old_time))
+    os.utime(old_live, (old_time, old_time))
+
+    closed_cmds: list[list[str]] = []
+
+    def fake_herdr(args: Sequence[str]) -> CommandResult:
+        head = tuple(args[:2])
+        if head == ("workspace", "list"):
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "result": {
+                            "workspaces": [
+                                {"workspace_id": "wAO", "label": "ao"},
+                                {"workspace_id": "wLEG", "label": "agent-runs:se-llm"},
+                                {"workspace_id": "wOV", "label": "oversee"},
+                                {"workspace_id": "wDIV", "label": "ovr:pd"},
+                                {"workspace_id": "wUSR", "label": "se-llm"},
+                            ]
+                        }
+                    }
+                ),
+                "",
+            )
+        if head == ("pane", "list"):
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "result": {
+                            "panes": [
+                                {
+                                    "workspace_id": "wAO",
+                                    "pane_id": "wAO:p1",
+                                    "agent_status": "done",
+                                    "focused": False,
+                                },
+                                {
+                                    "workspace_id": "wAO",
+                                    "pane_id": "wAO:p2",
+                                    "agent_status": "working",
+                                    "focused": False,
+                                },
+                                {
+                                    "workspace_id": "wAO",
+                                    "pane_id": "wAO:p3",
+                                    "agent_status": "done",
+                                    "focused": True,
+                                },
+                                {
+                                    "workspace_id": "wLEG",
+                                    "pane_id": "wLEG:p1",
+                                    "agent_status": "done",
+                                    "focused": False,
+                                },
+                                {
+                                    "workspace_id": "wOV",
+                                    "pane_id": "wOV:p1",
+                                    "agent_status": "done",
+                                    "focused": False,
+                                },
+                                {
+                                    "workspace_id": "wUSR",
+                                    "pane_id": "wUSR:p1",
+                                    "agent_status": "done",
+                                    "focused": False,
+                                },
+                            ]
+                        }
+                    }
+                ),
+                "",
+            )
+        if head == ("pane", "close"):
+            closed_cmds.append(list(args))
+            return CommandResult(0, json.dumps({"result": {}}), "")
+        return CommandResult(0, json.dumps({"result": {}}), "")
+
+    res = clean.run_clean(
+        clean.CleanOptions(session_age="7d"),
+        now=now,
+        runner=fake_herdr,
+        state_dir=state_dir,
+    )
+    assert res.closed_panes == ("wAO:p1", "wLEG:p1")
+    assert closed_cmds == [["pane", "close", "wAO:p1"], ["pane", "close", "wLEG:p1"]]
+    assert res.pruned_sessions == (old_stale,)
+    assert not old_stale.exists()
+    assert old_live.exists()

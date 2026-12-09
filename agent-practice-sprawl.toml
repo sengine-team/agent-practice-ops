@@ -160,11 +160,13 @@ paths = [
     "plugin/scripts/agent_ops/divisions_git.py",
     "plugin/scripts/agent_ops/divisions_match.py",
     "plugin/scripts/agent_ops/briefs.py",
+    "plugin/scripts/agent_ops/clean.py",
+    "plugin/scripts/agent_ops/clean_sessions.py",
     "plugin/scripts/agent_ops/garden_report.py",
     "plugin/scripts/agent_ops/cli_divisions.py",
 ]
 tests = ["plugin/tests/test_divisions.py"]
-budget_lines = 1200
+budget_lines = 1450
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]

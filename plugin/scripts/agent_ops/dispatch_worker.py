@@ -98,6 +98,9 @@ def _resolve_repo(raw: str) -> Path:
     return candidate.resolve()
 
 
+WORKER_WORKSPACE = "ao"
+
+
 def _ws_id_for_label(rows: list[object], label: str) -> str:
     for row in rows:
         if isinstance(row, JsonObject) and row.get("label") == label:
@@ -107,7 +110,7 @@ def _ws_id_for_label(rows: list[object], label: str) -> str:
     return ""
 
 
-def _find_worker_workspace(herdr: Runner, repo_name: str) -> str:
+def _find_worker_workspace(herdr: Runner) -> str:
     listed = herdr(["workspace", "list"])
     if listed.returncode != 0:
         return ""
@@ -116,11 +119,7 @@ def _find_worker_workspace(herdr: Runner, repo_name: str) -> str:
     rows = res.get("workspaces") if isinstance(res, JsonObject) else None
     if not is_list(rows):
         return ""
-    for label in (f"agent-ops:{repo_name}", f"agent-runs:{repo_name}"):
-        found = _ws_id_for_label(rows, label)
-        if found:
-            return found
-    return ""
+    return _ws_id_for_label(rows, WORKER_WORKSPACE)
 
 
 def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
@@ -153,7 +152,7 @@ def _open_pane(
     mode: DispatchMode,
     tab_label: str,
 ) -> tuple[str, str, str]:
-    ws_id = _find_worker_workspace(herdr, repo.name)
+    ws_id = _find_worker_workspace(herdr)
     env_args = [
         "--no-focus",
         "--env",
@@ -171,7 +170,7 @@ def _open_pane(
         if ws_id
         else [
             *("workspace", "create", "--cwd", str(repo)),
-            *("--label", f"agent-ops:{repo.name}", *env_args),
+            *("--label", WORKER_WORKSPACE, *env_args),
         ]
     )
     made = herdr(cmd)
@@ -191,7 +190,7 @@ def dispatch_worker(
     herdr = make_runner("herdr") if runner is None else runner
     name = _worker_name(repo.name, opts.mode, opts.name)
     ws_id, pane, open_err = _open_pane(
-        herdr, repo, div, opts.mode, f"{opts.mode}:{name}"
+        herdr, repo, div, opts.mode, f"{repo.name}:{opts.mode}"
     )
     if open_err or not pane:
         return DispatchResult(

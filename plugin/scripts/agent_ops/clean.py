@@ -1,0 +1,171 @@
+"""Deterministic cleaner for finished worker panes and stale session files."""
+
+from __future__ import annotations
+
+import sys
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from agent_ops import clean_sessions, divisions, garden_report
+from agent_ops.commands import Runner, make_runner
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
+
+if TYPE_CHECKING:
+    import argparse
+    from pathlib import Path
+
+_CLOSEABLE_STATUSES = frozenset({"done", "exited", "stopped", "unknown"})
+
+
+@dataclass(frozen=True)
+class CleanOptions:
+    """Options controlling one deterministic ``agent-ops clean`` sweep."""
+
+    session_age: str = "7d"
+    include_idle: bool = False
+    dry_run: bool = False
+
+
+@dataclass(frozen=True)
+class CleanResult:
+    """Panes closed and stale session files pruned by ``run_clean``."""
+
+    closed_panes: tuple[str, ...]
+    pruned_sessions: tuple[Path, ...]
+    skipped_errors: tuple[str, ...] = ()
+
+
+def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
+    """Register ``agent-ops clean`` flags on ``cmd``."""
+    _ = cmd.add_argument(
+        "--session-age",
+        default="7d",
+        help="prune ended/unbound session files older than this (default: 7d)",
+    )
+    _ = cmd.add_argument(
+        "--include-idle",
+        action="store_true",
+        help="also close unfocused idle panes inside managed worker workspaces",
+    )
+    _ = cmd.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show panes and sessions that would be removed without touching them",
+    )
+
+
+def _is_worker_workspace(label: str) -> bool:
+    return label == "ao" or label.startswith(("agent-ops:", "agent-runs:"))
+
+
+def _herdr_rows(herdr: Runner, args: list[str], key: str) -> list[object]:
+    res = herdr(args)
+    if res.returncode != 0:
+        return []
+    parsed = loads_object(res.stdout)
+    result = parsed.get("result") if parsed is not None else None
+    rows = result.get(key) if isinstance(result, JsonObject) else None
+    return rows if is_list(rows) else []
+
+
+def _worker_workspace_ids(herdr: Runner) -> set[str]:
+    found: set[str] = set()
+    for row in _herdr_rows(herdr, ["workspace", "list"], "workspaces"):
+        if not isinstance(row, JsonObject):
+            continue
+        label, ws_id = row.get("label"), row.get("workspace_id")
+        if (
+            isinstance(label, str)
+            and isinstance(ws_id, str)
+            and ws_id
+            and _is_worker_workspace(label)
+        ):
+            found.add(ws_id)
+    return found
+
+
+def _pane_is_closeable(
+    row: JsonObject, worker_ws: set[str], allowed: frozenset[str]
+) -> str:
+    ws_id = row.get("workspace_id")
+    if not isinstance(ws_id, str) or ws_id not in worker_ws:
+        return ""
+    if row.get("focused") is True:
+        return ""
+    status = row.get("agent_status")
+    if not isinstance(status, str) or status not in allowed:
+        return ""
+    pane_id = row.get("pane_id")
+    return pane_id if isinstance(pane_id, str) else ""
+
+
+def _clean_panes(
+    herdr: Runner, *, include_idle: bool, dry_run: bool
+) -> tuple[list[str], list[str]]:
+    worker_ws = _worker_workspace_ids(herdr)
+    if not worker_ws:
+        return [], []
+    allowed = _CLOSEABLE_STATUSES | {"idle"} if include_idle else _CLOSEABLE_STATUSES
+    closed: list[str] = []
+    errors: list[str] = []
+    for row in _herdr_rows(herdr, ["pane", "list"], "panes"):
+        if not isinstance(row, JsonObject):
+            continue
+        pane_id = _pane_is_closeable(row, worker_ws, allowed)
+        if not pane_id:
+            continue
+        if dry_run:
+            closed.append(pane_id)
+            continue
+        res = herdr(["pane", "close", pane_id])
+        if res.returncode == 0:
+            closed.append(pane_id)
+        else:
+            errors.append(f"{pane_id}: {res.stderr.strip() or res.returncode}")
+    return closed, errors
+
+
+def run_clean(
+    opts: CleanOptions | None = None,
+    *,
+    now: float | None = None,
+    runner: Runner | None = None,
+    state_dir: Path | None = None,
+) -> CleanResult:
+    """Close finished worker panes in ``ao``/legacy workspaces and prune old sessions."""
+    cfg = CleanOptions() if opts is None else opts
+    moment = time.time() if now is None else now
+    cutoff = garden_report.cutoff_time(cfg.session_age, moment)
+    herdr = make_runner("herdr") if runner is None else runner
+    root = divisions.state_path() if state_dir is None else state_dir
+    closed, errors = _clean_panes(
+        herdr, include_idle=cfg.include_idle, dry_run=cfg.dry_run
+    )
+    pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
+    return CleanResult(tuple(closed), tuple(pruned), tuple(errors))
+
+
+def cmd_clean_args(args: argparse.Namespace) -> int:
+    """CLI entry point for ``agent-ops clean``."""
+    opts = CleanOptions(
+        session_age=str(getattr(args, "session_age", "7d") or "7d"),
+        include_idle=bool(getattr(args, "include_idle", False)),
+        dry_run=bool(getattr(args, "dry_run", False)),
+    )
+    try:
+        res = run_clean(opts)
+    except ValueError as exc:
+        _ = sys.stderr.write(f"agent-ops: {exc}\n")
+        return 2
+    verb = "would close" if opts.dry_run else "closed"
+    p_verb = "would prune" if opts.dry_run else "pruned"
+    _ = sys.stdout.write(
+        f"clean: {verb} {len(res.closed_panes)} pane(s), "
+        f"{p_verb} {len(res.pruned_sessions)} session file(s)\n"
+    )
+    for pane in res.closed_panes:
+        _ = sys.stdout.write(f"  pane: {pane}\n")
+    for err in res.skipped_errors:
+        _ = sys.stderr.write(f"agent-ops clean: failed to close {err}\n")
+    return 1 if res.skipped_errors else 0

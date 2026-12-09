@@ -64,6 +64,7 @@ from agent_ops import (
     units,
 )
 from agent_ops.cli_divisions import (
+    cmd_clean_args,
     cmd_divisions,
     dispatch_brief,
     register_commands,
@@ -522,6 +523,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, perm_spec),
     "divisions": lambda a, _m, _c: cmd_divisions(json_out=a.json_out),
     "brief": lambda a, m, _c: dispatch_brief(a, m),
+    "clean": lambda a, _m, _c: cmd_clean_args(a),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
 }
 

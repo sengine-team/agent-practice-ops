@@ -256,7 +256,7 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(tmp_path: Path) -> None
     assert res.workspace == "wD1"
     assert res.pane == "wD1:p1"
     ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
-    assert "agent-ops:demo-repo" in ws_create
+    assert "ao" in ws_create
     prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
     assert "agent-ops brief add" in prompt[3]
     assert "Read-only" in prompt[3]

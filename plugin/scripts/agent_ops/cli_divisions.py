@@ -7,7 +7,8 @@ import os
 import sys
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import briefs, divisions, divisions_match
+from agent_ops import briefs, clean, divisions, divisions_match
+from agent_ops.clean import cmd_clean_args as cmd_clean_args
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
@@ -28,13 +29,18 @@ def _err(text: str) -> None:
 
 
 def register_commands(sub: _SubParsers) -> None:
-    """Register ``divisions`` and ``brief`` subcommands on ``sub``."""
+    """Register ``divisions``, ``brief``, and ``clean`` subcommands on ``sub``."""
     configure_divisions_parser(
         sub.add_parser("divisions", help="list configured divisions and their status")
     )
     configure_brief_parser(
         sub.add_parser(
             "brief", help="file, list, or resolve division briefs for garden"
+        )
+    )
+    clean.configure_clean_parser(
+        sub.add_parser(
+            "clean", help="close finished worker panes and prune stale session files"
         )
     )
 

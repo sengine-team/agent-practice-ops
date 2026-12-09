@@ -135,9 +135,13 @@ def _branch_exists(git: Runner, repo: Path, branch: str) -> bool:
 # ----------------------------------------------------------------- workspace
 
 
+WORKER_WORKSPACE = "ao"
+
+
 def project_workspace_label(project: str) -> str:
-    """Dedicated herdr workspace label for automated workers of ``project``."""
-    return f"agent-ops:{project}"
+    """Single shared Herdr workspace label (``ao``) for all automated workers."""
+    _ = project
+    return WORKER_WORKSPACE
 
 
 def _find_workspace(main: Path, herdr: Runner) -> str | None:
@@ -465,7 +469,7 @@ def _open_pane(
     made = herdr(
         [
             *("tab", "create", "--workspace", workspace),
-            *("--cwd", str(worktree), "--label", unit),
+            *("--cwd", str(worktree), "--label", f"{main.name}:{unit}"),
             *common,
         ]
     )

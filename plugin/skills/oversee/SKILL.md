@@ -27,14 +27,14 @@ Act as the **single** top-level secretary and general router. Never bind this se
 Each configured repo group (e.g. `ovr:books`, `ovr:pd`, `ovr:se`, `ovr:ap`, `ovr:lgs`) — or standalone repo (`ovr:<repo>`) — has one standing division leader in its own dedicated Herdr workspace `ovr:<short>`.
 
 - **Start or focus a division leader:** `agent-ops oversee <division-or-short> --focus`.
-- **Remit & workspace split:** A division leader supervises all repos in its division (and child divisions, for parent divisions like `ovr:books`). Ephemeral workers stay in per-repo `agent-ops:<repo>` workspaces so the division desk stays calm.
+- **Remit & workspace split:** A division leader supervises all repos in its division (and child divisions, for parent divisions like `ovr:books`). Ephemeral workers live as `<repo>:<slug>` tabs inside the single shared **`ao`** workspace (never cluttering interactive `<repo>` workspaces or `ovr:<short>` desks). Run `agent-ops clean` (or let the periodic timer run it) to deterministically close finished panes in `ao` and prune stale session files.
 - **Dispatching workers (one command):**
   - Single ad-hoc or standing task (no `plan.md` needed):
     ```sh
     agent-ops dispatch <repo> "<concise task brief>" --mode build|investigate|review|garden [--kind agy|codex|claude|grok]
     ```
-    This opens/reuses `agent-ops:<repo>`, starts the worker with role-scoped permissions and auto folder-trust, and instructs it to file a deterministic brief via `agent-ops brief add --division <name> ...` when done or blocked.
-  - Planned multi-unit batch: run `agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick` from the target repo so T0 `tick` spawns and merges units automatically.
+    This opens a `<repo>:<mode>` tab in the single `ao` workspace, starts the worker with role-scoped permissions and auto folder-trust, and instructs it to file a deterministic brief via `agent-ops brief add --division <name> ...` when done or blocked.
+  - Planned multi-unit batch: run `agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick` from the target repo so T0 `tick` spawns and merges units automatically inside `ao`.
 - **Direct surfacing + deterministic roll-up (no message spam to general `oversee`):**
   - Surface division decisions directly to the owner in `ovr:<short>`.
   - Record open decisions and blockers deterministically via:

@@ -1,8 +1,8 @@
 [Unit]
-Description=Agent Practice Ops read-only morning-prep garden digest
+Description=Agent Practice Ops read-only morning-prep garden digest and pane cleanup
 
 [Service]
 Type=oneshot
 TimeoutStartSec=300
-ExecStart=%h/.local/bin/agent-ops garden --since 24h --notify --wake
+ExecStart=/bin/sh -c '%h/.local/bin/agent-ops clean; exec %h/.local/bin/agent-ops garden --since 24h --notify --wake'
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
