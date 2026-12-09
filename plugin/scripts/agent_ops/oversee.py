@@ -82,16 +82,10 @@ class _SubParsers(Protocol):
 
 def register_oversee_commands(sub: _SubParsers, kinds: tuple[str, ...]) -> None:
     """Register ``oversee``, ``dispatch``, and ``layout`` subcommands."""
-    configure_parser(
-        sub.add_parser("oversee", help="start or focus oversee or a division leader"),
-        kinds,
-    )
-    configure_dispatch_parser(
-        sub.add_parser("dispatch", help="dispatch a scoped worker into ao"),
-        kinds,
-    )
+    configure_parser(sub.add_parser("oversee", help="start or focus oversee"), kinds)
+    configure_dispatch_parser(sub.add_parser("dispatch", help="dispatch worker"), kinds)
     configure_layout_parser(
-        sub.add_parser("layout", help="enforce Herdr sidebar tree order")
+        sub.add_parser("layout", help="enforce Herdr sidebar order")
     )
 
 
@@ -156,57 +150,55 @@ def ensure_oversee(
     run_cmd = make_runner("herdr") if runner is None else runner
     loaded = divisions.load_divisions() if configured is None else configured
     target, div = _resolve_target(cfg.division, loaded)
-    ws_id, ws_index = find_workspace(run_cmd, target)
     pin_ctx = _PinContext(target.pin_top, env, run_cmd, move_fn)
-
-    if cfg.top_only:
-        if ws_id is None:
-            raise OverseeError(
-                f"No {target.workspace_label} workspace found. "
-                "Run `agent-ops oversee` to start it."
+    lock_path = divisions.state_path() / "locks" / f"oversee-{target.agent_name}"
+    with divisions.file_lock(lock_path):
+        ws_id, ws_index = find_workspace(run_cmd, target)
+        if cfg.top_only:
+            if ws_id is None:
+                raise OverseeError(
+                    f"No {target.workspace_label} workspace found. "
+                    "Run `agent-ops oversee` to start it."
+                )
+            moved = _pin_if_needed(ws_id, ws_index, pin_ctx)
+            _focus_if(cfg.focus, ws_id, run_cmd)
+            return OverseeResult(
+                "top", ws_id, None, moved, label=target.workspace_label
             )
-        moved = _pin_if_needed(ws_id, ws_index, pin_ctx)
-        _focus_if(cfg.focus, ws_id, run_cmd)
-        return OverseeResult("top", ws_id, None, moved, label=target.workspace_label)
 
-    live_ws, live_pane = find_live_agent(run_cmd, target)
-    if live_ws is not None:
-        target_ws = ws_id or live_ws
-        herdr_launch.prune_stale_oversee_panes(
-            run_cmd,
-            target_ws,
-            live_pane,
-            (target.workspace_label, *target.legacy_labels),
+        live_ws, live_pane = find_live_agent(run_cmd, target)
+        if live_ws is not None:
+            target_ws = ws_id or live_ws
+            herdr_launch.prune_stale_oversee_panes(run_cmd, target_ws, live_pane)
+            moved = _pin_if_needed(target_ws, ws_index, pin_ctx)
+            _focus_if(cfg.focus, target_ws, run_cmd)
+            return OverseeResult(
+                "running", target_ws, live_pane, moved, label=target.workspace_label
+            )
+
+        new_ws, pane_id, action = create_or_reopen(
+            ws_id, rotate.default_cwd(cfg.cwd, div), run_cmd, target
         )
-        moved = _pin_if_needed(target_ws, ws_index, pin_ctx)
-        _focus_if(cfg.focus, target_ws, run_cmd)
+        moved = _pin_if_needed(
+            new_ws, None if action == "started" else ws_index, pin_ctx
+        )
+        explicit_kind = cfg.kind or (div.kind if div else "")
+        role = "oversee" if target.pin_top else "route"
+        chosen_kind, extra = quota_select.pick_oversee(
+            role, explicit_kind, environ=env, herdr=run_cmd
+        )
+        lt = LaunchTarget(new_ws, pane_id, chosen_kind, cfg.permissions, target, extra)
+        launched = launch_agent(lt, run_cmd)
+        _focus_if(cfg.focus, new_ws, run_cmd)
         return OverseeResult(
-            "running", target_ws, live_pane, moved, label=target.workspace_label
+            action,
+            new_ws,
+            pane_id,
+            moved,
+            target.workspace_label,
+            launched.waiting_on_prompt,
+            launched.trust_approved,
         )
-
-    new_ws, pane_id, action = create_or_reopen(
-        ws_id, rotate.default_cwd(cfg.cwd, div), run_cmd, target
-    )
-    moved = _pin_if_needed(new_ws, None if action == "started" else ws_index, pin_ctx)
-    explicit_kind = cfg.kind or (div.kind if div else "")
-    role = "oversee" if target.pin_top else "route"
-    chosen_kind, extra_args = quota_select.pick_oversee(
-        role, explicit_kind, environ=env, herdr=run_cmd
-    )
-    launched = launch_agent(
-        LaunchTarget(new_ws, pane_id, chosen_kind, cfg.permissions, target, extra_args),
-        run_cmd,
-    )
-    _focus_if(cfg.focus, new_ws, run_cmd)
-    return OverseeResult(
-        action,
-        new_ws,
-        pane_id,
-        moved,
-        label=target.workspace_label,
-        waiting_on_prompt=launched.waiting_on_prompt,
-        trust_approved=launched.trust_approved,
-    )
 
 
 def cmd_oversee_args(
@@ -218,19 +210,20 @@ def cmd_oversee_args(
     div = div_raw if isinstance(div_raw, str) and div_raw else None
     perm_raw: object = getattr(args, "permissions", None)
     perm_override = perm_raw if isinstance(perm_raw, str) else None
-    return cmd_oversee(
-        OverseeOptions(
-            div,
-            str(getattr(args, "kind", None) or ""),
-            getattr(args, "cwd", None),
-            bool(getattr(args, "focus", False)),
-            bool(getattr(args, "top_only", False)),
-            perm_fn("route" if div else "oversee", 1, perm_override),
-            bool(getattr(args, "rotate", False)),
-            bool(getattr(args, "force", False)),
-            bool(getattr(args, "quota", False)),
-        )
+    kind = str(getattr(args, "kind", None) or "")
+    perms = perm_fn("route" if div else "oversee", 1, perm_override)
+    opts = OverseeOptions(
+        div,
+        kind,
+        getattr(args, "cwd", None),
+        bool(getattr(args, "focus", False)),
+        bool(getattr(args, "top_only", False)),
+        perms,
+        bool(getattr(args, "rotate", False)),
+        bool(getattr(args, "force", False)),
+        bool(getattr(args, "quota", False)),
     )
+    return cmd_oversee(opts)
 
 
 def _rotate_cmd(opts: OverseeOptions) -> int:
@@ -239,13 +232,9 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
     def _relaunch(div_arg: str | None, ws_id: str) -> tuple[str, str]:
         target, div = _resolve_target(div_arg, loaded)
         kind = opts.kind or (div.kind if div and div.kind else "")
+        cwd = rotate.default_cwd(opts.cwd, div)
         spec = rotate_herdr.RelaunchSpec(
-            ws_id,
-            rotate.default_cwd(opts.cwd, div),
-            target,
-            kind,
-            opts.use_quota,
-            opts.permissions,
+            ws_id, cwd, target, kind, opts.use_quota, opts.permissions
         )
         return relaunch_in_workspace(spec, run_cmd)
 
@@ -278,13 +267,12 @@ def cmd_oversee(opts: OverseeOptions) -> int:
     )
     pane_note = f" pane {res.pane_id}" if res.pane_id else ""
     trust_note = " (approved folder trust)" if res.trust_approved else ""
-    _ = sys.stdout.write(
-        f"{res.label} {res.action}: workspace {res.workspace_id}"
-        f"{pane_note}{top_note}{trust_note}\n"
-    )
+    line = f"{res.label} {res.action}: workspace {res.workspace_id}{pane_note}{top_note}{trust_note}\n"
+    _ = sys.stdout.write(line)
     if res.waiting_on_prompt:
-        _ = sys.stdout.write(
+        msg = (
             f"Pane {res.pane_id} is waiting on a startup prompt that only the "
             f"owner can answer; answer it there to finish starting {res.label}.\n"
         )
+        _ = sys.stdout.write(msg)
     return 0

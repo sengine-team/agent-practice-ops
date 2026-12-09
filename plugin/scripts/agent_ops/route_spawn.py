@@ -17,6 +17,7 @@ from agent_ops.herdr_launch import (
     close_superseded_panes,
     list_oversee_panes,
     prompt_agent,
+    prune_stale_oversee_panes,
     start_agent,
 )
 from agent_ops.herdr_trust import herdr_rows
@@ -107,10 +108,8 @@ def _open_route_pane(
     target_cwd = str(div.cwd or (div.repos[0] if div.repos else Path.cwd()))
     tmpdir = pane_tmp.allocate(divisions.agent_name(div))
     env_args = [
-        "--no-focus",
-        *("--env", f"AGENT_OPS_DIVISION={div.name}"),
-        *("--env", f"AGENT_RUNS_DIVISION={div.name}"),
-        *("--env", "AGENT_RUNS_MODE=route"),
+        *("--no-focus", "--env", f"AGENT_OPS_DIVISION={div.name}"),
+        *("--env", f"AGENT_RUNS_DIVISION={div.name}", "--env", "AGENT_RUNS_MODE=route"),
         *pane_tmp.env_flags(tmpdir),
     ]
     cmd = (
@@ -135,7 +134,8 @@ def _open_route_pane(
     out_ws = str(root_pane.get("workspace_id", ws_id))
     new_pane = str(root_pane.get("pane_id", ""))
     pane_tmp.finalize(new_pane, tmpdir)
-    close_superseded_panes(herdr, old_panes, new_pane)
+    if new_pane:
+        close_superseded_panes(herdr, old_panes, new_pane)
     return out_ws, new_pane, ""
 
 
@@ -167,6 +167,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
     expected_name = divisions.agent_name(div)
     ws_id = _find_workspace_id(herdr, (label, f"ovr:{div.tag}"))
     live_name, live_pane = _find_live_route(herdr, ws_id, expected_name)
+    reused_ovr = bool(live_name and live_pane)
     if not live_name:
         lws = _find_workspace_id(
             herdr, (f"agent-ops:{spec.repo.name}", f"agent-runs:{spec.repo.name}")
@@ -176,6 +177,8 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             ws_id, live_name, live_pane = lws, lname, lpane
     brief = _route_brief(spec, div)
     if live_name and live_pane:
+        if reused_ovr:
+            prune_stale_oversee_panes(herdr, ws_id, live_pane)
         _tag_route(herdr, spec, div, ws_id, live_pane)
         prompt_err = prompt_agent(herdr, live_name, brief)
         return RouteSpawnResult(

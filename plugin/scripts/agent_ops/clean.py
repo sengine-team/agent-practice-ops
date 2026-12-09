@@ -53,6 +53,7 @@ class CleanResult:
 @dataclass(frozen=True)
 class _PaneEnv:
     worker_ws: frozenset[str]
+    oversee_ws: Mapping[str, str]
     tab_labels: Mapping[str, str]
     agents_by_pane: Mapping[str, JsonObject]
     interactive_panes: frozenset[str]
@@ -69,36 +70,23 @@ class _SweepAcc:
     next_tracked: dict[str, clean_idle.IdleEntry] = field(default_factory=dict)
 
 
-def _worker_workspace_ids(herdr: Runner) -> frozenset[str] | None:
-    rows = interactive_store.herdr_rows(herdr, ["workspace", "list"], "workspaces")
-    if rows is None:
-        return None
-    return frozenset(
-        ws_id
-        for row in rows
-        if (ws_id := _field(row, "workspace_id"))
-        and divisions.is_worker_workspace(_field(row, "label"))
-    )
-
-
 def _is_protected_pane(row: JsonObject, pane_id: str, env: _PaneEnv) -> bool:
-    tab_labels = (
+    lbls = (
         env.tab_labels.get(_field(row, "tab_id"), ""),
         _field(row, "tab_label"),
         _field(row, "label"),
     )
-    names = (
+    who = (
         _field(env.agents_by_pane.get(pane_id), "name"),
         _field(row, "name"),
         _field(row, "agent_name"),
     )
+    pfx = interactive_store.INTERACTIVE_PREFIX
     return (
         row.get("focused") is True
         or pane_id in env.interactive_panes
-        or any(
-            lbl.startswith(interactive_store.INTERACTIVE_PREFIX) for lbl in tab_labels
-        )
-        or any(who == "oversee" or who.startswith("ovr-") for who in names)
+        or any(lbl.startswith(pfx) for lbl in lbls)
+        or any(n == "oversee" or n.startswith("ovr-") for n in who)
     )
 
 
@@ -126,38 +114,30 @@ def _attempt_close(
 
 
 def _evaluate_pane(
-    row: JsonObject,
-    env: _PaneEnv,
-    opts: CleanOptions,
-    herdr: Runner,
-    acc: _SweepAcc,
+    row: JsonObject, env: _PaneEnv, opts: CleanOptions, herdr: Runner, acc: _SweepAcc
 ) -> None:
-    pane_id = _field(row, "pane_id")
-    if (
-        not pane_id
-        or _field(row, "workspace_id") not in env.worker_ws
-        or _is_protected_pane(row, pane_id, env)
-    ):
+    pid = _field(row, "pane_id")
+    if not pid or _field(row, "workspace_id") not in env.worker_ws:
         return
-    agent = env.agents_by_pane.get(pane_id)
-    status = (
-        (_field(row, "agent_status") or _field(agent, "agent_status")).strip().lower()
-    )
+    if _is_protected_pane(row, pid, env):
+        return
+    agent = env.agents_by_pane.get(pid)
+    raw = _field(row, "agent_status") or _field(agent, "agent_status")
+    status = raw.strip().lower()
     if status in _immediate_statuses(opts):
-        _ = _attempt_close(herdr, pane_id, dry_run=opts.dry_run, acc=acc)
+        _ = _attempt_close(herdr, pid, dry_run=opts.dry_run, acc=acc)
         return
-    if status != "idle" or not opts.include_done:
+    bare = status in ("", "unknown") and agent is None
+    if (status != "idle" and not bare) or not opts.include_done:
         return
     entry = clean_idle.idle_entry_for_pane(
-        pane_id, row, agent, env.tracked_idle, env.moment
+        pid, row, agent, env.tracked_idle, env.moment
     )
     close_now = clean_idle.should_close_idle_pane(
         env.idle_ctx, row, agent, entry, env.idle_cutoff
     )
-    if not (
-        close_now and _attempt_close(herdr, pane_id, dry_run=opts.dry_run, acc=acc)
-    ):
-        acc.next_tracked[pane_id] = entry
+    if not (close_now and _attempt_close(herdr, pid, dry_run=opts.dry_run, acc=acc)):
+        acc.next_tracked[pid] = entry
 
 
 def _index_by(rows: list[JsonObject], key: str) -> dict[str, JsonObject]:
@@ -166,29 +146,26 @@ def _index_by(rows: list[JsonObject], key: str) -> dict[str, JsonObject]:
 
 def _build_pane_env(
     herdr: Runner,
-    worker_ws: frozenset[str],
+    workspaces: tuple[frozenset[str], dict[str, str]],
     state_dir: Path,
     moment: float,
     idle_cutoff: float,
 ) -> _PaneEnv:
-    tabs = _index_by(
-        interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or [], "tab_id"
-    )
-    agents = _index_by(
-        interactive_store.herdr_rows(herdr, ["agent", "list"], "agents") or [],
-        "pane_id",
-    )
+    worker_ws, oversee_ws = workspaces
+    t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or []
+    a_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents") or []
+    tabs = {tid: _field(r, "label") for tid, r in _index_by(t_rows, "tab_id").items()}
+    int_panes = frozenset(s.pane_id for s in interactive_store.load_sessions(state_dir))
     return _PaneEnv(
-        worker_ws=worker_ws,
-        tab_labels={tid: _field(row, "label") for tid, row in tabs.items()},
-        agents_by_pane=agents,
-        interactive_panes=frozenset(
-            sess.pane_id for sess in interactive_store.load_sessions(state_dir)
-        ),
-        idle_ctx=clean_idle.load_idle_context(state_dir),
-        tracked_idle=clean_idle.load_idle_tracker(state_dir),
-        moment=moment,
-        idle_cutoff=idle_cutoff,
+        worker_ws,
+        oversee_ws,
+        tabs,
+        _index_by(a_rows, "pane_id"),
+        int_panes,
+        clean_idle.load_idle_context(state_dir),
+        clean_idle.load_idle_tracker(state_dir),
+        moment,
+        idle_cutoff,
     )
 
 
@@ -199,16 +176,25 @@ def _clean_panes(
     moment: float,
     idle_cutoff: float,
 ) -> tuple[list[str], list[str]]:
-    worker_ws = _worker_workspace_ids(herdr)
-    if worker_ws is None:
+    workspaces = clean_sessions.classify_workspaces(herdr)
+    if workspaces is None:
         return [], []
     pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
     if pane_rows is None:
         return [], []
-    env = _build_pane_env(herdr, worker_ws, state_dir, moment, idle_cutoff)
+    env = _build_pane_env(herdr, workspaces, state_dir, moment, idle_cutoff)
     acc = _SweepAcc()
     for row in pane_rows:
         _evaluate_pane(row, env, opts, herdr, acc)
+    stale = clean_sessions.stale_oversee_pane_ids(
+        pane_rows,
+        env.oversee_ws,
+        env.tab_labels,
+        env.agents_by_pane,
+        env.interactive_panes,
+    )
+    for pid in stale:
+        _ = _attempt_close(herdr, pid, dry_run=opts.dry_run, acc=acc)
     should_persist = not opts.dry_run and (opts.include_done or opts.include_idle)
     if should_persist and acc.next_tracked != env.tracked_idle:
         clean_idle.save_idle_tracker(state_dir, acc.next_tracked)
@@ -236,7 +222,10 @@ def run_clean(
     closed.extend(swept.closed_panes)
     errors.extend(swept.errors)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
-    tmp_opts = pane_tmp.TmpCleanOptions(state_dir=root, dry_run=cfg.dry_run, now=moment)
-    tmp_res = pane_tmp.clean_from_herdr(herdr, closed, tmp_opts)
+    tmp_res = pane_tmp.clean_from_herdr(
+        herdr,
+        closed,
+        pane_tmp.TmpCleanOptions(state_dir=root, dry_run=cfg.dry_run, now=moment),
+    )
     errors.extend(tmp_res.errors)
     return CleanResult(tuple(closed), tuple(pruned), tuple(errors), tmp_res.removed)

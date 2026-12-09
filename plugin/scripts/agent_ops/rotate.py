@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import context_usage, divisions, prompt_snapshot, prompts, rotate_herdr
@@ -16,10 +15,10 @@ if TYPE_CHECKING:
 IDLE_ROTATE_SECONDS = 2 * 3600
 HARD_NUDGE_SECONDS = 4 * 3600
 CONTEXT_NUDGE_TOKENS = 150_000
-_PROJECTS_ROOT = Path("/mnt/work/projects")
 _ROTATABLE: frozenset[str] = frozenset({"idle", "done"})
 _FORCE_ROTATABLE: frozenset[str] = frozenset({"idle", "done", "blocked", "unknown"})
 
+default_cwd = prompt_snapshot.default_cwd
 record_session_start = prompt_snapshot.record_session_start
 session_info = prompt_snapshot.session_info
 mark_nudged = prompt_snapshot.mark_nudged
@@ -35,17 +34,6 @@ class RotationState:
     handoff_ready: bool = False
     context_tokens: int = 0
     is_division: bool = False
-
-
-def default_cwd(cwd: str | None, div: divisions.Division | None = None) -> str:
-    """Resolve the default working directory for an overseer workspace."""
-    if cwd:
-        return cwd
-    if div is not None and div.cwd is not None:
-        return str(div.cwd)
-    if div is not None and div.repos:
-        return str(div.repos[0])
-    return str(_PROJECTS_ROOT) if _PROJECTS_ROOT.is_dir() else str(Path.cwd())
 
 
 def _idle_action(state: RotationState) -> str:
@@ -85,6 +73,21 @@ def rotate_labels(
     return items
 
 
+def _build_state(
+    div_arg: str | None, div_key: str, label: str, status: str, *, force: bool
+) -> tuple[str, RotationState]:
+    agent_name = divisions.agent_name(div_arg)
+    age_s, nudged = session_info(label)
+    if age_s is None and label.endswith(":ovr"):
+        age_s, nudged = session_info(f"ovr:{label[:-4]}")
+    ready = prompts.handoff_path(agent_name).is_file()
+    ctx = 0 if force or nudged or ready else context_usage.read_context_tokens(div_key)
+    state = RotationState(
+        status, age_s, nudged, ready, ctx, is_division=div_arg is not None
+    )
+    return agent_name, state
+
+
 def _apply_one(
     runner: Runner,
     item: tuple[str | None, str, str, str, str],
@@ -93,47 +96,37 @@ def _apply_one(
     relaunch: Callable[[str | None, str], tuple[str, str]],
 ) -> str:
     div_arg, div_key, label, ws_id, status = item
-    agent_name = "oversee" if div_arg is None else f"ovr-{div_arg}"
-    age_s, nudged = session_info(label)
-    if age_s is None and label.endswith(":ovr"):
-        age_s, nudged = session_info(f"ovr:{label[:-4]}")
-    handoff_ready = prompts.handoff_path(agent_name).is_file()
-    ctx_tokens = (
-        context_usage.read_context_tokens(div_key)
-        if not force and not nudged and not handoff_ready
-        else 0
-    )
-    state = RotationState(
-        status,
-        age_s,
-        nudged,
-        handoff_ready,
-        ctx_tokens,
-        is_division=div_arg is not None,
-    )
-    action = rotation_action(state, force=force)
-    if action == "nudge":
-        reason = (
-            f"Context usage >= {CONTEXT_NUDGE_TOKENS // 1000}k tokens ({ctx_tokens // 1000}k)"
-            if ctx_tokens >= CONTEXT_NUDGE_TOKENS
-            else "Session age >= 4h"
-        )
-        msg = prompts.handoff_nudge_text(agent_name, reason=reason)
-        _ = runner(["agent", "prompt", agent_name, msg])
-        mark_nudged(label)
-        return f"nudged {label} ({reason})"
-    if action == "sleep":
-        pane = rotate_herdr.sleep_workspace(runner, ws_id, label, default_cwd(None))
-        return f"slept {label} ({pane or ws_id})"
-    if action != "rotate":
-        return f"skipped {label} ({status})"
-    old_panes = rotate_herdr.list_workspace_panes(runner, ws_id)
-    try:
-        chosen_kind, new_pane = relaunch(div_arg, ws_id)
-    except RuntimeError as exc:
-        return f"failed {label}: {exc}"
-    rotate_herdr.close_panes(runner, [p for p in old_panes if p != new_pane])
-    return f"rotated {label} -> {chosen_kind} ({new_pane})"
+    agent_name, state = _build_state(div_arg, div_key, label, status, force=force)
+    lock_path = divisions.state_path() / "locks" / f"oversee-{agent_name}"
+    with divisions.file_lock(lock_path):
+        action = rotation_action(state, force=force)
+        if action == "nudge":
+            _ = rotate_herdr.prune_stale_panes(runner, ws_id, label)
+            lim, cur = CONTEXT_NUDGE_TOKENS // 1000, state.context_tokens // 1000
+            reason = (
+                f"Context usage >= {lim}k tokens ({cur}k)"
+                if state.context_tokens >= CONTEXT_NUDGE_TOKENS
+                else "Session age >= 4h"
+            )
+            msg = prompts.handoff_nudge_text(agent_name, reason=reason)
+            _ = runner(["agent", "prompt", agent_name, msg])
+            mark_nudged(label)
+            return f"nudged {label} ({reason})"
+        if action == "sleep":
+            pane = rotate_herdr.sleep_workspace(runner, ws_id, label, default_cwd(None))
+            return f"slept {label} ({pane or ws_id})"
+        if action != "rotate":
+            pruned = rotate_herdr.prune_stale_panes(runner, ws_id, label)
+            note = f"; pruned {len(pruned)} stale" if pruned else ""
+            return f"skipped {label} ({status}{note})"
+        old_panes = rotate_herdr.list_workspace_panes(runner, ws_id)
+        try:
+            chosen_kind, new_pane = relaunch(div_arg, ws_id)
+        except RuntimeError as exc:
+            return f"failed {label}: {exc}"
+        if new_pane:
+            rotate_herdr.close_panes(runner, [p for p in old_panes if p != new_pane])
+        return f"rotated {label} -> {chosen_kind} ({new_pane})"
 
 
 def run_rotation(
@@ -152,15 +145,8 @@ def run_rotation(
         hit = ws_map.get(label) or (ws_map.get(legacy) if legacy else None)
         if hit is None:
             continue
-        ws_id, status = hit
         matched = divisions.find_division(div_arg, configured) if div_arg else None
         div_key = matched.name if matched is not None else "oversee"
-        lines.append(
-            _apply_one(
-                runner,
-                (div_arg, div_key, label, ws_id, status),
-                force=force,
-                relaunch=relaunch,
-            )
-        )
+        item = (div_arg, div_key, label, hit[0], hit[1])
+        lines.append(_apply_one(runner, item, force=force, relaunch=relaunch))
     return lines
