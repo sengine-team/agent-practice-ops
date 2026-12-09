@@ -9,9 +9,13 @@ Audit all unstructured agent-facing text in a repository, replace everything mec
 
 ## 1. Inventory and classify every agent-facing file (and code comments)
 
-List every `AGENTS.md`, `CLAUDE.md`, skill, rule, and architecture/spec Markdown file with its byte size, and scan source files for comment bloat. Classify each distinct claim or comment into one of three buckets:
+List every `AGENTS.md`, `CLAUDE.md`, skill, rule, and architecture/spec Markdown file (`docs/architecture.md`, `docs/architecture/**`, `docs/specs/**`) with its byte size, and scan source files for comment bloat.
 
-1. **Restates code, types, or git history** (including narrating comments, step-by-step comments, changelog comments, and commented-out code) → **delete** immediately.
+**Explicit exemptions:** Do **not** delete or ablate `docs/features/**` or `.agents/skills/verify-app/SKILL.md`. Feature docs describe external human- and LLM-driven contracts by design, and `verify-app` owns live Layer 3 driving; keep them maintained via `maintain-verification-skill` rather than prose pruning.
+
+Classify each distinct claim or comment in the audited files into one of three buckets:
+
+1. **Restates code, types, or git history** (including bloated `docs/architecture.md` / `docs/architecture/**` sections that narrate internal functions, step-by-step code paths, or dated test receipts, plus narrating comments, changelog comments, and commented-out code) → **delete** (rely on `investigate` for live code walkthroughs; if external operator behavior was mixed into `docs/architecture/`, migrate it to `docs/features/` via `migrate-features` if `agent-practice-builds` is installed, or note the missing provider and move it manually before deleting).
 2. **Mechanically enforceable** (including comments stating an invariant, precondition, or ordering requirement) → **convert** into a linter rule (Ruff, Clippy, ESLint, basedpyright), an `agent-practice-sprawl` boundary/smell check (`narrating-comment`, `hedging-comment`, `changelog-comment`, `commented-out-code`), a typed API, an assertion, or a unit/smoke test, then **delete the prose/comment**.
 3. **Irreducible judgment call or non-obvious *why*** (external constraint, subtle bug workaround, protocol quirk) → **candidate to keep**, only if concise (and for docs/skills, proven in step 3).
 
