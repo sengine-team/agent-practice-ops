@@ -6,7 +6,7 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import divisions, divisions_match, herdr_launch
 from agent_ops.commands import Runner, make_runner
@@ -15,6 +15,12 @@ from agent_ops.dispatch_worker import (
 )
 from agent_ops.dispatch_worker import (
     configure_dispatch_parser as configure_dispatch_parser,
+)
+from agent_ops.layout import (
+    cmd_layout_args as cmd_layout_args,
+)
+from agent_ops.layout import (
+    configure_layout_parser as configure_layout_parser,
 )
 from agent_ops.oversee_herdr import (
     LaunchTarget,
@@ -61,6 +67,25 @@ class OverseeResult:
     label: str = "oversee"
     waiting_on_prompt: bool = False
     trust_approved: bool = False
+
+
+class _SubParsers(Protocol):
+    def add_parser(self, name: str, *, help: str = ...) -> argparse.ArgumentParser: ...
+
+
+def register_oversee_commands(sub: _SubParsers, kinds: tuple[str, ...]) -> None:
+    """Register ``oversee``, ``dispatch``, and ``layout`` subcommands."""
+    configure_parser(
+        sub.add_parser("oversee", help="start or focus oversee or a division leader"),
+        kinds,
+    )
+    configure_dispatch_parser(
+        sub.add_parser("dispatch", help="dispatch a scoped worker into ao"),
+        kinds,
+    )
+    configure_layout_parser(
+        sub.add_parser("layout", help="enforce Herdr sidebar tree order")
+    )
 
 
 def configure_parser(cmd: argparse.ArgumentParser, kinds: Sequence[str]) -> None:

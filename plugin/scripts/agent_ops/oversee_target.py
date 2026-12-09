@@ -56,14 +56,14 @@ def find_socket(environ: Mapping[str, str], runner: Runner) -> str:
     raise OverseeError("Herdr socket path not found; is the Herdr server running?")
 
 
-def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
-    """Move ``workspace_id`` to index 0 via Herdr's ``workspace.move`` socket API."""
+def move_workspace(workspace_id: str, insert_index: int, socket_path: str) -> None:
+    """Move ``workspace_id`` to ``insert_index`` via Herdr's ``workspace.move`` API."""
     payload = (
         json.dumps(
             {
-                "id": "oversee-top",
+                "id": "oversee-top" if insert_index == 0 else f"layout-{insert_index}",
                 "method": "workspace.move",
-                "params": {"workspace_id": workspace_id, "insert_index": 0},
+                "params": {"workspace_id": workspace_id, "insert_index": insert_index},
             }
         )
         + "\n"
@@ -82,6 +82,11 @@ def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
     err_obj = reply.get("error")
     if isinstance(err_obj, JsonObject):
         raise OverseeError(str(err_obj.get("message") or err_obj))
+
+
+def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
+    """Move ``workspace_id`` to index 0 via Herdr's ``workspace.move`` socket API."""
+    move_workspace(workspace_id, 0, socket_path)
 
 
 _GENERAL_BRIEF = (

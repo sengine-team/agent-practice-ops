@@ -242,9 +242,11 @@ paths = [
     "plugin/scripts/agent_ops/oversee_herdr.py",
     "plugin/scripts/agent_ops/oversee_target.py",
     "plugin/scripts/agent_ops/dispatch_worker.py",
+    "plugin/scripts/agent_ops/layout.py",
+    "plugin/scripts/agent_ops/layout_order.py",
 ]
 tests = ["plugin/tests/test_oversee.py"]
-budget_lines = 1150
+budget_lines = 1350
 reason = "Dedicated general staff (oversee) and division leader (ovr:<short>) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]

@@ -260,3 +260,43 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(tmp_path: Path) -> None
     prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
     assert "agent-ops brief add" in prompt[3]
     assert "Read-only" in prompt[3]
+
+
+def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
+    from agent_ops import divisions, layout
+
+    configured = divisions.parse_divisions(
+        {
+            "books": {"short": "books"},
+            "public-domain": {"short": "pd", "parent": "books"},
+            "pdomain": {"short": "pda", "parent": "public-domain"},
+            "standard-ebooks": {"short": "seb", "parent": "public-domain"},
+            "series-engine": {"short": "se", "parent": "books"},
+            "agent-practice": {"short": "ap"},
+        }
+    )
+    rows = [
+        layout.WorkspaceRow("w1", "ao", "idle"),
+        layout.WorkspaceRow("w2", "immich-config", "idle"),
+        layout.WorkspaceRow("w3", "ovr:seb", "idle"),
+        layout.WorkspaceRow("w4", "oversee", "idle"),
+        layout.WorkspaceRow("w5", "agent-runs:se-llm", "working"),
+        layout.WorkspaceRow("w6", "ovr:books", "idle"),
+        layout.WorkspaceRow("w7", "~", "unknown"),
+        layout.WorkspaceRow("w8", "ovr:pd", "idle"),
+        layout.WorkspaceRow("w9", "ovr:ap", "idle"),
+        layout.WorkspaceRow("w10", "ovr:pda", "idle"),
+    ]
+    ordered = layout.compute_order(rows, configured)
+    assert [r.label for r in ordered] == [
+        "oversee",
+        "ovr:books",
+        "ovr:pd",
+        "ovr:pda",
+        "ovr:seb",
+        "ovr:ap",
+        "~",
+        "immich-config",
+        "agent-runs:se-llm",
+        "ao",
+    ]

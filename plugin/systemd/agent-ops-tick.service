@@ -1,8 +1,8 @@
 [Unit]
-Description=Agent Practice Ops T0 dispatcher tick and handoff delivery
+Description=Agent Practice Ops T0 dispatcher tick, handoff delivery, and Herdr layout
 
 [Service]
 Type=oneshot
 TimeoutStartSec=120
-ExecStart=/bin/sh -c '%h/.local/bin/agent-ops handoff deliver; exec %h/.local/bin/agent-ops tick --wake'
+ExecStart=/bin/sh -c '%h/.local/bin/agent-ops handoff deliver; %h/.local/bin/agent-ops layout; exec %h/.local/bin/agent-ops tick --wake'
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin

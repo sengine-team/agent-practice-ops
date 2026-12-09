@@ -242,16 +242,7 @@ def _parser() -> argparse.ArgumentParser:
         "reset", help="clear the integrator session (owner's terminal only)"
     )
     _ = reset.add_argument("id", help="the run id")
-    oversee.configure_parser(
-        sub.add_parser("oversee", help="start or focus oversee or a division leader"),
-        KINDS,
-    )
-    oversee.configure_dispatch_parser(
-        sub.add_parser(
-            "dispatch", help="dispatch a scoped worker into agent-ops:<repo>"
-        ),
-        KINDS,
-    )
+    oversee.register_oversee_commands(sub, KINDS)
     register_commands(sub)
     configure_handoff_parser(
         sub.add_parser("handoff", help="queue or deliver handoffs")
@@ -523,6 +514,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "mode": lambda a, _m, _c: cmd_mode(a.mode, os.environ),
     "oversee": lambda a, _m, _c: oversee.cmd_oversee_args(a, perm_spec),
     "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, perm_spec),
+    "layout": lambda a, _m, _c: oversee.cmd_layout_args(a),
     "divisions": lambda a, _m, _c: cmd_divisions(json_out=a.json_out),
     "brief": lambda a, m, _c: dispatch_brief(a, m),
     "clean": lambda a, _m, _c: cmd_clean_args(a),
