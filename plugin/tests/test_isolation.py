@@ -34,7 +34,7 @@ def test_general_oversee_blocks_repo_reads_and_writes_but_allows_handoff_and_sub
         writes=(),
         tool_input={"file_path": "/mnt/work/projects/pdomain/src/app.py"},
     )
-    assert "research" in reason
+    assert "investigate" in reason
     assert "oversee" in reason
 
     # Parent oversee can write its own handoff file

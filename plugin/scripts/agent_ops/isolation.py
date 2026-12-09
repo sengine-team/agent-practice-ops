@@ -142,8 +142,9 @@ def _check_route_parent(
         if read_target is not None and read_target.is_relative_to(_PROJECTS_ROOT):
             return (
                 "General Staff (`oversee`) cannot read repo files directly. Check "
-                "`knowledge-remember search` or `garden/latest.md`, spawn a read-only "
-                "`research` subagent, or hand off to `ovr:<short>`."
+                "`knowledge-remember search` or `garden/latest.md`, dispatch a read-only "
+                '`investigate` worker into `ao` (`agent-ops dispatch <repo> "..." --mode investigate`), '
+                "or hand off to `ovr:<short>`."
             )
         if (
             is_shell
@@ -151,14 +152,14 @@ def _check_route_parent(
             and "/mnt/work/projects/" in command
         ):
             return (
-                "General Staff (`oversee`) cannot search repo code directly. Spawn a read-only "
-                "`research` subagent or hand off to `ovr:<short>`."
+                "General Staff (`oversee`) cannot search repo code directly. Dispatch a read-only "
+                "`investigate` worker into `ao` or hand off to `ovr:<short>`."
             )
         return ""
     if read_target is not None and not _allowed_division_read(read_target):
         return (
             "Division leader (`ovr:*`) cannot deep-read source code directly. Check `docs/` or "
-            "`knowledge-remember search`, spawn a read-only `research` subagent, or run "
+            "`knowledge-remember search`, or dispatch a read-only worker into `ao` via "
             '`agent-ops dispatch <repo> "..." --mode investigate`.'
         )
     return ""

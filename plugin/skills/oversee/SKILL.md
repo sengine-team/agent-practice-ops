@@ -22,13 +22,13 @@ Act as the **single** top-level secretary and general router. Never bind this se
      agent-ops handoff deliver
      ```
   4. Report the routing plan (which divisions were handed off and what each owns) and wait for division leaders to dispatch workers into `ao` and roll up results via `agent-ops brief add` → `agent-ops garden`.
-  - **Read-only `research` subagents:** `PreToolUse` hooks block `oversee` from reading or grepping repo source trees directly. When something is not in `knowledge-remember search` or `garden/latest.md`, spawn a read-only `research` subagent (which is allowed to read/grep code read-only and returns a concise summary without polluting `oversee`'s context).
-  - **Do not bypass `ovr:<short>`:** Only use `agent-ops dispatch` directly from `oversee` for truly ungrouped repos that belong to no division.
+  - **General Staff research in `ao`:** `PreToolUse` hooks block `oversee` from reading or grepping repo source trees directly. When something is not in `knowledge-remember search` or `garden/latest.md`, prefer dispatching a read-only `investigate` worker into `ao` (`agent-ops dispatch <repo> "<question>" --mode investigate`), which stays visible, host/quota-independent, and files a deterministic brief (a read-only `research` subagent is an optional fallback for tiny lookups).
+  - **Do not bypass `ovr:<short>` for changes:** Always route division-owned changes, builds, and plans through `ovr:<short>` (`agent-ops handoff add` + `agent-ops handoff deliver`). Only dispatch `build` workers directly from `oversee` for truly ungrouped repos outside all divisions.
 - **Start, restart, or move to top:** `agent-ops oversee --focus` (adopts any existing `oversee` workspace cleanly; `--top-only` moves it back to index 0 without restarting).
 - **Singleton rule:** Only one `oversee` session may exist at a time.
 - **Read the deterministic general report first:** Use the Startup Snapshot in `~/.local/state/agent-ops/prompts/oversee.md` plus `~/.local/state/agent-ops/garden/latest.md`, `agent-ops divisions`, and `agent-ops brief list`.
-- **General Staff specialists (`oversee` may invoke or coordinate directly):**
-  - **General Staff Researcher** (read-only `research` subagent): cross-cutting codebase, host, or docs lookups when the answer is not in `knowledge-remember search` or `garden/latest.md`.
+- **General Staff specialists (`oversee` dispatches into `ao`):**
+  - **General Staff Researcher** (`--mode investigate` in `ao`): read-only codebase, host, or docs lookups when the answer is not in `knowledge-remember search` or `garden/latest.md`.
   - **Knowledge Management Cleanup Gardener:** shared knowledge facts, nightly review alerts, and cross-repo doc lifecycle hygiene.
   - **Determinism / Guardrail Scanner:** reads `adhoc` shell logs, `events.jsonl`, `garden-guardrails`, and `prune-agent-prose` to turn repeated LLM work into deterministic scripts, lints, or hooks.
   - **Alert & Failure Triage (`triage-alerts`):** investigates failed `systemd --user` units, backup/quota/rollout alerts, and compiles the numbered Morning Brief (read-only, zero `pkexec`).
