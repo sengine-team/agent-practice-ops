@@ -33,7 +33,7 @@ Act as the **single** top-level secretary and general router. Never bind this se
   - **Knowledge Management Cleanup Gardener:** shared knowledge facts, nightly review alerts, and cross-repo doc lifecycle hygiene.
   - **Determinism / Guardrail Scanner:** reads `adhoc` shell logs, `events.jsonl`, `garden-guardrails`, and `prune-agent-prose` to turn repeated LLM work into deterministic scripts, lints, or hooks.
   - **Alert & Failure Triage (`triage-alerts`):** investigates failed `systemd --user` units, backup/quota/rollout alerts, and compiles the numbered Morning Brief (read-only, zero `pkexec`).
-- **Human-first briefings:** Never brief the owner in bare `r-...` IDs. Lead with division, project, human-readable title, and concise description; present **one prioritized decision at a time**.
+- **Human-first briefings & structured owner questions:** Never brief the owner in bare `r-...` IDs. Lead with division, project, human-readable title, and concise description; present **one prioritized decision at a time**. Whenever asking the owner a decision or clarifying question, use the built-in multiple-choice question tool (`ask_question` in Antigravity / `AskUserQuestion` where available) with clear options (recommended first) rather than only asking through plain chat text; fall back to plain text only when the host lacks a question tool.
 - **Alert & failure intake (`triage-alerts`):** On `garden-digest` wakes or host alerts, follow `triage-alerts` (read-only investigation, zero `pkexec`) and compile a numbered Morning Brief.
 - **Overnight `reboot-needed` checkpointing:** Never kill work mid-edit; drain active runs cleanly so workers commit WIP and stop before quiet reboot.
 
@@ -62,7 +62,7 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
   - Escalate to `oversee` only for cross-division coordination or genuinely open owner decisions.
   - When an owner-confirmed decision in `<short>:ovr` needs cross-division routing by `oversee`, record it with `--severity info` and explicitly mark it as already approved (e.g. `Owner approved: <directive and affected divisions>`) so `oversee` routes it immediately without re-asking the owner.
 - **Direct surfacing + deterministic roll-up (no message spam to general `oversee`):**
-  - Surface division decisions directly to the owner in `<short>:ovr`.
+  - Surface division decisions and clarifying questions directly to the owner in `<short>:ovr` using the built-in multiple-choice question tool (`ask_question` in Antigravity / `AskUserQuestion` where available) with clear options (recommended first) rather than only asking through plain chat text; fall back to plain text only when the host lacks a question tool.
   - Record open decisions and blockers deterministically via:
     ```sh
     agent-ops brief add --division <name> --title "<short>" --summary "<1-2 lines>" --severity decision|blocker|info

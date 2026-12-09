@@ -61,16 +61,7 @@ def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
     assert res == oversee.OverseeResult("started", "wOV", "wOV:p1", True)
     assert moved == [("wOV", "/tmp/herdr.sock")]
     start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
-    assert start_cmd[:8] == [
-        "agent",
-        "start",
-        "oversee",
-        "--kind",
-        "agy",
-        "--pane",
-        "wOV:p1",
-        "--",
-    ]
+    assert " ".join(start_cmd[:8]) == "agent start oversee --kind agy --pane wOV:p1 --"
     assert "--model" in start_cmd
     assert "gemini-4-hydrogen-high" in start_cmd
     assert "--dangerously-skip-permissions" in start_cmd
@@ -250,6 +241,15 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(
     )
     assert all(tok in body for tok in ("agent-ops brief add", "Read-only"))
     assert "wait-for-cpu" not in body
+
+
+def test_oversee_and_division_briefs_require_question_tool() -> None:
+    from agent_ops import divisions, oversee_target
+
+    div = divisions.Division(name="agent-practice", short="ap")
+    gen = oversee_target.general_target().brief
+    div_b = oversee_target.division_brief(div, {"agent-practice": div})
+    assert all("ask_question" in b and "AskUserQuestion" in b for b in (gen, div_b))
 
 
 def test_build_worker_prompts_include_wait_for_cpu(tmp_path: Path) -> None:
