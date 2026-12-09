@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -157,18 +158,21 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
                 *("--token", f"role={target.workspace_label}", target_id),
             ]
         )
-    launched = herdr_launch.start_agent(
-        runner,
-        herdr_launch.LaunchOptions(
-            name=target.agent_name,
-            kind=spec.kind,
-            pane=spec.pane_id,
-            extra_args=spec.extra_args,
-            approve_trust=True,
-            use_default_agy_model=not spec.extra_args,
-            permissions=herdr_launch.as_perm_spec(spec.permissions, default_role=role),
-        ),
+    launch_opts = herdr_launch.LaunchOptions(
+        name=target.agent_name,
+        kind=spec.kind,
+        pane=spec.pane_id,
+        extra_args=spec.extra_args,
+        approve_trust=True,
+        use_default_agy_model=not spec.extra_args,
+        permissions=herdr_launch.as_perm_spec(spec.permissions, default_role=role),
     )
+    launched = herdr_launch.start_agent(runner, launch_opts)
+    for _ in range(3):
+        if "agent_pane_busy" not in launched.error:
+            break
+        time.sleep(0.5)
+        launched = herdr_launch.start_agent(runner, launch_opts)
     if launched.error:
         raise OverseeError(launched.error)
     prompt_path = prompts.write_prompt(target.agent_name, target.brief)

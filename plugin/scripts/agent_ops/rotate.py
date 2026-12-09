@@ -160,7 +160,11 @@ def run_rotation(
             lines.append(f"skipped {label} ({status})")
             continue
         old_panes = rotate_herdr.list_workspace_panes(runner, ws_id)
-        chosen_kind, new_pane = relaunch(div_arg, ws_id)
+        try:
+            chosen_kind, new_pane = relaunch(div_arg, ws_id)
+        except RuntimeError as exc:
+            lines.append(f"failed {label}: {exc}")
+            continue
         rotate_herdr.close_panes(runner, [p for p in old_panes if p != new_pane])
         lines.append(f"rotated {label} -> {chosen_kind} ({new_pane})")
     return lines
