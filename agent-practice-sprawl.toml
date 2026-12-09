@@ -291,11 +291,13 @@ paths = [
     "plugin/scripts/agent_ops/pane_tmp.py",
     "plugin/scripts/agent_ops/pane_tmp_clean.py",
     "plugin/scripts/agent_ops/pane_tmp_guard.py",
+    "plugin/scripts/agent_ops/pane_tmp_locks.py",
 ]
 tests = ["plugin/tests/test_pane_tmp.py"]
-budget_lines = 700
+# raised from 700 to 900 for the stale lock-file fix (d-20261209-2218-56a8): pane_tmp_locks.py and its two tests, measured 819
+budget_lines = 900
 reason = "Per-pane /tmp isolation and deterministic cleanup via agent-quota tmp-guard (b-20261209-1936-bfc9)."
-owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags, tracking pane_id->tmpdir atomically, and cleaning closed or orphaned pane tmpdirs via agent-quota tmp-guard."
+owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags, tracking pane_id->tmpdir atomically, and cleaning closed or orphaned pane tmpdirs via agent-quota tmp-guard, after clearing unheld lock files from closed panes' tmpdirs no process uses."
 capabilities = []
 may_import = ["agent_ops.tools"]
 consumers = ["agent_ops.clean", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers"]
