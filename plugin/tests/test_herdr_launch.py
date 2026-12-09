@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import herdr_launch, oversee, route_spawn
+from agent_ops import herdr_launch, herdr_trust, oversee, route_spawn
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -28,6 +28,12 @@ CLAUDE_TRUST = (
 )
 
 CODEX_TRUST = "Do you trust the contents of this directory?\n> 1. Yes, continue\n"
+CODEX_FOLDER_TRUST = (
+    "Folder access\n/tmp/demo\nTrust this folder? Codex can read, edit, and run files"
+    " here...\n\u203a 1. Trust and continue\n  2. Back to Agent Command Center\n"
+    "enter continue · esc back · ^c quit\n"
+)
+CODEX_HOOK = "Hooks need review\n5 hooks are new or changed\n2. Trust all and continue"
 
 HOOKS_PROMPT = (
     "Review project hooks before running?\nYes, I trust this folder and its hooks\n"
@@ -116,12 +122,15 @@ class FakeHerdr:
         (AGY_TRUST, "agy", True),
         (CLAUDE_TRUST, "claude", True),
         (CODEX_TRUST, "codex", True),
+        (CODEX_FOLDER_TRUST, "codex", True),
         ("Trust this folder to continue", "grok", True),
         (HOOKS_PROMPT, "agy", False),
         (CODEX_HOOK_REVIEW, "codex", False),
+        (CODEX_HOOK, "codex", False),
         (CODEX_SINGLE_HOOK, "codex", False),
         (CODEX_PARTIAL_HOOK, "codex", False),
         (f"{CODEX_TRUST}{CODEX_SINGLE_HOOK}", "codex", False),
+        (f"{CODEX_FOLDER_TRUST}{CODEX_HOOK}", "codex", False),
         (PERM_PROMPT, "agy", False),
         ("Please sign in with OAuth to continue", "agy", False),
         ("", "agy", False),
@@ -131,9 +140,10 @@ def test_is_folder_trust_prompt_is_strict_and_rejects_unsafe_dialogs(
     text: str, kind: str, expected: bool
 ) -> None:
     assert herdr_launch.is_folder_trust_prompt(text, kind) is expected
-    assert herdr_launch.is_hook_review_prompt(CODEX_HOOK_REVIEW) is True
-    assert herdr_launch.is_hook_review_prompt(CODEX_PARTIAL_HOOK) is True
-    assert herdr_launch.is_hook_review_prompt(CODEX_TRUST) is False
+    assert herdr_trust.trust_keys(CODEX_FOLDER_TRUST) == ("enter",)
+    is_hook = herdr_launch.is_hook_review_prompt
+    assert all(is_hook(p) for p in (CODEX_HOOK_REVIEW, CODEX_HOOK, CODEX_PARTIAL_HOOK))
+    assert not any(is_hook(p) for p in (CODEX_TRUST, CODEX_FOLDER_TRUST))
 
 
 def test_start_agent_approves_agy_folder_trust_and_waits_for_idle() -> None:
@@ -414,12 +424,8 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
         for c in codex_hooks.calls
     )
     c_start = next(c for c in codex_hooks.calls if c[:2] == ["agent", "start"])
-    assert c_start[c_start.index("--") :] == [
-        "--",
-        "--no-daemon",
-        "--yolo",
-        *_CODEX_MODEL,
-    ]
+    tail = ["--", "--no-daemon", "--yolo", *_CODEX_MODEL]
+    assert c_start[c_start.index("--") :] == tail
 
 
 _NEON = ["--model", "gemini-4-neon-high"]
