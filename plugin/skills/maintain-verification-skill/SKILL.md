@@ -5,7 +5,7 @@ description: Use when running periodic upkeep on a repository's .agents/skills/v
 
 # Maintain a project verification skill and feature map
 
-Keep `.agents/skills/verify-app/SKILL.md` and `docs/features/**` accurate as a repository evolves. Standing division leaders (`ovr:<short>`) or repo maintainers run this loop periodically (for example during weekly gardening or when `agent-practice-docs check` flags stale feature docs).
+Keep `.agents/skills/verify-app/SKILL.md` and `docs/features/**` accurate as a repository evolves. Standing division leaders (`<short>:ovr`) or repo maintainers run this loop periodically (for example during weekly gardening or when `agent-practice-docs check` flags stale feature docs).
 
 ## 1. Hard write boundary (never mask regressions)
 

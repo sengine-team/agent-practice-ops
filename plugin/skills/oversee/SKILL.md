@@ -1,9 +1,9 @@
 ---
 name: oversee
-description: Use when acting as the standing General Staff (oversee) secretary/router above all division leaders, or when starting/managing a standing division leader (ovr:<short>).
+description: Use when acting as the standing General Staff (oversee) secretary/router above all division leaders, or when starting/managing a standing division leader (<short>:ovr).
 ---
 
-# Standing General Staff (`oversee`) and Division Leaders (`ovr:<short>`)
+# Standing General Staff (`oversee`) and Division Leaders (`<short>:ovr`)
 
 Orchestration uses a three-tier standing hierarchy (see `docs/adr/0004-general-staff-divisions-and-standing-oversee.md`). Standing desks and gardeners are **not** time-bound "runs"; a time-bound run (`agent-ops start <length> ...`) is just one bounded batch a division leader may launch.
 
@@ -17,13 +17,14 @@ Act as the **single** top-level secretary and general router. Never bind this se
      ```sh
      agent-ops handoff add <short> "<short title>" "<concise instructions>" [--repo <repo>]
      ```
-  3. Deliver immediately so sleeping `ovr:<short>` division leaders wake in place:
+  3. Deliver immediately so sleeping `<short>:ovr` division leaders wake in place:
      ```sh
      agent-ops handoff deliver
      ```
   4. Report the routing plan (which divisions were handed off and what each owns) and wait for division leaders to dispatch workers into `<short>:ao` and roll up results via `agent-ops brief add` → `agent-ops garden`.
   - **General Staff research in `<short>:ao`:** `PreToolUse` hooks block `oversee` from reading or grepping repo source trees directly. When something is not in `knowledge-remember search` or `garden/latest.md`, prefer dispatching a read-only `investigate` worker into its division's `<short>:ao` workspace (`agent-ops dispatch <repo> "<question>" --mode investigate`), which stays visible, host/quota-independent, and files a deterministic brief (a read-only `research` subagent is an optional fallback for tiny lookups).
-  - **Do not bypass `ovr:<short>` for changes:** Always route division-owned changes, builds, and plans through `ovr:<short>` (`agent-ops handoff add` + `agent-ops handoff deliver`). Only dispatch `build` workers directly from `oversee` for truly ungrouped repos outside all divisions.
+  - **Do not bypass `<short>:ovr` for changes:** Always route division-owned changes, builds, and plans through `<short>:ovr` (`agent-ops handoff add` + `agent-ops handoff deliver`). Only dispatch `build` workers directly from `oversee` for truly ungrouped repos outside all divisions.
+  - **Route already-approved cross-division directives without re-asking:** When a division brief or handoff explicitly marks a cross-division directive as already confirmed by the owner (for example `Owner approved:` with `--severity info`), route it immediately to the target divisions via `agent-ops handoff add` + `agent-ops handoff deliver` and resolve the brief instead of asking the owner to confirm a second time. Pause for owner sign-off only on genuinely open decisions (`--severity decision|blocker` without prior owner approval).
 - **Start, restart, or move to top:** `agent-ops oversee --focus` (adopts any existing `oversee` workspace cleanly; `--top-only` moves it back to index 0 without restarting).
 - **Singleton rule:** Only one `oversee` session may exist at a time.
 - **Read the deterministic general report first:** Use the Startup Snapshot in `~/.local/state/agent-ops/prompts/oversee.md`, the auto-generated all-division status report at `~/.local/state/agent-ops/status/all-divisions.md` (created automatically on `oversee` startup when missing or stale; refresh anytime with `agent-ops divisions --report --refresh`), `~/.local/state/agent-ops/garden/latest.md`, `agent-ops divisions`, and `agent-ops brief list`.
@@ -36,27 +37,31 @@ Act as the **single** top-level secretary and general router. Never bind this se
 - **Alert & failure intake (`triage-alerts`):** On `garden-digest` wakes or host alerts, follow `triage-alerts` (read-only investigation, zero `pkexec`) and compile a numbered Morning Brief.
 - **Overnight `reboot-needed` checkpointing:** Never kill work mid-edit; drain active runs cleanly so workers commit WIP and stop before quiet reboot.
 
-## Tier 2: Division Leaders (`ovr:<short>`)
+## Tier 2: Division Leaders (`<short>:ovr`)
 
-Each configured repo group (e.g. `ovr:books`, `ovr:pd`, `ovr:se`, `ovr:ap`, `ovr:lgs`) — or standalone repo (`ovr:<repo>`) — has one standing division leader in its own dedicated Herdr workspace `ovr:<short>`.
+Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs:ovr`) — or standalone repo (`<repo>:ovr`) — has one standing division leader in its own dedicated Herdr workspace `<short>:ovr` (legacy `ovr:<short>` workspaces are recognized and renamed in place during migration).
 
 - **Start or focus a division leader:** `agent-ops oversee <division-or-short> --focus`.
-- **Remit & workspace split:** A division leader supervises all repos in its division (and child divisions, for parent divisions like `ovr:books`). Ephemeral workers live as `<repo>:<slug>` tabs inside their division's **`<short>:ao`** workspace (for example `ap:ao` for `agent-practice`, or `<repo>:ao` for standalone repos — never cluttering interactive `<repo>` workspaces or `ovr:<short>` desks). Run `agent-ops clean` (or let the periodic timer run it) to deterministically close finished panes in `<short>:ao` (and legacy `ao` / `agent-ops:*` / `agent-runs:*`) and prune stale session files.
+- **Remit & workspace split:** A division leader supervises all repos in its division (and child divisions, for parent divisions like `books:ovr`). Ephemeral workers live as `<repo>:<slug>` tabs inside their division's **`<short>:ao`** workspace (for example `ap:ao` for `agent-practice`, or `<repo>:ao` for standalone repos — never cluttering interactive `<repo>` workspaces or `<short>:ovr` desks). Run `agent-ops clean` (and the periodic `agent-ops-tick.service` timer runs `agent-ops clean --include-done` every 2 minutes) to deterministically close unfocused finished (`done`, `exited`, `stopped`) panes in `<short>:ao` (and legacy `ao` / `agent-ops:*` / `agent-runs:*`) and prune stale session files.
 - **Dispatching workers (one command):**
   - Single ad-hoc or standing task (no `plan.md` needed):
     ```sh
     agent-ops dispatch <repo> "<concise task brief>" --mode build|investigate|review|garden [--interactive] [--kind agy|codex|claude|grok]
     ```
     This opens a `<repo>:<mode>` tab in the division's `<short>:ao` workspace (e.g. `ap:ao`), starts the worker with role-scoped permissions and auto folder-trust (sending `y`/`enter` as needed and handling `agy` startup banners cleanly), and instructs it to file a deterministic brief via `agent-ops brief add --division <name> ...` when done or blocked. If a worker pane still stops on a folder-trust prompt, inspect it with `herdr agent read <agent> --source visible` and approve folder trust with `herdr agent send-keys <agent> y enter` (or `enter`), then send the brief; escalate only hooks review, login/auth, or non-trust prompts to the owner.
-  - Interactive owner collaboration: pass `--interactive` (`agent-ops dispatch <repo> "<task>" --mode <mode> --interactive`) for tasks that need direct owner interaction; this opens an `int:<slug>` tab inside `ovr:<short>` alongside the division leader rather than in `<short>:ao`.
+  - Interactive owner collaboration: pass `--interactive` (`agent-ops dispatch <repo> "<task>" --mode <mode> --interactive`) for tasks that need direct owner interaction; this opens an `int:<slug>` tab inside `<short>:ovr` alongside the division leader rather than in `<short>:ao`.
   - Planned multi-unit batch: run `agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick` from the target repo so T0 `tick` spawns and merges units automatically inside `<short>:ao`.
 - **Multi-worker splitting rule:** Split independent or follow-up tasks across parallel workers or worktree units instead of piling multiple tasks onto one busy worker session:
   - **Independent tasks across different repos or read-only tasks (`investigate`, `review`, `garden`):** Dispatch separate parallel `agent-ops dispatch` workers in `<short>:ao`.
   - **Single writable task in a repo:** Use `agent-ops dispatch <repo> "<task>" --mode build`, which isolates the worker in its own git worktree and deterministically merges clean branches.
   - **Multiple coordinated or follow-up writable tasks in the same repo with shared module dependencies:** Declare a worktree-backed parallel run (`agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick`) with `## Units` split along `agent-practice-sprawl.toml` module boundaries so each unit runs in its own isolated worktree and merges deterministically via `agent-ops integrate`.
   - **One bounded task per worker:** Keep each worker focused on a single task or unit. When a follow-up arrives while a worker is active, start a new worker or unit rather than interrupting or overloading the running one.
+- **Direct owner confirmations (no double-confirmation):**
+  - When the owner directly confirms a fact or local decision inside `<short>:ovr`, act on it locally right away: record verified shared facts via `knowledge-remember fact` (or personal details via `vault`) and execute division-local work directly. Do **not** escalate to `oversee` to ask the owner to confirm again.
+  - Escalate to `oversee` only for cross-division coordination or genuinely open owner decisions.
+  - When an owner-confirmed decision in `<short>:ovr` needs cross-division routing by `oversee`, record it with `--severity info` and explicitly mark it as already approved (e.g. `Owner approved: <directive and affected divisions>`) so `oversee` routes it immediately without re-asking the owner.
 - **Direct surfacing + deterministic roll-up (no message spam to general `oversee`):**
-  - Surface division decisions directly to the owner in `ovr:<short>`.
+  - Surface division decisions directly to the owner in `<short>:ovr`.
   - Record open decisions and blockers deterministically via:
     ```sh
     agent-ops brief add --division <name> --title "<short>" --summary "<1-2 lines>" --severity decision|blocker|info

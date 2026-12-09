@@ -69,7 +69,7 @@ def test_dispatch_interactive_and_missing_ovr(
     toml = '[divisions.agent-practice]\nshort = "ap"\nrepo_prefixes = ["agent-practice-"]\n'
     _ = (cfg / "config.toml").write_text(toml, encoding="utf-8")
     calls: list[list[str]] = []
-    ws_ok = _ok({"workspaces": [{"workspace_id": "wO", "label": "ovr:ap"}]})
+    ws_ok = _ok({"workspaces": [{"workspace_id": "wO", "label": "ap:ovr"}]})
     rep = {
         ("workspace", "list"): ws_ok,
         ("tab", "create"): _root("wO", "wO:p2"),
@@ -106,7 +106,7 @@ def test_dispatch_interactive_and_missing_ovr(
     }
     spec = interactive.InteractiveSpec(tmp_path, "pd", "pd", "build", "d1", "My_Repo")
     assert interactive.open_interactive_pane(_stub(r2, c2), spec) == ("wN", "wN:p2", "")
-    assert any(c[:2] == ["workspace", "create"] and "ovr:pd" in c for c in c2)
+    assert any(c[:2] == ["workspace", "create"] and "pd:ovr" in c for c in c2)
     assert any(c[:2] == ["tab", "create"] and "int:my_repo" in c for c in c2)
 
 
@@ -129,7 +129,7 @@ def test_sweep_interactive_nudge_handoff_grace(tmp_path: Path) -> None:
     for args in rows:
         interactive.record_session(_sess(*args), state_dir=tmp_path)
     panes = [
-        _pane("wO:p1", "ovr:ap", "idle"),
+        _pane("wO:p1", "ap:ovr", "idle"),
         _pane("wO:p2", "int:fresh", "idle"),
         _pane("wO:p3", "int:nudge", "idle"),
         _pane("wO:p4", "int:ready", "done"),
@@ -166,8 +166,8 @@ def test_clean_and_garden_interactive(
     _ = h_done.write_text("# Need OAuth sign-off\nDetails\n", encoding="utf-8")
     _ = interactive.handoff_path("empty", state_dir=st).write_text(" \n", "utf-8")
     interactive.record_session(_sess("done-tab", "wPD:p2", 100.0, h_done), state_dir=st)
-    p = [_pane("wPD:p1", "ovr:pd", "exited"), _pane("wPD:p2", "int:done-tab", "exited")]
-    ws = _ok({"workspaces": [{"workspace_id": "wPD", "label": "ovr:pd"}]})
+    p = [_pane("wPD:p1", "pd:ovr", "exited"), _pane("wPD:p2", "int:done-tab", "exited")]
+    ws = _ok({"workspaces": [{"workspace_id": "wPD", "label": "pd:ovr"}]})
     calls: list[list[str]] = []
     rep = {
         ("workspace", "list"): ws,

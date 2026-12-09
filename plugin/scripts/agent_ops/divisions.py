@@ -74,11 +74,11 @@ class Division:
 
 
 def workspace_label(division: Division | str | None) -> str:
-    """Return ``oversee`` for general staff, or ``ovr:<short>`` for a division."""
+    """Return ``oversee`` for general staff, or ``<short>:ovr`` for a division."""
     if division is None:
         return "oversee"
     tag = division.tag if isinstance(division, Division) else division
-    return f"ovr:{tag}"
+    return f"{tag}:ovr"
 
 
 def worker_workspace_label(division: Division | str | None) -> str:

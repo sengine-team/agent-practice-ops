@@ -139,21 +139,21 @@ def division_brief(
         repo_list = f"{repo_list} (+{len(repos) - 12} more)"
     children = divisions_match.child_divisions(div.name, all_divs)
     child_note = (
-        f" Child divisions: {', '.join(f'{c.name} (ovr:{c.tag})' for c in children)}."
+        f" Child divisions: {', '.join(f'{c.name} ({c.tag}:ovr)' for c in children)}."
         if children
         else ""
     )
     parent_note = f" Parent division: {div.parent}." if div.parent else ""
     desc_note = f" Remit: {div.description}." if div.description else ""
     return (
-        f"You are the standing division leader for `{div.name}` (`ovr:{div.tag}`).{desc_note}"
+        f"You are the standing division leader for `{div.name}` (`{div.tag}:ovr`).{desc_note}"
         f"{parent_note}{child_note} Repos ({len(repos)}): {repo_list}. "
         f"Coordinate only — never edit product code; dispatch workers into `{div.tag}:ao` via `agent-ops dispatch`. "
         f"Record blockers with `agent-ops brief add --division {div.name}` and write context handoffs to "
         f"`~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` when large or nudged.\n\n"
         "Use the Startup Snapshot below directly (no extra startup shell commands unless reading a present "
         "handoff/garden file; delete absorbed handoffs). Reply in this exact 5-line format:\n"
-        f"- **ovr:{div.tag}** ready (`{div.name}`, {len(repos)} repos)\n"
+        f"- **{div.tag}:ovr** ready (`{div.name}`, {len(repos)} repos)\n"
         "- Handoff: <absorbed | none>\n- Briefs: <count + top title | none>\n"
         "- Pending handoffs: <count + top title | none>\n- Next: <one priority question, or Standing by.>"
     )
@@ -167,6 +167,7 @@ def division_target(
         workspace_label=divisions.workspace_label(div),
         agent_name=divisions.agent_name(div),
         brief=division_brief(div, all_divs),
+        legacy_labels=(f"ovr:{div.tag}",),
         env=(
             ("AGENT_OPS_DIVISION", div.name),
             ("AGENT_RUNS_DIVISION", div.name),

@@ -222,8 +222,8 @@ paths = [
 ]
 tests = ["plugin/tests/test_interactive.py"]
 budget_lines = 550
-reason = "Interactive dispatch tabs (int:<slug> inside ovr:<short>), owner ping helpers, 2h idle handoff/sleep/clean lifecycle, and garden surfacing of unfinished interactive handoffs."
-owns = "Interactive dispatch tabs (int:<slug> inside ovr:<short>), owner ping helpers, 2h idle handoff/sleep/clean lifecycle, and garden surfacing of unfinished interactive handoffs."
+reason = "Interactive dispatch tabs (int:<slug> inside <short>:ovr), owner ping helpers, 2h idle handoff/sleep/clean lifecycle, and garden surfacing of unfinished interactive handoffs."
+owns = "Interactive dispatch tabs (int:<slug> inside <short>:ovr), owner ping helpers, 2h idle handoff/sleep/clean lifecycle, and garden surfacing of unfinished interactive handoffs."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
 consumers = ["agent_ops.divisions", "agent_ops.garden", "agent_ops.oversee"]
@@ -360,7 +360,7 @@ paths = [
 ]
 tests = ["plugin/tests/test_oversee.py"]
 budget_lines = 1350
-reason = "Dedicated general staff (oversee) and division leader (ovr:<short>) Herdr workspace manager."
+reason = "Dedicated general staff (oversee) and division leader (<short>:ovr) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]
 may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.prompts", "agent_ops.sidecars", "agent_ops.tools"]

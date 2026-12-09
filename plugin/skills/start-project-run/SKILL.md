@@ -1,11 +1,11 @@
 ---
 name: start-project-run
-description: Use when the owner asks to start a bounded run or kick off work on a project, routing through its standing division leader (ovr:<short>) while spawning workers in agent-ops:<repo>.
+description: Use when the owner asks to start a bounded run or kick off work on a project, routing through its standing division leader (<short>:ovr) while spawning workers in <short>:ao.
 ---
 
 # Start a project run through its division leader
 
-Start a bounded run for a repository and hand it to the repo's standing division leader in `ovr:<short>` (reusing any live division leader, or starting one if none is running), while ephemeral workers spawn into per-repo `agent-ops:<repo>` workspaces.
+Start a bounded run for a repository and hand it to the repo's standing division leader in `<short>:ovr` (reusing any live division leader, or starting one if none is running), while ephemeral workers spawn into the division's `<short>:ao` workspace.
 
 Use the installed `agent-ops` command on `PATH`. Default host/model unless the owner specifies another: **`agy` (`gemini-4-neon-high`)**.
 
@@ -16,7 +16,7 @@ Use the installed `agent-ops` command on `PATH`. Default host/model unless the o
    ```sh
    agent-ops start <length> --title "<short title>" "<concise description>" --plan <plan.md> --spawn-route --kind agy --tick
    ```
-   `--spawn-route` resolves the repo to its configured division (`[divisions.*]` in `~/.config/agent-ops/config.toml`, falling back to standalone `ovr:<repo>`), reuses the live `ovr-<short>` leader if present, or starts it in `ovr:<short>` without binding it to a single `AGENT_RUNS_RUN_ID`.
+   `--spawn-route` resolves the repo to its configured division (`[divisions.*]` in `~/.config/agent-ops/config.toml`, falling back to standalone `<repo>:ovr`), reuses the live `ovr-<short>` leader if present, or starts it in `<short>:ovr` (recognizing legacy `ovr:<short>` during migration) without binding it to a single `AGENT_RUNS_RUN_ID`.
 
 2. **The project has an intake backlog (no `plan.md` yet):**
    Read the `run-intake-backlog` skill, emit a `plan.md` with `## Run policy` and `## Units`, then run the `start ... --spawn-route --tick` command above.
@@ -26,6 +26,6 @@ Use the installed `agent-ops` command on `PATH`. Default host/model unless the o
 
 ## After launch
 
-- Report the **division (`ovr:<short>`), project, run title, and concise description** (with the internal `r-...` ID in parentheses), and what the initial `tick` spawned in `agent-ops:<repo>`.
+- Report the **division (`<short>:ovr`), project, run title, and concise description** (with the internal `r-...` ID in parentheses), and what the initial `tick` spawned in `<short>:ao`.
 - Tell the owner if `agent-ops-tick.timer` is not yet active on this machine.
-- Remind the owner of the interaction model: **direct decisions surface in `ovr:<short>`, open briefs roll up deterministically into `garden/latest.md` for general `oversee`, and you can pull directly into worker panes in `agent-ops:<repo>` anytime.**
+- Remind the owner of the interaction model: **direct decisions surface in `<short>:ovr` (and once confirmed there, execute locally without double-confirmation in `oversee`), open briefs roll up deterministically into `garden/latest.md` for general `oversee`, and you can pull directly into worker panes in `<short>:ao` anytime.**

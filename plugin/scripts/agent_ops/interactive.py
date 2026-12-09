@@ -1,4 +1,4 @@
-"""Interactive dispatch tabs (`int:<slug>` inside `ovr:<short>`) and garden scan."""
+"""Interactive dispatch tabs (`int:<slug>` inside `<short>:ovr`) and garden scan."""
 
 from __future__ import annotations
 
@@ -38,12 +38,13 @@ class InteractiveSpec:
     sidecar_dir: Path | None = None
 
 
-def find_workspace_id(herdr: Runner, label: str) -> str:
-    """Return the Herdr ``workspace_id`` whose label equals ``label``, or empty."""
+def find_workspace_id(herdr: Runner, label: str, *, fallback: str = "") -> str:
+    """Return the Herdr ``workspace_id`` matching ``label`` or ``fallback``, or empty."""
     rows = _store.herdr_rows(herdr, ["workspace", "list"], "workspaces") or []
-    for row in rows:
-        if row.get("label") == label and (ws := _store.str_field(row, "workspace_id")):
-            return ws
+    for want in (label, fallback) if fallback else (label,):
+        for r in rows:
+            if r.get("label") == want and (ws := _store.str_field(r, "workspace_id")):
+                return ws
     return ""
 
 
@@ -64,13 +65,12 @@ def _parse_root(stdout: str, fallback_ws: str = "") -> tuple[str, str]:
 def open_interactive_pane(
     herdr: Runner, spec: InteractiveSpec, env_pairs: Sequence[tuple[str, str]] = ()
 ) -> tuple[str, str, str]:
-    """Open ``int:<slug>`` inside ``ovr:<short>``, creating ``ovr:<short>`` if needed."""
-    ws_lbl, cwd = f"ovr:{spec.division_tag}", str(spec.repo)
-    ws_id = find_workspace_id(herdr, ws_lbl)
+    """Open ``int:<slug>`` inside ``<short>:ovr``, creating ``<short>:ovr`` if needed."""
+    ws_lbl, cwd = f"{spec.division_tag}:ovr", str(spec.repo)
+    ws_id = find_workspace_id(herdr, ws_lbl, fallback=f"ovr:{spec.division_tag}")
     if not ws_id:
-        made = herdr(
-            ["workspace", "create", "--cwd", cwd, "--label", ws_lbl, "--no-focus"]
-        )
+        cmd = ["workspace", "create", "--cwd", cwd, "--label", ws_lbl, "--no-focus"]
+        made = herdr(cmd)
         if made.returncode != 0:
             return "", "", f"could not create {ws_lbl}: {made.stderr.strip()}"
         ws_id, _ = _parse_root(made.stdout)
@@ -102,7 +102,7 @@ def interactive_brief(
     )
     sc = f" Sidecar dir: {spec.sidecar_dir}." if spec.sidecar_dir else ""
     return (
-        f"You are an interactive `{spec.mode}` session (`{lbl}`) inside `ovr:{spec.division_tag}` "
+        f"You are an interactive `{spec.mode}` session (`{lbl}`) inside `{spec.division_tag}:ovr` "
         f"collaborating with the owner in {spec.repo} (division `{spec.division}`, dispatch `{spec.dispatch_id}`). "
         f"Task: {task.strip()}.{note}{sc} "
         "Whenever you need owner input, use `ask_question` AND run "

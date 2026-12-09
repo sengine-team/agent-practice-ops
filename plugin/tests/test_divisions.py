@@ -67,7 +67,7 @@ def test_resolve_by_explicit_prefix_remote_and_standalone(tmp_path: Path) -> Non
     standalone = divisions_match.resolve_division(lone, divs)
     assert standalone.standalone is True
     assert standalone.name == "random-tool"
-    assert divisions.workspace_label(standalone) == "ovr:random-tool"
+    assert divisions.workspace_label(standalone) == "random-tool:ovr"
 
 
 def test_short_labels_and_lookup_by_acronym(tmp_path: Path) -> None:
@@ -75,9 +75,13 @@ def test_short_labels_and_lookup_by_acronym(tmp_path: Path) -> None:
     found = divisions.find_division("PD", divs)
     assert found is not None
     assert found.name == "pdomain"
-    assert divisions.workspace_label(found) == "ovr:pd"
+    assert divisions.workspace_label(found) == "pd:ovr"
+    assert divisions_match.division_tag_from_label("pd:ovr") == "pd"
+    assert divisions_match.division_tag_from_label("ovr:pd") == "pd"
+    assert divisions_match.division_tag_from_label("pd:ao") == ""
     assert divisions.worker_workspace_label(found) == "pd:ao"
     assert divisions.is_worker_workspace("ap:ao") is True
+    assert divisions.is_worker_workspace("ap:ovr") is False
     assert divisions.is_worker_workspace("ovr:ap") is False
     assert divisions.agent_name(found) == "ovr-pd"
     assert divisions.workspace_label(None) == "oversee"
@@ -138,26 +142,18 @@ def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
     divs = _sample_divisions(tmp_path)
     calls: list[list[str]] = []
     moved: list[str] = []
+    ws_rows: list[dict[str, str]] = []
 
     def fake_herdr(args: Sequence[str]) -> CommandResult:
         calls.append(list(args))
         head = tuple(args[:2])
         if head == ("workspace", "list"):
-            return CommandResult(0, json.dumps({"result": {"workspaces": []}}), "")
+            return CommandResult(0, json.dumps({"result": {"workspaces": ws_rows}}), "")
         if head == ("agent", "list"):
             return CommandResult(0, json.dumps({"result": {"agents": []}}), "")
-        if head == ("workspace", "create"):
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "result": {
-                            "root_pane": {"workspace_id": "wPD", "pane_id": "wPD:p1"}
-                        }
-                    }
-                ),
-                "",
-            )
+        if head in (("workspace", "create"), ("tab", "create")):
+            root = {"workspace_id": "wPD", "pane_id": "wPD:p1"}
+            return CommandResult(0, json.dumps({"result": {"root_pane": root}}), "")
         return CommandResult(0, json.dumps({"result": {}}), "")
 
     res = oversee.ensure_oversee(
@@ -166,13 +162,18 @@ def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
         move_fn=lambda ws, _sock: moved.append(ws),
         configured=divs,
     )
-    assert res.label == "ovr:pd"
-    assert res.moved_to_top is False
-    assert moved == []
+    assert (res.label, res.moved_to_top, moved) == ("pd:ovr", False, [])
     ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
-    assert "--label" in ws_create
-    assert "ovr:pd" in ws_create
-    assert "AGENT_RUNS_DIVISION=pdomain" in ws_create
+    assert {"--label", "pd:ovr", "AGENT_RUNS_DIVISION=pdomain"} <= set(ws_create)
+
+    ws_rows.append({"workspace_id": "wLEG", "label": "ovr:pd"})
+    migrated = oversee.ensure_oversee(
+        oversee.OverseeOptions(division="pd", kind="agy"),
+        runner=fake_herdr,
+        configured=divs,
+    )
+    assert (migrated.action, migrated.workspace_id) == ("restarted", "wLEG")
+    assert ["workspace", "rename", "wLEG", "pd:ovr"] in calls
 
 
 def test_garden_includes_briefs_and_writes_division_digests(
@@ -222,9 +223,15 @@ def test_garden_includes_briefs_and_writes_division_digests(
 def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
     tmp_path: Path,
 ) -> None:
+    import argparse
     import os
 
     from agent_ops import clean
+
+    parser = argparse.ArgumentParser()
+    clean.configure_clean_parser(parser)
+    assert parser.parse_args([]).include_done is True
+    assert parser.parse_args(["--keep-done"]).include_done is False
 
     state_dir = tmp_path / "state"
     sessions_dir = state_dir / "sessions"
@@ -245,82 +252,52 @@ def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
 
     closed_cmds: list[list[str]] = []
 
+    ws_rows = [
+        {"workspace_id": wid, "label": lbl}
+        for wid, lbl in (
+            ("wAO", "ap:ao"),
+            ("wLEG", "agent-runs:se-llm"),
+            ("wOV", "oversee"),
+            ("wDIV", "pd:ovr"),
+            ("wLDIV", "ovr:ap"),
+            ("wUSR", "se-llm"),
+        )
+    ]
+    pane_specs = (
+        ("wAO", "wAO:p1", "done", False),
+        ("wAO", "wAO:p2", "working", False),
+        ("wAO", "wAO:p3", "done", True),
+        ("wLEG", "wLEG:p1", "done", False),
+        ("wOV", "wOV:p1", "done", False),
+        ("wDIV", "wDIV:p1", "done", False),
+        ("wLDIV", "wLDIV:p1", "done", False),
+        ("wUSR", "wUSR:p1", "done", False),
+    )
+    pane_rows = [
+        {"workspace_id": w, "pane_id": p, "agent_status": s, "focused": f}
+        for w, p, s, f in pane_specs
+    ]
+
     def fake_herdr(args: Sequence[str]) -> CommandResult:
         head = tuple(args[:2])
         if head == ("workspace", "list"):
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "result": {
-                            "workspaces": [
-                                {"workspace_id": "wAO", "label": "ap:ao"},
-                                {"workspace_id": "wLEG", "label": "agent-runs:se-llm"},
-                                {"workspace_id": "wOV", "label": "oversee"},
-                                {"workspace_id": "wDIV", "label": "ovr:pd"},
-                                {"workspace_id": "wUSR", "label": "se-llm"},
-                            ]
-                        }
-                    }
-                ),
-                "",
-            )
+            return CommandResult(0, json.dumps({"result": {"workspaces": ws_rows}}), "")
         if head == ("pane", "list"):
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "result": {
-                            "panes": [
-                                {
-                                    "workspace_id": "wAO",
-                                    "pane_id": "wAO:p1",
-                                    "agent_status": "done",
-                                    "focused": False,
-                                },
-                                {
-                                    "workspace_id": "wAO",
-                                    "pane_id": "wAO:p2",
-                                    "agent_status": "working",
-                                    "focused": False,
-                                },
-                                {
-                                    "workspace_id": "wAO",
-                                    "pane_id": "wAO:p3",
-                                    "agent_status": "done",
-                                    "focused": True,
-                                },
-                                {
-                                    "workspace_id": "wLEG",
-                                    "pane_id": "wLEG:p1",
-                                    "agent_status": "done",
-                                    "focused": False,
-                                },
-                                {
-                                    "workspace_id": "wOV",
-                                    "pane_id": "wOV:p1",
-                                    "agent_status": "done",
-                                    "focused": False,
-                                },
-                                {
-                                    "workspace_id": "wUSR",
-                                    "pane_id": "wUSR:p1",
-                                    "agent_status": "done",
-                                    "focused": False,
-                                },
-                            ]
-                        }
-                    }
-                ),
-                "",
-            )
+            return CommandResult(0, json.dumps({"result": {"panes": pane_rows}}), "")
         if head == ("pane", "close"):
             closed_cmds.append(list(args))
             return CommandResult(0, json.dumps({"result": {}}), "")
         return CommandResult(0, json.dumps({"result": {}}), "")
 
+    kept = clean.run_clean(
+        clean.CleanOptions(session_age="7d", include_done=False, dry_run=True),
+        now=now,
+        runner=fake_herdr,
+        state_dir=state_dir,
+    )
+    assert kept.closed_panes == ()
     res = clean.run_clean(
-        clean.CleanOptions(session_age="7d", include_done=True),
+        clean.CleanOptions(session_age="7d"),
         now=now,
         runner=fake_herdr,
         state_dir=state_dir,

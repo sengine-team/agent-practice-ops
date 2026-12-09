@@ -76,6 +76,15 @@ def resolve_division(repo: Path, divisions: Mapping[str, Division]) -> Division:
     )
 
 
+def division_tag_from_label(label: str) -> str:
+    """Return ``<short>`` for ``<short>:ovr`` or legacy ``ovr:<short>``, else empty."""
+    if label.endswith(":ovr") and len(label) > 4:
+        return label[:-4]
+    if label.startswith("ovr:") and len(label) > 4:
+        return label[4:]
+    return ""
+
+
 def child_divisions(
     name: str, divisions: Mapping[str, Division]
 ) -> tuple[Division, ...]:

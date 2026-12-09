@@ -117,6 +117,7 @@ def create_or_reopen(
             runner,
         )
         return _workspace_id(created), _root_pane(created), "started"
+    _ = runner(["workspace", "rename", ws_id, spec.workspace_label])
     tab = herdr_json(
         [
             *("tab", "create", "--workspace", ws_id, "--cwd", target_cwd),

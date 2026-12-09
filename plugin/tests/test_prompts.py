@@ -10,8 +10,8 @@ if TYPE_CHECKING:
 
 
 def test_write_prompt_and_pointer(tmp_path: Path) -> None:
-    path = prompts.write_prompt("ovr:ap / test", "Line 1\nLine 2  ", state_dir=tmp_path)
-    assert path == tmp_path / "prompts" / "ovr-ap-test.md"
+    path = prompts.write_prompt("ap:ovr / test", "Line 1\nLine 2  ", state_dir=tmp_path)
+    assert path == tmp_path / "prompts" / "ap-ovr-test.md"
     assert path.read_text(encoding="utf-8") == "Line 1\nLine 2\n"
     assert prompts.prompt_pointer(path) == f"Read {path} and follow it."
 
@@ -37,8 +37,8 @@ def test_pick_oversee_host_defaults_to_hydrogen_and_uses_quota() -> None:
 
 def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) -> None:
     s = rotate.RotationState
-    rotate.record_session_start("ovr:ap", "wH2:p1", now=1000.0, state_dir=tmp_path)
-    age_1h, nudged = rotate.session_info("ovr:ap", now=4600.0, state_dir=tmp_path)
+    rotate.record_session_start("ap:ovr", "wH2:p1", now=1000.0, state_dir=tmp_path)
+    age_1h, nudged = rotate.session_info("ap:ovr", now=4600.0, state_dir=tmp_path)
     assert age_1h == 3600.0
     assert not nudged
     assert rotate.rotation_action(s("idle", age_1h, nudged)) == "skip"
@@ -52,8 +52,8 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
     )
     assert rotate.rotation_action(s("working", 7200.0, False)) == "skip"
     assert rotate.rotation_action(s("working", 14400.0, False)) == "nudge"
-    rotate.mark_nudged("ovr:ap", now=15400.0, state_dir=tmp_path)
-    _, nudged2 = rotate.session_info("ovr:ap", now=16000.0, state_dir=tmp_path)
+    rotate.mark_nudged("ap:ovr", now=15400.0, state_dir=tmp_path)
+    _, nudged2 = rotate.session_info("ap:ovr", now=16000.0, state_dir=tmp_path)
     assert nudged2
     assert rotate.rotation_action(s("working", 15000.0, nudged2)) == "skip"
     assert rotate.rotation_action(s("blocked", 0.0, False)) == "skip"

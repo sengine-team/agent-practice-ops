@@ -89,7 +89,7 @@ def configure_dispatch_parser(
         help="permission level",
     )
     _ = cmd.add_argument(
-        "--interactive", action="store_true", help="open int:<slug> in ovr:<short>"
+        "--interactive", action="store_true", help="open int:<slug> in <short>:ovr"
     )
 
 
@@ -135,7 +135,7 @@ def _worker_brief(ctx: _DispatchContext, task: str) -> str:
     loc = ctx.worktree.worktree if ctx.worktree is not None else ctx.repo
     return (
         f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {loc} "
-        f"(division `{ctx.div.name}`, `ovr:{ctx.div.tag}`). Task: {task.strip()}."
+        f"(division `{ctx.div.name}`, `{ctx.div.tag}:ovr`). Task: {task.strip()}."
         f"{readonly_note}{sidecar_note} "
         "When done or blocked, record a concise brief for your division with: "
         f"`agent-ops brief add --division {ctx.div.name} --repo {ctx.repo.name} "

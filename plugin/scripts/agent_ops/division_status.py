@@ -96,7 +96,7 @@ def _leader_state(
     hit = live.get(divisions.agent_name(div))
     if hit is not None:
         return f"live ({hit[0]}, {hit[1]}/{hit[2]})"
-    ws_id = ws_map.get(divisions.workspace_label(div))
+    ws_id = ws_map.get(divisions.workspace_label(div)) or ws_map.get(f"ovr:{div.tag}")
     return f"sleeping ({ws_id})" if ws_id else "stopped"
 
 

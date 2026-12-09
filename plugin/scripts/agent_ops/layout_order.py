@@ -52,9 +52,9 @@ def compute_order(
     workspaces: list[WorkspaceRow],
     configured: Mapping[str, divisions.Division],
 ) -> list[WorkspaceRow]:
-    """Return workspaces ordered: oversee -> ovr:*/<short>:ao tree -> ~ -> interactive -> fallback."""
+    """Return workspaces ordered: oversee -> <short>:ovr/<short>:ao tree -> ~ -> interactive -> fallback."""
     top: list[WorkspaceRow] = []
-    ovr_by_label: dict[str, list[WorkspaceRow]] = {}
+    ovr_by_tag: dict[str, list[WorkspaceRow]] = {}
     scoped_ao: dict[str, list[tuple[int, WorkspaceRow]]] = {}
     home: list[WorkspaceRow] = []
     interactive: list[WorkspaceRow] = []
@@ -63,8 +63,8 @@ def compute_order(
     for idx, row in enumerate(workspaces):
         if row.label in (WORKSPACE_LABEL, LEGACY_WORKSPACE_LABEL):
             top.append(row)
-        elif row.label.startswith("ovr:"):
-            ovr_by_label.setdefault(row.label, []).append(row)
+        elif tag := divisions_match.division_tag_from_label(row.label):
+            ovr_by_tag.setdefault(tag, []).append(row)
         elif row.label.endswith(":ao"):
             scoped_ao.setdefault(row.label, []).append((idx, row))
         elif row.label == "~":
@@ -76,13 +76,11 @@ def compute_order(
 
     tree: list[WorkspaceRow] = []
     for tag in _dfs_division_tags(configured):
-        tree.extend(ovr_by_label.pop(f"ovr:{tag}", ()))
+        tree.extend(ovr_by_tag.pop(tag, ()))
         tree.extend(row for _, row in scoped_ao.pop(f"{tag}:ao", ()))
-    for label, rows in ovr_by_label.items():
+    for tag, rows in ovr_by_tag.items():
         tree.extend(rows)
-        tree.extend(
-            row for _, row in scoped_ao.pop(f"{label.removeprefix('ovr:')}:ao", ())
-        )
+        tree.extend(row for _, row in scoped_ao.pop(f"{tag}:ao", ()))
 
     workers.extend(item for items in scoped_ao.values() for item in items)
     workers_ordered = [row for _, row in sorted(workers, key=_worker_sort_key)]

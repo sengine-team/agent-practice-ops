@@ -37,7 +37,7 @@ class RouteSpec:
 
 @dataclass(frozen=True)
 class RouteSpawnResult:
-    """Outcome of spawning or reusing a division leader in ``ovr:<short>``."""
+    """Outcome of spawning or reusing a division leader in ``<short>:ovr``."""
 
     name: str = ""
     workspace: str = ""
@@ -102,7 +102,7 @@ def _find_live_route(
 def _route_brief(spec: RouteSpec, div: divisions.Division) -> str:
     goal_note = f" Description: {spec.goal}." if spec.goal.strip() else ""
     return (
-        f'Division `{div.name}` (`ovr:{div.tag}`): new run "{spec.title}" ({spec.run_id}) '
+        f'Division `{div.name}` (`{div.tag}:ovr`): new run "{spec.title}" ({spec.run_id}) '
         f"in {spec.repo}.{goal_note} Coordinate only: do not edit product code or "
         "run deploys/migrations directly — dispatch workers in per-repo "
         "`agent-ops:<repo>` workspaces (`agent-ops spawn` / `agent-ops tick --wake`), "
@@ -173,12 +173,12 @@ def _tag_route(
 
 
 def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
-    """Reuse a live division leader (`ovr:<short>`), or start and brief one."""
+    """Reuse a live division leader (`<short>:ovr`), or start and brief one."""
     loaded = divisions.load_divisions()
     div = divisions_match.resolve_division(spec.repo, loaded)
     label = divisions.workspace_label(div)
     expected_name = divisions.agent_name(div)
-    ws_id = _find_workspace_id(herdr, (label,))
+    ws_id = _find_workspace_id(herdr, (label, f"ovr:{div.tag}"))
     live_name, live_pane = _find_live_route(herdr, ws_id, expected_name)
     if not live_name:
         lws = _find_workspace_id(

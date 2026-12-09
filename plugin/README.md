@@ -50,8 +50,8 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_ops/fleet.py` | The one-screen status of a run with units, `drain` and the drain report. |
 | `scripts/agent_ops/summary.py`, `summary_format.py`, `summary_units.py`, `titles.py` | Human-readable run titles, concise descriptions, blockers, progress, and `--json` views for `list`, `status`, and `oversee`. |
 | `scripts/agent_ops/herdr_launch.py`, `host_perms.py`, `route_spawn.py` | Shared Herdr agent startup, role-scoped host permission flags, route session spawning, and verified folder-trust prompt confirmation. |
-| `scripts/agent_ops/divisions.py`, `briefs.py` | Division config (`[divisions.*]`), prefix/remote repo resolution, parent hierarchy, short Herdr labels (`ovr:<short>`), and atomic per-division briefs. |
-| `scripts/agent_ops/oversee.py`, `oversee_herdr.py` | Standing General Staff (`oversee` at Herdr #1) and division leader (`ovr:<short>`) Herdr workspace manager. |
+| `scripts/agent_ops/divisions.py`, `briefs.py` | Division config (`[divisions.*]`), prefix/remote repo resolution, parent hierarchy, short Herdr labels (`<short>:ovr`), and atomic per-division briefs. |
+| `scripts/agent_ops/oversee.py`, `oversee_herdr.py` | Standing General Staff (`oversee` at Herdr #1) and division leader (`<short>:ovr`) Herdr workspace manager. |
 | `scripts/agent_ops/garden.py` | Read-only trace, division briefs, Sprawl, docs, and nightly-review digest (`agent-ops garden [--division NAME]`) writing per-division and general (`garden/latest.md`) reports. |
 | `systemd/agent-ops-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-ops tick --wake` periodically. |
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-ops garden --since 24h --notify --wake`. |
@@ -92,7 +92,7 @@ old name asks the repository owner to rename it before checking.
 | `agent-ops end <id>` | Ends a run. Its sessions leave it on the owner's next prompt. |
 | `agent-ops list [--json]` | Lists every run, newest first, with project, title ahead of ID, status, timing, progress, blockers, and concise description (`--json` for structured output). |
 | `agent-ops events [--since 2h]` | Prints the event log after a cutoff, a length or an ISO time. |
-| `agent-ops oversee [division] [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts standing General Staff (`oversee`, pinned to top) or a standing division leader (`ovr:<short>`). |
+| `agent-ops oversee [division] [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts standing General Staff (`oversee`, pinned to top) or a standing division leader (`<short>:ovr`). |
 | `agent-ops divisions [--json]` | Lists configured divisions (hierarchy, short acronyms, matched repos, open briefs, and live status). |
 | `agent-ops brief add\|list\|resolve` | Files, lists, or resolves deterministic division briefs rolled up into `garden/latest.md`. |
 | `agent-ops garden [--since 24h] [--division NAME] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, division briefs, Sprawl, docs, ledger, Herdr, ad-hoc shell, systemd, and nightly-review digest, writing `garden/divisions/<name>.md` and `garden/latest.md`. |

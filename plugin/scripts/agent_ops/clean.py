@@ -24,7 +24,7 @@ class CleanOptions:
     """Options controlling one deterministic ``agent-ops clean`` sweep."""
 
     session_age: str = "7d"
-    include_done: bool = False
+    include_done: bool = True
     include_idle: bool = False
     dry_run: bool = False
 
@@ -41,7 +41,19 @@ class CleanResult:
 def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
     """Register ``agent-ops clean`` flags on ``cmd``."""
     _ = cmd.add_argument("--session-age", default="7d", help="prune old session files")
-    _ = cmd.add_argument("--include-done", action="store_true", help="close done panes")
+    _ = cmd.add_argument(
+        "--include-done",
+        dest="include_done",
+        action="store_true",
+        default=True,
+        help="close unfocused done worker panes (default)",
+    )
+    _ = cmd.add_argument(
+        "--keep-done",
+        dest="include_done",
+        action="store_false",
+        help="keep done worker panes open",
+    )
     _ = cmd.add_argument("--include-idle", action="store_true", help="close idle panes")
     _ = cmd.add_argument("--dry-run", action="store_true", help="preview without edits")
 
@@ -145,7 +157,7 @@ def cmd_clean_args(args: argparse.Namespace) -> int:
         return 1
     opts = CleanOptions(
         session_age=str(getattr(args, "session_age", "7d") or "7d"),
-        include_done=bool(getattr(args, "include_done", False)),
+        include_done=bool(getattr(args, "include_done", True)),
         include_idle=bool(getattr(args, "include_idle", False)),
         dry_run=bool(getattr(args, "dry_run", False)),
     )

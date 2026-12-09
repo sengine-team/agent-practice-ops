@@ -1,4 +1,4 @@
-"""Tests for PreToolUse isolation across oversee, ovr:<short>, subagents, and ao workers."""
+"""Tests for PreToolUse isolation across oversee, <short>:ovr, subagents, and ao workers."""
 
 from __future__ import annotations
 

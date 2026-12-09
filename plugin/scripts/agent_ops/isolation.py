@@ -1,4 +1,4 @@
-"""PreToolUse isolation guardrails for oversee, ovr:<short>, subagents, and ao workers."""
+"""PreToolUse isolation guardrails for oversee, <short>:ovr, subagents, and ao workers."""
 
 from __future__ import annotations
 
@@ -44,24 +44,24 @@ _CODE_SEARCH_RE = re.compile(r"(?:^|[;&|\n])\s*(?:rg|grep|fd|find|cat|head|tail)
 
 _ROLE_LABELS = {
     True: "General Staff (`oversee`)",
-    False: "Division leader (`ovr:*`)",
+    False: "Division leader (`*:ovr`)",
 }
 _READ_MSGS = {
     True: (
         "General Staff (`oversee`) cannot read repo files directly. Check "
         "`knowledge-remember search` or `garden/latest.md`, dispatch a read-only "
         '`investigate` worker into `<short>:ao` (`agent-ops dispatch <repo> "..." --mode investigate`), '
-        "or hand off to `ovr:<short>`."
+        "or hand off to `<short>:ovr`."
     ),
     False: (
-        "Division leader (`ovr:*`) cannot deep-read source code directly. Check `docs/` or "
+        "Division leader (`*:ovr`) cannot deep-read source code directly. Check `docs/` or "
         "`knowledge-remember search`, or dispatch a read-only worker into `<short>:ao` via "
         '`agent-ops dispatch <repo> "..." --mode investigate`.'
     ),
 }
 _GENERAL_SEARCH_MSG = (
     "General Staff (`oversee`) cannot search repo code directly. Dispatch a read-only "
-    "`investigate` worker into `<short>:ao` or hand off to `ovr:<short>`."
+    "`investigate` worker into `<short>:ao` or hand off to `<short>:ovr`."
 )
 _RELEASE_MSG = (
     "Automated agent sessions may not run sudo, pkexec, force-push, release, "

@@ -133,8 +133,9 @@ def test_ensure_status_report_covers_state_runs_briefs_handoffs_and_garden(
             }
         ],
         workspaces=[
-            {"label": "ovr:ap", "workspace_id": "wAP"},
-            {"label": "ovr:pd", "workspace_id": "wPD"},
+            {"label": "ap:ovr", "workspace_id": "wAP"},
+            {"label": "pd:ovr", "workspace_id": "wPD"},
+            {"label": "ovr:books", "workspace_id": "wBK"},
         ],
     )
     res = division_status.ensure_status_report(
@@ -148,7 +149,7 @@ def test_ensure_status_report_covers_state_runs_briefs_handoffs_and_garden(
     assert res.path.is_file()
     assert "live (idle, wAP/wAP:p1)" in res.markdown
     assert "sleeping (wPD)" in res.markdown
-    assert "stopped" in res.markdown
+    assert "sleeping (wBK)" in res.markdown
     assert "Fix handoffs [running, r-1]" in res.markdown
     assert "[blocker] Handoff bug" in res.markdown
     assert "h-1 [queued] Status report" in res.markdown

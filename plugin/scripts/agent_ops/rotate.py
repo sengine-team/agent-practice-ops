@@ -78,7 +78,7 @@ def rotate_labels(
     if division:
         matched = divisions.find_division(division, configured)
         if matched is None:
-            return [(division, f"ovr:{division}")]
+            return [(division, f"{division}:ovr")]
         return [(matched.short, divisions.workspace_label(matched))]
     items: list[tuple[str | None, str]] = [(None, "oversee")]
     items.extend((d.short, divisions.workspace_label(d)) for d in configured.values())
@@ -95,6 +95,8 @@ def _apply_one(
     div_arg, div_key, label, ws_id, status = item
     agent_name = "oversee" if div_arg is None else f"ovr-{div_arg}"
     age_s, nudged = session_info(label)
+    if age_s is None and label.endswith(":ovr"):
+        age_s, nudged = session_info(f"ovr:{label[:-4]}")
     handoff_ready = prompts.handoff_path(agent_name).is_file()
     ctx_tokens = (
         context_usage.read_context_tokens(div_key)
@@ -146,9 +148,11 @@ def run_rotation(
     ws_map = rotate_herdr.workspace_status_map(runner)
     lines: list[str] = []
     for div_arg, label in rotate_labels(configured, division):
-        if label not in ws_map:
+        legacy = f"ovr:{label[:-4]}" if label.endswith(":ovr") else ""
+        hit = ws_map.get(label) or (ws_map.get(legacy) if legacy else None)
+        if hit is None:
             continue
-        ws_id, status = ws_map[label]
+        ws_id, status = hit
         matched = divisions.find_division(div_arg, configured) if div_arg else None
         div_key = matched.name if matched is not None else "oversee"
         lines.append(

@@ -143,7 +143,7 @@ def _division_heading(name: str, loaded: Mapping[str, divisions.Division]) -> st
     if div is None:
         return f"`{name}`"
     parent_note = f" (under `{div.parent}`)" if div.parent else ""
-    return f"`{div.name}` (`ovr:{div.tag}`){parent_note}"
+    return f"`{div.name}` (`{div.tag}:ovr`){parent_note}"
 
 
 def render_markdown(

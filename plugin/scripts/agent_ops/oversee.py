@@ -1,4 +1,4 @@
-"""Manage standing general staff (`oversee`) and division leader (`ovr:<short>`) workspaces."""
+"""Manage standing general staff (`oversee`) and division leader (`<short>:ovr`) workspaces."""
 
 from __future__ import annotations
 
@@ -150,7 +150,7 @@ def ensure_oversee(
     move_fn: Callable[[str, str], None] = move_workspace_to_top,
     configured: Mapping[str, divisions.Division] | None = None,
 ) -> OverseeResult:
-    """Start or restart the general `oversee` desk or a division leader `ovr:<short>`."""
+    """Start or restart the general `oversee` desk or a division leader `<short>:ovr`."""
     cfg = OverseeOptions() if opts is None else opts
     env = os.environ if environ is None else environ
     run_cmd = make_runner("herdr") if runner is None else runner
