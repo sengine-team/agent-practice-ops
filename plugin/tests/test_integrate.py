@@ -128,7 +128,11 @@ def git(cwd: Path, *args: str) -> str:
 
 
 def make_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, growth: str = GROWTH
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    growth: str = GROWTH,
+    branch: str = "main",
 ) -> Setup:
     """A committed repo whose plan is approved."""
     repo = tmp_path / "repo"
@@ -144,7 +148,7 @@ def make_run(
     for name, text in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         _ = (repo / name).write_text(text)
-    _ = git(repo, "init", "-q", "-b", "main")
+    _ = git(repo, "init", "-q", "-b", branch)
     _ = git(repo, "add", "-A")
     _ = git(repo, "commit", "-q", "-m", "init")
     run = parse_short("8h parallel job", NOW)
@@ -980,3 +984,17 @@ def test_check_that_switches_branch_is_recovered_only_on_the_branch(
     assert _tip(setup) == base
     assert integrate_module._unresolved(ledger.read(setup.folder)) == []
     assert status_of(setup, "a") == "blocked"
+
+
+def test_integration_bases_on_checked_out_master(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch, branch="master")
+    master_sha = git(setup.repo, "rev-parse", "refs/heads/master")
+    assert ensure_integration(setup.repo, setup.run, GIT).base == master_sha
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    finish(setup, "a")
+    results = integrate(setup.repo, setup.run, [], now=NOW)
+    assert [r.outcome for r in results] == ["merged"]
+    assert git(setup.repo, "rev-parse", "refs/heads/master") == master_sha
+    assert git(setup.repo, "branch", "--list", "main") == ""

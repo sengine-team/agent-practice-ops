@@ -1,7 +1,6 @@
 [growth]
 mode = "enforce"
 dup_min_lines = 8
-base = "main"
 generated = []
 source = ["plugin/**/*.py", "plugin/**/*.sh"]
 tests = ["plugin/tests/**", "plugin/**/tests/**", "plugin/**/test_*.py", "plugin/**/*_test.py", "plugin/**/*.test.*", "plugin/**/*.spec.*"]
