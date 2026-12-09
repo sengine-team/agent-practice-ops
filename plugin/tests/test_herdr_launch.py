@@ -52,6 +52,7 @@ CODEX_PARTIAL_HOOK = (
 )
 
 PERM_PROMPT = "Requesting permission for: rm -rf /tmp/x\n↑/↓ Navigate · tab Amend\n"
+_WAIT_IDLE_DONE = ("--until", "idle", "--until", "done", "--timeout", "30000")
 
 
 @dataclass
@@ -161,7 +162,7 @@ def test_start_agent_approves_agy_folder_trust_and_waits_for_idle() -> None:
     ]
     assert runner.calls[1] == ["agent", "read", "ar-c072-route", "--source", "visible"]
     assert runner.calls[2] == ["agent", "send-keys", "ar-c072-route", "enter"]
-    assert runner.calls[3][:4] == ["agent", "wait", "ar-c072-route", "--until"]
+    assert runner.calls[3] == ["agent", "wait", "ar-c072-route", *_WAIT_IDLE_DONE]
 
 
 def test_start_agent_sends_y_for_yn_trust_and_handles_agy_ready_banner() -> None:
@@ -198,6 +199,11 @@ def test_start_agent_sends_y_for_yn_trust_and_handles_agy_ready_banner() -> None
     )
     assert res_ready == herdr_launch.LaunchResult(True, False, False, "")
     assert ["agent", "send-keys", "ao-w2", "enter"] not in calls
+
+    wait_runner = FakeHerdr(start_code="agent_not_ready", read_out=banner)
+    opts_wait = herdr_launch.LaunchOptions("ao-w3", "agy", "w1:p3")
+    assert herdr_launch.start_agent(wait_runner, opts_wait).ready is True
+    assert wait_runner.calls[-1] == ["agent", "wait", "ao-w3", *_WAIT_IDLE_DONE]
 
 
 def test_start_agent_refuses_to_auto_approve_hooks_or_timeout() -> None:

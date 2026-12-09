@@ -130,15 +130,16 @@ def host_args(
     return [*prefix, *extra_args]
 
 
+_WAIT_READY = ("--until", "idle", "--until", "done", "--timeout", TRUST_WAIT_TIMEOUT_MS)
+
+
 def _send_trust_and_wait(
     herdr: Runner, name: str, output: str, renamed: str
 ) -> LaunchResult:
     keys = trust_keys(output)
     if herdr(["agent", "send-keys", name, *keys]).returncode != 0:
         return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
-    waited = herdr(
-        ["agent", "wait", name, "--until", "idle", "--timeout", TRUST_WAIT_TIMEOUT_MS]
-    )
+    waited = herdr(["agent", "wait", name, *_WAIT_READY])
     ok = waited.returncode == 0
     return LaunchResult(
         ready=ok, waiting_on_prompt=not ok, trust_approved=True, name=renamed
@@ -150,9 +151,7 @@ def _settle_agy_banner(
 ) -> LaunchResult:
     if agent_is_idle_ready(herdr, name):
         return LaunchResult(ready=True, waiting_on_prompt=False, name=renamed)
-    waited = herdr(
-        ["agent", "wait", name, "--until", "idle", "--timeout", TRUST_WAIT_TIMEOUT_MS]
-    )
+    waited = herdr(["agent", "wait", name, *_WAIT_READY])
     if waited.returncode == 0:
         return LaunchResult(ready=True, waiting_on_prompt=False, name=renamed)
     recheck = read_startup_pane(herdr, name)
