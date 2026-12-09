@@ -34,6 +34,41 @@
         "reason": "agent_ops.adhoc parses JSONL entries with jsontypes.loads_object",
         "value": 1
       },
+      "agent_ops.clean -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.clean reads dispatch-worktrees.json to detect deleted or finished build dispatch worktrees",
+        "value": 1
+      },
+      "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "Split agent_ops.clean module uses divisions workspace predicates, state paths, and locked JSON helpers",
+        "value": 1
+      },
+      "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py": {
+        "accepted": "2026-12-09",
+        "reason": "Split agent_ops.clean module reuses garden_report.cutoff_time for session-age and idle-grace parsing",
+        "value": 1
+      },
+      "agent_ops.clean -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
+        "accepted": "2026-12-09",
+        "reason": "Split agent_ops.clean module delegates 2h interactive tab sweeps to interactive.sweep_interactive_tabs",
+        "value": 1
+      },
+      "agent_ops.clean -> agent_ops.interactive : plugin/scripts/agent_ops/interactive_store.py": {
+        "accepted": "2026-12-09",
+        "reason": "Split agent_ops.clean module protects tracked interactive int:* tabs and reuses Herdr row helpers",
+        "value": 1
+      },
+      "agent_ops.clean -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "Split agent_ops.clean module invokes Herdr through tools.commands.make_runner",
+        "value": 1
+      },
+      "agent_ops.clean -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "Split agent_ops.clean module parses JSON objects with tools.jsontypes.loads_object",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
         "accepted": "2026-12-02",
         "reason": "Import was inside agent_ops before the ADR 0002 split; the charter may_import allows it; owner approved 2026-12-02",
@@ -52,6 +87,11 @@
       "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "accepted": "2026-12-07",
         "reason": "ADR 0003: cli.py validates agent-ops mode choices against tiers.MODES and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.cli -> agent_ops.clean : plugin/scripts/agent_ops/clean_cli.py": {
+        "accepted": "2026-12-09",
+        "reason": "cli registers agent-ops clean directly on the split agent_ops.clean module",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {

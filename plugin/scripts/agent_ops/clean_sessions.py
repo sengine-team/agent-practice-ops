@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops.divisions_io import file_lock
+from agent_ops.divisions import file_lock
 from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-_LIVE_RUN_STATUSES = frozenset({"running", "paused", "draining", "wrapping-up"})
+LIVE_RUN_STATUSES = frozenset({"running", "paused", "draining", "wrapping-up"})
 
 
 def _live_run_ids(state_dir: Path) -> set[str]:
@@ -23,7 +23,7 @@ def _live_run_ids(state_dir: Path) -> set[str]:
             raw = loads_object(path.read_text(encoding="utf-8"))
         except OSError:
             continue
-        if raw is not None and raw.get("status") in _LIVE_RUN_STATUSES:
+        if raw is not None and raw.get("status") in LIVE_RUN_STATUSES:
             run_id = raw.get("id")
             if isinstance(run_id, str) and run_id:
                 live.add(run_id)

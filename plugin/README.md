@@ -95,6 +95,7 @@ old name asks the repository owner to rename it before checking.
 | `agent-ops oversee [division] [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts standing General Staff (`oversee`, pinned to top) or a standing division leader (`<short>:ovr`). |
 | `agent-ops divisions [--json]` | Lists configured divisions (hierarchy, short acronyms, matched repos, open briefs, and live status). |
 | `agent-ops brief add\|list\|resolve` | Files, lists, or resolves deterministic division briefs rolled up into `garden/latest.md`. |
+| `agent-ops clean [--include-done\|--keep-done] [--include-idle] [--idle-grace 10m] [--session-age 7d] [--dry-run]` | Closes unfocused finished (`done`, `exited`, `stopped`) and stale `idle` ephemeral worker panes (deleted worktree, ended run/dispatch, or idle past `--idle-grace`) in `<short>:ao` / `ao`, sweeps 2h-idle `int:*` tabs, and prunes stale session files. |
 | `agent-ops garden [--since 24h] [--division NAME] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, division briefs, Sprawl, docs, ledger, Herdr, ad-hoc shell, systemd, and nightly-review digest, writing `garden/divisions/<name>.md` and `garden/latest.md`. |
 
 These commands serve a run with units, and the orchestrate-run skill uses them:
