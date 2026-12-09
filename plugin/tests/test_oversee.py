@@ -5,6 +5,7 @@ from __future__ import annotations
 import configparser
 import json
 import socket
+import tempfile
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -182,33 +183,31 @@ def test_ensure_oversee_top_only_moves_or_errors() -> None:
         )
 
 
-def test_move_workspace_to_top_sends_socket_move_request(tmp_path: Path) -> None:
-    sock_path = tmp_path / "herdr.sock"
+def test_move_workspace_to_top_sends_socket_move_request() -> None:
     received: list[dict[str, object]] = []
     ready = threading.Event()
+    with tempfile.TemporaryDirectory(prefix="ao-") as sock_dir:
+        sock_path = Path(sock_dir) / "h.sock"
 
-    def serve() -> None:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as srv:
-            srv.bind(str(sock_path))
-            srv.listen(1)
-            ready.set()
-            conn, _ = srv.accept()
-            with conn:
-                line = conn.makefile("r", encoding="utf-8").readline()
-                received.append(json.loads(line))
-                conn.sendall(b'{"id":"oversee-top","result":{"ok":true}}\n')
+        def serve() -> None:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as srv:
+                srv.bind(str(sock_path))
+                srv.listen(1)
+                ready.set()
+                conn, _ = srv.accept()
+                with conn:
+                    line = conn.makefile("r", encoding="utf-8").readline()
+                    received.append(json.loads(line))
+                    conn.sendall(b'{"id":"oversee-top","result":{"ok":true}}\n')
 
-    thread = threading.Thread(target=serve, daemon=True)
-    thread.start()
-    assert ready.wait(timeout=2.0)
-    oversee.move_workspace_to_top("wOV", str(sock_path))
-    thread.join(timeout=2.0)
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        assert ready.wait(timeout=2.0)
+        oversee.move_workspace_to_top("wOV", str(sock_path))
+        thread.join(timeout=2.0)
+    params = {"workspace_id": "wOV", "insert_index": 0}
     assert received == [
-        {
-            "id": "oversee-top",
-            "method": "workspace.move",
-            "params": {"workspace_id": "wOV", "insert_index": 0},
-        }
+        {"id": "oversee-top", "method": "workspace.move", "params": params}
     ]
 
 
@@ -227,38 +226,30 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(
         encoding="utf-8",
     )
     calls: list[list[str]] = []
+    pane = {"workspace_id": "wD1", "pane_id": "wD1:p1"}
     runner = _fake_runner(
         {
             ("workspace", "list"): _res(workspaces=[]),
-            ("workspace", "create"): _res(
-                root_pane={"workspace_id": "wD1", "pane_id": "wD1:p1"}
-            ),
+            ("workspace", "create"): _res(root_pane=pane),
         },
         calls,
     )
-    res = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(
-            repo=str(repo),
-            task="Fix flaky test",
-            mode="investigate",
-            kind="agy",
-            name="flaky",
-        ),
-        runner=runner,
+    opts = dispatch_worker.DispatchOptions(
+        str(repo), "Fix flaky test", "investigate", "agy", "flaky"
     )
-    assert res.error == ""
-    assert res.workspace == "wD1"
-    assert res.pane == "wD1:p1"
-    ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
-    assert "ap:ao" in ws_create
-    prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
-    assert prompt[3].startswith("Read ")
-    assert prompt[3].endswith(" and follow it.")
-    prompt_file = Path(prompt[3].removeprefix("Read ").removesuffix(" and follow it."))
-    prompt_body = prompt_file.read_text(encoding="utf-8")
-    assert "agent-ops brief add" in prompt_body
-    assert "Read-only" in prompt_body
-    assert "wait-for-cpu" not in prompt_body
+    res = dispatch_worker.dispatch_worker(opts, runner=runner)
+    assert (res.error, res.workspace, res.pane) == ("", "wD1", "wD1:p1")
+    assert "ap:ao" in next(c for c in calls if c[:2] == ["workspace", "create"])
+    prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])[3]
+    assert (prompt.startswith("Read "), prompt.endswith(" and follow it.")) == (
+        True,
+        True,
+    )
+    body = Path(prompt.removeprefix("Read ").removesuffix(" and follow it.")).read_text(
+        encoding="utf-8"
+    )
+    assert all(tok in body for tok in ("agent-ops brief add", "Read-only"))
+    assert "wait-for-cpu" not in body
 
 
 def test_build_worker_prompts_include_wait_for_cpu(tmp_path: Path) -> None:
@@ -284,39 +275,19 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
             "agent-practice": {"short": "ap"},
         }
     )
-    rows = [
-        layout.WorkspaceRow("w1", "ap:ao", "idle"),
-        layout.WorkspaceRow("w2", "immich-config", "idle"),
-        layout.WorkspaceRow("w3", "seb:ovr", "idle"),
-        layout.WorkspaceRow("w4", "oversee", "idle"),
-        layout.WorkspaceRow("w5", "agent-runs:se-llm", "working"),
-        layout.WorkspaceRow("w6", "books:ovr", "idle"),
-        layout.WorkspaceRow("w7", "~", "unknown"),
-        layout.WorkspaceRow("w8", "ovr:pd", "idle"),
-        layout.WorkspaceRow("w9", "ap:ovr", "idle"),
-        layout.WorkspaceRow("w10", "pda:ovr", "idle"),
-        layout.WorkspaceRow("w11", "books:ao", "idle"),
-        layout.WorkspaceRow("w12", "pd:ao", "working"),
-        layout.WorkspaceRow("w13", "ao", "idle"),
-        layout.WorkspaceRow("w14", "misc:ao", "done"),
-    ]
+    raw = (
+        "w1/ap:ao/idle w2/immich-config/idle w3/seb:ovr/idle w4/oversee/idle "
+        "w5/agent-runs:se-llm/working w6/books:ovr/idle w7/~/unknown w8/ovr:pd/idle "
+        "w9/ap:ovr/idle w10/pda:ovr/idle w11/books:ao/idle w12/pd:ao/working "
+        "w13/ao/idle w14/misc:ao/done"
+    )
+    rows = [layout.WorkspaceRow(*tok.split("/")) for tok in raw.split()]
     ordered = layout.compute_order(rows, configured)
-    assert [r.label for r in ordered] == [
-        "oversee",
-        "books:ovr",
-        "books:ao",
-        "ovr:pd",
-        "pd:ao",
-        "pda:ovr",
-        "seb:ovr",
-        "ap:ovr",
-        "ap:ao",
-        "~",
-        "immich-config",
-        "agent-runs:se-llm",
-        "ao",
-        "misc:ao",
-    ]
+    expected = (
+        "oversee books:ovr books:ao ovr:pd pd:ao pda:ovr seb:ovr ap:ovr ap:ao "
+        "~ immich-config agent-runs:se-llm ao misc:ao"
+    )
+    assert " ".join(r.label for r in ordered) == expected
 
 
 def test_oversee_startup_service_waits_for_graphical_session_and_herdr() -> None:

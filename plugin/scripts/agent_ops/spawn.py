@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import claims, herdr_launch, ledger, units
+from agent_ops import claims, herdr_launch, ledger, pane_tmp, units
 from agent_ops.integration import (
     IntegrationError,
     ensure_integration,
@@ -456,26 +456,34 @@ def _open_pane(
 ) -> tuple[str, str, bool]:
     """``(workspace id, pane id, made the workspace)``: a new tab in the
     repo's workspace, or a new workspace when it has none."""
-    common = ["--no-focus", *_env_args(run_id, unit)]
-    if workspace is None:
-        made = herdr(
-            [
-                *("workspace", "create", "--cwd", str(worktree)),
-                *_label_args(project_workspace_label(main)),
-                *common,
-            ]
-        )
-        workspace, pane = _created(made, "herdr workspace create")
-        return workspace, pane, True
-    made = herdr(
-        [
-            *("tab", "create", "--workspace", workspace),
-            *("--cwd", str(worktree), "--label", f"{main.name}:{unit}"),
-            *common,
-        ]
-    )
-    _, pane = _created(made, "herdr tab create")
-    return workspace, pane, False
+    tmpdir = pane_tmp.allocate(f"{run_id}-{unit}")
+    common = ["--no-focus", *_env_args(run_id, unit), *pane_tmp.env_flags(tmpdir)]
+    try:
+        if workspace is None:
+            made = herdr(
+                [
+                    *("workspace", "create", "--cwd", str(worktree)),
+                    *_label_args(project_workspace_label(main)),
+                    *common,
+                ]
+            )
+            workspace, pane = _created(made, "herdr workspace create")
+            created = True
+        else:
+            made = herdr(
+                [
+                    *("tab", "create", "--workspace", workspace),
+                    *("--cwd", str(worktree), "--label", f"{main.name}:{unit}"),
+                    *common,
+                ]
+            )
+            _, pane = _created(made, "herdr tab create")
+            created = False
+    except Exception:
+        pane_tmp.release_unused(tmpdir)
+        raise
+    pane_tmp.register(pane, tmpdir)
+    return workspace, pane, created
 
 
 def _check_consult_gate(repo: Path, run_id: str, row: units.Unit) -> None:

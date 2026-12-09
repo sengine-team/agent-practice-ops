@@ -59,6 +59,11 @@
         "reason": "Split agent_ops.clean module protects tracked interactive int:* tabs and reuses Herdr row helpers",
         "value": 1
       },
+      "agent_ops.clean -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-09",
+        "reason": "clean.run_clean removes closed and orphaned pane tmpdirs via agent_ops.pane_tmp",
+        "value": 1
+      },
       "agent_ops.clean -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-09",
         "reason": "Split agent_ops.clean module invokes Herdr through tools.commands.make_runner",
@@ -414,6 +419,11 @@
         "reason": "herdr_launch delegates per-host CLI permission flag translation to dedicated agent_ops.host_perms module",
         "value": 1
       },
+      "agent_ops.herdr_launch -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-09",
+        "reason": "route_spawn allocates and registers per-pane tmpdirs via agent_ops.pane_tmp",
+        "value": 1
+      },
       "agent_ops.herdr_launch -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-07",
         "reason": "Herdr launch module types its command runner against agent_ops.tools commands",
@@ -569,6 +579,11 @@
         "reason": "dispatch_worker.py and oversee.py wire --interactive and 2h sweep via agent_ops.interactive",
         "value": 1
       },
+      "agent_ops.oversee -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-09",
+        "reason": "dispatch_worker and oversee_herdr allocate and register per-pane tmpdirs via agent_ops.pane_tmp",
+        "value": 1
+      },
       "agent_ops.oversee -> agent_ops.prompts : plugin/scripts/agent_ops/prompt_snapshot.py": {
         "accepted": "2026-12-09",
         "reason": "oversee_herdr embeds deterministic startup snapshots via prompt_snapshot module",
@@ -607,6 +622,16 @@
       "agent_ops.oversee -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-07",
         "reason": "agent_ops.oversee parses herdr JSON via agent_ops.tools.jsontypes",
+        "value": 1
+      },
+      "agent_ops.pane_tmp -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.pane_tmp invokes agent-quota tmp-guard and herdr via commands.Runner",
+        "value": 1
+      },
+      "agent_ops.pane_tmp -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.pane_tmp narrows registry, guard log, and Herdr JSON via jsontypes",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {
@@ -767,6 +792,11 @@
       "agent_ops.workers -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
         "accepted": "2026-12-07",
         "reason": "Worker spawn reuses shared Herdr agent start, trust approval, and prompt delivery",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-09",
+        "reason": "spawn._open_pane allocates and registers per-pane tmpdirs via agent_ops.pane_tmp",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {

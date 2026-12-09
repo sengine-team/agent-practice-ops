@@ -14,6 +14,7 @@ from agent_ops import (
     garden_report,
     interactive,
     interactive_store,
+    pane_tmp,
 )
 from agent_ops.commands import Runner, make_runner
 
@@ -41,11 +42,12 @@ class CleanOptions:
 
 @dataclass(frozen=True)
 class CleanResult:
-    """Panes closed and stale session files pruned by ``run_clean``."""
+    """Panes closed, stale sessions pruned, and tmpdirs removed by ``run_clean``."""
 
     closed_panes: tuple[str, ...]
     pruned_sessions: tuple[Path, ...]
     skipped_errors: tuple[str, ...] = ()
+    removed_tmpdirs: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -234,4 +236,7 @@ def run_clean(
     closed.extend(swept.closed_panes)
     errors.extend(swept.errors)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
-    return CleanResult(tuple(closed), tuple(pruned), tuple(errors))
+    tmp_opts = pane_tmp.TmpCleanOptions(state_dir=root, dry_run=cfg.dry_run, now=moment)
+    tmp_res = pane_tmp.clean_from_herdr(herdr, closed, tmp_opts)
+    errors.extend(tmp_res.errors)
+    return CleanResult(tuple(closed), tuple(pruned), tuple(errors), tmp_res.removed)

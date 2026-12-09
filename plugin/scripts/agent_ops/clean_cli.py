@@ -42,9 +42,11 @@ def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
 def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
     verb = "would close" if opts.dry_run else "closed"
     p_verb = "would prune" if opts.dry_run else "pruned"
+    t_verb = "would remove" if opts.dry_run else "removed"
     _ = sys.stdout.write(
         f"clean: {verb} {len(res.closed_panes)} pane(s), "
-        f"{p_verb} {len(res.pruned_sessions)} session file(s)\n"
+        f"{p_verb} {len(res.pruned_sessions)} session file(s), "
+        f"{t_verb} {len(res.removed_tmpdirs)} tmpdir(s)\n"
     )
     for pane in res.closed_panes:
         _ = sys.stdout.write(f"  pane: {pane}\n")

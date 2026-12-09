@@ -18,6 +18,7 @@ from agent_ops import (
     divisions_match,
     herdr_launch,
     interactive,
+    pane_tmp,
     prompts,
     quota_select,
     sidecars,
@@ -153,6 +154,7 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
     tab_label = f"{ctx.repo.name}:{ctx.mode}"
     hook_mode = "research" if ctx.mode == "investigate" else ctx.mode
     cwd = ctx.worktree.worktree if ctx.worktree is not None else str(ctx.repo)
+    tmpdir = pane_tmp.allocate(ctx.dispatch_id)
     env_pairs = [
         ("AGENT_OPS_DIVISION", ctx.div.name),
         ("AGENT_RUNS_DIVISION", ctx.div.name),
@@ -161,11 +163,16 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
         ("AGENT_OPS_MODE", hook_mode),
         ("AGENT_RUNS_MODE", hook_mode),
         *dispatch_worktree.worktree_env(ctx.worktree),
+        *pane_tmp.env_pairs(tmpdir),
     ]
     if ctx.sidecar is not None:
         env_pairs.append(("AGENT_OPS_SIDECAR", str(ctx.sidecar.dir)))
     if ctx.int_spec is not None:
-        return interactive.open_interactive_pane(herdr, ctx.int_spec, env_pairs)
+        out_ws, out_pane, err = interactive.open_interactive_pane(
+            herdr, ctx.int_spec, env_pairs
+        )
+        pane_tmp.finalize(out_pane, tmpdir)
+        return out_ws, out_pane, err
     env_args = ["--no-focus", *env_flags(env_pairs)]
     cmd = (
         [
@@ -180,9 +187,12 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
     )
     made = herdr(cmd)
     if made.returncode != 0:
+        pane_tmp.release_unused(tmpdir)
         return "", "", f"could not open worker pane: {made.stderr.strip()}"
     root = json.loads(made.stdout or "{}").get("result", {}).get("root_pane", {})
-    return str(root.get("workspace_id", ws_id)), str(root.get("pane_id", "")), ""
+    out_pane = str(root.get("pane_id", ""))
+    pane_tmp.finalize(out_pane, tmpdir)
+    return str(root.get("workspace_id", ws_id)), out_pane, ""
 
 
 def dispatch_worker(

@@ -18,7 +18,7 @@ if SCRIPTS not in sys.path:
 def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
     """Prevent pytest and mutmut from ever invoking real herdr, collie, or detached ticks."""
     stub_dir = tmp_path_factory.mktemp("blocked-bin")
-    for name in ("herdr", "collie"):
+    for name in ("herdr", "collie", "agent-quota"):
         stub = stub_dir / name
         _ = stub.write_text(
             f"#!/bin/sh\necho '{name} blocked in pytest' >&2\nexit 127\n"
@@ -27,4 +27,5 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
     os.environ["AGENT_RUNS_NO_TICK"] = "1"
     os.environ["XDG_STATE_HOME"] = str(tmp_path_factory.mktemp("xdg-state"))
     os.environ["XDG_CONFIG_HOME"] = str(tmp_path_factory.mktemp("xdg-config"))
+    os.environ["AGENT_OPS_TMP_ROOT"] = str(tmp_path_factory.mktemp("agent-ops-tmp"))
     os.environ["PATH"] = f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}"
