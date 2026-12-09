@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_sessions, divisions, garden_report, interactive
+from agent_ops import clean_sessions, divisions, garden_report, interactive, pane_tmp
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
@@ -31,11 +31,12 @@ class CleanOptions:
 
 @dataclass(frozen=True)
 class CleanResult:
-    """Panes closed and stale session files pruned by ``run_clean``."""
+    """Panes closed, stale sessions pruned, and tmpdirs removed by ``run_clean``."""
 
     closed_panes: tuple[str, ...]
     pruned_sessions: tuple[Path, ...]
     skipped_errors: tuple[str, ...] = ()
+    removed_tmpdirs: tuple[Path, ...] = ()
 
 
 def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
@@ -146,7 +147,10 @@ def run_clean(
     closed.extend(swept.closed_panes)
     errors.extend(swept.errors)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
-    return CleanResult(tuple(closed), tuple(pruned), tuple(errors))
+    tmp_opts = pane_tmp.TmpCleanOptions(state_dir=root, dry_run=cfg.dry_run, now=moment)
+    tmp_res = pane_tmp.clean_from_herdr(herdr, closed, tmp_opts)
+    errors.extend(tmp_res.errors)
+    return CleanResult(tuple(closed), tuple(pruned), tuple(errors), tmp_res.removed)
 
 
 def cmd_clean_args(args: argparse.Namespace) -> int:
@@ -168,9 +172,11 @@ def cmd_clean_args(args: argparse.Namespace) -> int:
         return 2
     verb = "would close" if opts.dry_run else "closed"
     p_verb = "would prune" if opts.dry_run else "pruned"
+    t_verb = "would remove" if opts.dry_run else "removed"
     _ = sys.stdout.write(
         f"clean: {verb} {len(res.closed_panes)} pane(s), "
-        f"{p_verb} {len(res.pruned_sessions)} session file(s)\n"
+        f"{p_verb} {len(res.pruned_sessions)} session file(s), "
+        f"{t_verb} {len(res.removed_tmpdirs)} tmpdir(s)\n"
     )
     for pane in res.closed_panes:
         _ = sys.stdout.write(f"  pane: {pane}\n")

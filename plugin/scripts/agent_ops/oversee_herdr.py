@@ -6,7 +6,14 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import herdr_launch, prompt_snapshot, prompts, rotate, rotate_herdr
+from agent_ops import (
+    herdr_launch,
+    pane_tmp,
+    prompt_snapshot,
+    prompts,
+    rotate,
+    rotate_herdr,
+)
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.oversee_target import (
     OverseeError,
@@ -91,32 +98,35 @@ def create_or_reopen(
 ) -> tuple[str, str, str]:
     """Create the target oversee workspace or replace existing tab(s) cleanly."""
     spec = general_target() if target is None else target
-    env_args = env_flags(spec.env)
-    if ws_id is None:
-        created = herdr_json(
-            [
+    tmpdir = pane_tmp.allocate(spec.agent_name)
+    env_args = env_flags((*spec.env, *pane_tmp.env_pairs(tmpdir)))
+    try:
+        if ws_id is None:
+            cmd = [
                 *("workspace", "create", "--cwd", target_cwd),
                 *("--label", spec.workspace_label, "--no-focus", *env_args),
-            ],
-            runner,
-        )
-        return (
-            _root_field(created, "workspace_id"),
-            _root_field(created, "pane_id"),
-            "started",
-        )
-    old_panes = herdr_launch.list_oversee_panes(runner, ws_id) if close_existing else []
-    _ = runner(["workspace", "rename", ws_id, spec.workspace_label])
-    tab = herdr_json(
-        [
-            *("tab", "create", "--workspace", ws_id, "--cwd", target_cwd),
-            *("--label", spec.workspace_label, "--no-focus", *env_args),
-        ],
-        runner,
-    )
-    pane_id = _root_field(tab, "pane_id")
-    herdr_launch.close_superseded_panes(runner, old_panes, pane_id)
-    return ws_id, pane_id, "restarted"
+            ]
+            created = herdr_json(cmd, runner)
+            out_ws = _root_field(created, "workspace_id")
+            pane_id, action, old_panes = _root_field(created, "pane_id"), "started", []
+        else:
+            old_panes = (
+                herdr_launch.list_oversee_panes(runner, ws_id) if close_existing else []
+            )
+            _ = runner(["workspace", "rename", ws_id, spec.workspace_label])
+            cmd = [
+                *("tab", "create", "--workspace", ws_id, "--cwd", target_cwd),
+                *("--label", spec.workspace_label, "--no-focus", *env_args),
+            ]
+            tab = herdr_json(cmd, runner)
+            out_ws, pane_id, action = ws_id, _root_field(tab, "pane_id"), "restarted"
+    except Exception:
+        pane_tmp.release_unused(tmpdir)
+        raise
+    pane_tmp.register(pane_id, tmpdir)
+    if old_panes:
+        herdr_launch.close_superseded_panes(runner, old_panes, pane_id)
+    return out_ws, pane_id, action
 
 
 def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResult:

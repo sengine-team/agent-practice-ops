@@ -259,10 +259,18 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
         *("--env", f"AGENT_RUNS_RUN_ID={setup.run}"),
         *("--env", "AGENT_RUNS_UNIT=a"),
     ]
-    assert herdr.calls[1] == [
+    base_tab = [
         *("tab", "create", "--workspace", "w2", "--cwd", str(worktree)),
         *("--label", "repo:a", "--no-focus", *env),
     ]
+    assert herdr.calls[1][: len(base_tab)] == base_tab
+    extra_env = herdr.calls[1][len(base_tab) :]
+    assert extra_env[0::2] == ["--env", "--env", "--env"]
+    assert {item.split("=", 1)[0] for item in extra_env[1::2]} == {
+        "TMPDIR",
+        "AGENT_QUOTA_TMP_PARENT",
+        "AGENT_OPS_TMPDIR",
+    }
     assert "managed=agent-ops" in herdr.calls[2]
     assert "project=repo" in herdr.calls[2]
     assert "unit=a" in herdr.calls[3]
@@ -371,7 +379,12 @@ def test_env_passed_as_separate_env_arguments(
     _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     tab = herdr.calls[1]
     pairs = [tab[i + 1] for i, arg in enumerate(tab) if arg == "--env"]
-    assert pairs == [f"AGENT_RUNS_RUN_ID={setup.run}", "AGENT_RUNS_UNIT=a"]
+    assert pairs[:2] == [f"AGENT_RUNS_RUN_ID={setup.run}", "AGENT_RUNS_UNIT=a"]
+    assert {p.split("=", 1)[0] for p in pairs[2:]} == {
+        "TMPDIR",
+        "AGENT_QUOTA_TMP_PARENT",
+        "AGENT_OPS_TMPDIR",
+    }
     assert " " in str(setup.repo)
     assert "env" not in tab  # no `env VAR=...` command prefix
 

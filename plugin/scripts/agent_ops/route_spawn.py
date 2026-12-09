@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, divisions_match
+from agent_ops import divisions, divisions_match, pane_tmp
 from agent_ops.herdr_launch import (
     DEFAULT_PERMISSIONS,
     LaunchOptions,
@@ -102,14 +102,13 @@ def _open_route_pane(
 ) -> tuple[str, str, str]:
     label = divisions.workspace_label(div)
     target_cwd = str(div.cwd or (div.repos[0] if div.repos else Path.cwd()))
+    tmpdir = pane_tmp.allocate(divisions.agent_name(div))
     env_args = [
         "--no-focus",
-        "--env",
-        f"AGENT_OPS_DIVISION={div.name}",
-        "--env",
-        f"AGENT_RUNS_DIVISION={div.name}",
-        "--env",
-        "AGENT_RUNS_MODE=route",
+        *("--env", f"AGENT_OPS_DIVISION={div.name}"),
+        *("--env", f"AGENT_RUNS_DIVISION={div.name}"),
+        *("--env", "AGENT_RUNS_MODE=route"),
+        *pane_tmp.env_flags(tmpdir),
     ]
     cmd = (
         [
@@ -118,12 +117,7 @@ def _open_route_pane(
         ]
         if ws_id
         else [
-            "workspace",
-            "create",
-            "--cwd",
-            target_cwd,
-            "--label",
-            label,
+            *("workspace", "create", "--cwd", target_cwd, "--label", label),
             *env_args,
         ]
     )
@@ -132,10 +126,12 @@ def _open_route_pane(
         _ = herdr(["workspace", "rename", ws_id, label])
     made = herdr(cmd)
     if made.returncode != 0:
+        pane_tmp.release_unused(tmpdir)
         return "", "", f"Could not open route pane in herdr: {made.stderr.strip()}"
     root_pane = json.loads(made.stdout or "{}").get("result", {}).get("root_pane", {})
     out_ws = str(root_pane.get("workspace_id", ws_id))
     new_pane = str(root_pane.get("pane_id", ""))
+    pane_tmp.finalize(new_pane, tmpdir)
     close_superseded_panes(herdr, old_panes, new_pane)
     return out_ws, new_pane, ""
 

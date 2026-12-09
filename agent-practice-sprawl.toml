@@ -104,7 +104,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.base"
@@ -171,7 +171,7 @@ budget_lines = 1450
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, pane/session cleaner, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, pane/session cleaner, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.interactive", "agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.sidecars", "agent_ops.tools"]
 consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee", "agent_ops.prompts"]
 
 [[module]]
@@ -270,6 +270,21 @@ may_import = []
 consumers = ["agent_ops.herdr_launch"]
 
 [[module]]
+name = "agent_ops.pane_tmp"
+paths = [
+    "plugin/scripts/agent_ops/pane_tmp.py",
+    "plugin/scripts/agent_ops/pane_tmp_clean.py",
+    "plugin/scripts/agent_ops/pane_tmp_guard.py",
+]
+tests = ["plugin/tests/test_pane_tmp.py"]
+budget_lines = 700
+reason = "Per-pane /tmp isolation and deterministic cleanup via agent-quota tmp-guard (b-20261209-1936-bfc9)."
+owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags, tracking pane_id->tmpdir atomically, and cleaning closed or orphaned pane tmpdirs via agent-quota tmp-guard."
+capabilities = []
+may_import = ["agent_ops.tools"]
+consumers = ["agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers"]
+
+[[module]]
 name = "agent_ops.herdr_launch"
 paths = ["plugin/scripts/agent_ops/herdr_launch.py", "plugin/scripts/agent_ops/herdr_trust.py", "plugin/scripts/agent_ops/route_spawn.py"]
 tests = ["plugin/tests/test_herdr_launch.py"]
@@ -277,7 +292,7 @@ budget_lines = 1050
 reason = "Shared Herdr agent startup, division route session spawning, and verified folder-trust confirmation."
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
-may_import = ["agent_ops.divisions", "agent_ops.host_perms", "agent_ops.tools"]
+may_import = ["agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools"]
 consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
@@ -300,7 +315,7 @@ budget_lines = 4900
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Starting a worker session for each unit, merging done units through the integrator's queue, and watching and winding down a parallel run."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.herdr_launch", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
+may_import = ["agent_ops.base", "agent_ops.herdr_launch", "agent_ops.pane_tmp", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
 consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
@@ -363,7 +378,7 @@ budget_lines = 1350
 reason = "Dedicated general staff (oversee) and division leader (<short>:ovr) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.prompts", "agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.sidecars", "agent_ops.tools"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
