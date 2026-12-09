@@ -23,12 +23,7 @@ class WorkspaceRow:
     status: str = "unknown"
 
 
-def _dfs_division_labels(configured: Mapping[str, divisions.Division]) -> list[str]:
-    roots = [
-        div
-        for div in configured.values()
-        if not div.parent or div.parent not in configured
-    ]
+def _dfs_division_tags(configured: Mapping[str, divisions.Division]) -> list[str]:
     seen: set[str] = set()
     ordered: list[str] = []
 
@@ -36,12 +31,13 @@ def _dfs_division_labels(configured: Mapping[str, divisions.Division]) -> list[s
         if div.name in seen:
             return
         seen.add(div.name)
-        ordered.append(divisions.workspace_label(div))
+        ordered.append(div.tag)
         for child in divisions_match.child_divisions(div.name, configured):
             visit(child)
 
-    for root in roots:
-        visit(root)
+    for div in configured.values():
+        if not div.parent or div.parent not in configured:
+            visit(div)
     return ordered
 
 
@@ -56,9 +52,10 @@ def compute_order(
     workspaces: list[WorkspaceRow],
     configured: Mapping[str, divisions.Division],
 ) -> list[WorkspaceRow]:
-    """Return workspaces ordered: oversee -> ovr:* tree -> ~ -> interactive -> workers."""
+    """Return workspaces ordered: oversee -> ovr:*/<short>:ao tree -> ~ -> interactive -> fallback."""
     top: list[WorkspaceRow] = []
     ovr_by_label: dict[str, list[WorkspaceRow]] = {}
+    scoped_ao: dict[str, list[tuple[int, WorkspaceRow]]] = {}
     home: list[WorkspaceRow] = []
     interactive: list[WorkspaceRow] = []
     workers: list[tuple[int, WorkspaceRow]] = []
@@ -68,6 +65,8 @@ def compute_order(
             top.append(row)
         elif row.label.startswith("ovr:"):
             ovr_by_label.setdefault(row.label, []).append(row)
+        elif row.label.endswith(":ao"):
+            scoped_ao.setdefault(row.label, []).append((idx, row))
         elif row.label == "~":
             home.append(row)
         elif divisions.is_worker_workspace(row.label):
@@ -75,11 +74,16 @@ def compute_order(
         else:
             interactive.append(row)
 
-    ovr_ordered: list[WorkspaceRow] = []
-    for label in _dfs_division_labels(configured):
-        ovr_ordered.extend(ovr_by_label.pop(label, ()))
-    for leftovers in ovr_by_label.values():
-        ovr_ordered.extend(leftovers)
+    tree: list[WorkspaceRow] = []
+    for tag in _dfs_division_tags(configured):
+        tree.extend(ovr_by_label.pop(f"ovr:{tag}", ()))
+        tree.extend(row for _, row in scoped_ao.pop(f"{tag}:ao", ()))
+    for label, rows in ovr_by_label.items():
+        tree.extend(rows)
+        tree.extend(
+            row for _, row in scoped_ao.pop(f"{label.removeprefix('ovr:')}:ao", ())
+        )
 
+    workers.extend(item for items in scoped_ao.values() for item in items)
     workers_ordered = [row for _, row in sorted(workers, key=_worker_sort_key)]
-    return [*top, *ovr_ordered, *home, *interactive, *workers_ordered]
+    return [*top, *tree, *home, *interactive, *workers_ordered]
