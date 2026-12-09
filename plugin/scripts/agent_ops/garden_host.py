@@ -1,4 +1,4 @@
-"""Host-level Herdr, systemd, and WalkyTalky helpers for ``agent_ops.garden``."""
+"""Host-level Herdr and systemd helpers for ``agent_ops.garden``."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.adhoc import extract_blocked_detail
-from agent_ops.jsontypes import JsonObject, is_list, loads_object, walky_target_address
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.wake import WakeOptions, wake_agent
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -27,6 +28,18 @@ def _blocked_detail(target: str, run: ExecFn) -> str:
     return extract_blocked_detail(res.stdout) if res.returncode == 0 else ""
 
 
+def _blocked_row_finding(row: object, run: ExecFn) -> str | None:
+    if not isinstance(row, JsonObject) or row.get("agent_status") != "blocked":
+        return None
+    label = row.get("name") or row.get("display_agent") or row.get("agent") or "agent"
+    pane = row.get("pane_id") or "?"
+    target = str(row.get("name") or (pane if pane != "?" else ""))
+    detail = _blocked_detail(target, run)
+    suffix = f" — {detail}" if detail else ""
+    role = "leader" if target == "oversee" or target.startswith("ovr-") else "agent"
+    return f"herdr: blocked {role} {label} ({pane}){suffix}"
+
+
 def scan_herdr_agents(run: ExecFn) -> list[str]:
     """Flag live Herdr agents stuck in ``blocked`` status."""
     res = run(["herdr", "agent", "list"], None)
@@ -37,19 +50,11 @@ def scan_herdr_agents(run: ExecFn) -> list[str]:
     rows = result.get("agents") if isinstance(result, JsonObject) else None
     if not is_list(rows):
         return []
-    items: list[str] = []
-    for row in rows:
-        if not isinstance(row, JsonObject) or row.get("agent_status") != "blocked":
-            continue
-        label = (
-            row.get("name") or row.get("display_agent") or row.get("agent") or "agent"
-        )
-        pane = row.get("pane_id") or "?"
-        target = str(row.get("name") or (pane if pane != "?" else ""))
-        detail = _blocked_detail(target, run)
-        suffix = f" — {detail}" if detail else ""
-        items.append(f"herdr: blocked agent {label} ({pane}){suffix}")
-    return items
+    return [
+        finding
+        for row in rows
+        if (finding := _blocked_row_finding(row, run)) is not None
+    ]
 
 
 def _git_root_for(raw_path: str) -> Path | None:
@@ -107,23 +112,15 @@ def scan_systemd_failed(run: ExecFn) -> list[str]:
     return items
 
 
-def _oversee_addr(run: ExecFn) -> str:
-    who = run(["collie", "walky", "who", "--all", "--json"], None)
-    if who.returncode != 0:
-        return ""
-    return walky_target_address(who.stdout, frozenset({"oversee"}), "oversee")
-
-
 def notify_oversee(summary: str, run: ExecFn, *, wake: bool = False) -> bool:
-    """Send one WalkyTalky alert to ``oversee``, ensuring it is live if ``wake``."""
-    addr = _oversee_addr(run)
-    if not addr and wake:
-        _ = run(["agent-ops", "oversee"], None)
-        addr = _oversee_addr(run)
-    if not addr:
-        return False
-    cmd = ["collie", "walky", "send", addr, "--outside"]
-    if wake:
-        cmd.append("--wake")
-    cmd.extend(["--subject", "garden-digest", summary])
-    return run(cmd, None).returncode == 0
+    """Wake ``oversee`` via state-gated Herdr pointer delivery."""
+    res = wake_agent(
+        "oversee",
+        summary,
+        wake_if_sleeping=wake,
+        opts=WakeOptions(
+            herdr=lambda args: run(["herdr", *args], None),
+            ops_runner=lambda args: run(["agent-ops", *args], None),
+        ),
+    )
+    return res.outcome in ("prompted", "started")

@@ -39,14 +39,35 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
         "VERDICT: CHECK - fix handle leak\n", encoding="utf-8"
     )
 
+    hdir = tmp_path / "state" / "agent-ops" / "handoffs"
+    hdir.mkdir(parents=True)
+    (hdir / "pdomain.json").write_text(
+        json.dumps(
+            [
+                {
+                    "id": "h-old",
+                    "division": "pdomain",
+                    "title": "Mirror lag",
+                    "message": "Check B2",
+                    "created": 1000.0,
+                    "delivered": None,
+                    "done": None,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
     sent: list[list[str]] = []
-    blocked = [{"name": "ar-1234-u1", "agent_status": "blocked", "pane_id": "w1:p2"}]
-    entries = [{"agent_name": "oversee", "address": "wGQ:p1"}]
+    agents = [
+        {"name": "oversee", "agent_status": "idle", "pane_id": "w0:p1"},
+        {"name": "ovr-pd", "agent_status": "blocked", "pane_id": "w2:p1"},
+        {"name": "ar-1234-u1", "agent_status": "blocked", "pane_id": "w1:p2"},
+    ]
     replies: dict[str, CommandResult] = {
         "agent-practice-sprawl": CommandResult(1, "2 fail, 3 warn (enforce)", ""),
         "agent-practice-docs": CommandResult(1, "", "broken link"),
-        "collie": CommandResult(0, json.dumps({"entries": entries}), ""),
-        "herdr": CommandResult(0, json.dumps({"result": {"agents": blocked}}), ""),
+        "herdr": CommandResult(0, json.dumps({"result": {"agents": agents}}), ""),
         "systemctl": CommandResult(
             0, "broken.service loaded failed failed Broken\n", ""
         ),
@@ -54,7 +75,7 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
 
     def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
         cmd = list(argv)
-        if cmd[:3] == ["collie", "walky", "send"]:
+        if cmd[:3] == ["herdr", "agent", "prompt"]:
             sent.append(cmd)
             return CommandResult(0, "ok", "")
         if cmd[:3] == ["herdr", "agent", "read"]:
@@ -84,11 +105,13 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
         "blocked agent ar-1234-u1" in f and "tools/upgrade/ship v3.4.2" in f
         for f in res.findings
     )
+    assert any("herdr: blocked leader ovr-pd" in f for f in res.findings)
+    assert any("handoff: stuck >30m [pdomain] h-old" in f for f in res.findings)
     assert any("adhoc (demo-repo): repo-script x1" in f for f in res.findings)
     assert any("failed user unit broken.service (repo:" in f for f in res.findings)
     assert len(sent) == 1
-    assert sent[0][3] == "wGQ:p1"
-    assert "--wake" in sent[0]
+    assert sent[0][:4] == ["herdr", "agent", "prompt", "oversee"]
+    assert "wake-oversee.md" in sent[0][4]
 
 
 def test_run_garden_clean_skips_notification(
@@ -113,4 +136,4 @@ def test_run_garden_clean_skips_notification(
     assert res.findings == ()
     assert res.notified is False
     assert "No actionable findings." in res.markdown
-    assert not any(c[:3] == ["collie", "walky", "send"] for c in calls)
+    assert not any(c[:3] == ["herdr", "agent", "prompt"] for c in calls)

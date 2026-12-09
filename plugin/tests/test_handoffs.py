@@ -35,41 +35,70 @@ def test_handoff_queue_deliver_once_and_done(
     assert queued.division == "pdomain"
     sent_calls: list[list[str]] = []
 
-    def fake_collie(args: Sequence[str]) -> CommandResult:
-        if list(args[:4]) == ["walky", "who", "--all", "--json"]:
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "targets": [
-                            {
-                                "name": "ovr:pd",
-                                "address": "collie-1/wPD:p1#abcd",
-                                "space": {"key": "ovr:pd", "label": "ovr:pd"},
-                            }
-                        ]
-                    }
-                ),
-                "",
-            )
-        sent_calls.append(list(args))
+    def fake_herdr(args: Sequence[str]) -> CommandResult:
+        cmd = list(args)
+        if cmd[:2] == ["agent", "list"]:
+            payload = {
+                "result": {"agents": [{"name": "ovr-pd", "agent_status": "idle"}]}
+            }
+            return CommandResult(0, json.dumps(payload), "")
+        sent_calls.append(cmd)
         return CommandResult(0, "sent", "")
 
     def fake_ops(_args: Sequence[str]) -> CommandResult:
         return CommandResult(0, "", "")
 
     first_batch, failed = handoffs_deliver.deliver_pending(
-        now=1010.0, collie=fake_collie, ops_runner=fake_ops
+        now=1010.0, herdr=fake_herdr, ops_runner=fake_ops
     )
     assert failed == []
     assert [h.id for h in first_batch] == [queued.id]
     assert len(sent_calls) == 1
-    assert "--outside" in sent_calls[0]
-    assert sent_calls[0][2] == "collie-1/wPD:p1#abcd"
+    assert sent_calls[0][:3] == ["agent", "prompt", "ovr-pd"]
+    assert sent_calls[0][3].startswith("Read ")
+    assert sent_calls[0][3].endswith("wake-ovr-pd.md and follow it.")
     assert handoffs_deliver.deliver_pending(
-        now=1020.0, collie=fake_collie, ops_runner=fake_ops
+        now=1020.0, herdr=fake_herdr, ops_runner=fake_ops
     ) == ([], [])
     completed = handoffs.mark_done(queued.id, now=1030.0)
     assert completed is not None
     assert completed.done == 1030.0
     assert handoffs.list_handoffs() == []
+
+
+def test_handoff_deliver_defers_cleanly_when_working_or_blocked(
+    tmp_path: Path, monkeypatch: object
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))  # type: ignore[attr-defined]
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # type: ignore[attr-defined]
+    queued = handoffs.add_handoff(
+        handoffs.HandoffInput(division="ops", title="Triage", message="Check CI"),
+        now=2000.0,
+    )
+    for status in ("working", "blocked"):
+
+        def busy_herdr(args: Sequence[str], st: str = status) -> CommandResult:
+            if list(args[:2]) == ["agent", "list"]:
+                payload = {
+                    "result": {"agents": [{"name": "ovr-ops", "agent_status": st}]}
+                }
+                return CommandResult(0, json.dumps(payload), "")
+            return CommandResult(0, "", "")
+
+        delivered, failed = handoffs_deliver.deliver_pending(
+            now=2010.0, herdr=busy_herdr
+        )
+        assert delivered == []
+        assert failed == []
+        still_pending = handoffs.list_handoffs("ops")
+        assert [h.id for h in still_pending] == [queued.id]
+        assert still_pending[0].delivered is None
+
+    def broken_herdr(_args: Sequence[str]) -> CommandResult:
+        return CommandResult(1, "", "down")
+
+    delivered_err, failed_err = handoffs_deliver.deliver_pending(
+        now=2020.0, herdr=broken_herdr
+    )
+    assert delivered_err == []
+    assert failed_err == ["ops"]

@@ -64,6 +64,11 @@
         "reason": "ADR 0004: chartered agent_ops.divisions module",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.fleet : plugin/scripts/agent_ops/fleet.py": {
+        "accepted": "2026-12-09",
+        "reason": "cli status and drain subcommands delegate to split agent_ops.fleet module",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.garden : plugin/scripts/agent_ops/garden.py": {
         "accepted": "2026-12-08",
         "reason": "Wire agent-ops garden CLI subcommand to agent_ops.garden",
@@ -189,6 +194,61 @@
         "reason": "ADR 0004: agent_ops.divisions -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py",
         "value": 1
       },
+      "agent_ops.fleet -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet reads Run and DEFAULT_DRAIN_GRACE_S from agent_ops.base",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet loads and locks run state and logs drain events via runs.py",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.summary : plugin/scripts/agent_ops/summary.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet formats run summaries via agent_ops.summary",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.summary : plugin/scripts/agent_ops/summary_format.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet formats status lines via summary_format.py",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet invokes collie via commands.Runner",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet narrows collie JSON output via jsontypes",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/claims.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet inspects live worker claims via claims.py",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/collide.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet reports module collisions via collide.py",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/integration.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet checks merged units via integration.py",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet reads unit ledger entries via ledger.py",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.fleet loads unit plan state via units.py",
+        "value": 1
+      },
       "agent_ops.garden -> agent_ops.adhoc : plugin/scripts/agent_ops/adhoc.py": {
         "accepted": "2026-12-09",
         "reason": "agent_ops.garden summarizes per-repo ad-hoc shell calls and blocked prompt excerpts via agent_ops.adhoc",
@@ -229,6 +289,11 @@
         "reason": "agent_ops.garden parses JSON via agent_ops.tools.jsontypes",
         "value": 1
       },
+      "agent_ops.garden -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "accepted": "2026-12-09",
+        "reason": "herdr-wake-transport: chartered agent_ops.wake module edge",
+        "value": 1
+      },
       "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
@@ -242,6 +307,11 @@
       "agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py",
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "accepted": "2026-12-09",
+        "reason": "handoffs_deliver delivers pending division handoffs via state-gated agent_ops.wake",
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
@@ -307,6 +377,11 @@
       "agent_ops.hook -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 handoff+auto-brief: agent_ops.hook -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py",
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.fleet : plugin/scripts/agent_ops/fleet.py": {
+        "accepted": "2026-12-09",
+        "reason": "scope_gate reads DRAIN_TEXT from split agent_ops.fleet module",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.isolation : plugin/scripts/agent_ops/isolation.py": {
@@ -539,6 +614,16 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.units -> agent_ops.tools : jsontypes.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
+      "agent_ops.wake -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.wake invokes herdr and agent-ops CLIs via commands.Runner",
+        "value": 1
+      },
+      "agent_ops.wake -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "agent_ops.wake narrows herdr agent list and handoff JSON via jsontypes",
+        "value": 1
+      },
       "agent_ops.workers -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.base : declare.py was inside agent_ops before and may_import allows it",
@@ -617,6 +702,11 @@
       "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.units : units.py was inside agent_ops before and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "accepted": "2026-12-09",
+        "reason": "dispatch_wake delivers tick liveness and consult wakes via agent_ops.wake",
         "value": 1
       }
     },

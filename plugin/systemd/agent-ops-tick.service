@@ -4,5 +4,5 @@ Description=Agent Practice Ops T0 dispatcher tick, Herdr layout, and handoff del
 [Service]
 Type=oneshot
 TimeoutStartSec=120
-ExecStart=/bin/sh -c '%h/.local/bin/agent-ops tick --wake; %h/.local/bin/agent-ops layout --no-home; %h/.local/bin/agent-ops oversee --rotate; exec %h/.local/bin/agent-ops handoff deliver'
+ExecStart=/bin/sh -c '%h/.local/bin/agent-ops tick --wake; %h/.local/bin/agent-ops layout --no-home; %h/.local/bin/agent-ops oversee --rotate; %h/.local/bin/agent-ops divisions --report --refresh >/dev/null 2>&1; exec %h/.local/bin/agent-ops handoff deliver'
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
