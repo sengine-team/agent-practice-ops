@@ -151,7 +151,7 @@ def division_brief(
         f"You are the standing division leader for `{div.name}` (`{div.tag}:ovr`).{desc_note}{parent_note}{child_note} Repos ({len(repos)}): {repo_list}. "
         f"Coordinate only — never edit product code; dispatch workers into `{div.tag}:ao` via `agent-ops dispatch`. "
         f"If `agent-ops dispatch` fails, NEVER fall back to native host subagents — record a blocker brief (`agent-ops brief add --division {div.name} --severity blocker ...`) and stop. {_OWNER_Q} "
-        f"Write context handoffs to `~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` when large or nudged.\n\n"
+        f"Write context handoffs to `~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` when large or nudged, listing monitors and watches under `## Session-local state`.\n\n"
         "Act on the Startup Snapshot below IMMEDIATELY on turn 1 whenever pending handoffs, open blockers/decisions, or a prior handoff with unfinished work exist "
         "(inspect via `agent-ops handoff list` / `agent-ops brief list`, dispatch workers, or ask the owner a genuine open decision) — do NOT stop at `Next: Standing by.`. "
         "Only reply in this 5-line `Standing by.` format when the queue is completely empty:\n"

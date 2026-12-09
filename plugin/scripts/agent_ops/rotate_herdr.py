@@ -23,6 +23,7 @@ class RelaunchSpec:
     explicit_kind: str
     use_quota: bool
     permissions: object
+    previous_kind: str = ""
 
 
 _OVERSEE_FLAGS = (
@@ -113,6 +114,11 @@ def workspace_status_map(runner: Runner) -> dict[str, tuple[str, str]]:
         if isinstance(label, str) and isinstance(ws_id, str):
             out[label] = (ws_id, str(row.get("agent_status") or "unknown"))
     return out
+
+
+def agent_rows(runner: Runner) -> list[JsonObject]:
+    """Return every live Herdr agent row."""
+    return _rows(runner, ["agent", "list"], "agents")
 
 
 def close_panes(runner: Runner, pane_ids: list[str]) -> None:

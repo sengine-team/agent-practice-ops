@@ -229,12 +229,12 @@ def cmd_oversee_args(
 def _rotate_cmd(opts: OverseeOptions) -> int:
     run_cmd, loaded = make_runner("herdr"), divisions.load_divisions()
 
-    def _relaunch(div_arg: str | None, ws_id: str) -> tuple[str, str]:
+    def _relaunch(div_arg: str | None, ws_id: str, old_kind: str) -> tuple[str, str]:
         target, div = _resolve_target(div_arg, loaded)
         kind = opts.kind or (div.kind if div and div.kind else "")
         cwd = rotate.default_cwd(opts.cwd, div)
         spec = rotate_herdr.RelaunchSpec(
-            ws_id, cwd, target, kind, opts.use_quota, opts.permissions
+            ws_id, cwd, target, kind, opts.use_quota, opts.permissions, old_kind
         )
         return relaunch_in_workspace(spec, run_cmd)
 
