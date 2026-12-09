@@ -54,6 +54,7 @@ the `agent-runs` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_runs/garden.py` | Read-only trace, Sprawl, docs, and nightly-review digest (`agent-runs garden`) with optional WalkyTalky alert into `oversee-runs`. |
 | `systemd/agent-runs-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-runs tick --wake` periodically. |
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-runs garden --since 24h --notify --wake`. |
+| `systemd/agent-oversee-startup.service` | Optional login `systemd --user` service that waits for Herdr and starts `oversee-runs` at position #1 after a reboot. |
 | `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. |
 | `hooks/hooks.json` | Claude hooks. |
 | `hooks/codex/hooks.json` | Codex plugin hooks. `managed_block.toml` is the same set for `~/.codex/config.toml`. Use one or the other, never both. |

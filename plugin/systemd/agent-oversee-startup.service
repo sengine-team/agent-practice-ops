@@ -1,0 +1,12 @@
+[Unit]
+Description=Start singleton oversee-runs Herdr workspace at position 1 after login
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=90
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/sh -c 'for i in $(seq 1 30); do herdr status server --json >/dev/null 2>&1 && break; sleep 2; done; exec %h/.local/bin/agent-runs oversee'
+
+[Install]
+WantedBy=default.target
