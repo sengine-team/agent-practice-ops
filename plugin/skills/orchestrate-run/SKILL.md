@@ -9,8 +9,8 @@ Run one plan with several worker sessions, one worktree each, and merge their br
 integration branch. The number of workers follows the plan's units, not the number the owner
 names. "Split this across 6 agents" with 3 independent modules means 3 workers.
 
-Use the installed `agent-runs` command on `PATH`. From a checkout or a shell without the
-command on `PATH`, use the absolute path to `scripts/agent-runs` in the plugin root, two
+Use the installed `agent-ops` command on `PATH`. From a checkout or a shell without the
+command on `PATH`, use the absolute path to `scripts/agent-ops` in the plugin root, two
 folders above this skill's folder. As orchestrator, never claim a unit or write a unit's files.
 
 ## Follow these steps in order
@@ -33,11 +33,11 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
      `docs/requirements/`, `docs/backlog/`, `.superpowers/`). None of them may edit `docs/adr/`,
      product code, or run release/publish/tag/force-push commands (ordinary branch `git push` is allowed on writable/`route` roles; read-only modes still deny `git commit` and `git push`).
    - `tier` is `T1 | T2-light | T2-build | T3` (default `T2-build`; `T0` is the deterministic
-     `agent-runs tick` script, not a unit tier). `irreversibility` is `0..5` (`0`–`2` reversible or
+     `agent-ops tick` script, not a unit tier). `irreversibility` is `0..5` (`0`–`2` reversible or
      module-local; `3` cross-module/schema/contract, requiring a recorded `consult` approval before
      spawn; `4`–`5` external/destructive, hard stop).
-   - Workers spawned in `herdr` are isolated into a dedicated per-project `agent-runs:<project>`
-     workspace and tagged via `herdr {workspace,pane} report-metadata` (`managed=agent-runs`).
+   - Workers spawned in `herdr` are isolated into a dedicated per-project `agent-ops:<project>`
+     workspace and tagged via `herdr {workspace,pane} report-metadata` (`managed=agent-ops`).
    - For unattended backlog refill, add an optional `## Run policy` section with key-value bullets
      (`allow_proposed_up_to_rev`, `allow_proposed_research`, `max_workers`, `max_t3_consults`,
      `backlog_paths`, `backlog_cmd`, `hard_stops`). Additive units within the policy auto-approve
@@ -47,42 +47,42 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
    that needs another's output lists it in `depends_on`. Files every unit touches, such as a
    lockfile or a shared index, go in an `## Integrator paths` bullet list. Only the integrator
    writes them.
-3. **Declare the run and load the units.** Run `agent-runs start 8h "<goal>" --plan <plan.md> --tick`
+3. **Declare the run and load the units.** Run `agent-ops start 8h "<goal>" --plan <plan.md> --tick`
    (with the length the owner gave, such as `8h` or `90m`). That declares the run, binds this
    session to `route`, loads `## Run policy` and `## Units`, and runs the initial `tick --wake`
    pass. (Or run `start`, `mode route`, `units init <plan.md>`, and `tick --wake` separately.)
    The initial plan is authorized by the owner's request for the run.
    - **When the owner is available during a run:** follow **push via `route`, pull into specialists**.
-     Workers log blockers via `agent-runs need` and never interrupt the owner directly; `route`
+     Workers log blockers via `agent-ops need` and never interrupt the owner directly; `route`
      surfaces one prioritized decision at a time. The owner may drop directly into a `consult`,
-     `intake`, or `review` pane in `agent-runs:<project>` whenever they want direct back-and-forth,
-     and record outcomes via `agent-runs consult record`, the intake graph, or `plan.md`.
+     `intake`, or `review` pane in `agent-ops:<project>` whenever they want direct back-and-forth,
+     and record outcomes via `agent-ops consult record`, the intake graph, or `plan.md`.
 4. **Confirm a changed plan.** Run `units init` again only after the plan changed. Show the
    owner the revised units table and wait for the owner to reply `approve`. Do not confirm it
    yourself. Until then, no unit from the revised plan can be claimed.
-5. **Run the skeleton unit alone, then merge it.** Run `agent-runs spawn <skeleton id>` and
-   wait until `agent-runs status` shows it done. Then run `agent-runs integrate` (step 7) and
+5. **Run the skeleton unit alone, then merge it.** Run `agent-ops spawn <skeleton id>` and
+   wait until `agent-ops status` shows it done. Then run `agent-ops integrate` (step 7) and
    wait until status shows the skeleton `merged`. Other eligible units open immediately after
    that merge. A unit that depends on another still waits until that one is merged, since its
    branch starts from the integration branch.
-6. **Spawn the rest.** Run `agent-runs spawn <unit>` for each unit, with `--kind claude|codex|grok`
+6. **Spawn the rest.** Run `agent-ops spawn <unit>` for each unit, with `--kind claude|codex|grok`
    when the owner names an agent. Start at most 4 workers, the run's limit. Start no more than
-   there are units that can be claimed now: `todo` units in `agent-runs status` that wait for
+   there are units that can be claimed now: `todo` units in `agent-ops status` that wait for
    nothing. A refused spawn says why, so do not retry it. Each worker gets the unit's brief as
    its first prompt. If spawn says the brief was not sent, send it with the command it prints. If spawn says a pane waits on a startup prompt, the owner
-   must answer it; then run `agent-runs spawn <unit> --resume`, never a second spawn.
-7. **Run the integrator.** In this session, run `agent-runs integrate` when units are done, and
+   must answer it; then run `agent-ops spawn <unit> --resume`, never a second spawn.
+7. **Run the integrator.** In this session, run `agent-ops integrate` when units are done, and
    again as more finish. It merges done units, producers first, and blocks a unit that leaves
    its modules, conflicts or fails a check. Add `--continue` to go on past a blocked unit. A
    session that held a claim cannot be the integrator.
    - Each merge runs the checks, which can take many minutes. Run `integrate` in the
      background, or with your shell's longest timeout, and read the result from
-     `agent-runs status`. If the shell kills it mid-merge, the next `integrate` backs that merge
+     `agent-ops status`. If the shell kills it mid-merge, the next `integrate` backs that merge
      out and merges the unit again.
-   - A blocked unit comes back with `agent-runs units unblock <unit>`, after its worker fixed
-     the branch. Its worker is told why on its next call. A new `agent-runs spawn <unit>` reuses
+   - A blocked unit comes back with `agent-ops units unblock <unit>`, after its worker fixed
+     the branch. Its worker is told why on its next call. A new `agent-ops spawn <unit>` reuses
      the unit's worktree and branch once no live claim holds them.
-8. **Report what merged.** Run `agent-runs status` and give the owner the merged units, the
+8. **Report what merged.** Run `agent-ops status` and give the owner the merged units, the
    blocked units with their reasons, any collisions, and the integration branch
    `run/<id>/integration`. Say what is left.
 
@@ -98,16 +98,16 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
   installers, and sibling consumers).
 - Use best-of-N, 2 to 4 attempts at one unit, only when the owner asks for it.
 
-## Deterministic T0 dispatch (`agent-runs tick`) and escalation
+## Deterministic T0 dispatch (`agent-ops tick`) and escalation
 
-- **T0 dispatch:** Run `agent-runs tick [id] [--dry-run] [--wake]` (or enable the `systemd --user`
-  units in `plugin/systemd/agent-runs-tick.{service,timer}`) to integrate `done` writable units,
+- **T0 dispatch:** Run `agent-ops tick [id] [--dry-run] [--wake]` (or enable the `systemd --user`
+  units in `plugin/systemd/agent-ops-tick.{service,timer}`) to integrate `done` writable units,
   fill open worker slots from claimable units, and wake a session only when a `consult` ruling is
   needed or the run is `liveness-idle` with open backlog.
 - **Consult and block gates:** Units with `irreversibility >= 3` or writable `policy-added` units
   cannot spawn until a `consult` session records a verdict for the current `plan_sha` with
-  `agent-runs consult record <unit> --verdict approve|block [--note "..."]`. A `consult` session
-  may also block any unit with `agent-runs units block <unit> --reason "..."`; only that session
+  `agent-ops consult record <unit> --verdict approve|block [--note "..."]`. A `consult` session
+  may also block any unit with `agent-ops units block <unit> --reason "..."`; only that session
   or the owner may unblock it.
 - **Tier escalation rubric:** Start routine builds at `T2-build` (`[tiers]` in `config.toml`).
   When a unit stalls twice, spans multiple modules, or carries `irreversibility >= 3`, escalate to
@@ -122,7 +122,7 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
 
 ## To stop early
 
-Run `agent-runs drain <id>`. Each worker's next tool call is told to commit its work as WIP,
-run `agent-runs release` and stop. After the grace period, 600 s unless you pass `--grace`, run
-`agent-runs drain --report <id>`. It lists the sessions still holding claims and messages each
+Run `agent-ops drain <id>`. Each worker's next tool call is told to commit its work as WIP,
+run `agent-ops release` and stop. After the grace period, 600 s unless you pass `--grace`, run
+`agent-ops drain --report <id>`. It lists the sessions still holding claims and messages each
 one and prints collie's receipt (add `--wake` to type it into a resting session). It never closes a pane: it prints the `herdr pane close` command, and the owner decides.

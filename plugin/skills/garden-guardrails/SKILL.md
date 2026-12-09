@@ -11,8 +11,8 @@ Turn recurring agent mistakes into deterministic checks so the ship gets stricte
 
 Inspect the real failure evidence before proposing any change:
 
-- **Run event log:** `agent-runs events --since 7d` (or `~/.local/state/agent-runs/events.jsonl`) for `would-pause`, `pause`, `hook-error`, `config-error`, and `mode-bound` anomalies.
-- **Per-repo ad-hoc shell log (`PreToolUse`):** `~/.local/state/agent-runs/adhoc/<repo>-<hash>.jsonl`, passively recorded on every `PreToolUse` shell call (`http-call`, `remote-op`, `repo-script`, `inline-script`, `service-op`) without spawning extra agents. Run `agent-runs garden --since 6h --repos <repo>` (or `1h`/`12h`/`24h`) to cluster recurring ad-hoc commands and blocked permission prompts.
+- **Run event log:** `agent-ops events --since 7d` (or `~/.local/state/agent-ops/events.jsonl`) for `would-pause`, `pause`, `hook-error`, `config-error`, and `mode-bound` anomalies.
+- **Per-repo ad-hoc shell log (`PreToolUse`):** `~/.local/state/agent-ops/adhoc/<repo>-<hash>.jsonl`, passively recorded on every `PreToolUse` shell call (`http-call`, `remote-op`, `repo-script`, `inline-script`, `service-op`) without spawning extra agents. Run `agent-ops garden --since 6h --repos <repo>` (or `1h`/`12h`/`24h`) to cluster recurring ad-hoc commands and blocked permission prompts.
 - **Per-run ledgers:** `ledger.jsonl` in recent runs for `stall`, `block`, `collision`, and `consult` rejections.
 - **Review & nightly reports:** recent `local-code-review` findings and `~/.local/state/knowledge-review/nightly/` verdicts (`CHECK` or `REVERT`).
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_runs import modules, sprawl_api
+from agent_ops import modules, sprawl_api
 
 if TYPE_CHECKING:
     from pathlib import Path

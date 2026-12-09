@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import claims, cli, collide, hook, ledger, paths, summary, units
-from agent_runs.declare import describe, parse_short
-from agent_runs.runs import create_run, load_run, locked_session
-from agent_runs.titles import derive_title, run_title
+from agent_ops import claims, cli, collide, hook, ledger, paths, summary, units
+from agent_ops.declare import describe, parse_short
+from agent_ops.runs import create_run, load_run, locked_session
+from agent_ops.titles import derive_title, run_title
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -92,7 +92,7 @@ def test_derive_title_handles_short_clause_word_and_empty_fallbacks() -> None:
     assert derive_title("Fix cache invalidation") == "Fix cache invalidation"
     long_goal = (
         "Add human-readable run names/titles, descriptions, and richer overseer "
-        "context to agent-runs and oversee-runs"
+        "context to agent-ops and oversee"
     )
     assert (
         derive_title(long_goal) == "Add human-readable run names/titles, descriptions"
@@ -124,7 +124,7 @@ def test_start_explicit_title_description_and_repo_recording(
             "--title",
             "Run names & overseer",
             "--description",
-            "Show titles and descriptions across CLI and oversee-runs",
+            "Show titles and descriptions across CLI and oversee",
         ],
         now=NOW,
         cwd=str(repo),
@@ -132,7 +132,7 @@ def test_start_explicit_title_description_and_repo_recording(
     assert code == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith('Run "Run names & overseer" (r-')
-    assert '"Show titles and descriptions across CLI and oversee-runs"' in lines[0]
+    assert '"Show titles and descriptions across CLI and oversee"' in lines[0]
 
     code = cli.main(["list", "--json"], now=NOW + 600)
     assert code == 0
@@ -140,10 +140,7 @@ def test_start_explicit_title_description_and_repo_recording(
     assert len(payload["runs"]) == 1
     entry = payload["runs"][0]
     assert entry["title"] == "Run names & overseer"
-    assert (
-        entry["description"]
-        == "Show titles and descriptions across CLI and oversee-runs"
-    )
+    assert entry["description"] == "Show titles and descriptions across CLI and oversee"
     assert entry["project"] == "alpha-app"
     assert entry["repo"] == str(repo)
     assert entry["time_remaining"] == "1h50m left"
@@ -259,7 +256,7 @@ def test_spawn_route_start_does_not_bind_calling_session(
     run = parse_short("2h spawned run", NOW)
     create_run(run)
     payload["tool_input"] = {
-        "command": 'agent-runs start 2h "spawned run" --spawn-route --kind agy'
+        "command": 'agent-ops start 2h "spawned run" --spawn-route --kind agy'
     }
     payload["tool_response"] = {"stdout": f"{describe(run)}\n", "stderr": ""}
     _ = hook.handle("claude", "PostToolUse", payload, environ={}, now=NOW + 1)

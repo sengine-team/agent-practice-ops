@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from agent_runs import briefs, divisions, divisions_match, garden, oversee
-from agent_runs.commands import CommandResult
+from agent_ops import briefs, divisions, divisions_match, garden, oversee
+from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -85,7 +85,7 @@ def test_hierarchy_descendants_and_repos(tmp_path: Path) -> None:
     divs = _sample_divisions(tmp_path)
     _ = _init_git(tmp_path / "pdomain-data")
     _ = _init_git(tmp_path / "book-workbench")
-    _ = _init_git(tmp_path / "agent-practice-runs")
+    _ = _init_git(tmp_path / "agent-practice-ops")
 
     assert divisions_match.descendant_names("books", divs) == (
         "books",
@@ -176,7 +176,7 @@ def test_garden_includes_briefs_and_writes_division_digests(
     tmp_path: Path, monkeypatch: object
 ) -> None:
     state_dir = tmp_path / "state"
-    cfg_dir = tmp_path / "config" / "agent-runs"
+    cfg_dir = tmp_path / "config" / "agent-ops"
     cfg_dir.mkdir(parents=True)
     monkeypatch.setenv("XDG_STATE_HOME", str(state_dir))  # type: ignore[attr-defined]
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # type: ignore[attr-defined]
@@ -208,8 +208,8 @@ def test_garden_includes_briefs_and_writes_division_digests(
         exec_fn=fake_exec,
     )
     assert any("Check corpus" in f for f in digest.findings)
-    latest = state_dir / "agent-runs" / "garden" / "latest.md"
-    div_md = state_dir / "agent-runs" / "garden" / "divisions" / "pdomain.md"
+    latest = state_dir / "agent-ops" / "garden" / "latest.md"
+    div_md = state_dir / "agent-ops" / "garden" / "divisions" / "pdomain.md"
     assert latest.is_file()
     assert "Check corpus" in latest.read_text(encoding="utf-8")
     assert div_md.is_file()

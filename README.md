@@ -4,26 +4,26 @@ status: active
 last_verified: 2026-12-07
 ---
 
-# Agent Practice Runs
+# Agent Practice Ops
 
-Agent Practice Runs sets deadlines and agent caps for automatic runs and records progress through Claude Code, Codex, Grok, and Antigravity (`agy`) hooks. The plugin ID and command are both `agent-runs`. See the [plugin reference](plugin/README.md) for commands, hook events, and state.
+Agent Practice Ops sets deadlines and agent caps for automatic runs and records progress through Claude Code, Codex, Grok, and Antigravity (`agy`) hooks. The plugin ID and command are both `agent-ops`. See the [plugin reference](plugin/README.md) for commands, hook events, and state.
 
 ## Start an unattended run
 
 From a project checkout with a plan file containing `## Units` (and optional `## Run policy`):
 
 ```sh
-agent-runs start 8h "work the backlog" --plan docs/plans/run.md --tick
+agent-ops start 8h "work the backlog" --plan docs/plans/run.md --tick
 ```
 
-That declares the run, binds the calling session to `route`, loads the plan, and runs the first `agent-runs tick --wake` pass. Workers spawn into the project's dedicated `agent-runs:<project>` `herdr` workspace. Check progress with `agent-runs status` and wind down early with `agent-runs drain <id>`.
+That declares the run, binds the calling session to `route`, loads the plan, and runs the first `agent-ops tick --wake` pass. Workers spawn into the project's dedicated `agent-ops:<project>` `herdr` workspace. Check progress with `agent-ops status` and wind down early with `agent-ops drain <id>`.
 
 Three ways to enter:
-- **Have a `plan.md`:** run `agent-runs start ... --plan <plan.md> --tick`.
+- **Have a `plan.md`:** run `agent-ops start ... --plan <plan.md> --tick`.
 - **Have an intake backlog:** use `run-intake-backlog` to emit `plan.md` (with `## Run policy` and `## Units`), then launch it.
 - **Starting from raw ideas ("intake for intake"):** run `collect-requirements` first, or start a run whose skeleton unit has `mode: intake` to groom raw notes into `docs/intake/` before `plan` and `build` units run.
 
-When you are available during a run: **push goes through `route`, pull goes to specialists**. Workers log blockers via `agent-runs need` and `tick` wakes `route` (so one session brings you prioritized decisions one at a time), while you can click directly into any `consult`, `intake`, or `review` pane in `agent-runs:<project>` for deep back-and-forth.
+When you are available during a run: **push goes through `route`, pull goes to specialists**. Workers log blockers via `agent-ops need` and `tick` wakes `route` (so one session brings you prioritized decisions one at a time), while you can click directly into any `consult`, `intake`, or `review` pane in `agent-ops:<project>` for deep back-and-forth.
 
 ## Verify a checkout
 
@@ -31,14 +31,14 @@ Run `just ci` with Git, just, uv, Bash, shfmt, ShellCheck, jq, Agent Practice Do
 
 ## Install for one host
 
-From a committed checkout, run `./install.sh claude`, `./install.sh codex`, `./install.sh grok`, or `./install.sh agy`. Each installs from the same revision under `~/.local/share/agent-practices/host-providers/agent-practice-runs/` and links the command into `~/.local/bin`. If a different revision already owns the command, move that link aside and remove the previous marketplace registration before selecting the new snapshot.
+From a committed checkout, run `./install.sh claude`, `./install.sh codex`, `./install.sh grok`, or `./install.sh agy`. Each installs from the same revision under `~/.local/share/agent-practices/host-providers/agent-practice-ops/` and links the command into `~/.local/bin`. If a different revision already owns the command, move that link aside and remove the previous marketplace registration before selecting the new snapshot.
 
-To enable the optional periodic T0 dispatcher timer (`agent-runs tick --wake` every 2 minutes), link and enable the snapshot's `systemd --user` units:
+To enable the optional periodic T0 dispatcher timer (`agent-ops tick --wake` every 2 minutes), link and enable the snapshot's `systemd --user` units:
 
 ```sh
-snap="$HOME/.local/share/agent-practices/host-providers/agent-practice-runs/$(git rev-parse HEAD)"
-systemctl --user link "$snap/plugin/systemd/agent-runs-tick.service" "$snap/plugin/systemd/agent-runs-tick.timer"
-systemctl --user enable --now agent-runs-tick.timer
+snap="$HOME/.local/share/agent-practices/host-providers/agent-practice-ops/$(git rev-parse HEAD)"
+systemctl --user link "$snap/plugin/systemd/agent-ops-tick.service" "$snap/plugin/systemd/agent-ops-tick.timer"
+systemctl --user enable --now agent-ops-tick.timer
 ```
 
 On a machine with the old plugin installed, follow the [migration plan](docs/plans/2026-12-03-extract-agent-runs.md#switch-over-after-approval). Codex requests approval for the new provider's hooks. Grok registers the skills and runs the native hook file. Keep the existing `[compat.claude]` setting `hooks = false` on those machines. Reload Grok hooks or start a new Grok session.

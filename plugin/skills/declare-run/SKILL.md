@@ -5,21 +5,21 @@ description: Use when the owner asks for work to continue unattended, overnight,
 
 # Declare an unattended run
 
-Turn the owner's words into exactly one `agent-runs start` call, then tell the owner what it
+Turn the owner's words into exactly one `agent-ops start` call, then tell the owner what it
 printed. A declared run may go on while the owner is away. It pauses only when it stops making
 progress.
 
 ## Run one command, and nothing before it
 
-Use the installed `agent-runs` command on `PATH`. From a checkout or a shell without the
-command on `PATH`, use the absolute path to `scripts/agent-runs` in the plugin root, two
+Use the installed `agent-ops` command on `PATH`. From a checkout or a shell without the
+command on `PATH`, use the absolute path to `scripts/agent-ops` in the plugin root, two
 folders above this skill's folder.
 
-Make the `start` call your first agent-runs call. Do not run `--help`, `status` or `list`
+Make the `start` call your first agent-ops call. Do not run `--help`, `status` or `list`
 first. This skill already gives the whole syntax:
 
 ```text
-agent-runs start <length> ["<goal>"] [--title "<short title>"] [--description "<text>"] [agents=N] [stuck=60m] [per_item=N] [--plan <plan.md> [--tick]]
+agent-ops start <length> ["<goal>"] [--title "<short title>"] [--description "<text>"] [agents=N] [stuck=60m] [per_item=N] [--plan <plan.md> [--tick]]
 ```
 
 When starting a parallel run from an existing plan file with a `## Units` table, pass `--plan <plan.md> --tick` to declare the run, bind this session to `route`, load the plan, and dispatch the initial batch in one command.
@@ -28,11 +28,11 @@ The length is one argument. Quote it when it has a space, such as `"till 11pm"`.
 
 | The owner says | The call |
 | --- | --- |
-| "leave it going tonight while I sleep" | `agent-runs start overnight` |
-| "go till 11pm on the migration" | `agent-runs start "till 11pm" "the migration"` |
-| "5 hours on the refactor" | `agent-runs start 5h "the refactor"` |
-| "work for 90 minutes, at most 20 agents" | `agent-runs start 90m agents=20` |
-| "until 18:30" | `agent-runs start "until 18:30"` |
+| "leave it going tonight while I sleep" | `agent-ops start overnight` |
+| "go till 11pm on the migration" | `agent-ops start "till 11pm" "the migration"` |
+| "5 hours on the refactor" | `agent-ops start 5h "the refactor"` |
+| "work for 90 minutes, at most 20 agents" | `agent-ops start 90m agents=20` |
+| "until 18:30" | `agent-ops start "until 18:30"` |
 
 - **Length.** Use `<n>h` or `<n>m` for a span, `"till <time>"` or `"until <time>"` for a clock
   time, and `overnight` for "overnight" or "tonight" (until 07:00). Keep the owner's am or pm.
@@ -67,4 +67,4 @@ names the problem and gives an example. Fix the length and run it once more.
 
 ## If the run pauses later
 
-Follow the agent-runs skill: write the report it names, then stop.
+Follow the agent-ops skill: write the report it names, then stop.

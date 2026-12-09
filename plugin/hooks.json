@@ -1,5 +1,5 @@
 {
-  "agent-runs": {
+  "agent-ops": {
     "SessionStart": [
       {
         "type": "command",

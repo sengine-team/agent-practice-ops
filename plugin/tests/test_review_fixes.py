@@ -11,9 +11,9 @@ import sqlite3
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import hook, paths
-from agent_runs.declare import Run, describe, parse_short
-from agent_runs.runs import (
+from agent_ops import hook, paths
+from agent_ops.declare import Run, describe, parse_short
+from agent_ops.runs import (
     VERSION,
     create_run,
     load_run,
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
     from pathlib import Path
 
-    from agent_runs.hosts import Host
+    from agent_ops.hosts import Host
 
 T = 1_800_000_000.0
 MINUTE = 60.0
@@ -40,7 +40,7 @@ def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
     monkeypatch.setattr(hook, "progress_stamp", lambda _run, _repos: (0.0, ""))
-    config = tmp_path / "config" / "agent-runs" / "config.toml"
+    config = tmp_path / "config" / "agent-ops" / "config.toml"
     config.parent.mkdir(parents=True)
     config.write_text('mode = "enforce"\n')
     return tmp_path / "state"
@@ -186,7 +186,7 @@ def test_owner_prompt_lifts_the_pause_and_then_a_loop_may_adopt(cwd: Path) -> No
 # ------------------------------------------------------------------------ C2
 
 
-def test_comment_naming_agent_runs_start_cannot_rebind_a_paused_session(
+def test_comment_naming_agent_ops_start_cannot_rebind_a_paused_session(
     cwd: Path,
 ) -> None:
     """probe_rebind.py: a read allowed while paused must not hop runs."""
@@ -201,7 +201,7 @@ def test_comment_naming_agent_runs_start_cannot_rebind_a_paused_session(
         r.status = "paused"
     write = {"file_path": str(cwd / "x.py"), "content": "x"}
     assert denied(pre("A", cwd, T + 10, "Write", write))
-    cmd = f"cat {paths.events_file()} # agent-runs start"
+    cmd = f"cat {paths.events_file()} # agent-ops start"
     assert pre("A", cwd, T + 20, "Bash", {"command": cmd}) == ""
     out = json.dumps({"kind": "declare", "run": r2.id})
     _ = post_bash("A", cwd, T + 21, cmd, out)
@@ -219,18 +219,18 @@ def test_paused_session_running_a_real_start_is_not_rebound(cwd: Path) -> None:
         s.run_id = r1.id
         s.paused_reason = "No progress for 45 minutes."
     r2 = new_run("8h other", now=T + 20)
-    _ = post_bash("A", cwd, T + 21, "agent-runs start 8h other", describe(r2))
+    _ = post_bash("A", cwd, T + 21, "agent-ops start 8h other", describe(r2))
     assert session_of("A")[0] == r1.id
 
 
 @pytest.mark.parametrize(
     "command",
     [
-        "echo agent-runs start",
-        "agent-runs status",
-        "cat notes # agent-runs start",
-        "not-agent-runs start 8h job",
-        "agent-runs start 8h job; true",
+        "echo agent-ops start",
+        "agent-ops status",
+        "cat notes # agent-ops start",
+        "not-agent-ops start 8h job",
+        "agent-ops start 8h job; true",
     ],
 )
 def test_only_a_real_start_command_binds(cwd: Path, command: str) -> None:
@@ -242,21 +242,21 @@ def test_only_a_real_start_command_binds(cwd: Path, command: str) -> None:
 def test_start_binds_only_from_the_first_output_line(cwd: Path) -> None:
     run = new_run(now=T)
     printed = f"warning: something\n{describe(run)}\n"
-    _ = post_bash("B", cwd, T + 5, "agent-runs start 8h job", printed)
+    _ = post_bash("B", cwd, T + 5, "agent-ops start 8h job", printed)
     assert session_of("B")[0] is None
-    _ = post_bash("B", cwd, T + 6, "agent-runs start 8h job", describe(run))
+    _ = post_bash("B", cwd, T + 6, "agent-ops start 8h job", describe(run))
     assert session_of("B")[0] == run.id
 
 
 def test_start_binds_only_a_fresh_run_with_no_sessions(cwd: Path) -> None:
     old = new_run(now=T)
-    _ = post_bash("B", cwd, T + 61, "/x/scripts/agent-runs start 8h", describe(old))
+    _ = post_bash("B", cwd, T + 61, "/x/scripts/agent-ops start 8h", describe(old))
     assert session_of("B")[0] is None
     taken = new_run(now=T + 100)
     with locked_run(taken.id) as r:
         assert r is not None
         r.sessions.append("someone")
-    _ = post_bash("B", cwd, T + 101, "agent-runs start 8h", describe(taken))
+    _ = post_bash("B", cwd, T + 101, "agent-ops start 8h", describe(taken))
     assert session_of("B")[0] is None
 
 

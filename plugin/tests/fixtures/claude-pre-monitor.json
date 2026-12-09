@@ -5,9 +5,9 @@
  "env": null,
  "payload": {
   "session_id": "54d0d384-0aad-4761-93aa-529d4ac9903f",
-  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f.jsonl",
-  "cwd": "/mnt/scratch/agent-runs-probe/repo",
-  "scratchpad_dir": "/tmp/claude-1000/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/scratchpad",
+  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-ops-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f.jsonl",
+  "cwd": "/mnt/scratch/agent-ops-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-mnt-scratch-agent-ops-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/scratchpad",
   "prompt_id": "bb5e2eb4-56c2-43f4-b96e-4f45998e83c0",
   "permission_mode": "auto",
   "effort": {

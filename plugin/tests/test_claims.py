@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import (
+from agent_ops import (
     claims,
     cli,
     gitrun,
@@ -24,9 +24,9 @@ from agent_runs import (
     scope_gate,
     units,
 )
-from agent_runs.commands import make_runner
-from agent_runs.declare import parse_short
-from agent_runs.runs import create_run, locked_run
+from agent_ops.commands import make_runner
+from agent_ops.declare import parse_short
+from agent_ops.runs import create_run, locked_run
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -108,7 +108,7 @@ reason = "eff"
 
 SCOPE_B = (
     "Outside unit b (modules: proofs). Note what you need in the ledger with "
-    "`agent-runs need`, or ask the integrator."
+    "`agent-ops need`, or ask the integrator."
 )
 
 
@@ -377,7 +377,7 @@ def test_exclusive_create_one_winner(
     text = reason(next(reply for reply in replies if reply))
     assert "unit a cannot be claimed" in text
     assert "another session holds it" in text
-    assert "agent-runs claim b" in text
+    assert "agent-ops claim b" in text
     assert len(entries(setup, "claim")) == 1
     assert status_of(setup, "a") == "claimed"
     assert not events("hook-error")
@@ -421,7 +421,7 @@ def test_two_processes_claim_a_fresh_unit_one_wins(
         "import sys\n"
         f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
         "from pathlib import Path\n"
-        "from agent_runs import claims\n"
+        "from agent_ops import claims\n"
         "holder = sys.stdin.read().strip()\n"
         "got = claims.claim(Path(sys.argv[1]), sys.argv[2], 'b', holder,\n"
         "    '/wt/' + holder, 'run/x/b', float(sys.argv[3]), base='0' * 40)\n"
@@ -449,7 +449,7 @@ def test_three_takers_one_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         "import sys\n"
         f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
         "from pathlib import Path\n"
-        "from agent_runs import claims\n"
+        "from agent_ops import claims\n"
         "holder = sys.stdin.read().strip()\n"
         "got = claims.claim(Path(sys.argv[1]), sys.argv[2], 'a', holder,\n"
         "    '/wt/' + holder, 'run/x/a', float(sys.argv[3]), base='0' * 40)\n"
@@ -512,7 +512,7 @@ def test_skeleton_blocks_other_claims(
 
 
 def finish(setup: Setup, unit: str) -> None:
-    """What `agent-runs units done` leaves: a record and the done status."""
+    """What `agent-ops units done` leaves: a record and the done status."""
     approval = units.load_approval(setup.run)
     assert approval is not None
     row = next(u for u in approval.units.units if u.id == unit)
@@ -537,7 +537,7 @@ def test_a_dependency_counts_only_once_merged(
     assert "f" not in claims.next_claimable(setup.repo, setup.run, NOW)
     text = claims.refusal_text(setup.run, "f", "deps", [])
     assert "merged" in text
-    assert "agent-runs integrate" in text
+    assert "agent-ops integrate" in text
     # A merged entry whose commit is not on the integration branch is no merge.
     tip = integration.ensure_integration(setup.repo, setup.run, GIT).tip
     side = tree_with_commit(setup, "side")
@@ -580,7 +580,7 @@ def test_refused_hook_claim_allows_reads_and_the_claim_command(
     text = reason(write(setup, tree, "w1", tree / "src/x.py", at=NOW + 1, unit="f"))
     assert "unit f cannot be claimed" in text
     assert "depends on" in text
-    assert "agent-runs claim a" in text
+    assert "agent-ops claim a" in text
     read = send(
         setup,
         "PreToolUse",
@@ -600,7 +600,7 @@ def test_refused_hook_claim_allows_reads_and_the_claim_command(
         at=NOW + 3,
         unit="f",
         tool="Bash",
-        tool_input={"command": "agent-runs claim a"},
+        tool_input={"command": "agent-ops claim a"},
     )
     assert pre == ""
     assert not entries(setup, "claim")
@@ -635,13 +635,13 @@ def test_renew_once_a_minute_and_release(
     assert status_of(setup, "b") == "todo"
     assert len(entries(setup, "release")) == 1
     # After the release the session is in no claimed unit: it may read and
-    # run agent-runs, but not write, and it does not claim its unit again.
+    # run agent-ops, but not write, and it does not claim its unit again.
     text = reason(
         write(setup, tree, "w1", tree / "src/proofs/n.py", at=NOW + 80, unit="b")
     )
     assert "no longer holds unit b" in text
     assert "its claim was released" in text
-    assert "agent-runs claim" in text
+    assert "agent-ops claim" in text
     read = send(
         setup,
         "PreToolUse",
@@ -653,9 +653,7 @@ def test_renew_once_a_minute_and_release(
         tool_input={"file_path": str(tree / "agent-practice-sprawl.toml")},
     )
     assert read == ""
-    assert (
-        shell(setup, "PreToolUse", tree, "w1", "agent-runs status", at=NOW + 82) == ""
-    )
+    assert shell(setup, "PreToolUse", tree, "w1", "agent-ops status", at=NOW + 82) == ""
     assert claims.held_by(setup.repo, setup.run, "w1") is None
 
 
@@ -1117,7 +1115,7 @@ def test_holder_told_once_that_its_unit_was_blocked(
     text = reason(write(setup, tree, "w1", inside, at=NOW + 3))
     assert "blocked" in text
     assert failed in text
-    assert "agent-runs units unblock b" in text
+    assert "agent-ops units unblock b" in text
     assert write(setup, tree, "w1", inside, at=NOW + 4) == ""  # told once
     conflict = "the merge failed (conflict in src/proofs/n.py)"
     ledger.append(

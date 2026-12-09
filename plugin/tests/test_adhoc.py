@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_runs import adhoc, hook
+from agent_ops import adhoc, hook
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -69,7 +69,7 @@ def test_classify_identifies_ad_hoc_categories(
         "uv run pytest",
         "systemctl --user status foo.service",
         "docker ps -a",
-        "agent-runs status --json",
+        "agent-ops status --json",
     ],
 )
 def test_classify_ignores_standard_deterministic_commands(command: str) -> None:

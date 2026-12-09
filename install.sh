@@ -6,7 +6,7 @@ usage() {
 }
 
 die() {
-	printf 'agent-practice-runs: %s\n' "$*" >&2
+	printf 'agent-practice-ops: %s\n' "$*" >&2
 	exit 1
 }
 
@@ -37,11 +37,11 @@ revision=$(git -C "$root" rev-parse HEAD)
 git -C "$root" cat-file -e "$revision:install.sh" ||
 	die 'Commit the installer before installing.'
 
-providers="${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-runs"
+providers="${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops"
 snapshot="$providers/$revision"
 bin_dir="${AGENT_RUNS_BIN_DIR:-$HOME/.local/bin}"
-command_link="$bin_dir/agent-runs"
-target="$snapshot/plugin/scripts/agent-runs"
+command_link="$bin_dir/agent-ops"
+target="$snapshot/plugin/scripts/agent-ops"
 if [[ -e "$command_link" || -L "$command_link" ]]; then
 	[[ -L "$command_link" && $(readlink -- "$command_link") == "$target" ]] ||
 		die "Move the existing $command_link aside before installing this revision."
@@ -58,13 +58,13 @@ if [[ ! -d "$snapshot" ]]; then
 	fi
 fi
 [[ -x "$target" ]] || die "The snapshot is incomplete at $snapshot."
-printf 'Installing Agent Runs from commit %s.\n' "$revision"
+printf 'Installing Agent Ops from commit %s.\n' "$revision"
 
 case "$1" in
-claude) claude plugin install agent-runs --marketplace "$snapshot" ;;
+claude) claude plugin install agent-ops --marketplace "$snapshot" ;;
 codex)
 	codex plugin marketplace add "$snapshot"
-	codex plugin add agent-runs@agent-practice-runs-local
+	codex plugin add agent-ops@agent-practice-ops-local
 	;;
 grok)
 	grok plugin install "$snapshot/plugin" --trust

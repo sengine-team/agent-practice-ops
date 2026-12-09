@@ -9,7 +9,7 @@ import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_runs import (
+from agent_ops import (
     claims,
     cli,
     config,
@@ -24,9 +24,9 @@ from agent_runs import (
     spawn,
     units,
 )
-from agent_runs.commands import CommandResult
-from agent_runs.declare import Run
-from agent_runs.tiers import TierTarget
+from agent_ops.commands import CommandResult
+from agent_ops.declare import Run
+from agent_ops.tiers import TierTarget
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -401,7 +401,7 @@ def test_wake_collie_consult_and_run_notify_fallback(
             "route/w1:p1#abc",
             "--wake",
             "--subject",
-            "agent-runs",
+            "agent-ops",
             f'Run "backlog run" ({run_id}): consult needed for u1, u2.',
         ],
     ]

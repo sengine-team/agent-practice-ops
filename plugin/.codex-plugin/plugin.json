@@ -1,5 +1,5 @@
 {
-  "name": "agent-runs",
+  "name": "agent-ops",
   "version": "0.1.0",
   "description": "Pause agent runs that stop making progress, with short declarations for unattended work.",
   "author": { "name": "sengine-team" },
@@ -8,7 +8,7 @@
   "skills": "./skills/",
   "hooks": "./hooks/codex/hooks.json",
   "interface": {
-    "displayName": "Agent Runs",
+    "displayName": "Agent Ops",
     "shortDescription": "Pause runs that stop making progress.",
     "longDescription": "Group agent work into runs with a deadline, an agent cap and a stuck rule. Pause a run that stops making progress, write a short report and notify the owner. Nothing is killed.",
     "developerName": "sengine-team",

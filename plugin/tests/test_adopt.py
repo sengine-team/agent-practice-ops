@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 import pytest
-from agent_runs.adopt import coordinator_deadline, detect_markers
-from agent_runs.declare import parse_short
-from agent_runs.runs import create_run, locked_run, remember_marker
+from agent_ops.adopt import coordinator_deadline, detect_markers
+from agent_ops.declare import parse_short
+from agent_ops.runs import create_run, locked_run, remember_marker
 
 if TYPE_CHECKING:
     from pathlib import Path

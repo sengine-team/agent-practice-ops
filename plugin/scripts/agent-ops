@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Entry point for the agent-ops command."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+
+def _run() -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from agent_ops.cli import main
+
+    return main()
+
+
+if __name__ == "__main__":
+    raise SystemExit(_run())

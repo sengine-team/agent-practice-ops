@@ -15,7 +15,7 @@
   "agent_id": "01a208c4-c12c-75e3-a9b2-da57a41b0ca9",
   "agent_type": "default",
   "transcript_path": "/home/ntw/.codex/sessions/2026/11/23/rollout-2026-11-23T09-17-21-01a208c4-c12c-75e3-a9b2-da57a41b0ca9.jsonl",
-  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "cwd": "/mnt/scratch/agent-ops-probe/repo",
   "hook_event_name": "PreToolUse",
   "model": "gpt-6.2-sol",
   "permission_mode": "default",

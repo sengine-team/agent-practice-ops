@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from agent_runs.gates import gate_name
-from agent_runs.signature import gate_signature, looks_failed, normalize
+from agent_ops.gates import gate_name
+from agent_ops.signature import gate_signature, looks_failed, normalize
 
 # Three runs of one failure. Only the timestamp, pid and timing differ, and the
 # timing has 5, 6 and 5 digits, so the digit run must not decide the signature.

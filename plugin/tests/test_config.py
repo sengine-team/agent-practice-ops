@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, get_args
 
 import pytest
-from agent_runs import paths
-from agent_runs.config import RULES, Config, Rule, load_config
+from agent_ops import paths
+from agent_ops.config import RULES, Config, Rule, load_config
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -8,7 +8,7 @@ install host:
     ./install.sh "$1"
 
 # agent-practice-builds: pytest
-[doc("Run the Agent Runs pytest suite or pass pytest selectors.")]
+[doc("Run the Agent Ops pytest suite or pass pytest selectors.")]
 test *args:
     uv run --locked pytest "$@"
 

@@ -6,14 +6,14 @@ created_at: "2026-12-06T12:48:38Z"
 owner: ntwest
 branch: main
 scope: close-wej-p4
-worktree: /mnt/work/projects/agent-practice-runs
+worktree: /mnt/work/projects/agent-practice-ops
 base_commit: b0697175f0573957273d893ad9e3077b238c4aaf
 supersedes: ""
 handoff_reason: user_requested
 host: claude-code
 ---
 
-# Handoff: overnight maintenance pass on Agent Practice Runs
+# Handoff: overnight maintenance pass on Agent Practice Ops
 
 ## Goal
 
@@ -52,14 +52,14 @@ The owner asked for an overnight Agent Practice maintenance pass: docs cleanup, 
 ## Pointers
 
 - `docs/diagrams/README.md`
-- `docs/plans/2026-12-03-extract-agent-runs.md`
+- `docs/plans/2026-12-03-extract-agent-ops.md`
 - `agent-practice-sprawl.toml`
 - `reports/Acyclic module dependency practice.md`
 
 ## Resume steps
 
 1. Ask the owner where `reports/` and `research_notes/` belong.
-2. Ask the owner to write the `owns` charter for `agent-runs-hooks`. It is at 208 of its 210-line budget.
+2. Ask the owner to write the `owns` charter for `agent-ops-hooks`. It is at 208 of its 210-line budget.
 3. If authorized, reinstall the providers from `b069717` with `./install.sh <host>`.
 
 ## Setup & warnings

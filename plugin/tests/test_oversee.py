@@ -1,4 +1,4 @@
-"""Tests for the singleton oversee-runs Herdr workspace manager."""
+"""Tests for the singleton oversee Herdr workspace manager."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import threading
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_runs import oversee
-from agent_runs.commands import CommandResult, Runner
+from agent_ops import oversee
+from agent_ops.commands import CommandResult, Runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -91,7 +91,7 @@ def test_ensure_oversee_keeps_singleton_and_moves_back_to_top() -> None:
                     "result": {
                         "workspaces": [
                             {"workspace_id": "w1", "label": "other"},
-                            {"workspace_id": "wOV", "label": "oversee-runs"},
+                            {"workspace_id": "wOV", "label": "oversee"},
                         ]
                     }
                 }
@@ -101,7 +101,7 @@ def test_ensure_oversee_keeps_singleton_and_moves_back_to_top() -> None:
                     "result": {
                         "agents": [
                             {
-                                "name": "oversee-runs",
+                                "name": "oversee",
                                 "workspace_id": "wOV",
                                 "pane_id": "wOV:p1",
                             }
@@ -135,7 +135,7 @@ def test_ensure_oversee_restarts_closed_agent_in_existing_workspace() -> None:
                     "result": {
                         "workspaces": [
                             {"workspace_id": "w1", "label": "other"},
-                            {"workspace_id": "wOV", "label": "oversee-runs"},
+                            {"workspace_id": "wOV", "label": "oversee"},
                         ]
                     }
                 }
@@ -170,7 +170,7 @@ def test_ensure_oversee_top_only_moves_or_errors() -> None:
                 {
                     "result": {
                         "workspaces": [
-                            {"workspace_id": "wOV", "label": "oversee-runs"},
+                            {"workspace_id": "wOV", "label": "oversee"},
                         ]
                     }
                 }
@@ -225,3 +225,38 @@ def test_move_workspace_to_top_sends_socket_move_request(tmp_path: Path) -> None
             "params": {"workspace_id": "wOV", "insert_index": 0},
         }
     ]
+
+
+def test_dispatch_worker_spawns_into_agent_ops_workspace(tmp_path: Path) -> None:
+    from agent_ops import dispatch_worker
+
+    repo = tmp_path / "demo-repo"
+    (repo / ".git").mkdir(parents=True)
+    calls: list[list[str]] = []
+    runner = _fake_runner(
+        {
+            ("workspace", "list"): json.dumps({"result": {"workspaces": []}}),
+            ("workspace", "create"): json.dumps(
+                {"result": {"root_pane": {"workspace_id": "wD1", "pane_id": "wD1:p1"}}}
+            ),
+        },
+        calls,
+    )
+    res = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(
+            repo=str(repo),
+            task="Fix flaky test",
+            mode="investigate",
+            kind="agy",
+            name="flaky",
+        ),
+        runner=runner,
+    )
+    assert res.error == ""
+    assert res.workspace == "wD1"
+    assert res.pane == "wD1:p1"
+    ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
+    assert "agent-ops:demo-repo" in ws_create
+    prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
+    assert "agent-ops brief add" in prompt[3]
+    assert "Read-only" in prompt[3]

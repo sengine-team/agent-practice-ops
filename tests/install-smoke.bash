@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/agent-runs install.XXXXXXXX")
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/agent-ops install.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 
 export XDG_DATA_HOME="$scratch/data"
@@ -36,8 +36,8 @@ SH
 chmod +x "$scratch/hosts/"{claude,codex,grok,agy}
 
 revision=$(git -C "$root" rev-parse HEAD)
-snapshot="$XDG_DATA_HOME/agent-practices/host-providers/agent-practice-runs/$revision"
-command_link="$AGENT_RUNS_BIN_DIR/agent-runs"
+snapshot="$XDG_DATA_HOME/agent-practices/host-providers/agent-practice-ops/$revision"
+command_link="$AGENT_RUNS_BIN_DIR/agent-ops"
 printf '%s\n' 'existing command' >"$command_link"
 if "$root/install.sh" claude; then
 	printf '%s\n' 'Installer overwrote an existing command.' >&2
@@ -59,12 +59,12 @@ fi
 "$root/install.sh" grok
 "$root/install.sh" grok
 "$root/install.sh" agy
-diff -u <(printf '%s\n' claude plugin install agent-runs --marketplace "$snapshot" \
-	codex plugin marketplace add "$snapshot" codex plugin add agent-runs@agent-practice-runs-local \
+diff -u <(printf '%s\n' claude plugin install agent-ops --marketplace "$snapshot" \
+	codex plugin marketplace add "$snapshot" codex plugin add agent-ops@agent-practice-ops-local \
 	grok plugin install "$snapshot/plugin" --trust grok plugin install "$snapshot/plugin" --trust \
 	agy plugin install "$snapshot/plugin") "$AGENT_RUNS_INSTALL_LOG"
 jq -e --arg entry "'$snapshot/plugin'/hooks/common/hook.py" \
 	'[.hooks[][] | .hooks[].command] | length == 6 and all(contains($entry))' \
-	"$GROK_HOME/hooks/agent-runs-gate.json" >/dev/null
-[[ $(readlink -- "$command_link") == "$snapshot/plugin/scripts/agent-runs" ]]
+	"$GROK_HOME/hooks/agent-ops-gate.json" >/dev/null
+[[ $(readlink -- "$command_link") == "$snapshot/plugin/scripts/agent-ops" ]]
 "$command_link" --help >/dev/null

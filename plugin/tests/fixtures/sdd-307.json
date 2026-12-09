@@ -1,5 +1,5 @@
 {
- "source": "synthetic, generated 2026-11-23 for agent-runs Task 4",
+ "source": "synthetic, generated 2026-11-23 for agent-ops Task 4",
  "note": "A subagent-driven development session spread over 3 days. t is seconds after midnight of day 1. Each day starts at 09:00 with an owner prompt; the owner prompts again after every 90 minutes of activity, because the real session was attended. A subagent starts every 5 minutes, each is followed 2 minutes later by a passing gate run, and every 6th subagent is followed by a code commit (progress). Nights are idle.",
  "counts": {
   "owner-prompt": 18,

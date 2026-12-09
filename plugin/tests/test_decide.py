@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_runs.config import Config
-from agent_runs.decide import (
+from agent_ops.config import Config
+from agent_ops.decide import (
     MAX_TRACKED_AGENTS,
     Decision,
     Event,
@@ -22,10 +22,10 @@ from agent_runs.decide import (
     owner_prompt,
     record,
 )
-from agent_runs.declare import Run, make_run
-from agent_runs.progress import RECENT_COMMITS, progress_stamp
-from agent_runs.runs import SessionState
-from agent_runs.signature import gate_signature
+from agent_ops.declare import Run, make_run
+from agent_ops.progress import RECENT_COMMITS, progress_stamp
+from agent_ops.runs import SessionState
+from agent_ops.signature import gate_signature
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -681,7 +681,7 @@ def test_git_failure_contributes_nothing(tmp_path: Path) -> None:
 
 def test_ended_run_stays_ended_past_the_deadline() -> None:
     run = declared(hours=1)
-    run.status = "ended"  # ended by ``agent-runs end``, so it never wrapped up
+    run.status = "ended"  # ended by ``agent-ops end``, so it never wrapped up
     driver = Driver(run)
     late = driver.step(at("tool", HOUR + 5, input_hash="a"))
     assert late.action == "end"

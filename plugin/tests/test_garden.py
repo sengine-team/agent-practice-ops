@@ -1,12 +1,12 @@
-"""Tests for the read-only ``agent-runs garden`` digest and WalkyTalky alert."""
+"""Tests for the read-only ``agent-ops garden`` digest and WalkyTalky alert."""
 
 from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING
 
-from agent_runs import adhoc, garden
-from agent_runs.commands import CommandResult
+from agent_ops import adhoc, garden
+from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -41,7 +41,7 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
 
     sent: list[list[str]] = []
     blocked = [{"name": "ar-1234-u1", "agent_status": "blocked", "pane_id": "w1:p2"}]
-    entries = [{"agent_name": "oversee-runs", "address": "wGQ:p1"}]
+    entries = [{"agent_name": "oversee", "address": "wGQ:p1"}]
     replies: dict[str, CommandResult] = {
         "agent-practice-sprawl": CommandResult(1, "2 fail, 3 warn (enforce)", ""),
         "agent-practice-docs": CommandResult(1, "", "broken link"),

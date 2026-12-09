@@ -13,7 +13,7 @@
   "session_id": "01a208c4-5d6f-7260-9a02-003d515ac731",
   "turn_id": "01a208c4-8b1d-7eb1-916a-a3489c8882a2",
   "transcript_path": "/home/ntw/.codex/sessions/2026/11/23/rollout-2026-11-23T09-16-56-01a208c4-5d6f-7260-9a02-003d515ac731.jsonl",
-  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "cwd": "/mnt/scratch/agent-ops-probe/repo",
   "hook_event_name": "PreToolUse",
   "model": "gpt-6.2-sol",
   "permission_mode": "default",

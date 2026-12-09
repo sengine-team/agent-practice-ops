@@ -11,8 +11,8 @@
  },
  "payload": {
   "session_id": "c4505f69-b4db-436e-b355-05e643f68502",
-  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-runs-probe-repo/c4505f69-b4db-436e-b355-05e643f68502.jsonl",
-  "cwd": "/mnt/scratch/agent-runs-probe/repo",
+  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-ops-probe-repo/c4505f69-b4db-436e-b355-05e643f68502.jsonl",
+  "cwd": "/mnt/scratch/agent-ops-probe/repo",
   "prompt_id": "5f06d60f-b9e6-4645-bacd-76990cc362aa",
   "permission_mode": "default",
   "hook_event_name": "UserPromptSubmit",

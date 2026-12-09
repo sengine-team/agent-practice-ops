@@ -84,7 +84,7 @@ severity = "fail"
 severity = "fail"
 
 [[module]]
-name = "agent-runs-hooks"
+name = "agent-ops-hooks"
 paths = ["plugin/hooks/**"]
 tests = ["plugin/tests/test_hook_files.py"]
 # raised by decision 39 from 117 by 93, the measured lines of the tests this module now counts (tests = [...]); the shared tests module is gone
@@ -95,171 +95,176 @@ capabilities = []
 consumers = []
 
 [[module]]
-name = "agent_runs.tools"
-paths = ["plugin/scripts/agent_runs/jsontypes.py", "plugin/scripts/agent_runs/commands.py", "plugin/scripts/agent_runs/gitrun.py"]
+name = "agent_ops.tools"
+paths = ["plugin/scripts/agent_ops/jsontypes.py", "plugin/scripts/agent_ops/commands.py", "plugin/scripts/agent_ops/gitrun.py"]
 tests = []
-# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 134, plus 15%, rounded up
+# split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 134, plus 15%, rounded up
 budget_lines = 155
-reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_runs.adhoc", "agent_runs.cli", "agent_runs.divisions", "agent_runs.garden", "agent_runs.herdr_launch", "agent_runs.hook", "agent_runs.oversee", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.divisions", "agent_ops.garden", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.oversee", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
 
 [[module]]
-name = "agent_runs.base"
-paths = ["plugin/scripts/agent_runs/__init__.py", "plugin/scripts/agent_runs/declare.py", "plugin/scripts/agent_runs/runs.py", "plugin/scripts/agent_runs/paths.py", "plugin/scripts/agent_runs/adopt.py", "plugin/scripts/agent_runs/tiers.py"]
-tests = ["plugin/tests/test_declare.py", "plugin/tests/test_runs.py", "plugin/tests/test_adopt.py", "plugin/tests/test_tiers.py", "plugin/tests/conftest.py", "plugin/tests/test_agent_runs_pytest_timeout.py"]
-# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 1627, plus 15%, rounded up
+name = "agent_ops.base"
+paths = ["plugin/scripts/agent_ops/__init__.py", "plugin/scripts/agent_ops/declare.py", "plugin/scripts/agent_ops/runs.py", "plugin/scripts/agent_ops/paths.py", "plugin/scripts/agent_ops/adopt.py", "plugin/scripts/agent_ops/tiers.py"]
+tests = ["plugin/tests/test_declare.py", "plugin/tests/test_runs.py", "plugin/tests/test_adopt.py", "plugin/tests/test_tiers.py", "plugin/tests/conftest.py", "plugin/tests/test_agent_ops_pytest_timeout.py"]
+# split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 1627, plus 15%, rounded up
 budget_lines = 1872
-reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
-owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-runs keeps its files."
+reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-ops keeps its files."
 capabilities = ["database"]
 may_import = []
-consumers = ["agent_runs.adhoc", "agent_runs.cli", "agent_runs.garden", "agent_runs.hook", "agent_runs.rules", "agent_runs.summary", "agent_runs.units", "agent_runs.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.garden", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers"]
 
 [[module]]
-name = "agent_runs.rules"
-paths = ["plugin/scripts/agent_runs/decide.py", "plugin/scripts/agent_runs/signature.py", "plugin/scripts/agent_runs/config.py", "plugin/scripts/agent_runs/permissions.py", "plugin/scripts/agent_runs/progress.py"]
+name = "agent_ops.rules"
+paths = ["plugin/scripts/agent_ops/decide.py", "plugin/scripts/agent_ops/signature.py", "plugin/scripts/agent_ops/config.py", "plugin/scripts/agent_ops/permissions.py", "plugin/scripts/agent_ops/progress.py"]
 tests = ["plugin/tests/test_config.py", "plugin/tests/test_decide.py", "plugin/tests/test_signature.py", "plugin/tests/fixtures/codex-31h.json", "plugin/tests/fixtures/overnight-2026-11-22.json", "plugin/tests/fixtures/sdd-307.json"]
-# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 6543, plus 15%, rounded up
+# split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 6543, plus 15%, rounded up
 budget_lines = 7525
-reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The stop rules and the owner's settings for them: counting a session's progress, repeated gate failures and time, and deciding whether a hook call continues, pauses or ends the run."
 capabilities = []
-may_import = ["agent_runs.base", "agent_runs.tools"]
-consumers = ["agent_runs.cli", "agent_runs.hook"]
+may_import = ["agent_ops.base", "agent_ops.tools"]
+consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
-name = "agent_runs.units"
-paths = ["plugin/scripts/agent_runs/units.py", "plugin/scripts/agent_runs/run_policy.py", "plugin/scripts/agent_runs/ledger.py", "plugin/scripts/agent_runs/modules.py", "plugin/scripts/agent_runs/claims.py", "plugin/scripts/agent_runs/integration.py", "plugin/scripts/agent_runs/collide.py", "plugin/scripts/agent_runs/sprawl_api.py"]
+name = "agent_ops.units"
+paths = ["plugin/scripts/agent_ops/units.py", "plugin/scripts/agent_ops/run_policy.py", "plugin/scripts/agent_ops/ledger.py", "plugin/scripts/agent_ops/modules.py", "plugin/scripts/agent_ops/claims.py", "plugin/scripts/agent_ops/integration.py", "plugin/scripts/agent_ops/collide.py", "plugin/scripts/agent_ops/sprawl_api.py"]
 tests = ["plugin/tests/test_units.py", "plugin/tests/test_run_policy.py", "plugin/tests/test_claims.py", "plugin/tests/test_modules.py"]
 # raised from 4349 to 4600 for ADR 0003 Phase 1 (run_policy.py + tests, ~250 lines)
 budget_lines = 4600
-reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "A parallel run's units and the owner's approval of its plan, the ledger, claims with leases and the scope they grant, the integration branch, conflict detection, and which sprawl module a path belongs to."
 capabilities = ["subprocess"]
-may_import = ["agent_runs.base", "agent_runs.tools"]
-consumers = ["agent_runs.cli", "agent_runs.hook", "agent_runs.summary", "agent_runs.workers"]
+may_import = ["agent_ops.base", "agent_ops.tools"]
+consumers = ["agent_ops.cli", "agent_ops.hook", "agent_ops.summary", "agent_ops.workers"]
 
 [[module]]
-name = "agent_runs.summary"
-paths = ["plugin/scripts/agent_runs/summary.py", "plugin/scripts/agent_runs/summary_format.py", "plugin/scripts/agent_runs/summary_units.py", "plugin/scripts/agent_runs/titles.py"]
+name = "agent_ops.summary"
+paths = ["plugin/scripts/agent_ops/summary.py", "plugin/scripts/agent_ops/summary_format.py", "plugin/scripts/agent_ops/summary_units.py", "plugin/scripts/agent_ops/titles.py"]
 tests = ["plugin/tests/test_summary.py"]
 budget_lines = 780
-reason = "Dedicated run summary, concise description, blocker, and structured JSON view formatter for list, status, and oversee-runs."
-owns = "Formatting human-readable run titles, concise descriptions, blockers, progress, and structured JSON views for list, status, and oversee-runs."
+reason = "Dedicated run summary, concise description, blocker, and structured JSON view formatter for list, status, and oversee."
+owns = "Formatting human-readable run titles, concise descriptions, blockers, progress, and structured JSON views for list, status, and oversee."
 capabilities = []
-may_import = ["agent_runs.base", "agent_runs.units"]
-consumers = ["agent_runs.cli", "agent_runs.workers"]
+may_import = ["agent_ops.base", "agent_ops.units"]
+consumers = ["agent_ops.cli", "agent_ops.workers"]
 
 [[module]]
-name = "agent_runs.divisions"
+name = "agent_ops.divisions"
 paths = [
-    "plugin/scripts/agent_runs/divisions.py",
-    "plugin/scripts/agent_runs/divisions_git.py",
-    "plugin/scripts/agent_runs/divisions_match.py",
-    "plugin/scripts/agent_runs/briefs.py",
-    "plugin/scripts/agent_runs/garden_report.py",
-    "plugin/scripts/agent_runs/cli_divisions.py",
+    "plugin/scripts/agent_ops/divisions.py",
+    "plugin/scripts/agent_ops/divisions_git.py",
+    "plugin/scripts/agent_ops/divisions_match.py",
+    "plugin/scripts/agent_ops/briefs.py",
+    "plugin/scripts/agent_ops/garden_report.py",
+    "plugin/scripts/agent_ops/cli_divisions.py",
 ]
 tests = ["plugin/tests/test_divisions.py"]
 budget_lines = 1200
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
-may_import = ["agent_runs.tools"]
-consumers = ["agent_runs.cli", "agent_runs.garden", "agent_runs.herdr_launch", "agent_runs.oversee"]
+may_import = ["agent_ops.tools"]
+consumers = ["agent_ops.cli", "agent_ops.garden", "agent_ops.herdr_launch", "agent_ops.oversee"]
 
 [[module]]
-name = "agent_runs.host_perms"
-paths = ["plugin/scripts/agent_runs/host_perms.py"]
+name = "agent_ops.host_perms"
+paths = ["plugin/scripts/agent_ops/host_perms.py"]
 tests = []
 budget_lines = 300
 reason = "Per-host CLI permission flag translation and role-scoped allow/deny rule sets."
 owns = "Translating PermissionPolicy roles and levels into native agy, claude, codex, and grok CLI permission flags."
 capabilities = []
 may_import = []
-consumers = ["agent_runs.herdr_launch"]
+consumers = ["agent_ops.herdr_launch"]
 
 [[module]]
-name = "agent_runs.herdr_launch"
-paths = ["plugin/scripts/agent_runs/herdr_launch.py", "plugin/scripts/agent_runs/route_spawn.py"]
+name = "agent_ops.herdr_launch"
+paths = ["plugin/scripts/agent_ops/herdr_launch.py", "plugin/scripts/agent_ops/route_spawn.py"]
 tests = ["plugin/tests/test_herdr_launch.py"]
 budget_lines = 860
 reason = "Shared Herdr agent startup, division route session spawning, and verified folder-trust confirmation."
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
-may_import = ["agent_runs.divisions", "agent_runs.host_perms", "agent_runs.tools"]
-consumers = ["agent_runs.cli", "agent_runs.oversee", "agent_runs.workers"]
+may_import = ["agent_ops.divisions", "agent_ops.host_perms", "agent_ops.tools"]
+consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
-name = "agent_runs.workers"
-paths = ["plugin/scripts/agent_runs/spawn.py", "plugin/scripts/agent_runs/integrate.py", "plugin/scripts/agent_runs/fleet.py", "plugin/scripts/agent_runs/dispatch.py", "plugin/scripts/agent_runs/dispatch_batch.py", "plugin/scripts/agent_runs/dispatch_wake.py"]
+name = "agent_ops.workers"
+paths = ["plugin/scripts/agent_ops/spawn.py", "plugin/scripts/agent_ops/integrate.py", "plugin/scripts/agent_ops/fleet.py", "plugin/scripts/agent_ops/dispatch.py", "plugin/scripts/agent_ops/dispatch_batch.py", "plugin/scripts/agent_ops/dispatch_wake.py"]
 tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_integrate.py", "plugin/tests/test_fleet.py", "plugin/tests/test_dispatch.py"]
 # raised from 4311 to 4900 for ADR 0003 Phase 3 (dispatch.py + tests, ~550 lines)
 budget_lines = 4900
-reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Starting a worker session for each unit, merging done units through the integrator's queue, and watching and winding down a parallel run."
 capabilities = ["subprocess"]
-may_import = ["agent_runs.base", "agent_runs.herdr_launch", "agent_runs.summary", "agent_runs.tools", "agent_runs.units"]
-consumers = ["agent_runs.cli", "agent_runs.hook"]
+may_import = ["agent_ops.base", "agent_ops.herdr_launch", "agent_ops.summary", "agent_ops.tools", "agent_ops.units"]
+consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
-name = "agent_runs.hook"
-paths = ["plugin/scripts/agent_runs/hook.py", "plugin/scripts/agent_runs/hosts.py", "plugin/scripts/agent_runs/scope_gate.py", "plugin/scripts/agent_runs/mode_gate.py", "plugin/scripts/agent_runs/gates.py", "plugin/scripts/agent_runs/notify.py"]
+name = "agent_ops.hook"
+paths = ["plugin/scripts/agent_ops/hook.py", "plugin/scripts/agent_ops/hosts.py", "plugin/scripts/agent_ops/scope_gate.py", "plugin/scripts/agent_ops/mode_gate.py", "plugin/scripts/agent_ops/gates.py", "plugin/scripts/agent_ops/notify.py"]
 tests = ["plugin/tests/test_hook.py", "plugin/tests/test_hosts.py", "plugin/tests/test_mode_gate.py", "plugin/tests/test_review_fixes.py", "plugin/tests/fixtures/**"]
-# split from agent_runs by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 5605, plus 15%, rounded up
+# split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 5605, plus 15%, rounded up
 budget_lines = 6446
-reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Answering each host's hook call: turning Claude, Codex and Grok hook JSON into events, recognising gate commands, applying the stop rules and the parallel-run gates, telling the owner, and replying to the host."
 capabilities = ["subprocess"]
-may_import = ["agent_runs.adhoc", "agent_runs.tools", "agent_runs.base", "agent_runs.rules", "agent_runs.units", "agent_runs.workers"]
+may_import = ["agent_ops.adhoc", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
 consumers = []
 
 [[module]]
-name = "agent_runs.oversee"
-paths = ["plugin/scripts/agent_runs/oversee.py", "plugin/scripts/agent_runs/oversee_herdr.py", "plugin/scripts/agent_runs/oversee_target.py"]
+name = "agent_ops.oversee"
+paths = [
+    "plugin/scripts/agent_ops/oversee.py",
+    "plugin/scripts/agent_ops/oversee_herdr.py",
+    "plugin/scripts/agent_ops/oversee_target.py",
+    "plugin/scripts/agent_ops/dispatch_worker.py",
+]
 tests = ["plugin/tests/test_oversee.py"]
-budget_lines = 820
+budget_lines = 1150
 reason = "Dedicated general staff (oversee) and division leader (ovr:<short>) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]
-may_import = ["agent_runs.divisions", "agent_runs.herdr_launch", "agent_runs.tools"]
-consumers = ["agent_runs.cli"]
+may_import = ["agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools"]
+consumers = ["agent_ops.cli"]
 
 [[module]]
-name = "agent_runs.adhoc"
-paths = ["plugin/scripts/agent_runs/adhoc.py", "plugin/scripts/agent_runs/adhoc_classify.py"]
+name = "agent_ops.adhoc"
+paths = ["plugin/scripts/agent_ops/adhoc.py", "plugin/scripts/agent_ops/adhoc_classify.py"]
 tests = ["plugin/tests/test_adhoc.py"]
 budget_lines = 500
 reason = "Passive PreToolUse ad-hoc shell command collector and per-repo garden summarizer."
 owns = "Classifying, redacting, recording, and summarizing ad-hoc shell commands per repository for garden digests."
 capabilities = []
-may_import = ["agent_runs.base", "agent_runs.tools"]
-consumers = ["agent_runs.garden", "agent_runs.hook"]
+may_import = ["agent_ops.base", "agent_ops.tools"]
+consumers = ["agent_ops.garden", "agent_ops.hook"]
 
 [[module]]
-name = "agent_runs.garden"
-paths = ["plugin/scripts/agent_runs/garden.py", "plugin/scripts/agent_runs/garden_scan.py", "plugin/scripts/agent_runs/garden_host.py"]
+name = "agent_ops.garden"
+paths = ["plugin/scripts/agent_ops/garden.py", "plugin/scripts/agent_ops/garden_scan.py", "plugin/scripts/agent_ops/garden_host.py"]
 tests = ["plugin/tests/test_garden.py"]
 budget_lines = 480
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_runs.adhoc", "agent_runs.base", "agent_runs.divisions", "agent_runs.tools"]
-consumers = ["agent_runs.cli"]
+may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.divisions", "agent_ops.tools"]
+consumers = ["agent_ops.cli"]
 
 [[module]]
-name = "agent_runs.cli"
-paths = ["plugin/scripts/agent_runs/cli.py", "plugin/scripts/agent_runs/cli_parallel.py", "plugin/scripts/agent_runs/cli_io.py"]
+name = "agent_ops.cli"
+paths = ["plugin/scripts/agent_ops/cli.py", "plugin/scripts/agent_ops/cli_parallel.py", "plugin/scripts/agent_ops/cli_io.py"]
 tests = ["plugin/tests/test_cli.py"]
 # raised from 1387 to 1560 for ADR 0003 Phase 2 (consult record, units block)
 budget_lines = 1560
-reason = "Split from agent_runs along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
-owns = "The agent-runs command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
+reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
+owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_runs.tools", "agent_runs.base", "agent_runs.divisions", "agent_runs.garden", "agent_runs.herdr_launch", "agent_runs.rules", "agent_runs.summary", "agent_runs.units", "agent_runs.workers", "agent_runs.oversee"]
+may_import = ["agent_ops.tools", "agent_ops.base", "agent_ops.divisions", "agent_ops.garden", "agent_ops.herdr_launch", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee"]
 consumers = []
 
 [[module]]

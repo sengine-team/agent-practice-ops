@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import hook, paths
-from agent_runs.decide import Decision
-from agent_runs.declare import Run, parse_short
-from agent_runs.hosts import (
+from agent_ops import hook, paths
+from agent_ops.decide import Decision
+from agent_ops.declare import Run, parse_short
+from agent_ops.hosts import (
     HOSTS,
     Host,
     allowed_while_held,
@@ -28,12 +28,12 @@ from agent_runs.hosts import (
     render_block,
     to_event,
 )
-from agent_runs.runs import create_run, locked_run, locked_session
+from agent_ops.runs import create_run, locked_run, locked_session
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from agent_runs.hook import Status
+    from agent_ops.hook import Status
 
 FIXTURES = Path(__file__).parent / "fixtures"
 PLUGIN = Path(__file__).parents[1]
@@ -51,7 +51,7 @@ def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 
 def enforce(tmp_path: Path) -> None:
-    config = tmp_path / "config" / "agent-runs" / "config.toml"
+    config = tmp_path / "config" / "agent-ops" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text('mode = "enforce"\n')
 
@@ -227,7 +227,7 @@ def test_each_fixture_maps() -> None:
     assert write is not None
     assert (write.is_write, write.path) == (
         True,
-        "/mnt/scratch/agent-runs-probe/repo/b.txt",
+        "/mnt/scratch/agent-ops-probe/repo/b.txt",
     )
     child = to_event(*fixture("claude-subagent-pre-bash.json")[::2], NOW)
     assert child is not None
@@ -619,7 +619,7 @@ def test_entry_point_with_a_broken_plugin_exits_zero(tmp_path: Path) -> None:
         copy / "scripts",
         ignore=shutil.ignore_patterns("__pycache__"),
     )
-    (copy / "scripts" / "agent_runs" / "hook.py").write_text("def broken(:\n")
+    (copy / "scripts" / "agent_ops" / "hook.py").write_text("def broken(:\n")
     done = subprocess.run(
         [sys.executable, str(copy / "hooks" / "common" / "hook.py"), "PreToolUse"],
         input="{}",
@@ -643,7 +643,7 @@ def test_notify_called_once_per_pause(tmp_path: Path) -> None:
     send("claude-stop.json", tmp_path, run=run, at=NOW + 20, runner=runner)
     assert len(runner.commands) == 1
     line = runner.commands[0][-1]
-    assert runner.commands[0][:-1] == ["notify-send", "agent-runs"]
+    assert runner.commands[0][:-1] == ["notify-send", "agent-ops"]
     assert run.id in line
     assert "The same call ran 4 times in a row." in line
     assert run.report in line
@@ -659,7 +659,7 @@ def test_notify_called_once_per_pause(tmp_path: Path) -> None:
 
 
 def enforce_deadline_rule(tmp_path: Path) -> None:
-    config = tmp_path / "config" / "agent-runs" / "config.toml"
+    config = tmp_path / "config" / "agent-ops" / "config.toml"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text('[rules]\ndeadline = "enforce"\n')
 
@@ -672,7 +672,7 @@ def test_wrap_up_and_end_by_deadline_each_log_and_notify_once(tmp_path: Path) ->
     for i in range(3):
         send("claude-pre-bash.json", tmp_path, run=run, at=late + i, runner=runner)
     assert len(runner.commands) == 1
-    assert runner.commands[0][:-1] == ["notify-send", "agent-runs"]
+    assert runner.commands[0][:-1] == ["notify-send", "agent-ops"]
     line = runner.commands[0][-1]
     assert line.startswith(f"Run {run.id} is wrapping up: ")
     assert line.endswith(f"Report: {run.report}")
@@ -847,7 +847,7 @@ def test_latency_under_200ms_unbound_with_markers_to_check(tmp_path: Path) -> No
     assert statistics.median(times) < 0.2, times
 
 
-REPORT = "/mnt/scratch/agent-runs-probe/state/reports/r1.md"
+REPORT = "/mnt/scratch/agent-ops-probe/state/reports/r1.md"
 CODEX_REPORT_WRITE = (
     "printf '%s\\n' 'Finished: `sleep 200; echo slept` exited successfully.' "
     "'Needed: The owner must resume this run.' > " + REPORT
@@ -908,8 +908,8 @@ def held_shell(command: str, allow: str = REPORT) -> bool:
         (f"echo * > {REPORT}", False),
         ("echo hi > ~/r1.md", False),
         ("echo hi > '~/r1.md'", False),
-        ("echo hi > /mnt/scratch/agent-runs-probe/state/x/../reports/r1.md", False),
-        ("echo hi > ../agent-runs-probe/state/reports/r1.md", False),
+        ("echo hi > /mnt/scratch/agent-ops-probe/state/x/../reports/r1.md", False),
+        ("echo hi > ../agent-ops-probe/state/reports/r1.md", False),
         (f"cat > {REPORT} <<'EOF'\nbody\nEOF\nrm -rf ~", False),
         (f"cat > {REPORT} <<'EOF'\nbody\nEOF\nrm -rf ~\nEOF", False),
         (f"cat > {REPORT} <<'EOF'\nno terminator", False),
@@ -995,7 +995,7 @@ def test_pause_blocked_resets_on_a_new_pause_and_on_owner_resume(
 
 
 def test_agy_parse_and_render() -> None:
-    from agent_runs.hosts import write_paths
+    from agent_ops.hosts import write_paths
 
     pre = parse(
         "agy",

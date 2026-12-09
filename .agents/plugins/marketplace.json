@@ -1,9 +1,9 @@
 {
-  "name": "agent-practice-runs-local",
-  "interface": {"displayName": "Agent Practice Runs"},
+  "name": "agent-practice-ops-local",
+  "interface": {"displayName": "Agent Practice Ops"},
   "plugins": [
     {
-      "name": "agent-runs",
+      "name": "agent-ops",
       "source": {"source": "local", "path": "./plugin"},
       "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
       "category": "Developer Tools"

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from agent_runs import (
+from agent_ops import (
     claims,
     cli,
     collide,
@@ -26,18 +26,18 @@ from agent_runs import (
     sprawl_api,
     units,
 )
-from agent_runs import integrate as integrate_module
-from agent_runs.commands import make_runner
-from agent_runs.declare import parse_short
-from agent_runs.integrate import (
+from agent_ops import integrate as integrate_module
+from agent_ops.commands import make_runner
+from agent_ops.declare import parse_short
+from agent_ops.integrate import (
     IntegrateError,
     default_checks,
     integrate,
     integrator_worktree,
     merge_order,
 )
-from agent_runs.integration import ensure_integration, integration_branch
-from agent_runs.runs import create_run, load_run, resolve_session
+from agent_ops.integration import ensure_integration, integration_branch
+from agent_ops.runs import create_run, load_run, resolve_session
 
 NOW = 1_800_000_000.0
 GIT = make_runner("git")
@@ -176,7 +176,7 @@ def work(setup: Setup, unit: str, files: dict[str, str]) -> str:
 
 
 def finish(setup: Setup, unit: str) -> None:
-    """What `agent-runs units done` leaves: a record and the done status."""
+    """What `agent-ops units done` leaves: a record and the done status."""
     approval = units.load_approval(setup.run)
     assert approval is not None
     row = next(u for u in approval.units.units if u.id == unit)
@@ -204,7 +204,7 @@ def subjects(setup: Setup) -> list[str]:
         "--reverse",
         setup.integration,
     )
-    return [line for line in found.splitlines() if line.startswith("agent-runs:")]
+    return [line for line in found.splitlines() if line.startswith("agent-ops:")]
 
 
 # ------------------------------------------------------------- merge order
@@ -234,8 +234,8 @@ def test_producer_merged_before_consumer(
     ]
     assert results[2].reason == "needs b"
     assert subjects(setup) == [
-        f"agent-runs: merge unit a of run {setup.run}",
-        f"agent-runs: merge unit c of run {setup.run}",
+        f"agent-ops: merge unit a of run {setup.run}",
+        f"agent-ops: merge unit c of run {setup.run}",
     ]
     merged = entries(setup, "merged")
     assert [e.fields["unit"] for e in merged] == ["a", "c"]
@@ -916,7 +916,7 @@ def _grok(name: str, setup: Setup, command: str, output: str, at: float) -> str:
 def _grok_integrates(setup: Setup, at: float) -> str:
     data = json.loads((FIXTURES / "grok-pre-shell.json").read_text())
     session = resolve_session(str(data["payload"]["sessionId"]))
-    command = "agent-runs integrate --check true"
+    command = "agent-ops integrate --check true"
     _ = _grok("grok-pre-shell.json", setup, command, "", at)
     printed = (
         f"exit: 0\nRun {setup.run}: Nothing to merge.\n"

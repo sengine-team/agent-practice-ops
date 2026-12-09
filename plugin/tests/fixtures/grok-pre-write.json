@@ -12,25 +12,25 @@
  "payload": {
   "hookEventName": "pre_tool_use",
   "sessionId": "01a208c6-abc1-7f60-b3a7-fccc66fe3f8b",
-  "cwd": "/mnt/scratch/agent-runs-probe/repo",
-  "workspaceRoot": "/mnt/scratch/agent-runs-probe/repo",
+  "cwd": "/mnt/scratch/agent-ops-probe/repo",
+  "workspaceRoot": "/mnt/scratch/agent-ops-probe/repo",
   "timestamp": "2026-11-23T14:19:46.188994537+00:00",
-  "transcriptPath": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
+  "transcriptPath": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-ops-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
   "permissionMode": "bypassPermissions",
   "toolName": "write",
   "toolUseId": "call-685c5a62-9efc-4ca5-bd0a-44535c06d13b-2",
   "toolInput": {
-   "file_path": "/mnt/scratch/agent-runs-probe/repo/b.txt",
+   "file_path": "/mnt/scratch/agent-ops-probe/repo/b.txt",
    "content": "hi"
   },
   "toolInputTruncated": false,
   "hook_event_name": "PreToolUse",
   "session_id": "01a208c6-abc1-7f60-b3a7-fccc66fe3f8b",
-  "transcript_path": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-runs-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
+  "transcript_path": "/home/ntw/.grok/sessions/%2Fmnt%2Fscratch%2Fagent-ops-probe%2Frepo/01a208c6-abc1-7f60-b3a7-fccc66fe3f8b/updates.jsonl",
   "permission_mode": "bypassPermissions",
   "tool_name": "write",
   "tool_input": {
-   "file_path": "/mnt/scratch/agent-runs-probe/repo/b.txt",
+   "file_path": "/mnt/scratch/agent-ops-probe/repo/b.txt",
    "content": "hi"
   },
   "tool_use_id": "call-685c5a62-9efc-4ca5-bd0a-44535c06d13b-2"

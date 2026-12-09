@@ -1,6 +1,6 @@
 {
-  "name": "agent-practice-runs-local",
-  "description": "Agent Runs hooks and skills for automatic work.",
+  "name": "agent-practice-ops-local",
+  "description": "Agent Ops hooks and skills for automatic work.",
   "owner": {"name": "sengine-team"},
-  "plugins": [{"name": "agent-runs", "source": "./plugin"}]
+  "plugins": [{"name": "agent-ops", "source": "./plugin"}]
 }

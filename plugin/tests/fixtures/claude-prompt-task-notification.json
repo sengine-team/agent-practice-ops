@@ -5,12 +5,12 @@
  "env": null,
  "payload": {
   "session_id": "54d0d384-0aad-4761-93aa-529d4ac9903f",
-  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f.jsonl",
-  "cwd": "/mnt/scratch/agent-runs-probe/repo",
-  "scratchpad_dir": "/tmp/claude-1000/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/scratchpad",
+  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-ops-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f.jsonl",
+  "cwd": "/mnt/scratch/agent-ops-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-mnt-scratch-agent-ops-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/scratchpad",
   "prompt_id": "a55a010a-df62-46a6-8b13-c117b4bd760d",
   "permission_mode": "auto",
   "hook_event_name": "UserPromptSubmit",
-  "prompt": "<task-notification>\n<task-id>b6jbsoc78</task-id>\n<tool-use-id>toolu_01TiRhFmjFiM2EXhQFhrYy1e</tool-use-id>\n<output-file>/tmp/claude-1000/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/tasks/b6jbsoc78.output</output-file>\n<status>completed</status>\n<summary>Monitor \"sleep 2 then echo done\" stream ended</summary>\n<event>done</event>\n</task-notification>"
+  "prompt": "<task-notification>\n<task-id>b6jbsoc78</task-id>\n<tool-use-id>toolu_01TiRhFmjFiM2EXhQFhrYy1e</tool-use-id>\n<output-file>/tmp/claude-1000/-mnt-scratch-agent-ops-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/tasks/b6jbsoc78.output</output-file>\n<status>completed</status>\n<summary>Monitor \"sleep 2 then echo done\" stream ended</summary>\n<event>done</event>\n</task-notification>"
  }
 }

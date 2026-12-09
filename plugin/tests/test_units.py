@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import cli, hook, ledger, paths, units
-from agent_runs.commands import make_runner
-from agent_runs.declare import parse_short
-from agent_runs.integration import ensure_integration, merged_units
-from agent_runs.runs import create_run, load_run, load_session
+from agent_ops import cli, hook, ledger, paths, units
+from agent_ops.commands import make_runner
+from agent_ops.declare import parse_short
+from agent_ops.integration import ensure_integration, merged_units
+from agent_ops.runs import create_run, load_run, load_session
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -132,7 +132,7 @@ def hold(
 
 
 def merge(repo: Path, run: str, unit: str) -> None:
-    """What `agent-runs integrate` leaves for a merged unit: a merged ledger
+    """What `agent-ops integrate` leaves for a merged unit: a merged ledger
     entry whose commit is on the integration branch."""
     tip = ensure_integration(repo, run, make_runner("git")).tip
     folder = units.units_dir(repo, run)
@@ -338,7 +338,7 @@ def test_units_init_writes_units_json_in_git_common_dir(
     repo: Path, run_id: str
 ) -> None:
     path = units_file(repo, run_id)
-    assert path == repo / ".git" / "agent-runs" / run_id / "units.json"
+    assert path == repo / ".git" / "agent-ops" / run_id / "units.json"
     data = cast("dict[str, object]", json.loads(path.read_text()))
     assert data["run"] == run_id
     assert data["plan"] == "docs/plans/x.md"
@@ -803,10 +803,10 @@ def test_write_to_approval_json_after_approval_is_denied(
     assert denied(write(repo, run_id, str(units_file(repo, run_id))))
     assert denied(write(repo, run_id, str(paths.run_dir(run_id) / "done.json")))
     assert denied(bash(repo, run_id, f"echo '{{}}' > {approval}"))
-    assert denied(bash(repo, run_id, "python3 -c 'x' .git/agent-runs"))
+    assert denied(bash(repo, run_id, "python3 -c 'x' .git/agent-ops"))
     assert denied(bash(repo, run_id, "sed -i s/core/all/ units.json"))
     assert not bash(repo, run_id, f"cat {units_file(repo, run_id)}")
-    assert not bash(repo, run_id, "/opt/plugin/scripts/agent-runs units done u1")
+    assert not bash(repo, run_id, "/opt/plugin/scripts/agent-ops units done u1")
     run = load_run(run_id)
     assert run is not None
     assert not write(repo, run_id, run.report)

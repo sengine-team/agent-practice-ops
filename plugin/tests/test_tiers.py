@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from agent_runs.tiers import (
+from agent_ops.tiers import (
     DEFAULT_IRREVERSIBILITY,
     DEFAULT_MODE,
     DEFAULT_TIER,

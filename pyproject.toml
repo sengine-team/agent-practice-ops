@@ -1,7 +1,7 @@
 [project]
-name = "agent-practice-runs"
+name = "agent-practice-ops"
 version = "0.0.0"
-description = "Development tools for Agent Practice Runs"
+description = "Development tools for Agent Practice Ops"
 requires-python = ">=3.13"
 dependencies = []
 

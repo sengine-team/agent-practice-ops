@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_runs import paths
-from agent_runs.declare import parse_short
-from agent_runs.runs import (
+from agent_ops import paths
+from agent_ops.declare import parse_short
+from agent_ops.runs import (
     SessionState,
     bind_pending,
     bind_session,
@@ -72,7 +72,7 @@ def test_parallel_agent_increments_not_lost() -> None:
     code = (
         "import sys\n"
         f"sys.path.insert(0, {str(SCRIPTS)!r})\n"
-        "from agent_runs.runs import locked_session\n"
+        "from agent_ops.runs import locked_session\n"
         "for _ in range(50):\n"
         "    with locked_session('s1') as s:\n"
         "        s.agents += 1\n"

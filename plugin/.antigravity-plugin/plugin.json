@@ -1,5 +1,5 @@
 {
-  "name": "agent-runs",
+  "name": "agent-ops",
   "version": "0.1.0",
   "description": "Declare unattended agent runs, pause runs that stop making progress, and coordinate parallel unit worktrees.",
   "license": "Apache-2.0"

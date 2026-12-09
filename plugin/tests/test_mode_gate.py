@@ -5,10 +5,10 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING
 
-from agent_runs import claims, cli, hook, ledger, mode_gate, runs, units
-from agent_runs.decide import Decision
-from agent_runs.declare import Run
-from agent_runs.hosts import HookInput
+from agent_ops import claims, cli, hook, ledger, mode_gate, runs, units
+from agent_ops.decide import Decision
+from agent_ops.declare import Run
+from agent_ops.hosts import HookInput
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -264,7 +264,7 @@ def test_route_stop_reply_blocks_with_command_and_honors_escapes(
     reply = mode_gate.route_stop_reply(
         _call("Stop", repo), "sess-route", sess_from_run, run, 200.0
     )
-    assert "agent-runs spawn skel" in reply
+    assert "agent-ops spawn skel" in reply
     assert sess_from_run.route_stop_blocks == 1
 
     # Escape 4: draining, non-running, deadline reached, or held plan allow Stop.
@@ -292,7 +292,7 @@ def test_route_stop_reply_blocks_with_command_and_honors_escapes(
     reply = mode_gate.route_stop_reply(
         _call("Stop", repo), "sess-route", sess, run, 200.0
     )
-    assert "agent-runs spawn skel" in reply
+    assert "agent-ops spawn skel" in reply
     assert sess.route_stop_blocks == 1
 
     # Escape 1: stop_hook_active=True allows exit.

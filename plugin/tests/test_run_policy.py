@@ -8,9 +8,9 @@ import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_runs import claims, integration, ledger, units
-from agent_runs.commands import CommandResult
-from agent_runs.run_policy import (
+from agent_ops import claims, integration, ledger, units
+from agent_ops.commands import CommandResult
+from agent_ops.run_policy import (
     RunPolicy,
     can_auto_approve_addition,
     from_dict,

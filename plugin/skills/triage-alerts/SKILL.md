@@ -1,17 +1,17 @@
 ---
 name: triage-alerts
-description: Use when a garden-digest, failed systemd unit, desktop notification, or nightly review alert arrives in oversee-runs (or before the owner wakes up). Maps each failure to its owning repository, dispatches read-only investigate workers, and assembles a Morning Brief ready for owner approval.
+description: Use when a garden-digest, failed systemd unit, desktop notification, or nightly review alert arrives in oversee (or before the owner wakes up). Maps each failure to its owning repository, dispatches read-only investigate workers, and assembles a Morning Brief ready for owner approval.
 ---
 
 # Triage alerts into a Morning Brief (read-only)
 
-Turn overnight failures, `garden-digest` alerts, failed `systemd --user` units, and nightly review flags into a single prioritized Morning Brief inside `oversee-runs` — with root causes and one-line fix options ready when the owner wakes up.
+Turn overnight failures, `garden-digest` alerts, failed `systemd --user` units, and nightly review flags into a single prioritized Morning Brief inside `oversee` — with root causes and one-line fix options ready when the owner wakes up.
 
 **Hard safety boundary:** Triage is **strictly read-only**. Never edit code, never commit or push, never run `pkexec`, and never restart live services overnight without owner approval.
 
 ## 1. Read the digest and gather logs
 
-1. Open the referenced digest file (usually `~/.local/state/agent-runs/garden/<YYYY-MM-DD>.md`) and check `collie walky inbox` for any other overnight alerts.
+1. Open the referenced digest file (usually `~/.local/state/agent-ops/garden/<YYYY-MM-DD>.md`) and check `collie walky inbox` for any other overnight alerts.
 2. For every failed `systemd --user` unit listed, capture its recent logs:
    ```bash
    journalctl --user -u <unit> -n 60 --no-pager
@@ -20,7 +20,7 @@ Turn overnight failures, `garden-digest` alerts, failed `systemd --user` units, 
 
 ## 2. Route each failure to its owning repository
 
-Use the `(repo: <path>)` attached by `agent-runs garden`, or resolve it manually:
+Use the `(repo: <path>)` attached by `agent-ops garden`, or resolve it manually:
 
 1. Run `systemctl --user show -p ExecStart,FragmentPath --value <unit>`.
 2. Follow symlinks (`readlink -f`) on the script/binary and unit file and walk up to `git rev-parse --show-toplevel`.
@@ -32,13 +32,13 @@ Group multiple failures that share the same owning repo into a single investigat
 
 For each distinct failing repo (cap at **4 concurrent** workers):
 
-1. Open or reuse a tab in `agent-runs:<project>` (`--no-focus`).
+1. Open or reuse a tab in `agent-ops:<project>` (`--no-focus`).
 2. Start a read-only worker (`agy` default, or the owner's configured host) briefed with the **`investigate`** skill, the failing unit/test names, and the `journalctl` excerpt.
 3. Ask the worker to return **only**: (a) root cause with file/line citations, (b) severity (`high | medium | low`), and (c) a 1-sentence proposed fix.
 
-## 4. Assemble the Morning Brief in `oversee-runs`
+## 4. Assemble the Morning Brief in `oversee`
 
-Once workers reply (or for trivial failures you already diagnosed from `journalctl`), post one concise numbered **Morning Brief** in `oversee-runs`:
+Once workers reply (or for trivial failures you already diagnosed from `journalctl`), post one concise numbered **Morning Brief** in `oversee`:
 
 | # | Failure | Owning repo | Root cause | Proposed fix |
 | --- | --- | --- | --- | --- |

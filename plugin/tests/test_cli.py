@@ -1,4 +1,4 @@
-"""Tests for the ``agent-runs`` command."""
+"""Tests for the ``agent-ops`` command."""
 
 from __future__ import annotations
 
@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import cli, hook, paths
-from agent_runs.adopt import DEFAULT_HOURS
-from agent_runs.declare import describe, make_run, parse_short
-from agent_runs.runs import (
+from agent_ops import cli, hook, paths
+from agent_ops.adopt import DEFAULT_HOURS
+from agent_ops.declare import describe, make_run, parse_short
+from agent_ops.runs import (
     claim_pending,
     create_run,
     load_run,
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 FIXTURES = Path(__file__).parent / "fixtures"
-SHIM = Path(__file__).parents[1] / "scripts" / "agent-runs"
+SHIM = Path(__file__).parents[1] / "scripts" / "agent-ops"
 NOW = 1_800_000_000.0
 CLAUDE = "54d0d384-0aad-4761-93aa-529d4ac9903f"
 PENDING_LINE = "Bound when this session's next tool call runs."
@@ -118,7 +118,7 @@ def test_start_output_binds_the_calling_session(
     payload["cwd"] = str(tmp_path)
     pre = dict(payload, hook_event_name="PreToolUse")
     pre.pop("tool_response", None)
-    command = '/plugin/scripts/agent-runs start 5h "the refactor"'
+    command = '/plugin/scripts/agent-ops start 5h "the refactor"'
     pre["tool_input"] = {"command": command}
     _ = hook.handle("claude", "PreToolUse", pre, environ={}, now=NOW)
     code, lines, _ = run_cli(capsys, "start", "5h", "the refactor", cwd=str(tmp_path))
@@ -137,7 +137,7 @@ def test_start_rejects_an_unreadable_length(
     code, lines, err = run_cli(capsys, "start", "soon", "do things")
     assert code == 2
     assert lines == []
-    assert "agent-runs start 8h" in err
+    assert "agent-ops start 8h" in err
     assert not (paths.state_dir() / "runs").exists()
 
 
@@ -237,7 +237,7 @@ def test_resume_by_session_id_reports_an_ended_run(
     assert code == 1
     assert lines == []
     assert f"Run {run.id} has ended" in err
-    assert "detached until the owner's next prompt or a new agent-runs start" in err
+    assert "detached until the owner's next prompt or a new agent-ops start" in err
     with locked_session("s-one") as session:
         assert session.run_id == run.id
 

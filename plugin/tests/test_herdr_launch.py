@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_runs import herdr_launch, oversee, route_spawn
-from agent_runs.commands import CommandResult
+from agent_ops import herdr_launch, oversee, route_spawn
+from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -61,7 +61,7 @@ class FakeHerdr:
     def _handle_workspace(self, verb: str, cmd: list[str]) -> CommandResult:
         if verb == "workspace list":
             rows = (
-                [{"workspace_id": self.existing_ws, "label": "agent-runs:demo"}]
+                [{"workspace_id": self.existing_ws, "label": "agent-ops:demo"}]
                 if self.existing_ws
                 else []
             )
@@ -367,7 +367,7 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
         ),
     )
     payload = json.loads(oversee_args[oversee_args.index("--settings") + 1])
-    assert "unsandboxed(agent-runs *)" in payload["permissions"]["allow"]
+    assert "unsandboxed(agent-ops *)" in payload["permissions"]["allow"]
     assert "command(custom-tool *)" in payload["permissions"]["allow"]
     assert "command(git commit *)" not in payload["permissions"]["allow"]
     assert "command(git push *)" not in payload["permissions"]["allow"]
@@ -381,7 +381,7 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
     )
     allowed_str = route_claude[route_claude.index("--allowedTools") + 1]
     denied_str = route_claude[route_claude.index("--disallowedTools") + 1]
-    assert "Bash(agent-runs *)" in allowed_str
+    assert "Bash(agent-ops *)" in allowed_str
     assert "Bash(git commit *)" in allowed_str
     assert "Bash(git push *)" in allowed_str
     assert "Bash(gh release *)" in denied_str

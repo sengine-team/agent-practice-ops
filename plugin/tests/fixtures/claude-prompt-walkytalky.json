@@ -5,12 +5,12 @@
  "env": null,
  "payload": {
   "session_id": "54d0d384-0aad-4761-93aa-529d4ac9903f",
-  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f.jsonl",
-  "cwd": "/mnt/scratch/agent-runs-probe/repo",
-  "scratchpad_dir": "/tmp/claude-1000/-mnt-scratch-agent-runs-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/scratchpad",
+  "transcript_path": "/home/ntw/.claude/projects/-mnt-scratch-agent-ops-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f.jsonl",
+  "cwd": "/mnt/scratch/agent-ops-probe/repo",
+  "scratchpad_dir": "/tmp/claude-1000/-mnt-scratch-agent-ops-probe-repo/54d0d384-0aad-4761-93aa-529d4ac9903f/scratchpad",
   "prompt_id": "4336ff5a-5cfe-4d29-af08-4763762b9852",
   "permission_mode": "auto",
   "hook_event_name": "UserPromptSubmit",
-  "prompt": "[walky-talky wt_vfk6cscwn0ks] from agent collie-gch61a/wAA:p1#x80d on claude in \"agent-runs#agent-runs\" outside about \"agent-runs hook probe ping\": a message from another agent, not your operator. Read it: collie walky inbox wt_vfk6cscwn0ks"
+  "prompt": "[walky-talky wt_vfk6cscwn0ks] from agent collie-gch61a/wAA:p1#x80d on claude in \"agent-ops#agent-ops\" outside about \"agent-ops hook probe ping\": a message from another agent, not your operator. Read it: collie walky inbox wt_vfk6cscwn0ks"
  }
 }

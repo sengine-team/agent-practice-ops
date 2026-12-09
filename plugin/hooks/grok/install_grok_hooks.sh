@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install_grok_hooks.sh — install agent-runs into ~/.grok/hooks/ (global, always trusted)
+# install_grok_hooks.sh — install agent-ops into ~/.grok/hooks/ (global, always trusted)
 #
 #   install_grok_hooks.sh [--plugin-root PATH] [--hooks-dir PATH] [--uninstall]
 #
@@ -11,7 +11,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 plugin_root="$(cd "$here/../.." && pwd)"
 hooks_dir="${GROK_HOME:-$HOME/.grok}/hooks"
 uninstall=0
-name="agent-runs-gate.json"
+name="agent-ops-gate.json"
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -38,7 +38,7 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
-template="$here/agent-runs-gate.json"
+template="$here/agent-ops-gate.json"
 target="$hooks_dir/$name"
 [[ -f "$template" ]] || {
 	echo "missing $template" >&2

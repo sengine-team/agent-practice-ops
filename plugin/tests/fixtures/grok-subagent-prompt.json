@@ -12,8 +12,8 @@
  "payload": {
   "hookEventName": "user_prompt_submit",
   "sessionId": "01a208c7-0e76-7131-903a-e0639135cbbb",
-  "cwd": "/mnt/scratch/agent-runs-probe/repo",
-  "workspaceRoot": "/mnt/scratch/agent-runs-probe/repo",
+  "cwd": "/mnt/scratch/agent-ops-probe/repo",
+  "workspaceRoot": "/mnt/scratch/agent-ops-probe/repo",
   "timestamp": "2026-11-23T14:19:53.102606337+00:00",
   "promptId": "01a208c7-0f76-78e3-b429-323dbebc3cdd",
   "permissionMode": "bypassPermissions",

@@ -12,11 +12,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import gitrun, hook, paths, progress
-from agent_runs.declare import Run, describe, parse_short
-from agent_runs.hosts import HookInput, Host, read_only_command
-from agent_runs.notify import undeclared_report
-from agent_runs.runs import (
+from agent_ops import gitrun, hook, paths, progress
+from agent_ops.declare import Run, describe, parse_short
+from agent_ops.hosts import HookInput, Host, read_only_command
+from agent_ops.notify import undeclared_report
+from agent_ops.runs import (
     bind_pending,
     bind_session,
     claim_pending,
@@ -122,21 +122,21 @@ def test_env_run_id_binds(tmp_path: Path) -> None:
         assert saved.sessions == [CLAUDE]
 
 
-def test_agent_runs_start_output_binds_the_session(tmp_path: Path) -> None:
+def test_agent_ops_start_output_binds_the_session(tmp_path: Path) -> None:
     send("claude-pre-bash.json", tmp_path)
     run = new_run()
     printed = f"{describe(run)}\nexport AGENT_RUNS_RUN_ID={run.id}\n"
     send(
         "claude-post-bash.json",
         tmp_path,
-        change=post_output("agent-runs start 8h job", printed),
+        change=post_output("agent-ops start 8h job", printed),
     )
     assert bound(CLAUDE) == run.id
 
 
 def test_command_local_units_init_output_binds_the_session(tmp_path: Path) -> None:
     run = new_run()
-    command = f"AGENT_RUNS_RUN_ID={run.id} /tools/agent-runs units init docs/plan.md"
+    command = f"AGENT_RUNS_RUN_ID={run.id} /tools/agent-ops units init docs/plan.md"
     send(
         "claude-post-bash.json",
         tmp_path,
@@ -164,7 +164,7 @@ def test_start_binding_loses_to_a_session_that_bound_first(
     send(
         "claude-post-bash.json",
         tmp_path,
-        change=post_output("agent-runs start 8h job", printed),
+        change=post_output("agent-ops start 8h job", printed),
     )
     assert bound(CLAUDE) is None
     with locked_run(run.id) as saved:
@@ -189,7 +189,7 @@ def streak(session_id: str) -> list[str]:
 
 
 def enforce_gate_repeat(tmp_path: Path) -> None:
-    folder = tmp_path / "config" / "agent-runs"
+    folder = tmp_path / "config" / "agent-ops"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "config.toml").write_text('[rules]\ngate-repeat = "enforce"\n')
 
@@ -206,7 +206,7 @@ def test_gate_failures_before_declaring_a_run_do_not_count_toward_it(
         "claude-post-bash.json",
         tmp_path,
         at=NOW + 10,
-        change=post_output("agent-runs start 8h job", f"{describe(run)}\n"),
+        change=post_output("agent-ops start 8h job", f"{describe(run)}\n"),
     )
     assert bound(CLAUDE) == run.id
     assert streak(CLAUDE) == []
@@ -565,7 +565,7 @@ def test_owner_prompt_detaches_from_an_ended_run_for_good(tmp_path: Path) -> Non
     env = {"AGENT_RUNS_RUN_ID": run.id}
     send("claude-pre-bash.json", tmp_path, environ=env)
     with locked_run(run.id) as saved:
-        saved.status = "ended"  # agent-runs end
+        saved.status = "ended"  # agent-ops end
     denied = send("claude-pre-write.json", tmp_path, environ=env, at=NOW + 2)
     assert json.loads(denied)["hookSpecificOutput"]["permissionDecision"] == "deny"
     send("claude-prompt-owner.json", tmp_path, environ=env, at=NOW + 3)
@@ -575,7 +575,7 @@ def test_owner_prompt_detaches_from_an_ended_run_for_good(tmp_path: Path) -> Non
     assert kinds().count("detach") == 1
 
 
-def test_agent_runs_start_rebinds_from_an_adopted_run(tmp_path: Path) -> None:
+def test_agent_ops_start_rebinds_from_an_adopted_run(tmp_path: Path) -> None:
     coord = tmp_path / ".coord"
     coord.mkdir()
     status = coord / "w1-status.json"
@@ -584,7 +584,7 @@ def test_agent_runs_start_rebinds_from_an_adopted_run(tmp_path: Path) -> None:
     send(
         "claude-pre-bash.json",
         tmp_path,
-        change=lambda p: p.update(tool_input={"command": "agent-runs start 8h job"}),
+        change=lambda p: p.update(tool_input={"command": "agent-ops start 8h job"}),
     )
     adopted = bound(CLAUDE)
     assert adopted is not None
@@ -594,7 +594,7 @@ def test_agent_runs_start_rebinds_from_an_adopted_run(tmp_path: Path) -> None:
         "claude-post-bash.json",
         tmp_path,
         at=NOW + 2,
-        change=post_output("agent-runs start 8h job", printed),
+        change=post_output("agent-ops start 8h job", printed),
     )
     assert bound(CLAUDE) == run.id
     with locked_run(adopted) as old:
@@ -611,7 +611,7 @@ def grok_start(exit_code: int, text: str) -> Callable[[Payload], None]:
             response["output_for_prompt"] = text
             response["exit_code"] = exit_code
         for key in ("tool_input", "toolInput"):
-            payload[key] = {"command": "agent-runs start 10m grok probe"}
+            payload[key] = {"command": "agent-ops start 10m grok probe"}
 
     return change
 
@@ -641,7 +641,7 @@ def test_binding_through_start_retires_the_pending_note(tmp_path: Path) -> None:
         "claude-post-bash.json",
         tmp_path,
         at=NOW + 2,
-        change=post_output("agent-runs start 8h job", f"{describe(run)}\n"),
+        change=post_output("agent-ops start 8h job", f"{describe(run)}\n"),
     )
     assert bound(CLAUDE) == run.id
     send("grok-post-shell-failed.json", tmp_path, at=NOW + 77)
@@ -682,7 +682,7 @@ def coord_status(tmp_path: Path, modified: float) -> Path:
 
 
 def enforce_deadline(tmp_path: Path) -> None:
-    folder = tmp_path / "config" / "agent-runs"
+    folder = tmp_path / "config" / "agent-ops"
     folder.mkdir(parents=True)
     (folder / "config.toml").write_text('[rules]\ndeadline = "enforce"\n')
 
@@ -795,7 +795,7 @@ def test_renewal_clears_a_stale_wrap_started(tmp_path: Path) -> None:
 
 
 def enforce_mode(tmp_path: Path) -> None:
-    folder = tmp_path / "config" / "agent-runs"
+    folder = tmp_path / "config" / "agent-ops"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "config.toml").write_text('mode = "enforce"\n')
 

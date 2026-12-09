@@ -9,11 +9,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_runs import claims, cli, collide, fleet, hook, ledger, paths, units
-from agent_runs.commands import CommandResult, make_runner
-from agent_runs.declare import parse_short
-from agent_runs.integration import ensure_integration
-from agent_runs.runs import create_run, load_run
+from agent_ops import claims, cli, collide, fleet, hook, ledger, paths, units
+from agent_ops.commands import CommandResult, make_runner
+from agent_ops.declare import parse_short
+from agent_ops.integration import ensure_integration
+from agent_ops.runs import create_run, load_run
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -235,7 +235,7 @@ def test_drain_denies_new_work_and_asks_for_wip_commit(
     assert run is not None
     assert (run.status, run.draining_since) == ("draining", NOW + 10)
     exact = (
-        "Commit your work as WIP on your branch, run `agent-runs release`, then stop."
+        "Commit your work as WIP on your branch, run `agent-ops release`, then stop."
         " Run each as its own command."
     )
     assert (
@@ -251,7 +251,7 @@ def test_drain_denies_new_work_and_asks_for_wip_commit(
     assert shell(setup, tree, "w1", "git status --short", at=NOW + 14) == ""
     assert shell(setup, tree, "w1", "git add -A", at=NOW + 15) == ""
     assert shell(setup, tree, "w1", 'git commit -m "WIP"', at=NOW + 16) == ""
-    assert shell(setup, tree, "w1", "agent-runs release", at=NOW + 17) == ""
+    assert shell(setup, tree, "w1", "agent-ops release", at=NOW + 17) == ""
     assert send(setup, "Stop", tree, "w1", at=NOW + 18) == ""
     # A commit outside its own worktree is not part of the wind-down.
     assert (
@@ -263,8 +263,8 @@ def test_drain_denies_new_work_and_asks_for_wip_commit(
 LIVE_CHAIN = (
     "git status --short; git diff --quiet && git diff --cached --quiet "
     '|| git commit -qam "WIP: report" ; '
-    "/mnt/work/projects/agent-plugins/.worktrees/agent-runs/marketplace/plugins/"
-    "agent-runs/scripts/agent-runs release"
+    "/mnt/work/projects/agent-plugins/.worktrees/agent-ops/marketplace/plugins/"
+    "agent-ops/scripts/agent-ops release"
 )
 
 
@@ -281,7 +281,7 @@ def test_drain_allows_the_chained_wip_commit_and_release(
         )
         == ""
     )
-    assert shell(setup, tree, "w1", "git add -A; agent-runs release", at=NOW + 13) == ""
+    assert shell(setup, tree, "w1", "git add -A; agent-ops release", at=NOW + 13) == ""
 
 
 @pytest.mark.parametrize(
@@ -296,8 +296,8 @@ def test_drain_allows_the_chained_wip_commit_and_release(
         "git status && (git log)",
         "git status; echo $(id)",
         "git status; echo `id`",
-        "git status; agent-runs release --force",
-        "git status; agent-runs claim a",
+        "git status; agent-ops release --force",
+        "git status; agent-ops claim a",
         "git status &",
         "git status;\nrm x",
         "git status;",
@@ -318,7 +318,7 @@ def test_drain_denies_a_chained_commit_outside_the_worktree(
     setup = make_run(tmp_path, monkeypatch)
     _ = claim_a(setup)
     _ = fleet.drain(setup.run, now=NOW + 10)
-    chain = "git status; git commit -am x; agent-runs release"
+    chain = "git status; git commit -am x; agent-ops release"
     assert reason(shell(setup, setup.repo, "w1", chain, at=NOW + 11)).startswith(
         "Commit"
     )
@@ -364,7 +364,7 @@ def test_drain_refuses_new_claims_and_spawns_but_not_the_integrator(
     assert cli.main(["spawn", "b"], now=NOW + 12) == 1
     assert "draining" in capsys.readouterr().err
     # Sessions with no claim work as before, so integrate may still run.
-    assert shell(setup, setup.repo, "w3", "agent-runs integrate", at=NOW + 13) == ""
+    assert shell(setup, setup.repo, "w3", "agent-ops integrate", at=NOW + 13) == ""
 
 
 def test_drain_needs_a_running_run_and_keeps_its_first_start(
@@ -607,7 +607,7 @@ def test_status_one_screen(
     assert "Last progress: none yet." in text
     assert "Draining since" in text
     assert "Plan: approved" in text
-    # `agent-runs status` shows the same view for a run with units.
+    # `agent-ops status` shows the same view for a run with units.
     _ = capsys.readouterr()
     assert cli.main(["status", setup.run], now=NOW + 120) == 0
     assert "Collisions:" in capsys.readouterr().out

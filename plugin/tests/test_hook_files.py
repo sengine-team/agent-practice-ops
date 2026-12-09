@@ -14,7 +14,7 @@ ROOT = Path(__file__).parents[1]
 CLAUDE = ROOT / "hooks" / "hooks.json"
 CODEX = ROOT / "hooks" / "codex" / "hooks.json"
 CODEX_BLOCK = ROOT / "hooks" / "codex" / "managed_block.toml"
-GROK = ROOT / "hooks" / "grok" / "agent-runs-gate.json"
+GROK = ROOT / "hooks" / "grok" / "agent-ops-gate.json"
 ENTRY = "hooks/common/hook.py"
 
 TOOL_EVENTS = {"PreToolUse", "PostToolUse", "PostToolUseFailure"}
@@ -93,8 +93,8 @@ def test_no_hook_fails_closed(path: Path) -> None:
 def test_codex_managed_block_matches_the_plugin_hooks() -> None:
     text = CODEX_BLOCK.read_text()
     lines = text.splitlines()
-    assert lines[0] == "# agent-runs gate begin"
-    assert lines[-1] == "# agent-runs gate end"
+    assert lines[0] == "# agent-ops gate begin"
+    assert lines[-1] == "# agent-ops gate end"
     block = cast("dict[str, object]", tomllib.loads(text))
     hooks = cast("dict[str, Groups]", block["hooks"])
     plugin = _hooks(CODEX)
@@ -112,4 +112,4 @@ def test_codex_managed_block_matches_the_plugin_hooks() -> None:
 
 def test_entry_file_exists() -> None:
     assert (ROOT / ENTRY).is_file()
-    assert re.search(r"agent_runs\.hook", (ROOT / ENTRY).read_text())
+    assert re.search(r"agent_ops\.hook", (ROOT / ENTRY).read_text())
