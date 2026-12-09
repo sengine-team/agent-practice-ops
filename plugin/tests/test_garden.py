@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from agent_ops import adhoc, garden
+from agent_ops import adhoc, garden, garden_host
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -20,43 +20,19 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     events = tmp_path / "events.jsonl"
-    events.write_text(
-        json.dumps({"ts": 4950.0, "kind": "tick-spawn-failed"})
-        + "\n"
-        + json.dumps({"ts": 4960.0, "kind": "tick-spawn-failed"})
-        + "\n"
-        + json.dumps({"ts": 10.0, "kind": "hook-error"})
-        + "\n",
-        encoding="utf-8",
-    )
+    ev = '{"ts":4950,"kind":"tick-spawn-failed"}\n{"ts":4960,"kind":"tick-spawn-failed"}\n{"ts":10,"kind":"hook-error"}\n'
+    events.write_text(ev, encoding="utf-8")
     repo = tmp_path / "demo-repo"
-    repo.mkdir()
-    (repo / "agent-practice-sprawl.toml").write_text("", encoding="utf-8")
-    (repo / "agent-practice-docs.toml").write_text("", encoding="utf-8")
+    (repo / ".git").mkdir(parents=True)
+    (repo / "agent-practice-sprawl.toml").touch()
+    (repo / "agent-practice-docs.toml").touch()
     nightly = tmp_path / "nightly"
     nightly.mkdir()
-    (nightly / "2026-12-08.md").write_text(
-        "VERDICT: CHECK - fix handle leak\n", encoding="utf-8"
-    )
-
+    (nightly / "2026-12-08.md").write_text("VERDICT: CHECK - fix\n", encoding="utf-8")
     hdir = tmp_path / "state" / "agent-ops" / "handoffs"
     hdir.mkdir(parents=True)
-    (hdir / "pdomain.json").write_text(
-        json.dumps(
-            [
-                {
-                    "id": "h-old",
-                    "division": "pdomain",
-                    "title": "Mirror lag",
-                    "message": "Check B2",
-                    "created": 1000.0,
-                    "delivered": None,
-                    "done": None,
-                }
-            ]
-        ),
-        encoding="utf-8",
-    )
+    h_json = '[{"id":"h-old","division":"pdomain","title":"Mirror lag","message":"Check B2","created":1000.0,"delivered":null,"done":null}]'
+    (hdir / "pdomain.json").write_text(h_json, encoding="utf-8")
 
     sent: list[list[str]] = []
     agents = [
@@ -64,13 +40,11 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
         {"name": "ovr-pd", "agent_status": "blocked", "pane_id": "w2:p1"},
         {"name": "ar-1234-u1", "agent_status": "blocked", "pane_id": "w1:p2"},
     ]
-    replies: dict[str, CommandResult] = {
+    replies = {
         "agent-practice-sprawl": CommandResult(1, "2 fail, 3 warn (enforce)", ""),
         "agent-practice-docs": CommandResult(1, "", "broken link"),
         "herdr": CommandResult(0, json.dumps({"result": {"agents": agents}}), ""),
-        "systemctl": CommandResult(
-            0, "broken.service loaded failed failed Broken\n", ""
-        ),
+        "systemctl": CommandResult(0, "broken.service loaded failed failed Bad\n", ""),
     }
 
     def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
@@ -79,36 +53,33 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
             sent.append(cmd)
             return CommandResult(0, "ok", "")
         if cmd[:3] == ["herdr", "agent", "read"]:
-            prompt = "Reason: rsync\nRequesting permission for:\n   tools/upgrade/ship v3.4.2\n"
-            return CommandResult(0, prompt, "")
+            msg = "Requesting permission for:\n   tools/upgrade/ship v3.4.2\n"
+            return CommandResult(0, msg, "")
         return replies.get(cmd[0], CommandResult(0, "", ""))
 
-    (repo / ".git").mkdir()
     _ = adhoc.record_pre_tool(
         str(repo), "tools/upgrade/ship v3.4.2", host="agy", session_id="s1", now=4975.0
     )
+    opts = garden.GardenOptions(since="1h", repos=(repo,), notify=True, wake=True)
     res = garden.run_garden(
-        garden.GardenOptions(since="1h", repos=(repo,), notify=True, wake=True),
-        now=5000.0,
-        events_path=events,
-        nightly_dir=nightly,
-        exec_fn=fake_exec,
+        opts, now=5000.0, events_path=events, nightly_dir=nightly, exec_fn=fake_exec
     )
     assert res.notified is True
     assert res.report_path.is_file()
-    assert any("tick-spawn-failed x2" in f for f in res.findings)
-    assert not any("hook-error" in f for f in res.findings)
-    assert any("demo-repo: sprawl 2 fail" in f for f in res.findings)
-    assert any("demo-repo: agent-practice-docs" in f for f in res.findings)
-    assert any("VERDICT: CHECK" in f for f in res.findings)
-    assert any(
-        "blocked agent ar-1234-u1" in f and "tools/upgrade/ship v3.4.2" in f
-        for f in res.findings
+    joined = "\n".join(res.findings)
+    assert "hook-error" not in joined
+    needles = (
+        "tick-spawn-failed x2",
+        "demo-repo: sprawl 2 fail",
+        "demo-repo: agent-practice-docs",
+        "VERDICT: CHECK",
+        "blocked agent ar-1234-u1 (w1:p2) — permission prompt: tools/upgrade/ship v3.4.2",
+        "herdr: blocked leader ovr-pd",
+        "handoff: stuck >30m [pdomain] h-old",
+        "adhoc (demo-repo): repo-script x1",
+        "failed user unit broken.service (repo:",
     )
-    assert any("herdr: blocked leader ovr-pd" in f for f in res.findings)
-    assert any("handoff: stuck >30m [pdomain] h-old" in f for f in res.findings)
-    assert any("adhoc (demo-repo): repo-script x1" in f for f in res.findings)
-    assert any("failed user unit broken.service (repo:" in f for f in res.findings)
+    assert all(n in joined for n in needles)
     assert len(sent) == 1
     assert sent[0][:4] == ["herdr", "agent", "prompt", "oversee"]
     assert "wake-oversee.md" in sent[0][4]
@@ -122,18 +93,53 @@ def test_run_garden_clean_skips_notification(
 
     def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
         calls.append(list(argv))
-        if argv[0] == "systemctl":
-            return CommandResult(0, "", "")
-        return CommandResult(0, "0 fail, 0 warn", "")
+        return CommandResult(0, "" if argv[0] == "systemctl" else "0 fail, 0 warn", "")
 
+    opts = garden.GardenOptions(since="24h", repos=(tmp_path,), notify=True)
+    missing = tmp_path / "missing"
     res = garden.run_garden(
-        garden.GardenOptions(since="24h", repos=(tmp_path,), notify=True),
-        now=1000.0,
-        events_path=tmp_path / "missing.jsonl",
-        nightly_dir=tmp_path / "missing-nightly",
-        exec_fn=fake_exec,
+        opts, now=1000.0, events_path=missing, nightly_dir=missing, exec_fn=fake_exec
     )
     assert res.findings == ()
     assert res.notified is False
     assert "No actionable findings." in res.markdown
     assert not any(c[:3] == ["herdr", "agent", "prompt"] for c in calls)
+
+
+def test_scan_systemd_failed_attributes_host_provider_units(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    hp = tmp_path / ".local/share/agent-practices/host-providers"
+    target = hp / "agent-practice-ops/b03a2a0/plugin/systemd/s.service"
+    target.parent.mkdir(parents=True)
+    target.touch()
+    link = tmp_path / ".config/systemd/user/agent-oversee-startup.service"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(target)
+    git_repo = tmp_path / "custom-repo"
+    (git_repo / ".git").mkdir(parents=True)
+    git_unit = git_repo / "custom.service"
+    git_unit.touch()
+    xdg_u = tmp_path / "xdg/agent-practices/host-providers/agent-practice-docs/r1/u.s"
+    proj = "/mnt/work/projects"
+    host = f"{proj}/machine-configuration-omarchy-main"
+    direct_u = hp / "agent-practice-builds/abc/u.service"
+    startup = f"{link}\n{{ path=/bin/sh }}\n"
+    cases = {
+        "startup.service": (startup, f"{proj}/agent-practice-ops"),
+        "direct.service": (f"{direct_u}\n", f"{proj}/agent-practice-builds"),
+        "xdg.service": (f"{xdg_u}\n", f"{proj}/agent-practice-docs"),
+        "git.service": (f"{git_unit}\n", str(git_repo.resolve())),
+        "shallow.service": (f"{hp}/agent-practice-ops/stray.service\n", host),
+        "fallback.service": ("/usr/lib/systemd/user/other.service\n", host),
+    }
+    failed = "".join(f"{u} loaded failed failed x\n" for u in cases)
+
+    def fake_run(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        out = failed if "--failed" in argv else cases[argv[-1]][0]
+        return CommandResult(0, out, "")
+
+    want = [f"systemd: failed user unit {u} (repo: {r})" for u, (_, r) in cases.items()]
+    assert garden_host.scan_systemd_failed(fake_run) == want

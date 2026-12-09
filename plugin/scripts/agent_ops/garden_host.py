@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,6 +20,7 @@ type ExecFn = Callable[[Sequence[str], Path | None], CommandResult]
 
 _EXEC_PATH_RE = re.compile(r"path=([^;\s]+)")
 _HOST_REPO = Path("/mnt/work/projects/machine-configuration-omarchy-main")
+_HOST_PROVIDERS_REL = Path("agent-practices/host-providers")
 
 
 def _blocked_detail(target: str, run: ExecFn) -> str:
@@ -50,18 +52,30 @@ def scan_herdr_agents(run: ExecFn) -> list[str]:
     rows = result.get("agents") if isinstance(result, JsonObject) else None
     if not is_list(rows):
         return []
-    return [
-        finding
-        for row in rows
-        if (finding := _blocked_row_finding(row, run)) is not None
-    ]
+    return [f for row in rows if (f := _blocked_row_finding(row, run)) is not None]
 
 
-def _git_root_for(raw_path: str) -> Path | None:
+def _host_provider_repo(resolved: Path) -> Path | None:
+    home_root = Path.home() / ".local/share" / _HOST_PROVIDERS_REL
+    xdg = os.environ.get("XDG_DATA_HOME")
+    roots = [Path(xdg) / _HOST_PROVIDERS_REL, home_root] if xdg else [home_root]
+    for base in roots:
+        try:
+            rel = resolved.relative_to(base.resolve())
+        except (OSError, ValueError):
+            continue
+        if len(rel.parts) >= 3 and not any(p.startswith(".") for p in rel.parts[:2]):
+            return _HOST_REPO.parent / rel.parts[0]
+    return None
+
+
+def _repo_for_path(raw_path: str) -> Path | None:
     try:
         resolved = Path(raw_path).resolve()
     except OSError:
         return None
+    if (provider := _host_provider_repo(resolved)) is not None:
+        return provider
     cur = resolved if resolved.is_dir() else resolved.parent
     for parent in (cur, *cur.parents):
         if (parent / ".git").exists():
@@ -70,18 +84,8 @@ def _git_root_for(raw_path: str) -> Path | None:
 
 
 def _unit_owner_repo(unit: str, run: ExecFn) -> str:
-    res = run(
-        [
-            "systemctl",
-            "--user",
-            "show",
-            "-p",
-            "ExecStart,FragmentPath",
-            "--value",
-            unit,
-        ],
-        None,
-    )
+    props = "ExecStart,FragmentPath"
+    res = run(["systemctl", "--user", "show", "-p", props, "--value", unit], None)
     candidates: list[str] = []
     if res.returncode == 0:
         for line in res.stdout.splitlines():
@@ -91,8 +95,7 @@ def _unit_owner_repo(unit: str, run: ExecFn) -> str:
             elif line.strip().startswith("/"):
                 candidates.append(line.strip())
     for raw in candidates:
-        root = _git_root_for(raw)
-        if root is not None:
+        if (root := _repo_for_path(raw)) is not None:
             return str(root)
     return str(_HOST_REPO)
 
@@ -114,13 +117,9 @@ def scan_systemd_failed(run: ExecFn) -> list[str]:
 
 def notify_oversee(summary: str, run: ExecFn, *, wake: bool = False) -> bool:
     """Wake ``oversee`` via state-gated Herdr pointer delivery."""
-    res = wake_agent(
-        "oversee",
-        summary,
-        wake_if_sleeping=wake,
-        opts=WakeOptions(
-            herdr=lambda args: run(["herdr", *args], None),
-            ops_runner=lambda args: run(["agent-ops", *args], None),
-        ),
+    opts = WakeOptions(
+        herdr=lambda args: run(["herdr", *args], None),
+        ops_runner=lambda args: run(["agent-ops", *args], None),
     )
+    res = wake_agent("oversee", summary, wake_if_sleeping=wake, opts=opts)
     return res.outcome in ("prompted", "started")
