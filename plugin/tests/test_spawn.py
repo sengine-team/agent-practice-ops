@@ -313,6 +313,7 @@ def test_spawn_sends_the_unit_brief_as_the_first_prompt(
         "proofs",
         str(result.worktree),
         result.branch,
+        "wait-for-cpu",
         f"{command} units done b",
         f"{command} release",
         "WIP",

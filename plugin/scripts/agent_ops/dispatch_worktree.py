@@ -100,12 +100,15 @@ def worktree_env(wt: DispatchWorktree | None) -> tuple[tuple[str, str], ...]:
     )
 
 
+_CPU_WAIT = " Before running heavy build, test, or `just ci` commands when parallel builds may be active, run `wait-for-cpu` (if installed on PATH)."
+
+
 def build_note(wt: DispatchWorktree | None) -> str:
     """Render build-mode verification and commit instructions for a worker."""
     if wt is None:
-        return " Verify changes with `just check` (or repo tests) before finishing."
+        return f"{_CPU_WAIT} Verify changes with `just check` (or repo tests) before finishing."
     return (
-        f" Work in isolated worktree {wt.worktree} on branch `{wt.branch}`."
+        f" Work in isolated worktree {wt.worktree} on branch `{wt.branch}`.{_CPU_WAIT}"
         " Verify changes with `just ci` (or repo tests if no `ci` recipe)"
         f" and commit cleanly on `{wt.branch}` (do NOT merge into main yourself;"
         " deterministic integration will merge and remove the worktree)."

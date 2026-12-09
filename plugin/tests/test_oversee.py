@@ -267,6 +267,17 @@ def test_dispatch_worker_spawns_into_agent_ops_workspace(
     prompt_body = prompt_file.read_text(encoding="utf-8")
     assert "agent-ops brief add" in prompt_body
     assert "Read-only" in prompt_body
+    assert "wait-for-cpu" not in prompt_body
+
+
+def test_build_worker_prompts_include_wait_for_cpu(tmp_path: Path) -> None:
+    from agent_ops import dispatch_worktree, interactive
+
+    wt = dispatch_worktree.DispatchWorktree("d", "ap", "/r", "/w", "b", "a", "g", 0.0)
+    assert all("wait-for-cpu" in dispatch_worktree.build_note(x) for x in (None, wt))
+    spec, fn = interactive.InteractiveSpec, interactive.interactive_brief
+    assert "wait-for-cpu" in fn(spec(tmp_path, "ap", "ap", "build", "d", "x"), "Fix")
+    assert "wait-for-cpu" not in fn(spec(tmp_path, "ap", "ap", "review", "d", "x"), "R")
 
 
 def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
