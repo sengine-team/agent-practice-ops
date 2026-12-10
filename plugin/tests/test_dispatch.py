@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import subprocess
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,7 @@ import pytest
 from agent_ops import (
     claims,
     cli,
+    cli_parallel,
     config,
     dispatch,
     dispatch_batch,
@@ -34,6 +36,8 @@ from agent_ops.tiers import TierTarget
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+    from agent_ops.commands import Runner
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -823,3 +827,66 @@ def test_tick_respects_policy_max_workers_and_skips_integrate_for_readonly(
     assert res.integrated == ()
     assert res.spawned == ("b1",)
     assert not any("merge" in call for call in git_calls)
+
+
+def test_periodic_tick_queues_each_live_run_and_dispatch_merges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = Run("r-slow", "work", 1.0, 200.0, 0.0, 1, units_repo=str(tmp_path))
+    monkeypatch.setattr(
+        dispatch,
+        "all_runs",
+        lambda: [
+            run,
+            replace(run, id="r-fast"),
+            replace(run, id="r-expired", deadline=100.0),
+            replace(run, id="r-draining", draining_since=90.0),
+            replace(run, id="r-paused", status="paused"),
+            replace(run, id="r-no-units", units_repo=None),
+        ],
+    )
+
+    def fail_inline(*_args: object) -> None:
+        raise AssertionError("scheduled tick ran a job inline")
+
+    calls: list[list[str]] = []
+
+    def systemctl(args: Sequence[str]) -> CommandResult:
+        calls.append(list(args))
+        return CommandResult(0)
+
+    def runner(program: str, *, seconds: float) -> Runner:
+        assert program == "systemctl"
+        assert seconds < 120
+        return systemctl
+
+    monkeypatch.setattr(dispatch, "tick", fail_inline)
+    monkeypatch.setattr(cli_parallel, "integrate_completed", fail_inline)
+    monkeypatch.setattr(dispatch, "make_runner", runner)
+
+    assert cli.main(["tick-schedule"], now=100.0) == 0
+    assert calls == [
+        [
+            "--user",
+            "start",
+            "--no-block",
+            "agent-ops-tick-run@r-slow.service",
+            "agent-ops-tick-run@r-fast.service",
+            "agent-ops-tick-dispatches.service",
+        ],
+    ]
+
+
+def test_periodic_dispatch_merges_skip_run_ticks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_inline(*_args: object) -> None:
+        raise AssertionError("dispatch worktree merge ran a tick")
+
+    merges: list[bool] = []
+    monkeypatch.setattr(dispatch, "tick", fail_inline)
+    monkeypatch.setattr(
+        cli_parallel, "integrate_completed", lambda: merges.append(True) or []
+    )
+    assert cli.main(["tick-dispatches"], now=100.0) == 0
+    assert merges == [True]

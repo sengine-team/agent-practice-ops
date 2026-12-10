@@ -87,6 +87,8 @@ from agent_ops.cli_parallel import (
     cmd_release,
     cmd_spawn,
     cmd_tick,
+    cmd_tick_dispatches,
+    cmd_tick_schedule,
     cmd_units_block,
     cmd_units_check,
     cmd_units_done,
@@ -218,6 +220,8 @@ def _parser() -> argparse.ArgumentParser:
     _ = tick_cmd.add_argument("id", nargs="?")
     _ = tick_cmd.add_argument("--dry-run", action="store_true")
     _ = tick_cmd.add_argument("--wake", action="store_true")
+    _ = sub.add_parser("tick-schedule", help="queue ticks via the user systemd manager")
+    _ = sub.add_parser("tick-dispatches", help="integrate finished build dispatches")
     mode_cmd = sub.add_parser("mode", help="bind this session to an execution mode")
     _ = mode_cmd.add_argument("mode", choices=MODES)
     claim = sub.add_parser("claim", help="claim a unit for this session")
@@ -525,6 +529,8 @@ _COMMANDS: Mapping[str, _Handler] = {
         m,
     ),
     "tick": lambda a, m, _c: cmd_tick(a.id or "", a.dry_run, a.wake, os.environ, m),
+    "tick-schedule": lambda _a, m, _c: cmd_tick_schedule(m),
+    "tick-dispatches": lambda _a, _m, _c: cmd_tick_dispatches(),
     "mode": lambda a, _m, _c: cmd_mode(a.mode, os.environ),
     "oversee": lambda a, _m, _c: oversee.cmd_oversee_args(a, perm_spec),
     "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, perm_spec),
