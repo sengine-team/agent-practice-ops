@@ -47,6 +47,9 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_ops/spawn.py`, `integration.py` | Starts a worker in herdr; makes the integration branch. |
 | `scripts/agent_ops/integrate.py`, `collide.py` | The merge queue, and collision checks between live branches. |
 | `scripts/agent_ops/dispatch.py`, `dispatch_batch.py`, `dispatch_wake.py` | Deterministic T0 dispatcher (`agent-ops tick`), slot accounting, and delivery-verified wakes. |
+| `scripts/agent_ops/dispatch_worker.py`, `dispatch_release.py` | One-command worker dispatch (`agent-ops dispatch`) and the tag and push grants of a `--mode release` worker. |
+| `scripts/agent_ops/isolation.py` | `PreToolUse` isolation for `oversee`, `<short>:ovr`, subagents and dispatched workers. |
+| `scripts/agent_ops/release_guard.py`, `release_tags.py`, `release_auth.py`, `release_mode.py` | Release, publish and tag-write checks; read-only `git tag` queries; the release grants in `AGENT_OPS_RELEASE_AUTH`; and the release worker's granted commands. |
 | `scripts/agent_ops/fleet.py` | The one-screen status of a run with units, `drain` and the drain report. |
 | `scripts/agent_ops/summary.py`, `summary_format.py`, `summary_units.py`, `titles.py` | Human-readable run titles, concise descriptions, blockers, progress, and `--json` views for `list`, `status`, and `oversee`. |
 | `scripts/agent_ops/herdr_launch.py`, `host_perms.py`, `route_spawn.py` | Shared Herdr agent startup, role-scoped host permission flags, route session spawning, and verified folder-trust prompt confirmation. |
@@ -96,6 +99,7 @@ old name asks the repository owner to rename it before checking.
 | `agent-ops oversee [division] [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts standing General Staff (`oversee`, pinned to top) or a standing division leader (`<short>:ovr`). |
 | `agent-ops divisions [--json]` | Lists configured divisions (hierarchy, short acronyms, matched repos, open briefs, and live status). |
 | `agent-ops handoff add <division> <title> <message> [--repo REPO] [--run LENGTH]`, `list`, `done`, `deliver` | Queues a handoff to a division leader, delivers it once, and marks it done. `--run 8h` makes it a standing build order: the leader wraps its ready items into ticked runs started with `--handoff <id>`, and each `deliver` pass re-wakes the leader, 30 minutes apart and at most 3 times, while the order is open and no linked run is active. `list` shows the linked runs and marks an order `stalled` once its reminders are used up; the last reminder also files a `blocker` brief. |
+| `agent-ops dispatch <repo> "<task>" [--mode build\|investigate\|review\|garden\|release] [--allow-tag NAME@COMMIT] [--allow-push REMOTE REF] [--interactive] [--kind KIND]` | Starts one scoped worker in the division's `<short>:ao` workspace. `build` workers get their own git worktree. `--mode release` needs at least one `--allow-tag` or `--allow-push`; see [Release workers](#release-workers). |
 | `agent-ops trust-codex-hooks [--dry-run]` | Trusts this snapshot's own five Codex hooks after an install or update, through `codex app-server`. It refuses, trusting nothing, when the installed plugin differs from the snapshot. |
 | `agent-ops brief add\|list\|resolve` | Files, lists, or resolves deterministic division briefs rolled up into `garden/latest.md`. |
 | `agent-ops clean [--include-done\|--keep-done] [--include-idle] [--idle-grace 10m] [--session-age 7d] [--dry-run]` | Closes unfocused finished (`done`, `exited`, `stopped`) and stale `idle` ephemeral worker panes (deleted worktree, ended run/dispatch, or idle past `--idle-grace`) in `<short>:ao` / `ao`, sweeps 2h-idle `int:*` tabs, and prunes stale session files. |
@@ -200,7 +204,24 @@ allow_commands = []             # optional extra allowed prefixes when using aut
 deny_commands = []              # optional extra hard-denied command prefixes
 ```
 
-`[permissions]` defaults to `bypass` paired with hard deny rules (`agy --dangerously-skip-permissions --settings '{"permissions":{"deny":[...]}}'`, `claude --dangerously-skip-permissions --disallowedTools ...`, `grok --always-approve --deny ...`, `codex --yolo`) plus matching `PreToolUse` enforcement in `mode_gate.py` across all four hosts. Routine repo scripts, local-network ops, verification, and ordinary branch `git push` run without modal prompts while release/publish/tag/force-push actions (`gh release`, `git tag`, `git push --tags`, `git push --force`, `npm/cargo/uv publish`, `sudo`, `pkexec`, `rm -rf /`, `rm -rf ~`, secret files) and `scope_gate`/`mode_gate` boundaries stay hard-denied. Stricter `auto`, `accept-edits`, or `prompt` modes remain available per role via `[permissions]` or `--permissions`; explicit permission flags in `[tiers]` always take precedence.
+`[permissions]` defaults to `bypass` paired with hard deny rules (`agy --dangerously-skip-permissions --settings '{"permissions":{"deny":[...]}}'`, `claude --dangerously-skip-permissions --disallowedTools ...`, `grok --always-approve --deny ...`, `codex --yolo`) plus matching `PreToolUse` enforcement in `mode_gate.py` across all four hosts. Routine repo scripts, local-network ops, verification, and ordinary branch `git push` run without modal prompts while release/publish/tag/force-push actions (`gh release`, tag writes such as `git tag -a` or `git tag -d`, `git push --tags`, `git push --force`, `npm/cargo/uv publish`, `sudo`, `pkexec`, `rm -rf /`, `rm -rf ~`, secret files) and `scope_gate`/`mode_gate` boundaries stay hard-denied. Stricter `auto`, `accept-edits`, or `prompt` modes remain available per role via `[permissions]` or `--permissions`; explicit permission flags in `[tiers]` always take precedence.
+
+Read-only tag queries pass in every session: `git tag` with no name, `git tag -l`, `--list`, `--contains`, `--points-at`, `--merged`, `-n`, plus `git describe` and `git for-each-ref refs/tags`. The hooks still block any `git tag` that creates, moves or deletes a tag.
+
+### Release workers
+
+A release worker may create exactly the tags and push exactly the refs its dispatcher named, and nothing else. A division leader uses it only for a release the owner approved, naming the repo, the tag and the commit:
+
+```sh
+agent-ops dispatch agent-knowledge "Release v0.1.5 per the owner's approval" --mode release \
+  --allow-tag v0.1.5@<commit> --allow-push origin refs/tags/v0.1.5
+```
+
+- `dispatch` checks the tag name and the push ref with `git check-ref-format`, checks that the remote exists, and resolves the commit to its full hash. It refuses refs that start with `+` or contain `:`.
+- The grants travel in the worker's `AGENT_OPS_RELEASE_AUTH` environment variable. The worker brief names the exact commands, for example `git tag -a v0.1.5 <full-hash> -m v0.1.5` and `git push origin refs/tags/v0.1.5`.
+- The isolation guard allows `git tag [-a] [-m <message>] <name> <commit>` only for a granted name and commit, and `git push <remote> <ref>...` only for granted refs, with no options. Commands must run inside the assigned repo, without `cd` and without shell expansion.
+- Everything else stays blocked: other tag writes, other pushes, force-push, `--tags`, `gh release`, package publish, `sudo` and `pkexec`. The worker runs in the repo itself, with no worktree, and follows the `release-and-deploy` skill.
+- This is a proof of concept. It adds no signing, provenance or extra approval gates.
 
 In observe mode a rule logs `would-pause` and pauses nothing. In enforce mode it pauses the run.
 The rules are `no-progress`, `gate-repeat`, `repeat-call`, `ping-pong`, `no-tool-turns`,

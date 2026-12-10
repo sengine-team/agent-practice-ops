@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from agent_ops import claims, integration, units
 from agent_ops.decide import Decision
 from agent_ops.hosts import HookInput, commits, render, render_block, write_paths
+from agent_ops.release_guard import blocks_release
 from agent_ops.tiers import Mode, is_read_only_mode, parse_mode
 
 if TYPE_CHECKING:
@@ -20,19 +21,6 @@ if TYPE_CHECKING:
 
 ROUTE_STOP_BLOCKS = 2
 _PUSH = re.compile(r"(?:^|[;&|\n])\s*git\b[^\n;&|]*\bpush\b")
-_RELEASE = re.compile(
-    r"(?:^|[;&|\n])\s*(?:"
-    r"git\b[^\n;&|]*\bpush\b[^\n;&|]*(?:--force(?:-with-lease)?|-f\b|--tags\b)"
-    r"|git\b[^\n;&|]*\btag\b"
-    r"|gh\s+release\b"
-    r"|(?:npm|pnpm|yarn|cargo|uv)\s+publish\b"
-    r"|twine\s+upload\b"
-    r"|gem\s+push\b"
-    r"|sudo\b"
-    r"|pkexec\b"
-    r"|rm\s+(?:-[^\n;&|]*r[^\n;&|]*f|-[^\n;&|]*f[^\n;&|]*r)\s+(?:/(?:\s|$|[;&|])|~(?:/|\s|$|[;&|]))"
-    r")"
-)
 _ALLOWED_PREFIXES: dict[Mode, tuple[str, ...]] = {
     "route": ("docs/plans/", "docs/overnight/"),
     "plan": ("docs/", ".superpowers/"),
@@ -74,7 +62,7 @@ def _deny(call: HookInput, text: str) -> str:
 
 _ALL_SHELL_RULES: tuple[tuple[Callable[[str], object], str], ...] = (
     (
-        _RELEASE.search,
+        blocks_release,
         "Mode `{mode}` may not run blocked release, escalation, or destructive commands.",
     ),
 )

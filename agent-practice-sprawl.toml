@@ -103,7 +103,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_trust", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_trust", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.base"
@@ -169,7 +169,7 @@ reason = "Division configuration, prefix/remote repo resolution, hierarchy, dete
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.sidecars", "agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.prompts"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.prompts"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -214,7 +214,7 @@ reason = "Sidecar directory mapping for upstream/third-party repos we do not own
 owns = "Parsing [sidecars.*] config and resolving upstream repos to out-of-repo sidecar directories."
 capabilities = []
 may_import = []
-consumers = ["agent_ops.divisions", "agent_ops.oversee"]
+consumers = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.oversee"]
 
 [[module]]
 name = "agent_ops.wake"
@@ -240,7 +240,7 @@ reason = "Interactive dispatch tabs (int:<slug> inside <short>:ovr), owner ping 
 owns = "Interactive dispatch tabs (int:<slug> inside <short>:ovr), owner ping helpers, 2h idle handoff/sleep/clean lifecycle, and garden surfacing of unfinished interactive handoffs."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.garden", "agent_ops.oversee"]
+consumers = ["agent_ops.clean", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.oversee"]
 
 [[module]]
 name = "agent_ops.dispatch_worktree"
@@ -255,7 +255,7 @@ reason = "Git worktree isolation for dispatch --mode build, deterministic clean 
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions", "agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.garden", "agent_ops.oversee"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.oversee"]
 
 [[module]]
 name = "agent_ops.handoffs"
@@ -300,7 +300,7 @@ reason = "Per-pane /tmp isolation and deterministic cleanup via agent-quota tmp-
 owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags, tracking pane_id->tmpdir atomically, and cleaning closed or orphaned pane tmpdirs via agent-quota tmp-guard, after clearing unheld lock files from closed panes' tmpdirs no process uses."
 capabilities = []
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers"]
+consumers = ["agent_ops.clean", "agent_ops.dispatch", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.herdr_launch"
@@ -311,7 +311,7 @@ reason = "Shared Herdr agent startup, division route session spawning, and verif
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
 may_import = ["agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.fleet"
@@ -345,8 +345,38 @@ budget_lines = 6446
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Answering each host's hook call: turning Claude, Codex and Grok hook JSON into events, recognising gate commands, applying the stop rules and the parallel-run gates, telling the owner, and replying to the host."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.isolation", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
+may_import = ["agent_ops.adhoc", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.isolation", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers", "agent_ops.release"]
 consumers = []
+
+[[module]]
+name = "agent_ops.release"
+paths = [
+    "plugin/scripts/agent_ops/release_guard.py",
+    "plugin/scripts/agent_ops/release_tags.py",
+    "plugin/scripts/agent_ops/release_auth.py",
+    "plugin/scripts/agent_ops/release_mode.py",
+]
+tests = ["plugin/tests/test_release_guard.py"]
+budget_lines = 582
+reason = "New for dispatch --mode release (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%."
+owns = "Reading shell commands for release, publish and tag-writing steps, telling read-only tag queries from tag writes, and allowing a release worker only the tags and pushes its dispatcher granted."
+capabilities = []
+may_import = ["agent_ops.tools"]
+consumers = ["agent_ops.dispatch", "agent_ops.hook", "agent_ops.isolation"]
+
+[[module]]
+name = "agent_ops.dispatch"
+paths = [
+    "plugin/scripts/agent_ops/dispatch_worker.py",
+    "plugin/scripts/agent_ops/dispatch_release.py",
+]
+tests = ["plugin/tests/test_dispatch_release.py"]
+budget_lines = 638
+reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%."
+owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and validating a release worker's tag and push grants."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools"]
+consumers = ["agent_ops.oversee"]
 
 [[module]]
 name = "agent_ops.isolation"
@@ -356,7 +386,7 @@ budget_lines = 400
 reason = "PreToolUse isolation guardrails for oversee, division leaders, read-only subagents, and dispatched workers."
 owns = "Enforcing role-scoped read, write, repo-boundary, and shell isolation at PreToolUse while keeping interactive sessions untouched."
 capabilities = []
-may_import = []
+may_import = ["agent_ops.release"]
 consumers = ["agent_ops.hook"]
 
 [[module]]
@@ -382,7 +412,7 @@ reason = "Opt-in agent-practice-quota-select integration and overseer-engine fal
 owns = "Opt-in host/model picking via agent-practice-quota-select and detecting the running overseer engine as fallback across prompts, dispatch, and spawn."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.prompts"
@@ -393,7 +423,7 @@ reason = "File-backed prompt persistence, quota-aware overseer model selection, 
 owns = "Writing file-backed prompts and handoff pointers, selecting overseer host/model via agent-practice-quota-select, and tracking overseer session age for 2h idle rotation and 4h working nudges."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.context_usage", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.leader_guard", "agent_ops.quota_select", "agent_ops.tools"]
-consumers = ["agent_ops.oversee"]
+consumers = ["agent_ops.dispatch", "agent_ops.oversee"]
 
 [[module]]
 name = "agent_ops.leader_guard"
@@ -418,16 +448,16 @@ paths = [
     "plugin/scripts/agent_ops/oversee.py",
     "plugin/scripts/agent_ops/oversee_herdr.py",
     "plugin/scripts/agent_ops/oversee_target.py",
-    "plugin/scripts/agent_ops/dispatch_worker.py",
     "plugin/scripts/agent_ops/layout.py",
     "plugin/scripts/agent_ops/layout_order.py",
 ]
 tests = ["plugin/tests/test_oversee.py"]
-budget_lines = 1350
+# lowered from 1350 when dispatch_worker.py (289 lines) moved to agent_ops.dispatch (d-20261210-0152-b6e8)
+budget_lines = 1061
 reason = "Dedicated general staff (oversee) and division leader (<short>:ovr) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.dispatch"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
