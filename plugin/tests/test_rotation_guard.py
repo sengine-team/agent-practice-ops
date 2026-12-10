@@ -527,11 +527,18 @@ def test_stop_rotation_checks_current_pane_under_lock(
         attempts.append(kind)
         return kind, "wH2:p8"
 
+    herdr = _herdr("done", calls=calls)
+
+    def runner(args: Sequence[str]) -> CommandResult:
+        result = herdr(args)
+        if len(calls) == 1:
+            return CommandResult(1, '{"error": {"code": "timeout"}}')
+        return result
+
     monkeypatch.setattr(divisions, "file_lock", rotation_lock)
-    lines = rotate.run_handoff_rotation(
-        _herdr("done", calls=calls), divs, "ap", "wH2:p7", relaunch
-    )
+    lines = rotate.run_handoff_rotation(runner, divs, "ap", "wH2:p7", relaunch)
     assert calls[0][:3] == ["agent", "wait", "wH2:p7"]
+    assert calls[1] == calls[0]
     if replaced:
         assert lines == ["skipped ap:ovr (handoff no longer ready)"]
         assert attempts == []

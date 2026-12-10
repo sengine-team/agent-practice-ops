@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     context_usage,
     divisions,
+    herdr_launch,
     leader_load,
     oversee_sessions,
     prompt_snapshot,
@@ -154,24 +155,32 @@ def run_handoff_rotation(
     relaunch: Relaunch,
 ) -> list[str]:
     """Wait for the stopping pane to settle, then rotate it if its handoff is ready."""
-    if not division or divisions.find_division(division, configured) is None:
+    div = divisions.find_division(division, configured) if division else None
+    if div is None or not _wait_for_handoff(runner, div, pane_id):
         return []
-    settled = runner(
-        [
-            "agent",
-            "wait",
-            pane_id,
-            "--until",
-            "idle",
-            "--until",
-            "done",
-            "--timeout",
-            "10000",
-        ]
-    )
-    if settled.returncode != 0:
-        return []
-    return _run(runner, configured, division, _Rotation(relaunch, handoff_pane=pane_id))
+    return _run(runner, configured, div.tag, _Rotation(relaunch, handoff_pane=pane_id))
+
+
+def _wait_for_handoff(runner: Runner, div: divisions.Division, pane_id: str) -> bool:
+    wait = [
+        "agent",
+        "wait",
+        pane_id,
+        "--until",
+        "idle",
+        "--until",
+        "done",
+        "--until",
+        "blocked",
+        "--timeout",
+        "30000",
+    ]
+    agent, label = divisions.agent_name(div), divisions.workspace_label(div)
+    while prompts.current_handoff_ready(agent, label, pane_id=pane_id):
+        settled = runner(wait)
+        if herdr_launch.error_code(settled) != "timeout":
+            return settled.returncode == 0
+    return False
 
 
 def _rotate_handoff(
