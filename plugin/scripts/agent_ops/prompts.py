@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -26,11 +27,14 @@ def safe_slug(slug: str) -> str:
     return _SLUG_RE.sub("-", slug.lower()).strip("-") or "prompt"
 
 
-def state_root(state_dir: Path | None = None) -> Path:
+def state_root(
+    state_dir: Path | None = None, *, environ: Mapping[str, str] | None = None
+) -> Path:
     if state_dir is not None:
         return state_dir
-    if env := os.environ.get("AGENT_OPS_STATE_DIR", "").strip():
-        return Path(env).expanduser()
+    env = os.environ if environ is None else environ
+    if override := env.get("AGENT_OPS_STATE_DIR", "").strip():
+        return Path(override).expanduser()
     return divisions.state_path()
 
 
@@ -139,8 +143,9 @@ def handoff_nudge_text(
 ) -> str:
     dest = handoff_path(slug, state_dir=state_dir)
     return (
-        f"{reason}: finish your current step, write a concise handoff to {dest} "
-        "(and record open blockers via `agent-ops brief add`), then stop so "
+        f"{reason}: finish your current step. Write a concise handoff to {dest} "
+        f"using a direct file edit or a single `cat > {shlex.quote(str(dest))} <<'HANDOFF'` heredoc. "
+        "Record open blockers via `agent-ops brief add`, then stop so "
         "the next rotation replaces you cleanly. In the note, list delivered "
         "handoffs you have not finished, running dispatches, and active runs. "
         f"Add a `{handoff_carry.SESSION_STATE_HEADING}` section naming everything that ends "

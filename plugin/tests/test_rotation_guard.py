@@ -53,6 +53,37 @@ def _leader_tool(
     return hook.handle(host, "PreToolUse", payload, environ=env, now=2)
 
 
+@pytest.mark.parametrize("override_state", [False, True])
+def test_oversee_shell_can_write_only_its_rotation_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, override_state: bool
+) -> None:
+    env = {"AGENT_RUNS_MODE": "route"}
+    if override_state:
+        state = str(tmp_path / "alternate state")
+        env["AGENT_OPS_STATE_DIR"] = state
+        monkeypatch.setenv("AGENT_OPS_STATE_DIR", state)
+    own = prompts.handoff_path("oversee")
+    repo = tmp_path / "repo"
+    for path in (own, own.with_name("handoff-ovr-pd.md"), repo / "prompts" / own.name):
+        command = f"cat > '{path}' <<'HANDOFF'\n# Rotation note\nHANDOFF"
+        reply = _leader_tool(tmp_path, env, "Bash", host="codex", command=command)
+        assert (reply == "") is (path == own)
+        patch = f"*** Begin Patch\n*** Add File: {path}\n+Rotation note\n*** End Patch"
+        reply = _leader_tool(tmp_path, env, "apply_patch", host="codex", patch=patch)
+        assert (reply == "") is (path == own)
+
+    for command in (
+        f"set -e\nrotation_path='{own}'\n"
+        'rotation_tmp=$(mktemp "${rotation_path}.XXXXXX")\n'
+        'printf "%s" "rotation note" > "$rotation_tmp"\n'
+        'mv -f -- "$rotation_tmp" "$rotation_path"',
+        f"cat > '{own}' <<'HANDOFF'\n# Rotation note\nHANDOFF\n"
+        f"mv '{own}' '{repo / own.name}'",
+    ):
+        reply = _leader_tool(tmp_path, env, "Bash", host="codex", command=command)
+        assert "mutating git/file shell commands" in reply
+
+
 @pytest.mark.parametrize("bound", [False, True])
 @pytest.mark.parametrize(
     ("host", "writer"),

@@ -637,10 +637,9 @@ def _leader_handoff_write(call: HookInput, environ: Mapping[str, str]) -> bool:
     if call.name != "PreToolUse" or call.subagent or not isolation.is_leader(environ):
         return False
     written = write_paths(call)
-    division = environ.get("AGENT_OPS_DIVISION") or environ.get("AGENT_RUNS_DIVISION")
-    if not (written or (division and call.is_shell)):
+    if not (written or call.is_shell):
         return False
-    handoff = briefs.leader_handoff(environ)
+    handoff = rotation_stop.leader_handoff(environ)
     if handoff.resolve() != handoff:
         return False
     if call.is_shell:
