@@ -65,57 +65,55 @@ def _desk_allowed() -> bool:
     )
 
 
-def _verify(key: str, now: float) -> bool:
+def _verified_id(key: str, now: float) -> str | None:
     rows = decision_records.list_decisions()
-    row = next((item for item in rows if item.get("id") == key), None)
+    row = next(
+        (row for row in rows if key in (row.get("id"), row.get("revision_id"))), None
+    )
     if row is None:
-        return False
+        return None
     scan = decision_scan.collect(
         make_runner("herdr", seconds=0.75),
         divisions.load_divisions(),
         now=now,
         only=field(row, "pane"),
     )
-    return scan is not None and any(dialog.id == key for dialog in scan.dialogs)
+    revision = field(row, "revision_id") or key
+    if scan is not None and any(dialog.id == revision for dialog in scan.dialogs):
+        return field(row, "id")
+    return None
 
 
-def _qualify(args: argparse.Namespace, now: float) -> str:
-    key = str(args.id)
+def _qualify(args: argparse.Namespace, decision_id: str | None) -> str:
     provenance = JsonObject(basis=str(args.basis))
     provenance.update(
         (name, str(getattr(args, name)).strip())
         for name in decision_records.PROVENANCE_FIELDS
     )
-    if (
-        _desk_allowed()
-        and _verify(key, now)
-        and decision_records.qualify(key, provenance)
-    ):
-        return f"Qualified {key} for the owner queue."
+    if decision_id and decision_records.qualify(decision_id, provenance):
+        return f"Qualified {args.id} for the owner queue."
     msg = "Qualification requires the owner or General Staff, a current question, and complete gate provenance."
     raise ValueError(msg)
 
 
 def _decision_action(command: str, args: argparse.Namespace, now: float) -> str:
+    key = str(args.id)
+    decision_id = (
+        _verified_id(key, now) if command == "verify" or _desk_allowed() else None
+    )
     if command == "verify":
-        if _verify(str(args.id), now):
+        if decision_id:
             return f"Verified {args.id}."
         msg = f"Cannot verify the current dialog revision for {args.id}."
         raise ValueError(msg)
     if command == "qualify":
-        return _qualify(args, now)
-    key = str(args.id)
-    evidence = str(args.evidence).strip()
-    if (
-        _desk_allowed()
-        and _verify(key, now)
-        and decision_records.record_answer(
-            key,
-            str(args.answer),
-            evidence=evidence,
-            knowledge=str(args.knowledge).strip(),
-            now=now,
-        )
+        return _qualify(args, decision_id)
+    if decision_id and decision_records.record_answer(
+        decision_id,
+        str(args.answer),
+        evidence=str(args.evidence).strip(),
+        knowledge=str(args.knowledge).strip(),
+        now=now,
     ):
         return f"Recorded owner answer for {key}."
     msg = "Answer requires the owner or General Staff, a verified decision revision, and a reply."
