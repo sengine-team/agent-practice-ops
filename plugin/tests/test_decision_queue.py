@@ -30,8 +30,9 @@ class Herdr:
                 "demo:ao",
                 "\u276f 1. Push\nEnter to select",
             ),
-            "wO:p1": ("oversee-live", "idle", "oversee", ""),
+            "wO:p1": ("oversee-live", "blocked", "oversee", ""),
         }
+        self.revisions: dict[str, int] = {}
         self.prompts: list[str] = []
 
     def run(self, args: Sequence[str]) -> CommandResult:
@@ -43,17 +44,15 @@ class Herdr:
                         "name": name,
                         "agent_status": status,
                         "workspace_id": label,
-                        "revision": 10,
+                        "revision": self.revisions.get(pane, 10),
                         "completion_seq": 1,
                     }
                     for pane, (name, status, label, _) in self.panes.items()
                 ]
                 return CommandResult(0, json.dumps({"result": {"agents": rows}}))
             case ["workspace", "list"]:
-                rows = [
-                    {"workspace_id": label, "label": label}
-                    for label in sorted({data[2] for data in self.panes.values()})
-                ]
+                labels = sorted({data[2] for data in self.panes.values()})
+                rows = [{"workspace_id": label, "label": label} for label in labels]
                 return CommandResult(0, json.dumps({"result": {"workspaces": rows}}))
             case ["pane", "read", pane, "--source", "visible", "--lines", _]:
                 return CommandResult(0, self.panes[pane][3])
@@ -83,13 +82,9 @@ def test_qualification_refuses_invalid_provenance(name: str, value: str) -> None
     row = JsonObject(id="q-demo", kind="question")
     divisions.write_json_list(decision_records.path_for_decisions(), [row])
     provenance = JsonObject(
-        basis="binding-rule",
-        source="Release policy §2",
-        expert="Release lead",
-        action="Publish v1",
-        consequence="Publishes to production",
-        recommendation="Hold",
+        dict.fromkeys(decision_records.PROVENANCE_FIELDS, "evidence")
     )
+    provenance["basis"] = "binding-rule"
     provenance[name] = value
     assert not decision_records.qualify("q-demo", provenance)
     assert decision_records.list_decisions() == [row]
@@ -102,10 +97,13 @@ def test_tick_reopens_and_routes_two_questions(
 
     config = tmp_path / "config" / "agent-ops"
     config.mkdir(parents=True)
-    (config / "config.toml").write_text('[divisions.demo]\nshort = "demo"\n')
+    (config / "config.toml").write_text(
+        '[divisions.demo]\nshort = "demo"\nparent = "household"\n[divisions.household]\nshort = "hh"\n'
+    )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config.parent))
     monkeypatch.delenv("HERDR_WORKSPACE_ID", raising=False)
     host = Herdr()
+    host.panes["wH:p1"] = ("ovr-hh", "idle", "hh:ovr", "")
     monkeypatch.setattr(decision_queue, "make_runner", lambda *_a, **_kw: host.run)
     monkeypatch.setattr(decisions_cli, "make_runner", lambda *_a, **_kw: host.run)
 
@@ -116,24 +114,35 @@ def test_tick_reopens_and_routes_two_questions(
     def current() -> dict[str, object]:
         return json.loads(decision("next"))
 
-    def routes(title: str, *, include_done: bool = False) -> list[handoffs.Handoff]:
-        return [
-            h
-            for h in handoffs.list_handoffs(include_done=include_done)
-            if title in h.title
-        ]
+    def revision() -> str:
+        return next(
+            row["id"] for row in json.loads(decision("scan")) if row["pane"] == "wA:p1"
+        )
 
+    def routes(title: str, *, include_done: bool = False) -> list[handoffs.Handoff]:
+        items = handoffs.list_handoffs(include_done=include_done)
+        return [h for h in items if title in h.title]
+
+    _ = decision("tick", now=100)
+    assert {h.division for h in routes("Help demo recover")} == {"household"}
+    host.panes["wO:p1"] = ("oversee-live", "idle", "oversee", "")
     _ = decision("tick", now=100)
     observed = {row["pane"]: row for row in json.loads(decision("list"))}
     first_id = observed["wA:p1"]["id"]
     second_id = observed["wA:p3"]["id"]
     assert json.loads(decision("next")) is None
-    assert len(routes("Review Herdr question")) == 2
     assert {h.division for h in routes("Review Herdr question")} == {"demo"}
-    assert {h.division for h in routes("Help demo recover")} == {"oversee"}
-    assert host.prompts == []
+    assert {h.division for h in routes("Help demo recover")} == {"household", "oversee"}
+    sent, failed = handoffs_deliver.deliver_pending(
+        division="oversee", now=100, herdr=host.run, ops_runner=host.run
+    )
+    assert sent
+    assert not failed
+    assert host.prompts == ["oversee-live"]
 
     legacy = decision_records.list_decisions()
+    legacy[0].pop("semantic_key", None)
+    legacy[0].pop("revision_id", None)
     legacy[0]["active"] = True
     divisions.write_json_list(decision_records.path_for_decisions(), legacy)
     assert json.loads(decision("next")) is None
@@ -144,18 +153,12 @@ def test_tick_reopens_and_routes_two_questions(
         _ = decision(
             "qualify",
             key,
-            "--basis",
-            basis,
-            "--source",
-            source,
-            "--expert",
-            "Demo release lead",
-            "--action",
-            "Publish the named revision",
-            "--consequence",
-            "Publishes externally",
-            "--recommendation",
-            "Wait",
+            f"--basis={basis}",
+            f"--source={source}",
+            "--expert=Demo release lead",
+            "--action=Publish the named revision",
+            "--consequence=Publishes externally",
+            "--recommendation=Wait",
             status=status,
         )
 
@@ -166,15 +169,21 @@ def test_tick_reopens_and_routes_two_questions(
     monkeypatch.delenv("AGENT_OPS_DIVISION")
     qualify(first_id, "binding-rule", "Project charter section 4")
     qualify(second_id, "owner-record", "h-20261210-1544-64fe")
-    _ = decision("verify", first_id)
     _ = decision("tick", now=101)
     first = current()
-    assert first["pane"] == "wA:p1"
     assert first["provenance"]["source"] == "Project charter section 4"
+
+    host.revisions["wA:p1"] = 11
+    revision_id = revision()
+    _ = decision("verify", first_id, status=1)
+    _ = decision("tick", now=102)
+    _ = decision("verify", first_id)
+    _ = decision("verify", revision_id)
+    assert current() == first | {"revision_id": revision_id}
+    assert len(json.loads(decision("list"))) == 3
     assert len(routes("Review Herdr question")) == 2
-    assert len(routes("Help demo recover")) == 3
-    assert host.prompts == ["oversee-live"]
-    assert current() == first
+    assert len(routes("Help demo recover")) == 6
+    assert host.prompts == ["oversee-live", "oversee-live"]
 
     del host.panes["wO:p1"]
     host.panes["wO:p2"] = ("oversee-replacement", "idle", "oversee", "")
@@ -191,8 +200,7 @@ def test_tick_reopens_and_routes_two_questions(
     _ = decision("answer", first_id, "Published", "--knowledge", nona)
     _ = decision("tick", now=103)
     second = current()
-    assert second["id"] != first["id"]
-    assert second["pane"] == "wA:p3"
+    assert second["id"] == second_id
     proposal = "machine-configuration-common:agents/projects/oxipng-pybind.md (proposal 1151804)"
     py_pi = "Direct pushes are allowed after checking for publication. Each production PyPI release needs fresh owner approval."
     evidence = "h-20261210-1544-64fe"
@@ -200,15 +208,12 @@ def test_tick_reopens_and_routes_two_questions(
         "answer",
         str(second["id"]),
         py_pi,
-        "--evidence",
-        evidence,
-        "--knowledge",
-        proposal,
+        f"--evidence={evidence}",
+        f"--knowledge={proposal}",
     )
     _ = decision("tick", now=104)
     assert json.loads(decision("next")) is None
     answer_routes = routes("Owner answer")
-    assert len(answer_routes) == 2
 
     first_route = next(h for h in answer_routes if first_id in h.title)
     assert nona in first_route.message
@@ -218,7 +223,6 @@ def test_tick_reopens_and_routes_two_questions(
     assert cli.main(["handoff", "done", first_route.id], now=105) == 0
     monkeypatch.delenv("AGENT_OPS_DIVISION")
     _ = capsys.readouterr()
-    first_source = host.panes["wA:p1"]
     host.panes["wA:p1"] = ("ovr-demo-7104", "idle", "demo:ovr", "")
     _ = decision("tick", now=106)
     _ = decision("tick", now=107)
@@ -230,22 +234,19 @@ def test_tick_reopens_and_routes_two_questions(
     assert results[second["id"]]["answer"] == py_pi
     assert results[second["id"]]["ruling_evidence"] == evidence
 
-    host.panes["wA:p1"] = first_source
+    host.panes["wA:p1"] = original
     _ = decision("tick", now=108)
-    _ = decision("tick", now=109)
     stale = routes("stale owner dialog")
     assert len(stale) == 1
     assert str(first["id"]) in stale[0].title
-    assert json.loads(decision("next")) is None
 
-    host.panes["wA:p1"] = (*first_source[:3], "A different scope?\nEnter to select")
+    host.panes["wA:p1"] = ("ovr-demo", "idle", "demo:ovr", "")
+    _ = decision("tick", now=109)
+    host.revisions["wA:p1"] = 12
+    host.panes["wA:p1"] = original
     _ = decision("tick", now=110)
     assert json.loads(decision("next")) is None
-    revised = next(
-        row["id"]
-        for row in json.loads(decision("list"))
-        if row["pane"] == "wA:p1" and row["id"] != first_id
-    )
+    revised = revision()
     qualify(revised, "owner-choice", "Division charter section 5")
     _ = decision("tick", now=110)
     assert current()["id"] == revised

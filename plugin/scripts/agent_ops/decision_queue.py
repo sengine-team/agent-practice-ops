@@ -38,7 +38,24 @@ def active(rows: list[JsonObject]) -> JsonObject | None:
 
 def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
     known = {field(row, "id"): row for row in rows}
-    visible = {dialog.id for dialog in scan.dialogs}
+    known.update((field(row, "revision_id"), row) for row in rows)
+    # After a dialog clears, matching text alone cannot carry a prior ruling forward.
+    questions = {
+        key: row
+        for row in rows
+        if row.get("cleared") is None and (key := field(row, "semantic_key"))
+    }
+    visible: set[str] = set()
+    for dialog in scan.dialogs:
+        row = questions.get(dialog.semantic_key) or known.get(dialog.id)
+        if row is None:
+            row = JsonObject(**asdict(dialog), seen=now)
+            rows.append(row)
+        elif row.get("cleared") is not None:
+            row.update(cleared=None, reappeared=now)
+        if dialog.semantic_key:
+            row.update(semantic_key=dialog.semantic_key, revision_id=dialog.id)
+        visible.add(field(row, "id"))
     for row in rows:
         if (
             field(row, "pane") in scan.observed
@@ -46,12 +63,6 @@ def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
             and row.get("cleared") is None
         ):
             row.update(cleared=now, active=False)
-    for dialog in scan.dialogs:
-        row = known.get(dialog.id)
-        if row is None:
-            rows.append(JsonObject(**asdict(dialog), seen=now))
-        elif row.get("cleared") is not None:
-            row.update(cleared=None, reappeared=now)
 
 
 def _notify(answer: JsonObject, desk: JsonObject, run: Runner, path: Path) -> None:

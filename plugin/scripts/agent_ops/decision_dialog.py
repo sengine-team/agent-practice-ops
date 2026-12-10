@@ -78,19 +78,19 @@ class Dialog:
     agent: str
     division: str
     kind: DialogKind
+    semantic_key: str
 
 
 def identify(row: JsonObject, owner: str, screen: str) -> Dialog:
     pane, agent = field(row, "pane_id"), field(row, "name")
     kind = classify(screen, field(row, "agent"))
     normalized = " ".join(screen.replace("\u276f", "").replace("\u203a", "").split())
-    revision = (
-        owner,
-        pane,
-        row.get("terminal_id"),
-        row.get("agent_session"),
-        row.get("revision"),
-        normalized,
-    )
+    source = (owner, pane, row.get("terminal_id"), row.get("agent_session"))
+    revision = (*source, row.get("revision"), normalized)
     digest = hashlib.sha256(repr(revision).encode()).hexdigest()
-    return Dialog(f"q-{digest[:24]}", pane, agent, owner, kind)
+    semantic_key = (
+        hashlib.sha256(repr((*source, normalized)).encode()).hexdigest()
+        if kind == "question"
+        else ""
+    )
+    return Dialog(f"q-{digest[:24]}", pane, agent, owner, kind, semantic_key)

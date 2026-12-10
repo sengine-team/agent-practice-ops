@@ -204,71 +204,64 @@ def test_wake_custom_transport_seam(
     assert recorded == [("oversee", f"Read {res.prompt_path} and follow it.")]
 
 
-def test_scan_stuck_handoffs_ages_from_delivery_and_checks_action(
-    tmp_path: Path,
+def test_scan_and_delivery_skip_only_cleared_unknown_dialogs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert wake.scan_stuck_handoffs(tmp_path, now=5000.0) == []
-    hdir = tmp_path / "handoffs"
-    hdir.mkdir()
-    rows = [
-        {
-            "id": "h-old",
-            "division": "pdomain",
-            "title": "Stuck mirror",
-            "message": "m",
-            "created": 1000.0,
-            "delivered": None,
-            "done": None,
-        },
-        {
-            "id": "h-fresh",
-            "division": "pdomain",
-            "title": "Fresh task",
-            "message": "m",
-            "created": 4000.0,
-            "delivered": None,
-            "done": None,
-        },
-        {
-            "id": "h-delivered",
-            "division": "pdomain",
-            "title": "No action",
-            "message": "m",
-            "created": 1000.0,
-            "delivered": 3200.0,
-            "done": None,
-        },
-        {
-            "id": "h-recent-delivery",
-            "division": "pdomain",
-            "title": "Delivered recently",
-            "message": "m",
-            "created": 1000.0,
-            "delivered": 3201.0,
-        },
+    from agent_ops import handoffs_deliver
+
+    state = tmp_path / "agent-ops"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    assert wake.scan_stuck_handoffs(state, now=5000.0) == []
+    folder = state / "handoffs"
+    folder.mkdir(parents=True)
+    defaults = {"division": "oversee", "message": "m", "created": 1000.0}
+    entries = [
+        {"id": "h-old", "title": "Stuck mirror"},
+        {"id": "h-fresh", "title": "Fresh task", "created": 4000.0},
+        {"id": "h-delivered", "title": "No action", "delivered": 3200.0},
+        {"id": "h-recent", "title": "Delivered recently", "delivered": 3201.0},
         {
             "id": "h-linked",
-            "division": "pdomain",
             "title": "Run started",
-            "message": "m",
-            "created": 1000.0,
             "delivered": 1100.0,
             "runs": ["r-linked"],
         },
-        {
-            "id": "h-done",
-            "division": "pdomain",
-            "title": "Finished",
-            "message": "m",
-            "created": 1000.0,
-            "delivered": 1100.0,
-            "done": 1200.0,
-        },
+        {"id": "h-done", "title": "Finished", "delivered": 1100.0, "done": 1200.0},
+        {"id": "h-old-dialog", "title": "Superseded dialog"},
+        {"id": "h-cleared-dialog", "title": "Cleared dialog", "delivered": 1100.0},
+        {"id": "h-live-dialog", "title": "Visible dialog"},
     ]
-    _ = (hdir / "pdomain.json").write_text(json.dumps(rows), encoding="utf-8")
-    _ = (hdir / "broken.json").write_text("{not-json", encoding="utf-8")
-    found = wake.scan_stuck_handoffs(tmp_path, now=5000.0)
-    assert found == [
-        "handoff: stuck >30m [pdomain] h-old — Stuck mirror",
-        "handoff: delivered without action for 30m [pdomain] h-delivered — No action",
+    (folder / "oversee.json").write_text(
+        json.dumps([defaults | entry for entry in entries])
+    )
+    (folder / "broken.json").write_text("{not-json")
+    (state / "decisions.json").write_text(
+        json.dumps(
+            [
+                {"kind": "unknown", "cleared": 1100.0, "route_receipt": "h-old-dialog"},
+                {
+                    "kind": "unknown",
+                    "cleared": 1200.0,
+                    "recovery-oversee_receipt": "h-cleared-dialog",
+                },
+                {"kind": "question", "cleared": 1200.0, "route_receipt": "h-old"},
+                {
+                    "kind": "unknown",
+                    "active": False,
+                    "cleared": None,
+                    "route_receipt": "h-live-dialog",
+                },
+            ]
+        )
+    )
+    assert wake.scan_stuck_handoffs(state, now=5000.0) == [
+        "handoff: stuck >30m [oversee] h-old — Stuck mirror",
+        "handoff: delivered without action for 30m [oversee] h-delivered — No action",
+        "handoff: stuck >30m [oversee] h-live-dialog — Visible dialog",
     ]
+    herdr = _herdr_stub([{"name": "oversee", "agent_status": "idle"}], [])
+    delivered, failed = handoffs_deliver.deliver_pending(
+        now=5000.0, herdr=herdr, ops_runner=herdr
+    )
+    assert not failed
+    assert [item.id for item in delivered] == ["h-old", "h-fresh", "h-live-dialog"]

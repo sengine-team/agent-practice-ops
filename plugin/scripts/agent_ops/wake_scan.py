@@ -12,6 +12,26 @@ from agent_ops.jsontypes import JsonObject, is_list
 STUCK_HANDOFF_SECONDS = 1800.0
 
 
+def _read_rows(path: Path) -> list[JsonObject]:
+    try:
+        raw: object = json.loads(
+            path.read_text(encoding="utf-8"), object_pairs_hook=JsonObject
+        )
+    except (OSError, ValueError):
+        return []
+    return [row for row in raw if isinstance(row, JsonObject)] if is_list(raw) else []
+
+
+def cleared_unknown_receipts(state_dir: Path) -> set[str]:
+    return {
+        value
+        for row in _read_rows(state_dir / "decisions.json")
+        if row.get("kind") == "unknown" and row.get("cleared") is not None
+        for key, value in row.items()
+        if key.endswith("_receipt") and isinstance(value, str)
+    }
+
+
 def resolve_state_dir(state_dir: Path | None = None) -> Path:
     """Return explicit ``state_dir``, ``AGENT_OPS_STATE_DIR``, or XDG state dir."""
     if state_dir is not None:
@@ -63,25 +83,16 @@ def stuck_handoff_findings(
 ) -> list[tuple[str, str]]:
     """Return each stalled handoff finding with its owning division."""
     moment = time.time() if now is None else now
-    folder = resolve_state_dir(state_dir) / "handoffs"
-    if not folder.is_dir():
-        return []
-    findings: list[tuple[str, str]] = []
-    for path in sorted(folder.glob("*.json")):
-        try:
-            raw: object = json.loads(
-                path.read_text(encoding="utf-8"), object_pairs_hook=JsonObject
-            )
-        except (OSError, ValueError):
-            continue
-        if is_list(raw):
-            findings.extend(
-                found
-                for entry in raw
-                if isinstance(entry, JsonObject)
-                and (found := _stuck_finding(entry, moment, max_age_s)) is not None
-            )
-    return findings
+    state = resolve_state_dir(state_dir)
+    cleared = cleared_unknown_receipts(state)
+    return [
+        found
+        for path in sorted((state / "handoffs").glob("*.json"))
+        for entry in _read_rows(path)
+        if isinstance(receipt := entry.get("id"), str)
+        and receipt not in cleared
+        and (found := _stuck_finding(entry, moment, max_age_s)) is not None
+    ]
 
 
 def scan_stuck_handoffs(

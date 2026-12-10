@@ -104,15 +104,17 @@ def _queue_dialog(
 
 
 def _recovery_target(
-    owner: str, config: Mapping[str, Division], blocked: frozenset[str]
+    owner: str, config: Mapping[str, Division], scan: Snapshot, *, blocked: bool
 ) -> str:
+    if blocked and scan.desk.get("agent_status") != "blocked":
+        return GENERAL
     seen = {owner}
     current = config.get(owner)
     while current is not None and current.parent:
         parent = current.parent
         if parent in seen:
             break
-        if parent in config and parent not in blocked:
+        if parent in config and parent not in scan.blocked_leads:
             return parent
         seen.add(parent)
         current = config.get(parent)
@@ -144,7 +146,7 @@ def recover(
         return
     if reviewing and row.get("cleared") is not None:
         return
-    target = _recovery_target(owner, config, scan.blocked_leads)
+    target = _recovery_target(owner, config, scan, blocked=blocked)
     key = field(row, "id")
     purpose = f"review-recovery-{target}" if reviewing else f"recovery-{target}"
     if row.get(f"{purpose}_receipt"):
@@ -157,7 +159,8 @@ def recover(
             f"Help {owner} recover",
             f"{owner} is blocked or has yet to acknowledge {receipt}. "
             f"Coordinate recovery with the division and leave its acknowledgement to the owning "
-            f"lead. Inspect decision {key} and check current Herdr state before acting.",
+            f"lead. Inspect decision {key} and check current Herdr state before acting. "
+            "Have General Staff verify the division evidence and qualify any genuine owner choice.",
         ),
         now=now,
     )
