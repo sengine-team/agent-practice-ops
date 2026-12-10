@@ -36,6 +36,12 @@ def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
         default=clean.DEFAULT_IDLE_GRACE,
         help="grace period before closing unfocused idle worker panes (default 10m)",
     )
+    _ = cmd.add_argument(
+        "--nudge-grace",
+        default=clean.DEFAULT_NUDGE_GRACE,
+        help="idle time with uncommitted dispatch edits before prompting the worker "
+        "once (default 30m)",
+    )
     _ = cmd.add_argument("--dry-run", action="store_true", help="preview without edits")
 
 
@@ -50,8 +56,12 @@ def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
     )
     for pane in res.closed_panes:
         _ = sys.stdout.write(f"  pane: {pane}\n")
+    for pane in res.held_panes:
+        _ = sys.stdout.write(f"  held (unsaved or background work): {pane}\n")
+    for pane in res.nudged_panes:
+        _ = sys.stdout.write(f"  prompted to commit or file a brief: {pane}\n")
     for err in res.skipped_errors:
-        _ = sys.stderr.write(f"agent-ops clean: failed to close {err}\n")
+        _ = sys.stderr.write(f"agent-ops clean: failed: {err}\n")
     return 1 if res.skipped_errors else 0
 
 
@@ -65,11 +75,16 @@ def cmd_clean_args(args: argparse.Namespace) -> int:
         getattr(args, "idle_grace", clean.DEFAULT_IDLE_GRACE)
         or clean.DEFAULT_IDLE_GRACE
     )
+    nudge = str(
+        getattr(args, "nudge_grace", clean.DEFAULT_NUDGE_GRACE)
+        or clean.DEFAULT_NUDGE_GRACE
+    )
     opts = clean.CleanOptions(
         session_age=str(getattr(args, "session_age", "7d") or "7d"),
         include_done=bool(getattr(args, "include_done", True)),
         include_idle=bool(getattr(args, "include_idle", False)),
         idle_grace=grace,
+        nudge_grace=nudge,
         dry_run=bool(getattr(args, "dry_run", False)),
     )
     try:

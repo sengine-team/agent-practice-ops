@@ -80,6 +80,14 @@ def _match_worktree(
     )
 
 
+def dispatch_record_for_pane(
+    ctx: IdleContext, pane: JsonObject, agent: JsonObject | None
+) -> dispatch_worktree.DispatchWorktree | None:
+    """Return the dispatch worktree record a worker pane belongs to, if any."""
+    who = _field(agent, "name") or _field(pane, "name")
+    return _match_worktree(ctx, pane, who, _pane_cwds(pane, agent))
+
+
 def _has_deleted_worktree(
     cwds: Sequence[str], record: dispatch_worktree.DispatchWorktree | None
 ) -> bool:
@@ -133,8 +141,7 @@ def should_close_idle_pane(
     if entry.since <= cutoff:
         return True
     cwds = _pane_cwds(pane, agent)
-    who = _field(agent, "name") or _field(pane, "name")
-    record = _match_worktree(ctx, pane, who, cwds)
+    record = dispatch_record_for_pane(ctx, pane, agent)
     if _has_deleted_worktree(cwds, record) or _dispatch_ended(ctx, pane, cwds, record):
         return True
     if not ctx.ended_runs:
