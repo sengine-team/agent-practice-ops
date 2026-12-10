@@ -227,7 +227,7 @@ def _run(
         lock_path = divisions.state_path() / "locks" / f"oversee-{agent}"
         with divisions.file_lock(lock_path):
             ws_map = rotate_herdr.workspace_status_map(runner)
-            agents = rotate_herdr.agent_rows(runner)
+            agents = rotate_herdr.agent_rows(runner, pane_id=opts.handoff_pane)
             leader = rotate_policy.find_leader(
                 configured, agents, ws_map, div_arg, label
             )
