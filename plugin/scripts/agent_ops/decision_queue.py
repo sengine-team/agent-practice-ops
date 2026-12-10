@@ -17,14 +17,14 @@ if TYPE_CHECKING:
     from agent_ops.decision_scan import Snapshot
 
 _DESK_NOTE = (
-    "Run `agent-ops decisions next` to recover the one active owner question. "
-    "If it returns null, continue with your handoffs. Otherwise inspect the specified "
-    "pane's visible dialog and verify its decision ID with `agent-ops decisions verify ID`. "
-    "Use the owning lead's wording and recommendation. If more context is needed, "
-    "coordinate through the owning division or its parent. Ask via the native question tool "
-    "and wait in this turn for actual owner input. Record only the owner's answer with "
-    "`agent-ops decisions answer ID ANSWER`. If the owner cancels or the session ends, "
-    "leave the ID pending. The tick routes the answer, then continues to the next decision."
+    "Run `agent-ops decisions next`. If null, continue with handoffs. Otherwise inspect "
+    "the visible dialog and run `agent-ops decisions verify ID`. Follow the oversee "
+    "decision workflow and consult the owning division's durable record before asking. "
+    "Cite exact prior rulings with `--evidence` and keep their original scope. Ask open "
+    "questions with the native question tool and wait for the owner in this turn. "
+    "Record the reply with `agent-ops decisions answer ID ANSWER`, adding "
+    "`--knowledge REFERENCE` for reusable rulings. If canceled or interrupted, leave "
+    "the ID pending. The tick routes the answer and selects the next question."
 )
 
 
@@ -47,7 +47,9 @@ def active(rows: list[JsonObject]) -> JsonObject | None:
     )
 
 
-def record_answer(key: str, answer: str, *, evidence: str = "", now: float) -> bool:
+def record_answer(
+    key: str, answer: str, *, evidence: str = "", knowledge: str = "", now: float
+) -> bool:
     """Record one owner reply, or an exact prior ruling with its evidence."""
     if not answer.strip():
         return False
@@ -58,10 +60,13 @@ def record_answer(key: str, answer: str, *, evidence: str = "", now: float) -> b
         if row is None or row.get("kind") != "question":
             return False
         if row.get("answer") is not None:
-            return row.get("answer") == answer
+            return row.get("answer") == answer and (
+                not knowledge or row.get("division_knowledge") == knowledge
+            )
         if row.get("active") is not True and not evidence.strip():
             return False
         row.update(answer=answer, answered=now, ruling_evidence=evidence)
+        row["division_knowledge"] = knowledge
         divisions.write_json_list(path, rows)
     return True
 

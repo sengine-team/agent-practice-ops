@@ -90,6 +90,8 @@ def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
 
 
 _OWNER_Q = (
+    "Consult the owning division's durable decision or project note before asking again. "
+    "Reuse exact prior rulings within their original scope. "
     "Before asking the owner, have the owning division expert validate the issue. "
     "Record who checked it, the exact old and new terms, the consequence, verified evidence, "
     "a recommendation, and the remaining owner-only decision or explicit approval gate. "
@@ -104,10 +106,12 @@ _QUEUE_LOOP = (
     "After routing work or an owner answer, check open briefs, handoffs, and independent blocked panes "
     "(read the visible pane with `herdr agent read <agent> --source visible`). Apply verified existing "
     "decisions through the owning leads and their normal gates. File an info brief linking the answer "
-    "to its decision ID before routing it. Reuse the handoff ID on retries and track delivery until "
+    "to its decision ID before routing it. For reusable rulings, include the division's durable "
+    "reference in the decision record and handoff. Use --knowledge REFERENCE for a Herdr answer. "
+    "Reuse the handoff ID on retries and track delivery until "
     "the owning lead acknowledges it. "
     "Continue with independent items while routed work runs and ask the next validated owner decision. "
-    "Carry unresolved decision IDs, answers, and routing receipts in the rotation handoff."
+    "Carry unresolved decision IDs, answers, routing receipts, and knowledge references in the rotation handoff."
 )
 
 _GENERAL_BRIEF = (

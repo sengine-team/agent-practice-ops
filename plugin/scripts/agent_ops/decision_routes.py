@@ -28,6 +28,9 @@ def _route(
     title, message = note
     key = field(row, "id")
     receipt = f"h-{key}-{purpose}"
+    knowledge = field(row, "division_knowledge")
+    if knowledge:
+        message += f"\nDivision knowledge reference: {knowledge}."
     item = handoffs.add_handoff(
         handoffs.HandoffInput(
             destination,

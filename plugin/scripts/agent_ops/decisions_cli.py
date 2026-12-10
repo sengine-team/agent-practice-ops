@@ -33,6 +33,9 @@ def register(parser: argparse.ArgumentParser) -> None:
     _ = answer.add_argument(
         "--evidence", default="", help="reference for an exact prior owner ruling"
     )
+    _ = answer.add_argument(
+        "--knowledge", default="", help="division knowledge reference"
+    )
 
 
 def _answer_allowed() -> bool:
@@ -95,7 +98,11 @@ def _dispatch(args: argparse.Namespace, now: float) -> str:
             _answer_allowed()
             and _verify(key, now)
             and decision_queue.record_answer(
-                key, str(args.answer), evidence=evidence, now=now
+                key,
+                str(args.answer),
+                evidence=evidence,
+                knowledge=str(args.knowledge).strip(),
+                now=now,
             )
         ):
             return f"Recorded owner answer for {key}."

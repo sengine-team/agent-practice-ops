@@ -22,10 +22,15 @@ class Herdr:
                 "ovr-demo",
                 "blocked",
                 "demo:ovr",
-                "\u276f 1. Yes\nEnter to select",
+                "\u276f 1. Reconcile Nona as published\nEnter to select",
             ),
             "wA:p2": ("worker", "blocked", "demo:ao", "Sign in to continue"),
-            "wA:p3": ("another", "blocked", "demo:ao", "\u276f 1. Go\nEnter to select"),
+            "wA:p3": (
+                "another",
+                "blocked",
+                "demo:ao",
+                "\u276f 1. Push\nEnter to select",
+            ),
             "wO:p1": ("oversee-live", "idle", "oversee", ""),
         }
         self.prompts: list[str] = []
@@ -33,31 +38,18 @@ class Herdr:
     def run(self, args: Sequence[str]) -> CommandResult:
         match list(args):
             case ["agent", "list"]:
-                return CommandResult(
-                    0,
-                    json.dumps(
-                        {
-                            "result": {
-                                "agents": [
-                                    {
-                                        "pane_id": pane,
-                                        "name": name,
-                                        "agent_status": status,
-                                        "workspace_id": label,
-                                        "revision": 10,
-                                        "completion_seq": 1,
-                                    }
-                                    for pane, (
-                                        name,
-                                        status,
-                                        label,
-                                        _,
-                                    ) in self.panes.items()
-                                ]
-                            }
-                        }
-                    ),
-                )
+                rows = [
+                    {
+                        "pane_id": pane,
+                        "name": name,
+                        "agent_status": status,
+                        "workspace_id": label,
+                        "revision": 10,
+                        "completion_seq": 1,
+                    }
+                    for pane, (name, status, label, _) in self.panes.items()
+                ]
+                return CommandResult(0, json.dumps({"result": {"agents": rows}}))
             case ["workspace", "list"]:
                 rows = [
                     {"workspace_id": label, "label": label}
@@ -87,50 +79,66 @@ def test_tick_reopens_and_routes_two_questions(
     monkeypatch.setattr(decision_queue, "make_runner", lambda *_a, **_kw: host.run)
     monkeypatch.setattr(decisions_cli, "make_runner", lambda *_a, **_kw: host.run)
 
-    def tick(now: float) -> None:
-        assert cli.main(["decisions", "tick"], now=now) == 0
-        _ = capsys.readouterr()
+    def decision(*args: str, now: float | None = None, status: int = 0) -> str:
+        assert cli.main(["decisions", *args], now=now) == status
+        return capsys.readouterr().out
 
     def current() -> dict[str, object]:
-        assert cli.main(["decisions", "next"]) == 0
-        return json.loads(capsys.readouterr().out)
+        return json.loads(decision("next"))
 
-    tick(100)
+    def routes(title: str, *, include_done: bool = False) -> list[handoffs.Handoff]:
+        return [
+            h
+            for h in handoffs.list_handoffs(include_done=include_done)
+            if title in h.title
+        ]
+
+    _ = decision("tick", now=100)
     first = current()
     assert first["pane"] == "wA:p1"
-    assert cli.main(["decisions", "verify", str(first["id"])]) == 0
-    _ = capsys.readouterr()
+    first_id = str(first["id"])
+    _ = decision("verify", first_id)
     assert sorted(h.division for h in handoffs.list_handoffs()) == ["demo", "oversee"]
-    tick(101)
+    _ = decision("tick", now=101)
     assert host.prompts == ["oversee-live"]
     assert current() == first
 
     del host.panes["wO:p1"]
     host.panes["wO:p2"] = ("oversee-replacement", "idle", "oversee", "")
-    tick(102)
+    _ = decision("tick", now=102)
     assert current()["id"] == first["id"]
     assert host.prompts[-1] == "oversee-replacement"
 
     original = host.panes["wA:p1"]
     host.panes["wA:p1"] = (*original[:3], "A different scope?\nEnter to select")
-    assert cli.main(["decisions", "answer", str(first["id"]), "Yes"]) == 1
-    _ = capsys.readouterr()
+    _ = decision("answer", first_id, "Published", status=1)
     host.panes["wA:p1"] = original
-    assert cli.main(["decisions", "answer", str(first["id"]), "Yes"]) == 0
-    _ = capsys.readouterr()
-    tick(103)
+    nona = "se-book-work:docs/architecture/cruise-of-the-nona.md"
+    _ = decision("answer", first_id, "Published", "--knowledge", nona)
+    _ = decision("tick", now=103)
     second = current()
     assert second["id"] != first["id"]
     assert second["pane"] == "wA:p3"
-    assert cli.main(["decisions", "answer", str(second["id"]), "Go"]) == 0
-    _ = capsys.readouterr()
-    tick(104)
-    assert cli.main(["decisions", "next"]) == 0
-    assert json.loads(capsys.readouterr().out) is None
-    answer_routes = [h for h in handoffs.list_handoffs() if "Owner answer" in h.title]
+    proposal = "machine-configuration-common:agents/projects/oxipng-pybind.md (proposal 1151804)"
+    py_pi = "Direct pushes are allowed after checking for publication. Each production PyPI release needs fresh owner approval."
+    evidence = "h-20261210-1544-64fe"
+    _ = decision(
+        "answer",
+        str(second["id"]),
+        py_pi,
+        "--evidence",
+        evidence,
+        "--knowledge",
+        proposal,
+    )
+    _ = decision("tick", now=104)
+    assert json.loads(decision("next")) is None
+    answer_routes = routes("Owner answer")
     assert len(answer_routes) == 2
 
-    first_route = next(h for h in answer_routes if str(first["id"]) in h.title)
+    first_route = next(h for h in answer_routes if first_id in h.title)
+    assert nona in first_route.message
+    assert any(proposal in h.message and py_pi in h.message for h in answer_routes)
     assert cli.main(["handoff", "done", first_route.id], now=105) == 1
     monkeypatch.setenv("AGENT_OPS_DIVISION", "demo")
     assert cli.main(["handoff", "done", first_route.id], now=105) == 0
@@ -138,40 +146,28 @@ def test_tick_reopens_and_routes_two_questions(
     _ = capsys.readouterr()
     first_source = host.panes["wA:p1"]
     host.panes["wA:p1"] = ("ovr-demo-7104", "idle", "demo:ovr", "")
-    tick(106)
-    tick(107)
-    assert (
-        len(
-            [
-                h
-                for h in handoffs.list_handoffs(include_done=True)
-                if "Owner answer" in h.title
-            ]
-        )
-        == 2
-    )
-    assert cli.main(["decisions", "list"]) == 0
-    results = {row["id"]: row for row in json.loads(capsys.readouterr().out)}
+    _ = decision("tick", now=106)
+    _ = decision("tick", now=107)
+    assert len(routes("Owner answer", include_done=True)) == 2
+    results = {row["id"]: row for row in json.loads(decision("list"))}
     assert results[first["id"]]["acknowledged"] == 105
+    assert results[first["id"]]["division_knowledge"] == nona
     assert results[first["id"]]["cleared"] == 106
-    assert results[second["id"]]["answer"] == "Go"
+    assert results[second["id"]]["answer"] == py_pi
+    assert results[second["id"]]["ruling_evidence"] == evidence
 
     host.panes["wA:p1"] = first_source
-    tick(108)
-    tick(109)
-    stale = [h for h in handoffs.list_handoffs() if "stale owner dialog" in h.title]
+    _ = decision("tick", now=108)
+    _ = decision("tick", now=109)
+    stale = routes("stale owner dialog")
     assert len(stale) == 1
     assert str(first["id"]) in stale[0].title
-    assert cli.main(["decisions", "next"]) == 0
-    assert json.loads(capsys.readouterr().out) is None
+    assert json.loads(decision("next")) is None
 
     host.panes["wA:p1"] = (*first_source[:3], "A different scope?\nEnter to select")
-    tick(110)
+    _ = decision("tick", now=110)
     assert current()["id"] not in {first["id"], second["id"]}
-    assert (
-        len([h for h in handoffs.list_handoffs() if "stale owner dialog" in h.title])
-        == 1
-    )
+    assert routes("stale owner dialog") == stale
 
     host.panes["wA:p1"] = ("ovr-demo-7104", "idle", "demo:ovr", "")
     delivered, failed = handoffs_deliver.deliver_pending(
