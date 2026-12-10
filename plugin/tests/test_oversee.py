@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import configparser
 import json
 import socket
 import tempfile
@@ -332,15 +331,3 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
         "~ immich-config agent-runs:se-llm ao misc:ao"
     )
     assert " ".join(r.label for r in ordered) == expected
-
-
-def test_oversee_startup_service_waits_for_graphical_session_and_herdr() -> None:
-    cfg = configparser.ConfigParser(interpolation=None)
-    unit = Path(__file__).parents[1] / "systemd/agent-oversee-startup.service"
-    assert cfg.read(unit)
-    want = "graphical-session.target"
-    assert (cfg["Unit"]["After"], cfg["Install"]["WantedBy"]) == (want, want)
-    cmd = cfg["Service"]["ExecStart"]
-    assert "herdr workspace list >/dev/null 2>&1 && break" in cmd
-    assert "herdr status server" not in cmd
-    assert "exec %h/.local/bin/agent-ops oversee" in cmd

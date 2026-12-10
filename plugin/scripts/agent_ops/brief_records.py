@@ -41,7 +41,14 @@ class Brief:
     @property
     def is_worker_result(self) -> bool:
         """Identify dispatch results without counting the automatic Stop notice."""
-        return bool(self.run_id) and self.summary != stop_summary(self.run_id)
+        legacy = (
+            f"Worker {self.run_id} stopped without filing a manual brief; "
+            "inspect its pane or git status if action is needed."
+        )
+        return bool(self.run_id) and self.summary not in {
+            stop_summary(self.run_id),
+            legacy,
+        }
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -101,6 +108,6 @@ def brief_from_json(raw: JsonObject) -> Brief | None:
 
 def stop_summary(dispatch_id: str) -> str:
     return (
-        f"Worker {dispatch_id} stopped without filing a manual brief; "
-        "inspect its pane or git status if action is needed."
+        f"Worker {dispatch_id} ended a turn without filing a manual brief. "
+        "Completion is unconfirmed."
     )

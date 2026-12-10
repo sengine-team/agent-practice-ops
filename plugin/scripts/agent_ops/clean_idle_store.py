@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_sessions, dispatch_worktree, divisions, interactive_store
-from agent_ops.jsontypes import loads_object
+from agent_ops import (
+    clean_sessions,
+    dispatch_worktree,
+    divisions,
+    interactive_store,
+)
+from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
-
-    from agent_ops.jsontypes import JsonObject
 
 _IDLE_TRACKER_FILE = "clean-idle.json"
 
@@ -36,6 +39,7 @@ class IdleContext:
     by_worktree: Mapping[str, dispatch_worktree.DispatchWorktree]
     by_dispatch: Mapping[str, dispatch_worktree.DispatchWorktree]
     brief_runs: frozenset[str]
+    live_runs: frozenset[str]
 
 
 def field(row: JsonObject | None, key: str) -> str:
@@ -61,23 +65,38 @@ def _float_field(row: JsonObject | None, key: str) -> float | None:
     )
 
 
-def _ended_run_id(path: Path) -> str:
+def _read_object(path: Path) -> JsonObject | None:
     try:
-        raw = loads_object(path.read_text(encoding="utf-8"))
+        return loads_object(path.read_text(encoding="utf-8"))
     except OSError:
-        return ""
-    if raw is None or raw.get("status") in clean_sessions.LIVE_RUN_STATUSES:
-        return ""
-    return interactive_store.str_field(raw, "id") or path.parent.name
+        return None
 
 
-def _ended_run_ids(state_dir: Path) -> frozenset[str]:
-    runs_dir = state_dir / "runs"
-    if not runs_dir.is_dir():
-        return frozenset()
-    return frozenset(
-        rid for path in runs_dir.glob("*/run.json") if (rid := _ended_run_id(path))
-    )
+def session_run_ended(
+    ctx: IdleContext, pane: JsonObject, agent: JsonObject | None
+) -> bool:
+    """Whether either Herdr row identifies a session bound to an ended run."""
+    for row in (pane, agent):
+        sess = row.get("agent_session") if row is not None else None
+        sid = field(sess, "value") if isinstance(sess, JsonObject) else ""
+        if sid and Path(sid).name == sid:
+            path = ctx.state_dir / "sessions" / f"{sid}.json"
+            if field(_read_object(path), "run_id") in ctx.ended_runs:
+                return True
+    return False
+
+
+def _run_state(state_dir: Path) -> tuple[frozenset[str], frozenset[str]]:
+    ended: set[str] = set()
+    live: set[str] = set()
+    for path in (state_dir / "runs").glob("*/run.json"):
+        row = _read_object(path)
+        if row is None:
+            continue
+        rid = field(row, "id") or path.parent.name
+        runs = live if row.get("status") in clean_sessions.LIVE_RUN_STATUSES else ended
+        runs.add(rid)
+    return frozenset(ended), frozenset(live)
 
 
 def _brief_run_ids(state_dir: Path) -> frozenset[str]:
@@ -89,15 +108,17 @@ def _brief_run_ids(state_dir: Path) -> frozenset[str]:
 def load_idle_context(state_dir: Path) -> IdleContext:
     """Load ended runs, dispatch worktrees, and brief run IDs from ``state_dir``."""
     worktrees = dispatch_worktree.load_worktrees(state_dir)
+    ended, live = _run_state(state_dir)
     return IdleContext(
         state_dir=state_dir,
-        ended_runs=_ended_run_ids(state_dir),
+        ended_runs=ended,
         by_agent={rec.agent: rec for rec in worktrees if rec.agent},
         by_worktree={
             rec.worktree.rstrip("/"): rec for rec in worktrees if rec.worktree
         },
         by_dispatch={rec.dispatch_id: rec for rec in worktrees if rec.dispatch_id},
         brief_runs=_brief_run_ids(state_dir),
+        live_runs=live,
     )
 
 

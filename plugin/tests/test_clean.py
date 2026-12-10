@@ -142,6 +142,10 @@ def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
         ["pane", "close", "wAO:p1"],
         ["pane", "close", "wLEG:p1"],
     ]
+    assert res.closure_lines == (
+        "closed wAO:p1 (agent status done)",
+        "closed wLEG:p1 (agent status done)",
+    )
     assert (old_stale.exists(), old_live.exists()) == (False, True)
 
 
@@ -317,7 +321,9 @@ def test_clean_idle_grace_period_tracking_resets_and_dry_run(tmp_path: Path) -> 
     assert "wGEN:p-stale" in clean_idle.load_idle_tracker(state_dir)
     herdr.fail_close.clear()
 
-    assert run(opts, 1605.0).closed_panes == ("wGEN:p-stale",)
+    res = run(opts, 1605.0)
+    assert res.closed_panes == ("wGEN:p-stale",)
+    assert res.closure_lines == ("closed wGEN:p-stale (idle grace expired)",)
     assert set(clean_idle.load_idle_tracker(state_dir)) == {"wAO:p-active"}
 
     panes.pop(0)

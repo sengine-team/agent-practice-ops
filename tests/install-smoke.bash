@@ -12,6 +12,40 @@ export AGENT_RUNS_INSTALL_LOG="$scratch/calls"
 export PATH="$scratch/hosts:/usr/bin:/bin"
 mkdir -p -- "$scratch/hosts" "$AGENT_RUNS_BIN_DIR"
 
+startup="$root/plugin/systemd/agent-oversee-startup.service"
+export AOPS_PROBE="$scratch/probe"
+mkdir -p "$AOPS_PROBE"
+cat >"$scratch/hosts/herdr" <<'SH'
+#!/bin/sh
+if [ -f "$AOPS_PROBE/waited" ] && [ "${AOPS_NEVER_READY:-0}" = 0 ]; then
+	printf '%s\n' '{"result":{"type":"workspace_list","workspaces":[]}}'
+else
+	printf '%s\n' '{"error":{"code":"server_not_running"}}'
+fi
+SH
+cat >"$scratch/hosts/sleep" <<'SH'
+#!/bin/sh
+touch "$AOPS_PROBE/waited"
+SH
+cat >"$scratch/hosts/agent-ops" <<'SH'
+#!/bin/sh
+test "$1" = oversee && test -f "$AOPS_PROBE/waited" && touch "$AOPS_PROBE/started"
+SH
+chmod +x "$scratch/hosts/"{herdr,sleep,agent-ops}
+startup_cmd=$(sed -n "s|^ExecStart=/bin/sh -c '\(.*\)'$|\1|p" "$startup")
+startup_cmd=${startup_cmd//%h\/.local\/bin\/agent-ops/agent-ops}
+/bin/sh -c "$startup_cmd"
+[[ -f "$AOPS_PROBE/started" ]]
+rm "$AOPS_PROBE/started"
+if AOPS_NEVER_READY=1 /bin/sh -c "$startup_cmd"; then
+	exit 1
+fi
+[[ ! -e "$AOPS_PROBE/started" ]]
+for setting in After=graphical-session.target WantedBy=graphical-session.target Restart=on-failure RestartSec=10s StartLimitIntervalSec=5min StartLimitBurst=3; do
+	grep -Fxq "$setting" "$startup"
+done
+rm "$scratch/hosts/"{herdr,sleep,agent-ops}
+
 cat >"$scratch/hosts/claude" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail

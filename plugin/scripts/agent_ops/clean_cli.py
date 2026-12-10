@@ -54,10 +54,10 @@ def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
         f"{p_verb} {len(res.pruned_sessions)} session file(s), "
         f"{t_verb} {len(res.removed_tmpdirs)} tmpdir(s)\n"
     )
-    for pane in res.closed_panes:
-        _ = sys.stdout.write(f"  pane: {pane}\n")
+    for line in res.closure_lines:
+        _ = sys.stdout.write(f"clean: {line}\n")
     for pane in res.held_panes:
-        _ = sys.stdout.write(f"  held (unsaved or background work): {pane}\n")
+        _ = sys.stdout.write(f"  held: {pane}\n")
     for pane in res.nudged_panes:
         _ = sys.stdout.write(f"  prompted to commit or file a brief: {pane}\n")
     for err in res.skipped_errors:

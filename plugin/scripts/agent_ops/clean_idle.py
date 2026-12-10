@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import clean_idle_store
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -96,26 +96,12 @@ def _has_deleted_worktree(
     return any(_worktree_entry(cwd) and not Path(cwd).is_dir() for cwd in cwds)
 
 
-def _session_run_ended(
-    ctx: IdleContext, pane: JsonObject, agent: JsonObject | None
-) -> bool:
-    for row in (pane, agent):
-        sess = row.get("agent_session") if row is not None else None
-        sid = _field(sess, "value") if isinstance(sess, JsonObject) else ""
-        if sid and Path(sid).name == sid:
-            path = ctx.state_dir / "sessions" / f"{sid}.json"
-            if path.is_file():
-                raw = loads_object(path.read_text("utf-8"))
-                return _field(raw, "run_id") in ctx.ended_runs
-    return False
-
-
-def _worktree_run_ended(cwds: Sequence[str], ended_runs: frozenset[str]) -> bool:
+def _worktree_matches_run(cwds: Sequence[str], run_ids: frozenset[str]) -> bool:
     entries = [e for cwd in cwds if (e := _worktree_entry(cwd)).startswith("run-")]
     return any(
         entry == f"run-{rid}" or entry.startswith(f"run-{rid}-")
         for entry in entries
-        for rid in ended_runs
+        for rid in run_ids
     )
 
 
@@ -130,24 +116,33 @@ def _dispatch_ended(
     return any(did in ctx.brief_runs for did in _dispatch_ids(pane, cwds))
 
 
-def should_close_idle_pane(
+def in_live_run_worktree(
+    ctx: IdleContext, pane: JsonObject, agent: JsonObject | None
+) -> bool:
+    """Whether the pane is in an existing worktree owned by a live run."""
+    cwds = tuple(cwd for cwd in _pane_cwds(pane, agent) if Path(cwd).is_dir())
+    return _worktree_matches_run(cwds, ctx.live_runs)
+
+
+def idle_close_reason(
     ctx: IdleContext,
     pane: JsonObject,
     agent: JsonObject | None,
     entry: IdleEntry,
     cutoff: float,
-) -> bool:
-    """True when an unfocused idle worker pane should be closed automatically."""
+) -> str:
+    """Why an unfocused idle pane can close, or empty when it should stay open."""
     if entry.since <= cutoff:
-        return True
+        return "idle grace expired"
     cwds = _pane_cwds(pane, agent)
     record = dispatch_record_for_pane(ctx, pane, agent)
-    if _has_deleted_worktree(cwds, record) or _dispatch_ended(ctx, pane, cwds, record):
-        return True
-    if not ctx.ended_runs:
-        return False
-    return (
+    if _has_deleted_worktree(cwds, record):
+        return "worktree removed"
+    if _dispatch_ended(ctx, pane, cwds, record):
+        return "dispatch ended"
+    ended = ctx.ended_runs and (
         _pane_token(pane, "run") in ctx.ended_runs
-        or _worktree_run_ended(cwds, ctx.ended_runs)
-        or _session_run_ended(ctx, pane, agent)
+        or _worktree_matches_run(cwds, ctx.ended_runs)
+        or clean_idle_store.session_run_ended(ctx, pane, agent)
     )
+    return "run ended" if ended else ""
