@@ -33,11 +33,19 @@ Run `just ci` with Git, just, uv, Bash, shfmt, ShellCheck, jq, Agent Practice Do
 
 From a committed checkout, run `./install.sh claude`, `./install.sh codex`, `./install.sh grok`, or `./install.sh agy`. Each installs from the same revision under `~/.local/share/agent-practices/host-providers/agent-practice-ops/` and links the command into `~/.local/bin`. If a different revision already owns the command, move that link aside and remove the previous marketplace registration before selecting the new snapshot.
 
-To enable the optional periodic T0 dispatcher timer (`agent-ops tick --wake` every 2 minutes), link and enable the snapshot's `systemd --user` units:
+The optional T0 timer runs every two minutes. It queues each active run and the finished build dispatches in separate services, then continues with maintenance.
+
+When upgrading an existing timer, stop it with `systemctl --user stop agent-ops-tick.timer`. Let any active tick, run tick, or dispatch merge services finish. Run `systemctl --user disable` on the timer and each service linked to the previous snapshot to remove the old links.
+
+Link the units from the new snapshot and enable the timer.
 
 ```sh
 snap="$HOME/.local/share/agent-practices/host-providers/agent-practice-ops/$(git rev-parse HEAD)"
-systemctl --user link "$snap/plugin/systemd/agent-ops-tick.service" "$snap/plugin/systemd/agent-ops-tick.timer"
+systemctl --user link "$snap/plugin/systemd/agent-ops-tick.service" \
+  "$snap/plugin/systemd/agent-ops-tick.timer" \
+  "$snap/plugin/systemd/agent-ops-tick-run@.service" \
+  "$snap/plugin/systemd/agent-ops-tick-dispatches.service"
+systemctl --user daemon-reload
 systemctl --user enable --now agent-ops-tick.timer
 ```
 

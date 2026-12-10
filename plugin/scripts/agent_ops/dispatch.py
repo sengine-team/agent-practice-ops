@@ -6,6 +6,7 @@ import fcntl
 import os
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import claims, herdr_launch, integrate, integration, units
@@ -22,14 +23,13 @@ from agent_ops.dispatch_wake import (
     backlog_fingerprint,
     evaluate_wake,
 )
-from agent_ops.runs import FILE_MODE, load_run
+from agent_ops.runs import FILE_MODE, all_runs, load_run
 from agent_ops.tiers import Tier, TierTarget, is_read_only_mode
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
-    from pathlib import Path
 
-    from agent_ops.commands import Runner
+    from agent_ops.commands import CommandResult, Runner
     from agent_ops.declare import Run
 
 __all__ = [
@@ -227,3 +227,41 @@ def tick(
         if not locked:
             return TickResult(skipped_locked=True)
         return _tick_locked(_Ctx(repo, run, folder, now, opts or TickOptions()))
+
+
+def tick_summary(run: Run, now: float, opts: TickOptions) -> str:
+    """Tick one run and format its result for the CLI."""
+    assert run.units_repo is not None
+    res = tick(Path(run.units_repo), run.id, now, opts)
+    if res.skipped_locked:
+        return f"Run {run.id}: tick already running; skipped."
+    parts = [
+        f"integrated={len(res.integrated)}",
+        f"spawned={len(res.spawned)}",
+        f"consult_needed={len(res.consult_needed)}",
+        f"liveness_idle={res.liveness_idle}",
+        f"wake_delivered={res.wake_delivered}",
+    ]
+    return f"Run {run.id}: tick " + " ".join(parts)
+
+
+def schedule_ticks(now: float) -> CommandResult:
+    """Queue all eligible runs and finished build dispatches with systemd."""
+    services = [
+        f"agent-ops-tick-run@{run.id}.service"
+        for run in all_runs()
+        if run.status == "running"
+        and run.draining_since is None
+        and run.units_repo
+        and now < run.deadline
+    ]
+    start = make_runner("systemctl", seconds=10.0)
+    return start(
+        [
+            "--user",
+            "start",
+            "--no-block",
+            *services,
+            "agent-ops-tick-dispatches.service",
+        ]
+    )

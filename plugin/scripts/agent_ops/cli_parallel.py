@@ -726,20 +726,16 @@ def cmd_drain(
     return 0
 
 
-def _tick_one(run: Run, now: float, opts: dispatch.TickOptions) -> None:
-    assert run.units_repo is not None
-    res = dispatch.tick(Path(run.units_repo), run.id, now, opts)
-    if res.skipped_locked:
-        out(f"Run {run.id}: tick already running; skipped.")
-        return
-    parts = [
-        f"integrated={len(res.integrated)}",
-        f"spawned={len(res.spawned)}",
-        f"consult_needed={len(res.consult_needed)}",
-        f"liveness_idle={res.liveness_idle}",
-        f"wake_delivered={res.wake_delivered}",
-    ]
-    out(f"Run {run.id}: tick " + " ".join(parts))
+def cmd_tick_schedule(now: float) -> int:
+    result = dispatch.schedule_ticks(now)
+    if result.returncode:
+        err(f"Could not queue all tick services: {result.stderr.strip()}")
+    return result.returncode
+
+
+def cmd_tick_dispatches() -> int:
+    _ = integrate_completed()
+    return 0
 
 
 def cmd_tick(
@@ -767,14 +763,12 @@ def cmd_tick(
         if run is None or run.units_repo is None:
             err(f"Run {target_id} has no units repo.")
             return 1
-        _tick_one(run, now, opts)
+        out(dispatch.tick_summary(run, now, opts))
         return 0
     for r in all_runs():
         if r.status == "running" and r.draining_since is None and r.units_repo:
-            _tick_one(r, now, opts)
-    if not dry_run:
-        _ = integrate_completed()
-    return 0
+            out(dispatch.tick_summary(r, now, opts))
+    return 0 if dry_run else cmd_tick_dispatches()
 
 
 def cmd_integrator_reset(run_id: str, environ: Mapping[str, str]) -> int:

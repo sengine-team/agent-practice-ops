@@ -58,7 +58,8 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_ops/garden.py` | Read-only trace, division briefs, Sprawl, docs, and nightly-review digest (`agent-ops garden [--division NAME]`) writing per-division and general (`garden/latest.md`) reports. |
 | `scripts/agent_ops/codex_hook_trust.py`, `codex_app_server.py`, `codex_plugin_tree.py`, `codex_local_plugins.py`, `codex_hook_gate.py`, `codex_trust_cli.py` | Trusts an owner-local plugin's own shipped Codex hooks through `codex app-server`, after checking the installed plugin tree against the plugin's source (`agent-ops trust-codex-hooks`), and checks hook trust before a Codex session starts. |
 | `scripts/agent_ops/herdr_verify.py`, `codex_fallback.py` | The one verified start every launch uses: reports an agent ready only past its startup screens, and starts the best-ranked of claude, grok and agy with one decision brief when a Codex session's hooks would stop at review. |
-| `systemd/agent-ops-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-ops tick --wake` periodically. |
+| `systemd/agent-ops-tick.service`, `.timer` | Optional user timer that queues run ticks and finished dispatch merges before maintenance. |
+| `systemd/agent-ops-tick-run@.service`, `agent-ops-tick-dispatches.service` | Services for individual run ticks and finished build dispatch merges. |
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-ops garden --since 24h --notify --wake`. |
 | `systemd/agent-oversee-startup.service` | Optional login `systemd --user` service that waits for Herdr and starts `oversee` at position #1 after a reboot. |
 | `hooks/common/hook.py` | The thin entry file every host runs, with the event name as its argument. |
