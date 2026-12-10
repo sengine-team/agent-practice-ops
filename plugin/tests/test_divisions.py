@@ -108,19 +108,18 @@ def test_short_labels_and_lookup_by_acronym(tmp_path: Path) -> None:
 
 def test_hierarchy_descendants_and_repos(tmp_path: Path) -> None:
     divs = _sample_divisions(tmp_path)
-    _ = _init_git(tmp_path / "pdomain-data")
-    _ = _init_git(tmp_path / "book-workbench")
-    _ = _init_git(tmp_path / "agent-practice-ops")
+    videos = _init_git(tmp_path / "pdomain-videos")
+    trainer = _init_git(tmp_path / "pdomain" / "pdomain-ocr-trainer-spa")
+    workbench = _init_git(tmp_path / "book-workbench")
+    _ = _init_git(tmp_path / "pd-png-optimizer")
 
     assert divisions_match.descendant_names("books", divs) == (
         "books",
         "pdomain",
         "series-engine",
     )
-    books_repos = divisions_match.division_repos(
-        divs["books"], divs, search_root=tmp_path
-    )
-    assert {r.name for r in books_repos} == {"pdomain-data", "book-workbench"}
+    repos = divisions_match.division_repos(divs["books"], divs, search_root=tmp_path)
+    assert set(repos) == {workbench, trainer, videos}
 
 
 def test_briefs_parent_rollup_and_resolve(tmp_path: Path, monkeypatch: object) -> None:
