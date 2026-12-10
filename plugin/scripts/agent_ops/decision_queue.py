@@ -92,7 +92,8 @@ def _notify(
             name,
             desk.get("pane_id"),
             desk.get("agent_session"),
-            "review" if review else desk.get("completion_seq"),
+            desk.get("completion_seq"),
+            review,
         )
     )
     if row.get("notified") == generation:

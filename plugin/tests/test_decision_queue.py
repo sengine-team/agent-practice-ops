@@ -33,6 +33,7 @@ class Herdr:
             "wO:p1": ("oversee-live", "blocked", "oversee", ""),
         }
         self.revisions: dict[str, int] = {}
+        self.completion_seq = 1
         self.prompts: list[str] = []
 
     def run(self, args: Sequence[str]) -> CommandResult:
@@ -45,7 +46,7 @@ class Herdr:
                         "agent_status": status,
                         "workspace_id": label,
                         "revision": self.revisions.get(pane, 10),
-                        "completion_seq": 1,
+                        "completion_seq": self.completion_seq,
                     }
                     for pane, (name, status, label, _) in self.panes.items()
                 ]
@@ -425,8 +426,8 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
     monkeypatch.setattr(decision_queue, "make_runner", lambda *_a, **_kw: host.run)
     monkeypatch.setattr(decisions_cli, "make_runner", lambda *_a, **_kw: host.run)
 
-    def decision(*args: str, now: float = 100, status: int = 0) -> str:
-        assert cli.main(["decisions", *args], now=now) == status
+    def decision(*args: str, now: float = 100) -> str:
+        assert cli.main(["decisions", *args], now=now) == 0
         return capsys.readouterr().out
 
     chosen = briefs.add_brief(
@@ -438,20 +439,20 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
     assert [row["id"] for row in json.loads(decision("scan"))] == [chosen.id]
     _ = decision("tick")
     assert json.loads(decision("next")) is None
+    host.completion_seq += 1
+    _ = decision("tick")
+    assert host.prompts == ["oversee", "oversee"]
 
-    def qualify(key: str) -> None:
-        _ = decision(
-            "qualify",
-            key,
-            "--basis=owner-choice",
-            "--source=Division evidence",
-            "--expert=Demo lead",
-            "--action=Publish",
-            "--consequence=External sharing",
-            "--recommendation=Wait",
-        )
-
-    qualify(chosen.id)
+    _ = decision(
+        "qualify",
+        chosen.id,
+        "--basis=owner-choice",
+        "--source=Division evidence",
+        "--expert=Demo lead",
+        "--action=Publish",
+        "--consequence=External sharing",
+        "--recommendation=Wait",
+    )
     _ = decision("tick")
     assert json.loads(decision("next"))["id"] == chosen.id
     host.panes["desk:p2"] = host.panes.pop("desk:p1")
