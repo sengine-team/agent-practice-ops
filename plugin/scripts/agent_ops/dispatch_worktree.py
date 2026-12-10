@@ -13,13 +13,35 @@ DispatchWorktree = _store.DispatchWorktree
 IntegrateOutcome = _store.IntegrateOutcome
 IntegrateResult = _store.IntegrateResult
 WorktreeStatus = _store.WorktreeStatus
-integrate_completed = _merge.integrate_completed
 integrate_dispatch = _merge.integrate_dispatch
 load_worktrees = _store.load_worktrees
-scan_conflicts = _store.scan_conflicts
-worker_reports = _merge.worker_reports
+worker_reports = _store.worker_reports
 
 _WORKTREES_DIR = ".worktrees"
+
+
+def integrate_completed(
+    *,
+    herdr: Runner | None = None,
+    git: Runner | None = None,
+    state_dir: Path | None = None,
+) -> list[IntegrateResult]:
+    """Integrate all finished active build-dispatch worktrees."""
+    active = [rec for rec in load_worktrees(state_dir) if rec.status == "active"]
+    if not active:
+        return []
+    statuses = _store.live_agent_statuses(
+        make_runner("herdr") if herdr is None else herdr
+    )
+    if statuses is None:
+        return []
+    git_run = make_runner("git") if git is None else git
+    return [
+        integrate_dispatch(
+            rec, git=git_run, state_dir=state_dir, agent_statuses=statuses
+        )
+        for rec in active
+    ]
 
 
 def _ensure_excluded(repo: Path, git_run: Runner) -> None:
@@ -113,6 +135,21 @@ def build_note(wt: DispatchWorktree | None) -> str:
         " Verify changes with `just ci` (or repo tests if no `ci` recipe)"
         f" and commit cleanly on `{wt.branch}` (do NOT merge into the integration branch yourself;"
         " deterministic integration will merge and remove the worktree)."
+        " File any `decision` briefs before the final `info` gate brief."
         " After the gate passes and the final commit is ready, file a manual `info` brief"
         " with the gate result. If verification fails, file a `blocker` brief."
     )
+
+
+def scan_conflicts(state_dir: Path | None = None) -> list[str]:
+    """Return garden findings for unresolved build-dispatch merge conflicts."""
+    findings: list[str] = []
+    for rec in load_worktrees(state_dir):
+        if rec.status != "conflict":
+            continue
+        repo_name = Path(rec.repo).name or rec.repo
+        files = ", ".join(rec.conflict_files) if rec.conflict_files else "unknown"
+        findings.append(
+            f"dispatch-worktree: conflict in {repo_name} ({rec.branch}: {files})"
+        )
+    return findings

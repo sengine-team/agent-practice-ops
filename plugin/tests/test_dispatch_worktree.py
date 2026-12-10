@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import briefs, cli_parallel, dispatch_worker, dispatch_worktree, garden
-from agent_ops.commands import CommandResult
+from agent_ops.commands import CommandResult, make_runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -120,6 +120,7 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     toks = (str(wt), rec.branch, "wait-for-cpu", "just ci", "into the integration")
     assert all(tok in body for tok in toks)
     assert "into main" not in body
+    assert "File any `decision` briefs before the final `info` gate brief." in body
     for ro_mode in ("investigate", "review"):
         ro_calls: list[list[str]] = []
         ro = dispatch_worker.dispatch_worker(
@@ -195,19 +196,21 @@ def test_clean_merge_and_deferrals(
 
 
 @pytest.mark.parametrize(
-    ("severities", "outcome"),
+    ("severities", "outcome", "logs_decision"),
     [
-        (("info", "decision"), "merged"),
-        (("decision", "info"), "merged"),
-        (("info", "blocker"), "pending"),
+        (("info", "decision"), "merged", False),
+        (("decision", "info"), "merged", False),
+        (("info", "blocker"), "pending", False),
+        (("decision",), "pending", True),
     ],
-    ids=["info-then-decision", "decision-then-info", "info-then-blocker"],
 )
 def test_merge_uses_latest_gate_brief(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    severities: tuple[briefs.Severity, briefs.Severity],
+    capsys: pytest.CaptureFixture[str],
+    severities: tuple[briefs.Severity, ...],
     outcome: str,
+    logs_decision: bool,
 ) -> None:
     state = _setup_env(tmp_path, monkeypatch)
     repo = tmp_path / "agent-practice-gate"
@@ -229,6 +232,10 @@ def test_merge_uses_latest_gate_brief(
     assert [result.outcome for result in results] == [outcome]
     assert (repo / "feature.txt").exists() == (outcome == "merged")
     assert wt.exists() == (outcome == "pending")
+    monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: results)
+    assert cli_parallel.cmd_tick_dispatches() == 0
+    message = f"Dispatch {rec.dispatch_id}: waiting for worker gate brief (last worker brief was a decision)"
+    assert capsys.readouterr().out.startswith(message) == logs_decision
 
 
 def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
@@ -282,12 +289,13 @@ def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
     assert any(expected in item for item in digest.findings)
 
 
-def test_dirty_main_files_one_blocker_across_dispatches(
+def test_dirty_main_files_one_blocker_per_dispatch_and_reconciles_landed_tip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = _setup_env(tmp_path, monkeypatch)
     repo = tmp_path / "agent-practice-dirty"
     _init_repo(repo)
+    records = []
     for worker in ("one", "two"):
         rec = dispatch_worktree.prepare_build_worktree(
             repo, f"d-{worker}", "agent-practice", f"ao-{worker}", state_dir=state
@@ -295,6 +303,7 @@ def test_dirty_main_files_one_blocker_across_dispatches(
         assert rec is not None
         _commit_file(Path(rec.worktree), f"{worker}.txt", "work\n", "worker edit")
         _file_result(repo, rec.dispatch_id)
+        records.append(rec)
     _ = (repo / "app.txt").write_text("local edit\n", encoding="utf-8")
 
     for _ in range(2):
@@ -305,9 +314,35 @@ def test_dirty_main_files_one_blocker_across_dispatches(
     blockers = [
         b for b in briefs.list_briefs("agent-practice") if b.severity == "blocker"
     ]
-    assert len(blockers) == 1
-    assert blockers[0].repo == repo.name
-    assert str(repo) in blockers[0].summary
+    assert {b.run_id for b in blockers} == {"d-one", "d-two"}
+    assert len(blockers) == 2
+    assert all(b.repo == repo.name and str(repo) in b.summary for b in blockers)
+
+    landed, unmerged = records
+    _ = _git(repo, "merge", "--ff-only", landed.branch)
+    _commit_file(repo, "later.txt", "later\n", "advance integration target")
+    worker_notes = Path(landed.worktree) / "notes.txt"
+    _ = worker_notes.write_text("keep\n", encoding="utf-8")
+    head = _git(repo, "rev-parse", "HEAD")
+    git = make_runner("git")
+
+    def no_merge(args: Sequence[str]) -> CommandResult:
+        assert args[2] != "merge"
+        return git(args)
+
+    results = dispatch_worktree.integrate_completed(
+        herdr=_herdr_stub([]), git=no_merge, state_dir=state
+    )
+    assert {result.dispatch_id: result.outcome for result in results} == {
+        landed.dispatch_id: "merged",
+        unmerged.dispatch_id: "deferred",
+    }
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert (repo / "app.txt").read_text("utf-8") == "local edit\n"
+    assert worker_notes.read_text("utf-8") == "keep\n"
+    assert Path(unmerged.worktree).exists()
+    still_open = briefs.list_briefs("agent-practice", state_dir=state)
+    assert {b.run_id for b in still_open if b.severity == "blocker"} == {"d-two"}
 
 
 def test_cmd_tick_invokes_integrate_completed_unless_dry_run(

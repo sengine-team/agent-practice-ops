@@ -23,93 +23,59 @@ def _is_tracked_clean(path: Path, git_run: Runner) -> bool:
     return check.returncode == 0 and not check.stdout.strip()
 
 
-def _commits_ahead(worktree: Path, base_commit: str, git_run: Runner) -> int:
-    counted = git_run(
-        ["-C", str(worktree), "rev-list", "--count", f"{base_commit}..HEAD"]
+def _has_commits_ahead(worktree: Path, base_commit: str, git_run: Runner) -> bool:
+    result = git_run(
+        ["-C", str(worktree), "rev-list", "--max-count=1", f"{base_commit}..HEAD"]
     )
-    if counted.returncode != 0:
-        return 0
-    try:
-        return int(counted.stdout.strip())
-    except ValueError:
-        return 0
+    return result.returncode == 0 and bool(result.stdout.strip())
 
 
 def _readiness_check(
     rec: DispatchWorktree, statuses: Mapping[str, str], git_run: Runner
 ) -> IntegrateResult | None:
     if rec.agent in statuses and statuses[rec.agent] not in _FINISHED_STATUSES:
-        return _store.IntegrateResult(
-            rec.dispatch_id, "pending", rec.branch, rec.repo, detail="agent active"
-        )
+        return rec.result("pending", "agent active")
     wt, repo = Path(rec.worktree), Path(rec.repo)
     if not wt.is_dir() or not repo.is_dir():
-        return _store.IntegrateResult(
-            rec.dispatch_id, "missing", rec.branch, rec.repo, detail="worktree missing"
-        )
+        return rec.result("missing", "worktree missing")
     if not _is_tracked_clean(wt, git_run):
-        return _store.IntegrateResult(
-            rec.dispatch_id, "deferred", rec.branch, rec.repo, detail="dirty worktree"
-        )
-    if _commits_ahead(wt, rec.base_commit, git_run) < 1:
-        return _store.IntegrateResult(
-            rec.dispatch_id, "pending", rec.branch, rec.repo, detail="no commits ahead"
-        )
+        return rec.result("deferred", "dirty worktree")
+    if not _has_commits_ahead(wt, rec.base_commit, git_run):
+        return rec.result("pending", "no commits ahead")
     return None
 
 
-def worker_reports(
-    state_dir: Path | None, division: str | None = None
-) -> list[briefs.Brief]:
-    """Return manually filed worker results, newest first."""
-    return [
+def _gate_readiness(
+    rec: DispatchWorktree, state_dir: Path | None
+) -> IntegrateResult | None:
+    reports = [
         brief
-        for brief in briefs.list_briefs(
-            division, include_resolved=True, state_dir=state_dir
-        )
-        if brief.is_worker_result
+        for brief in _store.worker_reports(state_dir, rec.division)
+        if brief.run_id == rec.dispatch_id
     ]
-
-
-def _worker_reported_success(rec: DispatchWorktree, state_dir: Path | None) -> bool:
-    reports = worker_reports(state_dir, rec.division)
-    latest = next(
-        (
-            brief
-            for brief in reports
-            if brief.run_id == rec.dispatch_id and brief.severity in ("info", "blocker")
-        ),
-        None,
-    )
-    return latest is not None and latest.severity == "info"
+    gate = next((brief for brief in reports if brief.severity != "decision"), None)
+    if gate is not None and gate.severity == "info":
+        return None
+    detail = "waiting for worker gate brief"
+    decision_id = ""
+    if reports and reports[0].severity == "decision":
+        decision_id = reports[0].id
+        detail += " (last worker brief was a decision)"
+    return rec.result("pending", detail, brief_id=decision_id)
 
 
 def _main_readiness(
     rec: DispatchWorktree, git_run: Runner, state_dir: Path | None
 ) -> IntegrateResult | None:
-    if not _worker_reported_success(rec, state_dir):
-        return _store.IntegrateResult(
-            rec.dispatch_id,
-            "pending",
-            rec.branch,
-            rec.repo,
-            detail="waiting for worker gate brief",
-        )
     main = git_run(["-C", rec.repo, "status", "--porcelain", "--untracked-files=no"])
     if main.returncode != 0:
-        return _store.IntegrateResult(
-            rec.dispatch_id,
-            "deferred",
-            rec.branch,
-            rec.repo,
-            detail="cannot read main repo status",
-        )
+        return rec.result("deferred", "cannot read main repo status")
     if not main.stdout.strip():
         return None
     brief = briefs.add_brief(
         briefs.BriefInput(
             division=rec.division,
-            title=f"Dispatch integration deferred for {Path(rec.repo).name}",
+            title=f"{_store.DIRTY_BLOCKER_PREFIX}{Path(rec.repo).name}",
             summary=(
                 f"Tracked changes in the main checkout at `{rec.repo}` are blocking "
                 "dispatch integration. Review them with `git status`. Integration "
@@ -117,27 +83,25 @@ def _main_readiness(
             ),
             severity="blocker",
             repo=Path(rec.repo).name,
+            run_id=rec.dispatch_id,
         ),
         state_dir=state_dir,
         reuse_open=True,
     )
-    return _store.IntegrateResult(
-        rec.dispatch_id,
-        "deferred",
-        rec.branch,
-        rec.repo,
-        brief_id=brief.id,
-        detail="main repo dirty",
-    )
+    return rec.result("deferred", "main repo dirty", brief_id=brief.id)
 
 
 def _finalize_clean_merge(
     rec: DispatchWorktree, git_run: Runner, state_dir: Path | None
 ) -> IntegrateResult:
-    _ = git_run(["-C", rec.repo, "worktree", "remove", "--force", rec.worktree])
-    _ = git_run(["-C", rec.repo, "branch", "-d", rec.branch])
+    removed = git_run(["-C", rec.repo, "worktree", "remove", rec.worktree])
+    if removed.returncode == 0:
+        _ = git_run(["-C", rec.repo, "branch", "-d", rec.branch])
+    for brief in briefs.list_briefs(rec.division, state_dir=state_dir):
+        if brief.run_id == rec.dispatch_id and _store.is_dirty_blocker(brief):
+            _ = briefs.resolve_brief(brief.id, state_dir=state_dir)
     _store.upsert_record(replace(rec, status="merged"), state_dir)
-    return _store.IntegrateResult(rec.dispatch_id, "merged", rec.branch, rec.repo)
+    return rec.result("merged")
 
 
 def _escalate_conflict(
@@ -172,6 +136,28 @@ def _escalate_conflict(
     )
 
 
+def _integrate_ready(
+    rec: DispatchWorktree, git_run: Runner, state_dir: Path | None
+) -> IntegrateResult:
+    branch_ref = f"refs/heads/{rec.branch}"
+    contained = git_run(
+        ["-C", rec.repo, "merge-base", "--is-ancestor", branch_ref, "HEAD"]
+    )
+    if contained.returncode == 0:
+        return _finalize_clean_merge(rec, git_run, state_dir)
+    if contained.returncode != 1:
+        return rec.result(
+            "deferred", "cannot verify dispatch branch ancestry against target HEAD"
+        )
+    blocked = _main_readiness(rec, git_run, state_dir)
+    if blocked is not None:
+        return blocked
+    merged = git_run(["-C", rec.repo, "merge", "--no-ff", "--no-edit", branch_ref])
+    if merged.returncode == 0:
+        return _finalize_clean_merge(rec, git_run, state_dir)
+    return _escalate_conflict(rec, git_run, merged.stderr, state_dir)
+
+
 def integrate_dispatch(
     rec: DispatchWorktree,
     *,
@@ -189,40 +175,9 @@ def integrate_dispatch(
         )
     )
     if statuses is None:
-        return _store.IntegrateResult(
-            rec.dispatch_id, "deferred", rec.branch, rec.repo, detail="herdr down"
-        )
+        return rec.result("deferred", "herdr down")
     git_run = make_runner("git") if git is None else git
-    blocked = _readiness_check(rec, statuses, git_run) or _main_readiness(
-        rec, git_run, state_dir
+    blocked = _readiness_check(rec, statuses, git_run) or _gate_readiness(
+        rec, state_dir
     )
-    if blocked is not None:
-        return blocked
-    merged = git_run(["-C", rec.repo, "merge", "--no-ff", "--no-edit", rec.branch])
-    if merged.returncode == 0:
-        return _finalize_clean_merge(rec, git_run, state_dir)
-    return _escalate_conflict(rec, git_run, merged.stderr, state_dir)
-
-
-def integrate_completed(
-    *,
-    herdr: Runner | None = None,
-    git: Runner | None = None,
-    state_dir: Path | None = None,
-) -> list[IntegrateResult]:
-    """Integrate all finished active build-dispatch worktrees."""
-    active = [rec for rec in _store.load_worktrees(state_dir) if rec.status == "active"]
-    if not active:
-        return []
-    statuses = _store.live_agent_statuses(
-        make_runner("herdr") if herdr is None else herdr
-    )
-    if statuses is None:
-        return []
-    git_run = make_runner("git") if git is None else git
-    return [
-        integrate_dispatch(
-            rec, git=git_run, state_dir=state_dir, agent_statuses=statuses
-        )
-        for rec in active
-    ]
+    return blocked if blocked is not None else _integrate_ready(rec, git_run, state_dir)
