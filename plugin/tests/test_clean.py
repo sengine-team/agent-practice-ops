@@ -203,7 +203,11 @@ def test_clean_closes_idle_worker_for_ended_run_or_dispatch_immediately(
         )
     for rel, body in (
         ("sessions/sess-ended.json", '{"run_id":"r-ended"}'),
-        ("briefs/agent-practice.json", '[{"id":"b-1","run_id":"d-brief-done"}]'),
+        (
+            "briefs/agent-practice.json",
+            '[{"id":"b-1","run_id":"d-brief-done","division":"agent-practice",'
+            '"title":"Done","summary":"Gate passed","severity":"info","created":1000}]',
+        ),
     ):
         p = state_dir / rel
         p.parent.mkdir(parents=True, exist_ok=True)

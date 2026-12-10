@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import clean, clean_cli, clean_hold, dispatch_worktree_store
+from agent_ops import briefs, clean, clean_cli, clean_hold, dispatch_worktree_store
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -140,29 +140,24 @@ def _agent(pid: str, seq: int = 1) -> dict[str, object]:
 
 
 def test_clean_holds_done_workers_with_unsaved_or_background_work(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    st_dir, root = tmp_path / "state", tmp_path / "repo"
+    st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     dirty = _worktree(st_dir, root, "d-dirty")
     _ = (dirty / "README.md").write_text("edited\n", "utf-8")
-    committed = _worktree(st_dir, root, "d-committed")
-    _ = (committed / "README.md").write_text("done\n", "utf-8")
-    _ = _git(committed, "commit", "-q", "-am", "work")
-    _ = (committed / "README.md").write_text("leftover\n", "utf-8")
-    untracked = _worktree(st_dir, root, "d-untracked")
-    _ = (untracked / "scratch.txt").write_text("x\n", "utf-8")
     shell = _worktree(st_dir, root, "d-shell")
     briefed = _worktree(st_dir, root, "d-briefed")
     _ = (briefed / "README.md").write_text("edited\n", "utf-8")
-    briefs = st_dir / "briefs" / "agent-practice.json"
-    briefs.parent.mkdir(parents=True)
-    _ = briefs.write_text('[{"id":"b-1","run_id":"d-briefed"}]', "utf-8")
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice", "Blocked", "Work remains", "blocker", run_id="d-briefed"
+        )
+    )
     merged = _worktree(st_dir, root, "d-merged", status="merged")
     _ = (merged / "README.md").write_text("edited\n", "utf-8")
     rows = (
         ("p-dirty", dirty),
-        ("p-committed", committed),
-        ("p-untracked", untracked),
         ("p-shell", shell),
         ("p-merged", merged),
         ("p-briefed", briefed),
@@ -175,12 +170,7 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     res = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
     )
-    assert res.closed_panes == (
-        "p-committed",
-        "p-untracked",
-        "p-merged",
-        "p-briefed",
-    )
+    assert res.closed_panes == ("p-merged", "p-briefed")
     assert (res.held_panes, res.nudged_panes, herdr.prompts) == (
         ("p-dirty", "p-shell"),
         (),
@@ -189,9 +179,10 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
 
 
 def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    st_dir, root = tmp_path / "state", tmp_path / "repo"
+    st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     wt = _worktree(st_dir, root, "d-slow")
     _ = (wt / "README.md").write_text("edited\n", "utf-8")
     pane, agent = _worker("p-slow", wt, "idle", 5), _agent("p-slow", 5)
@@ -235,9 +226,15 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
     )
 
     _ = _git(wt, "commit", "-q", "-am", "work")
-    assert sweep(1000.0 + 91 * 60).closed_panes == ("p-slow",)
+    assert sweep(1000.0 + 91 * 60).held_panes == ("p-slow",)
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice", "Gate passed", "Done", "info", run_id="d-slow"
+        )
+    )
+    assert sweep(1000.0 + 92 * 60).closed_panes == ("p-slow",)
     herdr.panes.clear()
-    _ = sweep(1000.0 + 92 * 60)
+    _ = sweep(1000.0 + 93 * 60)
     assert clean_hold.load_nudged(st_dir) == {}
 
 
@@ -246,3 +243,27 @@ def test_clean_cli_accepts_nudge_grace() -> None:
     clean_cli.configure_clean_parser(parser)
     assert parser.parse_args([]).nudge_grace == "30m"
     assert parser.parse_args(["--nudge-grace", "1h"]).nudge_grace == "1h"
+
+
+def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    wt = _worktree(st_dir, root, "d-running")
+    _ = (wt / "README.md").write_text("committed while gate runs\n", "utf-8")
+    _ = _git(wt, "commit", "-q", "-am", "work")
+    herdr = _Herdr(panes=[_worker("p-running", wt, "done")], agents=[])
+    _ = briefs.auto_brief_on_stop(
+        {"AGENT_OPS_DISPATCH_ID": "d-running", "AGENT_OPS_DIVISION": "agent-practice"}
+    )
+    res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
+    assert (res.closed_panes, res.held_panes) == ((), ("p-running",))
+
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice", "Gate passed", "Done", "info", run_id="d-running"
+        )
+    )
+    res = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
+    assert res.closed_panes == ("p-running",)

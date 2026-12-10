@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import subprocess
+from typing import TYPE_CHECKING
+
 import pytest
 from agent_ops import isolation
 from agent_ops.isolation import PreToolCall
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def test_interactive_session_is_never_blocked() -> None:
@@ -16,6 +22,51 @@ def test_interactive_session_is_never_blocked() -> None:
         tool_input={"file_path": "/mnt/work/projects/agent-practice-ops/src/a.py"},
     )
     assert isolation.pre_tool_reason({}, call) == ""
+
+
+@pytest.mark.parametrize("division", ["", "agent-practice"])
+def test_route_sprawl_check_requires_no_update_in_main_checkout(
+    tmp_path: Path, division: str
+) -> None:
+    repo, worktree = tmp_path / "repo with spaces", tmp_path / "worktree"
+    _ = subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
+    _ = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo),
+            "worktree",
+            "add",
+            "--orphan",
+            "-b",
+            "worker",
+            str(worktree),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    env = {"AGENT_RUNS_MODE": "route", "AGENT_OPS_DIVISION": division}
+    for cwd, command in (
+        (repo, "agent-practice-sprawl check"),
+        (repo, "env LC_ALL=C agent-practice-sprawl check"),
+        (repo, "command agent-practice-sprawl check"),
+        (repo, "time agent-practice-sprawl check"),
+        (tmp_path, f'cd "{repo}" && agent-practice-sprawl check'),
+        (worktree, f'agent-practice-sprawl check --root="{repo}"'),
+        (repo, "agent-practice-sprawl check | cat --no-update"),
+    ):
+        assert "--no-update" in isolation.pre_tool_reason(
+            env, PreToolCall(str(cwd), True, command)
+        )
+    for cwd, command in (
+        (repo, "agent-practice-sprawl check --no-update"),
+        (repo, "command -v agent-practice-sprawl"),
+        (worktree, "agent-practice-sprawl check"),
+        (repo, 'echo "agent-practice-sprawl check"'),
+    ):
+        assert (
+            isolation.pre_tool_reason(env, PreToolCall(str(cwd), True, command)) == ""
+        )
 
 
 def test_general_oversee_blocks_repo_reads_and_writes_but_allows_handoff_and_subagent() -> (

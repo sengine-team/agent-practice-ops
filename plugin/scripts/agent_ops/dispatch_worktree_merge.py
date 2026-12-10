@@ -55,11 +55,73 @@ def _readiness_check(
         return _store.IntegrateResult(
             rec.dispatch_id, "pending", rec.branch, rec.repo, detail="no commits ahead"
         )
-    if not _is_tracked_clean(repo, git_run):
-        return _store.IntegrateResult(
-            rec.dispatch_id, "deferred", rec.branch, rec.repo, detail="main repo dirty"
-        )
     return None
+
+
+def worker_reports(
+    state_dir: Path | None, division: str | None = None
+) -> list[briefs.Brief]:
+    """Return manually filed worker results, newest first."""
+    return [
+        brief
+        for brief in briefs.list_briefs(
+            division, include_resolved=True, state_dir=state_dir
+        )
+        if brief.is_worker_result
+    ]
+
+
+def _worker_reported_success(rec: DispatchWorktree, state_dir: Path | None) -> bool:
+    reports = worker_reports(state_dir, rec.division)
+    latest = next((brief for brief in reports if brief.run_id == rec.dispatch_id), None)
+    return latest is not None and latest.severity == "info"
+
+
+def _main_readiness(
+    rec: DispatchWorktree, git_run: Runner, state_dir: Path | None
+) -> IntegrateResult | None:
+    if not _worker_reported_success(rec, state_dir):
+        return _store.IntegrateResult(
+            rec.dispatch_id,
+            "pending",
+            rec.branch,
+            rec.repo,
+            detail="waiting for worker gate brief",
+        )
+    main = git_run(["-C", rec.repo, "status", "--porcelain", "--untracked-files=no"])
+    if main.returncode != 0:
+        return _store.IntegrateResult(
+            rec.dispatch_id,
+            "deferred",
+            rec.branch,
+            rec.repo,
+            detail="cannot read main repo status",
+        )
+    if not main.stdout.strip():
+        return None
+    brief = briefs.add_brief(
+        briefs.BriefInput(
+            division=rec.division,
+            title=f"Dispatch integration deferred for {Path(rec.repo).name}",
+            summary=(
+                f"Tracked changes in the main checkout at `{rec.repo}` are blocking "
+                "dispatch integration. Review them with `git status`. Integration "
+                "will retry once the checkout is clean."
+            ),
+            severity="blocker",
+            repo=Path(rec.repo).name,
+        ),
+        state_dir=state_dir,
+        reuse_open=True,
+    )
+    return _store.IntegrateResult(
+        rec.dispatch_id,
+        "deferred",
+        rec.branch,
+        rec.repo,
+        brief_id=brief.id,
+        detail="main repo dirty",
+    )
 
 
 def _finalize_clean_merge(
@@ -91,7 +153,8 @@ def _escalate_conflict(
             severity="blocker",
             repo=Path(rec.repo).name,
             run_id=rec.dispatch_id,
-        )
+        ),
+        state_dir=state_dir,
     )
     _store.upsert_record(
         replace(rec, status="conflict", conflict_files=cfiles, brief_id=brief.id),
@@ -123,7 +186,9 @@ def integrate_dispatch(
             rec.dispatch_id, "deferred", rec.branch, rec.repo, detail="herdr down"
         )
     git_run = make_runner("git") if git is None else git
-    blocked = _readiness_check(rec, statuses, git_run)
+    blocked = _readiness_check(rec, statuses, git_run) or _main_readiness(
+        rec, git_run, state_dir
+    )
     if blocked is not None:
         return blocked
     merged = git_run(["-C", rec.repo, "merge", "--no-ff", "--no-edit", rec.branch])

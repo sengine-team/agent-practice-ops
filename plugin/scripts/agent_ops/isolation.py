@@ -8,7 +8,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from agent_ops import release_auth, release_mode
+from agent_ops import isolation_sprawl, release_auth, release_mode
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -130,6 +130,10 @@ def _route_shell_reason(is_general: bool, command: str) -> str:
 
 
 def _check_route(environ: Mapping[str, str], call: PreToolCall) -> str:
+    if call.is_shell and isolation_sprawl.updates_main_sprawl(
+        release_mode.split_segments(call.command) or [], Path(call.cwd)
+    ):
+        return "Use `agent-practice-sprawl check --no-update` in the main checkout."
     if call.subagent:
         return _read_only_reason("Read-only overseer subagent", call)
     is_general = not (

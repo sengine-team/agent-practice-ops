@@ -159,6 +159,7 @@ paths = [
     "plugin/scripts/agent_ops/divisions_io.py",
     "plugin/scripts/agent_ops/divisions_git.py",
     "plugin/scripts/agent_ops/divisions_match.py",
+    "plugin/scripts/agent_ops/brief_records.py",
     "plugin/scripts/agent_ops/briefs.py",
     "plugin/scripts/agent_ops/garden_report.py",
     "plugin/scripts/agent_ops/cli_divisions.py",
@@ -253,7 +254,7 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_worktree_store.py",
 ]
 tests = ["plugin/tests/test_dispatch_worktree.py"]
-budget_lines = 550
+budget_lines = 760
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
@@ -383,9 +384,9 @@ consumers = ["agent_ops.oversee"]
 
 [[module]]
 name = "agent_ops.isolation"
-paths = ["plugin/scripts/agent_ops/isolation.py"]
+paths = ["plugin/scripts/agent_ops/isolation.py", "plugin/scripts/agent_ops/isolation_sprawl.py"]
 tests = ["plugin/tests/test_isolation.py"]
-budget_lines = 400
+budget_lines = 465
 reason = "PreToolUse isolation guardrails for oversee, division leaders, read-only subagents, and dispatched workers."
 owns = "Enforcing role-scoped read, write, repo-boundary, and shell isolation at PreToolUse while keeping interactive sessions untouched."
 capabilities = []

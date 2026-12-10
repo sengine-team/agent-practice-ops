@@ -16,8 +16,8 @@ from agent_ops.release_guard import (
     blocks_release,
     is_release_step,
     parse_git,
-    split_segments,
 )
+from agent_ops.release_guard import split_segments as split_segments
 from agent_ops.release_tags import tag_positionals
 
 if TYPE_CHECKING:

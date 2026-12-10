@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
+from agent_ops.brief_records import SEVERITIES as SEVERITIES
+from agent_ops.brief_records import Brief as Brief
+from agent_ops.brief_records import BriefInput as BriefInput
+from agent_ops.brief_records import Severity as Severity
+from agent_ops.brief_records import brief_from_json, stop_summary
+from agent_ops.brief_records import parse_severity as parse_severity
 from agent_ops.divisions import (
     Division,
     file_lock,
@@ -23,111 +29,32 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from agent_ops.jsontypes import JsonObject
 
-Severity = Literal["info", "decision", "blocker"]
-SEVERITIES: tuple[Severity, ...] = ("info", "decision", "blocker")
-
-
-@dataclass(frozen=True)
-class BriefInput:
-    """Parameters for filing a new division brief."""
-
-    division: str
-    title: str
-    summary: str
-    severity: Severity = "decision"
-    repo: str = ""
-    run_id: str = ""
+def briefs_dir(state_dir: Path | None = None) -> Path:
+    return (state_path() if state_dir is None else state_dir) / "briefs"
 
 
-@dataclass(frozen=True)
-class Brief:
-    """One structured status, decision, or blocker filed by a division leader."""
-
-    id: str
-    division: str
-    title: str
-    summary: str
-    severity: Severity
-    created: float
-    repo: str = ""
-    run_id: str = ""
-    resolved: float | None = None
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "id": self.id,
-            "division": self.division,
-            "title": self.title,
-            "summary": self.summary,
-            "severity": self.severity,
-            "repo": self.repo,
-            "run_id": self.run_id,
-            "created": self.created,
-            "resolved": self.resolved,
-        }
-
-
-def parse_severity(text: str) -> Severity:
-    for sev in SEVERITIES:
-        if sev == text:
-            return sev
-    raise ValueError(
-        f"invalid severity {text!r}; expected one of {', '.join(SEVERITIES)}"
-    )
-
-
-def briefs_dir() -> Path:
-    return state_path() / "briefs"
-
-
-def _division_file(division: str) -> Path:
+def _division_file(division: str, state_dir: Path | None = None) -> Path:
     safe = division.replace("/", "_").strip() or "general"
-    return briefs_dir() / f"{safe}.json"
-
-
-def _as_brief(raw: JsonObject) -> Brief | None:
-    bid, div = raw.get("id"), raw.get("division")
-    title, summary = raw.get("title"), raw.get("summary")
-    sev_raw, created = raw.get("severity"), raw.get("created")
-    if not (
-        isinstance(bid, str)
-        and isinstance(div, str)
-        and isinstance(title, str)
-        and isinstance(summary, str)
-        and isinstance(sev_raw, str)
-        and isinstance(created, (int, float))
-    ):
-        return None
-    try:
-        sev = parse_severity(sev_raw)
-    except ValueError:
-        sev = "decision"
-    resolved_raw = raw.get("resolved")
-    resolved = float(resolved_raw) if isinstance(resolved_raw, (int, float)) else None
-    repo_raw, run_raw = raw.get("repo"), raw.get("run_id")
-    return Brief(
-        id=bid,
-        division=div,
-        title=title,
-        summary=summary,
-        severity=sev,
-        created=float(created),
-        repo=repo_raw if isinstance(repo_raw, str) else "",
-        run_id=run_raw if isinstance(run_raw, str) else "",
-        resolved=resolved,
-    )
+    return briefs_dir(state_dir) / f"{safe}.json"
 
 
 def _read_briefs(path: Path) -> list[Brief]:
     return [
-        item for raw in read_json_list(path) if (item := _as_brief(raw)) is not None
+        item
+        for raw in read_json_list(path)
+        if (item := brief_from_json(raw)) is not None
     ]
 
 
-def add_brief(item: BriefInput, *, now: float | None = None) -> Brief:
-    """Append a new open brief to ``item.division``'s store."""
+def add_brief(
+    item: BriefInput,
+    *,
+    now: float | None = None,
+    state_dir: Path | None = None,
+    reuse_open: bool = False,
+) -> Brief:
+    """File a brief, optionally reusing an identical open brief under the store lock."""
     moment = time.time() if now is None else now
     created = Brief(
         id=make_id("b", moment),
@@ -139,11 +66,13 @@ def add_brief(item: BriefInput, *, now: float | None = None) -> Brief:
         repo=item.repo.strip(),
         run_id=item.run_id.strip(),
     )
-    target = _division_file(item.division)
+    target = _division_file(item.division, state_dir)
     with file_lock(target):
         existing = _read_briefs(target)
-        existing.append(created)
-        write_json_list(target, [b.to_dict() for b in existing])
+        for brief in existing if reuse_open else ():
+            if brief == replace(created, id=brief.id, created=brief.created):
+                return brief
+        write_json_list(target, [b.to_dict() for b in (*existing, created)])
     return created
 
 
@@ -152,9 +81,10 @@ def list_briefs(
     *,
     include_resolved: bool = False,
     divisions: Mapping[str, Division] | None = None,
+    state_dir: Path | None = None,
 ) -> list[Brief]:
     """Return briefs across all divisions or one division (including children)."""
-    folder = briefs_dir()
+    folder = briefs_dir(state_dir)
     if not folder.is_dir():
         return []
     allowed: set[str] | None = None
@@ -198,10 +128,7 @@ def auto_brief_on_stop(
             id=make_id("b", moment),
             division=division,
             title=f"Dispatched worker stopped ({repo or dispatch_id})",
-            summary=(
-                f"Worker {dispatch_id} stopped without filing a manual brief; "
-                "inspect its pane or git status if action is needed."
-            ),
+            summary=stop_summary(dispatch_id),
             severity="info",
             created=moment,
             repo=repo,
