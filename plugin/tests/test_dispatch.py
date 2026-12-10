@@ -189,6 +189,108 @@ def test_dispatch_retries_only_busy_shells_within_startup_window(
             assert attempts == [0.0]
 
 
+@pytest.mark.parametrize(
+    ("configured", "models"),
+    [
+        (None, ("gpt-6.2-sol", "gpt-6.2-sol", "gpt-6.2-sol")),
+        (" first,second ", ("first", "second", "first")),
+        ("", (None, None, None)),
+    ],
+)
+def test_dispatch_rotates_codex_models(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    configured: str | None,
+    models: tuple[str | None, ...],
+) -> None:
+    if configured is not None:
+        monkeypatch.setenv("AGENT_OPS_CODEX_MODELS", configured)
+    calls: list[list[str]] = []
+    herdr = _fake_herdr(calls)
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path), "Read logs", "investigate", "codex"
+    )
+    for expected in models:
+        result = dispatch_worker.dispatch_worker(opts, runner=herdr)
+        assert not result.error
+        assert result.model == expected
+    starts = [args for args in calls if args[:2] == ["agent", "start"]]
+    assert (
+        tuple(args[args.index("-m") + 1] if "-m" in args else None for args in starts)
+        == models
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "flag"),
+    [("codex", "-m"), ("claude", "--model"), ("grok", "--model"), ("agy", "--model")],
+)
+def test_dispatch_cli_sets_model_and_records_launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+    flag: str,
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        dispatch_worker, "make_runner", lambda _name: _fake_herdr(calls)
+    )
+    assert (
+        cli.main(
+            [
+                "dispatch",
+                str(tmp_path),
+                "Read logs",
+                "--mode",
+                "investigate",
+                "--kind",
+                kind,
+                "--model",
+                "chosen-model",
+            ],
+        )
+        == 0
+    )
+    start = next(args for args in calls if args[:2] == ["agent", "start"])
+    assert start[-2:] == [flag, "chosen-model"]
+    assert start[3:5] == ["--kind", kind]
+    assert "chosen-model" in capsys.readouterr().out
+    (record,) = (paths.state_dir() / "dispatches").glob("*.json")
+    event = json.loads(record.read_text())
+    assert event["model"] == "chosen-model"
+    assert event["agent_kind"] == kind
+
+
+def test_start_route_passes_the_saved_codex_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _init_repo(tmp_path)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(cli_parallel, "make_runner", lambda _name: _fake_herdr(calls))
+
+    assert (
+        cli.main(
+            [
+                "start",
+                "4h",
+                "--spawn-route",
+                "--kind",
+                "codex",
+                "--model",
+                "gpt-6.1-sol",
+            ],
+            now=100.0,
+            cwd=str(repo),
+        )
+        == 0
+    )
+
+    start = next(args for args in calls if args[:2] == ["agent", "start"])
+    assert start[3:5] == ["--kind", "codex"]
+    assert start[-2:] == ["-m", "gpt-6.1-sol"]
+
+
 def _claude_composer_screen(prompt: str, *, pending: bool) -> str:
     border = "─" * 60
     wrapped = f"{prompt[:56]}\n  {prompt[56:]}"
@@ -417,8 +519,15 @@ def test_tick_skips_unblocked_unit_with_renewed_claim(
 
 
 @pytest.mark.parametrize(
-    ("kind", "configured_tier", "blocked"),
-    [("claude", False, False), ("claude", True, False), ("codex", False, True)],
+    ("kind", "configured_tier", "blocked", "model"),
+    [
+        ("claude", False, False, None),
+        ("claude", True, False, None),
+        ("codex", False, True, None),
+        ("codex", False, False, None),
+        ("claude", True, False, "haiku"),
+        ("codex", True, False, "gpt-6.1-sol"),
+    ],
 )
 def test_tick_keeps_kind_from_start(
     tmp_path: Path,
@@ -426,6 +535,8 @@ def test_tick_keeps_kind_from_start(
     kind: str,
     configured_tier: bool,
     blocked: bool,
+    model: str | None,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     repo = _init_repo(tmp_path)
     if blocked:
@@ -443,7 +554,15 @@ def test_tick_keeps_kind_from_start(
     )
     assert (
         cli.main(
-            ["start", "4h", "--kind", kind, "--plan", str(plan)],
+            [
+                "start",
+                "4h",
+                "--kind",
+                kind,
+                "--plan",
+                str(plan),
+                *(["--model", model] if model else []),
+            ],
             now=100.0,
             cwd=str(repo),
         )
@@ -457,7 +576,11 @@ def test_tick_keeps_kind_from_start(
         quota_calls.append(list(args))
         return CommandResult(0, '{"kind":"codex"}', "")
 
-    tier = (TierTarget("codex", ()), TierTarget("claude", ("--model", "sonnet")))
+    fallback_model = "sonnet" if configured_tier and kind == "claude" else None
+    tier = (
+        TierTarget("codex", ("--model=gpt-6.2-sol",)),
+        TierTarget("claude", ("--model", "sonnet")),
+    )
     opts = dispatch.TickOptions(
         tiers={"T2-build": tier} if configured_tier else None,
         herdr=_fake_herdr(calls),
@@ -473,10 +596,27 @@ def test_tick_keeps_kind_from_start(
         return
     assert spawned == ("skel",)
     start = next(args for args in calls if args[:2] == ["agent", "start"])
-    assert start[3:5] == ["--kind", "claude"]
+    assert start[3:5] == ["--kind", kind]
     assert quota_calls == []
-    if configured_tier:
-        assert start[-2:] == ["--model", "sonnet"]
+    default_model = "gpt-6.2-sol" if kind == "codex" else fallback_model
+    expected = model or default_model
+    flag = "-m" if kind == "codex" else "--model"
+    if expected:
+        assert start[-2:] == [flag, expected]
+        assert not any(arg.startswith("--model=") for arg in start)
+    folder = units.units_dir(repo, run.id)
+    assert folder is not None
+    (entry,) = [entry for entry in ledger.read(folder) if entry.kind == "spawn"]
+    assert entry.fields["model"] == expected
+    assert run.worker_model == model
+    _ = capsys.readouterr()
+    assert cli.main(["status", run.id, "--json"], now=200.0) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["worker_model"] == model
+    assert status["worker_models"] == ({"skel": expected} if expected else {})
+    assert cli.main(["status", run.id], now=200.0) == 0
+    if expected:
+        assert expected in capsys.readouterr().out
 
 
 def test_tick_book_workbench_liveness_idle_and_failed_wake_retry(

@@ -215,10 +215,14 @@ def status(run_id: str, *, now: float | None = None) -> str:
     run = load_run(run_id)
     if run is None:
         return ""
-    moment = time.time() if now is None else now
-    lines = summary_format.format_status_header(run, moment, include_blockers=False)
+    return format_status(run, time.time() if now is None else now)
+
+
+def format_status(run: Run, moment: float) -> str:
+    """Render the selected run using its loaded record."""
     if run.units_repo is None:
-        return "\n".join(summary_format.format_status_header(run, moment))
+        return "\n".join(run_lines(run, now=moment))
+    lines = summary_format.format_status_header(run, moment, include_blockers=False)
     repo = Path(run.units_repo)
     lines.append(plan_line(repo, run.id))
     if run.status == "draining":

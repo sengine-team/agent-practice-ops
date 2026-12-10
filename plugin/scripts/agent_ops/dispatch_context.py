@@ -1,0 +1,126 @@
+"""Prepare a dispatch pane, write its brief, and record its launch."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from agent_ops import (
+    dispatch_release,
+    dispatch_worktree,
+    divisions,
+    interactive,
+    pane_tmp,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from agent_ops.commands import Runner
+    from agent_ops.dispatch_worker import DispatchMode
+    from agent_ops.sidecars import Sidecar
+
+
+@dataclass(frozen=True)
+class DispatchContext:
+    repo: Path
+    div: divisions.Division
+    mode: DispatchMode
+    dispatch_id: str
+    sidecar: Sidecar | None
+    int_spec: interactive.InteractiveSpec | None = None
+    worktree: dispatch_worktree.DispatchWorktree | None = None
+    release: dispatch_release.ReleaseGrants | None = None
+
+
+def worker_brief(ctx: DispatchContext, task: str) -> str:
+    readonly_note = (
+        dispatch_release.release_note(ctx.release)
+        if ctx.release is not None
+        else " Read-only investigation/review: do not edit files or run destructive commands."
+        if ctx.mode in ("investigate", "review")
+        else dispatch_worktree.build_note(ctx.worktree)
+    )
+    sidecar_note = (
+        f" Sidecar dir: {ctx.sidecar.dir} (store plans, notes, and intake files there, "
+        "not inside the upstream repo)."
+        if ctx.sidecar is not None
+        else ""
+    )
+    loc = ctx.worktree.worktree if ctx.worktree is not None else ctx.repo
+    return (
+        f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {loc} "
+        f"(division `{ctx.div.name}`, `{ctx.div.tag}:ovr`). Task: {task.strip()}."
+        f"{readonly_note}{sidecar_note} "
+        "When done or blocked, record a concise brief for your division with: "
+        f"`agent-ops brief add --division {ctx.div.name} --repo {ctx.repo.name} "
+        f'--run {ctx.dispatch_id} --severity info|decision|blocker --title "<short>" '
+        '--summary "<result>"`.'
+    )
+
+
+def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
+    ws_label = divisions.worker_workspace_label(ctx.div)
+    ws_id = interactive.find_workspace_id(herdr, ws_label)
+    tab_label = f"{ctx.repo.name}:{ctx.mode}"
+    hook_mode = "research" if ctx.mode == "investigate" else ctx.mode
+    cwd = ctx.worktree.worktree if ctx.worktree is not None else str(ctx.repo)
+    tmpdir = pane_tmp.allocate(ctx.dispatch_id)
+    env_pairs = [
+        ("AGENT_OPS_DIVISION", ctx.div.name),
+        ("AGENT_RUNS_DIVISION", ctx.div.name),
+        ("AGENT_OPS_DISPATCH_ID", ctx.dispatch_id),
+        ("AGENT_OPS_REPO", ctx.repo.name),
+        ("AGENT_OPS_MODE", hook_mode),
+        ("AGENT_RUNS_MODE", hook_mode),
+        *dispatch_worktree.worktree_env(ctx.worktree),
+        *dispatch_release.release_env(ctx.release),
+        *pane_tmp.env_pairs(tmpdir),
+    ]
+    if ctx.sidecar is not None:
+        env_pairs.append(("AGENT_OPS_SIDECAR", str(ctx.sidecar.dir)))
+    if ctx.int_spec is not None:
+        out_ws, out_pane, err = interactive.open_interactive_pane(
+            herdr, ctx.int_spec, env_pairs
+        )
+        pane_tmp.finalize(out_pane, tmpdir)
+        return out_ws, out_pane, err
+    env_args = ["--no-focus", *(f for k, v in env_pairs for f in ("--env", f"{k}={v}"))]
+    cmd = (
+        [
+            *("tab", "create", "--workspace", ws_id, "--cwd", cwd),
+            *("--label", tab_label, *env_args),
+        ]
+        if ws_id
+        else [
+            *("workspace", "create", "--cwd", cwd),
+            *("--label", ws_label, *env_args),
+        ]
+    )
+    made = herdr(cmd)
+    if made.returncode != 0:
+        pane_tmp.release_unused(tmpdir)
+        return "", "", f"could not open worker pane: {made.stderr.strip()}"
+    root = json.loads(made.stdout or "{}").get("result", {}).get("root_pane", {})
+    out_pane = str(root.get("pane_id", ""))
+    pane_tmp.finalize(out_pane, tmpdir)
+    return str(root.get("workspace_id", ws_id)), out_pane, ""
+
+
+def record_launch(
+    ctx: DispatchContext, agent: str, kind: str, pane: str, model: str | None
+) -> None:
+    """Persist the host and model that actually launched for this dispatch."""
+    path = divisions.state_path() / "dispatches" / f"{ctx.dispatch_id}.json"
+    data = {
+        "dispatch_id": ctx.dispatch_id,
+        "division": ctx.div.name,
+        "repo": str(ctx.repo),
+        "mode": ctx.mode,
+        "agent": agent,
+        "agent_kind": kind,
+        "model": model,
+        "pane": pane,
+    }
+    divisions.atomic_write(path, f"{json.dumps(data)}\n")

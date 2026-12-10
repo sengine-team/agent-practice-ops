@@ -21,6 +21,7 @@ from agent_ops.herdr_launch import (
 )
 from agent_ops.herdr_prompt import prompt_dispatch as prompt_dispatch
 from agent_ops.herdr_trust import is_folder_trust_prompt, read_startup_pane
+from agent_ops.worker_models import cli_model
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -45,16 +46,20 @@ class VerifiedLaunch(LaunchResult):
     fallback: str = ""
     workspace: str = ""
     pane: str = ""
+    model: str | None = None
 
 
-def _verified(launched: LaunchResult, kind: str, fallback: str = "") -> VerifiedLaunch:
+def _verified(
+    launched: LaunchResult, opts: LaunchOptions, fallback: str = ""
+) -> VerifiedLaunch:
     base = (launched.ready, launched.waiting_on_prompt, launched.trust_approved)
     return VerifiedLaunch(
         *base,
         launched.error,
         launched.name,
-        kind,
+        opts.kind,
         fallback,
+        model=cli_model(opts.kind, opts.extra_args),
         error_code=launched.error_code,
     )
 
@@ -122,11 +127,11 @@ def _replace_stuck_codex(
     task: tuple[str, str],
 ) -> VerifiedLaunch:
     if codex_fallback.pane_cwd(runner, opts.pane) is None:
-        return _verified(launched, opts.kind)
+        return _verified(launched, opts)
     check, cwd = codex_fallback.check_pane(runner, opts.pane)
     workspace, pane, _ = reopen(str(cwd))
     if not pane:
-        return _verified(launched, opts.kind)
+        return _verified(launched, opts)
     close_superseded_panes(runner, [opts.pane], pane)
     if check.ok:
         check = replace(check, error="a hook dialog appeared after the check passed")
@@ -142,7 +147,7 @@ def _fall_back(
     note = codex_fallback.file_brief(
         check, cwd, kind=opts.kind, started=not other.error
     )
-    return _verified(other, opts.kind, note)
+    return _verified(other, opts, note)
 
 
 def where(launched: VerifiedLaunch, workspace: str, pane: str) -> tuple[str, str]:
@@ -187,7 +192,7 @@ def start_agent_verified(
         or reopen is None
         or not _hook_dialog(screen)
     ):
-        return _verified(launched, opts.kind)
+        return _verified(launched, opts)
     return _replace_stuck_codex(runner, opts, launched, reopen, (task, role))
 
 

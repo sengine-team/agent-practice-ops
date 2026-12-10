@@ -149,17 +149,34 @@ def _unit_stats(
     return progress, blockers
 
 
-def unit_signals(run: Run, now: float) -> tuple[UnitProgress | None, list[str]]:
-    """Collect unit progress counts and open blockers for ``run``."""
+def _worker_models(entries: Sequence[ledger.Entry]) -> dict[str, str]:
+    models: dict[str, str] = {}
+    for entry in entries:
+        unit = entry.fields.get("unit")
+        if entry.kind != "spawn" or not isinstance(unit, str):
+            continue
+        model = entry.fields.get("model")
+        if isinstance(model, str):
+            models[unit] = model
+        else:
+            _ = models.pop(unit, None)
+    return models
+
+
+def unit_signals(
+    run: Run, now: float
+) -> tuple[UnitProgress | None, list[str], dict[str, str]]:
+    """Collect unit progress, open blockers and the latest worker models."""
     if run.units_repo is None:
-        return None, []
+        return None, [], {}
     repo = Path(run.units_repo)
     state = units.plan_state(repo, run.id)
     folder = units.units_dir(repo, run.id)
     entries = ledger.read(folder) if folder is not None else []
+    models = _worker_models(entries)
     blockers: list[str] = [f"plan: {state.held}"] if state.held else []
     if state.units is None:
-        return None, blockers
+        return None, blockers, models
     merged = integration.merged_units(repo, run.id)
     live = {c.unit: c for c in claims.live_claims(repo, run.id, now)}
     progress, unit_blocks = _unit_stats(
@@ -168,4 +185,4 @@ def unit_signals(run: Run, now: float) -> tuple[UnitProgress | None, list[str]]:
     blockers.extend(unit_blocks)
     blockers.extend(_consult_blockers(repo, run.id, state, merged, now))
     blockers.extend(_ledger_blockers(entries, merged))
-    return progress, blockers
+    return progress, blockers, models

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, herdr_launch, ledger, quota_select
+from agent_ops import claims, herdr_launch, ledger, quota_select, worker_models
 from agent_ops.commands import make_runner
 from agent_ops.runs import log_event
 from agent_ops.spawn import Kind, SpawnError, parse_kind
@@ -39,6 +39,7 @@ class BatchSpawn:
     quota_runner: Runner | None = None
     environ: Mapping[str, str] | None = None
     worker_kind: str | None = None
+    worker_model: str | None = None
 
 
 def resolve_target(
@@ -106,10 +107,12 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
             herdr,
             req.git,
             now=req.now,
-            extra_args=extra,
+            extra_args=worker_models.launch_args(
+                kind, extra, req.worker_model, req.environ
+            ),
             permissions=perm,
             allow_claimed=False,
-            allow_host_fallback=req.worker_kind != "codex",
+            allow_host_fallback=req.worker_kind != "codex" and req.worker_model is None,
         )
     except SpawnError as exc:
         log_event("tick-spawn-failed", run=req.run_id, unit=row.id, error=str(exc))
