@@ -21,7 +21,68 @@
     "arch-unstable-interface": {},
     "arch-unused-dependency": {},
     "arch-version-pair": {},
-    "boundary-edges": {},
+    "boundary-edges": {
+      "agent_ops.hook->agent_ops.leader_lifecycle": {
+        "accepted": "2026-12-10",
+        "reason": "The Stop hook queues standing leader rotation through the lifecycle module.",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle->agent_ops.codex_launch": {
+        "accepted": "2026-12-10",
+        "reason": "Leader relaunch uses the common verified Codex startup and fallback.",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle->agent_ops.context_usage": {
+        "accepted": "2026-12-10",
+        "reason": "Leader rotation reads transcript context usage when deciding whether to replace a leader.",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle->agent_ops.divisions": {
+        "accepted": "2026-12-10",
+        "reason": "Leader targets and workspace names use the configured division labels.",
+        "value": 4
+      },
+      "agent_ops.leader_lifecycle->agent_ops.herdr_launch": {
+        "accepted": "2026-12-10",
+        "reason": "Leader startup and replacement use the shared Herdr launch routines.",
+        "value": 3
+      },
+      "agent_ops.leader_lifecycle->agent_ops.leader_guard": {
+        "accepted": "2026-12-10",
+        "reason": "Leader rotation consults the existing sleep and replacement safeguards.",
+        "value": 3
+      },
+      "agent_ops.leader_lifecycle->agent_ops.pane_tmp": {
+        "accepted": "2026-12-10",
+        "reason": "Leader workspace creation uses shared pane temporary directory setup.",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle->agent_ops.prompts": {
+        "accepted": "2026-12-10",
+        "reason": "Leader rotation and relaunch read or deliver the saved handoff prompts.",
+        "value": 6
+      },
+      "agent_ops.leader_lifecycle->agent_ops.quota_select": {
+        "accepted": "2026-12-10",
+        "reason": "Leader relaunch selects eligible agent hosts and models through quota.",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle->agent_ops.tools": {
+        "accepted": "2026-12-10",
+        "reason": "Leader lifecycle reads Herdr command results and shared JSON types.",
+        "value": 8
+      },
+      "agent_ops.oversee->agent_ops.leader_lifecycle": {
+        "accepted": "2026-12-10",
+        "reason": "Oversee delegates leader targeting, startup and rotation to the extracted module.",
+        "value": 6
+      },
+      "agent_ops.wake->agent_ops.prompts": {
+        "accepted": "2026-12-10",
+        "reason": "Wake uses the shared prompt storage to deliver the saved handoff pointer.",
+        "value": 1
+      }
+    },
     "clones": {},
     "edges": {
       "agent_ops.adhoc -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
