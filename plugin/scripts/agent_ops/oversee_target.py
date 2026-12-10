@@ -90,6 +90,8 @@ def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
 
 
 _OWNER_Q = (
+    "Consult the owning division's durable decision or project note before asking again. "
+    "Reuse exact prior rulings within their original scope. "
     "Before asking the owner, have the owning division expert validate the issue. "
     "Record who checked it, the exact old and new terms, the consequence, verified evidence, "
     "a recommendation, and the remaining owner-only decision or explicit approval gate. "
@@ -104,10 +106,12 @@ _QUEUE_LOOP = (
     "After routing work or an owner answer, check open briefs, handoffs, and independent blocked panes "
     "(read the visible pane with `herdr agent read <agent> --source visible`). Apply verified existing "
     "decisions through the owning leads and their normal gates. File an info brief linking the answer "
-    "to its decision ID before routing it. Reuse the handoff ID on retries and track delivery until "
+    "to its decision ID before routing it. For reusable rulings, include the division's durable "
+    "reference in the decision record and handoff. Use --knowledge REFERENCE for a Herdr answer. "
+    "Reuse the handoff ID on retries and track delivery until "
     "the owning lead acknowledges it. "
     "Continue with independent items while routed work runs and ask the next validated owner decision. "
-    "Carry unresolved decision IDs, answers, and routing receipts in the rotation handoff."
+    "Carry unresolved decision IDs, answers, routing receipts, and knowledge references in the rotation handoff."
 )
 
 _GENERAL_BRIEF = (
@@ -117,6 +121,8 @@ _GENERAL_BRIEF = (
     "and wake sleeping division leaders immediately with `agent-ops handoff deliver`. Only use `agent-ops dispatch` directly for truly ungrouped repos outside all divisions. "
     "Use the Startup Snapshot, `~/.local/state/agent-ops/status/all-divisions.md`, and `garden/latest.md`. Refresh the all-division report with `agent-ops divisions --report --refresh`. "
     f"Use human-readable titles. {_OWNER_Q} {_QUEUE_LOOP} "
+    "Run `agent-ops decisions next` on startup and recover any active Herdr question by ID. "
+    "Wait for the actual owner reply before recording it with `agent-ops decisions answer ID ANSWER`. "
     "On rotation nudge, write open threads to `~/.local/state/agent-ops/prompts/handoff-oversee.md` and stop."
 )
 

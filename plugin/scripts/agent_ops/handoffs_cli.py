@@ -88,8 +88,21 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
     return 0
 
 
+def _owns_dialog_handoff(hid: str) -> bool:
+    item = handoffs.find_handoff(hid)
+    if item is None or divisions.require_orchestrator(os.environ) is not None:
+        return False
+    caller = os.environ.get("AGENT_OPS_DIVISION") or os.environ.get(
+        "AGENT_RUNS_DIVISION"
+    )
+    return (caller or "oversee") == item.division
+
+
 def _cmd_done(args: argparse.Namespace, moment: float) -> int:
     hid = str(getattr(args, "id", ""))
+    if hid.startswith("h-q-") and not _owns_dialog_handoff(hid):
+        _err("Only the receiving division leader can acknowledge this dialog handoff.")
+        return 1
     updated = handoffs.mark_done(hid, now=moment)
     if updated is None:
         _err(f"No handoff {hid}.")

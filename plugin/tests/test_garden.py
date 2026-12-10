@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from threading import Barrier
 from typing import TYPE_CHECKING
 
-from agent_ops import adhoc, briefs, garden, garden_host, handoffs
+from agent_ops import adhoc, briefs, garden, garden_host, garden_report, handoffs
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -14,6 +15,22 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
+
+
+def test_repo_scans_overlap_and_keep_report_order(tmp_path: Path) -> None:
+    repos = tuple(tmp_path / f"repo-{index}" for index in range(4))
+    for repo in repos:
+        (repo / ".git").mkdir(parents=True)
+    alias = tmp_path / "alias"
+    alias.symlink_to(repos[0], target_is_directory=True)
+    ready = Barrier(4, timeout=2)
+
+    def scan(repo: Path) -> list[str]:
+        _ = ready.wait()
+        return [repo.name]
+
+    found, _ = garden_report.scan_grouped((*repos, alias), {}, scan)
+    assert found == [repo.name for repo in repos]
 
 
 def test_run_garden_aggregates_events_repos_nightly_and_notifies(

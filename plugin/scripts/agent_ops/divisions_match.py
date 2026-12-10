@@ -47,8 +47,10 @@ def _match_glob(resolved: Path, divisions: Mapping[str, Division]) -> Division |
     return None
 
 
-def resolve_division(repo: Path, divisions: Mapping[str, Division]) -> Division:
-    """Resolve ``repo`` to its configured division or a standalone fallback."""
+def match_local_division(
+    repo: Path, divisions: Mapping[str, Division]
+) -> Division | None:
+    """Match configured local repo paths, prefixes, or globs without git."""
     resolved = repo.resolve()
     explicit = _match_explicit(resolved, divisions)
     if explicit is not None:
@@ -58,9 +60,15 @@ def resolve_division(repo: Path, divisions: Mapping[str, Division]) -> Division:
     )
     if by_prefix is not None:
         return divisions[by_prefix]
-    by_glob = _match_glob(resolved, divisions)
-    if by_glob is not None:
-        return by_glob
+    return _match_glob(resolved, divisions)
+
+
+def resolve_division(repo: Path, divisions: Mapping[str, Division]) -> Division:
+    """Resolve ``repo`` to its configured division or a standalone fallback."""
+    resolved = repo.resolve()
+    local = match_local_division(resolved, divisions)
+    if local is not None:
+        return local
     remote = origin_url(resolved)
     if remote:
         normalized = remote.removesuffix(".git")

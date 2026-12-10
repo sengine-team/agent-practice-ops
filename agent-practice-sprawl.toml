@@ -103,7 +103,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.leader_lifecycle", "agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_trust", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.leader_lifecycle", "agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_trust", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.decisions"]
 
 [[module]]
 name = "agent_ops.base"
@@ -115,7 +115,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-ops keeps its files."
 capabilities = ["database"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.decisions"]
 
 [[module]]
 name = "tests.rules-replay"
@@ -185,12 +185,12 @@ paths = [
     "plugin/scripts/agent_ops/cli_divisions.py",
 ]
 tests = ["plugin/tests/test_divisions.py"]
-budget_lines = 1200
+budget_lines = 1210
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.sidecars", "agent_ops.tools"]
-consumers = ["agent_ops.worker_models", "agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.prompts"]
+consumers = ["agent_ops.worker_models", "agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.decisions"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -249,7 +249,7 @@ reason = "Shared Herdr state-gated pointer wake transport and stuck-handoff scan
 owns = "Shared Herdr state-gated pointer wake transport and stuck-handoff scanning behind a thin transport interface."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.prompts", "agent_ops.tools"]
-consumers = ["agent_ops.garden", "agent_ops.handoffs", "agent_ops.workers"]
+consumers = ["agent_ops.garden", "agent_ops.handoffs", "agent_ops.workers", "agent_ops.decisions"]
 
 [[module]]
 name = "agent_ops.interactive"
@@ -285,6 +285,7 @@ consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch", "agent_op
 name = "agent_ops.handoffs"
 paths = [
     "plugin/scripts/agent_ops/handoffs.py",
+    "plugin/scripts/agent_ops/handoff_records.py",
     "plugin/scripts/agent_ops/handoffs_deliver.py",
     "plugin/scripts/agent_ops/handoffs_cli.py",
     "plugin/scripts/agent_ops/handoffs_orders.py",
@@ -296,7 +297,7 @@ reason = "Deterministic file-backed handoff queue and once-only T0 delivery from
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli", "agent_ops.leader_guard"]
+consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.decisions"]
 
 [[module]]
 name = "agent_ops.host_perms"
@@ -335,7 +336,7 @@ reason = "Shared Herdr agent startup, division route session spawning, and verif
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
 may_import = ["agent_ops.codex_launch", "agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools"]
-consumers = ["agent_ops.leader_lifecycle", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.workers"]
+consumers = ["agent_ops.leader_lifecycle", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.workers", "agent_ops.decisions"]
 
 [[module]]
 name = "agent_ops.fleet"
@@ -566,7 +567,7 @@ budget_lines = 1570
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.worker_models", "agent_ops.tools", "agent_ops.base", "agent_ops.clean", "agent_ops.codex_trust", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee"]
+may_import = ["agent_ops.worker_models", "agent_ops.tools", "agent_ops.base", "agent_ops.clean", "agent_ops.codex_trust", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee", "agent_ops.decisions"]
 consumers = []
 
 [[module]]
@@ -579,6 +580,24 @@ owns = "Selecting worker models and translating model choices into native host C
 capabilities = []
 may_import = ["agent_ops.divisions"]
 consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.workers"]
+
+[[module]]
+name = "agent_ops.decisions"
+paths = [
+    "plugin/scripts/agent_ops/decision_scan.py",
+    "plugin/scripts/agent_ops/decision_dialog.py",
+    "plugin/scripts/agent_ops/decision_owner.py",
+    "plugin/scripts/agent_ops/decision_routes.py",
+    "plugin/scripts/agent_ops/decision_queue.py",
+    "plugin/scripts/agent_ops/decisions_cli.py",
+]
+tests = ["plugin/tests/test_decision_queue.py"]
+budget_lines = 780
+reason = "Bounded Herdr collection, one durable owner decision in flight, and regression tests for routing and restart."
+owns = "Observing visible Herdr dialogs, identifying the owning division and exact dialog revision, and persisting and routing decisions with one owner question in flight."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.tools", "agent_ops.wake"]
+consumers = ["agent_ops.cli"]
 
 [[module]]
 name = "tests"

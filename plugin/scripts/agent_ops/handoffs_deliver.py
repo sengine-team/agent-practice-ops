@@ -13,7 +13,8 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
 _QUESTION_TOOL_LINE = (
-    "If owner input or a decision is needed, use the built-in multiple-choice "
+    "For Herdr decision handoffs, coordinate any genuine owner choice through General Staff. "
+    "For other handoffs needing owner input, use the built-in multiple-choice "
     "question tool (`ask_question` in Antigravity / `AskUserQuestion` where available) "
     "rather than only plain chat text."
 )
@@ -22,12 +23,12 @@ _QUESTION_TOOL_LINE = (
 def _wake_division(
     div_name: str, lines: list[str], transport: wake.WakeTransport
 ) -> wake.WakeResult:
-    div = divisions.load_divisions().get(div_name)
+    div = divisions.load_divisions().get(div_name, div_name)
+    target = "oversee" if div_name == "oversee" else divisions.agent_name(div)
     return wake.wake_agent(
-        divisions.agent_name(div if div is not None else div_name),
+        target,
         "\n".join([*lines, _QUESTION_TOOL_LINE]),
-        division=div_name,
-        wake_if_sleeping=True,
+        division=None if div_name == "oversee" else div_name,
         opts=wake.WakeOptions(transport=transport),
     )
 
@@ -91,8 +92,6 @@ def deliver_pending(
     moment = time.time() if now is None else now
     xport = _transport(transport, herdr, ops_runner)
     folder = handoffs.handoffs_dir()
-    if not folder.is_dir():
-        return [], []
     delivered: list[handoffs.Handoff] = []
     failed: list[str] = []
     for path in sorted(folder.glob("*.json")):

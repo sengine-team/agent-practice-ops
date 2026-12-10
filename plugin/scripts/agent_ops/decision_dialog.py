@@ -1,0 +1,96 @@
+"""Identify visible dialogs without retaining terminal text."""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+from agent_ops.herdr_trust import is_folder_trust_prompt
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from agent_ops.jsontypes import JsonObject
+
+type DialogKind = Literal["trust", "hook", "auth", "question", "failure", "unknown"]
+
+
+def field(row: Mapping[str, object], name: str) -> str:
+    value = row.get(name)
+    return value if isinstance(value, str) else ""
+
+
+def classify(screen: str, host: str) -> DialogKind:
+    text = " ".join(screen.lower().split())
+    if is_folder_trust_prompt(screen, host):
+        return "trust"
+    if any(
+        term in text
+        for term in (
+            "trust all and continue",
+            "continue without trusting",
+            "modified since last trusted",
+            "review hooks",
+        )
+    ):
+        return "hook"
+    if any(
+        term in text
+        for term in (
+            "sign in to continue",
+            "authentication required",
+            "enter your api key",
+            "login required",
+            "oauth authorization",
+        )
+    ):
+        return "auth"
+    if any(
+        term in text
+        for term in (
+            "would you like to run",
+            "do you want to proceed?",
+            "requesting permission",
+            "permission denied",
+            "fatal error",
+            "failed to start",
+        )
+    ):
+        return "failure"
+    if any(
+        term in text
+        for term in (
+            "enter to select",
+            "submit answers",
+            "esc to cancel",
+            "choose an option",
+        )
+    ):
+        return "question"
+    return "unknown"
+
+
+@dataclass(frozen=True)
+class Dialog:
+    id: str
+    pane: str
+    agent: str
+    division: str
+    kind: DialogKind
+
+
+def identify(row: JsonObject, owner: str, screen: str) -> Dialog:
+    pane, agent = field(row, "pane_id"), field(row, "name")
+    kind = classify(screen, field(row, "agent"))
+    normalized = " ".join(screen.replace("\u276f", "").replace("\u203a", "").split())
+    revision = (
+        owner,
+        pane,
+        row.get("terminal_id"),
+        row.get("agent_session"),
+        row.get("revision"),
+        normalized,
+    )
+    digest = hashlib.sha256(repr(revision).encode()).hexdigest()
+    return Dialog(f"q-{digest[:24]}", pane, agent, owner, kind)

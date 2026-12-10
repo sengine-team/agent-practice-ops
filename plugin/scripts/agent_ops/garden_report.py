@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -101,23 +102,23 @@ def scan_grouped(
 ) -> tuple[list[str], dict[str, list[str]]]:
     """Scan ``target_repos``, redirecting upstream repos to their sidecar repo."""
     configured_sidecars = sidecars.load_sidecars()
-    all_found: list[str] = []
-    by_div: dict[str, list[str]] = {}
-    scanned_cache: dict[Path, list[str]] = {}
-    seen_div_target: set[tuple[str, Path]] = set()
+    owners_by_target: dict[Path, set[str]] = {}
     for repo in target_repos:
         sc = sidecars.resolve_sidecar(repo, configured_sidecars)
         target = sc.dir.resolve() if sc is not None else repo.resolve()
-        if not (target / ".git").exists():
-            continue
-        if target not in scanned_cache:
-            scanned_cache[target] = scan_one(target)
-            all_found.extend(scanned_cache[target])
-        found = scanned_cache[target]
-        owner = divisions_match.resolve_division(repo, loaded).name
-        if found and (owner, target) not in seen_div_target:
-            seen_div_target.add((owner, target))
-            by_div.setdefault(owner, []).extend(found)
+        if (target / ".git").exists():
+            owner = divisions_match.resolve_division(repo, loaded).name
+            owners_by_target.setdefault(target, set()).add(owner)
+
+    all_found: list[str] = []
+    by_div: dict[str, list[str]] = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = pool.map(scan_one, owners_by_target)
+        for owners, found in zip(owners_by_target.values(), results, strict=True):
+            all_found.extend(found)
+            if found:
+                for owner in sorted(owners):
+                    by_div.setdefault(owner, []).extend(found)
     return all_found, by_div
 
 
