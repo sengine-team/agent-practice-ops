@@ -17,6 +17,18 @@ _SESSION_ENV = frozenset(
 )
 
 
+def leader_handoff(environ: Mapping[str, str]) -> Path:
+    """Return the calling leader's designated handoff file."""
+    name = environ.get("AGENT_OPS_DIVISION") or environ.get("AGENT_RUNS_DIVISION", "")
+    division = (
+        divisions.find_division(name, divisions.load_divisions()) if name else None
+    )
+    agent = divisions.agent_name(division or name or None)
+    return prompts.handoff_path(
+        agent, state_dir=prompts.state_root(environ=environ).resolve()
+    )
+
+
 def queue(environ: Mapping[str, str]) -> None:
     """Spawn a detached rotation only for the division's recorded leader pane."""
     name = environ.get("AGENT_OPS_DIVISION", "")

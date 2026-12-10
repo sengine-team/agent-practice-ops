@@ -119,9 +119,7 @@ def test_route_sprawl_check_requires_no_update_in_main_checkout(
         )
 
 
-def test_general_oversee_blocks_repo_reads_and_writes_but_allows_handoff_and_subagent() -> (
-    None
-):
+def test_general_oversee_blocks_repo_reads_and_writes_but_allows_subagent() -> None:
     env = {"AGENT_RUNS_MODE": "route"}
     reason = isolation.pre_tool_reason(
         env,
@@ -132,17 +130,6 @@ def test_general_oversee_blocks_repo_reads_and_writes_but_allows_handoff_and_sub
     )
     assert "investigate" in reason
     assert "oversee" in reason
-
-    assert (
-        isolation.pre_tool_reason(
-            env,
-            PreToolCall(
-                cwd="/mnt/work/projects",
-                writes=("/home/ntw/.local/state/agent-ops/prompts/handoff-oversee.md",),
-            ),
-        )
-        == ""
-    )
 
     assert (
         isolation.pre_tool_reason(

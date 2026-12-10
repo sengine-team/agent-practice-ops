@@ -19,10 +19,7 @@ _SAFE_DIVISION_FILE_RE = re.compile(
     r"^(?:README\.md|AGENTS\.md|CLAUDE\.md|justfile|pyproject\.toml"
     r"|Cargo\.toml|package\.json|mise\.toml|agent-practice-.*)$"
 )
-_ALLOWED_WRITE_RE = {
-    True: re.compile(r"/prompts/handoff-oversee\.md$"),
-    False: re.compile(r"/docs/plans/"),
-}
+_DIVISION_PLAN_WRITE_RE = re.compile(r"/docs/plans/")
 _SHELL_QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.", re.DOTALL)
 _MUTATING_SHELL_RE = re.compile(
     r"(?:^|[;&|\n])\s*(?:git\s+(?:commit|push|add|checkout|switch|reset|clean)\b"
@@ -140,10 +137,9 @@ def _check_route(environ: Mapping[str, str], call: PreToolCall) -> str:
     is_general = not (
         environ.get("AGENT_OPS_DIVISION") or environ.get("AGENT_RUNS_DIVISION", "")
     )
-    allowed_write = _ALLOWED_WRITE_RE[is_general]
     for raw in call.writes:
         target = (Path(call.cwd) / raw).resolve()
-        if not allowed_write.search(target.as_posix()):
+        if is_general or not _DIVISION_PLAN_WRITE_RE.search(target.as_posix()):
             return (
                 f"{_ROLE_LABELS[is_general]} may not write product code (`{target}`); "
                 "route or dispatch a worker."

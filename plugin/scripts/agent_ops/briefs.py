@@ -14,10 +14,7 @@ from agent_ops.brief_records import brief_from_json, stop_summary
 from agent_ops.brief_records import parse_severity as parse_severity
 from agent_ops.divisions import (
     Division,
-    agent_name,
     file_lock,
-    find_division,
-    load_divisions,
     make_id,
     read_json_list,
     state_path,
@@ -35,16 +32,6 @@ if TYPE_CHECKING:
 
 def briefs_dir(state_dir: Path | None = None) -> Path:
     return (state_path() if state_dir is None else state_dir) / "briefs"
-
-
-def leader_handoff(environ: Mapping[str, str]) -> Path:
-    """Return the handoff path for the leader's configured division or oversee."""
-    root = state_path().resolve() / "prompts"
-    name = environ.get("AGENT_OPS_DIVISION") or environ.get("AGENT_RUNS_DIVISION", "")
-    if not name:
-        return root / "handoff-oversee.md"
-    division = find_division(name, load_divisions())
-    return root / f"handoff-{agent_name(division or name)}.md"
 
 
 def _division_file(division: str, state_dir: Path | None = None) -> Path:

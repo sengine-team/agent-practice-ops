@@ -128,7 +128,8 @@ _GENERAL_BRIEF = (
     f"Use human-readable titles. {_OWNER_Q} {_QUEUE_LOOP} "
     "Run `agent-ops decisions next` on startup and recover any active Herdr question by ID. "
     "Wait for the actual owner reply before recording it with `agent-ops decisions answer ID ANSWER`. "
-    "On rotation nudge, write open threads to `~/.local/state/agent-ops/prompts/handoff-oversee.md` and stop."
+    "On rotation nudge, write open threads directly to the designated handoff path "
+    "using a file edit or a single `cat` heredoc with a quoted delimiter, then stop."
 )
 
 
