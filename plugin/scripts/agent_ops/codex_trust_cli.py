@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops.codex_app_server import AppServerError, CodexAppServer
@@ -27,7 +26,7 @@ def cmd(*, dry_run: bool) -> int:
     try:
         with CodexAppServer() as server:
             report = trust_shipped_hooks(server, dry_run=dry_run)
-    except (AppServerError, OSError, subprocess.TimeoutExpired) as exc:
+    except (AppServerError, OSError) as exc:
         print(f"Could not trust agent-ops Codex hooks: {exc}")
         return 1
     for key in report.already:
@@ -39,6 +38,9 @@ def cmd(*, dry_run: bool) -> int:
     for problem in report.problems:
         print(f"refused: {problem}")
     if report.problems:
-        print("Trusted nothing. Review the hooks with /hooks in a Codex session.")
+        done = "Trust was written only for the keys marked trusted above"
+        print(
+            f"{done if report.trusted else 'Trusted nothing'}. Review /hooks in Codex."
+        )
         return 1
     return 0

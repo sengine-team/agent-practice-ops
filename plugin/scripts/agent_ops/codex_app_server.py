@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from types import TracebackType
 
 ANSWER_SECONDS = 30.0
+STOP_SECONDS = 2.0
 
 
 class AppServerError(RuntimeError):
@@ -52,11 +53,19 @@ class CodexAppServer:
         return self
 
     def close(self) -> None:
-        """Stop the app-server."""
-        if self._proc is not None:
-            self._proc.terminate()
-            _ = self._proc.wait(timeout=self._seconds)
-            self._proc = None
+        """Stop the app-server, killing it if it ignores SIGTERM; never raises."""
+        proc, self._proc = self._proc, None
+        if proc is None:
+            return
+        for pipe in (proc.stdin, proc.stdout):
+            if pipe is not None:
+                pipe.close()
+        proc.terminate()
+        try:
+            _ = proc.wait(timeout=STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            _ = proc.wait()
 
     def __exit__(
         self,
@@ -97,7 +106,11 @@ class CodexAppServer:
         deadline = time.monotonic() + self._seconds
         while True:
             answer = loads_object(self._line(deadline).decode(errors="replace"))
-            if answer is None or answer.get("id") != self._next_id:
+            if (
+                answer is None
+                or "method" in answer
+                or answer.get("id") != self._next_id
+            ):
                 continue
             result = answer.get("result")
             if isinstance(result, JsonObject):

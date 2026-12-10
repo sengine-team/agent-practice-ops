@@ -454,7 +454,7 @@ consumers = ["agent_ops.cli"]
 
 [[module]]
 name = "agent_ops.codex_trust"
-paths = ["plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py"]
+paths = ["plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py", "plugin/scripts/agent_ops/codex_plugin_tree.py"]
 tests = ["plugin/tests/test_codex_hook_trust.py"]
 # set 2026-12-09 for h-20261210-0139-ece2: measured size plus 15%, rounded up
 budget_lines = 615

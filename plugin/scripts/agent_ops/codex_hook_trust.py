@@ -14,12 +14,12 @@ the shipped tree. Any mismatch refuses every write. Trust is written through Cod
 
 from __future__ import annotations
 
-import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from agent_ops.codex_plugin_tree import SYMLINK, tree_digest
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -29,7 +29,6 @@ PLUGIN_ID = "agent-ops@agent-practice-ops-local"
 HOOKS_FILE = "hooks/codex/hooks.json"
 ROOT_TOKEN = "${CLAUDE_PLUGIN_ROOT}"
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
-_SKIPPED_DIRS = frozenset({"__pycache__"})
 
 
 class AppServer(Protocol):
@@ -48,6 +47,7 @@ class TrustReport:
     already: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     pending: dict[str, str] = field(default_factory=dict)
+    hashes: dict[str, str] = field(default_factory=dict)
 
 
 def _snake(event: str) -> str:
@@ -71,18 +71,6 @@ def shipped_hooks(plugin_root: Path) -> dict[str, str]:
     return found
 
 
-def tree_digest(root: Path) -> dict[str, str]:
-    """Map each file under ``root`` to its SHA-256, skipping bytecode caches."""
-    digest: dict[str, str] = {}
-    for path in sorted(root.rglob("*")):
-        rel = path.relative_to(root)
-        if _SKIPPED_DIRS.intersection(rel.parts) or path.suffix == ".pyc":
-            continue
-        if path.is_file():
-            digest[rel.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
-    return digest
-
-
 @dataclass
 class _Checker:
     shipped: Mapping[str, str]
@@ -92,7 +80,10 @@ class _Checker:
 
     def same_tree(self, root: Path) -> bool:
         if root not in self.trees:
-            self.trees[root] = root.is_dir() and tree_digest(root) == self.shipped_tree
+            found = tree_digest(root) if root.is_dir() else {}
+            self.trees[root] = SYMLINK not in found.values() and (
+                found == self.shipped_tree
+            )
         return self.trees[root]
 
     def problem(self, hook: JsonObject) -> str | None:
@@ -107,7 +98,16 @@ class _Checker:
             return f"{key}: command differs from the shipped hook"
         if not self.same_tree(root):
             return f"{key}: installed plugin at {root} differs from {self.shipped_root}"
+        if not _usable_hash(hook.get("currentHash")):
+            return f"{key}: Codex reported no usable hash"
         return None
+
+
+def _usable_hash(current: object) -> bool:
+    if not isinstance(current, str):
+        return False
+    definition, slash, content = current.partition("/")
+    return bool(definition) and (not slash or bool(content))
 
 
 def listed_hooks(server: AppServer, cwd: Path) -> list[JsonObject]:
@@ -129,10 +129,12 @@ def plan_trust(hooks: Sequence[JsonObject], plugin_root: Path) -> TrustReport:
         problem = checker.problem(hook)
         if problem is not None:
             report.problems.append(problem)
-        elif hook.get("trustStatus") in ("trusted", "managed"):
+            continue
+        report.hashes[key] = str(hook.get("currentHash"))
+        if hook.get("trustStatus") in ("trusted", "managed"):
             report.already.append(key)
         else:
-            report.pending[key] = str(hook.get("currentHash", ""))
+            report.pending[key] = report.hashes[key]
     return report
 
 
@@ -157,15 +159,15 @@ def trust_shipped_hooks(
     if report.problems or dry_run or not report.pending:
         return report
     _ = server.request("config/batchWrite", trust_edit(report.pending))
-    status = {
-        str(h.get("key")): h.get("trustStatus")
-        for h in listed_hooks(server, plugin_root)
-    }
-    for key in report.pending:
-        if status.get(key) == "trusted":
+    _confirm(report, plan_trust(listed_hooks(server, plugin_root), plugin_root))
+    return report
+
+
+def _confirm(report: TrustReport, after: TrustReport) -> None:
+    """Keep a write only if Codex now trusts the same hash over an unchanged tree."""
+    for key, planned in report.pending.items():
+        if key in after.already and after.hashes.get(key) == planned:
             report.trusted.append(key)
         else:
-            report.problems.append(
-                f"{key}: still {status.get(key)} after writing trust"
-            )
-    return report
+            report.problems.append(f"{key}: not trusted after writing {planned}")
+    report.problems.extend(after.problems)

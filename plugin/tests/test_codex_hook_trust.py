@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import stat
 from typing import TYPE_CHECKING
@@ -182,7 +183,7 @@ def test_write_that_does_not_stick_is_reported(tmp_path: Path) -> None:
     server = Ignoring(_listed(_install(tmp_path)))
     report = trust_shipped_hooks(server, PLUGIN_ROOT)
     assert len(report.problems) == 5
-    assert "still modified" in report.problems[0]
+    assert "not trusted after writing" in report.problems[0]
 
 
 def test_hash_without_content_part_writes_definition_only() -> None:
@@ -233,3 +234,67 @@ def test_app_server_client_times_out(tmp_path: Path) -> None:
 def test_missing_codex_is_an_app_server_error(tmp_path: Path) -> None:
     with pytest.raises(AppServerError, match="cannot start"):
         _ = CodexAppServer(str(tmp_path / "absent")).__enter__()
+
+
+def test_symlink_in_installed_tree_refuses(tmp_path: Path) -> None:
+    root = _install(tmp_path)
+    hook_py = root / "hooks/common/hook.py"
+    outside = tmp_path / "outside.py"
+    _ = outside.write_bytes(hook_py.read_bytes())
+    hook_py.unlink()
+    hook_py.symlink_to(outside)
+    server = FakeServer(_listed(root))
+    assert trust_shipped_hooks(server, PLUGIN_ROOT).problems
+    assert not server.writes
+
+
+def test_changed_exec_bit_refuses(tmp_path: Path) -> None:
+    root = _install(tmp_path)
+    entry = root / "scripts/agent-ops"
+    entry.chmod(entry.stat().st_mode & ~stat.S_IXUSR)
+    server = FakeServer(_listed(root))
+    assert trust_shipped_hooks(server, PLUGIN_ROOT).problems
+    assert not server.writes
+
+
+@pytest.mark.parametrize("current", ["", "/sha256:c", "sha256:d/", None])
+def test_unusable_hash_refuses(tmp_path: Path, current: str | None) -> None:
+    hooks = _listed(_install(tmp_path))
+    hooks[0]["currentHash"] = current
+    server = FakeServer(hooks)
+    report = trust_shipped_hooks(server, PLUGIN_ROOT)
+    assert any("no usable hash" in p for p in report.problems)
+    assert not server.writes
+
+
+def test_hash_changed_after_write_is_reported(tmp_path: Path) -> None:
+    class Drifting(FakeServer):
+        def request(self, method: str, params: JsonObject) -> JsonObject:
+            answer = super().request(method, params)
+            if method == "config/batchWrite":
+                for hook in self.hooks:
+                    hook["currentHash"] = f"{DEF}/sha256:other"
+            return answer
+
+    server = Drifting(_listed(_install(tmp_path)))
+    report = trust_shipped_hooks(server, PLUGIN_ROOT)
+    assert not report.trusted
+    assert len(report.problems) == 5
+
+
+def test_close_kills_a_server_that_ignores_sigterm(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pid"
+    stubborn = (
+        "#!/usr/bin/env python3\n"
+        "import json, os, signal, sys, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
+        "msg = json.loads(sys.stdin.readline())\n"
+        "print(json.dumps({'id': msg['id'], 'result': {}}), flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    server = CodexAppServer(_fake_codex(tmp_path, stubborn), seconds=10)
+    _ = server.__enter__()
+    server.close()
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid_file.read_text()), 0)

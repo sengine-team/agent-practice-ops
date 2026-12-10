@@ -53,7 +53,7 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_ops/divisions.py`, `briefs.py` | Division config (`[divisions.*]`), prefix/remote repo resolution, parent hierarchy, short Herdr labels (`<short>:ovr`), and atomic per-division briefs. |
 | `scripts/agent_ops/oversee.py`, `oversee_herdr.py` | Standing General Staff (`oversee` at Herdr #1) and division leader (`<short>:ovr`) Herdr workspace manager. |
 | `scripts/agent_ops/garden.py` | Read-only trace, division briefs, Sprawl, docs, and nightly-review digest (`agent-ops garden [--division NAME]`) writing per-division and general (`garden/latest.md`) reports. |
-| `scripts/agent_ops/codex_hook_trust.py`, `codex_app_server.py`, `codex_trust_cli.py` | Trusts only this plugin's shipped Codex hooks through `codex app-server`, after checking the installed plugin tree against the snapshot (`agent-ops trust-codex-hooks`). |
+| `scripts/agent_ops/codex_hook_trust.py`, `codex_app_server.py`, `codex_plugin_tree.py`, `codex_trust_cli.py` | Trusts only this plugin's shipped Codex hooks through `codex app-server`, after checking the installed plugin tree against the snapshot (`agent-ops trust-codex-hooks`). |
 | `systemd/agent-ops-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-ops tick --wake` periodically. |
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-ops garden --since 24h --notify --wake`. |
 | `systemd/agent-oversee-startup.service` | Optional login `systemd --user` service that waits for Herdr and starts `oversee` at position #1 after a reboot. |
@@ -162,7 +162,10 @@ So every agent-ops update marks all five hooks modified, and each new Codex sess
 "Hooks need review". `./install.sh codex` therefore ends with `agent-ops trust-codex-hooks`. It asks
 `codex app-server` for its hook list and trusts an agent-ops hook only when its key, command and
 source match the shipped `hooks/codex/hooks.json` and the installed plugin is byte-for-byte this
-snapshot's `plugin/` tree. Any mismatch trusts nothing. It never trusts another plugin's hooks.
+snapshot's `plugin/` tree, with matching exec bits and no symlinks. Any mismatch trusts nothing,
+and it never trusts another plugin's hooks. After writing, it lists the hooks again and checks that
+Codex trusts the same hash over an unchanged tree. If trust does not stick, the Codex install
+fails, so a broken install is never silent.
 
 The Grok installer is maintained in `hooks/grok/install_grok_hooks.sh`.
 
