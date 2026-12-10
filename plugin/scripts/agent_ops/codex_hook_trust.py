@@ -1,26 +1,31 @@
-"""Trust agent-ops' own shipped Codex hooks after an install, and no other hook.
+"""Trust a local plugin's own shipped Codex hooks after an install, and no other hook.
 
 Codex keeps hook trust in ``$CODEX_HOME/config.toml`` under ``[hooks.state."<key>"]``, one entry
 per hook handler for every session. ``hooks/list`` on ``codex app-server`` reports each hook's
 ``currentHash`` as ``<definition hash>/<plugin content hash>``. The content hash covers the whole
-installed plugin, so every agent-ops update marks all five hooks "modified", and each new Codex
+installed plugin, so every update of a plugin marks all its hooks "modified", and each new Codex
 session then stops at "Hooks need review" until someone trusts them.
 
-``trust_shipped_hooks`` trusts an agent-ops hook only when its key, command and source match the
-``hooks/codex/hooks.json`` shipped in this plugin, and the installed plugin tree is byte-for-byte
-the shipped tree. Any mismatch refuses every write. Trust is written through Codex's own
+``trust_shipped_hooks`` trusts a plugin's hook only when its key, command and source match the
+hooks file shipped in that plugin's source, and the installed plugin tree is byte-for-byte the
+source tree. Any mismatch refuses every write for that plugin. Trust is written through Codex's own
 ``config/batchWrite`` and checked again with ``hooks/list``.
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops.codex_plugin_tree import SYMLINK, tree_digest
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.codex_plugin_tree import (
+    SYMLINK,
+    ShippedPlugin,
+    json_objects,
+    shipped_hooks,
+    tree_digest,
+)
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -29,6 +34,8 @@ PLUGIN_ID = "agent-ops@agent-practice-ops-local"
 HOOKS_FILE = "hooks/codex/hooks.json"
 ROOT_TOKEN = "${CLAUDE_PLUGIN_ROOT}"
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
+TRUSTED = ("trusted", "managed")
+AGENT_OPS = ShippedPlugin(PLUGIN_ID, PLUGIN_ROOT, HOOKS_FILE)
 
 
 class AppServer(Protocol):
@@ -41,40 +48,24 @@ class AppServer(Protocol):
 
 @dataclass
 class TrustReport:
-    """What one trust pass found and did."""
+    """What one trust pass found and did.
+
+    ``stale`` holds hooks Codex already trusts that would not pass the checks now, such as when
+    the plugin's source moved on after the install. They need no write, so they fail nothing.
+    """
 
     trusted: list[str] = field(default_factory=list)
     already: list[str] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
+    stale: list[str] = field(default_factory=list)
     pending: dict[str, str] = field(default_factory=dict)
     hashes: dict[str, str] = field(default_factory=dict)
-
-
-def _snake(event: str) -> str:
-    return re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
-
-
-def _objects(value: object) -> list[JsonObject]:
-    return [v for v in value if isinstance(v, JsonObject)] if is_list(value) else []
-
-
-def shipped_hooks(plugin_root: Path) -> dict[str, str]:
-    """Map each shipped hook's Codex key to its command template."""
-    data = loads_object((plugin_root / HOOKS_FILE).read_text(encoding="utf-8"))
-    events = data.get("hooks") if data is not None else None
-    found: dict[str, str] = {}
-    for event, groups in events.items() if isinstance(events, JsonObject) else ():
-        for g_idx, group in enumerate(_objects(groups)):
-            for h_idx, handler in enumerate(_objects(group.get("hooks"))):
-                key = f"{PLUGIN_ID}:{HOOKS_FILE}:{_snake(event)}:{g_idx}:{h_idx}"
-                found[key] = str(handler.get("command"))
-    return found
 
 
 @dataclass
 class _Checker:
     shipped: Mapping[str, str]
-    shipped_root: Path
+    plugin: ShippedPlugin
     shipped_tree: Mapping[str, str]
     trees: dict[Path, bool] = field(default_factory=dict)
 
@@ -91,13 +82,14 @@ class _Checker:
         source = Path(str(hook.get("sourcePath", "")))
         if key not in self.shipped or hook.get("source") != "plugin":
             return f"{key}: not a hook this plugin ships"
-        if not source.as_posix().endswith(f"/{HOOKS_FILE}"):
-            return f"{key}: loaded from {source}, not {HOOKS_FILE}"
-        root = source.parents[2]
+        hooks_file = self.plugin.hooks_file
+        if not source.as_posix().endswith(f"/{hooks_file}"):
+            return f"{key}: loaded from {source}, not {hooks_file}"
+        root = source.parents[len(Path(hooks_file).parts) - 1]
         if hook.get("command") != self.shipped[key].replace(ROOT_TOKEN, str(root)):
             return f"{key}: command differs from the shipped hook"
         if not self.same_tree(root):
-            return f"{key}: installed plugin at {root} differs from {self.shipped_root}"
+            return f"{key}: installed plugin at {root} differs from {self.plugin.root}"
         if not _usable_hash(hook.get("currentHash")):
             return f"{key}: Codex reported no usable hash"
         return None
@@ -113,25 +105,28 @@ def _usable_hash(current: object) -> bool:
 def listed_hooks(server: AppServer, cwd: Path) -> list[JsonObject]:
     """Every hook Codex reports for ``cwd``."""
     data = server.request("hooks/list", JsonObject(cwds=[str(cwd)])).get("data")
-    return [h for entry in _objects(data) for h in _objects(entry.get("hooks"))]
+    return [h for entry in json_objects(data) for h in json_objects(entry.get("hooks"))]
 
 
-def plan_trust(hooks: Sequence[JsonObject], plugin_root: Path) -> TrustReport:
-    """Sort this plugin's listed hooks into trusted, to trust, and refused."""
-    shipped = shipped_hooks(plugin_root)
-    checker = _Checker(shipped, plugin_root, tree_digest(plugin_root))
+def plan_trust(hooks: Sequence[JsonObject], plugin: ShippedPlugin) -> TrustReport:
+    """Sort ``plugin``'s listed hooks into trusted, to trust, and refused."""
+    shipped = shipped_hooks(plugin)
+    checker = _Checker(shipped, plugin, tree_digest(plugin.root))
     report = TrustReport()
-    ours = [h for h in hooks if h.get("pluginId") == PLUGIN_ID]
+    ours = [h for h in hooks if h.get("pluginId") == plugin.plugin_id]
     for missing in sorted(set(shipped) - {str(h.get("key")) for h in ours}):
         report.problems.append(f"{missing}: not loaded by Codex")
     for hook in ours:
+        if hook.get("enabled") is False:
+            continue
         key = str(hook.get("key", ""))
         problem = checker.problem(hook)
         if problem is not None:
-            report.problems.append(problem)
+            trusted = hook.get("trustStatus") in TRUSTED
+            (report.stale if trusted else report.problems).append(problem)
             continue
         report.hashes[key] = str(hook.get("currentHash"))
-        if hook.get("trustStatus") in ("trusted", "managed"):
+        if hook.get("trustStatus") in TRUSTED:
             report.already.append(key)
         else:
             report.pending[key] = report.hashes[key]
@@ -152,14 +147,19 @@ def trust_edit(pending: Mapping[str, str]) -> JsonObject:
 
 
 def trust_shipped_hooks(
-    server: AppServer, plugin_root: Path = PLUGIN_ROOT, *, dry_run: bool = False
+    server: AppServer,
+    plugin: ShippedPlugin = AGENT_OPS,
+    *,
+    dry_run: bool = False,
+    cwd: Path | None = None,
 ) -> TrustReport:
-    """Trust this plugin's shipped Codex hooks; refuse all writes on any mismatch."""
-    report = plan_trust(listed_hooks(server, plugin_root), plugin_root)
+    """Trust ``plugin``'s shipped Codex hooks; refuse all its writes on any mismatch."""
+    where = plugin.root if cwd is None else cwd
+    report = plan_trust(listed_hooks(server, where), plugin)
     if report.problems or dry_run or not report.pending:
         return report
     _ = server.request("config/batchWrite", trust_edit(report.pending))
-    _confirm(report, plan_trust(listed_hooks(server, plugin_root), plugin_root))
+    _confirm(report, plan_trust(listed_hooks(server, where), plugin))
     return report
 
 

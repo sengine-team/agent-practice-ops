@@ -1,4 +1,4 @@
-"""Make the plugin's scripts folder importable and block live herdr/collie in tests."""
+"""Make the plugin's scripts folder importable and block live herdr/collie/codex in tests."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ if SCRIPTS not in sys.path:
 def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
     """Prevent pytest and mutmut from ever invoking real herdr, collie, or detached ticks."""
     stub_dir = tmp_path_factory.mktemp("blocked-bin")
-    for name in ("herdr", "collie", "agent-quota"):
+    for name in ("herdr", "collie", "agent-quota", "codex"):
         stub = stub_dir / name
         _ = stub.write_text(
             f"#!/bin/sh\necho '{name} blocked in pytest' >&2\nexit 127\n"
@@ -37,3 +37,14 @@ def _isolate_state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Give each test a clean XDG state dir and clear inherited AGENT_OPS_STATE_DIR."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))
     monkeypatch.delenv("AGENT_OPS_STATE_DIR", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _codex_hooks_trusted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex launches see every hook trusted unless a test replaces this check."""
+    from agent_ops import codex_fallback
+    from agent_ops.codex_hook_gate import HookCheck
+
+    monkeypatch.setattr(
+        codex_fallback, "check_pane", lambda *_a: (HookCheck(), Path.cwd())
+    )

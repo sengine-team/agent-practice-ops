@@ -538,7 +538,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(a),
     "handoff": lambda a, m, _c: dispatch_handoff(a, m),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
-    "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd(dry_run=a.dry_run),
+    "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {

@@ -18,11 +18,13 @@ from agent_ops.herdr_launch import (
     list_oversee_panes,
     prompt_agent,
     prune_stale_oversee_panes,
-    start_agent,
 )
 from agent_ops.herdr_trust import herdr_rows
+from agent_ops.herdr_verify import start_agent_verified, where
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from agent_ops.commands import Runner
 
 
@@ -52,6 +54,7 @@ class RouteSpawnResult:
     reused: bool = False
     prompt_error: str = ""
     error: str = ""
+    fallback: str = ""
 
 
 def _find_workspace_id(herdr: Runner, wanted: tuple[str, ...]) -> str:
@@ -159,6 +162,19 @@ def _tag_route(
     )
 
 
+def _reopener(
+    herdr: Runner, spec: RouteSpec, div: divisions.Division, ws_id: str
+) -> Callable[[str], tuple[str, str, str]]:
+    """Open and tag another leader pane, for a Codex start that has to be replaced."""
+
+    def reopen(_cwd: str) -> tuple[str, str, str]:
+        opened = _open_route_pane(herdr, div, ws_id)
+        _tag_route(herdr, spec, div, opened[0], opened[1])
+        return opened
+
+    return reopen
+
+
 def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
     """Reuse a live division leader (`<short>:ovr`), or start and brief one."""
     loaded = divisions.load_divisions()
@@ -193,11 +209,10 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
     if open_err:
         return RouteSpawnResult(error=open_err)
     _tag_route(herdr, spec, div, ws_id, pane)
-    name = expected_name
-    launched = start_agent(
+    launched = start_agent_verified(
         herdr,
         LaunchOptions(
-            name=name,
+            name=expected_name,
             kind=spec.kind,
             pane=pane,
             extra_args=spec.extra_args,
@@ -205,8 +220,10 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             use_default_agy_model=not spec.extra_args,
             permissions=as_perm_spec(spec.permissions, default_role="route"),
         ),
+        _reopener(herdr, spec, div, ws_id),
     )
-    actual_name = launched.name or name
+    actual_name = launched.name or expected_name
+    ws_id, pane = where(launched, ws_id, pane)
     if launched.error:
         return RouteSpawnResult(
             name=actual_name, workspace=ws_id, pane=pane, error=launched.error
@@ -219,6 +236,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             brief=brief,
             waiting_on_prompt=True,
             trust_approved=launched.trust_approved,
+            fallback=launched.fallback,
         )
     prompt_err = prompt_agent(herdr, actual_name, brief)
     return RouteSpawnResult(
@@ -228,6 +246,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
         brief=brief,
         trust_approved=launched.trust_approved,
         prompt_error=prompt_err,
+        fallback=launched.fallback,
     )
 
 
@@ -246,7 +265,9 @@ def format_route_lines(spec: RouteSpec, res: RouteSpawnResult) -> list[str]:
             f"{res.name} {shlex.quote(res.brief)}",
         ]
     trust_note = " (approved folder trust)" if res.trust_approved else ""
+    kind = "claude" if res.fallback else spec.kind
     return [
         f'Run "{spec.title}" ({spec.run_id}): started route session '
-        f"{res.name} ({spec.kind}) in {res.workspace} / {res.pane}{trust_note}."
+        f"{res.name} ({kind}) in {res.workspace} / {res.pane}{trust_note}.",
+        *([res.fallback] if res.fallback else []),
     ]

@@ -132,7 +132,7 @@ def create_or_reopen(
     return out_ws, pane_id, action
 
 
-def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResult:
+def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_verify.VerifiedLaunch:
     """Start a leader; only one past its startup screens gets the prompt and note."""
     target = general_target() if spec.target is None else spec.target
     role = "oversee" if target.pin_top else "route"
@@ -196,4 +196,4 @@ def relaunch_in_workspace(
     except OverseeError:
         herdr_launch.close_superseded_panes(runner, [pane_id])
         raise
-    return kind, pane_id
+    return (f"claude ({launched.fallback})" if launched.fallback else kind), pane_id

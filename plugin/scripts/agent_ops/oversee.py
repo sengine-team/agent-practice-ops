@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import sys
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import (
@@ -19,7 +18,7 @@ from agent_ops import (
 )
 from agent_ops.commands import Runner, make_runner
 from agent_ops.dispatch_worker import cmd_dispatch_args as cmd_dispatch_args
-from agent_ops.dispatch_worker import configure_dispatch_parser
+from agent_ops.dispatch_worker import configure_dispatch_parser, resolve_repo
 from agent_ops.layout import cmd_layout_args as cmd_layout_args
 from agent_ops.layout import configure_layout_parser
 from agent_ops.oversee_herdr import (
@@ -45,7 +44,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 DEFAULT_KIND = "agy"
-_PROJECTS_ROOT = Path("/mnt/work/projects")
 
 
 @dataclass(frozen=True)
@@ -74,6 +72,7 @@ class OverseeResult:
     label: str = "oversee"
     waiting_on_prompt: bool = False
     trust_approved: bool = False
+    fallback: str = ""
 
 
 class _SubParsers(Protocol):
@@ -103,17 +102,15 @@ def _resolve_target(
     matched = divisions.find_division(division_query, loaded)
     if matched is not None:
         return division_target(matched, loaded), matched
-    candidate = Path(division_query).expanduser()
-    if not candidate.is_dir():
-        alt = _PROJECTS_ROOT / division_query
-        candidate = alt if alt.is_dir() else candidate
-    if candidate.is_dir():
-        resolved = divisions_match.resolve_division(candidate, loaded)
-        return division_target(resolved, loaded), resolved
-    raise OverseeError(
-        f"Unknown division or repo {division_query!r}. "
-        "Run `agent-ops divisions` to list configured divisions."
-    )
+    try:
+        repo = resolve_repo(division_query)
+    except ValueError:
+        raise OverseeError(
+            f"Unknown division or repo {division_query!r}. "
+            "Run `agent-ops divisions` to list configured divisions."
+        ) from None
+    resolved = divisions_match.resolve_division(repo, loaded)
+    return division_target(resolved, loaded), resolved
 
 
 @dataclass(frozen=True)
@@ -198,6 +195,7 @@ def ensure_oversee(
             target.workspace_label,
             launched.waiting_on_prompt,
             launched.trust_approved,
+            launched.fallback,
         )
 
 
@@ -260,19 +258,15 @@ def cmd_oversee(opts: OverseeOptions) -> int:
     except OverseeError as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 1
-    top_note = (
-        ""
-        if opts.division
-        else (" (moved to top)" if res.moved_to_top else " (already at top)")
-    )
+    moved = " (moved to top)" if res.moved_to_top else " (already at top)"
+    top_note = "" if opts.division else moved
     pane_note = f" pane {res.pane_id}" if res.pane_id else ""
     trust_note = " (approved folder trust)" if res.trust_approved else ""
     line = f"{res.label} {res.action}: workspace {res.workspace_id}{pane_note}{top_note}{trust_note}\n"
-    _ = sys.stdout.write(line)
+    _ = sys.stdout.write(line + (f"{res.fallback}\n" if res.fallback else ""))
     if res.waiting_on_prompt:
-        msg = (
+        _ = sys.stdout.write(
             f"Pane {res.pane_id} is waiting on a startup prompt that only the "
             f"owner can answer; answer it there to finish starting {res.label}.\n"
         )
-        _ = sys.stdout.write(msg)
     return 0

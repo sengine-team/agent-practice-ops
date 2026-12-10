@@ -310,7 +310,7 @@ budget_lines = 1050
 reason = "Shared Herdr agent startup, division route session spawning, and verified folder-trust confirmation."
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
-may_import = ["agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools"]
+may_import = ["agent_ops.codex_launch", "agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools"]
 consumers = ["agent_ops.cli", "agent_ops.dispatch", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
@@ -333,7 +333,7 @@ budget_lines = 4900
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Starting a worker session for each unit, merging done units through the integrator's queue, and watching and winding down a parallel run."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.herdr_launch", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
+may_import = ["agent_ops.base", "agent_ops.codex_launch", "agent_ops.herdr_launch", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
 consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
@@ -375,7 +375,7 @@ budget_lines = 638
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and validating a release worker's tag and push grants."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools"]
 consumers = ["agent_ops.oversee"]
 
 [[module]]
@@ -432,10 +432,10 @@ paths = [
     "plugin/scripts/agent_ops/handoff_carry.py",
     "plugin/scripts/agent_ops/oversee_sessions.py",
     "plugin/scripts/agent_ops/rotate_policy.py",
-    "plugin/scripts/agent_ops/herdr_verify.py",
 ]
 tests = ["plugin/tests/test_rotation_guard.py"]
-budget_lines = 700
+# lowered 2026-12-09 by the 57 lines of herdr_verify.py, which moved to agent_ops.herdr_launch
+budget_lines = 643
 reason = "Keeps standing leaders from being lost on sleep or rotation (h-20261209-2215-2b67): idle time, held work, and verified startup."
 owns = "Deciding whether a standing leader may sleep, rotate, be nudged, or must be held: its real idle time, the delivered handoffs, running dispatches, and active runs it holds, failed-rotation backoff, and verifying a replacement's startup screen before it is trusted."
 capabilities = []
@@ -457,7 +457,7 @@ budget_lines = 1061
 reason = "Dedicated general staff (oversee) and division leader (<short>:ovr) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.dispatch"]
+may_import = ["agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.dispatch"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -483,16 +483,28 @@ may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.dispatch_worktree"
 consumers = ["agent_ops.cli"]
 
 [[module]]
+name = "agent_ops.codex_launch"
+paths = ["plugin/scripts/agent_ops/herdr_verify.py", "plugin/scripts/agent_ops/codex_fallback.py"]
+tests = ["plugin/tests/test_codex_fallback.py"]
+# set 2026-12-09 for h-20261210-0140-9981: herdr_verify.py moved here from agent_ops.leader_guard; measured size after review fixes (383) plus 15%, rounded up
+budget_lines = 441
+reason = "Every agent launch goes through one verified start, and a Codex launch whose hooks would stop at review starts Claude instead (b-20261210-0156-14f4)."
+owns = "Starting an agent and reporting it ready only once its screen is past every startup dialog; before Codex starts, checking its hook trust, and starting Claude with one decision brief when a hook stays untrusted."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools"]
+consumers = ["agent_ops.dispatch", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers"]
+
+[[module]]
 name = "agent_ops.codex_trust"
-paths = ["plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py", "plugin/scripts/agent_ops/codex_plugin_tree.py"]
-tests = ["plugin/tests/test_codex_hook_trust.py"]
-# set 2026-12-09 for h-20261210-0139-ece2: measured size plus 15%, rounded up
-budget_lines = 615
+paths = ["plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py", "plugin/scripts/agent_ops/codex_plugin_tree.py", "plugin/scripts/agent_ops/codex_local_plugins.py", "plugin/scripts/agent_ops/codex_hook_gate.py"]
+tests = ["plugin/tests/test_codex_hook_trust.py", "plugin/tests/test_codex_local_plugins.py"]
+# raised 2026-12-09 for h-20261210-0140-9981: trust for every owner-local plugin and the launch-time hook check, measured size plus 15%, rounded up
+budget_lines = 1171
 reason = "Trusting agent-ops' own shipped Codex hooks after each install, so new Codex sessions do not stop at hook review (b-20261209-2238-e218)."
 owns = "Asking codex app-server for its hook list and writing trust for this plugin's shipped Codex hooks only, after checking the installed plugin tree against the snapshot."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.cli"]
+consumers = ["agent_ops.cli", "agent_ops.codex_launch"]
 
 [[module]]
 name = "agent_ops.cli"
