@@ -122,7 +122,7 @@ def _partition_claimable(
     return ready, consult_needed
 
 
-def _integrate_done(ctx: _Ctx, plan_units: units.Units, git: Runner) -> tuple[str, ...]:
+def _integrate_done(ctx: _Ctx, plan_units: units.Units) -> tuple[str, ...]:
     if ctx.opts.dry_run:
         return ()
     has_done = any(
@@ -131,7 +131,7 @@ def _integrate_done(ctx: _Ctx, plan_units: units.Units, git: Runner) -> tuple[st
     if not has_done:
         return ()
     results = integrate.integrate(
-        ctx.repo, ctx.run.id, keep_going=True, now=ctx.now, git=git
+        ctx.repo, ctx.run.id, keep_going=True, now=ctx.now, git=ctx.opts.git
     )
     return tuple(r.unit for r in results if r.outcome == "merged")
 
@@ -203,7 +203,7 @@ def _tick_locked(ctx: _Ctx) -> TickResult:
     if state.held or state.units is None or state.approval is None:
         return TickResult()
     git = ctx.opts.git or make_runner("git")
-    integrated = _integrate_done(ctx, state.units, git)
+    integrated = _integrate_done(ctx, state.units)
     if integrated:
         state = units.plan_state(ctx.repo, ctx.run.id)
     return _dispatch_pass(ctx, state, integrated, git)

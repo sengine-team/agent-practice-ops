@@ -13,10 +13,17 @@ from agent_ops.jsontypes import JsonObject, is_list, loads_object
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
-WorktreeStatus = Literal["active", "merged", "conflict"]
-IntegrateOutcome = Literal["merged", "conflict", "deferred", "pending", "missing"]
+WorktreeStatus = Literal["active", "merged", "conflict", "failed"]
+IntegrateOutcome = Literal[
+    "merged", "conflict", "failed", "deferred", "pending", "missing"
+]
 DIRTY_BLOCKER_PREFIX = "Dispatch integration deferred for "
 _STORE_FILENAME = "dispatch-worktrees.json"
+_FINISHED: dict[str, WorktreeStatus] = {
+    "merged": "merged",
+    "conflict": "conflict",
+    "failed": "failed",
+}
 
 
 @dataclass(frozen=True)
@@ -81,6 +88,25 @@ def worker_reports(
     ]
 
 
+def gate_readiness(
+    rec: DispatchWorktree, state_dir: Path | None
+) -> IntegrateResult | None:
+    reports = [
+        brief
+        for brief in worker_reports(state_dir, rec.division)
+        if brief.run_id == rec.dispatch_id
+    ]
+    gate = next((brief for brief in reports if brief.severity != "decision"), None)
+    if gate is not None and gate.severity == "info":
+        return None
+    detail = "waiting for worker gate brief"
+    decision_id = ""
+    if reports and reports[0].severity == "decision":
+        decision_id = reports[0].id
+        detail += " (last worker brief was a decision)"
+    return rec.result("pending", detail, brief_id=decision_id)
+
+
 def _store_path(state_dir: Path | None = None) -> Path:
     if state_dir is not None:
         return state_dir / _STORE_FILENAME
@@ -95,11 +121,7 @@ def _str_field(row: JsonObject, key: str) -> str:
 
 
 def _parse_status(raw: str) -> WorktreeStatus:
-    if raw == "merged":
-        return "merged"
-    if raw == "conflict":
-        return "conflict"
-    return "active"
+    return _FINISHED.get(raw, "active")
 
 
 def _decode(row: JsonObject) -> DispatchWorktree | None:

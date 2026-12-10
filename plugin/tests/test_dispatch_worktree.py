@@ -343,18 +343,3 @@ def test_dirty_main_files_one_blocker_per_dispatch_and_reconciles_landed_tip(
     assert Path(unmerged.worktree).exists()
     still_open = briefs.list_briefs("agent-practice", state_dir=state)
     assert {b.run_id for b in still_open if b.severity == "blocker"} == {"d-two"}
-
-
-def test_cmd_tick_invokes_integrate_completed_unless_dry_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _ = _setup_env(tmp_path, monkeypatch)
-    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "st" / "agent-ops"))
-    called: list[bool] = []
-    monkeypatch.setattr(
-        cli_parallel, "integrate_completed", lambda: called.append(True) or []
-    )
-    assert cli_parallel.cmd_tick("", True, False, {}, 100.0) == 0
-    assert called == []
-    assert cli_parallel.cmd_tick("", False, False, {}, 100.0) == 0
-    assert called == [True]

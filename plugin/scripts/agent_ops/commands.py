@@ -8,12 +8,19 @@ Nothing here ever builds a shell string.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
+from agent_ops.git_merge_diagnostics import MergeFailure as MergeFailure
+from agent_ops.git_merge_diagnostics import failed_hooks
+from agent_ops.git_merge_diagnostics import merge_failure as merge_failure
+
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 NOT_FOUND = 127
 TIMED_OUT = 124
@@ -32,7 +39,12 @@ class CommandResult:
 type Runner = Callable[[Sequence[str]], CommandResult]
 
 
-def make_runner(program: str, *, seconds: float = COMMAND_SECONDS) -> Runner:
+def make_runner(
+    program: str,
+    *,
+    seconds: float = COMMAND_SECONDS,
+    env: Mapping[str, str] | None = None,
+) -> Runner:
     """A ``Runner`` for ``program``, found on ``PATH`` at each call."""
 
     def run(args: Sequence[str]) -> CommandResult:
@@ -43,6 +55,7 @@ def make_runner(program: str, *, seconds: float = COMMAND_SECONDS) -> Runner:
                 text=True,
                 timeout=seconds,
                 check=False,
+                env=None if env is None else {**os.environ, **env},
             )
         except FileNotFoundError:
             return CommandResult(NOT_FOUND, "", f"{program}: not found on PATH")
@@ -53,3 +66,18 @@ def make_runner(program: str, *, seconds: float = COMMAND_SECONDS) -> Runner:
         return CommandResult(done.returncode, done.stdout, done.stderr)
 
     return run
+
+
+def merge_commit(
+    repo: str, *args: str, git: Runner | None = None
+) -> tuple[CommandResult, tuple[str, ...]]:
+    argv = ["-C", repo, "merge", "--no-ff", "--no-edit", *args]
+    if git is not None:
+        return git(argv), ()
+    with TemporaryDirectory(prefix="agent-ops-merge-") as folder:
+        trace = Path(folder) / "trace.jsonl"
+        result = make_runner("git", env={"GIT_TRACE2_EVENT": str(trace)})(argv)
+        if result.returncode == 0 or not trace.is_file():
+            return result, ()
+        with trace.open(encoding="utf-8", errors="replace") as events:
+            return result, failed_hooks(events)

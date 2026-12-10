@@ -16,9 +16,12 @@ from typing import cast
 
 import pytest
 from agent_ops import (
+    briefs,
     claims,
     cli,
     collide,
+    dispatch,
+    dispatch_worktree,
     gitrun,
     hook,
     ledger,
@@ -324,10 +327,92 @@ def test_repo_check_failure_and_merge_conflict_block(
     finish(setup, "b")
     results = integrate(setup.repo, setup.run, [], now=NOW + 1)
     assert [(r.unit, r.outcome) for r in results] == [("b", "blocked")]
-    assert "conflict" in results[0].reason
+    assert results[0].reason == "the merge failed (conflict in src/proofs/p.py)"
+    assert results[0].paths == ("src/proofs/p.py",)
     assert git(tree, "rev-parse", "HEAD") == tip
     assert git(tree, "status", "--porcelain") == ""
     assert entries(setup, "blocked")[-1].fields["reason"] == "conflict"
+
+
+@pytest.mark.parametrize("scheduled", [False, True], ids=["integrate", "tick"])
+def test_merge_hook_failure_records_hook_and_rewritten_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scheduled: bool
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    _ = work(setup, "a", {"src/core/a.py": "core v2\n", "src/core/extra.py": "extra\n"})
+    finish(setup, "a")
+    state = ensure_integration(setup.repo, setup.run, GIT)
+    tree = integrator_worktree(setup.repo, setup.run)
+    hooks = setup.repo / ".git/hooks"
+    hook = hooks / "pre-merge-commit"
+    _ = hook.write_text(
+        "#!/bin/sh\nprintf 'rewritten\\n' > src/core/a.py\n"
+        "git add src/core/a.py\nexit 1\n"
+    )
+    hook.chmod(0o755)
+
+    if scheduled:
+        _ = units.set_status(setup.repo, setup.run, "b", "blocked")
+        assert dispatch.tick(setup.repo, setup.run, NOW).integrated == ()
+    else:
+        [result] = integrate(setup.repo, setup.run, [], now=NOW)
+        assert result.outcome == "blocked"
+        assert result.paths == ("src/core/a.py",)
+    assert entries(setup, "merge-failed")[-1].fields["reason"] == "hook"
+    blocked = entries(setup, "blocked")[-1].fields
+    assert blocked["reason"] == "hook"
+    assert "pre-merge-commit" in str(blocked["text"])
+    assert blocked["paths"] == ["src/core/a.py"]
+    assert git(tree, "rev-parse", "HEAD") == state.tip
+    assert git(tree, "status", "--porcelain") == ""
+
+
+def test_dispatch_merge_hook_failure_reports_rewrites_and_restores_main(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = make_run(tmp_path, monkeypatch).repo
+    rec = dispatch_worktree.prepare_build_worktree(
+        repo, "d-hook", "agent-practice", "ao-hook"
+    )
+    assert rec is not None
+    wt = Path(rec.worktree)
+    (wt / "pyproject.toml").write_text("[project]\nname = 'worker'\n")
+    (wt / "feature.txt").write_text("feature\n")
+    _ = git(wt, "add", ".")
+    _ = git(wt, "commit", "-m", "worker edit")
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice", "Gate", "Passed", "info", repo.name, rec.dispatch_id
+        )
+    )
+    notes = repo / "notes.txt"
+    _ = notes.write_text("keep\n")
+    hook = repo / ".git/hooks/pre-merge-commit"
+    _ = hook.write_text(
+        "#!/bin/sh\nprintf 'rewritten\\n' > pyproject.toml\n"
+        "echo 'Update pins...................Failed'\n"
+        "echo '- hook id: pre-commit-update'\n"
+        "echo '- files were modified by this hook'\nexit 1\n"
+    )
+    hook.chmod(0o755)
+    tip = git(repo, "rev-parse", "HEAD")
+
+    result = dispatch_worktree.integrate_dispatch(rec, agent_statuses={})
+
+    assert result.outcome == "failed", result.detail
+    [blocker] = [b for b in briefs.list_briefs() if b.severity == "blocker"]
+    assert "pre-commit-update" in blocker.summary
+    assert "rewritten by hooks: pyproject.toml" in blocker.summary
+    assert "feature.txt" not in blocker.summary
+    assert result.conflict_files == ()
+    assert git(repo, "status", "--porcelain") == "?? notes.txt"
+    assert notes.read_text() == "keep\n"
+    assert not (repo / ".git/MERGE_HEAD").exists()
+    assert git(repo, "rev-parse", "HEAD") == tip
+    assert wt.is_dir()
+    assert rec.branch in git(repo, "branch", "--list")
+    assert [row.status for row in dispatch_worktree.load_worktrees()] == ["failed"]
+    assert dispatch_worktree.scan_conflicts() == []
 
 
 # ---------------------------------------------------------------- safety

@@ -1189,3 +1189,17 @@ def test_periodic_dispatch_merges_skip_run_ticks(
     )
     assert cli.main(["tick-dispatches"], now=100.0) == 0
     assert merges == [True]
+
+
+def test_manual_tick_integrates_dispatches_unless_dry_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "state"))
+    merges: list[bool] = []
+    monkeypatch.setattr(
+        cli_parallel, "integrate_completed", lambda: merges.append(True) or []
+    )
+    assert cli_parallel.cmd_tick("", True, False, {}, 100.0) == 0
+    assert merges == []
+    assert cli_parallel.cmd_tick("", False, False, {}, 100.0) == 0
+    assert merges == [True]
