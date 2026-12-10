@@ -6,9 +6,13 @@ import json
 import os
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_ops import divisions
 from agent_ops.jsontypes import JsonObject, loads_object
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 
 def _sessions_file(state_dir: Path | None = None) -> Path:
@@ -32,15 +36,29 @@ def _load_sessions(state_dir: Path | None = None) -> dict[str, dict[str, object]
 def record_session_start(
     label: str, pane_id: str, *, now: float | None = None, state_dir: Path | None = None
 ) -> None:
-    data, ts = _load_sessions(state_dir), time.time() if now is None else now
-    data[label] = {
-        "pane_id": pane_id,
-        "started_at": ts,
-        "nudged_at": None,
-        "active_at": ts,
-        "activity_key": "",
-    }
-    divisions.atomic_write(_sessions_file(state_dir), json.dumps(data, indent=2) + "\n")
+    ts = time.time() if now is None else now
+    _update_session(
+        label,
+        {
+            "pane_id": pane_id,
+            "started_at": ts,
+            "nudged_at": None,
+            "active_at": ts,
+            "activity_key": "",
+            "rotate_failed_at": None,
+        },
+        state_dir,
+    )
+
+
+def _update_session(
+    label: str, changes: Mapping[str, object], state_dir: Path | None
+) -> None:
+    path = _sessions_file(state_dir)
+    with divisions.file_lock(path):
+        data = _load_sessions(state_dir)
+        data.setdefault(label, {}).update(changes)
+        divisions.atomic_write(path, json.dumps(data, indent=2) + "\n")
 
 
 def idle_seconds(
@@ -65,8 +83,7 @@ def idle_seconds(
         and isinstance(since, (int, float))
     ):
         return max(0.0, ts - float(since))
-    entry["active_at"], entry["activity_key"] = ts, activity_key
-    divisions.atomic_write(_sessions_file(state_dir), json.dumps(data, indent=2) + "\n")
+    _update_session(label, {"active_at": ts, "activity_key": activity_key}, state_dir)
     return 0.0
 
 
@@ -81,20 +98,32 @@ def session_info(
     return max(0.0, ts - float(started)), entry.get("nudged_at") is not None
 
 
+def session_started_at(
+    label: str, *, pane_id: str = "", state_dir: Path | None = None
+) -> float | None:
+    """Read the current leader's start time, optionally matching its Herdr pane."""
+    sessions = _load_sessions(state_dir)
+    entry = sessions.get(label)
+    if (entry is None or "started_at" not in entry) and label.endswith(":ovr"):
+        entry = sessions.get(f"ovr:{label[:-4]}")
+    if entry is None or (pane_id and entry.get("pane_id") != pane_id):
+        return None
+    started = entry.get("started_at")
+    return float(started) if isinstance(started, (int, float)) else None
+
+
 def mark_nudged(
     label: str, *, now: float | None = None, state_dir: Path | None = None
 ) -> None:
-    data = _load_sessions(state_dir)
-    data.setdefault(label, {})["nudged_at"] = time.time() if now is None else now
-    divisions.atomic_write(_sessions_file(state_dir), json.dumps(data, indent=2) + "\n")
+    ts = time.time() if now is None else now
+    _update_session(label, {"nudged_at": ts}, state_dir)
 
 
 def note_rotate_failure(
     label: str, *, now: float | None = None, state_dir: Path | None = None
 ) -> None:
-    data = _load_sessions(state_dir)
-    data.setdefault(label, {})["rotate_failed_at"] = time.time() if now is None else now
-    divisions.atomic_write(_sessions_file(state_dir), json.dumps(data, indent=2) + "\n")
+    ts = time.time() if now is None else now
+    _update_session(label, {"rotate_failed_at": ts}, state_dir)
 
 
 def rotate_failure_age(

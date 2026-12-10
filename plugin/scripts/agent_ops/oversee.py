@@ -59,6 +59,7 @@ class OverseeOptions:
     rotate: bool = False
     force: bool = False
     use_quota: bool = False
+    handoff_pane: str = ""
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,7 @@ def cmd_oversee_args(
         bool(getattr(args, "rotate", False)),
         bool(getattr(args, "force", False)),
         bool(getattr(args, "quota", False)),
+        str(getattr(args, "handoff_pane", "")),
     )
     return cmd_oversee(opts)
 
@@ -236,10 +238,19 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
         )
         return relaunch_in_workspace(spec, run_cmd)
 
-    for line in rotate.run_rotation(
-        run_cmd, loaded, opts.division, force=opts.force, relaunch=_relaunch
-    ):
+    lines = (
+        rotate.run_handoff_rotation(
+            run_cmd, loaded, opts.division, opts.handoff_pane, _relaunch
+        )
+        if opts.handoff_pane
+        else rotate.run_rotation(
+            run_cmd, loaded, opts.division, force=opts.force, relaunch=_relaunch
+        )
+    )
+    for line in lines:
         _ = sys.stdout.write(f"{line}\n")
+    if opts.handoff_pane:
+        return 0
     for line in interactive.sweep_interactive_tabs(run_cmd).lines:
         _ = sys.stdout.write(f"{line}\n")
     return 0

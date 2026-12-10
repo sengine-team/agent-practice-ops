@@ -100,16 +100,20 @@ class Leader:
     seq: str = ""
     kind: str = ""
     name: str = ""
+    pane_id: str = ""
 
 
 def _leader_row(agents: list[JsonObject], ws_id: str, name: str) -> JsonObject | None:
+    fallback = None
     for row in agents:
+        if row.get("workspace_id") != ws_id:
+            continue
         found = str(row.get("name") or "")
-        if row.get("workspace_id") == ws_id and (
-            found == name or found.startswith(f"{name}-")
-        ):
+        if found == name:
             return row
-    return None
+        if fallback is None and found.startswith(f"{name}-"):
+            fallback = row
+    return fallback
 
 
 def find_leader(
@@ -131,7 +135,8 @@ def find_leader(
     status = str(row.get("agent_status") or hit[1])
     seq, kind = str(row.get("state_change_seq") or ""), str(row.get("agent") or "")
     name = str(row.get("name") or "")
-    return Leader(div_arg, div, label, hit[0], status, seq, kind, name)
+    pane = str(row.get("pane_id") or "")
+    return Leader(div_arg, div, label, hit[0], status, seq, kind, name, pane)
 
 
 def held_line(leader: Leader, state: RotationState, open_work: str) -> str:

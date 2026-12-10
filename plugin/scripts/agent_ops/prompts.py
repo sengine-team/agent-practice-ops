@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, handoff_carry, quota_select
+from agent_ops import divisions, handoff_carry, oversee_sessions, quota_select
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -52,6 +52,34 @@ def handoff_ready(
         return ok and bool(path.read_text("utf-8", errors="ignore").strip())
     except OSError:
         return False
+
+
+def current_handoff_ready(
+    slug: str, label: str, *, pane_id: str = "", state_dir: Path | None = None
+) -> bool:
+    """Check that a nonempty note was written during the current leader session."""
+    started = oversee_sessions.session_started_at(
+        label, pane_id=pane_id, state_dir=state_dir
+    )
+    return started is not None and handoff_ready(slug, started, state_dir=state_dir)
+
+
+def leader_handoff_ready(agent: str, *, state_dir: Path | None = None) -> bool:
+    """Resolve a standing leader's session label from its canonical agent name."""
+    if agent == "oversee":
+        return current_handoff_ready(agent, "oversee", state_dir=state_dir)
+    if not agent.startswith("ovr-"):
+        return False
+    div = next(
+        (
+            d
+            for d in divisions.load_divisions().values()
+            if divisions.agent_name(d) == agent
+        ),
+        None,
+    )
+    label = divisions.workspace_label(div if div is not None else agent[4:])
+    return current_handoff_ready(agent, label, state_dir=state_dir)
 
 
 def archive_handoff(slug: str, *, state_dir: Path | None = None) -> Path | None:
