@@ -2,7 +2,7 @@
 kind: reference
 status: active
 created: 2026-11-23
-last_verified: 2026-12-07
+last_verified: 2026-12-09
 ---
 
 # Pause agent runs that stop making progress
@@ -53,6 +53,7 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_ops/divisions.py`, `briefs.py` | Division config (`[divisions.*]`), prefix/remote repo resolution, parent hierarchy, short Herdr labels (`<short>:ovr`), and atomic per-division briefs. |
 | `scripts/agent_ops/oversee.py`, `oversee_herdr.py` | Standing General Staff (`oversee` at Herdr #1) and division leader (`<short>:ovr`) Herdr workspace manager. |
 | `scripts/agent_ops/garden.py` | Read-only trace, division briefs, Sprawl, docs, and nightly-review digest (`agent-ops garden [--division NAME]`) writing per-division and general (`garden/latest.md`) reports. |
+| `scripts/agent_ops/codex_hook_trust.py`, `codex_app_server.py`, `codex_plugin_tree.py`, `codex_trust_cli.py` | Trusts only this plugin's shipped Codex hooks through `codex app-server`, after checking the installed plugin tree against the snapshot (`agent-ops trust-codex-hooks`). |
 | `systemd/agent-ops-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-ops tick --wake` periodically. |
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-ops garden --since 24h --notify --wake`. |
 | `systemd/agent-oversee-startup.service` | Optional login `systemd --user` service that waits for Herdr and starts `oversee` at position #1 after a reboot. |
@@ -95,6 +96,7 @@ old name asks the repository owner to rename it before checking.
 | `agent-ops oversee [division] [--kind KIND] [--cwd DIR] [--focus] [--top-only]` | Starts or restarts standing General Staff (`oversee`, pinned to top) or a standing division leader (`<short>:ovr`). |
 | `agent-ops divisions [--json]` | Lists configured divisions (hierarchy, short acronyms, matched repos, open briefs, and live status). |
 | `agent-ops handoff add <division> <title> <message> [--repo REPO] [--run LENGTH]`, `list`, `done`, `deliver` | Queues a handoff to a division leader, delivers it once, and marks it done. `--run 8h` makes it a standing build order: the leader wraps its ready items into ticked runs started with `--handoff <id>`, and each `deliver` pass re-wakes the leader, 30 minutes apart and at most 3 times, while the order is open and no linked run is active. `list` shows the linked runs and marks an order `stalled` once its reminders are used up; the last reminder also files a `blocker` brief. |
+| `agent-ops trust-codex-hooks [--dry-run]` | Trusts this snapshot's own five Codex hooks after an install or update, through `codex app-server`. It refuses, trusting nothing, when the installed plugin differs from the snapshot. |
 | `agent-ops brief add\|list\|resolve` | Files, lists, or resolves deterministic division briefs rolled up into `garden/latest.md`. |
 | `agent-ops clean [--include-done\|--keep-done] [--include-idle] [--idle-grace 10m] [--session-age 7d] [--dry-run]` | Closes unfocused finished (`done`, `exited`, `stopped`) and stale `idle` ephemeral worker panes (deleted worktree, ended run/dispatch, or idle past `--idle-grace`) in `<short>:ao` / `ao`, sweeps 2h-idle `int:*` tabs, and prunes stale session files. |
 | `agent-ops garden [--since 24h] [--division NAME] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, division briefs, Sprawl, docs, ledger, Herdr, ad-hoc shell, systemd, and nightly-review digest, writing `garden/divisions/<name>.md` and `garden/latest.md`. |
@@ -152,8 +154,18 @@ Follow the [repository installation instructions](../README.md#install-for-one-h
 
 Claude sends a failed shell call only as PostToolUseFailure, so Claude registers it. A Grok
 subagent has its own session id, so Grok registers SubagentStart to link it to its parent. Every
-tool event uses the matcher `*`. After installing, trust the hooks with `/hooks` in Codex, and
-start a new Grok session or run `/hooks reload`.
+tool event uses the matcher `*`. Start a new Grok session or run `/hooks reload` after installing.
+
+Codex keeps hook trust in `~/.codex/config.toml` under `[hooks.state."<key>"]`, once for every
+session. Each hook's hash there has two parts: the hook definition and the whole installed plugin.
+So every agent-ops update marks all five hooks modified, and each new Codex session stops at
+"Hooks need review". `./install.sh codex` therefore ends with `agent-ops trust-codex-hooks`. It asks
+`codex app-server` for its hook list and trusts an agent-ops hook only when its key, command and
+source match the shipped `hooks/codex/hooks.json` and the installed plugin is byte-for-byte this
+snapshot's `plugin/` tree, with matching exec bits and no symlinks. Any mismatch trusts nothing,
+and it never trusts another plugin's hooks. After writing, it lists the hooks again and checks that
+Codex trusts the same hash over an unchanged tree. If trust does not stick, the Codex install
+fails, so a broken install is never silent.
 
 The Grok installer is maintained in `hooks/grok/install_grok_hooks.sh`.
 

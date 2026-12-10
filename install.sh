@@ -15,8 +15,12 @@ case "$#:${1-}" in
 	usage
 	exit 0
 	;;
-1:claude | 1:codex)
-	command -v "$1" >/dev/null || die "Install $1 and make it available on PATH."
+1:claude)
+	command -v claude >/dev/null || die 'Install claude and make it available on PATH.'
+	;;
+1:codex)
+	command -v codex >/dev/null || die 'Install codex and make it available on PATH.'
+	command -v python3 >/dev/null || die 'Install Python 3 and make it available on PATH.'
 	;;
 1:grok)
 	command -v grok >/dev/null || die 'Install Grok and make it available on PATH.'
@@ -79,3 +83,8 @@ if [[ ! -L "$command_link" ]]; then
 fi
 [[ $(readlink -- "$command_link") == "$target" ]] ||
 	die "Could not link $command_link to $target."
+if [[ $1 == codex ]]; then
+	# Every update changes the plugin's content hash, so Codex marks the hooks modified.
+	"$target" trust-codex-hooks ||
+		die 'Installed, but its Codex hooks are not trusted. Fix the cause above, then run agent-ops trust-codex-hooks.'
+fi

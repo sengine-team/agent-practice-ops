@@ -41,7 +41,7 @@ systemctl --user link "$snap/plugin/systemd/agent-ops-tick.service" "$snap/plugi
 systemctl --user enable --now agent-ops-tick.timer
 ```
 
-On a machine with the old plugin installed, follow the [migration plan](docs/plans/2026-12-03-extract-agent-runs.md#switch-over-after-approval). Codex requests approval for the new provider's hooks. Grok registers the skills and runs the native hook file. Keep the existing `[compat.claude]` setting `hooks = false` on those machines. Reload Grok hooks or start a new Grok session.
+On a machine with the old plugin installed, follow the [migration plan](docs/plans/2026-12-03-extract-agent-runs.md#switch-over-after-approval). `./install.sh codex` trusts the new provider's own Codex hooks; it refuses if the installed plugin differs from the snapshot. Grok registers the skills and runs the native hook file. Keep the existing `[compat.claude]` setting `hooks = false` on those machines. Reload Grok hooks or start a new Grok session.
 
 ## Project records
 
