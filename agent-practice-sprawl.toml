@@ -118,9 +118,22 @@ may_import = []
 consumers = ["agent_ops.adhoc", "agent_ops.cli", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers"]
 
 [[module]]
+name = "tests.rules-replay"
+paths = []
+tests = [
+    "plugin/tests/fixtures/codex-31h.json",
+    "plugin/tests/fixtures/overnight-2026-11-22.json",
+    "plugin/tests/fixtures/sdd-307-first.json",
+    "plugin/tests/fixtures/sdd-307-last.json",
+]
+budget_lines = 5510
+reason = "Sprawl measures 4791 fixture lines after sharding. The budget adds 15% headroom, rounded up."
+owns = "Recorded and synthetic event streams for the Agent Ops rules replay tests."
+
+[[module]]
 name = "agent_ops.rules"
 paths = ["plugin/scripts/agent_ops/decide.py", "plugin/scripts/agent_ops/signature.py", "plugin/scripts/agent_ops/config.py", "plugin/scripts/agent_ops/permissions.py", "plugin/scripts/agent_ops/progress.py"]
-tests = ["plugin/tests/test_config.py", "plugin/tests/test_decide.py", "plugin/tests/test_signature.py", "plugin/tests/fixtures/codex-31h.json", "plugin/tests/fixtures/overnight-2026-11-22.json", "plugin/tests/fixtures/sdd-307.json"]
+tests = ["plugin/tests/test_config.py", "plugin/tests/test_decide.py", "plugin/tests/test_signature.py"]
 # split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 6543, plus 15%, rounded up
 budget_lines = 7525
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."

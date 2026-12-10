@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -91,12 +92,26 @@ def load(name: str) -> dict[str, object]:
     return {str(k): v for k, v in data.items()}
 
 
+def load_replay(name: str) -> dict[str, object]:
+    if name != "sdd-307.json":
+        return load(name)
+
+    first = load("sdd-307-first.json")
+    last = load("sdd-307-last.json")
+    assert last.keys() == {"events"}
+    first_events = first["events"]
+    last_events = last["events"]
+    assert isinstance(first_events, list)
+    assert isinstance(last_events, list)
+    return {**first, "events": first_events + last_events}
+
+
 Replayed = list[tuple[float, str, str]]
 
 
 def fixture_events(name: str) -> Replayed:
     """``(t, kind, sig)`` per event; ``sig`` is empty when the fixture has none."""
-    raw = load(name)["events"]
+    raw = load_replay(name)["events"]
     assert isinstance(raw, list)
     found: Replayed = []
     for item in raw:
@@ -158,6 +173,15 @@ def replay(
 
 
 # ----------------------------------------------------------------- the replays
+
+
+def test_sdd_307_shards_preserve_original_fixture() -> None:
+    """Compare the assembled events and metadata with the original fixture digest."""
+    data = load_replay("sdd-307.json")
+    serialized = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    assert sha256(serialized).hexdigest() == (
+        "cf660a711a8b6178c14a0876f5d9c5c81fa71308cd642d0f2273cf00034c5e1a"
+    )
 
 
 def test_sdd_307_with_commits_never_pauses() -> None:
