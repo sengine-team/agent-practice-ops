@@ -73,7 +73,14 @@ def worker_reports(
 
 def _worker_reported_success(rec: DispatchWorktree, state_dir: Path | None) -> bool:
     reports = worker_reports(state_dir, rec.division)
-    latest = next((brief for brief in reports if brief.run_id == rec.dispatch_id), None)
+    latest = next(
+        (
+            brief
+            for brief in reports
+            if brief.run_id == rec.dispatch_id and brief.severity in ("info", "blocker")
+        ),
+        None,
+    )
     return latest is not None and latest.severity == "info"
 
 

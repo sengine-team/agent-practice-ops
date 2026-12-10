@@ -7,13 +7,12 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import briefs, cli_parallel, dispatch_worker, dispatch_worktree, garden
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-    import pytest
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -68,7 +67,13 @@ def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "st" / "agent-ops"
 
 
-def _file_result(repo: Path, run_id: str, severity: briefs.Severity = "info") -> None:
+def _file_result(
+    repo: Path,
+    run_id: str,
+    severity: briefs.Severity = "info",
+    *,
+    now: float | None = None,
+) -> None:
     _ = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice",
@@ -77,7 +82,8 @@ def _file_result(repo: Path, run_id: str, severity: briefs.Severity = "info") ->
             severity,
             repo.name,
             run_id,
-        )
+        ),
+        now=now,
     )
 
 
@@ -186,6 +192,43 @@ def test_clean_merge_and_deferrals(
     assert "feature\n" in (repo / "app.txt").read_text("utf-8")
     assert _git(repo, "show", "master:app.txt").endswith("feature")
     assert dispatch_worktree.load_worktrees(state)[0].status == "merged"
+
+
+@pytest.mark.parametrize(
+    ("severities", "outcome"),
+    [
+        (("info", "decision"), "merged"),
+        (("decision", "info"), "merged"),
+        (("info", "blocker"), "pending"),
+    ],
+    ids=["info-then-decision", "decision-then-info", "info-then-blocker"],
+)
+def test_merge_uses_latest_gate_brief(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    severities: tuple[briefs.Severity, briefs.Severity],
+    outcome: str,
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-gate"
+    _init_repo(repo)
+    rec = dispatch_worktree.prepare_build_worktree(
+        repo, "d-gate", "agent-practice", "ao-gate", state_dir=state
+    )
+    assert rec is not None
+    wt = Path(rec.worktree)
+    _commit_file(wt, "feature.txt", "feature\n", "add feature")
+    for moment, severity in enumerate(severities, start=100):
+        _file_result(repo, rec.dispatch_id, severity, now=moment)
+
+    results = dispatch_worktree.integrate_completed(
+        herdr=_herdr_stub([{"name": "ao-gate", "agent_status": "done"}]),
+        state_dir=state,
+    )
+
+    assert [result.outcome for result in results] == [outcome]
+    assert (repo / "feature.txt").exists() == (outcome == "merged")
+    assert wt.exists() == (outcome == "pending")
 
 
 def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
