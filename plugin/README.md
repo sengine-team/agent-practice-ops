@@ -260,6 +260,16 @@ file or value is skipped and logged as `config-error`.
 
 ### Sprawl approvals for managed checks
 
+The owning division lead handles routine Sprawl findings within verified remit
+and records an expert-backed disposition. Check approval wording in plans and
+draft ADRs against the governing rule or owner record. For a question already
+qualified as a `binding-rule` gate within the division's remit, the lead files
+an info brief with the absolute repo path and puts the decision ID and exact
+Sprawl scope on separate summary lines. General Staff verifies the current dialog and a matching grant, then
+runs `agent-ops decisions local ID BRIEF --scope SCOPE`. The question leaves
+the owner queue and stays in the decision history. An explicit human
+reservation recorded through `qualify` keeps the question in the owner queue.
+
 Agent Ops supplies scoped Sprawl approvals to dispatched workers, parallel-run workers,
 and checks it runs for those workflows or Garden. A worker receives the approvals when
 its pane opens. The same environment reaches its Sprawl commands and Stop hook.
@@ -276,14 +286,20 @@ kinds = ["plan-budget", "redesign"]
 evidence = "b-YYYYMMDD-HHMM-xxxx"
 ```
 
+Omit `repo` only for a standing delegation that applies to every repository
+assigned to that division. To limit the remit to one plan path or module, keep
+`repo` and set `target`. For a one-time ruling, verify the approved revision
+and conditions when recording the lead's decision. The target matches by name.
+
 After verifying the delegation and the expert opinion for the exact decision, the
 overseer records the approval in `sprawl-approvals.json` in the Agent Ops state
 directory. Use the owner ruling's brief ID as the delegation reference. File the
 overseer's decision as a `decision` brief in the owning division and the expert
 opinion as an `info` brief. Give both briefs the same absolute repo path and put
 the exact scope, such as `plan-budget:docs/plans/parser.md`, on a line of its own
-in each summary. Keep all three brief IDs in the approval record. Update the file
-as a JSON array.
+in each summary. Resolve the decision brief once the lead's decision is
+recorded. Keep all three brief IDs in the approval record. Update the file as a
+JSON array.
 
 ```json
 [

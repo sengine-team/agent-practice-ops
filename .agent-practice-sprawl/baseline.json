@@ -385,6 +385,11 @@
         "reason": "Run metadata identifies the local repository whose leader owns a worker dialog.",
         "value": 1
       },
+      "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-10",
+        "reason": "Decision routing checks the owning division's existing disposition brief before closing escalation.",
+        "value": 1
+      },
       "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "accepted": "2026-12-10",
         "reason": "The decision queue uses configured leader identities, the division hierarchy and shared atomic state storage.",
@@ -403,6 +408,11 @@
       "agent_ops.decisions -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
         "accepted": "2026-12-10",
         "reason": "The collector reuses Herdr startup folder trust classification without sending input.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
+        "accepted": "2026-12-10",
+        "reason": "Verify the existing scoped grant before closing a Sprawl escalation.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {

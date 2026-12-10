@@ -75,7 +75,9 @@ def _review_question(
             note=(
                 "Review Herdr question",
                 "Have the division expert check the current dialog and its scope. "
-                "Decide routine work within the division. If an owner decision remains, "
+                "Decide routine work within the division. For a local Sprawl disposition, "
+                "include the repo, grant scope, and decision ID in the division's info brief. "
+                "If an owner decision remains, "
                 "send oversee the exact binding rule or owner record, affected action, "
                 "consequence, and recommendation for this dialog revision.",
             ),
