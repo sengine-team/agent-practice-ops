@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from agent_ops import decision_routes, decision_scan, divisions, handoffs, wake
 from agent_ops.commands import make_runner
 from agent_ops.decision_dialog import field
+from agent_ops.decision_records import eligible, list_decisions, path_for_decisions
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 _DESK_NOTE = (
     "Run `agent-ops decisions next`. If null, continue with handoffs. Otherwise inspect "
     "the visible dialog and run `agent-ops decisions verify ID`. Follow the oversee "
-    "decision workflow and consult the owning division's durable record before asking. "
+    "decision workflow and recheck the recorded gate and scope before asking. "
     "Cite exact prior rulings with `--evidence` and keep their original scope. Ask open "
     "questions with the native question tool and wait for the owner in this turn. "
     "Record the reply with `agent-ops decisions answer ID ANSWER`, adding "
@@ -28,47 +29,11 @@ _DESK_NOTE = (
 )
 
 
-def _path() -> Path:
-    return divisions.state_path() / "decisions.json"
-
-
-def list_decisions() -> list[JsonObject]:
-    return divisions.read_json_list(_path())
-
-
 def active(rows: list[JsonObject]) -> JsonObject | None:
     return next(
-        (
-            row
-            for row in rows
-            if row.get("active") is True and row.get("answer") is None
-        ),
+        (row for row in rows if row.get("active") is True and eligible(row)),
         None,
     )
-
-
-def record_answer(
-    key: str, answer: str, *, evidence: str = "", knowledge: str = "", now: float
-) -> bool:
-    """Record one owner reply, or an exact prior ruling with its evidence."""
-    if not answer.strip():
-        return False
-    path = _path()
-    with divisions.file_lock(path):
-        rows = list_decisions()
-        row = next((item for item in rows if item.get("id") == key), None)
-        if row is None or row.get("kind") != "question":
-            return False
-        if row.get("answer") is not None:
-            return row.get("answer") == answer and (
-                not knowledge or row.get("division_knowledge") == knowledge
-            )
-        if row.get("active") is not True and not evidence.strip():
-            return False
-        row.update(answer=answer, answered=now, ruling_evidence=evidence)
-        row["division_knowledge"] = knowledge
-        divisions.write_json_list(path, rows)
-    return True
 
 
 def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
@@ -116,18 +81,12 @@ def _notify(answer: JsonObject, desk: JsonObject, run: Runner, path: Path) -> No
 
 
 def _select(rows: list[JsonObject]) -> JsonObject | None:
+    for row in rows:
+        if row.get("active") is True and not eligible(row):
+            row["active"] = False
     pending = active(rows)
     if pending is None:
-        pending = next(
-            (
-                row
-                for row in rows
-                if row.get("kind") == "question"
-                and row.get("cleared") is None
-                and row.get("answer") is None
-            ),
-            None,
-        )
+        pending = next((row for row in rows if eligible(row)), None)
         if pending is not None:
             pending["active"] = True
     return pending
@@ -135,7 +94,7 @@ def _select(rows: list[JsonObject]) -> JsonObject | None:
 
 def tick(now: float) -> bool:
     """Collect, reconcile routes, and keep the desk on the same unanswered ID."""
-    path = _path()
+    path = path_for_decisions()
     config = divisions.load_divisions()
     run = make_runner("herdr", seconds=0.75)
     with divisions.file_lock(path):

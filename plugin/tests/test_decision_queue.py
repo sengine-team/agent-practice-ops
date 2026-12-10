@@ -5,14 +5,13 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import cli, handoffs, handoffs_deliver
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-    import pytest
 
 
 class Herdr:
@@ -65,10 +64,41 @@ class Herdr:
                 raise AssertionError(args)
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("basis", "self-authored"),
+        ("basis", "division-local"),
+        ("source", " "),
+        ("expert", ""),
+        ("action", ""),
+        ("consequence", ""),
+        ("recommendation", ""),
+    ],
+)
+def test_qualification_refuses_invalid_provenance(name: str, value: str) -> None:
+    from agent_ops import decision_records, divisions
+    from agent_ops.jsontypes import JsonObject
+
+    row = JsonObject(id="q-demo", kind="question")
+    divisions.write_json_list(decision_records.path_for_decisions(), [row])
+    provenance = JsonObject(
+        basis="binding-rule",
+        source="Release policy §2",
+        expert="Release lead",
+        action="Publish v1",
+        consequence="Publishes to production",
+        recommendation="Hold",
+    )
+    provenance[name] = value
+    assert not decision_records.qualify("q-demo", provenance)
+    assert decision_records.list_decisions() == [row]
+
+
 def test_tick_reopens_and_routes_two_questions(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from agent_ops import decision_queue, decisions_cli
+    from agent_ops import decision_queue, decision_records, decisions_cli, divisions
 
     config = tmp_path / "config" / "agent-ops"
     config.mkdir(parents=True)
@@ -94,12 +124,55 @@ def test_tick_reopens_and_routes_two_questions(
         ]
 
     _ = decision("tick", now=100)
+    observed = {row["pane"]: row for row in json.loads(decision("list"))}
+    first_id = observed["wA:p1"]["id"]
+    second_id = observed["wA:p3"]["id"]
+    assert json.loads(decision("next")) is None
+    assert len(routes("Review Herdr question")) == 2
+    assert {h.division for h in routes("Review Herdr question")} == {"demo"}
+    assert {h.division for h in routes("Help demo recover")} == {"oversee"}
+    assert host.prompts == []
+
+    legacy = decision_records.list_decisions()
+    legacy[0]["active"] = True
+    divisions.write_json_list(decision_records.path_for_decisions(), legacy)
+    assert json.loads(decision("next")) is None
+    _ = decision("tick", now=100)
+    assert decision_records.list_decisions()[0]["active"] is False
+
+    def qualify(key: str, basis: str, source: str, *, status: int = 0) -> None:
+        _ = decision(
+            "qualify",
+            key,
+            "--basis",
+            basis,
+            "--source",
+            source,
+            "--expert",
+            "Demo release lead",
+            "--action",
+            "Publish the named revision",
+            "--consequence",
+            "Publishes externally",
+            "--recommendation",
+            "Wait",
+            status=status,
+        )
+
+    _ = decision("answer", first_id, "Covered", "--evidence", "prior ruling", status=1)
+    qualify(first_id, "binding-rule", " ", status=1)
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "demo")
+    qualify(first_id, "binding-rule", "Project charter section 4", status=1)
+    monkeypatch.delenv("AGENT_OPS_DIVISION")
+    qualify(first_id, "binding-rule", "Project charter section 4")
+    qualify(second_id, "owner-record", "h-20261210-1544-64fe")
+    _ = decision("verify", first_id)
+    _ = decision("tick", now=101)
     first = current()
     assert first["pane"] == "wA:p1"
-    first_id = str(first["id"])
-    _ = decision("verify", first_id)
-    assert sorted(h.division for h in handoffs.list_handoffs()) == ["demo", "oversee"]
-    _ = decision("tick", now=101)
+    assert first["provenance"]["source"] == "Project charter section 4"
+    assert len(routes("Review Herdr question")) == 2
+    assert len(routes("Help demo recover")) == 3
     assert host.prompts == ["oversee-live"]
     assert current() == first
 
@@ -111,6 +184,7 @@ def test_tick_reopens_and_routes_two_questions(
 
     original = host.panes["wA:p1"]
     host.panes["wA:p1"] = (*original[:3], "A different scope?\nEnter to select")
+    qualify(first_id, "binding-rule", "Project charter section 4", status=1)
     _ = decision("answer", first_id, "Published", status=1)
     host.panes["wA:p1"] = original
     nona = "se-book-work:docs/architecture/cruise-of-the-nona.md"
@@ -166,7 +240,15 @@ def test_tick_reopens_and_routes_two_questions(
 
     host.panes["wA:p1"] = (*first_source[:3], "A different scope?\nEnter to select")
     _ = decision("tick", now=110)
-    assert current()["id"] not in {first["id"], second["id"]}
+    assert json.loads(decision("next")) is None
+    revised = next(
+        row["id"]
+        for row in json.loads(decision("list"))
+        if row["pane"] == "wA:p1" and row["id"] != first_id
+    )
+    qualify(revised, "owner-choice", "Division charter section 5")
+    _ = decision("tick", now=110)
+    assert current()["id"] == revised
     assert routes("stale owner dialog") == stale
 
     host.panes["wA:p1"] = ("ovr-demo-7104", "idle", "demo:ovr", "")
