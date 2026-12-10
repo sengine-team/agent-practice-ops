@@ -48,7 +48,14 @@ class VerifiedLaunch(LaunchResult):
 
 def _verified(launched: LaunchResult, kind: str, fallback: str = "") -> VerifiedLaunch:
     base = (launched.ready, launched.waiting_on_prompt, launched.trust_approved)
-    return VerifiedLaunch(*base, launched.error, launched.name, kind, fallback)
+    return VerifiedLaunch(
+        *base,
+        launched.error,
+        launched.name,
+        kind,
+        fallback,
+        error_code=launched.error_code,
+    )
 
 
 _HOOK_SCREEN_MARKERS = (
@@ -60,6 +67,8 @@ _HOOK_SCREEN_MARKERS = (
     "modified since last trusted",
     "review project hooks",
 )
+_BUSY_RETRY_SECONDS = 15.0
+_BUSY_RETRY_INTERVAL = 0.5
 
 
 def _screen(herdr: Runner, name: str) -> str:
@@ -83,11 +92,15 @@ def startup_screen_blocked(herdr: Runner, name: str, kind: str) -> bool:
 
 def _start(runner: Runner, opts: LaunchOptions) -> tuple[LaunchResult, str]:
     """Start the agent; return the result and its startup screen when it was read."""
+    # Herdr can return the new pane while its shell startup hooks are still running.
+    deadline = time.monotonic() + _BUSY_RETRY_SECONDS
     launched = start_agent(runner, opts)
-    for _ in range(3):
-        if "agent_pane_busy" not in launched.error:
+    while launched.error_code == "agent_pane_busy":
+        if time.monotonic() + _BUSY_RETRY_INTERVAL >= deadline:
             break
-        time.sleep(0.5)
+        time.sleep(_BUSY_RETRY_INTERVAL)
+        if time.monotonic() >= deadline:
+            break
         launched = start_agent(runner, opts)
     look = launched.ready or (launched.waiting_on_prompt and opts.kind == "codex")
     if launched.error or not look:

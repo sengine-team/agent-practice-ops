@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import subprocess
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -16,6 +17,8 @@ from agent_ops import (
     dispatch,
     dispatch_batch,
     dispatch_wake,
+    dispatch_worker,
+    herdr_verify,
     integration,
     ledger,
     paths,
@@ -90,6 +93,93 @@ def _fake_herdr(calls: list[list[str]]):
         return CommandResult(0, json.dumps({"id": "cli:x", "result": payload}), "")
 
     return run
+
+
+@pytest.mark.parametrize(
+    ("code", "ready_at"),
+    [
+        ("agent_pane_busy", 6.0),
+        ("agent_pane_busy", None),
+        ("agent_start_input_failed", None),
+    ],
+)
+def test_dispatch_retries_only_busy_shells_within_startup_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str, ready_at: float | None
+) -> None:
+    elapsed = 0.0
+
+    def sleep(seconds: float) -> None:
+        nonlocal elapsed
+        elapsed += seconds
+
+    monkeypatch.setattr(
+        herdr_verify, "time", SimpleNamespace(monotonic=lambda: elapsed, sleep=sleep)
+    )
+    calls: list[list[str]] = []
+    run = _fake_herdr(calls)
+    attempts: list[float] = []
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        result = run(args)
+        if list(args[:2]) == ["workspace", "list"]:
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "result": {
+                            "workspaces": [{"workspace_id": "w1", "label": "repo:ao"}]
+                        }
+                    }
+                ),
+            )
+        if list(args[:2]) != ["agent", "start"]:
+            return result
+        attempts.append(elapsed)
+        if ready_at is not None and elapsed >= ready_at:
+            return result
+        busy = "agent target pane w1:p2 is not an available shell"
+        if code == "agent_pane_busy":
+            return CommandResult(
+                1,
+                json.dumps({"error": {"code": code, "message": busy}}),
+                "Herdr diagnostic",
+            )
+        return CommandResult(
+            1,
+            "",
+            json.dumps(
+                {
+                    "error": {
+                        "code": code,
+                        "message": "agent_pane_busy is mentioned here",
+                    }
+                }
+            ),
+        )
+
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path / "repo"), "Check logs", "investigate", "claude"
+    )
+    (tmp_path / "repo").mkdir()
+    result = dispatch_worker.dispatch_worker(opts, runner=herdr)
+    starts = [cmd for cmd in calls if cmd[:2] == ["agent", "start"]]
+    assert len({tuple(cmd) for cmd in starts}) == 1
+    assert starts[0][6] == "w1:p2"
+    assert sum(cmd[:2] == ["tab", "create"] for cmd in calls) == 1
+    if ready_at is not None:
+        assert result.error == ""
+        assert elapsed == ready_at
+        assert sum(cmd[:2] == ["agent", "prompt"] for cmd in calls) == 1
+        assert ["pane", "close", "w1:p2"] not in calls
+    else:
+        assert result.error
+        assert ["pane", "close", "w1:p2"] in calls
+        assert not any(cmd[:2] == ["agent", "prompt"] for cmd in calls)
+        if code == "agent_pane_busy":
+            assert 6 < elapsed <= 15
+            assert max(attempts) < 15
+        else:
+            assert attempts == [0.0]
 
 
 def _make_run(repo: Path, run_id: str) -> Run:

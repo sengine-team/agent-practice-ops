@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from agent_ops.herdr_trust import (
@@ -99,6 +99,7 @@ class LaunchResult:
     trust_approved: bool = False
     error: str = ""
     name: str = ""
+    error_code: str = field(default="", kw_only=True)
 
 
 def error_code(done: CommandResult) -> str:
@@ -194,15 +195,11 @@ def start_agent(herdr: Runner, opts: LaunchOptions) -> LaunchResult:
     renamed = actual if actual != opts.name else ""
     if started.returncode == 0:
         return LaunchResult(ready=True, name=renamed)
-    if error_code(started) not in (AGENT_NOT_READY, AGENT_WAIT_TIMEOUT):
-        detail = (
-            started.stderr or started.stdout
-        ).strip() or f"exit {started.returncode}"
-        return LaunchResult(
-            False,
-            error=f"herdr agent start failed ({started.returncode}): {detail}",
-            name=renamed,
-        )
+    if (code := error_code(started)) not in (AGENT_NOT_READY, AGENT_WAIT_TIMEOUT):
+        detail = (started.stderr or started.stdout).strip()
+        detail = detail or f"exit {started.returncode}"
+        error = f"herdr agent start failed ({started.returncode}): {detail}"
+        return LaunchResult(False, error=error, name=renamed, error_code=code)
     if not opts.approve_trust:
         return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
     return _approve_folder_trust(herdr, actual, opts.kind, renamed)
