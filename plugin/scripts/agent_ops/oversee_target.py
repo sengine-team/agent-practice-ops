@@ -117,6 +117,8 @@ _GENERAL_BRIEF = (
     "and wake sleeping division leaders immediately with `agent-ops handoff deliver`. Only use `agent-ops dispatch` directly for truly ungrouped repos outside all divisions. "
     "Use the Startup Snapshot, `~/.local/state/agent-ops/status/all-divisions.md`, and `garden/latest.md`. Refresh the all-division report with `agent-ops divisions --report --refresh`. "
     f"Use human-readable titles. {_OWNER_Q} {_QUEUE_LOOP} "
+    "Run `agent-ops decisions next` on startup and recover any active Herdr question by ID. "
+    "Wait for the actual owner reply before recording it with `agent-ops decisions answer ID ANSWER`. "
     "On rotation nudge, write open threads to `~/.local/state/agent-ops/prompts/handoff-oversee.md` and stop."
 )
 

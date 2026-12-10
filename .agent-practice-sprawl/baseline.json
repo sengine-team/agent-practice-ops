@@ -165,6 +165,11 @@
         "reason": "cli registers and runs agent-ops trust-codex-hooks (h-20261210-0139-ece2)",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.decisions : plugin/scripts/agent_ops/decisions_cli.py": {
+        "accepted": "2026-12-10",
+        "reason": "The existing Agent Ops command line exposes the tick and the owner decision queue.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
         "accepted": "2026-12-09",
         "reason": "cli_parallel.cmd_tick integrates completed build worktrees via agent_ops.dispatch_worktree",
@@ -328,6 +333,46 @@
       "agent_ops.codex_trust -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "codex_hook_trust and codex_app_server narrow app-server JSON-RPC answers via jsontypes",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "accepted": "2026-12-10",
+        "reason": "Run metadata identifies the local repository whose leader owns a worker dialog.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-10",
+        "reason": "The decision queue uses configured leader identities, the division hierarchy and shared atomic state storage.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
+        "accepted": "2026-12-10",
+        "reason": "The collector resolves a run repository with existing local division matching and avoids git queries during the tick.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
+        "accepted": "2026-12-10",
+        "reason": "The queue delivers answers and technical follow-ups through the owning division's durable handoff queue.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
+        "accepted": "2026-12-10",
+        "reason": "The collector reuses Herdr startup folder trust classification without sending input.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-10",
+        "reason": "The collector runs bounded Herdr commands through the shared command runner.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-10",
+        "reason": "The collector and queue use the shared typed JSON records.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "accepted": "2026-12-10",
+        "reason": "The queue uses the existing state-gated transport to notify General Staff of the active question.",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {

@@ -56,6 +56,7 @@ class WakeOptions:
     transport: WakeTransport | None = None
     herdr: Runner | None = None
     ops_runner: Runner | None = None
+    prompt_slot: str = ""
 
 
 @dataclass(frozen=True)
@@ -99,11 +100,13 @@ class HerdrWakeTransport:
         return self._herdr(["agent", "prompt", agent, pointer])
 
 
-def _write_wake_file(target_agent: str, body: str, state_dir: Path | None) -> Path:
-    folder = resolve_state_dir(state_dir) / "prompts"
+def _write_wake_file(target_agent: str, body: str, cfg: WakeOptions) -> Path:
+    folder = resolve_state_dir(cfg.state_dir) / "prompts"
     folder.mkdir(parents=True, exist_ok=True)
     slug = _SLUG_RE.sub("-", target_agent.lower()).strip("-") or "agent"
-    dest = folder / f"wake-{slug}.md"
+    slot = _SLUG_RE.sub("-", cfg.prompt_slot).strip("-")
+    filename = f"wake-{slug}-{slot}" if slot else f"wake-{slug}"
+    dest = folder / f"{filename}.md"
     with tempfile.NamedTemporaryFile(
         "w", encoding="utf-8", dir=folder, prefix=".wake-", suffix=".tmp", delete=False
     ) as tmp:
@@ -121,15 +124,15 @@ def _wake_live(
     target_agent: str,
     body: str,
     row: JsonObject,
-    state_dir: Path | None,
+    cfg: WakeOptions,
     transport: WakeTransport,
 ) -> WakeResult:
     raw_status = row.get("agent_status")
     status = raw_status.strip().lower() if isinstance(raw_status, str) else ""
     if status in _IDLE_STATUSES:
-        if prompts.leader_handoff_ready(target_agent, state_dir=state_dir):
+        if prompts.leader_handoff_ready(target_agent, state_dir=cfg.state_dir):
             return WakeResult("deferred", target_agent, status, detail="handoff ready")
-        prompt_file = _write_wake_file(target_agent, body, state_dir)
+        prompt_file = _write_wake_file(target_agent, body, cfg)
         sent = transport.prompt_agent(
             target_agent, f"Read {prompt_file} and follow it."
         )
@@ -140,6 +143,20 @@ def _wake_live(
         )
     outcome: WakeOutcome = "blocked" if status == "blocked" else "deferred"
     return WakeResult(outcome, target_agent, status=status)
+
+
+def _leader_alias(target: str, candidate: object) -> bool:
+    if not isinstance(candidate, str):
+        return False
+    if target == "oversee":
+        return candidate.startswith("oversee-")
+    base, _, suffix = candidate.rpartition("-")
+    return (
+        target.startswith("ovr-")
+        and base == target[:27]
+        and len(suffix) == 4
+        and suffix.isdecimal()
+    )
 
 
 def wake_agent(
@@ -159,8 +176,18 @@ def wake_agent(
     if agents is None:
         return WakeResult("failed", target_agent, detail="herdr agent list failed")
     match = next((row for row in agents if row.get("name") == target_agent), None)
+    if match is None:
+        aliases = [
+            row for row in agents if _leader_alias(target_agent, row.get("name"))
+        ]
+        if len(aliases) > 1:
+            return WakeResult(
+                "deferred", target_agent, detail="leader rotation in progress"
+            )
+        if aliases:
+            match = aliases[0]
     if match is not None:
-        return _wake_live(target_agent, body, match, cfg.state_dir, xport)
+        return _wake_live(str(match["name"]), body, match, cfg, xport)
     if not wake_if_sleeping:
         return WakeResult("sleeping", target_agent)
     started = xport.start_oversee(division)
