@@ -5,7 +5,6 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import re
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -21,7 +20,6 @@ DEFAULT_TMP_ROOT = Path("/tmp/agent-ops")
 TMP_ROOT_ENV = "AGENT_OPS_TMP_ROOT"
 REGISTRY_NAME = "pane-tmpdirs.json"
 ORPHAN_GRACE_SECONDS = _clean.ORPHAN_GRACE_SECONDS
-_SLOT_RE = re.compile(r"[^a-z0-9_-]+")
 
 TmpCleanOptions = _clean.TmpCleanOptions
 clean_from_herdr = _clean.clean_from_herdr
@@ -55,13 +53,12 @@ def registry_path(state_dir: Path | None = None) -> Path:
 
 
 def allocate(label: str = "pane", *, tmp_root: Path | None = None) -> Path:
-    """Create a mode-0700 per-pane directory under ``/tmp/agent-ops/<slot>``."""
+    """Create a short mode-0700 per-pane directory. Retain label for callers."""
     root = resolve_tmp_root(tmp_root)
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if root.lstat().st_uid == os.getuid():
         root.chmod(0o700)
-    prefix = _SLOT_RE.sub("-", label.strip().lower()).strip("-_")[:32] or "pane"
-    slot = Path(tempfile.mkdtemp(prefix=f"{prefix}-", dir=root.resolve()))
+    slot = Path(tempfile.mkdtemp(prefix="", dir=root.resolve()))
     slot.chmod(0o700)
     return slot
 
