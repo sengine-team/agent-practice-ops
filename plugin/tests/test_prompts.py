@@ -5,6 +5,7 @@ import os
 import time
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import (
     context_usage,
     divisions,
@@ -19,7 +20,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    import pytest
     from agent_ops.commands import Runner
 
 
@@ -89,7 +89,7 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
             False,
             "hold",
         ),
-        (s("idle", 60.0, True, True, idle_s=two_h, busy=True), False, "skip"),
+        (s("idle", 60.0, False, True, idle_s=two_h, busy=True), False, "skip"),
         (s("idle", two_h, True, True, busy=True), False, "rotate"),
         (s("idle", two_h, False, True, busy=True), False, "skip"),
         (s("idle", 60.0, False, True, busy=True), True, "rotate"),
@@ -107,6 +107,22 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
     rotate.mark_nudged("ap:ovr", now=15400.0, state_dir=tmp_path)
     _, n2 = rotate.session_info("ap:ovr", now=16000.0, state_dir=tmp_path)
     assert (n2, act(s("working", 15000.0, n2))) == (True, "skip")
+
+
+@pytest.mark.parametrize("status", ["idle", "done"])
+def test_context_nudged_leader_rotates_with_handoff_before_two_hours(
+    status: str,
+) -> None:
+    state = rotate_policy.RotationState(
+        status=status,
+        age_s=600,
+        nudged=True,
+        handoff_ready=True,
+        context_tokens=rotate_policy.CONTEXT_NUDGE_TOKENS,
+        busy=True,
+    )
+
+    assert rotate_policy.rotation_action(state) == "rotate"
 
 
 def test_parse_latest_context_tokens_and_xdg_state_root(
