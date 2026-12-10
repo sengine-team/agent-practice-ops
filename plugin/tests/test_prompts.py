@@ -76,28 +76,29 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
     two_h = rotate_policy.IDLE_ROTATE_SECONDS
     cases = (
         (s("idle", age, nudged), False, "skip"),
-        (s("idle", 7200.0, False), False, "skip"),
-        (s("idle", 60.0, False, idle_s=two_h), False, "rotate"),
-        (s("idle", 60.0, False, is_division=True, idle_s=two_h), False, "sleep"),
-        (s("idle", 60.0, False, True, 0, True, idle_s=two_h), False, "rotate"),
+        (s("idle", two_h, False, idle_s=two_h), False, "rotate"),
+        (s("idle", two_h, False, is_division=True, idle_s=two_h), False, "sleep"),
+        (s("idle", two_h, False, True, 0, True, idle_s=two_h), False, "rotate"),
         (
-            s("idle", 60.0, False, is_division=True, idle_s=two_h, busy=True),
+            s("idle", two_h, False, is_division=True, idle_s=two_h, busy=True),
             False,
             "nudge",
         ),
         (
-            s("idle", 60.0, True, is_division=True, idle_s=two_h, busy=True),
+            s("idle", two_h, True, is_division=True, idle_s=two_h, busy=True),
             False,
             "hold",
         ),
-        (s("idle", 60.0, False, True, busy=True), False, "rotate"),
+        (s("idle", 60.0, True, True, idle_s=two_h, busy=True), False, "skip"),
+        (s("idle", two_h, True, True, busy=True), False, "rotate"),
+        (s("idle", two_h, False, True, busy=True), False, "skip"),
+        (s("idle", 60.0, False, True, busy=True), True, "rotate"),
         (s("idle", 60.0, False, busy=True), True, "hold"),
         (s("working", 7200.0, False), False, "skip"),
         (s("working", 14400.0, False), False, "nudge"),
         (s("blocked", 0.0, False), False, "skip"),
         (s("blocked", 0.0, False), True, "rotate"),
         (s("working", 0.0, False), True, "skip"),
-        (s("idle", 60.0, False, True), False, "rotate"),
         (s("working", 600.0, False, False, 160_000), False, "nudge"),
         (s("idle", 600.0, False, False, 160_000), False, "nudge"),
         (s("working", 600.0, True, False, 160_000), False, "skip"),
@@ -146,16 +147,18 @@ def test_render_oversee_prompt_snapshot(tmp_path: Path) -> None:
 
 def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
     now = time.time()
-    rotate.record_session_start("ap:ovr", "wH2:p7", now=now - 60.0)
+    started = now - rotate_policy.HARD_NUDGE_SECONDS
+    rotate.record_session_start("ap:ovr", "wH2:p7", now=started)
+    rotate.mark_nudged("ap:ovr")
     hp = prompts.handoff_path("ovr-ap")
     hp.parent.mkdir(parents=True, exist_ok=True)
     _ = hp.write_text(" \n", "utf-8")
-    assert prompts.handoff_ready("ovr-ap", now - 60.0) is False
+    assert prompts.handoff_ready("ovr-ap", started) is False
     _ = hp.write_text("stale", "utf-8")
-    os.utime(hp, (now - 120.0, now - 120.0))
-    assert prompts.handoff_ready("ovr-ap", now - 60.0) is False
+    os.utime(hp, (started - 60.0, started - 60.0))
+    assert prompts.handoff_ready("ovr-ap", started) is False
     os.utime(hp, (now - 10.0, now - 10.0))
-    assert prompts.handoff_ready("ovr-ap", now - 60.0) is True
+    assert prompts.handoff_ready("ovr-ap", started) is True
     divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
     run_idle = _ws_runner("idle", "wH2:p7/wH2:t7/idle/0/ap:ovr")
     rr = rotate.run_rotation

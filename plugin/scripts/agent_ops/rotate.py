@@ -59,7 +59,7 @@ def _build_state(
     )
     ready = prompts.handoff_ready(agent_name, None if age_s is None else now - age_s)
     div_key = leader.div.name if leader.div is not None else "oversee"
-    ctx = 0 if force or nudged or ready else context_usage.read_context_tokens(div_key)
+    ctx = 0 if force or nudged else context_usage.read_context_tokens(div_key)
     is_div = leader.div_arg is not None
     state = RotationState(
         leader.status, age_s, nudged, ready, ctx, is_div, idle_s, load.busy
