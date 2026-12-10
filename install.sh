@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf '%s\n' 'Usage: ./install.sh {claude|codex|grok|agy}'
+	printf '%s\n' 'Usage: ./install.sh {claude|codex|grok|agy|systemd}'
 }
 
 die() {
@@ -13,6 +13,52 @@ die() {
 managed_snapshot() {
 	local suffix=${1#"$providers/"}
 	[[ "$1" == "$providers/"* && "$suffix" =~ ^[0-9a-f]{40}$ ]]
+}
+
+refresh_systemd() {
+	local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+	local refresh_lock installed snapshot directory link previous unit old target index
+	local -a candidates=("$units"/*) links=() targets=()
+
+	[[ -d $providers ]] || die 'Install Agent Ops for a host before refreshing systemd links.'
+	exec {refresh_lock}<"$providers"
+	flock "$refresh_lock"
+	[[ -L $command_link && -x $command_link ]] ||
+		die "Install Agent Ops for a host before refreshing systemd links. Check $command_link."
+	installed=$(readlink -- "$command_link")
+	snapshot=${installed%/plugin/scripts/agent-ops}
+	if [[ $installed != "$snapshot/plugin/scripts/agent-ops" || -L $snapshot ]] ||
+		! managed_snapshot "$snapshot"; then
+		die "The command link at $command_link must point to an installed Agent Ops snapshot."
+	fi
+	[[ -d $snapshot/plugin/systemd ]] || die "No systemd units in $snapshot."
+
+	for directory in "$units"/*.wants "$units"/*.requires "$units"/*.upholds; do
+		[[ -d $directory && ! -L $directory ]] || continue
+		candidates+=("$directory"/*)
+	done
+	for link in "${candidates[@]}"; do
+		[[ -L $link ]] || continue
+		previous=$(readlink -- "$link")
+		if [[ $previous != /* ]]; then
+			previous=$(realpath -ms -- "${link%/*}/$previous")
+		fi
+		unit=${previous##*/}
+		old=${previous%/plugin/systemd/*}
+		[[ $previous == "$old/plugin/systemd/$unit" ]] || continue
+		managed_snapshot "$old" || continue
+		target="$snapshot/plugin/systemd/$unit"
+		[[ -f $target && ! -L $target ]] || die "Missing unit $target for $link."
+		[[ $previous != "$target" ]] || continue
+		links+=("$link")
+		targets+=("$target")
+	done
+
+	for index in "${!links[@]}"; do
+		ln -sfnT -- "${targets[index]}" "${links[index]}"
+	done
+	systemctl --user daemon-reload
+	printf 'Refreshed %s Agent Ops systemd links for commit %s.\n' "${#links[@]}" "${snapshot##*/}"
 }
 
 codex_marketplace_source() {
@@ -66,21 +112,30 @@ case "$#:${1-}" in
 	command -v agy >/dev/null || die 'Install Antigravity CLI (agy) and make it available on PATH.'
 	command -v python3 >/dev/null || die 'Install Python 3 and make it available on PATH.'
 	;;
+1:systemd)
+	command -v systemctl >/dev/null || die 'Install systemctl and make it available on PATH.'
+	command -v flock >/dev/null || die 'Install flock and make it available on PATH.'
+	;;
 *)
 	usage >&2
 	exit 2
 	;;
 esac
 
+providers=$(realpath -m -- "${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops")
+bin_dir="${AGENT_RUNS_BIN_DIR:-$HOME/.local/bin}"
+command_link="$bin_dir/agent-ops"
+if [[ $1 == systemd ]]; then
+	refresh_systemd
+	exit 0
+fi
+
 root=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
 revision=$(git -C "$root" rev-parse HEAD)
 git -C "$root" cat-file -e "$revision:install.sh" ||
 	die 'Commit the installer before installing.'
 
-providers=$(realpath -m -- "${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops")
 snapshot="$providers/$revision"
-bin_dir="${AGENT_RUNS_BIN_DIR:-$HOME/.local/bin}"
-command_link="$bin_dir/agent-ops"
 target="$snapshot/plugin/scripts/agent-ops"
 mkdir -p -- "$providers" "$bin_dir"
 if [[ $1 == codex ]]; then

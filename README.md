@@ -43,9 +43,9 @@ An app-server client with a connection to the running server can refresh the sam
 
 The optional T0 timer runs every two minutes. It queues each active run and the finished build dispatches in separate services, then continues with maintenance.
 
-When upgrading an existing timer, stop it with `systemctl --user stop agent-ops-tick.timer`. Let any active tick, run tick, or dispatch merge services finish. Run `systemctl --user disable` on the timer and each service linked to the previous snapshot to remove the old links.
+After updating Agent Ops for your host, run `./install.sh systemd` to refresh existing managed user unit links. The command uses the snapshot selected by the installed `agent-ops` link, preserves enabled timers and local drop-ins, and runs `systemctl --user daemon-reload`. If the reload fails, the links already point to the installed snapshot. Fix the reported error and rerun the command to finish the refresh.
 
-Link the units from the new snapshot and enable the timer.
+To set up the optional dispatcher timer for the first time, install Agent Ops from this checkout, then link the units and enable the timer.
 
 ```sh
 snap="$HOME/.local/share/agent-practices/host-providers/agent-practice-ops/$(git rev-parse HEAD)"
