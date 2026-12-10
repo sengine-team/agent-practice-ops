@@ -63,6 +63,10 @@ def resolve_division(repo: Path, divisions: Mapping[str, Division]) -> Division:
         return by_glob
     remote = origin_url(resolved)
     if remote:
+        normalized = remote.removesuffix(".git")
+        for div in divisions.values():
+            if any(url.removesuffix(".git") == normalized for url in div.remotes):
+                return div
         by_remote = _best_prefix_match(
             remote, {name: div.remote_prefixes for name, div in divisions.items()}
         )
