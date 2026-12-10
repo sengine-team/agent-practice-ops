@@ -21,7 +21,7 @@ _SAFE_DIVISION_FILE_RE = re.compile(
 )
 _ALLOWED_WRITE_RE = {
     True: re.compile(r"/prompts/handoff-oversee\.md$"),
-    False: re.compile(r"/prompts/handoff-ovr-[^/]+$|/docs/plans/"),
+    False: re.compile(r"/docs/plans/"),
 }
 _SHELL_QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.", re.DOTALL)
 _MUTATING_SHELL_RE = re.compile(
@@ -65,6 +65,7 @@ class PreToolCall:
     subagent: bool = False
     writes: Sequence[str] = ()
     tool_input: Mapping[str, object] = _EMPTY_INPUT
+    leader_handoff_write: bool = False
 
 
 def _is_mutating_shell(command: str) -> bool:
@@ -175,4 +176,4 @@ def pre_tool_reason(environ: Mapping[str, str], call: PreToolCall) -> str:
             return reason
     if is_dispatched:
         return _check_dispatched(environ, call)
-    return _check_route(environ, call)
+    return "" if call.leader_handoff_write else _check_route(environ, call)
