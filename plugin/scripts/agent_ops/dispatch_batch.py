@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, herdr_launch, ledger, quota_select, worker_models
+from agent_ops import claims, herdr_launch, ledger, quota_select, units, worker_models
 from agent_ops.commands import make_runner
 from agent_ops.runs import log_event
 from agent_ops.spawn import Kind, SpawnError, parse_kind
@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
-    from agent_ops import units
     from agent_ops.commands import Runner
 
 PENDING_SPAWN_WINDOW_S = 180.0
@@ -62,15 +61,17 @@ def resolve_target(
 def active_writable_count(
     repo: Path,
     run_id: str,
-    folder: Path,
     now: float,
     plan_units: units.Units,
+    merged: frozenset[str] = frozenset(),
 ) -> int:
     """Count live writable claims plus pending (still-todo) writable spawns."""
     modes: dict[str, Mode] = {u.id: u.mode for u in plan_units.units}
     statuses = {u.id: u.status for u in plan_units.units}
     active = {c.unit for c in claims.live_claims(repo, run_id, now)}
-    for entry in ledger.read(folder):
+    folder = units.units_dir(repo, run_id)
+    entries = ledger.read(folder) if folder is not None else ()
+    for entry in entries:
         uid = entry.fields.get("unit")
         if (
             entry.kind == "spawn"
@@ -79,7 +80,9 @@ def active_writable_count(
             and now - entry.time <= PENDING_SPAWN_WINDOW_S
         ):
             active.add(uid)
-    return sum(not is_read_only_mode(modes.get(u, DEFAULT_MODE)) for u in active)
+    return sum(
+        not is_read_only_mode(modes.get(u, DEFAULT_MODE)) for u in active - merged
+    )
 
 
 def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:

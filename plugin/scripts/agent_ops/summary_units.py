@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, collide, integration, ledger, units
+from agent_ops import claims, collide, integration, ledger, run_completion, units
 from agent_ops.ledger import BLOCKED, MERGED
 
 if TYPE_CHECKING:
@@ -185,4 +185,6 @@ def unit_signals(
     blockers.extend(unit_blocks)
     blockers.extend(_consult_blockers(repo, run.id, state, merged, now))
     blockers.extend(_ledger_blockers(entries, merged))
+    if reason := run_completion.status_reason(run, state, merged, now):
+        blockers.append(f"completion: {reason}")
     return progress, blockers, models

@@ -934,9 +934,7 @@ def test_resolve_target_slots_readonly_exempt_and_spawn_error(
     ledger.append(folder, "spawn", 120.0, unit="b2")  # now=300 -> 180s <= window
     ledger.append(folder, "spawn", 119.0, unit="b3")  # now=300 -> 181s > window
     ledger.append(folder, "spawn", 290.0, unit="r1")  # read-only -> exempt
-    assert (
-        dispatch_batch.active_writable_count(repo, run_id, folder, 300.0, loaded) == 2
-    )
+    assert dispatch_batch.active_writable_count(repo, run_id, 300.0, loaded) == 2
 
     # spawn_ready with slots=0 skips writable b2/b3 but still spawns read-only r1.
     dry = dispatch_batch.spawn_ready(
@@ -1015,7 +1013,7 @@ def test_tick_integrates_done_unit_and_spawns_unlocked_dependent(
     _ = _make_run(repo, run_id)
     plan = repo / "plan.md"
     plan.write_text(
-        "# Plan\n\n## Run policy\n\n- max_workers: 2\n\n## Units\n\n"
+        "# Plan\n\n## Run policy\n\n- max_workers: 1\n\n## Units\n\n"
         "| id | title | modules | depends_on | skeleton | check |\n"
         "| --- | --- | --- | --- | --- | --- |\n"
         "| u1 | First | unassigned | - | yes | `true` |\n"
@@ -1028,6 +1026,12 @@ def test_tick_integrates_done_unit_and_spawns_unlocked_dependent(
 
     # Commit a change on u1's branch and mark u1 done.
     ubranch = integration.unit_branch(run_id, "u1")
+    assert isinstance(
+        claims.claim(
+            repo, run_id, "u1", "s1", str(repo / "u1"), ubranch, 105.0, base="main"
+        ),
+        claims.Claim,
+    )
     _git(repo, "checkout", "-b", ubranch, integration.integration_branch(run_id))
     (repo / "u1.txt").write_text("done\n")
     _git(repo, "add", "u1.txt")
@@ -1058,6 +1062,84 @@ def test_tick_integrates_done_unit_and_spawns_unlocked_dependent(
     )
     assert real.integrated == ("u1",)
     assert real.spawned == ("u2",)
+    assert claims.holder_of(repo, run_id, "u1") == "s1"
+    assert isinstance(
+        claims.claim(
+            repo, run_id, "u2", "s2", str(repo / "u2"), "u2", 131.0, base="main"
+        ),
+        claims.Claim,
+    )
+
+
+@pytest.mark.parametrize(
+    "policy", ["", "## Run policy\n\n- backlog_paths: backlog\n\n"]
+)
+def test_tick_closes_only_finished_finite_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: str
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run = _make_run(repo, "r-finished")
+    plan = repo / "plan.md"
+    plan.write_text(
+        f"# Plan\n\n{policy}## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | mode |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| r1 | Review | unassigned | - | no | `true` | review |\n"
+    )
+    _ = units.init_units(plan, run.id, now=100.0)
+    assert isinstance(
+        claims.claim(repo, run.id, "r1", "s1", str(repo), "main", 105.0, base="main"),
+        claims.Claim,
+    )
+    units.record_done(run.id, "r1", ["true"], 110.0)
+    _ = units.set_status(repo, run.id, "r1", "done")
+    assert not dispatch.tick(repo, run.id, 120.0).closed
+    if not policy:
+        assert (
+            "waiting for active claims: r1"
+            in cli.summary_format.format_blockers_line(run, 120.0)
+        )
+    assert claims.release(repo, run.id, "r1", "s1", 121.0)
+    assert dispatch.tick(
+        repo, run.id, 130.0, dispatch.TickOptions(dry_run=True)
+    ).closed == (not policy)
+    assert runs.load_run(run.id) == run
+    res = dispatch.tick(repo, run.id, 140.0)
+    assert res.closed == (not policy)
+    saved = runs.load_run(run.id)
+    assert saved is not None
+    assert saved.status == ("running" if policy else "ended")
+
+
+def test_tick_waits_for_writable_work_to_land(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo = _init_repo(tmp_path)
+    run = _make_run(repo, "r-awaiting-land")
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        "| u1 | Build | unassigned | - | yes | `true` |\n"
+    )
+    _ = units.init_units(plan, run.id, now=100.0)
+    branch = integration.ensure_integration(repo, run.id, _git_runner).branch
+    _git(repo, "checkout", branch)
+    _git(repo, "commit", "--allow-empty", "-m", "work integrated")
+    merged = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "main")
+    folder = units.units_dir(repo, run.id)
+    assert folder is not None
+    ledger.append(folder, ledger.MERGED, 110.0, unit="u1", commit=merged)
+    units.record_done(run.id, "u1", ["true"], 110.0)
+    _ = units.set_status(repo, run.id, "u1", "done")
+    assert not dispatch.tick(repo, run.id, 120.0).closed
+    assert "awaiting landing" in cli.summary_format.format_blockers_line(run, 120.0)
+    _git(repo, "merge", "--no-ff", branch, "-m", "land build")
+    assert dispatch.tick(repo, run.id, 130.0).closed
 
 
 def test_tick_consult_ruling_unlocks_and_stale_ruling_reblocks(
