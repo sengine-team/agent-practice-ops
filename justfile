@@ -13,8 +13,8 @@ test *args:
     uv run --locked pytest "$@"
 
 lint:
-    uv run --locked ruff check plugin/scripts plugin/hooks plugin/tests
-    uv run --locked ruff format --check plugin/scripts plugin/hooks plugin/tests
+    uv run --locked ruff check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py
+    uv run --locked ruff format --check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py
     shfmt -d install.sh plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
     shellcheck install.sh plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
 
@@ -35,6 +35,10 @@ test-legion-workspace:
 
 [doc("Run Layer 3 end-to-end installer smoke tests.")]
 smoke: test-install
+
+[doc("Replay a native Codex rollout across open, resumed and fresh sessions in a disposable Herdr server.")]
+smoke-codex-rollout previous candidate *args:
+    uv run --locked python tests/codex_rollout_smoke.py "$@"
 
 # agent-practice-builds: mutate-py
 [doc("Run diff-scoped Python mutation testing with mutmut (pass selectors or paths).")]

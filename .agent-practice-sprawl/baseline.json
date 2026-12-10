@@ -160,6 +160,11 @@
         "reason": "cli registers agent-ops clean directly on the split agent_ops.clean module",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.codex_hook_incidents : plugin/scripts/agent_ops/codex_hook_incidents.py": {
+        "accepted": "2026-12-10",
+        "reason": "Expose the watcher through the Agent Ops service tick command",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.codex_trust : plugin/scripts/agent_ops/codex_trust_cli.py": {
         "accepted": "2026-12-09",
         "reason": "cli registers and runs agent-ops trust-codex-hooks (h-20261210-0139-ece2)",
@@ -278,6 +283,41 @@
       "agent_ops.cli -> agent_ops.workers : plugin/scripts/agent_ops/spawn.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.workers : spawn.py was inside agent_ops before and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents -> agent_ops.decisions : plugin/scripts/agent_ops/decision_dialog.py": {
+        "accepted": "2026-12-10",
+        "reason": "Reuse the narrow extractor for Herdr inventory string fields",
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents -> agent_ops.decisions : plugin/scripts/agent_ops/decision_owner.py": {
+        "accepted": "2026-12-10",
+        "reason": "Route standing desk reports using the configured division workspace labels",
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents -> agent_ops.decisions : plugin/scripts/agent_ops/decision_scan.py": {
+        "accepted": "2026-12-10",
+        "reason": "Reuse the existing read-only Herdr workspace and agent inventory",
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-10",
+        "reason": "Send observed incidents to the existing durable division brief store",
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-10",
+        "reason": "Use the shared atomic state storage and standing workspace classifier",
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-10",
+        "reason": "Reuse bounded Herdr subprocess calls from the shared runner",
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-10",
+        "reason": "Decode Herdr and incident records with shared typed JSON boundaries",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.codex_trust : plugin/scripts/agent_ops/codex_hook_gate.py": {
@@ -730,6 +770,11 @@
         "reason": "scope_gate reads DRAIN_TEXT from split agent_ops.fleet module",
         "value": 1
       },
+      "agent_ops.hook -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
+        "accepted": "2026-12-10",
+        "reason": "Carry forward the approved hook Git dependency after c2dedaf separated the gitrun module",
+        "value": 1
+      },
       "agent_ops.hook -> agent_ops.isolation : plugin/scripts/agent_ops/isolation.py": {
         "accepted": "2026-12-09",
         "reason": "hook delegates PreToolUse role and repo isolation checks to isolation module",
@@ -1115,6 +1160,11 @@
         "reason": "ADR 0003 Phase 3: config.py parses [tiers] into pure TierTarget types in agent_ops.base and may_import allows it",
         "value": 1
       },
+      "agent_ops.rules -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
+        "accepted": "2026-12-10",
+        "reason": "Carry forward the approved rules Git dependency after c2dedaf separated the gitrun module",
+        "value": 1
+      },
       "agent_ops.rules -> agent_ops.tools : plugin/scripts/agent_ops/gitrun.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.rules -> agent_ops.tools : gitrun.py was inside agent_ops before and may_import allows it",
@@ -1168,6 +1218,11 @@
       "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "accepted": "2026-12-06",
         "reason": "ADR 0003 Phase 1: pure tier/role types live in agent_ops.base and may_import allows agent_ops.units -> agent_ops.base",
+        "value": 1
+      },
+      "agent_ops.units -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
+        "accepted": "2026-12-10",
+        "reason": "Carry forward the approved units Git dependency after c2dedaf separated the gitrun module",
         "value": 1
       },
       "agent_ops.units -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
