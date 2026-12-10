@@ -268,7 +268,10 @@ def next_claimable(
 
 
 def _writable_cap_full(
-    plan_units: Units | None, live: Sequence[Claim], max_workers: int
+    plan_units: Units | None,
+    live: Sequence[Claim],
+    max_workers: int,
+    merged: Collection[str] = (),
 ) -> bool:
     pol = plan_units.run_policy if plan_units else None
     cap = (
@@ -279,7 +282,10 @@ def _writable_cap_full(
     modes: dict[str, Mode] = {
         u.id: u.mode for u in (plan_units.units if plan_units else ())
     }
-    n = sum(not is_read_only_mode(modes.get(c.unit, DEFAULT_MODE)) for c in live)
+    n = sum(
+        c.unit not in merged and not is_read_only_mode(modes.get(c.unit, DEFAULT_MODE))
+        for c in live
+    )
     return n >= cap
 
 
@@ -312,7 +318,11 @@ def why_not(
         return refused
     if is_read_only_mode(target.mode):
         return None
-    return "workers" if _writable_cap_full(state.units, live, max_workers) else None
+    return (
+        "workers"
+        if _writable_cap_full(state.units, live, max_workers, finished)
+        else None
+    )
 
 
 def _gate(
@@ -378,7 +388,7 @@ def claim(
             return refused
         if not is_read_only_mode(target.mode):
             others = [c for c in _all(folder) if c.unit != unit and not expired(c, now)]
-            refused = _no_room(others, worktree, max_workers, state.units)
+            refused = _no_room(others, worktree, max_workers, state.units, finished)
             if refused is not None:
                 return refused
         made = Claim(unit, holder, worktree, branch, base, now)
@@ -417,12 +427,17 @@ def _no_room(
     others: Sequence[Claim],
     worktree: str,
     max_workers: int,
-    plan_units: Units | None = None,
+    plan_units: Units | None,
+    merged: Collection[str],
 ) -> Refusal | None:
     """Why other live claims leave no room for a writable claim, if they do."""
     if any(c.worktree == worktree for c in others):
         return "worktree"
-    return "workers" if _writable_cap_full(plan_units, others, max_workers) else None
+    return (
+        "workers"
+        if _writable_cap_full(plan_units, others, max_workers, merged)
+        else None
+    )
 
 
 def _replace_expired(path: Path, current: Claim | None, made: Claim) -> bool:

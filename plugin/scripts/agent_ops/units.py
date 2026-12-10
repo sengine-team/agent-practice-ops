@@ -123,6 +123,19 @@ class PlanState:
     done: frozenset[str] = frozenset()  # units with a passing ``units done``
     confirmable: bool = False
 
+    def finite_work_finished(self, merged: Collection[str]) -> bool:
+        """Whether every approved unit in a finite plan has finished."""
+        if self.held or self.units is None or self.approval is None:
+            return False
+        policy = self.units.run_policy
+        if policy and (policy.backlog_paths or policy.backlog_cmd):
+            return False
+        checked = done_units(self.units, self.done)
+        finished = satisfied_deps(self.units, merged, checked)
+        return bool(self.units.units) and all(
+            row.id in checked and row.id in finished for row in self.units.units
+        )
+
 
 # ---------------------------------------------------------------- locations
 

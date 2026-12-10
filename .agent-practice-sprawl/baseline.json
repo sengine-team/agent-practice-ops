@@ -1245,9 +1245,19 @@
         "reason": "Run summary module reads blocked outcomes and open need entries from agent_ops.units ledger",
         "value": 1
       },
+      "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/run_completion.py": {
+        "accepted": "2026-12-10",
+        "reason": "Report and record run completion from one verified units lifecycle implementation under the existing module charters.",
+        "value": 1
+      },
       "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
         "accepted": "2026-12-07",
         "reason": "Run summary module inspects plan state and consult requirements from agent_ops.units",
+        "value": 1
+      },
+      "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
+        "accepted": "2026-12-10",
+        "reason": "Report and record run completion from one verified units lifecycle implementation under the existing module charters.",
         "value": 1
       },
       "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
@@ -1378,6 +1388,11 @@
       "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/modules.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.units : modules.py was inside agent_ops before and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/run_completion.py": {
+        "accepted": "2026-12-10",
+        "reason": "Report and record run completion from one verified units lifecycle implementation under the existing module charters.",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/run_policy.py": {

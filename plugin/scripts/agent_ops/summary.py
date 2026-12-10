@@ -139,6 +139,8 @@ def collect_summary(run: Run, now: float) -> RunSummary:
     all_blockers = tuple(
         dict.fromkeys([*(f"paused: {r}" for r in pause_reasons), *unit_blocks])
     )
+    if run.units_repo and run.status == "running" and now >= run.deadline:
+        all_blockers += ("dispatch: deadline passed",)
     return RunSummary(
         run=run,
         title=run_title(run),

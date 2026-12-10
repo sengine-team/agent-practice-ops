@@ -9,7 +9,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, herdr_launch, integrate, integration, units
+from agent_ops import (
+    claims,
+    herdr_launch,
+    integrate,
+    integration,
+    run_completion,
+    units,
+)
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_batch import (
     PENDING_SPAWN_WINDOW_S,
@@ -71,6 +78,7 @@ class TickResult:
     wake_delivered: bool = False
     skipped_locked: bool = False
     backlog_fp: str = ""
+    closed: bool = False
 
 
 @dataclass(frozen=True)
@@ -102,14 +110,16 @@ def _try_tick_lock(folder: Path) -> Generator[bool]:
 
 
 def _partition_claimable(
-    ctx: _Ctx, plan_units: units.Units, approval: units.Approval, done: frozenset[str]
+    ctx: _Ctx, state: units.PlanState, merged: frozenset[str]
 ) -> tuple[list[units.Unit], list[str]]:
-    merged = integration.merged_units(ctx.repo, ctx.run.id)
-    ids = set(units.claimable(plan_units, ctx.now, approval, merged, done))
+    assert state.units is not None
+    assert state.approval is not None
+    approval = state.approval
+    ids = set(units.claimable(state.units, ctx.now, approval, merged, state.done))
     ids.difference_update(claims.live_units(ctx.repo, ctx.run.id, ctx.now))
     ready: list[units.Unit] = []
     consult_needed: list[str] = []
-    for row in plan_units.units:
+    for row in state.units.units:
         if row.id not in ids:
             continue
         needs = units.needs_consult(ctx.repo, ctx.run.id, row, approval.plan_sha)
@@ -141,18 +151,22 @@ def _dispatch_pass(
 ) -> TickResult:
     assert state.units is not None
     assert state.approval is not None
-    ready_rows, consult_needed = _partition_claimable(
-        ctx, state.units, state.approval, state.done
-    )
+    merged = integration.merged_units(ctx.repo, ctx.run.id)
+    if state.finite_work_finished(merged):
+        return TickResult(
+            integrated=integrated,
+            closed=run_completion.close_finished(
+                ctx.run, state, ctx.now, dry_run=ctx.opts.dry_run
+            ),
+        )
+    ready_rows, consult_needed = _partition_claimable(ctx, state, merged)
     policy = state.units.run_policy
     cap = (
         policy.max_workers
         if policy and policy.max_workers is not None
         else claims.MAX_WORKERS
     )
-    active = active_writable_count(
-        ctx.repo, ctx.run.id, ctx.folder, ctx.now, state.units
-    )
+    active = active_writable_count(ctx.repo, ctx.run.id, ctx.now, state.units, merged)
     spawned = spawn_ready(
         BatchSpawn(
             repo=ctx.repo,
@@ -200,12 +214,15 @@ def _dispatch_pass(
 
 def _tick_locked(ctx: _Ctx) -> TickResult:
     state = units.plan_state(ctx.repo, ctx.run.id)
-    if state.held or state.units is None or state.approval is None:
+    if state.held:
         return TickResult()
+    assert state.units is not None
     git = ctx.opts.git or make_runner("git")
     integrated = _integrate_done(ctx, state.units)
     if integrated:
         state = units.plan_state(ctx.repo, ctx.run.id)
+        if state.held:
+            return TickResult(integrated=integrated)
     return _dispatch_pass(ctx, state, integrated, git)
 
 
@@ -245,6 +262,12 @@ def tick_summary(run: Run, now: float, opts: TickOptions) -> str:
         f"liveness_idle={res.liveness_idle}",
         f"wake_delivered={res.wake_delivered}",
     ]
+    if res.closed:
+        parts.append(
+            "would close (approved units finished)"
+            if opts.dry_run
+            else "closed (approved units finished)"
+        )
     return f"Run {run.id}: tick " + " ".join(parts)
 
 

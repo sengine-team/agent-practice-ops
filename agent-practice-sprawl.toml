@@ -162,7 +162,7 @@ owns = "Regression coverage for plan parsing, fingerprint holds, and plan author
 
 [[module]]
 name = "agent_ops.units"
-paths = ["plugin/scripts/agent_ops/units.py", "plugin/scripts/agent_ops/plan_source.py", "plugin/scripts/agent_ops/unit_rows.py", "plugin/scripts/agent_ops/run_policy.py", "plugin/scripts/agent_ops/ledger.py", "plugin/scripts/agent_ops/modules.py", "plugin/scripts/agent_ops/claims.py", "plugin/scripts/agent_ops/integration.py", "plugin/scripts/agent_ops/collide.py", "plugin/scripts/agent_ops/sprawl_api.py"]
+paths = ["plugin/scripts/agent_ops/units.py", "plugin/scripts/agent_ops/plan_source.py", "plugin/scripts/agent_ops/unit_rows.py", "plugin/scripts/agent_ops/run_policy.py", "plugin/scripts/agent_ops/run_completion.py", "plugin/scripts/agent_ops/ledger.py", "plugin/scripts/agent_ops/modules.py", "plugin/scripts/agent_ops/claims.py", "plugin/scripts/agent_ops/integration.py", "plugin/scripts/agent_ops/collide.py", "plugin/scripts/agent_ops/sprawl_api.py"]
 tests = ["plugin/tests/test_claims.py", "plugin/tests/test_modules.py"]
 budget_lines = 4600
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
