@@ -53,15 +53,16 @@ def test_resolve_by_explicit_prefix_remote_and_standalone(tmp_path: Path) -> Non
     trainer = _init_git(
         tmp_path / "trainer", "https://github.com/pdomain/pdomain-ocr-trainer-spa.git"
     )
-    lone = _init_git(tmp_path / "random-tool")
+    archived_origin = "https://github.com/pdomain/pd-png-optimizer.git"
+    archived = _init_git(tmp_path / "pd-png-optimizer", archived_origin)
 
     assert divisions_match.resolve_division(wb, divs).name == "series-engine"
     assert divisions_match.resolve_division(pd_data, divs).name == "pdomain"
     assert divisions_match.resolve_division(trainer, divs).name == "pdomain"
-    standalone = divisions_match.resolve_division(lone, divs)
+    standalone = divisions_match.resolve_division(archived, divs)
     assert standalone.standalone is True
-    assert standalone.name == "random-tool"
-    assert divisions.workspace_label(standalone) == "random-tool:ovr"
+    assert standalone.name == "pd-png-optimizer"
+    assert divisions.workspace_label(standalone) == "pd-png-optimizer:ovr"
 
 
 def test_oxipng_has_its_own_top_level_division(tmp_path: Path) -> None:
