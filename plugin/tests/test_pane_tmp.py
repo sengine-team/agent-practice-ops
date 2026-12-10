@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import socket
 import stat
-import subprocess
+import tempfile
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -55,7 +56,6 @@ def test_allocate_mode_0700_and_env_flags(tmp_path: Path) -> None:
     slot = pane_tmp.allocate("Dispatch / Worker #1", tmp_root=root)
     assert slot.is_dir()
     assert slot.parent == root.resolve()
-    assert slot.name.startswith("dispatch-worker-1-")
     assert stat.S_IMODE(slot.stat().st_mode) == 0o700
     assert stat.S_IMODE(root.stat().st_mode) == 0o700
     assert pane_tmp.env_flags(slot) == [
@@ -64,6 +64,21 @@ def test_allocate_mode_0700_and_env_flags(tmp_path: Path) -> None:
         *("--env", f"AGENT_OPS_TMPDIR={slot}"),
     ]
     assert pane_tmp.allocate("Dispatch / Worker #1", tmp_root=root) != slot
+
+
+def test_pane_tmpdir_leaves_room_for_pytest_socket() -> None:
+    with tempfile.TemporaryDirectory(prefix="p", dir="/tmp") as root:
+        slot = pane_tmp.allocate(
+            "r-20261210-1135-5dc5-rollout-tests", tmp_root=Path(root)
+        )
+        path = slot / (
+            "agent-codex-1234567/pytest-of-ntw/pytest-0/"
+            "test_rollout_socket_listener0/seat.sock"
+        )
+        path.parent.mkdir(parents=True)
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.bind(str(path))
+        assert path.is_socket()
 
 
 def test_registry_atomic_flock_concurrent_and_finalize(tmp_path: Path) -> None:
@@ -94,7 +109,8 @@ def test_clean_via_tmp_guard_removes_closed_and_orphans_retains_refused(
 ) -> None:
     state, root = tmp_path / "state", tmp_path / "tmp"
     live_dir = pane_tmp.allocate("live", tmp_root=root)
-    closed_ok = pane_tmp.allocate("closed-ok", tmp_root=root)
+    closed_ok = root / "legacy-pane-name-4pdwfjqm"
+    closed_ok.mkdir(mode=0o700)
     closed_refused = pane_tmp.allocate("closed-refused", tmp_root=root)
     old_orphan = pane_tmp.allocate("old-orphan", tmp_root=root)
     fresh_orphan = pane_tmp.allocate("fresh-orphan", tmp_root=root)
@@ -275,23 +291,18 @@ def test_clean_keeps_locks_while_a_process_still_uses_the_tmpdir(
     env_dir = pane_tmp.allocate("env-owner", tmp_root=root)
     fd_dir = pane_tmp.allocate("fd-owner", tmp_root=root)
     env_lock, fd_lock = _ledger_lock(env_dir), _ledger_lock(fd_dir)
+    (proc / "1").mkdir(parents=True)
+    _ = (proc / "1/environ").write_bytes(b"TMPDIR=" + os.fsencode(env_dir) + b"\0")
     (proc / "99/fd").mkdir(parents=True)
     (proc / "99/fd/3").symlink_to(fd_lock)
     pane_tmp.register("w1:p1", env_dir, state_dir=state)
     pane_tmp.register("w1:p2", fd_dir, state_dir=state)
-    with subprocess.Popen(
-        ["sleep", "30"], env={**os.environ, "TMPDIR": str(env_dir)}
-    ) as owner:
-        try:
-            _ = (proc / "1").symlink_to(Path("/proc") / str(owner.pid))
-            res = pane_tmp.clean_pane_tmpdirs(
-                set(),
-                pane_tmp.TmpCleanOptions(
-                    state, root, quota_runner=_lock_refusing_guard, proc_root=proc
-                ),
-            )
-        finally:
-            owner.kill()
+    res = pane_tmp.clean_pane_tmpdirs(
+        set(),
+        pane_tmp.TmpCleanOptions(
+            state, root, quota_runner=_lock_refusing_guard, proc_root=proc
+        ),
+    )
     assert res.removed == ()
     assert env_lock.is_file()
     assert fd_lock.is_file()
