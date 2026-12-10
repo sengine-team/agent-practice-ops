@@ -106,6 +106,7 @@ def _partition_claimable(
 ) -> tuple[list[units.Unit], list[str]]:
     merged = integration.merged_units(ctx.repo, ctx.run.id)
     ids = set(units.claimable(plan_units, ctx.now, approval, merged, done))
+    ids.difference_update(claims.live_units(ctx.repo, ctx.run.id, ctx.now))
     ready: list[units.Unit] = []
     consult_needed: list[str] = []
     for row in plan_units.units:
@@ -166,6 +167,7 @@ def _dispatch_pass(
             git=git,
             quota_runner=ctx.opts.quota_runner,
             environ=ctx.opts.environ,
+            worker_kind=ctx.run.worker_kind,
         )
     )
     idle, delivered, bfp = evaluate_wake(

@@ -184,7 +184,7 @@ def _parser() -> argparse.ArgumentParser:
     _ = start.add_argument("--tick", action="store_true", help="run initial tick")
     _ = start.add_argument("--handoff", default="", help="standing build order id")
     _ = start.add_argument("--spawn-route", action="store_true")
-    _ = start.add_argument("--kind", choices=KINDS, default=None)
+    _ = start.add_argument("--kind", choices=KINDS, help="route and tick host")
     _ = start.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
     status = sub.add_parser("status", help="show one run, or every live run")
     _ = status.add_argument("id", nargs="?")
@@ -283,6 +283,7 @@ def _start(args: _Args, now: float, cwd: str) -> int:
         if top is not None:
             run.repos = [str(units.main_checkout(top))]
     run.title = args.title.strip() or run_title(run)
+    run.worker_kind = args.kind
     create_run(run)
     linked = handoffs_cli.link_standing_order(args.handoff, run.id)
     if not args.spawn_route:

@@ -38,6 +38,7 @@ class BatchSpawn:
     permission_for: Callable[[str, int], str | herdr_launch.PermSpec] | None = None
     quota_runner: Runner | None = None
     environ: Mapping[str, str] | None = None
+    worker_kind: str | None = None
 
 
 def resolve_target(
@@ -46,10 +47,11 @@ def resolve_target(
     *,
     fallback: quota_select.SelectContext | None = None,
 ) -> tuple[Kind, tuple[str, ...]]:
-    """Map a unit tier to its configured host kind and extra CLI flags."""
+    """Use compatible tier flags, or resolve the host from the selection context."""
+    explicit = parse_kind(fallback.explicit_kind or "") if fallback else None
     for target in (tiers or {}).get(tier, ()):
         kind = parse_kind(target.kind)
-        if kind is not None:
+        if kind is not None and explicit in (None, kind):
             return kind, target.cli_args
     if fallback is not None:
         return quota_select.select_host(fallback)
@@ -84,6 +86,7 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
         task=row.mode,
         role=row.mode,
         default_kind="claude",
+        explicit_kind=req.worker_kind,
         environ=req.environ,
         herdr=herdr,
         quota_runner=req.quota_runner,
@@ -105,6 +108,8 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
             now=req.now,
             extra_args=extra,
             permissions=perm,
+            allow_claimed=False,
+            allow_host_fallback=req.worker_kind != "codex",
         )
     except SpawnError as exc:
         log_event("tick-spawn-failed", run=req.run_id, unit=row.id, error=str(exc))

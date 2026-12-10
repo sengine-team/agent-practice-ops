@@ -15,11 +15,13 @@ from agent_ops import (
     claims,
     cli,
     cli_parallel,
+    codex_fallback,
     config,
     dispatch,
     dispatch_batch,
     dispatch_wake,
     dispatch_worker,
+    herdr_prompt,
     herdr_verify,
     integration,
     ledger,
@@ -29,6 +31,7 @@ from agent_ops import (
     spawn,
     units,
 )
+from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
 from agent_ops.declare import Run
 from agent_ops.tiers import TierTarget
@@ -186,6 +189,59 @@ def test_dispatch_retries_only_busy_shells_within_startup_window(
             assert attempts == [0.0]
 
 
+def _claude_composer_screen(prompt: str, *, pending: bool) -> str:
+    border = "─" * 60
+    wrapped = f"{prompt[:56]}\n  {prompt[56:]}"
+    if pending:
+        return f"{border}\n\u276f {wrapped}\n{border}"
+    return f"\u276f {wrapped}\n{border}\n\u276f \n{border}"
+
+
+@pytest.mark.parametrize("pending_reads", [0, 1, 2])
+def test_claude_dispatch_checks_composer_after_folder_trust(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pending_reads: int
+) -> None:
+    monkeypatch.setattr(herdr_prompt.time, "sleep", lambda _seconds: None)
+    calls: list[list[str]] = []
+    run = _fake_herdr(calls)
+    prompt = ""
+    reads = 0
+    startup = iter(
+        ("Quick safety check\n\u276f 1. Yes, I trust this folder", "\u276f ")
+    )
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        nonlocal prompt, reads
+        result = run(args)
+        match tuple(args[:2]):
+            case ("agent", "start"):
+                return CommandResult(1, '{"error":{"code":"agent_not_ready"}}', "")
+            case ("agent", "prompt"):
+                prompt = args[3]
+            case ("agent", "read"):
+                if not prompt:
+                    return CommandResult(0, next(startup), "")
+                reads += 1
+                text = _claude_composer_screen(prompt, pending=reads <= pending_reads)
+                return CommandResult(0, text, "")
+        return result
+
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path), "Check logs", "investigate", "claude"
+    )
+    result = dispatch_worker.dispatch_worker(opts, runner=herdr)
+    sent_at = next(i for i, args in enumerate(calls) if args[:2] == ["agent", "prompt"])
+    retries = [
+        args for args in calls[sent_at + 1 :] if args[:2] == ["agent", "send-keys"]
+    ]
+    assert result.trust_approved
+    assert reads == (2 if pending_reads else 1)
+    assert retries == (
+        [["agent", "send-keys", result.agent, "enter"]] if pending_reads else []
+    )
+    assert ("still in" in result.error) == (pending_reads == 2)
+
+
 def _make_run(repo: Path, run_id: str) -> Run:
     run = Run(
         id=run_id,
@@ -318,6 +374,109 @@ def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(
     start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
     assert start_cmd[8:10] == ["--dangerously-skip-permissions", "--disallowedTools"]
     assert start_cmd[-2:] == ["--model", "opus"]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_tick_skips_unblocked_unit_with_renewed_claim(
+    tmp_path: Path, dry_run: bool
+) -> None:
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0201-bbbb"
+    _ = _make_run(repo, run_id)
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        "| skel | Skel | unassigned | - | yes | `true` |\n"
+    )
+    _ = units.init_units(plan, run_id, now=100.0)
+    worktree = spawn.unit_worktree(repo, run_id, "skel")
+    branch = spawn.unit_branch(run_id, "skel")
+    _git(repo, "worktree", "add", "-b", branch, str(worktree))
+    base = _git(repo, "rev-parse", "HEAD")
+    first = claims.claim(
+        repo, run_id, "skel", "worker", str(worktree), branch, 200.0, base=base
+    )
+    assert isinstance(first, claims.Claim)
+    assert units.set_status(repo, run_id, "skel", "blocked")
+    assert units.unblock(repo, run_id, "skel", "worker", 1300.0) == "blocked"
+    renewed = claims.claim(
+        repo, run_id, "skel", "worker", str(worktree), branch, 1301.0, base=base
+    )
+    assert isinstance(renewed, claims.Claim)
+    assert renewed.renewed == 1301.0
+
+    calls: list[list[str]] = []
+    opts = dispatch.TickOptions(
+        dry_run=dry_run, herdr=_fake_herdr(calls), git=_git_runner
+    )
+    assert dispatch.tick(repo, run_id, 1401.0, opts).spawned == ()
+    assert not any(args[:2] == ["agent", "start"] for args in calls)
+    assert dispatch.tick(repo, run_id, 2502.0, opts).spawned == ("skel",)
+
+
+@pytest.mark.parametrize(
+    ("kind", "configured_tier", "blocked"),
+    [("claude", False, False), ("claude", True, False), ("codex", False, True)],
+)
+def test_tick_keeps_kind_from_start(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    configured_tier: bool,
+    blocked: bool,
+) -> None:
+    repo = _init_repo(tmp_path)
+    if blocked:
+        monkeypatch.setattr(
+            codex_fallback,
+            "check_pane",
+            lambda *_args: (HookCheck(untrusted=("project-hook",)), repo),
+        )
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | tier |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| skel | Skel | unassigned | - | yes | `true` | T2-build |\n"
+    )
+    assert (
+        cli.main(
+            ["start", "4h", "--kind", kind, "--plan", str(plan)],
+            now=100.0,
+            cwd=str(repo),
+        )
+        == 0
+    )
+    (run,) = runs.all_runs()
+    calls: list[list[str]] = []
+    quota_calls: list[list[str]] = []
+
+    def quota(args: Sequence[str]) -> CommandResult:
+        quota_calls.append(list(args))
+        return CommandResult(0, '{"kind":"codex"}', "")
+
+    tier = (TierTarget("codex", ()), TierTarget("claude", ("--model", "sonnet")))
+    opts = dispatch.TickOptions(
+        tiers={"T2-build": tier} if configured_tier else None,
+        herdr=_fake_herdr(calls),
+        git=_git_runner,
+        quota_runner=quota,
+    )
+    spawned = dispatch.tick(repo, run.id, 200.0, opts).spawned
+    if blocked:
+        assert not spawned
+        assert not any(args[:2] == ["agent", "start"] for args in calls)
+        assert ["pane", "close", "w1:p1"] in calls
+        assert "Codex hooks need review" in paths.events_file().read_text()
+        return
+    assert spawned == ("skel",)
+    start = next(args for args in calls if args[:2] == ["agent", "start"])
+    assert start[3:5] == ["--kind", "claude"]
+    assert quota_calls == []
+    if configured_tier:
+        assert start[-2:] == ["--model", "sonnet"]
 
 
 def test_tick_book_workbench_liveness_idle_and_failed_wake_retry(

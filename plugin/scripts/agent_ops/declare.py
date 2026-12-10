@@ -66,6 +66,7 @@ class Run:
     # Set by `agent-ops drain`: when it began, and how long workers get.
     draining_since: float | None = None
     drain_grace_s: float = DEFAULT_DRAIN_GRACE_S
+    worker_kind: str | None = None
 
 
 def _bad(problem: str) -> ValueError:

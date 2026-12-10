@@ -337,6 +337,8 @@ def spawn(
     now: float | None = None,
     extra_args: Sequence[str] = (),
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS,
+    allow_claimed: bool = True,
+    allow_host_fallback: bool = True,
 ) -> SpawnResult:
     """Start a worker for ``unit``; raises ``SpawnError`` when it cannot.
 
@@ -347,7 +349,9 @@ def spawn(
     moment = time.time() if now is None else now
     name = _checked_name(run_id, unit)
     worktree = unit_worktree(repo, run_id, unit)
-    branch, have = _plan_worktree(repo, run_id, unit, worktree, git, moment)
+    branch, have = _plan_worktree(
+        repo, run_id, unit, worktree, git, moment, allow_claimed=allow_claimed
+    )
     row = _approved_unit(run_id, unit)
     _check_consult_gate(repo, run_id, row)
     main = units.main_checkout(repo)
@@ -372,10 +376,21 @@ def spawn(
 
     perms = herdr_launch.as_perm_spec(permissions, default_role=row.mode)
     opts = herdr_launch.LaunchOptions(
-        name, kind, pane, tuple(extra_args), approve_trust=True, permissions=perms
+        name,
+        kind,
+        pane,
+        tuple(extra_args),
+        approve_trust=True,
+        permissions=perms,
+        allow_host_fallback=allow_host_fallback,
     )
     launched = herdr_verify.start_agent_verified(herdr, opts, reopen, task=row.mode)
     if launched.error:
+        if launched.error_code == herdr_verify.CODEX_PREFLIGHT_BLOCKED:
+            herdr_launch.close_superseded_panes(herdr, [pane])
+            raise SpawnError(
+                f"{launched.error}. Retry in worktree {worktree} on {branch}."
+            )
         raise SpawnError(
             _partial(launched.error, worktree, branch, workspace=workspace, pane=pane)
         )
@@ -434,17 +449,23 @@ def _checked_name(run_id: str, unit: str) -> str:
 
 
 def _plan_worktree(
-    repo: Path, run_id: str, unit: str, worktree: Path, git: Runner, now: float
+    repo: Path,
+    run_id: str,
+    unit: str,
+    worktree: Path,
+    git: Runner,
+    now: float,
+    *,
+    allow_claimed: bool,
 ) -> tuple[str, Existing]:
-    """The unit's branch and what of its worktree exists. A live claim in
-    the unit's own worktree is a respawn; otherwise the unit must be
-    claimable, with no earlier spawn still waiting to claim it."""
+    """Find the unit's branch and worktree, allowing live respawns only on request."""
     branch = unit_branch(run_id, unit)
-    held = next(
-        (c for c in claims.live_claims(repo, run_id, now) if c.unit == unit), None
-    )
-    if held is not None and Path(held.worktree) == worktree:
-        return held.branch, "worktree"
+    if allow_claimed:
+        held = next(
+            (c for c in claims.live_claims(repo, run_id, now) if c.unit == unit), None
+        )
+        if held is not None and Path(held.worktree) == worktree:
+            return held.branch, "worktree"
     reason = _refuse_reason(repo, run_id, unit, now)
     if reason is not None:
         raise SpawnError(reason)
