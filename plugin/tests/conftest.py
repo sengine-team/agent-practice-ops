@@ -16,7 +16,10 @@ if SCRIPTS not in sys.path:
 
 @pytest.fixture(scope="session", autouse=True)
 def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
-    """Prevent pytest and mutmut from invoking real herdr, collie, quota pickers, or ticks."""
+    """Keep pytest and mutmut isolated from the launching Agent Ops session."""
+    for name in tuple(os.environ):
+        if name.startswith(("AGENT_OPS_", "AGENT_RUNS_")):
+            del os.environ[name]
     stub_dir = tmp_path_factory.mktemp("blocked-bin")
     for name in (
         "herdr",
@@ -31,7 +34,6 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
         )
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
     os.environ["AGENT_RUNS_NO_TICK"] = "1"
-    _ = os.environ.pop("AGENT_OPS_STATE_DIR", None)
     os.environ["XDG_STATE_HOME"] = str(tmp_path_factory.mktemp("xdg-state"))
     os.environ["XDG_CONFIG_HOME"] = str(tmp_path_factory.mktemp("xdg-config"))
     os.environ["AGENT_OPS_TMP_ROOT"] = str(tmp_path_factory.mktemp("agent-ops-tmp"))
