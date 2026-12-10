@@ -168,6 +168,7 @@ def _dispatch_pass(
             quota_runner=ctx.opts.quota_runner,
             environ=ctx.opts.environ,
             worker_kind=ctx.run.worker_kind,
+            worker_model=ctx.run.worker_model,
         )
     )
     idle, delivered, bfp = evaluate_wake(

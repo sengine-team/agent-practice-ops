@@ -102,6 +102,7 @@ from agent_ops.decide import owner_prompt
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
 from agent_ops.handoffs_cli import configure_handoff_parser, dispatch_handoff
 from agent_ops.jsontypes import loads_object
+from agent_ops.quota_select import pick_worker
 from agent_ops.runs import (
     ENV_RUN_ID,
     all_runs,
@@ -120,7 +121,6 @@ from agent_ops.titles import run_title
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from agent_ops.declare import Run
 
 PENDING_LINE = "Bound when this session's next tool call runs."
 LIVE = frozenset({"running", "paused", "wrapping-up", "draining"})
@@ -141,6 +141,7 @@ class _Args(argparse.Namespace):
     unit: str
     claim_unit: str | None
     kind: str | None
+    model: str | None
     keep_going: bool
     checks: list[str] | None
     integrator_command: str
@@ -185,6 +186,7 @@ def _parser() -> argparse.ArgumentParser:
     _ = start.add_argument("--handoff", default="", help="standing build order id")
     _ = start.add_argument("--spawn-route", action="store_true")
     _ = start.add_argument("--kind", choices=KINDS, help="route and tick host")
+    _ = start.add_argument("--model", help="native model ID for route and workers")
     _ = start.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
     status = sub.add_parser("status", help="show one run, or every live run")
     _ = status.add_argument("id", nargs="?")
@@ -281,6 +283,11 @@ def _start(args: _Args, now: float, cwd: str) -> int:
             run.repos = [str(units.main_checkout(top))]
     run.title = args.title.strip() or run_title(run)
     run.worker_kind = args.kind
+    run.worker_model = args.model
+    if run.worker_model and run.worker_kind is None:
+        run.worker_kind, _ = pick_worker(
+            "build", environ=os.environ, herdr=make_runner("herdr")
+        )
     create_run(run)
     linked = handoffs_cli.link_standing_order(args.handoff, run.id)
     if not args.spawn_route:
@@ -307,7 +314,6 @@ def _start(args: _Args, now: float, cwd: str) -> int:
                     now,
                     tick=args.tick,
                     spawn_route=args.spawn_route,
-                    kind=args.kind,
                     permissions=args.permissions,
                 )
             )
@@ -316,36 +322,20 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     return linked
 
 
-def _show(run: Run, now: float) -> None:
-    """A plan-2 run prints its status header; a run with units, the full view."""
-    if run.units_repo is not None:
-        _out(fleet.status(run.id, now=now))
-        return
-    for line in fleet.run_lines(run, now=now):
-        _out(line)
-
-
 def _status(run_id: str | None, now: float, *, json_out: bool = False) -> int:
+    found = [run for run in all_runs() if run.status in LIVE] if run_id is None else []
     if run_id is not None:
         run = load_run(run_id)
         if run is None:
             _err(f"No run {run_id}.")
             return 1
-        if json_out:
-            _out(summary_format.format_json([run], now, single=True))
-        else:
-            _show(run, now)
-        return 0
-    live = [run for run in all_runs() if run.status in LIVE]
+        found.append(run)
     if json_out:
-        _out(summary_format.format_json(live, now))
-        return 0
-    if not live:
+        _out(summary_format.format_json(found, now, single=run_id is not None))
+    elif found:
+        _out("\n\n".join(fleet.format_status(run, now) for run in found))
+    else:
         _out("No running or paused runs.")
-    for index, run in enumerate(live):
-        if index:
-            _out("")
-        _show(run, now)
     return 0
 
 
@@ -435,11 +425,11 @@ def _list(now: float, *, json_out: bool = False) -> int:
     runs = all_runs()
     if json_out:
         _out(summary_format.format_json(runs, now))
-        return 0
-    if not runs:
-        _out("No runs.")
-    for run in runs:
-        _out(summary_format.format_list_line(run, now))
+    else:
+        _out(
+            "\n".join(summary_format.format_list_line(run, now) for run in runs)
+            or "No runs."
+        )
     return 0
 
 

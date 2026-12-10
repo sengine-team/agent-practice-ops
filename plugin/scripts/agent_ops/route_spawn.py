@@ -39,6 +39,7 @@ class RouteSpec:
     kind: str
     permissions: str | PermSpec = DEFAULT_PERMISSIONS
     extra_args: tuple[str, ...] = ()
+    allow_host_fallback: bool = True
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             approve_trust=True,
             use_default_agy_model=not spec.extra_args,
             permissions=as_perm_spec(spec.permissions, default_role="route"),
+            allow_host_fallback=spec.allow_host_fallback,
         ),
         _reopener(herdr, spec, div, ws_id),
     )

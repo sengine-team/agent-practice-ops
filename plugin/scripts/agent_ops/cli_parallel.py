@@ -14,7 +14,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, config, dispatch, fleet, ledger, route_spawn, units
+from agent_ops import (
+    claims,
+    config,
+    dispatch,
+    fleet,
+    ledger,
+    route_spawn,
+    units,
+    worker_models,
+)
 from agent_ops.cli_io import err, out
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_worktree import integrate_completed
@@ -28,16 +37,17 @@ from agent_ops.integrate import describe as merge_line
 from agent_ops.quota_select import pick_oversee, resolve_spawn_host
 from agent_ops.runs import (
     ENV_RUN_ID,
+    SESSION_ENVS,
     all_runs,
     bind_mode,
     bind_session,
+    calling_sessions,
     env_run_id,
     load_run,
     load_session,
     locked_run,
     locked_session,
     log_event,
-    resolve_session,
 )
 from agent_ops.spawn import KINDS, SpawnError, describe_resume, resume, spawn
 from agent_ops.spawn import describe as spawn_lines
@@ -50,29 +60,13 @@ if TYPE_CHECKING:
     from agent_ops.declare import Run
     from agent_ops.integrate import MergeResult
 
-# Where a host puts the calling session's id in its shell environment.
-SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
 # Set in any agent's shell or run; `integrator reset` refuses while one is.
 OWNER_ONLY_ENVS = (*SESSION_ENVS, ENV_RUN_ID, "AGENT_RUNS_UNIT")
 
 
-def _calling_sessions(environ: Mapping[str, str]) -> list[str]:
-    """The calling session's id, as each host's shell variable gives it."""
-    found: list[str] = []
-    for key in SESSION_ENVS:
-        session_id = environ.get(key, "").strip()
-        if not session_id:
-            continue
-        try:
-            found.append(resolve_session(session_id))
-        except ValueError:
-            continue  # not a safe session id, so not one of ours
-    return found
-
-
 def _calling_run(environ: Mapping[str, str]) -> str | None:
     """The run the calling session is bound to, else ``AGENT_RUNS_RUN_ID``."""
-    for session_id in _calling_sessions(environ):
+    for session_id in calling_sessions(environ):
         session = load_session(session_id)
         if session is not None and session.run_id is not None:
             return session.run_id
@@ -119,7 +113,7 @@ def cmd_units_init(
             return 1
         saved.units_repo = str(repo)
     # Bind here so the next prompt reaches the plan gate even without a hook.
-    session_ids = _calling_sessions(environ)
+    session_ids = calling_sessions(environ)
     for session_id in session_ids:
         _ = bind_session(session_id, run.id)
     _ = units.recover_initial_approval(repo, run.id, time.time())
@@ -228,7 +222,7 @@ def cmd_units_done(
     if unit is None:
         err(f"Run {run.id} has no unit {unit_id}.")
         return 1
-    refused = _done_refusal(repo, run.id, unit_id, cwd, _calling_sessions(environ), now)
+    refused = _done_refusal(repo, run.id, unit_id, cwd, calling_sessions(environ), now)
     if refused is not None:
         err(f"Run {run.id}: {refused}")
         return 1
@@ -254,7 +248,7 @@ def _consult_unblockers(run: Run, environ: Mapping[str, str]) -> set[str]:
     consult_id = run.mode_sessions.get("consult")
     if consult_id:
         allowed.add(consult_id)
-    if not _calling_sessions(environ):
+    if not calling_sessions(environ):
         allowed.add("")
     return allowed
 
@@ -269,7 +263,7 @@ def cmd_units_block(
     if run.units_repo is None:
         err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
         return 1
-    sessions = _calling_sessions(environ)
+    sessions = calling_sessions(environ)
     by = sessions[0] if sessions else ""
     is_consult = bool(by) and run.mode_sessions.get("consult") == by
     before = units.block_unit(
@@ -298,7 +292,7 @@ def cmd_consult_record(
     if run.units_repo is None:
         err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
         return 1
-    sessions = _calling_sessions(environ)
+    sessions = calling_sessions(environ)
     by = sessions[0] if sessions else ""
     bound = run.mode_sessions.get("consult")
     is_owner = not sessions
@@ -332,7 +326,7 @@ def cmd_units_unblock(unit_id: str, environ: Mapping[str, str], now: float) -> i
     if run.units_repo is None:
         err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
         return 1
-    sessions = _calling_sessions(environ)
+    sessions = calling_sessions(environ)
     by = sessions[0] if sessions else ""
     repo = Path(run.units_repo)
     try:
@@ -369,7 +363,7 @@ def _worker(environ: Mapping[str, str]) -> tuple[Run, Path, str] | None:
     if run.units_repo is None:
         err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
         return None
-    sessions = _calling_sessions(environ)
+    sessions = calling_sessions(environ)
     if not sessions:
         err(
             "Cannot tell which session is calling: neither "
@@ -516,11 +510,12 @@ def cmd_spawn(
         return 0
     herdr_cmd = make_runner("herdr")
     perm = _spawn_permission(run.id, unit, permissions)
-    picked = resolve_spawn_host(kind, perm.role, environ, herdr_cmd)
+    picked = resolve_spawn_host(kind or run.worker_kind, perm.role, environ, herdr_cmd)
     if picked is None:
         err(f"kind must be one of {', '.join(KINDS)}.")
         return 2
     chosen, extra = picked
+    model = run.worker_model if chosen == run.worker_kind else None
     try:
         result = spawn(
             repo,
@@ -530,7 +525,9 @@ def cmd_spawn(
             herdr_cmd,
             make_runner("git"),
             now=now,
-            extra_args=extra,
+            extra_args=worker_models.launch_args(chosen, extra, model, environ),
+            allow_host_fallback=model is None
+            and (kind is not None or run.worker_kind != "codex"),
             permissions=perm,
         )
     except SpawnError as exc:
@@ -574,7 +571,7 @@ def cmd_integrate(
     repo_checks, bad = _repo_checks(checks)
     if bad is not None:
         return bad
-    sessions = _calling_sessions(environ)
+    sessions = calling_sessions(environ)
     session = sessions[0] if sessions else None
     if session is not None:
         refused = integrator_refusal(repo, run.id, run.integrator_session, session)
@@ -599,7 +596,7 @@ def cmd_integrate(
 def cmd_mode(mode: str, environ: Mapping[str, str]) -> int:
     """Bind the calling session to ``mode`` in its active run."""
     run = _units_run(environ)
-    sessions = _calling_sessions(environ)
+    sessions = calling_sessions(environ)
     if run is None or not sessions or not bind_mode(run.id, sessions[0], mode):
         err("Need an active run and host session to bind a mode.")
         return 1
@@ -607,20 +604,22 @@ def cmd_mode(mode: str, environ: Mapping[str, str]) -> int:
     return 0
 
 
-def _spawn_route_session(
-    run_id: str, repo: Path, kind: str | None, permissions: str | None = None
-) -> int:
-    """Spawn a dedicated ``route`` session in ``agent-ops:<project>``."""
-    run, herdr_cmd = load_run(run_id), make_runner("herdr")
-    chosen, extra = pick_oversee("route", kind, environ=os.environ, herdr=herdr_cmd)
+def _spawn_route_session(run: Run, repo: Path, permissions: str | None) -> int:
+    """Spawn the run's route session in Herdr."""
+    herdr_cmd = make_runner("herdr")
+    chosen, extra = pick_oversee(
+        "route", run.worker_kind, environ=os.environ, herdr=herdr_cmd
+    )
+    model = run.worker_model
     spec = route_spawn.RouteSpec(
-        run_id=run_id,
-        title=run_title(run) if run is not None else run_id,
-        goal=run.goal if run is not None else "",
+        run_id=run.id,
+        title=run_title(run),
+        goal=run.goal,
         repo=repo,
         kind=chosen,
         permissions=perm_spec("route", 1, permissions),
-        extra_args=extra,
+        extra_args=worker_models.launch_args(chosen, extra, model) if model else extra,
+        allow_host_fallback=model is None,
     )
     res = route_spawn.spawn_route(herdr_cmd, spec)
     if res.error:
@@ -646,7 +645,6 @@ class BootstrapOpts:
     now: float
     tick: bool = False
     spawn_route: bool = False
-    kind: str | None = None
     permissions: str | None = None
 
 
@@ -660,14 +658,13 @@ def cmd_bootstrap(opts: BootstrapOpts) -> int:
     ):
         return rc
     if opts.spawn_route:
-        run = load_run(opts.run_id)
-        repo = Path(run.units_repo) if run and run.units_repo else Path(opts.cwd)
-        rc = _spawn_route_session(
-            opts.run_id, units.main_checkout(repo), opts.kind, opts.permissions
-        )
-        if rc != 0:
+        if (run := load_run(opts.run_id)) is None:
+            err(f"No run {opts.run_id}.")
+            return 1
+        repo = units.main_checkout(Path(run.units_repo or opts.cwd))
+        if rc := _spawn_route_session(run, repo, opts.permissions):
             return rc
-    elif _calling_sessions(env):
+    elif calling_sessions(env):
         _ = cmd_mode("route", env)
     return (
         cmd_tick(opts.run_id, False, True, env, opts.now)

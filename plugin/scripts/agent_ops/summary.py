@@ -11,6 +11,8 @@ from agent_ops.summary_units import UnitProgress, latest_outcomes, unit_signals
 from agent_ops.titles import derive_title, run_project, run_repo, run_title
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from agent_ops.declare import Run
 
 __all__ = [
@@ -50,6 +52,7 @@ class RunSummary:
     pause_reasons: tuple[str, ...]
     blockers: tuple[str, ...]
     progress: UnitProgress | None
+    worker_models: Mapping[str, str]
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -60,6 +63,9 @@ class RunSummary:
             "repo": self.repo,
             "status": self.run.status,
             "source": self.run.source,
+            "worker_kind": self.run.worker_kind,
+            "worker_model": self.run.worker_model,
+            "worker_models": dict(self.worker_models),
             "deadline": self.run.deadline,
             "deadline_local": self.deadline_local,
             "time_remaining_s": self.time_remaining_s,
@@ -128,7 +134,7 @@ def _session_signals(run: Run, now: float) -> tuple[tuple[str, ...], str | None]
 def collect_summary(run: Run, now: float) -> RunSummary:
     """Gather title, project, progress, blockers, and time remaining for ``run``."""
     pause_reasons, last_prog = _session_signals(run, now)
-    progress, unit_blocks = unit_signals(run, now)
+    progress, unit_blocks, worker_models = unit_signals(run, now)
     remaining_s, remaining_label = time_remaining(run, now)
     all_blockers = tuple(
         dict.fromkeys([*(f"paused: {r}" for r in pause_reasons), *unit_blocks])
@@ -146,4 +152,5 @@ def collect_summary(run: Run, now: float) -> RunSummary:
         pause_reasons=pause_reasons,
         blockers=all_blockers,
         progress=progress,
+        worker_models=worker_models,
     )

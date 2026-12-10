@@ -67,6 +67,7 @@ class Run:
     draining_since: float | None = None
     drain_grace_s: float = DEFAULT_DRAIN_GRACE_S
     worker_kind: str | None = None
+    worker_model: str | None = None
 
 
 def _bad(problem: str) -> ValueError:

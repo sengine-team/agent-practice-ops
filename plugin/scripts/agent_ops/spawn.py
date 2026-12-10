@@ -413,6 +413,7 @@ def spawn(
             "spawn",
             moment,
             unit=unit,
+            model=launched.model,
             agent_kind=kind,  # `kind` is the ledger entry's own field
             agent=name,
             pane=pane,

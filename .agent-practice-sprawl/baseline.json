@@ -194,6 +194,11 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.units : units.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.worker_models : plugin/scripts/agent_ops/worker_models.py": {
+        "accepted": "2026-12-10",
+        "reason": "Start and manual spawn need the shared model selection policy.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.workers : plugin/scripts/agent_ops/dispatch.py": {
         "accepted": "2026-12-06",
         "reason": "ADR 0003 Phase 3: cmd_tick invokes dispatch.tick in agent_ops.workers and may_import allows it",
@@ -252,6 +257,11 @@
       "agent_ops.codex_launch -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "Reads herdr pane get JSON for the session folder (h-20261210-0140-9981 / b-20261210-0156-14f4)",
+        "value": 1
+      },
+      "agent_ops.codex_launch -> agent_ops.worker_models : plugin/scripts/agent_ops/worker_models.py": {
+        "accepted": "2026-12-10",
+        "reason": "Verified launches report the native model selected after provider fallback.",
         "value": 1
       },
       "agent_ops.codex_trust -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
@@ -322,6 +332,11 @@
       "agent_ops.dispatch -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "dispatch_release narrows parsed --allow-tag and --allow-push lists via jsontypes",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.worker_models : plugin/scripts/agent_ops/worker_models.py": {
+        "accepted": "2026-12-10",
+        "reason": "Dispatch applies explicit and rotating worker choices before it starts a pane.",
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
@@ -1079,6 +1094,11 @@
         "reason": "agent_ops.wake narrows herdr agent list and handoff JSON via jsontypes",
         "value": 1
       },
+      "agent_ops.worker_models -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-10",
+        "reason": "The model rotation cursor uses existing atomic state writes and locks.",
+        "value": 1
+      },
       "agent_ops.workers -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.base : declare.py was inside agent_ops before and may_import allows it",
@@ -1162,6 +1182,11 @@
       "agent_ops.workers -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "accepted": "2026-12-09",
         "reason": "dispatch_wake delivers tick liveness and consult wakes via agent_ops.wake",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.worker_models : plugin/scripts/agent_ops/worker_models.py": {
+        "accepted": "2026-12-10",
+        "reason": "Tick and dispatch share one worker model rotation across processes.",
         "value": 1
       }
     },

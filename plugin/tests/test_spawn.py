@@ -294,6 +294,7 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
     assert dict(entries[0].fields) == {
         "unit": "a",
         "agent_kind": "claude",
+        "model": None,
         "agent": name,
         "pane": "w2:p9",
         "workspace": "w2",
@@ -1018,10 +1019,10 @@ def test_cli_spawn_drives_fake_herdr_on_path(
         "--",
         "--no-daemon",
         "--yolo",
-        "-m",
-        "gpt-6.2-sol",
         "-c",
         "model_reasoning_effort=medium",
+        "-m",
+        "gpt-6.2-astra",
     ]
     assert worktree.is_dir()
 

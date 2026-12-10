@@ -59,6 +59,14 @@ def format_status_header(
         f"Source: {info.run.source}. Sessions: {len(info.run.sessions)}. "
         f"Agents: {info.run.agents} of {info.run.max_agents}."
     )
+    if run.worker_kind:
+        model = f" ({run.worker_model})" if run.worker_model else ""
+        lines.append(f"Worker host: {run.worker_kind}{model}.")
+    if info.worker_models:
+        models = ", ".join(
+            f"{unit} ({model})" for unit, model in info.worker_models.items()
+        )
+        lines.append(f"Latest worker models: {models}.")
     if include_blockers:
         blocker_text = "; ".join(info.blockers) if info.blockers else "none."
         lines.append(f"Blockers: {blocker_text}")

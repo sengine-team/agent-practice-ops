@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 VERSION = 1
 ENV_RUN_ID = "AGENT_RUNS_RUN_ID"
+SESSION_ENVS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
 PENDING_WINDOW_SECONDS = 120.0
 LEDGER_KEEP_SECONDS = 3600.0
 KEEP_SECONDS = 7 * 86400.0
@@ -357,6 +358,7 @@ def _run_from(data: Mapping[str, object]) -> Run:
         draining_since=_opt_number(data, "draining_since"),
         drain_grace_s=_drain_grace(data),
         worker_kind=_opt_text(data, "worker_kind"),
+        worker_model=_opt_text(data, "worker_model"),
     )
 
 
@@ -750,3 +752,17 @@ def resolve_session(session_id: str) -> str:
             break
         current = _text(data, "parent")
     return current
+
+
+def calling_sessions(environ: Mapping[str, str]) -> list[str]:
+    """The calling session's id, as each host's shell variable gives it."""
+    found: list[str] = []
+    for key in SESSION_ENVS:
+        session_id = environ.get(key, "").strip()
+        if not session_id:
+            continue
+        try:
+            found.append(resolve_session(session_id))
+        except ValueError:
+            continue  # not a safe session id, so not one of ours
+    return found
