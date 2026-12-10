@@ -122,9 +122,10 @@ def workspace_status_map(runner: Runner) -> dict[str, tuple[str, str]]:
     return out
 
 
-def agent_rows(runner: Runner) -> list[JsonObject]:
-    """Return every live Herdr agent row."""
-    return _rows(runner, ["agent", "list"], "agents")
+def agent_rows(runner: Runner, *, pane_id: str = "") -> list[JsonObject]:
+    """Return live Herdr agent rows, limited to one pane when specified."""
+    rows = _rows(runner, ["agent", "list"], "agents")
+    return [row for row in rows if row.get("pane_id") == pane_id] if pane_id else rows
 
 
 def close_panes(runner: Runner, pane_ids: list[str]) -> None:

@@ -241,7 +241,12 @@ match sys.argv[1:]:
     case ["agent", "prompt", name, pointer]:
         assert name in agents.values()
         prompt = Path(pointer.removeprefix("Read ").removesuffix(" and follow it."))
-        assert "Continue the smoke test handoff." in prompt.read_text()
+        body = prompt.read_text()
+        assert "Continue the smoke test handoff." in body
+        if name == "oversee":
+            assert "Pending handoffs: 1 (" in body
+            assert "Verify the disposable queue" in body
+            assert "w1:p1" in agents
     case ["agent", "wait", *_] | ["workspace", "rename", *_] | ["workspace" | "pane", "report-metadata", *_]:
         pass
     case _:
@@ -269,15 +274,28 @@ repeated=$("$command_link" "${rotation[@]}")
 cmp "$AOPS_HERDR_CALLS" "$scratch/herdr.after-rotation"
 
 export AOPS_HERDR_LABEL=oversee
-printf '%s\n' '{"oversee":{"pane_id":"w1:p1","started_at":1}}' >"$state/oversee-sessions.json"
-printf '%s\n' '{"w1:p1":"oversee","w1:p3":"other-agent"}' >"$AOPS_HERDR_STATE"
+printf '%s\n' '{"oversee":{"pane_id":"w1:p0","started_at":1}}' >"$state/oversee-sessions.json"
+printf '%s\n' '{"w1:p4":"oversee-sol-live","w1:p1":"oversee-sol-next","w1:p3":"other-agent"}' >"$AOPS_HERDR_STATE"
+transcript="$scratch/rollout-outgoing.jsonl"
+printf '%s\n' '{"type":"session_meta","payload":{"id":"disposable"}}' >"$transcript"
+cp "$transcript" "$scratch/transcript.before"
+rotation_cli="$root/plugin/scripts/agent-ops"
+"$rotation_cli" handoff add sm 'Verify the disposable queue' 'Keep this item pending.' >/dev/null
+"$rotation_cli" handoff list --json >"$scratch/queue.before"
 general_rotation=(oversee --handoff-pane w1:p1 --kind claude --cwd "$scratch")
 : >"$AOPS_HERDR_CALLS"
-[[ -z $("$command_link" "${general_rotation[@]}") && ! -s $AOPS_HERDR_CALLS ]]
 printf '%s\n' 'Continue the smoke test handoff.' >"$state/prompts/handoff-oversee.md"
-rotated=$("$command_link" "${general_rotation[@]}")
+[[ -z $("$rotation_cli" "${general_rotation[@]}") && ! -s $AOPS_HERDR_CALLS ]]
+printf '%s\n' '{"oversee":{"pane_id":"w1:p1","started_at":1}}' >"$state/oversee-sessions.json"
+rotated=$("$rotation_cli" "${general_rotation[@]}")
+printf '%s\n' "$rotated"
 [[ $rotated == 'rotated oversee -> claude (w1:p2)' ]]
-jq -e '. == {"w1:p2":"oversee","w1:p3":"other-agent"}' "$AOPS_HERDR_STATE" >/dev/null
+jq -e '. == {"w1:p2":"oversee","w1:p3":"other-agent","w1:p4":"oversee-sol-live"}' "$AOPS_HERDR_STATE" >/dev/null
+jq -se '[.[] | select(.[0:2] == ["pane","close"])] == [["pane","close","w1:p1"]]' \
+	"$AOPS_HERDR_CALLS" >/dev/null
+cmp "$transcript" "$scratch/transcript.before"
+"$rotation_cli" handoff list --json >"$scratch/queue.after"
+cmp "$scratch/queue.before" "$scratch/queue.after"
 jq -e '.oversee.pane_id == "w1:p2"' "$state/oversee-sessions.json" >/dev/null
 [[ ! -e "$state/prompts/handoff-oversee.md" ]]
 grep -Fxq 'Continue the smoke test handoff.' "$state/prompts/archive/handoff-oversee-"*.md
