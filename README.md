@@ -48,6 +48,7 @@ On a machine with the old plugin installed, follow the [migration plan](docs/pla
 - [General staff, multi-repo divisions, and standing oversight ADR](docs/adr/0004-general-staff-divisions-and-standing-oversee.md)
 - [Agent hierarchy, T0 dispatcher, and tiering ADR](docs/adr/0003-agent-hierarchy-t0-dispatcher-and-tiering.md)
 - [T0 dispatcher and backlog-refill plan](docs/plans/2026-12-06-t0-dispatcher-and-backlog-refill.md)
+- [Legion worker plan and proof](docs/plans/2026-12-10-legion-workers.md)
 - [Phase 2b migration plan](docs/plans/2026-12-03-extract-agent-runs.md)
 - [Module decision and dated ceiling sign-off](docs/adr/0002-split-agent-runs-into-seven-modules.md)
 - [Module redesign plan](docs/plans/2026-11-25-agent-runs-redesign.md)
