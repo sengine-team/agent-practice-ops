@@ -81,14 +81,8 @@ def _ended_run_ids(state_dir: Path) -> frozenset[str]:
 
 
 def _brief_run_ids(state_dir: Path) -> frozenset[str]:
-    briefs_dir = state_dir / "briefs"
-    if not briefs_dir.is_dir():
-        return frozenset()
     return frozenset(
-        rid
-        for path in briefs_dir.glob("*.json")
-        for raw in divisions.read_json_list(path)
-        if (rid := interactive_store.str_field(raw, "run_id"))
+        brief.run_id for brief in dispatch_worktree.worker_reports(state_dir)
     )
 
 

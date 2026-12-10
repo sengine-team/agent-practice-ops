@@ -68,6 +68,19 @@ def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "st" / "agent-ops"
 
 
+def _file_result(repo: Path, run_id: str, severity: briefs.Severity = "info") -> None:
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice",
+            "Gate result",
+            "Test gate finished",
+            severity,
+            repo.name,
+            run_id,
+        )
+    )
+
+
 def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -150,6 +163,16 @@ def test_clean_merge_and_deferrals(
         == "deferred"
     )
     _commit_file(wt, "app.txt", "line1\nline2\nfeature\n", "add feature")
+    _ = briefs.auto_brief_on_stop(
+        {"AGENT_OPS_DISPATCH_ID": rec.dispatch_id, "AGENT_OPS_DIVISION": rec.division}
+    )
+    for blocked in (False, True):
+        if blocked:
+            _file_result(repo, rec.dispatch_id, "blocker")
+        pending = dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)
+        assert [m.outcome for m in pending] == ["pending"]
+        assert wt.is_dir()
+    _file_result(repo, rec.dispatch_id)
     _ = (repo / "app.txt").write_text("local edit\n", encoding="utf-8")
     assert (
         dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)[0].outcome
@@ -178,6 +201,7 @@ def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
     wt = Path(rec.worktree)
     _commit_file(wt, "app.txt", "worker change\nline2\n", "worker edit")
     _commit_file(repo, "app.txt", "main change\nline2\n", "main edit")
+    _file_result(repo, rec.dispatch_id)
 
     res = dispatch_worktree.integrate_completed(herdr=_herdr_stub([]), state_dir=state)
     assert (res[0].outcome, res[0].conflict_files) == ("conflict", ("app.txt",))
@@ -186,14 +210,16 @@ def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
     assert wt.is_dir()
     assert rec.branch in _git(repo, "branch", "--list")
 
-    open_briefs = briefs.list_briefs("agent-practice")
+    open_briefs = [
+        b for b in briefs.list_briefs("agent-practice") if b.severity == "blocker"
+    ]
     assert len(open_briefs) == 1
     assert (open_briefs[0].severity, open_briefs[0].id) == ("blocker", res[0].brief_id)
     assert (
         dispatch_worktree.integrate_completed(herdr=_herdr_stub([]), state_dir=state)
         == []
     )
-    assert len(briefs.list_briefs("agent-practice")) == 1
+    assert len(briefs.list_briefs("agent-practice")) == 2
 
     expected = f"dispatch-worktree: conflict in {repo.name} ({rec.branch}: app.txt)"
     assert dispatch_worktree.scan_conflicts(state) == [expected]
@@ -211,6 +237,34 @@ def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
         exec_fn=fake_exec,
     )
     assert any(expected in item for item in digest.findings)
+
+
+def test_dirty_main_files_one_blocker_across_dispatches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-dirty"
+    _init_repo(repo)
+    for worker in ("one", "two"):
+        rec = dispatch_worktree.prepare_build_worktree(
+            repo, f"d-{worker}", "agent-practice", f"ao-{worker}", state_dir=state
+        )
+        assert rec is not None
+        _commit_file(Path(rec.worktree), f"{worker}.txt", "work\n", "worker edit")
+        _file_result(repo, rec.dispatch_id)
+    _ = (repo / "app.txt").write_text("local edit\n", encoding="utf-8")
+
+    for _ in range(2):
+        results = dispatch_worktree.integrate_completed(
+            herdr=_herdr_stub([]), state_dir=state
+        )
+        assert [result.detail for result in results] == ["main repo dirty"] * 2
+    blockers = [
+        b for b in briefs.list_briefs("agent-practice") if b.severity == "blocker"
+    ]
+    assert len(blockers) == 1
+    assert blockers[0].repo == repo.name
+    assert str(repo) in blockers[0].summary
 
 
 def test_cmd_tick_invokes_integrate_completed_unless_dry_run(

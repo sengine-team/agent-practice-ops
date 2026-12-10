@@ -17,6 +17,7 @@ integrate_completed = _merge.integrate_completed
 integrate_dispatch = _merge.integrate_dispatch
 load_worktrees = _store.load_worktrees
 scan_conflicts = _store.scan_conflicts
+worker_reports = _merge.worker_reports
 
 _WORKTREES_DIR = ".worktrees"
 
@@ -112,4 +113,6 @@ def build_note(wt: DispatchWorktree | None) -> str:
         " Verify changes with `just ci` (or repo tests if no `ci` recipe)"
         f" and commit cleanly on `{wt.branch}` (do NOT merge into the integration branch yourself;"
         " deterministic integration will merge and remove the worktree)."
+        " After the gate passes and the final commit is ready, file a manual `info` brief"
+        " with the gate result. If verification fails, file a `blocker` brief."
     )

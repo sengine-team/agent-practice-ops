@@ -1,0 +1,106 @@
+"""Structured briefs and their on-disk representation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from agent_ops.jsontypes import JsonObject
+
+Severity = Literal["info", "decision", "blocker"]
+SEVERITIES: tuple[Severity, ...] = ("info", "decision", "blocker")
+
+
+@dataclass(frozen=True)
+class BriefInput:
+    """Parameters for filing a new division brief."""
+
+    division: str
+    title: str
+    summary: str
+    severity: Severity = "decision"
+    repo: str = ""
+    run_id: str = ""
+
+
+@dataclass(frozen=True)
+class Brief:
+    """One structured status, decision, or blocker filed by a division leader."""
+
+    id: str
+    division: str
+    title: str
+    summary: str
+    severity: Severity
+    created: float
+    repo: str = ""
+    run_id: str = ""
+    resolved: float | None = None
+
+    @property
+    def is_worker_result(self) -> bool:
+        """Identify dispatch results without counting the automatic Stop notice."""
+        return bool(self.run_id) and self.summary != stop_summary(self.run_id)
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "id": self.id,
+            "division": self.division,
+            "title": self.title,
+            "summary": self.summary,
+            "severity": self.severity,
+            "repo": self.repo,
+            "run_id": self.run_id,
+            "created": self.created,
+            "resolved": self.resolved,
+        }
+
+
+def parse_severity(text: str) -> Severity:
+    for sev in SEVERITIES:
+        if sev == text:
+            return sev
+    raise ValueError(
+        f"invalid severity {text!r}; expected one of {', '.join(SEVERITIES)}"
+    )
+
+
+def brief_from_json(raw: JsonObject) -> Brief | None:
+    bid, div = raw.get("id"), raw.get("division")
+    title, summary = raw.get("title"), raw.get("summary")
+    sev_raw, created = raw.get("severity"), raw.get("created")
+    if not (
+        isinstance(bid, str)
+        and isinstance(div, str)
+        and isinstance(title, str)
+        and isinstance(summary, str)
+        and isinstance(sev_raw, str)
+        and isinstance(created, (int, float))
+    ):
+        return None
+    try:
+        sev = parse_severity(sev_raw)
+    except ValueError:
+        sev = "decision"
+    resolved_raw = raw.get("resolved")
+    resolved = float(resolved_raw) if isinstance(resolved_raw, (int, float)) else None
+    repo_raw, run_raw = raw.get("repo"), raw.get("run_id")
+    return Brief(
+        id=bid,
+        division=div,
+        title=title,
+        summary=summary,
+        severity=sev,
+        created=float(created),
+        repo=repo_raw if isinstance(repo_raw, str) else "",
+        run_id=run_raw if isinstance(run_raw, str) else "",
+        resolved=resolved,
+    )
+
+
+def stop_summary(dispatch_id: str) -> str:
+    return (
+        f"Worker {dispatch_id} stopped without filing a manual brief; "
+        "inspect its pane or git status if action is needed."
+    )

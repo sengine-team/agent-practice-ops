@@ -111,13 +111,15 @@ def attempt_close(herdr: Runner, pane_id: str, *, dry_run: bool, acc: SweepAcc) 
 
 
 def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) -> bool:
-    if agent is None or status not in _LIVE_AGENT_STATUSES:
+    if status not in _LIVE_AGENT_STATUSES:
         return False
     pid, env = _field(row, "pane_id"), sweep.env
+    record = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
+    if agent is None and record is None:
+        return False
     entry = clean_idle.idle_entry_for_pane(
         pid, row, agent, env.tracked_idle, env.moment
     )
-    record = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
     verdict = clean_hold.judge(env.hold, record, pid, entry.since)
     if sweep.acc.hold.add(pid, verdict):
         sweep.acc.next_tracked[pid] = entry

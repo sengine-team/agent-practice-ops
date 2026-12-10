@@ -79,9 +79,9 @@ def nudge_message(record: dispatch_worktree.DispatchWorktree) -> str:
     return (
         f"agent-ops clean: this pane has been idle with uncommitted changes in "
         f"{record.worktree} and no commit on {record.branch} since dispatch. "
-        f"Commit your work, or file a brief with `agent-ops brief add --division "
-        f"{record.division} --run {record.dispatch_id} --severity blocker --title "
-        f'"<short>" --summary "<what is left>"`. The pane stays open until then.'
+        f"Commit and verify your work, then file a brief with `agent-ops brief add --division "
+        f"{record.division} --run {record.dispatch_id} --severity info --title "
+        f'"<short>" --summary "<gate result>"`. Use `blocker` if work is blocked.'
     )
 
 
@@ -120,7 +120,7 @@ def _hold_reason(
         return True, None
     if record is not None and has_unsaved_work(hold.git, record):
         return True, record
-    return False, None
+    return record is not None, None
 
 
 def judge(
@@ -131,10 +131,9 @@ def judge(
 ) -> HoldVerdict:
     """Decide whether a closable live worker pane stays open, prompting it once.
 
-    A pane whose dispatch has ended, has filed a brief, or whose worktree is gone is
-    never held. A pane
-    showing background work is held. A pane with unsaved dispatch work is held and,
-    once idle since before the nudge cutoff, prompted a single time.
+    Keep active build panes open until they file a manual brief. Other live panes
+    can still be held by their background-work footer. Prompt once after the
+    cutoff for unsaved dispatch edits.
     """
     held, unsaved = _hold_reason(hold, record, pane_id)
     if unsaved is None:
