@@ -17,6 +17,7 @@ from agent_ops import (
     leader_load,
     oversee_herdr,
     oversee_sessions,
+    paths,
     prompt_snapshot,
     prompts,
     rotate,
@@ -24,16 +25,87 @@ from agent_ops import (
     wake,
 )
 from agent_ops.commands import CommandResult
+from agent_ops.declare import parse_short
 from agent_ops.jsontypes import JsonObject
 from agent_ops.oversee_target import OverseeError, OverseeTarget, division_target
+from agent_ops.runs import create_run
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from agent_ops.commands import Runner
+    from agent_ops.hosts import Host
 
 HOUR = 3600.0
+
+
+def _leader_tool(
+    tmp_path: Path,
+    env: dict[str, str],
+    tool: str,
+    *,
+    host: Host = "claude",
+    **inputs: str,
+) -> str:
+    payload: dict[str, object] = {"session_id": "leader", "cwd": str(tmp_path)}
+    payload.update(tool_name=tool, tool_input=inputs)
+    return hook.handle(host, "PreToolUse", payload, environ=env, now=2)
+
+
+@pytest.mark.parametrize("bound", [False, True])
+@pytest.mark.parametrize(
+    ("host", "writer"),
+    [
+        ("claude", "Write"),
+        ("claude", "Bash"),
+        ("codex", "apply_patch"),
+        ("codex", "Bash"),
+    ],
+)
+def test_leader_can_write_only_its_handoff(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bound: bool,
+    host: Host,
+    writer: str,
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    paths.config_file().parent.mkdir(parents=True, exist_ok=True)
+    paths.config_file().write_text('[divisions.public-domain]\nshort = "pd"\n')
+    env = {
+        "AGENT_RUNS_MODE": "route",
+        "AGENT_OPS_DIVISION": "public-domain",
+    }
+    if bound:
+        run = parse_short("8h route", 1)
+        run.units_repo = str(tmp_path)
+        create_run(run)
+        env["AGENT_RUNS_RUN_ID"] = run.id
+    prompts = paths.state_dir() / "prompts"
+    own = prompts / "handoff-ovr-pd.md"
+    repo = tmp_path / "repo"
+    source = repo / "src" / "main.py"
+    for path in (
+        own,
+        prompts / "handoff-ovr-ap.md",
+        source,
+        repo / "prompts" / own.name,
+    ):
+        if writer == "Write":
+            reply = _leader_tool(tmp_path, env, writer, file_path=str(path))
+        elif writer == "Bash":
+            reply = _leader_tool(
+                tmp_path,
+                env,
+                writer,
+                host=host,
+                command=f"cat > '{path}' <<'HANDOFF'\nrotation note\nHANDOFF",
+            )
+        else:
+            patch = f"*** Begin Patch\n*** Add File: {path}\n+handoff\n*** End Patch"
+            reply = _leader_tool(tmp_path, env, writer, host="codex", patch=patch)
+        assert (reply == "") is (path == own), (path, reply)
 
 
 def _herdr(

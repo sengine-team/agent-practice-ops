@@ -14,6 +14,7 @@ from agent_ops.brief_records import brief_from_json, stop_summary
 from agent_ops.brief_records import parse_severity as parse_severity
 from agent_ops.divisions import (
     Division,
+    agent_name,
     file_lock,
     find_division,
     load_divisions,
@@ -43,7 +44,7 @@ def leader_handoff(environ: Mapping[str, str]) -> Path:
     if not name:
         return root / "handoff-oversee.md"
     division = find_division(name, load_divisions())
-    return root / f"handoff-ovr-{division.tag if division else name}.md"
+    return root / f"handoff-{agent_name(division or name)}.md"
 
 
 def _division_file(division: str, state_dir: Path | None = None) -> Path:

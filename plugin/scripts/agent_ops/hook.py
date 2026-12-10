@@ -66,6 +66,7 @@ from agent_ops.hosts import (
     parse,
     render,
     render_block,
+    report_write_command,
     save_command,
     wrap_text,
     write_paths,
@@ -641,10 +642,18 @@ def _leader_handoff_write(call: HookInput, environ: Mapping[str, str]) -> bool:
     if call.name != "PreToolUse" or call.subagent or not isolation.is_leader(environ):
         return False
     written = write_paths(call)
-    if not written:
+    division = environ.get("AGENT_OPS_DIVISION") or environ.get("AGENT_RUNS_DIVISION")
+    if not (written or (division and call.is_shell)):
         return False
     handoff = briefs.leader_handoff(environ)
-    return all((Path(call.cwd) / path).resolve() == handoff for path in written)
+    if handoff.resolve() != handoff:
+        return False
+    if call.is_shell:
+        return report_write_command(call.command, [str(handoff)], call.cwd)
+    targets = (Path(call.cwd) / path for path in written)
+    return all(
+        not target.is_symlink() and target.resolve() == handoff for target in targets
+    )
 
 
 def _step(
@@ -861,6 +870,7 @@ def handle(
             call.subagent,
             write_paths(call),
             call.tool_input,
+            leader_handoff_write=_leader_handoff_write(call, environ),
         )
         iso_reason = isolation.pre_tool_reason(environ, iso_call)
         if iso_reason:
