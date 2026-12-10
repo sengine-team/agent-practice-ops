@@ -71,7 +71,7 @@ def _trust_all(server: AppServer, ids: Sequence[str], *, dry_run: bool) -> int:
         if not (plugin.root / plugin.hooks_file).is_file():
             print(f"{plugin_id}: ships no Codex hooks")
             continue
-        report = trust_shipped_hooks(server, plugin, dry_run=dry_run)
+        report = trust_shipped_hooks(server, plugin, dry_run=dry_run, strict=not ids)
         _print(plugin_id, report, dry_run=dry_run)
         failed += bool(report.problems)
     return 1 if failed else 0

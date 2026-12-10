@@ -65,6 +65,7 @@ def _listed(root: Path, status: str = "modified") -> list[JsonObject]:
             key=key,
             pluginId=PLUGIN_ID,
             source="plugin",
+            enabled=True,
             sourcePath=str(root / "hooks/codex/hooks.json"),
             command=command.replace(ROOT_TOKEN, str(root)),
             currentHash=f"{DEF}/{CONTENT}",
@@ -137,6 +138,44 @@ def test_changed_installed_file_refuses_every_write(tmp_path: Path) -> None:
     assert not server.writes
     assert len(report.problems) == 5
     assert "differs from" in report.problems[0]
+
+
+def test_strict_install_refuses_previously_trusted_mismatch(tmp_path: Path) -> None:
+    hooks = _listed(_install(tmp_path))
+    hooks[0]["trustStatus"] = "trusted"
+    hooks[0]["command"] = "python3 changed.py"
+    server = FakeServer(hooks)
+    report = trust_shipped_hooks(server, strict=True)
+    assert len(report.problems) == 1
+    assert "command differs" in report.problems[0]
+    assert not server.writes
+
+
+def test_strict_install_requires_explicit_hook_enablement(tmp_path: Path) -> None:
+    hooks = _listed(_install(tmp_path))
+    hooks[0]["enabled"] = False
+    del hooks[1]["enabled"]
+    server = FakeServer(hooks)
+    report = trust_shipped_hooks(server, strict=True)
+    assert len(report.problems) == 1
+    assert "enablement" in report.problems[0]
+    assert not server.writes
+
+    hooks[1]["enabled"] = True
+    report = trust_shipped_hooks(server, strict=True)
+    assert not report.problems
+    assert len(report.trusted) == 4
+    assert hooks[0]["key"] not in report.trusted
+
+
+def test_strict_install_requires_content_hash(tmp_path: Path) -> None:
+    hooks = _listed(_install(tmp_path))
+    hooks[0]["currentHash"] = DEF
+    server = FakeServer(hooks)
+    report = trust_shipped_hooks(server, strict=True)
+    assert len(report.problems) == 1
+    assert "plugin content hash" in report.problems[0]
+    assert not server.writes
 
 
 def test_extra_installed_file_refuses(tmp_path: Path) -> None:
