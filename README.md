@@ -31,7 +31,9 @@ Run `just ci` with Git, just, uv, Bash, shfmt, ShellCheck, jq, Agent Practice Do
 
 ## Install for one host
 
-From a committed checkout, run `./install.sh claude`, `./install.sh codex`, `./install.sh grok`, or `./install.sh agy`. Each installs from the same revision under `~/.local/share/agent-practices/host-providers/agent-practice-ops/` and links the command into `~/.local/bin`. If a different revision already owns the command, move that link aside and remove the previous marketplace registration before selecting the new snapshot.
+From a committed checkout, run `./install.sh claude`, `./install.sh codex`, `./install.sh grok`, or `./install.sh agy`. Each installs from the same revision under `~/.local/share/agent-practices/host-providers/agent-practice-ops/` and links the command into `~/.local/bin`.
+
+For Codex, rerun `./install.sh codex` to switch an existing managed installation to the checked-out revision. The installer verifies the snapshot against the commit, then verifies and trusts the enabled Agent Ops hooks before updating the command link. For the other hosts, move aside a command link owned by an older revision and remove the previous marketplace registration where applicable.
 
 The optional T0 timer runs every two minutes. It queues each active run and the finished build dispatches in separate services, then continues with maintenance.
 

@@ -71,7 +71,7 @@ class _Checker:
 
     def same_tree(self, root: Path) -> bool:
         if root not in self.trees:
-            found = tree_digest(root) if root.is_dir() else {}
+            found = tree_digest(root) if root.is_dir() and not root.is_symlink() else {}
             self.trees[root] = SYMLINK not in found.values() and (
                 found == self.shipped_tree
             )
@@ -95,6 +95,15 @@ class _Checker:
         return None
 
 
+def _install_problem(hook: JsonObject, key: str) -> str | None:
+    if hook.get("enabled") is not True:
+        return f"{key}: Codex did not report hook enablement"
+    current = hook.get("currentHash")
+    if not isinstance(current, str) or "/" not in current:
+        return f"{key}: Codex did not report a plugin content hash"
+    return None
+
+
 def _usable_hash(current: object) -> bool:
     if not isinstance(current, str):
         return False
@@ -108,7 +117,30 @@ def listed_hooks(server: AppServer, cwd: Path) -> list[JsonObject]:
     return [h for entry in json_objects(data) for h in json_objects(entry.get("hooks"))]
 
 
-def plan_trust(hooks: Sequence[JsonObject], plugin: ShippedPlugin) -> TrustReport:
+def _record_hook(
+    report: TrustReport, checker: _Checker, hook: JsonObject, *, strict: bool
+) -> None:
+    if hook.get("enabled") is False:
+        return
+    key = str(hook.get("key", ""))
+    install_problem = _install_problem(hook, key) if strict else None
+    problem = install_problem or checker.problem(hook)
+    already_trusted = hook.get("trustStatus") in TRUSTED
+    if problem is not None:
+        (report.stale if already_trusted and not strict else report.problems).append(
+            problem
+        )
+        return
+    report.hashes[key] = str(hook.get("currentHash"))
+    if already_trusted:
+        report.already.append(key)
+    else:
+        report.pending[key] = report.hashes[key]
+
+
+def plan_trust(
+    hooks: Sequence[JsonObject], plugin: ShippedPlugin, *, strict: bool = False
+) -> TrustReport:
     """Sort ``plugin``'s listed hooks into trusted, to trust, and refused."""
     shipped = shipped_hooks(plugin)
     checker = _Checker(shipped, plugin, tree_digest(plugin.root))
@@ -117,19 +149,7 @@ def plan_trust(hooks: Sequence[JsonObject], plugin: ShippedPlugin) -> TrustRepor
     for missing in sorted(set(shipped) - {str(h.get("key")) for h in ours}):
         report.problems.append(f"{missing}: not loaded by Codex")
     for hook in ours:
-        if hook.get("enabled") is False:
-            continue
-        key = str(hook.get("key", ""))
-        problem = checker.problem(hook)
-        if problem is not None:
-            trusted = hook.get("trustStatus") in TRUSTED
-            (report.stale if trusted else report.problems).append(problem)
-            continue
-        report.hashes[key] = str(hook.get("currentHash"))
-        if hook.get("trustStatus") in TRUSTED:
-            report.already.append(key)
-        else:
-            report.pending[key] = report.hashes[key]
+        _record_hook(report, checker, hook, strict=strict)
     return report
 
 
@@ -152,14 +172,15 @@ def trust_shipped_hooks(
     *,
     dry_run: bool = False,
     cwd: Path | None = None,
+    strict: bool = False,
 ) -> TrustReport:
     """Trust ``plugin``'s shipped Codex hooks; refuse all its writes on any mismatch."""
     where = plugin.root if cwd is None else cwd
-    report = plan_trust(listed_hooks(server, where), plugin)
+    report = plan_trust(listed_hooks(server, where), plugin, strict=strict)
     if report.problems or dry_run or not report.pending:
         return report
     _ = server.request("config/batchWrite", trust_edit(report.pending))
-    _confirm(report, plan_trust(listed_hooks(server, where), plugin))
+    _confirm(report, plan_trust(listed_hooks(server, where), plugin, strict=strict))
     return report
 
 

@@ -9,6 +9,7 @@ export XDG_DATA_HOME="$scratch/data"
 export GROK_HOME="$scratch/grok"
 export AGENT_RUNS_BIN_DIR="$scratch/bin"
 export AGENT_RUNS_INSTALL_LOG="$scratch/calls"
+export AGENT_RUNS_TEST_MARKETPLACE="$scratch/marketplace"
 export PATH="$scratch/hosts:/usr/bin:/bin"
 mkdir -p -- "$scratch/hosts" "$AGENT_RUNS_BIN_DIR"
 
@@ -56,7 +57,25 @@ cat >"$scratch/hosts/codex" <<'SH'
 set -euo pipefail
 printf '%s\n' codex "$@" >> "$AGENT_RUNS_INSTALL_LOG"
 [[ ${1-} == app-server ]] && exec python3 "$AGENT_RUNS_TEST_APP_SERVER"
-exit "${AGENT_RUNS_TEST_CODEX_STATUS:-0}"
+case "$*" in
+    'plugin marketplace list --json')
+        if [[ -f "$AGENT_RUNS_TEST_MARKETPLACE" ]]; then
+            jq -n --arg source "$(cat "$AGENT_RUNS_TEST_MARKETPLACE")" \
+                '{marketplaces:[{name:"agent-practice-ops-local",marketplaceSource:{sourceType:"local",source:$source}}]}'
+        else
+            printf '%s\n' '{"marketplaces":[]}'
+        fi
+        ;;
+    'plugin marketplace remove agent-practice-ops-local')
+        rm -- "$AGENT_RUNS_TEST_MARKETPLACE"
+        ;;
+    'plugin marketplace add '*)
+        if [[ ${AGENT_RUNS_TEST_CODEX_STATUS:-0} != 0 ]]; then
+            exit "$AGENT_RUNS_TEST_CODEX_STATUS"
+        fi
+        printf '%s\n' "$4" > "$AGENT_RUNS_TEST_MARKETPLACE"
+        ;;
+esac
 SH
 # A Codex app-server that lists the snapshot's own hooks and records the trust written for them.
 export AGENT_RUNS_TEST_APP_SERVER="$scratch/app-server.py"
@@ -76,6 +95,7 @@ def hooks():
             for h, hook in enumerate(group["hooks"]):
                 key = f"agent-ops@agent-practice-ops-local:hooks/codex/hooks.json:{snake}:{g}:{h}"
                 yield {"key": key, "pluginId": "agent-ops@agent-practice-ops-local",
+                       "enabled": True,
                        "source": "plugin", "sourcePath": f"{root}/hooks/codex/hooks.json",
                        "command": hook["command"].replace("${CLAUDE_PLUGIN_ROOT}", root),
                        "currentHash": "sha256:d/sha256:c",
@@ -124,11 +144,20 @@ fi
 [[ ! -L "$command_link" ]]
 : >"$AGENT_RUNS_INSTALL_LOG"
 "$root/install.sh" claude
+# An old managed revision owns both the marketplace and the command link.
+previous="${snapshot%/*}/0000000000000000000000000000000000000000"
+printf '%s\n' "$previous" >"$AGENT_RUNS_TEST_MARKETPLACE"
+ln -sfnT -- "$previous/plugin/scripts/agent-ops" "$command_link"
+"$root/install.sh" codex
 "$root/install.sh" codex
 "$root/install.sh" grok
 "$root/install.sh" grok
 "$root/install.sh" agy
 diff -u <(printf '%s\n' claude plugin install agent-ops --marketplace "$snapshot" \
+	codex plugin marketplace list --json codex plugin marketplace remove agent-practice-ops-local \
+	codex plugin marketplace add "$snapshot" codex plugin add agent-ops@agent-practice-ops-local \
+	codex app-server \
+	codex plugin marketplace list --json \
 	codex plugin marketplace add "$snapshot" codex plugin add agent-ops@agent-practice-ops-local \
 	codex app-server \
 	grok plugin install "$snapshot/plugin" --trust grok plugin install "$snapshot/plugin" --trust \
@@ -140,6 +169,13 @@ jq -e --arg entry "'$snapshot/plugin'/hooks/common/hook.py" \
 "$command_link" --help >/dev/null
 jq -e 'length == 5 and all(.[]; .trusted_hash == "sha256:d" and .trusted_content_hash == "sha256:c")' \
 	"$AGENT_RUNS_TEST_TRUSTED" >/dev/null
+cp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
+printf '\n' >>"$snapshot/plugin/hooks/codex/hooks.json"
+if "$root/install.sh" codex; then
+	printf '%s\n' 'Installer accepted a modified snapshot.' >&2
+	exit 1
+fi
+cmp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
 
 unset AGENT_OPS_DISPATCH_ID AGENT_OPS_MODE AGENT_RUNS_MODE AGENT_RUNS_UNIT AGENT_OPS_STATE_DIR
 export XDG_CONFIG_HOME="$scratch/config"

@@ -10,6 +10,41 @@ die() {
 	exit 1
 }
 
+managed_snapshot() {
+	local suffix=${1#"$providers/"}
+	[[ "$1" == "$providers/"* && "$suffix" =~ ^[0-9a-f]{40}$ ]]
+}
+
+codex_marketplace_source() {
+	codex plugin marketplace list --json | python3 -I -c '
+import json
+import sys
+
+for market in json.load(sys.stdin)["marketplaces"]:
+    if market["name"] == "agent-practice-ops-local":
+        source = market.get("marketplaceSource") or {}
+        if source.get("sourceType") != "local":
+            sys.exit("Agent Ops marketplace is not registered as local.")
+        print(source["source"])
+        break
+'
+}
+
+verify_snapshot() {
+	python3 -IB - "$stage/source" "$snapshot" <<'PY'
+import sys
+from pathlib import Path
+
+source, snapshot = map(Path, sys.argv[1:])
+sys.path.insert(0, str(source / "plugin/scripts"))
+from agent_ops.codex_plugin_tree import SYMLINK, tree_digest
+
+installed = tree_digest(snapshot)
+if snapshot.is_symlink() or SYMLINK in installed.values() or installed != tree_digest(source):
+    sys.exit(f"Snapshot at {snapshot} differs from the committed revision.")
+PY
+}
+
 case "$#:${1-}" in
 1:-h | 1:--help)
 	usage
@@ -21,6 +56,7 @@ case "$#:${1-}" in
 1:codex)
 	command -v codex >/dev/null || die 'Install codex and make it available on PATH.'
 	command -v python3 >/dev/null || die 'Install Python 3 and make it available on PATH.'
+	command -v flock >/dev/null || die 'Install flock and make it available on PATH.'
 	;;
 1:grok)
 	command -v grok >/dev/null || die 'Install Grok and make it available on PATH.'
@@ -41,24 +77,42 @@ revision=$(git -C "$root" rev-parse HEAD)
 git -C "$root" cat-file -e "$revision:install.sh" ||
 	die 'Commit the installer before installing.'
 
-providers="${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops"
+providers=$(realpath -m -- "${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops")
 snapshot="$providers/$revision"
 bin_dir="${AGENT_RUNS_BIN_DIR:-$HOME/.local/bin}"
 command_link="$bin_dir/agent-ops"
 target="$snapshot/plugin/scripts/agent-ops"
-if [[ -e "$command_link" || -L "$command_link" ]]; then
-	[[ -L "$command_link" && $(readlink -- "$command_link") == "$target" ]] ||
-		die "Move the existing $command_link aside before installing this revision."
+mkdir -p -- "$providers" "$bin_dir"
+if [[ $1 == codex ]]; then
+	exec {install_lock}<"$providers"
+	flock "$install_lock"
 fi
 
-mkdir -p -- "$providers" "$bin_dir"
-if [[ ! -d "$snapshot" ]]; then
+if [[ -e "$command_link" || -L "$command_link" ]]; then
+	[[ -L "$command_link" ]] ||
+		die "Move the existing $command_link aside before installing this revision."
+	previous=$(readlink -- "$command_link")
+	if [[ $previous != "$target" ]]; then
+		if [[ $1 != codex || $previous != */plugin/scripts/agent-ops ]] ||
+			! managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then
+			die "Move the existing $command_link aside before installing this revision."
+		fi
+	fi
+fi
+
+if [[ $1 == codex || ! -d "$snapshot" ]]; then
 	stage=$(mktemp -d "$providers/.staging.XXXXXXXX")
 	trap 'rm -rf -- "$stage"' EXIT
-	git -C "$root" archive "$revision" .claude-plugin .agents/plugins plugin | tar -x -C "$stage"
-	chmod 755 "$stage"
-	if ! mv -T -- "$stage" "$snapshot"; then
-		[[ -x "$target" ]] || die "Could not publish $snapshot."
+	mkdir -m 755 -- "$stage/source"
+	git -C "$root" archive "$revision" .claude-plugin .agents/plugins plugin | tar -x -C "$stage/source"
+fi
+if [[ ! -d "$snapshot" && ! -L "$snapshot" ]]; then
+	if [[ $1 == codex ]]; then
+		cp -a -- "$stage/source" "$stage/publish"
+		mv -T -- "$stage/publish" "$snapshot"
+	else
+		mv -T -- "$stage/source" "$snapshot" || [[ -x "$target" ]] ||
+			die "Could not publish $snapshot."
 	fi
 fi
 [[ -x "$target" ]] || die "The snapshot is incomplete at $snapshot."
@@ -67,8 +121,17 @@ printf 'Installing Agent Ops from commit %s.\n' "$revision"
 case "$1" in
 claude) claude plugin install agent-ops --marketplace "$snapshot" ;;
 codex)
+	verify_snapshot
+	registered=$(codex_marketplace_source)
+	if [[ -n "$registered" && "$registered" != "$snapshot" ]]; then
+		managed_snapshot "$registered" ||
+			die "Agent Ops marketplace points outside the managed snapshots: $registered"
+		codex plugin marketplace remove agent-practice-ops-local
+	fi
 	codex plugin marketplace add "$snapshot"
 	codex plugin add agent-ops@agent-practice-ops-local
+	python3 -IB "$stage/source/plugin/scripts/agent-ops" trust-codex-hooks ||
+		die 'Codex hook verification failed. Correct the mismatch and rerun the installer.'
 	;;
 grok)
 	grok plugin install "$snapshot/plugin" --trust
@@ -78,13 +141,10 @@ agy)
 	agy plugin install "$snapshot/plugin"
 	;;
 esac
-if [[ ! -L "$command_link" ]]; then
+if [[ $1 == codex && ${previous-} != "$target" ]]; then
+	ln -sfnT -- "$target" "$command_link"
+elif [[ ! -L "$command_link" ]]; then
 	ln -sT -- "$target" "$command_link"
 fi
 [[ $(readlink -- "$command_link") == "$target" ]] ||
 	die "Could not link $command_link to $target."
-if [[ $1 == codex ]]; then
-	# Every update changes the plugin's content hash, so Codex marks the hooks modified.
-	"$target" trust-codex-hooks ||
-		die 'Installed, but its Codex hooks are not trusted. Fix the cause above, then run agent-ops trust-codex-hooks.'
-fi
