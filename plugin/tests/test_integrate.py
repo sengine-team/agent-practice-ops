@@ -136,11 +136,12 @@ def make_run(
     *,
     growth: str = GROWTH,
     branch: str = "main",
+    plan: str = PLAN,
 ) -> Setup:
     """A committed repo whose plan is approved."""
     repo = tmp_path / "repo"
     files = {
-        "docs/plans/x.md": PLAN,
+        "docs/plans/x.md": plan,
         ".gitignore": ".worktrees/\n",
         "agent-practice-sprawl.toml": growth,
         "pyproject.toml": "[project]\n",
@@ -241,8 +242,8 @@ def test_producer_merged_before_consumer(
     ]
     assert results[2].reason == "needs b"
     assert subjects(setup) == [
-        f"agent-ops: merge unit a of run {setup.run}",
-        f"agent-ops: merge unit c of run {setup.run}",
+        "agent-ops: merge unit a",
+        "agent-ops: merge unit c",
     ]
     merged = entries(setup, "merged")
     assert [e.fields["unit"] for e in merged] == ["a", "c"]
@@ -253,6 +254,34 @@ def test_producer_merged_before_consumer(
     again = integrate(setup.repo, setup.run, [], now=NOW + 1)
     assert [(r.unit, r.outcome) for r in again] == [("d", "waiting")]
     assert git(setup.repo, "rev-parse", setup.integration) == tip
+
+
+@pytest.mark.parametrize(
+    "unit_id",
+    ["review-pipeline-responsibility", "review-" + "pipeline-" * 6 + "responsibility"],
+)
+def test_unit_merge_subject_fits_gitlint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unit_id: str
+) -> None:
+    setup = make_run(
+        tmp_path,
+        monkeypatch,
+        plan=PLAN.replace("| b | Proofs", f"| {unit_id} | Proofs").replace(
+            "| b | no", f"| {unit_id} | no"
+        ),
+    )
+    _ = work(setup, unit_id, {"src/proofs/p.py": "proofs v2\n"})
+    finish(setup, unit_id)
+
+    results = integrate(setup.repo, setup.run, [], now=NOW)
+
+    assert [(r.unit, r.outcome) for r in results if r.outcome == "merged"] == [
+        (unit_id, "merged")
+    ]
+    (subject,) = subjects(setup)
+    assert len(subject) <= 72
+    body = git(setup.repo, "show", "-s", "--format=%b", setup.integration)
+    assert body.splitlines() == [f"Unit: {unit_id}", f"Run: {setup.run}"]
 
 
 def test_clean_merge_failing_check_reverted_and_blocked(
