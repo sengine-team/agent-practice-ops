@@ -56,7 +56,8 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_ops/divisions.py`, `briefs.py` | Division config (`[divisions.*]`), prefix/remote repo resolution, parent hierarchy, short Herdr labels (`<short>:ovr`), and atomic per-division briefs. |
 | `scripts/agent_ops/oversee.py`, `oversee_herdr.py` | Standing General Staff (`oversee` at Herdr #1) and division leader (`<short>:ovr`) Herdr workspace manager. |
 | `scripts/agent_ops/garden.py` | Read-only trace, division briefs, Sprawl, docs, and nightly-review digest (`agent-ops garden [--division NAME]`) writing per-division and general (`garden/latest.md`) reports. |
-| `scripts/agent_ops/codex_hook_trust.py`, `codex_app_server.py`, `codex_plugin_tree.py`, `codex_trust_cli.py` | Trusts only this plugin's shipped Codex hooks through `codex app-server`, after checking the installed plugin tree against the snapshot (`agent-ops trust-codex-hooks`). |
+| `scripts/agent_ops/codex_hook_trust.py`, `codex_app_server.py`, `codex_plugin_tree.py`, `codex_local_plugins.py`, `codex_hook_gate.py`, `codex_trust_cli.py` | Trusts an owner-local plugin's own shipped Codex hooks through `codex app-server`, after checking the installed plugin tree against the plugin's source (`agent-ops trust-codex-hooks`), and checks hook trust before a Codex session starts. |
+| `scripts/agent_ops/herdr_verify.py`, `codex_fallback.py` | The one verified start every launch uses: reports an agent ready only past its startup screens, and starts the best-ranked of claude, grok and agy with one decision brief when a Codex session's hooks would stop at review. |
 | `systemd/agent-ops-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-ops tick --wake` periodically. |
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-ops garden --since 24h --notify --wake`. |
 | `systemd/agent-oversee-startup.service` | Optional login `systemd --user` service that waits for Herdr and starts `oversee` at position #1 after a reboot. |
@@ -100,7 +101,7 @@ old name asks the repository owner to rename it before checking.
 | `agent-ops divisions [--json]` | Lists configured divisions (hierarchy, short acronyms, matched repos, open briefs, and live status). |
 | `agent-ops handoff add <division> <title> <message> [--repo REPO] [--run LENGTH]`, `list`, `done`, `deliver` | Queues a handoff to a division leader, delivers it once, and marks it done. `--run 8h` makes it a standing build order: the leader wraps its ready items into ticked runs started with `--handoff <id>`, and each `deliver` pass re-wakes the leader, 30 minutes apart and at most 3 times, while the order is open and no linked run is active. `list` shows the linked runs and marks an order `stalled` once its reminders are used up; the last reminder also files a `blocker` brief. |
 | `agent-ops dispatch <repo> "<task>" [--mode build\|investigate\|review\|garden\|release] [--allow-tag NAME@COMMIT] [--allow-push REMOTE REF] [--interactive] [--kind KIND]` | Starts one scoped worker in the division's `<short>:ao` workspace. `build` workers get their own git worktree. `--mode release` needs at least one `--allow-tag` or `--allow-push`; see [Release workers](#release-workers). |
-| `agent-ops trust-codex-hooks [--dry-run]` | Trusts this snapshot's own five Codex hooks after an install or update, through `codex app-server`. It refuses, trusting nothing, when the installed plugin differs from the snapshot. |
+| `agent-ops trust-codex-hooks [--plugin ID]... [--all-local] [--dry-run]` | With no plugin named, trusts this snapshot's own five Codex hooks after an install or update, through `codex app-server`. `--plugin name@marketplace` (repeatable) and `--all-local` do the same for other owner-local plugins. Each plugin is refused, trusting nothing of it, when its installed copy differs from its source. |
 | `agent-ops brief add\|list\|resolve` | Files, lists, or resolves deterministic division briefs rolled up into `garden/latest.md`. |
 | `agent-ops clean [--include-done\|--keep-done] [--include-idle] [--idle-grace 10m] [--nudge-grace 30m] [--session-age 7d] [--dry-run]` | Closes unfocused finished (`done`, `exited`, `stopped`) and stale `idle` ephemeral worker panes (deleted worktree, ended run/dispatch, or idle past `--idle-grace`) in `<short>:ao` / `ao`, sweeps 2h-idle `int:*` tabs, and prunes stale session files. It keeps a `done` or `idle` worker open while its pane footer shows a running background shell, monitor, task or terminal, or while its active dispatch worktree has uncommitted tracked edits, no commit since base, and no filed brief. After `--nudge-grace` idle with such edits, it prompts the worker once to commit or file a brief. |
 | `agent-ops garden [--since 24h] [--division NAME] [--repos DIR ...] [--output PATH] [--notify] [--wake]` | Runs a read-only trace, division briefs, Sprawl, docs, ledger, Herdr, ad-hoc shell, systemd, and nightly-review digest, writing `garden/divisions/<name>.md` and `garden/latest.md`. |
@@ -170,6 +171,30 @@ snapshot's `plugin/` tree, with matching exec bits and no symlinks. Any mismatch
 and it never trusts another plugin's hooks. After writing, it lists the hooks again and checks that
 Codex trusts the same hash over an unchanged tree. If trust does not stick, the Codex install
 fails, so a broken install is never silent.
+
+`--plugin name@marketplace` applies the same rule to the owner's other plugins, and
+`--all-local` to every enabled one. A plugin qualifies only when its marketplace in
+`~/.codex/config.toml` is `source_type = "local"`, the plugin folder lies inside the marketplace
+folder, and the current user owns, and nobody else can write, the marketplace folder, the plugin
+folder, `marketplace.json`, `plugin.json`, the hooks file and every folder between them. Its hooks file is the one `.codex-plugin/plugin.json` names, or
+`hooks/hooks.json`. A hook Codex already trusts over a source that has since moved on is reported
+as "trusted earlier" and needs nothing. Codex's content hash ignores `__pycache__` folders and
+`.pyc` files, and so does the tree check, so bytecode a hook writes into the cache changes neither.
+
+Every launch also checks before it starts Codex. `herdr_verify.start_agent_verified` asks
+`codex app-server` for the hooks of the session's folder, re-trusts any owner-local plugin's hooks
+that pass the rule above, and starts another host instead if a hook is still untrusted or the
+check fails. The owner chose that host on 2026-12-09: claude, grok or agy, whichever
+`agent-practice-quota-select` ranks best for the launch's task, the same pick dispatch makes when
+`--kind` is left out, with Codex left out. The replacement gets its own role's default model
+flags. Claude starts only when the selector is not installed or gives no answer. If Herdr does not report the pane's folder, the check fails rather than guess one. It
+files one `decision` brief in the caller's division listing the untrusted keys; later launches
+that hit the same keys, with the worktree path left out, reuse that brief while it is open. A
+plugin whose files cannot be read is refused alone, and the others are still re-trusted. Dispatch, spawn and route
+launches pass a way to open a new pane, and so does leader rotation, which opens a new tab in the
+leader's workspace. A hook dialog that appears anyway closes the stuck pane and starts the chosen
+host in a new one. If that host fails too, rotation closes the new pane and keeps the old leader.
+The dispatch, spawn, route and rotation results and the brief name the host that replaced Codex.
 
 The Grok installer is maintained in `hooks/grok/install_grok_hooks.sh`.
 

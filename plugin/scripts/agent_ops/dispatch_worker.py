@@ -25,6 +25,7 @@ from agent_ops import (
     sidecars,
 )
 from agent_ops.commands import Runner, make_runner
+from agent_ops.herdr_verify import start_agent_verified, where
 
 if TYPE_CHECKING:
     import argparse
@@ -65,6 +66,7 @@ class DispatchResult:
     trust_approved: bool = False
     brief: str = ""
     error: str = ""
+    fallback: str = ""
 
 
 def parse_mode(text: str) -> DispatchMode:
@@ -90,7 +92,7 @@ def configure_dispatch_parser(
     dispatch_release.add_release_flags(cmd)
 
 
-def _resolve_repo(raw: str) -> Path:
+def resolve_repo(raw: str) -> Path:
     candidate = Path(raw).expanduser()
     if not candidate.is_dir():
         alt = _PROJECTS_ROOT / raw
@@ -200,7 +202,7 @@ def dispatch_worker(
     environ: Mapping[str, str] | None = None,
 ) -> DispatchResult:
     """Spawn one scoped worker into ``<short>:ao`` and send its brief."""
-    repo = _resolve_repo(opts.repo)
+    repo = resolve_repo(opts.repo)
     release = dispatch_release.grants_for(opts.mode, repo, opts.release)
     loaded = divisions.load_divisions()
     div = divisions_match.resolve_division(repo, loaded)
@@ -238,8 +240,11 @@ def dispatch_worker(
     perm_role = dispatch_release.perm_role(opts.mode)
     perms = herdr_launch.as_perm_spec(opts.permissions, default_role=perm_role)
     l_opts = herdr_launch.LaunchOptions(name, chosen, pane, extra, True, True, perms)
-    launched = herdr_launch.start_agent(herdr, l_opts)
-    who = launched.name or name
+    launched = start_agent_verified(
+        herdr, l_opts, lambda _c: _open_pane(herdr, ctx), task=pick
+    )
+    who, chosen = launched.name or name, launched.kind
+    ws_id, pane = where(launched, ws_id, pane)
     if launched.error:
         herdr_launch.close_superseded_panes(herdr, [pane])
         return DispatchResult(
@@ -274,6 +279,7 @@ def dispatch_worker(
         launched.trust_approved,
         brief,
         prompt_err,
+        launched.fallback,
     )
 
 
@@ -318,7 +324,7 @@ def cmd_dispatch(opts: DispatchOptions) -> int:
     _ = sys.stdout.write(
         f"dispatched {res.agent} ({res.kind}, {res.mode}) in "
         f"{res.workspace} / {res.pane} for {res.repo.name} "
-        f"[division: {res.division}]{trust}\n"
+        f"[division: {res.division}]{trust}{res.fallback and '. ' + res.fallback}\n"
     )
     if res.waiting_on_prompt:
         _ = sys.stdout.write(

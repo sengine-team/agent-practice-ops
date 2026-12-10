@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops.commands import Runner, make_runner
-from agent_ops.jsontypes import loads_object
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.quota_detect import (
     DIVISION_AGY_MODEL as DIVISION_AGY_MODEL,
 )
@@ -55,8 +55,13 @@ def pick_via_quota(
     *,
     role: str = "build",
     quota_runner: Runner | None = None,
+    exclude: tuple[str, ...] = (),
 ) -> tuple[Kind, tuple[str, ...]] | None:
-    """Run opt-in ``agent-practice-quota-select pick --task <task>`` if installed."""
+    """Run opt-in ``agent-practice-quota-select pick --task <task>`` if installed.
+
+    A pick in ``exclude`` gives way to the best-scored host outside it, with that host's
+    default model flags, or None when every scored host is excluded or skipped.
+    """
     runner = quota_runner
     if runner is None and shutil.which(QUOTA_SELECT_BIN) is not None:
         runner = make_runner(QUOTA_SELECT_BIN)
@@ -67,10 +72,29 @@ def pick_via_quota(
     kind = parse_kind(data.get("kind") or data.get("agent")) if data else None
     if data is None or kind is None:
         return None
+    if kind in exclude:
+        return _next_best(data, exclude, role)
     raw_model, raw_effort = data.get("model"), data.get("effort")
     model = raw_model if isinstance(raw_model, str) else ""
     effort = raw_effort if isinstance(raw_effort, str) else ""
     return kind, model_args_for(kind, model, effort, role=role)
+
+
+def _score(row: JsonObject) -> float:
+    value = row.get("value")
+    return float(value) if isinstance(value, (int, float)) else 0.0
+
+
+def _next_best(
+    data: JsonObject, exclude: tuple[str, ...], role: str
+) -> tuple[Kind, tuple[str, ...]] | None:
+    raw = data.get("scores")
+    rows = [r for r in raw if isinstance(r, JsonObject)] if is_list(raw) else []
+    for row in sorted(rows, key=_score, reverse=True):
+        kind = parse_kind(row.get("kind") or row.get("agent"))
+        if kind is not None and kind not in exclude and row.get("skipped") is None:
+            return kind, default_model_args(kind, role)
+    return None
 
 
 def select_host(ctx: SelectContext) -> tuple[Kind, tuple[str, ...]]:

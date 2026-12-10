@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import claims, herdr_launch, ledger, pane_tmp, units
+from agent_ops import claims, herdr_launch, herdr_verify, ledger, pane_tmp, units
 from agent_ops.integration import (
     IntegrationError,
     ensure_integration,
@@ -66,6 +66,7 @@ class SpawnResult:
     reused_worktree: bool  # the worktree was there already
     prompt_error: str = ""  # why the brief was not sent; empty when it was
     waiting_on_prompt: bool = False  # herdr said agent_not_ready: a startup prompt
+    fallback: str = ""  # why another host was started in place of Codex
 
 
 def parse_kind(text: str) -> Kind | None:
@@ -360,17 +361,27 @@ def spawn(
         raise SpawnError(_partial(str(exc), worktree, branch)) from exc
     _tag_workspace(herdr, workspace, main.name, run_id)
     _tag_pane(herdr, pane, run_id, row)
-    waiting, name = _start_agent(
-        herdr,
-        name,
-        kind,
-        pane,
-        worktree,
-        branch,
-        workspace,
-        extra_args=extra_args,
-        permissions=herdr_launch.as_perm_spec(permissions, default_role=row.mode),
+
+    def reopen(_cwd: str) -> tuple[str, str, bool]:
+        try:
+            opened = _open_pane(herdr, workspace, worktree, main, run_id, unit)
+        except SpawnError:
+            return "", "", False
+        _tag_pane(herdr, opened[1], run_id, row)
+        return opened
+
+    perms = herdr_launch.as_perm_spec(permissions, default_role=row.mode)
+    opts = herdr_launch.LaunchOptions(
+        name, kind, pane, tuple(extra_args), approve_trust=True, permissions=perms
     )
+    launched = herdr_verify.start_agent_verified(herdr, opts, reopen, task=row.mode)
+    if launched.error:
+        raise SpawnError(
+            _partial(launched.error, worktree, branch, workspace=workspace, pane=pane)
+        )
+    waiting, name = launched.waiting_on_prompt, launched.name or name
+    workspace, pane = herdr_verify.where(launched, workspace, pane)
+    kind = parse_kind(launched.kind) or kind
     # A host startup prompt (folder trust, hooks review) blocks the agent; only
     # the owner answers it, so the brief waits for `spawn --resume`.
     prompt_error = (
@@ -407,6 +418,7 @@ def spawn(
         have == "worktree",
         prompt_error,
         waiting,
+        launched.fallback,
     )
 
 
@@ -498,38 +510,6 @@ def _check_consult_gate(repo: Path, run_id: str, row: units.Unit) -> None:
         )
 
 
-def _start_agent(
-    herdr: Runner,
-    name: str,
-    kind: Kind,
-    pane: str,
-    worktree: Path,
-    branch: str,
-    workspace: str,
-    *,
-    extra_args: Sequence[str] = (),
-    permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS,
-) -> tuple[bool, str]:
-    """Start the agent in its pane; True when herdr says a non-trust startup
-    prompt holds it. Raises on any other failure."""
-    res = herdr_launch.start_agent(
-        herdr,
-        herdr_launch.LaunchOptions(
-            name=name,
-            kind=kind,
-            pane=pane,
-            extra_args=tuple(extra_args),
-            approve_trust=True,
-            permissions=permissions,
-        ),
-    )
-    if res.error:
-        raise SpawnError(
-            _partial(res.error, worktree, branch, workspace=workspace, pane=pane)
-        )
-    return res.waiting_on_prompt, res.name or name
-
-
 def _approved_unit(run_id: str, unit: str) -> units.Unit:
     """The unit's row in the approved copy, for its brief."""
     approval = units.load_approval(run_id)
@@ -548,6 +528,7 @@ def describe(result: SpawnResult) -> Sequence[str]:
         + (" (reused)" if result.reused_worktree else ""),
         f"  herdr workspace {result.workspace}, pane {result.pane}"
         + (" (workspace made for it)" if result.new_workspace else ""),
+        *([f"  {result.fallback}"] if result.fallback else []),
     ]
     if result.waiting_on_prompt:
         lines += [

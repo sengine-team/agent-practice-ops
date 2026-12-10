@@ -1,10 +1,14 @@
-"""Fingerprint an installed plugin tree so it can be compared with the shipped one."""
+"""What a plugin ships: its Codex hooks, and a fingerprint of its tree to compare installs with."""
 
 from __future__ import annotations
 
 import hashlib
+import re
 import stat
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
+
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -33,3 +37,36 @@ def tree_digest(root: Path) -> dict[str, str]:
         if path.is_symlink() or path.is_file():
             digest[rel.as_posix()] = _file_digest(path)
     return digest
+
+
+@dataclass(frozen=True)
+class ShippedPlugin:
+    """A plugin's id, the source tree it was installed from, and its hooks file."""
+
+    plugin_id: str
+    root: Path
+    hooks_file: str
+
+
+def json_objects(value: object) -> list[JsonObject]:
+    """The JSON objects in ``value`` when it is an array; empty otherwise."""
+    return [v for v in value if isinstance(v, JsonObject)] if is_list(value) else []
+
+
+def _snake(event: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
+
+
+def shipped_hooks(plugin: ShippedPlugin) -> dict[str, str]:
+    """Map each hook ``plugin`` ships to its Codex key and command template."""
+    data = loads_object((plugin.root / plugin.hooks_file).read_text(encoding="utf-8"))
+    events = data.get("hooks") if data is not None else None
+    prefix = f"{plugin.plugin_id}:{plugin.hooks_file}"
+    found: dict[str, str] = {}
+    for event, groups in events.items() if isinstance(events, JsonObject) else ():
+        for g_idx, group in enumerate(json_objects(groups)):
+            for h_idx, handler in enumerate(json_objects(group.get("hooks"))):
+                found[f"{prefix}:{_snake(event)}:{g_idx}:{h_idx}"] = str(
+                    handler.get("command")
+                )
+    return found

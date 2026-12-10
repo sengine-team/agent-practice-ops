@@ -253,6 +253,7 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
         "workspace report-metadata",
         "pane report-metadata",
         "agent start",
+        "agent read",
         "agent prompt",
     ]
     env = [
@@ -363,10 +364,10 @@ def test_codex_gets_no_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     setup = make_run(tmp_path, monkeypatch)
     herdr = FakeHerdr(labels={"w2": "repo:ao"})
     _ = spawn(setup.repo, setup.run, "a", "codex", herdr, GIT, now=NOW)
-    assert herdr.calls[-2][-3:] == ["--", "--no-daemon", "--yolo"]
+    assert herdr.calls[-3][-3:] == ["--", "--no-daemon", "--yolo"]
     other = FakeHerdr(panes=[("w2", str(setup.repo))])
     _ = spawn(setup.repo, setup.run, "b", "grok", other, GIT, now=NOW)
-    assert {"--always-approve", "--deny"} <= set(other.calls[-2])
+    assert {"--always-approve", "--deny"} <= set(other.calls[-3])
 
 
 def test_env_passed_as_separate_env_arguments(
@@ -403,6 +404,7 @@ def test_new_workspace_when_no_pane_matches(
         "workspace report-metadata",
         "pane report-metadata",
         "agent start",
+        "agent read",
         "agent prompt",
     ]
     assert herdr.calls[1][:6] == [
@@ -444,6 +446,7 @@ def test_workspace_labelled_with_agent_ops_project_wins(
         "workspace report-metadata",
         "pane report-metadata",
         "agent start",
+        "agent read",
         "agent prompt",
     ]
 
@@ -575,6 +578,7 @@ def test_the_claim_holder_may_respawn_into_its_worktree(
         "workspace report-metadata",
         "pane report-metadata",
         "agent start",
+        "agent read",
         "agent prompt",
     ]
     # A claim on the same unit in another worktree does not count as the same claim.
@@ -668,6 +672,7 @@ def test_agent_not_ready_is_a_recorded_spawn_waiting_on_a_startup_prompt(
         "workspace report-metadata",
         "pane report-metadata",
         "agent start",
+        "agent read",
         "agent read",
     ]  # no brief; non-trust startup prompt waits for owner
     entries = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn"]
@@ -970,6 +975,8 @@ FAKE_HERDR = textwrap.dedent(
         reply({{"type": "agent_started"}})
     elif verb == "agent prompt":
         reply({{"type": "agent_prompted"}})
+    elif verb == "agent read":
+        print("")
     else:
         sys.exit(2)
     """
@@ -1003,6 +1010,7 @@ def test_cli_spawn_drives_fake_herdr_on_path(
         "workspace report-metadata",
         "pane report-metadata",
         "agent start",
+        "agent read",
         "agent prompt",
     ]
     assert not any("AGENT_RUNS_REPO" in arg for arg in calls[1])

@@ -40,6 +40,7 @@ class LaunchTarget:
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
     target: OverseeTarget | None = None
     extra_args: tuple[str, ...] = ()
+    reopen: herdr_verify.Reopen | None = None  # where a stuck Codex leader moves
 
 
 def _list_field(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject]:
@@ -132,15 +133,10 @@ def create_or_reopen(
     return out_ws, pane_id, action
 
 
-def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResult:
+def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_verify.VerifiedLaunch:
     """Start a leader; only one past its startup screens gets the prompt and note."""
     target = general_target() if spec.target is None else spec.target
     role = "oversee" if target.pin_top else "route"
-    token = f"role={target.workspace_label}"
-    for tk, tid in (("workspace", spec.ws_id), ("pane", spec.pane_id)):
-        _ = runner(
-            [tk, "report-metadata", "--source", "agent-ops", "--token", token, tid]
-        )
     perms = herdr_launch.as_perm_spec(spec.permissions, default_role=role)
     opts = herdr_launch.LaunchOptions(
         target.agent_name,
@@ -151,15 +147,21 @@ def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_launch.LaunchResul
         not spec.extra_args,
         perms,
     )
-    launched = herdr_verify.start_agent_verified(runner, opts)
+    launched = herdr_verify.start_leader(runner, opts, spec.reopen, role)
     if launched.error:
         raise OverseeError(launched.error)
+    ws_id, pane_id = herdr_verify.where(launched, spec.ws_id, spec.pane_id)
+    token = f"role={target.workspace_label}"
+    for tk, tid in (("workspace", ws_id), ("pane", pane_id)):
+        _ = runner(
+            [tk, "report-metadata", "--source", "agent-ops", "--token", token, tid]
+        )
     div = dict(target.env).get("AGENT_OPS_DIVISION", "")
     full = prompt_snapshot.render_oversee_prompt(
         target.agent_name, target.brief, division_name=div, runner=runner
     )
     ptr = prompts.prompt_pointer(prompts.write_prompt(target.agent_name, full))
-    rotate.record_session_start(target.workspace_label, spec.pane_id)
+    rotate.record_session_start(target.workspace_label, pane_id)
     if launched.waiting_on_prompt:
         return launched
     _ = herdr(["agent", "prompt", launched.name or target.agent_name, ptr], runner)
@@ -187,13 +189,16 @@ def relaunch_in_workspace(
         if isinstance(spec.permissions, (str, herdr_launch.PermSpec))
         else herdr_launch.DEFAULT_PERMISSIONS
     )
+    reopen = herdr_verify.TrackedReopen(
+        lambda cwd: create_or_reopen(new_ws, cwd, runner, target, close_existing=False)
+    )
     try:
         launched = launch_agent(
-            LaunchTarget(new_ws, pane_id, kind, perms, target, extra), runner
+            LaunchTarget(new_ws, pane_id, kind, perms, target, extra, reopen), runner
         )
         if launched.waiting_on_prompt:
-            raise OverseeError(f"{kind} stopped at a startup screen; old leader kept")
+            raise OverseeError(f"{launched.kind} at a startup screen; old leader kept")
     except OverseeError:
-        herdr_launch.close_superseded_panes(runner, [pane_id])
+        herdr_launch.close_superseded_panes(runner, [pane_id, *reopen.opened])
         raise
-    return kind, pane_id
+    return herdr_verify.started_label(launched), launched.pane or pane_id
