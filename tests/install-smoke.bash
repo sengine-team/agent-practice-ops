@@ -148,8 +148,12 @@ fi
 previous="${snapshot%/*}/0000000000000000000000000000000000000000"
 printf '%s\n' "$previous" >"$AGENT_RUNS_TEST_MARKETPLACE"
 ln -sfnT -- "$previous/plugin/scripts/agent-ops" "$command_link"
-"$root/install.sh" codex
-"$root/install.sh" codex
+upgrade=$("$root/install.sh" codex)
+grep -Fq 'agent-ops oversee --rotate --handoff-pane PANE' <<<"$upgrade"
+reinstall=$("$root/install.sh" codex)
+if grep -Fq 'agent-ops oversee --rotate --handoff-pane PANE' <<<"$reinstall"; then
+	exit 1
+fi
 "$root/install.sh" grok
 "$root/install.sh" grok
 "$root/install.sh" agy
@@ -208,7 +212,8 @@ with open(os.environ["AOPS_HERDR_CALLS"], "a") as log:
     print(json.dumps(sys.argv[1:]), file=log)
 match sys.argv[1:]:
     case ["workspace", "list"]:
-        result["workspaces"] = [{"workspace_id": "w1", "label": "sm:ovr", "agent_status": "idle"}]
+        label = os.environ.get("AOPS_HERDR_LABEL", "sm:ovr")
+        result["workspaces"] = [{"workspace_id": "w1", "label": label, "agent_status": "idle"}]
     case ["agent", "list"]:
         result["agents"] = [
             {"workspace_id": "w1", "pane_id": pane, "name": name, "agent": "claude", "agent_status": "idle"}
@@ -262,6 +267,20 @@ cp "$AOPS_HERDR_CALLS" "$scratch/herdr.after-rotation"
 repeated=$("$command_link" "${rotation[@]}")
 [[ -z $repeated ]]
 cmp "$AOPS_HERDR_CALLS" "$scratch/herdr.after-rotation"
+
+export AOPS_HERDR_LABEL=oversee
+printf '%s\n' '{"oversee":{"pane_id":"w1:p1","started_at":1}}' >"$state/oversee-sessions.json"
+printf '%s\n' '{"w1:p1":"oversee","w1:p3":"other-agent"}' >"$AOPS_HERDR_STATE"
+general_rotation=(oversee --handoff-pane w1:p1 --kind claude --cwd "$scratch")
+: >"$AOPS_HERDR_CALLS"
+[[ -z $("$command_link" "${general_rotation[@]}") && ! -s $AOPS_HERDR_CALLS ]]
+printf '%s\n' 'Continue the smoke test handoff.' >"$state/prompts/handoff-oversee.md"
+rotated=$("$command_link" "${general_rotation[@]}")
+[[ $rotated == 'rotated oversee -> claude (w1:p2)' ]]
+jq -e '. == {"w1:p2":"oversee","w1:p3":"other-agent"}' "$AOPS_HERDR_STATE" >/dev/null
+jq -e '.oversee.pane_id == "w1:p2"' "$state/oversee-sessions.json" >/dev/null
+[[ ! -e "$state/prompts/handoff-oversee.md" ]]
+grep -Fxq 'Continue the smoke test handoff.' "$state/prompts/archive/handoff-oversee-"*.md
 
 refresh="$root/plugin/systemd/agent-garden-refresh.service"
 refresh_timer="$root/plugin/systemd/agent-garden-refresh.timer"

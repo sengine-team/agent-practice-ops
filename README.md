@@ -35,6 +35,12 @@ From a committed checkout, run `./install.sh claude`, `./install.sh codex`, `./i
 
 For Codex, rerun `./install.sh codex` to switch an existing managed installation to the checked-out revision. The installer verifies the snapshot against the commit, then verifies and trusts the enabled Agent Ops hooks before updating the command link. For the other hosts, move aside a command link owned by an older revision and remove the previous marketplace registration where applicable.
 
+If Codex 0.175.0 reports `plugin contents changed; hook approval required` in a terminal that was open during a verified reinstall, finish the turn and record any session-local watches and their restart commands. Use `/status` to get the session ID, exit Codex, then run `codex --no-daemon resume SESSION_ID` from the same project directory and account. Opening `/hooks` alone leaves the old thread's hook runtime unchanged.
+
+For the standing `oversee` session, save open work, decision IDs, and watches with their restart commands in `~/.local/state/agent-ops/prompts/handoff-oversee.md`. From a separate terminal, run `agent-ops oversee --rotate --handoff-pane PANE --kind codex` with the old leader's Herdr pane ID. For a division leader, put the division name after `oversee` and use `handoff-ovr-SHORT.md`. Agent Ops waits for the leader to finish its turn and checks that the handoff belongs to that pane's current session. It starts the replacement with the handoff and closes the old pane after startup succeeds.
+
+An app-server client with a connection to the running server can refresh the same thread after a verified reinstall. Send `config/batchWrite` with `{"edits":[],"reloadUserConfig":true}` on that connection. This reloads persisted approvals without writing new ones.
+
 The optional T0 timer runs every two minutes. It queues each active run and the finished build dispatches in separate services, then continues with maintenance.
 
 When upgrading an existing timer, stop it with `systemctl --user stop agent-ops-tick.timer`. Let any active tick, run tick, or dispatch merge services finish. Run `systemctl --user disable` on the timer and each service linked to the previous snapshot to remove the old links.
