@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -12,11 +13,10 @@ from agent_ops import (
     divisions,
     interactive,
     pane_tmp,
+    sprawl_approvals,
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worker import DispatchMode
     from agent_ops.sidecars import Sidecar
@@ -85,6 +85,7 @@ def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
         *dispatch_worktree.worktree_env(ctx.worktree),
         *dispatch_release.release_env(ctx.release),
         *pane_tmp.env_pairs(tmpdir),
+        *sprawl_approvals.env_pairs(ctx.repo, Path(cwd)),
     ]
     if ctx.sidecar is not None:
         env_pairs.append(("AGENT_OPS_SIDECAR", str(ctx.sidecar.dir)))

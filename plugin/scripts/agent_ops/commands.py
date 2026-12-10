@@ -44,6 +44,7 @@ def make_runner(
     *,
     seconds: float = COMMAND_SECONDS,
     env: Mapping[str, str] | None = None,
+    inherit_env: bool = True,
 ) -> Runner:
     """A ``Runner`` for ``program``, found on ``PATH`` at each call."""
 
@@ -55,7 +56,7 @@ def make_runner(
                 text=True,
                 timeout=seconds,
                 check=False,
-                env=None if env is None else {**os.environ, **env},
+                env={**os.environ, **env} if inherit_env and env is not None else env,
             )
         except FileNotFoundError:
             return CommandResult(NOT_FOUND, "", f"{program}: not found on PATH")

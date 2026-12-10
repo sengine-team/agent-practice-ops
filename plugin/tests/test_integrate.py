@@ -841,7 +841,7 @@ def test_untracked_files_do_not_stop_the_next_merge_or_recovery(
     _ = work(setup, "a", {"src/core/a.py": "core v2\n"})
     finish(setup, "a")
 
-    def stop(_command: object, _cwd: object) -> tuple[int, str]:
+    def stop(_command: object, _cwd: object, _repo: object) -> tuple[int, str]:
         raise _Interrupted
 
     with monkeypatch.context() as patched:
@@ -887,7 +887,7 @@ def test_interrupted_merge_is_backed_out_by_the_next_run(
     finish(setup, "a")
     base = _tip(setup)
 
-    def stop(_command: object, _cwd: object) -> tuple[int, str]:
+    def stop(_command: object, _cwd: object, _repo: object) -> tuple[int, str]:
         raise _Interrupted
 
     with monkeypatch.context() as patched:

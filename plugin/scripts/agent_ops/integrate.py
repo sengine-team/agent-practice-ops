@@ -45,7 +45,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import claims, ledger, modules, units
+from agent_ops import claims, ledger, modules, sprawl_approvals, units
 from agent_ops.commands import make_runner, merge_commit, merge_failure
 from agent_ops.integration import (
     IntegrationError,
@@ -339,12 +339,13 @@ def default_checks(tree: Path) -> list[list[str]]:
     return [[command, "check", "--no-update"]]
 
 
-def _run_check(command: Sequence[str], cwd: Path) -> tuple[int, str]:
+def _run_check(command: Sequence[str], cwd: Path, repo: Path) -> tuple[int, str]:
     """Exit code and combined output of one check."""
     try:
         done = subprocess.run(
             list(command),
             cwd=cwd,
+            env=sprawl_approvals.check_env(units.main_checkout(repo), cwd),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -496,7 +497,7 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
         )
     merge = _must(ctx, "rev-parse", "HEAD").strip()
     for command in (unit.check, *ctx.checks):
-        code, output = _run_check(command, ctx.tree)
+        code, output = _run_check(command, ctx.tree, ctx.repo)
         if code != 0:
             text = f"check failed with exit {code}: {' '.join(command)}"
             _failed(ctx, unit, "check", text)

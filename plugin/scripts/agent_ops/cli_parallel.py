@@ -21,6 +21,7 @@ from agent_ops import (
     fleet,
     ledger,
     route_spawn,
+    sprawl_approvals,
     units,
     worker_models,
 )
@@ -166,19 +167,11 @@ def cmd_units_restore(environ: Mapping[str, str], now: float) -> int:
     return 0
 
 
-def _done_refusal(
-    repo: Path, run_id: str, unit_id: str, cwd: str, sessions: Sequence[str], now: float
-) -> str | None:
-    """Why ``units done`` may not run here, or None when it may.
-
-    The unit's check runs in its claimed worktree: the unit needs a live
-    claim, ``cwd`` must be inside that claim's worktree, and a calling
-    session the host names must be the claim's holder. A host with no
-    session variable (Grok) is held to the worktree alone.
-    """
-    held = next(
-        (c for c in claims.live_claims(repo, run_id, now) if c.unit == unit_id), None
-    )
+def _done_claim(
+    active: Sequence[claims.Claim], unit_id: str, cwd: str, sessions: Sequence[str]
+) -> claims.Claim | str:
+    """Return the live claim for this holder and worktree, or a refusal."""
+    held = next((claim for claim in active if claim.unit == unit_id), None)
     if held is None:
         return (
             f"Unit {unit_id} has no live claim. `units done` runs in the claimed "
@@ -194,7 +187,7 @@ def _done_refusal(
             f"Run `agent-ops units done {unit_id}` in the claim's worktree "
             f"{held.worktree}, not in {cwd}."
         )
-    return None
+    return held
 
 
 def cmd_units_done(
@@ -202,7 +195,7 @@ def cmd_units_done(
 ) -> int:
     """Run a unit's approved check in ``cwd``; on exit 0 record it and mark
     the unit done. Refused before approval, while the plan is held, and
-    outside the session's live claim on the unit (``_done_refusal``)."""
+    outside the session's live claim on the unit."""
     run = _units_run(environ)
     if run is None:
         return 1
@@ -219,12 +212,20 @@ def cmd_units_done(
     if unit is None:
         err(f"Run {run.id} has no unit {unit_id}.")
         return 1
-    refused = _done_refusal(repo, run.id, unit_id, cwd, calling_sessions(environ), now)
-    if refused is not None:
-        err(f"Run {run.id}: {refused}")
+    active = claims.live_claims(repo, run.id, now)
+    claim = _done_claim(active, unit_id, cwd, calling_sessions(environ))
+    if isinstance(claim, str):
+        err(f"Run {run.id}: {claim}")
         return 1
     try:
-        code = subprocess.run(unit.check, cwd=cwd, check=False).returncode
+        code = subprocess.run(
+            unit.check,
+            cwd=cwd,
+            check=False,
+            env=sprawl_approvals.check_env(
+                units.main_checkout(repo), Path(claim.worktree)
+            ),
+        ).returncode
     except OSError as exc:
         err(f"Unit {unit_id}: cannot run its check {unit.check!r}: {exc}")
         return 1

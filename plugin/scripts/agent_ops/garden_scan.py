@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import runs
+from agent_ops import runs, sprawl_approvals
 from agent_ops.commands import CommandResult, make_runner
 from agent_ops.jsontypes import loads_object
 
@@ -31,7 +31,13 @@ def default_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:
     args = list(argv[1:])
     if cwd is not None and program == "agent-practice-sprawl":
         args = [*args, "--root", str(cwd)]
-    elif cwd is not None and program == "agent-practice-docs":
+        return make_runner(
+            program,
+            seconds=45.0,
+            env=sprawl_approvals.check_env(cwd, cwd),
+            inherit_env=False,
+        )(args)
+    if cwd is not None and program == "agent-practice-docs":
         args = [*args, "--repo", str(cwd)]
     return make_runner(program, seconds=45.0)(args)
 

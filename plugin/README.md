@@ -258,6 +258,60 @@ The rules are `no-progress`, `gate-repeat`, `repeat-call`, `ping-pong`, `no-tool
 `undeclared-agents` and `reread`. `reread` always observes, whatever the file says. A broken
 file or value is skipped and logged as `config-error`.
 
+### Sprawl approvals for managed checks
+
+Agent Ops supplies scoped Sprawl approvals to dispatched workers, parallel-run workers,
+and checks it runs for those workflows or Garden. A worker receives the approvals when
+its pane opens. The same environment reaches its Sprawl commands and Stop hook.
+
+The owner records the delegation in Agent Ops' local `config.toml`. Use the
+absolute resolved path to the primary checkout and the configured name of its owning
+division. The evidence must identify the owner ruling that grants that remit.
+
+```toml
+[[sprawl_delegations]]
+repo = "/work/example"
+division = "example-division"
+kinds = ["plan-budget", "redesign"]
+evidence = "b-YYYYMMDD-HHMM-xxxx"
+```
+
+After verifying the delegation and the expert opinion for the exact decision, the
+overseer records the approval in `sprawl-approvals.json` in the Agent Ops state
+directory. Use the owner ruling's brief ID as the delegation reference. File the
+overseer's decision as a `decision` brief in the owning division and the expert
+opinion as an `info` brief. Give both briefs the same absolute repo path and put
+the exact scope, such as `plan-budget:docs/plans/parser.md`, on a line of its own
+in each summary. Keep all three brief IDs in the approval record. Update the file
+as a JSON array.
+
+```json
+[
+  {
+    "repo": "/work/example",
+    "overseer": "example-division",
+    "kind": "plan-budget",
+    "target": "docs/plans/parser.md",
+    "verdict": "approve",
+    "decision": "b-YYYYMMDD-HHMM-yyyy",
+    "delegation": "b-YYYYMMDD-HHMM-xxxx",
+    "expert_opinion": "b-YYYYMMDD-HHMM-zzzz"
+  }
+]
+```
+
+A `plan-budget` target uses the exact repo-relative plan path. A `redesign` target
+uses the exact module name. Agent Ops checks the owning division, repo, decision
+kind, and delegation reference before exporting the grant. It exports
+`AGENT_PRACTICE_SPRAWL_APPROVAL_CONTEXT` together with
+`AGENT_PRACTICE_SPRAWL_APPROVAL_ROOT`, the absolute resolved path to the checkout
+that runs the check. Use a Sprawl version that honors the checkout binding.
+Launch a new worker to pick up a changed delegation or approval.
+
+The owner remains the approval authority in independent sessions. Spending,
+production releases, destructive actions, and external communications each require
+separate owner approval.
+
 ## State layout
 
 State lives in `$XDG_STATE_HOME/agent-ops/`, which falls back to `~/.local/state/agent-ops/`.
