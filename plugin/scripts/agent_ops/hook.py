@@ -15,7 +15,6 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -33,6 +32,7 @@ from agent_ops import (
     ledger,
     mode_gate,
     paths,
+    rotation_stop,
     scope_gate,
     units,
 )
@@ -587,27 +587,6 @@ def _collisions_on_stop(event: Event, _session: SessionState, run: Run) -> None:
     )
 
 
-_STRIP_TICK_ENV = frozenset(
-    {"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "AGENT_RUNS_UNIT"}
-)
-
-
-def _launch_detached_tick(run_id: str) -> None:
-    """Spawn a detached, sessionless ``agent-ops tick <run_id> --wake``."""
-    cmd = Path(__file__).resolve().parent.parent / "agent-ops"
-    if not cmd.is_file():
-        return
-    env = {k: v for k, v in os.environ.items() if k not in _STRIP_TICK_ENV}
-    _ = subprocess.Popen(
-        [str(cmd), "tick", run_id, "--wake"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-        env=env,
-    )
-
-
 def _tick_on_stop(_event: Event, session: SessionState, run: Run) -> None:
     """Queue a detached T0 tick when a worker session finishes a turn."""
     if (
@@ -618,7 +597,14 @@ def _tick_on_stop(_event: Event, session: SessionState, run: Run) -> None:
         or run.draining_since is not None
     ):
         return
-    AFTER_LOCKS.append(partial(_launch_detached_tick, run.id))
+    AFTER_LOCKS.append(
+        partial(rotation_stop.launch_detached, ["tick", run.id, "--wake"])
+    )
+
+
+def _rotate_on_stop(call: HookInput, environ: Mapping[str, str]) -> None:
+    if not (call.agent_id or call.subagent or call.stop_reason == "shutdown"):
+        rotation_stop.queue(environ)
 
 
 ON_STOP.append(_collisions_on_stop)
@@ -898,6 +884,7 @@ def handle(
             reply = _locked_step(call, session_id, environ, now, runner)
             if call.name == "Stop" and not reply:
                 _ = briefs.auto_brief_on_stop(environ, now=now)
+                AFTER_LOCKS.append(partial(_rotate_on_stop, call, environ))
             return reply
         finally:
             _after_locks()

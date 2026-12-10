@@ -614,6 +614,11 @@
         "reason": "hook delegates PreToolUse role and repo isolation checks to isolation module",
         "value": 1
       },
+      "agent_ops.hook -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotation_stop.py": {
+        "accepted": "2026-12-10",
+        "reason": "The approved leader Stop schedules a detached handoff rotation through the lifecycle module in d-20261210-1312-4932.",
+        "value": 1
+      },
       "agent_ops.hook -> agent_ops.release : plugin/scripts/agent_ops/release_guard.py": {
         "accepted": "2026-12-09",
         "reason": "mode_gate shares the release and tag-write check with the isolation guard",
@@ -729,6 +734,76 @@
         "reason": "leader_guard parses session records and Herdr rows via agent_ops.tools.jsontypes",
         "value": 1
       },
+      "agent_ops.leader_lifecycle -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
+        "accepted": "2026-12-09",
+        "reason": "Leaders and dispatch start through the verified start, now in codex_launch (h-20261210-0140-9981 / b-20261210-0156-14f4)",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {
+        "accepted": "2026-12-09",
+        "reason": "rotate reads real context tokens from recorded transcript files",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
+        "accepted": "2026-12-09",
+        "reason": "ADR 0004: agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "accepted": "2026-12-07",
+        "reason": "Oversee workspace launcher reuses shared Herdr startup and folder-trust confirmation",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.leader_guard : plugin/scripts/agent_ops/leader_load.py": {
+        "accepted": "2026-12-09",
+        "reason": "rotate holds leaders with delivered handoffs, running dispatches or active runs via leader_load",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.leader_guard : plugin/scripts/agent_ops/oversee_sessions.py": {
+        "accepted": "2026-12-09",
+        "reason": "rotate reads session age, idle time and failed rotations from oversee_sessions",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.leader_guard : plugin/scripts/agent_ops/rotate_policy.py": {
+        "accepted": "2026-12-09",
+        "reason": "rotate takes its sleep, rotate, nudge and hold decisions from rotate_policy",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-10",
+        "reason": "Leader workspace creation retains its existing pane scratch-directory allocation after the lifecycle split in d-20261210-1312-4932.",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.prompts : plugin/scripts/agent_ops/prompt_snapshot.py": {
+        "accepted": "2026-12-09",
+        "reason": "oversee_herdr embeds deterministic startup snapshots via prompt_snapshot module",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
+        "accepted": "2026-12-09",
+        "reason": "chartered agent_ops.prompts module for file-backed prompts and rotation",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "oversee, oversee_herdr, and dispatch_worker select host/model via agent_ops.quota_select",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-07",
+        "reason": "agent_ops.oversee runs herdr via agent_ops.tools.commands",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-07",
+        "reason": "agent_ops.oversee parses herdr JSON via agent_ops.tools.jsontypes",
+        "value": 1
+      },
       "agent_ops.oversee -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
         "accepted": "2026-12-09",
         "reason": "Leaders and dispatch start through the verified start, now in codex_launch (h-20261210-0140-9981 / b-20261210-0156-14f4)",
@@ -762,6 +837,26 @@
       "agent_ops.oversee -> agent_ops.leader_guard : plugin/scripts/agent_ops/herdr_verify.py": {
         "accepted": "2026-12-09",
         "reason": "oversee_herdr starts leaders through herdr_verify so a stuck startup never replaces a working leader",
+        "value": 1
+      },
+      "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/oversee_herdr.py": {
+        "accepted": "2026-12-10",
+        "reason": "The oversee command delegates its verified leader launch through the lifecycle module split in d-20261210-1312-4932.",
+        "value": 1
+      },
+      "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/oversee_target.py": {
+        "accepted": "2026-12-10",
+        "reason": "Workspace layout and leader launches share their existing target definitions after the lifecycle split in d-20261210-1312-4932.",
+        "value": 1
+      },
+      "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotate.py": {
+        "accepted": "2026-12-09",
+        "reason": "oversee delegates 2h idle rotation and 4h nudging to rotate",
+        "value": 1
+      },
+      "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotate_herdr.py": {
+        "accepted": "2026-12-09",
+        "reason": "oversee delegates CLI parser configuration to rotate_herdr helper",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
@@ -967,6 +1062,11 @@
       "agent_ops.units -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.units -> agent_ops.tools : jsontypes.py was inside agent_ops before and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.wake -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
+        "accepted": "2026-12-10",
+        "reason": "The approved wake behavior checks the current session handoff before delivering a pointer in d-20261210-1312-4932.",
         "value": 1
       },
       "agent_ops.wake -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {

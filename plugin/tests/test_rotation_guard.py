@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from dataclasses import replace
@@ -12,6 +13,7 @@ from agent_ops import (
     divisions,
     handoff_carry,
     handoffs,
+    hook,
     leader_load,
     oversee_herdr,
     oversee_sessions,
@@ -19,13 +21,14 @@ from agent_ops import (
     prompts,
     rotate,
     rotate_herdr,
+    wake,
 )
 from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject
 from agent_ops.oversee_target import OverseeError, OverseeTarget, division_target
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -307,9 +310,7 @@ def test_rotation_aborts_when_started_session_shows_hook_review() -> None:
     assert ["pane", "close", "wH2:p2"] in stuck.calls
     assert not stuck.sent("agent prompt")
     assert note.is_file()
-    age = oversee_sessions.session_info(target.workspace_label)[0]
-    assert age is not None
-    assert prompts.handoff_ready(target.agent_name, time.time() - age) is False
+    assert oversee_sessions.session_info(target.workspace_label) == (None, False)
 
 
 def test_rotation_keeps_old_engine_and_archives_note_after_prompt() -> None:
@@ -335,3 +336,212 @@ def test_folder_trust_then_hook_review_is_not_reported_ready() -> None:
     assert (launched.trust_approved, launched.waiting_on_prompt) == (True, True)
     assert not runner.sent("agent prompt")
     assert note.is_file()
+
+
+class _RotationHerdr(_Launcher):
+    def __init__(
+        self, screen: str = "Claude Code\n> ", *, reject_prompt: bool = False
+    ) -> None:
+        super().__init__(screen)
+        self.reject_prompt = reject_prompt
+        self.agents = {"wH2:p7": "ovr-ap"}
+
+    def __call__(self, args: Sequence[str]) -> CommandResult:
+        res = super().__call__(args)
+        match list(args):
+            case ["agent", "list"]:
+                rows = [
+                    {
+                        "workspace_id": "wH2",
+                        "pane_id": pane,
+                        "name": name,
+                        "agent_status": "idle",
+                    }
+                    for pane, name in self.agents.items()
+                ]
+                return CommandResult(0, json.dumps({"result": {"agents": rows}}))
+            case ["agent", "start", name, *rest]:
+                if name in self.agents.values():
+                    err = {"error": {"code": "agent_name_taken"}}
+                    return CommandResult(1, json.dumps(err))
+                self.agents[rest[rest.index("--pane") + 1]] = name
+            case ["agent", "rename", target, name]:
+                pane = next((p for p, n in self.agents.items() if n == target), target)
+                self.agents[pane] = "" if name == "--clear" else name
+            case ["pane", "close", pane]:
+                _ = self.agents.pop(pane, None)
+            case ["agent", "prompt", name, _]:
+                if self.reject_prompt or name not in self.agents.values():
+                    return CommandResult(1, "", "prompt rejected")
+        return res
+
+
+def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
+    divs = _divs()
+    target = division_target(divs["agent-practice"], divs)
+    _idle_for(0)
+    oversee_sessions.mark_nudged("ap:ovr")
+    _ = _write_note(target)
+    herdr = _RotationHerdr()
+
+    def relaunch(_div: object, _ws: object, _kind: str) -> tuple[str, str]:
+        return oversee_herdr.relaunch_in_workspace(
+            _relaunch_spec(target, "claude"), herdr
+        )
+
+    def runner(args: Sequence[str]) -> CommandResult:
+        if tuple(args[:2]) in {
+            ("workspace", "list"),
+            ("pane", "list"),
+            ("tab", "list"),
+        }:
+            return _herdr("idle")(args)
+        return herdr(args)
+
+    assert rotate.run_rotation(runner, divs, "ap", force=False, relaunch=relaunch) == [
+        "rotated ap:ovr -> claude (wH2:p2)"
+    ]
+    assert herdr.agents == {"wH2:p2": "ovr-ap"}
+    result = wake.wake_agent("ovr-ap", "New work", opts=wake.WakeOptions(herdr=herdr))
+    assert result.outcome == "prompted"
+    assert [
+        "agent",
+        "prompt",
+        "ovr-ap",
+        f"Read {result.prompt_path} and follow it.",
+    ] in herdr.calls
+
+
+@pytest.mark.parametrize(
+    ("screen", "kind", "error"),
+    [
+        (CODEX_HOOK_REVIEW, "codex", "startup screen"),
+        ("Claude Code\n> ", "claude", "prompt rejected"),
+    ],
+)
+def test_failed_replacement_keeps_canonical_leader_and_session(
+    screen: str, kind: str, error: str
+) -> None:
+    _idle_for(1)
+    divs = _divs()
+    target = division_target(divs["agent-practice"], divs)
+    note = _write_note(target)
+    herdr = _RotationHerdr(screen, reject_prompt=True)
+    with pytest.raises(OverseeError, match=error):
+        _ = oversee_herdr.relaunch_in_workspace(_relaunch_spec(target, kind), herdr)
+
+    assert herdr.agents == {"wH2:p7": "ovr-ap"}
+    age, _ = oversee_sessions.session_info("ap:ovr")
+    assert age is not None
+    assert age >= 3 * HOUR
+    assert note.is_file()
+
+
+@pytest.mark.parametrize("status", ["idle", "done"])
+def test_wake_defers_only_for_current_leader_handoff(status: str) -> None:
+    _idle_for(0)
+    divs = _divs()
+    target = division_target(divs["agent-practice"], divs)
+    note = _write_note(target)
+    calls: list[list[str]] = []
+    opts = wake.WakeOptions(herdr=_herdr(status, calls=calls))
+    held = wake.wake_agent("ovr-ap", "New work", division="ap", opts=opts)
+    assert held.outcome == "deferred"
+    assert not any(c[:2] == ["agent", "prompt"] for c in calls)
+    oversee_sessions.record_session_start(
+        "ap:ovr", "wH2:p7", now=note.stat().st_mtime + 1
+    )
+    assert (
+        wake.wake_agent("ovr-ap", "New work", division="ap", opts=opts).outcome
+        == "prompted"
+    )
+
+
+def test_leader_stop_queues_detached_division_rotation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    divs = _divs()
+    monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
+    monkeypatch.delenv("AGENT_RUNS_NO_TICK")
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def spawn(argv: list[str], **kwargs: object) -> None:
+        calls.append((argv, kwargs))
+
+    monkeypatch.setattr("subprocess.Popen", spawn)
+    _idle_for(0)
+    note = _write_note(division_target(divs["agent-practice"], divs))
+    environ = {
+        "AGENT_RUNS_MODE": "route",
+        "AGENT_OPS_DIVISION": "agent-practice",
+        "HERDR_PANE_ID": "wH2:p7",
+    }
+
+    def stop() -> str:
+        return hook.handle(
+            "claude", "Stop", {"session_id": "leader"}, environ=environ, now=time.time()
+        )
+
+    assert stop() == ""
+    [(argv, kwargs)] = calls
+    assert argv[1:] == ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
+    assert kwargs["start_new_session"] is True
+    environ["HERDR_PANE_ID"] = "wH2:p8"
+    assert stop() == ""
+    assert len(calls) == 1
+    environ["HERDR_PANE_ID"] = "wH2:p7"
+    note.unlink()
+    assert stop() == ""
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_stop_rotation_checks_current_pane_under_lock(
+    monkeypatch: pytest.MonkeyPatch, *, replaced: bool
+) -> None:
+    divs = _divs()
+    oversee_sessions.record_session_start("ap:ovr", "wH2:p7", now=time.time() - 1)
+    note = _write_note(division_target(divs["agent-practice"], divs))
+    locked = False
+    file_lock = divisions.file_lock
+    calls: list[list[str]] = []
+    attempts: list[str] = []
+
+    @contextlib.contextmanager
+    def rotation_lock(path: Path) -> Iterator[None]:
+        nonlocal locked
+        if path.name != "oversee-ovr-ap":
+            with file_lock(path):
+                yield
+            return
+        locked = True
+        if replaced:
+            oversee_sessions.record_session_start(
+                "ap:ovr", "wH2:p8", now=note.stat().st_mtime + 1
+            )
+        yield
+        locked = False
+
+    def relaunch(_div: object, _ws: object, kind: str) -> tuple[str, str]:
+        assert locked
+        attempts.append(kind)
+        return kind, "wH2:p8"
+
+    herdr = _herdr("done", calls=calls)
+
+    def runner(args: Sequence[str]) -> CommandResult:
+        result = herdr(args)
+        if len(calls) == 1:
+            return CommandResult(1, '{"error": {"code": "timeout"}}')
+        return result
+
+    monkeypatch.setattr(divisions, "file_lock", rotation_lock)
+    lines = rotate.run_handoff_rotation(runner, divs, "ap", "wH2:p7", relaunch)
+    assert calls[0][:3] == ["agent", "wait", "wH2:p7"]
+    assert calls[1] == calls[0]
+    if replaced:
+        assert lines == ["skipped ap:ovr (handoff no longer ready)"]
+        assert attempts == []
+    else:
+        assert lines == ["rotated ap:ovr -> claude (wH2:p8)"]
+        assert attempts == ["claude"]

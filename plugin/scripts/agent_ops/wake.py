@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
+from agent_ops import prompts
 from agent_ops.commands import CommandResult, Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.wake_scan import (
@@ -123,6 +124,8 @@ def _wake_live(
     raw_status = row.get("agent_status")
     status = raw_status.strip().lower() if isinstance(raw_status, str) else ""
     if status in _IDLE_STATUSES:
+        if prompts.leader_handoff_ready(target_agent, state_dir=state_dir):
+            return WakeResult("deferred", target_agent, status, detail="handoff ready")
         prompt_file = _write_wake_file(target_agent, body, state_dir)
         sent = transport.prompt_agent(
             target_agent, f"Read {prompt_file} and follow it."
