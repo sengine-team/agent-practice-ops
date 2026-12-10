@@ -130,7 +130,8 @@ def division_repos(
     found = _explicit_scope_repos(scope, divisions)
     if not search_root.is_dir():
         return tuple(sorted(found))
-    for entry in sorted(search_root.iterdir()):
+    nested_trainer = search_root / "pdomain" / "pdomain-ocr-trainer-spa"
+    for entry in (*search_root.iterdir(), nested_trainer):
         if not entry.is_dir() or not (entry / ".git").exists():
             continue
         matched = resolve_division(entry, divisions)
