@@ -283,14 +283,22 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_worktree.py",
     "plugin/scripts/agent_ops/dispatch_worktree_merge.py",
     "plugin/scripts/agent_ops/dispatch_worktree_store.py",
+    "plugin/scripts/agent_ops/dispatch_worktree_target.py",
 ]
-tests = ["plugin/tests/test_dispatch_worktree.py"]
 budget_lines = 760
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions", "agent_ops.tools"]
 consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.oversee"]
+
+[[module]]
+name = "tests.dispatch_worktree"
+paths = []
+tests = ["plugin/tests/test_dispatch_worktree.py"]
+budget_lines = 450
+reason = "Account for the Git integration tests that exercise dispatch, CLI, brief storage, and garden together."
+owns = "Real Git worktree fixtures for dispatch creation, integration, and escalation across the CLI and garden."
 
 [[module]]
 name = "agent_ops.handoffs"

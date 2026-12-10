@@ -17,7 +17,7 @@ WorktreeStatus = Literal["active", "merged", "conflict", "failed"]
 IntegrateOutcome = Literal[
     "merged", "conflict", "failed", "deferred", "pending", "missing"
 ]
-DIRTY_BLOCKER_PREFIX = "Dispatch integration deferred for "
+INTEGRATION_BLOCKER_PREFIX = "Dispatch integration deferred for "
 _STORE_FILENAME = "dispatch-worktrees.json"
 _FINISHED: dict[str, WorktreeStatus] = {
     "merged": "merged",
@@ -68,10 +68,10 @@ class IntegrateResult:
     detail: str = ""
 
 
-def is_dirty_blocker(brief: briefs.Brief) -> bool:
+def is_integration_blocker(brief: briefs.Brief) -> bool:
     return (
         brief.severity == "blocker"
-        and brief.title == f"{DIRTY_BLOCKER_PREFIX}{brief.repo}"
+        and brief.title == f"{INTEGRATION_BLOCKER_PREFIX}{brief.repo}"
     )
 
 
@@ -84,7 +84,7 @@ def worker_reports(
         for brief in briefs.list_briefs(
             division, include_resolved=True, state_dir=state_dir
         )
-        if brief.is_worker_result and not is_dirty_blocker(brief)
+        if brief.is_worker_result and not is_integration_blocker(brief)
     ]
 
 
