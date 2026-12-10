@@ -489,6 +489,75 @@ def test_changed_plan_needs_short_exact_confirmation(repo: Path, run_id: str) ->
     assert units.record_approval(repo, run_id, "approve", NOW)
 
 
+def test_plan_rule_edit_shows_unchanged_parsed_scope(repo: Path, run_id: str) -> None:
+    plan = repo / "docs" / "plans" / "x.md"
+    rule = "- Use existing charter-permitted imports."
+    _ = plan.write_text(
+        PLAN.replace("Some words.", f"Some words.\n\n### Worker rules\n\n{rule}")
+    )
+    for reinit in (False, True):
+        if reinit:
+            _ = units.init_units(plan, run_id)
+        reply = write(repo, run_id, str(repo / "src" / "lib.py"))
+        assert denied(reply)
+        assert "Parsed scope unchanged" in reason(reply)
+        assert f"+{rule}" in reason(reply)
+        assert "prior authorization" in reason(reply)
+    approval = units.load_approval(run_id)
+    assert approval is not None
+    assert approval.plan_sha != loaded(repo, run_id).plan_sha
+
+
+def test_line_endings_hold_is_mechanical(
+    repo: Path, run_id: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = repo / "docs" / "plans" / "x.md"
+    _ = plan.write_bytes(PLAN.replace("\n", "\r\n").encode())
+    reply = write(repo, run_id, str(repo / "src" / "lib.py"))
+    assert denied(reply)
+    assert "Mechanical fingerprint hold" in reason(reply)
+    assert "Restore the approved bytes" in reason(reply)
+    assert "confirm" not in reason(reply)
+    assert cli.main(["units", "init", str(plan)], now=NOW, cwd=str(repo)) == 0
+    assert "Mechanical fingerprint hold" in capsys.readouterr().out
+    _ = prompt(repo, run_id, "approve")
+    assert not units.plan_state(repo, run_id).confirmable
+    _ = plan.write_text(PLAN)
+    assert cli.main(["units", "restore"], now=NOW, cwd=str(repo)) == 0
+    assert units.plan_state(repo, run_id).held == ""
+
+
+def test_scope_revision_shows_checks_dependencies_and_prose(
+    repo: Path, run_id: str
+) -> None:
+    plan = repo / "docs" / "plans" / "x.md"
+    revised = PLAN.replace("Some words.", "Guarantee remote writes.")
+    revised = revised.replace(
+        f"| reports | u2 | no | {PASS}", "| reports | u1 | no | `false`"
+    )
+    _ = plan.write_text(revised)
+    held = units.plan_state(repo, run_id).held
+    assert "Parsed scope changed" in held
+    assert "unit u3: depends_on changed from ['u2'] to ['u1']" in held
+    assert "unit u3: check changed from" in held
+    assert "to ['false']" in held
+    assert "-Some words.\n+Guarantee remote writes." in held
+
+
+def test_legacy_approval_reports_when_approved_source_is_unavailable(
+    repo: Path, run_id: str
+) -> None:
+    record = units.approval_path(run_id)
+    approval = cast("dict[str, object]", json.loads(record.read_text()))
+    del approval["plan_source"]
+    _ = record.write_text(json.dumps(approval))
+    assert units.plan_state(repo, run_id).held == ""
+    _ = (repo / "docs" / "plans" / "x.md").write_text(PLAN + "\nNew guarantee.\n")
+    held = units.plan_state(repo, run_id).held
+    assert "Parsed scope unchanged" in held
+    assert "Approved plan source unavailable" in held
+
+
 def test_approval_stored_in_state_dir_not_repo(repo: Path, run_id: str) -> None:
     _ = prompt(repo, run_id, phrase(repo, run_id))
     assert (paths.run_dir(run_id) / "approval.json").is_file()

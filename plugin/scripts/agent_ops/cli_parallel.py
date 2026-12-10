@@ -119,17 +119,14 @@ def cmd_units_init(
     _ = units.recover_initial_approval(repo, run.id, time.time())
     log_event("units-init", run=run.id, repo=str(repo), plan=found.plan)
     out(f"Run {run.id}: {len(found.units)} units from {found.plan}.")
-    approval = units.load_approval(run.id)
-    if approval is not None and approval.plan_sha == found.plan_sha:
-        for session_id in session_ids:
-            with locked_session(session_id) as session:
-                session.pending_plan_sha = ""
-        out("The initial plan is authorized. Spawn its skeleton unit next.")
+    state = units.plan_state(repo, run.id)
+    for session_id in session_ids:
+        with locked_session(session_id) as session:
+            session.pending_plan_sha = found.plan_sha if state.confirmable else ""
+    if state.held:
+        out(state.held)
     else:
-        for session_id in session_ids:
-            with locked_session(session_id) as session:
-                session.pending_plan_sha = found.plan_sha
-        out(f"The plan changed. The owner must reply: {units.approve_phrase(found)}")
+        out("The initial plan is authorized. Spawn its skeleton unit next.")
     return 0
 
 

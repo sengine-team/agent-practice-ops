@@ -165,7 +165,11 @@ def _owner_plan_prompt(
     now: float,
 ) -> None:
     """Record an owner's confirmation of a revised plan."""
-    if state.units is None or session.pending_plan_sha != state.units.plan_sha:
+    if (
+        not state.confirmable
+        or state.units is None
+        or session.pending_plan_sha != state.units.plan_sha
+    ):
         return
     repo = Path(run.units_repo or "")
     approved = record_approval(
@@ -185,8 +189,9 @@ def plan_step(
 ) -> str:
     """The approval gate in a run with units (plan 2b).
 
-    Every call compares the plan and ``units.json`` with the approval; a
-    changed plan clears it. A PreToolUse write outside ``docs/`` and
+    Every call compares the plan and ``units.json`` with the approval. A
+    changed plan holds writes and keeps the approved fingerprint for comparison.
+    A PreToolUse write outside ``docs/`` and
     ``.superpowers/``, or a ``git commit``, is denied until the plan holds.
     Other shell commands are not inspected before approval (ruling R13),
     except that no tool call may write the agent-ops stores, at any time.

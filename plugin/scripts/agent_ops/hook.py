@@ -241,12 +241,7 @@ def _remember_initialized_plan(session: SessionState, run: Run) -> None:
     state = plan_state(Path(run.units_repo), run.id)
     if state.units is None:
         return
-    approval = state.approval
-    session.pending_plan_sha = (
-        ""
-        if approval is not None and approval.plan_sha == state.units.plan_sha
-        else state.units.plan_sha
-    )
+    session.pending_plan_sha = state.units.plan_sha if state.confirmable else ""
 
 
 def _known_run(run_id: str, session_id: str) -> str | None:
