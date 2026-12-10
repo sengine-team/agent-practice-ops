@@ -20,6 +20,9 @@ from agent_ops.wake_scan import (
 from agent_ops.wake_scan import (
     scan_stuck_handoffs as scan_stuck_handoffs,
 )
+from agent_ops.wake_scan import (
+    stuck_handoff_findings as stuck_handoff_findings,
+)
 
 type WakeOutcome = Literal[
     "prompted", "started", "deferred", "blocked", "sleeping", "failed"

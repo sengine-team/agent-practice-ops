@@ -27,34 +27,46 @@ def resolve_state_dir(state_dir: Path | None = None) -> Path:
     )
 
 
-def _stuck_finding(entry: JsonObject, moment: float, max_age_s: float) -> str | None:
-    if entry.get("done") is not None or entry.get("delivered") is not None:
+def _stuck_finding(
+    entry: JsonObject, moment: float, max_age_s: float
+) -> tuple[str, str] | None:
+    if entry.get("done") is not None:
         return None
-    created = entry.get("created")
+    delivered, runs = entry.get("delivered"), entry.get("runs")
     if (
-        isinstance(created, bool)
-        or not isinstance(created, (int, float))
-        or moment - float(created) < max_age_s
+        delivered is not None
+        and is_list(runs)
+        and any(isinstance(run, str) and run.strip() for run in runs)
+    ):
+        return None
+    since = entry.get("created") if delivered is None else delivered
+    if (
+        isinstance(since, bool)
+        or not isinstance(since, (int, float))
+        or not moment - since >= max_age_s
     ):
         return None
     hid, div, title = entry.get("id"), entry.get("division"), entry.get("title")
     if isinstance(hid, str) and isinstance(div, str) and isinstance(title, str):
-        return f"handoff: stuck >30m [{div}] {hid} — {title}"
+        status = (
+            "stuck >30m" if delivered is None else "delivered without action for 30m"
+        )
+        return div, f"handoff: {status} [{div}] {hid} — {title}"
     return None
 
 
-def scan_stuck_handoffs(
+def stuck_handoff_findings(
     state_dir: Path | None = None,
     *,
     now: float | None = None,
     max_age_s: float = STUCK_HANDOFF_SECONDS,
-) -> list[str]:
-    """Return garden findings for undelivered handoffs older than ``max_age_s``."""
+) -> list[tuple[str, str]]:
+    """Return each stalled handoff finding with its owning division."""
     moment = time.time() if now is None else now
     folder = resolve_state_dir(state_dir) / "handoffs"
     if not folder.is_dir():
         return []
-    findings: list[str] = []
+    findings: list[tuple[str, str]] = []
     for path in sorted(folder.glob("*.json")):
         try:
             raw: object = json.loads(
@@ -70,3 +82,16 @@ def scan_stuck_handoffs(
                 and (found := _stuck_finding(entry, moment, max_age_s)) is not None
             )
     return findings
+
+
+def scan_stuck_handoffs(
+    state_dir: Path | None = None,
+    *,
+    now: float | None = None,
+    max_age_s: float = STUCK_HANDOFF_SECONDS,
+) -> list[str]:
+    """Return garden finding lines for stalled handoffs."""
+    return [
+        line
+        for _, line in stuck_handoff_findings(state_dir, now=now, max_age_s=max_age_s)
+    ]

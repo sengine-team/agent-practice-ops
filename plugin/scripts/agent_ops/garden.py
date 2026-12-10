@@ -63,12 +63,26 @@ def _host_findings(
         *scan_events(events_path or paths.events_file(), cutoff),
         *scan_ledgers(moment, cutoff),
         *scan_herdr_agents(exec_fn),
-        *wake.scan_stuck_handoffs(paths.state_dir(), now=moment),
         *interactive.scan_unfinished_handoffs(paths.state_dir()),
         *scan_conflicts(paths.state_dir()),
         *scan_systemd_failed(exec_fn),
         *scan_nightly_review(review_dir),
     ]
+
+
+def _handoff_findings(
+    moment: float,
+    target: divisions.Division | None,
+    loaded: dict[str, divisions.Division],
+    by_div: dict[str, list[str]],
+) -> list[str]:
+    stalled: dict[str, list[str]] = {}
+    for div, line in wake.stuck_handoff_findings(paths.state_dir(), now=moment):
+        stalled.setdefault(div, []).append(line)
+        by_div.setdefault(div, []).append(line)
+    if target is not None:
+        return garden_report.scoped_findings(target, stalled, loaded)
+    return [line for lines in stalled.values() for line in lines]
 
 
 def run_garden(
@@ -93,6 +107,7 @@ def run_garden(
     repo_found, by_div = garden_report.scan_grouped(
         target_repos, loaded, lambda r: scan_repo(r, exec_fn)
     )
+    handoff_found = _handoff_findings(moment, target_div, loaded, by_div)
     host_found = (
         []
         if target_div is not None
@@ -102,6 +117,7 @@ def run_garden(
     adhoc_found = adhoc.scan_adhoc(cutoff, adhoc_repos) if scan_adhoc else []
     system_findings = [
         *host_found,
+        *handoff_found,
         *repo_found,
         *adhoc_found,
     ]

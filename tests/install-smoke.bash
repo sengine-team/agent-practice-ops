@@ -140,3 +140,94 @@ jq -e --arg entry "'$snapshot/plugin'/hooks/common/hook.py" \
 "$command_link" --help >/dev/null
 jq -e 'length == 5 and all(.[]; .trusted_hash == "sha256:d" and .trusted_content_hash == "sha256:c")' \
 	"$AGENT_RUNS_TEST_TRUSTED" >/dev/null
+
+unset AGENT_OPS_DISPATCH_ID AGENT_OPS_MODE AGENT_RUNS_MODE AGENT_RUNS_UNIT AGENT_OPS_STATE_DIR
+export XDG_CONFIG_HOME="$scratch/config"
+export XDG_STATE_HOME="$scratch/state"
+export AGENT_OPS_TMP_ROOT="$scratch/pane-tmp"
+export AOPS_HERDR_STATE="$scratch/herdr.json"
+export AOPS_HERDR_CALLS="$scratch/herdr.calls"
+state="$XDG_STATE_HOME/agent-ops"
+mkdir -p "$XDG_CONFIG_HOME/agent-ops" "$state/prompts"
+cat >"$XDG_CONFIG_HOME/agent-ops/config.toml" <<'TOML'
+[divisions.smoke]
+short = "sm"
+kind = "claude"
+TOML
+printf '%s\n' '{"sm:ovr":{"pane_id":"w1:p1","started_at":1}}' >"$state/oversee-sessions.json"
+printf '%s\n' 'Continue the smoke test handoff.' >"$state/prompts/handoff-ovr-sm.md"
+printf '%s\n' '{"w1:p1":"ovr-sm"}' >"$AOPS_HERDR_STATE"
+
+cat >"$scratch/hosts/herdr" <<'PY'
+#!/usr/bin/env python3
+import json
+import os
+import sys
+from pathlib import Path
+
+state = Path(os.environ["AOPS_HERDR_STATE"])
+agents = json.loads(state.read_text())
+result = {}
+with open(os.environ["AOPS_HERDR_CALLS"], "a") as log:
+    print(json.dumps(sys.argv[1:]), file=log)
+match sys.argv[1:]:
+    case ["workspace", "list"]:
+        result["workspaces"] = [{"workspace_id": "w1", "label": "sm:ovr", "agent_status": "idle"}]
+    case ["agent", "list"]:
+        result["agents"] = [
+            {"workspace_id": "w1", "pane_id": pane, "name": name, "agent": "claude", "agent_status": "idle"}
+            for pane, name in agents.items()
+        ]
+    case ["pane", "list"]:
+        result["panes"] = [{"workspace_id": "w1", "pane_id": pane} for pane in agents]
+    case ["tab", "list", *_]:
+        result["tabs"] = []
+    case ["tab", "create", *_]:
+        result["root_pane"] = {"workspace_id": "w1", "pane_id": "w1:p2"}
+    case ["agent", "start", name, *_]:
+        if name in agents.values():
+            print('{"error":{"code":"agent_name_taken"}}')
+            sys.exit(1)
+        agents["w1:p2"] = name
+    case ["agent", "read", *_]:
+        print("Claude Code\n> ")
+        sys.exit(0)
+    case ["agent", "rename", target, name]:
+        pane = target if target in agents else next(p for p in agents if agents[p] == target)
+        agents[pane] = "" if name == "--clear" else name
+    case ["pane", "close", pane]:
+        del agents[pane]
+    case ["agent", "prompt", name, pointer]:
+        assert name in agents.values()
+        prompt = Path(pointer.removeprefix("Read ").removesuffix(" and follow it."))
+        assert "Continue the smoke test handoff." in prompt.read_text()
+    case ["agent", "wait", *_] | ["workspace", "rename", *_] | ["workspace" | "pane", "report-metadata", *_]:
+        pass
+    case _:
+        sys.exit(f"Unexpected Herdr command: {sys.argv[1:]}")
+state.write_text(json.dumps(agents))
+print(json.dumps({"result": result}))
+PY
+chmod +x "$scratch/hosts/herdr"
+
+rotation=(oversee sm --rotate --handoff-pane w1:p1 --cwd "$scratch")
+rotated=$("$command_link" "${rotation[@]}")
+[[ $rotated == 'rotated sm:ovr -> claude (w1:p2)' ]]
+jq -e '. == {"w1:p2":"ovr-sm"}' "$AOPS_HERDR_STATE" >/dev/null
+jq -e '."sm:ovr".pane_id == "w1:p2"' "$state/oversee-sessions.json" >/dev/null
+[[ ! -e "$state/prompts/handoff-ovr-sm.md" ]]
+archive=("$state/prompts/archive/handoff-ovr-sm-"*.md)
+[[ ${#archive[@]} -eq 1 ]]
+grep -Fxq 'Continue the smoke test handoff.' "${archive[0]}"
+jq -se '[.[] | select(.[0:2] == ["agent","prompt"]) | .[2]] == ["ovr-sm"]' \
+	"$AOPS_HERDR_CALLS" >/dev/null
+# A repeated Stop from the old pane must leave Herdr untouched.
+cp "$AOPS_HERDR_CALLS" "$scratch/herdr.after-rotation"
+repeated=$("$command_link" "${rotation[@]}")
+[[ -z $repeated ]]
+cmp "$AOPS_HERDR_CALLS" "$scratch/herdr.after-rotation"
+
+refresh="$root/plugin/systemd/agent-garden-refresh.service"
+refresh_timer="$root/plugin/systemd/agent-garden-refresh.timer"
+grep -Fxq 'OnUnitActiveSec=30min' "$refresh_timer"
+grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 24h' "$refresh"

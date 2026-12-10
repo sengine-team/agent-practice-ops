@@ -508,13 +508,20 @@ consumers = ["agent_ops.garden", "agent_ops.hook"]
 [[module]]
 name = "agent_ops.garden"
 paths = ["plugin/scripts/agent_ops/garden.py", "plugin/scripts/agent_ops/garden_scan.py", "plugin/scripts/agent_ops/garden_host.py"]
-tests = ["plugin/tests/test_garden.py"]
 budget_lines = 480
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "tests.garden"
+paths = []
+tests = ["plugin/tests/test_garden.py"]
+budget_lines = 185
+reason = "Separate garden integration fixtures from the runtime module. The budget allows headroom above the measured tests."
+owns = "Integration coverage of garden scans, alerts, and division digests."
 
 [[module]]
 name = "agent_ops.codex_launch"
