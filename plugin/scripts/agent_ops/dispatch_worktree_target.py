@@ -1,0 +1,152 @@
+"""Resolve the repository's integration branch for build dispatches."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from agent_ops import briefs
+from agent_ops.dispatch_worktree_store import INTEGRATION_BLOCKER_PREFIX
+
+if TYPE_CHECKING:
+    from agent_ops.commands import Runner
+    from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
+
+_BRANCH_DECLARATION = re.compile(
+    r"\bintegration branch(?: is |:\s*(?:\*\*\s*)?)`([^`\s]+)`", re.IGNORECASE
+)
+
+
+def _profile_base(source: str) -> str:
+    try:
+        base: object = tomllib.loads(source).get("base")
+    except tomllib.TOMLDecodeError as err:
+        raise ValueError(f"Invalid `agent-verify.toml`. {err}") from err
+    if not isinstance(base, str) or not base.strip():
+        raise ValueError("Set `base` to the integration branch in `agent-verify.toml`.")
+    return base
+
+
+def _conventional_branches(repo: str, git: Runner) -> set[str]:
+    refs = git(
+        [
+            "-C",
+            repo,
+            "for-each-ref",
+            "--format=%(refname:lstrip=2)",
+            "refs/heads/main",
+            "refs/heads/master",
+        ]
+    )
+    if refs.returncode != 0:
+        raise ValueError("Could not list local integration branches.")
+    return {"main", "master"}.intersection(refs.stdout.splitlines())
+
+
+def _declared_branches(repo: str, ref: str, git: Runner) -> set[str]:
+    profile = git(["-C", repo, "show", f"{ref}:agent-verify.toml"])
+    if profile.returncode == 0:
+        return {_profile_base(profile.stdout)}
+    agents = git(["-C", repo, "show", f"{ref}:AGENTS.md"])
+    return {match[1] for match in _BRANCH_DECLARATION.finditer(agents.stdout)}
+
+
+def integration_branch(repo: str, git: Runner) -> str:
+    """Look for declarations on established branches before consulting HEAD."""
+    defaults = _conventional_branches(repo, git)
+    branches = {
+        target
+        for default in sorted(defaults)
+        for target in _declared_branches(repo, f"refs/heads/{default}", git)
+    }
+    if not branches:
+        head = _declared_branches(repo, "HEAD", git)
+        # A declaration found only on a feature branch cannot override a local default.
+        branches = defaults | head
+    if len(branches) != 1:
+        raise ValueError(
+            "Commit a single integration branch declaration in `agent-verify.toml` "
+            "or `AGENTS.md` on the local `main` or `master` branch if present."
+        )
+    return branches.pop()
+
+
+def defer_integration(
+    rec: DispatchWorktree, detail: str, summary: str, state_dir: Path | None
+) -> IntegrateResult:
+    brief = briefs.add_brief(
+        briefs.BriefInput(
+            division=rec.division,
+            title=f"{INTEGRATION_BLOCKER_PREFIX}{Path(rec.repo).name}",
+            summary=summary,
+            severity="blocker",
+            repo=Path(rec.repo).name,
+            run_id=rec.dispatch_id,
+        ),
+        state_dir=state_dir,
+        reuse_open=True,
+    )
+    return rec.result("deferred", detail, brief_id=brief.id)
+
+
+def check_checkout(
+    rec: DispatchWorktree, target: str, git_run: Runner, state_dir: Path | None
+) -> IntegrateResult | None:
+    head = git_run(["-C", rec.repo, "symbolic-ref", "-q", "HEAD"])
+    branch = head.stdout.strip().removeprefix("refs/heads/")
+    if head.returncode == 0 and head.stdout.strip() == f"refs/heads/{target}":
+        return None
+    current = f"on `{branch}`" if branch else "detached or unavailable"
+    return defer_integration(
+        rec,
+        "integration branch is not checked out",
+        f"The primary checkout is {current}. Check out the integration branch `{target}` to retry.",
+        state_dir,
+    )
+
+
+def _main_readiness(
+    rec: DispatchWorktree, git_run: Runner, state_dir: Path | None
+) -> IntegrateResult | None:
+    main = git_run(["-C", rec.repo, "status", "--porcelain", "--untracked-files=no"])
+    if main.returncode != 0:
+        return rec.result("deferred", "cannot read main repo status")
+    if not main.stdout.strip():
+        return None
+    return defer_integration(
+        rec,
+        "main repo dirty",
+        f"Tracked changes in the main checkout at `{rec.repo}` are blocking "
+        "dispatch integration. Review them with `git status`. Integration "
+        "will retry once the checkout is clean.",
+        state_dir,
+    )
+
+
+def merge_readiness(
+    rec: DispatchWorktree, target: str, git_run: Runner, state_dir: Path | None
+) -> IntegrateResult | None:
+    blocked = _main_readiness(rec, git_run, state_dir)
+    if blocked is not None:
+        return blocked
+    base = git_run(
+        [
+            "-C",
+            rec.repo,
+            "merge-base",
+            "--is-ancestor",
+            rec.base_commit,
+            f"refs/heads/{target}",
+        ]
+    )
+    if base.returncode != 0:
+        return defer_integration(
+            rec,
+            "dispatch base is not verified on the integration branch",
+            f"Could not verify dispatch base `{rec.base_commit}` on integration branch `{target}`. "
+            "Review the worker commits and integrate them manually if the base has diverged.",
+            state_dir,
+        )
+    return check_checkout(rec, target, git_run, state_dir)

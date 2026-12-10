@@ -14,6 +14,12 @@ from agent_ops.commands import (
     merge_commit,
     merge_failure,
 )
+from agent_ops.dispatch_worktree_target import (
+    check_checkout,
+    defer_integration,
+    integration_branch,
+    merge_readiness,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -51,33 +57,6 @@ def _readiness_check(
     return None
 
 
-def _main_readiness(
-    rec: DispatchWorktree, git_run: Runner, state_dir: Path | None
-) -> IntegrateResult | None:
-    main = git_run(["-C", rec.repo, "status", "--porcelain", "--untracked-files=no"])
-    if main.returncode != 0:
-        return rec.result("deferred", "cannot read main repo status")
-    if not main.stdout.strip():
-        return None
-    brief = briefs.add_brief(
-        briefs.BriefInput(
-            division=rec.division,
-            title=f"{_store.DIRTY_BLOCKER_PREFIX}{Path(rec.repo).name}",
-            summary=(
-                f"Tracked changes in the main checkout at `{rec.repo}` are blocking "
-                "dispatch integration. Review them with `git status`. Integration "
-                "will retry once the checkout is clean."
-            ),
-            severity="blocker",
-            repo=Path(rec.repo).name,
-            run_id=rec.dispatch_id,
-        ),
-        state_dir=state_dir,
-        reuse_open=True,
-    )
-    return rec.result("deferred", "main repo dirty", brief_id=brief.id)
-
-
 def _finalize_clean_merge(
     rec: DispatchWorktree, git_run: Runner, state_dir: Path | None
 ) -> IntegrateResult:
@@ -85,7 +64,7 @@ def _finalize_clean_merge(
     if removed.returncode == 0:
         _ = git_run(["-C", rec.repo, "branch", "-d", rec.branch])
     for brief in briefs.list_briefs(rec.division, state_dir=state_dir):
-        if brief.run_id == rec.dispatch_id and _store.is_dirty_blocker(brief):
+        if brief.run_id == rec.dispatch_id and _store.is_integration_blocker(brief):
             _ = briefs.resolve_brief(brief.id, state_dir=state_dir)
     _store.upsert_record(replace(rec, status="merged"), state_dir)
     return rec.result("merged")
@@ -146,17 +125,37 @@ def _integrate_ready(
     rec: DispatchWorktree, git: Runner | None, state_dir: Path | None
 ) -> IntegrateResult:
     git_run = make_runner("git") if git is None else git
+    try:
+        target = integration_branch(rec.repo, git_run)
+    except ValueError as err:
+        return defer_integration(
+            rec, "integration branch could not be determined", str(err), state_dir
+        )
+    blocked = check_checkout(rec, target, git_run, state_dir)
+    return (
+        blocked
+        if blocked is not None
+        else _integrate_on_target(rec, target, git, state_dir)
+    )
+
+
+def _integrate_on_target(
+    rec: DispatchWorktree, target: str, git: Runner | None, state_dir: Path | None
+) -> IntegrateResult:
+    git_run = make_runner("git") if git is None else git
+    target_ref = f"refs/heads/{target}"
     branch_ref = f"refs/heads/{rec.branch}"
     contained = git_run(
-        ["-C", rec.repo, "merge-base", "--is-ancestor", branch_ref, "HEAD"]
+        ["-C", rec.repo, "merge-base", "--is-ancestor", branch_ref, target_ref]
     )
     if contained.returncode == 0:
         return _finalize_clean_merge(rec, git_run, state_dir)
     if contained.returncode != 1:
         return rec.result(
-            "deferred", "cannot verify dispatch branch ancestry against target HEAD"
+            "deferred",
+            "cannot verify dispatch branch ancestry against integration branch",
         )
-    blocked = _main_readiness(rec, git_run, state_dir)
+    blocked = merge_readiness(rec, target, git_run, state_dir)
     if blocked is not None:
         return blocked
     merged, hooks = merge_commit(rec.repo, branch_ref, git=git)

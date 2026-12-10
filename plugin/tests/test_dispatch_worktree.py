@@ -238,6 +238,90 @@ def test_merge_uses_latest_gate_brief(
     assert capsys.readouterr().out.startswith(message) == logs_decision
 
 
+@pytest.mark.parametrize(
+    ("declaration", "target", "dev_history"),
+    [
+        ("", "master", "shared"),
+        ("AGENTS.md", "master", "stale declaration"),
+        ("agent-verify.toml", "release/stable", "shared"),
+        ("", "master", "diverged"),
+    ],
+)
+def test_merge_waits_for_integration_branch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    declaration: str,
+    target: str,
+    dev_history: str,
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-target"
+    _init_repo(repo, target)
+    if declaration:
+        body = {
+            "AGENTS.md": f"The integration branch is `{target}`.\n",
+            "agent-verify.toml": f'base = "{target}"\n',
+        }[declaration]
+        _commit_file(repo, declaration, body, "declare target")
+        _ = _git(repo, "branch", "main")
+    base = _git(repo, "rev-parse", "HEAD")
+    _ = _git(repo, "switch", "-c", "dev")
+    if dev_history == "diverged":
+        _commit_file(repo, "dev.txt", "dev only\n", "dev-only change")
+    rec = dispatch_worktree.prepare_build_worktree(
+        repo, "d-target", "agent-practice", "ao-target", state_dir=state
+    )
+    assert rec is not None
+    wt = Path(rec.worktree)
+    _commit_file(wt, "feature.txt", "feature\n", "add feature")
+    if dev_history == "stale declaration":
+        _ = _git(repo, "merge", "--ff-only", rec.branch)
+        _commit_file(
+            repo,
+            "AGENTS.md",
+            "The integration branch is `dev`.\n",
+            "stale dev declaration",
+        )
+    dev = _git(repo, "rev-parse", "dev")
+    _file_result(repo, rec.dispatch_id)
+
+    for _ in range(2):
+        (result,) = dispatch_worktree.integrate_completed(
+            herdr=_herdr_stub([]), state_dir=state
+        )
+        assert result.outcome == "deferred"
+        assert result.brief_id
+    (blocker,) = [
+        b for b in briefs.list_briefs("agent-practice") if b.severity == "blocker"
+    ]
+    assert blocker.id == result.brief_id
+    assert f"`{target}`" in blocker.summary
+    assert "`dev`" in blocker.summary
+    assert _git(repo, "branch", "--show-current") == "dev"
+    assert _git(repo, "rev-parse", "dev") == dev
+    assert _git(repo, "rev-parse", target) == base
+    assert wt.is_dir()
+    assert _git(repo, "rev-parse", rec.branch) == _git(wt, "rev-parse", "HEAD")
+
+    _ = _git(repo, "switch", target)
+    (retried,) = dispatch_worktree.integrate_completed(
+        herdr=_herdr_stub([]), state_dir=state
+    )
+    assert _git(repo, "rev-parse", "dev") == dev
+    if dev_history == "diverged":
+        assert retried.outcome == "deferred"
+        assert retried.brief_id
+        assert _git(repo, "rev-parse", target) == base
+        assert wt.is_dir()
+    else:
+        assert retried.outcome == "merged"
+        assert _git(repo, "show", f"{target}:feature.txt") == "feature"
+        assert not wt.exists()
+        assert [brief.severity for brief in briefs.list_briefs("agent-practice")] == [
+            "info"
+        ]
+
+
 def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
