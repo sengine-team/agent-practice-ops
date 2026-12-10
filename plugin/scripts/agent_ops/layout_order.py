@@ -52,8 +52,9 @@ def compute_order(
     workspaces: list[WorkspaceRow],
     configured: Mapping[str, divisions.Division],
 ) -> list[WorkspaceRow]:
-    """Return workspaces ordered: oversee -> <short>:ovr/<short>:ao tree -> ~ -> interactive -> fallback."""
+    """Order General Staff, division desks and workers, home, and other workspaces."""
     top: list[WorkspaceRow] = []
+    general_workers: list[WorkspaceRow] = []
     ovr_by_tag: dict[str, list[WorkspaceRow]] = {}
     scoped_ao: dict[str, list[tuple[int, WorkspaceRow]]] = {}
     home: list[WorkspaceRow] = []
@@ -63,6 +64,8 @@ def compute_order(
     for idx, row in enumerate(workspaces):
         if row.label in (WORKSPACE_LABEL, LEGACY_WORKSPACE_LABEL):
             top.append(row)
+        elif row.label == divisions.GENERAL_WORKER_LABEL:
+            general_workers.append(row)
         elif tag := divisions_match.division_tag_from_label(row.label):
             ovr_by_tag.setdefault(tag, []).append(row)
         elif row.label.endswith(":ao"):
@@ -84,4 +87,4 @@ def compute_order(
 
     workers.extend(item for items in scoped_ao.values() for item in items)
     workers_ordered = [row for _, row in sorted(workers, key=_worker_sort_key)]
-    return [*top, *tree, *home, *interactive, *workers_ordered]
+    return [*top, *general_workers, *tree, *home, *interactive, *workers_ordered]

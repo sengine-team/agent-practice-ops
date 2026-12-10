@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -57,9 +58,10 @@ def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
         else ""
     )
     loc = ctx.worktree.worktree if ctx.worktree is not None else ctx.repo
+    desk = divisions.workspace_label(None if ctx.div.name == "oversee" else ctx.div)
     return (
         f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {loc} "
-        f"(division `{ctx.div.name}`, `{ctx.div.tag}:ovr`). Task: {task.strip()}."
+        f"(reports to `{desk}`). Task: {task.strip()}."
         f"{readonly_note}{sidecar_note}{wait_note} "
         "When done or blocked, record a concise brief for your division with: "
         f"`agent-ops brief add --division {ctx.div.name} --repo {ctx.repo.name} "
@@ -69,9 +71,6 @@ def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
 
 
 def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
-    ws_label = divisions.worker_workspace_label(ctx.div)
-    ws_id = interactive.find_workspace_id(herdr, ws_label)
-    tab_label = f"{ctx.repo.name}:{ctx.mode}"
     hook_mode = "research" if ctx.mode == "investigate" else ctx.mode
     cwd = ctx.worktree.worktree if ctx.worktree is not None else str(ctx.repo)
     tmpdir = pane_tmp.allocate(ctx.dispatch_id)
@@ -94,27 +93,53 @@ def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
             herdr, ctx.int_spec, env_pairs
         )
         pane_tmp.finalize(out_pane, tmpdir)
-        return out_ws, out_pane, err
+        return (
+            out_ws,
+            out_pane,
+            err
+            or ("" if out_pane else "Could not identify the interactive worker pane."),
+        )
+    return _open_worker_tab(herdr, ctx, cwd, env_pairs, tmpdir)
+
+
+def _open_worker_tab(
+    herdr: Runner,
+    ctx: DispatchContext,
+    cwd: str,
+    env_pairs: list[tuple[str, str]],
+    tmpdir: Path,
+) -> tuple[str, str, str]:
+    ws_label = divisions.worker_workspace_label(ctx.div)
+    general = ws_label == divisions.GENERAL_WORKER_LABEL
+    prefix = divisions.GENERAL_WORKER_TAB_PREFIX if general else ""
     env_args = ["--no-focus", *(f for k, v in env_pairs for f in ("--env", f"{k}={v}"))]
-    cmd = (
-        [
-            *("tab", "create", "--workspace", ws_id, "--cwd", cwd),
-            *("--label", tab_label, *env_args),
-        ]
-        if ws_id
-        else [
-            *("workspace", "create", "--cwd", cwd),
-            *("--label", ws_label, *env_args),
-        ]
+    lock = (
+        divisions.file_lock(divisions.state_path() / "locks" / ws_label)
+        if general
+        else nullcontext()
     )
-    made = herdr(cmd)
+    with lock:
+        ws_id = interactive.find_workspace_id(herdr, ws_label)
+        if general and ws_id is None:
+            pane_tmp.release_unused(tmpdir)
+            return "", "", f"Could not list Herdr workspaces to locate {ws_label}."
+        command = (
+            ["tab", "create", "--workspace", ws_id]
+            if ws_id
+            else ["workspace", "create"]
+        )
+        label = f"{prefix}{ctx.repo.name}:{ctx.mode}" if ws_id else ws_label
+        made = herdr([*command, "--cwd", cwd, "--label", label, *env_args])
     if made.returncode != 0:
         pane_tmp.release_unused(tmpdir)
         return "", "", f"could not open worker pane: {made.stderr.strip()}"
-    root = json.loads(made.stdout or "{}").get("result", {}).get("root_pane", {})
-    out_pane = str(root.get("pane_id", ""))
+    out_ws, out_pane = interactive.pane_root(made.stdout, ws_id or "")
     pane_tmp.finalize(out_pane, tmpdir)
-    return str(root.get("workspace_id", ws_id)), out_pane, ""
+    return (
+        out_ws,
+        out_pane,
+        "" if out_pane else f"Could not identify the worker pane in {ws_label}.",
+    )
 
 
 def record_launch(

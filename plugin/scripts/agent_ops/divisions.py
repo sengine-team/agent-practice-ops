@@ -87,6 +87,10 @@ def workspace_label(division: Division | str | None) -> str:
     return f"{tag}:ovr"
 
 
+GENERAL_WORKER_LABEL = "oversee:ao"
+GENERAL_WORKER_TAB_PREFIX = "ao:"
+
+
 def worker_workspace_label(division: Division | str | None) -> str:
     """Return ``<short>:ao`` for a division, or ``ao`` when none."""
     raw = division.tag if isinstance(division, Division) else (division or "")

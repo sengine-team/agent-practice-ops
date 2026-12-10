@@ -149,6 +149,20 @@ def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
     assert (old_stale.exists(), old_live.exists()) == (False, True)
 
 
+def test_clean_keeps_existing_general_staff_pane(tmp_path: Path) -> None:
+    herdr = _FakeHerdr(
+        workspaces=[{"workspace_id": "wPJ", "label": "oversee:ao"}],
+        panes=[
+            _pane("wPJ", "wPJ:p1", "unknown", tab_label="projects"),
+            _pane("wPJ", "wPJ:p2", "done", tab_label="ao:repo:investigate"),
+        ],
+    )
+    _ = clean.run_clean(clean.CleanOptions(), now=100, runner=herdr, state_dir=tmp_path)
+    herdr.panes.pop()
+    _ = clean.run_clean(clean.CleanOptions(), now=900, runner=herdr, state_dir=tmp_path)
+    assert herdr.closed_cmds == [["pane", "close", "wPJ:p2"]]
+
+
 def test_clean_closes_idle_worker_with_deleted_worktree_immediately(
     tmp_path: Path,
 ) -> None:

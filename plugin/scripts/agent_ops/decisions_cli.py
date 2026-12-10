@@ -7,7 +7,14 @@ import os
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
-from agent_ops import decision_queue, decision_records, decision_scan, divisions
+from agent_ops import (
+    decision_briefs,
+    decision_local,
+    decision_queue,
+    decision_records,
+    decision_scan,
+    divisions,
+)
 from agent_ops.commands import make_runner
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
@@ -20,13 +27,13 @@ if TYPE_CHECKING:
 def register(parser: argparse.ArgumentParser) -> None:
     commands = parser.add_subparsers(dest="decisions_command", required=True)
     for name, summary in (
-        ("tick", "observe Herdr and route decisions"),
+        ("tick", "observe dialog and brief decisions, and route answers"),
         ("list", "show decisions and route receipts"),
-        ("scan", "show current Herdr dialogs without changing state"),
+        ("scan", "show current Herdr dialogs and open decision briefs"),
         ("next", "show the single active owner question"),
     ):
         _ = commands.add_parser(name, help=summary)
-    verify = commands.add_parser("verify", help="check the current dialog revision")
+    verify = commands.add_parser("verify", help="check the current dialog or brief")
     _ = verify.add_argument("id")
     qualify = commands.add_parser(
         "qualify", help="record the verified owner decision basis"
@@ -70,6 +77,8 @@ def _desk_allowed() -> bool:
 
 
 def _verified_id(key: str, now: float) -> str | None:
+    if key.startswith("b-"):
+        return key if key in decision_briefs.open_briefs() else None
     rows = decision_records.list_decisions()
     row = next(
         (row for row in rows if key in (row.get("id"), row.get("revision_id"))), None
@@ -96,7 +105,7 @@ def _qualify(args: argparse.Namespace, decision_id: str | None) -> str:
     )
     if decision_id and decision_records.qualify(decision_id, provenance):
         return f"Qualified {args.id} for the owner queue."
-    msg = "Qualification requires the owner or General Staff, a current question, and complete gate provenance."
+    msg = "Qualification requires the owner or General Staff, a current question or brief, and complete gate provenance."
     raise ValueError(msg)
 
 
@@ -108,12 +117,12 @@ def _decision_action(command: str, args: argparse.Namespace, now: float) -> str:
     if command == "verify":
         if decision_id:
             return f"Verified {args.id}."
-        msg = f"Cannot verify the current dialog revision for {args.id}."
+        msg = f"Cannot verify the current decision source for {args.id}."
         raise ValueError(msg)
     if command == "qualify":
         return _qualify(args, decision_id)
     if command == "local":
-        if decision_id and decision_records.record_local(
+        if decision_id and decision_local.record_local(
             decision_id, str(args.brief), str(args.scope)
         ):
             return f"Recorded division disposition for {key}."
@@ -138,21 +147,27 @@ def _dispatch(args: argparse.Namespace, now: float) -> str:
         scan = decision_scan.collect(
             make_runner("herdr", seconds=0.75), divisions.load_divisions(), now=now
         )
-        if scan is None:
+        sources = decision_briefs.open_briefs()
+        if scan is None and not sources:
             msg = "Herdr inventory unavailable."
             raise ValueError(msg)
-        return json.dumps([asdict(dialog) for dialog in scan.dialogs], indent=2)
+        dialogs = (
+            [asdict(dialog) for dialog in scan.dialogs] if scan is not None else []
+        )
+        return json.dumps([*dialogs, *sources.values()], indent=2)
     if command == "list":
         return json.dumps(decision_records.list_decisions(), indent=2)
     if command == "next":
+        current = decision_queue.active(decision_records.list_decisions())
         return json.dumps(
-            decision_queue.active(decision_records.list_decisions()), indent=2
+            current if current and decision_briefs.source_is_current(current) else None,
+            indent=2,
         )
     if command in ("verify", "qualify", "local", "answer"):
         return _decision_action(command, args, now)
     if decision_queue.tick(now):
-        return "Herdr decision tick complete."
-    msg = "Herdr inventory unavailable. Durable decisions retained."
+        return "Decision tick complete."
+    msg = "Herdr inventory unavailable. Brief decisions reconciled and durable dialogs retained."
     raise ValueError(msg)
 
 

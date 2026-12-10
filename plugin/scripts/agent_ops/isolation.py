@@ -36,7 +36,7 @@ _READ_MSGS = {
     True: (
         "General Staff (`oversee`) cannot read repo files directly. Check "
         "`knowledge-remember search` or `garden/latest.md`, dispatch a read-only "
-        '`investigate` worker into `<short>:ao` (`agent-ops dispatch <repo> "..." --mode investigate`), '
+        '`investigate` worker into `oversee:ao` (`agent-ops dispatch <repo> "..." --mode investigate`), '
         "or hand off to `<short>:ovr`."
     ),
     False: (
@@ -47,7 +47,7 @@ _READ_MSGS = {
 }
 _GENERAL_SEARCH_MSG = (
     "General Staff (`oversee`) cannot search repo code directly. Dispatch a read-only "
-    "`investigate` worker into `<short>:ao` or hand off to `<short>:ovr`."
+    "`investigate` worker into `oversee:ao` or hand off to `<short>:ovr`."
 )
 _EMPTY_INPUT: Mapping[str, object] = MappingProxyType({})
 

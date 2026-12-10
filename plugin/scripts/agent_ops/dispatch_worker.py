@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import os
 import secrets
-import shlex
-import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
@@ -121,6 +119,32 @@ def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
     return f"ao-{cleaned[: _NAME_MAX - 8]}-{secrets.token_hex(2)}"
 
 
+def _dispatch_division(
+    opts: DispatchOptions,
+    owner: divisions.Division,
+    herdr: Runner,
+    env: Mapping[str, str],
+) -> divisions.Division:
+    if env.get("AGENT_OPS_DIVISION") or env.get("AGENT_RUNS_DIVISION"):
+        return owner
+    mode = env.get("AGENT_OPS_MODE") or env.get("AGENT_RUNS_MODE")
+    workspace = env.get("HERDR_WORKSPACE_ID")
+    if mode not in ("route", "oversee") or not workspace:
+        return owner
+    desk = interactive.find_workspace_id(herdr, "oversee", fallback="oversee-runs")
+    if desk is None:
+        msg = "Could not verify the General Staff workspace."
+        raise ValueError(msg)
+    if workspace != desk:
+        return owner
+    if opts.mode in ("investigate", "review") and not opts.interactive:
+        return divisions.Division("oversee")
+    if not owner.standalone:
+        msg = f"Route {opts.mode} work for {opts.repo} through {owner.tag}:ovr."
+        raise ValueError(msg)
+    return owner
+
+
 def dispatch_worker(
     opts: DispatchOptions,
     *,
@@ -130,11 +154,13 @@ def dispatch_worker(
 ) -> DispatchResult:
     """Spawn one scoped worker into ``<short>:ao`` and send its brief."""
     repo = resolve_repo(opts.repo)
-    release = dispatch_release.grants_for(opts.mode, repo, opts.release)
-    loaded = divisions.load_divisions()
-    div = divisions_match.resolve_division(repo, loaded)
-    sidecar = sidecars.resolve_sidecar(repo)
     herdr = make_runner("herdr") if runner is None else runner
+    owner = divisions_match.resolve_division(repo, divisions.load_divisions())
+    div = _dispatch_division(
+        opts, owner, herdr, os.environ if environ is None else environ
+    )
+    release = dispatch_release.grants_for(opts.mode, repo, opts.release)
+    sidecar = sidecars.resolve_sidecar(repo)
     pick = "build" if release else opts.mode
     chosen, extra = quota_select.pick_worker(
         pick, opts.kind, environ=environ, herdr=herdr, quota_runner=quota_runner
@@ -143,7 +169,6 @@ def dispatch_worker(
     name = _worker_name(repo.name, opts.mode, opts.name)
     dispatch_id = divisions.make_id("d", time.time())
     wt = dispatch_worktree.for_mode(opts.mode, repo, dispatch_id, div.name, name)
-    sc_dir = sidecar.dir if sidecar else None
     int_spec = (
         interactive.InteractiveSpec(
             Path(wt.worktree) if wt else repo,
@@ -152,7 +177,7 @@ def dispatch_worker(
             opts.mode,
             dispatch_id,
             opts.name or repo.name,
-            sc_dir,
+            sidecar.dir if sidecar else None,
         )
         if opts.interactive
         else None
@@ -161,10 +186,9 @@ def dispatch_worker(
         repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt, release
     )
     ws_id, pane, open_err = open_pane(herdr, ctx)
-    if open_err or not pane:
-        return DispatchResult(
-            name, repo, div.name, ws_id, pane, opts.mode, chosen, error=open_err
-        )
+    result = DispatchResult(name, repo, div.name, ws_id, pane, opts.mode, chosen)
+    if open_err:
+        return replace(result, error=open_err)
     perm_role = dispatch_release.perm_role(opts.mode)
     perms = herdr_launch.as_perm_spec(opts.permissions, default_role=perm_role)
     l_opts = herdr_launch.LaunchOptions(
@@ -182,11 +206,10 @@ def dispatch_worker(
     )
     who, chosen = launched.name or name, launched.kind
     ws_id, pane = where(launched, ws_id, pane)
+    result = replace(result, agent=who, workspace=ws_id, pane=pane, kind=chosen)
     if launched.error:
         herdr_launch.close_superseded_panes(herdr, [pane])
-        return DispatchResult(
-            who, repo, div.name, ws_id, pane, opts.mode, chosen, error=launched.error
-        )
+        return replace(result, error=launched.error)
     record_launch(ctx, who, chosen, pane, launched.model)
     body = worker_brief(ctx, opts.task, chosen)
     brief = prompts.prompt_pointer(
@@ -199,75 +222,35 @@ def dispatch_worker(
         _ = interactive.register_interactive(
             herdr, int_spec, (who, ws_id, pane), opts.task
         )
-    return DispatchResult(
-        who,
-        repo,
-        div.name,
-        ws_id,
-        pane,
-        opts.mode,
-        chosen,
-        launched.waiting_on_prompt and not prompt_err,
-        launched.trust_approved,
-        brief,
-        prompt_err,
-        launched.fallback,
-        launched.model,
+    return replace(
+        result,
+        waiting_on_prompt=launched.waiting_on_prompt and not prompt_err,
+        trust_approved=launched.trust_approved,
+        brief=brief,
+        error=prompt_err,
+        fallback=launched.fallback,
+        model=launched.model,
     )
 
 
-def cmd_dispatch_args(
+def options_from_args(
     args: argparse.Namespace,
     perm_fn: Callable[[str, int, str | None], herdr_launch.PermSpec],
-) -> int:
-    """Build ``DispatchOptions`` from parsed CLI args and run ``cmd_dispatch``."""
+) -> DispatchOptions:
+    """Build worker options from parsed arguments and the permission profile."""
     mode = parse_mode(str(getattr(args, "mode", "build")))
     role = dispatch_release.perm_role(mode)
     override_raw: object = getattr(args, "permissions", None)
     override = override_raw if isinstance(override_raw, str) else None
     model: object = getattr(args, "model", None)
-    return cmd_dispatch(
-        DispatchOptions(
-            str(getattr(args, "repo", "")),
-            str(getattr(args, "task", "")),
-            mode,
-            str(getattr(args, "kind", None) or ""),
-            str(getattr(args, "name", "")),
-            perm_fn(role, 1, override),
-            bool(getattr(args, "interactive", False)),
-            dispatch_release.flags_from_args(args),
-            model if isinstance(model, str) else None,
-        )
+    return DispatchOptions(
+        str(getattr(args, "repo", "")),
+        str(getattr(args, "task", "")),
+        mode,
+        str(getattr(args, "kind", None) or ""),
+        str(getattr(args, "name", "")),
+        perm_fn(role, 1, override),
+        bool(getattr(args, "interactive", False)),
+        dispatch_release.flags_from_args(args),
+        model if isinstance(model, str) else None,
     )
-
-
-def cmd_dispatch(opts: DispatchOptions) -> int:
-    """CLI entry point for ``agent-ops dispatch``."""
-    denied = divisions.require_orchestrator(os.environ)
-    if denied is not None:
-        _ = sys.stderr.write(f"agent-ops: {denied}\n")
-        return 1
-    try:
-        res = dispatch_worker(opts)
-    except ValueError as exc:
-        _ = sys.stderr.write(f"agent-ops: {exc}\n")
-        return 2
-    if res.error:
-        _ = sys.stderr.write(f"agent-ops: {res.error}\n")
-        return 1
-    trust = " (approved folder trust)" if res.trust_approved else ""
-    host = f"{res.kind}, {res.model}" if res.model else res.kind
-    _ = sys.stdout.write(
-        f"dispatched {res.agent} ({host}, {res.mode}) in "
-        f"{res.workspace} / {res.pane} for {res.repo.name} "
-        f"[division: {res.division}]{trust}{res.fallback and '. ' + res.fallback}\n"
-    )
-    if res.waiting_on_prompt:
-        _ = sys.stdout.write(
-            f"Pane {res.pane} ({res.agent}) is waiting on a startup prompt. "
-            f"Inspect with `herdr agent read {res.agent} --source visible`; "
-            f"approve folder trust with `herdr agent send-keys {res.agent} y enter` (or `enter`), "
-            f"escalating hooks/auth prompts to the owner.\n"
-            f"Then send the brief: herdr agent prompt {res.agent} {shlex.quote(res.brief)}\n"
-        )
-    return 0

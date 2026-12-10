@@ -5,10 +5,22 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
-from agent_ops import decision_routes, decision_scan, divisions, handoffs, wake
+from agent_ops import (
+    decision_briefs,
+    decision_recovery,
+    decision_routes,
+    decision_scan,
+    divisions,
+    handoffs,
+    wake,
+)
 from agent_ops.commands import make_runner
 from agent_ops.decision_dialog import field
-from agent_ops.decision_records import eligible, list_decisions, path_for_decisions
+from agent_ops.decision_records import (
+    eligible,
+    list_decisions,
+    path_for_decisions,
+)
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -18,14 +30,18 @@ if TYPE_CHECKING:
     from agent_ops.decision_scan import Snapshot
 
 _DESK_NOTE = (
-    "Run `agent-ops decisions next`. If null, continue with handoffs. Otherwise inspect "
-    "the visible dialog and run `agent-ops decisions verify ID`. Follow the oversee "
+    "Run `agent-ops decisions next` and verify the active ID. Follow the oversee "
     "decision workflow and recheck the recorded gate and scope before asking. "
     "Cite exact prior rulings with `--evidence` and keep their original scope. Ask open "
     "questions with the native question tool and wait for the owner in this turn. "
     "Record the reply with `agent-ops decisions answer ID ANSWER`, adding "
     "`--knowledge REFERENCE` for reusable rulings. If canceled or interrupted, leave "
     "the ID pending. The tick routes the answer and selects the next question."
+)
+_REVIEW_NOTE = (
+    "Run `agent-ops decisions scan` to review open decision briefs. Verify each genuine "
+    "owner choice and its division evidence before qualifying it with "
+    "`agent-ops decisions qualify ID`. Use `agent-ops decisions next` for the active question."
 )
 
 
@@ -65,7 +81,9 @@ def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
             row.update(cleared=now, active=False)
 
 
-def _notify(answer: JsonObject, desk: JsonObject, run: Runner, path: Path) -> None:
+def _notify(
+    row: JsonObject, desk: JsonObject, run: Runner, path: Path, *, review: bool = False
+) -> None:
     name = field(desk, "name")
     if not name or desk.get("agent_status") not in ("idle", "done"):
         return
@@ -74,21 +92,21 @@ def _notify(answer: JsonObject, desk: JsonObject, run: Runner, path: Path) -> No
             name,
             desk.get("pane_id"),
             desk.get("agent_session"),
-            desk.get("completion_seq"),
+            "review" if review else desk.get("completion_seq"),
         )
     )
-    if answer.get("notified") == generation:
+    if row.get("notified") == generation:
         return
     result = wake.wake_agent(
         name,
-        _DESK_NOTE,
+        _REVIEW_NOTE if review else _DESK_NOTE,
         wake_if_sleeping=False,
         opts=wake.WakeOptions(
             state_dir=path.parent, herdr=run, prompt_slot="decisions"
         ),
     )
     if result.outcome == "prompted":
-        answer["notified"] = generation
+        row["notified"] = generation
 
 
 def _select(rows: list[JsonObject]) -> JsonObject | None:
@@ -113,16 +131,21 @@ def tick(now: float) -> bool:
         scan = decision_scan.collect(run, config, now=now)
         if scan is not None:
             _observe(rows, scan, now)
-            divisions.write_json_list(path, rows)
+        decision_briefs.observe(rows, now)
+        divisions.write_json_list(path, rows)
         receipts = {item.id: item for item in handoffs.list_handoffs(include_done=True)}
         for row in rows:
             decision_routes.route_dialog(row, receipts, now)
+            decision_briefs.close_acknowledged(row, now)
             if scan is not None:
-                decision_routes.recover(row, scan, config, now)
-                decision_routes.stale(row, now)
+                decision_recovery.recover(row, scan, config, now)
+                decision_recovery.stale(row, now)
         pending = _select(rows)
         divisions.write_json_list(path, rows)
-        if scan is not None and pending is not None:
-            _notify(pending, scan.desk, run, path)
+        candidate = (
+            pending if pending is not None else decision_briefs.review_candidate(rows)
+        )
+        if scan is not None and candidate is not None:
+            _notify(candidate, scan.desk, run, path, review=pending is None)
             divisions.write_json_list(path, rows)
     return scan is not None

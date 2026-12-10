@@ -59,7 +59,7 @@ def _index_by(rows: list[JsonObject], key: str) -> dict[str, JsonObject]:
 
 def _build_pane_env(
     herdr: Runner,
-    workspaces: tuple[frozenset[str], dict[str, str]],
+    workspaces: tuple[dict[str, str], dict[str, str]],
     state_dir: Path,
     inputs: _SweepInputs,
 ) -> clean_sweep.PaneEnv:

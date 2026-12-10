@@ -5,7 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_hold, clean_idle, clean_idle_store, interactive_store
+from agent_ops import (
+    clean_hold,
+    clean_idle,
+    clean_idle_store,
+    divisions,
+    interactive_store,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -35,7 +41,7 @@ class CleanOptions:
 class PaneEnv:
     """Herdr rows, dispatch state and cutoffs shared by every pane in a sweep."""
 
-    worker_ws: frozenset[str]
+    worker_ws: Mapping[str, str]
     oversee_ws: Mapping[str, str]
     tab_labels: Mapping[str, str]
     agents_by_pane: Mapping[str, JsonObject]
@@ -79,8 +85,14 @@ def _is_protected_pane(row: JsonObject, pane_id: str, env: PaneEnv) -> bool:
         _field(row, "agent_name"),
     )
     pfx = interactive_store.INTERACTIVE_PREFIX
+    workspace = env.worker_ws.get(_field(row, "workspace_id"))
+    unmanaged = workspace == divisions.GENERAL_WORKER_LABEL and not (
+        any(lbl.startswith(divisions.GENERAL_WORKER_TAB_PREFIX) for lbl in lbls)
+        or any(n.startswith("ao-") for n in who)
+    )
     return (
         row.get("focused") is True
+        or unmanaged
         or pane_id in env.interactive_panes
         or any(lbl.startswith(pfx) for lbl in lbls)
         or any(n == "oversee" or n.startswith("ovr-") for n in who)

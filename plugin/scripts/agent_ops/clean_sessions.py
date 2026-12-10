@@ -20,22 +20,22 @@ _field = interactive_store.str_field
 
 def classify_workspaces(
     herdr: Runner,
-) -> tuple[frozenset[str], dict[str, str]] | None:
-    """Partition Herdr workspaces into worker IDs and ``{oversee_id: label}``."""
+) -> tuple[dict[str, str], dict[str, str]] | None:
+    """Partition Herdr workspace labels by worker and standing desk IDs."""
     rows = interactive_store.herdr_rows(herdr, ["workspace", "list"], "workspaces")
     if rows is None:
         return None
-    worker_ws: set[str] = set()
+    worker_ws: dict[str, str] = {}
     oversee_ws: dict[str, str] = {}
     for row in rows:
         ws_id, lbl = _field(row, "workspace_id"), _field(row, "label")
         if not ws_id:
             continue
         if divisions.is_worker_workspace(lbl):
-            worker_ws.add(ws_id)
+            worker_ws[ws_id] = lbl
         elif divisions.is_oversee_workspace(lbl):
             oversee_ws[ws_id] = lbl
-    return frozenset(worker_ws), oversee_ws
+    return worker_ws, oversee_ws
 
 
 def _is_int_row(

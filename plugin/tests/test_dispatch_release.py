@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import dispatch_release, dispatch_worker, dispatch_worktree, herdr_launch
+from agent_ops import (
+    dispatch_cli,
+    dispatch_release,
+    dispatch_worker,
+    dispatch_worktree,
+    herdr_launch,
+    oversee,
+)
 from agent_ops import release_auth as rg
 from agent_ops.commands import CommandResult
 
@@ -153,9 +160,9 @@ def test_cli_parses_release_flags(monkeypatch: pytest.MonkeyPatch) -> None:
         seen.append(opts)
         return 0
 
-    monkeypatch.setattr(dispatch_worker, "cmd_dispatch", capture)
+    monkeypatch.setattr(dispatch_cli, "cmd_dispatch", capture)
     perm = herdr_launch.as_perm_spec(herdr_launch.DEFAULT_PERMISSIONS)
-    assert dispatch_worker.cmd_dispatch_args(args, lambda *_a: perm) == 0
+    assert oversee.cmd_dispatch_args(args, lambda *_a: perm) == 0
     assert seen[0].mode == "release"
     assert seen[0].release == dispatch_release.ReleaseFlags(
         ("v0.1.5@abc1234",), (("origin", "refs/tags/v0.1.5"),)
