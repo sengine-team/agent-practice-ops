@@ -20,6 +20,7 @@ from agent_ops import (
     dispatch_batch,
     dispatch_wake,
     dispatch_worker,
+    herdr_prompt,
     herdr_verify,
     integration,
     ledger,
@@ -184,6 +185,59 @@ def test_dispatch_retries_only_busy_shells_within_startup_window(
             assert max(attempts) < 15
         else:
             assert attempts == [0.0]
+
+
+def _claude_composer_screen(prompt: str, *, pending: bool) -> str:
+    border = "─" * 60
+    wrapped = f"{prompt[:56]}\n  {prompt[56:]}"
+    if pending:
+        return f"{border}\n\u276f {wrapped}\n{border}"
+    return f"\u276f {wrapped}\n{border}\n\u276f \n{border}"
+
+
+@pytest.mark.parametrize("pending_reads", [0, 1, 2])
+def test_claude_dispatch_checks_composer_after_folder_trust(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pending_reads: int
+) -> None:
+    monkeypatch.setattr(herdr_prompt.time, "sleep", lambda _seconds: None)
+    calls: list[list[str]] = []
+    run = _fake_herdr(calls)
+    prompt = ""
+    reads = 0
+    startup = iter(
+        ("Quick safety check\n\u276f 1. Yes, I trust this folder", "\u276f ")
+    )
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        nonlocal prompt, reads
+        result = run(args)
+        match tuple(args[:2]):
+            case ("agent", "start"):
+                return CommandResult(1, '{"error":{"code":"agent_not_ready"}}', "")
+            case ("agent", "prompt"):
+                prompt = args[3]
+            case ("agent", "read"):
+                if not prompt:
+                    return CommandResult(0, next(startup), "")
+                reads += 1
+                text = _claude_composer_screen(prompt, pending=reads <= pending_reads)
+                return CommandResult(0, text, "")
+        return result
+
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path), "Check logs", "investigate", "claude"
+    )
+    result = dispatch_worker.dispatch_worker(opts, runner=herdr)
+    sent_at = next(i for i, args in enumerate(calls) if args[:2] == ["agent", "prompt"])
+    retries = [
+        args for args in calls[sent_at + 1 :] if args[:2] == ["agent", "send-keys"]
+    ]
+    assert result.trust_approved
+    assert reads == (2 if pending_reads else 1)
+    assert retries == (
+        [["agent", "send-keys", result.agent, "enter"]] if pending_reads else []
+    )
+    assert ("still in" in result.error) == (pending_reads == 2)
 
 
 def _make_run(repo: Path, run_id: str) -> Run:

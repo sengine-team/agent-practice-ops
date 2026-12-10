@@ -25,7 +25,7 @@ from agent_ops import (
     sidecars,
 )
 from agent_ops.commands import Runner, make_runner
-from agent_ops.herdr_verify import start_agent_verified, where
+from agent_ops.herdr_verify import prompt_dispatch, start_agent_verified, where
 
 if TYPE_CHECKING:
     import argparse
@@ -259,9 +259,7 @@ def dispatch_worker(
         prompts.write_prompt(f"dispatch-{dispatch_id}", body)
     )
     prompt_err = (
-        ""
-        if launched.waiting_on_prompt
-        else herdr_launch.prompt_agent(herdr, who, brief)
+        "" if launched.waiting_on_prompt else prompt_dispatch(herdr, who, brief, chosen)
     )
     if int_spec is not None:
         _ = interactive.register_interactive(

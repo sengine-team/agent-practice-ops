@@ -19,6 +19,7 @@ from agent_ops.herdr_launch import (
     close_superseded_panes,
     start_agent,
 )
+from agent_ops.herdr_prompt import prompt_dispatch as prompt_dispatch
 from agent_ops.herdr_trust import is_folder_trust_prompt, read_startup_pane
 
 if TYPE_CHECKING:
