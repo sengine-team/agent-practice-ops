@@ -90,8 +90,24 @@ def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
 
 
 _OWNER_Q = (
-    "Ask owner decisions/questions using the built-in multiple-choice question tool "
-    "(`ask_question` in Antigravity / `AskUserQuestion` where available) rather than only plain chat text."
+    "Before asking the owner, have the owning division expert validate the issue. "
+    "Record who checked it, the exact old and new terms, the consequence, verified evidence, "
+    "a recommendation, and the remaining owner-only decision or explicit approval gate. "
+    "Have the division handle routine charter wording and verified existing scope under its existing authority. "
+    "Ask one prioritized question with the built-in multiple-choice question tool "
+    "(`ask_question` in Antigravity / `AskUserQuestion` where available), with the recommendation first. "
+    "Coordinate with oversee so only one owner question is active. Keep the turn open while it is pending. "
+    "Treat cancellation, timeout, or an empty reply as unresolved."
+)
+
+_QUEUE_LOOP = (
+    "After routing work or an owner answer, check open briefs, handoffs, and independent blocked panes "
+    "(read the visible pane with `herdr agent read <agent> --source visible`). Apply verified existing "
+    "decisions through the owning leads and their normal gates. File an info brief linking the answer "
+    "to its decision ID before routing it. Reuse the handoff ID on retries and track delivery until "
+    "the owning lead acknowledges it. "
+    "Continue with independent items while routed work runs and ask the next validated owner decision. "
+    "Carry unresolved decision IDs, answers, and routing receipts in the rotation handoff."
 )
 
 _GENERAL_BRIEF = (
@@ -99,8 +115,8 @@ _GENERAL_BRIEF = (
     "ALWAYS execute through the hierarchy — never rg/inspect repo code or perform division work yourself. "
     'Decompose requests by division (`agent-ops divisions`), queue handoffs with `agent-ops handoff add <short> "<title>" "<instructions>" [--repo <repo>]`, '
     "and wake sleeping division leaders immediately with `agent-ops handoff deliver`. Only use `agent-ops dispatch` directly for truly ungrouped repos outside all divisions. "
-    "Use the Startup Snapshot (including `~/.local/state/agent-ops/status/all-divisions.md`, refreshable via `agent-ops divisions --report --refresh`) and `garden/latest.md`; "
-    f"present one prioritized decision at a time using human-readable titles. {_OWNER_Q} "
+    "Use the Startup Snapshot, `~/.local/state/agent-ops/status/all-divisions.md`, and `garden/latest.md`. Refresh the all-division report with `agent-ops divisions --report --refresh`. "
+    f"Use human-readable titles. {_OWNER_Q} {_QUEUE_LOOP} "
     "On rotation nudge, write open threads to `~/.local/state/agent-ops/prompts/handoff-oversee.md` and stop."
 )
 
@@ -148,9 +164,9 @@ def division_brief(
     parent_note = f" Parent division: {div.parent}." if div.parent else ""
     desc_note = f" Remit: {div.description}." if div.description else ""
     return (
-        f"You are the standing division leader for `{div.name}` (`{div.tag}:ovr`).{desc_note}{parent_note}{child_note} Repos ({len(repos)}): {repo_list}. "
+        f"You are the standing division leader for `{div.name}` (`{div.tag}:ovr`).{desc_note}{parent_note}{child_note} Repos ({len(repos)}): {repo_list}. Read the oversee skill. "
         f"Coordinate only — never edit product code; dispatch workers into `{div.tag}:ao` via `agent-ops dispatch`. "
-        f"If `agent-ops dispatch` fails, NEVER fall back to native host subagents — record a blocker brief (`agent-ops brief add --division {div.name} --severity blocker ...`) and stop. {_OWNER_Q} "
+        f"If `agent-ops dispatch` fails, NEVER fall back to native host subagents — record a blocker brief (`agent-ops brief add --division {div.name} --severity blocker ...`) and stop. {_OWNER_Q} {_QUEUE_LOOP} "
         f"Write context handoffs to `~/.local/state/agent-ops/prompts/handoff-ovr-{div.tag}.md` when large or nudged, listing monitors and watches under `## Session-local state`.\n\n"
         "Act on the Startup Snapshot below IMMEDIATELY on turn 1 whenever pending handoffs, open blockers/decisions, or a prior handoff with unfinished work exist "
         "(inspect via `agent-ops handoff list` / `agent-ops brief list`, dispatch workers, or ask the owner a genuine open decision) — do NOT stop at `Next: Standing by.`. "

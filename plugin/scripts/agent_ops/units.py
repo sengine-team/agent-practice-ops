@@ -12,7 +12,8 @@ bullet list names the files only the integrator writes.
 The approval does not: it lives in the state folder, which the hook owns, as
 ``runs/<run_id>/approval.json``. That file holds the approval time, the plan's
 sha, the authorization source, and a copy of the approved units and their
-sha. Older records may also contain ``skeleton_ack``.
+sha, plus the approved plan source for revision diffs. Older records may
+lack the source or contain ``skeleton_ack``.
 
 After approval only a unit's ``status`` may change. ``units_check`` lists
 every other change, and the hook holds edits while there is one. A unit
@@ -25,8 +26,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
-import shlex
 import time
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
@@ -35,58 +34,41 @@ from typing import TYPE_CHECKING, Literal
 from agent_ops import ledger, modules, paths, run_policy
 from agent_ops.gitrun import run_git
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.plan_source import (
+    only_inserted_unit_rows,
+)
+from agent_ops.plan_source import (
+    parse_plan as parse_plan,
+)
+from agent_ops.plan_source import (
+    parse_plan_full as parse_plan_full,
+)
 from agent_ops.runs import atomic_write, file_lock, log_event
 from agent_ops.tiers import (
     DEFAULT_IRREVERSIBILITY,
     DEFAULT_MODE,
     DEFAULT_TIER,
-    Mode,
-    Tier,
     is_read_only_mode,
     parse_irreversibility,
     parse_mode,
     parse_tier,
 )
+from agent_ops.unit_rows import UNIT_ID as UNIT_ID
+from agent_ops.unit_rows import UNIT_ID_RULE as UNIT_ID_RULE
+from agent_ops.unit_rows import Unit as Unit
+from agent_ops.unit_rows import UnitStatus as UnitStatus
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
     from agent_ops.run_policy import RunPolicy
 
-UnitStatus = Literal["todo", "claimed", "done", "blocked"]
 ConsultVerdict = Literal["approve", "block"]
 STATUSES: tuple[UnitStatus, ...] = ("todo", "claimed", "done", "blocked")
-COLUMNS = ("id", "title", "modules", "depends_on", "skeleton", "check")
-OPTIONAL_COLUMNS = frozenset({"tier", "mode", "irreversibility"})
 UNITS_FILE = "units.json"
 APPROVAL_FILE = "approval.json"
 DONE_FILE = "done.json"
 STORE = "agent-ops"  # the folder in the git common dir
-
-UNIT_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
-UNIT_ID_RULE = "[a-z0-9][a-z0-9-]*"
-# ``run/<id>/integration`` is the run's integration branch, so no unit has it.
-RESERVED_IDS = frozenset({"integration"})
-_YES = frozenset({"yes", "true"})
-_NO = frozenset({"no", "false"})
-_NONE = frozenset({"", "-"})
-_CODE = re.compile(r"`([^`]+)`")
-
-
-@dataclass
-class Unit:
-    """One row of the plan's ``## Units`` table, with its current status."""
-
-    id: str
-    title: str
-    modules: list[str]
-    depends_on: list[str]
-    skeleton: bool
-    check: list[str]
-    status: UnitStatus = "todo"
-    tier: Tier = DEFAULT_TIER
-    mode: Mode = DEFAULT_MODE
-    irreversibility: int = DEFAULT_IRREVERSIBILITY
 
 
 @dataclass
@@ -111,6 +93,7 @@ class Approval:
     units: Units
     units_sha: str
     skeleton_ack: float | None = None
+    plan_source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -123,6 +106,7 @@ class _ApprovalRequest:
     now: float
     expected: Units | None = None
     require_missing: bool = False
+    previous_sha: str | None = None
 
 
 @dataclass(frozen=True)
@@ -137,6 +121,7 @@ class PlanState:
     units: Units | None
     approval: Approval | None
     done: frozenset[str] = frozenset()  # units with a passing ``units done``
+    confirmable: bool = False
 
 
 # ---------------------------------------------------------------- locations
@@ -215,180 +200,6 @@ def approve_phrase(units: Units) -> str:
     """The short confirmation for a revised plan."""
     _ = units
     return "approve"
-
-
-# ------------------------------------------------------------ the plan table
-
-
-def _bad(problem: str) -> ValueError:
-    return ValueError(f"The plan's ## Units table: {problem}")
-
-
-def _cells(line: str) -> list[str]:
-    """Split a table row on ``|`` outside backticks."""
-    body = line.strip()
-    body = body.removeprefix("|")
-    body = body.removesuffix("|")
-    cells: list[str] = []
-    current: list[str] = []
-    in_code = False
-    for ch in body:
-        if ch == "`":
-            in_code = not in_code
-        if ch == "|" and not in_code:
-            cells.append("".join(current).strip())
-            current = []
-        else:
-            current.append(ch)
-    cells.append("".join(current).strip())
-    return cells
-
-
-def _section(lines: Sequence[str], heading: str) -> list[str]:
-    """The lines under ``## <heading>``, up to the next heading of level 1 or 2."""
-    found: list[str] = []
-    inside = False
-    for line in lines:
-        text = line.strip()
-        if text.startswith("#") and not text.startswith("###"):
-            if inside:
-                break
-            inside = text.lstrip("#").strip().lower() == heading.lower()
-            continue
-        if inside:
-            found.append(line)
-    return found
-
-
-def _names(cell: str) -> list[str]:
-    if cell.strip() in _NONE:
-        return []
-    return [part.strip().strip("`") for part in cell.split(",") if part.strip()]
-
-
-def _optional_cell(
-    cells: Sequence[str], extras: Mapping[str, int], name: str
-) -> str | None:
-    idx = extras.get(name)
-    if idx is None:
-        return None
-    val = cells[idx].strip()
-    return None if val in _NONE else val
-
-
-def _parse_extras(
-    ident: str, cells: Sequence[str], extras: Mapping[str, int]
-) -> tuple[Tier, Mode, int]:
-    tier_raw = _optional_cell(cells, extras, "tier")
-    mode_raw = _optional_cell(cells, extras, "mode")
-    rev_raw = _optional_cell(cells, extras, "irreversibility")
-    try:
-        tier = DEFAULT_TIER if tier_raw is None else parse_tier(tier_raw)
-        mode = DEFAULT_MODE if mode_raw is None else parse_mode(mode_raw)
-        rev = (
-            DEFAULT_IRREVERSIBILITY
-            if rev_raw is None
-            else parse_irreversibility(rev_raw)
-        )
-    except ValueError as exc:
-        raise _bad(f"unit {ident}: {exc}") from exc
-    return tier, mode, rev
-
-
-def _unit_row(cells: Sequence[str], extras: Mapping[str, int] | None = None) -> Unit:
-    col_map = extras or {}
-    expected = len(COLUMNS) + len(col_map)
-    if len(cells) != expected:
-        raise _bad(f"a row has {len(cells)} cells, not {expected}")
-    ident, title, mods, depends, skeleton, check = cells[: len(COLUMNS)]
-    if UNIT_ID.fullmatch(ident) is None:
-        raise _bad(f"unit id {ident!r} must match {UNIT_ID_RULE}")
-    if ident in RESERVED_IDS:
-        raise _bad(f"unit id {ident!r} is reserved for the run's integration branch")
-    flag = skeleton.strip().lower()
-    if flag not in _YES | _NO:
-        raise _bad(f"unit {ident}: skeleton must be yes or no, not {skeleton!r}")
-    code = _CODE.fullmatch(check.strip())
-    if code is None:
-        raise _bad(f"unit {ident}: check must be one command in backticks")
-    try:
-        command = shlex.split(code.group(1))
-    except ValueError as exc:
-        raise _bad(f"unit {ident}: cannot split its check: {exc}") from exc
-    if not command:
-        raise _bad(f"unit {ident}: check is empty")
-    tier, mode, rev = _parse_extras(ident, cells, col_map)
-    return Unit(
-        id=ident,
-        title=title,
-        modules=_names(mods),
-        depends_on=_names(depends),
-        skeleton=flag in _YES,
-        check=command,
-        tier=tier,
-        mode=mode,
-        irreversibility=rev,
-    )
-
-
-def _check_graph(found: Sequence[Unit]) -> None:
-    ids = [unit.id for unit in found]
-    if len(set(ids)) != len(ids):
-        raise _bad("unit ids repeat")
-    known = set(ids)
-    for unit in found:
-        for need in unit.depends_on:
-            if need not in known or need == unit.id:
-                raise _bad(f"unit {unit.id} depends on unknown unit {need!r}")
-    done: set[str] = set()
-    pending = list(found)
-    while pending:
-        ready = [u for u in pending if set(u.depends_on) <= done]
-        if not ready:
-            raise _bad("the units depend on each other in a cycle")
-        done.update(u.id for u in ready)
-        pending = [u for u in pending if u.id not in done]
-
-
-def _header_extras(header: Sequence[str]) -> dict[str, int]:
-    if tuple(header[: len(COLUMNS)]) != COLUMNS:
-        raise _bad(f"the columns must be {' | '.join(COLUMNS)}")
-    extras: dict[str, int] = {}
-    for idx, col in enumerate(header[len(COLUMNS) :], start=len(COLUMNS)):
-        if col not in OPTIONAL_COLUMNS or col in extras:
-            raise _bad(f"unexpected optional column {col!r}")
-        extras[col] = idx
-    return extras
-
-
-def parse_plan_full(
-    text: str,
-) -> tuple[list[Unit], list[str], RunPolicy | None]:
-    """The units, integrator paths, and optional Run policy of a plan."""
-    lines = text.splitlines()
-    rows = [line for line in _section(lines, "Units") if line.strip().startswith("|")]
-    if len(rows) < 2:
-        raise _bad("not found, or it has no header row and separator")
-    extras = _header_extras([cell.lower() for cell in _cells(rows[0])])
-    if set(rows[1].replace("|", "").strip()) - set("-: "):
-        raise _bad("the second row must be the separator, such as |---|")
-    found = [_unit_row(_cells(row), extras) for row in rows[2:]]
-    if not found:
-        raise _bad("it lists no units")
-    _check_graph(found)
-    integrator: list[str] = []
-    for line in _section(lines, "Integrator paths"):
-        text_line = line.strip()
-        if text_line.startswith(("- ", "* ")):
-            integrator.append(text_line[2:].strip().strip("`"))
-    policy = run_policy.parse_run_policy(_section(lines, "Run policy"))
-    return found, integrator, policy
-
-
-def parse_plan(text: str) -> tuple[list[Unit], list[str]]:
-    """The units and integrator paths of a plan. Raises ValueError when malformed."""
-    found, integrator, _ = parse_plan_full(text)
-    return found, integrator
 
 
 # ------------------------------------------------------------------- reading
@@ -695,6 +506,7 @@ def _try_run_policy_approval(
             "run-policy additive auto-approval",
             now,
             expected=current,
+            previous_sha=approval.plan_sha,
         )
     )
     if saved:
@@ -771,6 +583,7 @@ def load_approval(run_id: str) -> Approval | None:
         return None
     approved = data.get("units")
     ack = data.get("skeleton_ack")
+    source = data.get("plan_source")
     try:
         if not isinstance(approved, JsonObject):
             raise ValueError("units")
@@ -781,11 +594,18 @@ def load_approval(run_id: str) -> Approval | None:
             units=_units_from(approved),
             units_sha=_text(data, "units_sha"),
             skeleton_ack=None if ack is None else _number(data, "skeleton_ack"),
+            plan_source=source if isinstance(source, str) else None,
         )
     except ValueError:
         return None
     if approval.units_sha != _sha_of(approval.units):
         return None  # an approved copy edited by hand is no approval
+    if (
+        isinstance(source, str)
+        and hashlib.sha256(source.encode(errors="surrogatepass")).hexdigest()
+        != approval.plan_sha
+    ):
+        approval.plan_source = None
     return approval
 
 
@@ -797,6 +617,7 @@ def _save_approval(run_id: str, approval: Approval) -> None:
         "units": _units_dict(approval.units),
         "units_sha": approval.units_sha,
         "skeleton_ack": approval.skeleton_ack,
+        "plan_source": approval.plan_source,
     }
     atomic_write(approval_path(run_id), json.dumps(payload, indent=1))
 
@@ -832,8 +653,20 @@ def diff_units(approved: Units, current: Units) -> list[str]:
         if unit.id in new:
             lines.append(f"unit {unit.id} appears twice")
         new[unit.id] = unit
-    lines.extend(f"unit {ident} was removed" for ident in old if ident not in new)
-    lines.extend(f"unit {ident} was added" for ident in new if ident not in old)
+    lines.extend(
+        f"unit {ident} was removed: {replace(unit, status='todo')!r}"
+        for ident, unit in old.items()
+        if ident not in new
+    )
+    lines.extend(
+        f"unit {ident} was added: {replace(unit, status='todo')!r}"
+        for ident, unit in new.items()
+        if ident not in old
+    )
+    old_order = [ident for ident in old if ident in new]
+    new_order = [ident for ident in new if ident in old]
+    if old_order != new_order:
+        lines.append(f"existing unit order changed from {old_order!r} to {new_order!r}")
     for ident, before_unit in old.items():
         after_unit = new.get(ident)
         if after_unit is None:
@@ -897,13 +730,17 @@ def units_check(repo: Path, run_id: str) -> list[str]:
     approval = load_approval(run_id)
     if approval is None:
         return ["The plan has no recorded approval."]
-    lines = _drift(approval, current, load_done(run_id, approval))
-    if file_sha(repo / current.plan) != approval.plan_sha:
-        lines.append(f"the plan {current.plan} changed after it was approved")
+    done = load_done(run_id, approval)
+    lines = _drift(approval, current, done)
+    raw = _plan_bytes(repo / current.plan)
+    if raw is None:
+        lines.append(f"The plan {current.plan} is missing or unreadable.")
+    elif (sha := hashlib.sha256(raw).hexdigest()) != approval.plan_sha:
+        lines.append(_revision_state(current, approval, raw, sha, done).held)
     return lines
 
 
-def _planned(repo: Path, run_id: str, current: Units) -> Units | None:
+def _planned(repo: Path, run_id: str, current: Units) -> tuple[Units, str] | None:
     """The units the plan file gives now, or None when it changed or broke."""
     try:
         raw = (repo / current.plan).read_bytes()
@@ -912,16 +749,37 @@ def _planned(repo: Path, run_id: str, current: Units) -> Units | None:
     if hashlib.sha256(raw).hexdigest() != current.plan_sha:
         return None
     try:
-        found, integrator, policy = parse_plan_full(raw.decode(errors="replace"))
+        source = raw.decode(errors="replace")
+        parsed = _parsed_revision(current, current.plan_sha, source)
+        return replace(parsed, run=run_id), source
     except ValueError:
         return None
-    return Units(
-        run=run_id,
-        plan=current.plan,
-        plan_sha=current.plan_sha,
-        integrator_paths=integrator,
-        units=found,
-        run_policy=policy,
+
+
+def _parsed_revision(current: Units, sha: str, source: str) -> Units:
+    found, integrator, policy = parse_plan_full(source)
+    return Units(current.run, current.plan, sha, integrator, found, policy)
+
+
+def _only_added_rows(approval: Approval, planned: Units, source: str) -> bool:
+    before = approval.plan_source
+    added = _added_under_run_policy(approval, planned)
+    if before is None or added is None or approval.units.plan != planned.plan:
+        return False
+    return only_inserted_unit_rows(before, source, {unit.id for unit in added})
+
+
+def _may_record(
+    request: _ApprovalRequest, prior: Approval | None, planned: Units, source: str
+) -> bool:
+    if request.require_missing:
+        return prior is None
+    if request.previous_sha is None:
+        return True
+    return (
+        prior is not None
+        and prior.plan_sha == request.previous_sha
+        and _only_added_rows(prior, planned, source)
     )
 
 
@@ -1014,12 +872,13 @@ def _approval_outcome(
         request.expected is not None and current != request.expected
     ):
         return None
-    planned = _planned(request.repo, request.run_id, current)
-    if planned is None:
+    snapshot = _planned(request.repo, request.run_id, current)
+    if snapshot is None:
         return None
+    planned, source = snapshot
     with file_lock(approval_path(request.run_id)):
         held = load_approval(request.run_id)
-        if request.require_missing and held is not None:
+        if not _may_record(request, held, planned, source):
             return None
         early = [
             unit.id for unit in current.units if unit.status != "todo" and held is None
@@ -1044,6 +903,7 @@ def _approval_outcome(
                 units=planned,
                 units_sha=_sha_of(planned),
                 skeleton_ack=None,
+                plan_source=source,
             ),
         )
     return current, True
@@ -1057,6 +917,104 @@ def done_units(units: Units, done: Collection[str]) -> set[str]:
 def skeleton_merged(units: Units, merged: Collection[str]) -> bool:
     """Whether every skeleton unit is merged (``integration.merged_units``)."""
     return all(unit.id in merged for unit in units.units if unit.skeleton)
+
+
+def _plan_bytes(path: Path) -> bytes | None:
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _revision_delta(approval: Approval, current: Units, sha: str, source: str) -> str:
+    from difflib import unified_diff
+
+    previous = approval.plan_source
+    source_delta = (
+        "Approved plan source unavailable. An exact source diff requires bytes "
+        f"matching the approved fingerprint {approval.plan_sha}."
+    )
+    if previous is not None:
+        diff = "\n".join(
+            unified_diff(
+                previous.split("\n"),
+                source.split("\n"),
+                fromfile=approval.units.plan,
+                tofile=current.plan,
+                lineterm="",
+            )
+        )
+        source_delta = (
+            f"Source (table and prose) delta:\n{diff}"
+            if diff
+            else "Source text unchanged."
+        )
+    try:
+        parsed = _parsed_revision(current, sha, source)
+    except ValueError as exc:
+        return f"Parsed scope unverifiable: {exc}\n{source_delta}"
+    changes = diff_units(approval.units, replace(parsed, plan_sha=approval.plan_sha))
+    scope = (
+        "Parsed scope changed:\n" + "\n".join(changes)
+        if changes
+        else "Parsed scope unchanged. Prose can still change guarantees, permissions, or dependencies."
+    )
+    return f"{scope}\n{source_delta}"
+
+
+def _revision_state(
+    current: Units, approval: Approval, raw: bytes, sha: str, done: frozenset[str]
+) -> PlanState:
+    restore = (
+        f"Restore the approved bytes at {approval.units.plan} and, if the revised plan was initialized, "
+        "run `agent-ops units restore`."
+    )
+    if sha == approval.plan_sha and current.plan == approval.units.plan:
+        return PlanState(
+            "The approved plan bytes are back. Run `agent-ops units restore` "
+            "to recover the approved units.",
+            current,
+            approval,
+            done,
+        )
+    try:
+        source = raw.decode()
+    except UnicodeDecodeError:
+        return PlanState(
+            f"Plan fingerprint hold. Scope unverifiable: {current.plan} is not UTF-8. {restore}",
+            current,
+            approval,
+            done,
+        )
+    previous = approval.plan_source
+    if (
+        previous is not None
+        and current.plan == approval.units.plan
+        and (previous.replace("\r\n", "\n") == source.replace("\r\n", "\n"))
+    ):
+        return PlanState(
+            f"Mechanical fingerprint hold: LF/CRLF line endings changed in {current.plan}. "
+            f"Parsed scope and prose unchanged. {restore}",
+            current,
+            approval,
+            done,
+        )
+    delta = _revision_delta(approval, current, sha, source)
+    initialized = sha == current.plan_sha
+    review = (
+        f"The revised plan is waiting for the owner's confirmation: {approve_phrase(current)}."
+        if initialized
+        else f"For an intentional revision run `agent-ops units init {current.plan}` before confirmation."
+    )
+    return PlanState(
+        f"Plan fingerprint hold for {current.plan} ({approval.plan_sha} -> {sha}). "
+        f"{restore} Route directives with verified prior authorization through a handoff. "
+        f"Get division expert validation before escalating a remaining scope decision. {review}\n{delta}",
+        current,
+        approval,
+        done,
+        confirmable=initialized,
+    )
 
 
 def plan_state(repo: Path, run_id: str) -> PlanState:
@@ -1080,27 +1038,27 @@ def plan_state(repo: Path, run_id: str) -> PlanState:
             None,
             approval,
         )
-    current_sha = file_sha(repo / units.plan)
-    if current_sha is None:
+    raw = _plan_bytes(repo / units.plan)
+    done = load_done(run_id, approval)
+    if raw is None:
         held = (
             f"The plan {units.plan} is missing, perhaps because another branch "
             "is checked out. Put it back; the approval and done records are kept."
         )
-        return PlanState(held, units, approval, load_done(run_id, approval))
-    if current_sha != units.plan_sha:
-        held = (
-            f"The plan {units.plan} changed after `agent-ops units init`. Put "
-            f"it back, or run `agent-ops units init {units.plan}` again; the "
-            "owner then confirms it."
-        )
-        return PlanState(held, units, approval, load_done(run_id, approval))
-    if approval is None or approval.plan_sha != current_sha:
+        return PlanState(held, units, approval, done)
+    current_sha = hashlib.sha256(raw).hexdigest()
+    if approval is None:
+        initialized = current_sha == units.plan_sha
         held = (
             "The revised plan is waiting for the owner's confirmation: "
             f"{approve_phrase(units)}"
+            if initialized
+            else f"The plan {units.plan} changed after `agent-ops units init`. "
+            f"Run `agent-ops units init {units.plan}` to stage the new revision."
         )
-        return PlanState(held, units, approval, load_done(run_id, approval))
-    done = load_done(run_id, approval)
+        return PlanState(held, units, approval, done, confirmable=initialized)
+    if current_sha != units.plan_sha or current_sha != approval.plan_sha:
+        return _revision_state(units, approval, raw, current_sha, done)
     lines = _drift(approval, units, done)
     if lines:
         held = (

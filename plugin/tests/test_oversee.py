@@ -247,6 +247,13 @@ def test_oversee_and_division_briefs_require_question_tool() -> None:
     div = divisions.Division(name="agent-practice", short="ap")
     gen = oversee_target.general_target().brief
     div_b = oversee_target.division_brief(div, {"agent-practice": div})
+    for brief in (gen, div_b):
+        assert "division expert" in brief
+        assert "old and new terms" in brief
+        assert "owner-only decision" in brief
+        assert "pending" in brief
+        assert "independent" in brief
+        assert "acknowledges" in brief
     assert all("ask_question" in b and "AskUserQuestion" in b for b in (gen, div_b))
     for tok in ("IMMEDIATELY on turn 1", "NEVER fall back to native host", "empty"):
         assert tok in div_b

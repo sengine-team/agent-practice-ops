@@ -159,8 +159,16 @@ def test_additive_run_policy_auto_approval_and_ceiling(
         for e in ledger.read(folder)
     )
 
+    approved = plan.read_text()
     plan.write_text(
-        plan.read_text()
+        approved.replace("# Plan\n", "# Plan\n\nGuarantee remote writes.\n")
+        + "| harmless | Harmless | unassigned | skel | no | `true` | T2-light | build | 1 |\n"
+    )
+    _ = units.init_units(plan, run_id, now=250.0)
+    assert "waiting for the owner's confirmation" in units.plan_state(repo, run_id).held
+
+    plan.write_text(
+        approved
         + "| risky | Risky | unassigned | skel | no | `true` | T3 | build | 3 |\n"
     )
     _ = units.init_units(plan, run_id, now=300.0)
