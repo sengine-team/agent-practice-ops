@@ -40,9 +40,13 @@ class RotationState:
 
 
 def _idle_action(state: RotationState) -> str:
-    if state.handoff_ready:
+    age_s = state.idle_s if state.age_s is None else state.age_s
+    idle_due = min(age_s, state.idle_s) >= IDLE_ROTATE_SECONDS
+    if state.handoff_ready and (
+        idle_due or (state.nudged and age_s >= IDLE_ROTATE_SECONDS)
+    ):
         return "rotate"
-    if state.idle_s >= IDLE_ROTATE_SECONDS:
+    if idle_due:
         if state.busy:
             return "hold" if state.nudged else "nudge"
         return "sleep" if state.is_division else "rotate"

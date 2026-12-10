@@ -163,7 +163,24 @@ def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:
     assert (out, seen) == (["rotated ap:ovr -> claude (wH2:p8)"], ["claude"])
 
 
+@pytest.mark.parametrize("nudged", [False, True])
+def test_fresh_leader_with_handoff_note_does_not_rotate(*, nudged: bool) -> None:
+    divs = _divs()
+    _ = _deliver_handoff()
+    oversee_sessions.record_session_start("ap:ovr", "wH2:p7", now=time.time() - 124)
+    if nudged:
+        oversee_sessions.mark_nudged("ap:ovr")
+    _ = _write_note(division_target(divs["agent-practice"], divs))
+
+    out = rotate.run_rotation(
+        _herdr("done"), divs, "ap", force=False, relaunch=_no_relaunch
+    )
+    assert out == ["skipped ap:ovr (done)"]
+
+
 def test_failed_rotation_keeps_old_leader_and_waits_before_retrying() -> None:
+    _idle_for(0)
+    oversee_sessions.mark_nudged("ap:ovr")
     hp = prompts.handoff_path("ovr-ap")
     hp.parent.mkdir(parents=True, exist_ok=True)
     _ = hp.write_text("note\n")
