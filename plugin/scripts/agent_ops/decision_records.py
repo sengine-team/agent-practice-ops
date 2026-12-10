@@ -2,20 +2,18 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TypeGuard
 
-from agent_ops import divisions
+from agent_ops import briefs, divisions, sprawl_approvals
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 PROVENANCE_FIELDS = ("expert", "source", "action", "consequence", "recommendation")
-PROVENANCE_BASES = ("binding-rule", "owner-record", "owner-choice")
+PROVENANCE_BASES = ("binding-rule", "reserved-action", "owner-record", "owner-choice")
 
 
-def _has_provenance(value: object) -> bool:
+def _has_provenance(value: object) -> TypeGuard[JsonObject]:
     return (
         isinstance(value, JsonObject)
         and value.get("basis") in PROVENANCE_BASES
@@ -23,11 +21,19 @@ def _has_provenance(value: object) -> bool:
     )
 
 
-def eligible(row: JsonObject) -> bool:
+def _open_question(row: JsonObject | None) -> TypeGuard[JsonObject]:
     return (
-        row.get("kind") == "question"
+        row is not None
+        and row.get("kind") == "question"
         and row.get("answer") is None
         and row.get("cleared") is None
+    )
+
+
+def eligible(row: JsonObject) -> bool:
+    return (
+        _open_question(row)
+        and row.get("local_disposition") is None
         and _has_provenance(row.get("provenance"))
     )
 
@@ -48,16 +54,49 @@ def qualify(key: str, provenance: JsonObject) -> bool:
     with divisions.file_lock(path):
         rows = list_decisions()
         row = next((item for item in rows if item.get("id") == key), None)
-        if (
-            row is None
-            or row.get("kind") != "question"
-            or row.get("answer") is not None
-            or row.get("cleared") is not None
-        ):
+        if not _open_question(row) or row.get("local_disposition") is not None:
             return False
         if row.get("active") is True and eligible(row):
             return row.get("provenance") == provenance
         row["provenance"] = provenance
+        divisions.write_json_list(path, rows)
+    return True
+
+
+def _local_evidence(key: str, evidence: str, scope: str, owner: str) -> bool:
+    for brief in briefs.list_briefs(owner, include_resolved=True):
+        if brief.id != evidence or brief.severity != "info":
+            continue
+        lines = brief.summary.splitlines()
+        repo = Path(brief.repo)
+        return (
+            repo.is_absolute()
+            and key in lines
+            and scope in lines
+            and sprawl_approvals.has_grant(repo, scope, owner)
+        )
+    return False
+
+
+def record_local(key: str, evidence: str, scope: str) -> bool:
+    """Close a Sprawl escalation backed by the owning lead's verified grant."""
+    path = path_for_decisions()
+    with divisions.file_lock(path):
+        rows = list_decisions()
+        row = next((item for item in rows if item.get("id") == key), None)
+        if not _open_question(row):
+            return False
+        provenance = row.get("provenance")
+        if not _has_provenance(provenance) or provenance.get("basis") != "binding-rule":
+            return False
+        owner = field(row, "division")
+        if owner == "oversee":
+            return False
+        if row.get("local_disposition") is not None:
+            return row["local_disposition"] == {"brief": evidence, "scope": scope}
+        if not _local_evidence(key, evidence, scope, owner):
+            return False
+        row.update(local_disposition={"brief": evidence, "scope": scope}, active=False)
         divisions.write_json_list(path, rows)
     return True
 

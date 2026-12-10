@@ -401,7 +401,7 @@ reason = "Scoped grant lookup, environment handoff, and tests for b-20261210-194
 owns = "Matching verified Sprawl approval records to the owning division and its delegated repo scope, and binding the resulting context to the checked checkout."
 capabilities = []
 may_import = ["agent_ops.divisions", "agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.release"
@@ -622,13 +622,20 @@ paths = [
     "plugin/scripts/agent_ops/decision_records.py",
     "plugin/scripts/agent_ops/decisions_cli.py",
 ]
-tests = ["plugin/tests/test_decision_queue.py"]
 budget_lines = 960
-reason = "Bounded Herdr collection, division review and gate provenance, one durable owner decision in flight, and regression tests for routing and restart."
+reason = "Bounded Herdr collection, division review, gate provenance, and one durable owner decision in flight."
 owns = "Observing visible Herdr dialogs, identifying their division and revision, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.sprawl_approvals", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.codex_hook_incidents", "agent_ops.cli"]
+
+[[module]]
+name = "tests.decision-workflow"
+paths = []
+tests = ["plugin/tests/test_decision_queue.py"]
+budget_lines = 440
+reason = "Budget the CLI and Herdr workflow replays separately from production queue logic."
+owns = "Decision queue integration coverage for division review, scoped Sprawl grants, and owner answers."
 
 [[module]]
 name = "agent_ops.codex_hook_incidents"

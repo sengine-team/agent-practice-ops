@@ -18,7 +18,16 @@ def _is_table(value: object) -> TypeGuard[dict[str, object]]:
     return isinstance(value, dict)
 
 
-def delegation_refs(repo: Path, division: str) -> set[tuple[str, str]]:
+def _target(item: dict[str, object]) -> str | None:
+    if "target" not in item:
+        return ""
+    value = item["target"]
+    return (
+        value if isinstance(value, str) and value.strip() and "repo" in item else None
+    )
+
+
+def delegation_refs(repo: Path, division: str) -> set[tuple[str, str, str]]:
     try:
         with divisions.config_path().open("rb") as source:
             entries: object = tomllib.load(source).get("sprawl_delegations")
@@ -27,21 +36,23 @@ def delegation_refs(repo: Path, division: str) -> set[tuple[str, str]]:
     if not is_list(entries):
         return set()
 
-    refs: set[tuple[str, str]] = set()
+    refs: set[tuple[str, str, str]] = set()
     for item in entries:
-        if not _is_table(item):
+        if not _is_table(item) or item.get("division") != division:
+            continue
+        if item.get("repo", str(repo)) != str(repo):
             continue
         kinds: object = item.get("kinds")
         evidence: object = item.get("evidence")
+        target = _target(item)
         if (
-            item.get("repo") == str(repo)
-            and item.get("division") == division
-            and is_list(kinds)
+            is_list(kinds)
             and isinstance(evidence, str)
             and evidence.strip()
+            and target is not None
         ):
             refs.update(
-                (kind, evidence)
+                (kind, evidence, target)
                 for kind in kinds
                 if isinstance(kind, str) and kind in _KINDS
             )

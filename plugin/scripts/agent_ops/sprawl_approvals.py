@@ -66,7 +66,10 @@ def _verified_grants(
         if (
             row.get("overseer") != division
             or row.get("verdict") != "approve"
-            or (kind, delegation) not in delegated
+            or (
+                (kind, delegation, "") not in delegated
+                and (kind, delegation, target) not in delegated
+            )
             or delegation not in evidence
             or not _valid_target(kind, target)
         ):
@@ -81,22 +84,30 @@ def _verified_grants(
     return grants
 
 
-def env_pairs(repo: Path, checkout: Path) -> tuple[tuple[str, str], ...]:
-    """Export grants from the verified decision store for this managed checkout."""
-    repo = repo.resolve()
+def _grants(repo: Path) -> set[str]:
     try:
         records = divisions.read_json_list(
             divisions.state_path() / "sprawl-approvals.json"
         )
         candidates = [row for row in records if row.get("repo") == str(repo)]
         if not candidates:
-            return ()
+            return set()
         division = divisions_match.resolve_division(repo, divisions.load_divisions())
         if division.standalone or _ID.fullmatch(division.name) is None:
-            return ()
-        grants = _verified_grants(candidates, repo, division.name)
+            return set()
+        return _verified_grants(candidates, repo, division.name)
     except UnicodeError:
-        return ()
+        return set()
+
+
+def has_grant(repo: Path, scope: str, division: str) -> bool:
+    """Check the recorded remit, expert evidence and lead decision for one scope."""
+    return f"{scope}={division}" in _grants(repo.resolve())
+
+
+def env_pairs(repo: Path, checkout: Path) -> tuple[tuple[str, str], ...]:
+    """Export grants from the verified decision store for this managed checkout."""
+    grants = _grants(repo.resolve())
     if not grants:
         return ()
     return (

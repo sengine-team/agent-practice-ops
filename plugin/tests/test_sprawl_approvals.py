@@ -233,3 +233,34 @@ def test_garden_sprawl_check_receives_only_target_repo_grants(
         None,
         ["check", "--no-update", "--root", str(other)],
     ]
+
+
+def test_standing_division_remit_preserves_exact_grant_scope(
+    approvals: tuple[Path, Callable[..., None]],
+) -> None:
+    repo, _ = approvals
+    config = divisions.config_path()
+    config.write_text(
+        config.read_text(encoding="utf-8").replace(f'\nrepo = "{repo}"\n', "\n"),
+        encoding="utf-8",
+    )
+    managed = dict(sprawl_approvals.env_pairs(repo, repo))
+    assert managed[sprawl_approvals.CONTEXT_ENV].splitlines() == [
+        "plan-budget:docs/plans/parser.md=public-domain",
+        "redesign:parser=public-domain",
+    ]
+    assert not sprawl_approvals.env_pairs(repo.parent / "independent", repo)
+
+
+def test_one_time_remit_cannot_grant_another_target_in_the_same_repo(
+    approvals: tuple[Path, Callable[..., None]],
+) -> None:
+    repo, _ = approvals
+    config = divisions.config_path()
+    config.write_text(
+        config.read_text(encoding="utf-8") + 'target = "parser"\n',
+        encoding="utf-8",
+    )
+    assert dict(sprawl_approvals.env_pairs(repo, repo))[
+        sprawl_approvals.CONTEXT_ENV
+    ] == ("redesign:parser=public-domain")

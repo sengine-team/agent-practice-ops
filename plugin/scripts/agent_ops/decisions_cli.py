@@ -37,6 +37,10 @@ def register(parser: argparse.ArgumentParser) -> None:
     )
     for name in decision_records.PROVENANCE_FIELDS:
         _ = qualify.add_argument(f"--{name}", required=True)
+    local = commands.add_parser("local", help="record a division's local disposition")
+    _ = local.add_argument("id")
+    _ = local.add_argument("brief", help="owning division's info brief")
+    _ = local.add_argument("--scope", required=True, help="exact Sprawl grant scope")
     answer = commands.add_parser("answer", help="record an actual owner answer")
     _ = answer.add_argument("id")
     _ = answer.add_argument("answer")
@@ -108,6 +112,13 @@ def _decision_action(command: str, args: argparse.Namespace, now: float) -> str:
         raise ValueError(msg)
     if command == "qualify":
         return _qualify(args, decision_id)
+    if command == "local":
+        if decision_id and decision_records.record_local(
+            decision_id, str(args.brief), str(args.scope)
+        ):
+            return f"Recorded division disposition for {key}."
+        msg = "Local disposition requires a current managed question qualified as a binding-rule gate, with a matching Sprawl brief and grant."
+        raise ValueError(msg)
     if decision_id and decision_records.record_answer(
         decision_id,
         str(args.answer),
@@ -137,7 +148,7 @@ def _dispatch(args: argparse.Namespace, now: float) -> str:
         return json.dumps(
             decision_queue.active(decision_records.list_decisions()), indent=2
         )
-    if command in ("verify", "qualify", "answer"):
+    if command in ("verify", "qualify", "local", "answer"):
         return _decision_action(command, args, now)
     if decision_queue.tick(now):
         return "Herdr decision tick complete."
