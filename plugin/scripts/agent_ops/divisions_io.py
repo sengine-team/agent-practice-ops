@@ -1,4 +1,4 @@
-"""Atomic JSON list persistence and UTC ID helpers shared by briefs and handoffs."""
+"""File I/O for division config, briefs, and handoffs."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 import tempfile
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,6 +17,16 @@ from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
+
+
+def read_divisions_config(source: Path) -> object:
+    """Read the configured divisions table, if available."""
+    if not source.is_file():
+        return None
+    try:
+        return tomllib.loads(source.read_text(encoding="utf-8")).get("divisions")
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
 
 
 @contextlib.contextmanager

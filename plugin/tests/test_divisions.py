@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import json
+import shlex
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, divisions, divisions_match, oversee
-from agent_ops.commands import CommandResult
+from agent_ops import briefs, cli, divisions, divisions_match, handoffs
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -25,50 +23,68 @@ def _init_git(repo: Path, remote_url: str = "") -> Path:
 
 
 def _sample_divisions(tmp_path: Path) -> dict[str, divisions.Division]:
-    raw = {
-        "books": {
-            "short": "books",
-            "description": "Books parent",
-            "cwd": str(tmp_path),
-        },
-        "pdomain": {
-            "short": "pd",
-            "parent": "books",
-            "cwd": str(tmp_path / "pdomain"),
-            "repo_prefixes": ["pdomain", "pd-"],
-            "remote_prefixes": ["https://github.com/pdomain/"],
-        },
-        "series-engine": {
-            "short": "se",
-            "parent": "books",
-            "repos": [str(tmp_path / "book-workbench")],
-            "repo_prefixes": ["series-engine"],
-            "remote_prefixes": ["https://github.com/sengine-team/"],
-        },
-        "agent-practice": {
-            "short": "ap",
-            "repo_prefixes": ["agent-practice-"],
-        },
-    }
-    return divisions.parse_divisions(raw)
+    config = tmp_path / "agent-ops" / "config.toml"
+    config.parent.mkdir()
+    _ = config.write_text(
+        f"""
+[divisions.books]
+short = "books"
+[divisions.pdomain]
+short = "pd"
+parent = "books"
+repo_prefixes = ["pdomain", "pd-"]
+remote_prefixes = ["https://github.com/pdomain/"]
+[divisions.series-engine]
+short = "se"
+parent = "books"
+repos = ["{tmp_path / "book-workbench"}"]
+[divisions.agent-practice]
+short = "ap"
+""",
+        encoding="utf-8",
+    )
+    return divisions.load_divisions(config)
 
 
 def test_resolve_by_explicit_prefix_remote_and_standalone(tmp_path: Path) -> None:
     divs = _sample_divisions(tmp_path)
     wb = _init_git(tmp_path / "book-workbench")
     pd_data = _init_git(tmp_path / "pdomain-data")
-    oxipng = _init_git(
-        tmp_path / "oxipng-pybind", "https://github.com/pdomain/oxipng-pybind"
+    trainer = _init_git(
+        tmp_path / "trainer", "https://github.com/pdomain/pdomain-ocr-trainer-spa.git"
     )
     lone = _init_git(tmp_path / "random-tool")
 
     assert divisions_match.resolve_division(wb, divs).name == "series-engine"
     assert divisions_match.resolve_division(pd_data, divs).name == "pdomain"
-    assert divisions_match.resolve_division(oxipng, divs).name == "pdomain"
+    assert divisions_match.resolve_division(trainer, divs).name == "pdomain"
     standalone = divisions_match.resolve_division(lone, divs)
     assert standalone.standalone is True
     assert standalone.name == "random-tool"
     assert divisions.workspace_label(standalone) == "random-tool:ovr"
+
+
+def test_oxipng_has_its_own_top_level_division(tmp_path: Path) -> None:
+    loaded = _sample_divisions(tmp_path)
+    origin = "https://github.com/pdomain/oxipng-pybind"
+    oxipng = _init_git(tmp_path / "bindings", f"{origin}.git")
+    sibling = _init_git(tmp_path / "tools", f"{origin}-tools.git")
+
+    found = divisions_match.resolve_division(oxipng, loaded)
+    assert (found.name, found.parent, found.tag) == ("oxipng-pybind", None, "oxi")
+    assert divisions_match.resolve_division(sibling, loaded).name == "pdomain"
+
+
+def test_oxi_cli_routing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _ = _sample_divisions(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert cli.main(shlex.split("handoff add oxi Review 'Check ownership'")) == 0
+    brief_args = "brief add --division oxi --title Reviewed --summary Verified"
+    assert cli.main(shlex.split(brief_args)) == 0
+    assert [item.title for item in handoffs.list_handoffs("oxipng-pybind")] == [
+        "Review"
+    ]
+    assert [item.title for item in briefs.list_briefs("oxipng-pybind")] == ["Reviewed"]
 
 
 def test_short_labels_and_lookup_by_acronym(tmp_path: Path) -> None:
@@ -137,44 +153,6 @@ def test_briefs_parent_rollup_and_resolve(tmp_path: Path, monkeypatch: object) -
     assert resolved is not None
     assert resolved.resolved == 2000.0
     assert [b.id for b in briefs.list_briefs()] == [b2.id]
-
-
-def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
-    divs = _sample_divisions(tmp_path)
-    calls: list[list[str]] = []
-    moved: list[str] = []
-    ws_rows: list[dict[str, str]] = []
-
-    def fake_herdr(args: Sequence[str]) -> CommandResult:
-        calls.append(list(args))
-        head = tuple(args[:2])
-        if head == ("workspace", "list"):
-            return CommandResult(0, json.dumps({"result": {"workspaces": ws_rows}}), "")
-        if head == ("agent", "list"):
-            return CommandResult(0, json.dumps({"result": {"agents": []}}), "")
-        if head in (("workspace", "create"), ("tab", "create")):
-            root = {"workspace_id": "wPD", "pane_id": "wPD:p1"}
-            return CommandResult(0, json.dumps({"result": {"root_pane": root}}), "")
-        return CommandResult(0, json.dumps({"result": {}}), "")
-
-    res = oversee.ensure_oversee(
-        oversee.OverseeOptions(division="pd", kind="agy"),
-        runner=fake_herdr,
-        move_fn=lambda ws, _sock: moved.append(ws),
-        configured=divs,
-    )
-    assert (res.label, res.moved_to_top, moved) == ("pd:ovr", False, [])
-    ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
-    assert {"--label", "pd:ovr", "AGENT_RUNS_DIVISION=pdomain"} <= set(ws_create)
-
-    ws_rows.append({"workspace_id": "wLEG", "label": "ovr:pd"})
-    migrated = oversee.ensure_oversee(
-        oversee.OverseeOptions(division="pd", kind="agy"),
-        runner=fake_herdr,
-        configured=divs,
-    )
-    assert (migrated.action, migrated.workspace_id) == ("restarted", "wLEG")
-    assert ["workspace", "rename", "wLEG", "pd:ovr"] in calls
 
 
 @pytest.mark.parametrize("legacy", [False, True])

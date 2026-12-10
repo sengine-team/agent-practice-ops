@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import re
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
@@ -21,6 +20,7 @@ from agent_ops.divisions_io import (
 from agent_ops.divisions_io import (
     make_id as make_id,
 )
+from agent_ops.divisions_io import read_divisions_config
 from agent_ops.divisions_io import (
     read_json_list as read_json_list,
 )
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 
 _AGENT_NAME_MAX = 32
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
+_PDOMAIN_REMOTE = "https://github.com/pdomain/"
+_OXIPNG_REPO = Path("/mnt/work/projects/oxipng-pybind")
 
 
 def xdg_path(env_var: str, fallback: tuple[str, ...]) -> Path:
@@ -69,6 +71,7 @@ class Division:
     remote_prefixes: tuple[str, ...] = ()
     kind: str | None = None
     standalone: bool = False
+    remotes: tuple[str, ...] = ()
 
     @property
     def tag(self) -> str:
@@ -138,6 +141,7 @@ def _parse_one(name: str, entry: Mapping[str, object]) -> Division:
         repo_globs=_str_tuple(entry.get("repo_globs")),
         remote_prefixes=_str_tuple(entry.get("remote_prefixes")),
         kind=kind_raw or None,
+        remotes=_str_tuple(entry.get("remotes")),
     )
 
 
@@ -157,15 +161,23 @@ def parse_divisions(raw: object) -> dict[str, Division]:
 
 
 def load_divisions(target: Path | None = None) -> dict[str, Division]:
-    """Load configured divisions from ``config.toml`` (empty if missing/invalid)."""
+    """Load configured divisions and apply the pdomain repository split."""
     source = config_path() if target is None else target
-    if not source.is_file():
-        return {}
-    try:
-        parsed = tomllib.loads(source.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
-        return {}
-    return parse_divisions(parsed.get("divisions"))
+    found = parse_divisions(read_divisions_config(source))
+    pdomain = found.get("pdomain")
+    if pdomain is not None and _PDOMAIN_REMOTE in pdomain.remote_prefixes:
+        found.setdefault(
+            "oxipng-pybind",
+            Division(
+                name="oxipng-pybind",
+                short="oxi",
+                description="Python bindings for oxipng",
+                cwd=_OXIPNG_REPO,
+                repos=(_OXIPNG_REPO,),
+                remotes=(f"{_PDOMAIN_REMOTE}oxipng-pybind",),
+            ),
+        )
+    return found
 
 
 def find_division(query: str, divisions: Mapping[str, Division]) -> Division | None:

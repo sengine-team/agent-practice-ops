@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import oversee
+from agent_ops import divisions, oversee
 from agent_ops.commands import CommandResult, Runner
 
 if TYPE_CHECKING:
@@ -338,3 +338,41 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
         "~ immich-config agent-runs:se-llm ao misc:ao"
     )
     assert " ".join(r.label for r in ordered) == expected
+
+
+def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
+    divs = divisions.parse_divisions({"pdomain": {"short": "pd", "cwd": str(tmp_path)}})
+    calls: list[list[str]] = []
+    moved: list[str] = []
+    ws_rows: list[dict[str, str]] = []
+
+    def fake_herdr(args: Sequence[str]) -> CommandResult:
+        calls.append(list(args))
+        head = tuple(args[:2])
+        if head == ("workspace", "list"):
+            return CommandResult(0, json.dumps({"result": {"workspaces": ws_rows}}), "")
+        if head == ("agent", "list"):
+            return CommandResult(0, json.dumps({"result": {"agents": []}}), "")
+        if head in (("workspace", "create"), ("tab", "create")):
+            root = {"workspace_id": "wPD", "pane_id": "wPD:p1"}
+            return CommandResult(0, json.dumps({"result": {"root_pane": root}}), "")
+        return CommandResult(0, json.dumps({"result": {}}), "")
+
+    res = oversee.ensure_oversee(
+        oversee.OverseeOptions(division="pd", kind="agy"),
+        runner=fake_herdr,
+        move_fn=lambda ws, _sock: moved.append(ws),
+        configured=divs,
+    )
+    assert (res.label, res.moved_to_top, moved) == ("pd:ovr", False, [])
+    ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
+    assert {"--label", "pd:ovr", "AGENT_RUNS_DIVISION=pdomain"} <= set(ws_create)
+
+    ws_rows.append({"workspace_id": "wLEG", "label": "ovr:pd"})
+    migrated = oversee.ensure_oversee(
+        oversee.OverseeOptions(division="pd", kind="agy"),
+        runner=fake_herdr,
+        configured=divs,
+    )
+    assert (migrated.action, migrated.workspace_id) == ("restarted", "wLEG")
+    assert ["workspace", "rename", "wLEG", "pd:ovr"] in calls
