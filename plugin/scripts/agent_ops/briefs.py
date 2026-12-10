@@ -84,6 +84,15 @@ def add_brief(
         for brief in existing if reuse_open else ():
             if brief == replace(created, id=brief.id, created=brief.created):
                 return brief
+        if created.is_worker_result:
+            existing = [
+                replace(brief, resolved=moment)
+                if brief.run_id == created.run_id
+                and not brief.is_worker_result
+                and brief.resolved is None
+                else brief
+                for brief in existing
+            ]
         write_json_list(target, [b.to_dict() for b in (*existing, created)])
     return created
 

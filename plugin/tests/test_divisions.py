@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions, divisions_match, garden, oversee
+import pytest
+from agent_ops import briefs, divisions, divisions_match, oversee
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -176,60 +177,38 @@ def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
     assert ["workspace", "rename", "wLEG", "pd:ovr"] in calls
 
 
-def test_garden_includes_briefs_and_writes_division_digests(
-    tmp_path: Path, monkeypatch: object
-) -> None:
-    state_dir = tmp_path / "state"
-    cfg_dir = tmp_path / "config" / "agent-ops"
-    cfg_dir.mkdir(parents=True)
-    monkeypatch.setenv("XDG_STATE_HOME", str(state_dir))  # type: ignore[attr-defined]
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # type: ignore[attr-defined]
-    repo = _init_git(tmp_path / "pdomain-data")
-    _ = (cfg_dir / "config.toml").write_text(
-        f'[divisions.pdomain]\nshort = "pd"\nrepos = ["{repo}"]\n',
-        encoding="utf-8",
+@pytest.mark.parametrize("legacy", [False, True])
+def test_manual_result_resolves_only_its_stop_notice(*, legacy: bool) -> None:
+    env = {"AGENT_OPS_DISPATCH_ID": "d-match", "AGENT_OPS_DIVISION": "pdomain"}
+    notice = briefs.auto_brief_on_stop(env, now=1000)
+    assert notice is not None
+    assert notice.run_id == "d-match"
+    assert notice.division == "pdomain"
+    assert briefs.auto_brief_on_stop(env, now=1000.5) is None
+    if legacy:
+        path = briefs.briefs_dir() / "pdomain.json"
+        row = notice.to_dict()
+        row["summary"] = (
+            "Worker d-match stopped without filing a manual brief; "
+            "inspect its pane or git status if action is needed."
+        )
+        divisions.write_json_list(path, [row])
+    other = briefs.auto_brief_on_stop(
+        {**env, "AGENT_OPS_DISPATCH_ID": "d-other"}, now=1001
     )
-    _ = briefs.add_brief(
+    assert other is not None
+    result = briefs.add_brief(
         briefs.BriefInput(
-            division="pdomain",
-            title="Check corpus",
-            summary="Verify batch 4",
-            severity="decision",
+            "pdomain", "Verified", "Gate passed", "info", run_id="d-match"
         ),
-        now=1700000000.0,
+        now=1002,
     )
 
-    def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
-        if argv[0] == "herdr":
-            return CommandResult(0, json.dumps({"result": {"agents": []}}), "")
-        return CommandResult(0, "", "")
-
-    digest = garden.run_garden(
-        garden.GardenOptions(since="24h", repos=(repo,)),
-        now=1700000000.0,
-        events_path=tmp_path / "none.jsonl",
-        nightly_dir=tmp_path / "no-nightly",
-        exec_fn=fake_exec,
-    )
-    assert any("Check corpus" in f for f in digest.findings)
-    latest = state_dir / "agent-ops" / "garden" / "latest.md"
-    div_md = state_dir / "agent-ops" / "garden" / "divisions" / "pdomain.md"
-    assert latest.is_file()
-    assert "Check corpus" in latest.read_text(encoding="utf-8")
-    assert div_md.is_file()
-    assert "Check corpus" in div_md.read_text(encoding="utf-8")
-
-
-def test_auto_brief_on_stop_is_idempotent(tmp_path: Path, monkeypatch: object) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))  # type: ignore[attr-defined]
-    env = {
-        "AGENT_OPS_DISPATCH_ID": "ao-flaky",
-        "AGENT_OPS_DIVISION": "pdomain",
-        "AGENT_OPS_REPO": "pdomain-data",
-    }
-    first = briefs.auto_brief_on_stop(env, now=1000.0)
-    assert first is not None
-    assert first.run_id == "ao-flaky"
-    assert first.division == "pdomain"
-    assert briefs.auto_brief_on_stop(env, now=1001.0) is None
-    assert len(briefs.list_briefs("pdomain")) == 1
+    assert briefs.list_briefs("pdomain") == [result, other]
+    entries = briefs.list_briefs("pdomain", include_resolved=True)
+    assert [(entry.id, entry.resolved) for entry in entries] == [
+        (result.id, None),
+        (other.id, None),
+        (notice.id, 1002),
+    ]
+    assert briefs.auto_brief_on_stop(env, now=1003) is None

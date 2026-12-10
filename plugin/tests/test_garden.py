@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops import adhoc, garden, garden_host
+from agent_ops import adhoc, briefs, garden, garden_host, handoffs
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -143,3 +144,44 @@ def test_scan_systemd_failed_attributes_host_provider_units(
 
     want = [f"systemd: failed user unit {u} (repo: {r})" for u, (_, r) in cases.items()]
     assert garden_host.scan_systemd_failed(fake_run) == want
+
+
+def test_garden_rolls_up_briefs_and_stalled_handoffs_by_division(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    config = tmp_path / "config" / "agent-ops" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text('[divisions.alpha]\nshort = "a"\n[divisions.beta]\nshort = "b"\n')
+    item = handoffs.add_handoff(
+        handoffs.HandoffInput("alpha", "Needs action", "M"), now=1
+    )
+    handoffs.write_handoffs(
+        handoffs.division_file("alpha"), [replace(item, delivered=100)]
+    )
+
+    brief = briefs.add_brief(
+        briefs.BriefInput("alpha", "Check corpus", "Verify batch 4"), now=100
+    )
+
+    def fake_exec(_argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        return CommandResult(0, "", "")
+
+    def digest(division: str | None = None) -> garden.GardenDigest:
+        return garden.run_garden(
+            garden.GardenOptions(repos=(tmp_path,), division=division),
+            now=1900,
+            nightly_dir=tmp_path / "missing",
+            exec_fn=fake_exec,
+        )
+
+    general = digest()
+    assert all(entry in general.markdown for entry in (item.id, brief.id))
+    folder = state / "agent-ops" / "garden"
+    assert (folder / "latest.md").read_text() == general.markdown
+    alpha = (folder / "divisions" / "alpha.md").read_text()
+    beta = (folder / "divisions" / "beta.md").read_text()
+    assert all(entry in alpha and entry not in beta for entry in (item.id, brief.id))
+    assert item.id in digest("alpha").markdown

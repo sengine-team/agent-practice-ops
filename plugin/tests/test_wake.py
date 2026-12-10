@@ -204,7 +204,9 @@ def test_wake_custom_transport_seam(
     assert recorded == [("oversee", f"Read {res.prompt_path} and follow it.")]
 
 
-def test_scan_stuck_handoffs_filters_age_delivered_and_done(tmp_path: Path) -> None:
+def test_scan_stuck_handoffs_ages_from_delivery_and_checks_action(
+    tmp_path: Path,
+) -> None:
     assert wake.scan_stuck_handoffs(tmp_path, now=5000.0) == []
     hdir = tmp_path / "handoffs"
     hdir.mkdir()
@@ -230,11 +232,28 @@ def test_scan_stuck_handoffs_filters_age_delivered_and_done(tmp_path: Path) -> N
         {
             "id": "h-delivered",
             "division": "pdomain",
-            "title": "Already delivered",
+            "title": "No action",
+            "message": "m",
+            "created": 1000.0,
+            "delivered": 3200.0,
+            "done": None,
+        },
+        {
+            "id": "h-recent-delivery",
+            "division": "pdomain",
+            "title": "Delivered recently",
+            "message": "m",
+            "created": 1000.0,
+            "delivered": 3201.0,
+        },
+        {
+            "id": "h-linked",
+            "division": "pdomain",
+            "title": "Run started",
             "message": "m",
             "created": 1000.0,
             "delivered": 1100.0,
-            "done": None,
+            "runs": ["r-linked"],
         },
         {
             "id": "h-done",
@@ -249,4 +268,7 @@ def test_scan_stuck_handoffs_filters_age_delivered_and_done(tmp_path: Path) -> N
     _ = (hdir / "pdomain.json").write_text(json.dumps(rows), encoding="utf-8")
     _ = (hdir / "broken.json").write_text("{not-json", encoding="utf-8")
     found = wake.scan_stuck_handoffs(tmp_path, now=5000.0)
-    assert found == ["handoff: stuck >30m [pdomain] h-old — Stuck mirror"]
+    assert found == [
+        "handoff: stuck >30m [pdomain] h-old — Stuck mirror",
+        "handoff: delivered without action for 30m [pdomain] h-delivered — No action",
+    ]

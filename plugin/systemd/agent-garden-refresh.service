@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh Agent Practice Ops garden digests
+
+[Service]
+Type=oneshot
+TimeoutStartSec=300
+ExecStart=%h/.local/bin/agent-ops garden --since 24h
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin

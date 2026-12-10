@@ -180,7 +180,7 @@ def write_digests(
     day: str,
     since: str,
     open_briefs: list[briefs.Brief],
-    repo_findings: Mapping[str, list[str]],
+    division_findings: Mapping[str, list[str]],
     loaded: Mapping[str, divisions.Division],
 ) -> None:
     """Write per-division deterministic digests under ``garden/divisions/``."""
@@ -188,8 +188,16 @@ def write_digests(
     for div in loaded.values():
         scope = set(divisions_match.descendant_names(div.name, loaded))
         div_briefs = [b for b in open_briefs if b.division in scope]
-        div_findings = [
-            item for name in sorted(scope) for item in repo_findings.get(name, ())
-        ]
+        div_findings = scoped_findings(div, division_findings, loaded)
         md = render_markdown(day, since, div_briefs, div_findings, loaded)
         divisions.atomic_write(out_dir / f"{div.name}.md", md)
+
+
+def scoped_findings(
+    div: divisions.Division,
+    findings: Mapping[str, list[str]],
+    loaded: Mapping[str, divisions.Division],
+) -> list[str]:
+    """Collect findings for one division and its descendants."""
+    scope = divisions_match.descendant_names(div.name, loaded)
+    return [line for name in sorted(scope) for line in findings.get(name, ())]
