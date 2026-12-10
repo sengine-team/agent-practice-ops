@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
@@ -38,7 +39,6 @@ from agent_ops.tiers import TierTarget
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from agent_ops.commands import Runner
 
@@ -187,6 +187,23 @@ def test_dispatch_retries_only_busy_shells_within_startup_window(
             assert max(attempts) < 15
         else:
             assert attempts == [0.0]
+
+
+@pytest.mark.parametrize("kind", ["agy", "codex"])
+def test_dispatch_prompt_waits_for_agy_background_checks(
+    tmp_path: Path, kind: str
+) -> None:
+    result = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(str(tmp_path), "Run checks", kind=kind),
+        runner=_fake_herdr([]),
+    )
+    assert not result.error
+    prompt = Path(
+        result.brief.removeprefix("Read ").removesuffix(" and follow it.")
+    ).read_text(encoding="utf-8")
+    assert ("Run checks in the foreground" in prompt) == (kind == "agy")
+    wait = "wait for it to finish and read its exit status before ending your turn"
+    assert (wait in prompt) == (kind == "agy")
 
 
 @pytest.mark.parametrize(

@@ -188,11 +188,7 @@ def dispatch_worker(
             who, repo, div.name, ws_id, pane, opts.mode, chosen, error=launched.error
         )
     record_launch(ctx, who, chosen, pane, launched.model)
-    body = (
-        interactive.interactive_brief(int_spec, opts.task)
-        if int_spec
-        else worker_brief(ctx, opts.task)
-    )
+    body = worker_brief(ctx, opts.task, chosen)
     brief = prompts.prompt_pointer(
         prompts.write_prompt(f"dispatch-{dispatch_id}", body)
     )

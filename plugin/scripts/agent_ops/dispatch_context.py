@@ -34,7 +34,15 @@ class DispatchContext:
     release: dispatch_release.ReleaseGrants | None = None
 
 
-def worker_brief(ctx: DispatchContext, task: str) -> str:
+def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
+    wait_note = (
+        " Run checks in the foreground with `run_command`. If a check runs in the"
+        " background, wait for it to finish and read its exit status before ending your turn."
+        if kind == "agy"
+        else ""
+    )
+    if ctx.int_spec is not None:
+        return interactive.interactive_brief(ctx.int_spec, task) + wait_note
     readonly_note = (
         dispatch_release.release_note(ctx.release)
         if ctx.release is not None
@@ -52,7 +60,7 @@ def worker_brief(ctx: DispatchContext, task: str) -> str:
     return (
         f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {loc} "
         f"(division `{ctx.div.name}`, `{ctx.div.tag}:ovr`). Task: {task.strip()}."
-        f"{readonly_note}{sidecar_note} "
+        f"{readonly_note}{sidecar_note}{wait_note} "
         "When done or blocked, record a concise brief for your division with: "
         f"`agent-ops brief add --division {ctx.div.name} --repo {ctx.repo.name} "
         f'--run {ctx.dispatch_id} --severity info|decision|blocker --title "<short>" '
