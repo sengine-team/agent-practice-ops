@@ -477,7 +477,8 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
         previous=previous,
         branch_commit=commit,
     )
-    message = f"agent-ops: merge unit {unit.id} of run {ctx.run_id}"
+    subject = f"agent-ops: merge unit {unit.id}"[:72]
+    message = f"{subject}\n\nUnit: {unit.id}\nRun: {ctx.run_id}"
     result, hooks = merge_commit(
         str(ctx.tree), "-m", message, commit, git=ctx.git_override
     )
