@@ -183,6 +183,58 @@ cmp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
 
 unset AGENT_OPS_DISPATCH_ID AGENT_OPS_MODE AGENT_RUNS_MODE AGENT_RUNS_UNIT AGENT_OPS_STATE_DIR
 export XDG_CONFIG_HOME="$scratch/config"
+export AOPS_SYSTEMCTL_CALLS="$scratch/systemctl.calls"
+cat >"$scratch/hosts/systemctl" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 2 && $1 == --user && $2 == daemon-reload ]]
+printf '%s\n' "$*" >>"$AOPS_SYSTEMCTL_CALLS"
+exit "${AOPS_SYSTEMCTL_STATUS:-0}"
+SH
+chmod +x "$scratch/hosts/systemctl"
+units="$XDG_CONFIG_HOME/systemd/user"
+installed="${snapshot%/*}/1111111111111111111111111111111111111111"
+mkdir -p "$units/"{timers.target.wants,agent-garden-refresh.service.d} "$installed/plugin/scripts"
+cp -a "$snapshot/plugin/systemd" "$installed/plugin/"
+cp "$snapshot/plugin/scripts/agent-ops" "$installed/plugin/scripts/"
+ln -sfnT "$installed/plugin/scripts/agent-ops" "$command_link"
+for unit in agent-garden-refresh.service agent-garden-refresh.timer agent-ops-tick.timer; do
+	ln -s "$previous/plugin/systemd/$unit" "$units/$unit"
+done
+ln -s "$previous/plugin/systemd/agent-garden-refresh.timer" "$units/timers.target.wants/agent-garden-refresh.timer"
+ln -s ../agent-garden-refresh.timer "$units/timers.target.wants/local-alias.timer"
+ln -s /dev/null "$units/agent-garden.timer"
+printf '%s\n' '[Service]' 'TimeoutStartSec=25min' >"$scratch/timeout.conf"
+cp "$scratch/timeout.conf" "$units/agent-garden-refresh.service.d/"
+
+mv "$installed/plugin/systemd/agent-ops-tick.timer" "$scratch/"
+if "$root/install.sh" systemd; then
+	printf '%s\n' 'Refresh accepted an installed snapshot missing a managed unit.' >&2
+	exit 1
+fi
+[[ $(readlink "$units/agent-garden-refresh.service") == "$previous/plugin/systemd/agent-garden-refresh.service" ]]
+[[ ! -e "$AOPS_SYSTEMCTL_CALLS" ]]
+mv "$scratch/agent-ops-tick.timer" "$installed/plugin/systemd/"
+
+if AOPS_SYSTEMCTL_STATUS=9 "$root/install.sh" systemd; then
+	printf '%s\n' 'Refresh ignored a failed daemon-reload.' >&2
+	exit 1
+else
+	[[ $? -eq 9 ]]
+fi
+"$root/install.sh" systemd
+diff -u <(printf '%s\n' '--user daemon-reload' '--user daemon-reload') "$AOPS_SYSTEMCTL_CALLS"
+for unit in agent-garden-refresh.service agent-garden-refresh.timer agent-ops-tick.timer timers.target.wants/agent-garden-refresh.timer; do
+	[[ $(readlink "$units/$unit") == "$installed/plugin/systemd/${unit##*/}" ]]
+done
+[[ ! -L "$units/timers.target.wants/agent-ops-tick.timer" && ! -e "$units/agent-oversee-startup.service" ]]
+[[ $(readlink "$units/timers.target.wants/local-alias.timer") == ../agent-garden-refresh.timer ]]
+[[ $(readlink "$units/agent-garden.timer") == /dev/null ]]
+cmp "$scratch/timeout.conf" "$units/agent-garden-refresh.service.d/timeout.conf"
+[[ $(readlink "$command_link") == "$installed/plugin/scripts/agent-ops" ]]
+cmp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
+ln -sfnT "$snapshot/plugin/scripts/agent-ops" "$command_link"
+
 export XDG_STATE_HOME="$scratch/state"
 export AGENT_OPS_TMP_ROOT="$scratch/pane-tmp"
 export AOPS_HERDR_STATE="$scratch/herdr.json"
