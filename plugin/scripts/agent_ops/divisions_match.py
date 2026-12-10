@@ -55,6 +55,8 @@ def match_local_division(
     explicit = _match_explicit(resolved, divisions)
     if explicit is not None:
         return explicit
+    if resolved.name == "pd-png-optimizer":
+        divisions = {name: div for name, div in divisions.items() if name != "pdomain"}
     by_prefix = _best_prefix_match(
         resolved.name, {name: div.repo_prefixes for name, div in divisions.items()}
     )
@@ -121,11 +123,8 @@ def _explicit_scope_repos(
     scope: set[str], divisions: Mapping[str, Division]
 ) -> set[Path]:
     found: set[Path] = set()
-    for name in scope:
-        target = divisions.get(name)
-        if target is None:
-            continue
-        for repo in target.repos:
+    for name in scope.intersection(divisions):
+        for repo in divisions[name].repos:
             resolved = repo.resolve()
             if (resolved / ".git").exists():
                 found.add(resolved)
