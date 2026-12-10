@@ -103,6 +103,91 @@ def _fake_herdr(calls: list[list[str]]):
 
 
 @pytest.mark.parametrize(
+    ("caller", "mode", "existing", "expected"),
+    [
+        ("oversee", "investigate", True, "oversee:ao"),
+        ("oversee", "review", False, "oversee:ao"),
+        ("oversee", "build", True, ""),
+        ("ap:ovr", "investigate", True, "ap:ao"),
+    ],
+)
+def test_dispatch_routes_general_staff_workers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caller: str,
+    mode: str,
+    existing: bool,
+    expected: str,
+) -> None:
+    from agent_ops import divisions
+
+    monkeypatch.setattr(
+        divisions,
+        "load_divisions",
+        lambda: {
+            "agent-practice": divisions.Division(
+                "agent-practice",
+                short="ap",
+                repos=(tmp_path,),
+            )
+        },
+    )
+    calls: list[list[str]] = []
+    launch = _fake_herdr(calls)
+    labels = ["oversee", "ap:ovr", "ap:ao", "unrelated"]
+    if existing:
+        labels.append("oversee:ao")
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        if list(args) == ["workspace", "list"]:
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "result": {
+                            "workspaces": [
+                                {"workspace_id": label, "label": label}
+                                for label in labels
+                            ]
+                        }
+                    }
+                ),
+            )
+        return launch(args)
+
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path),
+        "Review the decision queue",
+        dispatch_worker.parse_mode(mode),
+        "claude",
+    )
+    env = {"AGENT_RUNS_MODE": "route", "HERDR_WORKSPACE_ID": caller}
+    if caller != "oversee":
+        env["AGENT_RUNS_DIVISION"] = "agent-practice"
+    if not expected:
+        with pytest.raises(ValueError, match="ap:ovr"):
+            _ = dispatch_worker.dispatch_worker(opts, runner=herdr, environ=env)
+        assert calls == []
+        return
+    result = dispatch_worker.dispatch_worker(opts, runner=herdr, environ=env)
+    assert not result.error
+    assert result.division == ("oversee" if caller == "oversee" else "agent-practice")
+    opened = [
+        call
+        for call in calls
+        if call[:2] in (["workspace", "create"], ["tab", "create"])
+    ]
+    assert len(opened) == 1
+    action = "tab" if expected in labels else "workspace"
+    assert opened[0][:2] == [action, "create"]
+    assert expected in opened[0]
+    assert "--no-focus" in opened[0]
+    assert not any(
+        call[:2] in (["pane", "close"], ["workspace", "rename"]) for call in calls
+    )
+
+
+@pytest.mark.parametrize(
     ("code", "ready_at"),
     [
         ("agent_pane_busy", 6.0),

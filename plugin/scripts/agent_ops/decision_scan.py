@@ -54,9 +54,10 @@ class Snapshot:
 
 def _resting_panes(agents: Sequence[JsonObject]) -> set[str]:
     return {
-        field(row, "pane_id")
+        pane
         for row in agents
         if row.get("agent_status") in ("idle", "working", "done")
+        and (pane := field(row, "pane_id"))
     }
 
 

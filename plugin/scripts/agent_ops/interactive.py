@@ -38,28 +38,29 @@ class InteractiveSpec:
     sidecar_dir: Path | None = None
 
 
-def find_workspace_id(herdr: Runner, label: str, *, fallback: str = "") -> str:
-    """Return the Herdr ``workspace_id`` matching ``label`` or ``fallback``, or empty."""
-    rows = _store.herdr_rows(herdr, ["workspace", "list"], "workspaces") or []
-    for want in (label, fallback) if fallback else (label,):
-        for r in rows:
-            if r.get("label") == want and (ws := _store.str_field(r, "workspace_id")):
-                return ws
-    return ""
+def find_workspace_id(herdr: Runner, label: str, *, fallback: str = "") -> str | None:
+    """Find a workspace by label. Return None if inventory is unavailable."""
+    rows = _store.herdr_rows(herdr, ["workspace", "list"], "workspaces")
+    if rows is None:
+        return None
+    matches = {
+        _store.str_field(row, "label"): wid
+        for row in reversed(rows)
+        if (wid := _store.str_field(row, "workspace_id"))
+    }
+    return matches.get(label) or (matches.get(fallback, "") if fallback else "")
 
 
-def _parse_root(stdout: str, fallback_ws: str = "") -> tuple[str, str]:
+def pane_root(stdout: str, fallback_ws: str = "") -> tuple[str, str]:
     parsed = loads_object(stdout)
     res = parsed.get("result") if parsed is not None else None
     if not isinstance(res, JsonObject):
         return fallback_ws, ""
     root = res.get("root_pane")
-    if isinstance(root, JsonObject):
-        ws = _store.str_field(root, "workspace_id") or _store.str_field(
-            res, "workspace_id"
-        )
-        return ws or fallback_ws, _store.str_field(root, "pane_id")
-    return _store.str_field(res, "workspace_id") or fallback_ws, ""
+    pane = root if isinstance(root, JsonObject) else JsonObject()
+    return _store.str_field(pane, "workspace_id") or _store.str_field(
+        res, "workspace_id"
+    ) or fallback_ws, _store.str_field(pane, "pane_id")
 
 
 def open_interactive_pane(
@@ -74,7 +75,7 @@ def open_interactive_pane(
         made = herdr(cmd)
         if made.returncode != 0:
             return "", "", f"could not create {ws_lbl}: {made.stderr.strip()}"
-        ws_id, seed_pane = _parse_root(made.stdout)
+        ws_id, seed_pane = pane_root(made.stdout)
         if not ws_id:
             return "", "", f"missing workspace_id for {ws_lbl}"
     slug = normalize_slug(spec.slug)
@@ -87,7 +88,7 @@ def open_interactive_pane(
         if seed_pane:
             _ = herdr(["pane", "close", seed_pane])
         return "", "", f"could not open {lbl}: {tab.stderr.strip()}"
-    out_ws, pid = _parse_root(tab.stdout, fallback_ws=ws_id)
+    out_ws, pid = pane_root(tab.stdout, fallback_ws=ws_id)
     if seed_pane and pid and seed_pane != pid:
         _ = herdr(["pane", "close", seed_pane])
     return out_ws, pid, ""
@@ -142,8 +143,6 @@ def register_interactive(
 def scan_unfinished_handoffs(state_dir: Path | None = None) -> list[str]:
     """Return garden findings for non-empty ``prompts/handoff-int-*.md`` files."""
     folder = _store.resolve_state_dir(state_dir) / "prompts"
-    if not folder.is_dir():
-        return []
     findings: list[str] = []
     for path in sorted(folder.glob("handoff-int-*.md")):
         try:

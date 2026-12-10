@@ -1,0 +1,66 @@
+"""Observe decision briefs and reconcile their lifecycle with the owner queue."""
+
+from __future__ import annotations
+
+from agent_ops import briefs
+from agent_ops.decision_dialog import field
+from agent_ops.jsontypes import JsonObject
+
+
+def open_briefs() -> dict[str, JsonObject]:
+    """Project open division decision briefs into the queue's question format."""
+    return {
+        item.id: JsonObject(
+            id=item.id,
+            source="brief",
+            pane="",
+            kind="question",
+            division=item.division,
+            repo=item.repo,
+            title=item.title,
+            summary=item.summary,
+            seen=item.created,
+        )
+        for item in reversed(briefs.list_briefs())
+        if item.severity == "decision"
+    }
+
+
+def source_is_current(row: JsonObject) -> bool:
+    return row.get("source") != "brief" or field(row, "id") in open_briefs()
+
+
+def observe(rows: list[JsonObject], now: float) -> None:
+    current = open_briefs()
+    for row in rows:
+        if (
+            row.get("source") == "brief"
+            and current.pop(field(row, "id"), None) is None
+            and row.get("cleared") is None
+        ):
+            row.update(cleared=now, active=False)
+    rows.extend(current.values())
+
+
+def review_candidate(rows: list[JsonObject]) -> JsonObject | None:
+    return next(
+        (
+            row
+            for row in rows
+            if row.get("source") == "brief"
+            and row.get("cleared") is None
+            and row.get("answer") is None
+            and row.get("local_disposition") is None
+        ),
+        None,
+    )
+
+
+def close_acknowledged(row: JsonObject, now: float) -> None:
+    if (
+        row.get("source") == "brief"
+        and row.get("acknowledged") is not None
+        and row.get("cleared") is None
+    ):
+        _ = briefs.resolve_brief(field(row, "id"), now=now)
+        row.update(cleared=now, active=False)

@@ -329,13 +329,13 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
         "w1/ap:ao/idle w2/immich-config/idle w3/seb:ovr/idle w4/oversee/idle "
         "w5/agent-runs:se-llm/working w6/books:ovr/idle w7/~/unknown w8/ovr:pd/idle "
         "w9/ap:ovr/idle w10/pda:ovr/idle w11/books:ao/idle w12/pd:ao/working "
-        "w13/ao/idle w14/misc:ao/done"
+        "w13/ao/idle w14/misc:ao/done w15/oversee:ao/unknown w16/workbench/idle"
     )
     rows = [layout.WorkspaceRow(*tok.split("/")) for tok in raw.split()]
     ordered = layout.compute_order(rows, configured)
     expected = (
-        "oversee books:ovr books:ao ovr:pd pd:ao pda:ovr seb:ovr ap:ovr ap:ao "
-        "~ immich-config agent-runs:se-llm ao misc:ao"
+        "oversee oversee:ao books:ovr books:ao ovr:pd pd:ao pda:ovr seb:ovr ap:ovr ap:ao "
+        "~ immich-config workbench agent-runs:se-llm ao misc:ao"
     )
     assert " ".join(r.label for r in ordered) == expected
 

@@ -33,6 +33,7 @@ class Herdr:
             "wO:p1": ("oversee-live", "blocked", "oversee", ""),
         }
         self.revisions: dict[str, int] = {}
+        self.completion_seq = 1
         self.prompts: list[str] = []
 
     def run(self, args: Sequence[str]) -> CommandResult:
@@ -45,7 +46,7 @@ class Herdr:
                         "agent_status": status,
                         "workspace_id": label,
                         "revision": self.revisions.get(pane, 10),
-                        "completion_seq": 1,
+                        "completion_seq": self.completion_seq,
                     }
                     for pane, (name, status, label, _) in self.panes.items()
                 ]
@@ -412,3 +413,68 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
     routes = [h for h in handoffs.list_handoffs() if h.title.startswith("Owner answer")]
     assert len(routes) == 1
     assert release in routes[0].title
+
+
+def test_brief_decision_reuses_queue_across_desk_rotation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent_ops import briefs, decision_queue, decisions_cli
+
+    host = Herdr()
+    host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
+    monkeypatch.delenv("HERDR_WORKSPACE_ID", raising=False)
+    monkeypatch.setattr(decision_queue, "make_runner", lambda *_a, **_kw: host.run)
+    monkeypatch.setattr(decisions_cli, "make_runner", lambda *_a, **_kw: host.run)
+
+    def decision(*args: str, now: float = 100) -> str:
+        assert cli.main(["decisions", *args], now=now) == 0
+        return capsys.readouterr().out
+
+    chosen = briefs.add_brief(
+        briefs.BriefInput(
+            "demo", "Choose a publication target", "Wait or publish", repo="demo-repo"
+        ),
+        now=10,
+    )
+    assert [row["id"] for row in json.loads(decision("scan"))] == [chosen.id]
+    _ = decision("tick")
+    assert json.loads(decision("next")) is None
+    host.completion_seq += 1
+    _ = decision("tick")
+    assert host.prompts == ["oversee", "oversee"]
+
+    _ = decision(
+        "qualify",
+        chosen.id,
+        "--basis=owner-choice",
+        "--source=Division evidence",
+        "--expert=Demo lead",
+        "--action=Publish",
+        "--consequence=External sharing",
+        "--recommendation=Wait",
+    )
+    _ = decision("tick")
+    assert json.loads(decision("next"))["id"] == chosen.id
+    host.panes["desk:p2"] = host.panes.pop("desk:p1")
+    _ = decision("tick")
+    assert json.loads(decision("next"))["id"] == chosen.id
+    _ = decision("verify", chosen.id)
+    _ = decision("answer", chosen.id, "Hold publication", "--knowledge=demo/decisions")
+    _ = decision("tick", now=101)
+    _ = decision("tick", now=102)
+    assert json.loads(decision("next")) is None
+    [receipt] = handoffs.list_handoffs()
+    assert (receipt.repo, receipt.division) == ("demo-repo", "demo")
+    assert all(
+        term in receipt.message
+        for term in (chosen.title, "Hold publication", "demo/decisions")
+    )
+    assert chosen.id in {brief.id for brief in briefs.list_briefs()}
+    assert cli.main(["handoff", "done", receipt.id], now=103) == 1
+    with monkeypatch.context() as lead:
+        lead.setenv("AGENT_RUNS_DIVISION", "demo")
+        assert cli.main(["handoff", "done", receipt.id], now=103) == 0
+    _ = decision("tick", now=104)
+    assert chosen.id not in {brief.id for brief in briefs.list_briefs()}
+    row = next(row for row in json.loads(decision("list")) if row["id"] == chosen.id)
+    assert (row["acknowledged"], row["cleared"]) == (103, 104)

@@ -17,7 +17,7 @@ from agent_ops import (
     rotate_herdr,
 )
 from agent_ops.commands import Runner, make_runner
-from agent_ops.dispatch_worker import cmd_dispatch_args as cmd_dispatch_args
+from agent_ops.dispatch_cli import cmd_dispatch_args as cmd_dispatch_args
 from agent_ops.dispatch_worker import configure_dispatch_parser, resolve_repo
 from agent_ops.layout import cmd_layout_args as cmd_layout_args
 from agent_ops.layout import configure_layout_parser

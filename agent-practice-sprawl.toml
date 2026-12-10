@@ -520,6 +520,7 @@ consumers = ["agent_ops.hook", "agent_ops.oversee"]
 [[module]]
 name = "agent_ops.oversee"
 paths = [
+    "plugin/scripts/agent_ops/dispatch_cli.py",
     "plugin/scripts/agent_ops/oversee.py",
     "plugin/scripts/agent_ops/layout.py",
     "plugin/scripts/agent_ops/layout_order.py",
@@ -614,6 +615,9 @@ consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.dispatch", "a
 [[module]]
 name = "agent_ops.decisions"
 paths = [
+    "plugin/scripts/agent_ops/decision_briefs.py",
+    "plugin/scripts/agent_ops/decision_local.py",
+    "plugin/scripts/agent_ops/decision_recovery.py",
     "plugin/scripts/agent_ops/decision_scan.py",
     "plugin/scripts/agent_ops/decision_dialog.py",
     "plugin/scripts/agent_ops/decision_owner.py",
@@ -623,8 +627,8 @@ paths = [
     "plugin/scripts/agent_ops/decisions_cli.py",
 ]
 budget_lines = 960
-reason = "Bounded Herdr collection, division review, gate provenance, and one durable owner decision in flight."
-owns = "Observing visible Herdr dialogs, identifying their division and revision, and routing reviewed decisions with one owner question in flight."
+reason = "Herdr and decision brief collection, division review, gate provenance, and one durable owner decision in flight."
+owns = "Observing decision sources, preserving their identity, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.sprawl_approvals", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.codex_hook_incidents", "agent_ops.cli"]
