@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_ops import briefs, dispatch_context, divisions, garden_scan, sprawl_approvals
+from agent_ops.commands import CommandResult
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+
+@pytest.fixture
+def approvals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Callable[..., None]]:
+    repo = tmp_path / "project"
+    repo.mkdir()
+    config = tmp_path / "config" / "agent-ops"
+    config.mkdir(parents=True)
+    state = tmp_path / "state" / "agent-ops"
+    state.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config.parent))
+    monkeypatch.setenv("XDG_STATE_HOME", str(state.parent))
+    delegation = briefs.add_brief(
+        briefs.BriefInput("general", "Owner ruling", "Delegated Sprawl remit", "info")
+    )
+    plan_scope = "plan-budget:docs/plans/parser.md"
+    redesign_scope = "redesign:parser"
+    plan_opinion = briefs.add_brief(
+        briefs.BriefInput("experts", "Plan opinion", plan_scope, "info", repo=str(repo))
+    )
+    redesign_opinion = briefs.add_brief(
+        briefs.BriefInput(
+            "experts", "Redesign opinion", redesign_scope, "info", repo=str(repo)
+        )
+    )
+    plan_decision = briefs.add_brief(
+        briefs.BriefInput(
+            "public-domain", "Plan approval", plan_scope, "decision", repo=str(repo)
+        )
+    )
+    redesign_decision = briefs.add_brief(
+        briefs.BriefInput(
+            "public-domain",
+            "Redesign approval",
+            redesign_scope,
+            "decision",
+            repo=str(repo),
+        )
+    )
+    (config / "config.toml").write_text(
+        f'[divisions.public-domain]\nrepos = ["{repo}"]\n'
+        f'[[sprawl_delegations]]\nrepo = "{repo}"\n'
+        'division = "public-domain"\n'
+        'kinds = ["plan-budget", "redesign"]\n'
+        f'evidence = "{delegation.id}"\n',
+        encoding="utf-8",
+    )
+
+    def record(**changes: object) -> None:
+        plan = {
+            "repo": str(repo),
+            "overseer": "public-domain",
+            "kind": "plan-budget",
+            "target": "docs/plans/parser.md",
+            "verdict": "approve",
+            "decision": plan_decision.id,
+            "delegation": delegation.id,
+            "expert_opinion": plan_opinion.id,
+        }
+        plan.update(changes)
+        redesign = {
+            **plan,
+            "kind": "redesign",
+            "target": "parser",
+            "decision": redesign_decision.id,
+            "expert_opinion": redesign_opinion.id,
+        }
+        (state / "sprawl-approvals.json").write_text(
+            json.dumps([plan] if changes else [plan, redesign, redesign]),
+            encoding="utf-8",
+        )
+
+    record()
+    return repo, record
+
+
+def test_exports_exact_grants_for_assigned_checkout(
+    approvals: tuple[Path, Callable[..., None]], tmp_path: Path
+) -> None:
+    repo, _ = approvals
+    tree = tmp_path / "worktree"
+    assert dict(sprawl_approvals.env_pairs(repo, tree)) == {
+        sprawl_approvals.CONTEXT_ENV: (
+            "plan-budget:docs/plans/parser.md=public-domain\nredesign:parser=public-domain"
+        ),
+        sprawl_approvals.ROOT_ENV: str(tree),
+    }
+    assert not sprawl_approvals.env_pairs(tmp_path / "other", tree)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"delegation": "different-ruling"},
+        {"overseer": "different-division"},
+        {"expert_opinion": " "},
+        {"expert_opinion": "missing-expert-brief"},
+        {"decision": ""},
+        {"decision": "missing-decision-brief"},
+        {"verdict": "retain-advisory"},
+        {"kind": "production-release"},
+        {"kind": "spend"},
+        {"kind": "destructive-action"},
+        {"kind": "external-communication"},
+    ],
+)
+def test_unverified_and_reserved_decisions_grant_nothing(
+    approvals: tuple[Path, Callable[..., None]], changes: dict[str, str]
+) -> None:
+    repo, record = approvals
+    record(**changes)
+    assert not sprawl_approvals.env_pairs(repo, repo)
+
+
+@pytest.mark.parametrize("target", ["../plan.md", "/plan.md", "x\nredesign:other"])
+def test_invalid_plan_path_cannot_grant_approval(
+    approvals: tuple[Path, Callable[..., None]], target: str
+) -> None:
+    repo, record = approvals
+    record(target=target)
+    assert not sprawl_approvals.env_pairs(repo, repo)
+
+
+def test_existing_review_for_a_different_scope_cannot_grant_approval(
+    approvals: tuple[Path, Callable[..., None]],
+) -> None:
+    repo, record = approvals
+    wrong_scope = briefs.add_brief(
+        briefs.BriefInput(
+            "experts", "Other scope", "redesign:parser", "info", repo=str(repo)
+        )
+    )
+    record(expert_opinion=wrong_scope.id)
+    assert not sprawl_approvals.env_pairs(repo, repo)
+
+
+def test_child_environment_drops_inherited_grants_for_other_repo(
+    approvals: tuple[Path, Callable[..., None]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, _ = approvals
+    monkeypatch.setenv(sprawl_approvals.CONTEXT_ENV, "redesign:parser=other")
+    monkeypatch.setenv(sprawl_approvals.ROOT_ENV, str(repo))
+    monkeypatch.setenv("AGENT_OPS_RELEASE_AUTH", "separate-release-context")
+    env = sprawl_approvals.check_env(tmp_path / "other", tmp_path / "other")
+    assert sprawl_approvals.CONTEXT_ENV not in env
+    assert sprawl_approvals.ROOT_ENV not in env
+    assert env["AGENT_OPS_RELEASE_AUTH"] == "separate-release-context"
+
+
+def test_dispatch_passes_multiline_context_as_one_environment_value(
+    approvals: tuple[Path, Callable[..., None]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ = approvals
+    calls: list[list[str]] = []
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        calls.append(list(args))
+        if args[0:2] == ["workspace", "list"]:
+            return CommandResult(0, '{"result":{"workspaces":[]}}')
+        return CommandResult(
+            0, '{"result":{"root_pane":{"workspace_id":"w1","pane_id":"p1"}}}'
+        )
+
+    monkeypatch.setattr(dispatch_context.pane_tmp, "allocate", lambda _key: repo)
+    monkeypatch.setattr(dispatch_context.pane_tmp, "finalize", lambda *_args: None)
+    ctx = dispatch_context.DispatchContext(
+        repo, divisions.Division("public-domain"), "review", "dispatch-1", None
+    )
+    assert dispatch_context.open_pane(herdr, ctx) == ("w1", "p1", "")
+    passed = {
+        value.partition("=")[0]: value.partition("=")[2]
+        for flag, value in zip(calls[-1], calls[-1][1:], strict=False)
+        if flag == "--env"
+    }
+    assert passed[sprawl_approvals.CONTEXT_ENV].splitlines() == [
+        "plan-budget:docs/plans/parser.md=public-domain",
+        "redesign:parser=public-domain",
+    ]
+    assert Path(passed[sprawl_approvals.ROOT_ENV]) == repo
+
+
+def test_garden_sprawl_check_receives_only_target_repo_grants(
+    approvals: tuple[Path, Callable[..., None]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, _ = approvals
+    executable = tmp_path / "agent-practice-sprawl"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        f"print(json.dumps([os.getenv({sprawl_approvals.CONTEXT_ENV!r}), "
+        f"os.getenv({sprawl_approvals.ROOT_ENV!r}), sys.argv[1:]]))\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv(sprawl_approvals.CONTEXT_ENV, "redesign:parser=wrong")
+    args = ["agent-practice-sprawl", "check", "--no-update"]
+
+    expected = dict(sprawl_approvals.env_pairs(repo, repo))
+    result = garden_scan.default_exec(args, repo)
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == [
+        expected[sprawl_approvals.CONTEXT_ENV],
+        str(repo),
+        ["check", "--no-update", "--root", str(repo)],
+    ]
+
+    other = tmp_path / "other"
+    result = garden_scan.default_exec(args, other)
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == [
+        None,
+        None,
+        ["check", "--no-update", "--root", str(other)],
+    ]

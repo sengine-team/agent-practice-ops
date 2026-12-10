@@ -24,7 +24,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import claims, herdr_launch, herdr_verify, ledger, pane_tmp, units
+from agent_ops import (
+    claims,
+    herdr_launch,
+    herdr_verify,
+    ledger,
+    pane_tmp,
+    sprawl_approvals,
+    units,
+)
 from agent_ops.integration import (
     IntegrationError,
     ensure_integration,
@@ -185,8 +193,12 @@ def _tag_pane(herdr: Runner, pane: str, run_id: str, row: units.Unit) -> None:
     )
 
 
-def _env_args(run_id: str, unit: str) -> list[str]:
-    pairs = (("AGENT_RUNS_RUN_ID", run_id), ("AGENT_RUNS_UNIT", unit))
+def _env_args(run_id: str, unit: str, main: Path, worktree: Path) -> list[str]:
+    pairs = (
+        ("AGENT_RUNS_RUN_ID", run_id),
+        ("AGENT_RUNS_UNIT", unit),
+        *sprawl_approvals.env_pairs(main, worktree),
+    )
     return [arg for key, value in pairs for arg in ("--env", f"{key}={value}")]
 
 
@@ -491,7 +503,11 @@ def _open_pane(
     """``(workspace id, pane id, made the workspace)``: a new tab in the
     repo's workspace, or a new workspace when it has none."""
     tmpdir = pane_tmp.allocate(f"{run_id}-{unit}")
-    common = ["--no-focus", *_env_args(run_id, unit), *pane_tmp.env_flags(tmpdir)]
+    common = [
+        "--no-focus",
+        *_env_args(run_id, unit, main, worktree),
+        *pane_tmp.env_flags(tmpdir),
+    ]
     try:
         if workspace is None:
             made = herdr(
