@@ -43,7 +43,7 @@
           {
             "type": "command",
             "command": "AGENT_RUNS_HOOK_HOST=codex python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/common/hook.py\" PostToolUse || true",
-            "timeout": 5
+            "timeout": 10
           }
         ]
       }

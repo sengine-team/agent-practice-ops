@@ -154,9 +154,12 @@ Follow the [repository installation instructions](../README.md#install-for-one-h
 | Host | Hook file | Timeouts |
 | --- | --- | --- |
 | Claude | `hooks/hooks.json`: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure and Stop | 5 s for tool events, 10 s for the rest |
-| Codex | `hooks/codex/hooks.json`: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop | the same |
-| Grok | `hooks/grok/agent-ops-gate.json`: the Claude events without PostToolUseFailure, plus SubagentStart | the same |
-| Antigravity (`agy`) | `hooks.json`: SessionStart, PreInvocation, PreToolUse, PostToolUse and Stop | the same |
+| Codex | `hooks/codex/hooks.json`: SessionStart, UserPromptSubmit, PreToolUse, PostToolUse and Stop | 5 s for PreToolUse, 10 s for the rest |
+| Grok | `hooks/grok/agent-ops-gate.json`: the Claude events without PostToolUseFailure, plus SubagentStart | 5 s for tool events and SubagentStart, 10 s for the rest |
+| Antigravity (`agy`) | `hooks.json`: SessionStart, PreInvocation, PreToolUse, PostToolUse and Stop | 5 s for tool events, 10 s for the rest |
+
+Codex gives PostToolUse time to finish recording a tool result when parallel calls share a
+session lock.
 
 Claude sends a failed shell call only as PostToolUseFailure, so Claude registers it. A Grok
 subagent has its own session id, so Grok registers SubagentStart to link it to its parent. Every

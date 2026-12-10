@@ -35,7 +35,7 @@ matcher = "*"
 [[hooks.PostToolUse.hooks]]
 type = "command"
 command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py PostToolUse || true"
-timeout = 5
+timeout = 10
 
 [[hooks.Stop]]
 matcher = "*"

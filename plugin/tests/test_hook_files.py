@@ -68,6 +68,7 @@ def test_each_host_registers_its_events(host: str) -> None:
 @pytest.mark.parametrize("host", sorted(FILES))
 def test_every_command_names_host_entry_and_event(host: str) -> None:
     root = "__PLUGIN_ROOT__" if host == "grok" else '"${CLAUDE_PLUGIN_ROOT}'
+    timeouts = TIMEOUTS | {"PostToolUse": 10} if host == "codex" else TIMEOUTS
     for event, groups in _hooks(FILES[host]).items():
         assert len(groups) == 1
         group = groups[0]
@@ -82,7 +83,7 @@ def test_every_command_names_host_entry_and_event(host: str) -> None:
         command = command.removesuffix(" || true")
         assert command.startswith(f"AGENT_RUNS_HOOK_HOST={host} python3 {root}/{ENTRY}")
         assert command.split()[-1] == event
-        assert handler["timeout"] == TIMEOUTS[event]
+        assert handler["timeout"] == timeouts[event]
 
 
 @pytest.mark.parametrize("path", [CLAUDE, CODEX, GROK])
