@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import claims, ledger, modules, units
-from agent_ops.commands import make_runner
+from agent_ops.commands import make_runner, merge_commit, merge_failure
 from agent_ops.integration import (
     IntegrationError,
     ensure_integration,
@@ -67,7 +67,9 @@ if TYPE_CHECKING:
     from agent_ops.units import Approval, Unit
 
 type Outcome = Literal["merged", "blocked", "waiting"]
-type BlockReason = Literal["scope", "conflict", "check", "branch", "interrupted"]
+type BlockReason = Literal[
+    "scope", "conflict", "hook", "merge", "check", "branch", "interrupted"
+]
 
 OUTPUT_TAIL = 4000  # characters of failing output kept in the ledger
 CHECK_SECONDS = 3600.0
@@ -88,7 +90,7 @@ class MergeResult:
     outcome: Outcome
     reason: str = ""
     commit: str = ""  # the integration tip after a merge
-    paths: tuple[str, ...] = ()  # out-of-scope or conflicted paths
+    paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -103,6 +105,7 @@ class _Context:
     cfg: modules.ModuleMap
     checks: Sequence[Sequence[str]]
     git: Runner
+    git_override: Runner | None
     now: float
     report: str  # the run's report, which no unit's scope covers
 
@@ -474,17 +477,22 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
         branch_commit=commit,
     )
     message = f"agent-ops: merge unit {unit.id} of run {ctx.run_id}"
-    code, output = _git(ctx, "merge", "--no-ff", "--no-edit", "-m", message, commit)
-    if code != 0:
-        unmerged = ["diff", "--name-only", "-z", "--diff-filter=U"]
-        listed = ctx.git(["-C", str(ctx.tree), *unmerged]).stdout
-        conflicted = sorted({name for name in listed.split("\0") if name})
-        text = f"the merge failed (conflict in {', '.join(conflicted) or 'the tree'})"
-        _failed(ctx, unit, "conflict", text)
+    result, hooks = merge_commit(
+        str(ctx.tree), "-m", message, commit, git=ctx.git_override
+    )
+    if result.returncode != 0:
+        failure = merge_failure(ctx.git, str(ctx.tree), result, hooks)
+        output = f"{result.stdout}{result.stderr}"
+        _failed(ctx, unit, failure.kind, failure.detail)
         _ = _git(ctx, "merge", "--abort")
         _back_out(ctx, previous)
         return _block(
-            ctx, unit, "conflict", text, paths=conflicted, output=output[-OUTPUT_TAIL:]
+            ctx,
+            unit,
+            failure.kind,
+            failure.detail,
+            paths=failure.paths,
+            output=output[-OUTPUT_TAIL:],
         )
     merge = _must(ctx, "rev-parse", "HEAD").strip()
     for command in (unit.check, *ctx.checks):
@@ -677,6 +685,7 @@ def integrate(
             cfg=cfg,
             checks=default_checks(tree) if check is None else check,
             git=runner,
+            git_override=git,
             now=time.time() if now is None else now,
             report=_report(run_id),
         )

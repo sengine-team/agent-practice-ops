@@ -35,11 +35,8 @@ def integrate_completed(
     )
     if statuses is None:
         return []
-    git_run = make_runner("git") if git is None else git
     return [
-        integrate_dispatch(
-            rec, git=git_run, state_dir=state_dir, agent_statuses=statuses
-        )
+        integrate_dispatch(rec, git=git, state_dir=state_dir, agent_statuses=statuses)
         for rec in active
     ]
 

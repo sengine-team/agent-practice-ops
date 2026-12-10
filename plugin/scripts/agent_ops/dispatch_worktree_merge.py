@@ -8,11 +8,17 @@ from typing import TYPE_CHECKING
 
 from agent_ops import briefs
 from agent_ops import dispatch_worktree_store as _store
-from agent_ops.commands import Runner, make_runner
+from agent_ops.commands import (
+    Runner,
+    make_runner,
+    merge_commit,
+    merge_failure,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from agent_ops.commands import MergeFailure
     from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
 
 _FINISHED_STATUSES = frozenset({"done", "idle", "exited", "stopped"})
@@ -43,25 +49,6 @@ def _readiness_check(
     if not _has_commits_ahead(wt, rec.base_commit, git_run):
         return rec.result("pending", "no commits ahead")
     return None
-
-
-def _gate_readiness(
-    rec: DispatchWorktree, state_dir: Path | None
-) -> IntegrateResult | None:
-    reports = [
-        brief
-        for brief in _store.worker_reports(state_dir, rec.division)
-        if brief.run_id == rec.dispatch_id
-    ]
-    gate = next((brief for brief in reports if brief.severity != "decision"), None)
-    if gate is not None and gate.severity == "info":
-        return None
-    detail = "waiting for worker gate brief"
-    decision_id = ""
-    if reports and reports[0].severity == "decision":
-        decision_id = reports[0].id
-        detail += " (last worker brief was a decision)"
-    return rec.result("pending", detail, brief_id=decision_id)
 
 
 def _main_readiness(
@@ -104,22 +91,41 @@ def _finalize_clean_merge(
     return rec.result("merged")
 
 
-def _escalate_conflict(
-    rec: DispatchWorktree, git_run: Runner, stderr: str, state_dir: Path | None
+def _abort_merge(rec: DispatchWorktree, git_run: Runner, *, hook_failed: bool) -> str:
+    if hook_failed:
+        # Abort refuses to discard unstaged edits on paths the merge touched.
+        _ = git_run(["-C", rec.repo, "restore", "--worktree", "--", ":/"])
+    aborted = git_run(["-C", rec.repo, "merge", "--abort"])
+    pending = git_run(["-C", rec.repo, "rev-parse", "--verify", "-q", "MERGE_HEAD"])
+    if pending.returncode == 1 and _is_tracked_clean(Path(rec.repo), git_run):
+        return "Main checkout left clean."
+    return f"Main checkout cleanup could not be verified. {aborted.stderr.strip()}"
+
+
+def _escalate_failure(
+    rec: DispatchWorktree,
+    git_run: Runner,
+    failure: MergeFailure,
+    state_dir: Path | None,
 ) -> IntegrateResult:
-    diff = git_run(["-C", rec.repo, "diff", "--name-only", "--diff-filter=U"])
-    cfiles = tuple(ln.strip() for ln in diff.stdout.splitlines() if ln.strip())
-    _ = git_run(["-C", rec.repo, "merge", "--abort"])
-    files_text = ", ".join(cfiles) if cfiles else (stderr.strip() or "unknown")
+    outcome = "conflict" if failure.kind == "conflict" else "failed"
+    cfiles = failure.paths if outcome == "conflict" else ()
+    label = {
+        "conflict": "Merge conflict",
+        "hook": "Merge commit hook failure",
+        "merge": "Merge failed",
+    }[failure.kind]
+    detail = ", ".join(cfiles) if cfiles else failure.detail
+    cleanup = _abort_merge(rec, git_run, hook_failed=failure.kind == "hook")
     summary = (
-        f"Merge conflict integrating branch `{rec.branch}` from worktree "
-        f"`{rec.worktree}` into `{rec.repo}`: {files_text}. "
-        "Main checkout left clean (`git merge --abort`); worktree and branch kept."
+        f"{label} integrating branch `{rec.branch}` from worktree "
+        f"`{rec.worktree}` into `{rec.repo}`: {detail}. "
+        f"{cleanup} Worker worktree and branch kept."
     )
     brief = briefs.add_brief(
         briefs.BriefInput(
             division=rec.division,
-            title=f"Merge conflict in dispatch {rec.dispatch_id}",
+            title=f"{label} in dispatch {rec.dispatch_id}",
             summary=summary,
             severity="blocker",
             repo=Path(rec.repo).name,
@@ -128,17 +134,18 @@ def _escalate_conflict(
         state_dir=state_dir,
     )
     _store.upsert_record(
-        replace(rec, status="conflict", conflict_files=cfiles, brief_id=brief.id),
+        replace(rec, status=outcome, conflict_files=cfiles, brief_id=brief.id),
         state_dir,
     )
     return _store.IntegrateResult(
-        rec.dispatch_id, "conflict", rec.branch, rec.repo, cfiles, brief.id, files_text
+        rec.dispatch_id, outcome, rec.branch, rec.repo, cfiles, brief.id, detail
     )
 
 
 def _integrate_ready(
-    rec: DispatchWorktree, git_run: Runner, state_dir: Path | None
+    rec: DispatchWorktree, git: Runner | None, state_dir: Path | None
 ) -> IntegrateResult:
+    git_run = make_runner("git") if git is None else git
     branch_ref = f"refs/heads/{rec.branch}"
     contained = git_run(
         ["-C", rec.repo, "merge-base", "--is-ancestor", branch_ref, "HEAD"]
@@ -152,10 +159,11 @@ def _integrate_ready(
     blocked = _main_readiness(rec, git_run, state_dir)
     if blocked is not None:
         return blocked
-    merged = git_run(["-C", rec.repo, "merge", "--no-ff", "--no-edit", branch_ref])
+    merged, hooks = merge_commit(rec.repo, branch_ref, git=git)
     if merged.returncode == 0:
         return _finalize_clean_merge(rec, git_run, state_dir)
-    return _escalate_conflict(rec, git_run, merged.stderr, state_dir)
+    failure = merge_failure(git_run, rec.repo, merged, hooks)
+    return _escalate_failure(rec, git_run, failure, state_dir)
 
 
 def integrate_dispatch(
@@ -166,7 +174,7 @@ def integrate_dispatch(
     state_dir: Path | None = None,
     agent_statuses: Mapping[str, str] | None = None,
 ) -> IntegrateResult:
-    """Merge a finished build worktree cleanly, or abort and escalate conflicts."""
+    """Merge a finished build worktree or report why integration was blocked."""
     statuses = (
         agent_statuses
         if agent_statuses is not None
@@ -177,7 +185,7 @@ def integrate_dispatch(
     if statuses is None:
         return rec.result("deferred", "herdr down")
     git_run = make_runner("git") if git is None else git
-    blocked = _readiness_check(rec, statuses, git_run) or _gate_readiness(
+    blocked = _readiness_check(rec, statuses, git_run) or _store.gate_readiness(
         rec, state_dir
     )
-    return blocked if blocked is not None else _integrate_ready(rec, git_run, state_dir)
+    return blocked if blocked is not None else _integrate_ready(rec, git, state_dir)

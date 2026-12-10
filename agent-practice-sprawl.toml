@@ -95,15 +95,25 @@ consumers = []
 
 [[module]]
 name = "agent_ops.tools"
-paths = ["plugin/scripts/agent_ops/jsontypes.py", "plugin/scripts/agent_ops/commands.py", "plugin/scripts/agent_ops/gitrun.py"]
+paths = ["plugin/scripts/agent_ops/jsontypes.py", "plugin/scripts/agent_ops/commands.py", "plugin/scripts/agent_ops/git_merge_diagnostics.py"]
 tests = []
 # split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 134, plus 15%, rounded up
 budget_lines = 155
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
-owns = "Running outside programs, and git under one time budget per hook call, as values tests can fake, and narrowing what json.loads returns without cast."
+owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
 consumers = ["agent_ops.leader_lifecycle", "agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_trust", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.decisions"]
+
+[[module]]
+name = "agent_ops.gitrun"
+paths = ["plugin/scripts/agent_ops/gitrun.py"]
+budget_lines = 95
+reason = "Isolate hook Git calls and their shared timeout from worker merge commands."
+owns = "The per-hook deadline shared by Git subprocesses."
+capabilities = ["subprocess"]
+may_import = []
+consumers = ["agent_ops.hook", "agent_ops.rules", "agent_ops.units"]
 
 [[module]]
 name = "agent_ops.base"
@@ -139,7 +149,7 @@ budget_lines = 7525
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The stop rules and the owner's settings for them: counting a session's progress, repeated gate failures and time, and deciding whether a hook call continues, pauses or ends the run."
 capabilities = []
-may_import = ["agent_ops.base", "agent_ops.tools"]
+may_import = ["agent_ops.base", "agent_ops.tools", "agent_ops.gitrun"]
 consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
@@ -158,7 +168,7 @@ budget_lines = 4600
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "A parallel run's units and the owner's approval of its plan, the ledger, claims with leases and the scope they grant, the integration branch, conflict detection, and which sprawl module a path belongs to."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.tools"]
+may_import = ["agent_ops.base", "agent_ops.tools", "agent_ops.gitrun"]
 consumers = ["agent_ops.cli", "agent_ops.fleet", "agent_ops.hook", "agent_ops.summary", "agent_ops.workers"]
 
 [[module]]
@@ -371,7 +381,7 @@ budget_lines = 6446
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Answering each host's hook call: turning Claude, Codex and Grok hook JSON into events, recognising gate commands, applying the stop rules and the parallel-run gates, telling the owner, and replying to the host."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.leader_lifecycle", "agent_ops.adhoc", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.isolation", "agent_ops.tools", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers", "agent_ops.release"]
+may_import = ["agent_ops.leader_lifecycle", "agent_ops.adhoc", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.isolation", "agent_ops.tools", "agent_ops.gitrun", "agent_ops.base", "agent_ops.rules", "agent_ops.units", "agent_ops.workers", "agent_ops.release"]
 consumers = []
 
 [[module]]
