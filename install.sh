@@ -148,3 +148,9 @@ elif [[ ! -L "$command_link" ]]; then
 fi
 [[ $(readlink -- "$command_link") == "$target" ]] ||
 	die "Could not link $command_link to $target."
+
+if [[ $1 == codex && -n $registered && $registered != "$snapshot" ]]; then
+	printf '%s\n' \
+		'If an open Codex terminal reports changed plugin contents, exit and resume its saved session.' \
+		'For a standing leader, save its handoff and run agent-ops oversee --rotate --handoff-pane PANE from a separate terminal.'
+fi

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -10,6 +9,7 @@ from agent_ops import prompt_snapshot
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
+    import argparse
     from collections.abc import Sequence
 
     from agent_ops.commands import Runner
@@ -50,7 +50,12 @@ def configure_oversee_parser(
     )
     for flag, help_text in _OVERSEE_FLAGS:
         _ = cmd.add_argument(flag, action="store_true", help=help_text)
-    _ = cmd.add_argument("--handoff-pane", default="", help=argparse.SUPPRESS)
+    _ = cmd.add_argument(
+        "--handoff-pane",
+        default="",
+        metavar="PANE",
+        help="rotate only this leader pane after its current handoff",
+    )
 
 
 def _rows(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject]:

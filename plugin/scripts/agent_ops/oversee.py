@@ -247,11 +247,9 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
             run_cmd, loaded, opts.division, force=opts.force, relaunch=_relaunch
         )
     )
+    if not opts.handoff_pane:
+        lines.extend(interactive.sweep_interactive_tabs(run_cmd).lines)
     for line in lines:
-        _ = sys.stdout.write(f"{line}\n")
-    if opts.handoff_pane:
-        return 0
-    for line in interactive.sweep_interactive_tabs(run_cmd).lines:
         _ = sys.stdout.write(f"{line}\n")
     return 0
 
@@ -262,7 +260,7 @@ def cmd_oversee(opts: OverseeOptions) -> int:
     if denied is not None:
         _ = sys.stderr.write(f"agent-ops: {denied}\n")
         return 1
-    if opts.rotate:
+    if opts.rotate or opts.handoff_pane:
         return _rotate_cmd(opts)
     try:
         res = ensure_oversee(opts)

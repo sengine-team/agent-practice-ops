@@ -96,10 +96,16 @@ def _rotate(
     runner: Runner,
     leader: rotate_policy.Leader,
     relaunch: Relaunch,
+    *,
+    handoff_only: bool = False,
 ) -> str:
     if waiting := rotate_policy.retry_wait_line(leader.label):
         return waiting
-    old_panes = rotate_herdr.list_workspace_panes(runner, leader.ws_id)
+    old_panes = (
+        [leader.pane_id]
+        if handoff_only
+        else rotate_herdr.list_workspace_panes(runner, leader.ws_id)
+    )
     try:
         chosen_kind, new_pane = relaunch(leader.div_arg, leader.ws_id, leader.kind)
     except RuntimeError as exc:
@@ -156,12 +162,17 @@ def run_handoff_rotation(
 ) -> list[str]:
     """Wait for the stopping pane to settle, then rotate it if its handoff is ready."""
     div = divisions.find_division(division, configured) if division else None
-    if div is None or not _wait_for_handoff(runner, div, pane_id):
+    if division and div is None:
         return []
-    return _run(runner, configured, div.tag, _Rotation(relaunch, handoff_pane=pane_id))
+    if not _wait_for_handoff(runner, div, pane_id):
+        return []
+    tag = div.tag if div is not None else None
+    return _run(runner, configured, tag, _Rotation(relaunch, handoff_pane=pane_id))
 
 
-def _wait_for_handoff(runner: Runner, div: divisions.Division, pane_id: str) -> bool:
+def _wait_for_handoff(
+    runner: Runner, div: divisions.Division | None, pane_id: str
+) -> bool:
     wait = [
         "agent",
         "wait",
@@ -195,7 +206,7 @@ def _rotate_handoff(
             pane_id=opts.handoff_pane,
         )
     ):
-        return _rotate(runner, leader, opts.relaunch)
+        return _rotate(runner, leader, opts.relaunch, handoff_only=True)
     return f"skipped {leader.label} (handoff no longer ready)"
 
 
@@ -206,7 +217,12 @@ def _run(
     opts: _Rotation,
 ) -> list[str]:
     lines: list[str] = []
-    for div_arg, label in rotate_labels(configured, division):
+    targets = (
+        [(division, divisions.workspace_label(division))]
+        if opts.handoff_pane
+        else rotate_labels(configured, division)
+    )
+    for div_arg, label in targets:
         agent = divisions.agent_name(div_arg)
         lock_path = divisions.state_path() / "locks" / f"oversee-{agent}"
         with divisions.file_lock(lock_path):
