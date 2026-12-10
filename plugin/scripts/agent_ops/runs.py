@@ -481,7 +481,7 @@ def env_run_id(environ: Mapping[str, str]) -> str | None:
     return value
 
 
-def reset_for_run(session: SessionState, run_id: str) -> None:
+def reset_for_run(session: SessionState, run_id: str | None) -> None:
     """Point a session at a run and drop the state that belonged to another."""
     if session.run_id != run_id:
         session.gate_signatures = []  # failures before this run are not its streak
@@ -492,6 +492,18 @@ def reset_for_run(session: SessionState, run_id: str) -> None:
     session.pending_plan_sha = ""
     session.mode = ""
     session.route_stop_blocks = 0
+
+
+def detach_session(session_id: str, session: SessionState, run: Run) -> None:
+    """Remove a binding while the caller holds both records' locks."""
+    run.sessions = [sid for sid in run.sessions if sid != session_id]
+    run.mode_sessions = {
+        mode: sid for mode, sid in run.mode_sessions.items() if sid != session_id
+    }
+    reset_for_run(session, None)
+    session.paused_reason = None
+    session.paused_at = None
+    log_event("detach", run=run.id, session=session_id)
 
 
 def bind_mode(run_id: str, session_id: str, mode: str) -> bool:
@@ -533,6 +545,10 @@ def bind_session(session_id: str, run_id: str, *, exclusive: bool = False) -> bo
         if session_id not in run.sessions:
             run.sessions.append(session_id)
     with locked_session(session_id) as session:
+        if session.run_id is not None and session.run_id != run_id:
+            with locked_run(session.run_id) as previous:
+                if previous is not None:
+                    detach_session(session_id, session, previous)
         reset_for_run(session, run_id)
     return True
 

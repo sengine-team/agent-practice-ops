@@ -155,10 +155,17 @@ def _check_route(environ: Mapping[str, str], call: PreToolCall) -> str:
     return _READ_MSGS[is_general]
 
 
+def is_leader(environ: Mapping[str, str]) -> bool:
+    """Whether the session was launched as a leader."""
+    return environ.get("AGENT_RUNS_MODE") == "route" and not environ.get(
+        "AGENT_OPS_DISPATCH_ID"
+    )
+
+
 def pre_tool_reason(environ: Mapping[str, str], call: PreToolCall) -> str:
     """Return a PreToolUse deny reason for automated roles, or empty for interactive sessions."""
     is_dispatched = bool(environ.get("AGENT_OPS_DISPATCH_ID"))
-    if not is_dispatched and environ.get("AGENT_RUNS_MODE") != "route":
+    if not (is_dispatched or is_leader(environ)):
         return ""
     if call.is_shell:
         reason = release_mode.shell_reason(
@@ -166,8 +173,6 @@ def pre_tool_reason(environ: Mapping[str, str], call: PreToolCall) -> str:
         )
         if reason:
             return reason
-    return (
-        _check_dispatched(environ, call)
-        if is_dispatched
-        else _check_route(environ, call)
-    )
+    if is_dispatched:
+        return _check_dispatched(environ, call)
+    return _check_route(environ, call)

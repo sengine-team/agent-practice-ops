@@ -13,7 +13,7 @@ from agent_ops import cli, hook, ledger, paths, units
 from agent_ops.commands import make_runner
 from agent_ops.declare import parse_short
 from agent_ops.integration import ensure_integration, merged_units
-from agent_ops.runs import create_run, load_run, load_session
+from agent_ops.runs import all_runs, create_run, load_run, load_session
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -842,6 +842,11 @@ def test_units_commands_use_the_calling_sessions_run(
     monkeypatch.setenv("AGENT_RUNS_RUN_ID", other.id)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", CLAUDE)
     assert cli.main(["units", "check"], now=NOW, cwd=str(repo)) == 0
+
+    start = ["start", "--plan", "docs/plans/x.md", "8h", "new work"]
+    assert cli.main(start, now=NOW, cwd=str(repo)) == 0
+    goals = {run.goal for run in all_runs() if run.units_repo}
+    assert goals == {"parallel job", "new work"}
 
 
 def test_units_restore_lifts_the_hold_and_keeps_proven_done(

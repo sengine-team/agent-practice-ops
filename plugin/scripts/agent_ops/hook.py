@@ -1,35 +1,12 @@
 """The hook: bind the session to a run, apply the rules, and answer the host.
 
-``hooks/common/hook.py`` calls ``main`` for every registered hook event, with
-``AGENT_RUNS_HOOK_HOST`` naming the host. ``main`` always exits 0 and prints
-nothing when it allows a call; a crash logs ``hook-error`` and allows.
+``hooks/common/hook.py`` selects the host with ``AGENT_RUNS_HOOK_HOST``.
+The hook prints nothing when it allows a call and logs crashes as ``hook-error``.
 
-A session is bound to a run by the first of these that applies:
-
-1. it is already bound;
-2. ``AGENT_RUNS_RUN_ID`` in the agent's environment;
-3. its own shell call ran ``agent-ops start`` (the command itself, not a
-   mention of it) and the first output line names a run created in the last
-   60 s that no session has joined;
-4. a pending run in the same cwd, for a brand-new session;
-5. a marker that adopts a run already under way (``adopt.detect_markers``);
-6. ``AGENT_RUNS_HOURS``, which declares a headless run.
-
-Otherwise the session is undeclared. Locks are taken session first, then run.
-A paused session is never bound, rebound or adopted: only the owner's prompt
-or ``agent-ops resume`` lifts a pause. A session bound to a run whose record
-is missing or unreadable is detached and goes on undeclared.
-
-While a run is paused or ended, or an undeclared session is paused, the hook
-counts nothing and denies every tool call except reads and writes to the
-run's report. A run that is wrapping up may also ``git add`` and ``git
-commit``. The owner's next prompt resumes a paused run; for an ended run it
-detaches the session, which goes on undeclared.
-
-A run with units (``agent-ops units init``) also gets the plan approval
-gate. Once the plan is authorized, a session claims the unit named by
-``AGENT_RUNS_UNIT`` on its first call, renews its claim, and stays inside its
-unit's modules. Those gates live in ``scope_gate``.
+Take the session lock before the run lock. A pause survives until the owner
+prompts or resumes the run. Other sessions leave ended runs on an owner prompt,
+while leaders leave on their next hook event. See ``scope_gate`` for plan
+approval, unit claims, and write scope.
 """
 
 from __future__ import annotations
@@ -100,6 +77,7 @@ from agent_ops.runs import (
     SessionState,
     claim_pending,
     create_run,
+    detach_session,
     env_run_id,
     load_run,
     load_session,
@@ -306,7 +284,11 @@ def _pick_run(
                 if found == started:
                     retire_pending(known)
                 return known
-    tool = call.tool if call.name == "PreToolUse" else None
+    tool = (
+        call.tool
+        if call.name == "PreToolUse" and not isolation.is_leader(environ)
+        else None
+    )
     run = detect_markers(call.cwd, session_id, call.host, tool, now=now)
     if run is None:
         run = _headless(environ, now)
@@ -669,6 +651,16 @@ def _renew_coordinator(run: Run | None, now: float) -> None:
         run.wrap_started = None
 
 
+def _leader_handoff_write(call: HookInput, environ: Mapping[str, str]) -> bool:
+    if call.name != "PreToolUse" or call.subagent or not isolation.is_leader(environ):
+        return False
+    written = write_paths(call)
+    if not written:
+        return False
+    handoff = briefs.leader_handoff(environ)
+    return all((Path(call.cwd) / path).resolve() == handoff for path in written)
+
+
 def _step(
     call: HookInput,
     session_id: str,
@@ -680,6 +672,10 @@ def _step(
     fetched: scope_gate.Fetched,
     stamp: _Stamp | None = None,
 ) -> str:
+    if run is not None and run.status == "ended" and isolation.is_leader(environ):
+        detach_session(session_id, session, run)
+        session.first_seen = now  # Start a fresh undeclared idle interval.
+        run = None
     _renew_coordinator(run, now)
     mine = scope_gate.renew(session_id, run, now)
     if run is not None:
@@ -687,7 +683,12 @@ def _step(
     reply = _rules_step(call, session_id, session, run, now, runner, stamp)
     if reply:
         return reply
-    if run is None or run.units_repo is None or run.status == "ended":
+    if (
+        run is None
+        or run.units_repo is None
+        or run.status == "ended"
+        or _leader_handoff_write(call, environ)
+    ):
         return ""
     if run.status == "draining":
         drained = scope_gate.drain_reply(call, session, run, mine)
@@ -715,9 +716,7 @@ def _rules_step(
     owner = event is not None and event.kind == "owner-prompt"
     status = _resume_status(call, session_id, session, run, owner=owner)
     if run is not None and status == "ended" and owner:
-        log_event("detach", run=run.id, session=session_id)
-        run.sessions = [s for s in run.sessions if s != session_id]
-        session.run_id = None
+        detach_session(session_id, session, run)
         return ""
     if status in ("paused", "ended"):
         _on_stop(event, session, run)

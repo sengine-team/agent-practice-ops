@@ -6,8 +6,10 @@ import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import isolation
+from agent_ops import hook, isolation, paths
+from agent_ops.declare import parse_short
 from agent_ops.isolation import PreToolCall
+from agent_ops.runs import create_run, load_session, locked_run
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -22,6 +24,54 @@ def test_interactive_session_is_never_blocked() -> None:
         tool_input={"file_path": "/mnt/work/projects/agent-practice-ops/src/a.py"},
     )
     assert isolation.pre_tool_reason({}, call) == ""
+
+
+def leader_tool(tmp_path: Path, env: dict[str, str], tool: str, **inputs: str) -> str:
+    payload: dict[str, object] = {"session_id": "leader", "cwd": str(tmp_path)}
+    payload.update(tool_name=tool, tool_input=inputs)
+    return hook.handle("claude", "PreToolUse", payload, environ=env, now=2)
+
+
+@pytest.mark.parametrize("division", ["", "agent-practice"])
+def test_leader_monitor_does_not_create_run(tmp_path: Path, division: str) -> None:
+    env = {"AGENT_RUNS_MODE": "route", "AGENT_OPS_DIVISION": division}
+    assert leader_tool(tmp_path, env, "Monitor", command="sleep 1") == ""
+    assert not (paths.state_dir() / "runs").exists()
+
+
+def test_bound_leader_can_write_only_its_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    run = parse_short("8h route", 1)
+    run.units_repo = str(tmp_path)
+    create_run(run)
+    paths.config_file().parent.mkdir(parents=True, exist_ok=True)
+    paths.config_file().write_text('[divisions.agent-practice]\nshort = "ap"\n')
+    env = {
+        "AGENT_RUNS_MODE": "route",
+        "AGENT_OPS_DIVISION": "agent-practice",
+        "AGENT_RUNS_RUN_ID": run.id,
+    }
+    for name, allowed in (("handoff-ovr-ap.md", True), ("handoff-ovr-hdr.md", False)):
+        path = paths.state_dir() / "prompts" / name
+        assert (
+            leader_tool(tmp_path, env, "Write", file_path=str(path)) == ""
+        ) is allowed
+
+
+def test_ended_run_releases_leader_without_owner_prompt(tmp_path: Path) -> None:
+    run = parse_short("8h route", 1)
+    create_run(run)
+    env = {"AGENT_RUNS_MODE": "route", "AGENT_RUNS_RUN_ID": run.id}
+    assert leader_tool(tmp_path, env, "Bash", command="agent-ops list") == ""
+    with locked_run(run.id) as saved:
+        assert saved is not None
+        saved.status = "ended"
+    assert leader_tool(tmp_path, env, "Bash", command="agent-ops list") == ""
+    session = load_session("leader")
+    assert session is not None
+    assert session.run_id is None
 
 
 @pytest.mark.parametrize("division", ["", "agent-practice"])
