@@ -238,8 +238,16 @@ def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:
     assert (out, seen) == (["rotated ap:ovr -> claude (wH2:p8)"], ["claude"])
 
 
-@pytest.mark.parametrize("nudged", [False, True])
-def test_fresh_leader_with_handoff_note_does_not_rotate(*, nudged: bool) -> None:
+@pytest.mark.parametrize(
+    ("nudged", "expected"),
+    [
+        (False, "skipped ap:ovr (done)"),
+        (True, "rotated ap:ovr -> claude (wH2:p8)"),
+    ],
+)
+def test_fresh_leader_with_handoff_note_rotates_only_after_nudge(
+    *, nudged: bool, expected: str
+) -> None:
     divs = _divs()
     _ = _deliver_handoff()
     oversee_sessions.record_session_start("ap:ovr", "wH2:p7", now=time.time() - 124)
@@ -247,10 +255,13 @@ def test_fresh_leader_with_handoff_note_does_not_rotate(*, nudged: bool) -> None
         oversee_sessions.mark_nudged("ap:ovr")
     _ = _write_note(division_target(divs["agent-practice"], divs))
 
+    def relaunch(_div: object, _workspace: object, kind: str) -> tuple[str, str]:
+        return kind, "wH2:p8"
+
     out = rotate.run_rotation(
-        _herdr("done"), divs, "ap", force=False, relaunch=_no_relaunch
+        _herdr("done"), divs, "ap", force=False, relaunch=relaunch
     )
-    assert out == ["skipped ap:ovr (done)"]
+    assert out == [expected]
 
 
 def test_failed_rotation_keeps_old_leader_and_waits_before_retrying() -> None:
