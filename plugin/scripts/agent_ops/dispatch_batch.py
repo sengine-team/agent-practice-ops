@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, herdr_launch, ledger, quota_select, units, worker_models
+from agent_ops import herdr_launch, ledger, quota_select, units, worker_models
 from agent_ops.commands import make_runner
 from agent_ops.runs import log_event
 from agent_ops.spawn import Kind, SpawnError, parse_kind
@@ -13,7 +13,7 @@ from agent_ops.spawn import spawn as spawn_unit
 from agent_ops.tiers import DEFAULT_MODE, Mode, Tier, TierTarget, is_read_only_mode
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -59,19 +59,17 @@ def resolve_target(
 
 
 def active_writable_count(
-    repo: Path,
-    run_id: str,
+    folder: Path,
     now: float,
     plan_units: units.Units,
+    active_claims: Collection[str],
     merged: frozenset[str] = frozenset(),
 ) -> int:
     """Count live writable claims plus pending (still-todo) writable spawns."""
     modes: dict[str, Mode] = {u.id: u.mode for u in plan_units.units}
     statuses = {u.id: u.status for u in plan_units.units}
-    active = {c.unit for c in claims.live_claims(repo, run_id, now)}
-    folder = units.units_dir(repo, run_id)
-    entries = ledger.read(folder) if folder is not None else ()
-    for entry in entries:
+    active = set(active_claims)
+    for entry in ledger.read(folder):
         uid = entry.fields.get("unit")
         if (
             entry.kind == "spawn"

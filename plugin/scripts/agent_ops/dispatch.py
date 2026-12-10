@@ -110,16 +110,16 @@ def _try_tick_lock(folder: Path) -> Generator[bool]:
 
 
 def _partition_claimable(
-    ctx: _Ctx, state: units.PlanState, merged: frozenset[str]
+    ctx: _Ctx, state: units.PlanState, merged: frozenset[str], effective: units.Units
 ) -> tuple[list[units.Unit], list[str]]:
-    assert state.units is not None
     assert state.approval is not None
     approval = state.approval
-    ids = set(units.claimable(state.units, ctx.now, approval, merged, state.done))
-    ids.difference_update(claims.live_units(ctx.repo, ctx.run.id, ctx.now))
+    ids = (
+        set(units.claimable(effective, ctx.now, approval, merged, state.done)) - merged
+    )
     ready: list[units.Unit] = []
     consult_needed: list[str] = []
-    for row in state.units.units:
+    for row in effective.units:
         if row.id not in ids:
             continue
         needs = units.needs_consult(ctx.repo, ctx.run.id, row, approval.plan_sha)
@@ -159,14 +159,24 @@ def _dispatch_pass(
                 ctx.run, state, ctx.now, dry_run=ctx.opts.dry_run
             ),
         )
-    ready_rows, consult_needed = _partition_claimable(ctx, state, merged)
+    herdr = ctx.opts.herdr or make_runner("herdr")
+    recoverable = {
+        row.id for row in state.units.units if row.status in ("todo", "claimed")
+    } - merged
+    active_claims = claims.tick_claim_units(
+        ctx.repo, ctx.run.id, ctx.now, recoverable, herdr
+    )
+    effective = claims.effective_units(state.units, active_claims)
+    ready_rows, consult_needed = _partition_claimable(ctx, state, merged, effective)
     policy = state.units.run_policy
     cap = (
         policy.max_workers
         if policy and policy.max_workers is not None
         else claims.MAX_WORKERS
     )
-    active = active_writable_count(ctx.repo, ctx.run.id, ctx.now, state.units, merged)
+    active = active_writable_count(
+        ctx.folder, ctx.now, effective, active_claims, merged
+    )
     spawned = spawn_ready(
         BatchSpawn(
             repo=ctx.repo,
@@ -177,7 +187,7 @@ def _dispatch_pass(
             dry_run=ctx.opts.dry_run,
             tiers=ctx.opts.tiers,
             permission_for=ctx.opts.permission_for,
-            herdr=ctx.opts.herdr,
+            herdr=herdr,
             git=git,
             quota_runner=ctx.opts.quota_runner,
             environ=ctx.opts.environ,
