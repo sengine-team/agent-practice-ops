@@ -199,11 +199,6 @@
         "reason": "ADR 0003 Phase 3: cmd_tick invokes dispatch.tick in agent_ops.workers and may_import allows it",
         "value": 1
       },
-      "agent_ops.cli -> agent_ops.workers : plugin/scripts/agent_ops/fleet.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.workers : fleet.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
       "agent_ops.cli -> agent_ops.workers : plugin/scripts/agent_ops/integrate.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.workers : integrate.py was inside agent_ops before and may_import allows it",
@@ -322,11 +317,6 @@
       "agent_ops.division_status -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "division_status narrows JSON records via jsontypes",
-        "value": 1
-      },
-      "agent_ops.divisions -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
-        "accepted": "2026-12-09",
-        "reason": "clean.py sweeps exited/slept int:* tabs via agent_ops.interactive",
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
@@ -624,11 +614,6 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.units : units.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
-      "agent_ops.hook -> agent_ops.workers : plugin/scripts/agent_ops/fleet.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.workers : fleet.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
       "agent_ops.hook -> agent_ops.workers : plugin/scripts/agent_ops/integrate.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.workers : integrate.py was inside agent_ops before and may_import allows it",
@@ -694,11 +679,6 @@
         "reason": "oversee registers the dispatch subcommand that moved into agent_ops.dispatch with the split",
         "value": 1
       },
-      "agent_ops.oversee -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
-        "accepted": "2026-12-09",
-        "reason": "dispatch_worker.py isolates --mode build in a git worktree via agent_ops.dispatch_worktree",
-        "value": 1
-      },
       "agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004: agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
@@ -752,11 +732,6 @@
       "agent_ops.oversee -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
         "accepted": "2026-12-09",
         "reason": "oversee, oversee_herdr, and dispatch_worker select host/model via agent_ops.quota_select",
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004 sidecars: dispatch injects AGENT_OPS_SIDECAR",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
@@ -974,16 +949,6 @@
         "reason": "dispatch_batch falls back to opt-in agent_ops.quota_select when [tiers] omits a tier",
         "value": 1
       },
-      "agent_ops.workers -> agent_ops.summary : plugin/scripts/agent_ops/summary.py": {
-        "accepted": "2026-12-07",
-        "reason": "Fleet status reuses shared clock, age, and latest_outcomes helpers from agent_ops.summary",
-        "value": 1
-      },
-      "agent_ops.workers -> agent_ops.summary : plugin/scripts/agent_ops/summary_format.py": {
-        "accepted": "2026-12-07",
-        "reason": "Fleet status delegates status header and blocker lines to agent_ops.summary",
-        "value": 1
-      },
       "agent_ops.workers -> agent_ops.summary : plugin/scripts/agent_ops/titles.py": {
         "accepted": "2026-12-07",
         "reason": "Dispatch wake messages include human-readable run titles ahead of run IDs",
@@ -1002,11 +967,6 @@
       "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/claims.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.units : claims.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/collide.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.units : collide.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/integration.py": {
@@ -1048,16 +1008,85 @@
       "agent-ops-hooks::clusters": {
         "value": 0
       },
+      "agent_ops.adhoc::clusters": {
+        "value": 0
+      },
       "agent_ops.base::clusters": {
+        "value": 1
+      },
+      "agent_ops.clean::clusters": {
         "value": 1
       },
       "agent_ops.cli::clusters": {
         "value": 1
       },
+      "agent_ops.codex_trust::clusters": {
+        "value": 1
+      },
+      "agent_ops.context_usage::clusters": {
+        "value": 0
+      },
+      "agent_ops.dispatch::clusters": {
+        "value": 0
+      },
+      "agent_ops.dispatch_worktree::clusters": {
+        "value": 1
+      },
+      "agent_ops.division_status::clusters": {
+        "value": 1
+      },
+      "agent_ops.divisions::clusters": {
+        "value": 1
+      },
+      "agent_ops.fleet::clusters": {
+        "value": 0
+      },
+      "agent_ops.garden::clusters": {
+        "value": 1
+      },
+      "agent_ops.handoffs::clusters": {
+        "value": 1
+      },
+      "agent_ops.herdr_launch::clusters": {
+        "value": 1
+      },
       "agent_ops.hook::clusters": {
         "value": 1
       },
+      "agent_ops.host_perms::clusters": {
+        "value": 0
+      },
+      "agent_ops.interactive::clusters": {
+        "value": 1
+      },
+      "agent_ops.isolation::clusters": {
+        "value": 0
+      },
+      "agent_ops.leader_guard::clusters": {
+        "value": 0
+      },
+      "agent_ops.oversee::clusters": {
+        "value": 1
+      },
+      "agent_ops.pane_tmp::clusters": {
+        "value": 1
+      },
+      "agent_ops.prompts::clusters": {
+        "value": 1
+      },
+      "agent_ops.quota_select::clusters": {
+        "value": 0
+      },
+      "agent_ops.release::clusters": {
+        "value": 1
+      },
       "agent_ops.rules::clusters": {
+        "value": 1
+      },
+      "agent_ops.sidecars::clusters": {
+        "value": 0
+      },
+      "agent_ops.summary::clusters": {
         "value": 1
       },
       "agent_ops.tools::clusters": {
@@ -1065,6 +1094,9 @@
       },
       "agent_ops.units::clusters": {
         "value": 1
+      },
+      "agent_ops.wake::clusters": {
+        "value": 0
       },
       "agent_ops.workers::clusters": {
         "value": 0
@@ -1074,8 +1106,26 @@
     "module-consumer": {},
     "module-prefixes": {},
     "module-surface": {
+      "agent_ops.adhoc::export": {
+        "value": 8
+      },
       "agent_ops.cli::cli": {
         "value": 20
+      },
+      "agent_ops.codex_trust::cli": {
+        "value": 1
+      },
+      "agent_ops.divisions::cli": {
+        "value": 5
+      },
+      "agent_ops.handoffs::cli": {
+        "value": 4
+      },
+      "agent_ops.oversee::cli": {
+        "value": 3
+      },
+      "agent_ops.summary::export": {
+        "value": 14
       }
     },
     "reimplementation": {
