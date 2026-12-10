@@ -98,7 +98,6 @@ On a machine with the old plugin installed, follow the [migration plan](docs/pla
 - [T0 dispatcher and backlog-refill plan](docs/plans/2026-12-06-t0-dispatcher-and-backlog-refill.md)
 - [Legion worker plan and proof](docs/plans/2026-12-10-legion-workers.md)
 - [Phase 2b migration plan](docs/plans/2026-12-03-extract-agent-runs.md)
-- [Module decision and dated ceiling sign-off](docs/adr/0002-split-agent-runs-into-seven-modules.md)
-- [Module redesign plan](docs/plans/2026-11-25-agent-runs-redesign.md)
+- [Decision to split Agent Runs into seven modules](docs/adr/0002-split-agent-runs-into-seven-modules.md)
 - [Module and stop-rule diagrams](docs/diagrams/README.md)
 - [Remote workers feature request](docs/feature-requests/2026-12-03-agent-runs-remote-workers.md)

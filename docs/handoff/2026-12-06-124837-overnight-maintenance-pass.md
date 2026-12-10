@@ -1,6 +1,6 @@
 ---
 kind: handoff
-status: "active"
+status: "retired"
 created: "2026-12-06T12:48:38Z"
 created_at: "2026-12-06T12:48:38Z"
 owner: ntwest
@@ -18,6 +18,8 @@ host: claude-code
 ## Goal
 
 The owner asked for an overnight Agent Practice maintenance pass: docs cleanup, git cleanup, architecture diagrams, Sprawl and build configuration. Reviewed work was to be committed and pushed to the `sengine-team` origin. The pass is finished, and the owner has now asked for shutdown.
+
+This handoff retired on 2026-12-09 because the overnight run ended. The follow-ups below record what was open at shutdown.
 
 ## Done
 
@@ -52,7 +54,7 @@ The owner asked for an overnight Agent Practice maintenance pass: docs cleanup, 
 ## Pointers
 
 - `docs/diagrams/README.md`
-- `docs/plans/2026-12-03-extract-agent-ops.md`
+- `docs/plans/2026-12-03-extract-agent-runs.md`
 - `agent-practice-sprawl.toml`
 - `reports/Acyclic module dependency practice.md`
 
