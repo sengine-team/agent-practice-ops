@@ -176,14 +176,17 @@ name = "agent_ops.clean"
 paths = [
     "plugin/scripts/agent_ops/clean.py",
     "plugin/scripts/agent_ops/clean_cli.py",
+    "plugin/scripts/agent_ops/clean_hold.py",
     "plugin/scripts/agent_ops/clean_idle.py",
     "plugin/scripts/agent_ops/clean_idle_store.py",
     "plugin/scripts/agent_ops/clean_sessions.py",
+    "plugin/scripts/agent_ops/clean_sweep.py",
 ]
-tests = ["plugin/tests/test_clean.py"]
-budget_lines = 1050
-reason = "Deterministic worker pane cleaner (finished and stale idle panes in <short>:ao / ao) and stale session pruner split from agent_ops.divisions."
-owns = "Closing unfocused finished and stale idle ephemeral worker panes in worker workspaces (never touching int:* tabs or overseer workspaces) and pruning stale session files."
+tests = ["plugin/tests/test_clean.py", "plugin/tests/test_clean_hold.py"]
+# raised 2026-12-10 from 1050 for holding busy dispatch workers (clean_hold, clean_sweep, test_clean_hold); budget is the measured size, 1511, plus 15%, rounded up
+budget_lines = 1740
+reason = "Deterministic worker pane cleaner (finished and stale idle panes in <short>:ao / ao) and stale session pruner split from agent_ops.divisions; it also holds dispatch workers that still have unsaved or background work."
+owns = "Closing unfocused finished and stale idle ephemeral worker panes in worker workspaces (never touching int:* tabs or overseer workspaces), holding dispatch workers whose worktree has uncommitted edits with no commit since base or whose pane shows a running background task and prompting them once, and pruning stale session files."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.tools"]
 consumers = ["agent_ops.cli"]

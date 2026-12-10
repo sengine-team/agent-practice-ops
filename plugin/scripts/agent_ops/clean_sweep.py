@@ -1,0 +1,156 @@
+"""Judge one worker pane per call: close it, hold it, or track it as idle."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from agent_ops import clean_hold, clean_idle, clean_idle_store, interactive_store
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from agent_ops.commands import Runner
+    from agent_ops.jsontypes import JsonObject
+
+_CLOSEABLE_STATUSES = frozenset({"exited", "stopped"})
+_LIVE_AGENT_STATUSES = frozenset({"done", "idle"})
+DEFAULT_IDLE_GRACE = "10m"
+DEFAULT_NUDGE_GRACE = clean_hold.DEFAULT_NUDGE_GRACE
+_field = clean_idle_store.field
+
+
+@dataclass(frozen=True)
+class CleanOptions:
+    """Options controlling one deterministic ``agent-ops clean`` sweep."""
+
+    session_age: str = "7d"
+    include_done: bool = True
+    include_idle: bool = False
+    idle_grace: str = DEFAULT_IDLE_GRACE
+    nudge_grace: str = DEFAULT_NUDGE_GRACE
+    dry_run: bool = False
+
+
+@dataclass(frozen=True)
+class PaneEnv:
+    """Herdr rows, dispatch state and cutoffs shared by every pane in a sweep."""
+
+    worker_ws: frozenset[str]
+    oversee_ws: Mapping[str, str]
+    tab_labels: Mapping[str, str]
+    agents_by_pane: Mapping[str, JsonObject]
+    interactive_panes: frozenset[str]
+    idle_ctx: clean_idle.IdleContext
+    tracked_idle: Mapping[str, clean_idle.IdleEntry]
+    moment: float
+    idle_cutoff: float
+    hold: clean_hold.HoldContext
+
+
+@dataclass
+class SweepAcc:
+    """Panes closed, errors, idle entries and hold results gathered by a sweep."""
+
+    closed: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    next_tracked: dict[str, clean_idle.IdleEntry] = field(default_factory=dict)
+    hold: clean_hold.HoldTally = field(default_factory=clean_hold.HoldTally)
+
+
+@dataclass(frozen=True)
+class Sweep:
+    """One sweep's shared state, options, Herdr runner and accumulator."""
+
+    env: PaneEnv
+    opts: CleanOptions
+    herdr: Runner
+    acc: SweepAcc
+
+
+def _is_protected_pane(row: JsonObject, pane_id: str, env: PaneEnv) -> bool:
+    lbls = (
+        env.tab_labels.get(_field(row, "tab_id"), ""),
+        _field(row, "tab_label"),
+        _field(row, "label"),
+    )
+    who = (
+        _field(env.agents_by_pane.get(pane_id), "name"),
+        _field(row, "name"),
+        _field(row, "agent_name"),
+    )
+    pfx = interactive_store.INTERACTIVE_PREFIX
+    return (
+        row.get("focused") is True
+        or pane_id in env.interactive_panes
+        or any(lbl.startswith(pfx) for lbl in lbls)
+        or any(n == "oversee" or n.startswith("ovr-") for n in who)
+    )
+
+
+def _immediate_statuses(opts: CleanOptions) -> frozenset[str]:
+    allowed = set(_CLOSEABLE_STATUSES)
+    if opts.include_done:
+        allowed.add("done")
+    if opts.include_idle:
+        allowed.add("idle")
+    return frozenset(allowed)
+
+
+def attempt_close(herdr: Runner, pane_id: str, *, dry_run: bool, acc: SweepAcc) -> bool:
+    """Close ``pane_id`` (or pretend to on a dry run); record the result in ``acc``."""
+    if dry_run:
+        acc.closed.append(pane_id)
+        return True
+    res = herdr(["pane", "close", pane_id])
+    if res.returncode == 0:
+        acc.closed.append(pane_id)
+        return True
+    acc.errors.append(f"{pane_id}: {res.stderr.strip() or res.returncode}")
+    return False
+
+
+def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) -> bool:
+    if agent is None or status not in _LIVE_AGENT_STATUSES:
+        return False
+    pid, env = _field(row, "pane_id"), sweep.env
+    entry = clean_idle.idle_entry_for_pane(
+        pid, row, agent, env.tracked_idle, env.moment
+    )
+    record = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
+    verdict = clean_hold.judge(env.hold, record, pid, entry.since)
+    if sweep.acc.hold.add(pid, verdict):
+        sweep.acc.next_tracked[pid] = entry
+    return verdict.held
+
+
+def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
+    """Close, hold, or keep tracking one pane from ``herdr pane list``."""
+    env, opts, acc = sweep.env, sweep.opts, sweep.acc
+    pid = _field(row, "pane_id")
+    if not pid or _field(row, "workspace_id") not in env.worker_ws:
+        return
+    if _is_protected_pane(row, pid, env):
+        return
+    agent = env.agents_by_pane.get(pid)
+    raw = _field(row, "agent_status") or _field(agent, "agent_status")
+    status = raw.strip().lower()
+    if status in _immediate_statuses(opts):
+        if not _held(sweep, row, agent, status):
+            _ = attempt_close(sweep.herdr, pid, dry_run=opts.dry_run, acc=acc)
+        return
+    bare = status in ("", "unknown") and agent is None
+    if (status != "idle" and not bare) or not opts.include_done:
+        return
+    entry = clean_idle.idle_entry_for_pane(
+        pid, row, agent, env.tracked_idle, env.moment
+    )
+    close_now = clean_idle.should_close_idle_pane(
+        env.idle_ctx, row, agent, entry, env.idle_cutoff
+    )
+    if close_now and _held(sweep, row, agent, status):
+        return
+    if not (
+        close_now and attempt_close(sweep.herdr, pid, dry_run=opts.dry_run, acc=acc)
+    ):
+        acc.next_tracked[pid] = entry
