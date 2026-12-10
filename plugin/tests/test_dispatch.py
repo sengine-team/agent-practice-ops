@@ -374,6 +374,46 @@ def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(
     assert start_cmd[-2:] == ["--model", "opus"]
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_tick_skips_unblocked_unit_with_renewed_claim(
+    tmp_path: Path, dry_run: bool
+) -> None:
+    repo = _init_repo(tmp_path)
+    run_id = "r-20261206-0201-bbbb"
+    _ = _make_run(repo, run_id)
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "| --- | --- | --- | --- | --- | --- |\n"
+        "| skel | Skel | unassigned | - | yes | `true` |\n"
+    )
+    _ = units.init_units(plan, run_id, now=100.0)
+    worktree = spawn.unit_worktree(repo, run_id, "skel")
+    branch = spawn.unit_branch(run_id, "skel")
+    _git(repo, "worktree", "add", "-b", branch, str(worktree))
+    base = _git(repo, "rev-parse", "HEAD")
+    first = claims.claim(
+        repo, run_id, "skel", "worker", str(worktree), branch, 200.0, base=base
+    )
+    assert isinstance(first, claims.Claim)
+    assert units.set_status(repo, run_id, "skel", "blocked")
+    assert units.unblock(repo, run_id, "skel", "worker", 1300.0) == "blocked"
+    renewed = claims.claim(
+        repo, run_id, "skel", "worker", str(worktree), branch, 1301.0, base=base
+    )
+    assert isinstance(renewed, claims.Claim)
+    assert renewed.renewed == 1301.0
+
+    calls: list[list[str]] = []
+    opts = dispatch.TickOptions(
+        dry_run=dry_run, herdr=_fake_herdr(calls), git=_git_runner
+    )
+    assert dispatch.tick(repo, run_id, 1401.0, opts).spawned == ()
+    assert not any(args[:2] == ["agent", "start"] for args in calls)
+    assert dispatch.tick(repo, run_id, 2502.0, opts).spawned == ("skel",)
+
+
 def test_tick_book_workbench_liveness_idle_and_failed_wake_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

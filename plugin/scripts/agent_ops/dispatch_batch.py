@@ -105,6 +105,7 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
             now=req.now,
             extra_args=extra,
             permissions=perm,
+            allow_claimed=False,
         )
     except SpawnError as exc:
         log_event("tick-spawn-failed", run=req.run_id, unit=row.id, error=str(exc))
