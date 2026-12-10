@@ -70,6 +70,7 @@ _HOOK_SCREEN_MARKERS = (
 )
 _BUSY_RETRY_SECONDS = 15.0
 _BUSY_RETRY_INTERVAL = 0.5
+CODEX_PREFLIGHT_BLOCKED = "codex_preflight_blocked"
 
 
 def _screen(herdr: Runner, name: str) -> str:
@@ -168,11 +169,24 @@ def start_agent_verified(
     if opts.kind == "codex":
         check, cwd = codex_fallback.check_pane(runner, opts.pane)
         if not check.ok:
+            if not opts.allow_host_fallback:
+                return VerifiedLaunch(
+                    ready=False,
+                    error=check.error
+                    or f"Codex hooks need review: {', '.join(check.untrusted)}",
+                    kind=opts.kind,
+                    error_code=CODEX_PREFLIGHT_BLOCKED,
+                )
             return _fall_back(
                 runner, codex_fallback.as_fallback(opts, task, role), check, cwd
             )
     launched, screen = _start(runner, opts)
-    if opts.kind != "codex" or reopen is None or not _hook_dialog(screen):
+    if (
+        not opts.allow_host_fallback
+        or opts.kind != "codex"
+        or reopen is None
+        or not _hook_dialog(screen)
+    ):
         return _verified(launched, opts.kind)
     return _replace_stuck_codex(runner, opts, launched, reopen, (task, role))
 

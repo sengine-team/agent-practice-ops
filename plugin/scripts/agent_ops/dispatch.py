@@ -167,6 +167,7 @@ def _dispatch_pass(
             git=git,
             quota_runner=ctx.opts.quota_runner,
             environ=ctx.opts.environ,
+            worker_kind=ctx.run.worker_kind,
         )
     )
     idle, delivered, bfp = evaluate_wake(

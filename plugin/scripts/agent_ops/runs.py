@@ -356,6 +356,7 @@ def _run_from(data: Mapping[str, object]) -> Run:
         marker=_opt_text(data, "marker") or "",
         draining_since=_opt_number(data, "draining_since"),
         drain_grace_s=_drain_grace(data),
+        worker_kind=_opt_text(data, "worker_kind"),
     )
 
 

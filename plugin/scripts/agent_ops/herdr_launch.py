@@ -88,6 +88,7 @@ class LaunchOptions:
     approve_trust: bool = True
     use_default_agy_model: bool = False
     permissions: str | PermSpec = DEFAULT_PERMISSIONS
+    allow_host_fallback: bool = field(default=True, kw_only=True)
 
 
 @dataclass(frozen=True)

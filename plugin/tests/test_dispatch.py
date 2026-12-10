@@ -15,6 +15,7 @@ from agent_ops import (
     claims,
     cli,
     cli_parallel,
+    codex_fallback,
     config,
     dispatch,
     dispatch_batch,
@@ -30,6 +31,7 @@ from agent_ops import (
     spawn,
     units,
 )
+from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
 from agent_ops.declare import Run
 from agent_ops.tiers import TierTarget
@@ -412,6 +414,69 @@ def test_tick_skips_unblocked_unit_with_renewed_claim(
     assert dispatch.tick(repo, run_id, 1401.0, opts).spawned == ()
     assert not any(args[:2] == ["agent", "start"] for args in calls)
     assert dispatch.tick(repo, run_id, 2502.0, opts).spawned == ("skel",)
+
+
+@pytest.mark.parametrize(
+    ("kind", "configured_tier", "blocked"),
+    [("claude", False, False), ("claude", True, False), ("codex", False, True)],
+)
+def test_tick_keeps_kind_from_start(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    configured_tier: bool,
+    blocked: bool,
+) -> None:
+    repo = _init_repo(tmp_path)
+    if blocked:
+        monkeypatch.setattr(
+            codex_fallback,
+            "check_pane",
+            lambda *_args: (HookCheck(untrusted=("project-hook",)), repo),
+        )
+    plan = repo / "plan.md"
+    plan.write_text(
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | tier |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| skel | Skel | unassigned | - | yes | `true` | T2-build |\n"
+    )
+    assert (
+        cli.main(
+            ["start", "4h", "--kind", kind, "--plan", str(plan)],
+            now=100.0,
+            cwd=str(repo),
+        )
+        == 0
+    )
+    (run,) = runs.all_runs()
+    calls: list[list[str]] = []
+    quota_calls: list[list[str]] = []
+
+    def quota(args: Sequence[str]) -> CommandResult:
+        quota_calls.append(list(args))
+        return CommandResult(0, '{"kind":"codex"}', "")
+
+    tier = (TierTarget("codex", ()), TierTarget("claude", ("--model", "sonnet")))
+    opts = dispatch.TickOptions(
+        tiers={"T2-build": tier} if configured_tier else None,
+        herdr=_fake_herdr(calls),
+        git=_git_runner,
+        quota_runner=quota,
+    )
+    spawned = dispatch.tick(repo, run.id, 200.0, opts).spawned
+    if blocked:
+        assert not spawned
+        assert not any(args[:2] == ["agent", "start"] for args in calls)
+        assert ["pane", "close", "w1:p1"] in calls
+        assert "Codex hooks need review" in paths.events_file().read_text()
+        return
+    assert spawned == ("skel",)
+    start = next(args for args in calls if args[:2] == ["agent", "start"])
+    assert start[3:5] == ["--kind", "claude"]
+    assert quota_calls == []
+    if configured_tier:
+        assert start[-2:] == ["--model", "sonnet"]
 
 
 def test_tick_book_workbench_liveness_idle_and_failed_wake_retry(

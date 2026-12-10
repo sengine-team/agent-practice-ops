@@ -338,6 +338,7 @@ def spawn(
     extra_args: Sequence[str] = (),
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS,
     allow_claimed: bool = True,
+    allow_host_fallback: bool = True,
 ) -> SpawnResult:
     """Start a worker for ``unit``; raises ``SpawnError`` when it cannot.
 
@@ -375,10 +376,21 @@ def spawn(
 
     perms = herdr_launch.as_perm_spec(permissions, default_role=row.mode)
     opts = herdr_launch.LaunchOptions(
-        name, kind, pane, tuple(extra_args), approve_trust=True, permissions=perms
+        name,
+        kind,
+        pane,
+        tuple(extra_args),
+        approve_trust=True,
+        permissions=perms,
+        allow_host_fallback=allow_host_fallback,
     )
     launched = herdr_verify.start_agent_verified(herdr, opts, reopen, task=row.mode)
     if launched.error:
+        if launched.error_code == herdr_verify.CODEX_PREFLIGHT_BLOCKED:
+            herdr_launch.close_superseded_panes(herdr, [pane])
+            raise SpawnError(
+                f"{launched.error}. Retry in worktree {worktree} on {branch}."
+            )
         raise SpawnError(
             _partial(launched.error, worktree, branch, workspace=workspace, pane=pane)
         )
