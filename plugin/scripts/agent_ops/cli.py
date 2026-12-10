@@ -266,9 +266,6 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-# ------------------------------------------------------------------ commands
-
-
 def _start(args: _Args, now: float, cwd: str) -> int:
     try:
         run = parse_short(" ".join(args.words), now)
