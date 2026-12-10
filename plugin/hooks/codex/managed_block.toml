@@ -2,7 +2,7 @@
 # Config-file route for Codex, for a session that cannot load plugin hooks,
 # such as the Task 7 scratch proof. The plugin-native hooks/codex/hooks.json
 # is the normal route; never use both, or every hook runs twice.
-# Trust: run /hooks in the Codex TUI (or --dangerously-bypass-hook-trust) after install.
+# Trust: run /hooks in the Codex TUI after install. agent-ops trust-codex-hooks covers only the plugin route.
 # PLUGIN_ROOT is replaced with the plugin's absolute path when installed.
 
 [[hooks.SessionStart]]

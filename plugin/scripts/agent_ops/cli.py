@@ -56,6 +56,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     clean_cli,
+    codex_trust_cli,
     config,
     division_status,
     fleet,
@@ -257,6 +258,7 @@ def _parser() -> argparse.ArgumentParser:
     garden.configure_parser(
         sub.add_parser("garden", help="run read-only trace/sprawl/docs digest")
     )
+    codex_trust_cli.register(sub)
     return parser
 
 
@@ -536,6 +538,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(a),
     "handoff": lambda a, m, _c: dispatch_handoff(a, m),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
+    "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd(dry_run=a.dry_run),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {

@@ -21,8 +21,42 @@ cat >"$scratch/hosts/codex" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' codex "$@" >> "$AGENT_RUNS_INSTALL_LOG"
+[[ ${1-} == app-server ]] && exec python3 "$AGENT_RUNS_TEST_APP_SERVER"
 exit "${AGENT_RUNS_TEST_CODEX_STATUS:-0}"
 SH
+# A Codex app-server that lists the snapshot's own hooks and records the trust written for them.
+export AGENT_RUNS_TEST_APP_SERVER="$scratch/app-server.py"
+export AGENT_RUNS_TEST_TRUSTED="$scratch/trusted.json"
+cat >"$AGENT_RUNS_TEST_APP_SERVER" <<'PY'
+import json, os, re, sys
+root = os.environ["AGENT_RUNS_TEST_PLUGIN"]
+store = os.environ["AGENT_RUNS_TEST_TRUSTED"]
+spec = json.load(open(f"{root}/hooks/codex/hooks.json"))["hooks"]
+def trusted():
+    return json.load(open(store)) if os.path.exists(store) else {}
+def hooks():
+    seen = trusted()
+    for event, groups in spec.items():
+        snake = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
+        for g, group in enumerate(groups):
+            for h, hook in enumerate(group["hooks"]):
+                key = f"agent-ops@agent-practice-ops-local:hooks/codex/hooks.json:{snake}:{g}:{h}"
+                yield {"key": key, "pluginId": "agent-ops@agent-practice-ops-local",
+                       "source": "plugin", "sourcePath": f"{root}/hooks/codex/hooks.json",
+                       "command": hook["command"].replace("${CLAUDE_PLUGIN_ROOT}", root),
+                       "currentHash": "sha256:d/sha256:c",
+                       "trustStatus": "trusted" if key in seen else "modified"}
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    result = {}
+    if msg["method"] == "hooks/list":
+        result = {"data": [{"cwd": "/", "hooks": list(hooks()), "errors": [], "warnings": []}]}
+    elif msg["method"] == "config/batchWrite":
+        json.dump({**trusted(), **msg["params"]["edits"][0]["value"]}, open(store, "w"))
+    print(json.dumps({"id": msg["id"], "result": result}), flush=True)
+PY
 cat >"$scratch/hosts/grok" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -37,6 +71,7 @@ chmod +x "$scratch/hosts/"{claude,codex,grok,agy}
 
 revision=$(git -C "$root" rev-parse HEAD)
 snapshot="$XDG_DATA_HOME/agent-practices/host-providers/agent-practice-ops/$revision"
+export AGENT_RUNS_TEST_PLUGIN="$snapshot/plugin"
 command_link="$AGENT_RUNS_BIN_DIR/agent-ops"
 printf '%s\n' 'existing command' >"$command_link"
 if "$root/install.sh" claude; then
@@ -61,6 +96,7 @@ fi
 "$root/install.sh" agy
 diff -u <(printf '%s\n' claude plugin install agent-ops --marketplace "$snapshot" \
 	codex plugin marketplace add "$snapshot" codex plugin add agent-ops@agent-practice-ops-local \
+	codex app-server \
 	grok plugin install "$snapshot/plugin" --trust grok plugin install "$snapshot/plugin" --trust \
 	agy plugin install "$snapshot/plugin") "$AGENT_RUNS_INSTALL_LOG"
 jq -e --arg entry "'$snapshot/plugin'/hooks/common/hook.py" \
@@ -68,3 +104,5 @@ jq -e --arg entry "'$snapshot/plugin'/hooks/common/hook.py" \
 	"$GROK_HOME/hooks/agent-ops-gate.json" >/dev/null
 [[ $(readlink -- "$command_link") == "$snapshot/plugin/scripts/agent-ops" ]]
 "$command_link" --help >/dev/null
+jq -e 'length == 5 and all(.[]; .trusted_hash == "sha256:d" and .trusted_content_hash == "sha256:c")' \
+	"$AGENT_RUNS_TEST_TRUSTED" >/dev/null
