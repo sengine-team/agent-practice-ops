@@ -5,4 +5,4 @@ Description=Agent Practice Ops T0 dispatcher tick, worker pane cleanup, Codex ho
 Type=oneshot
 TimeoutStartSec=120
 ExecStart=/bin/sh -c '%h/.local/bin/agent-ops codex-hook-incidents; %h/.local/bin/agent-ops decisions tick; %h/.local/bin/agent-ops tick-schedule; %h/.local/bin/agent-ops clean --include-done; %h/.local/bin/agent-ops layout --no-home; %h/.local/bin/agent-ops oversee --rotate; %h/.local/bin/agent-ops divisions --report --refresh >/dev/null 2>&1; exec %h/.local/bin/agent-ops handoff deliver'
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims

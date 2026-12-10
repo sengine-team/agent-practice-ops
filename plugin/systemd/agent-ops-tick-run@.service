@@ -4,4 +4,4 @@ Description=Agent Practice Ops dispatcher tick for run %i
 [Service]
 Type=exec
 ExecStart=%h/.local/bin/agent-ops tick --wake -- %i
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
