@@ -178,6 +178,7 @@ paths = [
     "plugin/scripts/agent_ops/divisions.py",
     "plugin/scripts/agent_ops/divisions_io.py",
     "plugin/scripts/agent_ops/divisions_git.py",
+    "plugin/scripts/agent_ops/divisions_hierarchy.py",
     "plugin/scripts/agent_ops/divisions_match.py",
     "plugin/scripts/agent_ops/brief_records.py",
     "plugin/scripts/agent_ops/briefs.py",
