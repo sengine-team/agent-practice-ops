@@ -5,4 +5,4 @@ Description=Rotate idle agent-ops overseers every 6 hours using agent-practice-q
 Type=oneshot
 ExecStart=%h/.local/bin/agent-ops oversee --rotate
 ExecStartPost=-%h/.local/bin/agent-ops layout --no-home
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims

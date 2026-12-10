@@ -13,6 +13,13 @@ export AGENT_RUNS_TEST_MARKETPLACE="$scratch/marketplace"
 export PATH="$scratch/hosts:/usr/bin:/bin"
 mkdir -p -- "$scratch/hosts" "$AGENT_RUNS_BIN_DIR"
 
+for unit in "$root"/plugin/systemd/*.service; do
+	if ! grep -Fxq 'Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims' "$unit"; then
+		printf 'Expected mise shims after system directories in %s\n' "${unit##*/}" >&2
+		exit 1
+	fi
+done
+
 startup="$root/plugin/systemd/agent-oversee-startup.service"
 export AOPS_PROBE="$scratch/probe"
 mkdir -p "$AOPS_PROBE"
