@@ -600,12 +600,13 @@ paths = [
     "plugin/scripts/agent_ops/decision_owner.py",
     "plugin/scripts/agent_ops/decision_routes.py",
     "plugin/scripts/agent_ops/decision_queue.py",
+    "plugin/scripts/agent_ops/decision_records.py",
     "plugin/scripts/agent_ops/decisions_cli.py",
 ]
 tests = ["plugin/tests/test_decision_queue.py"]
-budget_lines = 780
-reason = "Bounded Herdr collection, one durable owner decision in flight, and regression tests for routing and restart."
-owns = "Observing visible Herdr dialogs, identifying the owning division and exact dialog revision, and persisting and routing decisions with one owner question in flight."
+budget_lines = 960
+reason = "Bounded Herdr collection, division review and gate provenance, one durable owner decision in flight, and regression tests for routing and restart."
+owns = "Observing visible Herdr dialogs, identifying their division and revision, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]

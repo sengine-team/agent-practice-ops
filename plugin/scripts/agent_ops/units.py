@@ -1009,7 +1009,8 @@ def _revision_state(
     return PlanState(
         f"Plan fingerprint hold for {current.plan} ({approval.plan_sha} -> {sha}). "
         f"{restore} Route directives with verified prior authorization through a handoff. "
-        f"Get division expert validation before escalating a remaining scope decision. {review}\n{delta}",
+        f"Before escalating, have the division expert verify the scope and cite the "
+        f"binding rule or owner record, affected action, and consequence. {review}\n{delta}",
         current,
         approval,
         done,

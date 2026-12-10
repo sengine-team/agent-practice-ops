@@ -50,6 +50,8 @@ def route_dialog(
     kind, owner = field(row, "kind"), field(row, "division")
     answer = field(row, "answer")
     if not answer and kind == "question":
+        if row.get("cleared") is None:
+            _review_question(row, receipts, now)
         return
     if not answer and row.get("cleared") is not None and not row.get("route_receipt"):
         return
@@ -59,6 +61,27 @@ def route_dialog(
     row.update(delivered=item.delivered, acknowledged=item.done)
     if answer:
         row["active"] = False
+
+
+def _review_question(
+    row: JsonObject, receipts: Mapping[str, handoffs.Handoff], now: float
+) -> None:
+    item = receipts.get(field(row, "review_receipt"))
+    if item is None:
+        item = _route(
+            row,
+            field(row, "division"),
+            purpose="review",
+            note=(
+                "Review Herdr question",
+                "Have the division expert check the current dialog and its scope. "
+                "Decide routine work within the division. If an owner decision remains, "
+                "send oversee the exact binding rule or owner record, affected action, "
+                "consequence, and recommendation for this dialog revision.",
+            ),
+            now=now,
+        )
+    row.update(review_delivered=item.delivered, review_acknowledged=item.done)
 
 
 def _queue_dialog(
@@ -96,6 +119,10 @@ def _recovery_target(
     return GENERAL
 
 
+def _overdue(delivered: object, now: float) -> bool:
+    return isinstance(delivered, (int, float)) and now - delivered >= _ACK_WAIT
+
+
 def recover(
     row: JsonObject,
     scan: Snapshot,
@@ -103,28 +130,32 @@ def recover(
     now: float,
 ) -> None:
     owner = field(row, "division")
-    delivered = row.get("delivered")
-    overdue = isinstance(delivered, (int, float)) and now - delivered >= _ACK_WAIT
+    reviewing = row.get("kind") == "question" and row.get("answer") is None
+    receipt = field(row, "review_receipt" if reviewing else "route_receipt")
+    delivered = row.get("review_delivered" if reviewing else "delivered")
+    acknowledged = row.get("review_acknowledged" if reviewing else "acknowledged")
     blocked = owner in scan.blocked_leads and row.get("cleared") is None
     if (
         owner == GENERAL
-        or row.get("acknowledged") is not None
-        or not (blocked or overdue)
+        or not receipt
+        or acknowledged is not None
+        or not (blocked or _overdue(delivered, now))
     ):
         return
-    if not row.get("route_receipt"):
+    if reviewing and row.get("cleared") is not None:
         return
     target = _recovery_target(owner, config, scan.blocked_leads)
     key = field(row, "id")
-    if row.get(f"recovery-{target}_receipt"):
+    purpose = f"review-recovery-{target}" if reviewing else f"recovery-{target}"
+    if row.get(f"{purpose}_receipt"):
         return
     _ = _route(
         row,
         target,
-        purpose=f"recovery-{target}",
+        purpose=purpose,
         note=(
             f"Help {owner} recover",
-            f"{owner} is blocked or has yet to acknowledge {field(row, 'route_receipt')}. "
+            f"{owner} is blocked or has yet to acknowledge {receipt}. "
             f"Coordinate recovery with the division and leave its acknowledgement to the owning "
             f"lead. Inspect decision {key} and check current Herdr state before acting.",
         ),
