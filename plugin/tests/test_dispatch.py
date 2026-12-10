@@ -192,7 +192,7 @@ def test_dispatch_retries_only_busy_shells_within_startup_window(
 @pytest.mark.parametrize(
     ("configured", "models"),
     [
-        (None, ("gpt-6.2-astra", "gpt-6.1-sol", "gpt-6.2-astra")),
+        (None, ("gpt-6.2-sol", "gpt-6.2-sol", "gpt-6.2-sol")),
         (" first,second ", ("first", "second", "first")),
         ("", (None, None, None)),
     ],
@@ -598,7 +598,7 @@ def test_tick_keeps_kind_from_start(
     start = next(args for args in calls if args[:2] == ["agent", "start"])
     assert start[3:5] == ["--kind", kind]
     assert quota_calls == []
-    default_model = "gpt-6.2-astra" if kind == "codex" else fallback_model
+    default_model = "gpt-6.2-sol" if kind == "codex" else fallback_model
     expected = model or default_model
     flag = "-m" if kind == "codex" else "--model"
     if expected:

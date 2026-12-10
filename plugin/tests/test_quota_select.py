@@ -182,7 +182,7 @@ def test_prompts_dispatch_and_spawn_wire_opt_in_quota_and_fallback(
     start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
     assert start_cmd[start_cmd.index("--kind") + 1] == "codex"
     assert "-m" in start_cmd
-    assert start_cmd[start_cmd.index("-m") + 1] == "gpt-6.2-astra"
+    assert start_cmd[start_cmd.index("-m") + 1] == "gpt-6.2-sol"
     assert "model_reasoning_effort=medium" in start_cmd
 
     fb_calls: list[list[str]] = []

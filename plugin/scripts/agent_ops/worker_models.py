@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
 
 CODEX_MODELS_ENV = "AGENT_OPS_CODEX_MODELS"
-DEFAULT_CODEX_MODELS = "gpt-6.2-astra,gpt-6.1-sol"
+DEFAULT_CODEX_MODELS = "gpt-6.2-sol"
 
 
 def _next_codex_model(environ: Mapping[str, str]) -> str | None:

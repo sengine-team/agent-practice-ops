@@ -1022,7 +1022,7 @@ def test_cli_spawn_drives_fake_herdr_on_path(
         "-c",
         "model_reasoning_effort=medium",
         "-m",
-        "gpt-6.2-astra",
+        "gpt-6.2-sol",
     ]
     assert worktree.is_dir()
 
