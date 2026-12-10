@@ -138,3 +138,24 @@ not needed: the proof and the follow-up reuse the installed tools, the existing 
 ## Roll back the pilot
 
 Stop selecting Legion for dispatch and remove Legion placement from future runs. Drain any active remote worker and confirm exit before freeing its slot. Preserve the main-side records so any unmerged branch or incomplete unit can be reconciled.
+
+## Git workspace pilot from main
+
+The pilot sends an explicit base commit to Legion and returns the worker's branch and report over SSH. Git bundles carry the commits directly between the two machines. Main keeps scheduling, claims, checks, and integration. The pilot is a manual command for selected light jobs using GPT-6.2-Sol.
+
+From the source repository on main, set `pilot` to the absolute path to `scripts/legion-workspace.bash`. Assign a unique `run/unit/attempt` ID to `attempt` and supply the full SHA-1 commit ID in `base`. Set `prompt_file` to a file with the requested changes and checks. Ask the worker to commit on its assigned branch and report the result.
+
+```bash
+"$pilot" prepare "$attempt" "$base"
+"$pilot" run "$attempt" "$base" < "$prompt_file"
+"$pilot" status "$attempt" "$base"
+"$pilot" collect "$attempt" "$base" > worker-report.txt
+```
+
+Legion creates a private checkout under `~/.local/state/agent-ops/legion-git/<run>/<unit>/<attempt>/checkout` with no Git remote. Main and Legion use the same attempt branch, `refs/heads/agent-ops/<run>/<unit>/<attempt>`. Collection checks the branch, base ancestry, and report's commit before creating the local ref. A repeat collection accepts the same commit. Main leaves its checked-out branch in place and can run its usual checks against the returned ref.
+
+After a disconnect, run `status` with the same attempt ID. A busy response means a command still holds the Legion lock. A complete attempt is ready to collect. An incomplete attempt can retry if its checkout is clean and still at the assigned base.
+
+If the attempt has uncommitted changes or a commit without a completion record, inspect it on Legion before starting a fresh attempt. The `status` command prints the checkout path. Look for `worker.log` next to the `checkout` directory. Preparing an existing attempt leaves its files in place. The pilot keeps all attempt directories for recovery.
+
+The disposable checklist proof returned commit `de77bd4c7033efd69e441f36c97900315dc73b6c` and the worker's report to main from base `a7875770b67fd2cfec516fb6b8d0e42030921128`. Main independently ran `git diff --check` and verified the one-line edit. An earlier attempt retained its uncommitted edit after Codex denied a write to Git metadata. The successful retry used a fresh attempt and gave Codex write access to that checkout's `.git` directory.

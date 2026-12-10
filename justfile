@@ -15,8 +15,8 @@ test *args:
 lint:
     uv run --locked ruff check plugin/scripts plugin/hooks plugin/tests
     uv run --locked ruff format --check plugin/scripts plugin/hooks plugin/tests
-    shfmt -d install.sh plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash
-    shellcheck install.sh plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash
+    shfmt -d install.sh plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
+    shellcheck install.sh plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
 
 typecheck:
     cd plugin && uv run --project .. --locked basedpyright scripts hooks
@@ -30,6 +30,9 @@ agent-practice-sprawl *args:
 test-install:
     bash tests/install-smoke.bash
 
+test-legion-workspace:
+    bash tests/legion-workspace.bash
+
 [doc("Run Layer 3 end-to-end installer smoke tests.")]
 smoke: test-install
 
@@ -42,4 +45,4 @@ mutate-py *args:
 [doc("Run mutation testing (standalone; kept out of ci).")]
 mutate *args: (mutate-py args)
 
-ci: lint typecheck test test-install docs agent-practice-sprawl
+ci: lint typecheck test test-install test-legion-workspace docs agent-practice-sprawl
