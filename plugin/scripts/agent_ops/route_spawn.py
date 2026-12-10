@@ -20,7 +20,7 @@ from agent_ops.herdr_launch import (
     prune_stale_oversee_panes,
 )
 from agent_ops.herdr_trust import herdr_rows
-from agent_ops.herdr_verify import start_agent_verified, where
+from agent_ops.herdr_verify import start_leader, where
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -55,6 +55,7 @@ class RouteSpawnResult:
     prompt_error: str = ""
     error: str = ""
     fallback: str = ""
+    kind: str = ""  # the host started, when it differs from the spec after a fallback
 
 
 def _find_workspace_id(herdr: Runner, wanted: tuple[str, ...]) -> str:
@@ -209,7 +210,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
     if open_err:
         return RouteSpawnResult(error=open_err)
     _tag_route(herdr, spec, div, ws_id, pane)
-    launched = start_agent_verified(
+    launched = start_leader(
         herdr,
         LaunchOptions(
             name=expected_name,
@@ -247,6 +248,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
         trust_approved=launched.trust_approved,
         prompt_error=prompt_err,
         fallback=launched.fallback,
+        kind=launched.kind,
     )
 
 
@@ -265,7 +267,7 @@ def format_route_lines(spec: RouteSpec, res: RouteSpawnResult) -> list[str]:
             f"{res.name} {shlex.quote(res.brief)}",
         ]
     trust_note = " (approved folder trust)" if res.trust_approved else ""
-    kind = "claude" if res.fallback else spec.kind
+    kind = res.kind or spec.kind
     return [
         f'Run "{spec.title}" ({spec.run_id}): started route session '
         f"{res.name} ({kind}) in {res.workspace} / {res.pane}{trust_note}.",

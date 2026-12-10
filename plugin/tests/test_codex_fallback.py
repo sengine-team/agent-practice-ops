@@ -1,8 +1,9 @@
-"""Starting Claude in place of a Codex session that would stop at hook review."""
+"""Starting another host in place of a Codex session that would stop at hook review."""
 
 from __future__ import annotations
 
 import json
+import stat
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -12,6 +13,7 @@ from agent_ops.codex_fallback import check_pane as real_check_pane
 from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
 from agent_ops.herdr_launch import LaunchOptions
+from agent_ops.quota_select import DIVISION_AGY_MODEL
 from agent_ops.route_spawn import RouteSpawnResult, RouteSpec, format_route_lines
 
 if TYPE_CHECKING:
@@ -29,7 +31,7 @@ class Herdr:
     def __init__(self, cwd: Path, *, stuck: bool = False) -> None:
         self.cwd, self.stuck = cwd, stuck
         self.calls: list[list[str]] = []
-        self.kind = ""
+        self.kind, self.tabs = "", 0
 
     def __call__(self, args: Sequence[str]) -> CommandResult:
         cmd = list(args)
@@ -40,7 +42,9 @@ class Herdr:
             pane = {"pane": {"cwd": str(self.cwd), "pane_id": cmd[2]}}
             return CommandResult(0, json.dumps({"result": pane}), "")
         if cmd[:2] == ["tab", "create"]:
-            root = {"root_pane": {"workspace_id": "w1", "pane_id": "w1:p5"}}
+            self.tabs += 1
+            pane = f"w1:p{4 + self.tabs}"
+            root = {"root_pane": {"workspace_id": "w1", "pane_id": pane}}
             return CommandResult(0, json.dumps({"result": root}), "")
         if cmd[:2] == ["agent", "read"]:
             screen = HOOK_SCREEN if self.stuck and self.kind == "codex" else "> "
@@ -67,6 +71,22 @@ def _real_check_pane(monkeypatch: pytest.MonkeyPatch, check: HookCheck) -> None:
     )
 
 
+def _quota_pick(monkeypatch: pytest.MonkeyPatch, folder: Path, pick: str) -> Path:
+    """Put a quota picker on PATH that picks ``pick`` and ranks the rest after it."""
+    order = [pick, *(k for k in ("codex", "grok", "agy", "claude") if k != pick)]
+    scores = [
+        {"agent": k, "value": 9.0 - i, "skipped": None} for i, k in enumerate(order)
+    ]
+    reply = json.dumps({"kind": pick, "model": None, "effort": None, "scores": scores})
+    log = folder / "quota-calls"
+    script = folder / "bin" / "agent-practice-quota-select"
+    script.parent.mkdir()
+    _ = script.write_text(f"#!/bin/sh\necho \"$@\" >> {log}\necho '{reply}'\n")
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{script.parent}:/usr/bin:/bin")
+    return log
+
+
 def _opts(kind: str = "codex") -> LaunchOptions:
     return LaunchOptions("w-1", kind, "w1:p1", ("--model", "gpt"), permissions="bypass")
 
@@ -81,7 +101,7 @@ def test_untrusted_hooks_start_claude_and_file_one_brief(
     start = next(c for c in herdr.calls if c[:2] == ["agent", "start"])
     assert "gpt" not in start
     assert launched.kind == "claude"
-    assert "started Claude instead" in launched.fallback
+    assert "started claude instead" in launched.fallback
     filed = briefs.list_briefs(division)
     assert len(filed) == 1
     assert filed[0].severity == "decision"
@@ -170,11 +190,42 @@ def test_claude_launches_skip_the_hook_check(
     assert not launched.fallback
 
 
+def test_untrusted_hooks_start_the_best_ranked_host_other_than_codex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
+) -> None:
+    calls = _quota_pick(monkeypatch, tmp_path, "codex")
+    _real_check_pane(monkeypatch, UNTRUSTED)
+    herdr = Herdr(tmp_path)
+    launched = herdr_verify.start_agent_verified(herdr, _opts(), task="review")
+    assert herdr.starts() == [("grok", "w1:p1")]
+    assert launched.kind == "grok"
+    assert "started grok instead" in launched.fallback
+    assert "started grok in its place" in briefs.list_briefs(division)[0].summary
+    assert calls.read_text().split() == ["pick", "--task", "review"]
+
+
+def test_a_non_codex_pick_starts_as_picked_with_its_role_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
+) -> None:
+    _ = _quota_pick(monkeypatch, tmp_path, "agy")
+    _real_check_pane(monkeypatch, UNTRUSTED)
+    herdr = Herdr(tmp_path)
+    launched = herdr_verify.start_agent_verified(
+        herdr, _opts(), task="oversee", role="route"
+    )
+    start = next(c for c in herdr.calls if c[:2] == ["agent", "start"])
+    assert launched.kind == "agy"
+    assert DIVISION_AGY_MODEL in start
+    assert len(briefs.list_briefs(division)) == 1
+
+
 def test_route_lines_report_the_fallback(tmp_path: Path) -> None:
     spec = RouteSpec("r-1", "T", "", tmp_path, "codex")
-    res = RouteSpawnResult("d:ovr", "w1", "w1:p2", "b", fallback="Codex not started")
+    res = RouteSpawnResult(
+        "d:ovr", "w1", "w1:p2", "b", fallback="Codex not started", kind="grok"
+    )
     lines = format_route_lines(spec, res)
-    assert "(claude)" in lines[0]
+    assert "(grok)" in lines[0]
     assert lines[1] == "Codex not started"
 
 
@@ -195,6 +246,59 @@ def test_leader_rotation_with_untrusted_hooks_reports_claude(
     kind, _pane = oversee_herdr.relaunch_in_workspace(spec, herdr)
     assert [k for k, _ in herdr.starts()] == ["claude"]
     assert kind.startswith("claude (Codex not started")
+    assert len(briefs.list_briefs(division)) == 1
+
+
+def test_leader_rotation_replaces_a_stuck_codex_pane_with_the_picked_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
+) -> None:
+    from agent_ops import divisions, oversee_herdr, rotate_herdr
+    from agent_ops.oversee_target import division_target
+
+    _ = _quota_pick(monkeypatch, tmp_path, "codex")
+    monkeypatch.setattr(oversee_herdr, "pick_oversee", lambda *_a, **_k: ("codex", ()))
+    _real_check_pane(monkeypatch, HookCheck())
+    divs = divisions.parse_divisions({"demo": {"short": "demo"}})
+    target = division_target(divs["demo"], divs)
+    spec = rotate_herdr.RelaunchSpec(
+        "w1", str(tmp_path), target, "", False, "bypass", "codex"
+    )
+    herdr = Herdr(tmp_path, stuck=True)
+    kind, pane = oversee_herdr.relaunch_in_workspace(spec, herdr)
+    assert herdr.starts() == [("codex", "w1:p5"), ("grok", "w1:p6")]
+    assert ["pane", "close", "w1:p5"] in herdr.calls
+    assert pane == "w1:p6"
+    assert kind.startswith("grok (Codex not started")
+    tagged = [c[-1] for c in herdr.calls if c[1:2] == ["report-metadata"]]
+    assert tagged == ["w1", "w1:p6"]
+    assert "after the check passed" in briefs.list_briefs(division)[0].summary
+
+
+def test_failed_rotation_closes_the_replacement_pane_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
+) -> None:
+    from agent_ops import divisions, oversee_herdr, rotate_herdr
+    from agent_ops.oversee import OverseeError
+    from agent_ops.oversee_target import division_target
+
+    monkeypatch.setattr(oversee_herdr, "pick_oversee", lambda *_a, **_k: ("codex", ()))
+    _real_check_pane(monkeypatch, HookCheck())
+    divs = divisions.parse_divisions({"demo": {"short": "demo"}})
+    spec = rotate_herdr.RelaunchSpec(
+        "w1", str(tmp_path), division_target(divs["demo"], divs), "", False, "bypass"
+    )
+
+    class Refusing(Herdr):
+        def __call__(self, args: Sequence[str]) -> CommandResult:
+            if list(args[:2]) == ["agent", "start"] and "claude" in args:
+                self.calls.append(list(args))
+                return CommandResult(1, "", "no claude")
+            return super().__call__(args)
+
+    herdr = Refusing(tmp_path, stuck=True)
+    with pytest.raises(OverseeError):
+        _ = oversee_herdr.relaunch_in_workspace(spec, herdr)
+    assert ["pane", "close", "w1:p6"] in herdr.calls
     assert len(briefs.list_briefs(division)) == 1
 
 
@@ -225,7 +329,9 @@ def test_errors_of_one_kind_share_one_brief(tmp_path: Path, division: str) -> No
     assert len(briefs.list_briefs(division)) == 1
 
 
-def test_note_says_when_claude_did_not_start(tmp_path: Path, division: str) -> None:
-    note = codex_fallback.file_brief(UNTRUSTED, tmp_path, started=False)
-    assert "Claude did not start either" in note
-    assert "started Claude" not in briefs.list_briefs(division)[0].title
+def test_note_says_when_the_fallback_did_not_start(
+    tmp_path: Path, division: str
+) -> None:
+    note = codex_fallback.file_brief(UNTRUSTED, tmp_path, kind="agy", started=False)
+    assert "agy did not start either" in note
+    assert "agy" not in briefs.list_briefs(division)[0].title

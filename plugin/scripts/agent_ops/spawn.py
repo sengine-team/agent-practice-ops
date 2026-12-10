@@ -66,7 +66,7 @@ class SpawnResult:
     reused_worktree: bool  # the worktree was there already
     prompt_error: str = ""  # why the brief was not sent; empty when it was
     waiting_on_prompt: bool = False  # herdr said agent_not_ready: a startup prompt
-    fallback: str = ""  # why Claude was started in place of Codex
+    fallback: str = ""  # why another host was started in place of Codex
 
 
 def parse_kind(text: str) -> Kind | None:
@@ -374,7 +374,7 @@ def spawn(
     opts = herdr_launch.LaunchOptions(
         name, kind, pane, tuple(extra_args), approve_trust=True, permissions=perms
     )
-    launched = herdr_verify.start_agent_verified(herdr, opts, reopen)
+    launched = herdr_verify.start_agent_verified(herdr, opts, reopen, task=row.mode)
     if launched.error:
         raise SpawnError(
             _partial(launched.error, worktree, branch, workspace=workspace, pane=pane)

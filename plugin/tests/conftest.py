@@ -16,9 +16,15 @@ if SCRIPTS not in sys.path:
 
 @pytest.fixture(scope="session", autouse=True)
 def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
-    """Prevent pytest and mutmut from ever invoking real herdr, collie, or detached ticks."""
+    """Prevent pytest and mutmut from invoking real herdr, collie, quota pickers, or ticks."""
     stub_dir = tmp_path_factory.mktemp("blocked-bin")
-    for name in ("herdr", "collie", "agent-quota", "codex"):
+    for name in (
+        "herdr",
+        "collie",
+        "agent-quota",
+        "agent-practice-quota-select",
+        "codex",
+    ):
         stub = stub_dir / name
         _ = stub.write_text(
             f"#!/bin/sh\necho '{name} blocked in pytest' >&2\nexit 127\n"

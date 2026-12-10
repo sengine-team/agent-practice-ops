@@ -240,7 +240,9 @@ def dispatch_worker(
     perm_role = dispatch_release.perm_role(opts.mode)
     perms = herdr_launch.as_perm_spec(opts.permissions, default_role=perm_role)
     l_opts = herdr_launch.LaunchOptions(name, chosen, pane, extra, True, True, perms)
-    launched = start_agent_verified(herdr, l_opts, lambda _c: _open_pane(herdr, ctx))
+    launched = start_agent_verified(
+        herdr, l_opts, lambda _c: _open_pane(herdr, ctx), task=pick
+    )
     who, chosen = launched.name or name, launched.kind
     ws_id, pane = where(launched, ws_id, pane)
     if launched.error:

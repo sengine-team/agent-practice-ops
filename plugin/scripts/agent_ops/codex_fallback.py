@@ -1,7 +1,9 @@
-"""Start Claude in place of a Codex session that would stop at hook review, and tell the owner.
+"""Start another host in place of a Codex session that would stop at hook review, and say so.
 
 The owner decided on 2026-12-09 that when Codex hooks are untrusted at launch and cannot be
-re-trusted safely, the session starts on Claude and one decision brief lists the untrusted keys.
+re-trusted safely, the session starts on another host and one decision brief lists the
+untrusted keys. Later that evening the owner chose the host: claude, grok or agy, whichever
+``agent-practice-quota-select`` ranks best, and Claude only when no selection is available.
 Launches that hit the same keys while that brief is open reuse it instead of filing another.
 """
 
@@ -13,7 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, codex_hook_gate, divisions, divisions_match
+from agent_ops import briefs, codex_hook_gate, divisions, divisions_match, quota_select
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
@@ -21,7 +23,7 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.herdr_launch import LaunchOptions
 
-FALLBACK_KIND = "claude"
+FALLBACK_KIND = "claude"  # only when quota selection has no answer
 TITLE = "Codex hooks need review before Codex can start"
 NO_FOLDER = "Herdr did not report the pane's folder"
 
@@ -46,14 +48,22 @@ def check_pane(runner: Runner, pane: str) -> tuple[HookCheck, Path]:
     return codex_hook_gate.check_launch_hooks(cwd), cwd
 
 
-def as_fallback(opts: LaunchOptions, pane: str = "") -> LaunchOptions:
-    """``opts`` for Claude, without Codex's own flags, optionally in another pane."""
+def as_fallback(
+    opts: LaunchOptions, task: str, role: str = "", pane: str = ""
+) -> LaunchOptions:
+    """``opts`` for the best host other than Codex, with its own model flags.
+
+    The host is the one quota selection ranks best for ``task`` among claude, grok and
+    agy, or Claude when selection is not installed or gives no answer. ``pane`` moves it.
+    """
+    picked = quota_select.pick_via_quota(task, role=role or task, exclude=("codex",))
+    kind, extra = picked or (FALLBACK_KIND, ())
     return replace(
         opts,
-        kind=FALLBACK_KIND,
-        extra_args=(),
+        kind=kind,
+        extra_args=extra,
         pane=pane or opts.pane,
-        use_default_agy_model=False,
+        use_default_agy_model=not extra,
     )
 
 
@@ -64,7 +74,7 @@ def _division(cwd: Path) -> str:
     return divisions_match.resolve_division(cwd, divisions.load_divisions()).name
 
 
-def _summary(check: HookCheck, cwd: Path) -> str:
+def _summary(check: HookCheck, cwd: Path, kind: str) -> str:
     found = (
         f"Could not check Codex hooks: {check.error}."
         if check.error
@@ -73,10 +83,13 @@ def _summary(check: HookCheck, cwd: Path) -> str:
     refused = f" Not re-trusted: {'; '.join(check.refused)}." if check.refused else ""
     return (
         f"A Codex session in {cwd} would have stopped at 'Hooks need review', so agent-ops "
-        f"did not start it and starts Claude in its place. {found}{refused} To fix: reinstall the plugin so its Codex "
+        f"did not start it and started {kind} in its place: the one of claude, grok and agy "
+        "that quota selection ranks best, or claude when selection has no answer. "
+        f"{found}{refused} To fix: reinstall the plugin so its Codex "
         "cache matches its source and run `agent-ops trust-codex-hooks --plugin "
         "<name@marketplace>`, or review /hooks in Codex. Then resolve this brief. Launches "
-        "that hit the same keys reuse this brief while it is open."
+        "that hit the same keys reuse this brief while it is open, each starting whichever "
+        "host ranks best at that moment."
     )
 
 
@@ -90,7 +103,12 @@ def _basis(check: HookCheck, cwd: Path) -> str:
 
 
 def file_brief(
-    check: HookCheck, cwd: Path, *, started: bool = True, now: float | None = None
+    check: HookCheck,
+    cwd: Path,
+    *,
+    kind: str = FALLBACK_KIND,
+    started: bool = True,
+    now: float | None = None,
 ) -> str:
     """File one decision brief per open problem; return a line for the launch result."""
     digest = hashlib.sha256(_basis(check, cwd).encode()).hexdigest()[:8]
@@ -102,11 +120,11 @@ def file_brief(
             brief = found[0]
         else:
             item = briefs.BriefInput(
-                division, title, _summary(check, cwd), repo=cwd.name
+                division, title, _summary(check, cwd, kind), repo=cwd.name
             )
             brief = briefs.add_brief(item, now=now)
     count = (
         f"{len(check.untrusted)} untrusted hook(s)" if check.untrusted else "no check"
     )
-    then = "started Claude instead" if started else "Claude did not start either"
+    then = f"started {kind} instead" if started else f"{kind} did not start either"
     return f"Codex not started ({count}); {then}; see brief {brief.id}"

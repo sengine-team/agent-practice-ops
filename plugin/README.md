@@ -57,7 +57,7 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `scripts/agent_ops/oversee.py`, `oversee_herdr.py` | Standing General Staff (`oversee` at Herdr #1) and division leader (`<short>:ovr`) Herdr workspace manager. |
 | `scripts/agent_ops/garden.py` | Read-only trace, division briefs, Sprawl, docs, and nightly-review digest (`agent-ops garden [--division NAME]`) writing per-division and general (`garden/latest.md`) reports. |
 | `scripts/agent_ops/codex_hook_trust.py`, `codex_app_server.py`, `codex_plugin_tree.py`, `codex_local_plugins.py`, `codex_hook_gate.py`, `codex_trust_cli.py` | Trusts an owner-local plugin's own shipped Codex hooks through `codex app-server`, after checking the installed plugin tree against the plugin's source (`agent-ops trust-codex-hooks`), and checks hook trust before a Codex session starts. |
-| `scripts/agent_ops/herdr_verify.py`, `codex_fallback.py` | The one verified start every launch uses: reports an agent ready only past its startup screens, and starts Claude with one decision brief when a Codex session's hooks would stop at review. |
+| `scripts/agent_ops/herdr_verify.py`, `codex_fallback.py` | The one verified start every launch uses: reports an agent ready only past its startup screens, and starts the best-ranked of claude, grok and agy with one decision brief when a Codex session's hooks would stop at review. |
 | `systemd/agent-ops-tick.service`, `.timer` | Optional `systemd --user` timer that runs `agent-ops tick --wake` periodically. |
 | `systemd/agent-garden.service`, `.timer` | Optional morning-prep `systemd --user` timer (`05:15` daily) that runs `agent-ops garden --since 24h --notify --wake`. |
 | `systemd/agent-oversee-startup.service` | Optional login `systemd --user` service that waits for Herdr and starts `oversee` at position #1 after a reboot. |
@@ -183,15 +183,18 @@ as "trusted earlier" and needs nothing. Codex's content hash ignores `__pycache_
 
 Every launch also checks before it starts Codex. `herdr_verify.start_agent_verified` asks
 `codex app-server` for the hooks of the session's folder, re-trusts any owner-local plugin's hooks
-that pass the rule above, and starts Claude instead if a hook is still untrusted or the check
-fails. If Herdr does not report the pane's folder, the check fails rather than guess one. It
+that pass the rule above, and starts another host instead if a hook is still untrusted or the
+check fails. The owner chose that host on 2026-12-09: claude, grok or agy, whichever
+`agent-practice-quota-select` ranks best for the launch's task, the same pick dispatch makes when
+`--kind` is left out, with Codex left out. The replacement gets its own role's default model
+flags. Claude starts only when the selector is not installed or gives no answer. If Herdr does not report the pane's folder, the check fails rather than guess one. It
 files one `decision` brief in the caller's division listing the untrusted keys; later launches
 that hit the same keys, with the worktree path left out, reuse that brief while it is open. A
 plugin whose files cannot be read is refused alone, and the others are still re-trusted. Dispatch, spawn and route
-launches pass a way to open a new pane, so a hook dialog that appears anyway closes the stuck pane
-and starts Claude in a new one. A leader rotation that hits such a dialog keeps the old leader, as
-before, and its next attempt meets the pre-launch check. The dispatch, spawn, route and rotation
-results say when Claude replaced Codex.
+launches pass a way to open a new pane, and so does leader rotation, which opens a new tab in the
+leader's workspace. A hook dialog that appears anyway closes the stuck pane and starts the chosen
+host in a new one. If that host fails too, rotation closes the new pane and keeps the old leader.
+The dispatch, spawn, route and rotation results and the brief name the host that replaced Codex.
 
 The Grok installer is maintained in `hooks/grok/install_grok_hooks.sh`.
 

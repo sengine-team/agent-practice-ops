@@ -244,6 +244,11 @@
         "reason": "herdr_verify moved here from leader_guard; it reads the startup screen (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
+      "agent_ops.codex_launch -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-10",
+        "reason": "the Codex fallback picks claude, grok or agy through quota selection, as dispatch does without --kind (owner decision 2026-12-09)",
+        "value": 1
+      },
       "agent_ops.codex_launch -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-09",
         "reason": "herdr_verify moved here from leader_guard; it takes a Runner (h-20261210-0140-9981 / b-20261210-0156-14f4)",

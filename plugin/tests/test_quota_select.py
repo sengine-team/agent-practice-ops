@@ -214,3 +214,50 @@ def test_prompts_dispatch_and_spawn_wire_opt_in_quota_and_fallback(
     assert (
         quota_select.resolve_spawn_host("bogus", "build", {}, _fake_herdr([])) is None
     )
+
+
+def _reply(kind: str, scores: list[dict[str, object]]):
+    payload = json.dumps({"kind": kind, "model": "m", "effort": "e", "scores": scores})
+    return lambda _argv: CommandResult(0, payload, "")
+
+
+def test_excluded_pick_gives_way_to_the_best_scored_other_host() -> None:
+    scores: list[dict[str, object]] = [
+        {"agent": "agy", "value": 2.0, "skipped": None},
+        {"agent": "codex", "value": 9.0, "skipped": None},
+        {"agent": "claude", "value": 5.0, "skipped": "no quota"},
+        {"agent": "grok", "value": 3.0, "skipped": None},
+    ]
+    picked = quota_select.pick_via_quota(
+        "oversee",
+        role="oversee",
+        quota_runner=_reply("codex", scores),
+        exclude=("codex",),
+    )
+    assert picked == ("grok", ())
+
+
+def test_excluded_pick_uses_role_default_model_flags_and_none_when_nothing_left() -> (
+    None
+):
+    scores: list[dict[str, object]] = [
+        {"agent": "codex", "value": 9.0, "skipped": None},
+        {"agent": "agy", "value": 1.0, "skipped": None},
+    ]
+    runner = _reply("codex", scores)
+    assert quota_select.pick_via_quota(
+        "oversee", role="route", quota_runner=runner, exclude=("codex",)
+    ) == ("agy", ("--model", quota_select.DIVISION_AGY_MODEL))
+    assert (
+        quota_select.pick_via_quota(
+            "build", quota_runner=runner, exclude=("codex", "agy")
+        )
+        is None
+    )
+
+
+def test_a_pick_outside_exclude_keeps_its_own_model() -> None:
+    picked = quota_select.pick_via_quota(
+        "build", quota_runner=_reply("claude", []), exclude=("codex",)
+    )
+    assert picked == ("claude", ("--model", "m", "--effort", "e"))

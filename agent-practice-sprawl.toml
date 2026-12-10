@@ -407,12 +407,13 @@ paths = [
     "plugin/scripts/agent_ops/quota_detect.py",
 ]
 tests = ["plugin/tests/test_quota_select.py"]
-budget_lines = 450
+# raised 2026-12-10 for d-20261210-0310-4824: pick_via_quota(exclude=...) for the Codex fallback host; measured 465 plus 5 lines
+budget_lines = 470
 reason = "Opt-in agent-practice-quota-select integration and overseer-engine fallback for prompts, oversee, dispatch, and spawn."
 owns = "Opt-in host/model picking via agent-practice-quota-select and detecting the running overseer engine as fallback across prompts, dispatch, and spawn."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.prompts"
@@ -487,11 +488,12 @@ name = "agent_ops.codex_launch"
 paths = ["plugin/scripts/agent_ops/herdr_verify.py", "plugin/scripts/agent_ops/codex_fallback.py"]
 tests = ["plugin/tests/test_codex_fallback.py"]
 # set 2026-12-09 for h-20261210-0140-9981: herdr_verify.py moved here from agent_ops.leader_guard; measured size after review fixes (383) plus 15%, rounded up
-budget_lines = 441
-reason = "Every agent launch goes through one verified start, and a Codex launch whose hooks would stop at review starts Claude instead (b-20261210-0156-14f4)."
-owns = "Starting an agent and reporting it ready only once its screen is past every startup dialog; before Codex starts, checking its hook trust, and starting Claude with one decision brief when a hook stays untrusted."
+# raised 2026-12-10 for d-20261210-0310-4824: quota-picked fallback host and leader-rotation replacement panes moved here instead of into oversee; measured 530 plus 15%
+budget_lines = 610
+reason = "Every agent launch goes through one verified start, and a Codex launch whose hooks would stop at review starts the best-ranked of claude, grok and agy instead (b-20261210-0156-14f4, owner decision 2026-12-09)."
+owns = "Starting an agent and reporting it ready only once its screen is past every startup dialog; before Codex starts, checking its hook trust, and starting the quota-picked non-Codex host with one decision brief when a hook stays untrusted; tracking replacement panes for leader rotation."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools"]
+may_import = ["agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.quota_select", "agent_ops.tools"]
 consumers = ["agent_ops.dispatch", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
