@@ -730,7 +730,9 @@ def cmd_tick_schedule(now: float) -> int:
 
 
 def cmd_tick_dispatches() -> int:
-    _ = integrate_completed()
+    for result in integrate_completed():
+        if result.outcome == "pending" and result.brief_id:
+            out(f"Dispatch {result.dispatch_id}: {result.detail} ({result.brief_id}).")
     return 0
 
 

@@ -1,4 +1,4 @@
-"""Persistence, Herdr status parsing, and conflict scanning for build worktrees."""
+"""Persistence, worker briefs, and Herdr status parsing for build worktrees."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import divisions
+from agent_ops import briefs, divisions
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 WorktreeStatus = Literal["active", "merged", "conflict"]
 IntegrateOutcome = Literal["merged", "conflict", "deferred", "pending", "missing"]
+DIRTY_BLOCKER_PREFIX = "Dispatch integration deferred for "
 _STORE_FILENAME = "dispatch-worktrees.json"
 
 
@@ -34,6 +35,18 @@ class DispatchWorktree:
     conflict_files: tuple[str, ...] = ()
     brief_id: str = ""
 
+    def result(
+        self, outcome: IntegrateOutcome, detail: str = "", *, brief_id: str = ""
+    ) -> IntegrateResult:
+        return IntegrateResult(
+            self.dispatch_id,
+            outcome,
+            self.branch,
+            self.repo,
+            brief_id=brief_id,
+            detail=detail,
+        )
+
 
 @dataclass(frozen=True)
 class IntegrateResult:
@@ -46,6 +59,26 @@ class IntegrateResult:
     conflict_files: tuple[str, ...] = ()
     brief_id: str = ""
     detail: str = ""
+
+
+def is_dirty_blocker(brief: briefs.Brief) -> bool:
+    return (
+        brief.severity == "blocker"
+        and brief.title == f"{DIRTY_BLOCKER_PREFIX}{brief.repo}"
+    )
+
+
+def worker_reports(
+    state_dir: Path | None, division: str | None = None
+) -> list[briefs.Brief]:
+    """Return manually filed worker results, newest first."""
+    return [
+        brief
+        for brief in briefs.list_briefs(
+            division, include_resolved=True, state_dir=state_dir
+        )
+        if brief.is_worker_result and not is_dirty_blocker(brief)
+    ]
 
 
 def _store_path(state_dir: Path | None = None) -> Path:
@@ -129,17 +162,3 @@ def live_agent_statuses(herdr_run: Runner) -> dict[str, str] | None:
         if isinstance(row, JsonObject) and (who := _str_field(row, "name")):
             statuses[who] = _str_field(row, "agent_status").lower()
     return statuses
-
-
-def scan_conflicts(state_dir: Path | None = None) -> list[str]:
-    """Return garden findings for unresolved build-dispatch merge conflicts."""
-    findings: list[str] = []
-    for rec in load_worktrees(state_dir):
-        if rec.status != "conflict":
-            continue
-        repo_name = Path(rec.repo).name or rec.repo
-        files = ", ".join(rec.conflict_files) if rec.conflict_files else "unknown"
-        findings.append(
-            f"dispatch-worktree: conflict in {repo_name} ({rec.branch}: {files})"
-        )
-    return findings

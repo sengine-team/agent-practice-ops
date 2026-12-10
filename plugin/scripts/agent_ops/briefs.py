@@ -161,9 +161,11 @@ def auto_brief_on_stop(
         return created
 
 
-def resolve_brief(brief_id: str, *, now: float | None = None) -> Brief | None:
+def resolve_brief(
+    brief_id: str, *, now: float | None = None, state_dir: Path | None = None
+) -> Brief | None:
     """Mark ``brief_id`` resolved in its division store and return it."""
-    folder = briefs_dir()
+    folder = briefs_dir(state_dir)
     if not folder.is_dir():
         return None
     moment = time.time() if now is None else now
@@ -173,17 +175,7 @@ def resolve_brief(brief_id: str, *, now: float | None = None) -> Brief | None:
             for idx, brief in enumerate(items):
                 if brief.id != brief_id:
                     continue
-                updated = Brief(
-                    brief.id,
-                    brief.division,
-                    brief.title,
-                    brief.summary,
-                    brief.severity,
-                    brief.created,
-                    brief.repo,
-                    brief.run_id,
-                    resolved=moment,
-                )
+                updated = replace(brief, resolved=moment)
                 items[idx] = updated
                 write_json_list(path, [b.to_dict() for b in items])
                 return updated
