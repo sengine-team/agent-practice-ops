@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Literal
 from agent_ops import ledger, units
 from agent_ops.gitrun import run_git
 from agent_ops.integration import integration_branch, merged_units
-from agent_ops.jsontypes import loads_object
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.modules import is_test_for
 from agent_ops.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
 from agent_ops.tiers import DEFAULT_MODE, Mode, is_read_only_mode
@@ -39,6 +39,7 @@ from agent_ops.tiers import DEFAULT_MODE, Mode, is_read_only_mode
 if TYPE_CHECKING:
     from collections.abc import Collection, Generator, Mapping, Sequence
 
+    from agent_ops.commands import Runner
     from agent_ops.modules import ModuleMap
     from agent_ops.units import PlanState, Unit, Units
 
@@ -197,12 +198,15 @@ def held_by(repo: Path, run_id: str, holder: str) -> Claim | None:
     return next((c for c in _all(folder) if c.holder == holder), None)
 
 
+def _recorded_claims(repo: Path, run_id: str) -> list[Claim]:
+    """Every current claim file for the run, including expired leases."""
+    folder = units.units_dir(repo, run_id)
+    return _all(folder) if folder is not None else []
+
+
 def live_claims(repo: Path, run_id: str, now: float) -> list[Claim]:
     """Every unexpired claim of the run."""
-    folder = units.units_dir(repo, run_id)
-    if folder is None:
-        return []
-    return [c for c in _all(folder) if not expired(c, now)]
+    return [c for c in _recorded_claims(repo, run_id) if not expired(c, now)]
 
 
 def holder_of(repo: Path, run_id: str, unit: str) -> str:
@@ -219,7 +223,50 @@ def live_units(repo: Path, run_id: str, now: float) -> frozenset[str]:
     return frozenset(c.unit for c in live_claims(repo, run_id, now))
 
 
-def _effective(found: Units, live: Collection[str]) -> Units:
+def _active_holder(claim: Claim, agents: Sequence[JsonObject]) -> bool:
+    for agent in agents:
+        if agent.get("agent_status") in ("done", "exited", "stopped"):
+            continue
+        session = agent.get("agent_session")
+        if (
+            claim.holder
+            and isinstance(session, JsonObject)
+            and claim.holder == session.get("value")
+        ) or (
+            claim.worktree
+            and claim.worktree in (agent.get("cwd"), agent.get("foreground_cwd"))
+        ):
+            return True
+    return False
+
+
+def _herdr_agents(herdr: Runner) -> list[JsonObject] | None:
+    result = herdr(["agent", "list"])
+    payload = loads_object(result.stdout) if result.returncode == 0 else None
+    envelope = payload.get("result") if payload is not None else None
+    rows = envelope.get("agents") if isinstance(envelope, JsonObject) else None
+    if not is_list(rows):
+        return None
+    agents = [row for row in rows if isinstance(row, JsonObject)]
+    return agents if len(agents) == len(rows) else None
+
+
+def tick_claim_units(
+    repo: Path, run_id: str, now: float, recoverable: Collection[str], herdr: Runner
+) -> set[str]:
+    """Protect current leases and expired leases whose holders may still be working."""
+    recorded = _recorded_claims(repo, run_id)
+    live = {c.unit for c in recorded if not expired(c, now)}
+    overdue = [c for c in recorded if c.unit in recoverable and c.unit not in live]
+    if not overdue:
+        return live
+    agents = _herdr_agents(herdr)
+    return live | {
+        c.unit for c in overdue if agents is None or _active_holder(c, agents)
+    }
+
+
+def effective_units(found: Units, live: Collection[str]) -> Units:
     """``units.json`` with each status as the claim files say: a live claim
     means ``claimed``, and ``claimed`` without one means ``todo``."""
     rows: list[Unit] = []
@@ -263,7 +310,7 @@ def next_claimable(
         return []
     live = live_units(repo, run_id, now)
     return units.claimable(
-        _effective(state.units, live), now, state.approval, finished, state.done
+        effective_units(state.units, live), now, state.approval, finished, state.done
     )
 
 

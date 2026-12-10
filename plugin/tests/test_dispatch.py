@@ -66,8 +66,13 @@ def _git_runner(argv: Sequence[str]) -> CommandResult:
     return CommandResult(done.returncode, done.stdout, done.stderr)
 
 
-def _fake_herdr(calls: list[list[str]]):
+def _fake_herdr(calls: list[list[str]], *, holder_status: str = ""):
+    holder = {"agent_session": {"value": "worker"}, "agent_status": holder_status}
     responses: dict[str, dict[str, object]] = {
+        "agent list": {
+            "type": "agent_list",
+            "agents": [holder] if holder_status else [],
+        },
         "pane list": {"type": "pane_list", "panes": []},
         "workspace list": {"type": "workspace_list", "workspaces": []},
         "workspace create": {
@@ -96,6 +101,8 @@ def _fake_herdr(calls: list[list[str]]):
     def run(argv: Sequence[str]) -> CommandResult:
         args = list(argv)
         calls.append(args)
+        if args == ["agent", "list"] and holder_status == "unavailable":
+            return CommandResult(1, "", "Herdr unavailable")
         payload = responses.get(" ".join(args[:2]), {})
         return CommandResult(0, json.dumps({"id": "cli:x", "result": payload}), "")
 
@@ -580,9 +587,17 @@ def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(
     assert start_cmd[-2:] == ["--model", "opus"]
 
 
-@pytest.mark.parametrize("dry_run", [False, True])
-def test_tick_skips_unblocked_unit_with_renewed_claim(
-    tmp_path: Path, dry_run: bool
+@pytest.mark.parametrize(
+    ("dry_run", "holder_status", "unblocked"),
+    [
+        (False, "done", False),
+        (True, "done", True),
+        (False, "working", False),
+        (True, "unavailable", False),
+    ],
+)
+def test_tick_refills_expired_claim_only_after_holder_finishes(
+    tmp_path: Path, dry_run: bool, holder_status: str, unblocked: bool
 ) -> None:
     repo = _init_repo(tmp_path)
     run_id = "r-20261206-0201-bbbb"
@@ -603,21 +618,32 @@ def test_tick_skips_unblocked_unit_with_renewed_claim(
         repo, run_id, "skel", "worker", str(worktree), branch, 200.0, base=base
     )
     assert isinstance(first, claims.Claim)
-    assert units.set_status(repo, run_id, "skel", "blocked")
-    assert units.unblock(repo, run_id, "skel", "worker", 1300.0) == "blocked"
+    if unblocked:
+        assert units.set_status(repo, run_id, "skel", "blocked")
+        assert units.unblock(repo, run_id, "skel", "worker", 1300.0) == "blocked"
     renewed = claims.claim(
         repo, run_id, "skel", "worker", str(worktree), branch, 1301.0, base=base
     )
     assert isinstance(renewed, claims.Claim)
     assert renewed.renewed == 1301.0
 
+    stored = units.load_units(repo, run_id)
+    assert stored is not None
+    assert stored.units[0].status == ("todo" if unblocked else "claimed")
     calls: list[list[str]] = []
     opts = dispatch.TickOptions(
-        dry_run=dry_run, herdr=_fake_herdr(calls), git=_git_runner
+        dry_run=dry_run,
+        herdr=_fake_herdr(calls, holder_status=holder_status),
+        git=_git_runner,
     )
-    assert dispatch.tick(repo, run_id, 1401.0, opts).spawned == ()
-    assert not any(args[:2] == ["agent", "start"] for args in calls)
-    assert dispatch.tick(repo, run_id, 2502.0, opts).spawned == ("skel",)
+    assert dispatch.tick(repo, run_id, 1301.0 + renewed.ttl_s, opts).spawned == ()
+    assert calls == []
+    expected = ("skel",) if holder_status == "done" else ()
+    assert dispatch.tick(repo, run_id, 1302.0 + renewed.ttl_s, opts).spawned == expected
+    started = any(args[:2] == ["agent", "start"] for args in calls)
+    assert started == (bool(expected) and not dry_run)
+    assert units.load_units(repo, run_id) == stored
+    assert claims.held_by(repo, run_id, "worker") == renewed
 
 
 @pytest.mark.parametrize(
@@ -1019,7 +1045,8 @@ def test_resolve_target_slots_readonly_exempt_and_spawn_error(
     ledger.append(folder, "spawn", 120.0, unit="b2")  # now=300 -> 180s <= window
     ledger.append(folder, "spawn", 119.0, unit="b3")  # now=300 -> 181s > window
     ledger.append(folder, "spawn", 290.0, unit="r1")  # read-only -> exempt
-    assert dispatch_batch.active_writable_count(repo, run_id, 300.0, loaded) == 2
+    active = claims.live_units(repo, run_id, 300.0)
+    assert dispatch_batch.active_writable_count(folder, 300.0, loaded, active) == 2
 
     # spawn_ready with slots=0 skips writable b2/b3 but still spawns read-only r1.
     dry = dispatch_batch.spawn_ready(
