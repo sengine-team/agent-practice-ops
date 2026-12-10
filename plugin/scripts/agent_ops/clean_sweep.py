@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     from agent_ops.jsontypes import JsonObject
 
 _CLOSEABLE_STATUSES = frozenset({"exited", "stopped"})
-_LIVE_AGENT_STATUSES = frozenset({"done", "idle"})
 DEFAULT_IDLE_GRACE = "10m"
 DEFAULT_NUDGE_GRACE = clean_hold.DEFAULT_NUDGE_GRACE
 _field = clean_idle_store.field
@@ -52,7 +51,7 @@ class PaneEnv:
 class SweepAcc:
     """Panes closed, errors, idle entries and hold results gathered by a sweep."""
 
-    closed: list[str] = field(default_factory=list)
+    closed: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     next_tracked: dict[str, clean_idle.IdleEntry] = field(default_factory=dict)
     hold: clean_hold.HoldTally = field(default_factory=clean_hold.HoldTally)
@@ -97,23 +96,27 @@ def _immediate_statuses(opts: CleanOptions) -> frozenset[str]:
     return frozenset(allowed)
 
 
-def attempt_close(herdr: Runner, pane_id: str, *, dry_run: bool, acc: SweepAcc) -> bool:
-    """Close ``pane_id`` (or pretend to on a dry run); record the result in ``acc``."""
-    if dry_run:
-        acc.closed.append(pane_id)
+def attempt_close(sweep: Sweep, pane_id: str, reason: str) -> bool:
+    """Close a pane and record the result and reason in the sweep."""
+    acc = sweep.acc
+    if sweep.opts.dry_run:
+        acc.closed[pane_id] = reason
         return True
-    res = herdr(["pane", "close", pane_id])
+    res = sweep.herdr(["pane", "close", pane_id])
     if res.returncode == 0:
-        acc.closed.append(pane_id)
+        acc.closed[pane_id] = reason
         return True
     acc.errors.append(f"{pane_id}: {res.stderr.strip() or res.returncode}")
     return False
 
 
 def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) -> bool:
-    if status not in _LIVE_AGENT_STATUSES:
+    if status in _CLOSEABLE_STATUSES:
         return False
     pid, env = _field(row, "pane_id"), sweep.env
+    if clean_idle.in_live_run_worktree(env.idle_ctx, row, agent):
+        sweep.acc.hold.held.append(pid)
+        return True
     record = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
     if agent is None and record is None:
         return False
@@ -139,7 +142,7 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     status = raw.strip().lower()
     if status in _immediate_statuses(opts):
         if not _held(sweep, row, agent, status):
-            _ = attempt_close(sweep.herdr, pid, dry_run=opts.dry_run, acc=acc)
+            _ = attempt_close(sweep, pid, f"agent status {status}")
         return
     bare = status in ("", "unknown") and agent is None
     if (status != "idle" and not bare) or not opts.include_done:
@@ -147,12 +150,10 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     entry = clean_idle.idle_entry_for_pane(
         pid, row, agent, env.tracked_idle, env.moment
     )
-    close_now = clean_idle.should_close_idle_pane(
+    reason = clean_idle.idle_close_reason(
         env.idle_ctx, row, agent, entry, env.idle_cutoff
     )
-    if close_now and _held(sweep, row, agent, status):
+    if reason and _held(sweep, row, agent, status):
         return
-    if not (
-        close_now and attempt_close(sweep.herdr, pid, dry_run=opts.dry_run, acc=acc)
-    ):
+    if not (reason and attempt_close(sweep, pid, reason)):
         acc.next_tracked[pid] = entry

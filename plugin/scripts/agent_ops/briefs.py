@@ -109,7 +109,7 @@ def list_briefs(
 def auto_brief_on_stop(
     environ: Mapping[str, str], *, now: float | None = None
 ) -> Brief | None:
-    """File an idempotent fallback brief when a dispatched worker stops silently."""
+    """File an idempotent notice when a dispatch ends a turn without a result."""
     dispatch_id = environ.get("AGENT_OPS_DISPATCH_ID", "").strip()
     division = (
         environ.get("AGENT_OPS_DIVISION", "").strip()
@@ -127,7 +127,7 @@ def auto_brief_on_stop(
         created = Brief(
             id=make_id("b", moment),
             division=division,
-            title=f"Dispatched worker stopped ({repo or dispatch_id})",
+            title=f"Dispatched worker ended a turn ({repo or dispatch_id})",
             summary=stop_summary(dispatch_id),
             severity="info",
             created=moment,

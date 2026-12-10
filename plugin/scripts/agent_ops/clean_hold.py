@@ -28,7 +28,8 @@ _BACKGROUND_RE = re.compile(
     r"\b\d+ (?:shells?|monitors?|local agents?"
     r"|background (?:tasks?|terminals?|agents?|jobs?|shells?|processes))\b"
     r"|\bshells? still running\b"
-    r"|\bwaiting for \d+ background\b",
+    r"|\bwaiting for \d+ background\b"
+    r"|←\s*[1-9]\d* agents?\b",
     re.IGNORECASE,
 )
 
@@ -63,14 +64,9 @@ def pane_shows_background_work(herdr: Runner, pane_id: str) -> bool:
 
 
 def has_unsaved_work(git: Runner, record: dispatch_worktree.DispatchWorktree) -> bool:
-    """True when the worktree has tracked edits and no commit since its base."""
+    """True when the worktree has uncommitted changes."""
     wt = record.worktree
-    if not record.base_commit or not Path(wt).is_dir():
-        return False
-    ahead = git(["-C", wt, "rev-list", "--count", f"{record.base_commit}..HEAD"])
-    if ahead.returncode != 0 or ahead.stdout.strip() != "0":
-        return False
-    dirty = git(["-C", wt, "status", "--porcelain", "--untracked-files=no"])
+    dirty = git(["-C", wt, "status", "--porcelain", "--untracked-files=normal"])
     return dirty.returncode == 0 and bool(dirty.stdout.strip())
 
 
@@ -78,7 +74,7 @@ def nudge_message(record: dispatch_worktree.DispatchWorktree) -> str:
     """One-line prompt asking an idle worker to commit or file a brief."""
     return (
         f"agent-ops clean: this pane has been idle with uncommitted changes in "
-        f"{record.worktree} and no commit on {record.branch} since dispatch. "
+        f"{record.worktree}. "
         f"Commit and verify your work, then file a brief with `agent-ops brief add --division "
         f"{record.division} --run {record.dispatch_id} --severity info --title "
         f'"<short>" --summary "<gate result>"`. Use `blocker` if work is blocked.'

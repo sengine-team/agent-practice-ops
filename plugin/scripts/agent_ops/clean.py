@@ -41,6 +41,7 @@ class CleanResult:
     removed_tmpdirs: tuple[Path, ...] = ()
     held_panes: tuple[str, ...] = ()
     nudged_panes: tuple[str, ...] = ()
+    closure_lines: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -127,7 +128,7 @@ def _clean_panes(
         env.interactive_panes,
     )
     for pid in stale:
-        _ = clean_sweep.attempt_close(herdr, pid, dry_run=opts.dry_run, acc=acc)
+        _ = clean_sweep.attempt_close(sweep, pid, "surplus oversee shell")
     _persist(sweep, state_dir, pane_rows)
     return acc
 
@@ -154,11 +155,11 @@ def run_clean(
     herdr = make_runner("herdr") if runner is None else runner
     root = divisions.state_path() if state_dir is None else state_dir
     acc = _clean_panes(herdr, cfg, root, inputs)
-    closed, errors = acc.closed, [*acc.errors, *acc.hold.errors]
+    errors = [*acc.errors, *acc.hold.errors]
     swept = interactive.sweep_interactive_tabs(
         herdr, now=moment, state_dir=root, dry_run=cfg.dry_run
     )
-    closed.extend(swept.closed_panes)
+    closed = (*acc.closed, *swept.closed_panes)
     errors.extend(swept.errors)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
     tmp_res = pane_tmp.clean_from_herdr(
@@ -167,11 +168,17 @@ def run_clean(
         pane_tmp.TmpCleanOptions(state_dir=root, dry_run=cfg.dry_run, now=moment),
     )
     errors.extend(tmp_res.errors)
+    verb = "would close" if cfg.dry_run else "closed"
+    closure_lines = (
+        *(f"{verb} {pane} ({reason})" for pane, reason in acc.closed.items()),
+        *(line for line in swept.lines if line.startswith(f"{verb} ")),
+    )
     return CleanResult(
-        tuple(closed),
+        closed,
         tuple(pruned),
         tuple(errors),
         tmp_res.removed,
         tuple(acc.hold.held),
         tuple(acc.hold.prompted),
+        closure_lines,
     )

@@ -9,7 +9,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, clean, clean_cli, clean_hold, dispatch_worktree_store
+from agent_ops import (
+    briefs,
+    clean,
+    clean_cli,
+    clean_hold,
+    dispatch_worktree_store,
+)
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -17,9 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _IDLE_FOOTER = (
-    "\u276f\n"
-    + "─" * 40
-    + "\n  ⏵⏵ bypass permissions on · esc to interrupt · ← 1 agent\n"
+    "\u276f\n" + "─" * 40 + "\n  ⏵⏵ bypass permissions on · esc to interrupt\n"
 )
 _SHELL_FOOTER = (
     "\u276f\n  ⏵⏵ bypass permissions on · 1 shell · esc to interrupt · ← 1 agent\n"
@@ -36,6 +40,7 @@ _TASKS_FOOTER = (
         (_IDLE_FOOTER, False),
         (_SHELL_FOOTER, True),
         (_TASKS_FOOTER, True),
+        ("  ⏵⏵ bypass permissions on · ← 1 agent\n", True),
         ("\u276f\n  ⏵⏵ bypass permissions on · 1 monitor · ← 1 agent\n", True),
         ("\u203a \n  1 background terminal running · /ps to view\n", True),
         ("\u25cf Waiting for 1 background agent to finish\n\u276f\n", True),
@@ -238,6 +243,18 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
     assert clean_hold.load_nudged(st_dir) == {}
 
 
+def test_clean_nudges_edits_after_a_commit(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    wt = _worktree(state, tmp_path / "repo", "d-edit")
+    _ = _git(wt, "commit", "-q", "--allow-empty", "-m", "work")
+    _ = (wt / "new.txt").write_text("unfinished\n")
+    pane = _worker("p-edit", wt, "done")
+    pane["idle_since"] = 10.0
+    herdr = _Herdr([pane], [])
+    res = clean.run_clean(now=2000.0, runner=herdr, state_dir=state)
+    assert res.nudged_panes == ("p-edit",)
+
+
 def test_clean_cli_accepts_nudge_grace() -> None:
     parser = argparse.ArgumentParser()
     clean_cli.configure_clean_parser(parser)
@@ -245,8 +262,9 @@ def test_clean_cli_accepts_nudge_grace() -> None:
     assert parser.parse_args(["--nudge-grace", "1h"]).nudge_grace == "1h"
 
 
+@pytest.mark.parametrize("legacy_notice", [False, True])
 def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, legacy_notice: bool
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
@@ -254,9 +272,26 @@ def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
     _ = (wt / "README.md").write_text("committed while gate runs\n", "utf-8")
     _ = _git(wt, "commit", "-q", "-am", "work")
     herdr = _Herdr(panes=[_worker("p-running", wt, "done")], agents=[])
-    _ = briefs.auto_brief_on_stop(
-        {"AGENT_OPS_DISPATCH_ID": "d-running", "AGENT_OPS_DIVISION": "agent-practice"}
-    )
+    if legacy_notice:
+        _ = briefs.add_brief(
+            briefs.BriefInput(
+                "agent-practice",
+                "Dispatched worker stopped (d-running)",
+                "Worker d-running stopped without filing a manual brief; "
+                "inspect its pane or git status if action is needed.",
+                "info",
+                run_id="d-running",
+            )
+        )
+    else:
+        notice = briefs.auto_brief_on_stop(
+            {
+                "AGENT_OPS_DISPATCH_ID": "d-running",
+                "AGENT_OPS_DIVISION": "agent-practice",
+            }
+        )
+        assert notice is not None
+        assert "ended a turn" in notice.title
     res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
     assert (res.closed_panes, res.held_panes) == ((), ("p-running",))
 
@@ -267,3 +302,18 @@ def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
     )
     res = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
     assert res.closed_panes == ("p-running",)
+
+
+def test_clean_holds_live_run_worktree_until_run_ends(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    root = tmp_path / "repo/.worktrees/run-r-test-build"
+    root.mkdir(parents=True)
+    run = state / "runs/r-test/run.json"
+    run.parent.mkdir(parents=True)
+    _ = run.write_text('{"status":"running"}')
+    herdr = _Herdr([_worker("p-build", root, "done")], [])
+
+    assert clean.run_clean(runner=herdr, state_dir=state).held_panes == ("p-build",)
+    assert herdr.closed == []
+    _ = run.write_text('{"status":"ended"}')
+    assert clean.run_clean(runner=herdr, state_dir=state).closed_panes == ("p-build",)
