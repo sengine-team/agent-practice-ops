@@ -446,6 +446,14 @@ def test_intake_mode_write_boundaries(
         "intake",
         run,
     )
+    assert (
+        mode_gate.mode_pre_reply(
+            _call("PreToolUse", repo, tool="Bash", command="git tag --contains HEAD"),
+            "intake",
+            run,
+        )
+        == ""
+    )
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-intake")
     monkeypatch.setenv("AGENT_RUNS_RUN_ID", run.id)
     assert cli.main(["mode", "intake"], now=200.0) == 0

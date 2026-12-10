@@ -8,6 +8,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from agent_ops import release_auth, release_mode
+
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
@@ -21,19 +23,6 @@ _ALLOWED_WRITE_RE = {
     True: re.compile(r"/prompts/handoff-oversee\.md$"),
     False: re.compile(r"/prompts/handoff-ovr-[^/]+$|/docs/plans/"),
 }
-_RELEASE_RE = re.compile(
-    r"(?:^|[;&|\n])\s*(?:"
-    r"git\b[^\n;&|]*\bpush\b[^\n;&|]*(?:--force(?:-with-lease)?|-f\b|--tags\b)"
-    r"|git\b[^\n;&|]*\btag\b"
-    r"|gh\s+release\b"
-    r"|(?:npm|pnpm|yarn|cargo|uv)\s+publish\b"
-    r"|twine\s+upload\b"
-    r"|gem\s+push\b"
-    r"|sudo\b"
-    r"|pkexec\b"
-    r"|rm\s+(?:-[^\n;&|]*r[^\n;&|]*f|-[^\n;&|]*f[^\n;&|]*r)\s+(?:/(?:\s|$|[;&|])|~(?:/|\s|$|[;&|]))"
-    r")"
-)
 _SHELL_QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.", re.DOTALL)
 _MUTATING_SHELL_RE = re.compile(
     r"(?:^|[;&|\n])\s*(?:git\s+(?:commit|push|add|checkout|switch|reset|clean)\b"
@@ -63,12 +52,6 @@ _GENERAL_SEARCH_MSG = (
     "General Staff (`oversee`) cannot search repo code directly. Dispatch a read-only "
     "`investigate` worker into `<short>:ao` or hand off to `<short>:ovr`."
 )
-_RELEASE_MSG = (
-    "Automated agent sessions may not run sudo, pkexec, force-push, release, "
-    "or publish commands."
-)
-
-
 _EMPTY_INPUT: Mapping[str, object] = MappingProxyType({})
 
 
@@ -115,21 +98,11 @@ def _read_only_reason(actor: str, call: PreToolCall) -> str:
     return ""
 
 
-def _resolve_repo_root(environ: Mapping[str, str], cwd: str) -> Path:
-    repo_raw = environ.get("AGENT_OPS_REPO", "").strip()
-    if "/" in repo_raw:
-        return Path(repo_raw).resolve()
-    candidate = _PROJECTS_ROOT / repo_raw
-    if repo_raw and candidate.is_dir():
-        return candidate.resolve()
-    return Path(cwd).resolve()
-
-
 def _check_dispatched(environ: Mapping[str, str], call: PreToolCall) -> str:
     mode = (environ.get("AGENT_OPS_MODE") or environ.get("AGENT_RUNS_MODE", "")).strip()
     if mode in _READ_ONLY_DISPATCH:
         return _read_only_reason(f"Dispatched `{mode}` worker is read-only and", call)
-    repo_root = _resolve_repo_root(environ, call.cwd)
+    repo_root = release_auth.resolve_repo_root(environ, call.cwd)
     sidecar = environ.get("AGENT_OPS_SIDECAR", "").strip()
     allowed = (repo_root, Path(sidecar).resolve()) if sidecar else (repo_root,)
     for raw in call.writes:
@@ -183,8 +156,12 @@ def pre_tool_reason(environ: Mapping[str, str], call: PreToolCall) -> str:
     is_dispatched = bool(environ.get("AGENT_OPS_DISPATCH_ID"))
     if not is_dispatched and environ.get("AGENT_RUNS_MODE") != "route":
         return ""
-    if call.is_shell and _RELEASE_RE.search(call.command):
-        return _RELEASE_MSG
+    if call.is_shell:
+        reason = release_mode.shell_reason(
+            environ, call.command, call.cwd, dispatched=is_dispatched
+        )
+        if reason:
+            return reason
     return (
         _check_dispatched(environ, call)
         if is_dispatched

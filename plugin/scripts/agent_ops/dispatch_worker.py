@@ -10,9 +10,10 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 from agent_ops import (
+    dispatch_release,
     dispatch_worktree,
     divisions,
     divisions_match,
@@ -24,14 +25,13 @@ from agent_ops import (
     sidecars,
 )
 from agent_ops.commands import Runner, make_runner
-from agent_ops.oversee_herdr import env_flags
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Mapping
 
-DispatchMode = Literal["build", "investigate", "review", "garden"]
-DISPATCH_MODES: tuple[DispatchMode, ...] = ("build", "investigate", "review", "garden")
+DispatchMode = Literal["build", "investigate", "review", "garden", "release"]
+DISPATCH_MODES: tuple[DispatchMode, ...] = get_args(DispatchMode)
 _PROJECTS_ROOT = Path("/mnt/work/projects")
 _NAME_MAX = 32
 
@@ -47,6 +47,7 @@ class DispatchOptions:
     name: str = ""
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
     interactive: bool = False
+    release: dispatch_release.ReleaseFlags = dispatch_release.NO_RELEASE
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ def configure_dispatch_parser(
     _ = cmd.add_argument("--name", default="", help="optional short worker slug")
     _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)
     _ = cmd.add_argument("--interactive", action="store_true", help="int:<slug> tab")
+    dispatch_release.add_release_flags(cmd)
 
 
 def _resolve_repo(raw: str) -> Path:
@@ -113,11 +115,14 @@ class _DispatchContext:
     sidecar: sidecars.Sidecar | None
     int_spec: interactive.InteractiveSpec | None = None
     worktree: dispatch_worktree.DispatchWorktree | None = None
+    release: dispatch_release.ReleaseGrants | None = None
 
 
 def _worker_brief(ctx: _DispatchContext, task: str) -> str:
     readonly_note = (
-        " Read-only investigation/review: do not edit files or run destructive commands."
+        dispatch_release.release_note(ctx.release)
+        if ctx.release is not None
+        else " Read-only investigation/review: do not edit files or run destructive commands."
         if ctx.mode in ("investigate", "review")
         else dispatch_worktree.build_note(ctx.worktree)
     )
@@ -154,6 +159,7 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
         ("AGENT_OPS_MODE", hook_mode),
         ("AGENT_RUNS_MODE", hook_mode),
         *dispatch_worktree.worktree_env(ctx.worktree),
+        *dispatch_release.release_env(ctx.release),
         *pane_tmp.env_pairs(tmpdir),
     ]
     if ctx.sidecar is not None:
@@ -164,7 +170,7 @@ def _open_pane(herdr: Runner, ctx: _DispatchContext) -> tuple[str, str, str]:
         )
         pane_tmp.finalize(out_pane, tmpdir)
         return out_ws, out_pane, err
-    env_args = ["--no-focus", *env_flags(env_pairs)]
+    env_args = ["--no-focus", *(f for k, v in env_pairs for f in ("--env", f"{k}={v}"))]
     cmd = (
         [
             *("tab", "create", "--workspace", ws_id, "--cwd", cwd),
@@ -195,6 +201,7 @@ def dispatch_worker(
 ) -> DispatchResult:
     """Spawn one scoped worker into ``<short>:ao`` and send its brief."""
     repo = _resolve_repo(opts.repo)
+    release = dispatch_release.grants_for(opts.mode, repo, opts.release)
     loaded = divisions.load_divisions()
     div = divisions_match.resolve_division(repo, loaded)
     sidecar = sidecars.resolve_sidecar(repo)
@@ -216,16 +223,19 @@ def dispatch_worker(
         if opts.interactive
         else None
     )
-    ctx = _DispatchContext(repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt)
+    ctx = _DispatchContext(
+        repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt, release
+    )
+    pick = "build" if release else opts.mode
     chosen, extra = quota_select.pick_worker(
-        opts.mode, opts.kind, environ=environ, herdr=herdr, quota_runner=quota_runner
+        pick, opts.kind, environ=environ, herdr=herdr, quota_runner=quota_runner
     )
     ws_id, pane, open_err = _open_pane(herdr, ctx)
     if open_err or not pane:
         return DispatchResult(
             name, repo, div.name, ws_id, pane, opts.mode, chosen, error=open_err
         )
-    perm_role = "research" if opts.mode in ("investigate", "review") else "build"
+    perm_role = dispatch_release.perm_role(opts.mode)
     perms = herdr_launch.as_perm_spec(opts.permissions, default_role=perm_role)
     l_opts = herdr_launch.LaunchOptions(name, chosen, pane, extra, True, True, perms)
     launched = herdr_launch.start_agent(herdr, l_opts)
@@ -273,7 +283,7 @@ def cmd_dispatch_args(
 ) -> int:
     """Build ``DispatchOptions`` from parsed CLI args and run ``cmd_dispatch``."""
     mode = parse_mode(str(getattr(args, "mode", "build")))
-    role = "research" if mode in ("investigate", "review") else "build"
+    role = dispatch_release.perm_role(mode)
     override_raw: object = getattr(args, "permissions", None)
     override = override_raw if isinstance(override_raw, str) else None
     return cmd_dispatch(
@@ -285,6 +295,7 @@ def cmd_dispatch_args(
             str(getattr(args, "name", "")),
             perm_fn(role, 1, override),
             bool(getattr(args, "interactive", False)),
+            dispatch_release.flags_from_args(args),
         )
     )
 

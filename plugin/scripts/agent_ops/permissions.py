@@ -18,7 +18,17 @@ PERMISSION_LEVELS: tuple[PermissionLevel, ...] = (
     "bypass",
 )
 PERMISSION_ROLES: frozenset[str] = frozenset(
-    {"oversee", "route", "plan", "consult", "research", "intake", "build", "review"}
+    {
+        "oversee",
+        "route",
+        "plan",
+        "consult",
+        "research",
+        "intake",
+        "build",
+        "review",
+        "release",
+    }
 )
 _PERM_RANK: Mapping[PermissionLevel, int] = {
     "prompt": 0,

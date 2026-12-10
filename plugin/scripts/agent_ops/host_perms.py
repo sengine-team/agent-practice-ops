@@ -98,13 +98,26 @@ _ROLE_EXTRAS: dict[str, tuple[str, ...]] = {
     "plan": _ROUTE_EXTRA,
     "intake": _ROUTE_EXTRA,
     "build": _BUILD_EXTRA,
+    "release": (*_BUILD_EXTRA, "git tag"),
 }
+_TAG_WRITE_DENY: tuple[str, ...] = (
+    "git tag -a",
+    "git tag -s",
+    "git tag -u",
+    "git tag -f",
+    "git tag -d",
+    "git tag -m",
+    "git tag --annotate",
+    "git tag --sign",
+    "git tag --force",
+    "git tag --delete",
+)
 _DEFAULT_DENY: tuple[str, ...] = (
     "git push --force",
     "git push -f",
     "git push --force-with-lease",
     "git push --tags",
-    "git tag",
+    *_TAG_WRITE_DENY,
     "gh release",
     "npm publish",
     "cargo publish",
@@ -141,7 +154,12 @@ def role_commands(spec: PermSpec) -> tuple[tuple[str, ...], tuple[str, ...]]:
             (*_COMMON_ALLOW, *_ROLE_EXTRAS.get(spec.role, ()), *spec.allow_commands)
         )
     )
-    deny = tuple(dict.fromkeys((*_DEFAULT_DENY, *spec.deny_commands)))
+    defaults = (
+        tuple(c for c in _DEFAULT_DENY if c not in _TAG_WRITE_DENY)
+        if spec.role == "release"
+        else _DEFAULT_DENY
+    )
+    deny = tuple(dict.fromkeys((*defaults, *spec.deny_commands)))
     return allow, deny
 
 

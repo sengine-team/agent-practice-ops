@@ -219,6 +219,66 @@
         "reason": "codex_hook_trust and codex_app_server narrow app-server JSON-RPC answers via jsontypes",
         "value": 1
       },
+      "agent_ops.dispatch -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: build mode isolates each worker in a git worktree",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: dispatch ids and the worker workspace label",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: resolving the target repo to its division",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: starting the worker agent with role permissions",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: --interactive tabs and the workspace lookup",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: allocating the worker pane's private tmpdir",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: writing the worker brief as a prompt file",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: picking the worker host and model by quota",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.release : plugin/scripts/agent_ops/release_auth.py": {
+        "accepted": "2026-12-09",
+        "reason": "dispatch_release builds the release grants the worker env carries, from agent_ops.release",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: pointing the worker at its out-of-repo sidecar",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-09",
+        "reason": "moved from oversee with dispatch_worker: herdr and git runners tests can fake",
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "dispatch_release narrows parsed --allow-tag and --allow-push lists via jsontypes",
+        "value": 1
+      },
       "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "accepted": "2026-12-09",
         "reason": "agent_ops.dispatch_worktree escalates merge conflicts via briefs.add_brief",
@@ -509,6 +569,11 @@
         "reason": "hook delegates PreToolUse role and repo isolation checks to isolation module",
         "value": 1
       },
+      "agent_ops.hook -> agent_ops.release : plugin/scripts/agent_ops/release_guard.py": {
+        "accepted": "2026-12-09",
+        "reason": "mode_gate shares the release and tag-write check with the isolation guard",
+        "value": 1
+      },
       "agent_ops.hook -> agent_ops.rules : plugin/scripts/agent_ops/config.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.rules : config.py was inside agent_ops before and may_import allows it",
@@ -579,6 +644,16 @@
         "reason": "agent_ops.interactive parses Herdr and session JSON via jsontypes",
         "value": 1
       },
+      "agent_ops.isolation -> agent_ops.release : plugin/scripts/agent_ops/release_auth.py": {
+        "accepted": "2026-12-09",
+        "reason": "isolation resolves a dispatched worker's assigned repo through release_auth.resolve_repo_root",
+        "value": 1
+      },
+      "agent_ops.isolation -> agent_ops.release : plugin/scripts/agent_ops/release_mode.py": {
+        "accepted": "2026-12-09",
+        "reason": "isolation guard asks agent_ops.release whether a shell call is a blocked or granted release step",
+        "value": 1
+      },
       "agent_ops.leader_guard -> agent_ops.division_status : plugin/scripts/agent_ops/division_status_collect.py": {
         "accepted": "2026-12-09",
         "reason": "leader_load counts a division's active runs via division_status_collect.collect_runs (h-20261209-2215-2b67)",
@@ -612,6 +687,11 @@
       "agent_ops.leader_guard -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "leader_guard parses session records and Herdr rows via agent_ops.tools.jsontypes",
+        "value": 1
+      },
+      "agent_ops.oversee -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
+        "accepted": "2026-12-09",
+        "reason": "oversee registers the dispatch subcommand that moved into agent_ops.dispatch with the split",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
@@ -757,6 +837,11 @@
       "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "quota_select narrows quota-select and herdr JSON replies via jsontypes",
+        "value": 1
+      },
+      "agent_ops.release -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-09",
+        "reason": "release_auth decodes the worker's AGENT_OPS_RELEASE_AUTH grants with jsontypes",
         "value": 1
       },
       "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
