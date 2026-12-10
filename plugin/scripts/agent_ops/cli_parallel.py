@@ -79,8 +79,8 @@ def _calling_run(environ: Mapping[str, str]) -> str | None:
     return env_run_id(environ)
 
 
-def _units_run(environ: Mapping[str, str]) -> Run | None:
-    run_id = _calling_run(environ)
+def _units_run(environ: Mapping[str, str], run_id: str | None = None) -> Run | None:
+    run_id = run_id or _calling_run(environ)
     if run_id is None:
         err(
             "No run for this session. Bind it with agent-ops start, or "
@@ -94,8 +94,10 @@ def _units_run(environ: Mapping[str, str]) -> Run | None:
     return run
 
 
-def cmd_units_init(plan: str, cwd: str, environ: Mapping[str, str]) -> int:
-    run = _units_run(environ)
+def cmd_units_init(
+    plan: str, cwd: str, environ: Mapping[str, str], *, run_id: str | None = None
+) -> int:
+    run = _units_run(environ, run_id)
     if run is None:
         return 1
     try:
@@ -116,9 +118,7 @@ def cmd_units_init(plan: str, cwd: str, environ: Mapping[str, str]) -> int:
             err(f"Run {run.id} got units in {saved.units_repo} meanwhile.")
             return 1
         saved.units_repo = str(repo)
-    # A command-local AGENT_RUNS_RUN_ID is common in Codex tool shells. Bind
-    # its host session here so the following owner prompt reaches the plan
-    # gate even when a batched `agent-ops start` did not bind through a hook.
+    # Bind here so the next prompt reaches the plan gate even without a hook.
     session_ids = _calling_sessions(environ)
     for session_id in session_ids:
         _ = bind_session(session_id, run.id)
@@ -653,10 +653,12 @@ class BootstrapOpts:
 def cmd_bootstrap(opts: BootstrapOpts) -> int:
     """Bind or spawn ``route``, load ``plan``, and optionally run initial tick."""
     env = {**os.environ, ENV_RUN_ID: opts.run_id}
-    if opts.plan:
-        rc = cmd_units_init(opts.plan, opts.cwd, env)
-        if rc != 0:
-            return rc
+    if opts.plan and (
+        rc := cmd_units_init(
+            opts.plan, opts.cwd, {} if opts.spawn_route else env, run_id=opts.run_id
+        )
+    ):
+        return rc
     if opts.spawn_route:
         run = load_run(opts.run_id)
         repo = Path(run.units_repo) if run and run.units_repo else Path(opts.cwd)
