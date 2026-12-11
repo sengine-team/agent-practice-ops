@@ -383,6 +383,46 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
     assert " ".join(r.label for r in ordered) == expected
 
 
+@pytest.mark.parametrize("leader_label", ["seb:ovr", "std-ebooks:ovr"])
+@pytest.mark.parametrize("worker_label", ["seb:ao", "std-ebooks:ao"])
+def test_workspace_prefix_keeps_routing_through_partial_rename(
+    leader_label: str, worker_label: str
+) -> None:
+    from agent_ops import layout
+    from agent_ops.oversee_target import division_target
+    from agent_ops.rotate_policy import find_leader
+
+    configured = divisions.parse_divisions(
+        {
+            "standard-ebooks": {"short": "seb", "workspace_prefix": "std-ebooks"},
+            "books": {"short": "books"},
+        }
+    )
+    div = configured["standard-ebooks"]
+    target = division_target(div, configured)
+    assert divisions.find_division("std-ebooks", configured) == div
+    assert divisions.find_division("seb", configured) == div
+    assert target.workspace_label == "std-ebooks:ovr"
+    assert target.session_label == "seb:ovr"
+    assert target.agent_name == "ovr-seb"
+    assert divisions.worker_workspace_labels(div) == ("std-ebooks:ao", "seb:ao")
+    leader = find_leader(
+        configured, [], {leader_label: ("leader", "idle")}, "seb", target.session_label
+    )
+    assert leader is not None
+    assert leader.ws_id == "leader"
+    rows = [
+        layout.WorkspaceRow("books", "books:ovr"),
+        layout.WorkspaceRow("workers", worker_label),
+        layout.WorkspaceRow("leader", leader_label),
+    ]
+    assert [row.workspace_id for row in layout.compute_order(rows, configured)] == [
+        "leader",
+        "workers",
+        "books",
+    ]
+
+
 def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
     divs = divisions.parse_divisions({"pdomain": {"short": "pd", "cwd": str(tmp_path)}})
     calls: list[list[str]] = []

@@ -48,6 +48,20 @@ def _worker_sort_key(item: tuple[int, WorkspaceRow]) -> tuple[int, int, int]:
     return (rank, is_legacy, idx)
 
 
+def _label_aliases(configured: Mapping[str, divisions.Division]) -> dict[str, str]:
+    return {
+        label: stable
+        for div in configured.values()
+        for label, stable in (
+            (div.display_prefix, div.tag),
+            (
+                divisions.worker_workspace_label(div),
+                divisions.worker_workspace_label(div.tag),
+            ),
+        )
+    }
+
+
 def compute_order(
     workspaces: list[WorkspaceRow],
     configured: Mapping[str, divisions.Division],
@@ -60,6 +74,7 @@ def compute_order(
     home: list[WorkspaceRow] = []
     interactive: list[WorkspaceRow] = []
     workers: list[tuple[int, WorkspaceRow]] = []
+    aliases = _label_aliases(configured)
 
     for idx, row in enumerate(workspaces):
         if row.label in (WORKSPACE_LABEL, LEGACY_WORKSPACE_LABEL):
@@ -67,9 +82,11 @@ def compute_order(
         elif row.label == divisions.GENERAL_WORKER_LABEL:
             general_workers.append(row)
         elif tag := divisions_match.division_tag_from_label(row.label):
-            ovr_by_tag.setdefault(tag, []).append(row)
+            ovr_by_tag.setdefault(aliases.get(tag, tag), []).append(row)
         elif row.label.endswith(":ao"):
-            scoped_ao.setdefault(row.label, []).append((idx, row))
+            scoped_ao.setdefault(aliases.get(row.label, row.label), []).append(
+                (idx, row)
+            )
         elif row.label == "~":
             home.append(row)
         elif divisions.is_worker_workspace(row.label):

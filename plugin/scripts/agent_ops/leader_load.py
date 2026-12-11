@@ -43,13 +43,15 @@ def _running_workers(
     agents: Sequence[JsonObject],
     ws_ids: Mapping[str, str],
 ) -> tuple[str, ...]:
-    ws_id = ws_ids.get(divisions.worker_workspace_label(div))
-    if not ws_id:
-        return ()
+    workspaces = {
+        ws_ids[label]
+        for label in divisions.worker_workspace_labels(div)
+        if label in ws_ids
+    }
     return tuple(
         str(a.get("name") or a.get("pane_id") or "worker")
         for a in agents
-        if a.get("workspace_id") == ws_id
+        if str(a.get("workspace_id") or "") in workspaces
         and str(a.get("agent_status") or "").lower() not in _FINISHED_WORKER
     )
 

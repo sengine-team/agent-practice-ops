@@ -24,9 +24,8 @@ def owner_labels(config: Mapping[str, divisions.Division]) -> dict[str, str]:
         label: div.name
         for div in config.values()
         for label in (
-            divisions.workspace_label(div),
-            divisions.worker_workspace_label(div),
-            f"ovr:{div.tag}",
+            *divisions.leader_workspace_labels(div),
+            *divisions.worker_workspace_labels(div),
         )
     }
 

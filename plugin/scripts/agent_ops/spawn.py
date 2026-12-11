@@ -148,21 +148,21 @@ def _branch_exists(git: Runner, repo: Path, branch: str) -> bool:
 def project_workspace_label(project: str | Path) -> str:
     """Per-division ``<short>:ao`` Herdr workspace label for automated workers."""
     if isinstance(project, Path):
-        return herdr_launch.worker_workspace_for_repo(project)
+        return herdr_launch.worker_workspaces_for_repo(project)[0]
     tag = project.strip().lstrip("-")
     return f"{tag}:ao" if tag else "ao"
 
 
 def _find_workspace(main: Path, herdr: Runner) -> str | None:
     """The per-division ``<short>:ao`` herdr workspace, or None."""
-    wanted = project_workspace_label(main)
+    wanted = herdr_launch.worker_workspaces_for_repo(main)
     listed = _result(herdr(["workspace", "list"]), "herdr workspace list")
-    for item in _items(listed.get("workspaces")):
-        if _field(item, "label") == wanted:
-            ws = _field(item, "workspace_id")
-            if ws:
-                return ws
-    return None
+    found = {
+        _field(item, "label"): workspace
+        for item in reversed(_items(listed.get("workspaces")))
+        if (workspace := _field(item, "workspace_id"))
+    }
+    return next((found[label] for label in wanted if label in found), None)
 
 
 def _tag_workspace(herdr: Runner, workspace: str, project: str, run_id: str) -> None:

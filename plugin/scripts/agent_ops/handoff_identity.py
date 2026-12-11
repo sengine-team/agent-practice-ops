@@ -46,7 +46,7 @@ def is_live_leader(division: str) -> bool:
         if div is None:
             return False
         names = (divisions.agent_name(div),)
-        labels = (divisions.workspace_label(div), f"ovr:{div.tag}")
+        labels = divisions.leader_workspace_labels(div)
 
     herdr = make_runner("herdr", seconds=5.0)
     agents = wake.HerdrWakeTransport(herdr=herdr).list_agents()

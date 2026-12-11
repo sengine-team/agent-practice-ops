@@ -119,7 +119,9 @@ def _open_worker_tab(
         else nullcontext()
     )
     with lock:
-        ws_id = interactive.find_workspace_id(herdr, ws_label)
+        ws_id = interactive.find_workspace_id(
+            herdr, *divisions.worker_workspace_labels(ctx.div)
+        )
         if general and ws_id is None:
             pane_tmp.release_unused(tmpdir)
             return "", "", f"Could not list Herdr workspaces to locate {ws_label}."

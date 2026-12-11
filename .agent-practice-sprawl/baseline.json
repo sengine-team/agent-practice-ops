@@ -576,6 +576,11 @@
         "reason": "division_status narrows JSON records via jsontypes",
         "value": 1
       },
+      "agent_ops.divisions -> agent_ops.division_identity : plugin/scripts/agent_ops/division_identity.py": {
+        "accepted": "2026-12-11",
+        "reason": "Approved in b-20261211-1429-2195 for the extracted division identity and Herdr label compatibility",
+        "value": 1
+      },
       "agent_ops.divisions -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 sidecars: garden skips upstream repos",

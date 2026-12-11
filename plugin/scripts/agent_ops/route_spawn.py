@@ -179,9 +179,8 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
     """Reuse a live division leader (`<short>:ovr`), or start and brief one."""
     loaded = divisions.load_divisions()
     div = divisions_match.resolve_division(spec.repo, loaded)
-    label = divisions.workspace_label(div)
     expected_name = divisions.agent_name(div)
-    ws_id = _find_workspace_id(herdr, (label, f"ovr:{div.tag}"))
+    ws_id = _find_workspace_id(herdr, divisions.leader_workspace_labels(div))
     live_name, live_pane = _find_live_route(herdr, ws_id, expected_name)
     reused_ovr = bool(live_name and live_pane)
     if not live_name:
