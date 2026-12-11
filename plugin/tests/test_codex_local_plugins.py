@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import codex_trust_cli
+from agent_ops import briefs, codex_fallback, codex_trust_cli
 from agent_ops.codex_app_server import AppServerError
 from agent_ops.codex_hook_gate import check_launch_hooks
 from agent_ops.codex_hook_trust import trust_shipped_hooks
@@ -204,6 +204,29 @@ def test_launch_check_retrusts_local_plugin_hooks(tmp_path: Path) -> None:
     check = check_launch_hooks(tmp_path, lambda: _connect(server), setup.home)
     assert check.ok
     assert len(check.retrusted) == 2
+
+
+@pytest.mark.parametrize("plugin_can_retrust", [True, False])
+def test_launch_brief_matches_the_remaining_hook_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, plugin_can_retrust: bool
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "demo")
+    setup = _setup(tmp_path)
+    project = JsonObject(
+        key=f"{tmp_path}/.codex/hooks.json:stop:0:0",
+        source="project",
+        trustStatus="untrusted",
+    )
+    server = FakeServer([*_listed(setup), project])
+    if not plugin_can_retrust:
+        _ = (setup.cache / "g.py").write_text("print(2)\n")
+    check = check_launch_hooks(tmp_path, lambda: _connect(server), setup.home)
+    _ = codex_fallback.file_brief(check, tmp_path)
+    summary = briefs.list_briefs("demo")[0].summary
+    assert str(project["key"]) in summary
+    assert "review the project hooks with /hooks in Codex" in summary
+    assert ("reinstall the plugin" in summary) == (not plugin_can_retrust)
+    assert ("trust-codex-hooks" in summary) == (not plugin_can_retrust)
 
 
 def test_launch_check_never_retrusts_user_or_remote_hooks(tmp_path: Path) -> None:

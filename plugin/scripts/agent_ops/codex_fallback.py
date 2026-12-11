@@ -26,6 +26,10 @@ if TYPE_CHECKING:
 FALLBACK_KIND = "claude"  # only when quota selection has no answer
 TITLE = "Codex hooks need review before Codex can start"
 NO_FOLDER = "Herdr did not report the pane's folder"
+PLUGIN_REINSTALL = (
+    "reinstall the plugin so its Codex cache matches its source and run "
+    "`agent-ops trust-codex-hooks --plugin <name@marketplace>`"
+)
 
 
 def pane_cwd(runner: Runner, pane: str) -> Path | None:
@@ -81,13 +85,16 @@ def _summary(check: HookCheck, cwd: Path, kind: str) -> str:
         else f"Untrusted hook keys: {'; '.join(check.untrusted)}."
     )
     refused = f" Not re-trusted: {'; '.join(check.refused)}." if check.refused else ""
+    hint = f"{PLUGIN_REINSTALL}, or review /hooks in Codex."
+    if "project" in check.untrusted_sources:
+        hint = "review the project hooks with /hooks in Codex from that folder."
+        if "plugin" in check.untrusted_sources:
+            hint += f" For the plugin hooks, {PLUGIN_REINSTALL}."
     return (
         f"A Codex session in {cwd} would have stopped at 'Hooks need review', so agent-ops "
         f"did not start it and started {kind} in its place: the one of claude, grok and agy "
         "that quota selection ranks best, or claude when selection has no answer. "
-        f"{found}{refused} To fix: reinstall the plugin so its Codex "
-        "cache matches its source and run `agent-ops trust-codex-hooks --plugin "
-        "<name@marketplace>`, or review /hooks in Codex. Then resolve this brief. Launches "
+        f"{found}{refused} To fix: {hint} Then resolve this brief. Launches "
         "that hit the same keys reuse this brief while it is open, each starting whichever "
         "host ranks best at that moment."
     )

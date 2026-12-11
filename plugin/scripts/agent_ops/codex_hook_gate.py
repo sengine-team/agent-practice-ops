@@ -35,6 +35,7 @@ class HookCheck:
     retrusted: tuple[str, ...] = ()
     refused: tuple[str, ...] = ()
     error: str = ""
+    untrusted_sources: frozenset[str] = frozenset()
 
     @property
     def ok(self) -> bool:
@@ -69,8 +70,12 @@ def _check(server: AppServer, cwd: Path, home: Path | None) -> HookCheck:
             continue
         retrusted.extend(report.trusted)
         refused.extend(report.problems)
-    left = sorted(str(h.get("key")) for h in _untrusted(listed_hooks(server, cwd)))
-    return HookCheck(tuple(left), tuple(retrusted), tuple(refused))
+    remaining = _untrusted(listed_hooks(server, cwd))
+    left = tuple(sorted(str(h.get("key")) for h in remaining))
+    sources = frozenset(
+        source for h in remaining if isinstance(source := h.get("source"), str)
+    )
+    return HookCheck(left, tuple(retrusted), tuple(refused), untrusted_sources=sources)
 
 
 def check_launch_hooks(
