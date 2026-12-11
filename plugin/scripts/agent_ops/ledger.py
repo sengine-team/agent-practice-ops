@@ -17,7 +17,7 @@ from agent_ops.jsontypes import loads_object
 from agent_ops.runs import DIR_MODE, FILE_MODE
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
 
 LEDGER_FILE = "ledger.jsonl"
@@ -80,3 +80,14 @@ def read(folder: Path) -> list[Entry]:
         return []
     found = (_entry(line) for line in text.splitlines() if line.strip())
     return [entry for entry in found if entry is not None]
+
+
+def external_units(entries: Iterable[Entry]) -> frozenset[str]:
+    """Units with a recorded external landing, including stale evidence."""
+    return frozenset(
+        unit
+        for entry in entries
+        if entry.kind == MERGED
+        and "target_ref" in entry.fields
+        and isinstance(unit := entry.fields.get("unit"), str)
+    )

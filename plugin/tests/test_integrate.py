@@ -1218,7 +1218,7 @@ def test_check_that_switches_branch_is_recovered_only_on_the_branch(
     assert merge != base  # the unchecked merge is still on the branch
     with pytest.raises(IntegrateError, match="HEAD"):
         _ = integrate(setup.repo, setup.run, [], now=NOW + 1)
-    assert integrate_module._unresolved(ledger.read(setup.folder))
+    assert integrate_module.unresolved_merges(ledger.read(setup.folder))
     assert entries(setup, "blocked") == []
     assert _tip(setup) == merge
     assert status_of(setup, "a") == "done"
@@ -1228,7 +1228,7 @@ def test_check_that_switches_branch_is_recovered_only_on_the_branch(
     assert [(r.unit, r.outcome) for r in results] == [("a", "blocked")]
     assert "reset to" in results[0].reason
     assert _tip(setup) == base
-    assert integrate_module._unresolved(ledger.read(setup.folder)) == []
+    assert integrate_module.unresolved_merges(ledger.read(setup.folder)) == []
     assert status_of(setup, "a") == "blocked"
 
 

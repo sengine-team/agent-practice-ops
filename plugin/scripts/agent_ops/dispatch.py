@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
-import os
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -14,6 +11,7 @@ from agent_ops import (
     herdr_launch,
     integrate,
     integration,
+    ledger,
     run_completion,
     units,
 )
@@ -26,17 +24,20 @@ from agent_ops.dispatch_batch import (
 )
 from agent_ops.dispatch_batch import route_host as route_host
 from agent_ops.dispatch_batch import unit_host as unit_host
+from agent_ops.dispatch_lock import TICK_LOCK as TICK_LOCK
+from agent_ops.dispatch_lock import reconcile_landing as reconcile_landing
+from agent_ops.dispatch_lock import tick_lock
 from agent_ops.dispatch_wake import (
     WAKE_FILE,
     WakeRequest,
     backlog_fingerprint,
     evaluate_wake,
 )
-from agent_ops.runs import FILE_MODE, all_runs, load_run
+from agent_ops.runs import all_runs, load_run
 from agent_ops.tiers import Tier, TierTarget, is_read_only_mode
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Callable, Mapping
 
     from agent_ops.commands import CommandResult, Runner
     from agent_ops.declare import Run
@@ -49,8 +50,6 @@ __all__ = [
     "backlog_fingerprint",
     "tick",
 ]
-
-TICK_LOCK = "tick.lock"
 
 
 @dataclass(frozen=True)
@@ -81,6 +80,7 @@ class TickResult:
     skipped_locked: bool = False
     backlog_fp: str = ""
     closed: bool = False
+    external_hold: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,25 +90,6 @@ class _Ctx:
     folder: Path
     now: float
     opts: TickOptions
-
-
-@contextmanager
-def _try_tick_lock(folder: Path) -> Generator[bool]:
-    """Acquire a non-blocking exclusive lock on ``tick.lock``."""
-    folder.mkdir(parents=True, exist_ok=True)
-    fd = os.open(folder / TICK_LOCK, os.O_RDWR | os.O_CREAT, FILE_MODE)
-    locked = False
-    try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            locked = True
-        except BlockingIOError:
-            locked = False
-        yield locked
-    finally:
-        if locked:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        os.close(fd)
 
 
 def _partition_claimable(
@@ -225,6 +206,8 @@ def _dispatch_pass(
 
 
 def _tick_locked(ctx: _Ctx) -> TickResult:
+    if ledger.external_units(ledger.read(ctx.folder)):
+        return TickResult(external_hold=True)
     state = units.plan_state(ctx.repo, ctx.run.id)
     if state.held:
         return TickResult()
@@ -255,7 +238,7 @@ def tick(
         or now >= run.deadline
     ):
         return TickResult()
-    with _try_tick_lock(folder) as locked:
+    with tick_lock(folder) as locked:
         if not locked:
             return TickResult(skipped_locked=True)
         return _tick_locked(_Ctx(repo, run, folder, now, opts or TickOptions()))
@@ -267,6 +250,10 @@ def tick_summary(run: Run, now: float, opts: TickOptions) -> str:
     res = tick(Path(run.units_repo), run.id, now, opts)
     if res.skipped_locked:
         return f"Run {run.id}: tick already running; skipped."
+    if res.external_hold:
+        return (
+            f"Run {run.id}: external landings require manual completion; tick skipped."
+        )
     parts = [
         f"integrated={len(res.integrated)}",
         f"spawned={len(res.spawned)}",

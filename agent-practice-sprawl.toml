@@ -162,7 +162,7 @@ owns = "Regression coverage for plan parsing, fingerprint holds, and plan author
 
 [[module]]
 name = "agent_ops.units"
-paths = ["plugin/scripts/agent_ops/units.py", "plugin/scripts/agent_ops/plan_source.py", "plugin/scripts/agent_ops/unit_rows.py", "plugin/scripts/agent_ops/run_policy.py", "plugin/scripts/agent_ops/run_completion.py", "plugin/scripts/agent_ops/ledger.py", "plugin/scripts/agent_ops/modules.py", "plugin/scripts/agent_ops/claims.py", "plugin/scripts/agent_ops/integration.py", "plugin/scripts/agent_ops/collide.py", "plugin/scripts/agent_ops/sprawl_api.py"]
+paths = ["plugin/scripts/agent_ops/units.py", "plugin/scripts/agent_ops/plan_source.py", "plugin/scripts/agent_ops/unit_rows.py", "plugin/scripts/agent_ops/run_policy.py", "plugin/scripts/agent_ops/run_completion.py", "plugin/scripts/agent_ops/ledger.py", "plugin/scripts/agent_ops/modules.py", "plugin/scripts/agent_ops/claims.py", "plugin/scripts/agent_ops/integration.py", "plugin/scripts/agent_ops/collide.py", "plugin/scripts/agent_ops/sprawl_api.py", "plugin/scripts/agent_ops/landing_scope.py", "plugin/scripts/agent_ops/merge_progress.py"]
 tests = ["plugin/tests/test_claims.py", "plugin/tests/test_modules.py"]
 budget_lines = 4600
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
@@ -378,7 +378,7 @@ consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
 name = "agent_ops.workers"
-paths = ["plugin/scripts/agent_ops/spawn.py", "plugin/scripts/agent_ops/integrate.py", "plugin/scripts/agent_ops/dispatch.py", "plugin/scripts/agent_ops/dispatch_batch.py", "plugin/scripts/agent_ops/dispatch_hosts.py", "plugin/scripts/agent_ops/dispatch_wake.py"]
+paths = ["plugin/scripts/agent_ops/spawn.py", "plugin/scripts/agent_ops/integrate.py", "plugin/scripts/agent_ops/dispatch.py", "plugin/scripts/agent_ops/dispatch_batch.py", "plugin/scripts/agent_ops/dispatch_hosts.py", "plugin/scripts/agent_ops/dispatch_wake.py", "plugin/scripts/agent_ops/reconcile.py", "plugin/scripts/agent_ops/landing_evidence.py", "plugin/scripts/agent_ops/dispatch_lock.py"]
 tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_dispatch.py"]
 # raised from 4311 to 4900 for ADR 0003 Phase 3 (dispatch.py + tests, ~550 lines)
 budget_lines = 4900
@@ -387,6 +387,14 @@ owns = "Starting a worker session for each unit, merging done units through the 
 capabilities = ["subprocess"]
 may_import = ["agent_ops.worker_models", "agent_ops.base", "agent_ops.codex_launch", "agent_ops.herdr_launch", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake", "agent_ops.sprawl_approvals"]
 consumers = ["agent_ops.cli", "agent_ops.hook"]
+
+[[module]]
+name = "tests.reconcile"
+paths = []
+tests = ["plugin/tests/test_reconcile.py"]
+budget_lines = 95
+reason = "Cover external landing evidence, retry and manual completion through the CLI."
+owns = "Regression tests for external unit reconciliation."
 
 [[module]]
 name = "tests.integrate"
