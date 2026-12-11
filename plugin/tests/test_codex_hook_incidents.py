@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+WORKER = "8c36d3d5-31cf-4ce7-9f38-4b219f21d5d8"
 SESSION = "8c36d3d5-31cf-4ce7-9f38-4b219f21d5d7"
 ERROR = "• Hook failed\n  └ plugin contents changed; hook approval required\n"
 
@@ -39,7 +40,9 @@ class Herdr:
                             "terminal_id": pane,
                             "agent": agent,
                             "agent_status": status,
-                            "agent_session": {"value": SESSION},
+                            "agent_session": {
+                                "value": WORKER if pane == "p3" else SESSION
+                            },
                             "cwd": "/some project",
                         }
                         for pane, workspace, agent, status in (
@@ -53,7 +56,7 @@ class Herdr:
             case ["pane", "read", pane, *_]:
                 self.reads.append(pane)
                 return CommandResult(0, self.screen if pane == "w1:p1" else "")
-            case ["pane", "process-info", "--pane", "w1:p1"]:
+            case ["pane", "process-info", "--pane", _]:
                 data = {
                     "process_info": {
                         "foreground_process_group_id": self.pid,
@@ -73,7 +76,9 @@ def test_reports_exact_new_errors_once_per_process_and_generation(
     herdr = Herdr()
 
     def tick(generation: str) -> list[briefs.Brief]:
-        assert codex_hook_incidents.scan(herdr, {}, tmp_path, generation, now=120)
+        assert codex_hook_incidents.scan(
+            herdr, {}, tmp_path, codex_hook_incidents.Scan(generation), now=120
+        )
         return briefs.list_briefs(state_dir=tmp_path, include_resolved=True)
 
     herdr.screen += "• Hook failed\n  └ plugin contents changed; review required\n"
@@ -93,7 +98,9 @@ def test_reports_exact_new_errors_once_per_process_and_generation(
     herdr.screen += "> new turn\n" + ERROR
     assert len(tick("b")) == 2
     herdr.available = False
-    assert not codex_hook_incidents.scan(herdr, {}, tmp_path, "b", now=240)
+    assert not codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan("b"), now=240
+    )
     herdr.available = True
     assert len(tick("b")) == 2
 
@@ -107,13 +114,19 @@ def test_resolved_brief_stays_deduplicated_when_error_scrolls_away(
 ) -> None:
     herdr = Herdr()
     herdr.screen += ERROR
-    assert codex_hook_incidents.scan(herdr, {}, tmp_path, "", now=120)
+    assert codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan(""), now=120
+    )
     (brief,) = briefs.list_briefs(state_dir=tmp_path)
     assert briefs.resolve_brief(brief.id, state_dir=tmp_path) is not None
     herdr.screen = "no errors in this snapshot"
-    assert codex_hook_incidents.scan(herdr, {}, tmp_path, "", now=240)
+    assert codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan(""), now=240
+    )
     herdr.screen = "> later turn\n" + ERROR
-    assert codex_hook_incidents.scan(herdr, {}, tmp_path, "", now=360)
+    assert codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan(""), now=360
+    )
     assert briefs.list_briefs(state_dir=tmp_path) == []
     assert len(briefs.list_briefs(state_dir=tmp_path, include_resolved=True)) == 1
 
@@ -132,26 +145,18 @@ def test_attributes_structured_worker_incident(tmp_path: Path) -> None:
         json.dumps(
             {
                 "method": "hook/completed",
-                "params": {"threadId": SESSION, "run": hook},
+                "params": {"threadId": WORKER, "run": hook},
             }
         )
         + "\n"
     )
     herdr = Herdr()
     assert codex_hook_incidents.scan(
-        herdr, {}, tmp_path, "", now=120, events=read_events(log)
+        herdr, {}, tmp_path, codex_hook_incidents.Scan("", read_events(log)), now=120
     )
-    assert {
-        brief.title.rsplit(" ", 1)[-1]
-        for brief in briefs.list_briefs(state_dir=tmp_path)
-    } == {
-        "w1:p1",
-        "w1:p3",
-    }
-    assert all(
-        "other@other-local" in brief.summary
-        for brief in briefs.list_briefs(state_dir=tmp_path)
-    )
+    (brief,) = briefs.list_briefs(state_dir=tmp_path)
+    assert brief.title.endswith("w1:p3")
+    assert "other@other-local" in brief.summary
 
 
 def test_resume_requires_idle_empty_composer() -> None:

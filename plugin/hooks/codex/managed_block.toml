@@ -10,7 +10,7 @@ matcher = "*"
 
 [[hooks.SessionStart.hooks]]
 type = "command"
-command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py SessionStart || true"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 -B __PLUGIN_ROOT__/hooks/common/hook.py SessionStart || true"
 timeout = 10
 
 [[hooks.UserPromptSubmit]]
@@ -18,7 +18,7 @@ matcher = "*"
 
 [[hooks.UserPromptSubmit.hooks]]
 type = "command"
-command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py UserPromptSubmit || true"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 -B __PLUGIN_ROOT__/hooks/common/hook.py UserPromptSubmit || true"
 timeout = 10
 
 [[hooks.PreToolUse]]
@@ -26,7 +26,7 @@ matcher = "*"
 
 [[hooks.PreToolUse.hooks]]
 type = "command"
-command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py PreToolUse || true"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 -B __PLUGIN_ROOT__/hooks/common/hook.py PreToolUse || true"
 timeout = 5
 
 [[hooks.PostToolUse]]
@@ -34,7 +34,7 @@ matcher = "*"
 
 [[hooks.PostToolUse.hooks]]
 type = "command"
-command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py PostToolUse || true"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 -B __PLUGIN_ROOT__/hooks/common/hook.py PostToolUse || true"
 timeout = 10
 
 [[hooks.Stop]]
@@ -42,6 +42,6 @@ matcher = "*"
 
 [[hooks.Stop.hooks]]
 type = "command"
-command = "AGENT_RUNS_HOOK_HOST=codex python3 __PLUGIN_ROOT__/hooks/common/hook.py Stop || true"
+command = "AGENT_RUNS_HOOK_HOST=codex python3 -B __PLUGIN_ROOT__/hooks/common/hook.py Stop || true"
 timeout = 10
 # agent-ops gate end

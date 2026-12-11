@@ -120,7 +120,7 @@ def listed_hooks(server: AppServer, cwd: Path) -> list[JsonObject]:
 def _record_hook(
     report: TrustReport, checker: _Checker, hook: JsonObject, *, strict: bool
 ) -> None:
-    if hook.get("enabled") is False and not strict:
+    if hook.get("enabled") is False:
         return
     key = str(hook.get("key", ""))
     install_problem = _install_problem(hook, key) if strict else None

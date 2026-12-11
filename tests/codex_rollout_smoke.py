@@ -199,7 +199,80 @@ trust_level = "trusted"
             )
         }
 
-    def verify(self, previous: str, candidate: str, expect_stale: bool) -> None:
+    def run_turn(self, pane: str, session: str, message: str) -> None:
+        before = self.hook_state(session)
+        self.submit(pane, message)
+        assert REASON not in self.wait_screen(pane, f"receipt-{message}", settled=True)
+        wait_for(lambda: self.hook_state(session)[0] > before[0], "prompt hook receipt")
+        assert self.hook_state(session)[1] == 1
+
+    def commit_fixture(self, file: Path, text: str) -> str:
+        file.write_text(text, encoding="utf-8")
+        self.run("git", "add", str(file), cwd=self.clone)
+        self.run(
+            "git",
+            "-c",
+            "user.name=Smoke",
+            "-c",
+            "user.email=smoke@example.invalid",
+            "commit",
+            "-m",
+            "Change smoke fixture",
+            cwd=self.clone,
+        )
+        return self.run("git", "rev-parse", "HEAD", cwd=self.clone).strip()
+
+    def verify_versions(
+        self, candidate: str, pane: str, session: str, fresh: str
+    ) -> None:
+        installer = self.clone / "install.sh"
+        original = self.cache_roots()
+        config = self.config.read_bytes()
+        readme = self.clone / "plugin/tests/fixtures/codex-stop.json"
+        unrelated = self.commit_fixture(
+            readme, readme.read_text(encoding="utf-8") + "\n"
+        )
+        self.install(unrelated)
+        assert self.cache_roots() == original
+        assert self.config.read_bytes() == config
+        self.run_turn(pane, session, "after-identical-install")
+
+        declaration = self.clone / "plugin/hooks/codex/hooks.json"
+        changed = json.loads(declaration.read_bytes())
+        changed["hooks"]["Stop"][0]["hooks"][0]["timeout"] = 11
+        revised = self.commit_fixture(declaration, json.dumps(changed))
+        self.install(revised)
+        retained = self.cache_roots()
+        (new_root,) = retained.keys() - original.keys()
+        assert all(retained[root] == value for root, value in original.items())
+        self.run_turn(pane, session, "after-changed-hook")
+
+        self.submit(fresh, "/exit")
+        self.wait_screen(fresh, "codex resume ")
+        previous = self.sessions()
+        self.launch(fresh, "after-changed-fresh")
+        assert REASON not in self.wait_screen(
+            fresh, "receipt-after-changed-fresh", settled=True
+        )
+        (changed_session,) = self.sessions() - previous
+        assert self.hook_state(changed_session)[1] == 1
+        assert json.loads((new_root / "hooks/codex/hooks.json").read_bytes()) == changed
+
+        self.run(installer, "codex", candidate)
+        assert self.cache_roots() == retained
+        self.run_turn(fresh, changed_session, "after-rollback-open")
+        self.submit(fresh, "/exit")
+        self.wait_screen(fresh, f"codex resume {changed_session}")
+        self.launch(fresh, "resume", changed_session)
+        self.wait_screen(fresh, "receipt-after-rollback-open")
+        self.run_turn(fresh, changed_session, "after-rollback-resume")
+        print(
+            "Identical install kept cache inodes. Changed hooks and rollback kept old and new TUIs working."
+        )
+
+    def verify(
+        self, previous: str, candidate: str, expect_stale: bool, *, versions: bool
+    ) -> None:
         self.run("git", "clone", "--shared", "--quiet", ROOT, self.clone)
         self.install(previous)
         desk = json.loads(
@@ -315,6 +388,8 @@ trust_level = "trusted"
         print(
             "Fresh session ran both hooks. Recovery and startup left hook trust unchanged."
         )
+        if versions:
+            self.verify_versions(candidate, pane, session, fresh)
 
 
 def main() -> None:
@@ -322,6 +397,7 @@ def main() -> None:
     parser.add_argument("previous", help="previous committed revision")
     parser.add_argument("candidate", help="candidate committed revision")
     parser.add_argument("--expect", choices=("stale", "clean"), default="stale")
+    parser.add_argument("--exercise-versions", action="store_true")
     parser.add_argument("--codex", type=Path, default=Path("/usr/bin/codex"))
     args = parser.parse_args()
     revisions = [
@@ -343,7 +419,9 @@ def main() -> None:
         server = subprocess.Popen([herdr, "server"], env=smoke.env, cwd=smoke.work)
         try:
             wait_for(smoke.socket.is_socket, "the private Herdr server")
-            smoke.verify(*revisions, args.expect == "stale")
+            smoke.verify(
+                *revisions, args.expect == "stale", versions=args.exercise_versions
+            )
         finally:
             server.terminate()
             server.wait(timeout=10)

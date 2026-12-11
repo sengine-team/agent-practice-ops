@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import tomllib
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
@@ -26,12 +25,6 @@ if TYPE_CHECKING:
 MARKETPLACE_FILE = ".agents/plugins/marketplace.json"
 PLUGIN_FILE = ".codex-plugin/plugin.json"
 DEFAULT_HOOKS_FILE = "hooks/hooks.json"
-_AGENT_OPS = re.compile(r"agent-ops@agent-practice-ops-local(?:-[a-f0-9]{64})?")
-
-
-def managed_agent_ops(plugin_id: str) -> bool:
-    """Recognize the legacy and content-addressed Agent Ops selectors."""
-    return _AGENT_OPS.fullmatch(plugin_id) is not None
 
 
 class NotLocalPlugin(ValueError):

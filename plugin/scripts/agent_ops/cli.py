@@ -263,15 +263,8 @@ def _parser() -> argparse.ArgumentParser:
     configure_handoff_parser(
         sub.add_parser("handoff", help="queue or deliver handoffs")
     )
-    incidents = sub.add_parser(
-        "codex-hook-incidents", help="record hook failures across live Codex panes"
-    )
-    operation = incidents.add_mutually_exclusive_group()
-    _ = operation.add_argument(
-        "--events", help="attribute failures from app-server JSONL"
-    )
-    _ = operation.add_argument(
-        "--resume-pane", help="prepare a same-transcript resume for an idle pane"
+    codex_hook_incidents.register(
+        sub.add_parser("codex-hook-incidents", help="record live Codex hook failures")
     )
     decisions_cli.register(sub.add_parser("decisions", help="manage Herdr decisions"))
     garden.configure_parser(

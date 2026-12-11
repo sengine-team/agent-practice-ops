@@ -10,8 +10,8 @@ from agent_ops.codex_local_plugins import (
     NotLocalPlugin,
     local_plugin,
     local_plugin_ids,
-    managed_agent_ops,
 )
+from agent_ops.codex_plugin_tree import managed_agent_ops
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -27,7 +27,6 @@ class _Subcommands(Protocol):
 
 
 def register(sub: _Subcommands) -> None:
-    """Add ``trust-codex-hooks`` and its options to the ``agent-ops`` subcommands."""
     cmd = sub.add_parser("trust-codex-hooks", help="trust local plugins' Codex hooks")
     _ = cmd.add_argument("--dry-run", action="store_true", help="only report")
     _ = cmd.add_argument(
@@ -43,7 +42,6 @@ def register(sub: _Subcommands) -> None:
 
 
 def _resolve(plugin_id: str, *, named: bool) -> ShippedPlugin:
-    """Resolve the owner-local bundle, with the checkout as the legacy default."""
     return (
         local_plugin(plugin_id)
         if named or plugin_id != AGENT_OPS.plugin_id
@@ -89,10 +87,7 @@ def _trust_all(
 
 
 def cmd(*, dry_run: bool, plugins: Sequence[str] = (), all_local: bool = False) -> int:
-    """Print what one trust pass did; 0 when every shipped hook ends trusted.
-
-    With no plugin named, it trusts agent-ops' own hooks against this copy of agent-ops.
-    """
+    """Verify and trust shipped hooks for the active Agent Ops bundle by default."""
     try:
         ids = [*plugins, *(local_plugin_ids() if all_local else ())]
         if all_local and not ids:
@@ -117,7 +112,6 @@ def cmd(*, dry_run: bool, plugins: Sequence[str] = (), all_local: bool = False) 
 
 
 def cmd_args(args: argparse.Namespace) -> int:
-    """Run ``cmd`` with the options ``register`` added."""
     plugins: object = getattr(args, "plugin", [])
     return cmd(
         dry_run=bool(getattr(args, "dry_run", False)),

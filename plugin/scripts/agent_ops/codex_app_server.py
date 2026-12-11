@@ -35,8 +35,7 @@ class CodexAppServer:
         overrides: Sequence[str] = (),
     ) -> None:
         self._argv = [program, "app-server"]
-        for override in overrides:
-            self._argv.extend(("-c", override))
+        self._argv.extend(arg for override in overrides for arg in ("-c", override))
         self._seconds = seconds
         self._proc: subprocess.Popen[bytes] | None = None
         self._buf = b""
