@@ -1043,9 +1043,9 @@ def test_stale_prefetch_keeps_a_newer_deny(
     nested: list[str] = []
 
     def stale(
-        call: hook.HookInput, session_id: str, environ: Mapping[str, str]
+        call: hook.HookInput, session_id: str, environ: Mapping[str, str], now: float
     ) -> object:
-        fetched = real(call, session_id, environ)
+        fetched = real(call, session_id, environ, now)
         if not nested and call.name == "PostToolUse":
             nested.append(session_id)
             _ = (tree / "src/core/a.py").write_text("changed\n")

@@ -41,6 +41,7 @@ class RunSummary:
     """Structured snapshot of a single run for CLI text and JSON output."""
 
     run: Run
+    status: str
     title: str
     description: str
     project: str
@@ -61,7 +62,7 @@ class RunSummary:
             "description": self.description,
             "project": self.project,
             "repo": self.repo,
-            "status": self.run.status,
+            "status": self.status,
             "source": self.run.source,
             "worker_kind": self.run.worker_kind,
             "worker_model": self.run.worker_model,
@@ -134,7 +135,7 @@ def _session_signals(run: Run, now: float) -> tuple[tuple[str, ...], str | None]
 def collect_summary(run: Run, now: float) -> RunSummary:
     """Gather title, project, progress, blockers, and time remaining for ``run``."""
     pause_reasons, last_prog = _session_signals(run, now)
-    progress, unit_blocks, worker_models = unit_signals(run, now)
+    progress, unit_blocks, worker_models, status = unit_signals(run, now)
     remaining_s, remaining_label = time_remaining(run, now)
     all_blockers = tuple(
         dict.fromkeys([*(f"paused: {r}" for r in pause_reasons), *unit_blocks])
@@ -143,6 +144,7 @@ def collect_summary(run: Run, now: float) -> RunSummary:
         all_blockers += ("dispatch: deadline passed",)
     return RunSummary(
         run=run,
+        status=status,
         title=run_title(run),
         description=" ".join(run.goal.split()),
         project=run_project(run),

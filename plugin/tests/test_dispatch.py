@@ -24,6 +24,7 @@ from agent_ops import (
     dispatch_worker,
     herdr_prompt,
     herdr_verify,
+    hook,
     integration,
     ledger,
     paths,
@@ -1224,9 +1225,10 @@ def test_tick_closes_only_finished_finite_runs(
     assert saved.status == ("running" if policy else "ended")
 
 
-def test_tick_waits_for_writable_work_to_land(
+@pytest.fixture
+def writable_completion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> tuple[Path, Run, str, claims.Claim]:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     repo = _init_repo(tmp_path)
     run = _make_run(repo, "r-awaiting-land")
@@ -1239,19 +1241,87 @@ def test_tick_waits_for_writable_work_to_land(
     )
     _ = units.init_units(plan, run.id, now=100.0)
     branch = integration.ensure_integration(repo, run.id, _git_runner).branch
+    tree = tmp_path / "worker"
+    _git(repo, "worktree", "add", "-b", "worker", str(tree))
+    held = claims.claim(
+        repo, run.id, "u1", "s1", str(tree), "worker", 105.0, base="main"
+    )
+    assert isinstance(held, claims.Claim)
     _git(repo, "checkout", branch)
     _git(repo, "commit", "--allow-empty", "-m", "work integrated")
-    merged = _git(repo, "rev-parse", "HEAD")
     _git(repo, "checkout", "main")
-    folder = units.units_dir(repo, run.id)
-    assert folder is not None
-    ledger.append(folder, ledger.MERGED, 110.0, unit="u1", commit=merged)
     units.record_done(run.id, "u1", ["true"], 110.0)
     _ = units.set_status(repo, run.id, "u1", "done")
+    return repo, run, branch, held
+
+
+def _record_merge(repo: Path, run: Run, commit: str) -> None:
+    folder = units.units_dir(repo, run.id)
+    assert folder is not None
+    ledger.append(folder, ledger.MERGED, 110.0, unit="u1", commit=commit)
+
+
+def test_tick_waits_for_writable_work_to_land(
+    writable_completion: tuple[Path, Run, str, claims.Claim],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, run, branch, held = writable_completion
+    _record_merge(repo, run, _git(repo, "rev-parse", branch))
     assert not dispatch.tick(repo, run.id, 120.0).closed
-    assert "awaiting landing" in cli.summary_format.format_blockers_line(run, 120.0)
+    assert cli.main(["status", run.id], now=120.0) == 0
+    assert "Status: complete, awaiting landing\n" in capsys.readouterr().out
+    assert cli.main(["list"], now=120.0) == 0
+    assert "complete, awaiting landing" in capsys.readouterr().out
+    assert cli.main(["status", run.id, "--json"], now=120.0) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert status["status"] == "complete, awaiting landing"
+    assert status["progress"]["merged"] == 1
+    assert status["progress"]["todo"] == 0
+    assert runs.load_run(run.id) == run
     _git(repo, "merge", "--no-ff", branch, "-m", "land build")
+    assert cli.main(["status", run.id, "--json"], now=125.0) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "complete"
     assert dispatch.tick(repo, run.id, 130.0).closed
+    assert claims.held_by(repo, run.id, held.holder) == held
+    assert cli.main(["status", run.id, "--json"], now=131.0) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "ended"
+
+
+@pytest.mark.parametrize("merged", [False, True])
+def test_live_claim_renewal_requires_unmerged_unit(
+    writable_completion: tuple[Path, Run, str, claims.Claim], merged: bool
+) -> None:
+    repo, run, branch, held = writable_completion
+    _record_merge(repo, run, _git(repo, "rev-parse", branch) if merged else "missing")
+    now = held.renewed + claims.RENEW_SECONDS
+    _ = hook.handle(
+        "claude",
+        "PreToolUse",
+        {
+            "session_id": held.holder,
+            "cwd": held.worktree,
+            "tool_name": "Read",
+            "tool_input": {"file_path": f"{held.worktree}/README.md"},
+        },
+        environ={"AGENT_RUNS_RUN_ID": run.id},
+        now=now,
+    )
+    expected = held if merged else replace(held, renewed=now)
+    assert claims.held_by(repo, run.id, held.holder) == expected
+    assert claims.renew(repo, run.id, held.unit, held.holder, now + 1) == (not merged)
+    repeated = claims.claim(
+        repo,
+        run.id,
+        held.unit,
+        held.holder,
+        held.worktree,
+        held.branch,
+        now + 2,
+        base=held.base,
+    )
+    assert repeated == ("done" if merged else replace(held, renewed=now + 2))
+    if merged:
+        assert not claims.renew(repo, run.id, held.unit, held.holder, now + held.ttl_s)
 
 
 def test_tick_consult_ruling_unlocks_and_stale_ruling_reblocks(

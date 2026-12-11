@@ -24,9 +24,9 @@ def format_list_line(run: Run, now: float) -> str:
     info = collect_summary(run, now)
     head = f"[{info.project}] {info.title}" if info.project else info.title
     status_part = (
-        info.run.status
+        info.status
         if info.run.source == "declared"
-        else f"{info.run.status} [{info.run.source}]"
+        else f"{info.status} [{info.run.source}]"
     )
     timing = info.deadline_local if info.run.status == "ended" else info.time_remaining
     parts = [f"{head} ({info.run.id})", status_part, timing]
@@ -46,8 +46,8 @@ def format_status_header(
 ) -> list[str]:
     """Top status lines for ``agent-ops status`` (both plain and unit runs)."""
     info = collect_summary(run, now)
-    status = info.run.status
-    if info.run.status != "ended":
+    status = info.status
+    if status == info.run.status and status != "ended":
         status = f"{status} ({info.time_remaining})"
     if info.pause_reasons:
         status = f"{status}; {'; '.join(info.pause_reasons)}"
