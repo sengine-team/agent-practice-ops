@@ -60,10 +60,10 @@ AGENT_WAIT_TIMEOUT = "agent_wait_timeout"
 DEFAULT_AGY_MODEL = "gemini-4-neon-high"
 
 
-def worker_workspace_for_repo(repo: Path) -> str:
-    """Resolve ``repo`` to its per-division ``<short>:ao`` worker workspace label."""
+def worker_workspaces_for_repo(repo: Path) -> tuple[str, ...]:
+    """Resolve ``repo`` to its preferred and pre-rename worker workspace labels."""
     div = divisions_match.resolve_division(repo, divisions.load_divisions())
-    return divisions.worker_workspace_label(div)
+    return divisions.worker_workspace_labels(div)
 
 
 def leader_for_repo(repo: Path) -> tuple[str, str | None]:

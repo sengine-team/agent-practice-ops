@@ -35,9 +35,14 @@ class InteractiveSpec:
     dispatch_id: str
     slug: str
     sidecar_dir: Path | None = None
+    workspace_prefix: str = ""
+
+    @property
+    def workspace_label(self) -> str:
+        return f"{self.workspace_prefix or self.division_tag}:ovr"
 
 
-def find_workspace_id(herdr: Runner, label: str, *, fallback: str = "") -> str | None:
+def find_workspace_id(herdr: Runner, label: str, *fallbacks: str) -> str | None:
     """Find a workspace by label. Return None if inventory is unavailable."""
     rows = _store.herdr_rows(herdr, ["workspace", "list"], "workspaces")
     if rows is None:
@@ -47,7 +52,7 @@ def find_workspace_id(herdr: Runner, label: str, *, fallback: str = "") -> str |
         for row in reversed(rows)
         if (wid := _store.str_field(row, "workspace_id"))
     }
-    return matches.get(label) or (matches.get(fallback, "") if fallback else "")
+    return next((matches[name] for name in (label, *fallbacks) if name in matches), "")
 
 
 def pane_root(stdout: str, fallback_ws: str = "") -> tuple[str, str]:
@@ -66,8 +71,10 @@ def open_interactive_pane(
     herdr: Runner, spec: InteractiveSpec, env_pairs: Sequence[tuple[str, str]] = ()
 ) -> tuple[str, str, str]:
     """Open ``int:<slug>`` inside ``<short>:ovr``, creating ``<short>:ovr`` if needed."""
-    ws_lbl, cwd = f"{spec.division_tag}:ovr", str(spec.repo)
-    ws_id = find_workspace_id(herdr, ws_lbl, fallback=f"ovr:{spec.division_tag}")
+    ws_lbl, cwd = spec.workspace_label, str(spec.repo)
+    ws_id = find_workspace_id(
+        herdr, ws_lbl, f"{spec.division_tag}:ovr", f"ovr:{spec.division_tag}"
+    )
     seed_pane = ""
     if not ws_id:
         cmd = ["workspace", "create", "--cwd", cwd, "--label", ws_lbl, "--no-focus"]
@@ -107,7 +114,7 @@ def interactive_brief(
     )
     sc = f" Sidecar dir: {spec.sidecar_dir}." if spec.sidecar_dir else ""
     return (
-        f"You are an interactive `{spec.mode}` session (`{lbl}`) inside `{spec.division_tag}:ovr` "
+        f"You are an interactive `{spec.mode}` session (`{lbl}`) inside `{spec.workspace_label}` "
         f"collaborating with the owner in {spec.repo} (division `{spec.division}`, dispatch `{spec.dispatch_id}`). "
         f"Task: {task.strip()}.{note}{sc} "
         "Whenever you need owner input, use the built-in multiple-choice question tool (`ask_question` in Antigravity / `AskUserQuestion` where available) rather than only plain chat text AND run "

@@ -148,6 +148,7 @@ class OverseeTarget:
     legacy_agents: tuple[str, ...] = ()
     env: tuple[tuple[str, str], ...] = ()
     pin_top: bool = False
+    session_label: str = ""
 
 
 def general_target() -> OverseeTarget:
@@ -200,7 +201,8 @@ def division_target(
         workspace_label=divisions.workspace_label(div),
         agent_name=divisions.agent_name(div),
         brief=division_brief(div, all_divs),
-        legacy_labels=(f"ovr:{div.tag}",),
+        legacy_labels=divisions.leader_workspace_labels(div)[1:],
+        session_label=divisions.workspace_label(div.tag),
         env=(
             ("AGENT_OPS_DIVISION", div.name),
             ("AGENT_RUNS_DIVISION", div.name),

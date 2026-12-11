@@ -54,9 +54,9 @@ def rotate_labels(
 ) -> list[tuple[str | None, str]]:
     if division:
         m = divisions.find_division(division, configured)
-        lbl = f"{division}:ovr" if m is None else divisions.workspace_label(m)
-        return [(division if m is None else m.tag, lbl)]
-    rest = ((d.tag, divisions.workspace_label(d)) for d in configured.values())
+        tag = division if m is None else m.tag
+        return [(tag, divisions.workspace_label(tag))]
+    rest = ((d.tag, divisions.workspace_label(d.tag)) for d in configured.values())
     return [(None, "oversee"), *rest]
 
 

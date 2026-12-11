@@ -121,12 +121,15 @@ def find_leader(
     div_arg: str | None,
     label: str,
 ) -> Leader | None:
-    legacy = f"ovr:{label[:-4]}" if label.endswith(":ovr") else ""
     """Return the workspace and live agent rotation acts on for ``label``, if any."""
-    hit = ws_map.get(label) or (ws_map.get(legacy) if legacy else None)
+    div = divisions.find_division(div_arg, configured) if div_arg else None
+    if div is not None:
+        labels = divisions.leader_workspace_labels(div)
+    else:
+        labels = (label, f"ovr:{label[:-4]}") if label.endswith(":ovr") else (label,)
+    hit = next((ws_map[name] for name in labels if name in ws_map), None)
     if hit is None:
         return None
-    div = divisions.find_division(div_arg, configured) if div_arg else None
     row = _leader_row(agents, hit[0], divisions.agent_name(div_arg))
     if row is None:
         return Leader(div_arg, div, label, hit[0], hit[1])

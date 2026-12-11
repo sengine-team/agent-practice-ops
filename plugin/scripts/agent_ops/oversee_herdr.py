@@ -104,7 +104,9 @@ def _finish_launch(
     started = time.time()
     if not launched.waiting_on_prompt:
         _ = herdr(["agent", "prompt", launched.name or target.agent_name, ptr], runner)
-    rotate.record_session_start(target.workspace_label, pane_id, now=started)
+    rotate.record_session_start(
+        target.session_label or target.workspace_label, pane_id, now=started
+    )
     if not launched.waiting_on_prompt:
         try:
             _ = prompts.archive_handoff(target.agent_name)

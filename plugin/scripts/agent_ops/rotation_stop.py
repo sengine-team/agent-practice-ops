@@ -44,7 +44,7 @@ def queue(environ: Mapping[str, str]) -> None:
         return
     div = divisions.find_division(name, divisions.load_divisions())
     if div is None or not prompts.current_handoff_ready(
-        divisions.agent_name(div), divisions.workspace_label(div), pane_id=pane
+        divisions.agent_name(div), divisions.workspace_label(div.tag), pane_id=pane
     ):
         return
     launch_detached(["oversee", div.tag, "--rotate", "--handoff-pane", pane])
@@ -70,7 +70,8 @@ def _save_request(agent: str, label: str, pane: str, kind: str) -> None:
 def wait_for_handoff(
     runner: Runner, div: divisions.Division | None, pane_id: str, kind: str
 ) -> bool:
-    agent, label = divisions.agent_name(div), divisions.workspace_label(div)
+    agent = divisions.agent_name(div)
+    label = divisions.workspace_label(div.tag if div is not None else None)
     if kind:
         _save_request(agent, label, pane_id, kind)
     wait = [

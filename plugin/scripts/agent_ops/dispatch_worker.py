@@ -115,7 +115,7 @@ def _dispatch_division(
     workspace = env.get("HERDR_WORKSPACE_ID")
     if mode not in ("route", "oversee") or not workspace:
         return owner
-    desk = interactive.find_workspace_id(herdr, "oversee", fallback="oversee-runs")
+    desk = interactive.find_workspace_id(herdr, "oversee", "oversee-runs")
     if desk is None:
         raise ValueError("Could not verify the General Staff workspace.")
     if workspace != desk:
@@ -185,6 +185,7 @@ def dispatch_worker(
             dispatch_id,
             opts.name or repo.name,
             sidecar.dir if sidecar else None,
+            workspace_prefix=div.workspace_prefix,
         )
         if opts.interactive
         else None

@@ -82,7 +82,7 @@ def leader_handoff_ready(agent: str, *, state_dir: Path | None = None) -> bool:
         ),
         None,
     )
-    label = divisions.workspace_label(div if div is not None else agent[4:])
+    label = divisions.workspace_label(div.tag if div is not None else agent[4:])
     return current_handoff_ready(agent, label, state_dir=state_dir)
 
 
