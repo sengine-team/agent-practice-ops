@@ -81,12 +81,18 @@ class Smoke:
         bin_dir = root / "bin"
         for folder in (self.work, self.codex, root / "home", bin_dir):
             folder.mkdir()
-        (bin_dir / "codex").symlink_to(codex)
+        launcher = bin_dir / "codex"
+        launcher.write_text(
+            '#!/bin/sh\nexport CODEX_HOME="${CODEX_HOME:-$SMOKE_CODEX_HOME}"\n'
+            f'exec {shlex.quote(str(codex))} "$@"\n',
+            encoding="utf-8",
+        )
+        launcher.chmod(0o755)
         (bin_dir / "herdr").symlink_to(herdr)
         self.env = {
             "PATH": f"{bin_dir}{os.pathsep}{os.defpath}",
             "HOME": str(root / "home"),
-            "CODEX_HOME": str(self.codex),
+            "SMOKE_CODEX_HOME": str(self.codex),
             "XDG_DATA_HOME": str(root / "data"),
             "XDG_CONFIG_HOME": str(root / "config"),
             "XDG_STATE_HOME": str(root / "state"),

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
-from agent_ops.codex_app_server import CodexAppServer
+from agent_ops.codex_app_server import CodexAppServer, app_server_home
 from agent_ops.codex_bundle_files import build, publish
 from agent_ops.codex_hook_trust import (
     PLUGIN_ID,
@@ -17,7 +18,6 @@ from agent_ops.codex_hook_trust import (
     trust_edit,
 )
 from agent_ops.codex_local_plugins import (
-    codex_home,
     local_plugin,
 )
 from agent_ops.codex_plugin_tree import managed_agent_ops, shipped_hooks
@@ -127,7 +127,9 @@ def _register(market: str, marketplace: Path) -> None:
         _ = _marketplace("add", str(marketplace))
 
 
-def _prepare(source: Path, providers: Path, *, skills: bool = False) -> ShippedPlugin:
+def _prepare(
+    source: Path, providers: Path, home: Path, *, skills: bool = False
+) -> ShippedPlugin:
     with TemporaryDirectory(prefix=".codex-stage-", dir=providers) as temp:
         stage = Path(temp)
         market, version = build(source, stage, skills=skills)
@@ -135,7 +137,6 @@ def _prepare(source: Path, providers: Path, *, skills: bool = False) -> ShippedP
         publish(stage, marketplace)
     name = PLUGIN_ID.partition("@")[0]
     plugin_id = f"{name}@{market}"
-    home = codex_home().resolve()
     bundle = marketplace / "plugin"
     cache = home / "plugins/cache" / market / name / version
     publish(bundle, cache)
@@ -148,8 +149,11 @@ def _prepare(source: Path, providers: Path, *, skills: bool = False) -> ShippedP
 
 def install(source: Path, providers: Path) -> None:
     """Publish hook and skill bundles, then activate source-verified approvals."""
-    plugin = _prepare(source, providers)
-    skills = _prepare(source, providers, skills=True)
+    with CodexAppServer() as server:
+        home = app_server_home(server)
+    os.environ["CODEX_HOME"] = str(home)
+    plugin = _prepare(source, providers, home)
+    skills = _prepare(source, providers, home, skills=True)
     if _selected_and_trusted(plugin, skills):
         print(f"Codex hook bundle {plugin.plugin_id} is already installed and trusted.")
         return
