@@ -90,7 +90,7 @@ def deliver_pending(
     moment = time.time() if now is None else now
     xport = _transport(transport, herdr, ops_runner)
     folder = handoffs.handoffs_dir()
-    cleared = wake.cleared_unknown_receipts(folder.parent)
+    obsolete = wake.obsolete_decision_receipts(folder.parent)
     delivered: list[handoffs.Handoff] = []
     failed: list[str] = []
     for path in sorted(folder.glob("*.json")):
@@ -101,7 +101,7 @@ def deliver_pending(
                 for h in items
                 if h.done is None
                 and h.delivered is None
-                and h.id not in cleared
+                and h.id not in obsolete
                 and (not division or h.division == division)
             ]
             if not pending:

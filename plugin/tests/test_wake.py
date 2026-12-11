@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from agent_ops import wake
+from agent_ops import handoffs_deliver, wake
 from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject
 
@@ -204,11 +204,9 @@ def test_wake_custom_transport_seam(
     assert recorded == [("oversee", f"Read {res.prompt_path} and follow it.")]
 
 
-def test_scan_and_delivery_skip_only_cleared_unknown_dialogs(
+def test_scan_and_delivery_skip_obsolete_decision_handoffs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_ops import handoffs_deliver
-
     state = tmp_path / "agent-ops"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     assert wake.scan_stuck_handoffs(state, now=5000.0) == []
@@ -230,6 +228,7 @@ def test_scan_and_delivery_skip_only_cleared_unknown_dialogs(
         {"id": "h-old-dialog", "title": "Superseded dialog"},
         {"id": "h-cleared-dialog", "title": "Cleared dialog", "delivered": 1100.0},
         {"id": "h-live-dialog", "title": "Visible dialog"},
+        {"id": "h-cleared-review", "title": "Cleared question recovery"},
     ]
     (folder / "oversee.json").write_text(
         json.dumps([defaults | entry for entry in entries])
@@ -244,12 +243,17 @@ def test_scan_and_delivery_skip_only_cleared_unknown_dialogs(
                     "cleared": 1200.0,
                     "recovery-oversee_receipt": "h-cleared-dialog",
                 },
-                {"kind": "question", "cleared": 1200.0, "route_receipt": "h-old"},
                 {
-                    "kind": "unknown",
+                    "kind": "question",
+                    "cleared": 1200.0,
+                    "route_receipt": "h-old",
+                    "review-recovery-parent_receipt": "h-cleared-review",
+                },
+                {
+                    "kind": "question",
                     "active": False,
                     "cleared": None,
-                    "route_receipt": "h-live-dialog",
+                    "review-recovery-oversee_receipt": "h-live-dialog",
                 },
             ]
         )

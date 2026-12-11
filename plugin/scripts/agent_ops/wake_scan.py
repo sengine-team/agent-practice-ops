@@ -22,13 +22,15 @@ def _read_rows(path: Path) -> list[JsonObject]:
     return [row for row in raw if isinstance(row, JsonObject)] if is_list(raw) else []
 
 
-def cleared_unknown_receipts(state_dir: Path) -> set[str]:
+def obsolete_decision_receipts(state_dir: Path) -> set[str]:
+    """Find handoffs that lost their purpose when the source dialog cleared."""
     return {
         value
         for row in _read_rows(state_dir / "decisions.json")
-        if row.get("kind") == "unknown" and row.get("cleared") is not None
+        if row.get("cleared") is not None
         for key, value in row.items()
         if key.endswith("_receipt") and isinstance(value, str)
+        if row.get("kind") == "unknown" or key.startswith("review-recovery-")
     }
 
 
@@ -84,13 +86,13 @@ def stuck_handoff_findings(
     """Return each stalled handoff finding with its owning division."""
     moment = time.time() if now is None else now
     state = resolve_state_dir(state_dir)
-    cleared = cleared_unknown_receipts(state)
+    obsolete = obsolete_decision_receipts(state)
     return [
         found
         for path in sorted((state / "handoffs").glob("*.json"))
         for entry in _read_rows(path)
         if isinstance(receipt := entry.get("id"), str)
-        and receipt not in cleared
+        and receipt not in obsolete
         and (found := _stuck_finding(entry, moment, max_age_s)) is not None
     ]
 

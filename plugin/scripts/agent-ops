@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -11,7 +12,15 @@ def _run() -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from agent_ops.cli import main
 
-    return main()
+    try:
+        status = main()
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # Prevent Python from retrying the failed flush at shutdown.
+        with Path(os.devnull).open("wb") as sink:
+            _ = os.dup2(sink.fileno(), sys.stdout.fileno())
+        return 0
+    return status
 
 
 if __name__ == "__main__":
