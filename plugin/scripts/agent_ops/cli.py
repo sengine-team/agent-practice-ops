@@ -23,14 +23,11 @@ from agent_ops import (
     handoffs_cli,
     oversee,
     paths,
+    standing_desk,
     summary_format,
     units,
 )
-from agent_ops.cli_divisions import (
-    cmd_divisions,
-    dispatch_brief,
-    register_commands,
-)
+from agent_ops.cli_divisions import cmd_divisions, dispatch_brief, register_commands
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
 from agent_ops.cli_parallel import (
@@ -530,6 +527,11 @@ def _events_command(args: _Args, moment: float, _cwd: str | None) -> int:
     return _events(args.since, moment)
 
 
+def _must_keep_agent_binding(args: _Args) -> bool:
+    """Keep identity for a command that refuses agent-initiated calls."""
+    return args.command == "integrator" and args.integrator_command == "reset"
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -539,8 +541,11 @@ def main(
     """Run one ``agent-ops`` command and return its exit code."""
     args = _parser().parse_args(argv, namespace=_Args())
     moment = time.time() if now is None else now
-    try:
-        return _COMMANDS.get(args.command, _events_command)(args, moment, cwd)
-    except (OverrideError, WorkerPolicyError) as exc:
-        _err(str(exc))
-        return 1
+    with standing_desk.detached_bindings(
+        os.environ, enabled=not _must_keep_agent_binding(args)
+    ):
+        try:
+            return _COMMANDS.get(args.command, _events_command)(args, moment, cwd)
+        except (OverrideError, WorkerPolicyError) as exc:
+            _err(str(exc))
+            return 1

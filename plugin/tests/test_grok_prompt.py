@@ -5,16 +5,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import grok_prompt, herdr_prompt, herdr_verify
+from agent_ops import grok_prompt, grok_screen, herdr_prompt
 from agent_ops.commands import CommandResult
-from agent_ops.herdr_launch import LaunchOptions
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+_COMPOSER = "╭─────────────╮\n│ \u276f           │\n╰── Grok 4.7 ─╯"
+
 
 @pytest.mark.parametrize(
-    "delivery", ["submitted", "stuck", "dropped", "retry", "unreadable", "never ready"]
+    "delivery", ["submitted", "stuck", "dropped", "retry", "unreadable"]
 )
 def test_grok_waits_for_composer_and_checks_submission(
     monkeypatch: pytest.MonkeyPatch, delivery: str
@@ -30,14 +31,12 @@ def test_grok_waits_for_composer_and_checks_submission(
         calls.append(list(args))
         if args[:2] != ["agent", "read"]:
             return CommandResult(0, '{"interactive_ready":true}', "")
-        assert args[-2:] == ["--source", "visible"]
+        assert args[-1] == "visible"
         reads += 1
         screen = ready
-        if reads < 3 or delivery == "never ready":
-            screen = "Starting Grok…"
-        elif delivery == "unreadable" and ["agent", "prompt", "worker", text] in calls:
+        if delivery == "unreadable" and ["agent", "prompt", "worker", text] in calls:
             return CommandResult(1, "", "read failed")
-        elif (
+        if (
             ["agent", "prompt", "worker", text] in calls
             and delivery == "stuck"
             and ["agent", "send-keys", "worker", "enter"] not in calls
@@ -50,17 +49,11 @@ def test_grok_waits_for_composer_and_checks_submission(
             screen = f"{text}\n{ready}"
         return CommandResult(0, screen, "")
 
-    launched = herdr_verify.start_agent_verified(
-        runner, LaunchOptions("worker", "grok", "p1")
+    error = herdr_prompt.prompt_dispatch(runner, "worker", text, "grok")
+    assert bool(error) == (delivery in {"dropped", "unreadable"})
+    assert calls.count(["agent", "prompt", "worker", text]) == (
+        2 if delivery in {"dropped", "retry"} else 1
     )
-    assert launched.ready == (delivery != "never ready")
-    if launched.ready:
-        assert reads == 3
-        error = herdr_prompt.prompt_dispatch(runner, "worker", text, "grok")
-        assert bool(error) == (delivery in {"dropped", "unreadable"})
-        assert calls.count(["agent", "prompt", "worker", text]) == (
-            2 if delivery in {"dropped", "retry"} else 1
-        )
     if delivery in {"dropped", "retry"}:
         attempts = [i for i, cmd in enumerate(calls) if cmd[:2] == ["agent", "prompt"]]
         between = calls[attempts[0] + 1 : attempts[1]]
@@ -68,3 +61,22 @@ def test_grok_waits_for_composer_and_checks_submission(
     assert calls.count(["agent", "send-keys", "worker", "enter"]) == (
         delivery == "stuck"
     )
+
+
+def test_delivery_retries_a_transient_visible_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(grok_prompt.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(grok_screen.time, "sleep", lambda _seconds: None)
+    reads = 0
+
+    def runner(args: Sequence[str]) -> CommandResult:
+        nonlocal reads
+        if args[:2] == ["agent", "prompt"]:
+            return CommandResult(0, "{}", "")
+        reads += 1
+        if reads == 1:
+            return CommandResult(1, "", "not ready")
+        return CommandResult(0, f"Read /task.\n{_COMPOSER}", "")
+
+    assert herdr_prompt.prompt_dispatch(runner, "worker", "Read /task.", "grok") == ""

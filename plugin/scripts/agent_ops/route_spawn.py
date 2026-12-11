@@ -18,7 +18,7 @@ from agent_ops.herdr_launch import (
     prompt_agent,
     prune_stale_oversee_panes,
 )
-from agent_ops.herdr_trust import herdr_rows
+from agent_ops.herdr_panes import herdr_rows
 from agent_ops.herdr_verify import CODEX_STARTUP_BLOCKED, start_leader, where
 
 if TYPE_CHECKING:

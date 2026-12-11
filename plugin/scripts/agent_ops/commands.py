@@ -3,13 +3,13 @@
 ``spawn`` and the integrator call ``git`` and ``herdr`` through a
 ``Runner``: a function that takes the argument list (without the program's
 name) and returns what the program did. ``make_runner`` builds the real one.
-Nothing here ever builds a shell string.
 """
 
 from __future__ import annotations
 
 import os
 import subprocess
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 NOT_FOUND = 127
 TIMED_OUT = 124
+COMMAND_TIMEOUT = ContextVar("command_timeout", default=float("inf"))
 COMMAND_SECONDS = 120.0  # `herdr agent start` waits up to 30 s for the agent
 
 
@@ -49,19 +50,20 @@ def make_runner(
     """A ``Runner`` for ``program``, found on ``PATH`` at each call."""
 
     def run(args: Sequence[str]) -> CommandResult:
+        timeout = min(seconds, COMMAND_TIMEOUT.get())
         try:
             done = subprocess.run(
                 [program, *args],
                 capture_output=True,
                 text=True,
-                timeout=seconds,
+                timeout=timeout,
                 check=False,
                 env={**os.environ, **env} if inherit_env and env is not None else env,
             )
         except FileNotFoundError:
             return CommandResult(NOT_FOUND, "", f"{program}: not found on PATH")
         except subprocess.TimeoutExpired:
-            return CommandResult(TIMED_OUT, "", f"{program}: no answer in {seconds}s")
+            return CommandResult(TIMED_OUT, "", f"{program}: no answer in {timeout}s")
         except OSError as exc:
             return CommandResult(NOT_FOUND, "", f"{program}: {exc}")
         return CommandResult(done.returncode, done.stdout, done.stderr)

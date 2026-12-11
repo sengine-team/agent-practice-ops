@@ -6,29 +6,27 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from agent_ops.herdr_panes import (
+    agent_is_idle_ready,
+    herdr_rows,
+    is_int_pane,
+    tab_label_map,
+)
+from agent_ops.herdr_panes import (
+    close_superseded_panes as close_superseded_panes,
+)
+from agent_ops.herdr_panes import (
+    prune_stale_oversee_panes as prune_stale_oversee_panes,
+)
 from agent_ops.herdr_trust import (
     TRUST_WAIT_TIMEOUT_MS as TRUST_WAIT_TIMEOUT_MS,
 )
-from agent_ops.herdr_trust import (
-    agent_is_idle_ready,
-    herdr_rows,
-    is_agy_ready_or_banner,
-    is_int_pane,
-    read_startup_pane,
-    tab_label_map,
-    trust_keys,
-)
-from agent_ops.herdr_trust import (
-    close_superseded_panes as close_superseded_panes,
-)
+from agent_ops.herdr_trust import is_agy_ready_or_banner, read_startup_pane, trust_keys
 from agent_ops.herdr_trust import (
     is_folder_trust_prompt as is_folder_trust_prompt,
 )
 from agent_ops.herdr_trust import (
     is_hook_review_prompt as is_hook_review_prompt,
-)
-from agent_ops.herdr_trust import (
-    prune_stale_oversee_panes as prune_stale_oversee_panes,
 )
 from agent_ops.host_perms import (
     DEFAULT_PERMISSIONS as DEFAULT_PERMISSIONS,
@@ -201,7 +199,7 @@ def start_agent(herdr: Runner, opts: LaunchOptions) -> LaunchResult:
         detail = detail or f"exit {started.returncode}"
         error = f"herdr agent start failed ({started.returncode}): {detail}"
         return LaunchResult(False, error=error, name=renamed, error_code=code)
-    if not opts.approve_trust:
+    if not opts.approve_trust or opts.kind == "grok":
         return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
     return _approve_folder_trust(herdr, actual, opts.kind, renamed)
 

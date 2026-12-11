@@ -241,6 +241,11 @@
         "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.standing_desk : plugin/scripts/agent_ops/standing_desk.py": {
+        "accepted": "2026-12-11",
+        "reason": "Count the declared startup and standing-desk dependencies separately under b-20261211-1947-dfe0.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.summary : plugin/scripts/agent_ops/summary_format.py": {
         "accepted": "2026-12-07",
         "reason": "CLI list and status format text and JSON summaries via agent_ops.summary",
@@ -369,6 +374,11 @@
       "agent_ops.codex_launch -> agent_ops.grok_prompt : plugin/scripts/agent_ops/grok_prompt.py": {
         "accepted": "2026-12-11",
         "reason": "Division approved the Grok composer verifier dependency in b-20261211-1801-fd7c.",
+        "value": 1
+      },
+      "agent_ops.codex_launch -> agent_ops.grok_startup : plugin/scripts/agent_ops/grok_startup.py": {
+        "accepted": "2026-12-11",
+        "reason": "Verified launches settle the Grok composer before reporting readiness. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
@@ -741,9 +751,29 @@
         "reason": "herdr-wake-transport: chartered agent_ops.wake module edge",
         "value": 1
       },
+      "agent_ops.grok_prompt -> agent_ops.grok_startup : plugin/scripts/agent_ops/grok_screen.py": {
+        "accepted": "2026-12-11",
+        "reason": "Prompt delivery shares the visible composer and bounded polling code with startup verification. Decision b-20261211-1947-dfe0.",
+        "value": 1
+      },
       "agent_ops.grok_prompt -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-11",
         "reason": "Division approved the Runner dependency for Grok pane reads in b-20261211-1801-fd7c.",
+        "value": 1
+      },
+      "agent_ops.grok_startup -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "accepted": "2026-12-11",
+        "reason": "The Grok startup adapter reports readiness using the existing Herdr launch result. Decision b-20261211-1947-dfe0.",
+        "value": 1
+      },
+      "agent_ops.grok_startup -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
+        "accepted": "2026-12-11",
+        "reason": "Startup checks shared folder-trust and unsafe-dialog rules. Decision b-20261211-1947-dfe0.",
+        "value": 1
+      },
+      "agent_ops.grok_startup -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-11",
+        "reason": "Grok startup polls Herdr via the injectable command runner. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
@@ -1374,6 +1404,21 @@
       "agent_ops.sprawl_approvals -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-10",
         "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
+        "value": 1
+      },
+      "agent_ops.standing_desk -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "accepted": "2026-12-11",
+        "reason": "The CLI shares the session and run keys used by run lookup. Decision b-20261211-1947-dfe0.",
+        "value": 1
+      },
+      "agent_ops.standing_desk -> agent_ops.divisions_io : plugin/scripts/agent_ops/divisions_io.py": {
+        "accepted": "2026-12-11",
+        "reason": "Standing desk detection checks the live workspace ID and canonical labels. Decision b-20261211-1947-dfe0.",
+        "value": 1
+      },
+      "agent_ops.standing_desk -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-11",
+        "reason": "Desk identity lookup uses a short timeout on the Herdr runner. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.summary -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {

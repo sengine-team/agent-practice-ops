@@ -291,6 +291,7 @@ fi
 cmp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
 
 unset AGENT_OPS_DISPATCH_ID AGENT_OPS_MODE AGENT_RUNS_MODE AGENT_RUNS_UNIT AGENT_OPS_STATE_DIR
+unset HERDR_ENV HERDR_WORKSPACE_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID AGENT_RUNS_RUN_ID
 export XDG_CONFIG_HOME="$scratch/config"
 export AOPS_SYSTEMCTL_CALLS="$scratch/systemctl.calls"
 cat >"$scratch/hosts/systemctl" <<'SH'

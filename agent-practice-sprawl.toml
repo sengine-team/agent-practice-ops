@@ -103,7 +103,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.grok_prompt", "agent_ops.inbox_cutover", "agent_ops.codex_hook_incidents", "agent_ops.leader_lifecycle", "agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.decisions", "agent_ops.sprawl_approvals", "agent_ops.handoff_messages"]
+consumers = ["agent_ops.grok_prompt", "agent_ops.inbox_cutover", "agent_ops.codex_hook_incidents", "agent_ops.leader_lifecycle", "agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.decisions", "agent_ops.sprawl_approvals", "agent_ops.handoff_messages", "agent_ops.grok_startup", "agent_ops.standing_desk"]
 
 [[module]]
 name = "agent_ops.gitrun"
@@ -125,7 +125,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-ops keeps its files."
 capabilities = ["database"]
 may_import = []
-consumers = ["agent_ops.inbox_cutover", "agent_ops.adhoc", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers"]
+consumers = ["agent_ops.inbox_cutover", "agent_ops.adhoc", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.standing_desk"]
 
 [[module]]
 name = "tests.rules-replay"
@@ -202,7 +202,7 @@ reason = "Separate division file access and live Herdr registration lookup from 
 owns = "Reading division state and live Herdr desk identity, and writing locked division state files."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.divisions"]
+consumers = ["agent_ops.divisions", "agent_ops.standing_desk"]
 
 [[module]]
 name = "agent_ops.divisions"
@@ -404,7 +404,7 @@ owns = "Regression coverage for handoff identity, delivery, and standing build o
 [[module]]
 name = "agent_ops.host_perms"
 paths = ["plugin/scripts/agent_ops/host_perms.py"]
-tests = []
+tests = ["plugin/tests/test_host_perms.py"]
 budget_lines = 300
 reason = "Per-host CLI permission flag translation and role-scoped allow/deny rule sets."
 owns = "Translating PermissionPolicy roles and levels into native agy, claude, codex, and grok CLI permission flags."
@@ -431,14 +431,14 @@ consumers = ["agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.dispatc
 
 [[module]]
 name = "agent_ops.herdr_launch"
-paths = ["plugin/scripts/agent_ops/herdr_launch.py", "plugin/scripts/agent_ops/herdr_trust.py", "plugin/scripts/agent_ops/route_spawn.py"]
+paths = ["plugin/scripts/agent_ops/herdr_launch.py", "plugin/scripts/agent_ops/herdr_trust.py", "plugin/scripts/agent_ops/herdr_panes.py", "plugin/scripts/agent_ops/route_spawn.py"]
 tests = ["plugin/tests/test_herdr_launch.py"]
 budget_lines = 1050
 reason = "Shared Herdr agent startup, division route session spawning, and verified folder-trust confirmation."
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
 may_import = ["agent_ops.codex_launch", "agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.leader_lifecycle", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.workers"]
+consumers = ["agent_ops.leader_lifecycle", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.workers", "agent_ops.grok_startup"]
 
 [[module]]
 name = "agent_ops.fleet"
@@ -671,6 +671,28 @@ reason = "Separate garden integration fixtures from the runtime module. The budg
 owns = "Integration coverage of garden scans, alerts, and division digests."
 
 [[module]]
+name = "agent_ops.standing_desk"
+paths = ["plugin/scripts/agent_ops/standing_desk.py"]
+tests = ["plugin/tests/test_standing_desk.py"]
+budget_lines = 152
+reason = "Decision b-20261211-1947-dfe0 counts the implementation and its regression tests at their measured size."
+owns = "Detaching inherited run and host session identities for commands on standing leader desks."
+capabilities = []
+may_import = ["agent_ops.base", "agent_ops.divisions_io", "agent_ops.tools"]
+consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "agent_ops.grok_startup"
+paths = ["plugin/scripts/agent_ops/grok_startup.py", "plugin/scripts/agent_ops/grok_screen.py"]
+tests = ["plugin/tests/test_grok_startup.py"]
+budget_lines = 241
+reason = "Decision b-20261211-1947-dfe0 counts the implementation and its regression tests at their measured size."
+owns = "Verifying the visible Grok startup screen and confirming its folder-trust prompt before dispatch."
+capabilities = []
+may_import = ["agent_ops.herdr_launch", "agent_ops.tools"]
+consumers = ["agent_ops.codex_launch", "agent_ops.grok_prompt"]
+
+[[module]]
 name = "agent_ops.grok_prompt"
 paths = ["plugin/scripts/agent_ops/grok_prompt.py"]
 tests = ["plugin/tests/test_grok_prompt.py"]
@@ -678,7 +700,7 @@ budget_lines = 145
 reason = "Division decision b-20261211-1801-fd7c approved Grok screen parsing, readiness polling and verified delivery."
 owns = "Identifying the visible Grok composer and verifying the initial dispatch prompt."
 capabilities = []
-may_import = ["agent_ops.tools"]
+may_import = ["agent_ops.tools", "agent_ops.grok_startup"]
 consumers = ["agent_ops.codex_launch"]
 
 [[module]]
@@ -691,7 +713,7 @@ budget_lines = 610
 reason = "Every agent launch goes through one verified start, and a Codex launch whose hooks would stop at review starts the best-ranked of claude, grok and agy instead (b-20261210-0156-14f4, owner decision 2026-12-09)."
 owns = "Starting an agent and reporting it ready only once its screen is past every startup dialog; before Codex starts, checking its hook trust, and starting the quota-picked non-Codex host with one decision brief when a hook stays untrusted; tracking replacement panes for leader rotation; verifying Claude dispatch prompt submission."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.grok_prompt", "agent_ops.worker_models", "agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.quota_select", "agent_ops.tools"]
+may_import = ["agent_ops.grok_prompt", "agent_ops.worker_models", "agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.quota_select", "agent_ops.tools", "agent_ops.grok_startup"]
 consumers = ["agent_ops.leader_lifecycle", "agent_ops.dispatch", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
@@ -723,7 +745,7 @@ budget_lines = 1570
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.codex_hook_incidents", "agent_ops.worker_models", "agent_ops.tools", "agent_ops.base", "agent_ops.clean", "agent_ops.codex_trust", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee", "agent_ops.decisions", "agent_ops.sprawl_approvals"]
+may_import = ["agent_ops.codex_hook_incidents", "agent_ops.worker_models", "agent_ops.tools", "agent_ops.base", "agent_ops.clean", "agent_ops.codex_trust", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.summary", "agent_ops.units", "agent_ops.workers", "agent_ops.oversee", "agent_ops.decisions", "agent_ops.sprawl_approvals", "agent_ops.standing_desk"]
 consumers = []
 
 [[module]]

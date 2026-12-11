@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = str(Path(__file__).parents[1] / "scripts")
+_TOOLS = ("herdr", "collie", "agent-quota", "agent-practice-quota-select", "codex")
 if SCRIPTS not in sys.path:
     sys.path.append(SCRIPTS)
 
@@ -17,17 +18,14 @@ if SCRIPTS not in sys.path:
 @pytest.fixture(scope="session", autouse=True)
 def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
     """Keep pytest and mutmut isolated from the launching Agent Ops session."""
+    from agent_ops.runs import SESSION_ENVS
+
+    bindings = (*SESSION_ENVS, "HERDR_ENV", "HERDR_WORKSPACE_ID")
     for name in tuple(os.environ):
-        if name.startswith(("AGENT_OPS_", "AGENT_RUNS_")):
+        if name in bindings or name.startswith(("AGENT_OPS_", "AGENT_RUNS_")):
             del os.environ[name]
     stub_dir = tmp_path_factory.mktemp("blocked-bin")
-    for name in (
-        "herdr",
-        "collie",
-        "agent-quota",
-        "agent-practice-quota-select",
-        "codex",
-    ):
+    for name in _TOOLS:
         stub = stub_dir / name
         body = ""
         if name == "agent-quota":

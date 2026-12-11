@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from agent_ops import codex_fallback, grok_prompt
+from agent_ops import codex_fallback, grok_startup
 from agent_ops.herdr_launch import (
     LaunchOptions,
     LaunchResult,
@@ -78,9 +78,7 @@ _PINNED_BLOCKERS = (
 )
 
 
-def _screen(herdr: Runner, name: str, kind: str = "") -> str:
-    if kind == "grok":
-        return grok_prompt.ready_screen(herdr, name)
+def _screen(herdr: Runner, name: str) -> str:
     read = read_startup_pane(herdr, name)
     return " ".join(read.stdout.split()) if read.returncode == 0 else ""
 
@@ -112,12 +110,14 @@ def _start(runner: Runner, opts: LaunchOptions) -> tuple[LaunchResult, str]:
         if time.monotonic() >= deadline:
             break
         launched = start_agent(runner, opts)
-    look = launched.ready or (launched.waiting_on_prompt and opts.kind == "codex")
-    if launched.error or not look:
+    if launched.error:
         return launched, ""
-    text = _screen(runner, launched.name or opts.name, opts.kind)
-    missing = opts.kind == "grok" and not text
-    blocked = missing or _hook_dialog(text) or is_folder_trust_prompt(text, opts.kind)
+    if opts.kind == "grok":
+        return grok_startup.verify_startup(runner, opts, launched)
+    if not launched.ready and opts.kind != "codex":
+        return launched, ""
+    text = _screen(runner, launched.name or opts.name)
+    blocked = _hook_dialog(text) or is_folder_trust_prompt(text, opts.kind)
     if launched.ready and blocked:
         return replace(launched, ready=False, waiting_on_prompt=True), text
     return launched, text
