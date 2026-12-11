@@ -24,7 +24,7 @@ _QUESTION_TOOL_LINE = (
 def _wake_division(
     div_name: str,
     lines: list[str],
-    transport: wake.WakeTransport,
+    opts: wake.WakeOptions,
     items: list[handoffs.Handoff],
     duplicates: set[str],
 ) -> wake.WakeResult:
@@ -36,7 +36,7 @@ def _wake_division(
         target,
         "\n".join([*lines, _QUESTION_TOOL_LINE]),
         division=None if div_name == "oversee" else div_name,
-        opts=wake.WakeOptions(transport=transport),
+        opts=opts,
     )
     if result.outcome == "failed":
         logging.getLogger(__name__).warning("Waking %s: %s", div_name, result.detail)
@@ -57,7 +57,7 @@ def _handoff_line(item: handoffs.Handoff) -> str:
 def _deliver_group(
     div_name: str,
     pending: list[handoffs.Handoff],
-    transport: wake.WakeTransport,
+    opts: wake.WakeOptions,
     duplicates: set[str],
 ) -> wake.WakeResult:
     lines = [
@@ -65,7 +65,7 @@ def _deliver_group(
         "(mark finished with `agent-ops handoff done <id>`):",
         *map(_handoff_line, pending),
     ]
-    return _wake_division(div_name, lines, transport, pending, duplicates)
+    return _wake_division(div_name, lines, opts, pending, duplicates)
 
 
 def deliver_pending(
@@ -73,12 +73,10 @@ def deliver_pending(
     division: str | None = None,
     now: float | None = None,
     herdr: Runner | None = None,
-    ops_runner: Runner | None = None,
-    transport: wake.WakeTransport | None = None,
 ) -> tuple[list[handoffs.Handoff], list[str]]:
     """Deliver all undelivered handoffs under per-division lock; return (sent, failed)."""
     moment = time.time() if now is None else now
-    xport = transport or wake.HerdrWakeTransport(herdr=herdr, ops_runner=ops_runner)
+    opts = wake.WakeOptions(herdr=herdr)
     folder = handoffs.handoffs_dir()
     obsolete = wake.obsolete_decision_receipts(folder.parent)
     duplicates = handoffs.duplicate_ids()
@@ -96,7 +94,7 @@ def deliver_pending(
             if not pending:
                 continue
             div_name = pending[0].division
-            res = _deliver_group(div_name, pending, xport, duplicates)
+            res = _deliver_group(div_name, pending, opts, duplicates)
             if res.outcome in ("started", "prompted"):
                 marked = {
                     h.id: replace(h, delivered=moment)
@@ -150,7 +148,6 @@ def remind_standing(
     *,
     division: str | None = None,
     now: float | None = None,
-    transport: wake.WakeTransport | None = None,
     load: handoffs_orders.RunLoader = load_run,
 ) -> tuple[list[handoffs.Handoff], list[str]]:
     """Re-wake leaders whose standing build orders have no active run.
@@ -159,7 +156,7 @@ def remind_standing(
     reminder that uses up an order's last one also files a blocker brief.
     """
     moment = time.time() if now is None else now
-    xport = transport or wake.HerdrWakeTransport()
+    opts = wake.WakeOptions()
     due: dict[str, list[handoffs.Handoff]] = {}
     duplicates = handoffs.duplicate_ids()
     for item in handoffs.list_handoffs(division):
@@ -172,7 +169,7 @@ def remind_standing(
             f"Standing build order(s) for division `{div_name}` have no active run:",
             *map(handoffs_orders.reminder_line, items),
         ]
-        res = _wake_division(div_name, lines, xport, items, duplicates)
+        res = _wake_division(div_name, lines, opts, items, duplicates)
         if res.outcome in ("started", "prompted"):
             _record_reminders(items, moment)
             reminded.extend(items)

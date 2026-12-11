@@ -797,7 +797,7 @@ def test_tick_keeps_kind_from_start(
         assert expected in capsys.readouterr().out
 
 
-def test_tick_book_workbench_liveness_idle_and_failed_wake_retry(
+def test_tick_book_workbench_liveness_idle_preserves_wake_fingerprint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -846,7 +846,7 @@ def test_tick_book_workbench_liveness_idle_and_failed_wake_retry(
     assert not first.wake_delivered
     assert not (folder / dispatch.WAKE_FILE).exists()
 
-    # Succeeding fallback wake saves fingerprint and deduplicates the following tick.
+    # An unverified desk also suppresses the configured fallback command.
     second = dispatch.tick(
         repo,
         run_id,
@@ -856,20 +856,9 @@ def test_tick_book_workbench_liveness_idle_and_failed_wake_retry(
         ),
     )
     assert second.liveness_idle
-    assert second.wake_delivered
-    assert len(ok_calls) == 1
-
-    third = dispatch.tick(
-        repo,
-        run_id,
-        140.0,
-        dispatch.TickOptions(
-            wake=True, git=_git_runner, collie=fail_runner, notify=ok_notify
-        ),
-    )
-    assert third.liveness_idle
-    assert not third.wake_delivered
-    assert len(ok_calls) == 1
+    assert not second.wake_delivered
+    assert not ok_calls
+    assert not (folder / dispatch.WAKE_FILE).exists()
 
     # CLI dry-run tick exits 0 cleanly.
     assert cli.main(["tick", run_id, "--dry-run"], now=150.0) == 0
@@ -900,154 +889,58 @@ def test_backlog_fingerprint_paths_and_cmd(tmp_path: Path) -> None:
     assert dispatch.backlog_fingerprint(repo, cmd_fail) == ""
 
 
-def test_wake_herdr_consult_defer_and_run_notify_fallback(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("mode", ["hold", "inbox"])
+def test_tick_consult_preserves_notification_fingerprint_on_cutover(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    cfg = paths.config_file()
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(f'[inbox_cutover]\ndivision = "oversee"\nmode = "{mode}"\n')
     repo = _init_repo(tmp_path)
-    run_id = "r-20261206-0303-dddd"
-    run = _make_run(repo, run_id)
+    run = _make_run(repo, "r-20261206-0303-dddd")
     folder = tmp_path / "folder"
     folder.mkdir()
-    # Non-string fingerprint in tick-wake.json is ignored gracefully.
-    (folder / dispatch.WAKE_FILE).write_text(json.dumps({"fingerprint": 123}))
-
+    receipt = folder / dispatch.WAKE_FILE
+    receipt.write_text(json.dumps({"fingerprint": "previous", "time": 150.0}))
+    before = receipt.read_bytes()
     herdr_calls: list[list[str]] = []
-
-    def ok_herdr(argv: Sequence[str]) -> CommandResult:
-        herdr_calls.append(list(argv))
-        if list(argv) == ["agent", "list"]:
-            rows = [{"name": "oversee", "agent_status": "idle"}]
-            return CommandResult(0, json.dumps({"result": {"agents": rows}}), "")
-        return CommandResult(0, "sent", "")
-
-    def fail_runner(_argv: Sequence[str]) -> CommandResult:
-        return CommandResult(1, "", "err")
-
-    # wake=False suppresses wake delivery.
-    idle, delivered, _bfp = dispatch_wake.evaluate_wake(
-        dispatch_wake.WakeRequest(
-            repo=repo,
-            run=run,
-            folder=folder,
-            now=200.0,
-            active_writable=0,
-            spawned=(),
-            ready_count=0,
-            consult_needed=("u1",),
-            policy=None,
-            wake=False,
-            dry_run=False,
-            herdr=ok_herdr,
-        )
-    )
-    assert idle
-    assert not delivered
-    assert not herdr_calls
-
-    # Working or blocked leader defers cleanly without notify fallback or fingerprint.
     notify_calls: list[list[str]] = []
-    for busy_status in ("working", "blocked"):
-        busy_rows = [{"name": "oversee", "agent_status": busy_status}]
-        _idle_b, delivered_b, _bfp_b = dispatch_wake.evaluate_wake(
+    agents = [
+        {"name": "oversee", "agent_status": "idle", "focused": True},
+    ]
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        herdr_calls.append(list(args))
+        return CommandResult(0, json.dumps({"result": {"agents": agents}}), "")
+
+    for allow_wake in (False, True):
+        idle, delivered, _ = dispatch_wake.evaluate_wake(
             dispatch_wake.WakeRequest(
                 repo=repo,
                 run=run,
                 folder=folder,
                 now=205.0,
-                active_writable=1,
+                active_writable=0,
                 spawned=(),
                 ready_count=0,
                 consult_needed=("u1",),
                 policy=None,
-                wake=True,
+                wake=allow_wake,
                 dry_run=False,
-                herdr=lambda _a, r=busy_rows: CommandResult(
-                    0, json.dumps({"result": {"agents": r}}), ""
-                ),
-                notify=lambda a: (
-                    notify_calls.append(list(a)) or CommandResult(0, "", "")
+                herdr=herdr,
+                notify=lambda args: (
+                    notify_calls.append(list(args)) or CommandResult(0, "", "")
                 ),
             )
         )
-        assert not delivered_b
-        assert notify_calls == []
-
-    # Sleeping leader starts oversee cleanly and records wake fingerprint.
-    ops_calls: list[list[str]] = []
-    _idle_s, delivered_s, _bfp_s = dispatch_wake.evaluate_wake(
-        dispatch_wake.WakeRequest(
-            repo=repo,
-            run=run,
-            folder=folder,
-            now=208.0,
-            active_writable=1,
-            spawned=(),
-            ready_count=0,
-            consult_needed=("u0",),
-            policy=None,
-            wake=True,
-            dry_run=False,
-            herdr=lambda _a: CommandResult(
-                0, json.dumps({"result": {"agents": []}}), ""
-            ),
-            ops_runner=lambda a: ops_calls.append(list(a)) or CommandResult(0, "", ""),
-        )
-    )
-    assert delivered_s
-    assert ops_calls == [["oversee"]]
-
-    # Consult wake delivers via Herdr pointer wake with exact consult message.
-    idle, delivered, _bfp = dispatch_wake.evaluate_wake(
-        dispatch_wake.WakeRequest(
-            repo=repo,
-            run=run,
-            folder=folder,
-            now=210.0,
-            active_writable=1,
-            spawned=(),
-            ready_count=0,
-            consult_needed=("u1", "u2"),
-            policy=None,
-            wake=True,
-            dry_run=False,
-            herdr=ok_herdr,
-        )
-    )
-    assert not idle
-    assert delivered
-    assert herdr_calls[0] == ["agent", "list"]
-    assert herdr_calls[1][:3] == ["agent", "prompt", "oversee"]
-    wake_file = paths.state_dir() / "prompts" / "wake-oversee.md"
-    assert (
-        f'Run "backlog run" ({run_id}): consult needed for u1, u2.'
-        in wake_file.read_text()
-    )
-    saved = json.loads((folder / dispatch.WAKE_FILE).read_text())
-    assert saved["time"] == 210.0
-
-    # Fallback to run.notify (["true"]) when herdr fails and opts.notify is None.
-    idle2, delivered2, _bfp2 = dispatch_wake.evaluate_wake(
-        dispatch_wake.WakeRequest(
-            repo=repo,
-            run=run,
-            folder=folder,
-            now=220.0,
-            active_writable=0,
-            spawned=(),
-            ready_count=0,
-            consult_needed=("u3",),
-            policy=None,
-            wake=True,
-            dry_run=False,
-            herdr=fail_runner,
-            notify=None,
-        )
-    )
-    assert idle2
-    assert delivered2
-    log_text = paths.events_file().read_text()
-    assert '"liveness-idle"' in log_text
+        assert idle
+        assert not delivered
+        assert not notify_calls
+        assert receipt.read_bytes() == before
+    assert herdr_calls == [["agent", "list"]]
+    assert '"liveness-idle"' in paths.events_file().read_text()
 
 
 @pytest.mark.parametrize(

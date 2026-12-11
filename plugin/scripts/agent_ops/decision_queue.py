@@ -24,8 +24,6 @@ from agent_ops.decision_records import (
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from agent_ops.commands import Runner
     from agent_ops.decision_scan import Snapshot
 
@@ -82,7 +80,7 @@ def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
 
 
 def _notify(
-    row: JsonObject, desk: JsonObject, run: Runner, path: Path, *, review: bool = False
+    row: JsonObject, desk: JsonObject, run: Runner, *, review: bool = False
 ) -> None:
     name = field(desk, "name")
     if not name or desk.get("agent_status") not in ("idle", "done"):
@@ -102,9 +100,7 @@ def _notify(
         name,
         _REVIEW_NOTE if review else _DESK_NOTE,
         wake_if_sleeping=False,
-        opts=wake.WakeOptions(
-            state_dir=path.parent, herdr=run, prompt_slot="decisions"
-        ),
+        opts=wake.WakeOptions(herdr=run),
     )
     if result.outcome == "prompted":
         row["notified"] = generation
@@ -147,6 +143,6 @@ def tick(now: float) -> bool:
             pending if pending is not None else decision_briefs.review_candidate(rows)
         )
         if scan is not None and candidate is not None:
-            _notify(candidate, scan.desk, run, path, review=pending is None)
+            _notify(candidate, scan.desk, run, review=pending is None)
             divisions.write_json_list(path, rows)
     return scan is not None

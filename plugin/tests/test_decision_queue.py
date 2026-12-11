@@ -160,11 +160,11 @@ def test_tick_reopens_and_routes_two_questions(
     assert {h.division for h in routes("Review Herdr question")} == {"demo"}
     assert {h.division for h in routes("Help demo recover")} == {"household", "oversee"}
     sent, failed = handoffs_deliver.deliver_pending(
-        division="oversee", now=100, herdr=host.run, ops_runner=host.run
+        division="oversee", now=100, herdr=host.run
     )
-    assert sent
+    assert not sent
     assert not failed
-    assert host.prompts == ["oversee-live"]
+    assert not host.prompts
 
     legacy = decision_records.list_decisions()
     legacy[0].pop("semantic_key", None)
@@ -210,13 +210,13 @@ def test_tick_reopens_and_routes_two_questions(
     assert len(json.loads(decision("list"))) == 3
     assert len(routes("Review Herdr question")) == 2
     assert len(routes("Help demo recover")) == 6
-    assert host.prompts == ["oversee-live", "oversee-live"]
+    assert not host.prompts
 
     del host.panes["wO:p1"]
     host.panes["wO:p2"] = ("oversee-replacement", "idle", "oversee", "")
     _ = decision("tick", now=102)
     assert current()["id"] == first["id"]
-    assert host.prompts[-1] == "oversee-replacement"
+    assert not host.prompts
 
     original = host.panes["wA:p1"]
     host.panes["wA:p1"] = (*original[:3], "A different scope?\nEnter to select")
@@ -287,11 +287,11 @@ def test_tick_reopens_and_routes_two_questions(
 
     host.panes["wA:p1"] = ("ovr-demo-7104", "idle", "demo:ovr", "")
     delivered, failed = handoffs_deliver.deliver_pending(
-        division="demo", now=111, herdr=host.run, ops_runner=host.run
+        division="demo", now=111, herdr=host.run
     )
-    assert delivered
+    assert not delivered
     assert not failed
-    assert host.prompts[-1] == "ovr-demo-7104"
+    assert not host.prompts
 
 
 def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
@@ -561,7 +561,8 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
     assert json.loads(decision("next")) is None
     host.completion_seq += 1
     _ = decision("tick")
-    assert host.prompts == ["oversee", "oversee"]
+    assert not host.prompts
+    assert all(not row.get("notified") for row in decision_records.list_decisions())
 
     _ = decision(
         "qualify",

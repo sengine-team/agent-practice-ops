@@ -89,7 +89,7 @@ def test_repo_scans_overlap_and_keep_report_order(tmp_path: Path) -> None:
     assert found == [repo.name for repo in repos]
 
 
-def test_run_garden_aggregates_events_repos_nightly_and_notifies(
+def test_run_garden_keeps_digest_when_legacy_wake_is_deferred(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -110,7 +110,7 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
 
     sent: list[list[str]] = []
     agents = [
-        {"name": "oversee", "agent_status": "idle", "pane_id": "w0:p1"},
+        {"name": "oversee", "agent_status": "idle", "focused": True},
         {"name": "ovr-pd", "agent_status": "blocked", "pane_id": "w2:p1"},
         {"name": "ar-1234-u1", "agent_status": "blocked", "pane_id": "w1:p2"},
     ]
@@ -138,7 +138,7 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
     res = garden.run_garden(
         opts, now=5000.0, events_path=events, nightly_dir=nightly, exec_fn=fake_exec
     )
-    assert res.notified is True
+    assert res.notified is False
     assert res.report_path.is_file()
     joined = "\n".join(res.findings)
     assert "hook-error" not in joined
@@ -154,9 +154,7 @@ def test_run_garden_aggregates_events_repos_nightly_and_notifies(
         "failed user unit broken.service (repo:",
     )
     assert all(n in joined for n in needles)
-    assert len(sent) == 1
-    assert sent[0][:4] == ["herdr", "agent", "prompt", "oversee"]
-    assert "wake-oversee.md" in sent[0][4]
+    assert not sent
 
 
 def test_run_garden_clean_skips_notification(

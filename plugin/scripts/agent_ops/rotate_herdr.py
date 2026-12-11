@@ -33,7 +33,7 @@ _OVERSEE_FLAGS = (
         "--top-only",
         "move an existing general oversee workspace to the top without restarting",
     ),
-    ("--rotate", "rotate idle overseers (>=2h) and nudge working ones (>=4h)"),
+    ("--rotate", "rotate eligible overseers and report when a nudge is due"),
     ("--force", "rotate non-working overseers regardless of age"),
     ("--quota", "pick host/model via agent-practice-quota-select"),
 )
