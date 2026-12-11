@@ -193,6 +193,7 @@ grep -Fq 'is already installed and trusted' <<<"$reinstall"
 [[ $(grep -Fxc 'add' "$AGENT_RUNS_INSTALL_LOG") == 2 ]]
 companion=("$CODEX_HOME"/plugins/cache/agent-practice-ops-local-skills-*/agent-ops/*)
 [[ -f "${companion[0]}/skills/agent-ops/SKILL.md" && ! -e "${companion[0]}/hooks" ]]
+cmp "$snapshot/plugin/skills/oversee/SKILL.md" "${companion[0]}/skills/oversee/SKILL.md"
 "$root/install.sh" grok
 "$root/install.sh" grok
 "$root/install.sh" agy
