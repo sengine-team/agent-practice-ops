@@ -46,6 +46,7 @@ def record_session_start(
             "active_at": ts,
             "activity_key": "",
             "rotate_failed_at": None,
+            "rotation_request": None,
         },
         state_dir,
     )
@@ -117,6 +118,30 @@ def mark_nudged(
 ) -> None:
     ts = time.time() if now is None else now
     _update_session(label, {"nudged_at": ts}, state_dir)
+
+
+def record_rotation_request(
+    label: str, pane_id: str, kind: str, *, deferred: bool
+) -> None:
+    _update_session(
+        label,
+        {
+            "rotation_request": {
+                "pane_id": pane_id,
+                "kind": kind,
+                "deferred_at": time.time() if deferred else None,
+            }
+        },
+        None,
+    )
+
+
+def requested_rotation_kind(label: str, pane_id: str) -> str:
+    request = _load_sessions().get(label, {}).get("rotation_request")
+    if not isinstance(request, JsonObject) or request.get("pane_id") != pane_id:
+        return ""
+    kind = request.get("kind")
+    return kind if isinstance(kind, str) else ""
 
 
 def note_rotate_failure(

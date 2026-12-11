@@ -37,24 +37,25 @@ checkpoint is ready.
 
 1. Check the current leader pane and ask the designated author to write the rotation
    handoff. A working leader stays in place while its handoff is pending.
-2. With a ready checkpoint, target the existing pane using
+2. Target the existing pane using
    `agent-ops oversee DIVISION --rotate --handoff-pane PANE --kind codex`.
-   Omit `--kind` to let the normal provider selection apply. The checkout prioritizes
-   an explicit provider over a temporary quota override when this path starts.
+   If the pane has no saved request, omit `--kind` to use normal provider selection.
+   An explicit provider takes precedence over a temporary quota override.
 3. Check that the new leader is ready in Herdr and recovers the checkpoint. If the
    explicit Codex start encounters hook review, inspect the reported blocker. The
    replacement pane closes and the old leader and handoff remain available.
 
 ## Gotchas
 
-**Deferred explicit-provider intent is pending.** In the December 10 replay, an
-explicit Codex request made before the handoff returned with no text. The later Stop
-rotation selected Claude. Use the checkpoint-first sequence for a specific provider.
-The pane-bound replay records the open case under receipt `b-20261211-0343-d623`.
+If the checkpoint is still pending, the command reports the deferral and exits with
+status 1. Agent Ops records the requested provider and the time of deferral for that
+leader pane. The next eligible rotation of that pane uses the saved provider.
 
 ## Verification
 
 - Agent Ops checkout `a4b6b89` passed `plugin/tests/test_rotation_guard.py`.
   The early and late Codex hook-review cases both retained the checkpoint.
+- The pane-bound CLI and Stop-hook replay covers requests made before and after
+  checkpoint creation, including a successful retry after Codex hook review.
 - The installed omarchy-main provider observed in this pass was `574ba4c`. It predates
   `f52d79c`. The checkpoint-first explicit-provider proof applies to the checkout.

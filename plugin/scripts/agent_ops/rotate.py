@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     context_usage,
     divisions,
-    herdr_launch,
     leader_load,
     oversee_sessions,
     prompt_snapshot,
     prompts,
     rotate_herdr,
     rotate_policy,
+    rotation_stop,
 )
 from agent_ops.rotate_policy import (
     ROTATABLE,
@@ -33,7 +33,13 @@ record_session_start = oversee_sessions.record_session_start
 session_info = oversee_sessions.session_info
 mark_nudged = oversee_sessions.mark_nudged
 
-type Relaunch = Callable[[str | None, str, str], tuple[str, str]]
+type Relaunch = Callable[[str | None, str, str, str], tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class HandoffRotation:
+    pane_id: str
+    kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -72,8 +78,9 @@ def _build_state(
     div_key = leader.div.name if leader.div is not None else "oversee"
     ctx = 0 if force or nudged else context_usage.read_context_tokens(div_key)
     is_div = leader.div_arg is not None
+    pending = bool(oversee_sessions.requested_rotation_kind(label, leader.pane_id))
     return RotationState(
-        leader.status, age_s, nudged, ready, ctx, is_div, idle_s, load.busy
+        leader.status, age_s, nudged, ready, ctx, is_div, idle_s, load.busy or pending
     )
 
 
@@ -106,8 +113,11 @@ def _rotate(
         if handoff_only
         else rotate_herdr.list_workspace_panes(runner, leader.ws_id)
     )
+    kind = oversee_sessions.requested_rotation_kind(leader.label, leader.pane_id)
     try:
-        chosen_kind, new_pane = relaunch(leader.div_arg, leader.ws_id, leader.kind)
+        chosen_kind, new_pane = relaunch(
+            leader.div_arg, leader.ws_id, leader.kind, kind
+        )
     except RuntimeError as exc:
         oversee_sessions.note_rotate_failure(leader.label)
         return f"failed {leader.label}: {exc}"
@@ -157,41 +167,19 @@ def run_handoff_rotation(
     runner: Runner,
     configured: Mapping[str, divisions.Division],
     division: str | None,
-    pane_id: str,
+    request: HandoffRotation,
     relaunch: Relaunch,
 ) -> list[str]:
     """Wait for the stopping pane to settle, then rotate it if its handoff is ready."""
     div = divisions.find_division(division, configured) if division else None
     if division and div is None:
         return []
-    if not _wait_for_handoff(runner, div, pane_id):
+    if not rotation_stop.wait_for_handoff(runner, div, request.pane_id, request.kind):
         return []
     tag = div.tag if div is not None else None
-    return _run(runner, configured, tag, _Rotation(relaunch, handoff_pane=pane_id))
-
-
-def _wait_for_handoff(
-    runner: Runner, div: divisions.Division | None, pane_id: str
-) -> bool:
-    wait = [
-        "agent",
-        "wait",
-        pane_id,
-        "--until",
-        "idle",
-        "--until",
-        "done",
-        "--until",
-        "blocked",
-        "--timeout",
-        "30000",
-    ]
-    agent, label = divisions.agent_name(div), divisions.workspace_label(div)
-    while prompts.current_handoff_ready(agent, label, pane_id=pane_id):
-        settled = runner(wait)
-        if herdr_launch.error_code(settled) != "timeout":
-            return settled.returncode == 0
-    return False
+    return _run(
+        runner, configured, tag, _Rotation(relaunch, handoff_pane=request.pane_id)
+    )
 
 
 def _rotate_handoff(
@@ -224,8 +212,7 @@ def _run(
     )
     for div_arg, label in targets:
         agent = divisions.agent_name(div_arg)
-        lock_path = divisions.state_path() / "locks" / f"oversee-{agent}"
-        with divisions.file_lock(lock_path):
+        with divisions.file_lock(rotation_stop.leader_lock_path(agent)):
             ws_map = rotate_herdr.workspace_status_map(runner)
             agents = rotate_herdr.agent_rows(runner, pane_id=opts.handoff_pane)
             leader = rotate_policy.find_leader(
