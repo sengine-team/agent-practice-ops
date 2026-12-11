@@ -40,7 +40,7 @@ from agent_ops.integrate import (
     merge_order,
 )
 from agent_ops.integration import ensure_integration, integration_branch
-from agent_ops.runs import create_run, load_run, resolve_session
+from agent_ops.runs import create_run, load_run, locked_run, resolve_session
 
 NOW = 1_800_000_000.0
 GIT = make_runner("git")
@@ -552,6 +552,138 @@ def test_notes_the_hook_allows_are_not_out_of_scope_at_merge(
     finish(setup, "a")
     results = integrate(setup.repo, setup.run, [], now=NOW)
     assert [(r.unit, r.outcome) for r in results] == [("a", "merged")]
+
+
+ATTEMPT_FILES = (
+    "se_llm/review_page/__init__.py",
+    "se_llm/review_page/contract.py",
+    "se_llm/review_page/attempt.py",
+    "tests/review_page/test_attempt.py",
+    "tests/fixtures/review_page/e2e362/execution.json",
+    "tests/fixtures/review_page/e2e361/se-diffs.json",
+    "tests/fixtures/review_page/books/earnest-se/src/epub/content.opf",
+)
+HTML_FILE = "se_llm/review_page/page.py"
+
+
+def write_as_attempt_worker(setup: Setup, name: str) -> str:
+    tree = tree_of(setup, "a")
+    return hook.handle(
+        "claude",
+        "PreToolUse",
+        {
+            "session_id": "worker",
+            "cwd": str(tree),
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Write",
+            "tool_input": {"file_path": str(tree / name), "content": "fixture\n"},
+        },
+        environ={"AGENT_RUNS_RUN_ID": setup.run, "AGENT_RUNS_UNIT": "a"},
+        now=NOW + 1,
+        runner=lambda _command: None,
+    )
+
+
+def bind_attempt_scope(setup: Setup, plan_sha: str, invalid: str) -> None:
+    allowlists = {"a": list(ATTEMPT_FILES), "b": [], "c": [HTML_FILE], "d": []}
+    manifest: dict[str, object] = {
+        "repo": str(setup.repo),
+        "run": setup.run,
+        "plan_sha": plan_sha,
+        "units": allowlists,
+    }
+    if invalid in manifest:
+        manifest[invalid] = "wrong"
+    elif invalid == "missing unit":
+        del allowlists["a"]
+    elif invalid == "invalid path":
+        allowlists["a"].append("tests/../outside.py")
+    elif invalid == "unknown key":
+        manifest["files"] = []
+    binding = paths.run_dir(setup.run) / "unit-file-scope.json"
+    encoded = json.dumps(manifest)
+    if invalid == "duplicate key":
+        encoded = '{"repo":"wrong",' + encoded[1:]
+    _ = binding.write_text("{" if invalid == "malformed JSON" else encoded)
+
+
+def attempt_changes(setup: Setup, extra: str, invalid: str) -> dict[str, str]:
+    files = dict.fromkeys(ATTEMPT_FILES, "fixture\n")
+    if extra:
+        files[extra] = "out of scope\n"
+    if not (extra or invalid):
+        report = "reports/progress.md"
+        with locked_run(setup.run) as run:
+            assert run is not None
+            run.report = str(tree_of(setup, "a") / report)
+        files.update({".superpowers/progress.md": "notes\n", report: "report\n"})
+    return files
+
+
+@pytest.mark.parametrize(
+    ("extra", "invalid"),
+    [
+        ("", ""),
+        (HTML_FILE, ""),
+        ("se_llm/assets/build_runtime.py", ""),
+        ("tests/review_page/test_unrelated.py", ""),
+        ("", "repo"),
+        ("", "run"),
+        ("", "plan_sha"),
+        ("", "missing unit"),
+        ("", "invalid path"),
+        ("", "malformed JSON"),
+        ("", "duplicate key"),
+        ("", "unknown key"),
+    ],
+)
+def test_named_scope_at_hook_and_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str, invalid: str
+) -> None:
+    plan = PLAN.replace(
+        "| a | Producer | core |", "| a | Task 1 | unassigned |"
+    ).replace("| c | Consumer | reports |", "| c | Task 6 | unassigned |")
+    growth = (
+        GROWTH
+        + f"""
+[[module]]
+name = "renderer"
+paths = {json.dumps(ATTEMPT_FILES[:3])}
+budget_lines = 1000
+reason = "renderer"
+"""
+    )
+    setup = make_run(tmp_path, monkeypatch, plan=plan, growth=growth)
+    approval_path = units.approval_path(setup.run)
+    original = approval_path.read_bytes()
+    approval = units.load_approval(setup.run)
+    assert approval is not None
+    files = attempt_changes(setup, extra, invalid)
+    branch = work(setup, "a", files)
+    bind_attempt_scope(setup, approval.plan_sha, invalid)
+
+    for name in files:
+        reply = write_as_attempt_worker(setup, name)
+        assert bool(reply) == (bool(invalid) or name == extra), (name, reply)
+        if invalid:
+            assert "named-file scope" in reply
+    finish(setup, "a")
+    tip = git(setup.repo, "rev-parse", setup.integration)
+    if invalid:
+        with pytest.raises(IntegrateError, match="named-file scope"):
+            _ = integrate(setup.repo, setup.run, [], now=NOW + 2)
+    else:
+        [result] = integrate(setup.repo, setup.run, [], now=NOW + 2)
+        assert result.outcome == ("blocked" if extra else "merged")
+        assert result.paths == ((extra,) if extra else ())
+        if not extra:
+            assert git(setup.repo, "rev-parse", f"{setup.integration}^1") == tip
+            assert git(setup.repo, "rev-parse", f"{setup.integration}^2") == git(
+                setup.repo, "rev-parse", branch
+            )
+    if invalid or extra:
+        assert git(setup.repo, "rev-parse", setup.integration) == tip
+    assert approval_path.read_bytes() == original
 
 
 def test_refuses_when_sprawl_toml_unusable(
