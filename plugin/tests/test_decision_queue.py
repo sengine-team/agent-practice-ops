@@ -126,11 +126,13 @@ def test_qualification_refuses_invalid_provenance(name: str, value: str) -> None
     assert decision_records.list_decisions() == [row]
 
 
+@pytest.mark.parametrize("stale_target", ["household", "oversee"])
 def test_tick_reopens_and_routes_two_questions(
     monkeypatch: pytest.MonkeyPatch,
     config: Path,
     host: Herdr,
     decision: DecisionCommand,
+    stale_target: str,
 ) -> None:
     config.write_text(
         '[divisions.demo]\nshort = "demo"\nparent = "household"\n[divisions.household]\nshort = "hh"\n'
@@ -163,8 +165,7 @@ def test_tick_reopens_and_routes_two_questions(
     sent, failed = handoffs_deliver.deliver_pending(
         division="oversee", now=100, herdr=host.run, ops_runner=host.run
     )
-    assert sent
-    assert not failed
+    assert (bool(sent), failed) == (True, [])
     assert host.prompts == ["oversee-live"]
 
     legacy = decision_records.list_decisions()
@@ -269,12 +270,14 @@ def test_tick_reopens_and_routes_two_questions(
     assert results[second["id"]]["ruling_evidence"] == evidence
 
     host.panes["wA:p1"] = original
+    if stale_target == "household":
+        del host.panes["wO:p2"]
     _ = decision("tick", now=108)
     _ = decision("tick", now=108)
     stale = routes("stale owner dialog")
-    assert len(stale) == 1
-    assert str(first["id"]) in stale[0].title
-    assert stale[0].division == "oversee"
+    assert [(h.id, h.division, h.created) for h in stale] == [
+        (f"h-{first_id}-stale-{stale_target}", stale_target, 108)
+    ]
 
     host.panes["wA:p1"] = ("ovr-demo", "idle", "demo:ovr", "")
     _ = decision("tick", now=109)
@@ -292,8 +295,7 @@ def test_tick_reopens_and_routes_two_questions(
     delivered, failed = handoffs_deliver.deliver_pending(
         division="demo", now=111, herdr=host.run, ops_runner=host.run
     )
-    assert delivered
-    assert not failed
+    assert (bool(delivered), failed) == (True, [])
     assert host.prompts[-1] == "ovr-demo-7104"
 
 
@@ -331,7 +333,6 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
 
     _ = decision("tick")
     adr, release = (str(row["id"]) for row in decision_records.list_decisions())
-    # Replay qualification with the grounds given in the Finance escalation.
     rows = decision_records.list_decisions()
     rows[0]["provenance"] = {
         "basis": "binding-rule",
