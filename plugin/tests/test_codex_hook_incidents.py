@@ -3,13 +3,17 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import briefs, codex_hook_incidents
+from agent_ops.codex_hook_evidence import read_events, resume_command
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+WORKER = "8c36d3d5-31cf-4ce7-9f38-4b219f21d5d8"
+SESSION = "8c36d3d5-31cf-4ce7-9f38-4b219f21d5d7"
 ERROR = "• Hook failed\n  └ plugin contents changed; hook approval required\n"
 
 
@@ -18,6 +22,8 @@ class Herdr:
         self.screen = "> first turn\n"
         self.pid = 123
         self.available = True
+        self.status = "working"
+        self.unreadable = ""
         self.reads: list[str] = []
 
     def __call__(self, args: Sequence[str]) -> CommandResult:
@@ -35,10 +41,13 @@ class Herdr:
                             "terminal_id": pane,
                             "agent": agent,
                             "agent_status": status,
-                            "agent_session": {"value": "saved-session"},
+                            "agent_session": {
+                                "value": WORKER if pane == "p3" else SESSION
+                            },
+                            "cwd": "/some project",
                         }
                         for pane, workspace, agent, status in (
-                            ("p1", "w1", "codex", "working"),
+                            ("p1", "w1", "codex", self.status),
                             ("p2", "w1", "claude", "idle"),
                             ("p3", "workers", "codex", "idle"),
                             ("p4", "w1", "codex", "exited"),
@@ -47,9 +56,18 @@ class Herdr:
                 }
             case ["pane", "read", pane, *_]:
                 self.reads.append(pane)
-                return CommandResult(0, self.screen)
-            case ["pane", "process-info", "--pane", "w1:p1"]:
-                data = {"process_info": {"foreground_process_group_id": self.pid}}
+                if pane == self.unreadable:
+                    return CommandResult(124)
+                return CommandResult(0, self.screen if pane == "w1:p1" else "")
+            case ["pane", "process-info", "--pane", _]:
+                data = {
+                    "process_info": {
+                        "foreground_process_group_id": self.pid,
+                        "foreground_processes": [
+                            {"name": "codex", "argv": ["codex", "--no-daemon"]}
+                        ],
+                    }
+                }
             case _:
                 raise AssertionError(args)
         return CommandResult(0, json.dumps({"result": data}))
@@ -61,17 +79,20 @@ def test_reports_exact_new_errors_once_per_process_and_generation(
     herdr = Herdr()
 
     def tick(generation: str) -> list[briefs.Brief]:
-        assert codex_hook_incidents.scan(herdr, {}, tmp_path, generation, now=120)
+        assert codex_hook_incidents.scan(
+            herdr, {}, tmp_path, codex_hook_incidents.Scan(generation), now=120
+        )
         return briefs.list_briefs(state_dir=tmp_path, include_resolved=True)
 
     herdr.screen += "• Hook failed\n  └ plugin contents changed; review required\n"
     assert tick("a") == []
-    assert herdr.reads == ["w1:p1"]
+    assert set(herdr.reads) == {"w1:p1", "w1:p3"}
 
     herdr.screen += ERROR * 2
     (first,) = tick("a")
     assert "w1:p1" in first.title
-    assert "saved-session" in first.summary
+    assert SESSION in first.summary
+    assert "Plugin unknown" in first.summary
     assert "generation a" in first.summary
     assert "codex --no-daemon resume" in first.summary
     assert tick("a") == [first]
@@ -80,7 +101,9 @@ def test_reports_exact_new_errors_once_per_process_and_generation(
     herdr.screen += "> new turn\n" + ERROR
     assert len(tick("b")) == 2
     herdr.available = False
-    assert not codex_hook_incidents.scan(herdr, {}, tmp_path, "b", now=240)
+    assert not codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan("b"), now=240
+    )
     herdr.available = True
     assert len(tick("b")) == 2
 
@@ -94,12 +117,68 @@ def test_resolved_brief_stays_deduplicated_when_error_scrolls_away(
 ) -> None:
     herdr = Herdr()
     herdr.screen += ERROR
-    assert codex_hook_incidents.scan(herdr, {}, tmp_path, "", now=120)
+    assert codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan(""), now=120
+    )
     (brief,) = briefs.list_briefs(state_dir=tmp_path)
     assert briefs.resolve_brief(brief.id, state_dir=tmp_path) is not None
     herdr.screen = "no errors in this snapshot"
-    assert codex_hook_incidents.scan(herdr, {}, tmp_path, "", now=240)
+    assert codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan(""), now=240
+    )
     herdr.screen = "> later turn\n" + ERROR
-    assert codex_hook_incidents.scan(herdr, {}, tmp_path, "", now=360)
+    assert codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan(""), now=360
+    )
     assert briefs.list_briefs(state_dir=tmp_path) == []
     assert len(briefs.list_briefs(state_dir=tmp_path, include_resolved=True)) == 1
+
+
+def test_attributes_structured_worker_incident(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+    hook = {
+        "id": "stop:2",
+        "eventName": "stop",
+        "source": "plugin",
+        "sourcePath": "/codex/plugins/cache/other-local/other/1.0/hooks/hooks.json",
+        "status": "failed",
+        "statusMessage": None,
+        "entries": [
+            {"kind": "error", "text": "plugin contents changed; hook approval required"}
+        ],
+    }
+    log.write_text(
+        json.dumps(
+            {
+                "method": "hook/completed",
+                "params": {"threadId": WORKER, "run": hook},
+            }
+        )
+        + "\n"
+    )
+    herdr = Herdr()
+    herdr.unreadable = "w1:p1"
+    assert not codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan("", read_events(log)), now=120
+    )
+    (brief,) = briefs.list_briefs(state_dir=tmp_path)
+    assert brief.title.endswith("w1:p3")
+    assert "other@other-local" in brief.summary
+
+
+def test_resume_requires_idle_empty_composer() -> None:
+    herdr = Herdr()
+    with pytest.raises(ValueError, match="no idle Codex"):
+        resume_command(herdr, "w1:p1")
+    herdr.status = "idle"
+    herdr.screen = "\u2500\n\u203a unsent draft\n\u2500"
+    with pytest.raises(ValueError, match="draft"):
+        resume_command(herdr, "w1:p1")
+    herdr.screen = "\u2500\n\u203a\ncontinuation of the draft\n\u2500"
+    with pytest.raises(ValueError, match="draft"):
+        resume_command(herdr, "w1:p1")
+    herdr.screen = "\u2500\n\u203a Ask Codex to do anything\n\u2500"
+    assert (
+        resume_command(herdr, "w1:p1")
+        == f"cd -- '/some project' && codex --no-daemon resume {SESSION}"
+    )

@@ -87,8 +87,8 @@ name = "agent-ops-hooks"
 paths = ["plugin/hooks/**"]
 tests = ["plugin/tests/test_hook_files.py"]
 # raised by decision 39 from 117 by 93, the measured lines of the tests this module now counts (tests = [...]); the shared tests module is gone
-budget_lines = 210
-reason = "Set by growth-check init 2026-11-23: current size plus 15%. Owner to review."
+budget_lines = 215
+reason = "The hook entry files and tests include verification that Codex runs without writing Python bytecode into the bundle."
 owns = ""
 capabilities = []
 consumers = []
@@ -602,15 +602,22 @@ consumers = ["agent_ops.leader_lifecycle", "agent_ops.dispatch", "agent_ops.herd
 
 [[module]]
 name = "agent_ops.codex_trust"
-paths = ["plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py", "plugin/scripts/agent_ops/codex_plugin_tree.py", "plugin/scripts/agent_ops/codex_local_plugins.py", "plugin/scripts/agent_ops/codex_hook_gate.py"]
-tests = ["plugin/tests/test_codex_hook_trust.py", "plugin/tests/test_codex_local_plugins.py"]
-# raised 2026-12-09 for h-20261210-0140-9981: trust for every owner-local plugin and the launch-time hook check, measured size plus 15%, rounded up
+paths = ["plugin/scripts/agent_ops/codex_bundle.py", "plugin/scripts/agent_ops/codex_bundle_files.py", "plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py", "plugin/scripts/agent_ops/codex_plugin_tree.py", "plugin/scripts/agent_ops/codex_local_plugins.py", "plugin/scripts/agent_ops/codex_hook_gate.py"]
+tests = []
 budget_lines = 1171
-reason = "Trusting agent-ops' own shipped Codex hooks after each install, so new Codex sessions do not stop at hook review (b-20261209-2238-e218)."
-owns = "Asking codex app-server for its hook list and writing trust for this plugin's shipped Codex hooks only, after checking the installed plugin tree against the snapshot."
+reason = "Build the hook runtime from committed files and activate it with source-verified trust."
+owns = "Publishing immutable Agent Ops Codex bundles, verifying installed hook trees, and selecting and approving source-verified Codex hooks."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
 consumers = ["agent_ops.cli", "agent_ops.codex_launch"]
+
+[[module]]
+name = "tests.codex_trust"
+paths = []
+tests = ["plugin/tests/test_codex_hook_trust.py", "plugin/tests/test_codex_local_plugins.py"]
+budget_lines = 595
+reason = "Cover standalone Codex hook trust, owner-local source checks, and install verification independently of production size."
+owns = "Regression coverage for Codex hook trust and owner-local plugin verification."
 
 [[module]]
 name = "agent_ops.cli"
@@ -667,14 +674,22 @@ owns = "Decision queue integration coverage for division review, scoped Sprawl g
 
 [[module]]
 name = "agent_ops.codex_hook_incidents"
-paths = ["plugin/scripts/agent_ops/codex_hook_incidents.py", "plugin/scripts/agent_ops/codex_hook_screen.py"]
-tests = ["plugin/tests/test_codex_hook_incidents.py"]
-budget_lines = 335
-reason = "Bounded monitoring and regression tests for Codex hook failures at Herdr desks."
-owns = "Observing Codex hook approval failures at standing desks and filing deduplicated recovery briefs."
+paths = ["plugin/scripts/agent_ops/codex_hook_incidents.py", "plugin/scripts/agent_ops/codex_hook_screen.py", "plugin/scripts/agent_ops/codex_hook_evidence.py", "plugin/scripts/agent_ops/codex_hook_incidents_scan.py", "plugin/scripts/agent_ops/codex_hook_records.py"]
+tests = []
+budget_lines = 520
+reason = "Monitor worker panes as well as standing desks, retain structured hook evidence, and check idle resume readiness."
+owns = "Observing Codex hook approval failures across Herdr, filing deduplicated recovery briefs, and preparing a same-transcript resume."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools", "agent_ops.divisions", "agent_ops.decisions"]
 consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "tests.codex_hook_incidents"
+paths = []
+tests = ["plugin/tests/test_codex_hook_incidents.py"]
+budget_lines = 200
+reason = "Cover pane selection, incident deduplication, attribution and idle recovery independently of production size."
+owns = "Regression coverage for the Codex hook incident watcher and resume command."
 
 [[module]]
 name = "tests"

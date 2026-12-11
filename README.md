@@ -57,7 +57,11 @@ systemctl --user daemon-reload
 systemctl --user enable --now agent-ops-tick.timer
 ```
 
-On a machine with the old plugin installed, follow the [migration plan](docs/plans/2026-12-03-extract-agent-runs.md#switch-over-after-approval). `./install.sh codex` trusts the new provider's own Codex hooks; it refuses if the installed plugin differs from the snapshot. Grok registers the skills and runs the native hook file. Keep the existing `[compat.claude]` setting `hooks = false` on those machines. Reload Grok hooks or start a new Grok session.
+On a machine with the old plugin installed, follow the [migration plan](docs/plans/2026-12-03-extract-agent-runs.md#switch-over-after-approval). Grok registers the skills and runs the native hook file. Keep the existing `[compat.claude]` setting `hooks = false` on those machines. Reload Grok hooks or start a new Grok session.
+
+`./install.sh codex` verifies the committed provider and installs the hooks and skills in separate content-versioned bundles. It keeps prior hook roots available to open sessions and reuses unchanged bundles. From the current installer, run `./install.sh codex REVISION` to select an earlier committed release. Refresh the systemd links after changing the provider if you use the timers.
+
+`agent-ops codex-hook-incidents` scans live Codex panes in Herdr. Supply `--events PATH` with a Codex app-server JSONL capture to include the plugin and hook source. For an idle embedded TUI, `agent-ops codex-hook-incidents --resume-pane PANE` prints the command to resume its saved transcript in the same pane.
 
 ## Project records
 

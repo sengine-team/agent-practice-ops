@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -46,16 +47,35 @@ def queue(environ: Mapping[str, str]) -> None:
     launch_detached(["oversee", div.tag, "--rotate", "--handoff-pane", pane])
 
 
+def _installed_cli() -> Path | None:
+    bin_dir = Path(os.environ.get("AGENT_RUNS_BIN_DIR") or Path.home() / ".local/bin")
+    cmd = (bin_dir / "agent-ops").resolve()
+    data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    providers = (data / "agent-practices/host-providers/agent-practice-ops").resolve()
+    if not cmd.is_relative_to(providers):
+        return None
+    parts = cmd.relative_to(providers).parts
+    if (
+        len(parts) == 4
+        and parts[1:] == ("plugin", "scripts", "agent-ops")
+        and re.fullmatch(r"[a-f0-9]{40}", parts[0])
+    ):
+        return cmd
+    return None
+
+
 def launch_detached(args: Sequence[str]) -> None:
     """Start an agent-ops command without the originating session or its streams."""
-    cmd = shutil.which("agent-ops")
-    if cmd is None:
-        bundled = Path(__file__).resolve().parent.parent / "agent-ops"
-        if not bundled.is_file():
-            return
-        cmd = str(bundled)
+    bundled = Path(__file__).resolve().parent.parent / "agent-ops"
+    if os.environ.get("AGENT_RUNS_HOOK_HOST") == "codex" and not bundled.is_file():
+        cmd = _installed_cli()
+    else:
+        installed = shutil.which("agent-ops")
+        cmd = Path(installed) if installed is not None else bundled
+    if cmd is None or not cmd.is_file():
+        return
     _ = subprocess.Popen(
-        [cmd, *args],
+        [str(cmd), *args],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

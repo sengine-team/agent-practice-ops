@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf '%s\n' 'Usage: ./install.sh {claude|codex|grok|agy|systemd}'
+	printf '%s\n' 'Usage: ./install.sh {claude|codex|grok|agy|systemd}' '       ./install.sh codex REVISION'
 }
 
 die() {
@@ -61,21 +61,6 @@ refresh_systemd() {
 	printf 'Refreshed %s Agent Ops systemd links for commit %s.\n' "${#links[@]}" "${snapshot##*/}"
 }
 
-codex_marketplace_source() {
-	codex plugin marketplace list --json | python3 -I -c '
-import json
-import sys
-
-for market in json.load(sys.stdin)["marketplaces"]:
-    if market["name"] == "agent-practice-ops-local":
-        source = market.get("marketplaceSource") or {}
-        if source.get("sourceType") != "local":
-            sys.exit("Agent Ops marketplace is not registered as local.")
-        print(source["source"])
-        break
-'
-}
-
 verify_snapshot() {
 	python3 -IB - "$stage/source" "$snapshot" <<'PY'
 import sys
@@ -99,7 +84,7 @@ case "$#:${1-}" in
 1:claude)
 	command -v claude >/dev/null || die 'Install claude and make it available on PATH.'
 	;;
-1:codex)
+1:codex | 2:codex)
 	command -v codex >/dev/null || die 'Install codex and make it available on PATH.'
 	command -v python3 >/dev/null || die 'Install Python 3 and make it available on PATH.'
 	command -v flock >/dev/null || die 'Install flock and make it available on PATH.'
@@ -131,8 +116,9 @@ if [[ $1 == systemd ]]; then
 fi
 
 root=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
-revision=$(git -C "$root" rev-parse HEAD)
-git -C "$root" cat-file -e "$revision:install.sh" ||
+installer_revision=$(git -C "$root" rev-parse HEAD)
+revision=$(git -C "$root" rev-parse --verify --end-of-options "${2:-HEAD}^{commit}")
+git -C "$root" cat-file -e "$installer_revision:install.sh" ||
 	die 'Commit the installer before installing.'
 
 snapshot="$providers/$revision"
@@ -177,15 +163,25 @@ case "$1" in
 claude) claude plugin install agent-ops --marketplace "$snapshot" ;;
 codex)
 	verify_snapshot
-	registered=$(codex_marketplace_source)
-	if [[ -n "$registered" && "$registered" != "$snapshot" ]]; then
-		managed_snapshot "$registered" ||
-			die "Agent Ops marketplace points outside the managed snapshots: $registered"
-		codex plugin marketplace remove agent-practice-ops-local
+	installer="$snapshot"
+	if [[ $installer_revision != "$revision" ]]; then
+		installer="$stage/installer"
+		mkdir -- "$installer"
+		git -C "$root" archive "$installer_revision" plugin/scripts | tar -x -C "$installer"
 	fi
-	codex plugin marketplace add "$snapshot"
-	codex plugin add agent-ops@agent-practice-ops-local
-	python3 -IB "$stage/source/plugin/scripts/agent-ops" trust-codex-hooks ||
+	python3 -IB - "$snapshot" "$providers" "$installer" <<'PY' ||
+import sys
+from pathlib import Path
+
+snapshot, providers, installer = map(Path, sys.argv[1:])
+sys.path.insert(0, str(installer / "plugin/scripts"))
+from agent_ops.codex_bundle import install
+
+try:
+    install(snapshot, providers)
+except (OSError, RuntimeError, ValueError) as exc:
+    sys.exit(f"Cannot install Codex hooks: {exc}")
+PY
 		die 'Codex hook verification failed. Correct the mismatch and rerun the installer.'
 	;;
 grok)
@@ -203,9 +199,3 @@ elif [[ ! -L "$command_link" ]]; then
 fi
 [[ $(readlink -- "$command_link") == "$target" ]] ||
 	die "Could not link $command_link to $target."
-
-if [[ $1 == codex && -n $registered && $registered != "$snapshot" ]]; then
-	printf '%s\n' \
-		'If an open Codex terminal reports changed plugin contents, exit and resume its saved session.' \
-		'For a standing leader, save its handoff and run agent-ops oversee --rotate --handoff-pane PANE from a separate terminal.'
-fi

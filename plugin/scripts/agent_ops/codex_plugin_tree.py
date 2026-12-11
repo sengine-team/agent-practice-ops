@@ -17,6 +17,14 @@ SYMLINK = "symlink"
 _SKIPPED_DIRS = frozenset({"__pycache__"})
 
 
+_AGENT_OPS = re.compile(r"agent-ops@agent-practice-ops-local(?:-[a-f0-9]{64})?")
+
+
+def managed_agent_ops(plugin_id: str) -> bool:
+    """Recognize the legacy and content-addressed Agent Ops selectors."""
+    return _AGENT_OPS.fullmatch(plugin_id) is not None
+
+
 def _file_digest(path: Path) -> str:
     if path.is_symlink():
         return SYMLINK
