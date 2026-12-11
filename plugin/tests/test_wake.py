@@ -226,7 +226,7 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
         },
         {"id": "h-done", "title": "Finished", "delivered": 1100.0, "done": 1200.0},
         {"id": "h-old-dialog", "title": "Superseded dialog"},
-        {"id": "h-cleared-dialog", "title": "Cleared dialog", "delivered": 1100.0},
+        {"id": "h-cleared-primary-review", "title": "Cleared question review"},
         {"id": "h-live-dialog", "title": "Visible dialog"},
         {"id": "h-cleared-review", "title": "Cleared question recovery"},
     ]
@@ -239,9 +239,9 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
             [
                 {"kind": "unknown", "cleared": 1100.0, "route_receipt": "h-old-dialog"},
                 {
-                    "kind": "unknown",
+                    "kind": "question",
                     "cleared": 1200.0,
-                    "recovery-oversee_receipt": "h-cleared-dialog",
+                    "review_receipt": "h-cleared-primary-review",
                 },
                 {
                     "kind": "question",

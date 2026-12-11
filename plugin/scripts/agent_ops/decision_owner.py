@@ -42,10 +42,12 @@ def metadata_owner(
         repo = run.units_repo if run is not None else None
         if repo and (owner := divisions_match.match_local_division(Path(repo), config)):
             return owner.name
-    return _dispatch_owner(cwd, field(row, "pane_id"))
+    return _dispatch_owner(cwd, field(row, "pane_id"), config)
 
 
-def _dispatch_owner(cwd: str, pane: str) -> str:
+def _dispatch_owner(
+    cwd: str, pane: str, config: Mapping[str, divisions.Division]
+) -> str:
     match = _DISPATCH_ID.search(cwd)
     if match is None:
         return ""
@@ -59,6 +61,12 @@ def _dispatch_owner(cwd: str, pane: str) -> str:
             "Cannot read dispatch %s: %s", match[0], exc
         )
         return ""
-    if metadata is not None and metadata.get("pane") == pane:
-        return field(metadata, "division")
-    return ""
+    if metadata is None or metadata.get("pane") != pane:
+        return ""
+    division = field(metadata, "division")
+    repo = field(metadata, "repo")
+    if repo and division == Path(repo).name and division not in config:
+        owner = divisions_match.match_local_division(Path(repo), config)
+        if owner is not None:
+            return owner.name
+    return division
