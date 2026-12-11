@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -17,8 +18,52 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from agent_ops.commands import Runner
+    from agent_ops.declare import Run
 
 PENDING_SPAWN_WINDOW_S = 180.0
+
+
+def unit_host(
+    run: Run,
+    kind: str | None,
+    role: str,
+    environ: Mapping[str, str],
+    herdr: Runner,
+) -> tuple[Kind, tuple[str, ...], bool] | None:
+    """Resolve a new unit launch from its one-off kind, override, or run settings."""
+    if not kind and (pinned := quota_select.active_override(role)):
+        return (*pinned, False)
+    picked = quota_select.resolve_spawn_host(
+        kind or run.worker_kind, role, environ, herdr
+    )
+    if picked is None:
+        return None
+    chosen, extra = picked
+    model = run.worker_model if chosen == run.worker_kind else None
+    allow_fallback = model is None and (kind is not None or run.worker_kind != "codex")
+    return (
+        chosen,
+        worker_models.launch_args(chosen, extra, model, environ),
+        allow_fallback,
+    )
+
+
+def route_host(
+    run: Run, environ: Mapping[str, str], herdr: Runner
+) -> tuple[Kind, tuple[str, ...], bool]:
+    """Resolve a new route session under the effective quota policy."""
+    if pinned := quota_select.active_override("route"):
+        return (*pinned, False)
+    kind, extra = quota_select.pick_oversee(
+        "route", run.worker_kind, environ=environ, herdr=herdr
+    )
+    if run.worker_model:
+        return (
+            kind,
+            worker_models.launch_args(kind, extra, run.worker_model, environ),
+            False,
+        )
+    return kind, extra, True
 
 
 @dataclass(frozen=True)
@@ -93,13 +138,18 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
         herdr=herdr,
         quota_runner=req.quota_runner,
     )
-    kind, extra = resolve_target(row.tier, req.tiers, fallback=ctx)
     perm = (
         req.permission_for(row.mode, row.irreversibility)
         if req.permission_for is not None
         else herdr_launch.DEFAULT_PERMISSIONS
     )
     try:
+        pinned = quota_select.active_override(row.mode)
+        kind, extra = pinned or resolve_target(row.tier, req.tiers, fallback=ctx)
+        if pinned is None:
+            extra = worker_models.launch_args(
+                kind, extra, req.worker_model, req.environ
+            )
         _ = spawn_unit(
             req.repo,
             req.run_id,
@@ -108,15 +158,20 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
             herdr,
             req.git,
             now=req.now,
-            extra_args=worker_models.launch_args(
-                kind, extra, req.worker_model, req.environ
-            ),
+            extra_args=extra,
             permissions=perm,
             allow_claimed=False,
-            allow_host_fallback=req.worker_kind != "codex" and req.worker_model is None,
+            allow_host_fallback=(
+                pinned is None
+                and req.worker_kind != "codex"
+                and req.worker_model is None
+            ),
         )
-    except SpawnError as exc:
+    except (SpawnError, quota_select.OverrideError) as exc:
         log_event("tick-spawn-failed", run=req.run_id, unit=row.id, error=str(exc))
+        logging.getLogger(__name__).warning(
+            "Tick %s unit %s: %s", req.run_id, row.id, exc
+        )
         return False
     return True
 

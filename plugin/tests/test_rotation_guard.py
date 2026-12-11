@@ -659,3 +659,32 @@ def test_stop_rotation_checks_current_pane_under_lock(
     else:
         assert lines == ["rotated ap:ovr -> claude (wH2:p8)"]
         assert attempts == ["claude"]
+
+
+@pytest.mark.parametrize(
+    "screen",
+    [
+        CODEX_HOOK_REVIEW,
+        "You've hit your usage limit. Retry at 4:00 AM.",
+        "Usage limit reached. Try again at 4:00 AM.",
+    ],
+)
+def test_temporary_override_reports_rotation_blocker_and_keeps_old_leader(
+    monkeypatch: pytest.MonkeyPatch, screen: str
+) -> None:
+    monkeypatch.setattr(
+        oversee_herdr, "active_override", lambda _role: ("codex", ("-m", "gpt-6.2-sol"))
+    )
+    note = _write_note(_demo_target())
+    spec = _relaunch_spec(_demo_target(), "grok")
+    herdr = _Launcher(screen)
+    with pytest.raises(OverseeError, match="Codex startup blocked") as blocked:
+        _ = oversee_herdr.relaunch_in_workspace(spec, herdr)
+    assert " ".join(screen.split()) in str(blocked.value)
+    (start,) = [c for c in herdr.calls if c[:2] == ["agent", "start"]]
+    assert start[start.index("--kind") + 1] == "codex"
+    assert [c for c in herdr.calls if c[:2] == ["pane", "close"]] == [
+        ["pane", "close", "wH2:p2"]
+    ]
+    assert not herdr.sent("agent rename")
+    assert note.is_file()

@@ -28,6 +28,7 @@ from agent_ops.dispatch_context import (
     record_launch,
     worker_brief,
 )
+from agent_ops.dispatch_release import add_release_flags as add_release_flags
 from agent_ops.herdr_verify import prompt_dispatch, start_agent_verified, where
 
 if TYPE_CHECKING:
@@ -38,6 +39,10 @@ DispatchMode = Literal["build", "investigate", "review", "garden", "release"]
 DISPATCH_MODES: tuple[DispatchMode, ...] = get_args(DispatchMode)
 _PROJECTS_ROOT = Path("/mnt/work/projects")
 _NAME_MAX = 32
+MODEL_HELP = (
+    f"Set {worker_models.CODEX_MODELS_ENV} to a comma-separated list for Codex workers "
+    f"(default: {worker_models.DEFAULT_CODEX_MODELS}). An empty list uses Codex's default model."
+)
 
 
 @dataclass(frozen=True)
@@ -81,37 +86,12 @@ def parse_mode(text: str) -> DispatchMode:
     raise ValueError(f"invalid mode {text!r}")
 
 
-def configure_dispatch_parser(
-    cmd: argparse.ArgumentParser, kinds: tuple[str, ...]
-) -> None:
-    """Register ``agent-ops dispatch`` flags on ``cmd``."""
-    _ = cmd.add_argument("repo", help="target repository path or project name")
-    _ = cmd.add_argument("task", help="concise task brief for the worker")
-    _ = cmd.add_argument("--mode", choices=DISPATCH_MODES, default="build", help="mode")
-    _ = cmd.add_argument(
-        "--kind", choices=kinds, default=None, help="host kind (auto if omitted)"
-    )
-    _ = cmd.add_argument("--model", help="native model ID for the selected host")
-    cmd.epilog = (
-        f"Set {worker_models.CODEX_MODELS_ENV} to a comma-separated list for Codex workers "
-        f"(default: {worker_models.DEFAULT_CODEX_MODELS}). "
-        "An empty list uses Codex's default model."
-    )
-    _ = cmd.add_argument("--name", default="", help="optional short worker slug")
-    _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)
-    _ = cmd.add_argument("--interactive", action="store_true", help="int:<slug> tab")
-    dispatch_release.add_release_flags(cmd)
-
-
 def resolve_repo(raw: str) -> Path:
     candidate = Path(raw).expanduser()
-    if not candidate.is_dir():
-        alt = _PROJECTS_ROOT / raw
-        if alt.is_dir():
-            candidate = alt
-    if not candidate.is_dir():
-        raise ValueError(f"repository directory not found: {raw!r}")
-    return candidate.resolve()
+    for path in (candidate, _PROJECTS_ROOT / raw):
+        if path.is_dir():
+            return path.resolve()
+    raise ValueError(f"repository directory not found: {raw!r}")
 
 
 def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
@@ -133,16 +113,29 @@ def _dispatch_division(
         return owner
     desk = interactive.find_workspace_id(herdr, "oversee", fallback="oversee-runs")
     if desk is None:
-        msg = "Could not verify the General Staff workspace."
-        raise ValueError(msg)
+        raise ValueError("Could not verify the General Staff workspace.")
     if workspace != desk:
         return owner
     if opts.mode in ("investigate", "review") and not opts.interactive:
         return divisions.Division("oversee")
     if not owner.standalone:
-        msg = f"Route {opts.mode} work for {opts.repo} through {owner.tag}:ovr."
-        raise ValueError(msg)
+        raise ValueError(
+            f"Route {opts.mode} work for {opts.repo} through {owner.tag}:ovr."
+        )
     return owner
+
+
+def _worker_host(
+    opts: DispatchOptions, ctx: quota_select.SelectContext
+) -> tuple[str, tuple[str, ...], bool]:
+    if not opts.kind and (pinned := quota_select.active_override(ctx.role)):
+        return (*pinned, False)
+    kind, extra = quota_select.select_host(ctx)
+    return (
+        kind,
+        worker_models.launch_args(kind, extra, opts.model, ctx.environ),
+        opts.model is None,
+    )
 
 
 def dispatch_worker(
@@ -156,16 +149,23 @@ def dispatch_worker(
     repo = resolve_repo(opts.repo)
     herdr = make_runner("herdr") if runner is None else runner
     owner = divisions_match.resolve_division(repo, divisions.load_divisions())
-    div = _dispatch_division(
-        opts, owner, herdr, os.environ if environ is None else environ
-    )
+    env = os.environ if environ is None else environ
+    div = _dispatch_division(opts, owner, herdr, env)
     release = dispatch_release.grants_for(opts.mode, repo, opts.release)
     sidecar = sidecars.resolve_sidecar(repo)
     pick = "build" if release else opts.mode
-    chosen, extra = quota_select.pick_worker(
-        pick, opts.kind, environ=environ, herdr=herdr, quota_runner=quota_runner
+    chosen, extra, fallback = _worker_host(
+        opts,
+        quota_select.SelectContext(
+            pick,
+            pick,
+            opts.kind,
+            not opts.kind,
+            environ=env,
+            herdr=herdr,
+            quota_runner=quota_runner,
+        ),
     )
-    extra = worker_models.launch_args(chosen, extra, opts.model, environ)
     name = _worker_name(repo.name, opts.mode, opts.name)
     dispatch_id = divisions.make_id("d", time.time())
     wt = dispatch_worktree.for_mode(opts.mode, repo, dispatch_id, div.name, name)
@@ -199,7 +199,7 @@ def dispatch_worker(
         True,
         True,
         perms,
-        allow_host_fallback=opts.model is None,
+        allow_host_fallback=fallback,
     )
     launched = start_agent_verified(
         herdr, l_opts, lambda _c: open_pane(herdr, ctx), task=pick

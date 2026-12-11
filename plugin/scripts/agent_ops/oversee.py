@@ -18,7 +18,8 @@ from agent_ops import (
 )
 from agent_ops.commands import Runner, make_runner
 from agent_ops.dispatch_cli import cmd_dispatch_args as cmd_dispatch_args
-from agent_ops.dispatch_worker import configure_dispatch_parser, resolve_repo
+from agent_ops.dispatch_cli import configure_dispatch_parser
+from agent_ops.dispatch_worker import resolve_repo
 from agent_ops.layout import cmd_layout_args as cmd_layout_args
 from agent_ops.layout import configure_layout_parser
 from agent_ops.oversee_herdr import (
@@ -43,15 +44,13 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Mapping, Sequence
 
-DEFAULT_KIND = "agy"
-
 
 @dataclass(frozen=True)
 class OverseeOptions:
     """Options controlling ``ensure_oversee``."""
 
     division: str | None = None
-    kind: str = DEFAULT_KIND
+    kind: str = ""
     cwd: str | None = None
     focus: bool = False
     top_only: bool = False
@@ -174,18 +173,26 @@ def ensure_oversee(
                 "running", target_ws, live_pane, moved, label=target.workspace_label
             )
 
+        role = "oversee" if target.pin_top else "route"
+        pinned = None if cfg.kind else quota_select.active_override(role)
+        chosen_kind, extra = pinned or quota_select.pick_oversee(
+            role, cfg.kind or (div.kind if div else ""), environ=env, herdr=run_cmd
+        )
         new_ws, pane_id, action = create_or_reopen(
             ws_id, rotate.default_cwd(cfg.cwd, div), run_cmd, target
         )
         moved = _pin_if_needed(
             new_ws, None if action == "started" else ws_index, pin_ctx
         )
-        explicit_kind = cfg.kind or (div.kind if div else "")
-        role = "oversee" if target.pin_top else "route"
-        chosen_kind, extra = quota_select.pick_oversee(
-            role, explicit_kind, environ=env, herdr=run_cmd
+        lt = LaunchTarget(
+            new_ws,
+            pane_id,
+            chosen_kind,
+            cfg.permissions,
+            target,
+            extra,
+            allow_host_fallback=pinned is None,
         )
-        lt = LaunchTarget(new_ws, pane_id, chosen_kind, cfg.permissions, target, extra)
         launched = launch_agent(lt, run_cmd)
         _focus_if(cfg.focus, new_ws, run_cmd)
         return OverseeResult(
@@ -231,10 +238,16 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
 
     def _relaunch(div_arg: str | None, ws_id: str, old_kind: str) -> tuple[str, str]:
         target, div = _resolve_target(div_arg, loaded)
-        kind = opts.kind or (div.kind if div and div.kind else "")
         cwd = rotate.default_cwd(opts.cwd, div)
         spec = rotate_herdr.RelaunchSpec(
-            ws_id, cwd, target, kind, opts.use_quota, opts.permissions, old_kind
+            ws_id,
+            cwd,
+            target,
+            opts.kind,
+            opts.use_quota,
+            opts.permissions,
+            old_kind,
+            configured_kind=div.kind if div else "",
         )
         return relaunch_in_workspace(spec, run_cmd)
 
@@ -264,7 +277,7 @@ def cmd_oversee(opts: OverseeOptions) -> int:
         return _rotate_cmd(opts)
     try:
         res = ensure_oversee(opts)
-    except OverseeError as exc:
+    except (OverseeError, quota_select.OverrideError) as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 1
     moved = " (moved to top)" if res.moved_to_top else " (already at top)"

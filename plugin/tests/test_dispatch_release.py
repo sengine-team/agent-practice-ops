@@ -140,7 +140,7 @@ def test_grant_flags_need_release_mode(
 
 def test_cli_parses_release_flags(monkeypatch: pytest.MonkeyPatch) -> None:
     parser = argparse.ArgumentParser()
-    dispatch_worker.configure_dispatch_parser(parser, ("claude",))
+    dispatch_cli.configure_dispatch_parser(parser, ("claude",))
     args = parser.parse_args(
         [
             "agent-knowledge",

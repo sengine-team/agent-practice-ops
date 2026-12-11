@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -25,12 +26,15 @@ def _wake_division(
 ) -> wake.WakeResult:
     div = divisions.load_divisions().get(div_name, div_name)
     target = "oversee" if div_name == "oversee" else divisions.agent_name(div)
-    return wake.wake_agent(
+    result = wake.wake_agent(
         target,
         "\n".join([*lines, _QUESTION_TOOL_LINE]),
         division=None if div_name == "oversee" else div_name,
         opts=wake.WakeOptions(transport=transport),
     )
+    if result.outcome == "failed":
+        logging.getLogger(__name__).warning("Waking %s: %s", div_name, result.detail)
+    return result
 
 
 def _handoff_line(item: handoffs.Handoff) -> str:

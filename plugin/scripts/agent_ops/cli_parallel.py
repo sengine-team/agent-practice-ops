@@ -23,7 +23,6 @@ from agent_ops import (
     route_spawn,
     sprawl_approvals,
     units,
-    worker_models,
 )
 from agent_ops.cli_io import err, out
 from agent_ops.commands import make_runner
@@ -35,7 +34,6 @@ from agent_ops.integrate import (
     integrator_refusal,
 )
 from agent_ops.integrate import describe as merge_line
-from agent_ops.quota_select import pick_oversee, resolve_spawn_host
 from agent_ops.runs import (
     ENV_RUN_ID,
     SESSION_ENVS,
@@ -508,12 +506,11 @@ def cmd_spawn(
         return 0
     herdr_cmd = make_runner("herdr")
     perm = _spawn_permission(run.id, unit, permissions)
-    picked = resolve_spawn_host(kind or run.worker_kind, perm.role, environ, herdr_cmd)
+    picked = dispatch.unit_host(run, kind, perm.role, environ, herdr_cmd)
     if picked is None:
         err(f"kind must be one of {', '.join(KINDS)}.")
         return 2
-    chosen, extra = picked
-    model = run.worker_model if chosen == run.worker_kind else None
+    chosen, extra, fallback = picked
     try:
         result = spawn(
             repo,
@@ -523,9 +520,8 @@ def cmd_spawn(
             herdr_cmd,
             make_runner("git"),
             now=now,
-            extra_args=worker_models.launch_args(chosen, extra, model, environ),
-            allow_host_fallback=model is None
-            and (kind is not None or run.worker_kind != "codex"),
+            extra_args=extra,
+            allow_host_fallback=fallback,
             permissions=perm,
         )
     except SpawnError as exc:
@@ -605,10 +601,7 @@ def cmd_mode(mode: str, environ: Mapping[str, str]) -> int:
 def _spawn_route_session(run: Run, repo: Path, permissions: str | None) -> int:
     """Spawn the run's route session in Herdr."""
     herdr_cmd = make_runner("herdr")
-    chosen, extra = pick_oversee(
-        "route", run.worker_kind, environ=os.environ, herdr=herdr_cmd
-    )
-    model = run.worker_model
+    chosen, extra, fallback = dispatch.route_host(run, os.environ, herdr_cmd)
     spec = route_spawn.RouteSpec(
         run_id=run.id,
         title=run_title(run),
@@ -616,8 +609,8 @@ def _spawn_route_session(run: Run, repo: Path, permissions: str | None) -> int:
         repo=repo,
         kind=chosen,
         permissions=perm_spec("route", 1, permissions),
-        extra_args=worker_models.launch_args(chosen, extra, model) if model else extra,
-        allow_host_fallback=model is None,
+        extra_args=extra,
+        allow_host_fallback=fallback,
     )
     res = route_spawn.spawn_route(herdr_cmd, spec)
     if res.error:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -30,7 +30,7 @@ from agent_ops.oversee_workspace import (
 from agent_ops.oversee_workspace import (
     find_workspace as find_workspace,
 )
-from agent_ops.quota_select import pick_oversee
+from agent_ops.quota_select import OverrideError, active_override, pick_oversee
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -47,12 +47,18 @@ class LaunchTarget:
     target: OverseeTarget | None = None
     extra_args: tuple[str, ...] = ()
     reopen: herdr_verify.Reopen | None = None  # where a stuck Codex leader moves
+    allow_host_fallback: bool = True
 
 
 def launch_agent(spec: LaunchTarget, runner: Runner) -> herdr_verify.VerifiedLaunch:
     """Start a leader; only one past its startup screens gets the prompt and note."""
     target = general_target() if spec.target is None else spec.target
-    launched = _start_leader(spec, target, runner)
+    try:
+        launched = _start_leader(spec, target, runner)
+    except OverseeError:
+        if not spec.allow_host_fallback:
+            herdr_launch.close_superseded_panes(runner, [spec.pane_id])
+        raise
     _finish_launch(spec, target, launched, runner)
     return launched
 
@@ -70,6 +76,7 @@ def _start_leader(
         True,
         not spec.extra_args,
         perms,
+        allow_host_fallback=spec.allow_host_fallback,
     )
     launched = herdr_verify.start_leader(runner, opts, spec.reopen, role)
     if launched.error:
@@ -112,27 +119,30 @@ def relaunch_in_workspace(
 ) -> tuple[str, str]:
     """Start a replacement on the old engine, or close it, raise, and keep the old one."""
     target = spec.target if isinstance(spec.target, OverseeTarget) else general_target()
+    kind, extra, fallback = _rotation_host(spec, target, runner)
     new_ws, pane_id, _ = create_or_reopen(
         spec.ws_id, spec.cwd, runner, target, close_existing=False
-    )
-    role = "oversee" if target.pin_top else "route"
-    kind, extra = pick_oversee(
-        role,
-        spec.explicit_kind or spec.previous_kind,
-        herdr=runner,
-        division_agent=target.agent_name,
     )
     perms = (
         spec.permissions
         if isinstance(spec.permissions, (str, herdr_launch.PermSpec))
         else herdr_launch.DEFAULT_PERMISSIONS
     )
-    reopen = herdr_verify.TrackedReopen(
+    reopen = _TrackedReopen(
         lambda cwd: create_or_reopen(new_ws, cwd, runner, target, close_existing=False)
     )
     old_pane = ""
     try:
-        launch = LaunchTarget(new_ws, pane_id, kind, perms, target, extra, reopen)
+        launch = LaunchTarget(
+            new_ws,
+            pane_id,
+            kind,
+            perms,
+            target,
+            extra,
+            reopen,
+            allow_host_fallback=fallback,
+        )
         launched = _start_leader(launch, target, runner)
         if not launched.ready:
             raise OverseeError(f"{launched.kind} at a startup screen; old leader kept")
@@ -149,4 +159,46 @@ def relaunch_in_workspace(
         if old_pane:
             _ = herdr(["agent", "rename", old_pane, target.agent_name], runner)
         raise OverseeError(str(exc)) from exc
-    return herdr_verify.started_label(launched), launched.pane or pane_id
+    return _started_label(launched), launched.pane or pane_id
+
+
+def _rotation_host(
+    spec: rotate_herdr.RelaunchSpec, target: OverseeTarget, runner: Runner
+) -> tuple[str, tuple[str, ...], bool]:
+    role = "oversee" if target.pin_top else "route"
+    try:
+        pinned = None if spec.explicit_kind else active_override(role)
+    except OverrideError as exc:
+        raise OverseeError(str(exc)) from exc
+    if pinned:
+        return (*pinned, False)
+    return (
+        *pick_oversee(
+            role,
+            spec.explicit_kind or spec.configured_kind or spec.previous_kind,
+            herdr=runner,
+            division_agent=target.agent_name,
+        ),
+        True,
+    )
+
+
+@dataclass
+class _TrackedReopen:
+    """A ``Reopen`` that remembers the panes it opened, so a failed launch can close them."""
+
+    open_pane: herdr_verify.Reopen
+    opened: list[str] = field(default_factory=list[str])
+
+    def __call__(self, cwd: str) -> tuple[str, str, object]:
+        found = self.open_pane(cwd)
+        if found[1]:
+            self.opened.append(found[1])
+        return found
+
+
+def _started_label(launched: herdr_verify.VerifiedLaunch) -> str:
+    """The engine started, followed by why when it replaced Codex."""
+    return (
+        f"{launched.kind} ({launched.fallback})" if launched.fallback else launched.kind
+    )

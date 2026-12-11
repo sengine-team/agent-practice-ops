@@ -90,6 +90,8 @@ def _deliver_wake(req: WakeRequest, message: str) -> bool:
         return True
     if res.outcome in ("deferred", "blocked"):
         return False
+    if res.detail:
+        log_event("tick-wake-failed", run=req.run.id, agent=target, error=res.detail)
     if req.notify is not None:
         return req.notify([message]).returncode == 0
     return (

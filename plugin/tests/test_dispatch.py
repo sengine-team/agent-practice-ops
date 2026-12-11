@@ -372,12 +372,19 @@ def test_dispatch_cli_sets_model_and_records_launch(
     assert event["agent_kind"] == kind
 
 
-def test_start_route_passes_the_saved_codex_model(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("override", [None, "gpt-6.2-sol"])
+def test_start_route_uses_override_or_saved_codex_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, override: str | None
 ) -> None:
+    from agent_ops import quota_select
+
     repo = _init_repo(tmp_path)
     calls: list[list[str]] = []
     monkeypatch.setattr(cli_parallel, "make_runner", lambda _name: _fake_herdr(calls))
+    if override:
+        monkeypatch.setattr(
+            quota_select, "active_override", lambda _role: ("codex", ("-m", override))
+        )
 
     assert (
         cli.main(
@@ -398,7 +405,29 @@ def test_start_route_passes_the_saved_codex_model(
 
     start = next(args for args in calls if args[:2] == ["agent", "start"])
     assert start[3:5] == ["--kind", "codex"]
-    assert start[-2:] == ["-m", "gpt-6.1-sol"]
+    assert start[-2:] == ["-m", override or "gpt-6.1-sol"]
+
+
+def test_start_route_override_cleans_up_a_blocked_pane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from agent_ops import quota_select
+
+    repo = _init_repo(tmp_path)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(cli_parallel, "make_runner", lambda _name: _fake_herdr(calls))
+    monkeypatch.setattr(
+        quota_select, "active_override", lambda _role: ("codex", ("-m", "gpt-6.2-sol"))
+    )
+    monkeypatch.setattr(
+        codex_fallback,
+        "check_pane",
+        lambda *_args: (HookCheck(untrusted=("project-hook",)), repo),
+    )
+    assert cli.main(["start", "4h", "--spawn-route"], now=100.0, cwd=str(repo)) == 1
+    assert "Codex hooks need review: project-hook" in capsys.readouterr().err
+    assert ["pane", "close", "w1:p1"] in calls
+    assert not any(args[:2] == ["agent", "start"] for args in calls)
 
 
 def _claude_composer_screen(prompt: str, *, pending: bool) -> str:
@@ -648,14 +677,16 @@ def test_tick_refills_expired_claim_only_after_holder_finishes(
 
 
 @pytest.mark.parametrize(
-    ("kind", "configured_tier", "blocked", "model"),
+    ("kind", "configured_tier", "blocked", "model", "override"),
     [
-        ("claude", False, False, None),
-        ("claude", True, False, None),
-        ("codex", False, True, None),
-        ("codex", False, False, None),
-        ("claude", True, False, "haiku"),
-        ("codex", True, False, "gpt-6.1-sol"),
+        ("claude", False, False, None, None),
+        ("claude", True, False, None, None),
+        ("codex", False, True, None, None),
+        ("codex", False, False, None, None),
+        ("claude", True, False, "haiku", None),
+        ("codex", True, False, "gpt-6.1-sol", None),
+        ("claude", True, False, "haiku", "gpt-6.2-sol"),
+        ("agy", True, True, None, "gpt-6.2-sol"),
     ],
 )
 def test_tick_keeps_kind_from_start(
@@ -665,9 +696,17 @@ def test_tick_keeps_kind_from_start(
     configured_tier: bool,
     blocked: bool,
     model: str | None,
+    override: str | None,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    from agent_ops import quota_select
+
     repo = _init_repo(tmp_path)
+    if override:
+        monkeypatch.setattr(
+            quota_select, "active_override", lambda _role: ("codex", ("-m", override))
+        )
+        monkeypatch.setenv("AGENT_OPS_CODEX_MODELS", "gpt-6.1-sol")
     if blocked:
         monkeypatch.setattr(
             codex_fallback,
@@ -725,11 +764,12 @@ def test_tick_keeps_kind_from_start(
         return
     assert spawned == ("skel",)
     start = next(args for args in calls if args[:2] == ["agent", "start"])
-    assert start[3:5] == ["--kind", kind]
+    effective_kind = "codex" if override else kind
+    assert start[3:5] == ["--kind", effective_kind]
     assert quota_calls == []
     default_model = "gpt-6.2-sol" if kind == "codex" else fallback_model
-    expected = model or default_model
-    flag = "-m" if kind == "codex" else "--model"
+    expected = override or model or default_model
+    flag = "-m" if effective_kind == "codex" else "--model"
     if expected:
         assert start[-2:] == [flag, expected]
         assert not any(arg.startswith("--model=") for arg in start)
