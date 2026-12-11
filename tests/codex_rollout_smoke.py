@@ -288,6 +288,30 @@ with CodexAppServer() as server:
         assert self.hook_state(changed_session)[1] == 1
         assert json.loads((new_root / "hooks/codex/hooks.json").read_bytes()) == changed
 
+        old_cache = next(
+            root
+            for root in original
+            if "+local." in root.name and "-skills-" not in str(root)
+        )
+        source_file = old_cache / "hooks/codex/hooks.json"
+        original_hooks = source_file.read_bytes()
+        current_config = self.config.read_bytes()
+        source_file.write_bytes(original_hooks + b"\n")
+        try:
+            failed = subprocess.run(
+                [installer, "codex", candidate],
+                env=self.env,
+                cwd=self.clone,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            assert failed.returncode != 0
+            assert "differs from the committed runtime" in failed.stderr
+            assert self.config.read_bytes() == current_config
+        finally:
+            source_file.write_bytes(original_hooks)
         self.run(installer, "codex", candidate)
         assert self.cache_roots() == retained
         self.run_turn(fresh, changed_session, "after-rollback-open")

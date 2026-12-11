@@ -72,8 +72,8 @@ def read_events(path: Path) -> dict[str, list[JsonObject]]:
     events: dict[str, list[JsonObject]] = {}
     with path.open("rb") as stream:
         size = stream.seek(0, 2)
+        _ = stream.seek(max(0, size - _LOG_TAIL))
         if size > _LOG_TAIL:
-            _ = stream.seek(-_LOG_TAIL, 2)
             _ = stream.readline()
         for line in stream:
             session, hook = _failed_hook(line.decode(errors="replace"))
