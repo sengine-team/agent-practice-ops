@@ -18,6 +18,8 @@ DIVISION_AGY_MODEL = "gemini-4-hydrogen-medium"
 WORKER_AGY_MODEL = "gemini-4-neon-high"
 DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
 DEFAULT_CODEX_EFFORT = "medium"
+DEFAULT_GROK_MODEL = "grok-4.7"
+DEFAULT_GROK_EFFORT = "medium"
 _AGY_ROLE_MODELS = {"oversee": OVERSEE_AGY_MODEL, "route": DIVISION_AGY_MODEL}
 
 _ENV_KINDS: tuple[tuple[str, Kind], ...] = (
@@ -40,22 +42,8 @@ def parse_kind(raw: object) -> Kind | None:
     return None
 
 
-def default_model_args(kind: str, role: str = "build") -> tuple[str, ...]:
-    """Return role-appropriate default model flags within ``kind``."""
-    if kind == "codex":
-        return (
-            "-m",
-            DEFAULT_CODEX_MODEL,
-            "-c",
-            f"model_reasoning_effort={DEFAULT_CODEX_EFFORT}",
-        )
-    if kind == "agy":
-        return ("--model", _AGY_ROLE_MODELS.get(role, WORKER_AGY_MODEL))
-    return ()
-
-
 def model_args_for(
-    kind: str, model: str = "", effort: str = "", *, role: str = "build"
+    kind: str, model: str | None = None, effort: str = "", *, role: str = "build"
 ) -> tuple[str, ...]:
     """Build native model and effort CLI flags for ``kind``."""
     if kind == "codex":
@@ -65,9 +53,17 @@ def model_args_for(
             "-c",
             f"model_reasoning_effort={effort or DEFAULT_CODEX_EFFORT}",
         )
-    args = ["--model", model] if model else list(default_model_args(kind, role))
+    effort_flag = "--effort"
+    if kind == "grok":
+        model = model or DEFAULT_GROK_MODEL
+        if model == DEFAULT_GROK_MODEL:
+            effort = effort or DEFAULT_GROK_EFFORT
+        effort_flag = "--reasoning-effort"
+    elif kind == "agy":
+        model = model or _AGY_ROLE_MODELS.get(role, WORKER_AGY_MODEL)
+    args = ["--model", model] if model else []
     if effort:
-        args.extend(["--effort", effort])
+        args.extend([effort_flag, effort])
     return tuple(args)
 
 

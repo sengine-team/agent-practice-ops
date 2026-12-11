@@ -1041,6 +1041,21 @@ def test_wake_herdr_consult_defer_and_run_notify_fallback(
     assert '"liveness-idle"' in log_text
 
 
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ((), ("--model", "grok-4.7", "--reasoning-effort", "medium")),
+        (("-m=grok-4.7", "--effort=high"), ("-m=grok-4.7", "--effort=high")),
+        (("--model=grok-4.7-build-fast",), ("--model=grok-4.7-build-fast",)),
+    ],
+)
+def test_resolve_grok_tier_args(
+    args: tuple[str, ...], expected: tuple[str, ...]
+) -> None:
+    tiers = {"T1": (TierTarget("grok", args),)}
+    assert dispatch_batch.resolve_target("T1", tiers) == ("grok", expected)
+
+
 def test_resolve_target_slots_readonly_exempt_and_spawn_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

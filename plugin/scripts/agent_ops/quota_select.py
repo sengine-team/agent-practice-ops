@@ -22,7 +22,6 @@ from agent_ops.quota_detect import (
 )
 from agent_ops.quota_detect import (
     Kind,
-    default_model_args,
     detect_overseer_kind,
     model_args_for,
     parse_kind,
@@ -58,14 +57,16 @@ def active_override(role: str) -> tuple[Kind, tuple[str, ...]] | None:
     if data.get("active") is False:
         return None
     kind = parse_kind(data.get("agent"))
-    model = data.get("model")
+    model, effort = data.get("model"), data.get("effort")
     if (
         data.get("active") is not True
         or kind is None
         or (model is not None and not isinstance(model, str))
     ):
         raise OverrideError("Invalid active override from agent-quota")
-    return kind, model_args_for(kind, model or "", role=role)
+    return kind, model_args_for(
+        kind, model, effort if isinstance(effort, str) else "", role=role
+    )
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,7 @@ def _next_best(
     for row in sorted(rows, key=_score, reverse=True):
         kind = parse_kind(row.get("kind") or row.get("agent"))
         if kind is not None and kind not in exclude and row.get("skipped") is None:
-            return kind, default_model_args(kind, role)
+            return kind, model_args_for(kind, role=role)
     return None
 
 
@@ -134,7 +135,7 @@ def select_host(ctx: SelectContext) -> tuple[Kind, tuple[str, ...]]:
     """Choose host kind and model flags via explicit kind, quota-select, or overseer engine."""
     explicit = parse_kind(ctx.explicit_kind)
     if explicit is not None:
-        return explicit, default_model_args(explicit, ctx.role)
+        return explicit, model_args_for(explicit, role=ctx.role)
     if ctx.use_quota:
         picked = pick_via_quota(ctx.task, role=ctx.role, quota_runner=ctx.quota_runner)
         if picked is not None:
@@ -143,7 +144,7 @@ def select_host(ctx: SelectContext) -> tuple[Kind, tuple[str, ...]]:
         ctx.environ, ctx.herdr, division_agent=ctx.division_agent
     )
     fallback = detected if detected is not None else ctx.default_kind
-    return fallback, default_model_args(fallback, ctx.role)
+    return fallback, model_args_for(fallback, role=ctx.role)
 
 
 def pick_oversee(
