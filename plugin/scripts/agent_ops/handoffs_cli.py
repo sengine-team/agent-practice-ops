@@ -14,6 +14,7 @@ from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Callable
 
 
 def _out(text: str) -> None:
@@ -33,6 +34,9 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     _ = add_cmd.add_argument("message", help="concise handoff instructions")
     _ = add_cmd.add_argument("--repo", default="", help="optional target repo")
     _ = add_cmd.add_argument(
+        "--after", default="", help="wait up to 30m for a handoff to close"
+    )
+    _ = add_cmd.add_argument(
         "--inbox", action="store_true", help="queue for out-of-band receipt"
     )
     _ = add_cmd.add_argument(
@@ -43,6 +47,7 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
         help="standing build order: the leader keeps starting ticked runs of this "
         "length (such as 8h) until the ready list is done",
     )
+    add_cmd.set_defaults(handoff_handler=_cmd_add)
 
     list_cmd = sub.add_parser("list", help="list queued handoffs")
     _ = list_cmd.add_argument("--division", default="", help="filter to one division")
@@ -51,19 +56,21 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     _ = list_cmd.add_argument(
         "--inbox", action="store_true", help="only unacknowledged inbox handoffs"
     )
+    list_cmd.set_defaults(handoff_handler=_cmd_list)
 
-    done_cmd = sub.add_parser("done", help="mark a handoff completed")
-    _ = done_cmd.add_argument("id", help="handoff id (e.g. h-20261209-1340-a1b2)")
-
-    ack_cmd = sub.add_parser(
-        "ack", help="acknowledge inbox receipt without completing the handoff"
-    )
-    _ = ack_cmd.add_argument("id", help="exact inbox handoff id")
+    for action, help_text in (
+        ("done", "mark a handoff completed"),
+        ("ack", "acknowledge inbox receipt without completing the handoff"),
+    ):
+        finish = sub.add_parser(action, help=help_text)
+        _ = finish.add_argument("id", help="exact handoff ID")
+        finish.set_defaults(handoff_handler=_cmd_finish)
 
     del_cmd = sub.add_parser(
         "deliver", help="deliver undelivered handoffs to division leaders"
     )
     _ = del_cmd.add_argument("--division", default="", help="deliver one division only")
+    del_cmd.set_defaults(handoff_handler=_cmd_deliver)
 
 
 def _canonical(query: str) -> str | None:
@@ -78,7 +85,11 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
     if denied is not None:
         _err(denied)
         return 1
-    length = str(getattr(args, "run_length", "") or "").strip()
+    length = str(args.run_length).strip()
+    after = str(args.after).strip()
+    if after and (args.inbox or handoffs.find_handoff(after) is None):
+        _err("--after requires an existing handoff ID and typed delivery.")
+        return 1
     if length:
         try:
             _ = parse_short(f"{length} standing order", moment)
@@ -87,12 +98,13 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
             return 2
     created = handoffs.add_handoff(
         handoffs.HandoffInput(
-            division=str(getattr(args, "division", "")),
-            title=str(getattr(args, "title", "")),
-            message=str(getattr(args, "message", "")),
-            repo=str(getattr(args, "repo", "")),
+            division=str(args.division),
+            title=str(args.title),
+            message=str(args.message),
+            repo=str(args.repo),
             run_length=length,
-            inbox=bool(getattr(args, "inbox", False)),
+            inbox=bool(args.inbox),
+            after_handoff=after,
         ),
         now=moment,
     )
@@ -101,8 +113,9 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
     return 0
 
 
-def _cmd_finish(args: argparse.Namespace, moment: float, *, ack: bool = False) -> int:
-    hid = str(getattr(args, "id", ""))
+def _cmd_finish(args: argparse.Namespace, moment: float) -> int:
+    ack = args.handoff_command == "ack"
+    hid = str(args.id)
     item = handoffs.find_handoff(hid)
     if item is None or (ack and not item.inbox):
         _err(f"No handoff {hid}.")
@@ -129,7 +142,7 @@ def _cmd_finish(args: argparse.Namespace, moment: float, *, ack: bool = False) -
 
 
 def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
-    div = _canonical(str(getattr(args, "division", "") or ""))
+    div = _canonical(str(args.division))
     sent, failed = handoffs_deliver.deliver_pending(division=div, now=moment)
     _out(f"Delivered {len(sent)} handoff(s).")
     for item in sent:
@@ -144,22 +157,21 @@ def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
     return 1 if failed or remind_failed else 0
 
 
-def _cmd_list(args: argparse.Namespace) -> int:
-    div = _canonical(str(getattr(args, "division", "") or ""))
+def _cmd_list(args: argparse.Namespace, _moment: float) -> int:
     items = handoffs.list_handoffs(
-        div, include_done=bool(getattr(args, "include_done", False))
+        _canonical(str(args.division)), include_done=bool(args.include_done)
     )
-    if getattr(args, "inbox", False):
+    if args.inbox:
         items = [item for item in items if item.inbox and item.delivered is None]
-    if bool(getattr(args, "json_out", False)):
+    if args.json_out:
         _out(json.dumps({"handoffs": [h.to_dict() for h in items]}, indent=2))
-        return 0
-    if not items:
-        _out("No pending handoffs.")
-        return 0
-    for item in items:
+    else:
         _out(
-            f"{item.id} [{handoffs_orders.handoff_state(item)}] {item.title} — {item.message}"
+            "\n".join(
+                f"{h.id} [{handoffs_orders.handoff_state(h)}] {h.title} — {h.message}"
+                for h in items
+            )
+            or "No pending handoffs."
         )
     return 0
 
@@ -197,12 +209,5 @@ def link_standing_order(handoff_id: str, run_id: str) -> int:
 
 def dispatch_handoff(args: argparse.Namespace, moment: float) -> int:
     """Dispatch an ``agent-ops handoff`` subcommand."""
-    sub = str(getattr(args, "handoff_command", "list"))
-    handlers = {
-        "add": lambda: _cmd_add(args, moment),
-        "ack": lambda: _cmd_finish(args, moment, ack=True),
-        "done": lambda: _cmd_finish(args, moment),
-        "deliver": lambda: _cmd_deliver(args, moment),
-        "list": lambda: _cmd_list(args),
-    }
-    return handlers.get(sub, lambda: _cmd_list(args))()
+    handler: Callable[[argparse.Namespace, float], int] = args.handoff_handler
+    return handler(args, moment)

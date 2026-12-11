@@ -1,10 +1,4 @@
-"""Standing build orders: handoffs that keep a division building until its list is done.
-
-A handoff queued with ``--run <length>`` orders the division leader to wrap its
-ready items into a ticked run started with ``agent-ops start ... --handoff <id>``.
-While the order is open and none of its linked runs is active, ``handoff deliver``
-re-wakes the leader at most ``MAX_REMINDERS`` times, ``REMIND_AFTER_S`` apart.
-"""
+"""Run links and reminder policy for standing build orders."""
 
 from __future__ import annotations
 
@@ -24,26 +18,18 @@ ACTIVE_RUN_STATUSES = frozenset({"running", "paused", "wrapping-up"})
 type RunLoader = Callable[[str], Run | None]
 
 
-def start_command(item: Handoff) -> str:
-    """The exact ``agent-ops start`` line that links a run to ``item``."""
-    return (
+def order_text(item: Handoff) -> str:
+    """Instructions a leader follows for a standing build order."""
+    start = (
         f"agent-ops start {shlex.quote(item.run_length)} --title "
         f'{shlex.quote(item.title)} "<goal>" --plan <plan.md> --tick '
         f"--handoff {item.id}"
     )
-
-
-def order_text(item: Handoff) -> str:
-    """Instructions a leader follows for a standing build order."""
     return (
-        f"Standing build order {item.id}: after any review the message asks for, put "
-        "every ready-to-build item into one bounded ticked run, split into units along "
-        "module boundaries, so building continues on the tick timer after your turn "
-        f"ends. From the target repo run `{start_command(item)}`. Do not stop after "
-        "one round of workers. Items that need an owner decision stay out of the run "
-        "and go to the owner with the question tool. When a run ends and ready items "
-        "remain, start the next run the same way. When nothing ready remains, run "
-        f"`agent-ops handoff done {item.id}`."
+        f"Standing build order {item.id}: complete the requested review, then run "
+        f"`{start}` from the target repo. Group all ready work into units "
+        "by module so the tick can continue it. Route owner decisions through the question tool. "
+        f"When the run ends, start another if work is ready or run `agent-ops handoff done {item.id}`."
     )
 
 
@@ -93,7 +79,7 @@ def _last_run_ended(item: Handoff, load: RunLoader) -> bool:
 
 def reminder_line(item: Handoff) -> str:
     """One reminder bullet naming the order's runs so far."""
-    runs = ", ".join(item.runs) if item.runs else "none yet"
+    runs = ", ".join(item.runs) or "none yet"
     return (
         f"- {item.id}: **{item.title}** — reminder {item.reminders + 1} of "
         f"{MAX_REMINDERS}. No run is active for this order (runs so far: {runs}). "

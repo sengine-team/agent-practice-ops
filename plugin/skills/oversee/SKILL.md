@@ -43,6 +43,12 @@ Act as the **single** top-level secretary and general router. Never bind this se
 Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs:ovr`) — or standalone repo (`<repo>:ovr`) — has one standing division leader in its own dedicated Herdr workspace `<short>:ovr` (legacy `ovr:<short>` workspaces are recognized and renamed in place during migration).
 
 - **Start or focus a division leader:** `agent-ops oversee <division-or-short> --focus`.
+- **Follow up on a blocked handoff.** When another division has the next action, queue a
+  follow-up to your own desk with `agent-ops handoff add DIVISION TITLE ACTION --after ID`.
+  Use the other division's handoff ID. Name the evidence to check and the existing hold.
+  The tick wakes the desk once when that handoff closes or 30 minutes elapse. Review the
+  evidence against the existing permissions and reuse the recorded answer if the issue
+  already went through the owner queue.
 - **Act immediately on turn 1 when work is queued:** Check the Startup Snapshot right away. Whenever pending handoffs, open blockers/decisions, or a prior handoff file with unfinished work exist, act immediately on turn 1 (inspect via `agent-ops handoff list` / `agent-ops brief list`, dispatch workers into `<short>:ao`, or ask the owner one genuine open decision via the question tool) instead of stopping at `Next: Standing by.`. Reply `Standing by.` only when the queue is empty.
 - **Track blocking external outages.** When an outage stalls an owner goal or a held retry,
   check the provider's official status page or API promptly. Check the affected component,

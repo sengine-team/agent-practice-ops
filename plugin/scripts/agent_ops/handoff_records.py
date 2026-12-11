@@ -13,37 +13,29 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class HandoffInput:
-    """Parameters for queueing one handoff to a division leader."""
-
     division: str
     title: str
     message: str
     repo: str = ""
     run_length: str = ""
     inbox: bool = False
+    after_handoff: str = ""
 
 
-@dataclass(frozen=True)
-class Handoff:
+@dataclass(frozen=True, kw_only=True)
+class Handoff(HandoffInput):
     """One queued handoff item stored under ``~/.local/state/agent-ops/handoffs/``."""
 
     id: str
-    division: str
-    title: str
-    message: str
     created: float
-    repo: str = ""
     delivered: float | None = None
     done: float | None = None
-    run_length: str = ""
     runs: tuple[str, ...] = ()
     reminded: float | None = None
     reminders: int = 0
-    inbox: bool = False
 
     @property
     def standing(self) -> bool:
-        """True when the handoff orders building until its ready list is done."""
         return bool(self.run_length)
 
     def to_dict(self) -> dict[str, object]:
@@ -51,6 +43,8 @@ class Handoff:
         data["runs"] = list(self.runs)
         if not self.inbox:
             del data["inbox"]
+        if not self.after_handoff:
+            del data["after_handoff"]
         return data
 
 
@@ -72,6 +66,7 @@ def decode_handoff(raw: JsonObject) -> Handoff | None:
         return None
     repo, length = raw.get("repo"), raw.get("run_length")
     runs, count = raw.get("runs"), raw.get("reminders")
+    after = raw.get("after_handoff")
     return Handoff(
         id=hid,
         division=div,
@@ -88,4 +83,5 @@ def decode_handoff(raw: JsonObject) -> Handoff | None:
         if isinstance(count, int) and not isinstance(count, bool)
         else 0,
         inbox=raw.get("inbox") is True,
+        after_handoff=after if isinstance(after, str) else "",
     )

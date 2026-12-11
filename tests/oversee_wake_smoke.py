@@ -28,7 +28,7 @@ print(item.id)
 """
 
 
-def report_idle(smoke: Smoke, pane: str, session: str) -> None:
+def report_state(smoke: Smoke, pane: str, session: str, state: str = "idle") -> None:
     smoke.run(
         "herdr",
         "pane",
@@ -39,12 +39,12 @@ def report_idle(smoke: Smoke, pane: str, session: str) -> None:
         "--agent",
         "codex",
         "--state",
-        "idle",
+        state,
         "--agent-session-id",
         session,
     )
     agent = json.loads(smoke.run("herdr", "agent", "get", pane))["result"]["agent"]
-    assert agent["agent_status"] == "idle", agent
+    assert agent["agent_status"] == state, agent
 
 
 def user_messages(transcript: Path) -> list[str]:
@@ -56,6 +56,46 @@ def user_messages(transcript: Path) -> list[str]:
         for part in message["content"]
         if part["type"] == "input_text"
     ]
+
+
+def verify_follow_up(
+    smoke: Smoke, cli: Path, pane: str, transcript: Path, session: str
+) -> None:
+    add = (cli, "handoff", "add")
+    delivery = (cli, "handoff", "deliver", "--division", "series-engine")
+    config = smoke.root / "config/agent-ops/config.toml"
+    config.parent.mkdir()
+    config.write_text('[divisions.series-engine]\nshort = "se"\n', encoding="utf-8")
+    smoke.run("herdr", "agent", "rename", pane, "ovr-se")
+    dependency = smoke.run(
+        *add, "agent-practice", "Runner investigation", "Check the runner"
+    ).split()[1]
+    follow_up = smoke.run(
+        *add,
+        "series-engine",
+        "Review the suite blocker",
+        "Check the runner receipt.",
+        "--after",
+        dependency,
+    ).split()[1]
+    status = smoke.run(cli, "divisions", "--report", "--refresh")
+    assert f"wake when {dependency} closes" in status
+    assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
+    smoke.run(cli, "handoff", "done", dependency)
+    report_state(smoke, pane, session, "working")
+    assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
+    report_state(smoke, pane, session)
+    assert follow_up in smoke.run(*delivery)
+    path = smoke.state / "prompts/wake-ovr-se.md"
+    pointer = f"Read {path} and follow it."
+    smoke.wait_screen(pane, f"receipt-{pointer}", settled=True)
+    assert dependency in path.read_text(encoding="utf-8")
+    assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
+    assert user_messages(transcript).count(pointer) == 1
+    smoke.run("herdr", "agent", "rename", pane, "oversee")
+    print(
+        "Investigation completion woke the idle desk once after a working-state deferral."
+    )
 
 
 def verify(smoke: Smoke, cli: Path) -> None:
@@ -72,9 +112,10 @@ def verify(smoke: Smoke, cli: Path) -> None:
         "payload"
     ]["id"]
     smoke.run("herdr", "agent", "rename", pane, "oversee")
+    verify_follow_up(smoke, cli, pane, transcript, session)
     smoke.run("herdr", "pane", "send-text", pane, "owner-draft-one")
     smoke.wait_screen(pane, "\u203a owner-draft-one")
-    report_idle(smoke, pane, session)
+    report_state(smoke, pane, session)
     smoke.run(cli, "handoff", "add", "oversee", "Legacy wake", "Legacy handoff body")
     assert "Delivered 1 handoff(s)." in smoke.run(cli, "handoff", "deliver")
     pointer = f"Read {smoke.state / 'prompts/wake-oversee.md'} and follow it."

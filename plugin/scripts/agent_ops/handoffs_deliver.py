@@ -43,6 +43,8 @@ def _handoff_line(item: handoffs.Handoff) -> str:
         line += f" [repo: {item.repo}]"
     if item.standing:
         line += " " + handoffs_orders.order_text(item)
+    if item.after_handoff:
+        line += f" Check dependency {item.after_handoff} and its current receipts."
     return line
 
 
@@ -59,12 +61,6 @@ def _deliver_group(
     return _wake_division(div_name, lines, transport)
 
 
-def _transport(
-    transport: wake.WakeTransport | None, herdr: Runner | None, ops: Runner | None
-) -> wake.WakeTransport:
-    return transport or wake.HerdrWakeTransport(herdr=herdr, ops_runner=ops)
-
-
 def deliver_pending(
     *,
     division: str | None = None,
@@ -75,7 +71,7 @@ def deliver_pending(
 ) -> tuple[list[handoffs.Handoff], list[str]]:
     """Deliver all undelivered handoffs under per-division lock; return (sent, failed)."""
     moment = time.time() if now is None else now
-    xport = _transport(transport, herdr, ops_runner)
+    xport = transport or wake.HerdrWakeTransport(herdr=herdr, ops_runner=ops_runner)
     folder = handoffs.handoffs_dir()
     obsolete = wake.obsolete_decision_receipts(folder.parent)
     delivered: list[handoffs.Handoff] = []
@@ -86,17 +82,19 @@ def deliver_pending(
             pending = [
                 h
                 for h in items
-                if h.done is None
-                and h.delivered is None
-                and h.id not in obsolete
-                and (not division or h.division == division)
+                if (not division or h.division == division)
+                and _delivery_ready(h, moment, obsolete)
             ]
             if not pending:
                 continue
             div_name = pending[0].division
             res = _deliver_group(div_name, pending, xport)
             if res.outcome in ("started", "prompted"):
-                marked = {h.id: replace(h, delivered=moment) for h in pending}
+                marked = {
+                    h.id: replace(h, delivered=moment)
+                    for h in pending
+                    if res.outcome == "prompted" or not h.after_handoff
+                }
                 handoffs.write_handoffs(path, [marked.get(h.id, h) for h in items])
                 delivered.extend(marked.values())
             elif res.outcome == "failed":
@@ -104,9 +102,19 @@ def deliver_pending(
     return delivered, failed
 
 
-def _count_reminder(seen: handoffs.Handoff, moment: float) -> handoffs.Handoff | None:
-    """Record one sent reminder unless the order changed since it was read."""
+def _delivery_ready(item: handoffs.Handoff, moment: float, obsolete: set[str]) -> bool:
+    if (item.done, item.delivered) != (None, None) or item.id in obsolete:
+        return False
+    if (
+        not item.after_handoff
+        or moment - item.created >= handoffs_orders.REMIND_AFTER_S
+    ):
+        return True
+    dependency = handoffs.find_handoff(item.after_handoff)
+    return dependency is not None and dependency.done is not None
 
+
+def _count_reminder(seen: handoffs.Handoff, moment: float) -> handoffs.Handoff | None:
     def change(current: handoffs.Handoff) -> handoffs.Handoff:
         if current.done is not None or current.runs != seen.runs:
             return current
@@ -116,15 +124,13 @@ def _count_reminder(seen: handoffs.Handoff, moment: float) -> handoffs.Handoff |
 
 
 def _brief_stalled(item: handoffs.Handoff, moment: float) -> None:
-    """File one blocker brief when an order's last reminder goes unanswered."""
-    runs = ", ".join(item.runs) if item.runs else "none"
     _ = briefs.add_brief(
         briefs.BriefInput(
             division=item.division,
             title=f"Standing build order stalled: {item.title}",
             summary=(
                 f"Handoff {item.id} got {item.reminders} reminders with no active run "
-                f"(runs so far: {runs}). Start a run with --handoff {item.id}, or "
+                f"(runs so far: {', '.join(item.runs) or 'none'}). Start a run with --handoff {item.id}, or "
                 f"close it with `agent-ops handoff done {item.id}`."
             ),
             severity="blocker",
@@ -157,7 +163,7 @@ def remind_standing(
     reminder that uses up an order's last one also files a blocker brief.
     """
     moment = time.time() if now is None else now
-    xport = _transport(transport, None, None)
+    xport = transport or wake.HerdrWakeTransport()
     due: dict[str, list[handoffs.Handoff]] = {}
     for item in handoffs.list_handoffs(division):
         if not item.inbox and handoffs_orders.needs_reminder(item, moment, load):
