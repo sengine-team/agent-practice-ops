@@ -215,8 +215,7 @@ def _refuse_reason(repo: Path, run_id: str, unit: str, now: float) -> str | None
     refused = claims.why_not(repo, run_id, unit, now)
     if refused is None:
         return None
-    nexts = claims.next_claimable(repo, run_id, now)
-    return claims.refusal_text(run_id, unit, refused, nexts)
+    return claims.refusal_text(run_id, unit, refused)
 
 
 type Existing = Literal["none", "branch", "worktree"]

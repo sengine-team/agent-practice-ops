@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Literal
 
 from agent_ops import ledger, paths, units
 from agent_ops.gitrun import run_git
-from agent_ops.integration import integration_branch, merged_units
+from agent_ops.integration import integration_branch, merged_units, unit_worktree
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.modules import is_test_for
 from agent_ops.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
@@ -303,16 +303,47 @@ def _merged(repo: Path, run_id: str, merged: Collection[str] | None) -> frozense
 
 
 def next_claimable(
-    repo: Path, run_id: str, now: float, *, merged: Collection[str] | None = None
+    repo: Path,
+    run_id: str,
+    now: float,
+    *,
+    worktree: str | None = None,
+    merged: Collection[str] | None = None,
 ) -> list[str]:
-    """The units a worker may claim now, in plan order."""
+    """Units with room for a new claim, restricted to the worktree if given."""
     finished = _merged(repo, run_id, merged)
     state = units.plan_state(repo, run_id)
     if not _open(state) or state.units is None:
         return []
-    live = live_units(repo, run_id, now)
-    return units.claimable(
-        effective_units(state.units, live), now, state.approval, finished, state.done
+    live = live_claims(repo, run_id, now)
+    effective = effective_units(state.units, {c.unit for c in live})
+    ready = set(units.claimable(effective, now, state.approval, finished, state.done))
+    writable = not _writable_cap_full(effective, live, MAX_WORKERS, finished)
+    assigned = _assigned_unit(repo, run_id, effective, worktree)
+    if worktree is not None:
+        writable = (
+            writable
+            and not _main_checkout(repo, worktree)
+            and all(c.worktree != worktree for c in live)
+        )
+    return [
+        u.id
+        for u in effective.units
+        if u.id in ready
+        and u.id not in finished
+        and assigned in (None, u.id)
+        and (writable or is_read_only_mode(u.mode))
+    ]
+
+
+def _assigned_unit(
+    repo: Path, run_id: str, plan: Units, worktree: str | None
+) -> str | None:
+    if worktree is None:
+        return None
+    tree = Path(worktree)
+    return next(
+        (u.id for u in plan.units if unit_worktree(repo, run_id, u.id) == tree), None
     )
 
 
@@ -605,12 +636,9 @@ def release(repo: Path, run_id: str, unit: str, holder: str, now: float) -> bool
     return True
 
 
-def refusal_text(run_id: str, unit: str, refused: Refusal, nexts: Sequence[str]) -> str:
+def refusal_text(run_id: str, unit: str, refused: Refusal) -> str:
     """What a worker is told when its claim is refused."""
-    text = f"Run {run_id}: unit {unit} cannot be claimed: {EXPLAIN[refused]}."
-    if nexts:
-        return f"{text} Try unit {nexts[0]}: run `agent-ops claim {nexts[0]}`."
-    return f"{text} No unit can be claimed now; tell the owner and stop."
+    return f"Run {run_id}: unit {unit} cannot be claimed: {EXPLAIN[refused]}. Tell the owner and stop."
 
 
 # -------------------------------------------------------------------- scope

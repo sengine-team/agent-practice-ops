@@ -350,7 +350,7 @@ def test_exclusive_create_one_winner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two worker sessions claim unit a in the same second: one wins, and
-    the other is denied with the reason and the next unit to try."""
+    the other is denied with the reason for its assigned unit."""
     setup = make_run(tmp_path, monkeypatch)
     trees = [worktree(setup, "a"), worktree(setup, "a-twin")]
     env = {
@@ -377,7 +377,7 @@ def test_exclusive_create_one_winner(
     text = reason(next(reply for reply in replies if reply))
     assert "unit a cannot be claimed" in text
     assert "another session holds it" in text
-    assert "agent-ops claim b" in text
+    assert "Try unit" not in text
     assert len(entries(setup, "claim")) == 1
     assert status_of(setup, "a") == "claimed"
     assert not events("hook-error")
@@ -483,8 +483,15 @@ def test_workers_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for index, unit in enumerate("abcd"):
         assert isinstance(take(setup, unit, f"s{index}", NOW), claims.Claim)
     assert take(setup, "e", "s4", NOW) == "workers"
-    assert claims.next_claimable(setup.repo, setup.run, NOW) == ["e"]
+    assert claims.next_claimable(setup.repo, setup.run, NOW) == []
+    tree = worktree(setup, "e")
+    text = reason(write(setup, tree, "s4", tree / "src/x.py", at=NOW, unit="e"))
+    assert "most a run allows" in text
+    assert "agent-ops claim " not in text
     assert claims.release(setup.repo, setup.run, "a", "s0", NOW)
+    assert claims.next_claimable(setup.repo, setup.run, NOW, worktree=str(tree)) == [
+        "e"
+    ]
     assert status_of(setup, "a") == "todo"
     assert isinstance(take(setup, "e", "s4", NOW), claims.Claim)
     assert take(setup, "a", "s5", NOW) == "workers"
@@ -535,7 +542,7 @@ def test_a_dependency_counts_only_once_merged(
     assert take(setup, "f", "s2", NOW) == "deps"
     assert claims.why_not(setup.repo, setup.run, "f", NOW) == "deps"
     assert "f" not in claims.next_claimable(setup.repo, setup.run, NOW)
-    text = claims.refusal_text(setup.run, "f", "deps", [])
+    text = claims.refusal_text(setup.run, "f", "deps")
     assert "merged" in text
     assert "agent-ops integrate" in text
     # A merged entry whose commit is not on the integration branch is no merge.
@@ -555,7 +562,7 @@ def test_skeleton_done_but_unmerged_keeps_the_rest_closed(
     assert isinstance(take(setup, "s", "s1", NOW), claims.Claim)
     finish(setup, "s")
     assert take(setup, "b", "s2", NOW + 2) == "skeleton"
-    assert "merged" in claims.refusal_text(setup.run, "b", "skeleton", [])
+    assert "merged" in claims.refusal_text(setup.run, "b", "skeleton")
     tip = integration.ensure_integration(setup.repo, setup.run, GIT).tip
     merged_entry(setup, "s", tip)
     assert isinstance(take(setup, "b", "s2", NOW + 2), claims.Claim)
@@ -580,7 +587,7 @@ def test_refused_hook_claim_allows_reads_and_the_claim_command(
     text = reason(write(setup, tree, "w1", tree / "src/x.py", at=NOW + 1, unit="f"))
     assert "unit f cannot be claimed" in text
     assert "depends on" in text
-    assert "agent-ops claim a" in text
+    assert "Try unit" not in text
     read = send(
         setup,
         "PreToolUse",
