@@ -103,3 +103,17 @@ def test_resolved_brief_stays_deduplicated_when_error_scrolls_away(
     assert codex_hook_incidents.scan(herdr, {}, tmp_path, "", now=360)
     assert briefs.list_briefs(state_dir=tmp_path) == []
     assert len(briefs.list_briefs(state_dir=tmp_path, include_resolved=True)) == 1
+
+
+def test_scan_ignores_old_process_errors_in_resumed_pane(tmp_path: Path) -> None:
+    herdr = Herdr()
+    herdr.pid = 456
+    herdr.screen += ERROR + ">_ OpenAI Codex (v0.175.0)\n> resumed turn\n"
+
+    assert codex_hook_incidents.scan(herdr, {}, tmp_path, "b", now=120)
+    assert briefs.list_briefs(state_dir=tmp_path) == []
+
+    herdr.screen += "> later turn\n" + ERROR
+    assert codex_hook_incidents.scan(herdr, {}, tmp_path, "b", now=240)
+    (brief,) = briefs.list_briefs(state_dir=tmp_path)
+    assert "Process group 456" in brief.summary
