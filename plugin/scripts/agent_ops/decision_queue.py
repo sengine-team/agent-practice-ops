@@ -137,7 +137,7 @@ def tick(now: float) -> bool:
         receipts = {item.id: item for item in handoffs.list_handoffs(include_done=True)}
         for row in rows:
             decision_routes.route_dialog(row, receipts, now)
-            decision_briefs.close_acknowledged(row, now)
+            decision_briefs.close_completed(row, now)
             if scan is not None:
                 decision_recovery.recover(row, scan, config, now)
                 decision_recovery.stale(row, now)

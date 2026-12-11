@@ -668,7 +668,7 @@ consumers = ["agent_ops.codex_hook_incidents", "agent_ops.cli"]
 name = "tests.decision-workflow"
 paths = []
 tests = ["plugin/tests/test_decision_queue.py"]
-budget_lines = 440
+budget_lines = 560
 reason = "Budget the CLI and Herdr workflow replays separately from production queue logic."
 owns = "Decision queue integration coverage for division review, scoped Sprawl grants, and owner answers."
 

@@ -48,7 +48,16 @@ In the event log, look first at these kinds:
 
 - `pause` gives the run, the reason and the report path.
 - `would-pause` means a rule fired in observe mode. It only logged, and nothing paused.
-- `resume`, `end` and `detach` are the owner's actions.
+- The owner controls `resume`, `detach`, and ending runs with live bindings, workload, units,
+  or consequential effects.
+- The owning division lead (`<short>:ovr`) decides routine cleanup of expired Monitor records.
+  Before ending an exact run ID, recheck its expired Monitor status, zero live bindings, zero
+  workload and units, and confirmed ledger-only effects. Check live panes and sessions, workers,
+  services, and active claims as applicable. Missing evidence leaves the record open for review.
+  Preserve every explicit hold. Bring a genuine owner choice forward when the action falls outside
+  the verified remit. Record the exact IDs, checks, and disposition in a division info brief.
+  See the [Oversee skill](../oversee/SKILL.md) for retiring superseded
+  owner questions. Owner direction is recorded in `b-20261211-1335-8175`.
 - `adopt` means a run was taken up from a marker, such as an overnight contract, a `/loop` or a
   Codex goal. The run's `source` says which.
 - `hook-error` means the hook crashed and allowed the call. Report it to the owner.

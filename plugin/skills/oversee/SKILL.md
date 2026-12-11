@@ -92,6 +92,17 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
 
    The owning lead records its routine disposition in an info brief with the expert, evidence, scope, and decision. For a Sprawl dialog already in the owner queue, include the absolute repo path in the info brief and put the decision ID and exact Sprawl scope on separate lines in its summary. General Staff verifies the disposition and matching scoped grant, runs `agent-ops decisions local ID BRIEF --scope SCOPE` while the dialog is current, then coordinates clearing the dialog. Record the lead's scoped grant under the existing standing delegation.
 
+   Route expired Monitor cleanup to the owning lead through the normal handoff. The lead verifies
+   the exact IDs, expired status, zero live bindings, zero workload and units, ledger-only effects,
+   and absence of an explicit hold. For a superseded decision brief, the lead records the findings
+   and disposition in an info brief. Put the decision ID and the following attestation on
+   separate lines once every check is verified.
+   `expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false`
+   Include the absolute repo path when the old brief came from another division. General Staff
+   verifies the evidence and records it with `agent-ops decisions local ID BRIEF --scope expired-monitor`.
+   Keep any recorded owner reply and its existing handoff. An objection to being asked gives no
+   instruction to end a specific record.
+
    Herdr questions first produce a review handoff to the owning division. An open decision brief supplies its own queue ID. General Staff checks the division evidence and the current source. Use `agent-ops decisions qualify ID --basis BASIS --expert WHO --source REFERENCE --action ACTION --consequence EFFECT --recommendation RECOMMENDATION`. Use `reserved-action` when a binding policy reserves the action to the human, `owner-record` when an owner record establishes the gate, `binding-rule` for other gates, and `owner-choice` for a genuine open choice. Cite the applicable record. Return incomplete evidence to the lead and continue other items.
 
    A pending question from before this provenance check goes back for review. If the owner already replied, keep the reply and record it once the same dialog revision qualifies and becomes active. Previously recorded answers continue through normal handoff routing.
