@@ -119,15 +119,18 @@ trust_level = "trusted"
         )
 
     def run(self, *argv: str | Path, cwd: Path | None = None) -> str:
-        return subprocess.run(
+        result = subprocess.run(
             argv,
             cwd=cwd or self.work,
             env=self.env,
-            check=True,
+            check=False,
             text=True,
             stdout=subprocess.PIPE,
             timeout=40,
-        ).stdout
+        )
+        if result.returncode:
+            raise RuntimeError(f"{argv} exited {result.returncode}\n{result.stdout}")
+        return result.stdout
 
     def install(self, revision: str) -> None:
         self.run("git", "checkout", "--quiet", "--detach", revision, cwd=self.clone)
@@ -397,6 +400,23 @@ with CodexAppServer() as server:
             print("Existing session ran both hooks after the rollout.")
 
         if versions:
+            self.run(
+                "herdr",
+                "pane",
+                "report-agent-session",
+                pane,
+                "--source",
+                "herdr:codex",
+                "--agent",
+                "codex",
+                "--agent-session-id",
+                session,
+                "--session-start-source",
+                "startup",
+            )
+            self.run(
+                "herdr", "agent", "wait", pane, "--until", "idle", "--timeout", "4000"
+            )
             resume = self.run(
                 ROOT / "plugin/scripts/agent-ops",
                 "codex-hook-incidents",
