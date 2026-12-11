@@ -29,7 +29,11 @@ from agent_ops.dispatch_context import (
     worker_brief,
 )
 from agent_ops.dispatch_release import add_release_flags as add_release_flags
-from agent_ops.herdr_verify import prompt_dispatch, start_agent_verified, where
+from agent_ops.herdr_verify import (
+    prompt_dispatch,
+    start_agent_verified,
+    where,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -128,6 +132,9 @@ def _dispatch_division(
 def _worker_host(
     opts: DispatchOptions, ctx: quota_select.SelectContext
 ) -> tuple[str, tuple[str, ...], bool]:
+    if worker_models.codex_workers_only():
+        model = opts.model if not opts.kind or opts.kind == "codex" else None
+        return "codex", quota_select.model_args_for("codex", model), False
     if not opts.kind and (pinned := quota_select.active_override(ctx.role)):
         return (*pinned, False)
     kind, extra = quota_select.select_host(ctx)

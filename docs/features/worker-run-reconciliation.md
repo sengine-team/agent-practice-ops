@@ -45,6 +45,16 @@ run ID to inspect the run after it leaves the live list.
 An open-ended backlog plan keeps running when its current units finish.
 An active claim on an unfinished or unmerged unit can hold the run open.
 
+## Temporarily use Codex for workers
+
+Write a timezone-aware ISO 8601 cutoff to `worker-codex-until` in the Agent Ops
+state directory, usually `~/.local/state/agent-ops/`. Until that instant, worker
+dispatch, run spawning and tick use Codex. The default model is `gpt-6.2-sol`.
+Agent Ops keeps exact Codex model pins and reports quota or hook trust failures
+without starting another provider. Remove the file to end the rule early.
+The cutoff applies to worker launches and leaves standing leader rotation to
+its existing policy.
+
 ## Verification
 
 - The disposable Git replay

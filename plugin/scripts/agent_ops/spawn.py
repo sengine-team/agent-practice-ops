@@ -32,6 +32,7 @@ from agent_ops import (
     pane_tmp,
     sprawl_approvals,
     units,
+    worker_models,
 )
 from agent_ops.integration import (
     IntegrationError,
@@ -697,6 +698,8 @@ def _check_agent_pane(herdr: Runner, name: str, pane: str) -> None:
             f"Agent {name} is not in pane {pane or '(none recorded)'}: it may "
             "belong to another run. Nothing was sent."
         )
+    if worker_models.codex_workers_only() and _field(found, "agent") != "codex":
+        raise SpawnError(f"Agent {name} is not Codex. Worker brief held.")
 
 
 def describe_resume(result: ResumeResult) -> Sequence[str]:

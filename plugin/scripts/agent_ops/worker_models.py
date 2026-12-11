@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
-from typing import TYPE_CHECKING
+import subprocess
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, cast
 
 from agent_ops import divisions
 
@@ -13,6 +16,64 @@ if TYPE_CHECKING:
 
 CODEX_MODELS_ENV = "AGENT_OPS_CODEX_MODELS"
 DEFAULT_CODEX_MODELS = "gpt-6.2-sol"
+
+
+class WorkerPolicyError(ValueError):
+    """A temporary worker policy cannot authorize a launch."""
+
+
+def codex_workers_only() -> bool:
+    """Read the worker cutoff and check quota before allowing a pinned launch."""
+    source = divisions.state_path() / "worker-codex-until"
+    try:
+        until = datetime.fromisoformat(source.read_text(encoding="utf-8").strip())
+        if until.utcoffset() is None:
+            raise ValueError("expected a timestamp with a time zone")
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError) as exc:
+        raise WorkerPolicyError(
+            f"Cannot read worker Codex cutoff {source}: {exc}"
+        ) from exc
+    if datetime.now(UTC) >= until:
+        return False
+    _check_codex_worker_quota()
+    return True
+
+
+def _check_codex_worker_quota() -> None:
+    try:
+        status = subprocess.run(
+            ["agent-quota", "default", "--json", "--no-refresh"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        data: object = json.loads(status.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        raise WorkerPolicyError(f"Cannot check Codex worker quota: {exc}") from exc
+    scores = (
+        cast("dict[object, object]", data).get("scores")
+        if isinstance(data, dict)
+        else None
+    )
+    left = _codex_quota_remaining(scores)
+    if not isinstance(left, (int, float)) or isinstance(left, bool):
+        raise WorkerPolicyError("Codex worker held because quota is unavailable")
+    if left <= 0:
+        raise WorkerPolicyError("Codex worker held because its quota is exhausted")
+
+
+def _codex_quota_remaining(scores: object) -> object:
+    if not isinstance(scores, list):
+        return None
+    for entry in cast("list[object]", scores):
+        if isinstance(entry, dict):
+            score = cast("dict[object, object]", entry)
+            if score.get("agent") == "codex":
+                return score.get("left_pct")
+    return None
 
 
 def _next_codex_model(environ: Mapping[str, str]) -> str | None:

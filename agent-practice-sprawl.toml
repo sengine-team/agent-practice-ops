@@ -378,7 +378,7 @@ consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
 name = "agent_ops.workers"
-paths = ["plugin/scripts/agent_ops/spawn.py", "plugin/scripts/agent_ops/integrate.py", "plugin/scripts/agent_ops/dispatch.py", "plugin/scripts/agent_ops/dispatch_batch.py", "plugin/scripts/agent_ops/dispatch_wake.py"]
+paths = ["plugin/scripts/agent_ops/spawn.py", "plugin/scripts/agent_ops/integrate.py", "plugin/scripts/agent_ops/dispatch.py", "plugin/scripts/agent_ops/dispatch_batch.py", "plugin/scripts/agent_ops/dispatch_hosts.py", "plugin/scripts/agent_ops/dispatch_wake.py"]
 tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_dispatch.py"]
 # raised from 4311 to 4900 for ADR 0003 Phase 3 (dispatch.py + tests, ~550 lines)
 budget_lines = 4900
@@ -451,7 +451,7 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_release.py",
 ]
 tests = ["plugin/tests/test_dispatch_release.py"]
-budget_lines = 638
+budget_lines = 650
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and validating a release worker's tag and push grants."
 capabilities = ["subprocess"]
@@ -636,10 +636,10 @@ consumers = []
 name = "agent_ops.worker_models"
 paths = ["plugin/scripts/agent_ops/worker_models.py"]
 tests = []
-budget_lines = 75
+budget_lines = 125
 reason = "Separate selection and native model flags from launching Herdr agents."
-owns = "Selecting worker models and translating model choices into native host CLI flags."
-capabilities = []
+owns = "Selecting worker models, applying temporary worker routing controls, and translating model choices into native host CLI flags."
+capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions"]
 consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.workers"]
 
