@@ -31,9 +31,11 @@ Run `just ci` with Git, just, uv, Bash, shfmt, ShellCheck, jq, Agent Practice Do
 
 ## Install for one host
 
-From a committed checkout, run `./install.sh claude`, `./install.sh codex`, `./install.sh grok`, or `./install.sh agy`. Each installs from the same revision under `~/.local/share/agent-practices/host-providers/agent-practice-ops/` and links the command into `~/.local/bin`.
+Run `./install.sh` or `just install` to install the CLI and register Agent Ops with each available host. Use `--host claude,codex` to select hosts, `--host all` to require all four, or `--host none` to install only the CLI. The supported hosts are Claude, Codex, Grok, and Antigravity (`agy`).
 
-For Codex, rerun `./install.sh codex` to switch an existing managed installation to the checked-out revision. The installer verifies the snapshot against the commit, then verifies and trusts the enabled Agent Ops hooks before updating the command link. For the other hosts, move aside a command link owned by an older revision and remove the previous marketplace registration where applicable.
+Each install uses a committed snapshot under `$XDG_DATA_HOME/agent-practices/host-providers/agent-practice-ops/<sha>`. The default data directory is `~/.local/share`. Rerun the installer to update the managed launcher in `~/.local/bin` and the selected host registrations. Use `--dry-run` to preview the operation.
+
+Use `--uninstall` to remove the launcher and the selected host registrations. Add `--skip-cli` to keep the launcher when changing host registrations.
 
 If Codex 0.175.0 reports `plugin contents changed; hook approval required` in a terminal that was open during a verified reinstall, finish the turn and record any session-local watches and their restart commands. Use `/status` to get the session ID, exit Codex, then run `codex --no-daemon resume SESSION_ID` from the same project directory and account. Opening `/hooks` alone leaves the old thread's hook runtime unchanged.
 
@@ -43,7 +45,7 @@ An app-server client with a connection to the running server can refresh the sam
 
 The optional T0 timer runs every two minutes. It queues each active run and the finished build dispatches in separate services, then continues with maintenance.
 
-After updating Agent Ops for your host, run `./install.sh systemd` to refresh existing managed user unit links. The command uses the snapshot selected by the installed `agent-ops` link, preserves enabled timers and local drop-ins, and runs `systemctl --user daemon-reload`. If the reload fails, the links already point to the installed snapshot. Fix the reported error and rerun the command to finish the refresh.
+After updating Agent Ops for your host, run `./install.sh --systemd` to refresh existing managed user unit links. The command uses the snapshot selected by the installed `agent-ops` link, preserves enabled timers and local drop-ins, and runs `systemctl --user daemon-reload`. If the reload fails, the links already point to the installed snapshot. Fix the reported error and rerun the command to finish the refresh.
 
 To set up the optional dispatcher timer for the first time, install Agent Ops from this checkout, then link the units and enable the timer.
 
@@ -59,7 +61,7 @@ systemctl --user enable --now agent-ops-tick.timer
 
 On a machine with the old plugin installed, follow the [migration plan](docs/plans/2026-12-03-extract-agent-runs.md#switch-over-after-approval). Grok registers the skills and runs the native hook file. Keep the existing `[compat.claude]` setting `hooks = false` on those machines. Reload Grok hooks or start a new Grok session.
 
-`./install.sh codex` verifies the committed provider and installs the hooks and skills in separate content-versioned bundles. It keeps prior hook roots available to open sessions and reuses unchanged bundles. From the current installer, run `./install.sh codex REVISION` to select an earlier committed release. Refresh the systemd links after changing the provider if you use the timers.
+`./install.sh --host codex` verifies the committed provider and installs the hooks and skills in separate content-versioned bundles. It keeps prior hook roots available to open sessions and reuses unchanged bundles. From the current installer, run `./install.sh --host codex --revision REVISION` to select an earlier committed release. Refresh the systemd links after changing the provider if you use the timers.
 
 `agent-ops codex-hook-incidents` scans live Codex panes in Herdr. Supply `--events PATH` with a Codex app-server JSONL capture to include the plugin and hook source. For an idle embedded TUI, `agent-ops codex-hook-incidents --resume-pane PANE` prints the command to resume its saved transcript in the same pane.
 

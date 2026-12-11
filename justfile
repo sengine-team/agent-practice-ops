@@ -4,8 +4,8 @@ set positional-arguments
 default:
     @just --list --unsorted
 
-install host:
-    ./install.sh "$1"
+install *args:
+    ./install.sh "$@"
 
 # agent-practice-builds: pytest
 [doc("Run the Agent Ops pytest suite or pass pytest selectors.")]
@@ -15,8 +15,8 @@ test *args:
 lint:
     uv run --locked ruff check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py
     uv run --locked ruff format --check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py
-    shfmt -d install.sh plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
-    shellcheck install.sh plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
+    shfmt -d install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
+    shellcheck install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
 
 typecheck:
     cd plugin && uv run --project .. --locked basedpyright scripts hooks

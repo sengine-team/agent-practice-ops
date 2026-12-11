@@ -5,6 +5,7 @@ root=$(git -C "$(dirname -- "$0")" rev-parse --show-toplevel)
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/agent-ops install.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 
+export HOME="$scratch/home"
 export XDG_DATA_HOME="$scratch/data"
 export GROK_HOME="$scratch/grok"
 export CODEX_HOME="$scratch/codex"
@@ -58,6 +59,19 @@ cat >"$scratch/hosts/claude" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' claude "$@" >> "$AGENT_RUNS_INSTALL_LOG"
+market="$HOME/market.json"
+plugin="$HOME/plugin.json"
+mkdir -p "$HOME"
+case "$2 ${3-}" in
+	'marketplace list') if [[ -f $market ]]; then cat "$market"; else echo '[]'; fi ;;
+	'marketplace add') [[ ! -e $market ]]; jq -n --arg p "$4" '[{name:"agent-practice-ops-local",path:$p}]' >"$market" ;;
+	'marketplace remove') rm -f "$market" "$plugin" ;;
+	'marketplace update') [[ -f $market ]] ;;
+	'list --json') if [[ -f $plugin ]]; then cat "$plugin"; else echo '[]'; fi ;;
+	'install '*|'update '*) jq -n --arg id "$3" '[{id:$id,scope:"user",enabled:true}]' >"$plugin" ;;
+	'uninstall '*) rm "$plugin" ;;
+	*) exit 2 ;;
+esac
 SH
 cat >"$scratch/hosts/codex" <<'SH'
 #!/usr/bin/env bash
@@ -81,6 +95,7 @@ print(json.dumps({"marketplaces": [{"name": name} for name in markets]}))
         if [[ ${AGENT_RUNS_TEST_CODEX_STATUS:-0} != 0 ]]; then
             exit "$AGENT_RUNS_TEST_CODEX_STATUS"
         fi
+        echo codex-marketplace-add >> "$AGENT_RUNS_INSTALL_LOG"
         market=${4##*/}
         printf '\n[marketplaces.%s]\nsource_type = "local"\nsource = "%s"\n' \
             "$market" "$4" >> "$CODEX_HOME/config.toml"
@@ -151,17 +166,46 @@ cat >"$scratch/hosts/grok" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' grok "$@" >> "$AGENT_RUNS_INSTALL_LOG"
+db="$GROK_HOME/plugins.json"
+case $2 in
+	list) cat "$db" ;;
+	uninstall) [[ $3 == agent-ops ]]; jq 'del(.[first(keys[] as $i | select(.[$i].name=="agent-ops") | $i)])' "$db" >"$db.tmp"; mv "$db.tmp" "$db" ;;
+	install) jq -e 'all(.[]; .name!="agent-ops")' "$db" >/dev/null
+		jq '. + [{name:"agent-ops",repo_key:"current"}]' "$db" >"$db.tmp"; mv "$db.tmp" "$db" ;;
+	*) exit 2 ;;
+esac
 SH
 cat >"$scratch/hosts/agy" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' agy "$@" >> "$AGENT_RUNS_INSTALL_LOG"
+case $2 in
+	validate) [[ $4 == --strict && -f $3/hooks.json && ! -e $3/hooks/hooks.json ]] ;;
+	install) [[ -f $3/hooks/common/hook.py ]] ;;
+	*) exit 2 ;;
+esac
 SH
 chmod +x "$scratch/hosts/"{claude,codex,grok,agy}
 
 revision=$(git -C "$root" rev-parse HEAD)
 snapshot="$XDG_DATA_HOME/agent-practices/host-providers/agent-practice-ops/$revision"
 command_link="$AGENT_RUNS_BIN_DIR/agent-ops"
+mkdir -p "$GROK_HOME"
+printf '%s\n' '[{"name":"agent-ops","repo_key":"one"},{"name":"agent-ops","repo_key":"two"},{"name":"keep","repo_key":"other"}]' >"$GROK_HOME/plugins.json"
+sh "$root/install.sh" --host all --dry-run
+[[ ! -e $XDG_DATA_HOME && ! -e $AGENT_RUNS_INSTALL_LOG ]]
+if "$root/install.sh" --host codex,invalid; then exit 1; else [[ $? == 2 ]]; fi
+mv "$scratch/hosts/agy" "$scratch/agy"
+for tool in bash git realpath dirname; do ln -s "$(command -v "$tool")" "$scratch/hosts/$tool"; done
+if PATH="$scratch/hosts" "$root/install.sh" --host all; then exit 1; else [[ $? == 1 ]]; fi
+[[ ! -e $XDG_DATA_HOME && ! -e $AGENT_RUNS_INSTALL_LOG ]]
+PATH="$scratch/hosts" "$root/install.sh" --host auto --dry-run >"$scratch/auto"
+grep -Fq 'Skipping missing agy' "$scratch/auto"
+mv "$scratch/agy" "$scratch/hosts/agy"
+"$root/install.sh" --host none --revision "$revision"
+[[ -L $command_link && ! -e $AGENT_RUNS_INSTALL_LOG ]]
+"$root/install.sh" --cli-only --uninstall
+[[ ! -L $command_link ]]
 printf '%s\n' 'existing command' >"$command_link"
 if "$root/install.sh" claude; then
 	printf '%s\n' 'Installer overwrote an existing command.' >&2
@@ -190,17 +234,23 @@ inode=$(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json")
 reinstall=$("$root/install.sh" codex)
 grep -Fq 'is already installed and trusted' <<<"$reinstall"
 [[ $(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json") == "$inode" ]]
-[[ $(grep -Fxc 'add' "$AGENT_RUNS_INSTALL_LOG") == 2 ]]
+[[ $(grep -Fxc 'codex-marketplace-add' "$AGENT_RUNS_INSTALL_LOG") == 2 ]]
 companion=("$CODEX_HOME"/plugins/cache/agent-practice-ops-local-skills-*/agent-ops/*)
 [[ -f "${companion[0]}/skills/agent-ops/SKILL.md" && ! -e "${companion[0]}/hooks" ]]
 cmp "$snapshot/plugin/skills/oversee/SKILL.md" "${companion[0]}/skills/oversee/SKILL.md"
+# A former checkout can have registered the same marketplace name at another path.
+git clone -q --shared "$root" "$scratch/moved-checkout"
+jq '.[0].path="old-checkout"' "$HOME/market.json" >"$scratch/old-market"
+mv "$scratch/old-market" "$HOME/market.json"
+"$scratch/moved-checkout/install.sh" --host all
+jq -e --arg p "$snapshot" '.[0].path==$p' "$HOME/market.json" >/dev/null
+"$root/install.sh" --host grok,claude --host agy
 "$root/install.sh" grok
+jq -e 'map(.name)|sort==["agent-ops","keep"]' "$GROK_HOME/plugins.json" >/dev/null
+"$root/install.sh" --host grok,claude --uninstall --skip-cli
+jq -e 'map(.name)==["keep"]' "$GROK_HOME/plugins.json" >/dev/null
+[[ ! -f $HOME/market.json && ! -f $GROK_HOME/hooks/agent-ops-gate.json && -L $command_link ]]
 "$root/install.sh" grok
-"$root/install.sh" agy
-if grep -Fxq 'remove' "$AGENT_RUNS_INSTALL_LOG"; then
-	printf '%s\n' 'The installer removed a registered Codex marketplace.' >&2
-	exit 1
-fi
 jq -e --arg entry "'$snapshot/plugin'/hooks/common/hook.py" \
 	'[.hooks[][] | .hooks[].command] | length == 6 and all(contains($entry))' \
 	"$GROK_HOME/hooks/agent-ops-gate.json" >/dev/null
