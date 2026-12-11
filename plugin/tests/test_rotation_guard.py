@@ -11,12 +11,14 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import (
+    cli,
     codex_fallback,
     divisions,
     handoff_carry,
     handoffs,
     hook,
     leader_load,
+    oversee,
     oversee_herdr,
     oversee_sessions,
     paths,
@@ -466,6 +468,8 @@ class _RotationHerdr(_Launcher):
     def __call__(self, args: Sequence[str]) -> CommandResult:
         res = super().__call__(args)
         match list(args):
+            case ["workspace", "list"]:
+                return _herdr("idle")(args)
             case ["agent", "list"]:
                 rows = [
                     {
@@ -508,7 +512,6 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
 
     def runner(args: Sequence[str]) -> CommandResult:
         if tuple(args[:2]) in {
-            ("workspace", "list"),
             ("pane", "list"),
             ("tab", "list"),
         }:
@@ -698,6 +701,110 @@ def test_explicit_codex_rotation_reports_hook_blocker(
     ]
     assert not herdr.sent("agent rename")
     assert note.is_file()
+
+
+class _DeferredProviderLost(AssertionError):
+    """The request returned silently and the Stop launch lost the explicit provider."""
+
+
+@pytest.mark.parametrize("hook_blocked", [False, True], ids=["ready", "hook-blocked"])
+@pytest.mark.parametrize(
+    "early",
+    [
+        pytest.param(False, id="checkpoint-first"),
+        pytest.param(
+            True,
+            id="request-first",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=_DeferredProviderLost,
+                reason="b-20261211-0343-d623: provider request lost before checkpoint",
+            ),
+        ),
+    ],
+)
+def test_pane_bound_codex_rotation_replay(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    early: bool,
+    hook_blocked: bool,
+) -> None:
+    divs = _divs()
+    target = division_target(divs["agent-practice"], divs)
+    _idle_for(0)
+    herdr = _RotationHerdr(CODEX_HOOK_REVIEW if hook_blocked else "> ")
+
+    monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
+    monkeypatch.setattr(oversee, "make_runner", lambda _command: herdr)
+    monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: ("claude", ()))
+    command = ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
+    request = [*command, "--kind", "codex"]
+    deferred = ""
+    if early:
+        assert cli.main(request) == 0
+        deferred = capsys.readouterr().out
+        assert herdr.agents == {"wH2:p7": "ovr-ap"}
+        assert not herdr.sent("agent start")
+
+    def stop_and_rotate() -> None:
+        stop_args: list[list[str]] = []
+        monkeypatch.setattr(rotation_stop, "launch_detached", stop_args.append)
+        environ = {
+            "AGENT_RUNS_MODE": "route",
+            "AGENT_OPS_DIVISION": "agent-practice",
+            "HERDR_PANE_ID": "wH2:p7",
+        }
+        assert (
+            hook.handle(
+                "claude",
+                "Stop",
+                {"session_id": "leader"},
+                environ=environ,
+                now=time.time(),
+            )
+            == ""
+        )
+        (queued,) = stop_args
+        assert cli.main(queued) == 0
+
+    note = _write_note(target)
+    if early:
+        stop_and_rotate()
+    else:
+        assert cli.main(request) == 0
+    outcome = capsys.readouterr().out
+    providers = {
+        c[c.index("--kind") + 1] for c in herdr.calls if c[:2] == ["agent", "start"]
+    }
+
+    if early and not deferred and providers == {"claude"}:
+        raise _DeferredProviderLost(
+            f"Request output={deferred!r}, Stop output={outcome!r}"
+        )
+    assert not early or "deferred" in deferred.lower()
+    assert providers == {"codex"}
+    assert sum(c[:2] == ["tab", "create"] for c in herdr.calls) == 1
+    if hook_blocked:
+        assert "failed ap:ovr: Codex startup blocked" in outcome
+        assert "Hooks need review" in outcome
+        assert herdr.agents == {"wH2:p7": "ovr-ap"}
+        assert note.is_file()
+        assert oversee_sessions.rotate_failure_age("ap:ovr") is not None
+        assert not herdr.sent("agent prompt")
+        if early:
+            oversee_sessions.note_rotate_failure("ap:ovr", now=time.time() - HOUR)
+            herdr.screen = "> "
+            stop_and_rotate()
+            assert "rotated ap:ovr -> codex (wH2:p2)" in capsys.readouterr().out
+            assert herdr.agents == {"wH2:p2": "ovr-ap"}
+            assert not note.exists()
+    else:
+        assert "rotated ap:ovr -> codex (wH2:p2)" in outcome
+        assert herdr.agents == {"wH2:p2": "ovr-ap"}
+        assert not note.exists()
+        assert cli.main(command) == 0
+        assert sum(c[:2] == ["agent", "prompt"] for c in herdr.calls) == 1
 
 
 @pytest.mark.parametrize(
