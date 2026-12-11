@@ -9,13 +9,18 @@ import pytest
 from agent_ops import (
     briefs,
     cli,
+    decision_owner,
+    decision_routes,
+    divisions,
     handoff_identity,
     handoffs,
     handoffs_deliver,
     handoffs_orders,
 )
 from agent_ops.commands import CommandResult
+from agent_ops.decision_dialog import identify
 from agent_ops.declare import make_run
+from agent_ops.jsontypes import JsonObject
 from agent_ops.runs import create_run, load_run, locked_run
 
 if TYPE_CHECKING:
@@ -23,7 +28,32 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from agent_ops.declare import Run
-    from agent_ops.jsontypes import JsonObject
+
+
+@pytest.mark.parametrize(
+    ("recorded", "expected"),
+    [("bede-title", "standard-ebooks"), ("oversee", "oversee")],
+)
+def test_question_review_uses_current_repo_owner_for_standalone_dispatch(
+    tmp_path: Path, recorded: str, expected: str
+) -> None:
+    repo = tmp_path / "se-books" / "bede-title"
+    dispatch = divisions.state_path() / "dispatches" / "d-20261211-0107-4a0e.json"
+    dispatch.parent.mkdir(parents=True)
+    dispatch.write_text(
+        json.dumps({"pane": "wQ2:p2", "division": recorded, "repo": str(repo)})
+    )
+    config = {"standard-ebooks": divisions.Division("standard-ebooks", repos=(repo,))}
+    pane = JsonObject(
+        cwd=str(repo / ".worktrees" / f"dispatch-{dispatch.stem}"), pane_id="wQ2:p2"
+    )
+    owner = decision_owner.metadata_owner(pane, JsonObject(), config)
+    dialog = identify(pane, owner, "Enter to select")
+    row = JsonObject(id=dialog.id, pane=dialog.pane, division=owner, kind=dialog.kind)
+    decision_routes.route_dialog(row, {}, 100)
+    decision_routes.route_dialog(row, {}, 101)
+    (receipt,) = handoffs.list_handoffs()
+    assert (receipt.division, receipt.id) == (expected, f"h-{dialog.id}-review")
 
 
 @pytest.mark.parametrize(
