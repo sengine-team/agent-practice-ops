@@ -1,0 +1,63 @@
+---
+kind: feature
+status: active
+date: 2026-12-10
+last_verified: 2026-12-10
+---
+
+# Standing handoffs
+
+Use a standing handoff to give a division a build order and follow its ticked runs
+until the order is complete.
+
+## Agent Index
+
+- **Kind:** feature
+- **Status:** active
+- **Last verified:** 2026-12-10
+- **Read when:** delivering a standing order or checking its linked runs.
+- **Search terms:** handoff list, typed delivery, standing order, run link, completion.
+
+## Sub-features
+
+| ID | Operator action | Actors | Surfaces |
+| --- | --- | --- | --- |
+| `feat.deliver-standing-order` | Queue, deliver, and inspect a standing handoff. | human, llm | cli, tui |
+| `feat.link-handoff-run` | Link a ticked run and mark the order complete. | llm | cli |
+
+## How to get to it
+
+Run `agent-ops handoff list --division DIVISION --json` to inspect an order, its
+delivery and completion times, and its linked run IDs. Add `--all` for completed
+orders.
+
+## Driving it
+
+1. From an orchestrator session queue the order with
+   `agent-ops handoff add DIVISION TITLE MESSAGE --run 8h`. Save the printed handoff ID.
+2. Run `agent-ops handoff deliver --division DIVISION` to type the handoff into the
+   recipient's Herdr desk. Check the delivery time in `handoff list`. The typed
+   message tells the recipient which ID to reuse.
+3. From the receiving division, use the supplied
+   `agent-ops start 8h --title TITLE GOAL --plan PLAN --tick --handoff ID` command
+   with the approved plan. Confirm that the order lists the new run's ID.
+4. When the order's work is done, run `agent-ops handoff done ID`. Confirm its
+   completion through `handoff list --all`.
+
+## Gotchas
+
+Typed delivery records receipt and leaves the order open. A new run needs an
+open handoff ID. An active linked run suppresses reminders while it runs.
+
+The checkout adds opt-in `--inbox` and `handoff ack ID` for receiving leads.
+Inbox acknowledgment records receipt and leaves completion to `handoff done`.
+The installed provider checked below exposes the typed delivery flow.
+
+## Verification
+
+- Installed Agent Ops `574ba4c` on omarchy-main returned the handoff ledger through
+  `handoff list --json`. Installed help exposed standing orders and typed delivery.
+- The disposable replays in `plugin/tests/test_handoffs.py` passed with installed
+  `574ba4c` and checkout `a4b6b89`. With a fake Herdr transport, they check typed
+  delivery and completion, the linked start command, and the saved run link.
+  A checkout-only fixture verified inbox receipt and completion.

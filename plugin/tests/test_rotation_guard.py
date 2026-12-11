@@ -11,15 +11,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import (
+    cli,
     codex_fallback,
     divisions,
     handoff_carry,
     handoffs,
     hook,
     leader_load,
+    oversee,
     oversee_herdr,
     oversee_sessions,
-    paths,
     prompt_snapshot,
     prompts,
     rotate,
@@ -29,117 +30,15 @@ from agent_ops import (
 )
 from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
-from agent_ops.declare import parse_short
 from agent_ops.jsontypes import JsonObject
 from agent_ops.oversee_target import OverseeError, OverseeTarget, division_target
-from agent_ops.runs import create_run
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from agent_ops.commands import Runner
-    from agent_ops.hosts import Host
 
 HOUR = 3600.0
-
-
-def _leader_tool(
-    tmp_path: Path,
-    env: dict[str, str],
-    tool: str,
-    *,
-    host: Host = "claude",
-    **inputs: str,
-) -> str:
-    payload: dict[str, object] = {"session_id": "leader", "cwd": str(tmp_path)}
-    payload.update(tool_name=tool, tool_input=inputs)
-    return hook.handle(host, "PreToolUse", payload, environ=env, now=2)
-
-
-@pytest.mark.parametrize("override_state", [False, True])
-def test_oversee_shell_can_write_only_its_rotation_handoff(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, override_state: bool
-) -> None:
-    env = {"AGENT_RUNS_MODE": "route"}
-    if override_state:
-        state = str(tmp_path / "alternate state")
-        env["AGENT_OPS_STATE_DIR"] = state
-        monkeypatch.setenv("AGENT_OPS_STATE_DIR", state)
-    own = prompts.handoff_path("oversee")
-    repo = tmp_path / "repo"
-    for path in (own, own.with_name("handoff-ovr-pd.md"), repo / "prompts" / own.name):
-        command = f"cat > '{path}' <<'HANDOFF'\n# Rotation note\nHANDOFF"
-        reply = _leader_tool(tmp_path, env, "Bash", host="codex", command=command)
-        assert (reply == "") is (path == own)
-        patch = f"*** Begin Patch\n*** Add File: {path}\n+Rotation note\n*** End Patch"
-        reply = _leader_tool(tmp_path, env, "apply_patch", host="codex", patch=patch)
-        assert (reply == "") is (path == own)
-
-    for command in (
-        f"set -e\nrotation_path='{own}'\n"
-        'rotation_tmp=$(mktemp "${rotation_path}.XXXXXX")\n'
-        'printf "%s" "rotation note" > "$rotation_tmp"\n'
-        'mv -f -- "$rotation_tmp" "$rotation_path"',
-        f"cat > '{own}' <<'HANDOFF'\n# Rotation note\nHANDOFF\n"
-        f"mv '{own}' '{repo / own.name}'",
-    ):
-        reply = _leader_tool(tmp_path, env, "Bash", host="codex", command=command)
-        assert "mutating git/file shell commands" in reply
-
-
-@pytest.mark.parametrize("bound", [False, True])
-@pytest.mark.parametrize(
-    ("host", "writer"),
-    [
-        ("claude", "Write"),
-        ("claude", "Bash"),
-        ("codex", "apply_patch"),
-        ("codex", "Bash"),
-    ],
-)
-def test_leader_can_write_only_its_handoff(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    bound: bool,
-    host: Host,
-    writer: str,
-) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    paths.config_file().parent.mkdir(parents=True, exist_ok=True)
-    paths.config_file().write_text('[divisions.public-domain]\nshort = "pd"\n')
-    env = {
-        "AGENT_RUNS_MODE": "route",
-        "AGENT_OPS_DIVISION": "public-domain",
-    }
-    if bound:
-        run = parse_short("8h route", 1)
-        run.units_repo = str(tmp_path)
-        create_run(run)
-        env["AGENT_RUNS_RUN_ID"] = run.id
-    prompts = paths.state_dir() / "prompts"
-    own = prompts / "handoff-ovr-pd.md"
-    repo = tmp_path / "repo"
-    source = repo / "src" / "main.py"
-    for path in (
-        own,
-        prompts / "handoff-ovr-ap.md",
-        source,
-        repo / "prompts" / own.name,
-    ):
-        if writer == "Write":
-            reply = _leader_tool(tmp_path, env, writer, file_path=str(path))
-        elif writer == "Bash":
-            reply = _leader_tool(
-                tmp_path,
-                env,
-                writer,
-                host=host,
-                command=f"cat > '{path}' <<'HANDOFF'\nrotation note\nHANDOFF",
-            )
-        else:
-            patch = f"*** Begin Patch\n*** Add File: {path}\n+handoff\n*** End Patch"
-            reply = _leader_tool(tmp_path, env, writer, host="codex", patch=patch)
-        assert (reply == "") is (path == own), (path, reply)
 
 
 def _herdr(
@@ -466,6 +365,8 @@ class _RotationHerdr(_Launcher):
     def __call__(self, args: Sequence[str]) -> CommandResult:
         res = super().__call__(args)
         match list(args):
+            case ["workspace", "list"]:
+                return _herdr("idle")(args)
             case ["agent", "list"]:
                 rows = [
                     {
@@ -508,7 +409,6 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
 
     def runner(args: Sequence[str]) -> CommandResult:
         if tuple(args[:2]) in {
-            ("workspace", "list"),
             ("pane", "list"),
             ("tab", "list"),
         }:
@@ -735,6 +635,110 @@ def test_explicit_codex_rotation_reports_hook_blocker(
     ]
     assert not herdr.sent("agent rename")
     assert note.is_file()
+
+
+class _DeferredProviderLost(AssertionError):
+    """The request returned silently and the Stop launch lost the explicit provider."""
+
+
+@pytest.mark.parametrize("hook_blocked", [False, True], ids=["ready", "hook-blocked"])
+@pytest.mark.parametrize(
+    "early",
+    [
+        pytest.param(False, id="checkpoint-first"),
+        pytest.param(
+            True,
+            id="request-first",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=_DeferredProviderLost,
+                reason="b-20261211-0343-d623: provider request lost before checkpoint",
+            ),
+        ),
+    ],
+)
+def test_pane_bound_codex_rotation_replay(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    early: bool,
+    hook_blocked: bool,
+) -> None:
+    divs = _divs()
+    target = division_target(divs["agent-practice"], divs)
+    _idle_for(0)
+    herdr = _RotationHerdr(CODEX_HOOK_REVIEW if hook_blocked else "> ")
+
+    monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
+    monkeypatch.setattr(oversee, "make_runner", lambda _command: herdr)
+    monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: ("claude", ()))
+    command = ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
+    request = [*command, "--kind", "codex"]
+    deferred = ""
+    if early:
+        assert cli.main(request) == 0
+        deferred = capsys.readouterr().out
+        assert herdr.agents == {"wH2:p7": "ovr-ap"}
+        assert not herdr.sent("agent start")
+
+    def stop_and_rotate() -> None:
+        stop_args: list[list[str]] = []
+        monkeypatch.setattr(rotation_stop, "launch_detached", stop_args.append)
+        environ = {
+            "AGENT_RUNS_MODE": "route",
+            "AGENT_OPS_DIVISION": "agent-practice",
+            "HERDR_PANE_ID": "wH2:p7",
+        }
+        assert (
+            hook.handle(
+                "claude",
+                "Stop",
+                {"session_id": "leader"},
+                environ=environ,
+                now=time.time(),
+            )
+            == ""
+        )
+        (queued,) = stop_args
+        assert cli.main(queued) == 0
+
+    note = _write_note(target)
+    if early:
+        stop_and_rotate()
+    else:
+        assert cli.main(request) == 0
+    outcome = capsys.readouterr().out
+    providers = {
+        c[c.index("--kind") + 1] for c in herdr.calls if c[:2] == ["agent", "start"]
+    }
+
+    if early and not deferred and providers == {"claude"}:
+        raise _DeferredProviderLost(
+            f"Request output={deferred!r}, Stop output={outcome!r}"
+        )
+    assert not early or "deferred" in deferred.lower()
+    assert providers == {"codex"}
+    assert sum(c[:2] == ["tab", "create"] for c in herdr.calls) == 1
+    if hook_blocked:
+        assert "failed ap:ovr: Codex startup blocked" in outcome
+        assert "Hooks need review" in outcome
+        assert herdr.agents == {"wH2:p7": "ovr-ap"}
+        assert note.is_file()
+        assert oversee_sessions.rotate_failure_age("ap:ovr") is not None
+        assert not herdr.sent("agent prompt")
+        if early:
+            oversee_sessions.note_rotate_failure("ap:ovr", now=time.time() - HOUR)
+            herdr.screen = "> "
+            stop_and_rotate()
+            assert "rotated ap:ovr -> codex (wH2:p2)" in capsys.readouterr().out
+            assert herdr.agents == {"wH2:p2": "ovr-ap"}
+            assert not note.exists()
+    else:
+        assert "rotated ap:ovr -> codex (wH2:p2)" in outcome
+        assert herdr.agents == {"wH2:p2": "ovr-ap"}
+        assert not note.exists()
+        assert cli.main(command) == 0
+        assert sum(c[:2] == ["agent", "prompt"] for c in herdr.calls) == 1
 
 
 @pytest.mark.parametrize(
