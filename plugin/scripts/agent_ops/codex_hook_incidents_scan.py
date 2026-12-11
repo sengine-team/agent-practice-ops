@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
 
+    from agent_ops.codex_hook_screen import PaneSnapshot
     from agent_ops.commands import Runner
 
 
@@ -74,6 +75,54 @@ def _active(rows: Sequence[JsonObject]) -> list[JsonObject]:
     ]
 
 
+@dataclass(frozen=True)
+class _Batch:
+    rows: list[JsonObject]
+    spaces: dict[str, JsonObject]
+    evidence: dict[str, list[JsonObject]]
+    snapshots: dict[str, PaneSnapshot]
+
+
+def _persist(
+    batch: _Batch,
+    config: Mapping[str, divisions.Division],
+    state: Path,
+    generation: str,
+    *,
+    now: float,
+) -> None:
+    owners = owner_labels(config)
+    path = state / "codex-hook-incidents.json"
+    with divisions.file_lock(path):
+        saved = divisions.read_json_list(path)
+        live = {terminal_id(row) for row in batch.rows}
+        records = {
+            field(row, "terminal"): row
+            for row in saved
+            if field(row, "terminal") in live
+        }
+        for row in batch.rows:
+            terminal = terminal_id(row)
+            previous = records.get(terminal, JsonObject())
+            pane = field(row, "pane_id")
+            snapshot = batch.snapshots.get(pane)
+            if snapshot is None:
+                continue
+            observed = observe(
+                row, previous, generation, batch.evidence[pane], snapshot
+            )
+            if new_incident(observed, previous):
+                space = batch.spaces.get(field(row, "workspace_id"), JsonObject())
+                owner = owners.get(field(space, "label")) or metadata_owner(
+                    row, space, config
+                )
+                _brief(row, owner or "oversee", state, observed, now=now)
+            if observed:
+                records[terminal] = observed
+        if list(records.values()) != saved:
+            divisions.write_json_list(path, list(records.values()))
+
+
 def scan(
     run: Runner,
     config: Mapping[str, divisions.Division],
@@ -94,36 +143,8 @@ def scan(
     snapshots = read_panes(
         run, {pane: bool(items) for pane, items in evidence.items()}, now=now
     )
-    owners = owner_labels(config)
-    path = state / "codex-hook-incidents.json"
-    with divisions.file_lock(path):
-        saved = divisions.read_json_list(path)
-        live = {terminal_id(row) for row in rows}
-        records = {
-            field(row, "terminal"): row
-            for row in saved
-            if field(row, "terminal") in live
-        }
-        for row in rows:
-            terminal = terminal_id(row)
-            previous = records.get(terminal, JsonObject())
-            pane = field(row, "pane_id")
-            snapshot = snapshots.get(pane)
-            if snapshot is None:
-                continue
-            observed = observe(
-                row, previous, options.generation, evidence[pane], snapshot
-            )
-            if new_incident(observed, previous):
-                space = spaces.get(field(row, "workspace_id"), JsonObject())
-                owner = owners.get(field(space, "label")) or metadata_owner(
-                    row, space, config
-                )
-                _brief(row, owner or "oversee", state, observed, now=now)
-            if observed:
-                records[terminal] = observed
-        if list(records.values()) != saved:
-            divisions.write_json_list(path, list(records.values()))
+    snapshot = _Batch(rows, spaces, evidence, snapshots)
+    _persist(snapshot, config, state, options.generation, now=now)
     return len(snapshots) == len(evidence) and all(
         item.read_ok for item in snapshots.values()
     )
