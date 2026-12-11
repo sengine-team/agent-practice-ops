@@ -135,7 +135,7 @@ def resume_command(run: Runner, pane: str) -> str:
         or re.search(
             r"esc to interrupt|background terminal|queued messages?",
             screen.stdout,
-            re.I,
+            re.IGNORECASE,
         )
     ):
         raise ValueError(
