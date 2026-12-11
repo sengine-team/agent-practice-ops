@@ -229,6 +229,8 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
         {"id": "h-cleared-primary-review", "title": "Cleared question review"},
         {"id": "h-live-dialog", "title": "Visible dialog"},
         {"id": "h-cleared-review", "title": "Cleared question recovery"},
+        {"id": "h-cleared-stale", "title": "Cleared stale dialog"},
+        {"id": "h-cleared-stale-legacy", "title": "Cleared legacy stale dialog"},
     ]
     (folder / "oversee.json").write_text(
         json.dumps([defaults | entry for entry in entries])
@@ -241,13 +243,11 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
                 {
                     "kind": "question",
                     "cleared": 1200.0,
-                    "review_receipt": "h-cleared-primary-review",
-                },
-                {
-                    "kind": "question",
-                    "cleared": 1200.0,
                     "route_receipt": "h-old",
+                    "review_receipt": "h-cleared-primary-review",
                     "review-recovery-parent_receipt": "h-cleared-review",
+                    "stale-oversee_receipt": "h-cleared-stale",
+                    "stale_receipt": "h-cleared-stale-legacy",
                 },
                 {
                     "kind": "question",

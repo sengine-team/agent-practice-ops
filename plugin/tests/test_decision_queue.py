@@ -149,6 +149,7 @@ def test_tick_reopens_and_routes_two_questions(
         items = handoffs.list_handoffs(include_done=include_done)
         return [h for h in items if title in h.title]
 
+    del host.panes["wO:p1"]
     _ = decision("tick", now=100)
     assert {h.division for h in routes("Help demo recover")} == {"household"}
     host.panes["wO:p1"] = ("oversee-live", "idle", "oversee", "")
@@ -269,9 +270,11 @@ def test_tick_reopens_and_routes_two_questions(
 
     host.panes["wA:p1"] = original
     _ = decision("tick", now=108)
+    _ = decision("tick", now=108)
     stale = routes("stale owner dialog")
     assert len(stale) == 1
     assert str(first["id"]) in stale[0].title
+    assert stale[0].division == "oversee"
 
     host.panes["wA:p1"] = ("ovr-demo", "idle", "demo:ovr", "")
     _ = decision("tick", now=109)

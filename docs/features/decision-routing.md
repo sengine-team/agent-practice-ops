@@ -74,8 +74,11 @@ Previously recorded owner replies keep their existing handoffs.
 ## Gotchas
 
 The queue preserves prior revisions and receipts. Obsolete review handoffs stay in
-history and are skipped during delivery and stalled-handoff scans. When Oversee's
-Codex pane shows a single queued follow-up question in its composer footer, the
+history and are skipped during delivery and stalled-handoff scans. If an
+acknowledged dialog returns and blocks its division lead, the tick routes the
+stale-dialog check to Oversee or an available parent division. When the dialog
+clears, pending stale-dialog checks stay in history and delivery skips them.
+When Oversee's Codex pane shows a single queued follow-up question in its composer footer, the
 scanner leaves the owner brief in the queue without routing the footer as a new
 dialog. Open questions and separate blocking dialogs still follow normal routing.
 A delivery receipt shows that a lead received the work. For a decision brief, check the acknowledgment

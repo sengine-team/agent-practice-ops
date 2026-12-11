@@ -140,7 +140,7 @@ def tick(now: float) -> bool:
             decision_briefs.close_completed(row, now)
             if scan is not None:
                 decision_recovery.recover(row, scan, config, now)
-                decision_recovery.stale(row, now)
+                decision_recovery.stale(row, scan, config, now)
         pending = _select(rows)
         divisions.write_json_list(path, rows)
         candidate = (
