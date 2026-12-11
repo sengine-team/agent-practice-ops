@@ -666,7 +666,7 @@ def _step(
         session.first_seen = now  # Start a fresh undeclared idle interval.
         run = None
     _renew_coordinator(run, now)
-    mine = scope_gate.renew(session_id, run, now)
+    mine = scope_gate.renew(session_id, run, now, fetched)
     if run is not None:
         scope_gate.record_integrator(session_id, run, fetched)
     reply = _rules_step(call, session_id, session, run, now, runner, stamp)
@@ -909,7 +909,7 @@ def _locked_step(
         note_new_session(session_id, call.cwd, now)
         if env_run_id(environ) is None and started is None:
             _ = claim_pending(session_id, call.cwd, now)  # binds it when it claims
-    fetched = scope_gate.prefetch(call, session_id, environ)
+    fetched = scope_gate.prefetch(call, session_id, environ, now)
     stamp = _prefetch_stamp(call, session_id, environ, started, now)
     with locked_session(session_id) as session:
         _rebind_on_start(call, session, session_id, now)

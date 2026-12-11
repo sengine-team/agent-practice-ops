@@ -165,10 +165,10 @@ def _worker_models(entries: Sequence[ledger.Entry]) -> dict[str, str]:
 
 def unit_signals(
     run: Run, now: float
-) -> tuple[UnitProgress | None, list[str], dict[str, str]]:
-    """Collect unit progress, open blockers and the latest worker models."""
+) -> tuple[UnitProgress | None, list[str], dict[str, str], str]:
+    """Collect unit progress, open blockers, worker models and display status."""
     if run.units_repo is None:
-        return None, [], {}
+        return None, [], {}, run.status
     repo = Path(run.units_repo)
     state = units.plan_state(repo, run.id)
     folder = units.units_dir(repo, run.id)
@@ -176,7 +176,7 @@ def unit_signals(
     models = _worker_models(entries)
     blockers: list[str] = [f"plan: {state.held}"] if state.held else []
     if state.units is None:
-        return None, blockers, models
+        return None, blockers, models, run.status
     merged = integration.merged_units(repo, run.id)
     live = {c.unit: c for c in claims.live_claims(repo, run.id, now)}
     progress, unit_blocks = _unit_stats(
@@ -185,6 +185,7 @@ def unit_signals(
     blockers.extend(unit_blocks)
     blockers.extend(_consult_blockers(repo, run.id, state, merged, now))
     blockers.extend(_ledger_blockers(entries, merged))
-    if reason := run_completion.status_reason(run, state, merged, now):
+    status, reason = run_completion.completion_status(run, state, merged, now)
+    if reason:
         blockers.append(f"completion: {reason}")
-    return progress, blockers, models
+    return progress, blockers, models, status

@@ -250,8 +250,7 @@ class Fetched:
     branch: str = ""
     base: str | None = None
     integrator_of: str = ""  # a run this session may now be integrator of
-    # The units merged into the integration branch for a first claim, or None
-    # when the call needs no answer.
+    renewal_run: str = ""
     merged: frozenset[str] | None = None
 
 
@@ -295,9 +294,11 @@ def _integrator_of(call: HookInput, session_id: str) -> str:
     return run.id
 
 
-def prefetch(call: HookInput, session_id: str, environ: Mapping[str, str]) -> Fetched:
+def prefetch(
+    call: HookInput, session_id: str, environ: Mapping[str, str], now: float
+) -> Fetched:
     """Run the call's git work, unlocked and within the call's git budget."""
-    found = _prefetch_claim(call, session_id, environ)
+    found = _prefetch_claim(call, session_id, environ, now)
     integrator = _integrator_of(call, session_id)
     return replace(found, integrator_of=integrator) if integrator else found
 
@@ -321,9 +322,8 @@ def record_integrator(session_id: str, run: Run, fetched: Fetched) -> None:
 
 
 def _prefetch_claim(
-    call: HookInput, session_id: str, environ: Mapping[str, str]
+    call: HookInput, session_id: str, environ: Mapping[str, str], now: float
 ) -> Fetched:
-    """The claim's git answers for this call."""
     saved = load_session(session_id)
     run_id = saved.run_id if saved is not None else None
     run = _units_run(run_id or env_run_id(environ))
@@ -331,24 +331,25 @@ def _prefetch_claim(
         return Fetched()
     repo = Path(run.units_repo)
     mine = claims.held_by(repo, run.id, session_id)
-    if mine is not None:
-        return _prefetch_held(call, saved, mine)
-    return _prefetch_unclaimed(call, saved, run, repo, environ)
+    if mine is None:
+        return _prefetch_unclaimed(call, saved, run, repo, environ)
+    fetched = _prefetch_held(call, saved, mine)
+    if not claims.renew_due(mine, now):
+        return fetched
+    merged = integration.merged_units(repo, run.id)
+    return replace(fetched, renewal_run=run.id, merged=merged)
 
 
 def _prefetch_held(call: HookInput, saved: SessionState | None, mine: Claim) -> Fetched:
-    """The git answers for a session that already holds a claim."""
     pending = saved is not None and bool(saved.out_of_scope)
     wanted = (call.name in POST_EVENTS and call.is_shell) or (
         call.name == "PreToolUse" and pending
     )
-    if not wanted:
-        return Fetched(claim=mine)
     return Fetched(
-        wanted=True,
-        snapshot=tuple(saved.out_of_scope) if saved is not None else (),
+        wanted=wanted,
+        snapshot=tuple(saved.out_of_scope) if wanted and saved is not None else (),
         claim=mine,
-        changed=claims.changed_paths(mine.worktree, mine.base),
+        changed=claims.changed_paths(mine.worktree, mine.base) if wanted else None,
     )
 
 
@@ -376,16 +377,18 @@ def _prefetch_unclaimed(
     )
 
 
-def renew(session_id: str, run: Run | None, now: float) -> Claim | None:
-    """The session's claim, renewed when due. Runs on every hook call, before
-    any rule or the plan gate can answer it, so a pause or a held plan never
-    lets a working session's claim expire."""
+def renew(
+    session_id: str, run: Run | None, now: float, fetched: Fetched
+) -> Claim | None:
+    """Renew before hook rules answer so paused workers keep unmerged claims."""
     if run is None or run.units_repo is None or run.status == "ended":
         return None
     repo = Path(run.units_repo)
     mine = claims.held_by(repo, run.id, session_id)
-    if mine is not None and claims.renew_due(mine, now):
-        _ = claims.renew(repo, run.id, mine.unit, session_id, now)
+    if mine is not None and fetched.renewal_run == run.id and fetched.claim == mine:
+        merged = fetched.merged
+        assert merged is not None
+        _ = claims.renew(repo, run.id, mine.unit, session_id, now, merged=merged)
     return mine
 
 

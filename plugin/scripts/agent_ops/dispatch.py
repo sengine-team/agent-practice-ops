@@ -156,7 +156,7 @@ def _dispatch_pass(
         return TickResult(
             integrated=integrated,
             closed=run_completion.close_finished(
-                ctx.run, state, ctx.now, dry_run=ctx.opts.dry_run
+                ctx.run, state, merged, ctx.now, dry_run=ctx.opts.dry_run
             ),
         )
     herdr = ctx.opts.herdr or make_runner("herdr")

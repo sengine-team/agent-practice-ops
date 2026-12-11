@@ -427,6 +427,8 @@ def claim(
         target = _target(state, repo, unit, worktree)
         if isinstance(target, str):
             return target
+        if unit in finished:
+            return "done"
         current = _read(path)
         if current is not None and not expired(current, now):
             return _claim_again(path, current, holder, now)
@@ -559,14 +561,16 @@ def renew(
     now: float,
     *,
     max_workers: int = MAX_WORKERS,
+    merged: Collection[str] | None = None,
 ) -> bool:
-    """Renew the holder's claim; False when it holds none on ``unit``.
+    """Renew a claim still held by its worker on an unmerged unit.
 
     An expired claim nobody took over is revived only while the worker cap
-    has room, checked under the same lock as a claim.
+    has room. Read merged units before taking the claims lock.
     """
+    finished = _merged(repo, run_id, merged)
     with _held_claim(repo, run_id, unit, holder) as held:
-        if held is None:
+        if held is None or unit in finished:
             return False
         if expired(held.claim, now):
             found = units.load_units(repo, run_id)
@@ -577,7 +581,7 @@ def renew(
                 c for c in _all(held.folder) if c.unit != unit and not expired(c, now)
             ]
             if (row is None or not is_read_only_mode(row.mode)) and _writable_cap_full(
-                found, others, max_workers
+                found, others, max_workers, finished
             ):
                 return False
         _save(held.path, replace(held.claim, renewed=now))
