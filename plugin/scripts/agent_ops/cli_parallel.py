@@ -22,6 +22,7 @@ from agent_ops import (
     ledger,
     route_spawn,
     sprawl_approvals,
+    token_usage,
     units,
 )
 from agent_ops.cli_divisions import list_briefs
@@ -238,6 +239,11 @@ def cmd_units_done(
         err(f"Unit {unit_id}: cannot update units.json.")
         return 1
     log_event("unit-done", run=run.id, unit=unit_id, cwd=cwd)
+    _ = token_usage.attribute_unit(
+        token_usage.UnitAttribution(
+            run.id, unit_id, repo, tuple(calling_sessions(environ)), now
+        )
+    )
     out(f"Unit {unit_id} is done.")
     return 0
 

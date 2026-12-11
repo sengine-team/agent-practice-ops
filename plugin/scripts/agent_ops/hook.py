@@ -33,6 +33,7 @@ from agent_ops import (
     paths,
     rotation_stop,
     scope_gate,
+    token_usage,
     units,
 )
 from agent_ops.adopt import (
@@ -674,6 +675,11 @@ def handle(
     """Answer one hook call; the reply is empty when the call is allowed."""
     call = parse(host, payload, event_name)
     context_usage.note_route_transcript(host, call.name, environ, payload)
+    _ = token_usage.record_hook_transcript(
+        token_usage.HookCapture(
+            host, call.name, environ, payload, call.cwd, call.session_id, now
+        )
+    )
     if call.name == "PreToolUse":
         iso_call = isolation.PreToolCall(
             call.cwd,

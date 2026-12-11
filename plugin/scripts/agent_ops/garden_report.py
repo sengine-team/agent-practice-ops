@@ -26,6 +26,7 @@ class GardenOptions:
     output: Path | None = None
     notify: bool = False
     wake: bool = False
+    cache_hit_threshold: float | None = None
 
 
 def options_from_args(args: argparse.Namespace) -> GardenOptions:

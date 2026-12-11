@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs
+from agent_ops import briefs, token_usage
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.commands import (
     Runner,
@@ -66,6 +66,9 @@ def _finalize_clean_merge(
     for brief in briefs.list_briefs(rec.division, state_dir=state_dir):
         if brief.run_id == rec.dispatch_id and _store.is_integration_blocker(brief):
             _ = briefs.resolve_brief(brief.id, state_dir=state_dir)
+    _ = token_usage.attribute_dispatch(
+        rec.dispatch_id, division=rec.division, repo=rec.repo, state_dir=state_dir
+    )
     _store.upsert_record(replace(rec, status="merged"), state_dir)
     return rec.result("merged")
 

@@ -286,6 +286,11 @@
         "reason": "CLI start derives and stores human-readable run titles via agent_ops.summary",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
+        "accepted": "2026-12-11",
+        "reason": "Declared module edge for agent_ops.token_usage under decision b-20261211-2131-7be2.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.tools : commands.py was inside agent_ops before and may_import allows it",
@@ -596,6 +601,11 @@
         "reason": "agent_ops.dispatch_worktree persists dispatch-worktrees.json via divisions file_lock and JSON helpers",
         "value": 1
       },
+      "agent_ops.dispatch_worktree -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
+        "accepted": "2026-12-11",
+        "reason": "Clean dispatch merges attribute final session token totals under decision b-20261211-2131-7be2.",
+        "value": 1
+      },
       "agent_ops.dispatch_worktree -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-09",
         "reason": "agent_ops.dispatch_worktree runs git and herdr commands via commands.Runner",
@@ -764,6 +774,11 @@
       "agent_ops.garden -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
         "accepted": "2026-12-10",
         "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
+        "value": 1
+      },
+      "agent_ops.garden -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
+        "accepted": "2026-12-11",
+        "reason": "Garden digests include grouped token telemetry and low-cache-hit outliers under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
@@ -1034,6 +1049,11 @@
       "agent_ops.hook -> agent_ops.rules : plugin/scripts/agent_ops/progress.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.rules : progress.py was inside agent_ops before and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
+        "accepted": "2026-12-11",
+        "reason": "SessionStart and Stop hooks record transcript bindings and token usage snapshots under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.tools : plugin/scripts/agent_ops/gitrun.py": {
@@ -1559,6 +1579,31 @@
       "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
         "accepted": "2026-12-07",
         "reason": "Run summary module inspects plan state and consult requirements from agent_ops.units",
+        "value": 1
+      },
+      "agent_ops.token_usage -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
+        "accepted": "2026-12-11",
+        "reason": "Token telemetry reads XDG config and state directories via agent_ops.paths under decision b-20261211-2131-7be2.",
+        "value": 1
+      },
+      "agent_ops.token_usage -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "accepted": "2026-12-11",
+        "reason": "Token telemetry uses atomic_write and log_event from agent_ops.runs under decision b-20261211-2131-7be2.",
+        "value": 1
+      },
+      "agent_ops.token_usage -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-11",
+        "reason": "Token telemetry loads division definitions for scoped usage reporting under decision b-20261211-2131-7be2.",
+        "value": 1
+      },
+      "agent_ops.token_usage -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
+        "accepted": "2026-12-11",
+        "reason": "Token telemetry resolves repository divisions and descendant scopes under decision b-20261211-2131-7be2.",
+        "value": 1
+      },
+      "agent_ops.token_usage -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-11",
+        "reason": "Token transcript parsers decode JSONL records via JsonObject helpers under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {

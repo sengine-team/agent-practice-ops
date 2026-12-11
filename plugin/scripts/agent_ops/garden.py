@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import adhoc, briefs, divisions, garden_report, interactive, paths, wake
+from agent_ops import (
+    adhoc,
+    briefs,
+    divisions,
+    garden_report,
+    interactive,
+    paths,
+    token_usage,
+    wake,
+)
 from agent_ops.dispatch_worktree import scan_conflicts
 from agent_ops.garden_host import (
     ExecFn,
@@ -40,9 +50,20 @@ class GardenDigest:
     report_path: Path
     markdown: str
     notified: bool = False
+    usage: token_usage.UsageReport | None = None
 
 
-configure_parser = garden_report.configure_garden_parser
+def configure_parser(cmd: argparse.ArgumentParser) -> None:
+    """Register ``agent-ops garden`` flags including JSON and cache threshold."""
+    garden_report.configure_garden_parser(cmd)
+    _ = cmd.add_argument("--json", dest="json_out", action="store_true")
+    _ = cmd.add_argument(
+        "--min-cache-hit-rate",
+        dest="cache_hit_threshold",
+        type=float,
+        default=None,
+        help="flag multi-turn sessions below this cache hit rate (0.0-1.0)",
+    )
 
 
 def default_repos(now: float) -> tuple[Path, ...]:
@@ -146,11 +167,18 @@ def run_garden(
     )
     scan_adhoc, adhoc_repos = garden_report.adhoc_targets(target_div, target_repos)
     adhoc_found = adhoc.scan_adhoc(cutoff, adhoc_repos) if scan_adhoc else []
+    usage_report = token_usage.usage_for_garden(
+        token_usage.GardenUsageScope(
+            cfg.since, target_div, cfg.repos, loaded, cfg.cache_hit_threshold, moment
+        )
+    )
+    usage_found = token_usage.collect_outlier_findings(usage_report, by_div)
     system_findings = [
         *host_found,
         *handoff_found,
         *repo_found,
         *adhoc_found,
+        *usage_found,
     ]
     findings = [
         garden_report.brief_line(item) for item in open_briefs
@@ -162,14 +190,18 @@ def run_garden(
         else paths.state_dir() / "garden" / f"{day}.md"
     )
     report_path = cfg.output or default_out
-    markdown = garden_report.render_markdown(
-        day, cfg.since, open_briefs, system_findings, loaded
+    markdown = token_usage.append_markdown(
+        garden_report.render_markdown(
+            day, cfg.since, open_briefs, system_findings, loaded
+        ),
+        usage_report,
     )
     atomic_write(report_path, markdown)
     if cfg.output is None and target_div is None:
         atomic_write(paths.state_dir() / "garden" / "latest.md", markdown)
         if loaded:
             garden_report.write_digests(day, cfg.since, open_briefs, by_div, loaded)
+            token_usage.append_division_digests(loaded, usage_report)
 
     notified = False
     if cfg.notify and findings:
@@ -179,26 +211,44 @@ def run_garden(
             + "; ".join(findings[:3])
         )
         notified = notify_oversee(alert, exec_fn, wake=cfg.wake)
-    return GardenDigest(tuple(findings), report_path, markdown, notified)
+    return GardenDigest(tuple(findings), report_path, markdown, notified, usage_report)
 
 
 def cmd_garden_args(args: argparse.Namespace) -> int:
     """Build ``GardenOptions`` from parsed CLI args and run ``cmd_garden``."""
-    return cmd_garden(garden_report.options_from_args(args))
+    raw_t: object = getattr(args, "cache_hit_threshold", None)
+    threshold = float(raw_t) if isinstance(raw_t, (int, float)) else None
+    opts = replace(garden_report.options_from_args(args), cache_hit_threshold=threshold)
+    return cmd_garden(opts, json_out=bool(getattr(args, "json_out", False)))
 
 
-def cmd_garden(opts: GardenOptions) -> int:
+def cmd_garden(opts: GardenOptions, *, json_out: bool = False) -> int:
     """CLI entry point for ``agent-ops garden``."""
     try:
         res = run_garden(opts)
     except ValueError as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
+    if json_out:
+        payload = {
+            "since": opts.since,
+            "division": opts.division,
+            "report_path": str(res.report_path),
+            "notified": res.notified,
+            "findings": list(res.findings),
+            "usage": token_usage.report_to_dict(res.usage)
+            if res.usage is not None
+            else None,
+        }
+        _ = sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+        return 0
     _ = sys.stdout.write(
         f"garden: {len(res.findings)} finding(s) written to {res.report_path}"
         + (" (notified oversee)" if res.notified else "")
         + "\n"
     )
+    if line := token_usage.garden_summary_line(res.usage):
+        _ = sys.stdout.write(f"  {line}")
     for item in res.findings:
         _ = sys.stdout.write(f"  - {item}\n")
     return 0

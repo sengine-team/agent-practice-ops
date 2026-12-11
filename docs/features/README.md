@@ -19,8 +19,8 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 ## Coverage
 
-Coverage is partial. The table covers the fourteen workflows below. For other commands, including claims,
-release and garden, the
+Coverage is partial. The table covers the fifteen workflows below. For other commands, including claims
+and release, the
 [command reference](../../plugin/README.md) lists the available operations.
 
 | Feature | Operator task | Actors | Surfaces |
@@ -39,5 +39,6 @@ release and garden, the
 | [Standing-desk isolation](standing-desk-isolation.md) | Detach inherited run and session env bindings on standing leader desks. | human, llm | cli |
 | [Receipt-based clean](receipt-based-clean.md) | Require a deterministic completion receipt before closing dispatched worker panes unless `--force` is passed. | human, llm | cli, tui |
 | [Build-review-land pipeline](build-review-land-pipeline.md) | Deterministically drive build -> verify clean commit -> review -> fast-forward merge with explicit `--push`. | human, llm | cli |
+| [Token and cache-efficiency telemetry](token-cache-telemetry.md) | Parse four-host transcripts, flag low-cache-hit outliers, and report grouped usage in `usage` and `garden`. | human, llm | cli, hook |
 
 Run the [verification skill](../../.agents/skills/verify-app/SKILL.md) for isolated commands and the feature-to-source map.

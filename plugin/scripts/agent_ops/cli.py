@@ -26,6 +26,7 @@ from agent_ops import (
     pipeline_cli,
     standing_desk,
     summary_format,
+    token_usage,
     units,
 )
 from agent_ops.cli_divisions import cmd_divisions, dispatch_brief, register_commands
@@ -108,26 +109,16 @@ class _Args(argparse.Namespace):
     reason: str
     verdict: str
     note: str
-    consult_command: str
     dry_run: bool
     mode: str
     base: str | None
     tick: bool
     spawn_route: bool
-    focus: bool
-    top_only: bool
-    cwd: str | None
     title: str
     description: str
     json_out: bool
     permissions: str | None
     handoff: str
-    repos: list[str] | None
-    output: str | None
-    notify: bool
-    division: str | None
-    refresh: bool
-    max_age: str
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -233,6 +224,9 @@ def _parser() -> argparse.ArgumentParser:
     decisions_cli.register(sub.add_parser("decisions", help="manage Herdr decisions"))
     garden.configure_parser(
         sub.add_parser("garden", help="run read-only trace/sprawl/docs digest")
+    )
+    token_usage.configure_usage_parser(
+        sub.add_parser("usage", help="show token and cache-efficiency telemetry")
     )
     codex_trust_cli.register(sub)
     return parser
@@ -502,6 +496,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
     "decisions": lambda a, m, _c: decisions_cli.run_command(a, m, _out, _err),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
+    "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
 }
 

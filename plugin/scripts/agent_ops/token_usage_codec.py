@@ -1,0 +1,158 @@
+"""JSON field decoders, timestamp parsing, and persisted record codecs."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.token_usage_types import (
+    SessionRecord,
+    TokenBuckets,
+    TranscriptBinding,
+    TurnUsage,
+    session_key_for,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_MS_THRESHOLD = 1e12
+
+
+def int_value(raw: object) -> int | None:
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) else None
+
+
+def nonneg_int(obj: JsonObject, key: str, default: int = 0) -> int:
+    val = int_value(obj.get(key))
+    return max(0, val) if val is not None else default
+
+
+def opt_nonneg_int(obj: JsonObject, key: str) -> int | None:
+    val = int_value(obj.get(key))
+    return max(0, val) if val is not None else None
+
+
+def str_field(obj: JsonObject, key: str) -> str:
+    val = obj.get(key)
+    return val.strip() if isinstance(val, str) else ""
+
+
+def num_field(obj: JsonObject, key: str, default: float = 0.0) -> float:
+    val = obj.get(key)
+    return (
+        float(val)
+        if isinstance(val, (int, float)) and not isinstance(val, bool)
+        else default
+    )
+
+
+def buckets_from_dict(raw: JsonObject) -> TokenBuckets:
+    """Decode a persisted ``TokenBuckets`` object."""
+    return TokenBuckets(
+        uncached_input=nonneg_int(raw, "uncached_input"),
+        cache_read=nonneg_int(raw, "cache_read"),
+        cache_write=opt_nonneg_int(raw, "cache_write"),
+        output=nonneg_int(raw, "output"),
+        reasoning=opt_nonneg_int(raw, "reasoning"),
+    )
+
+
+def parse_timestamp(raw: object) -> float | None:
+    """Parse an epoch timestamp (seconds or ms) or ISO-8601 string into epoch seconds."""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        stamp = float(raw)
+        return stamp / 1000.0 if stamp > _MS_THRESHOLD else stamp
+    if isinstance(raw, str) and (text := raw.strip()):
+        iso = text[:-1] + "+00:00" if text.endswith("Z") else text
+        try:
+            return datetime.fromisoformat(iso).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def read_json_obj(path: Path) -> JsonObject | None:
+    """Read one JSON object from ``path``, returning None on missing or corrupt files."""
+    if not path.is_file():
+        return None
+    try:
+        return loads_object(path.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+
+
+def decode_binding(raw: JsonObject) -> TranscriptBinding | None:
+    """Decode a persisted ``TranscriptBinding`` object."""
+    tp = str_field(raw, "transcript_path")
+    if not tp:
+        return None
+    return TranscriptBinding(
+        host=str_field(raw, "host"),
+        transcript_path=tp,
+        division=str_field(raw, "division"),
+        repo=str_field(raw, "repo"),
+        run_id=str_field(raw, "run_id"),
+        unit_id=str_field(raw, "unit_id"),
+        mode=str_field(raw, "mode"),
+        session_id=str_field(raw, "session_id"),
+        updated_at=num_field(raw, "updated_at"),
+    )
+
+
+def _decode_turns(raw_turns: object) -> tuple[TurnUsage, ...]:
+    if not is_list(raw_turns):
+        return ()
+    out: list[TurnUsage] = []
+    for idx, item in enumerate(raw_turns, start=1):
+        if not isinstance(item, JsonObject):
+            continue
+        ts_val = item.get("timestamp")
+        ts = (
+            float(ts_val)
+            if isinstance(ts_val, (int, float)) and not isinstance(ts_val, bool)
+            else None
+        )
+        out.append(
+            TurnUsage(
+                index=nonneg_int(item, "index", idx),
+                buckets=buckets_from_dict(item),
+                model=str_field(item, "model"),
+                timestamp=ts,
+                model_calls=max(1, nonneg_int(item, "model_calls", 1)),
+            )
+        )
+    return tuple(out)
+
+
+def decode_session(raw: JsonObject) -> SessionRecord | None:
+    """Decode a persisted ``SessionRecord`` object."""
+    binding = decode_binding(raw)
+    cum = raw.get("cumulative")
+    if binding is None or not isinstance(cum, JsonObject):
+        return None
+    host = binding.host or "unknown"
+    turns_count = nonneg_int(raw, "turn_count")
+    return SessionRecord(
+        session_key=str_field(raw, "session_key")
+        or session_key_for(host, binding.transcript_path),
+        host=host,
+        model=str_field(raw, "model"),
+        transcript_path=binding.transcript_path,
+        division=binding.division,
+        repo=binding.repo,
+        run_id=binding.run_id,
+        unit_id=binding.unit_id,
+        mode=binding.mode,
+        session_id=binding.session_id,
+        updated_at=binding.updated_at,
+        turn_count=turns_count,
+        model_calls=max(nonneg_int(raw, "model_calls"), turns_count),
+        cumulative=buckets_from_dict(cum),
+        turns=_decode_turns(raw.get("turns")),
+        completed=bool(raw.get("completed", False)),
+        completed_kind=str_field(raw, "completed_kind"),
+    )
