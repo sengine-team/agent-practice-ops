@@ -741,9 +741,19 @@
         "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
         "value": 1
       },
+      "agent_ops.handoffs -> agent_ops.handoff_cli_parser : plugin/scripts/agent_ops/handoff_cli_parser.py": {
+        "accepted": "2026-12-11",
+        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
+        "value": 1
+      },
       "agent_ops.handoffs -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
         "accepted": "2026-12-11",
         "reason": "b-20261211-1436-787f approves queue commands using the extracted persisted handoff decoder and unique receipt selector",
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/handoff_migration.py": {
+        "accepted": "2026-12-11",
+        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
@@ -916,6 +926,26 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.workers : integrate.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
+      "agent_ops.inbox_cutover -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
+        "accepted": "2026-12-11",
+        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
+        "value": 1
+      },
+      "agent_ops.inbox_cutover -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-11",
+        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
+        "value": 1
+      },
+      "agent_ops.inbox_cutover -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
+        "accepted": "2026-12-11",
+        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
+        "value": 1
+      },
+      "agent_ops.inbox_cutover -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-11",
+        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
+        "value": 1
+      },
       "agent_ops.interactive -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-09",
         "reason": "agent_ops.interactive runs herdr CLI commands via commands.Runner",
@@ -994,6 +1024,11 @@
       "agent_ops.leader_lifecycle -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
         "accepted": "2026-12-07",
         "reason": "Oversee workspace launcher reuses shared Herdr startup and folder-trust confirmation",
+        "value": 1
+      },
+      "agent_ops.leader_lifecycle -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
+        "accepted": "2026-12-11",
+        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.leader_guard : plugin/scripts/agent_ops/leader_load.py": {
@@ -1339,6 +1374,11 @@
       "agent_ops.units -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.units -> agent_ops.tools : jsontypes.py was inside agent_ops before and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.wake -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
+        "accepted": "2026-12-11",
+        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.wake -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {

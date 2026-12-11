@@ -101,6 +101,7 @@ def _notify(
     result = wake.wake_agent(
         name,
         _REVIEW_NOTE if review else _DESK_NOTE,
+        division=divisions.OVERSEE_DIVISION,
         wake_if_sleeping=False,
         opts=wake.WakeOptions(
             state_dir=path.parent, herdr=run, prompt_slot="decisions"

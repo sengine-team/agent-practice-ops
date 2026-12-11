@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     context_usage,
     divisions,
+    inbox_cutover,
     leader_load,
     oversee_sessions,
     prompt_snapshot,
@@ -135,6 +136,8 @@ def _apply_one(
     relaunch: Relaunch,
 ) -> str:
     state = _build_state(leader, load, force=force)
+    if leader.div_arg is None and inbox_cutover.fenced(inbox_cutover.OVERSEE):
+        return f"held {leader.label} (Oversee inbox cutover)"
     action = rotation_action(state, force=force)
     if action == "nudge":
         return _nudge(runner, leader, state, load)
@@ -174,6 +177,8 @@ def run_handoff_rotation(
     div = divisions.find_division(division, configured) if division else None
     if division and div is None:
         return []
+    if div is None and inbox_cutover.fenced(inbox_cutover.OVERSEE):
+        return ["held oversee (Oversee inbox cutover)"]
     if not rotation_stop.wait_for_handoff(runner, div, request.pane_id, request.kind):
         return []
     tag = div.tag if div is not None else None

@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import re
-import tempfile
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
-from agent_ops import prompts
+from agent_ops import inbox_cutover, prompts
 from agent_ops.commands import CommandResult, Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.wake_scan import (
@@ -26,6 +24,9 @@ from agent_ops.wake_scan import (
 from agent_ops.wake_scan import (
     stuck_handoff_findings as stuck_handoff_findings,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 type WakeOutcome = Literal[
     "prompted", "started", "deferred", "blocked", "sleeping", "failed"
@@ -104,19 +105,10 @@ class HerdrWakeTransport:
 
 
 def _write_wake_file(target_agent: str, body: str, cfg: WakeOptions) -> Path:
-    folder = resolve_state_dir(cfg.state_dir) / "prompts"
-    folder.mkdir(parents=True, exist_ok=True)
     slug = _SLUG_RE.sub("-", target_agent.lower()).strip("-") or "agent"
     slot = _SLUG_RE.sub("-", cfg.prompt_slot).strip("-")
-    filename = f"wake-{slug}-{slot}" if slot else f"wake-{slug}"
-    dest = folder / f"{filename}.md"
-    with tempfile.NamedTemporaryFile(
-        "w", encoding="utf-8", dir=folder, prefix=".wake-", suffix=".tmp", delete=False
-    ) as tmp:
-        tmp_path = Path(tmp.name)
-        _ = tmp.write(body.rstrip() + "\n")
-    _ = tmp_path.replace(dest)
-    return dest
+    name = f"wake-{slug}-{slot}" if slot else f"wake-{slug}"
+    return prompts.write_prompt(name, body, state_dir=resolve_state_dir(cfg.state_dir))
 
 
 def _err_detail(res: CommandResult) -> str:
@@ -171,6 +163,8 @@ def wake_agent(
     opts: WakeOptions | None = None,
 ) -> WakeResult:
     """Deliver ``body`` to ``target_agent`` using state-gated Herdr pointer wake."""
+    if inbox_cutover.fenced(target_agent, division=division):
+        return WakeResult("deferred", target_agent, detail="Oversee inbox cutover")
     cfg = WakeOptions() if opts is None else opts
     xport = cfg.transport or HerdrWakeTransport(
         herdr=cfg.herdr, ops_runner=cfg.ops_runner
@@ -194,6 +188,8 @@ def wake_agent(
     if not wake_if_sleeping:
         return WakeResult("sleeping", target_agent)
     started = xport.start_oversee(division)
-    if started.returncode == 0:
-        return WakeResult("started", target_agent)
-    return WakeResult("failed", target_agent, detail=_err_detail(started))
+    return (
+        WakeResult("failed", target_agent, detail=_err_detail(started))
+        if started.returncode
+        else WakeResult("started", target_agent)
+    )
