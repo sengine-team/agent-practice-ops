@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import (
     dispatch_batch,
     dispatch_worker,
@@ -17,8 +18,6 @@ from agent_ops.tiers import TierTarget
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-    import pytest
 
 
 def _fake_herdr(agents: list[dict[str, object]], calls: list[list[str]] | None = None):
@@ -40,57 +39,51 @@ def _fake_herdr(agents: list[dict[str, object]], calls: list[list[str]] | None =
 
 
 _CODEX_SOL_MED = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
+_CODEX_SOL_HIGH = (*_CODEX_SOL_MED[:-1], "model_reasoning_effort=high")
+_CLAUDE_OPUS_LOW = ("--model", "claude-opus-5-5", "--effort", "low")
+_GROK_MED = ("--model", "grok-4.7", "--reasoning-effort", "medium")
 
 
-def test_pick_via_quota_formats_model_and_effort_or_returns_none(
+@pytest.mark.parametrize(
+    ("agent", "model", "effort", "flags"),
+    [
+        ("codex", "gpt-6.2-sol", "high", _CODEX_SOL_HIGH),
+        ("codex", None, None, _CODEX_SOL_MED),
+        ("codex", None, "high", _CODEX_SOL_HIGH),
+        ("claude", "claude-opus-5-5", "low", _CLAUDE_OPUS_LOW),
+        ("grok", "grok-4.7", None, _GROK_MED),
+        ("grok", "grok-4.7", "high", (*_GROK_MED[:-1], "high")),
+    ],
+)
+def test_quota_and_override_format_model_and_effort(
+    monkeypatch: pytest.MonkeyPatch,
+    agent: str,
+    model: str | None,
+    effort: str | None,
+    flags: tuple[str, ...],
+) -> None:
+    payload = json.dumps(
+        {"active": True, "agent": agent, "model": model, "effort": effort}
+    )
+    calls: list[list[str]] = []
+
+    def quota(args: Sequence[str]) -> CommandResult:
+        calls.append(list(args))
+        return CommandResult(0, payload, "")
+
+    monkeypatch.setattr(quota_select.shutil, "which", lambda _name: "/test/agent-quota")
+    monkeypatch.setattr(quota_select, "make_runner", lambda *_args, **_kwargs: quota)
+    assert quota_select.active_override("route") == (agent, flags)
+    assert calls == [["override", "show", "--json", "--no-refresh"]]
+    assert quota_select.pick_via_quota("build", quota_runner=quota) == (agent, flags)
+    assert calls[-1] == ["pick", "--task", "build"]
+
+
+def test_pick_via_quota_returns_none_when_runner_fails_or_is_absent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    seen: list[list[str]] = []
-
-    def fake_codex(argv: Sequence[str]) -> CommandResult:
-        seen.append(list(argv))
-        return CommandResult(
-            0, '{"kind": "codex", "model": "gpt-6.2-sol", "effort": "high"}', ""
-        )
-
-    assert quota_select.pick_via_quota("build", quota_runner=fake_codex) == (
-        "codex",
-        ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=high"),
-    )
-    assert seen == [["pick", "--task", "build"]]
-
-    def codex_null(_argv: Sequence[str]) -> CommandResult:
-        return CommandResult(0, '{"kind": "codex", "model": null, "effort": null}', "")
-
-    assert quota_select.pick_via_quota(
-        "oversee", role="route", quota_runner=codex_null
-    ) == ("codex", _CODEX_SOL_MED)
-
-    def codex_effort_only(_argv: Sequence[str]) -> CommandResult:
-        return CommandResult(
-            0, '{"kind": "codex", "model": null, "effort": "high"}', ""
-        )
-
-    assert quota_select.pick_via_quota("build", quota_runner=codex_effort_only) == (
-        "codex",
-        ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=high"),
-    )
-
-    def fake_claude(_argv: Sequence[str]) -> CommandResult:
-        return CommandResult(
-            0, '{"agent": "claude", "model": "claude-opus-5-5", "effort": "low"}', ""
-        )
-
-    assert quota_select.pick_via_quota("review", quota_runner=fake_claude) == (
-        "claude",
-        ("--model", "claude-opus-5-5", "--effort", "low"),
-    )
-
-    def fail_runner(_argv: Sequence[str]) -> CommandResult:
-        return CommandResult(3, '{"agent": null, "reason": "none"}', "")
-
-    assert quota_select.pick_via_quota("build", quota_runner=fail_runner) is None
-
+    failed = CommandResult(3, '{"agent": null}', "")
+    assert quota_select.pick_via_quota("build", quota_runner=lambda _: failed) is None
     monkeypatch.setattr("shutil.which", lambda _name: None)
     assert quota_select.pick_via_quota("build") is None
 
@@ -134,12 +127,12 @@ def test_select_host_prefers_explicit_then_quota_then_overseer_engine(
         quota_select.SelectContext(
             "build", "build", environ={"HERDR_PANE_ID": "w2:p2"}, herdr=herdr
         )
-    ) == ("grok", ())
+    ) == ("grok", _GROK_MED)
     assert quota_select.select_host(
         quota_select.SelectContext(
             "oversee", "route", environ={}, herdr=herdr, division_agent="ovr-ap"
         )
-    ) == ("grok", ())
+    ) == ("grok", _GROK_MED)
     assert quota_select.select_host(
         quota_select.SelectContext("oversee", "oversee", environ={}, herdr=herdr)
     ) == ("claude", ())
@@ -198,7 +191,7 @@ def test_prompts_dispatch_and_spawn_wire_opt_in_quota_and_fallback(
     ctx = quota_select.SelectContext("build", "build", quota_runner=fake_quota)
     assert dispatch_batch.resolve_target("T1", tiers, fallback=ctx) == (
         "grok",
-        ("--model", "grok-4.7"),
+        _GROK_MED,
     )
     assert dispatch_batch.resolve_target("T2-build", tiers, fallback=ctx) == (
         "codex",
@@ -234,7 +227,7 @@ def test_excluded_pick_gives_way_to_the_best_scored_other_host() -> None:
         quota_runner=_reply("codex", scores),
         exclude=("codex",),
     )
-    assert picked == ("grok", ())
+    assert picked == ("grok", _GROK_MED)
 
 
 def test_excluded_pick_uses_role_default_model_flags_and_none_when_nothing_left() -> (

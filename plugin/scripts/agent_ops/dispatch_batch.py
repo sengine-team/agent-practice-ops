@@ -86,6 +86,18 @@ class BatchSpawn:
     worker_model: str | None = None
 
 
+def _tier_args(kind: Kind, args: tuple[str, ...]) -> tuple[str, ...]:
+    if kind != "grok":
+        return args
+    model = worker_models.cli_model(kind, args)
+    model_flag, default_model, *effort = quota_select.model_args_for(kind, model)
+    if model is None:
+        args = (model_flag, default_model, *args)
+    if any(arg.partition("=")[0] in ("--reasoning-effort", "--effort") for arg in args):
+        return args
+    return (*args, *effort)
+
+
 def resolve_target(
     tier: Tier,
     tiers: Mapping[Tier, tuple[TierTarget, ...]] | None,
@@ -97,7 +109,7 @@ def resolve_target(
     for target in (tiers or {}).get(tier, ()):
         kind = parse_kind(target.kind)
         if kind is not None and explicit in (None, kind):
-            return kind, target.cli_args
+            return kind, _tier_args(kind, target.cli_args)
     if fallback is not None:
         return quota_select.select_host(fallback)
     return "claude", ()
