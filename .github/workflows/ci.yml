@@ -1,0 +1,158 @@
+name: ci
+
+"on":
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Preserve LF line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up uv and Python 3.13
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: false
+
+      - name: Sync the locked environment
+        run: uv sync --locked
+
+      - name: Install ShellCheck, shfmt, and jq
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends shellcheck shfmt jq
+
+      - name: Ruff
+        if: runner.os == 'Linux'
+        run: |
+          uv run --locked ruff check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py
+          uv run --locked ruff format --check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py
+
+      - name: basedpyright
+        if: runner.os == 'Linux'
+        working-directory: plugin
+        run: uv run --project .. --locked basedpyright scripts hooks
+
+      - name: ShellCheck and shfmt
+        if: runner.os == 'Linux'
+        run: |
+          shfmt -d install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
+          shellcheck install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
+
+      - name: Pytest
+        if: runner.os == 'Linux'
+        run: uv run --locked pytest
+
+      - name: Installer smoke
+        if: runner.os == 'Linux'
+        run: bash tests/install-smoke.bash
+
+      # macOS has fcntl and can run the suite. Skip Herdr launch, the /proc
+      # pane-tmp scanner, and the systemd --user scan. Those need a Linux host.
+      - name: Pytest without Linux host tests
+        if: runner.os == 'macOS'
+        run: |
+          uv run --locked pytest \
+            --ignore=plugin/tests/test_herdr_launch.py \
+            --ignore=plugin/tests/test_pane_tmp.py \
+            -k "not test_scan_systemd_failed"
+
+      # Windows cannot import fcntl or pwd. Run the modules that never import
+      # them, without the Linux conftest that imports agent_ops.runs.
+      - name: Pytest without Unix-only modules
+        if: runner.os == 'Windows'
+        env:
+          PYTHONPATH: plugin/scripts
+        run: >-
+          uv run --locked pytest --noconftest
+          plugin/tests/test_agent_ops_pytest_timeout.py
+          plugin/tests/test_declare.py
+          plugin/tests/test_hook_files.py
+          plugin/tests/test_host_perms.py
+          plugin/tests/test_modules.py
+          plugin/tests/test_signature.py
+          plugin/tests/test_tiers.py
+
+      - name: Unix import shims for the Windows CLI
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shim="${RUNNER_TEMP}/unix-shim"
+          mkdir -p "${shim}"
+          cat >"${shim}/fcntl.py" <<'EOF'
+          LOCK_SH = 1
+          LOCK_EX = 2
+          LOCK_NB = 4
+          LOCK_UN = 8
+
+          def flock(fd, operation):
+              return None
+
+          def lockf(fd, operation, length=0, start=0, whence=0):
+              return None
+
+          def ioctl(fd, request, arg=0, mutate_flag=True):
+              raise OSError("ioctl is unavailable on this runner")
+          EOF
+          cat >"${shim}/pwd.py" <<'EOF'
+          import os
+          from collections import namedtuple
+
+          _pw = namedtuple(
+              "struct_passwd",
+              "pw_name pw_passwd pw_uid pw_gid pw_gecos pw_dir pw_shell",
+          )
+
+          def getpwuid(uid):
+              return _pw("runner", "x", uid, uid, "", os.path.expanduser("~"), "")
+
+          def getpwnam(name):
+              return _pw(name, "x", 0, 0, "", os.path.expanduser("~"), "")
+          EOF
+          cat >"${shim}/sitecustomize.py" <<'EOF'
+          import os
+
+          if not hasattr(os, "fchmod"):
+
+              def fchmod(fd, mode):
+                  return None
+
+              os.fchmod = fchmod
+          EOF
+
+      - name: CLI help
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            export PYTHONPATH="${RUNNER_TEMP}/unix-shim"
+          fi
+          help_text="$(uv run --locked python plugin/scripts/agent-ops --help)"
+          printf '%s\n' "${help_text}" | grep -F 'usage: agent-ops'
