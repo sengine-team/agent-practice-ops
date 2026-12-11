@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import hook, isolation, paths
+from agent_ops import hook, isolation, paths, prompts
 from agent_ops.declare import parse_short
 from agent_ops.isolation import PreToolCall
 from agent_ops.runs import create_run, load_session, locked_run
@@ -58,6 +59,25 @@ def test_bound_leader_can_write_only_its_handoff(
         assert (
             leader_tool(tmp_path, env, "Write", file_path=str(path)) == ""
         ) is allowed
+
+
+def test_oversee_rotation_uses_a_standalone_handoff_write(tmp_path: Path) -> None:
+    env = {"AGENT_RUNS_MODE": "route"}
+    handoff = prompts.handoff_path("oversee")
+    nudge = prompts.handoff_nudge_text("oversee")
+    heredoc = f"cat > {shlex.quote(str(handoff))} <<'HANDOFF'"
+    command = f"{heredoc}\n# Rotation handoff\nHANDOFF\n"
+
+    assert f"`{heredoc}`" in nudge
+    assert "Run any verification in a separate tool call." in nudge
+    assert leader_tool(tmp_path, env, "Write", file_path=str(handoff)) == ""
+    assert leader_tool(tmp_path, env, "Bash", command=command) == ""
+    assert "mutating" in leader_tool(
+        tmp_path, env, "Bash", command=f"{command}test -s '{handoff}'"
+    )
+    assert "mutating" in leader_tool(
+        tmp_path, env, "Bash", command=command.replace(str(handoff), "README.md")
+    )
 
 
 def test_ended_run_releases_leader_without_owner_prompt(tmp_path: Path) -> None:

@@ -132,7 +132,8 @@ _GENERAL_BRIEF = (
     "Run `agent-ops decisions scan` to find open decision briefs and dialogs for review. "
     "Wait for the actual owner reply before recording it with `agent-ops decisions answer ID ANSWER`. "
     "On rotation nudge, write open threads directly to the designated handoff path "
-    "using a file edit or a single `cat` heredoc with a quoted delimiter, then stop."
+    "using a file edit or a standalone `cat` heredoc with a quoted delimiter. "
+    "Run any verification in a separate tool call, then stop."
 )
 
 
