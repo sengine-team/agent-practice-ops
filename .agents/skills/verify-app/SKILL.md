@@ -1,0 +1,109 @@
+---
+name: verify-app
+description: Verify Agent Ops operator flows from a checkout using disposable CLI state, real Git repositories and simulated host launches.
+---
+
+# Verify Agent Ops
+
+## Launch
+
+Run these commands in Bash from the repository root. The CLI runs directly from the checkout.
+Keep the same shell for Drive and Cleanup.
+
+```bash
+set -eo pipefail
+export TMPDIR=/var/tmp
+proof=$(mktemp -d "$TMPDIR/agent-ops-proof.XXXXXXXX")
+scratch=$(mktemp -d "$TMPDIR/agent-ops-drive.XXXXXXXX")
+mkdir "$scratch/repo"
+git -C "$scratch/repo" init -q
+ops=$(pwd)/plugin/scripts/agent-ops
+drive() {
+    (cd "$scratch/repo" && env -i PATH="$PATH" HOME="$scratch" \
+        XDG_CONFIG_HOME="$scratch/config" XDG_STATE_HOME="$scratch/state" \
+        AGENT_RUNS_NO_TICK=1 "$ops" "$@")
+}
+drive --help > "$proof/help.txt"
+```
+
+## Doctor
+
+Check for Bash, Git, jq, Python 3, uv and just. Run the following from the checkout.
+If the docs scaffold rejects the feature kind, select a feature-capable Agent Practice Docs installation for scaffolding.
+
+```bash
+for tool in bash git jq python3 uv just; do command -v "$tool" || exit 1; done
+agent-practice-docs new feature probe --status draft --dry-run
+just --list
+```
+
+## Drive
+
+Use the inputs and expected results beside each ID in the [feature index](../../../docs/features/README.md).
+For `feat.declare-worker-run`, save a real command transcript and query the returned run ID.
+
+```bash
+drive start 30m "Check fixture" | tee "$proof/start.txt"
+run=$(grep -Eo 'r-[0-9]{8}-[0-9]{4}-[0-9a-f]{4}' "$proof/start.txt" | head -1)
+drive status "$run" --json | tee "$proof/status.json"
+jq -e --arg run "$run" '.id == $run and .status == "running" and .title == "Check fixture"' "$proof/status.json"
+```
+
+Use the matching replay for subdirectory dispatch, plan validation, Codex selection and installer checks.
+The dispatch tests use real Git and capture Herdr requests. They simulate host and quota responses.
+The smoke test runs the installer with disposable host commands.
+
+```bash
+if command -v wait-for-cpu >/dev/null; then wait-for-cpu; fi
+just test -v \
+  plugin/tests/test_dispatch_worktree.py::test_civ_build_routes_by_subdirectory_and_isolates_containing_repo \
+  plugin/tests/test_units.py::test_invalid_start_plan_leaves_no_run \
+  plugin/tests/test_dispatch.py::test_dispatch_rotates_codex_models \
+  plugin/tests/test_dispatch.py::test_tick_keeps_kind_from_start \
+  plugin/tests/test_dispatch.py::test_worker_cutoff_supersedes_explicit_provider_until_expiry \
+  2>&1 | tee "$proof/replays.txt"
+just smoke 2>&1 | tee "$proof/installer.txt"
+```
+
+For decision routing, standing handoffs, leader rotation, Codex hook recovery and run reconciliation,
+use the replay named in each page's Verification section. Choose a disposable fixture for
+actions that would deliver a message, change a real installation or land work.
+
+## Evidence
+
+Keep the proof directory printed by Cleanup. Record the feature ID, command, exit status and
+observed result. Record Pass when the expected state or assertion holds and Fail with the mismatch
+when it does not. Record Unrun with the reason for any skipped drive. Live host launches and
+external deliveries are Unrun (external side-effect) in the fixture replays.
+
+## Cleanup
+
+The installer removes its temporary installation on exit. Remove the CLI fixture and retain its transcripts.
+
+```bash
+rm -rf -- "${scratch:?}"
+test -s "$proof/status.json"
+printf 'Evidence in %s\n' "$proof"
+```
+
+## Helpers
+
+`plugin/tests/conftest.py` isolates pytest state and blocks live host tools.
+`tests/install-smoke.bash` prepares the temporary host commands for `just smoke`.
+
+## Feature-to-Source Map
+
+Feature paths are relative to `docs/features/`. Python module paths below are relative to
+`plugin/scripts/agent_ops/`. Paths beginning with `./` are relative to the repository root.
+
+| Feature | Implementation paths |
+| --- | --- |
+| decision-routing.md | `decisions_cli.py`, `decision_*.py`, `wake.py`, `wake_scan.py` |
+| leader-rotation.md | `rotate*.py`, `rotation_stop.py`, `oversee*.py`, `./plugin/systemd/agent-oversee-rotate.*` |
+| codex-hook-recovery.md | `codex_*.py`, `herdr_launch.py`, `./install.sh`, `./plugin/hooks/codex/*` |
+| standing-handoffs.md | `handoff*.py`, `inbox_cutover.py`, `cli.py`, `wake.py` |
+| worker-run-reconciliation.md | `run_completion.py`, `reconcile.py`, `landing_*.py`, `dispatch.py`, `summary*.py`, `fleet.py` |
+| subdirectory-dispatch.md | `dispatch_cli.py`, `dispatch_worker.py`, `dispatch_worktree*.py`, `divisions_match.py`, `dispatch_context.py` |
+| worker-run-creation.md | `cli.py`, `cli_parallel.py`, `declare.py`, `runs.py`, `units.py`, `route_spawn.py`, `dispatch.py` |
+| installer-smoke.md | `./justfile`, `./tests/install-smoke.bash`, `./install.sh`, `codex_*.py`, `./plugin/hooks/grok/install_grok_hooks.sh`, `./plugin/systemd/*` |
+| codex-worker-selection.md | `worker_models.py`, `dispatch_worker.py`, `dispatch_hosts.py`, `dispatch_batch.py`, `spawn.py`, `codex_fallback.py`, `quota_select.py` |
