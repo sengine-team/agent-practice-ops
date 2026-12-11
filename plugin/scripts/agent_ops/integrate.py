@@ -306,7 +306,7 @@ def _worktree(
 
 
 @contextmanager
-def _exclusive(folder: Path, run_id: str) -> Generator[None]:
+def integration_lock(folder: Path, run_id: str) -> Generator[None]:
     """One ``integrate`` per run at a time; a second one is refused."""
     folder.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
     fd = os.open(folder / LOCK_FILE, os.O_RDWR | os.O_CREAT, FILE_MODE)
@@ -534,7 +534,7 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
     return MergeResult(unit.id, "merged", commit=merge)
 
 
-def _unresolved(
+def unresolved_merges(
     entries: Sequence[ledger.Entry],
 ) -> list[tuple[ledger.Entry, ledger.Entry | None]]:
     """Merges an earlier run started and never finished: each ``merging``
@@ -569,7 +569,7 @@ def _recover(ctx: _Context) -> list[MergeResult]:
     resolved: an entry is resolved only by a decision made on that branch.
     The tip is read from the branch ref, never from HEAD.
     """
-    pending = _unresolved(ledger.read(ctx.folder))
+    pending = unresolved_merges(ledger.read(ctx.folder))
     if not pending:
         return []
     _on_branch(ctx, "recover an interrupted merge")
@@ -650,6 +650,19 @@ def _merge_ready(
     return results
 
 
+def _queue_file_scopes(
+    repo: Path, run_id: str, folder: Path, approval: Approval
+) -> Mapping[str, frozenset[str]] | None:
+    if ledger.external_units(ledger.read(folder)):
+        raise IntegrateError(
+            f"Run {run_id} uses external landings. Reconcile on the target branch."
+        )
+    try:
+        return claims.file_scopes(repo, run_id, approval)
+    except claims.FileScopeError as exc:
+        raise IntegrateError(f"Run {run_id}: invalid named-file scope. {exc}") from exc
+
+
 def integrate(
     repo: Path,
     run_id: str,
@@ -672,13 +685,8 @@ def integrate(
     folder = units.units_dir(repo, run_id)
     if folder is None:
         raise IntegrateError(f"{repo} is not a git repo.")
-    with _exclusive(folder, run_id):
-        try:
-            file_scopes = claims.file_scopes(repo, run_id, approval)
-        except claims.FileScopeError as exc:
-            raise IntegrateError(
-                f"Run {run_id}: invalid named-file scope. {exc}"
-            ) from exc
+    with integration_lock(folder, run_id):
+        file_scopes = _queue_file_scopes(repo, run_id, folder, approval)
         tree = _worktree(repo, run_id, runner, base_ref=base_ref)
         cfg = modules.load_modules(tree) if file_scopes is None else None
         if cfg is not None and not cfg.available:

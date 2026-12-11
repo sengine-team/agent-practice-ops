@@ -177,7 +177,7 @@ def unit_signals(
     blockers: list[str] = [f"plan: {state.held}"] if state.held else []
     if state.units is None:
         return None, blockers, models, run.status
-    merged = integration.merged_units(repo, run.id)
+    merged = integration.merged_units(repo, run.id, include_external=True)
     live = {c.unit: c for c in claims.live_claims(repo, run.id, now)}
     progress, unit_blocks = _unit_stats(
         state.units, live, merged, latest_outcomes(entries)
@@ -185,7 +185,9 @@ def unit_signals(
     blockers.extend(unit_blocks)
     blockers.extend(_consult_blockers(repo, run.id, state, merged, now))
     blockers.extend(_ledger_blockers(entries, merged))
-    status, reason = run_completion.completion_status(run, state, merged, now)
+    status, reason = run_completion.completion_status(
+        run, state, merged, now, external=ledger.external_units(entries)
+    )
     if reason:
         blockers.append(f"completion: {reason}")
     return progress, blockers, models, status

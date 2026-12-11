@@ -12,15 +12,30 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import sprawl_api
+from agent_ops.landing_scope import (
+    CURRENT_TOML as CURRENT_TOML,
+)
+from agent_ops.landing_scope import (
+    FORMER_TOML as FORMER_TOML,
+)
+from agent_ops.landing_scope import (
+    SPRAWL_TOML as SPRAWL_TOML,
+)
+from agent_ops.landing_scope import (
+    LandingDiff as LandingDiff,
+)
+from agent_ops.landing_scope import (
+    LandingScopeError as LandingScopeError,
+)
+from agent_ops.landing_scope import (
+    verify_module_scope as verify_module_scope,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from agent_ops.sprawl_api import SprawlModule as _Module
 
-SPRAWL_TOML = "agent-practice-sprawl.toml"
-CURRENT_TOML = "sprawl.toml"
-FORMER_TOML = "growth.toml"
 UNASSIGNED = "unassigned"
 TESTS_MODULE = "tests"
 TEST_DIRS = frozenset({"tests", "test"})

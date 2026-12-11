@@ -29,15 +29,22 @@ def _landing_pending(repo: Path, run_id: str, plan: units.Units) -> bool:
 
 
 def completion_status(
-    run: Run, state: units.PlanState, merged: frozenset[str], now: float
+    run: Run,
+    state: units.PlanState,
+    merged: frozenset[str],
+    now: float,
+    *,
+    external: frozenset[str] = frozenset(),
 ) -> tuple[str, str]:
     """Return the display status and why finished work is still open."""
     if (
         not run.units_repo
         or run.status != "running"
-        or not state.finite_work_finished(merged)
+        or not state.finite_work_finished(merged, external=external)
     ):
         return run.status, ""
+    if external:
+        return "complete", "external landings recorded; awaiting manual end"
     assert state.units is not None
     repo = Path(run.units_repo)
     if _landing_pending(repo, run.id, state.units):

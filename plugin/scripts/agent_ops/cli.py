@@ -1,47 +1,4 @@
-"""The ``agent-ops`` command: declare, inspect, resume and end runs.
-
-``start`` declares a run from the short form, such as ``8h fix the cache`` or
-``till 6am finish phase 4``. It cannot bind the session that runs it through
-the environment, because a running session's environment is fixed. The hook
-binds that session instead when its own shell call printed the new run id,
-and a pending note lets one brand-new session in the same folder join.
-
-``units init <plan.md>`` gives the calling session's run its units, from the
-plan's ``## Units`` table; ``units check`` lists changes since the owner
-approved the plan, ``units restore`` rewrites ``units.json`` from the approved
-copy, and ``units done <id>`` runs a unit's check in the current
-folder, which must be in the unit's claimed worktree, and marks the unit done
-only when it passes. ``units unblock <id>`` puts a blocked unit back to todo.
-The run is the one the calling session is bound to, else
-``AGENT_RUNS_RUN_ID``.
-
-A worker runs ``claim [unit]`` in its worktree to claim a unit, the first
-claimable one when none is named; ``release`` gives its claim up, and
-``need <text>`` notes in the run's ledger something it needs from outside
-its unit. The calling session is the claim's holder.
-
-``spawn <unit> [--kind claude|codex|grok]`` makes the unit's worktree and
-starts a worker for it in herdr, with the run id in its environment. When
-the host agent waits on a startup prompt only the owner answers, spawn still
-records the spawn; ``spawn <unit> --resume`` sends the brief afterwards.
-
-``integrate [--continue] [--check CMD ...]`` merges done units into the
-run's integration branch in its own worktree (see ``integrate``) and records
-the calling session as the run's integrator. ``--check`` replaces the
-repo-level checks; each unit's approved check always runs. A run keeps one
-integrator, never a session that held a claim; ``integrator reset <run>``,
-from the owner's plain terminal, clears it.
-
-``drain <run> [--grace S]`` sets a run to draining: workers are told to commit
-WIP, release and stop, and no claim or spawn is accepted. ``drain --report
-<run> [--wake]`` after the grace period lists the sessions still holding claims
-and messages each one, showing collie's receipt (see ``fleet``); ``--wake``
-types the message into a resting session. ``status`` shows the one-screen view of a
-run with units.
-
-``resume`` and ``end`` are for the owner. Exit codes: 0 done, 1 no such run
-or the change is not allowed, 2 bad arguments.
-"""
+"""The Agent Ops command line for run, worker and division operations."""
 
 from __future__ import annotations
 
@@ -86,6 +43,7 @@ from agent_ops.cli_parallel import (
     cmd_integrator_reset,
     cmd_mode,
     cmd_need,
+    cmd_reconcile_landing,
     cmd_release,
     cmd_spawn,
     cmd_tick,
@@ -245,6 +203,13 @@ def _parser() -> argparse.ArgumentParser:
     _ = merge.add_argument("--continue", dest="keep_going", action="store_true")
     _ = merge.add_argument("--check", dest="checks", action="append", metavar="CMD")
     _ = merge.add_argument("--base", default=None, help="integration base git ref")
+    reconcile = sub.add_parser(
+        "reconcile-landing", help="record a unit already landed on the target branch"
+    )
+    _ = reconcile.add_argument("id", metavar="RUN")
+    _ = reconcile.add_argument("unit")
+    _ = reconcile.add_argument("commit")
+    _ = reconcile.add_argument("--receipt", required=True, metavar="BRIEF")
     wind = sub.add_parser("drain", help="tell workers to commit WIP and stop")
     _ = wind.add_argument("id", help="the run id")
     _ = wind.add_argument("--grace", type=float, default=DEFAULT_DRAIN_GRACE_S)
@@ -512,6 +477,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "integrate": lambda a, m, _c: cmd_integrate(
         a.checks, a.keep_going, os.environ, m, base_ref=a.base
+    ),
+    "reconcile-landing": lambda a, m, _c: cmd_reconcile_landing(
+        a.id or "", (a.unit, a.commit, a.receipt), os.environ, m
     ),
     "drain": lambda a, m, _c: cmd_drain(a.id or "", a.grace, a.report, m, wake=a.wake),
     "integrator": lambda a, _m, _c: cmd_integrator_reset(a.id or "", os.environ),

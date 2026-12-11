@@ -15,8 +15,10 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import gitrun, ledger, units
+from agent_ops import units
 from agent_ops.jsontypes import loads_object
+from agent_ops.merge_progress import integration_branch as integration_branch
+from agent_ops.merge_progress import merged_units as merged_units
 from agent_ops.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock
 
 if TYPE_CHECKING:
@@ -40,10 +42,6 @@ class Integration:
     tip: str  # where the branch is now
 
 
-def integration_branch(run_id: str) -> str:
-    return f"run/{run_id}/integration"
-
-
 def unit_branch(run_id: str, unit: str) -> str:
     """The branch a unit's worker commits to."""
     return f"run/{run_id}/{unit}"
@@ -59,7 +57,7 @@ def integrator_worktree(repo: Path, run_id: str) -> Path:
     return repo / ".worktrees" / f"run-{run_id}-integration"
 
 
-def _recorded(path: Path) -> str | None:
+def recorded_base(path: Path) -> str | None:
     try:
         text = path.read_text()
     except FileNotFoundError:
@@ -112,36 +110,6 @@ def exclude_worktrees(repo: Path) -> None:
         os.close(fd)
 
 
-def merged_units(repo: Path, run_id: str) -> frozenset[str]:
-    """The units merged into the integration branch: each has a ``merged``
-    ledger entry whose commit is an ancestor of ``run/<run_id>/integration``.
-
-    Git runs through ``gitrun``, so inside a hook call it shares the call's
-    budget. A commit git cannot vouch for, or a spent budget, does not
-    count: a gate that asks this fails closed.
-    """
-    folder = units.units_dir(repo, run_id)
-    if folder is None:
-        return frozenset()
-    ref = f"refs/heads/{integration_branch(run_id)}"
-    on_branch: dict[str, bool] = {}
-    found: set[str] = set()
-    for entry in ledger.read(folder):
-        unit, commit = entry.fields.get("unit"), entry.fields.get("commit")
-        if entry.kind != ledger.MERGED or not isinstance(unit, str):
-            continue
-        if not isinstance(commit, str) or not commit:
-            continue
-        if commit not in on_branch:
-            done = gitrun.run_git_result(
-                str(repo), "merge-base", "--is-ancestor", commit, ref
-            )
-            on_branch[commit] = done is not None and done.returncode == 0
-        if on_branch[commit]:
-            found.add(unit)
-    return frozenset(found)
-
-
 def _resolve_base(
     repo: Path,
     run_id: str,
@@ -150,7 +118,7 @@ def _resolve_base(
     base_ref: str | None,
 ) -> str:
     branch = integration_branch(run_id)
-    base = _recorded(record)
+    base = recorded_base(record)
     if base is None:
         if _rev(git, repo, f"refs/heads/{branch}") is not None:
             raise IntegrationError(

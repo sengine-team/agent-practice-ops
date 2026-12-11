@@ -8,6 +8,7 @@ import sys
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import briefs, divisions, divisions_match
+from agent_ops.briefs import list_briefs as list_briefs
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
@@ -111,7 +112,7 @@ def cmd_divisions(*, json_out: bool = False) -> int:
     rows: list[dict[str, object]] = []
     for div in loaded.values():
         repos = divisions_match.division_repos(div, loaded)
-        open_count = len(briefs.list_briefs(div.name, divisions=loaded))
+        open_count = len(list_briefs(div.name, divisions=loaded))
         hit = live.get(divisions.agent_name(div))
         status = f"live ({hit[0]}/{hit[1]})" if hit else "stopped"
         rows.append(
@@ -182,9 +183,7 @@ def cmd_brief_list(
     if division.strip():
         matched = divisions.find_division(division, loaded)
         target = matched.name if matched is not None else division.strip()
-    items = briefs.list_briefs(
-        target, include_resolved=include_resolved, divisions=loaded
-    )
+    items = list_briefs(target, include_resolved=include_resolved, divisions=loaded)
     if json_out:
         _out(json.dumps({"briefs": [b.to_dict() for b in items]}, indent=2))
         return 0

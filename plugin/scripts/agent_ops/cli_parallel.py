@@ -24,6 +24,7 @@ from agent_ops import (
     sprawl_approvals,
     units,
 )
+from agent_ops.cli_divisions import list_briefs
 from agent_ops.cli_io import err, out
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_worktree import integrate_completed
@@ -585,6 +586,33 @@ def cmd_integrate(
         err(str(exc))
         return 1
     return _report_integrate(run.id, session, results)
+
+
+def cmd_reconcile_landing(
+    run_id: str, evidence: tuple[str, str, str], environ: Mapping[str, str], now: float
+) -> int:
+    """Record evidence without assigning an integrator session."""
+    run = _units_run(environ, run_id)
+    if run is None:
+        return 1
+    try:
+        if run.units_repo is None:
+            raise IntegrateError(f"Run {run.id} has no approved units.")
+        for session in calling_sessions(environ):
+            refused = integrator_refusal(
+                Path(run.units_repo), run.id, run.integrator_session, session
+            )
+            if refused:
+                raise IntegrateError(refused)
+        unit, commit, receipt_id = evidence
+        matches = [b for b in list_briefs(include_resolved=True) if b.id == receipt_id]
+        if len(matches) != 1:
+            raise IntegrateError(f"Gate receipt {receipt_id} is missing or ambiguous.")
+        out(dispatch.reconcile_landing(run, (unit, commit), matches[0], now=now))
+    except (IntegrateError, OSError) as exc:
+        err(str(exc))
+        return 1
+    return 0
 
 
 def cmd_mode(mode: str, environ: Mapping[str, str]) -> int:
