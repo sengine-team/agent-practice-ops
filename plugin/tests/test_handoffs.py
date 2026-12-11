@@ -6,7 +6,14 @@ import json
 from typing import TYPE_CHECKING, override
 
 import pytest
-from agent_ops import briefs, cli, handoffs, handoffs_deliver, handoffs_orders
+from agent_ops import (
+    briefs,
+    cli,
+    handoff_identity,
+    handoffs,
+    handoffs_deliver,
+    handoffs_orders,
+)
 from agent_ops.commands import CommandResult
 from agent_ops.declare import make_run
 from agent_ops.runs import create_run, load_run, locked_run
@@ -17,6 +24,75 @@ if TYPE_CHECKING:
 
     from agent_ops.declare import Run
     from agent_ops.jsontypes import JsonObject
+
+
+@pytest.mark.parametrize(
+    (
+        "division",
+        "workspace_label",
+        "caller_pane",
+        "caller_division",
+        "worker",
+        "expected",
+    ),
+    [
+        ("public-domain", "pd:ovr", "w1:p2", "", False, 0),
+        ("public-domain", "ovr:pd", "w1:p2", "", False, 0),
+        ("public-domain", "pd:ovr", "w1:p3", "", False, 1),
+        ("public-domain", "pd:ao", "w1:p2", "", False, 1),
+        ("public-domain", "pd:ovr", "w1:p2", "", True, 1),
+        ("public-domain", "pd:ovr", "w1:p2", "other", False, 1),
+        ("public-domain", "pd:ovr", "", "public-domain", False, 0),
+        ("oversee", "pd:ovr", "w1:p2", "", False, 1),
+        ("oversee", "oversee", "w1:p2", "", False, 0),
+        ("oversee", "oversee", "", "", False, 1),
+    ],
+)
+def test_decision_handoff_uses_live_leader_when_division_env_is_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    division: str,
+    workspace_label: str,
+    caller_pane: str,
+    caller_division: str,
+    worker: bool,
+    expected: int,
+) -> None:
+    cfg = tmp_path / "config" / "agent-ops"
+    cfg.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg.parent))
+    _ = (cfg / "config.toml").write_text('[divisions.public-domain]\nshort = "pd"\n')
+    monkeypatch.setenv("HERDR_ENV", "1")
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    monkeypatch.setenv("HERDR_PANE_ID", caller_pane)
+    monkeypatch.setenv("AGENT_OPS_DIVISION", caller_division)
+    if worker:
+        monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "worker")
+
+    leader_name = "oversee" if workspace_label == "oversee" else "ovr-pd"
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        if list(args) == ["agent", "list"]:
+            result = {
+                "agents": [
+                    {"workspace_id": "w1", "pane_id": "w1:p2", "name": leader_name}
+                ]
+            }
+        else:
+            assert list(args) == ["workspace", "get", "w1"]
+            result = {"workspace": {"workspace_id": "w1", "label": workspace_label}}
+        return CommandResult(0, json.dumps({"result": result}))
+
+    monkeypatch.setattr(handoff_identity, "make_runner", lambda *_a, **_kw: herdr)
+    item = handoffs.add_handoff(
+        handoffs.HandoffInput(division, "Decision recovery", "Verify the recovery"),
+        receipt="h-b-resume-proof",
+    )
+
+    assert cli.main(["handoff", "done", item.id]) == expected
+    updated = handoffs.find_handoff(item.id)
+    assert updated is not None
+    assert (updated.done is not None) == (expected == 0)
 
 
 def test_handoff_queue_deliver_once_and_done(
