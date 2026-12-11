@@ -538,3 +538,37 @@ def test_dispatch_temporary_override_reports_native_launch_failure(
     assert start[3:5] == ["--kind", "codex"]
     assert start[start.index("-m") + 1] == "gpt-6.2-sol"
     assert ["pane", "close", "wQ1:p1"] in calls
+
+
+def test_dispatch_strength_keeps_kind_and_model_pins() -> None:
+    from agent_ops import cli, cli_parallel, dispatch_worker, quota_select
+
+    with pytest.raises(SystemExit):
+        _ = cli._parser().parse_args(["dispatch", "repo", "t", "--strength", "ultra"])
+    argv = ["dispatch", "repo", "t", "--kind", "grok", "--model", "kept"]
+    argv += ["--strength", "max", "--effort", "high"]
+    opts = dispatch_worker.options_from_args(
+        cli._parser().parse_args(argv), cli_parallel.perm_spec
+    )
+    assert (opts.kind, opts.model, opts.strength, opts.effort) == (
+        "grok",
+        "kept",
+        "max",
+        "high",
+    )
+
+    def run(argv: Sequence[str]) -> CommandResult:
+        assert argv[-4:] == ["--strength", "max", "--effort", "high"]
+        body = '{"kind": "claude", "model": "from-pick", "effort": "low"}'
+        return CommandResult(0, body, "")
+
+    host, flags, fallback = dispatch_worker._worker_host(
+        opts,
+        quota_select.SelectContext(
+            "build", strength="max", effort="high", quota_runner=run
+        ),
+    )
+    assert host == "claude"
+    assert fallback is False
+    assert "kept" in flags
+    assert "from-pick" not in flags

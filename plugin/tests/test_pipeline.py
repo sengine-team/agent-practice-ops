@@ -14,8 +14,10 @@ from agent_ops import (
     dispatch_worker,
     dispatch_worktree,
     dispatch_worktree_store,
+    herdr_launch,
     pipeline,
     pipeline_cli,
+    pipeline_git,
 )
 
 if TYPE_CHECKING:
@@ -580,3 +582,66 @@ def test_pipeline_timeout_and_cli_validation(
     monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "d-worker")
     assert cli.main(["pipeline", "--dispatch", "d-b"]) == 1
     assert pipeline_cli is not None
+
+
+def test_pipeline_forwards_strength_and_keeps_kind_and_model_pins(
+    tmp_path: Path,
+) -> None:
+    argv = ["pipeline", "repo", "Ship", "--strength", "fast", "--effort", "low"]
+    argv += ["--kind", "grok", "--model", "grok-4.7", "--review-kind", "claude"]
+    argv += ["--review-model", "opus", "--review-strength", "frontier"]
+    argv += ["--review-effort", "xhigh"]
+    args = cli._parser().parse_args(argv)
+    opts = pipeline_cli.options_from_args(args, lambda *_a: herdr_launch.PermSpec())
+    assert (opts.strength, opts.effort, opts.review_strength) == (
+        "fast",
+        "low",
+        "frontier",
+    )
+    assert (opts.kind, opts.model, opts.review_kind, opts.review_model) == (
+        "grok",
+        "grok-4.7",
+        "claude",
+        "opus",
+    )
+    seen: list[dispatch_worker.DispatchOptions] = []
+
+    def fake(req: dispatch_worker.DispatchOptions) -> dispatch_worker.DispatchResult:
+        seen.append(req)
+        return dispatch_worker.DispatchResult(
+            "a",
+            tmp_path,
+            "agent-practice",
+            "w",
+            "w:p",
+            req.mode,
+            req.kind or "agy",
+            error="stop",
+        )
+
+    stopped = pipeline.run_pipeline(opts, pipeline.PipelineDeps(dispatch_fn=fake))
+    assert stopped.stage == "dispatch"
+    assert (seen[0].strength, seen[0].effort, seen[0].kind, seen[0].model) == (
+        "fast",
+        "low",
+        "grok",
+        "grok-4.7",
+    )
+    rec = dispatch_worktree_store.DispatchWorktree(
+        "d1", "agent-practice", "repo", "wt", "dispatch/d1", "abc", "ao", 1.0
+    )
+    _review_id, _brief, review_stop = pipeline._run_review_stage(
+        rec,
+        pipeline_git.CommitCheck(True, "abc123", "master"),
+        briefs.Brief("b1", "agent-practice", "done", "ok", "info", 1.0),
+        opts,
+        pipeline.PipelineDeps(dispatch_fn=fake),
+    )
+    assert review_stop is not None
+    assert review_stop.stage == "review-dispatch"
+    assert (seen[1].mode, seen[1].strength, seen[1].effort) == (
+        "review",
+        "frontier",
+        "xhigh",
+    )
+    assert (seen[1].kind, seen[1].model) == ("claude", "opus")

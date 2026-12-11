@@ -16,7 +16,7 @@ Set a deadline for worker dispatch, spawn and tick to use Codex. The rule applie
 - **Kind:** feature
 - **Status:** active
 - **Last verified:** 2026-12-11
-- **Search terms:** Codex model, worker-codex-until, quota, hook trust, model rotation.
+- **Search terms:** Codex model, worker-codex-until, quota, hook trust, model rotation, --strength, --effort.
 
 ## Sub-features
 
@@ -44,7 +44,10 @@ Outside the cutoff, set `AGENT_OPS_CODEX_MODELS` to a comma-separated list and d
 
 Include the time zone. Standing leader rotation has its own provider policy.
 
+While `worker-codex-until` is in the future, unpinned workers still launch Codex. `--strength` and `--effort` do not change that host. Outside the cutoff, `agent-ops dispatch` and `agent-ops pipeline` forward those flags to `agent-practice-quota-select pick` when `--kind` is omitted. An explicit `--model` replaces the picked model and keeps the pick's effort flag. If quota-select rejects the flags, the pick runs again without them.
+
 ## Verification
 
 - Commit `1b583f7` updated `worker-codex-until` so explicit non-Codex `--kind` choices supersede the temporary worker pin while unpinned workers still use Codex.
 - The cutoff, rotation, and tick replays passed in `plugin/tests/test_dispatch_worker.py` and `plugin/tests/test_dispatch.py` with fixture quota and hook responses.
+- Hint forwarding, the retry when an older quota-select rejects `--strength` or `--effort`, and explicit kind and model pins are covered in `plugin/tests/test_prompts.py`, `plugin/tests/test_oversee.py`, and `plugin/tests/test_pipeline.py`.

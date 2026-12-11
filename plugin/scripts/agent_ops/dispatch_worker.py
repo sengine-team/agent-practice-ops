@@ -62,6 +62,8 @@ class DispatchOptions:
     interactive: bool = False
     release: dispatch_release.ReleaseFlags = dispatch_release.NO_RELEASE
     model: str | None = None
+    strength: str = ""
+    effort: str = ""
 
 
 @dataclass(frozen=True)
@@ -139,11 +141,8 @@ def _worker_host(
     if not opts.kind and (pinned := quota_select.active_override(ctx.role)):
         return (*pinned, False)
     kind, extra = quota_select.select_host(ctx)
-    return (
-        kind,
-        worker_models.launch_args(kind, extra, opts.model, ctx.environ),
-        opts.model is None,
-    )
+    flags = worker_models.launch_args(kind, extra, opts.model, ctx.environ)
+    return kind, flags, opts.model is None
 
 
 def _dispatch_brief(
@@ -185,6 +184,8 @@ def dispatch_worker(
             environ=env,
             herdr=herdr,
             quota_runner=quota_runner,
+            strength=opts.strength,
+            effort=opts.effort,
         ),
     )
     policy_note = worker_models.explicit_kind_override_note(opts.kind)
@@ -270,4 +271,6 @@ def options_from_args(
         bool(getattr(args, "interactive", False)),
         dispatch_release.flags_from_args(args),
         model if isinstance(model, str) else None,
+        str(getattr(args, "strength", "") or ""),
+        str(getattr(args, "effort", "") or ""),
     )

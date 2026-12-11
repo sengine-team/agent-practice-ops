@@ -27,6 +27,8 @@ DEFAULT_TIMEOUT = "2h"
 parse_duration_seconds = pipeline_briefs.parse_duration_seconds
 review_brief_is_clean = pipeline_briefs.review_brief_is_clean
 build_review_prompt = pipeline_briefs.build_review_prompt
+STRENGTHS = ("fast", "balanced", "max", "frontier")
+EFFORTS = ("low", "medium", "high", "xhigh")
 
 
 @dataclass(frozen=True)
@@ -38,10 +40,14 @@ class PipelineOptions:
     dispatch_id: str = ""
     kind: str = ""
     model: str | None = None
+    strength: str = ""
+    effort: str = ""
     name: str = ""
     permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
     review_kind: str = ""
     review_model: str | None = None
+    review_strength: str = ""
+    review_effort: str = ""
     review_task: str = ""
     review_permissions: str | herdr_launch.PermSpec = herdr_launch.DEFAULT_PERMISSIONS
     base_branch: str = ""
@@ -157,6 +163,8 @@ def _resolve_build_worktree(
             name=opts.name,
             permissions=opts.permissions,
             model=opts.model,
+            strength=opts.strength,
+            effort=opts.effort,
         )
     )
     if res.error:
@@ -217,6 +225,8 @@ def _run_review_stage(
             name=f"review-{rec.dispatch_id}",
             permissions=opts.review_permissions,
             model=opts.review_model,
+            strength=opts.review_strength,
+            effort=opts.review_effort,
         )
     )
     if review_res.error or not review_res.dispatch_id:

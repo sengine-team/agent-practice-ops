@@ -51,6 +51,16 @@ def configure_pipeline_parser(
     )
     _ = cmd.add_argument("--kind", choices=kinds, default=None, help="build host kind")
     _ = cmd.add_argument("--model", default=None, help="build host native model ID")
+    _ = cmd.add_argument(
+        "--strength",
+        choices=pipeline.STRENGTHS,
+        help="build quota-select strength when --kind is omitted",
+    )
+    _ = cmd.add_argument(
+        "--effort",
+        choices=pipeline.EFFORTS,
+        help="build quota-select effort when --kind is omitted",
+    )
     _ = cmd.add_argument("--name", default="", help="optional build worker slug")
     _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)
     _ = cmd.add_argument(
@@ -58,6 +68,16 @@ def configure_pipeline_parser(
     )
     _ = cmd.add_argument(
         "--review-model", default=None, help="reviewer native model ID"
+    )
+    _ = cmd.add_argument(
+        "--review-strength",
+        choices=pipeline.STRENGTHS,
+        help="reviewer quota-select strength when --review-kind is omitted",
+    )
+    _ = cmd.add_argument(
+        "--review-effort",
+        choices=pipeline.EFFORTS,
+        help="reviewer quota-select effort when --review-kind is omitted",
     )
     _ = cmd.add_argument(
         "--review-task", default="", help="optional extra instructions for the reviewer"
@@ -131,10 +151,14 @@ def options_from_args(
         dispatch_id=did,
         kind=_str_opt(args, "kind"),
         model=_opt_str(args, "model"),
+        strength=_str_opt(args, "strength"),
+        effort=_str_opt(args, "effort"),
         name=_str_opt(args, "name"),
         permissions=perm_fn("build", 1, _opt_str(args, "permissions")),
         review_kind=_str_opt(args, "review_kind"),
         review_model=_opt_str(args, "review_model"),
+        review_strength=_str_opt(args, "review_strength"),
+        review_effort=_str_opt(args, "review_effort"),
         review_task=_str_opt(args, "review_task"),
         review_permissions=perm_fn("review", 1, _opt_str(args, "review_permissions")),
         base_branch=_str_opt(args, "base"),

@@ -11,6 +11,7 @@ from agent_ops import (
     divisions,
     prompt_snapshot,
     prompts,
+    quota_select,
     rotate,
     rotate_policy,
 )
@@ -205,3 +206,54 @@ def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
     assert all(
         ["pane", "close", p] not in calls for p in ("wH2:p7", "wH2:p8", "wH2:p9")
     )
+
+
+def _hint_run(stderr: str, calls: list[list[str]]) -> Runner:
+    def run(argv: Sequence[str]) -> CommandResult:
+        calls.append(list(argv))
+        if "--strength" in argv or "--effort" in argv:
+            return CommandResult(2, "", stderr)
+        body = json.dumps({"kind": "grok", "model": "grok-4.7", "effort": "high"})
+        return CommandResult(0, body, "")
+
+    return run
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "error: unrecognized arguments: --strength frontier\n",
+        "unknown option '--effort'\n",
+    ],
+)
+def test_pick_retries_when_quota_select_rejects_strength(stderr: str) -> None:
+    calls: list[list[str]] = []
+    picked = quota_select.pick_via_quota(
+        "build", quota_runner=_hint_run(stderr, calls), hints=("frontier", "xhigh")
+    )
+    assert calls[0][-4:] == ["--strength", "frontier", "--effort", "xhigh"]
+    assert calls[1] == ["pick", "--task", "build"]
+    assert picked is not None
+    assert picked[0] == "grok"
+
+
+def test_pick_keeps_strength_when_the_failure_is_not_an_unknown_flag() -> None:
+    calls: list[list[str]] = []
+
+    def run(argv: Sequence[str]) -> CommandResult:
+        calls.append(list(argv))
+        return CommandResult(3, "", "nobody qualified")
+
+    picked = quota_select.pick_via_quota("build", quota_runner=run, hints=("fast", ""))
+    assert picked is None
+    assert calls == [["pick", "--task", "build", "--strength", "fast"]]
+
+
+def test_pinned_kind_skips_quota_pick() -> None:
+    def bomb(argv: Sequence[str]) -> CommandResult:
+        raise AssertionError(list(argv))
+
+    ctx = quota_select.SelectContext(
+        "build", explicit_kind="grok", strength="frontier", quota_runner=bomb
+    )
+    assert quota_select.select_host(ctx)[0] == "grok"

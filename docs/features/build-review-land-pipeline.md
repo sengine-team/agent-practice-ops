@@ -17,7 +17,7 @@ Automate the build -> verify clean commit -> review -> fast-forward merge workfl
 - **Status:** active
 - **Last verified:** 2026-12-11
 - **Read when:** running `agent-ops pipeline` to chain a build worker, reviewer, and fast-forward landing without manual polling.
-- **Search terms:** agent-ops pipeline, build review land, fast-forward merge, --push, --review-kind, --review-model, --dispatch.
+- **Search terms:** agent-ops pipeline, build review land, fast-forward merge, --push, --review-kind, --review-model, --strength, --effort, --dispatch.
 
 ## Sub-features
 
@@ -32,7 +32,7 @@ Run `agent-ops pipeline <repo> "<task>"` to start a new build worker and drive a
 
 ## Driving it
 
-1. Both build and review stages default to the configured host and `agent-practice-quota-select` task routing (`build` and `review` tasks). Pass `--kind`/`--model` or `--review-kind`/`--review-model` only when overriding that routing.
+1. Both build and review stages default to the configured host and `agent-practice-quota-select` task routing (`build` and `review` tasks). Pass `--kind`/`--model` or `--review-kind`/`--review-model` when overriding that routing. When a stage's kind flag is omitted, `--strength` (`fast`, `balanced`, `max`, or `frontier`) and `--effort` (`low`, `medium`, `high`, or `xhigh`) go to the build pick, and `--review-strength` / `--review-effort` go to the reviewer. An explicit model flag replaces the picked model and keeps the pick's effort flag. If the installed quota-select rejects those flags, the pick runs again without them.
 2. The pipeline polls for a manual `info` completion brief for the build dispatch (ignoring auto-stop notices and `decision` briefs) and stops cleanly if the build files a `blocker` brief or times out.
 3. Before dispatching the reviewer, the pipeline verifies the build worktree is clean, matches `refs/heads/dispatch/<id>`, and has commits ahead of its base commit.
 4. The pipeline dispatches a read-only `review` worker referencing the exact commit SHA and diff range, then waits for a clean manual `info` review brief (stopping on `blocker` briefs or non-clean verdicts such as `Changes requested` or `FAIL`).

@@ -26,6 +26,16 @@ def configure_dispatch_parser(
         "--kind", choices=kinds, default=None, help="host kind (auto if omitted)"
     )
     _ = cmd.add_argument("--model", help="native model ID for the selected host")
+    _ = cmd.add_argument(
+        "--strength",
+        choices=("fast", "balanced", "max", "frontier"),
+        help="quota-select strength when --kind is omitted",
+    )
+    _ = cmd.add_argument(
+        "--effort",
+        choices=("low", "medium", "high", "xhigh"),
+        help="quota-select effort when --kind is omitted",
+    )
     cmd.epilog = dispatch_worker.MODEL_HELP
     _ = cmd.add_argument("--name", default="", help="optional short worker slug")
     _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)

@@ -9,23 +9,18 @@ from typing import TYPE_CHECKING
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.quota_detect import (
-    DIVISION_AGY_MODEL as DIVISION_AGY_MODEL,
-)
-from agent_ops.quota_detect import (
-    KINDS as KINDS,
-)
-from agent_ops.quota_detect import (
-    OVERSEE_AGY_MODEL as OVERSEE_AGY_MODEL,
-)
-from agent_ops.quota_detect import (
-    WORKER_AGY_MODEL as WORKER_AGY_MODEL,
-)
-from agent_ops.quota_detect import (
+    DIVISION_AGY_MODEL,
+    KINDS,
+    OVERSEE_AGY_MODEL,
+    WORKER_AGY_MODEL,
     Kind,
     detect_overseer_kind,
     model_args_for,
     parse_kind,
+    stale_hint_flags,
 )
+
+_ = (DIVISION_AGY_MODEL, KINDS, OVERSEE_AGY_MODEL, WORKER_AGY_MODEL)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -48,11 +43,9 @@ def active_override(role: str) -> tuple[Kind, tuple[str, ...]] | None:
         return None
     data = loads_object(result.stdout) if result.returncode == 0 else None
     if data is None:
-        detail = (result.stderr or result.stdout).strip() or (
-            f"exit {result.returncode}"
-            if result.returncode
-            else "invalid JSON response"
-        )
+        code = result.returncode
+        bare = f"exit {code}" if code else "invalid JSON response"
+        detail = (result.stderr or result.stdout).strip() or bare
         raise OverrideError(f"Cannot check temporary quota override: {detail}")
     if data.get("active") is False:
         return None
@@ -82,6 +75,8 @@ class SelectContext:
     herdr: Runner | None = None
     quota_runner: Runner | None = None
     division_agent: str = ""
+    strength: str = ""
+    effort: str = ""
 
 
 def pick_via_quota(
@@ -90,18 +85,18 @@ def pick_via_quota(
     role: str = "build",
     quota_runner: Runner | None = None,
     exclude: tuple[str, ...] = (),
+    hints: tuple[str, str] = ("", ""),
 ) -> tuple[Kind, tuple[str, ...]] | None:
-    """Run opt-in ``agent-practice-quota-select pick --task <task>`` if installed.
-
-    A pick in ``exclude`` gives way to the best-scored host outside it, with that host's
-    default model flags, or None when every scored host is excluded or skipped.
-    """
-    runner = quota_runner
-    if runner is None and shutil.which(QUOTA_SELECT_BIN) is not None:
-        runner = make_runner(QUOTA_SELECT_BIN)
+    bin_ok = shutil.which(QUOTA_SELECT_BIN)
+    runner = quota_runner or (make_runner(QUOTA_SELECT_BIN) if bin_ok else None)
     if runner is None:
         return None
-    res = runner(["pick", "--task", task])
+    argv = ["pick", "--task", task]
+    argv += ("--strength", hints[0]) if hints[0] else ()
+    argv += ("--effort", hints[1]) if hints[1] else ()
+    res = runner(argv)
+    if stale_hint_flags(res, *hints):
+        res = runner(argv[:3])
     data = loads_object(res.stdout) if res.returncode == 0 else None
     kind = parse_kind(data.get("kind") or data.get("agent")) if data else None
     if data is None or kind is None:
@@ -110,8 +105,8 @@ def pick_via_quota(
         return _next_best(data, exclude, role)
     raw_model, raw_effort = data.get("model"), data.get("effort")
     model = raw_model if isinstance(raw_model, str) else ""
-    effort = raw_effort if isinstance(raw_effort, str) else ""
-    return kind, model_args_for(kind, model, effort, role=role)
+    picked = raw_effort if isinstance(raw_effort, str) else ""
+    return kind, model_args_for(kind, model, picked, role=role)
 
 
 def _score(row: JsonObject) -> float:
@@ -137,7 +132,10 @@ def select_host(ctx: SelectContext) -> tuple[Kind, tuple[str, ...]]:
     if explicit is not None:
         return explicit, model_args_for(explicit, role=ctx.role)
     if ctx.use_quota:
-        picked = pick_via_quota(ctx.task, role=ctx.role, quota_runner=ctx.quota_runner)
+        hints = (ctx.strength, ctx.effort)
+        picked = pick_via_quota(
+            ctx.task, role=ctx.role, quota_runner=ctx.quota_runner, hints=hints
+        )
         if picked is not None:
             return picked
     detected = detect_overseer_kind(

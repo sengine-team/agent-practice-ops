@@ -9,7 +9,7 @@ from agent_ops.jsontypes import JsonObject, is_list, loads_object
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from agent_ops.commands import Runner
+    from agent_ops.commands import CommandResult, Runner
 
 Kind = Literal["claude", "codex", "grok", "agy"]
 KINDS: tuple[Kind, ...] = ("claude", "codex", "grok", "agy")
@@ -36,10 +36,7 @@ _ENV_KINDS: tuple[tuple[str, Kind], ...] = (
 
 def parse_kind(raw: object) -> Kind | None:
     """Return a valid host kind if ``raw`` matches one of ``KINDS``, else None."""
-    for kind in KINDS:
-        if raw == kind:
-            return kind
-    return None
+    return next((kind for kind in KINDS if raw == kind), None)
 
 
 def model_args_for(
@@ -102,3 +99,10 @@ def detect_overseer_kind(
         return None
     pane_id = (environ.get("HERDR_PANE_ID") or "").strip() if environ else ""
     return _herdr_overseer_kind(herdr, pane_id, division_agent)
+
+
+def stale_hint_flags(result: CommandResult, strength: str, effort: str) -> bool:
+    text = result.stderr.casefold()
+    named = (strength and "--strength" in text) or (effort and "--effort" in text)
+    rejected = "unrecognized" in text or "unknown option" in text
+    return result.returncode != 0 and bool(named) and rejected
