@@ -178,6 +178,30 @@ jq -e --arg entry "'$snapshot/plugin'/hooks/common/hook.py" \
 	"$GROK_HOME/hooks/agent-ops-gate.json" >/dev/null
 [[ $(readlink -- "$command_link") == "$snapshot/plugin/scripts/agent-ops" ]]
 "$command_link" --help >/dev/null
+XDG_STATE_HOME="$scratch/brief-state" XDG_CONFIG_HOME="$scratch/brief-config" \
+	python3 - "$command_link" <<'PY'
+import os
+import subprocess
+import sys
+
+command = sys.argv[1]
+for size in (10, 100_000):
+    subprocess.run(
+        [command, "brief", "add", "--division", "smoke", "--title", "Piped brief",
+         "--summary", "x" * size, "--severity", "info"],
+        stdout=subprocess.DEVNULL, check=True,
+    )
+    for args in ([], ["--json"]):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as output:
+            result = subprocess.run(
+                [command, "brief", "list", *args],
+                stdout=output, stderr=subprocess.PIPE, check=False,
+            )
+        if result.returncode or result.stderr:
+            sys.exit(f"brief list {args} with a closed pipe: {result.returncode}, {result.stderr!r}")
+PY
 jq -e 'length == 5 and all(.[]; .trusted_hash == "sha256:d" and .trusted_content_hash == "sha256:c")' \
 	"$AGENT_RUNS_TEST_TRUSTED" >/dev/null
 cp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"

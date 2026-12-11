@@ -15,7 +15,7 @@ from agent_ops.wake_scan import (
     STUCK_HANDOFF_SECONDS as STUCK_HANDOFF_SECONDS,
 )
 from agent_ops.wake_scan import (
-    cleared_unknown_receipts as cleared_unknown_receipts,
+    obsolete_decision_receipts as obsolete_decision_receipts,
 )
 from agent_ops.wake_scan import (
     resolve_state_dir as resolve_state_dir,
