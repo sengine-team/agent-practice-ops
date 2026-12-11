@@ -21,7 +21,7 @@ _ACK_WAIT = 900
 def _recovery_target(
     owner: str, config: Mapping[str, Division], scan: Snapshot, *, blocked: bool
 ) -> str:
-    if blocked and scan.desk.get("agent_status") != "blocked":
+    if blocked and scan.desk and scan.desk.get("agent_status") != "blocked":
         return GENERAL
     seen = {owner}
     current = config.get(owner)
@@ -81,24 +81,31 @@ def recover(
     )
 
 
-def stale(row: JsonObject, now: float) -> None:
+def stale(
+    row: JsonObject, scan: Snapshot, config: Mapping[str, Division], now: float
+) -> None:
     acknowledged = row.get("acknowledged")
     reappeared = row.get("reappeared")
-    if (
-        not field(row, "answer")
-        or row.get("cleared") is not None
-        or row.get("stale_receipt")
-    ):
+    if not field(row, "answer") or row.get("cleared") is not None:
         return
     if (
         isinstance(acknowledged, (int, float))
         and isinstance(reappeared, (int, float))
         and reappeared >= acknowledged
     ):
+        owner = field(row, "division")
+        target = (
+            _recovery_target(owner, config, scan, blocked=True)
+            if owner in scan.blocked_leads
+            else owner
+        )
+        purpose = "stale" if target == owner else f"stale-{target}"
+        if row.get(f"{purpose}_receipt"):
+            return
         _ = route(
             row,
-            field(row, "division"),
-            purpose="stale",
+            target,
+            purpose=purpose,
             note=(
                 "Recheck stale owner dialog",
                 "The same dialog revision returned after its recorded answer was acknowledged. "

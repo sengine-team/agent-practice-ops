@@ -30,7 +30,7 @@ def obsolete_decision_receipts(state_dir: Path) -> set[str]:
         if row.get("cleared") is not None
         for key, value in row.items()
         if key.endswith("_receipt") and isinstance(value, str)
-        if row.get("kind") == "unknown" or key.startswith(("review-", "review_"))
+        if row.get("kind") == "unknown" or key.startswith(("review", "stale"))
     }
 
 
