@@ -468,6 +468,8 @@ class _RotationHerdr(_Launcher):
     def __call__(self, args: Sequence[str]) -> CommandResult:
         res = super().__call__(args)
         match list(args):
+            case ["workspace", "list"]:
+                return _herdr("idle")(args)
             case ["agent", "list"]:
                 rows = [
                     {
@@ -510,7 +512,6 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
 
     def runner(args: Sequence[str]) -> CommandResult:
         if tuple(args[:2]) in {
-            ("workspace", "list"),
             ("pane", "list"),
             ("tab", "list"),
         }:
@@ -733,15 +734,9 @@ def test_pane_bound_codex_rotation_replay(
     target = division_target(divs["agent-practice"], divs)
     _idle_for(0)
     herdr = _RotationHerdr(CODEX_HOOK_REVIEW if hook_blocked else "> ")
-    workspace = _herdr("idle")
-
-    def runner(args: Sequence[str]) -> CommandResult:
-        if list(args[:2]) == ["workspace", "list"]:
-            return workspace(args)
-        return herdr(args)
 
     monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
-    monkeypatch.setattr(oversee, "make_runner", lambda _command: runner)
+    monkeypatch.setattr(oversee, "make_runner", lambda _command: herdr)
     monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: ("claude", ()))
     command = ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
     request = [*command, "--kind", "codex"]
