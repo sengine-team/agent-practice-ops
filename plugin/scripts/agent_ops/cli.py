@@ -244,6 +244,10 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     try:
         run = parse_short(" ".join(args.words), now)
         handoffs_cli.require_open_order(args.handoff)
+        plan = None
+        if args.plan:
+            plan = units.prepare_units(Path(cwd) / args.plan, run.id)
+            run.units_repo = str(plan[0])
     except ValueError as exc:
         _err(str(exc))
         return 2
@@ -276,22 +280,12 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     if not args.spawn_route:
         _out(PENDING_LINE)
     _out(f"Optional, to bind a new session instead: export {ENV_RUN_ID}={run.id}")
-    if args.plan or args.spawn_route:
-        return (
-            cmd_bootstrap(
-                BootstrapOpts(
-                    run.id,
-                    args.plan,
-                    cwd,
-                    now,
-                    tick=args.tick,
-                    spawn_route=args.spawn_route,
-                    permissions=args.permissions,
-                )
-            )
-            or linked
-        )
-    return linked
+    if not (plan or args.spawn_route):
+        return linked
+    opts = BootstrapOpts(
+        run.id, plan, cwd, now, args.tick, args.spawn_route, args.permissions
+    )
+    return cmd_bootstrap(opts) or linked
 
 
 def _status(run_id: str | None, now: float, *, json_out: bool = False) -> int:

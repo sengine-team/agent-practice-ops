@@ -400,6 +400,15 @@ def init_units(
     Raises InitRefused for those refusals, and ValueError when the plan is
     outside git, its table is malformed or it names unknown modules.
     """
+    repo, plan = prepare_units(plan_file, run_id, units_repo=units_repo)
+    install_units(repo, plan, now=now)
+    return repo, plan
+
+
+def prepare_units(
+    plan_file: Path, run_id: str, *, units_repo: str | None = None
+) -> tuple[Path, Units]:
+    """Read and validate the plan without publishing any run state."""
     try:
         raw = plan_file.read_bytes()
     except OSError as exc:
@@ -416,13 +425,6 @@ def init_units(
         )
     _check_modules(repo, found)
     sha = hashlib.sha256(raw).hexdigest()
-    approval = load_approval(run_id)
-    if approval is not None and approval.plan_sha == sha:
-        raise InitRefused(
-            f"Run {run_id}: the plan is approved and unchanged, so units init "
-            "would only reset its progress. To repair units.json, run "
-            "`agent-ops units restore`."
-        )
     units = Units(
         run=run_id,
         plan=plan_file.resolve().relative_to(repo).as_posix(),
@@ -431,6 +433,19 @@ def init_units(
         units=found,
         run_policy=policy,
     )
+    return repo, units
+
+
+def install_units(repo: Path, units: Units, *, now: float | None = None) -> None:
+    """Install the validated plan for a declared run, preserving approved progress."""
+    run_id = units.run
+    approval = load_approval(run_id)
+    if approval is not None and approval.plan_sha == units.plan_sha:
+        raise InitRefused(
+            f"Run {run_id}: the plan is approved and unchanged, so units init "
+            "would only reset its progress. To repair units.json, run "
+            "`agent-ops units restore`."
+        )
     path = units_path(repo, run_id)
     if path is None:
         raise ValueError(f"{repo} is not a git repo")
@@ -444,7 +459,6 @@ def init_units(
         _ = record_initial_approval(repo, run_id, units, stamp)
     elif approval is not None:
         _try_run_policy_approval(repo, run_id, approval, units, stamp)
-    return repo, units
 
 
 def _auth_key(unit: Unit) -> tuple[object, ...]:

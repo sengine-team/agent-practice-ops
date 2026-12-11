@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_ops import cli, hook, ledger, paths, units
+from agent_ops import cli, handoffs, hook, ledger, paths, units
 from agent_ops.commands import make_runner
 from agent_ops.declare import parse_short
 from agent_ops.integration import ensure_integration, merged_units
@@ -904,6 +904,34 @@ def test_status_omits_an_approval_phrase_for_an_initial_plan(
     _ = capsys.readouterr()
     assert cli.main(["status", run_id], now=NOW) == 0
     assert "approve " not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("route", [[], ["--spawn-route"]])
+def test_invalid_start_plan_leaves_no_run(
+    repo: Path, route: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    plan = repo / "docs" / "plans" / "x.md"
+    _ = plan.write_text("# Plan without units")
+    order = handoffs.add_handoff(
+        handoffs.HandoffInput("pd", "Keep building", "Build the list", run_length="8h"),
+        now=NOW,
+    )
+    command = [
+        "start",
+        "--plan",
+        str(plan),
+        "--handoff",
+        order.id,
+        *route,
+        "8h",
+        "new work",
+    ]
+    assert cli.main(command, now=NOW, cwd=str(repo)) == 2
+    output = capsys.readouterr()
+    assert "## Units" in output.err
+    assert output.out == ""
+    assert not all_runs()
+    assert handoffs.find_handoff(order.id) == order
 
 
 def test_units_commands_use_the_calling_sessions_run(

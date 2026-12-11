@@ -88,10 +88,8 @@ def _units_run(environ: Mapping[str, str], run_id: str | None = None) -> Run | N
     return run
 
 
-def cmd_units_init(
-    plan: str, cwd: str, environ: Mapping[str, str], *, run_id: str | None = None
-) -> int:
-    run = _units_run(environ, run_id)
+def cmd_units_init(plan: str, cwd: str, environ: Mapping[str, str]) -> int:
+    run = _units_run(environ)
     if run is None:
         return 1
     try:
@@ -112,14 +110,19 @@ def cmd_units_init(
             err(f"Run {run.id} got units in {saved.units_repo} meanwhile.")
             return 1
         saved.units_repo = str(repo)
+    _announce_plan(repo, found, environ)
+    return 0
+
+
+def _announce_plan(repo: Path, found: units.Units, environ: Mapping[str, str]) -> None:
     # Bind here so the next prompt reaches the plan gate even without a hook.
     session_ids = calling_sessions(environ)
     for session_id in session_ids:
-        _ = bind_session(session_id, run.id)
-    _ = units.recover_initial_approval(repo, run.id, time.time())
-    log_event("units-init", run=run.id, repo=str(repo), plan=found.plan)
-    out(f"Run {run.id}: {len(found.units)} units from {found.plan}.")
-    state = units.plan_state(repo, run.id)
+        _ = bind_session(session_id, found.run)
+    _ = units.recover_initial_approval(repo, found.run, time.time())
+    log_event("units-init", run=found.run, repo=str(repo), plan=found.plan)
+    out(f"Run {found.run}: {len(found.units)} units from {found.plan}.")
+    state = units.plan_state(repo, found.run)
     for session_id in session_ids:
         with locked_session(session_id) as session:
             session.pending_plan_sha = found.plan_sha if state.confirmable else ""
@@ -127,7 +130,6 @@ def cmd_units_init(
         out(state.held)
     else:
         out("The initial plan is authorized. Spawn its skeleton unit next.")
-    return 0
 
 
 def cmd_units_check(environ: Mapping[str, str]) -> int:
@@ -387,8 +389,15 @@ def cmd_claim(
     if worktree is None or store is None or units.store_dir(worktree) != store:
         err(f"{cwd} is not in a worktree of {repo}.")
         return 1
+    assigned = (
+        environ.get("AGENT_RUNS_UNIT", "").strip()
+        if env_run_id(environ) == run.id
+        else ""
+    )
+    if unit is None and assigned:
+        unit = assigned
     if unit is None:
-        ready = claims.next_claimable(repo, run.id, now)
+        ready = claims.next_claimable(repo, run.id, now, worktree=str(worktree))
         if not ready:
             err(f"Run {run.id}: no unit can be claimed now.")
             return 1
@@ -412,11 +421,7 @@ def cmd_claim(
         err(str(exc))
         return 2
     if isinstance(got, str):
-        err(
-            claims.refusal_text(
-                run.id, unit, got, claims.next_claimable(repo, run.id, now)
-            )
-        )
+        err(claims.refusal_text(run.id, unit, got))
         return 1
     out(f"Unit {unit} claimed by session {session} in {worktree}.")
     return 0
@@ -659,7 +664,7 @@ class BootstrapOpts:
     """Parameters for bootstrapping a new run with a plan and/or route session."""
 
     run_id: str
-    plan: str
+    plan: tuple[Path, units.Units] | None
     cwd: str
     now: float
     tick: bool = False
@@ -668,14 +673,11 @@ class BootstrapOpts:
 
 
 def cmd_bootstrap(opts: BootstrapOpts) -> int:
-    """Bind or spawn ``route``, load ``plan``, and optionally run initial tick."""
+    """Announce the initialized plan, bind or spawn route, and optionally tick."""
     env = {**os.environ, ENV_RUN_ID: opts.run_id}
-    if opts.plan and (
-        rc := cmd_units_init(
-            opts.plan, opts.cwd, {} if opts.spawn_route else env, run_id=opts.run_id
-        )
-    ):
-        return rc
+    if opts.plan:
+        units.install_units(*opts.plan)
+        _announce_plan(*opts.plan, {} if opts.spawn_route else env)
     if opts.spawn_route:
         if (run := load_run(opts.run_id)) is None:
             err(f"No run {opts.run_id}.")

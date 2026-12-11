@@ -419,7 +419,7 @@ def _first_claim(
     (ruling R7). Returns the claim, or the deny for a refused claim.
 
     A refused claim denies each PreToolUse except reads and ``agent-ops``
-    commands, so the worker can claim another unit.
+    commands.
     """
     unit = environ.get(UNIT_ENV, "").strip()
     repo = Path(run.units_repo or "")
@@ -450,29 +450,16 @@ def _first_claim(
     if not isinstance(got, str):
         return got, ""
     log_event("claim-refused", run=run.id, session=session_id, unit=unit, reason=got)
-    return None, _refusal_deny(call, run, repo, _Refused(unit, got, merged), now)
+    return None, _refusal_deny(call, run, unit, got)
 
 
-@dataclass(frozen=True)
-class _Refused:
-    """A first claim that was refused, and what the refusal was judged against."""
-
-    unit: str
-    reason: Refusal
-    merged: frozenset[str]
-
-
-def _refusal_deny(
-    call: HookInput, run: Run, repo: Path, refused: _Refused, now: float
-) -> str:
-    """The deny for a refused first claim, or ``""`` for a call that may run."""
+def _refusal_deny(call: HookInput, run: Run, unit: str, reason: Refusal) -> str:
+    """The deny for the worker's assigned unit, or an empty reply for allowed calls."""
     if call.name != "PreToolUse" or is_read(call):
         return ""
     if call.is_shell and agent_ops_command(call.command):
         return ""
-    ready = claims.next_claimable(repo, run.id, now, merged=refused.merged)
-    nexts = [u for u in ready if u != refused.unit]
-    return _deny(call, claims.refusal_text(run.id, refused.unit, refused.reason, nexts))
+    return _deny(call, claims.refusal_text(run.id, unit, reason))
 
 
 def _lost_reply(
