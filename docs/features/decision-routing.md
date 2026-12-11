@@ -1,0 +1,65 @@
+---
+kind: feature
+status: active
+date: 2026-12-10
+last_verified: 2026-12-10
+---
+
+# Decision routing
+
+Use the decision queue to route a current question to its owning division, bring a
+qualified choice to the owner, and track acknowledgment of the answer.
+
+## Agent Index
+
+- **Kind:** feature
+- **Status:** active
+- **Last verified:** 2026-12-10
+- **Read when:** reviewing a Herdr question or recovering delivery of an owner answer.
+- **Search terms:** decisions list, decision tick, review recovery, Bede, acknowledgment.
+
+## Sub-features
+
+| ID | Operator action | Actors | Surfaces |
+| --- | --- | --- | --- |
+| `feat.inspect-decisions` | Inspect questions, ownership, and receipts. | human, llm | cli, tui |
+| `feat.recover-decision-review` | Route a current question or recover a stalled review. | llm | cli, tui |
+| `feat.acknowledge-decision-answer` | Verify, answer, and track receipt of the answer. | human, llm | cli |
+
+## How to get to it
+
+From a division leader or General Staff terminal run `agent-ops decisions list` for
+recorded decisions and receipts. Run `agent-ops decisions scan` for the current Herdr
+dialogs and open decision briefs. `agent-ops decisions next` shows the qualified owner
+question when one is active.
+
+## Driving it
+
+1. Run `agent-ops decisions tick` to observe current dialogs and route pending answers.
+   Check the review handoff against the repository's configured division. If the
+   owning lead is unavailable, inspect the parent or General Staff recovery receipt.
+2. Compare the current question or brief with `agent-ops decisions verify ID`. Confirm
+   the evidence and scope before qualifying an owner question. Use the current ID when
+   the dialog changes. The installed `oversee` skill describes how to qualify a question.
+3. From the owner or General Staff session, verify the current revision again and
+   record the actual owner answer with `agent-ops decisions answer ID ANSWER`. Follow
+   the receipt in `decisions list`. For an answer routed from a decision brief,
+   the receiving lead uses `agent-ops handoff done HANDOFF_ID` to acknowledge the
+   routed work. A subsequent tick resolves the brief.
+
+## Gotchas
+
+The queue preserves prior revisions and receipts. Obsolete review handoffs stay in
+history and are skipped during delivery and stalled-handoff scans. A delivery receipt
+shows that a lead received the work. For a decision brief, check the acknowledgment
+before treating the brief as resolved.
+
+## Verification
+
+- Installed Agent Ops `574ba4c` on omarchy-main returned the decision ledger through
+  `decisions list`. The December 10 rollout resolved the Bede checkout to
+  `standard-ebooks` and retained and skipped all four obsolete Bede review receipts.
+  Shared knowledge record `agent-ops-live-rollout-574ba4c`.
+- Installed Agent Ops `574ba4c` and checkout `a4b6b89` both passed the isolated
+  question and brief replays in `plugin/tests/test_decision_queue.py`. Both also
+  passed the obsolete receipt replay in `plugin/tests/test_wake.py`.
