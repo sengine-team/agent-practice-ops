@@ -217,55 +217,18 @@ def test_dispatched_workers_enforce_repo_boundary_readonly_and_release_blocks() 
         "AGENT_OPS_REPO": "/mnt/work/projects/repo-a",
         "AGENT_OPS_SIDECAR": "/mnt/work/projects/repo-a-patches",
     }
-    assert (
-        isolation.pre_tool_reason(
-            build_env,
-            PreToolCall(
-                cwd="/mnt/work/projects/repo-a",
-                writes=("/mnt/work/projects/repo-a/src/x.py",),
-            ),
+    cwd = build_env["AGENT_OPS_REPO"]
+    for path in ("src/x.py", "/mnt/work/projects/repo-a-patches/fix.patch"):
+        assert (
+            isolation.pre_tool_reason(build_env, PreToolCall(cwd, writes=(path,))) == ""
         )
-        == ""
-    )
-    assert (
-        isolation.pre_tool_reason(
-            build_env,
-            PreToolCall(
-                cwd="/mnt/work/projects/repo-a",
-                writes=("/mnt/work/projects/repo-a-patches/fix.patch",),
-            ),
-        )
-        == ""
-    )
-    cross = isolation.pre_tool_reason(
-        build_env,
-        PreToolCall(
-            cwd="/mnt/work/projects/repo-a",
-            writes=("/mnt/work/projects/repo-b/src/y.py",),
-        ),
-    )
-    assert "outside its assigned repo" in cross
-
-    rel = isolation.pre_tool_reason(
-        build_env,
-        PreToolCall(
-            cwd="/mnt/work/projects/repo-a",
-            is_shell=True,
-            command="pkexec systemctl restart foo",
-        ),
-    )
-    assert "pkexec" in rel
-
-    inv_env = {"AGENT_OPS_DISPATCH_ID": "d-2", "AGENT_OPS_MODE": "investigate"}
-    redir = isolation.pre_tool_reason(
-        inv_env,
-        PreToolCall(
-            cwd="/mnt/work/projects/repo-a",
-            is_shell=True,
-            command="echo hi > /tmp/out.txt",
-        ),
-    )
-    assert "read-only" in redir
+    outside = PreToolCall(cwd, writes=("/mnt/work/projects/repo-b/src/y.py",))
+    assert "outside its assigned repo" in isolation.pre_tool_reason(build_env, outside)
+    restart = PreToolCall(cwd, is_shell=True, command="pkexec systemctl restart foo")
+    assert "pkexec" in isolation.pre_tool_reason(build_env, restart)
+    read_only = {**build_env, "AGENT_OPS_MODE": "investigate"}
+    redirect = PreToolCall(cwd, is_shell=True, command="echo hi > /tmp/out.txt")
+    assert "read-only" in isolation.pre_tool_reason(read_only, redirect)
 
 
 @pytest.mark.parametrize(
@@ -275,6 +238,11 @@ def test_dispatched_workers_enforce_repo_boundary_readonly_and_release_blocks() 
         "agent-ops brief add --division ap --summary 'flow a -> b >> c'",
         r'agent-ops handoff add ap "Fix \"a > b\"" "Update x -> y"',
         r"echo a\>b",
+        "python3 - <<'PY'\nprint(5 >= 3)\nPY",
+        'python <<-"PY"\n\tprint(5 > 3)\n\tPY',
+        "env X=1 python3 -I - <<'PY'\nprint(5 >= 3)\nPY",
+        "python3 <<PY\nprint(5 > 3)\nPY",
+        "cd repo && uv run ./.venv/bin/python - <<'PY'\nprint(5 >= 3)\nPY",
         'agent-ops brief add --summary "ok" 2>&1 >/dev/null',
     ],
 )
@@ -293,6 +261,10 @@ def test_quoted_gt_does_not_trigger_mutating_shell(command: str) -> None:
         "echo 'a -> b' >> /tmp/out.txt",
         'echo "safe > text" && git commit -m "bad"',
         'sed -i "s/a/b/" file.txt',
+        "python3 - <<'PY'\nprint(5 > 3)\nPY\necho hi > output",
+        "python3 - > output <<'PY'\nprint(5 >= 3)\nPY",
+        "echo hi > output && python3 - <<'PY'\nprint(5 > 3)\nPY",
+        "bash <<'SH'\necho hi > output\nSH",
     ],
 )
 def test_unquoted_redirect_or_mutation_still_blocked(command: str) -> None:
@@ -301,3 +273,13 @@ def test_unquoted_redirect_or_mutation_still_blocked(command: str) -> None:
     call = PreToolCall(cwd="/mnt/work/projects/repo-a", is_shell=True, command=command)
     assert "read-only" in isolation.pre_tool_reason(inv_env, call)
     assert "mutating" in isolation.pre_tool_reason(route_env, call)
+
+
+@pytest.mark.parametrize("division", ["", "agent-practice"])
+def test_leader_scratch_write_denial_names_target(division: str) -> None:
+    env = {"AGENT_RUNS_MODE": "route", "AGENT_OPS_DIVISION": division}
+    target = "/tmp/session/scratchpad/poll.py"
+    reason = isolation.pre_tool_reason(env, PreToolCall("/tmp", writes=(target,)))
+    assert target in reason
+    assert "may not write" in reason
+    assert "product code" not in reason

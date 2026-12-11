@@ -666,7 +666,6 @@ _STORE_PIECES = (
     "state/agent-ops",
     "agent-ops/runs",
     ".git/agent-ops",
-    "agent-ops/r-",
     "approval.json",
     "units.json",
     "done.json",
@@ -688,7 +687,11 @@ def names_store(
     if report and report_write_command(command, [report], cwd):
         return False
     pieces = (*(store for store in stores if store), *_STORE_PIECES)
-    return any(piece in command for piece in pieces)
+    if any(piece in command for piece in pieces):
+        return True
+    # The legacy pane temp directory also contains agent-ops/r-.
+    without_tmp_prefix = re.sub(r"""(?<![^\s'"])/tmp/agent-ops/r-""", "", command)
+    return "agent-ops/r-" in without_tmp_prefix
 
 
 def write_paths(call: HookInput) -> tuple[str, ...]:

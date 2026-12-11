@@ -8,7 +8,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from agent_ops import isolation_sprawl, release_auth, release_mode
+from agent_ops import isolation_shell, isolation_sprawl, release_auth, release_mode
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -20,12 +20,6 @@ _SAFE_DIVISION_FILE_RE = re.compile(
     r"|Cargo\.toml|package\.json|mise\.toml|agent-practice-.*)$"
 )
 _DIVISION_PLAN_WRITE_RE = re.compile(r"/docs/plans/")
-_SHELL_QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.", re.DOTALL)
-_MUTATING_SHELL_RE = re.compile(
-    r"(?:^|[;&|\n])\s*(?:git\s+(?:commit|push|add|checkout|switch|reset|clean)\b"
-    r"|rm\s+|mv\s+|cp\s+|sed\s+-i\b|tee\s+)"
-    r"|(?<![0-9&])>>?\s*(?!/dev/null\b)"
-)
 _CODE_SEARCH_RE = re.compile(r"(?:^|[;&|\n])\s*(?:rg|grep|fd|find|cat|head|tail)\b")
 
 _ROLE_LABELS = {
@@ -65,10 +59,6 @@ class PreToolCall:
     leader_handoff_write: bool = False
 
 
-def _is_mutating_shell(command: str) -> bool:
-    return bool(_MUTATING_SHELL_RE.search(_SHELL_QUOTED_RE.sub('""', command)))
-
-
 def _extract_read_path(tool_input: Mapping[str, object], cwd: str) -> Path | None:
     for key in ("file_path", "path", "Path", "target_file"):
         raw = tool_input.get(key)
@@ -91,7 +81,7 @@ def _allowed_route_read(target: Path, is_general: bool) -> bool:
 def _read_only_reason(actor: str, call: PreToolCall) -> str:
     if call.writes:
         return f"{actor} may not write files."
-    if call.is_shell and _is_mutating_shell(call.command):
+    if call.is_shell and isolation_shell.is_mutating_shell(call.command):
         return f"{actor} may not run mutating shell commands."
     return ""
 
@@ -116,7 +106,7 @@ def _check_dispatched(environ: Mapping[str, str], call: PreToolCall) -> str:
 
 
 def _route_shell_reason(is_general: bool, command: str) -> str:
-    if _is_mutating_shell(command):
+    if isolation_shell.is_mutating_shell(command):
         return f"{_ROLE_LABELS[is_general]} may not run mutating git/file shell commands; dispatch a worker."
     if (
         is_general
@@ -141,7 +131,7 @@ def _check_route(environ: Mapping[str, str], call: PreToolCall) -> str:
         target = (Path(call.cwd) / raw).resolve()
         if is_general or not _DIVISION_PLAN_WRITE_RE.search(target.as_posix()):
             return (
-                f"{_ROLE_LABELS[is_general]} may not write product code (`{target}`); "
+                f"{_ROLE_LABELS[is_general]} may not write to `{target}`; "
                 "route or dispatch a worker."
             )
     if call.is_shell:
