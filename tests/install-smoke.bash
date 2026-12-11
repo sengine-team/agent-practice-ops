@@ -113,6 +113,8 @@ def hooks():
         _, market = plugin.split("@")
         (root,) = (home / "plugins/cache" / market / "agent-ops").iterdir()
         source = root / "hooks/codex/hooks.json"
+        if not source.is_file():
+            continue
         for event, groups in json.loads(source.read_bytes())["hooks"].items():
             snake = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
             for g, group in enumerate(groups):
@@ -181,14 +183,16 @@ previous="${snapshot%/*}/0000000000000000000000000000000000000000"
 ln -sfnT -- "$previous/plugin/scripts/agent-ops" "$command_link"
 upgrade=$("$root/install.sh" codex)
 grep -Fq 'Activated Codex hook bundle ' <<<"$upgrade"
-cache=("$CODEX_HOME"/plugins/cache/*/agent-ops/*)
+cache=("$CODEX_HOME"/plugins/cache/agent-practice-ops-local-[0-9a-f]*/agent-ops/*)
 [[ ${#cache[@]} == 1 && -f "${cache[0]}/hooks/common/hook.py" ]]
 [[ ! -e "${cache[0]}/tests" && ! -e "${cache[0]}/skills" && ! -e "${cache[0]}/systemd" ]]
 inode=$(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json")
 reinstall=$("$root/install.sh" codex)
 grep -Fq 'is already installed and trusted' <<<"$reinstall"
 [[ $(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json") == "$inode" ]]
-[[ $(grep -Fc 'add' "$AGENT_RUNS_INSTALL_LOG") == 1 ]]
+[[ $(grep -Fc 'add' "$AGENT_RUNS_INSTALL_LOG") == 2 ]]
+companion=("$CODEX_HOME"/plugins/cache/agent-practice-ops-local-skills-*/agent-ops/*)
+[[ -f "${companion[0]}/skills/agent-ops/SKILL.md" && ! -e "${companion[0]}/hooks" ]]
 "$root/install.sh" grok
 "$root/install.sh" grok
 "$root/install.sh" agy

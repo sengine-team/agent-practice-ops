@@ -48,20 +48,30 @@ def _write(path: Path, data: object) -> None:
     _ = path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def build(source: Path, stage: Path) -> tuple[str, str]:
+def build(source: Path, stage: Path, *, skills: bool = False) -> tuple[str, str]:
+    """Build a hook-only bundle or ship the skills under an independent version."""
     root = source / "plugin"
     bundle = stage / "plugin"
-    for rel in sorted(_runtime(root)):
+    files = (
+        {
+            path.relative_to(root).as_posix()
+            for path in (root / "skills").rglob("*")
+            if path.is_file()
+        }
+        if skills
+        else _runtime(root)
+    )
+    for rel in sorted(files):
         dest = bundle / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         _ = shutil.copy2(root / rel, dest)
     manifest = loads_object((root / PLUGIN_FILE).read_text(encoding="utf-8"))
     if manifest is None or not isinstance(manifest.get("version"), str):
         raise ValueError("Missing version in the Codex plugin manifest")
-    _ = manifest.pop("skills", None)
+    _ = manifest.pop("hooks" if skills else "skills", None)
     fingerprint = json.dumps([manifest, tree_digest(bundle)], sort_keys=True).encode()
     digest = hashlib.sha256(fingerprint).hexdigest()
-    market = f"{_MARKET}-{digest}"
+    market = f"{_MARKET}-skills-{digest}" if skills else f"{_MARKET}-{digest}"
     version = f"{manifest['version']}+local.{digest}"
     manifest["version"] = version
     _write(bundle / PLUGIN_FILE, manifest)

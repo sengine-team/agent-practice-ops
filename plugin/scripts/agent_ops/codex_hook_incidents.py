@@ -48,7 +48,7 @@ def tick(args: Namespace, now: float) -> int:
     """Scan the live panes or prepare an owner-controlled resume from one idle pane."""
     run = make_runner("herdr", seconds=0.75)
     pane: object = args.resume_pane
-    path: object = args.events
+    path: object = args.events or os.environ.get("AGENT_OPS_CODEX_HOOK_EVENTS")
     try:
         if isinstance(pane, str):
             command = resume_command(run, pane)

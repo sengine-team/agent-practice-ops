@@ -62,6 +62,10 @@ def _seen(row: JsonObject) -> list[str]:
     return [item for item in value if isinstance(item, str)] if is_list(value) else []
 
 
+def _event_key(item: JsonObject) -> str:
+    return f"{item.get('turn')}:{item.get('id')}:{item.get('at')}"
+
+
 def _observe(
     run: Runner,
     row: JsonObject,
@@ -74,7 +78,7 @@ def _observe(
         ["pane", "read", pane, "--source", "recent-unwrapped", "--lines", str(_LINES)]
     )
     errors = occurrences(screen.stdout) if screen.returncode == 0 else []
-    errors.extend(f"{item.get('id')}:{item.get('at')}" for item in evidence)
+    errors.extend(_event_key(item) for item in evidence)
     history = _seen(previous)
     if all(item in history for item in errors):
         return previous
@@ -82,6 +86,7 @@ def _observe(
     if process is None:
         return previous
     if process != previous.get("process"):
+        evidence = [item for item in evidence if _event_key(item) not in history]
         history = []
         previous = JsonObject()
     plugins = sorted({field(item, "plugin") for item in evidence})

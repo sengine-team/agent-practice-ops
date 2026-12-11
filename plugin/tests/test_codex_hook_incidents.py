@@ -139,7 +139,10 @@ def test_attributes_structured_worker_incident(tmp_path: Path) -> None:
         "source": "plugin",
         "sourcePath": "/codex/plugins/cache/other-local/other/1.0/hooks/hooks.json",
         "status": "failed",
-        "statusMessage": "plugin contents changed; hook approval required",
+        "statusMessage": None,
+        "entries": [
+            {"kind": "error", "text": "plugin contents changed; hook approval required"}
+        ],
     }
     log.write_text(
         json.dumps(
@@ -164,10 +167,13 @@ def test_resume_requires_idle_empty_composer() -> None:
     with pytest.raises(ValueError, match="no idle Codex"):
         resume_command(herdr, "w1:p1")
     herdr.status = "idle"
-    herdr.screen = "\u203a unsent draft"
+    herdr.screen = "\u2500\n\u203a unsent draft\n\u2500"
     with pytest.raises(ValueError, match="draft"):
         resume_command(herdr, "w1:p1")
-    herdr.screen = "\u203a Ask Codex to do anything"
+    herdr.screen = "\u2500\n\u203a\ncontinuation of the draft\n\u2500"
+    with pytest.raises(ValueError, match="draft"):
+        resume_command(herdr, "w1:p1")
+    herdr.screen = "\u2500\n\u203a Ask Codex to do anything\n\u2500"
     assert (
         resume_command(herdr, "w1:p1")
         == f"cd -- '/some project' && codex --no-daemon resume {SESSION}"

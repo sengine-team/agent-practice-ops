@@ -191,6 +191,36 @@ trust_level = "trusted"
             self.run(cli, "brief", "list", "--division", "oversee", "--json")
         )["briefs"]
 
+    def verify_skills(self) -> None:
+        result = json.loads(
+            self.run(
+                "python3",
+                "-IB",
+                "-c",
+                """
+import json
+import sys
+sys.path.insert(0, sys.argv[1])
+from agent_ops.codex_app_server import CodexAppServer
+from agent_ops.jsontypes import JsonObject
+with CodexAppServer() as server:
+    print(json.dumps(server.request("skills/list", JsonObject(cwds=[sys.argv[2]]))))
+""",
+                ROOT / "plugin/scripts",
+                self.work,
+            )
+        )
+        skills = [
+            skill["name"]
+            for row in result["data"]
+            for skill in row["skills"]
+            if "/agent-practice-ops-local-skills-" in skill["path"]
+        ]
+        assert set(skills) == {
+            path.parent.name
+            for path in (self.clone / "plugin/skills").glob("*/SKILL.md")
+        }
+
     def cache_roots(self) -> dict[Path, tuple[int, bytes]]:
         return {
             path.parent.parent: (path.stat().st_ino, path.read_bytes())
@@ -299,6 +329,8 @@ trust_level = "trusted"
 
         original = self.cache_roots()
         self.install(candidate)
+        if versions:
+            self.verify_skills()
         if not expect_stale:
             assert all(
                 self.cache_roots().get(path) == value
@@ -334,6 +366,14 @@ trust_level = "trusted"
             assert self.incidents() == []
             print("Existing session ran both hooks after the rollout.")
 
+        if versions:
+            resume = self.run(
+                ROOT / "plugin/scripts/agent-ops",
+                "codex-hook-incidents",
+                "--resume-pane",
+                pane,
+            )
+            assert f"codex --no-daemon resume {session}" in resume
         self.submit(pane, "/exit")
         self.wait_screen(pane, f"codex resume {session}")
         self.run(

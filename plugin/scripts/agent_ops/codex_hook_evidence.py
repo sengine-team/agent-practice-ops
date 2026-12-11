@@ -31,14 +31,28 @@ def session_id(row: JsonObject) -> str:
     return field(object_field(row, "agent_session"), "value")
 
 
+def _trust_error(hook: JsonObject) -> bool:
+    entries = hook.get("entries")
+    return hook.get("statusMessage") == REASON or (
+        is_list(entries)
+        and any(
+            isinstance(entry, JsonObject)
+            and entry.get("kind") == "error"
+            and entry.get("text") == REASON
+            for entry in entries
+        )
+    )
+
+
 def _failed_hook(line: str) -> tuple[str, JsonObject]:
     row = loads_object(line)
     if row is None or row.get("method") != "hook/completed":
         return "", JsonObject()
     params = object_field(row, "params")
     hook = object_field(params, "run")
-    if hook.get("status") != "failed" or hook.get("statusMessage") != REASON:
+    if hook.get("status") != "failed" or not _trust_error(hook):
         return "", JsonObject()
+    hook["turnId"] = params.get("turnId")
     return field(params, "threadId"), hook
 
 
@@ -70,6 +84,7 @@ def read_events(path: Path) -> dict[str, list[JsonObject]]:
                     source=hook.get("sourcePath"),
                     id=hook.get("id"),
                     at=hook.get("startedAt"),
+                    turn=hook.get("turnId"),
                 )
                 events.setdefault(session, []).append(event)
     return events
@@ -83,6 +98,18 @@ def _embedded(info: JsonObject) -> bool:
         and is_list(argv := proc.get("argv"))
         and "--no-daemon" in argv
         for proc in processes
+    )
+
+
+def _empty_composer(screen: str) -> bool:
+    lines = [line.strip() for line in screen.splitlines() if line.strip()]
+    dividers = [index for index, line in enumerate(lines) if line.strip("\u2500") == ""]
+    if len(dividers) < 2:
+        return False
+    composer = lines[dividers[-2] + 1 : dividers[-1]]
+    return len(composer) == 1 and composer[0] in (
+        "\u203a",
+        "\u203a Ask Codex to do anything",
     )
 
 
@@ -102,11 +129,9 @@ def resume_command(run: Runner, pane: str) -> str:
             f"{pane} has no foreground Codex process started with --no-daemon"
         )
     screen = run(["pane", "read", pane, "--source", "visible", "--lines", "35"])
-    lines = [line.strip() for line in screen.stdout.splitlines()]
-    composer = next((line for line in reversed(lines) if line.startswith("\u203a")), "")
     if (
         screen.returncode
-        or re.fullmatch(r"\u203a(?:\s+Ask Codex to do anything)?", composer) is None
+        or not _empty_composer(screen.stdout)
         or re.search(
             r"esc to interrupt|background terminal|queued messages?",
             screen.stdout,
