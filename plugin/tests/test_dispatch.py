@@ -32,6 +32,7 @@ from agent_ops import (
     runs,
     spawn,
     units,
+    worker_models,
 )
 from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
@@ -687,6 +688,8 @@ def test_tick_refills_expired_claim_only_after_holder_finishes(
         ("codex", True, False, "gpt-6.1-sol", None),
         ("claude", True, False, "haiku", "gpt-6.2-sol"),
         ("agy", True, True, None, "gpt-6.2-sol"),
+        ("agy", True, True, None, "worker-cutoff"),
+        ("claude", True, False, "haiku", "worker-cutoff"),
     ],
 )
 def test_tick_keeps_kind_from_start(
@@ -702,7 +705,13 @@ def test_tick_keeps_kind_from_start(
     from agent_ops import quota_select
 
     repo = _init_repo(tmp_path)
-    if override:
+    if override == "worker-cutoff":
+        state = paths.state_dir()
+        state.mkdir(parents=True)
+        (state / "worker-codex-until").write_text("2099-01-01T00:00:00+00:00")
+        monkeypatch.setattr(worker_models, "_check_codex_worker_quota", lambda: None)
+        override = "gpt-6.2-sol"
+    elif override:
         monkeypatch.setattr(
             quota_select, "active_override", lambda _role: ("codex", ("-m", override))
         )
@@ -1539,3 +1548,51 @@ def test_manual_tick_integrates_dispatches_unless_dry_run(
     assert merges == []
     assert cli_parallel.cmd_tick("", False, False, {}, 100.0) == 0
     assert merges == [True]
+
+
+@pytest.mark.parametrize(
+    ("year", "left"), [(2099, 27), (2000, 0), (2099, 0), (2099, None)]
+)
+def test_worker_cutoff_supersedes_explicit_provider_until_expiry(
+    monkeypatch: pytest.MonkeyPatch, year: int, left: int | None
+) -> None:
+    from agent_ops import quota_select
+
+    state = paths.state_dir()
+    state.mkdir(parents=True)
+    (state / "worker-codex-until").write_text(f"{year}-01-01T00:00:00+00:00")
+    scores = {"scores": [{"agent": "codex", "left_pct": left}]}
+    available = subprocess.CompletedProcess([], 0, json.dumps(scores))
+    monkeypatch.setattr(worker_models.subprocess, "run", lambda *_a, **_k: available)
+    opts = dispatch_worker.DispatchOptions(
+        "repo", "Check route", kind="grok", model="grok-4.7"
+    )
+    ctx = quota_select.SelectContext("build", explicit_kind="grok")
+    if year == 2099 and not left:
+        reason = "unavailable" if left is None else "exhausted"
+        with pytest.raises(worker_models.WorkerPolicyError, match=f"quota is {reason}"):
+            dispatch_worker._worker_host(opts, ctx)
+        return
+    kind, flags, fallback = dispatch_worker._worker_host(opts, ctx)
+    if year == 2099:
+        assert (kind, flags, fallback) == (
+            "codex",
+            ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium"),
+            False,
+        )
+        parsed = cli._parser().parse_args(
+            ["dispatch", "repo", "Check route", "--model", "gpt-6.2-astra"]
+        )
+        pinned = dispatch_worker.options_from_args(parsed, cli_parallel.perm_spec)
+        assert (
+            dispatch_worker._worker_host(pinned, quota_select.SelectContext("build"))[
+                1
+            ][1]
+            == "gpt-6.2-astra"
+        )
+    else:
+        assert (kind, flags, fallback) == (
+            "grok",
+            ("--reasoning-effort", "high", "--model", "grok-4.7"),
+            False,
+        )

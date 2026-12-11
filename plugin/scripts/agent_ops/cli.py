@@ -119,6 +119,7 @@ from agent_ops.runs import (
 from agent_ops.spawn import KINDS
 from agent_ops.tiers import MODES
 from agent_ops.titles import run_title
+from agent_ops.worker_models import WorkerPolicyError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -576,6 +577,6 @@ def main(
     moment = time.time() if now is None else now
     try:
         return _COMMANDS.get(args.command, _events_command)(args, moment, cwd)
-    except OverrideError as exc:
+    except (OverrideError, WorkerPolicyError) as exc:
         _err(str(exc))
         return 1

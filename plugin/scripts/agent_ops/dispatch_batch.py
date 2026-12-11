@@ -8,8 +8,11 @@ from typing import TYPE_CHECKING
 
 from agent_ops import herdr_launch, ledger, quota_select, units, worker_models
 from agent_ops.commands import make_runner
+from agent_ops.dispatch_hosts import resolve_target as resolve_target
+from agent_ops.dispatch_hosts import route_host as route_host
+from agent_ops.dispatch_hosts import unit_host as unit_host
 from agent_ops.runs import log_event
-from agent_ops.spawn import Kind, SpawnError, parse_kind
+from agent_ops.spawn import Kind, SpawnError
 from agent_ops.spawn import spawn as spawn_unit
 from agent_ops.tiers import DEFAULT_MODE, Mode, Tier, TierTarget, is_read_only_mode
 
@@ -18,52 +21,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from agent_ops.commands import Runner
-    from agent_ops.declare import Run
 
 PENDING_SPAWN_WINDOW_S = 180.0
-
-
-def unit_host(
-    run: Run,
-    kind: str | None,
-    role: str,
-    environ: Mapping[str, str],
-    herdr: Runner,
-) -> tuple[Kind, tuple[str, ...], bool] | None:
-    """Resolve a new unit launch from its one-off kind, override, or run settings."""
-    if not kind and (pinned := quota_select.active_override(role)):
-        return (*pinned, False)
-    picked = quota_select.resolve_spawn_host(
-        kind or run.worker_kind, role, environ, herdr
-    )
-    if picked is None:
-        return None
-    chosen, extra = picked
-    model = run.worker_model if chosen == run.worker_kind else None
-    allow_fallback = model is None and (kind is not None or run.worker_kind != "codex")
-    return (
-        chosen,
-        worker_models.launch_args(chosen, extra, model, environ),
-        allow_fallback,
-    )
-
-
-def route_host(
-    run: Run, environ: Mapping[str, str], herdr: Runner
-) -> tuple[Kind, tuple[str, ...], bool]:
-    """Resolve a new route session under the effective quota policy."""
-    if pinned := quota_select.active_override("route"):
-        return (*pinned, False)
-    kind, extra = quota_select.pick_oversee(
-        "route", run.worker_kind, environ=environ, herdr=herdr
-    )
-    if run.worker_model:
-        return (
-            kind,
-            worker_models.launch_args(kind, extra, run.worker_model, environ),
-            False,
-        )
-    return kind, extra, True
 
 
 @dataclass(frozen=True)
@@ -84,35 +43,6 @@ class BatchSpawn:
     environ: Mapping[str, str] | None = None
     worker_kind: str | None = None
     worker_model: str | None = None
-
-
-def _tier_args(kind: Kind, args: tuple[str, ...]) -> tuple[str, ...]:
-    if kind != "grok":
-        return args
-    model = worker_models.cli_model(kind, args)
-    model_flag, default_model, *effort = quota_select.model_args_for(kind, model)
-    if model is None:
-        args = (model_flag, default_model, *args)
-    if any(arg.partition("=")[0] in ("--reasoning-effort", "--effort") for arg in args):
-        return args
-    return (*args, *effort)
-
-
-def resolve_target(
-    tier: Tier,
-    tiers: Mapping[Tier, tuple[TierTarget, ...]] | None,
-    *,
-    fallback: quota_select.SelectContext | None = None,
-) -> tuple[Kind, tuple[str, ...]]:
-    """Use compatible tier flags, or resolve the host from the selection context."""
-    explicit = parse_kind(fallback.explicit_kind or "") if fallback else None
-    for target in (tiers or {}).get(tier, ()):
-        kind = parse_kind(target.kind)
-        if kind is not None and explicit in (None, kind):
-            return kind, _tier_args(kind, target.cli_args)
-    if fallback is not None:
-        return quota_select.select_host(fallback)
-    return "claude", ()
 
 
 def active_writable_count(
@@ -156,7 +86,7 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
         else herdr_launch.DEFAULT_PERMISSIONS
     )
     try:
-        pinned = quota_select.active_override(row.mode)
+        pinned = _worker_pin(req, row)
         kind, extra = pinned or resolve_target(row.tier, req.tiers, fallback=ctx)
         if pinned is None:
             extra = worker_models.launch_args(
@@ -179,13 +109,34 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
                 and req.worker_model is None
             ),
         )
-    except (SpawnError, quota_select.OverrideError) as exc:
+    except (
+        SpawnError,
+        quota_select.OverrideError,
+        worker_models.WorkerPolicyError,
+    ) as exc:
         log_event("tick-spawn-failed", run=req.run_id, unit=row.id, error=str(exc))
         logging.getLogger(__name__).warning(
             "Tick %s unit %s: %s", req.run_id, row.id, exc
         )
         return False
     return True
+
+
+def _worker_pin(
+    req: BatchSpawn, row: units.Unit
+) -> tuple[Kind, tuple[str, ...]] | None:
+    if not worker_models.codex_workers_only():
+        return quota_select.active_override(row.mode)
+    args = next(
+        (t.cli_args for t in (req.tiers or {}).get(row.tier, ()) if t.kind == "codex"),
+        (),
+    )
+    model = req.worker_model if req.worker_kind == "codex" else None
+    model = model or worker_models.cli_model("codex", args)
+    extra = args or quota_select.model_args_for("codex")
+    return "codex", worker_models.launch_args(
+        "codex", extra, model or worker_models.DEFAULT_CODEX_MODELS
+    )
 
 
 def spawn_ready(req: BatchSpawn) -> tuple[str, ...]:
