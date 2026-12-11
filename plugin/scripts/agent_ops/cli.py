@@ -24,6 +24,7 @@ from agent_ops import (
     oversee,
     paths,
     pipeline_cli,
+    prebrief_audit,
     standing_desk,
     summary_format,
     token_usage,
@@ -229,6 +230,7 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_parser("usage", help="show token and cache-efficiency telemetry")
     )
     codex_trust_cli.register(sub)
+    prebrief_audit.add_parser(sub)
     return parser
 
 
@@ -498,6 +500,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
+    "check-worker": lambda a, _m, c: prebrief_audit.cmd_args(a, _here(c)),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {

@@ -251,6 +251,11 @@
         "reason": "Declared agent_ops.pipeline boundary edge under decision b-20261211-2111-7066.",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.prebrief_audit : plugin/scripts/agent_ops/prebrief_audit.py": {
+        "accepted": "2026-12-11",
+        "reason": "Decision b-20261211-2126-0ae2 lets the command line call the pre-brief audit.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
         "accepted": "2026-12-09",
         "reason": "cli_parallel.py wires spawn and route-spawn to opt-in agent_ops.quota_select",
@@ -1029,6 +1034,11 @@
       "agent_ops.hook -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotation_stop.py": {
         "accepted": "2026-12-10",
         "reason": "The approved leader Stop schedules a detached handoff rotation through the lifecycle module in d-20261210-1312-4932.",
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.prebrief_audit : plugin/scripts/agent_ops/prebrief_audit.py": {
+        "accepted": "2026-12-11",
+        "reason": "Decision b-20261211-2126-0ae2 lets the Stop hook call the pre-brief audit.",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.release : plugin/scripts/agent_ops/release_guard.py": {

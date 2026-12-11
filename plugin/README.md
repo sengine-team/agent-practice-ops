@@ -27,7 +27,7 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | File | What it does |
 | --- | --- |
 | `scripts/agent-ops` | The command. It puts `scripts/` on the import path and calls `agent_ops.cli.main`. |
-| `scripts/agent_ops/cli.py` | The subcommands: `start`, `status`, `resume`, `end`, `list`, `events`, and for parallel runs `units`, `consult`, `tick`, `claim`, `release`, `need`, `spawn`, `integrate`, `integrator reset` and `drain`. |
+| `scripts/agent_ops/cli.py` | The subcommands: `start`, `status`, `resume`, `end`, `list`, `events`, `check-worker`, and for parallel runs `units`, `consult`, `tick`, `claim`, `release`, `need`, `spawn`, `integrate`, `integrator reset` and `drain`. |
 | `scripts/agent_ops/tiers.py` | Execution-mode verbs (`route`, `plan`, `consult`, `research`, `intake`, `build`, `review`), tier names (`T1`–`T3`), and `TierTarget` parsing. |
 | `scripts/agent_ops/declare.py` | The short declaration form, such as `8h` or `till 6am`, the run record and its one-line description. |
 | `scripts/agent_ops/runs.py` | Run and session records under locks, binding a session to a run, and the event log. |

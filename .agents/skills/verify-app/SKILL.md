@@ -73,6 +73,7 @@ just test -v \
   plugin/tests/test_pipeline.py::test_pipeline_attach_dispatch_and_explicit_push \
   plugin/tests/test_token_usage.py::test_usage_and_garden_cli_json_and_human_outputs_with_division_digests \
   plugin/tests/test_token_usage.py::test_dispatch_completion_attributes_totals_on_clean_merge \
+  plugin/tests/test_prebrief_audit.py \
   2>&1 | tee "$proof/replays.txt"
 just smoke 2>&1 | tee "$proof/installer.txt"
 ```
@@ -125,3 +126,4 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | receipt-based-clean.md | `clean.py`, `clean_cli.py`, `clean_hold.py`, `clean_idle.py`, `clean_idle_store.py`, `clean_receipt.py`, `clean_sweep.py` |
 | build-review-land-pipeline.md | `pipeline.py`, `pipeline_briefs.py`, `pipeline_git.py`, `pipeline_cli.py`, `cli.py`, `dispatch_worker.py` |
 | token-cache-telemetry.md | `token_usage*.py`, `garden.py`, `garden_report.py`, `hook.py`, `dispatch_worktree_merge.py`, `cli.py`, `cli_parallel.py`, `./plugin/skills/garden-guardrails/SKILL.md` |
+| prebrief-audit.md | `prebrief_audit.py`, `prebrief_sources.py`, `prebrief_repo.py`, `cli.py`, `hook.py` |

@@ -74,6 +74,7 @@ from agent_ops.hosts import (
     write_paths,
 )
 from agent_ops.notify import Notice, notify, undeclared_report
+from agent_ops.prebrief_audit import HOOK_LIMIT_SECONDS, STOP_DEADLINE, stop_reason
 from agent_ops.progress import progress_stamp
 from agent_ops.runs import (
     KEEP_SECONDS,
@@ -707,14 +708,20 @@ def handle(
         return ""
     session_id = resolve_session(call.session_id)
     AFTER_LOCKS.clear()  # nothing carries over from an earlier call
+    token = STOP_DEADLINE.set(time.monotonic() + HOOK_LIMIT_SECONDS)
     with gitrun.budget():
         try:
             reply = _locked_step(call, session_id, environ, now, runner)
             if call.name == "Stop" and not reply:
+                denial = stop_reason(call.cwd, environ)
+                if denial:
+                    AFTER_LOCKS.clear()
+                    return render_block(host, denial)
                 _ = briefs.auto_brief_on_stop(environ, now=now)
                 AFTER_LOCKS.append(partial(_rotate_on_stop, call, environ))
             return reply
         finally:
+            STOP_DEADLINE.reset(token)
             _after_locks()
 
 

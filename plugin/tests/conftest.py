@@ -20,7 +20,9 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
     """Keep pytest and mutmut isolated from the launching Agent Ops session."""
     from agent_ops.runs import SESSION_ENVS
 
-    bindings = (*SESSION_ENVS, "HERDR_ENV", "HERDR_WORKSPACE_ID")
+    host = "HERDR_ENV HERDR_WORKSPACE_ID HERDR_PANE_ID CLAUDECODE CODEX_SANDBOX"
+    host += " ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID GROK_SESSION_ID GROK_CLI"
+    bindings = (*SESSION_ENVS, *host.split())
     for name in tuple(os.environ):
         if name in bindings or name.startswith(("AGENT_OPS_", "AGENT_RUNS_")):
             del os.environ[name]
