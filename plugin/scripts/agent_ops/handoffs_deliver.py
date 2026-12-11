@@ -59,23 +59,6 @@ def _deliver_group(
     return _wake_division(div_name, lines, transport)
 
 
-def _mark_delivered(
-    div_name: str, done_ids: set[str], moment: float
-) -> list[handoffs.Handoff]:
-    path = handoffs.division_file(div_name)
-    updated: list[handoffs.Handoff] = []
-    marked_list: list[handoffs.Handoff] = []
-    for entry in handoffs.read_handoffs(path):
-        if entry.id in done_ids:
-            marked = replace(entry, delivered=moment)
-            updated.append(marked)
-            marked_list.append(marked)
-        else:
-            updated.append(entry)
-    handoffs.write_handoffs(path, updated)
-    return marked_list
-
-
 def _transport(
     transport: wake.WakeTransport | None, herdr: Runner | None, ops: Runner | None
 ) -> wake.WakeTransport:
@@ -113,9 +96,9 @@ def deliver_pending(
             div_name = pending[0].division
             res = _deliver_group(div_name, pending, xport)
             if res.outcome in ("started", "prompted"):
-                delivered.extend(
-                    _mark_delivered(div_name, {h.id for h in pending}, moment)
-                )
+                marked = {h.id: replace(h, delivered=moment) for h in pending}
+                handoffs.write_handoffs(path, [marked.get(h.id, h) for h in items])
+                delivered.extend(marked.values())
             elif res.outcome == "failed":
                 failed.append(div_name)
     return delivered, failed
@@ -177,7 +160,7 @@ def remind_standing(
     xport = _transport(transport, None, None)
     due: dict[str, list[handoffs.Handoff]] = {}
     for item in handoffs.list_handoffs(division):
-        if handoffs_orders.needs_reminder(item, moment, load):
+        if not item.inbox and handoffs_orders.needs_reminder(item, moment, load):
             due.setdefault(item.division, []).append(item)
     reminded: list[handoffs.Handoff] = []
     failed: list[str] = []

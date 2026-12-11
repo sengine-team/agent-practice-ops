@@ -13,6 +13,16 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
 
+def owns_handoff(division: str) -> bool:
+    """Verify the receiving leader by session context or live registration."""
+    if divisions.require_orchestrator(os.environ) is not None:
+        return False
+    caller = os.environ.get("AGENT_OPS_DIVISION") or os.environ.get(
+        "AGENT_RUNS_DIVISION"
+    )
+    return caller == division if caller else is_live_leader(division)
+
+
 def _workspace_label(herdr: Runner, workspace: str) -> object:
     reply = herdr(["workspace", "get", workspace])
     payload = loads_object(reply.stdout) if reply.returncode == 0 else None

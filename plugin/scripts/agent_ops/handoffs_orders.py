@@ -61,6 +61,16 @@ def stalled(item: Handoff) -> bool:
     return item.standing and item.done is None and item.reminders >= MAX_REMINDERS
 
 
+def handoff_state(item: Handoff) -> str:
+    state = "done" if item.done else ("delivered" if item.delivered else "queued")
+    parts = [item.division, state]
+    if item.standing:
+        overdue = ", stalled" if stalled(item) else ""
+        runs = ", ".join(item.runs) if item.runs else "no runs"
+        parts.append(f"standing {item.run_length}: {runs}{overdue}")
+    return " | ".join(parts)
+
+
 def needs_reminder(item: Handoff, now: float, load: RunLoader) -> bool:
     """True when a delivered open standing order has had no active run for a while."""
     if not item.standing or item.done is not None or item.delivered is None:

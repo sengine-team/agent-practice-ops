@@ -279,6 +279,66 @@ def standing_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "state" / "agent-ops"
 
 
+def test_inbox_handoff_lifecycle(
+    standing_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "pdomain")
+    assert (
+        cli.main(
+            ["handoff", "add", "pd", "Inbox", "Synthetic", "--inbox", "--run", "8h"]
+        )
+        == 0
+    )
+    (item,) = handoffs.list_handoffs()
+    legacy = handoffs.add_handoff(handoffs.HandoffInput("pd", "Legacy", "Synthetic"))
+    assert handoffs.read_handoffs(handoffs.division_file("pdomain")) == [legacy]
+    capsys.readouterr()
+
+    for _attempt in range(2):
+        assert (
+            cli.main(["handoff", "list", "--inbox", "--division", "pd", "--json"]) == 0
+        )
+        rows = json.loads(capsys.readouterr().out)["handoffs"]
+        assert [row["id"] for row in rows] == [item.id]
+        assert rows[0]["delivered"] is None
+
+    transport = _Transport()
+    sent, failed = handoffs_deliver.deliver_pending(transport=transport)
+    assert not failed
+    assert [entry.id for entry in sent] == [legacy.id]
+    assert len(transport.prompts) == 1
+    assert handoffs.find_handoff(item.id) == item
+
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "other")
+    assert cli.main(["handoff", "ack", item.id]) == 1
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "pdomain")
+    assert cli.main(["handoff", "ack", legacy.id]) == 1
+    assert cli.main(["handoff", "ack", item.id.upper()]) == 1
+    capsys.readouterr()
+    assert cli.main(["handoff", "ack", item.id]) == 0
+    first = json.loads(capsys.readouterr().out)
+    assert first["id"] == item.id
+    assert first["delivered"] is not None
+    assert first["done"] is None
+    assert cli.main(["handoff", "ack", item.id]) == 0
+    assert json.loads(capsys.readouterr().out) == first
+    assert cli.main(["handoff", "list", "--inbox", "--division", "pd", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"handoffs": []}
+    assert handoffs_deliver.remind_standing(
+        now=first["delivered"] + 24 * 3600, transport=transport
+    ) == ([], [])
+    assert len(transport.prompts) == 1
+    assert cli.main(["handoff", "done", item.id]) == 0
+    assert cli.main(["handoff", "ack", item.id]) == 0
+    completed = handoffs.find_handoff(item.id)
+    assert completed is not None
+    assert completed.done is not None
+    assert completed.delivered == first["delivered"]
+    assert item.id not in (standing_env / "prompts" / "wake-ovr-pd.md").read_text()
+
+
 def _standing(length: str = "8h") -> handoffs.Handoff:
     return handoffs.add_handoff(
         handoffs.HandoffInput(
