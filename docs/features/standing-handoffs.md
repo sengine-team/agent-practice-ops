@@ -69,6 +69,36 @@ legacy wakes are deferred. Use `agent-ops divisions --report --refresh` to see
 the queued action and dependency. Use `agent-ops handoff list --division DIVISION`
 to read the action. Closing the follow-up cancels its wake.
 
+## Oversee inbox pilot
+
+The Oversee inbox pilot holds automated wakes and pane replacement for the singleton Oversee desk.
+Other divisions keep their current delivery routes. Use this selector during an authorized cutover.
+
+```toml
+[inbox_cutover]
+division = "oversee"
+mode = "hold"
+```
+
+1. Enter hold. Let old delivery processes finish. Reconcile pending legacy IDs with
+   the receiving lead. Leave prior receipts, completed work, obsolete work, and
+   ambiguous rows in the legacy ledger.
+2. Move only confirmed IDs with `agent-ops handoff migrate-oversee ID [ID ...]`.
+   A retry keeps the same ID. After interruption, stay in hold and run
+   `agent-ops handoff migrate-oversee --resume`. Verify the IDs with
+   `agent-ops handoff list --division oversee --all --json`.
+3. After verification, set `mode = "inbox"`. New Oversee handoffs go to the inbox.
+   Retrying a producer with the same `--receipt ID` keeps its first row. The
+   receiving lead can read the inbox in Herdr or use
+   `agent-ops handoff list --division oversee --inbox --json`.
+   Acknowledgment saves the first receipt time. Completion takes a separate command.
+4. To roll back, return to hold. Let writers finish and resume any unfinished
+   migration. Keep the committed inbox rows and current receipts. A return to an
+   older provider also requires authorization to resume legacy typed delivery.
+
+With the selector absent and the migration finished, the candidate uses legacy
+delivery. A malformed selector or an unfinished journal keeps Oversee wakes held.
+
 ## Verification
 
 - Installed Agent Ops `574ba4c` on omarchy-main returned the handoff ledger through

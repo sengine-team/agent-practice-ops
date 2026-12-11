@@ -939,7 +939,7 @@ def test_tick_consult_preserves_notification_fingerprint_on_cutover(
         assert not delivered
         assert not notify_calls
         assert receipt.read_bytes() == before
-    assert herdr_calls == [["agent", "list"]]
+    assert not herdr_calls
     assert '"liveness-idle"' in paths.events_file().read_text()
 
 

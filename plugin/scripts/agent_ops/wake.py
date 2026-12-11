@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from agent_ops import inbox_cutover
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.wake_scan import (
@@ -85,6 +86,8 @@ def wake_agent(
     opts: WakeOptions | None = None,
 ) -> WakeResult:
     """Report a legacy wake deferral without submitting PTY input."""
+    if inbox_cutover.fenced(target_agent, division=division):
+        return WakeResult("deferred", target_agent, detail="Oversee inbox cutover")
     agents = _list_agents(opts.herdr if opts is not None else None)
     if agents is None:
         return WakeResult("deferred", target_agent, detail=_LEGACY_WAKE_DEFERRED)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import shlex
 from typing import TYPE_CHECKING
 
-from agent_ops import handoffs
+from agent_ops import divisions, handoffs, wake
 from agent_ops.handoff_records import DuplicateHandoffError
 
 if TYPE_CHECKING:
@@ -70,6 +70,30 @@ def delivery_ready(item: Handoff, moment: float, obsolete: set[str]) -> bool:
     except DuplicateHandoffError:
         return False
     return dependency is not None and dependency.done is not None
+
+
+def inbox_ready(item: Handoff, moment: float) -> bool:
+    return (
+        item.division != divisions.OVERSEE_DIVISION
+        or item.delivered is not None
+        or delivery_ready(
+            item, moment, wake.obsolete_decision_receipts(divisions.state_path())
+        )
+    )
+
+
+def pending_inbox(items: list[Handoff], moment: float) -> list[Handoff]:
+    obsolete = wake.obsolete_decision_receipts(divisions.state_path())
+    return [
+        item
+        for item in items
+        if item.inbox
+        and item.delivered is None
+        and (
+            item.division != divisions.OVERSEE_DIVISION
+            or delivery_ready(item, moment, obsolete)
+        )
+    ]
 
 
 def needs_reminder(item: Handoff, now: float, load: RunLoader) -> bool:

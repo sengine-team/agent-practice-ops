@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import divisions
 from agent_ops.handoff_identity import canonical_division
+from agent_ops.handoff_migration import Migration, mode
 from agent_ops.handoff_records import (
     DuplicateHandoffError,
     decode_handoff,
@@ -22,7 +23,7 @@ from agent_ops.handoff_records import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -34,17 +35,6 @@ def division_file(division: str, *, inbox: bool = False) -> Path:
     safe = division.replace("/", "_").strip() or "general"
     folder = handoffs_dir() / "inbox" if inbox else handoffs_dir()
     return folder / f"{safe}.json"
-
-
-def _queue_files() -> list[Path]:
-    folder = handoffs_dir()
-    return sorted(folder.glob("*.json")) + sorted((folder / "inbox").glob("*.json"))
-
-
-def _entries() -> Iterator[tuple[Path, Handoff]]:
-    for path in _queue_files():
-        for item in read_handoffs(path):
-            yield path, item
 
 
 def read_handoffs(path: Path) -> list[Handoff]:
@@ -65,6 +55,7 @@ def add_handoff(
     """Append a new undelivered handoff to ``item.division``'s queue."""
     moment = time.time() if now is None else now
     canonical = canonical_division(item.division)
+    oversee = canonical == divisions.OVERSEE_DIVISION
     created = Handoff(
         id=receipt or divisions.make_id("h", moment),
         division=canonical,
@@ -73,18 +64,24 @@ def add_handoff(
         created=moment,
         repo=item.repo.strip(),
         run_length=item.run_length.strip(),
-        inbox=item.inbox,
+        inbox=item.inbox or (oversee and mode() == "inbox"),
         after_handoff=item.after_handoff,
     )
-    target = division_file(canonical, inbox=item.inbox)
+    target = division_file(canonical, inbox=created.inbox)
     with divisions.file_lock(handoffs_dir() / "queues"), divisions.file_lock(target):
-        prior = unique_entry(_entries(), created.id)
+        prior = unique_entry(Migration(handoffs_dir()).entries(), created.id)
         if prior is not None:
             path, existing_item = prior
-            if path != target or existing_item.division != canonical or not receipt:
+            if (
+                existing_item.division != canonical
+                or not receipt
+                or (not oversee and path != target)
+            ):
                 raise DuplicateHandoffError(created.id)
             return existing_item
-        write_handoffs(target, [*read_handoffs(target), created])
+        divisions.write_json_list(
+            target, [*divisions.read_json_list(target), created.to_dict()]
+        )
     return created
 
 
@@ -97,10 +94,12 @@ def list_handoffs(
 ) -> list[Handoff]:
     """Return queued handoffs across all divisions or one division."""
     status = status or ("all" if include_done else "pending")
+    with divisions.file_lock(Migration(handoffs_dir()).journal):
+        items = list(Migration(handoffs_dir()).entries())
     return sorted(
         (
             item
-            for _, item in _entries()
+            for _, item in items
             if (not division or item.division == division)
             and item.matches(status, inbox=inbox)
         ),
@@ -115,27 +114,36 @@ def update_handoff(
     queue: Path | None = None,
 ) -> Handoff | None:
     """Apply ``change`` to ``handoff_id`` under its division lock; return the result."""
+    migration = Migration(handoffs_dir())
     with divisions.file_lock(handoffs_dir() / "queues"):
-        found = unique_entry(_entries(), handoff_id)
+        found = unique_entry(migration.entries(), handoff_id)
         if found is None or (queue is not None and found[0] != queue):
             return None
         path, _ = found
+        migration.require_committed(handoff_id)
         with divisions.file_lock(path):
-            items = read_handoffs(path)
-            for idx, item in enumerate(items):
-                if item.id != handoff_id:
-                    continue
-                updated = change(item)
-                if updated != item:
-                    items[idx] = updated
-                    write_handoffs(path, items)
-                return updated
+            return _update_row(path, handoff_id, change)
+
+
+def _update_row(
+    path: Path, handoff_id: str, change: Callable[[Handoff], Handoff]
+) -> Handoff | None:
+    rows = divisions.read_json_list(path)
+    for row in rows:
+        item = decode_handoff(row)
+        if item is not None and item.id == handoff_id:
+            updated = change(item)
+            if updated != item:
+                row.update(updated.to_dict())
+                divisions.write_json_list(path, rows)
+            return updated
     return None
 
 
 def find_handoff(handoff_id: str) -> Handoff | None:
     """Return the unique handoff, including completed records."""
-    found = unique_entry(_entries(), handoff_id)
+    with divisions.file_lock(Migration(handoffs_dir()).journal):
+        found = unique_entry(Migration(handoffs_dir()).entries(), handoff_id)
     return found[1] if found is not None else None
 
 
