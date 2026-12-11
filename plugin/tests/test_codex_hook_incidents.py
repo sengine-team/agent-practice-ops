@@ -3,13 +3,16 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import briefs, codex_hook_incidents
+from agent_ops.codex_hook_evidence import read_events, resume_command
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+SESSION = "8c36d3d5-31cf-4ce7-9f38-4b219f21d5d7"
 ERROR = "• Hook failed\n  └ plugin contents changed; hook approval required\n"
 
 
@@ -18,6 +21,7 @@ class Herdr:
         self.screen = "> first turn\n"
         self.pid = 123
         self.available = True
+        self.status = "working"
         self.reads: list[str] = []
 
     def __call__(self, args: Sequence[str]) -> CommandResult:
@@ -35,10 +39,11 @@ class Herdr:
                             "terminal_id": pane,
                             "agent": agent,
                             "agent_status": status,
-                            "agent_session": {"value": "saved-session"},
+                            "agent_session": {"value": SESSION},
+                            "cwd": "/some project",
                         }
                         for pane, workspace, agent, status in (
-                            ("p1", "w1", "codex", "working"),
+                            ("p1", "w1", "codex", self.status),
                             ("p2", "w1", "claude", "idle"),
                             ("p3", "workers", "codex", "idle"),
                             ("p4", "w1", "codex", "exited"),
@@ -47,9 +52,16 @@ class Herdr:
                 }
             case ["pane", "read", pane, *_]:
                 self.reads.append(pane)
-                return CommandResult(0, self.screen)
+                return CommandResult(0, self.screen if pane == "w1:p1" else "")
             case ["pane", "process-info", "--pane", "w1:p1"]:
-                data = {"process_info": {"foreground_process_group_id": self.pid}}
+                data = {
+                    "process_info": {
+                        "foreground_process_group_id": self.pid,
+                        "foreground_processes": [
+                            {"name": "codex", "argv": ["codex", "--no-daemon"]}
+                        ],
+                    }
+                }
             case _:
                 raise AssertionError(args)
         return CommandResult(0, json.dumps({"result": data}))
@@ -66,12 +78,13 @@ def test_reports_exact_new_errors_once_per_process_and_generation(
 
     herdr.screen += "• Hook failed\n  └ plugin contents changed; review required\n"
     assert tick("a") == []
-    assert herdr.reads == ["w1:p1"]
+    assert herdr.reads == ["w1:p1", "w1:p3"]
 
     herdr.screen += ERROR * 2
     (first,) = tick("a")
     assert "w1:p1" in first.title
-    assert "saved-session" in first.summary
+    assert SESSION in first.summary
+    assert "Plugin unknown" in first.summary
     assert "generation a" in first.summary
     assert "codex --no-daemon resume" in first.summary
     assert tick("a") == [first]
@@ -103,3 +116,54 @@ def test_resolved_brief_stays_deduplicated_when_error_scrolls_away(
     assert codex_hook_incidents.scan(herdr, {}, tmp_path, "", now=360)
     assert briefs.list_briefs(state_dir=tmp_path) == []
     assert len(briefs.list_briefs(state_dir=tmp_path, include_resolved=True)) == 1
+
+
+def test_attributes_structured_worker_incident(tmp_path: Path) -> None:
+    log = tmp_path / "events.jsonl"
+    hook = {
+        "id": "stop:2",
+        "eventName": "stop",
+        "source": "plugin",
+        "sourcePath": "/codex/plugins/cache/other-local/other/1.0/hooks/hooks.json",
+        "status": "failed",
+        "statusMessage": "plugin contents changed; hook approval required",
+    }
+    log.write_text(
+        json.dumps(
+            {
+                "method": "hook/completed",
+                "params": {"threadId": SESSION, "run": hook},
+            }
+        )
+        + "\n"
+    )
+    herdr = Herdr()
+    assert codex_hook_incidents.scan(
+        herdr, {}, tmp_path, "", now=120, events=read_events(log)
+    )
+    assert {
+        brief.title.rsplit(" ", 1)[-1]
+        for brief in briefs.list_briefs(state_dir=tmp_path)
+    } == {
+        "w1:p1",
+        "w1:p3",
+    }
+    assert all(
+        "other@other-local" in brief.summary
+        for brief in briefs.list_briefs(state_dir=tmp_path)
+    )
+
+
+def test_resume_requires_idle_empty_composer() -> None:
+    herdr = Herdr()
+    with pytest.raises(ValueError, match="no idle Codex"):
+        resume_command(herdr, "w1:p1")
+    herdr.status = "idle"
+    herdr.screen = "\u203a unsent draft"
+    with pytest.raises(ValueError, match="draft"):
+        resume_command(herdr, "w1:p1")
+    herdr.screen = "\u203a Ask Codex to do anything"
+    assert (
+        resume_command(herdr, "w1:p1")
+        == f"cd -- '/some project' && codex --no-daemon resume {SESSION}"
+    )

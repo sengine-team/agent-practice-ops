@@ -161,6 +161,12 @@ trust_level = "trusted"
         self.run("herdr", "pane", "send-text", pane, message)
         self.wait_screen(pane, f"\u203a {message}")
         self.run("herdr", "pane", "send-keys", pane, "enter")
+        time.sleep(0.3)
+        visible = self.run(
+            "herdr", "pane", "read", pane, "--source", "visible", "--lines", "8"
+        )
+        if any(line.strip() == f"\u203a {message}" for line in visible.splitlines()):
+            self.run("herdr", "pane", "send-keys", pane, "enter")
 
     def hook_state(self, session: str) -> tuple[float, int]:
         path = self.state / "sessions" / f"{session}.json"
@@ -184,6 +190,14 @@ trust_level = "trusted"
         return json.loads(
             self.run(cli, "brief", "list", "--division", "oversee", "--json")
         )["briefs"]
+
+    def cache_roots(self) -> dict[Path, tuple[int, bytes]]:
+        return {
+            path.parent.parent: (path.stat().st_ino, path.read_bytes())
+            for path in self.codex.glob(
+                "plugins/cache/*/agent-ops/*/.codex-plugin/plugin.json"
+            )
+        }
 
     def verify(self, previous: str, candidate: str, expect_stale: bool) -> None:
         self.run("git", "clone", "--shared", "--quiet", ROOT, self.clone)
@@ -210,7 +224,13 @@ trust_level = "trusted"
         assert before[1] == 1
         assert self.incidents() == []
 
+        original = self.cache_roots()
         self.install(candidate)
+        if not expect_stale:
+            assert all(
+                self.cache_roots().get(path) == value
+                for path, value in original.items()
+            )
         trust = self.trust()
         self.submit(pane, "after-install")
         after = self.wait_screen(pane, "receipt-after-install", settled=True)
@@ -304,6 +324,12 @@ def main() -> None:
     parser.add_argument("--expect", choices=("stale", "clean"), default="stale")
     parser.add_argument("--codex", type=Path, default=Path("/usr/bin/codex"))
     args = parser.parse_args()
+    revisions = [
+        subprocess.check_output(
+            ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=ROOT, text=True
+        ).strip()
+        for ref in (args.previous, args.candidate)
+    ]
     herdr = shutil.which("herdr")
     if herdr is None or not args.codex.is_file():
         parser.error("Install Herdr and point --codex at the native Codex executable.")
@@ -317,7 +343,7 @@ def main() -> None:
         server = subprocess.Popen([herdr, "server"], env=smoke.env, cwd=smoke.work)
         try:
             wait_for(smoke.socket.is_socket, "the private Herdr server")
-            smoke.verify(args.previous, args.candidate, args.expect == "stale")
+            smoke.verify(*revisions, args.expect == "stale")
         finally:
             server.terminate()
             server.wait(timeout=10)

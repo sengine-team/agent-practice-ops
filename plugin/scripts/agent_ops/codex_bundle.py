@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
-import re
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -24,22 +23,17 @@ from agent_ops.codex_local_plugins import (
     PLUGIN_FILE,
     codex_home,
     local_plugin,
+    managed_agent_ops,
 )
 from agent_ops.codex_plugin_tree import SYMLINK, ShippedPlugin, tree_digest
 from agent_ops.commands import make_runner
-from agent_ops.jsontypes import JsonObject
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 _MARKET = "agent-practice-ops-local"
-_MANAGED = re.compile(r"agent-ops@agent-practice-ops-local(?:-[a-f0-9]{64})?")
 _PACKAGE = "scripts/agent_ops"
-
-
-def managed_plugin(plugin_id: str) -> bool:
-    """Recognize the legacy selector and content-addressed Agent Ops selectors."""
-    return _MANAGED.fullmatch(plugin_id) is not None
 
 
 def _imports(path: Path) -> Iterator[str]:
@@ -75,8 +69,10 @@ def _build(source: Path, stage: Path) -> tuple[str, str]:
         dest = bundle / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         _ = shutil.copy2(root / rel, dest)
-    manifest: dict[str, object] = json.loads((root / PLUGIN_FILE).read_bytes())
-    manifest.pop("skills", None)
+    manifest = loads_object((root / PLUGIN_FILE).read_text(encoding="utf-8"))
+    if manifest is None or not isinstance(manifest.get("version"), str):
+        raise ValueError("Missing version in the Codex plugin manifest")
+    _ = manifest.pop("skills", None)
     fingerprint = json.dumps([manifest, tree_digest(bundle)], sort_keys=True).encode()
     digest = hashlib.sha256(fingerprint).hexdigest()
     market = f"{_MARKET}-{digest}"
@@ -84,7 +80,9 @@ def _build(source: Path, stage: Path) -> tuple[str, str]:
     manifest["version"] = version
     _write(bundle / PLUGIN_FILE, manifest)
 
-    listing: dict[str, object] = json.loads((source / MARKETPLACE_FILE).read_bytes())
+    listing = loads_object((source / MARKETPLACE_FILE).read_text(encoding="utf-8"))
+    if listing is None:
+        raise ValueError("Invalid Codex marketplace manifest")
     listing["name"] = market
     _write(stage / MARKETPLACE_FILE, listing)
     return market, version
@@ -118,7 +116,7 @@ def active_plugins(server: CodexAppServer) -> list[str]:
     return [
         name
         for name, settings in _plugins(server).items()
-        if managed_plugin(name)
+        if managed_agent_ops(name)
         and isinstance(settings, JsonObject)
         and settings.get("enabled") is not False
     ]
@@ -126,18 +124,18 @@ def active_plugins(server: CodexAppServer) -> list[str]:
 
 def _select(plugin: ShippedPlugin) -> None:
     # Overrides let Codex inspect the new bundle before enabling it in user config.
-    selector = f'plugins.{plugin.plugin_id}.enabled'
+    selector = f"plugins.{plugin.plugin_id}.enabled"
     with CodexAppServer(overrides=(f"{selector}=true",)) as server:
         current = [name for name in active_plugins(server) if name != plugin.plugin_id]
         report = plan_trust(listed_hooks(server, plugin.root), plugin, strict=True)
         if report.problems or not report.hashes:
             raise ValueError("; ".join(report.problems) or "No enabled Agent Ops hooks")
         edit = trust_edit(report.pending)["edits"]
-        edits = edit if isinstance(edit, list) and report.pending else []
+        edits = edit if is_list(edit) and report.pending else []
         for name in current:
             edits.append(
                 JsonObject(
-                    keyPath=f'plugins.{name}.enabled',
+                    keyPath=f"plugins.{name}.enabled",
                     mergeStrategy="replace",
                     value=False,
                 )
@@ -146,7 +144,6 @@ def _select(plugin: ShippedPlugin) -> None:
         _ = server.request(
             "config/batchWrite", JsonObject(edits=edits, reloadUserConfig=False)
         )
-    verify(plugin)
 
 
 def verify(plugin: ShippedPlugin) -> bool:
@@ -177,8 +174,13 @@ def install(source: Path, providers: Path) -> None:
     result = run(["plugin", "marketplace", "list", "--json"])
     if result.returncode:
         raise ValueError(result.stderr.strip() or "Cannot list Codex marketplaces")
-    markets = json.loads(result.stdout)["marketplaces"]
-    if not any(item["name"] == market for item in markets):
+    listing = loads_object(result.stdout)
+    markets = listing.get("marketplaces") if listing is not None else None
+    if not is_list(markets):
+        raise ValueError("Invalid response from Codex marketplace list")
+    if not any(
+        isinstance(item, JsonObject) and item.get("name") == market for item in markets
+    ):
         result = run(["plugin", "marketplace", "add", str(marketplace)])
         if result.returncode:
             raise ValueError(

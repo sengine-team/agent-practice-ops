@@ -27,13 +27,9 @@ def occurrences(screen: str) -> list[str]:
     ]
 
 
-def foreground_group(run: Runner, pane: str) -> object:
+def process_info(run: Runner, pane: str) -> JsonObject:
     reply = run(["pane", "process-info", "--pane", pane])
     data = loads_object(reply.stdout) if reply.returncode == 0 else None
     result = data.get("result") if data is not None else None
     info = result.get("process_info") if isinstance(result, JsonObject) else None
-    return (
-        info.get("foreground_process_group_id")
-        if isinstance(info, JsonObject)
-        else None
-    )
+    return info if isinstance(info, JsonObject) else JsonObject()

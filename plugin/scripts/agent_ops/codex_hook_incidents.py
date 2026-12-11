@@ -1,4 +1,4 @@
-"""Observe Codex hook trust failures in standing Herdr desks."""
+"""Observe Codex hook trust failures across live Herdr panes."""
 
 from __future__ import annotations
 
@@ -8,44 +8,49 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs, divisions
-from agent_ops.codex_hook_screen import foreground_group, occurrences
+from agent_ops.codex_hook_evidence import read_events, resume_command, session_id
+from agent_ops.codex_hook_screen import occurrences, process_info
 from agent_ops.commands import make_runner
 from agent_ops.decision_dialog import field
-from agent_ops.decision_owner import owner_labels
+from agent_ops.decision_owner import metadata_owner, owner_labels
 from agent_ops.decision_scan import rows_for
 from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
+    from argparse import Namespace
     from collections.abc import Mapping
 
     from agent_ops.commands import Runner
 
-_ACTIVE = ("idle", "working", "done", "blocked")
 _LINES = 120
-_DESKS_PER_TICK = 12
 
 
 def _brief(
     row: JsonObject, division: str, state: Path, observed: JsonObject, *, now: float
 ) -> None:
-    session = row.get("agent_session")
-    value = field(session, "value") if isinstance(session, JsonObject) else ""
+    value = session_id(row)
     identity = f" Session {value}." if value else ""
     process = observed.get("process")
     origin = f" Process group {process}." if isinstance(process, int) else ""
     generation = field(observed, "generation")
     advisory = f" Installed Agent Ops generation {generation}." if generation else ""
+    plugins = observed.get("plugins")
+    relation = (
+        ", ".join(str(plugin) for plugin in plugins)
+        if is_list(plugins) and plugins
+        else "unknown (Codex terminal output omits the plugin)"
+    )
     recovery = (
         "Let the current turn and background work finish. Verify the installed hook "
         "trust first. Save any unsent drafts, then exit in the same directory and run "
         "`codex --no-daemon resume SESSION_ID`. Confirm the transcript, queued work and "
-        "hooks after resume."
+        "hooks after resume. Use agent-ops codex-hook-incidents --resume-pane PANE to check readiness."
     )
     _ = briefs.add_brief(
         briefs.BriefInput(
             division,
             f"Codex hook approval failure in {field(row, 'pane_id')}",
-            f"Codex reported changed plugin contents.{identity}{origin}{advisory} "
+            f"Codex reported changed plugin contents.{identity}{origin}{advisory} Plugin {relation}. "
             + recovery,
             severity="blocker",
         ),
@@ -56,44 +61,37 @@ def _brief(
 
 
 def _observe(
-    run: Runner, row: JsonObject, previous: JsonObject, generation: str
+    run: Runner,
+    row: JsonObject,
+    previous: JsonObject,
+    generation: str,
+    evidence: list[JsonObject],
 ) -> JsonObject:
     pane = field(row, "pane_id")
     screen = run(
         ["pane", "read", pane, "--source", "recent-unwrapped", "--lines", str(_LINES)]
     )
     errors = occurrences(screen.stdout) if screen.returncode == 0 else []
+    errors.extend(f"{item.get('id')}:{item.get('at')}" for item in evidence)
     seen = previous.get("seen")
     history = [item for item in seen if isinstance(item, str)] if is_list(seen) else []
     if all(item in history for item in errors):
         return previous
-    process = foreground_group(run, pane) or previous.get("process")
+    process = process_info(run, pane).get("foreground_process_group_id")
+    if process is None:
+        return previous
+    if process != previous.get("process"):
+        history = []
+    plugins = sorted({field(item, "plugin") for item in evidence})
     return JsonObject(
         terminal=field(row, "terminal_id") or pane,
         process=process,
+        session=session_id(row),
         generation=generation or previous.get("generation"),
+        plugins=plugins or (previous.get("plugins") if history else []),
+        evidence=evidence or (previous.get("evidence") if history else []),
         seen=list(dict.fromkeys([*history, *errors]))[-_LINES:],
     )
-
-
-def _selected_desks(
-    agents: list[JsonObject], labels: Mapping[str, str], now: float
-) -> list[JsonObject]:
-    desks = sorted(
-        (
-            row
-            for row in agents
-            if row.get("agent") == "codex"
-            and row.get("agent_status") in _ACTIVE
-            and field(row, "pane_id")
-            and divisions.is_oversee_workspace(
-                labels.get(field(row, "workspace_id"), "")
-            )
-        ),
-        key=lambda row: field(row, "pane_id"),
-    )
-    offset = (int(now // 120) * _DESKS_PER_TICK) % max(len(desks), 1)
-    return (desks[offset:] + desks[:offset])[:_DESKS_PER_TICK]
 
 
 def scan(
@@ -103,34 +101,48 @@ def scan(
     generation: str,
     *,
     now: float,
+    events: Mapping[str, list[JsonObject]] | None = None,
 ) -> bool:
-    """File one recovery brief when a desk process reports a new trust failure."""
+    """File recovery briefs when a live Codex pane reports a new trust failure."""
     agents = rows_for(run, "agent")
     workspaces = rows_for(run, "workspace")
     if agents is None or workspaces is None:
         return False
-    labels = {field(row, "workspace_id"): field(row, "label") for row in workspaces}
+    spaces = {field(row, "workspace_id"): row for row in workspaces}
+    rows = [
+        row
+        for row in agents
+        if row.get("agent") == "codex"
+        and row.get("agent_status") != "exited"
+        and field(row, "pane_id")
+    ]
     owners = owner_labels(config)
     path = state / "codex-hook-incidents.json"
     with divisions.file_lock(path):
         saved = divisions.read_json_list(path)
-        live = {field(row, "terminal_id") or field(row, "pane_id") for row in agents}
+        live = {field(row, "terminal_id") or field(row, "pane_id") for row in rows}
         records = {
             field(row, "terminal"): row
             for row in saved
             if field(row, "terminal") in live
         }
-        for row in _selected_desks(agents, labels, now):
+        for row in rows:
             terminal = field(row, "terminal_id") or field(row, "pane_id")
             previous = records.get(terminal, JsonObject())
-            observed = _observe(run, row, previous, generation)
+            evidence = events.get(session_id(row), []) if events else []
+            observed = _observe(run, row, previous, generation, evidence)
             if not observed:
                 continue
             if not previous or any(
                 observed.get(key) != previous.get(key)
-                for key in ("process", "generation")
+                for key in ("process", "generation", "plugins", "session")
             ):
-                owner = owners.get(labels[field(row, "workspace_id")], "oversee")
+                space = spaces.get(field(row, "workspace_id"), JsonObject())
+                owner = (
+                    owners.get(field(space, "label"))
+                    or metadata_owner(row, space, config)
+                    or "oversee"
+                )
                 _brief(row, owner, state, observed, now=now)
             records[terminal] = observed
         if list(records.values()) != saved:
@@ -154,14 +166,27 @@ def _installed_generation() -> str:
     return ""
 
 
-def tick(now: float) -> int:
-    """Run a bounded read-only Herdr scan from the service tick."""
+def tick(args: Namespace, now: float) -> int:
+    """Scan the live panes or prepare an owner-controlled resume from one idle pane."""
+    run = make_runner("herdr", seconds=0.75)
+    pane: object = args.resume_pane
+    path: object = args.events
+    try:
+        if isinstance(pane, str):
+            command = resume_command(run, pane)
+            print(f"Exit Codex in {pane}, then run in the same pane:\n{command}")
+            return 0
+        events = read_events(Path(path)) if isinstance(path, str) else None
+    except (OSError, ValueError) as exc:
+        print(str(exc))
+        return 1
     return int(
         not scan(
-            make_runner("herdr", seconds=0.75),
+            run,
             divisions.load_divisions(),
             divisions.state_path(),
             _installed_generation(),
             now=now,
+            events=events,
         )
     )
