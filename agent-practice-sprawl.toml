@@ -371,7 +371,7 @@ consumers = ["agent_ops.cli", "agent_ops.hook"]
 [[module]]
 name = "agent_ops.workers"
 paths = ["plugin/scripts/agent_ops/spawn.py", "plugin/scripts/agent_ops/integrate.py", "plugin/scripts/agent_ops/dispatch.py", "plugin/scripts/agent_ops/dispatch_batch.py", "plugin/scripts/agent_ops/dispatch_wake.py"]
-tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_integrate.py", "plugin/tests/test_dispatch.py"]
+tests = ["plugin/tests/test_spawn.py", "plugin/tests/test_dispatch.py"]
 # raised from 4311 to 4900 for ADR 0003 Phase 3 (dispatch.py + tests, ~550 lines)
 budget_lines = 4900
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
@@ -379,6 +379,14 @@ owns = "Starting a worker session for each unit, merging done units through the 
 capabilities = ["subprocess"]
 may_import = ["agent_ops.worker_models", "agent_ops.base", "agent_ops.codex_launch", "agent_ops.herdr_launch", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake", "agent_ops.sprawl_approvals"]
 consumers = ["agent_ops.cli", "agent_ops.hook"]
+
+[[module]]
+name = "tests.integrate"
+paths = []
+tests = ["plugin/tests/test_integrate.py"]
+budget_lines = 1117
+reason = "Account separately for the integration suite that exercises real Git, the CLI, and hooks. The budget adds 15% to 971 nonblank lines."
+owns = "Integration queue regression tests for merge gates, scope checks, and recovery."
 
 [[module]]
 name = "agent_ops.hook"
