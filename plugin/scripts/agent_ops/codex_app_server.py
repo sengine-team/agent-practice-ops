@@ -26,18 +26,24 @@ class AppServerError(RuntimeError):
     """Codex's app-server did not answer, or answered with an error."""
 
 
+def _user_config(layer: object) -> Path | None:
+    source = layer.get("name") if isinstance(layer, JsonObject) else None
+    if not isinstance(source, JsonObject) or source.get("type") != "user":
+        return None
+    file = source.get("file")
+    if isinstance(file, str) and Path(file).is_absolute():
+        return Path(file)
+    return None
+
+
 def app_server_home(server: AppServer) -> Path:
     """Resolve the user config directory, including account-selecting launchers."""
     if explicit := os.environ.get("CODEX_HOME"):
         return Path(explicit).resolve()
     layers = server.request("config/read", JsonObject(includeLayers=True)).get("layers")
-    if is_list(layers):
-        for layer in layers:
-            source = layer.get("name") if isinstance(layer, JsonObject) else None
-            if isinstance(source, JsonObject) and source.get("type") == "user":
-                file = source.get("file")
-                if isinstance(file, str) and Path(file).is_absolute():
-                    return Path(file).parent.resolve()
+    for layer in layers if is_list(layers) else ():
+        if config := _user_config(layer):
+            return config.parent.resolve()
     raise AppServerError("Codex did not identify its user config directory")
 
 
