@@ -1,5 +1,6 @@
 {
   "graph_rule": 1,
+  "identity_origin": "cf7f153fc0754cdd297cecd2e6a3d19d29c4b3a6",
   "sections": {
     "arch-api-break": {},
     "arch-crossing": {},
@@ -290,6 +291,21 @@
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.workers : spawn.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
+      "agent_ops.codex_hook_incidents -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_dialog.py": {
+        "accepted": "2026-12-11",
+        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_owner.py": {
+        "accepted": "2026-12-11",
+        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_scan.py": {
+        "accepted": "2026-12-11",
+        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
+        "value": 1
+      },
       "agent_ops.codex_hook_incidents -> agent_ops.decisions : plugin/scripts/agent_ops/decision_dialog.py": {
         "accepted": "2026-12-10",
         "reason": "Reuse the narrow extractor for Herdr inventory string fields",
@@ -383,6 +399,16 @@
       "agent_ops.decisions -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "accepted": "2026-12-10",
         "reason": "Run metadata identifies the local repository whose leader owns a worker dialog.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_dialog.py": {
+        "accepted": "2026-12-11",
+        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
+        "value": 1
+      },
+      "agent_ops.decisions -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_scan.py": {
+        "accepted": "2026-12-11",
+        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
