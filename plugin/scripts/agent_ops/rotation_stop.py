@@ -48,6 +48,11 @@ def queue(environ: Mapping[str, str]) -> None:
 def launch_detached(args: Sequence[str]) -> None:
     """Start an agent-ops command without the originating session or its streams."""
     cmd = Path(__file__).resolve().parent.parent / "agent-ops"
+    if not cmd.is_file() and os.environ.get("AGENT_RUNS_HOOK_HOST") == "codex":
+        bin_dir = Path(
+            os.environ.get("AGENT_RUNS_BIN_DIR") or Path.home() / ".local/bin"
+        )
+        cmd = bin_dir / "agent-ops"
     if not cmd.is_file():
         return
     _ = subprocess.Popen(

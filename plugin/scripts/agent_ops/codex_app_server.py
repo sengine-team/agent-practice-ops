@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Self, final
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from types import TracebackType
 
 ANSWER_SECONDS = 30.0
@@ -26,8 +27,16 @@ class AppServerError(RuntimeError):
 class CodexAppServer:
     """``codex app-server`` over stdio, one request at a time."""
 
-    def __init__(self, program: str = "codex", seconds: float = ANSWER_SECONDS) -> None:
+    def __init__(
+        self,
+        program: str = "codex",
+        seconds: float = ANSWER_SECONDS,
+        *,
+        overrides: Sequence[str] = (),
+    ) -> None:
         self._argv = [program, "app-server"]
+        for override in overrides:
+            self._argv.extend(("-c", override))
         self._seconds = seconds
         self._proc: subprocess.Popen[bytes] | None = None
         self._buf = b""

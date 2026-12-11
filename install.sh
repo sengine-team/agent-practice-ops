@@ -61,21 +61,6 @@ refresh_systemd() {
 	printf 'Refreshed %s Agent Ops systemd links for commit %s.\n' "${#links[@]}" "${snapshot##*/}"
 }
 
-codex_marketplace_source() {
-	codex plugin marketplace list --json | python3 -I -c '
-import json
-import sys
-
-for market in json.load(sys.stdin)["marketplaces"]:
-    if market["name"] == "agent-practice-ops-local":
-        source = market.get("marketplaceSource") or {}
-        if source.get("sourceType") != "local":
-            sys.exit("Agent Ops marketplace is not registered as local.")
-        print(source["source"])
-        break
-'
-}
-
 verify_snapshot() {
 	python3 -IB - "$stage/source" "$snapshot" <<'PY'
 import sys
@@ -177,15 +162,19 @@ case "$1" in
 claude) claude plugin install agent-ops --marketplace "$snapshot" ;;
 codex)
 	verify_snapshot
-	registered=$(codex_marketplace_source)
-	if [[ -n "$registered" && "$registered" != "$snapshot" ]]; then
-		managed_snapshot "$registered" ||
-			die "Agent Ops marketplace points outside the managed snapshots: $registered"
-		codex plugin marketplace remove agent-practice-ops-local
-	fi
-	codex plugin marketplace add "$snapshot"
-	codex plugin add agent-ops@agent-practice-ops-local
-	python3 -IB "$stage/source/plugin/scripts/agent-ops" trust-codex-hooks ||
+	python3 -IB - "$snapshot" "$providers" <<'PY' ||
+import sys
+from pathlib import Path
+
+snapshot, providers = map(Path, sys.argv[1:])
+sys.path.insert(0, str(snapshot / "plugin/scripts"))
+from agent_ops.codex_bundle import install
+
+try:
+    install(snapshot, providers)
+except (OSError, RuntimeError, ValueError) as exc:
+    sys.exit(f"Cannot install Codex hooks: {exc}")
+PY
 		die 'Codex hook verification failed. Correct the mismatch and rerun the installer.'
 	;;
 grok)
@@ -203,9 +192,3 @@ elif [[ ! -L "$command_link" ]]; then
 fi
 [[ $(readlink -- "$command_link") == "$target" ]] ||
 	die "Could not link $command_link to $target."
-
-if [[ $1 == codex && -n $registered && $registered != "$snapshot" ]]; then
-	printf '%s\n' \
-		'If an open Codex terminal reports changed plugin contents, exit and resume its saved session.' \
-		'For a standing leader, save its handoff and run agent-ops oversee --rotate --handoff-pane PANE from a separate terminal.'
-fi
