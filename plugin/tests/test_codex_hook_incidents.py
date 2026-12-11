@@ -182,3 +182,18 @@ def test_resume_requires_idle_empty_composer() -> None:
         resume_command(herdr, "w1:p1")
         == f"cd -- '/some project' && codex --no-daemon resume {SESSION}"
     )
+
+
+def test_scan_ignores_old_process_errors_in_resumed_pane(tmp_path: Path) -> None:
+    herdr = Herdr()
+    herdr.pid = 456
+    herdr.screen += ERROR + ">_ OpenAI Codex (v0.175.0)\n> resumed turn\n"
+    scan = codex_hook_incidents.Scan("b")
+
+    assert codex_hook_incidents.scan(herdr, {}, tmp_path, scan, now=120)
+    assert briefs.list_briefs(state_dir=tmp_path) == []
+
+    herdr.screen += "> later turn\n" + ERROR
+    assert codex_hook_incidents.scan(herdr, {}, tmp_path, scan, now=240)
+    (brief,) = briefs.list_briefs(state_dir=tmp_path)
+    assert "Process group 456" in brief.summary

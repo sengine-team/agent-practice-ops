@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import pytest
-from agent_ops import cli, handoffs, handoffs_deliver
+from agent_ops import (
+    briefs,
+    cli,
+    decision_queue,
+    decision_records,
+    decisions_cli,
+    divisions,
+    handoffs,
+    handoffs_deliver,
+)
 from agent_ops.commands import CommandResult
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -64,6 +74,36 @@ class Herdr:
                 raise AssertionError(args)
 
 
+@pytest.fixture
+def host(monkeypatch: pytest.MonkeyPatch) -> Herdr:
+    herdr = Herdr()
+    monkeypatch.delenv("HERDR_WORKSPACE_ID", raising=False)
+    monkeypatch.setattr(decision_queue, "make_runner", lambda *_a, **_kw: herdr.run)
+    monkeypatch.setattr(decisions_cli, "make_runner", lambda *_a, **_kw: herdr.run)
+    return herdr
+
+
+class DecisionCommand(Protocol):
+    def __call__(self, *args: str, now: float = 100, status: int = 0) -> str: ...
+
+
+@pytest.fixture
+def decision(capsys: pytest.CaptureFixture[str]) -> DecisionCommand:
+    def command(*args: str, now: float = 100, status: int = 0) -> str:
+        assert cli.main(["decisions", *args], now=now) == status
+        return capsys.readouterr().out
+
+    return command
+
+
+@pytest.fixture
+def config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    path = tmp_path / "config" / "agent-ops" / "config.toml"
+    path.parent.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(path.parent.parent))
+    return path
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [
@@ -77,40 +117,25 @@ class Herdr:
     ],
 )
 def test_qualification_refuses_invalid_provenance(name: str, value: str) -> None:
-    from agent_ops import decision_records, divisions
-    from agent_ops.jsontypes import JsonObject
-
     row = JsonObject(id="q-demo", kind="question")
     divisions.write_json_list(decision_records.path_for_decisions(), [row])
-    provenance = JsonObject(
-        dict.fromkeys(decision_records.PROVENANCE_FIELDS, "evidence")
-    )
-    provenance["basis"] = "binding-rule"
+    provenance = JsonObject.fromkeys(decision_records.PROVENANCE_FIELDS, "evidence")
+    provenance = JsonObject(provenance, basis="binding-rule")
     provenance[name] = value
     assert not decision_records.qualify("q-demo", provenance)
     assert decision_records.list_decisions() == [row]
 
 
 def test_tick_reopens_and_routes_two_questions(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    config: Path,
+    host: Herdr,
+    decision: DecisionCommand,
 ) -> None:
-    from agent_ops import decision_queue, decision_records, decisions_cli, divisions
-
-    config = tmp_path / "config" / "agent-ops"
-    config.mkdir(parents=True)
-    (config / "config.toml").write_text(
+    config.write_text(
         '[divisions.demo]\nshort = "demo"\nparent = "household"\n[divisions.household]\nshort = "hh"\n'
     )
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(config.parent))
-    monkeypatch.delenv("HERDR_WORKSPACE_ID", raising=False)
-    host = Herdr()
     host.panes["wH:p1"] = ("ovr-hh", "idle", "hh:ovr", "")
-    monkeypatch.setattr(decision_queue, "make_runner", lambda *_a, **_kw: host.run)
-    monkeypatch.setattr(decisions_cli, "make_runner", lambda *_a, **_kw: host.run)
-
-    def decision(*args: str, now: float | None = None, status: int = 0) -> str:
-        assert cli.main(["decisions", *args], now=now) == status
-        return capsys.readouterr().out
 
     def current() -> dict[str, object]:
         return json.loads(decision("next"))
@@ -164,7 +189,6 @@ def test_tick_reopens_and_routes_two_questions(
         )
 
     _ = decision("answer", first_id, "Covered", "--evidence", "prior ruling", status=1)
-    qualify(first_id, "binding-rule", " ", status=1)
     monkeypatch.setenv("AGENT_OPS_DIVISION", "demo")
     qualify(first_id, "binding-rule", "Project charter section 4", status=1)
     monkeypatch.delenv("AGENT_OPS_DIVISION")
@@ -176,7 +200,9 @@ def test_tick_reopens_and_routes_two_questions(
 
     host.revisions["wA:p1"] = 11
     revision_id = revision()
+    assert revision_id != first_id
     _ = decision("verify", first_id, status=1)
+    _ = decision("answer", first_id, "Published", status=1)
     _ = decision("tick", now=102)
     _ = decision("verify", first_id)
     _ = decision("verify", revision_id)
@@ -198,7 +224,7 @@ def test_tick_reopens_and_routes_two_questions(
     _ = decision("answer", first_id, "Published", status=1)
     host.panes["wA:p1"] = original
     nona = "se-book-work:docs/architecture/cruise-of-the-nona.md"
-    _ = decision("answer", first_id, "Published", "--knowledge", nona)
+    _ = decision("answer", revision_id, "Published", "--knowledge", nona)
     _ = decision("tick", now=103)
     second = current()
     assert second["id"] == second_id
@@ -217,19 +243,25 @@ def test_tick_reopens_and_routes_two_questions(
     answer_routes = routes("Owner answer")
 
     first_route = next(h for h in answer_routes if first_id in h.title)
+    assert first_route.division == "demo"
+    assert f"decisions verify {first_id}" in first_route.message
     assert nona in first_route.message
     assert any(proposal in h.message and py_pi in h.message for h in answer_routes)
     assert cli.main(["handoff", "done", first_route.id], now=105) == 1
     monkeypatch.setenv("AGENT_OPS_DIVISION", "demo")
     assert cli.main(["handoff", "done", first_route.id], now=105) == 0
     monkeypatch.delenv("AGENT_OPS_DIVISION")
-    _ = capsys.readouterr()
+    _ = decision("tick", now=105)
+    records = {row["id"]: row for row in decision_records.list_decisions()}
+    record = records[first_id]
+    assert record["route_receipt"] == first_route.id
+    assert record["acknowledged"] == 105
+    assert record.get("cleared") is None
     host.panes["wA:p1"] = ("ovr-demo-7104", "idle", "demo:ovr", "")
     _ = decision("tick", now=106)
     _ = decision("tick", now=107)
     assert len(routes("Owner answer", include_done=True)) == 2
     results = {row["id"]: row for row in json.loads(decision("list"))}
-    assert results[first["id"]]["acknowledged"] == 105
     assert results[first["id"]]["division_knowledge"] == nona
     assert results[first["id"]]["cleared"] == 106
     assert results[second["id"]]["answer"] == py_pi
@@ -263,18 +295,8 @@ def test_tick_reopens_and_routes_two_questions(
 
 
 def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, config: Path, host: Herdr, decision: DecisionCommand
 ) -> None:
-    from agent_ops import (
-        briefs,
-        decision_queue,
-        decision_records,
-        decisions_cli,
-        divisions,
-    )
-
-    config = tmp_path / "config" / "agent-ops"
-    config.mkdir(parents=True)
     repo = str(tmp_path / "statement-parsing")
     scope = "redesign:src"
     owner = briefs.add_brief(
@@ -282,14 +304,11 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
             "finance", "ADR 0006 owner grant b-20261210-2012-080b", scope, "info"
         )
     )
-    (config / "config.toml").write_text(
+    config.write_text(
         f'[divisions.finance]\nshort = "fin"\nrepos = ["{repo}"]\n'
         f'[[sprawl_delegations]]\nrepo = "{repo}"\ndivision = "finance"\n'
         f'kinds = ["redesign"]\ntarget = "src"\nevidence = "{owner.id}"\n'
     )
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(config.parent))
-    monkeypatch.delenv("HERDR_WORKSPACE_ID", raising=False)
-    host = Herdr()
     host.panes = {
         "wK5:p5": (
             "ovr-fin",
@@ -306,13 +325,6 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
             "Publish statement-parsing to production?\n\u276f 1. Publish\nEnter to select",
         ),
     }
-    monkeypatch.setattr(decision_queue, "make_runner", lambda *_a, **_kw: host.run)
-    monkeypatch.setattr(decisions_cli, "make_runner", lambda *_a, **_kw: host.run)
-
-    def decision(*args: str, status: int = 0) -> object:
-        assert cli.main(["decisions", *args], now=100) == status
-        output = capsys.readouterr().out
-        return json.loads(output) if args[0] in ("list", "next") else output
 
     _ = decision("tick")
     adr, release = (str(row["id"]) for row in decision_records.list_decisions())
@@ -385,7 +397,7 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
     )
     _ = decision("local", release, local.id, "--scope", scope, status=1)
     _ = decision("local", adr, local.id, "--scope", scope)
-    assert decision("next") is None
+    assert json.loads(decision("next")) is None
     wrong = briefs.add_brief(
         briefs.BriefInput(
             "finance", "Reused Sprawl grant", f"{scope}\n{release}", "info", repo=repo
@@ -416,19 +428,9 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
 
 
 def test_brief_decision_reuses_queue_across_desk_rotation(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, host: Herdr, decision: DecisionCommand
 ) -> None:
-    from agent_ops import briefs, decision_queue, decisions_cli
-
-    host = Herdr()
     host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
-    monkeypatch.delenv("HERDR_WORKSPACE_ID", raising=False)
-    monkeypatch.setattr(decision_queue, "make_runner", lambda *_a, **_kw: host.run)
-    monkeypatch.setattr(decisions_cli, "make_runner", lambda *_a, **_kw: host.run)
-
-    def decision(*args: str, now: float = 100) -> str:
-        assert cli.main(["decisions", *args], now=now) == 0
-        return capsys.readouterr().out
 
     chosen = briefs.add_brief(
         briefs.BriefInput(

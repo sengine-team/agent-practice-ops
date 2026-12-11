@@ -65,6 +65,7 @@ On a machine with the old plugin installed, follow the [migration plan](docs/pla
 
 ## Project records
 
+- [Agent Ops operator flows](docs/features/README.md)
 - [General staff, multi-repo divisions, and standing oversight ADR](docs/adr/0004-general-staff-divisions-and-standing-oversee.md)
 - [Agent hierarchy, T0 dispatcher, and tiering ADR](docs/adr/0003-agent-hierarchy-t0-dispatcher-and-tiering.md)
 - [T0 dispatcher and backlog-refill plan](docs/plans/2026-12-06-t0-dispatcher-and-backlog-refill.md)
