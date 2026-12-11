@@ -143,6 +143,56 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     assert p_ws[p_ws.index("--cwd") + 1] == str(plain)
 
 
+def test_civ_build_routes_by_subdirectory_and_isolates_containing_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "colony"
+    _init_repo(repo)
+    scope = repo / "docs/civ-globe"
+    scope.mkdir(parents=True)
+    _commit_file(repo, "docs/civ-globe/index.md", "# Civ\n", "Add Civ scope")
+    config = tmp_path / "cfg/agent-ops/config.toml"
+    with config.open("a", encoding="utf-8") as handle:
+        _ = handle.write(
+            f'\n[divisions.colony]\nshort = "col"\nrepos = [{json.dumps(str(repo))}]\n'
+            f'\n[divisions.retvrn-to-civ]\nshort = "civ"\nparent = "colony"\n'
+            f"repos = [{json.dumps(str(scope))}]\n"
+        )
+    (repo / "app.txt").write_text("owner WIP\n", encoding="utf-8")
+    calls: list[list[str]] = []
+    result = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(str(scope), "Edit Civ docs", kind="codex"),
+        runner=_herdr_stub([], calls),
+    )
+
+    assert (result.error, result.division) == ("", "retvrn-to-civ")
+    (record,) = dispatch_worktree.load_worktrees(state)
+    tree = Path(record.worktree)
+    assert (record.repo, record.division) == (str(repo), result.division)
+    assert _git(tree, "rev-parse", "--show-toplevel") == str(tree)
+    assert _git(tree, "branch", "--show-current") == record.branch
+    assert (tree / "docs/civ-globe/index.md").is_file()
+    assert (tree / "app.txt").read_text("utf-8") == "line1\nline2\n"
+    assert (repo / "app.txt").read_text("utf-8") == "owner WIP\n"
+    launch = next(call for call in calls if call[:2] == ["workspace", "create"])
+    assert launch[launch.index("--cwd") + 1] == str(tree)
+    assert launch[launch.index("--label") + 1] == "civ:ao"
+    assert f"AGENT_OPS_WORKTREE={tree}" in launch
+
+    calls.clear()
+    read_only = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(
+            str(scope), "Read Civ docs", mode="investigate", kind="codex"
+        ),
+        runner=_herdr_stub([], calls),
+    )
+    assert (read_only.error, read_only.division) == ("", "retvrn-to-civ")
+    launch = next(call for call in calls if call[:2] == ["workspace", "create"])
+    assert launch[launch.index("--cwd") + 1] == str(scope)
+    assert dispatch_worktree.load_worktrees(state) == [record]
+
+
 def test_clean_merge_and_deferrals(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
