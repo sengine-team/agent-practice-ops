@@ -305,18 +305,26 @@ name = "agent_ops.handoffs"
 paths = [
     "plugin/scripts/agent_ops/handoffs.py",
     "plugin/scripts/agent_ops/handoff_records.py",
+    "plugin/scripts/agent_ops/handoff_identity.py",
     "plugin/scripts/agent_ops/handoffs_deliver.py",
     "plugin/scripts/agent_ops/handoffs_cli.py",
     "plugin/scripts/agent_ops/handoffs_orders.py",
 ]
-tests = ["plugin/tests/test_handoffs.py"]
-# raised from 550 to 935 on 2026-12-09 for standing build orders (h-20261209-2205-fc67): measured 811 plus 15%
-budget_lines = 935
+tests = []
+budget_lines = 660
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004)."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.decisions"]
+
+[[module]]
+name = "tests.handoffs"
+paths = []
+tests = ["plugin/tests/test_handoffs.py"]
+budget_lines = 515
+reason = "Budget CLI and delivery integration coverage separately from handoff runtime code."
+owns = "Regression coverage for handoff identity, delivery, and standing build orders."
 
 [[module]]
 name = "agent_ops.host_perms"

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import divisions, handoffs, handoffs_deliver, handoffs_orders
 from agent_ops.declare import parse_short
+from agent_ops.handoff_identity import is_live_leader
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
@@ -95,7 +96,7 @@ def _owns_decision_handoff(hid: str) -> bool:
     caller = os.environ.get("AGENT_OPS_DIVISION") or os.environ.get(
         "AGENT_RUNS_DIVISION"
     )
-    return (caller or "oversee") == item.division
+    return caller == item.division if caller else is_live_leader(item.division)
 
 
 def _cmd_done(args: argparse.Namespace, moment: float) -> int:
