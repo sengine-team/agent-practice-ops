@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+from _prebrief_helpers import (
+    _fail_json,
+    _git,
+    _git_path,
+    _init_repo,
+    _repo,
+    _sprawl_stub,
+)
 from agent_ops import cli, hook
 from agent_ops.briefs import briefs_dir
 from agent_ops.prebrief_audit import AuditOptions, audit, stop_reason
@@ -17,66 +23,8 @@ from agent_ops.prebrief_repo import CommandResult, default_run
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    import pytest
 
 FIXTURES = Path(__file__).parent / "fixtures"
-
-
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
-
-
-def _init_repo(repo: Path) -> None:
-    _git(repo, "init", "-q", "-b", "master")
-    _git(repo, "config", "user.email", "test@example.com")
-    _git(repo, "config", "user.name", "Test")
-    (repo / "README.md").write_text("hello\n", encoding="utf-8")
-    _git(repo, "add", "README.md")
-    _git(repo, "commit", "-q", "-m", "init")
-
-
-def _git_path(bin_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    git = shutil.which("git")
-    assert git is not None
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    bin_dir.joinpath("git").symlink_to(git)
-    monkeypatch.setenv("PATH", str(bin_dir))
-
-
-def _sprawl_stub(bin_dir: Path, payload: str, code: int) -> None:
-    script = bin_dir / "agent-practice-sprawl"
-    script.write_text(
-        f"#!{sys.executable}\n"
-        "import sys\n"
-        f"sys.stdout.write({json.dumps(payload)})\n"
-        "sys.stdout.write('\\n')\n"
-        f"raise SystemExit({code})\n",
-        encoding="utf-8",
-    )
-    script.chmod(0o755)
-
-
-def _repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _init_repo(repo)
-    _git_path(tmp_path / "bin", monkeypatch)
-    return repo
-
-
-def _fail_json() -> str:
-    return json.dumps(
-        {
-            "findings": [
-                {
-                    "kind": "module-budget",
-                    "identity": "agent_ops.cli",
-                    "detail": "over budget",
-                    "severity": "fail",
-                }
-            ]
-        }
-    )
 
 
 def test_absent_tools_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -170,8 +118,9 @@ def test_test_audit_finding_fails(
     assert "no assert" in report.findings[0].detail
 
 
+@pytest.mark.parametrize("script", ["audit_tests.py", "test_audit.py"])
 def test_sibling_builds_script_is_used(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str
 ) -> None:
     projects = tmp_path / "projects"
     repo = projects / "agent-practice-ops"
@@ -180,8 +129,15 @@ def test_sibling_builds_script_is_used(
     _git_path(tmp_path / "bin", monkeypatch)
     builds = projects / "agent-practice-builds" / "scripts"
     builds.mkdir(parents=True)
-    (builds / "test_audit.py").write_text(
-        "import json\nprint(json.dumps({'findings': []}))\nraise SystemExit(0)\n",
+    (repo / "production.py").write_text("pass")
+    paths = (
+        ["tests/test_b.py"]
+        if script == "audit_tests.py"
+        else ["production.py", "tests/test_b.py"]
+    )
+    (builds / script).write_text(
+        f"import json, sys\nassert sys.argv[1:] == {['--json', '--', *paths]!r}\n"
+        "print(json.dumps({'findings': []}))\n",
         encoding="utf-8",
     )
     (repo / "tests").mkdir()
@@ -191,7 +147,7 @@ def test_sibling_builds_script_is_used(
     report = audit(repo)
     assert report.passed
     assert report.test_audit == "pass"
-    assert report.changed_files == ("tests/test_b.py",)
+    assert report.changed_files == ("production.py", "tests/test_b.py")
 
 
 def test_stop_requires_opt_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -218,8 +174,9 @@ def test_stop_blocks_when_opted_in(
     assert "agent-ops check-worker" in reason
 
 
-def test_untracked_marker_opts_in(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("tracked", [True, False])
+def test_only_untracked_marker_opts_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tracked: bool
 ) -> None:
     repo = _repo(tmp_path, monkeypatch)
     (repo / "agent-practice-sprawl.toml").write_text("[growth]\n", encoding="utf-8")
@@ -227,21 +184,10 @@ def test_untracked_marker_opts_in(
     marker = repo / ".claude" / "agent-ops-prebrief-audit.local"
     marker.parent.mkdir()
     marker.write_text("\n", encoding="utf-8")
-    assert "over budget" in stop_reason(str(repo), {})
-
-
-def test_tracked_marker_does_not_opt_in(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo = _repo(tmp_path, monkeypatch)
-    (repo / "agent-practice-sprawl.toml").write_text("[growth]\n", encoding="utf-8")
-    _sprawl_stub(tmp_path / "bin", _fail_json(), 1)
-    marker = repo / ".claude" / "agent-ops-prebrief-audit.local"
-    marker.parent.mkdir()
-    marker.write_text("\n", encoding="utf-8")
-    _git(repo, "add", ".claude/agent-ops-prebrief-audit.local")
-    _git(repo, "commit", "-q", "-m", "track marker")
-    assert stop_reason(str(repo), {}) == ""
+    if tracked:
+        _git(repo, "add", ".claude/agent-ops-prebrief-audit.local")
+    reason = stop_reason(str(repo), {})
+    assert (reason == "") if tracked else ("over budget" in reason)
 
 
 def test_receipt_skips_a_second_sprawl_run(
@@ -255,14 +201,17 @@ def test_receipt_skips_a_second_sprawl_run(
     def fail_if_sprawl(
         argv: Sequence[str], *, cwd: Path, timeout: float
     ) -> CommandResult:
-        if Path(argv[0]).name == "agent-practice-sprawl":
+        if Path(argv[0]).name == "agent-practice-sprawl" and "check" in argv:
             return CommandResult(1, _fail_json(), "")
         return default_run(argv, cwd=cwd, timeout=timeout)
 
-    reason = stop_reason(
-        str(repo), {"AGENT_OPS_PREBRIEF_AUDIT": "1"}, run=fail_if_sprawl
-    )
-    assert reason == ""
+    opted_in = {"AGENT_OPS_PREBRIEF_AUDIT": "1"}
+    assert stop_reason(str(repo), opted_in, run=fail_if_sprawl) == ""
+    _sprawl_stub(tmp_path / "bin", _fail_json(), 1)
+    assert "over budget" in stop_reason(str(repo), opted_in, run=fail_if_sprawl)
+    _sprawl_stub(tmp_path / "bin", json.dumps({"findings": []}), 0)
+    (repo / "agent-practice-sprawl.toml").write_text("changed")
+    assert "over budget" in stop_reason(str(repo), opted_in, run=fail_if_sprawl)
 
 
 def test_check_worker_json_exit_code(
@@ -271,7 +220,9 @@ def test_check_worker_json_exit_code(
     repo = _repo(tmp_path, monkeypatch)
     (repo / "agent-practice-sprawl.toml").write_text("[growth]\n", encoding="utf-8")
     _sprawl_stub(tmp_path / "bin", _fail_json(), 1)
-    code = cli.main(["check-worker", "--root", str(repo), "--json"], cwd=str(repo))
+    nested = repo / "nested"
+    nested.mkdir()
+    code = cli.main(["check-worker", "--root", str(nested), "--json"], cwd=str(repo))
     payload = json.loads(capsys.readouterr().out)
     assert code == 1
     assert payload["passed"] is False

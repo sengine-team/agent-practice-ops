@@ -2,33 +2,33 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
-import os
 import sys
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from agent_ops.prebrief_receipt import (
+    receipt_sprawl_passes,
+    tree_fingerprint,
+    write_stable_receipt,
+)
 from agent_ops.prebrief_repo import (
     changed_files,
+    deadline_runner,
     default_run,
     filesystem_root,
     git_root,
     marker_tracked,
-    tree_fingerprint,
 )
 from agent_ops.prebrief_sources import (
     Finding,
     SourceStatus,
-    deadline_runner,
     fail_finding,
-    json_object,
     run_sprawl,
     run_test_audit,
-    write_stable_receipt,
 )
 
 if TYPE_CHECKING:
@@ -81,75 +81,17 @@ class AuditOptions:
     trust_sprawl_receipt: bool = False
 
 
-def _runner(run: CommandRunner | None) -> CommandRunner:
-    return default_run if run is None else run
-
-
-def _state_dir() -> Path:
-    override = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
-    if override:
-        return Path(override)
-    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
-    base = Path(xdg) if xdg else Path.home() / ".local" / "state"
-    return base / "agent-ops"
-
-
-def _receipt_path(root: Path) -> Path:
-    digest = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
-    return _state_dir() / "prebrief" / f"{digest}.json"
-
-
-def _load_receipt(root: Path) -> dict[str, object] | None:
-    try:
-        raw: object = json.loads(_receipt_path(root).read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return None
-    return json_object(raw)
-
-
-def receipt_sprawl_passes(
-    root: Path, run: CommandRunner, deadline: float = math.inf
-) -> bool:
-    """Whether a full check recorded a Sprawl pass for this exact tree."""
-    stored = _load_receipt(root)
-    if stored is None or stored.get("sprawl") != "pass":
-        return False
-    digest = tree_fingerprint(root, run, deadline)
-    return digest is not None and stored.get("fingerprint") == digest
-
-
-def _save_receipt(
-    root: Path,
-    report: Report,
-    run: CommandRunner,
-    before: str | None,
-    deadline: float,
-) -> None:
-    if report.sprawl != "pass" or report.sprawl_timed_out:
-        return
-    digest = tree_fingerprint(root, run, deadline)
-    payload = json.dumps(
-        {
-            "fingerprint": digest,
-            "sprawl": report.sprawl,
-            "test_audit": report.test_audit,
-        }
-    )
-    write_stable_receipt(_receipt_path(root), before, digest, payload)
-
-
 def audit(
     root: Path,
     options: AuditOptions | None = None,
     *,
-    run: CommandRunner | None = None,
+    run: CommandRunner = default_run,
     deadline: float = math.inf,
 ) -> Report:
     """Audit ``root`` and return pass/fail findings for the changed files."""
     chosen = AuditOptions() if options is None else options
-    runner = _runner(run)
-    before = tree_fingerprint(root, runner, deadline) if chosen.save_receipt else None
-    listed = changed_files(root, runner)
+    before = tree_fingerprint(root, run, deadline) if chosen.save_receipt else None
+    listed = changed_files(root, run)
     findings: list[Finding] = []
     files: tuple[str, ...] = ()
     if listed is None:
@@ -157,11 +99,9 @@ def audit(
     else:
         files = listed
     sprawl, sprawl_findings, timed_out = run_sprawl(
-        root, runner, chosen.sprawl_seconds, trust_receipt=chosen.trust_sprawl_receipt
+        root, run, chosen.sprawl_seconds, trust_receipt=chosen.trust_sprawl_receipt
     )
-    test_status, test_findings = run_test_audit(
-        root, files, runner, chosen.test_seconds
-    )
+    test_status, test_findings = run_test_audit(root, files, run, chosen.test_seconds)
     findings.extend(sprawl_findings)
     findings.extend(test_findings)
     report = Report(
@@ -172,8 +112,10 @@ def audit(
         test_audit=test_status,
         sprawl_timed_out=timed_out,
     )
-    if chosen.save_receipt:
-        _save_receipt(root, report, runner, before, deadline)
+    if before is not None and sprawl == "pass" and not chosen.trust_sprawl_receipt:
+        write_stable_receipt(
+            root, before, tree_fingerprint(root, run, deadline), test_status
+        )
     return report
 
 
@@ -229,15 +171,7 @@ def report_payload(report: Report) -> dict[str, object]:
         "sprawl": report.sprawl,
         "test_audit": report.test_audit,
         "changed_files": list(report.changed_files),
-        "findings": [
-            {
-                "source": item.source,
-                "severity": item.severity,
-                "identity": item.identity,
-                "detail": item.detail,
-            }
-            for item in report.findings
-        ],
+        "findings": [asdict(item) for item in report.findings],
     }
 
 
@@ -245,11 +179,11 @@ def stop_reason(
     cwd: str,
     environ: Mapping[str, str],
     *,
-    run: CommandRunner | None = None,
+    run: CommandRunner = default_run,
 ) -> str:
     """Block text for an opted-in Stop, or empty when the audit passes."""
     deadline = STOP_DEADLINE.get()
-    runner = deadline_runner(_runner(run), deadline)
+    runner = deadline_runner(run, deadline)
     if not _opted_in(cwd, environ, runner):
         return ""
     root = git_root(cwd, runner)
@@ -286,7 +220,7 @@ def _attr_text(args: object, name: str) -> str:
 def cmd_args(args: object, cwd: str) -> int:
     """Run check-worker from the parsed agent-ops namespace."""
     root_text = _attr_text(args, "root")
-    root = Path(root_text) if root_text else Path(cwd)
+    root = Path(cwd) / root_text
     flag: object = getattr(args, "json_out", False)
     return cmd_check_worker(root, json_out=flag is True)
 
@@ -296,7 +230,11 @@ def cmd_check_worker(root: Path, *, json_out: bool = False) -> int:
     if not root.is_dir():
         print(f"No directory {root}.", file=sys.stderr)
         return 2
-    report = audit(root, AuditOptions(save_receipt=True))
+    checkout = git_root(str(root.resolve()), default_run)
+    if checkout is None:
+        print(f"Could not resolve the worktree for {root}.", file=sys.stderr)
+        return 1
+    report = audit(checkout, AuditOptions(save_receipt=True))
     text = (
         json.dumps(report_payload(report), indent=2)
         if json_out

@@ -386,10 +386,8 @@ def _list(now: float, *, json_out: bool = False) -> int:
     if json_out:
         _out(summary_format.format_json(runs, now))
     else:
-        _out(
-            "\n".join(summary_format.format_list_line(run, now) for run in runs)
-            or "No runs."
-        )
+        lines = (summary_format.format_list_line(run, now) for run in runs)
+        _out("\n".join(lines) or "No runs.")
     return 0
 
 

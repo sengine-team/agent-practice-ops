@@ -1,0 +1,66 @@
+"""Git and command fixtures for pre-brief audit tests."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def _init_repo(repo: Path) -> None:
+    _git(repo, "init", "-q", "-b", "master")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "config", "user.name", "Test")
+    (repo / "README.md").write_text("hello\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-q", "-m", "init")
+
+
+def _git_path(bin_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    git = shutil.which("git")
+    assert git is not None
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    bin_dir.joinpath("git").symlink_to(git)
+    monkeypatch.setenv("PATH", str(bin_dir))
+
+
+def _sprawl_stub(bin_dir: Path, payload: str, code: int) -> None:
+    script = bin_dir / "agent-practice-sprawl"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import sys\n"
+        f"sys.stdout.write({json.dumps(payload)})\n"
+        "sys.stdout.write('\\n')\n"
+        f"raise SystemExit({code})\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+
+
+def _repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_repo(repo)
+    _git_path(tmp_path / "bin", monkeypatch)
+    return repo
+
+
+def _fail_json() -> str:
+    row = {
+        "kind": "module-budget",
+        "identity": "agent_ops.cli",
+        "detail": "over budget",
+        "severity": "fail",
+    }
+    return json.dumps({"findings": [row]})

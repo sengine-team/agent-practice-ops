@@ -126,4 +126,4 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | receipt-based-clean.md | `clean.py`, `clean_cli.py`, `clean_hold.py`, `clean_idle.py`, `clean_idle_store.py`, `clean_receipt.py`, `clean_sweep.py` |
 | build-review-land-pipeline.md | `pipeline.py`, `pipeline_briefs.py`, `pipeline_git.py`, `pipeline_cli.py`, `cli.py`, `dispatch_worker.py` |
 | token-cache-telemetry.md | `token_usage*.py`, `garden.py`, `garden_report.py`, `hook.py`, `dispatch_worktree_merge.py`, `cli.py`, `cli_parallel.py`, `./plugin/skills/garden-guardrails/SKILL.md` |
-| prebrief-audit.md | `prebrief_audit.py`, `prebrief_sources.py`, `prebrief_repo.py`, `cli.py`, `hook.py` |
+| prebrief-audit.md | `prebrief_audit.py`, `prebrief_sources.py`, `prebrief_repo.py`, `prebrief_receipt.py`, `prebrief_discovery.py`, `cli.py`, `hook.py` |

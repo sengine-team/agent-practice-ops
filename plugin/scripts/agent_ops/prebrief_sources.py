@@ -5,17 +5,16 @@ from __future__ import annotations
 import json
 import shutil
 import sys
-import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeGuard
 
-from agent_ops.prebrief_repo import CommandResult, default_run, find_test_audit
+from agent_ops.prebrief_discovery import find_test_audit, test_candidate
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
-    from agent_ops.prebrief_repo import CommandRunner
+    from agent_ops.prebrief_repo import CommandResult, CommandRunner
 
 SPRAWL_COMMAND = "agent-practice-sprawl"
 SPRAWL_TOML = "agent-practice-sprawl.toml"
@@ -69,63 +68,29 @@ def _text(row: dict[str, object], key: str) -> str:
     return ""
 
 
-def deadline_runner(run: CommandRunner, deadline: float) -> CommandRunner:
-    """Stop starting commands once ``deadline`` has passed."""
-
-    def limited(argv: Sequence[str], *, cwd: Path, timeout: float) -> CommandResult:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return CommandResult(124, "", "timed out", timed_out=True)
-        return run(argv, cwd=cwd, timeout=min(timeout, remaining))
-
-    return limited
-
-
-def write_stable_receipt(
-    path: Path, before: str | None, after: str | None, payload: str
-) -> None:
-    """Write a receipt only when the tree still matches ``before``."""
-    if before is None or before != after:
-        return
+def _report_rows(
+    result: CommandResult, source: str
+) -> list[dict[str, object]] | Finding:
+    if result.timed_out:
+        return fail_finding(source, "timeout", f"{source} timed out")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(payload, encoding="utf-8")
-    except OSError:
-        return
+        raw: object = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        detail = result.stderr.strip() or f"{source} returned invalid JSON"
+        return fail_finding(source, "output", detail[:300])
+    body = json_object(raw)
+    rows = _rows(body.get("findings")) if body is not None else None
+    if rows is None:
+        return fail_finding(source, "output", f"{source} returned an invalid report")
+    return rows
 
 
 def _sprawl_findings(
     result: CommandResult,
 ) -> tuple[SourceStatus, tuple[Finding, ...], bool]:
-    if result.timed_out:
-        return (
-            "fail",
-            (
-                fail_finding(
-                    "sprawl", "timeout", "agent-practice-sprawl check timed out"
-                ),
-            ),
-            True,
-        )
-    try:
-        raw: object = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        detail = result.stderr.strip() or "agent-practice-sprawl returned invalid JSON"
-        return "fail", (fail_finding("sprawl", "output", detail[:300]),), False
-    body = json_object(raw)
-    rows = _rows(body.get("findings")) if body is not None else None
-    if rows is None:
-        return (
-            "fail",
-            (
-                fail_finding(
-                    "sprawl",
-                    "output",
-                    "agent-practice-sprawl returned an invalid report",
-                ),
-            ),
-            False,
-        )
+    rows = _report_rows(result, "sprawl")
+    if isinstance(rows, Finding):
+        return "fail", (rows,), result.timed_out
     findings = [
         fail_finding(
             "sprawl", _text(row, "identity") or _text(row, "kind"), _text(row, "detail")
@@ -150,17 +115,12 @@ def run_sprawl(
         return "skipped", (), False
     if trust_receipt:
         return "pass", (), False
-    command = SPRAWL_COMMAND if run is not default_run else shutil.which(SPRAWL_COMMAND)
+    command = shutil.which(SPRAWL_COMMAND)
     if command is None:
-        return (
-            "fail",
-            (
-                fail_finding(
-                    "sprawl", SPRAWL_COMMAND, "agent-practice-sprawl is not on PATH"
-                ),
-            ),
-            False,
+        finding = fail_finding(
+            "sprawl", SPRAWL_COMMAND, f"{SPRAWL_COMMAND} is not on PATH"
         )
+        return "fail", (finding,), False
     result = run(
         (command, "check", "--no-update", "--format", "json", "--root", str(root)),
         cwd=root,
@@ -170,23 +130,9 @@ def run_sprawl(
 
 
 def _audit_rows(result: CommandResult) -> tuple[SourceStatus, tuple[Finding, ...]]:
-    if result.timed_out:
-        return "fail", (
-            fail_finding("test-audit", "timeout", "test_audit.py timed out"),
-        )
-    try:
-        raw: object = json.loads(result.stdout)
-    except json.JSONDecodeError:
-        detail = result.stderr.strip() or "test_audit.py returned invalid JSON"
-        return "fail", (fail_finding("test-audit", "output", detail[:300]),)
-    body = json_object(raw)
-    rows = _rows(body.get("findings")) if body is not None else None
-    if rows is None:
-        return "fail", (
-            fail_finding(
-                "test-audit", "output", "test_audit.py returned an invalid report"
-            ),
-        )
+    rows = _report_rows(result, "test-audit")
+    if isinstance(rows, Finding):
+        return "fail", (rows,)
     findings = tuple(
         fail_finding(
             "test-audit",
@@ -195,13 +141,11 @@ def _audit_rows(result: CommandResult) -> tuple[SourceStatus, tuple[Finding, ...
         )
         for row in rows
     )
-    if result.returncode != 0 and not findings:
+    if result.returncode and not findings:
         findings = (
-            fail_finding(
-                "test-audit", "exit", f"test_audit.py exited {result.returncode}"
-            ),
+            fail_finding("test-audit", "exit", f"auditor exited {result.returncode}"),
         )
-    status: SourceStatus = "fail" if findings or result.returncode != 0 else "pass"
+    status: SourceStatus = "fail" if findings else "pass"
     return status, findings
 
 
@@ -209,10 +153,16 @@ def run_test_audit(
     root: Path, changed: Sequence[str], run: CommandRunner, seconds: float
 ) -> tuple[SourceStatus, tuple[Finding, ...]]:
     script = find_test_audit(root, run)
+    if script is not None and script.name == "audit_tests.py":
+        changed = [
+            name
+            for name in changed
+            if not (root / name).is_symlink() and test_candidate(root, Path(name))
+        ]
     if script is None or not changed:
         return "skipped", ()
     result = run(
-        (sys.executable, str(script), "--json", *changed),
+        (sys.executable, str(script), "--json", "--", *changed),
         cwd=root,
         timeout=seconds,
     )

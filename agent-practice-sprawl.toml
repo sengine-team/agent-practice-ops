@@ -974,8 +974,8 @@ owns = "Regression coverage for the Codex hook incident watcher and resume comma
 
 [[module]]
 name = "agent_ops.prebrief_audit"
-paths = ["plugin/scripts/agent_ops/prebrief_audit.py", "plugin/scripts/agent_ops/prebrief_repo.py", "plugin/scripts/agent_ops/prebrief_sources.py"]
-tests = ["plugin/tests/test_prebrief_audit.py"]
+paths = ["plugin/scripts/agent_ops/prebrief_audit.py", "plugin/scripts/agent_ops/prebrief_repo.py", "plugin/scripts/agent_ops/prebrief_sources.py", "plugin/scripts/agent_ops/prebrief_receipt.py", "plugin/scripts/agent_ops/prebrief_discovery.py"]
+tests = ["plugin/tests/test_prebrief_audit.py", "plugin/tests/_prebrief_helpers.py"]
 budget_lines = 884
 reason = "Decision b-20261211-2126-0ae2 counts the pre-brief audit and its regression tests at measured 768 nonblank lines plus 15%, rounded up."
 owns = "Running Sprawl and test-audit on a worktree and returning pass or fail findings before a completion brief."
