@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,14 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worker import DispatchMode
     from agent_ops.sidecars import Sidecar
+
+
+FILE_OUTPUT = re.compile(
+    r"\b(?:write|save|create|export|store|append)\s+"
+    r"(?:[\w-]+\s+){0,8}(?:files?\b|markdown\s+reports?\b|(?:on|to) disk\b|"
+    r"[`'\"(]*(?:[~./]|[\w-]+[/\\]|[\w-]+\.\w+\b))",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -93,12 +102,9 @@ def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
             herdr, ctx.int_spec, env_pairs
         )
         pane_tmp.finalize(out_pane, tmpdir)
-        return (
-            out_ws,
-            out_pane,
-            err
-            or ("" if out_pane else "Could not identify the interactive worker pane."),
-        )
+        if not out_pane and not err:
+            err = "Could not identify the interactive worker pane."
+        return out_ws, out_pane, err
     return _open_worker_tab(herdr, ctx, cwd, env_pairs, tmpdir)
 
 
@@ -137,11 +143,8 @@ def _open_worker_tab(
         return "", "", f"could not open worker pane: {made.stderr.strip()}"
     out_ws, out_pane = interactive.pane_root(made.stdout, ws_id or "")
     pane_tmp.finalize(out_pane, tmpdir)
-    return (
-        out_ws,
-        out_pane,
-        "" if out_pane else f"Could not identify the worker pane in {ws_label}.",
-    )
+    err = "" if out_pane else f"Could not identify the worker pane in {ws_label}."
+    return out_ws, out_pane, err
 
 
 def record_launch(

@@ -332,6 +332,32 @@ def test_dispatch_rotates_codex_models(
     )
 
 
+def test_dispatch_warns_caller_about_investigate_file_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(dispatch_worker, "make_runner", lambda _name: _fake_herdr([]))
+    task = "Write findings to /tmp/garden/lgs-audit-batch2.md and file an info brief."
+    assert cli.main(["dispatch", str(tmp_path), task, "--mode", "investigate"]) == 0
+    warning = capsys.readouterr().err
+    assert "read-only" in warning
+    assert "division brief" in warning
+    assert "build mode" in warning
+
+
+@pytest.mark.parametrize(
+    ("task", "warn"),
+    [
+        ("Save the report as `audit.md`.", True),
+        ("Save a Markdown report.", True),
+        ("Create an output file for the results.", True),
+        ("Read docs/audit.md and file a brief.", False),
+        ("Write findings in the division brief.", False),
+    ],
+)
+def test_dispatch_file_output_warning(task: str, warn: bool) -> None:
+    assert bool(dispatch_worker.FILE_OUTPUT.search(task)) is warn
+
+
 @pytest.mark.parametrize(
     ("kind", "flag"),
     [("codex", "-m"), ("claude", "--model"), ("grok", "--model"), ("agy", "--model")],

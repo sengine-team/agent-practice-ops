@@ -48,6 +48,11 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
     if denied is not None:
         _ = sys.stderr.write(f"agent-ops: {denied}\n")
         return 1
+    if opts.mode == "investigate" and dispatch_worker.FILE_OUTPUT.search(opts.task):
+        _ = sys.stderr.write(
+            "agent-ops: warning: Investigate mode is read-only. Findings go in the division brief. "
+            "Use build mode if you need a report saved to disk.\n"
+        )
     try:
         res = dispatch_worker.dispatch_worker(opts)
     except ValueError as exc:

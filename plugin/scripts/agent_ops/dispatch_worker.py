@@ -22,6 +22,7 @@ from agent_ops import (
     worker_models,
 )
 from agent_ops.commands import Runner, make_runner
+from agent_ops.dispatch_context import FILE_OUTPUT as FILE_OUTPUT
 from agent_ops.dispatch_context import (
     DispatchContext,
     open_pane,
