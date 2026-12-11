@@ -39,6 +39,10 @@ class Brief:
     resolved: float | None = None
 
     @property
+    def status(self) -> str:
+        return "resolved" if self.resolved is not None else "open"
+
+    @property
     def is_worker_result(self) -> bool:
         """Identify dispatch results without counting the automatic Stop notice."""
         legacy = (
@@ -71,6 +75,21 @@ def parse_severity(text: str) -> Severity:
     raise ValueError(
         f"invalid severity {text!r}; expected one of {', '.join(SEVERITIES)}"
     )
+
+
+def filter_briefs(
+    items: list[Brief], status: str, severities: frozenset[str]
+) -> list[Brief]:
+    return [
+        item
+        for item in items
+        if status in ("all", item.status)
+        and (not severities or item.severity in severities)
+    ]
+
+
+def parse_severity_filter(text: str) -> frozenset[str]:
+    return frozenset(parse_severity(word.strip()) for word in text.split(","))
 
 
 def brief_from_json(raw: JsonObject) -> Brief | None:

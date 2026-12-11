@@ -17,7 +17,8 @@ MIN_AGENTS = 60
 DEFAULT_DRAIN_GRACE_S = 600.0
 OVERNIGHT_HOUR = 7
 
-_DURATION = re.compile(r"(\d+(?:\.\d+)?)([hm])", re.IGNORECASE)
+_AMOUNT = r"\d+(?:\.\d+)?"
+_DURATION = re.compile(rf"(?:({_AMOUNT})h)?(?:({_AMOUNT})m)?", re.IGNORECASE)
 _CLOCK = re.compile(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", re.IGNORECASE)
 _INT_KEYS = {
     "agents": "max_agents",
@@ -76,10 +77,9 @@ def _bad(problem: str) -> ValueError:
 
 def _duration_hours(token: str) -> float | None:
     match = _DURATION.fullmatch(token)
-    if match is None:
+    if not token or match is None:
         return None
-    amount = float(match.group(1))
-    return amount if match.group(2).lower() == "h" else amount / 60
+    return float(match.group(1) or 0) + float(match.group(2) or 0) / 60
 
 
 def _clock_deadline(token: str, now: float) -> float:
@@ -127,7 +127,7 @@ def _add_override(overrides: dict[str, int], key: str, value: str) -> None:
         else:
             length = _duration_hours(value)
             if length is None or length <= 0:
-                raise _bad(f"{key} needs a length like 60m or 1h, got {value!r}")
+                raise _bad(f"{key} needs a length like 60m, 1h or 4h30m, got {value!r}")
             minutes = round(length * 60)
         overrides[_MINUTE_KEYS[key]] = minutes
     else:
@@ -135,7 +135,7 @@ def _add_override(overrides: dict[str, int], key: str, value: str) -> None:
 
 
 def parse_short(text: str, now: float) -> Run:
-    """Parse ``8h``, ``90m``, ``till 6am``, ``till 6 pm``, ``until 06:00`` or
+    """Parse ``8h``, ``90m``, ``4h30m``, ``till 6am``, ``till 6 pm``, ``until 06:00`` or
     ``overnight``.
 
     Text after the time is the goal. ``key=value`` words are overrides.

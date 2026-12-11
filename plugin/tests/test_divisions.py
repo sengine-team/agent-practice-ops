@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shlex
 from typing import TYPE_CHECKING
 
@@ -190,3 +191,50 @@ def test_manual_result_resolves_only_its_stop_notice(*, legacy: bool) -> None:
         (notice.id, 1002),
     ]
     assert briefs.auto_brief_on_stop(env, now=1003) is None
+
+
+@pytest.mark.parametrize(
+    ("filters", "titles"),
+    [
+        (["--status", "open", "--severity", "blocker,decision"], ["B", "D"]),
+        (["--severity", "decision"], ["D"]),
+        (["--all", "--status", "open"], ["I", "B", "D"]),
+        (["--status", "resolved"], ["R"]),
+        (["--all"], ["R", "I", "B", "D"]),
+    ],
+)
+def test_brief_list_filters(
+    filters: list[str], titles: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for now, (title, level) in enumerate(
+        [("D", "decision"), ("B", "blocker"), ("I", "info"), ("R", "blocker")]
+    ):
+        item = briefs.add_brief(
+            briefs.BriefInput("media", title, title, briefs.parse_severity(level)),
+            now=now,
+        )
+        if title == "R":
+            briefs.resolve_brief(item.id, now=5)
+    assert cli.main(["brief", "list", "--division", "media", "--json", *filters]) == 0
+    rows = json.loads(capsys.readouterr().out)["briefs"]
+    assert [row["title"] for row in rows] == titles
+
+
+def test_handoff_list_filters(capsys: pytest.CaptureFixture[str]) -> None:
+    queued, delivered, done = [
+        handoffs.add_handoff(
+            handoffs.HandoffInput("media", name, "task", inbox=True), now=i
+        )
+        for i, name in enumerate(("queued", "delivered", "done"))
+    ]
+    handoffs.acknowledge(delivered, now=5)
+    handoffs.mark_done(done.id, now=6)
+    for status, expected in [
+        ("pending", [queued, delivered]),
+        ("queued", [queued]),
+        ("delivered", [delivered]),
+        ("done", [done]),
+    ]:
+        assert cli.main(["handoff", "list", "--status", status, "--json"]) == 0
+        rows = json.loads(capsys.readouterr().out)["handoffs"]
+        assert [row["id"] for row in rows] == [item.id for item in expected]

@@ -52,6 +52,11 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
 
     list_cmd = sub.add_parser("list", help="list queued handoffs")
     _ = list_cmd.add_argument("--division", default="", help="filter to one division")
+    _ = list_cmd.add_argument(
+        "--status",
+        choices=("pending", "queued", "delivered", "done"),
+        help="pending includes queued and delivered handoffs",
+    )
     _ = list_cmd.add_argument("--all", dest="include_done", action="store_true")
     _ = list_cmd.add_argument("--json", dest="json_out", action="store_true")
     _ = list_cmd.add_argument(
@@ -153,11 +158,11 @@ def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
 
 def _cmd_list(args: argparse.Namespace, _moment: float) -> int:
     items = handoffs.list_handoffs(
-        canonical_division(str(args.division)) or None,
+        canonical_division(str(args.division)),
+        status=args.status,
         include_done=bool(args.include_done),
+        inbox=bool(args.inbox),
     )
-    if args.inbox:
-        items = [item for item in items if item.inbox and item.delivered is None]
     if args.json_out:
         _out(json.dumps({"handoffs": [h.to_dict() for h in items]}, indent=2))
     else:
@@ -166,7 +171,7 @@ def _cmd_list(args: argparse.Namespace, _moment: float) -> int:
                 f"{h.id} [{handoffs_orders.handoff_state(h)}] {h.title} — {h.message}"
                 for h in items
             )
-            or "No pending handoffs."
+            or ("No matching handoffs." if args.status else "No pending handoffs.")
         )
     return 0
 

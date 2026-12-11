@@ -623,10 +623,10 @@ def test_handoff_add_run_flag_validates_and_lists(
 ) -> None:
     assert cli.main(["handoff", "add", "pd", "T", "M", "--run", "soon"], now=DAY) == 2
     assert "--run 'soon'" in capsys.readouterr().err
-    assert cli.main(["handoff", "add", "pd", "T", "M", "--run", "6h"], now=DAY) == 0
-    assert "standing order, 6h runs" in capsys.readouterr().out
+    assert cli.main(["handoff", "add", "pd", "T", "M", "--run", "4h30m"], now=DAY) == 0
+    assert "standing order, 4h30m runs" in capsys.readouterr().out
     assert cli.main(["handoff", "list"], now=DAY) == 0
-    assert "| standing 6h: no runs]" in capsys.readouterr().out
+    assert "| standing 4h30m: no runs]" in capsys.readouterr().out
 
 
 def test_start_handoff_links_the_run_and_refuses_unknown_or_done(
