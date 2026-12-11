@@ -236,14 +236,16 @@ def cmd_oversee_args(
 def _rotate_cmd(opts: OverseeOptions) -> int:
     run_cmd, loaded = make_runner("herdr"), divisions.load_divisions()
 
-    def _relaunch(div_arg: str | None, ws_id: str, old_kind: str) -> tuple[str, str]:
+    def _relaunch(
+        div_arg: str | None, ws_id: str, old_kind: str, requested_kind: str
+    ) -> tuple[str, str]:
         target, div = _resolve_target(div_arg, loaded)
         cwd = rotate.default_cwd(opts.cwd, div)
         spec = rotate_herdr.RelaunchSpec(
             ws_id,
             cwd,
             target,
-            opts.kind,
+            requested_kind or opts.kind,
             opts.use_quota,
             opts.permissions,
             old_kind,
@@ -253,7 +255,11 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
 
     lines = (
         rotate.run_handoff_rotation(
-            run_cmd, loaded, opts.division, opts.handoff_pane, _relaunch
+            run_cmd,
+            loaded,
+            opts.division,
+            rotate.HandoffRotation(opts.handoff_pane, opts.kind),
+            _relaunch,
         )
         if opts.handoff_pane
         else rotate.run_rotation(
@@ -273,9 +279,9 @@ def cmd_oversee(opts: OverseeOptions) -> int:
     if denied is not None:
         _ = sys.stderr.write(f"agent-ops: {denied}\n")
         return 1
-    if opts.rotate or opts.handoff_pane:
-        return _rotate_cmd(opts)
     try:
+        if opts.rotate or opts.handoff_pane:
+            return _rotate_cmd(opts)
         res = ensure_oversee(opts)
     except (OverseeError, quota_select.OverrideError) as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")

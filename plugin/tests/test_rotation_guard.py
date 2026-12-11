@@ -93,7 +93,9 @@ def _idle_for(seconds: float, key: str = "idle:5") -> None:
     _ = oversee_sessions.idle_seconds("ap:ovr", key, resting=True, now=now - seconds)
 
 
-def _no_relaunch(_d: object, _w: object, _k: object) -> tuple[str, str]:
+def _no_relaunch(
+    _d: object, _w: object, _k: object, _requested_kind: str
+) -> tuple[str, str]:
     raise AssertionError("rotation must not relaunch here")
 
 
@@ -163,7 +165,7 @@ def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:
     _ = hp.write_text("Open: h-1\n## Session-local state\n- monitor: tail x\n")
     seen: list[str] = []
 
-    def rel(_d: object, _w: object, kind: str) -> tuple[str, str]:
+    def rel(_d: object, _w: object, kind: str, _requested_kind: str) -> tuple[str, str]:
         seen.append(kind)
         return kind, "wH2:p8"
 
@@ -188,7 +190,9 @@ def test_fresh_leader_with_handoff_note_rotates_only_after_nudge(
         oversee_sessions.mark_nudged("ap:ovr")
     _ = _write_note(division_target(divs["agent-practice"], divs))
 
-    def relaunch(_div: object, _workspace: object, kind: str) -> tuple[str, str]:
+    def relaunch(
+        _div: object, _workspace: object, kind: str, _requested_kind: str
+    ) -> tuple[str, str]:
         return kind, "wH2:p8"
 
     out = rotate.run_rotation(
@@ -205,7 +209,9 @@ def test_failed_rotation_keeps_old_leader_and_waits_before_retrying() -> None:
     _ = hp.write_text("note\n")
     attempts: list[str] = []
 
-    def stuck(_d: object, _w: object, kind: str) -> tuple[str, str]:
+    def stuck(
+        _d: object, _w: object, kind: str, _requested_kind: str
+    ) -> tuple[str, str]:
         attempts.append(kind)
         raise RuntimeError("new codex session stopped on a startup screen")
 
@@ -402,7 +408,9 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
     _ = _write_note(target)
     herdr = _RotationHerdr()
 
-    def relaunch(_div: object, _ws: object, _kind: str) -> tuple[str, str]:
+    def relaunch(
+        _div: object, _ws: object, _kind: str, _requested_kind: str
+    ) -> tuple[str, str]:
         return oversee_herdr.relaunch_in_workspace(
             _relaunch_spec(target, "claude"), herdr
         )
@@ -584,7 +592,9 @@ def test_stop_rotation_checks_current_pane_under_lock(
         yield
         locked = False
 
-    def relaunch(_div: object, _ws: object, kind: str) -> tuple[str, str]:
+    def relaunch(
+        _div: object, _ws: object, kind: str, _requested_kind: str
+    ) -> tuple[str, str]:
         assert locked
         attempts.append(kind)
         return kind, "wH2:p8"
@@ -598,7 +608,9 @@ def test_stop_rotation_checks_current_pane_under_lock(
         return result
 
     monkeypatch.setattr(divisions, "file_lock", rotation_lock)
-    lines = rotate.run_handoff_rotation(runner, divs, "ap", "wH2:p7", relaunch)
+    lines = rotate.run_handoff_rotation(
+        runner, divs, "ap", rotate.HandoffRotation("wH2:p7"), relaunch
+    )
     assert calls[0][:3] == ["agent", "wait", "wH2:p7"]
     assert calls[1] == calls[0]
     if replaced:
@@ -637,24 +649,12 @@ def test_explicit_codex_rotation_reports_hook_blocker(
     assert note.is_file()
 
 
-class _DeferredProviderLost(AssertionError):
-    """The request returned silently and the Stop launch lost the explicit provider."""
-
-
 @pytest.mark.parametrize("hook_blocked", [False, True], ids=["ready", "hook-blocked"])
 @pytest.mark.parametrize(
     "early",
     [
         pytest.param(False, id="checkpoint-first"),
-        pytest.param(
-            True,
-            id="request-first",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=_DeferredProviderLost,
-                reason="b-20261211-0343-d623: provider request lost before checkpoint",
-            ),
-        ),
+        pytest.param(True, id="request-first"),
     ],
 )
 def test_pane_bound_codex_rotation_replay(
@@ -674,12 +674,20 @@ def test_pane_bound_codex_rotation_replay(
     monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: ("claude", ()))
     command = ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
     request = [*command, "--kind", "codex"]
-    deferred = ""
     if early:
-        assert cli.main(request) == 0
-        deferred = capsys.readouterr().out
+        assert cli.main(request) == 1
+        assert "deferred ap:ovr -> codex" in capsys.readouterr().err
+        sessions = divisions.state_path() / "oversee-sessions.json"
+        receipt = json.loads(sessions.read_text())["ap:ovr"]["rotation_request"]
+        assert isinstance(receipt["deferred_at"], float)
+        assert oversee_sessions.requested_rotation_kind("ap:ovr", "wH2:p7") == "codex"
+        assert not oversee_sessions.requested_rotation_kind("ap:ovr", "wH2:p8")
         assert herdr.agents == {"wH2:p7": "ovr-ap"}
         assert not herdr.sent("agent start")
+        (timer_outcome,) = rotate.run_rotation(
+            _herdr("idle"), divs, "ap", force=True, relaunch=_no_relaunch
+        )
+        assert timer_outcome.startswith("held ap:ovr")
 
     def stop_and_rotate() -> None:
         stop_args: list[list[str]] = []
@@ -712,11 +720,6 @@ def test_pane_bound_codex_rotation_replay(
         c[c.index("--kind") + 1] for c in herdr.calls if c[:2] == ["agent", "start"]
     }
 
-    if early and not deferred and providers == {"claude"}:
-        raise _DeferredProviderLost(
-            f"Request output={deferred!r}, Stop output={outcome!r}"
-        )
-    assert not early or "deferred" in deferred.lower()
     assert providers == {"codex"}
     assert sum(c[:2] == ["tab", "create"] for c in herdr.calls) == 1
     if hook_blocked:
@@ -737,6 +740,7 @@ def test_pane_bound_codex_rotation_replay(
         assert "rotated ap:ovr -> codex (wH2:p2)" in outcome
         assert herdr.agents == {"wH2:p2": "ovr-ap"}
         assert not note.exists()
+        assert not oversee_sessions.requested_rotation_kind("ap:ovr", "wH2:p7")
         assert cli.main(command) == 0
         assert sum(c[:2] == ["agent", "prompt"] for c in herdr.calls) == 1
 

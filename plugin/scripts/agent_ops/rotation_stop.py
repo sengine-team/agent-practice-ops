@@ -9,10 +9,13 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, prompts
+from agent_ops import divisions, herdr_launch, oversee_sessions, prompts
+from agent_ops.oversee_target import OverseeError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+
+    from agent_ops.commands import Runner
 
 _SESSION_ENV = frozenset(
     {"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "AGENT_RUNS_UNIT"}
@@ -45,6 +48,49 @@ def queue(environ: Mapping[str, str]) -> None:
     ):
         return
     launch_detached(["oversee", div.tag, "--rotate", "--handoff-pane", pane])
+
+
+def leader_lock_path(agent: str) -> Path:
+    return divisions.state_path() / "locks" / f"oversee-{agent}"
+
+
+def _save_request(agent: str, label: str, pane: str, kind: str) -> None:
+    with divisions.file_lock(leader_lock_path(agent)):
+        started = oversee_sessions.session_started_at(label, pane_id=pane)
+        if started is None:
+            return
+        deferred = not prompts.handoff_ready(agent, started)
+        oversee_sessions.record_rotation_request(label, pane, kind, deferred=deferred)
+        if deferred:
+            raise OverseeError(
+                f"deferred {label} -> {kind} ({pane}): waiting for checkpoint"
+            )
+
+
+def wait_for_handoff(
+    runner: Runner, div: divisions.Division | None, pane_id: str, kind: str
+) -> bool:
+    agent, label = divisions.agent_name(div), divisions.workspace_label(div)
+    if kind:
+        _save_request(agent, label, pane_id, kind)
+    wait = [
+        "agent",
+        "wait",
+        pane_id,
+        "--until",
+        "idle",
+        "--until",
+        "done",
+        "--until",
+        "blocked",
+        "--timeout",
+        "30000",
+    ]
+    while prompts.current_handoff_ready(agent, label, pane_id=pane_id):
+        settled = runner(wait)
+        if herdr_launch.error_code(settled) != "timeout":
+            return settled.returncode == 0
+    return False
 
 
 def _installed_cli() -> Path | None:
