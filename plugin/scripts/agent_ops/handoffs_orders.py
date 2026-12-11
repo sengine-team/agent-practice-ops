@@ -51,8 +51,7 @@ def stalled(item: Handoff) -> bool:
 
 
 def handoff_state(item: Handoff) -> str:
-    state = "done" if item.done else ("delivered" if item.delivered else "queued")
-    parts = [item.division, state]
+    parts = [item.division, item.status]
     if item.standing:
         overdue = ", stalled" if stalled(item) else ""
         runs = ", ".join(item.runs) if item.runs else "no runs"

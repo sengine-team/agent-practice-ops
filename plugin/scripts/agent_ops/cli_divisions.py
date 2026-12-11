@@ -8,6 +8,7 @@ import sys
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import briefs, divisions, divisions_match
+from agent_ops.brief_records import filter_briefs, parse_severity_filter
 from agent_ops.briefs import list_briefs as list_briefs
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import is_list
@@ -68,6 +69,13 @@ def configure_brief_parser(cmd: argparse.ArgumentParser) -> None:
 
     list_cmd = sub.add_parser("list", help="list open (or all) division briefs")
     _ = list_cmd.add_argument("--division", default="", help="filter to one division")
+    _ = list_cmd.add_argument("--status", choices=("open", "resolved"))
+    _ = list_cmd.add_argument(
+        "--severity",
+        type=parse_severity_filter,
+        metavar="LEVEL[,LEVEL...]",
+        help="filter by info, decision, or blocker",
+    )
     _ = list_cmd.add_argument(
         "--all", dest="include_resolved", action="store_true", help="include resolved"
     )
@@ -182,7 +190,12 @@ def cmd_brief_add(item: briefs.BriefInput, now: float) -> int:
 
 
 def cmd_brief_list(
-    division: str, *, include_resolved: bool = False, json_out: bool = False
+    division: str,
+    *,
+    include_resolved: bool = False,
+    json_out: bool = False,
+    status: str = "",
+    severities: frozenset[str] = frozenset(),
 ) -> int:
     """List briefs across all divisions or one division (including children)."""
     loaded = divisions.load_divisions()
@@ -190,17 +203,18 @@ def cmd_brief_list(
     if division.strip():
         matched = divisions.find_division(division, loaded)
         target = matched.name if matched is not None else division.strip()
-    items = list_briefs(target, include_resolved=include_resolved, divisions=loaded)
+    selected = status or ("all" if include_resolved else "open")
+    items = list_briefs(target, include_resolved=selected != "open", divisions=loaded)
+    items = filter_briefs(items, selected, severities)
     if json_out:
         _out(json.dumps({"briefs": [b.to_dict() for b in items]}, indent=2))
         return 0
     if not items:
-        _out("No open briefs.")
+        _out("No matching briefs." if status or severities else "No open briefs.")
         return 0
     for item in items:
-        state = "resolved" if item.resolved is not None else "open"
         _out(
-            f"{item.id} [{item.division} | {item.severity} | {state}] "
+            f"{item.id} [{item.division} | {item.severity} | {item.status}] "
             f"{item.title} — {item.summary}"
         )
     return 0
@@ -237,6 +251,8 @@ def dispatch_brief(args: argparse.Namespace, moment: float) -> int:
         return cmd_brief_resolve(str(getattr(args, "id", "") or ""), moment)
     return cmd_brief_list(
         str(getattr(args, "division", "") or ""),
+        status=str(args.status or ""),
+        severities=args.severity or frozenset(),
         include_resolved=bool(getattr(args, "include_resolved", False)),
         json_out=bool(getattr(args, "json_out", False)),
     )

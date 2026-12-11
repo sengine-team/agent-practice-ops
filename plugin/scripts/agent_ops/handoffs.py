@@ -89,15 +89,20 @@ def add_handoff(
 
 
 def list_handoffs(
-    division: str | None = None, *, include_done: bool = False
+    division: str | None = None,
+    *,
+    include_done: bool = False,
+    status: str | None = None,
+    inbox: bool = False,
 ) -> list[Handoff]:
     """Return queued handoffs across all divisions or one division."""
+    status = status or ("all" if include_done else "pending")
     return sorted(
         (
             item
             for _, item in _entries()
             if (not division or item.division == division)
-            and (include_done or item.done is None)
+            and item.matches(status, inbox=inbox)
         ),
         key=lambda item: item.created,
     )

@@ -62,8 +62,9 @@ def test_overnight_means_0700() -> None:
 
 
 def test_overrides() -> None:
-    run = parse_short("8h agents=200 stuck=60m per_item=5", NOW)
-    assert (run.max_agents, run.stuck_minutes, run.agents_per_item) == (200, 60, 5)
+    run = parse_short("4h30m agents=200 stuck=1H15M per_item=5", NOW)
+    assert (run.hours, run.deadline) == (4.5, NOW + 270 * 60)
+    assert (run.max_agents, run.stuck_minutes, run.agents_per_item) == (200, 75, 5)
     run = parse_short(
         "2h stuck=1h max_agents=7 agents_per_item=3 stuck_minutes=30", NOW
     )
@@ -89,7 +90,7 @@ def test_describe_one_line() -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["", "   ", "soon", "till", "8x", "8h agents=lots", "8h bogus=1"]
+    "text", ["", "   ", "soon", "till", "4h30", "8x", "8h agents=x", "8h bogus=1"]
 )
 def test_bad_input_raises_with_example(text: str) -> None:
     with pytest.raises(ValueError, match=r'agent-ops start 8h "fix the cache"'):

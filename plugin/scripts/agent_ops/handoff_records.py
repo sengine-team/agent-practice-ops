@@ -38,6 +38,19 @@ class Handoff(HandoffInput):
     reminders: int = 0
 
     @property
+    def status(self) -> str:
+        if self.done is not None:
+            return "done"
+        return "queued" if self.delivered is None else "delivered"
+
+    def matches(self, status: str, *, inbox: bool) -> bool:
+        if inbox and (not self.inbox or self.delivered is not None):
+            return False
+        if status == "pending":
+            return self.done is None
+        return status == "all" or self.status == status
+
+    @property
     def standing(self) -> bool:
         return bool(self.run_length)
 
