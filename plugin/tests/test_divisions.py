@@ -35,6 +35,9 @@ short = "pd"
 parent = "books"
 repo_prefixes = ["pdomain", "pd-"]
 remote_prefixes = ["https://github.com/pdomain/"]
+[divisions.oxipng-pybind]
+short = "oxi"
+remotes = ["https://github.com/pdomain/oxipng-pybind"]
 [divisions.series-engine]
 short = "se"
 parent = "books"
@@ -64,6 +67,17 @@ def test_resolve_by_explicit_prefix_remote_and_standalone(tmp_path: Path) -> Non
     assert standalone.standalone is True
     assert standalone.name == "pd-png-optimizer"
     assert divisions.workspace_label(standalone) == "pd-png-optimizer:ovr"
+
+
+def test_loading_a_remote_prefix_only_creates_the_declared_division(
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[divisions.pdomain]\nremote_prefixes = ["https://github.com/pdomain/"]\n',
+        encoding="utf-8",
+    )
+    assert set(divisions.load_divisions(config)) == {"pdomain"}
 
 
 def test_oxipng_has_its_own_top_level_division(tmp_path: Path) -> None:

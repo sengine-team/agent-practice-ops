@@ -93,6 +93,7 @@ def test_run_garden_queues_digest_without_prompting_a_live_desk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.delenv("AGENT_OPS_HOST_REPO", raising=False)
     events = tmp_path / "events.jsonl"
     ev = '{"ts":4950,"kind":"tick-spawn-failed"}\n{"ts":4960,"kind":"tick-spawn-failed"}\n{"ts":10,"kind":"hook-error"}\n'
     events.write_text(ev, encoding="utf-8")
@@ -102,6 +103,7 @@ def test_run_garden_queues_digest_without_prompting_a_live_desk(
     (repo / "agent-practice-docs.toml").touch()
     nightly = tmp_path / "nightly"
     nightly.mkdir()
+    monkeypatch.setenv("AGENT_OPS_NIGHTLY_REVIEW_DIR", str(nightly))
     (nightly / "2026-12-08.md").write_text("VERDICT: CHECK - fix\n", encoding="utf-8")
     hdir = tmp_path / "state" / "agent-ops" / "handoffs"
     hdir.mkdir(parents=True)
@@ -135,9 +137,7 @@ def test_run_garden_queues_digest_without_prompting_a_live_desk(
         str(repo), "tools/upgrade/ship v3.4.2", host="agy", session_id="s1", now=4975.0
     )
     opts = garden.GardenOptions(since="1h", repos=(repo,), notify=True, wake=True)
-    res = garden.run_garden(
-        opts, now=5000.0, events_path=events, nightly_dir=nightly, exec_fn=fake_exec
-    )
+    res = garden.run_garden(opts, now=5000.0, events_path=events, exec_fn=fake_exec)
     assert res.notified is True
     assert res.report_path.is_file()
     joined = "\n".join(res.findings)
@@ -151,7 +151,7 @@ def test_run_garden_queues_digest_without_prompting_a_live_desk(
         "herdr: blocked leader ovr-pd",
         "handoff: stuck >30m [pdomain] h-old",
         "adhoc (demo-repo): repo-script x1",
-        "failed user unit broken.service (repo:",
+        "failed user unit broken.service (repo: unknown)",
     )
     assert all(n in joined for n in needles)
     assert not sent
@@ -195,8 +195,9 @@ def test_scan_systemd_failed_attributes_host_provider_units(
     git_unit = git_repo / "custom.service"
     git_unit.touch()
     xdg_u = tmp_path / "xdg/agent-practices/host-providers/agent-practice-docs/r1/u.s"
-    proj = "/mnt/work/projects"
-    host = f"{proj}/machine-configuration-omarchy-main"
+    proj = tmp_path / "checkouts"
+    host = str(proj / "host-settings")
+    monkeypatch.setenv("AGENT_OPS_HOST_REPO", host)
     direct_u = hp / "agent-practice-builds/abc/u.service"
     startup = f"{link}\n{{ path=/bin/sh }}\n"
     cases = {

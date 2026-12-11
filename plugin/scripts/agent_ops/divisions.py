@@ -72,9 +72,6 @@ from agent_ops.sidecars import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-_PDOMAIN_REMOTE = "https://github.com/pdomain/"
-_OXIPNG_REPO = Path("/mnt/work/projects/oxipng-pybind")
-
 
 def xdg_path(env_var: str, fallback: tuple[str, ...]) -> Path:
     """Resolve an XDG config or state directory for ``agent-ops``."""
@@ -141,23 +138,9 @@ def parse_divisions(raw: object) -> dict[str, Division]:
 
 
 def load_divisions(target: Path | None = None) -> dict[str, Division]:
-    """Load configured divisions and apply the pdomain repository split."""
+    """Load the divisions declared in the user's configuration."""
     source = config_path() if target is None else target
-    found = parse_divisions(read_divisions_config(source))
-    pdomain = found.get("pdomain")
-    if pdomain is not None and _PDOMAIN_REMOTE in pdomain.remote_prefixes:
-        found.setdefault(
-            "oxipng-pybind",
-            Division(
-                name="oxipng-pybind",
-                short="oxi",
-                description="Python bindings for oxipng",
-                cwd=_OXIPNG_REPO,
-                repos=(_OXIPNG_REPO,),
-                remotes=(f"{_PDOMAIN_REMOTE}oxipng-pybind",),
-            ),
-        )
-    return found
+    return parse_divisions(read_divisions_config(source))
 
 
 def find_division(query: str, divisions: Mapping[str, Division]) -> Division | None:

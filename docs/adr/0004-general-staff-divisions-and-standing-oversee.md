@@ -73,7 +73,7 @@ remote_prefixes = ["https://github.com/sengine-team/"]
 description = "Agent Practices research, orchestration, builds, docs, sprawl, and intake"
 cwd = "/mnt/work/projects/agent-practice-building"
 repo_prefixes = ["agent-practice-"]
-repos = ["/mnt/work/projects/agent-quota", "/mnt/work/projects/shared-devtools"]
+repos = ["/mnt/work/projects/agent-quota", "/mnt/work/projects/example-tools"]
 
 [divisions.local-generation-services]
 description = "Local image, character, and 3D generation services and pipelines"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -85,10 +86,11 @@ def _host_findings(
     nightly_dir: Path | None,
     exec_fn: ExecFn,
 ) -> list[str]:
+    configured = os.environ.get("AGENT_OPS_NIGHTLY_REVIEW_DIR")
     review_dir = (
-        nightly_dir
-        if nightly_dir is not None
-        else Path.home() / ".local/state/knowledge-review/nightly"
+        Path(configured).expanduser()
+        if configured
+        else paths.state_dir().parent / "knowledge-review/nightly"
     )
     return [
         *scan_events(events_path or paths.events_file(), cutoff),
@@ -97,7 +99,7 @@ def _host_findings(
         *interactive.scan_unfinished_handoffs(paths.state_dir()),
         *scan_conflicts(paths.state_dir()),
         *scan_systemd_failed(exec_fn),
-        *scan_nightly_review(review_dir),
+        *scan_nightly_review(nightly_dir or review_dir),
     ]
 
 

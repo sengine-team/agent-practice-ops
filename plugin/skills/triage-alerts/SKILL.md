@@ -11,20 +11,20 @@ Turn overnight failures, `garden-digest` alerts, failed `systemd --user` units, 
 
 ## 1. Read the digest and gather logs
 
-1. Open the referenced digest file (usually `~/.local/state/agent-ops/garden/<YYYY-MM-DD>.md`) and check `collie walky inbox` for any other overnight alerts.
+1. Open the referenced digest file (usually `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/garden/<YYYY-MM-DD>.md`) and check `collie walky inbox` for any other overnight alerts.
 2. For every failed `systemd --user` unit listed, capture its recent logs:
    ```bash
    journalctl --user -u <unit> -n 60 --no-pager
    ```
-3. For any `knowledge-nightly-review` `CHECK` or `REVERT` verdict, read the report under `~/.local/state/knowledge-review/nightly/`.
+3. For any `knowledge-nightly-review` `CHECK` or `REVERT` verdict, read the named report in `AGENT_OPS_NIGHTLY_REVIEW_DIR`. The default directory is `${XDG_STATE_HOME:-$HOME/.local/state}/knowledge-review/nightly`.
 
 ## 2. Route each failure to its owning repository
 
-Use the `(repo: <path>)` attached by `agent-ops garden`, or resolve it manually:
+Use the `(repo: <path>)` attached by `agent-ops garden`, when it names a checkout. If it says `unknown`, trace the unit manually:
 
 1. Run `systemctl --user show -p ExecStart,FragmentPath --value <unit>`.
 2. Follow symlinks (`readlink -f`) on the script/binary and unit file and walk up to `git rev-parse --show-toplevel`.
-3. Fall back to `/mnt/work/projects/machine-configuration-omarchy-main` for host-level services, timers, or desktop config (and `/mnt/work/projects/machine-configuration-common` for shared rules/knowledge).
+3. For host services, use the checkout set by `AGENT_OPS_HOST_REPO` in the garden process environment. Garden looks for host-provider checkouts alongside it. For shared rules or knowledge, use the owning division’s configured checkout. If ownership is still unknown, flag it in the brief.
 
 Group multiple failures that share the same owning repo into a single investigation.
 
@@ -42,6 +42,6 @@ Once workers reply (or for trivial failures you already diagnosed from `journalc
 
 | # | Failure | Owning repo | Root cause | Proposed fix |
 | --- | --- | --- | --- | --- |
-| 1 | `remote-approval-watch.service` (exit 203) | `machine-configuration-omarchy-main` | Missing binary at `~/.local/bin/remote-approval-watch` | Re-link binary or disable retired timer |
+| 1 | `example-sync.service` (exit 203) | `host-settings` | Missing binary at `~/.local/bin/example-sync` | Re-link binary or disable retired timer |
 
 After posting the table, ask which fixes to dispatch using the built-in multiple-choice question tool (`ask_question` in Antigravity / `AskUserQuestion` where available, multi-select when multiple items exist, plus a skip/dismiss option) rather than only asking through plain chat text. Fall back to a one-line prompt (*"Reply with item numbers (e.g. `fix 1 and 3`) to dispatch fixes via fast-path, or `skip` to dismiss."*) only when the host lacks a question tool.

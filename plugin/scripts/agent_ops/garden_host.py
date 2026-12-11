@@ -20,7 +20,6 @@ if TYPE_CHECKING:
 type ExecFn = Callable[[Sequence[str], Path | None], CommandResult]
 
 _EXEC_PATH_RE = re.compile(r"path=([^;\s]+)")
-_HOST_REPO = Path("/mnt/work/projects/machine-configuration-omarchy-main")
 _HOST_PROVIDERS_REL = Path("agent-practices/host-providers")
 
 
@@ -56,7 +55,7 @@ def scan_herdr_agents(run: ExecFn) -> list[str]:
     return [f for row in rows if (f := _blocked_row_finding(row, run)) is not None]
 
 
-def _host_provider_repo(resolved: Path) -> Path | None:
+def _host_provider_repo(resolved: Path, host_repo: Path) -> Path | None:
     home_root = Path.home() / ".local/share" / _HOST_PROVIDERS_REL
     xdg = os.environ.get("XDG_DATA_HOME")
     roots = [Path(xdg) / _HOST_PROVIDERS_REL, home_root] if xdg else [home_root]
@@ -66,16 +65,16 @@ def _host_provider_repo(resolved: Path) -> Path | None:
         except (OSError, ValueError):
             continue
         if len(rel.parts) >= 3 and not any(p.startswith(".") for p in rel.parts[:2]):
-            return _HOST_REPO.parent / rel.parts[0]
+            return host_repo.parent / rel.parts[0]
     return None
 
 
-def _repo_for_path(raw_path: str) -> Path | None:
+def _repo_for_path(raw_path: str, host_repo: Path | None) -> Path | None:
     try:
         resolved = Path(raw_path).resolve()
     except OSError:
         return None
-    if (provider := _host_provider_repo(resolved)) is not None:
+    if host_repo is not None and (provider := _host_provider_repo(resolved, host_repo)):
         return provider
     cur = resolved if resolved.is_dir() else resolved.parent
     for parent in (cur, *cur.parents):
@@ -84,7 +83,7 @@ def _repo_for_path(raw_path: str) -> Path | None:
     return None
 
 
-def _unit_owner_repo(unit: str, run: ExecFn) -> str:
+def _unit_owner_repo(unit: str, run: ExecFn, host_repo: Path | None) -> str:
     props = "ExecStart,FragmentPath"
     res = run(["systemctl", "--user", "show", "-p", props, "--value", unit], None)
     candidates: list[str] = []
@@ -96,9 +95,9 @@ def _unit_owner_repo(unit: str, run: ExecFn) -> str:
             elif line.strip().startswith("/"):
                 candidates.append(line.strip())
     for raw in candidates:
-        if (root := _repo_for_path(raw)) is not None:
+        if (root := _repo_for_path(raw, host_repo)) is not None:
             return str(root)
-    return str(_HOST_REPO)
+    return str(host_repo) if host_repo else "unknown"
 
 
 def scan_systemd_failed(run: ExecFn) -> list[str]:
@@ -106,12 +105,14 @@ def scan_systemd_failed(run: ExecFn) -> list[str]:
     res = run(["systemctl", "--user", "--failed", "--no-legend", "--plain"], None)
     if res.returncode != 0:
         return []
+    configured = os.environ.get("AGENT_OPS_HOST_REPO")
+    host_repo = Path(configured).expanduser() if configured else None
     items: list[str] = []
     for line in res.stdout.splitlines():
         parts = line.split()
         if parts:
             unit = parts[0]
-            repo = _unit_owner_repo(unit, run)
+            repo = _unit_owner_repo(unit, run, host_repo)
             items.append(f"systemd: failed user unit {unit} (repo: {repo})")
     return items
 
