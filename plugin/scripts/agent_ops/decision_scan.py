@@ -7,12 +7,12 @@ from itertools import islice
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions
-from agent_ops.decision_dialog import field, identify
+from agent_ops.decision_dialog import field, identify, shows_queued_question_footer
 from agent_ops.decision_owner import metadata_owner, owner_labels
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from agent_ops.commands import Runner
     from agent_ops.decision_dialog import Dialog
@@ -87,6 +87,18 @@ def _blocked_leads(
     return frozenset(matched)
 
 
+def _read_visible(
+    run: Runner, rows: Sequence[JsonObject]
+) -> Iterator[tuple[JsonObject, str, str]]:
+    for row in rows:
+        pane = field(row, "pane_id")
+        if not pane:
+            continue
+        screen = run(["pane", "read", pane, "--source", "visible", "--lines", "42"])
+        if screen.returncode == 0 and screen.stdout.strip():
+            yield row, pane, screen.stdout
+
+
 def collect(
     run: Runner, config: Mapping[str, divisions.Division], *, now: float, only: str = ""
 ) -> Snapshot | None:
@@ -102,17 +114,17 @@ def collect(
     blocked = [row for row in agents if row.get("agent_status") == "blocked"]
     observed = _resting_panes(agents)
     dialogs: list[Dialog] = []
-    for row in _selected(blocked, now, only):
-        pane = field(row, "pane_id")
-        if not pane:
-            continue
-        screen = run(["pane", "read", pane, "--source", "visible", "--lines", "42"])
-        if screen.returncode or not screen.stdout.strip():
+    for row, pane, screen in _read_visible(run, _selected(blocked, now, only)):
+        observed.add(pane)
+        if (
+            row == general
+            and row.get("agent") == "codex"
+            and shows_queued_question_footer(screen)
+        ):
             continue
         wid = field(row, "workspace_id")
         owner = leaders.get(field(row, "name")) or owners.get(labels.get(wid, ""))
         owner = owner or metadata_owner(row, spaces.get(wid, JsonObject()), config)
-        dialogs.append(identify(row, owner or GENERAL, screen.stdout))
-        observed.add(pane)
+        dialogs.append(identify(row, owner or GENERAL, screen))
     blocked_leads = _blocked_leads(blocked, leaders, labels, owners)
     return Snapshot(tuple(dialogs), frozenset(observed), blocked_leads, general)

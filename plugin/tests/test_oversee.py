@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import divisions, oversee
+from agent_ops import decision_scan, divisions, oversee
 from agent_ops.commands import CommandResult, Runner
 
 if TYPE_CHECKING:
@@ -34,6 +34,49 @@ def _fake_runner(
 
 def _res(**payload: object) -> str:
     return json.dumps({"result": payload})
+
+
+def test_oversee_queued_question_is_not_a_dialog() -> None:
+    pane = "wOV:p1"
+    footer = (
+        "• Queued follow-up inputs\n  ? 1 question\n    shift+← to answer\n\n"
+        "\u203a Ask Codex to do anything\n\n  GPT-6.2-Sol medium · /work · Audit\n"
+        "  ← for agents · ? for shortcuts\n"
+    )
+    responses = {
+        ("workspace", "list"): _res(
+            workspaces=[{"workspace_id": "wOV", "label": "oversee"}]
+        ),
+        ("agent", "list"): _res(
+            agents=[
+                {
+                    "pane_id": pane,
+                    "workspace_id": "wOV",
+                    "name": "oversee",
+                    "agent": "codex",
+                    "agent_status": "blocked",
+                }
+            ]
+        ),
+    }
+    run = _fake_runner(responses, [])
+    for count in range(1, 4):
+        responses["pane", "read", pane] = (
+            f"    ▸ Ran {count} audit commands\n\n{footer}"
+        )
+        snapshot = decision_scan.collect(run, {}, now=120 * count)
+        assert snapshot is not None
+        assert snapshot.observed == {pane}
+        assert snapshot.dialogs == ()
+
+    for screen, kind in (
+        (f"{footer}\nA separate transport check needs input.", "unknown"),
+        ("Use a different transport slot?\nEnter to select", "question"),
+    ):
+        responses["pane", "read", pane] = screen
+        snapshot = decision_scan.collect(run, {}, now=480)
+        assert snapshot is not None
+        assert [dialog.kind for dialog in snapshot.dialogs] == [kind]
 
 
 def _run_ensure(

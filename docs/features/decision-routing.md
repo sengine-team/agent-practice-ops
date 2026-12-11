@@ -50,12 +50,19 @@ question when one is active.
 ## Gotchas
 
 The queue preserves prior revisions and receipts. Obsolete review handoffs stay in
-history and are skipped during delivery and stalled-handoff scans. A delivery receipt
-shows that a lead received the work. For a decision brief, check the acknowledgment
+history and are skipped during delivery and stalled-handoff scans. When Oversee's
+Codex pane shows a single queued follow-up question in its composer footer, the
+scanner leaves the owner brief in the queue without routing the footer as a new
+dialog. Open questions and separate blocking dialogs still follow normal routing.
+A delivery receipt shows that a lead received the work. For a decision brief, check the acknowledgment
 before treating the brief as resolved.
 
 ## Verification
 
+- A disposable Herdr replay used the captured Oversee pane and verified brief
+  `b-20261211-0340-dd0d`. Three ticks on changing tool output produced zero
+  unknown-dialog routes for the queued question. A separate unknown prompt
+  produced one route while the same brief stayed active.
 - Installed Agent Ops `574ba4c` on omarchy-main returned the decision ledger through
   `decisions list`. The December 10 rollout resolved the Bede checkout to
   `standard-ebooks` and retained and skipped all four obsolete Bede review receipts.
