@@ -106,6 +106,7 @@ def test_untrusted_hooks_start_claude_and_file_one_brief(
     assert len(filed) == 1
     assert filed[0].severity == "decision"
     assert UNTRUSTED.untrusted[0] in filed[0].summary
+    assert "reinstall the plugin" in filed[0].summary
     assert filed[0].id in launched.fallback
 
 
