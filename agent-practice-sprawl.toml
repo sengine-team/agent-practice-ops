@@ -583,7 +583,7 @@ consumers = ["agent_ops.cli"]
 name = "tests.garden"
 paths = []
 tests = ["plugin/tests/test_garden.py"]
-budget_lines = 185
+budget_lines = 230
 reason = "Separate garden integration fixtures from the runtime module. The budget allows headroom above the measured tests."
 owns = "Integration coverage of garden scans, alerts, and division digests."
 

@@ -7,14 +7,70 @@ from dataclasses import replace
 from threading import Barrier
 from typing import TYPE_CHECKING
 
-from agent_ops import adhoc, briefs, garden, garden_host, garden_report, handoffs
-from agent_ops.commands import CommandResult
+from agent_ops import adhoc, briefs, garden, garden_host, garden_report, handoffs, runs
+from agent_ops.commands import CommandResult, make_runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
     import pytest
+
+
+def test_garden_counts_dated_ledger_transitions_in_linked_worktree(
+    tmp_path: Path,
+) -> None:
+    git = make_runner("git")
+    repo = tmp_path / "repo"
+    tree = tmp_path / "linked"
+    assert git(["init", "-q", str(repo)]).returncode == 0
+    assert (
+        git(
+            [
+                "-C",
+                str(repo),
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-qm",
+                "base",
+                "--allow-empty",
+            ]
+        ).returncode
+        == 0
+    )
+    assert git(["-C", str(repo), "worktree", "add", "-qd", str(tree)]).returncode == 0
+    runs.create_run(runs.Run("r-demo", "Goal", 1, 5000, 100, 1, units_repo=str(tree)))
+    folder = repo / ".git" / "agent-ops" / "r-demo"
+    folder.mkdir(parents=True)
+    (folder / "ledger.jsonl").write_text(
+        '{"time":9,"kind":"stall","unit":"old"}\n'
+        '{"time":10,"kind":"stall","unit":"old"}\n'
+        '{"ts":11,"kind":"stall","unit":"undated"}\n'
+        '{"time":10,"kind":"stall","unit":"a"}\n'
+        '{"time":11,"kind":"stall","unit":"a"}\n'
+        '{"time":12,"kind":"stall","unit":"b"}\n'
+        '{"time":13,"kind":"progress","unit":"a"}\n'
+        '{"time":14,"kind":"stall","unit":"a"}\n'
+        '{"time":15,"kind":"block","unit":"a"}\n'
+        '{"time":16,"kind":"merge-failed","unit":"a"}\n'
+        '{"time":17,"kind":"blocked","unit":"a"}\n'
+        '{"time":18,"kind":"merging","unit":"a"}\n'
+        '{"time":19,"kind":"merge-failed","unit":"a"}\n'
+        '{"time":21,"kind":"blocked","unit":"future"}\n',
+        encoding="utf-8",
+    )
+    digest = garden.run_garden(
+        garden.GardenOptions(since="10s", repos=(tree,)),
+        now=20,
+        nightly_dir=tmp_path / "missing",
+        exec_fn=lambda *_args: CommandResult(0, "", ""),
+    )
+    assert digest.findings == (
+        "ledger (r-demo): stall x3, blocked x1, merge-failed x1",
+    )
 
 
 def test_repo_scans_overlap_and_keep_report_order(tmp_path: Path) -> None:
