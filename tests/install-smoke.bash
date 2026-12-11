@@ -190,7 +190,7 @@ inode=$(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json")
 reinstall=$("$root/install.sh" codex)
 grep -Fq 'is already installed and trusted' <<<"$reinstall"
 [[ $(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json") == "$inode" ]]
-[[ $(grep -Fc 'add' "$AGENT_RUNS_INSTALL_LOG") == 2 ]]
+[[ $(grep -Fxc 'add' "$AGENT_RUNS_INSTALL_LOG") == 2 ]]
 companion=("$CODEX_HOME"/plugins/cache/agent-practice-ops-local-skills-*/agent-ops/*)
 [[ -f "${companion[0]}/skills/agent-ops/SKILL.md" && ! -e "${companion[0]}/hooks" ]]
 "$root/install.sh" grok
