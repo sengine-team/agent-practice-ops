@@ -59,7 +59,7 @@ if TYPE_CHECKING:
     from agent_ops.declare import Run
     from agent_ops.modules import ModuleMap
     from agent_ops.runs import SessionState
-    from agent_ops.units import PlanState, Unit
+    from agent_ops.units import Approval, PlanState, Unit
 
 UNIT_ENV = "AGENT_RUNS_UNIT"
 
@@ -496,27 +496,24 @@ def _lost_reply(
     )
 
 
-def _scope_text(unit: Unit) -> str:
-    return (
-        f"Outside unit {unit.id} (modules: {', '.join(unit.modules)}). Note what "
-        "you need in the ledger with `agent-ops need`, or ask the integrator."
-    )
-
-
 class _Scope:
     """What one hook call needs to judge paths for a claimed unit. The
     module map is read at most once per call."""
 
     def __init__(
-        self, run: Run, session_id: str, mine: Claim, unit: Unit, shared: list[str]
+        self, run: Run, session_id: str, mine: Claim, unit: Unit, approval: Approval
     ) -> None:
         self.run: Run = run
         self.session_id: str = session_id
         self.mine: Claim = mine
         self.unit: Unit = unit
-        self.shared: list[str] = shared
+        self.shared: list[str] = approval.units.integrator_paths
         self.tree: Path = Path(mine.worktree).resolve()
         self._map: ModuleMap | None = None
+        scopes = claims.file_scopes(Path(run.units_repo or ""), run.id, approval)
+        self.files: frozenset[str] | None = (
+            scopes[unit.id] if scopes is not None else None
+        )
 
     def modules(self) -> ModuleMap:
         if self._map is None:
@@ -530,13 +527,14 @@ class _Scope:
                 )
         return self._map
 
-    def ignored(self, rel: str) -> bool:
-        return claims.scope_exempt(rel, self.tree, self.run.report)
-
     def allowed(self, rel: str) -> bool:
+        if claims.scope_exempt(rel, self.tree, self.run.report):
+            return True
         integrator = self.session_id == self.run.integrator_session
+        if self.files is not None:
+            return claims.in_scope(rel, self.unit, self.files, self.shared, integrator)
         found = self.modules()
-        if not found.available:  # hooks never fail closed (ruling R2)
+        if not found.available:  # Module lookup fails open (ruling R2).
             return integrator or not claims.integrator_path(rel, self.shared)
         return claims.in_scope(rel, self.unit, found, self.shared, integrator)
 
@@ -545,14 +543,12 @@ class _Scope:
         answer, so the caller keeps what it knew before."""
         if changed is None:
             return None
-        return [
-            rel for rel in changed if not self.ignored(rel) and not self.allowed(rel)
-        ]
+        return [rel for rel in changed if not self.allowed(rel)]
 
     def dirty_text(self, found: Sequence[str]) -> str:
         return (
-            f"Unit {self.unit.id} changed paths outside its modules "
-            f"({', '.join(self.unit.modules)}): {', '.join(found)}. Restore each "
+            f"Unit {self.unit.id} changed paths outside its scope "
+            f"({claims.scope_label(self.unit, self.files)}): {', '.join(found)}. Restore each "
             f"one before going on: `git checkout {self.mine.base} -- <path>` for "
             "a file that existed when the branch started. For a new file, "
             "unstage it with `git rm --cached <path>`, or use `git restore "
@@ -584,13 +580,12 @@ def _scope_reply(
             return _deny(call, scope.dirty_text(session.out_of_scope))
     repo = Path(scope.run.units_repo or "")
     for target in _written(call, scope.run.report):
-        if not target.is_relative_to(scope.tree):
-            if _same_repo(target, repo):
-                return _deny(call, _scope_text(scope.unit))
+        if target.is_relative_to(scope.tree):
+            if scope.allowed(target.relative_to(scope.tree).as_posix()):
+                continue
+        elif not _same_repo(target, repo):
             continue
-        rel = target.relative_to(scope.tree).as_posix()
-        if not scope.ignored(rel) and not scope.allowed(rel):
-            return _deny(call, _scope_text(scope.unit))
+        return _deny(call, claims.outside_scope_text(scope.unit, scope.files))
     return ""
 
 
@@ -645,9 +640,19 @@ def _check_mode_pre(
     )
 
 
-def _claimed_pre_reply(
+def _invalid_scope(call: HookInput, run: Run, exc: claims.FileScopeError) -> str:
+    if call.name == "PreToolUse" and not allowed_while_held(call, [run.report]):
+        return _deny(call, f"Run {run.id}: invalid named-file scope. {exc}")
+    return ""
+
+
+def _scope_step(
     call: HookInput, session: SessionState, scope: _Scope, changed: list[str] | None
 ) -> str:
+    if call.name in POST_EVENTS and call.is_shell:
+        _note_out_of_scope(session, scope, changed)
+    if call.name != "PreToolUse":
+        return ""
     return _check_mode_pre(
         call, scope.session_id, session, scope.run, scope.unit
     ) or _scope_reply(call, session, scope, changed)
@@ -723,14 +728,13 @@ def claim_step(
         told = _blocked_reply(call, session, run, state, unit.id)
         if told:
             return told
-    scope = _Scope(run, session_id, mine, unit, shared)
-    changed = _fresh_changes(session, run, mine, fetched)
-    if call.name in POST_EVENTS and call.is_shell:
-        _note_out_of_scope(session, scope, changed)
-        return ""
-    if call.name != "PreToolUse":
-        return ""
-    return _claimed_pre_reply(call, session, scope, changed)
+    try:
+        scope = _Scope(run, session_id, mine, unit, approval)
+    except claims.FileScopeError as exc:
+        return _invalid_scope(call, run, exc)
+    return _scope_step(
+        call, session, scope, _fresh_changes(session, run, mine, fetched)
+    )
 
 
 def _session_claim(

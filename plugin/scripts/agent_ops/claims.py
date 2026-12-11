@@ -23,25 +23,27 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import stat
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import ledger, units
+from agent_ops import ledger, paths, units
 from agent_ops.gitrun import run_git
 from agent_ops.integration import integration_branch, merged_units
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.modules import is_test_for
 from agent_ops.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
 from agent_ops.tiers import DEFAULT_MODE, Mode, is_read_only_mode
+from agent_ops.unit_rows import is_repo_file
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Generator, Mapping, Sequence
 
     from agent_ops.commands import Runner
     from agent_ops.modules import ModuleMap
-    from agent_ops.units import PlanState, Unit, Units
+    from agent_ops.units import Approval, PlanState, Unit, Units
 
 CLAIMS = "claims"
 TTL_S = 1200
@@ -611,6 +613,76 @@ def refusal_text(run_id: str, unit: str, refused: Refusal, nexts: Sequence[str])
 
 
 NOTES = ".superpowers/"  # notes a worker may keep in any unit
+UNIT_FILE_SCOPE = "unit-file-scope.json"
+
+
+class FileScopeError(ValueError):
+    """The trusted named-file scope cannot authorize this run."""
+
+
+def _scope_object(pairs: list[tuple[str, object]]) -> JsonObject:
+    data = JsonObject(pairs)
+    if len(data) != len(pairs):
+        raise FileScopeError("binding contains duplicate JSON keys")
+    return data
+
+
+def _read_file_scope(path: Path) -> JsonObject | None:
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise FileScopeError(f"cannot inspect {path.name}: {exc}") from exc
+    try:
+        data: object = (
+            json.loads(path.read_text(), object_pairs_hook=_scope_object)
+            if stat.S_ISREG(mode)
+            else None
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise FileScopeError(f"cannot read {path.name}: {exc}") from exc
+    if not isinstance(data, JsonObject):
+        raise FileScopeError(f"{path.name} must be a regular file with a JSON object")
+    return data
+
+
+def _unit_files(unit: str, raw: object) -> frozenset[str]:
+    if not is_list(raw):
+        raise FileScopeError(f"unit {unit} needs a list of repo-relative files")
+    files = frozenset(p for p in raw if isinstance(p, str) and is_repo_file(p))
+    if len(files) != len(raw):
+        raise FileScopeError(
+            f"unit {unit} has invalid or duplicate repo-relative files"
+        )
+    return files
+
+
+def file_scopes(
+    repo: Path, run_id: str, approval: Approval
+) -> dict[str, frozenset[str]] | None:
+    """Load a reviewed binding from the protected run state.
+
+    The JSON object contains ``repo`` (resolved checkout), ``run``, ``plan_sha``
+    (original approval SHA), and ``units`` (each approved unit ID to exact paths).
+    A run with no binding uses its approved module scope.
+    """
+    data = _read_file_scope(paths.run_dir(run_id) / UNIT_FILE_SCOPE)
+    if data is None:
+        return None
+    if data.keys() != {"repo", "run", "plan_sha", "units"}:
+        raise FileScopeError("binding requires exactly repo, run, plan_sha and units")
+    identity = (data.get("repo"), data.get("run"), data.get("plan_sha"))
+    if identity != (str(repo.resolve()), run_id, approval.plan_sha):
+        raise FileScopeError(
+            "binding does not match the approved repo, run and plan SHA"
+        )
+    rows = data.get("units")
+    if not isinstance(rows, JsonObject) or rows.keys() != {
+        unit.id for unit in approval.units.units
+    }:
+        raise FileScopeError("binding must name every approved unit exactly once")
+    return {ident: _unit_files(ident, raw) for ident, raw in rows.items()}
 
 
 def scope_exempt(path: str, tree: Path, report: str) -> bool:
@@ -637,23 +709,38 @@ def integrator_path(path: str, integrator_paths: Sequence[str]) -> bool:
 def in_scope(
     path: str,
     unit: Unit,
-    cfg_modules: ModuleMap,
+    scope: ModuleMap | frozenset[str] | None,
     integrator_paths: Sequence[str],
     is_integrator: bool,
 ) -> bool:
     """Whether a unit's worker may change a repo-relative path.
 
-    Integrator paths are the integrator's alone. Otherwise the path must be
-    in one of the unit's modules, or be a test for one of them.
+    Integrator paths are the integrator's alone. A bound unit uses exact paths.
+    An unbound unit uses its modules and their associated tests.
     """
     if integrator_path(path, integrator_paths):
         return is_integrator
-    found = cfg_modules.module_of(path)
+    if isinstance(scope, frozenset):
+        return path in scope
+    if scope is None:
+        return False
+    found = scope.module_of(path)
     if found in unit.modules:
         return True
     return any(
-        is_test_for(path, module, path_module=found, test_globs=cfg_modules.test_globs)
+        is_test_for(path, module, path_module=found, test_globs=scope.test_globs)
         for module in unit.modules
+    )
+
+
+def scope_label(unit: Unit, files: frozenset[str] | None) -> str:
+    return "named files" if files is not None else f"modules: {', '.join(unit.modules)}"
+
+
+def outside_scope_text(unit: Unit, files: frozenset[str] | None) -> str:
+    return (
+        f"Outside unit {unit.id} ({scope_label(unit, files)}). Note what you need "
+        "in the ledger with `agent-ops need`, or ask the integrator."
     )
 
 

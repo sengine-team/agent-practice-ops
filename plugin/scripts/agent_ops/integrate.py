@@ -22,8 +22,8 @@ worktree free of tracked changes (untracked build output is
 ignored, then removed after the checks), or nothing is done. For each unit:
 
 1. The diff of its branch since it left the integration branch may touch
-   only its modules and their tests, and no integrator path. ``agent-practice-sprawl.toml``
-   must be usable to tell, or nothing is merged.
+   only its bound files or, for an unbound run, its modules and their tests.
+   Integrator paths are reserved. Module scope requires a usable Sprawl map.
 2. ``git merge --no-ff``. A conflict is aborted.
 3. The unit's approved check, then the repo-level checks, run in the
    worktree. On a failure the branch is reset to the commit before the merge.
@@ -102,7 +102,8 @@ class _Context:
     tree: Path
     folder: Path
     approval: Approval
-    cfg: modules.ModuleMap
+    cfg: modules.ModuleMap | None
+    file_scopes: Mapping[str, frozenset[str]] | None
     checks: Sequence[Sequence[str]]
     git: Runner
     git_override: Runner | None
@@ -396,11 +397,13 @@ def _outside(ctx: _Context, unit: Unit, commit: str) -> list[str]:
     diff = _must(ctx, "diff", "--name-only", "--no-renames", "-z", f"{tip}...{commit}")
     integrator = ctx.approval.units.integrator_paths
     tree = unit_worktree(ctx.repo, ctx.run_id, unit.id)
+    files = ctx.file_scopes[unit.id] if ctx.file_scopes is not None else None
+    scope = files if files is not None else ctx.cfg
     return sorted(
         path
         for path in {name for name in diff.split("\0") if name}
         if not claims.scope_exempt(path, tree, ctx.report)
-        and not claims.in_scope(path, unit, ctx.cfg, integrator, False)
+        and not claims.in_scope(path, unit, scope, integrator, False)
     )
 
 
@@ -464,10 +467,9 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
         return _block(ctx, unit, "branch", f"its branch {branch} does not exist")
     outside = _outside(ctx, unit, commit)
     if outside:
-        text = (
-            f"changes outside unit {unit.id} (modules: {', '.join(unit.modules)}): "
-            f"{', '.join(outside)}"
-        )
+        files = ctx.file_scopes[unit.id] if ctx.file_scopes is not None else None
+        scope = claims.scope_label(unit, files)
+        text = f"changes outside unit {unit.id} ({scope}): {', '.join(outside)}"
         return _block(ctx, unit, "scope", text, paths=outside)
     ledger.append(
         ctx.folder,
@@ -671,9 +673,15 @@ def integrate(
     if folder is None:
         raise IntegrateError(f"{repo} is not a git repo.")
     with _exclusive(folder, run_id):
+        try:
+            file_scopes = claims.file_scopes(repo, run_id, approval)
+        except claims.FileScopeError as exc:
+            raise IntegrateError(
+                f"Run {run_id}: invalid named-file scope. {exc}"
+            ) from exc
         tree = _worktree(repo, run_id, runner, base_ref=base_ref)
-        cfg = modules.load_modules(tree)
-        if not cfg.available:
+        cfg = modules.load_modules(tree) if file_scopes is None else None
+        if cfg is not None and not cfg.available:
             raise IntegrateError(
                 f"Cannot tell which module a path is in: {cfg.reason}. The "
                 "integrator does not merge without its scope check."
@@ -685,6 +693,7 @@ def integrate(
             folder=folder,
             approval=approval,
             cfg=cfg,
+            file_scopes=file_scopes,
             checks=default_checks(tree) if check is None else check,
             git=runner,
             git_override=git,

@@ -50,6 +50,15 @@ class Unit:
     irreversibility: int = DEFAULT_IRREVERSIBILITY
 
 
+def is_repo_file(path: str) -> bool:
+    """Recognize an exact, canonical repo-relative Git path."""
+    return (
+        "\x00" not in path
+        and "\\" not in path
+        and all(part.lower() not in {"", ".", "..", ".git"} for part in path.split("/"))
+    )
+
+
 def bad_units_table(problem: str) -> ValueError:
     return ValueError(f"The plan's ## Units table: {problem}")
 
