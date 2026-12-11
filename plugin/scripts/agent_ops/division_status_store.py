@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import chain
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match
@@ -13,31 +14,18 @@ if TYPE_CHECKING:
 
 
 def _store_rows(root: Path, dirname: str, legacy_file: str) -> list[JsonObject]:
-    rows: list[JsonObject] = []
-    folder = root / dirname
-    if folder.is_dir():
-        for path in sorted(folder.glob("*.json")):
-            rows.extend(divisions.read_json_list(path))
-    legacy = root / legacy_file
-    if legacy.is_file():
-        rows.extend(divisions.read_json_list(legacy))
-    return rows
+    paths = [*sorted((root / dirname).glob("*.json")), root / legacy_file]
+    return list(chain.from_iterable(map(divisions.read_json_list, paths)))
 
 
 def _is_open_brief(row: JsonObject) -> bool:
-    return (
-        row.get("resolved") is None
-        if "resolved" in row
-        else str(row.get("status") or "") != "resolved"
-    )
+    legacy_resolved = True if row.get("status") == "resolved" else None
+    return row.get("resolved", legacy_resolved) is None
 
 
 def _is_pending_handoff(row: JsonObject) -> bool:
-    return (
-        row.get("done") is None
-        if "done" in row
-        else str(row.get("status") or "") in {"pending", "queued", "delivered"}
-    )
+    legacy_pending = row.get("status") in ("pending", "queued", "delivered")
+    return row.get("done", None if legacy_pending else False) is None
 
 
 def collect_briefs(root: Path) -> dict[str, list[str]]:
@@ -55,12 +43,16 @@ def collect_briefs(root: Path) -> dict[str, list[str]]:
 def collect_handoffs(root: Path) -> dict[str, list[str]]:
     """Collect pending handoffs grouped by division."""
     by_div: dict[str, list[str]] = {}
-    for row in _store_rows(root, "handoffs", "handoffs.json"):
+    rows = _store_rows(root, "handoffs", "handoffs.json")
+    for row in sorted(rows, key=lambda item: not item.get("after_handoff")):
         div = str(row.get("division") or "")
         if _is_pending_handoff(row) and div:
             hid = str(row.get("id") or "")
             state = "delivered" if row.get("delivered") is not None else "queued"
             title = str(row.get("title") or hid or "handoff")
+            dependency = row.get("after_handoff")
+            if state == "queued" and isinstance(dependency, str) and dependency:
+                state = f"wake when {dependency} closes or after 30m"
             by_div.setdefault(div, []).append(f"{hid} [{state}] {title}")
     return by_div
 
@@ -91,7 +83,9 @@ def snapshot_lists(root: Path, division_name: str) -> tuple[list[str], list[str]
     ho_rows = [
         r
         for r in _store_rows(root, "handoffs", "handoffs.json")
-        if _is_pending_handoff(r) and (allowed is None or r.get("division") in allowed)
+        if _is_pending_handoff(r)
+        and (allowed is None or r.get("division") in allowed)
+        and (not r.get("after_handoff") or r.get("delivered") is not None)
     ]
     brief_titles = [str(r.get("title") or r.get("id") or "item") for r in brief_rows]
     return brief_titles, [_handoff_label(r) for r in ho_rows]

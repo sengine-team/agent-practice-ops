@@ -66,6 +66,7 @@ def add_handoff(
         repo=item.repo.strip(),
         run_length=item.run_length.strip(),
         inbox=item.inbox,
+        after_handoff=item.after_handoff,
     )
     target = division_file(canonical, inbox=item.inbox)
     with divisions.file_lock(target):
@@ -82,16 +83,16 @@ def list_handoffs(
     division: str | None = None, *, include_done: bool = False
 ) -> list[Handoff]:
     """Return queued handoffs across all divisions or one division."""
-    found: list[Handoff] = []
-    for path in _queue_files():
-        for item in read_handoffs(path):
-            if division and item.division != division:
-                continue
-            if not include_done and item.done is not None:
-                continue
-            found.append(item)
-    found.sort(key=lambda h: h.created)
-    return found
+    return sorted(
+        (
+            item
+            for path in _queue_files()
+            for item in read_handoffs(path)
+            if (not division or item.division == division)
+            and (include_done or item.done is None)
+        ),
+        key=lambda item: item.created,
+    )
 
 
 def update_handoff(

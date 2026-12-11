@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-10
-last_verified: 2026-12-10
+last_verified: 2026-12-11
 ---
 
 # Standing handoffs
@@ -14,7 +14,7 @@ until the order is complete.
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-10
+- **Last verified:** 2026-12-11
 - **Read when:** delivering a standing order or checking its linked runs.
 - **Search terms:** handoff list, typed delivery, standing order, run link, completion.
 
@@ -24,6 +24,7 @@ until the order is complete.
 | --- | --- | --- | --- |
 | `feat.deliver-standing-order` | Queue, deliver, and inspect a standing handoff. | human, llm | cli, tui |
 | `feat.link-handoff-run` | Link a ticked run and mark the order complete. | llm | cli |
+| `feat.follow-up-on-handoff` | Wake a desk when an investigation closes or its review is overdue. | human, llm | cli, tui |
 
 ## How to get to it
 
@@ -53,6 +54,21 @@ The checkout adds opt-in `--inbox` and `handoff ack ID` for receiving leads.
 Inbox acknowledgment records receipt and leaves completion to `handoff done`.
 The installed provider checked below exposes the typed delivery flow.
 
+## Follow up after a blocker
+
+Queue the next check before ending the turn. Use the investigation handoff ID
+as the dependency, and name the existing blocker or decision in the action.
+
+```sh
+agent-ops handoff add DIVISION "Review the runner receipt" "Check the receipt and update the existing blocker." --after INVESTIGATION_ID
+```
+
+The next normal delivery tick can wake the receiving desk after the dependency
+closes or after 30 minutes, whichever comes first. A working or blocked desk
+keeps the follow-up queued. Use `agent-ops divisions --report --refresh` to see
+the queued action and dependency. Use `agent-ops handoff list --division DIVISION`
+to read the action. Closing the follow-up cancels its wake.
+
 ## Verification
 
 - Installed Agent Ops `574ba4c` on omarchy-main returned the handoff ledger through
@@ -61,3 +77,6 @@ The installed provider checked below exposes the typed delivery flow.
   `574ba4c` and checkout `a4b6b89`. With a fake Herdr transport, they check typed
   delivery and completion, the linked start command, and the saved run link.
   A checkout-only fixture verified inbox receipt and completion.
+- The private Herdr and Codex replay in `tests/oversee_wake_smoke.py` verified
+  the queued dependency in the division report, deferral while the desk was
+  working, and one wake after it became idle.
