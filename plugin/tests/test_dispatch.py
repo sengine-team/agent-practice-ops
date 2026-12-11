@@ -1044,8 +1044,8 @@ def test_wake_herdr_consult_defer_and_run_notify_fallback(
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        ((), ("--model", "grok-4.7", "--reasoning-effort", "medium")),
-        (("-m=grok-4.7", "--effort=high"), ("-m=grok-4.7", "--effort=high")),
+        ((), ("--model", "grok-4.7", "--reasoning-effort", "high")),
+        (("-m=grok-4.7", "--effort=medium"), ("-m=grok-4.7", "--effort=medium")),
         (("--model=grok-4.7-build-fast",), ("--model=grok-4.7-build-fast",)),
     ],
 )

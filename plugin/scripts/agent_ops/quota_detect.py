@@ -19,7 +19,7 @@ WORKER_AGY_MODEL = "gemini-4-neon-high"
 DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
 DEFAULT_CODEX_EFFORT = "medium"
 DEFAULT_GROK_MODEL = "grok-4.7"
-DEFAULT_GROK_EFFORT = "medium"
+DEFAULT_GROK_EFFORT = "high"
 _AGY_ROLE_MODELS = {"oversee": OVERSEE_AGY_MODEL, "route": DIVISION_AGY_MODEL}
 
 _ENV_KINDS: tuple[tuple[str, Kind], ...] = (
