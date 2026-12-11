@@ -6,10 +6,12 @@ import contextlib
 import json
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import (
+    codex_fallback,
     divisions,
     handoff_carry,
     handoffs,
@@ -22,8 +24,10 @@ from agent_ops import (
     prompts,
     rotate,
     rotate_herdr,
+    rotation_stop,
     wake,
 )
+from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
 from agent_ops.declare import parse_short
 from agent_ops.jsontypes import JsonObject
@@ -32,7 +36,6 @@ from agent_ops.runs import create_run
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
-    from pathlib import Path
 
     from agent_ops.commands import Runner
     from agent_ops.hosts import Host
@@ -571,9 +574,15 @@ def test_wake_defers_only_for_current_leader_handoff(status: str) -> None:
     )
 
 
+@pytest.mark.parametrize("installed", [True, False])
 def test_leader_stop_queues_detached_division_rotation(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, installed: bool
 ) -> None:
+    command = tmp_path / "agent-ops"
+    if installed:
+        _ = command.write_text("#!/bin/sh\n")
+        command.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
     divs = _divs()
     monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
     monkeypatch.delenv("AGENT_RUNS_NO_TICK")
@@ -598,6 +607,8 @@ def test_leader_stop_queues_detached_division_rotation(
 
     assert stop() == ""
     [(argv, kwargs)] = calls
+    bundled = Path(rotation_stop.__file__).resolve().parents[1] / "agent-ops"
+    assert argv[0] == str(command if installed else bundled)
     assert argv[1:] == ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
     assert kwargs["start_new_session"] is True
     environ["HERDR_PANE_ID"] = "wH2:p8"
@@ -659,6 +670,34 @@ def test_stop_rotation_checks_current_pane_under_lock(
     else:
         assert lines == ["rotated ap:ovr -> claude (wH2:p8)"]
         assert attempts == ["claude"]
+
+
+@pytest.mark.parametrize("late_dialog", [False, True])
+def test_explicit_codex_rotation_reports_hook_blocker(
+    monkeypatch: pytest.MonkeyPatch, *, late_dialog: bool
+) -> None:
+    target = _demo_target()
+    note = _write_note(target)
+    monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: ("claude", ()))
+    untrusted = HookCheck(untrusted=("x@y:hooks/hooks.json:stop:0:0",))
+    check = HookCheck() if late_dialog else untrusted
+    monkeypatch.setattr(codex_fallback, "check_pane", lambda *_: (check, note.parent))
+    spec = replace(_relaunch_spec(target, "grok"), explicit_kind="codex")
+    herdr = _Launcher(CODEX_HOOK_REVIEW if late_dialog else "> ")
+
+    message = "Codex startup blocked" if late_dialog else "Codex hooks need review"
+    with pytest.raises(OverseeError, match=message):
+        _ = oversee_herdr.relaunch_in_workspace(spec, herdr)
+
+    starts = [
+        c[c.index("--kind") + 1] for c in herdr.calls if c[:2] == ["agent", "start"]
+    ]
+    assert starts == (["codex"] if late_dialog else [])
+    assert [c for c in herdr.calls if c[:2] == ["pane", "close"]] == [
+        ["pane", "close", "wH2:p2"]
+    ]
+    assert not herdr.sent("agent rename")
+    assert note.is_file()
 
 
 @pytest.mark.parametrize(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -47,11 +48,14 @@ def queue(environ: Mapping[str, str]) -> None:
 
 def launch_detached(args: Sequence[str]) -> None:
     """Start an agent-ops command without the originating session or its streams."""
-    cmd = Path(__file__).resolve().parent.parent / "agent-ops"
-    if not cmd.is_file():
-        return
+    cmd = shutil.which("agent-ops")
+    if cmd is None:
+        bundled = Path(__file__).resolve().parent.parent / "agent-ops"
+        if not bundled.is_file():
+            return
+        cmd = str(bundled)
     _ = subprocess.Popen(
-        [str(cmd), *args],
+        [cmd, *args],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

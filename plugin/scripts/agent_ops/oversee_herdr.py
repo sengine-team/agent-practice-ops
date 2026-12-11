@@ -179,7 +179,7 @@ def _rotation_host(
             herdr=runner,
             division_agent=target.agent_name,
         ),
-        True,
+        not spec.explicit_kind,
     )
 
 
