@@ -61,7 +61,7 @@ def _ensure_excluded(repo: Path, git_run: Runner) -> None:
 
 
 def prepare_build_worktree(
-    repo: Path,
+    scope: Path,
     dispatch_id: str,
     division: str,
     agent: str,
@@ -69,9 +69,12 @@ def prepare_build_worktree(
     state_dir: Path | None = None,
 ) -> DispatchWorktree | None:
     """Create and record an isolated git worktree for ``dispatch --mode build``."""
-    if not (repo / ".git").exists():
-        return None
     git_run = make_runner("git")
+    root = git_run(["-C", str(scope), "rev-parse", "--show-toplevel"])
+    root_path = root.stdout.removesuffix("\n")
+    if root.returncode != 0 or not root_path:
+        return None
+    repo = Path(root_path)
     head = git_run(["-C", str(repo), "rev-parse", "--verify", "-q", "HEAD"])
     base_commit = head.stdout.strip()
     if head.returncode != 0 or not base_commit:

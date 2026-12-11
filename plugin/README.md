@@ -141,6 +141,13 @@ session in the same folder join within 120 seconds. A session launched with
 `AGENT_RUNS_RUN_ID=<id>` exported joins that run, and `AGENT_RUNS_HOURS=<n>` declares a
 headless run.
 
+## Build dispatch from a repository subdirectory
+
+Pass the subdirectory registered to the division as the dispatch target. Agent Ops uses
+that path to select the division's `<short>:ao` workspace and creates the worktree for the
+containing Git checkout. The worker starts at the new worktree root, where it can run the
+repository gate. Use paths relative to that root in the task brief.
+
 ## No hook ever sets failClosed
 
 The hook allows every call it cannot judge. A crash exits 0 and logs `hook-error`. The Grok hook
