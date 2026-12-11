@@ -1,4 +1,4 @@
-"""Tests for interactive dispatch tabs, 2h idle sweep, and garden surfacing."""
+"""Tests for interactive dispatch tabs, safe cleanup, and garden surfacing."""
 
 from __future__ import annotations
 
@@ -7,13 +7,12 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import clean, dispatch_cli, dispatch_worker, garden, interactive
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-    import pytest
 
 
 def _stub(replies: dict[tuple[str, ...], CommandResult], calls: list[list[str]]):
@@ -111,44 +110,41 @@ def test_dispatch_interactive_and_missing_ovr(
     assert ["pane", "close", "wN:p1"] in c3
 
 
-def test_sweep_interactive_nudge_handoff_grace(tmp_path: Path) -> None:
-    base, hpath = 10_000.0, interactive.handoff_path
-    h_r, h_g = hpath("ready", state_dir=tmp_path), hpath("grace", state_dir=tmp_path)
-    h_r.parent.mkdir(parents=True, exist_ok=True)
-    _ = h_r.write_text("# Ready handoff\nNext: ship\n", encoding="utf-8")
-    for args in (
-        ("fresh", "wO:p2", base - 600.0, hpath("fresh", state_dir=tmp_path), "", None),
-        ("nudge", "wO:p3", base - 7300.0, hpath("nudge", state_dir=tmp_path), "", None),
-        ("ready", "wO:p4", base - 7300.0, h_r, "", None),
-        ("grace", "wO:p5", base - 8000.0, h_g, "", base - 700.0),
-        ("focused", "wO:p6", base - 7300.0, h_r, "", None),
-        ("leader", "wO:p1", base - 9000.0, h_r, "ovr-ap", None),
-    ):
-        interactive.record_session(_sess(*args), state_dir=tmp_path)
-    panes = [
-        _pane("wO:p1", "ap:ovr", "idle"),
-        _pane("wO:p2", "int:fresh", "idle"),
-        _pane("wO:p3", "int:nudge", "idle"),
-        _pane("wO:p4", "int:ready", "done"),
-        _pane("wO:p5", "int:grace", "idle"),
-        _pane("wO:p6", "int:focused", "done", True),
-    ]
-    ags = [{"name": "ovr-ap", "pane_id": "wO:p1", "agent_status": "idle"}]
+@pytest.mark.parametrize(
+    ("status", "has_handoff"), [("idle", True), ("done", True), ("idle", False)]
+)
+def test_clean_preserves_old_live_interactive_build(
+    tmp_path: Path, status: str, has_handoff: bool
+) -> None:
+    handoff = interactive.handoff_path("ready", state_dir=tmp_path)
+    body = "# Ready handoff\nNext: ship\n"
+    if has_handoff:
+        handoff.parent.mkdir(parents=True)
+        _ = handoff.write_text(body, encoding="utf-8")
+    sess = _sess("ready", "wO:p2", 100.0, handoff)
+    interactive.record_session(sess, state_dir=tmp_path)
     calls: list[list[str]] = []
-    rep = {
-        ("pane", "list"): _ok({"panes": panes}),
-        ("agent", "list"): _ok({"agents": ags}),
+    replies = {
+        ("workspace", "list"): _ok(
+            {"workspaces": [{"workspace_id": "wO", "label": "ap:ovr"}]}
+        ),
+        ("pane", "list"): _ok({"panes": [_pane(sess.pane_id, sess.tab_label, status)]}),
+        ("agent", "list"): _ok({"agents": []}),
     }
-    res = interactive.sweep_interactive_tabs(
-        _stub(rep, calls), now=base, state_dir=tmp_path
+
+    result = clean.run_clean(
+        now=10_000.0, runner=_stub(replies, calls), state_dir=tmp_path
     )
-    assert (res.nudged, res.closed_panes) == (("a-nudge",), ("wO:p4", "wO:p5"))
-    assert all(["pane", "close", p] not in calls for p in ("wO:p1", "wO:p6"))
-    assert any(c[:3] == ["agent", "prompt", "a-nudge"] for c in calls)
-    assert (h_r.is_file(), h_g.is_file()) == (True, True)
-    rem = {s.slug: s for s in interactive.load_sessions(tmp_path)}
-    want_keys = {"fresh", "nudge", "focused", "leader"}
-    assert (set(rem), rem["nudge"].nudged_at) == (want_keys, base)
+
+    assert result.closed_panes == ()
+    assert all(
+        call[:2] not in (["pane", "close"], ["agent", "prompt"]) for call in calls
+    )
+    assert interactive.load_sessions(tmp_path) == [sess]
+    if has_handoff:
+        assert handoff.read_text(encoding="utf-8") == body
+    else:
+        assert not handoff.exists()
 
 
 def test_clean_and_garden_interactive(
@@ -161,7 +157,18 @@ def test_clean_and_garden_interactive(
     _ = h_done.write_text("# Need OAuth sign-off\nDetails\n", encoding="utf-8")
     _ = interactive.handoff_path("empty", state_dir=st).write_text(" \n", "utf-8")
     interactive.record_session(_sess("done-tab", "wPD:p2", 100.0, h_done), state_dir=st)
-    p = [_pane("wPD:p1", "pd:ovr", "exited"), _pane("wPD:p2", "int:done-tab", "exited")]
+    for slug, pane_id in (
+        ("stopped", "wPD:p3"),
+        ("focused", "wPD:p4"),
+        ("missing", "wPD:p5"),
+    ):
+        interactive.record_session(_sess(slug, pane_id, 100.0, h_done), state_dir=st)
+    p = [
+        _pane("wPD:p1", "pd:ovr", "exited"),
+        _pane("wPD:p2", "int:done-tab", "exited"),
+        _pane("wPD:p3", "int:stopped", "stopped"),
+        _pane("wPD:p4", "int:focused", "exited", True),
+    ]
     ws = _ok({"workspaces": [{"workspace_id": "wPD", "label": "pd:ovr"}]})
     calls: list[list[str]] = []
     rep = {
@@ -173,14 +180,17 @@ def test_clean_and_garden_interactive(
     dry = clean.run_clean(
         clean.CleanOptions(dry_run=True), now=500.0, runner=run, state_dir=st
     )
-    assert dry.closed_panes == ("wPD:p2",)
+    assert dry.closed_panes == ("wPD:p2", "wPD:p3")
     assert not any(c[:2] == ["pane", "close"] for c in calls)
+    assert len(interactive.load_sessions(st)) == 4
     real = clean.run_clean(clean.CleanOptions(), now=500.0, runner=run, state_dir=st)
-    assert real.closed_panes == ("wPD:p2",)
-    assert ["pane", "close", "wPD:p2"] in calls
-    assert ["pane", "close", "wPD:p1"] not in calls
+    assert real.closed_panes == ("wPD:p2", "wPD:p3")
+    assert [c for c in calls if c[:2] == ["pane", "close"]] == [
+        ["pane", "close", "wPD:p2"],
+        ["pane", "close", "wPD:p3"],
+    ]
     assert h_done.is_file()
-    assert interactive.load_sessions(st) == []
+    assert [sess.slug for sess in interactive.load_sessions(st)] == ["focused"]
     found = interactive.scan_unfinished_handoffs(st)
     assert len(found) == 1
     assert f"interactive: unfinished handoff done-tab ({h_done})" in found[0]

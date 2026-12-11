@@ -14,6 +14,10 @@ if TYPE_CHECKING:
 
 def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
     """Register ``agent-ops clean`` flags on ``cmd``."""
+    cmd.description = (
+        "Clean worker panes and prune stale session records. Live interactive tabs "
+        "stay open. Unfocused exited or stopped interactive tabs can be closed."
+    )
     _ = cmd.add_argument("--session-age", default="7d", help="prune old session files")
     _ = cmd.add_argument(
         "--include-done",
@@ -29,7 +33,9 @@ def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
         help="keep done and idle worker panes open",
     )
     _ = cmd.add_argument(
-        "--include-idle", action="store_true", help="close all unfocused idle panes"
+        "--include-idle",
+        action="store_true",
+        help="close all unfocused idle worker panes",
     )
     _ = cmd.add_argument(
         "--idle-grace",

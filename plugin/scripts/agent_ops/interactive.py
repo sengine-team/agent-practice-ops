@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import Runner
 
-INTERACTIVE_IDLE_SECONDS = _store.INTERACTIVE_IDLE_SECONDS
 InteractiveSession = _store.InteractiveSession
 handoff_path = _store.handoff_path
 load_sessions = _store.load_sessions
