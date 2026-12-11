@@ -223,7 +223,7 @@ with CodexAppServer() as server:
             if "/agent-practice-ops-local-skills-" in skill["path"]
         ]
         assert set(skills) == {
-            path.parent.name
+            f"agent-ops:{path.parent.name}"
             for path in (self.clone / "plugin/skills").glob("*/SKILL.md")
         }
 

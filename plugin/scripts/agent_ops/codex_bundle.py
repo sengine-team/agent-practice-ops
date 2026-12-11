@@ -149,8 +149,11 @@ def _prepare(
 
 def install(source: Path, providers: Path) -> None:
     """Publish hook and skill bundles, then activate source-verified approvals."""
-    with CodexAppServer() as server:
-        home = app_server_home(server)
+    if configured := os.environ.get("CODEX_HOME"):
+        home = Path(configured).resolve()
+    else:
+        with CodexAppServer() as server:
+            home = app_server_home(server)
     os.environ["CODEX_HOME"] = str(home)
     plugin = _prepare(source, providers, home)
     skills = _prepare(source, providers, home, skills=True)
