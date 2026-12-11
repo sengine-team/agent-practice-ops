@@ -3,105 +3,46 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 import pytest
+from _decision_helpers import (
+    OWNER_GATE_ARGS,
+    OWNER_GATE_FIELDS,
+    DecisionCommand,
+    Herdr,
+    config_file,
+    decision_command,
+    fake_host,
+)
 from agent_ops import (
     briefs,
     cli,
     decision_queue,
     decision_records,
-    decisions_cli,
     divisions,
     handoffs,
     handoffs_deliver,
 )
-from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
-
-
-class Herdr:
-    def __init__(self) -> None:
-        self.panes = {
-            "wA:p1": (
-                "ovr-demo",
-                "blocked",
-                "demo:ovr",
-                "\u276f 1. Reconcile Nona as published\nEnter to select",
-            ),
-            "wA:p2": ("worker", "blocked", "demo:ao", "Sign in to continue"),
-            "wA:p3": (
-                "another",
-                "blocked",
-                "demo:ao",
-                "\u276f 1. Push\nEnter to select",
-            ),
-            "wO:p1": ("oversee-live", "blocked", "oversee", ""),
-        }
-        self.revisions: dict[str, int] = {}
-        self.completion_seq = 1
-        self.prompts: list[str] = []
-
-    def run(self, args: Sequence[str]) -> CommandResult:
-        match list(args):
-            case ["agent", "list"]:
-                rows = [
-                    {
-                        "pane_id": pane,
-                        "name": name,
-                        "agent_status": status,
-                        "workspace_id": label,
-                        "revision": self.revisions.get(pane, 10),
-                        "completion_seq": self.completion_seq,
-                    }
-                    for pane, (name, status, label, _) in self.panes.items()
-                ]
-                return CommandResult(0, json.dumps({"result": {"agents": rows}}))
-            case ["workspace", "list"]:
-                labels = sorted({data[2] for data in self.panes.values()})
-                rows = [{"workspace_id": label, "label": label} for label in labels]
-                return CommandResult(0, json.dumps({"result": {"workspaces": rows}}))
-            case ["pane", "read", pane, "--source", "visible", "--lines", _]:
-                return CommandResult(0, self.panes[pane][3])
-            case ["agent", "prompt", name, _]:
-                self.prompts.append(name)
-                return CommandResult(0)
-            case _:
-                raise AssertionError(args)
 
 
 @pytest.fixture
 def host(monkeypatch: pytest.MonkeyPatch) -> Herdr:
-    herdr = Herdr()
-    monkeypatch.delenv("HERDR_WORKSPACE_ID", raising=False)
-    monkeypatch.setattr(decision_queue, "make_runner", lambda *_a, **_kw: herdr.run)
-    monkeypatch.setattr(decisions_cli, "make_runner", lambda *_a, **_kw: herdr.run)
-    return herdr
-
-
-class DecisionCommand(Protocol):
-    def __call__(self, *args: str, now: float = 100, status: int = 0) -> str: ...
+    return fake_host(monkeypatch)
 
 
 @pytest.fixture
 def decision(capsys: pytest.CaptureFixture[str]) -> DecisionCommand:
-    def command(*args: str, now: float = 100, status: int = 0) -> str:
-        assert cli.main(["decisions", *args], now=now) == status
-        return capsys.readouterr().out
-
-    return command
+    return decision_command(capsys)
 
 
 @pytest.fixture
 def config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    path = tmp_path / "config" / "agent-ops" / "config.toml"
-    path.parent.mkdir(parents=True)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(path.parent.parent))
-    return path
+    return config_file(monkeypatch, tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -185,6 +126,7 @@ def test_tick_reopens_and_routes_two_questions(
             "--action=Publish the named revision",
             "--consequence=Publishes externally",
             "--recommendation=Wait",
+            *(() if basis == "owner-choice" else OWNER_GATE_ARGS),
             status=status,
         )
 
@@ -338,6 +280,7 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
         "action": "Split src into document and plugins with budgets 2100/2700/52",
         "consequence": "Generate dependency rules and rewrite deep imports",
         "recommendation": "Approve the split",
+        **OWNER_GATE_FIELDS,
     }
     divisions.write_json_list(decision_records.path_for_decisions(), rows)
     _ = decision("tick")
@@ -414,6 +357,7 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
         "--action=Publish to production",
         "--consequence=Ships to customers",
         "--recommendation=Hold release",
+        *OWNER_GATE_ARGS,
     )
     _ = decision("local", release, wrong.id, "--scope", scope, status=1)
     _ = decision("tick")
@@ -483,6 +427,7 @@ def test_expired_monitor_decision_stays_with_owning_lead(
         "--action=End run",
         "--consequence=End recorded in ledger",
         "--recommendation=Leave open",
+        *OWNER_GATE_ARGS,
     )
     if owner == "sys":
         _ = decision("qualify", pending.id, *grounds)

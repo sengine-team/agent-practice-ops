@@ -1071,6 +1071,18 @@ reason = "Budget the CLI and Herdr workflow replays separately from production q
 owns = "Decision queue integration coverage for division review, scoped Sprawl grants, and owner answers."
 
 [[module]]
+name = "tests.approval-gates"
+paths = []
+tests = ["plugin/tests/_decision_helpers.py", "plugin/tests/test_approval_gates.py"]
+# practice:ovr grant b-20261213-1319-8909: split from tests.decision-workflow; measured 285 plus 15%
+budget_lines = 328
+reason = "Cover lead review of claimed approval gates apart from the decision queue replays, with the fake Herdr host and decision CLI fixtures both suites share."
+owns = "Regression coverage for claimed approval gate dispositions, plus the shared fake Herdr host, decision CLI fixtures, and owner-required gate review arguments."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
 name = "agent_ops.codex_hook_incidents"
 paths = ["plugin/scripts/agent_ops/codex_hook_incidents.py", "plugin/scripts/agent_ops/codex_hook_screen.py", "plugin/scripts/agent_ops/codex_hook_evidence.py", "plugin/scripts/agent_ops/codex_hook_incidents_scan.py", "plugin/scripts/agent_ops/codex_hook_records.py"]
 tests = []

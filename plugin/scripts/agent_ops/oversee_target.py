@@ -96,6 +96,8 @@ _OWNER_Q = (
     "Record who checked it, the exact old and new terms, the consequence, verified evidence, "
     "a recommendation, and the remaining owner-only decision. Cite the exact binding rule or owner record "
     "and explain why it covers this action and consequence. Return unsupported and self-authored gates to the lead. "
+    "For a claimed approval gate, cite the lead's review of existing authority and evidence-preserving routes. "
+    "Return authorized routes to the lead, hold unresolved ones in division review; escalate only what the binding owner basis covers. "
     "Leads decide routine verified integration and reversible work within their remit, including fast-forward "
     "pushes with no CI, release, or deployment impact. Preserve spend, destructive-action, production release, "
     "and external-communication approval requirements. "

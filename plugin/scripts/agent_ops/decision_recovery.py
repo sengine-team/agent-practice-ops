@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from agent_ops.decision_dialog import field
-from agent_ops.decision_routes import route
+from agent_ops.decision_routes import review_purpose, route
 from agent_ops.decision_scan import GENERAL
 
 if TYPE_CHECKING:
@@ -48,7 +48,8 @@ def recover(
 ) -> None:
     owner = field(row, "division")
     reviewing = row.get("kind") == "question" and row.get("answer") is None
-    receipt = field(row, "review_receipt" if reviewing else "route_receipt")
+    purpose = review_purpose(row) if reviewing else "route"
+    receipt = field(row, f"{purpose}_receipt")
     delivered = row.get("review_delivered" if reviewing else "delivered")
     acknowledged = row.get("review_acknowledged" if reviewing else "acknowledged")
     blocked = owner in scan.blocked_leads and row.get("cleared") is None
@@ -63,7 +64,7 @@ def recover(
         return
     target = _recovery_target(owner, config, scan, blocked=blocked)
     key = field(row, "id")
-    purpose = f"review-recovery-{target}" if reviewing else f"recovery-{target}"
+    purpose = f"{purpose}-recovery-{target}" if reviewing else f"recovery-{target}"
     if row.get(f"{purpose}_receipt"):
         return
     _ = route(

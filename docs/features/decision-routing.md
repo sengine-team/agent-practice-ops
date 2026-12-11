@@ -39,8 +39,12 @@ question when one is active.
    Check the review handoff against the repository's configured division. If the
    owning lead is unavailable, inspect the parent or General Staff recovery receipt.
 2. Compare the current question or brief with `agent-ops decisions verify ID`. Confirm
-   the evidence and scope before qualifying an owner question. Use the current ID when
-   the dialog changes. The installed `oversee` skill describes how to qualify a question.
+   the evidence and scope before qualifying an owner question. For a claimed approval
+   gate, cite the owning lead's review of existing authority and equivalent routes that
+   preserve the required evidence. The tick sends authorized routes back to the lead
+   and keeps unverified or technically unavailable routes in division review. A remaining
+   action enters the owner queue only with a cited binding owner basis. Use the current
+   ID when the dialog changes. The installed `oversee` skill lists the qualification options.
 3. From the owner or General Staff session, verify the current revision again and
    record the actual owner answer with `agent-ops decisions answer ID ANSWER`. Follow
    the receipt in `decisions list`. For an answer routed from a decision brief,

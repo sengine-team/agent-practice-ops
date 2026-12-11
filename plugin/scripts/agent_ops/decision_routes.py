@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import handoffs
 from agent_ops.decision_dialog import field
+from agent_ops.decision_records import gate_disposition
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -51,8 +52,7 @@ def route_dialog(
     kind, owner = field(row, "kind"), field(row, "division")
     answer = field(row, "answer")
     if not answer and kind == "question":
-        if row.get("cleared") is None and row.get("source") != "brief":
-            _review_question(row, receipts, now)
+        _review_question(row, receipts, now)
         return
     if not answer and row.get("cleared") is not None and not row.get("route_receipt"):
         return
@@ -64,23 +64,43 @@ def route_dialog(
         row["active"] = False
 
 
+def review_purpose(row: JsonObject) -> str:
+    match gate_disposition(row.get("provenance")):
+        case "authorized-route":
+            return "review-authorized-route"
+        case "division-review":
+            return "review-gate"
+        case _:
+            return "review"
+
+
 def _review_question(
     row: JsonObject, receipts: Mapping[str, handoffs.Handoff], now: float
 ) -> None:
-    item = receipts.get(field(row, "review_receipt"))
+    purpose = review_purpose(row)
+    if (
+        row.get("cleared") is not None
+        or row.get("local_disposition") is not None
+        or (row.get("source") == "brief" and purpose == "review")
+    ):
+        return
+    item = receipts.get(field(row, f"{purpose}_receipt"))
     if item is None:
         item = route(
             row,
             field(row, "division"),
-            purpose="review",
+            purpose=purpose,
             note=(
-                "Review Herdr question",
-                "Have the division expert check the current dialog and its scope. "
-                "Decide routine work within the division. For a local Sprawl disposition, "
-                "include the repo, grant scope, and decision ID in the division's info brief. "
-                "If an owner decision remains, "
-                "send oversee the exact binding rule or owner record, affected action, "
-                "consequence, and recommendation for this dialog revision.",
+                "Return approval gate to the owning lead"
+                if purpose != "review"
+                else "Review Herdr question",
+                "Check the current source, scope, and latest disposition in `agent-ops decisions list`. "
+                "Keep routine work and verified authorized routes with the lead under existing authority "
+                "and native permissions. For a local Sprawl disposition, include the repo, "
+                "grant scope, and decision ID in the division's info brief. For a claimed approval gate, "
+                "cite the owning lead's findings on existing authority and equivalent routes that preserve "
+                "the required evidence. If an owner decision remains, send oversee the binding basis, "
+                "affected action, consequence, and recommendation for this source.",
             ),
             now=now,
         )
