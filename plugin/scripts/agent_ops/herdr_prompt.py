@@ -1,4 +1,4 @@
-"""Verify Claude dispatch prompt submission through Herdr's visible pane."""
+"""Verify dispatch prompt submission through Herdr's visible pane."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import re
 import time
 from typing import TYPE_CHECKING
 
+from agent_ops import grok_prompt
 from agent_ops.herdr_launch import prompt_agent
 
 if TYPE_CHECKING:
@@ -32,10 +33,10 @@ def _verify_claude_prompt(herdr: Runner, name: str, text: str) -> str:
 
 
 def prompt_dispatch(herdr: Runner, name: str, text: str, kind: str) -> str:
-    """Deliver a dispatch prompt and report a Claude composer left unsubmitted."""
+    """Deliver a dispatch prompt and verify submission for hosts with visible composers."""
+    if kind == "grok":
+        return grok_prompt.send(herdr, name, text)
     error = prompt_agent(herdr, name, text)
-    return (
-        _verify_claude_prompt(herdr, name, text)
-        if not error and kind == "claude"
-        else error
-    )
+    if not error and kind == "claude":
+        return _verify_claude_prompt(herdr, name, text)
+    return error

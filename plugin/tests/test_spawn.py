@@ -366,7 +366,9 @@ def test_codex_gets_no_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     herdr = FakeHerdr(labels={"w2": "repo:ao"})
     _ = spawn(setup.repo, setup.run, "a", "codex", herdr, GIT, now=NOW)
     assert herdr.calls[-3][-3:] == ["--", "--no-daemon", "--yolo"]
-    other = FakeHerdr(panes=[("w2", str(setup.repo))])
+    other = FakeHerdr(
+        panes=[("w2", str(setup.repo))], read_out="╭───╮\n│ \u276f │\n╰───╯"
+    )
     _ = spawn(setup.repo, setup.run, "b", "grok", other, GIT, now=NOW)
     assert {"--always-approve", "--deny"} <= set(other.calls[-3])
 

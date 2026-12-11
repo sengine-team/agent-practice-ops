@@ -57,6 +57,8 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
     except ValueError as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
+    if res.policy_note:
+        _ = sys.stdout.write(f"{res.policy_note}\n")
     if res.error:
         _ = sys.stderr.write(f"agent-ops: {res.error}\n")
         return 1

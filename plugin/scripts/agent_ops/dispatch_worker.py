@@ -81,6 +81,7 @@ class DispatchResult:
     error: str = ""
     fallback: str = ""
     model: str | None = None
+    policy_note: str = ""
 
 
 def parse_mode(text: str) -> DispatchMode:
@@ -132,9 +133,8 @@ def _dispatch_division(
 def _worker_host(
     opts: DispatchOptions, ctx: quota_select.SelectContext
 ) -> tuple[str, tuple[str, ...], bool]:
-    if worker_models.codex_workers_only():
-        model = opts.model if not opts.kind or opts.kind == "codex" else None
-        return "codex", quota_select.model_args_for("codex", model), False
+    if (not opts.kind or opts.kind == "codex") and worker_models.codex_workers_only():
+        return "codex", quota_select.model_args_for("codex", opts.model), False
     if not opts.kind and (pinned := quota_select.active_override(ctx.role)):
         return (*pinned, False)
     kind, extra = quota_select.select_host(ctx)
@@ -186,6 +186,7 @@ def dispatch_worker(
             quota_runner=quota_runner,
         ),
     )
+    policy_note = worker_models.explicit_kind_override_note(opts.kind)
     name = _worker_name(repo.name, opts.mode, opts.name)
     dispatch_id = divisions.make_id("d", time.time())
     wt = dispatch_worktree.for_mode(opts.mode, repo, dispatch_id, div.name, name)
@@ -207,7 +208,9 @@ def dispatch_worker(
         repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt, release
     )
     ws_id, pane, open_err = open_pane(herdr, ctx)
-    result = DispatchResult(name, repo, div.name, ws_id, pane, opts.mode, chosen)
+    result = DispatchResult(
+        name, repo, div.name, ws_id, pane, opts.mode, chosen, policy_note=policy_note
+    )
     if open_err:
         return replace(result, error=open_err)
     perm_role = dispatch_release.perm_role(opts.mode)

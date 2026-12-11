@@ -20,6 +20,7 @@ from agent_ops import (
     config,
     dispatch,
     dispatch_batch,
+    dispatch_cli,
     dispatch_wake,
     dispatch_worker,
     handoffs,
@@ -106,6 +107,11 @@ def _fake_herdr(calls: list[list[str]], *, holder_status: str = ""):
         calls.append(args)
         if args == ["agent", "list"] and holder_status == "unavailable":
             return CommandResult(1, "", "Herdr unavailable")
+        if args[:2] == ["agent", "read"]:
+            history = next(
+                (c[3] for c in reversed(calls) if c[:2] == ["agent", "prompt"]), ""
+            )
+            return CommandResult(0, f"{history}\n╭───╮\n│ \u276f │\n╰───╯", "")
         payload = responses.get(" ".join(args[:2]), {})
         return CommandResult(0, json.dumps({"id": "cli:x", "result": payload}), "")
 
@@ -1505,46 +1511,90 @@ def test_manual_tick_integrates_dispatches_unless_dry_run(
 @pytest.mark.parametrize(
     ("year", "left"), [(2099, 27), (2000, 0), (2099, 0), (2099, None)]
 )
-def test_worker_cutoff_supersedes_explicit_provider_until_expiry(
-    monkeypatch: pytest.MonkeyPatch, year: int, left: int | None
+def test_explicit_provider_bypasses_worker_cutoff_until_expiry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    year: int,
+    left: int | None,
 ) -> None:
     from agent_ops import quota_select
 
     state = paths.state_dir()
     state.mkdir(parents=True)
     (state / "worker-codex-until").write_text(f"{year}-01-01T00:00:00+00:00")
-    scores = {"scores": [{"agent": "codex", "left_pct": left}]}
-    available = subprocess.CompletedProcess([], 0, json.dumps(scores))
-    monkeypatch.setattr(worker_models.subprocess, "run", lambda *_a, **_k: available)
+
+    quota = tmp_path / "agent-quota"
+    scores = json.dumps({"scores": [{"agent": "codex", "left_pct": left}]})
+    quota.write_text(f"#!/bin/sh\nprintf '%s\\n' '{scores}'\n")
+    quota.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    repo = tmp_path / "repo"
+    repo.mkdir()
     opts = dispatch_worker.DispatchOptions(
-        "repo", "Check route", kind="grok", model="grok-4.7"
+        str(repo), "Check route", kind="grok", model="grok-4.7"
     )
     ctx = quota_select.SelectContext("build", explicit_kind="grok")
-    if year == 2099 and not left:
-        reason = "unavailable" if left is None else "exhausted"
-        with pytest.raises(worker_models.WorkerPolicyError, match=f"quota is {reason}"):
-            dispatch_worker._worker_host(opts, ctx)
-        return
     kind, flags, fallback = dispatch_worker._worker_host(opts, ctx)
+    assert (kind, flags, fallback) == (
+        "grok",
+        ("--reasoning-effort", "high", "--model", "grok-4.7"),
+        False,
+    )
     if year == 2099:
-        assert (kind, flags, fallback) == (
-            "codex",
-            ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium"),
-            False,
+        calls: list[list[str]] = []
+        monkeypatch.setattr(
+            dispatch_worker, "make_runner", lambda _name: _fake_herdr(calls)
         )
-        parsed = cli._parser().parse_args(
-            ["dispatch", "repo", "Check route", "--model", "gpt-6.2-astra"]
+        monkeypatch.setattr(
+            dispatch_cli.divisions, "require_orchestrator", lambda _env: None
         )
-        pinned = dispatch_worker.options_from_args(parsed, cli_parallel.perm_spec)
+        assert dispatch_cli.cmd_dispatch(opts) == 0
         assert (
-            dispatch_worker._worker_host(pinned, quota_select.SelectContext("build"))[
-                1
-            ][1]
-            == "gpt-6.2-astra"
+            "Explicit --kind grok overrides the temporary worker-codex-until pin."
+            in capsys.readouterr().out
         )
-    else:
-        assert (kind, flags, fallback) == (
-            "grok",
-            ("--reasoning-effort", "high", "--model", "grok-4.7"),
-            False,
-        )
+        codex = dispatch_worker.DispatchOptions(str(repo), "Check route", kind="codex")
+        if left:
+            assert (
+                dispatch_worker._worker_host(
+                    codex, quota_select.SelectContext("build", explicit_kind="codex")
+                )[0]
+                == "codex"
+            )
+            parsed = cli._parser().parse_args(
+                ["dispatch", "repo", "Check route", "--model", "gpt-6.2-astra"]
+            )
+            pinned = dispatch_worker.options_from_args(parsed, cli_parallel.perm_spec)
+            host, flags, fallback = dispatch_worker._worker_host(
+                pinned, quota_select.SelectContext("build")
+            )
+            assert (host, flags[1], fallback) == ("codex", "gpt-6.2-astra", False)
+        else:
+            reason = "unavailable" if left is None else "exhausted"
+            with pytest.raises(
+                worker_models.WorkerPolicyError, match=f"quota is {reason}"
+            ):
+                dispatch_worker._worker_host(
+                    codex, quota_select.SelectContext("build", explicit_kind="codex")
+                )
+
+
+def test_explicit_host_can_dispatch_with_malformed_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = paths.state_dir()
+    state.mkdir(parents=True)
+    (state / "worker-codex-until").write_text("invalid timestamp")
+    monkeypatch.setattr(worker_models, "_check_codex_worker_quota", pytest.fail)
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path), "Read logs", "investigate", "grok"
+    )
+    result = dispatch_worker.dispatch_worker(opts, runner=_fake_herdr([]))
+    assert not result.error
+    assert result.kind == "grok"
+    assert "Using explicit --kind grok" in result.policy_note
+    with pytest.raises(
+        worker_models.WorkerPolicyError, match="Cannot read worker Codex cutoff"
+    ):
+        dispatch_worker.dispatch_worker(replace(opts, kind=""), runner=_fake_herdr([]))

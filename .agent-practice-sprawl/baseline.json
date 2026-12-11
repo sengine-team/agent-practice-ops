@@ -366,6 +366,11 @@
         "reason": "The fallback brief resolves the division from the session folder (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
+      "agent_ops.codex_launch -> agent_ops.grok_prompt : plugin/scripts/agent_ops/grok_prompt.py": {
+        "accepted": "2026-12-11",
+        "reason": "Division approved the Grok composer verifier dependency in b-20261211-1801-fd7c.",
+        "value": 1
+      },
       "agent_ops.codex_launch -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
         "accepted": "2026-12-09",
         "reason": "herdr_verify moved here from leader_guard; it wraps start_agent (h-20261210-0140-9981 / b-20261210-0156-14f4)",
@@ -734,6 +739,11 @@
       "agent_ops.garden -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "accepted": "2026-12-09",
         "reason": "herdr-wake-transport: chartered agent_ops.wake module edge",
+        "value": 1
+      },
+      "agent_ops.grok_prompt -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-11",
+        "reason": "Division approved the Runner dependency for Grok pane reads in b-20261211-1801-fd7c.",
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {

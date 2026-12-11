@@ -24,6 +24,14 @@ class WorkerPolicyError(ValueError):
 
 def codex_workers_only() -> bool:
     """Read the worker cutoff and check quota before allowing a pinned launch."""
+    if not worker_codex_pin_active():
+        return False
+    _check_codex_worker_quota()
+    return True
+
+
+def worker_codex_pin_active() -> bool:
+    """Return whether the temporary Codex worker pin is still active."""
     source = divisions.state_path() / "worker-codex-until"
     try:
         until = datetime.fromisoformat(source.read_text(encoding="utf-8").strip())
@@ -35,10 +43,20 @@ def codex_workers_only() -> bool:
         raise WorkerPolicyError(
             f"Cannot read worker Codex cutoff {source}: {exc}"
         ) from exc
-    if datetime.now(UTC) >= until:
-        return False
-    _check_codex_worker_quota()
-    return True
+    return datetime.now(UTC) < until
+
+
+def explicit_kind_override_note(kind: str | None) -> str:
+    """Describe an explicit host choice that supersedes the temporary worker pin."""
+    if not kind or kind == "codex":
+        return ""
+    try:
+        active = worker_codex_pin_active()
+    except WorkerPolicyError:
+        return f"Using explicit --kind {kind} despite an unreadable worker-codex-until pin."
+    if active:
+        return f"Explicit --kind {kind} overrides the temporary worker-codex-until pin."
+    return ""
 
 
 def _check_codex_worker_quota() -> None:

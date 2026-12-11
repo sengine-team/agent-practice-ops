@@ -1,10 +1,4 @@
-"""Agent startup that is only reported ready once its screen is past every startup dialog.
-
-For Codex it first checks hook trust and, when a hook is still untrusted, starts the host
-quota selection ranks best among claude, grok and agy instead (Claude when selection has no
-answer). A hook dialog that appears anyway closes the pane and falls back the same way, when
-the caller can open a replacement pane.
-"""
+"""Verify startup screens and handle Codex hook-trust fallbacks."""
 
 from __future__ import annotations
 
@@ -12,7 +6,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from agent_ops import codex_fallback
+from agent_ops import codex_fallback, grok_prompt
 from agent_ops.herdr_launch import (
     LaunchOptions,
     LaunchResult,
@@ -84,7 +78,9 @@ _PINNED_BLOCKERS = (
 )
 
 
-def _screen(herdr: Runner, name: str) -> str:
+def _screen(herdr: Runner, name: str, kind: str = "") -> str:
+    if kind == "grok":
+        return grok_prompt.ready_screen(herdr, name)
     read = read_startup_pane(herdr, name)
     return " ".join(read.stdout.split()) if read.returncode == 0 else ""
 
@@ -119,8 +115,9 @@ def _start(runner: Runner, opts: LaunchOptions) -> tuple[LaunchResult, str]:
     look = launched.ready or (launched.waiting_on_prompt and opts.kind == "codex")
     if launched.error or not look:
         return launched, ""
-    text = _screen(runner, launched.name or opts.name)
-    blocked = _hook_dialog(text) or is_folder_trust_prompt(text, opts.kind)
+    text = _screen(runner, launched.name or opts.name, opts.kind)
+    missing = opts.kind == "grok" and not text
+    blocked = missing or _hook_dialog(text) or is_folder_trust_prompt(text, opts.kind)
     if launched.ready and blocked:
         return replace(launched, ready=False, waiting_on_prompt=True), text
     return launched, text

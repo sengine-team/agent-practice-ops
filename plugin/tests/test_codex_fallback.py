@@ -47,6 +47,8 @@ class Herdr:
             root = {"root_pane": {"workspace_id": "w1", "pane_id": pane}}
             return CommandResult(0, json.dumps({"result": root}), "")
         if cmd[:2] == ["agent", "read"]:
+            if self.kind == "grok":
+                return CommandResult(0, "╭───╮\n│ \u276f │\n╰───╯", "")
             screen = HOOK_SCREEN if self.stuck and self.kind == "codex" else "> "
             return CommandResult(0, screen, "")
         return CommandResult(0, '{"result": {}}', "")
