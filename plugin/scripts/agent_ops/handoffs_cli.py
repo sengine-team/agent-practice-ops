@@ -44,7 +44,7 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
     length = str(args.run_length).strip()
     after = str(args.after).strip()
     if after and (args.inbox or handoffs.find_handoff(after) is None):
-        _err("--after requires an existing handoff ID and typed delivery.")
+        _err("--after requires an existing handoff ID in the scheduled delivery queue.")
         return 1
     if length:
         try:
@@ -94,7 +94,7 @@ def _cmd_finish(args: argparse.Namespace, moment: float) -> int:
     if (item.inbox or hid.startswith(("h-q-", "h-b-"))) and not owns_handoff(
         item.division
     ):
-        _err("Only the receiving division lead can acknowledge this handoff.")
+        _err("Only the receiving agent can acknowledge this handoff.")
         return 1
     if ack and not handoffs_orders.inbox_ready(item, moment):
         _err(f"Handoff {hid} is obsolete or awaiting its dependency.")

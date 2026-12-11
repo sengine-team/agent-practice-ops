@@ -71,7 +71,9 @@ def collect_load(
     delivered = tuple(
         h.id
         for h in handoffs.list_handoffs(div.name)
-        if h.delivered is not None and h.done is None
+        if h.delivered is not None
+        and h.done is None
+        and not h.id.startswith("h-message-")
     )
     active, _, _ = collect_runs(divisions.state_path(), loaded, moment)
     return LeaderLoad(

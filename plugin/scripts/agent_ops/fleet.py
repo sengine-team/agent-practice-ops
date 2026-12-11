@@ -9,15 +9,12 @@ integration branch, ``integration.merged_units``).
 ``drain`` sets the run to ``draining``. The hook then answers each worker's
 next call with ``DRAIN_TEXT`` (see ``scope_gate.drain_reply``); a new claim or
 spawn is refused. After the grace period, ``drain_report`` lists the sessions
-that still hold claims and sends each one a WalkyTalky message through
-``collie``. It never closes a pane: it prints the ``herdr pane close``
+that still hold claims and queues a notice in each holder's inbox. It never closes a pane: it prints the ``herdr pane close``
 command for the owner to run.
 """
 
 from __future__ import annotations
 
-import json
-import shutil
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,9 +30,10 @@ from agent_ops import (
     summary_format,
     units,
 )
-from agent_ops.commands import CommandResult, make_runner
+from agent_ops import (
+    wake as messaging,
+)
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S
-from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.ledger import BLOCKED, MERGED
 from agent_ops.runs import load_run, load_session, locked_run, log_event
 
@@ -43,16 +41,13 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
 
     from agent_ops.claims import Claim
-    from agent_ops.commands import Runner
     from agent_ops.declare import Run
 
 DRAIN_TEXT = (
     "Commit your work as WIP on your branch, run `agent-ops release`, then stop."
     " Run each as its own command."
 )
-WALKY_SUBJECT = "Run draining: release your claim"
 PANE_CLOSE = "herdr pane close"
-WAKE_HINT = "Re-run with --wake to type it into the session."
 MAX_LISTED = 3  # collision lines shown before "and N more"
 
 
@@ -294,59 +289,6 @@ def drain_lines(result: Drain, run_id: str) -> list[str]:
     ]
 
 
-def find_collie(home: Path | None = None) -> Runner | None:
-    """A runner for ``collie`` on ``PATH`` or in ``~/.local/bin``, else None."""
-    if shutil.which("collie") is not None:
-        return make_runner("collie")
-    fallback = (home or Path.home()) / ".local" / "bin" / "collie"
-    if fallback.is_file():
-        return make_runner(str(fallback))
-    return None
-
-
-def _rows(done: CommandResult) -> list[JsonObject] | None:
-    """The rows of ``collie walky who --json``; None when unreadable."""
-    if done.returncode != 0:
-        return None
-    try:
-        raw: object = json.loads(done.stdout, object_pairs_hook=JsonObject)
-    except ValueError:
-        return None
-    items: object = raw
-    if isinstance(raw, JsonObject):
-        items = next((v for v in raw.values() if is_list(v)), None)
-    if not is_list(items):
-        return None
-    return [row for row in items if isinstance(row, JsonObject)]
-
-
-def wake_address(collie: Runner, repo: str | None) -> str | None:
-    """First WalkyTalky address matching ``repo`` cwd, else first peer."""
-    rows = _rows(collie(["walky", "who", "--json"])) or []
-    addrs = [a for r in rows if (a := _text(r.get("address")))]
-    matched = [
-        a
-        for r in rows
-        if repo and _text(r.get("cwd")) == repo and (a := _text(r.get("address")))
-    ]
-    return (matched or addrs or [None])[0]
-
-
-def _address_of(rows: Sequence[JsonObject], pane: str) -> str | None:
-    """The address of the row whose pane is ``pane``; an address reads
-    ``<member>/<pane>#<token>``."""
-    for row in rows:
-        address = _text(row.get("address"))
-        named = address.partition("/")[2].partition("#")[0] or address.partition("#")[0]
-        if address and pane in (
-            named,
-            _text(row.get("pane")),
-            _text(row.get("pane_id")),
-        ):
-            return address
-    return None
-
-
 def _panes(entries: Sequence[ledger.Entry]) -> dict[str, str]:
     """The herdr pane of each unit's latest ``spawn`` entry."""
     found: dict[str, str] = {}
@@ -357,84 +299,26 @@ def _panes(entries: Sequence[ledger.Entry]) -> dict[str, str]:
     return found
 
 
-def walky_text(run_id: str) -> str:
-    return f"Run {run_id} is draining. {DRAIN_TEXT}"
-
-
-def _tell(
-    held: Claim,
-    pane: str | None,
-    rows: Sequence[JsonObject] | None,
-    collie: Runner | None,
-    run_id: str,
-    now: float,
-    wake: bool,
-) -> list[str]:
-    head = (
-        f"Unit {held.unit}: session {held.holder[:8]}, "
-        f"last renewed {age(now - held.renewed)} ago"
+def _tell(held: Claim, pane: str | None, run_id: str, now: float) -> list[str]:
+    address = f"session:{held.holder}"
+    result = messaging.wake_agent(
+        address,
+        f"Run {run_id} is draining. {DRAIN_TEXT}",
+        division=address,
+        opts=messaging.WakeOptions(key=f"drain:{run_id}:{held.unit}"),
     )
-    if pane is None:
-        return [f"{head}. No herdr pane is recorded for it, so it is unreachable."]
-    close = f"  The owner may close it with: {PANE_CLOSE} {pane}"
-    address = _address_of(rows, pane) if rows is not None else None
-    if collie is None or address is None:
-        why = (
-            "collie was not found"
-            if collie is None
-            else "no WalkyTalky address has that pane"
-        )
-        return [f"{head}. Unreachable: {why}.", close]
-    return _send_walky(head, close, address, collie, _Notice(run_id, wake))
-
-
-@dataclass(frozen=True)
-class _Notice:
-    """What a drain message says and how it is sent."""
-
-    run_id: str
-    wake: bool
-
-
-def _send_walky(
-    head: str, close: str, address: str, collie: Runner, notice: _Notice
-) -> list[str]:
-    """Message one session through collie and say what came back."""
-    run_id, wake = notice.run_id, notice.wake
-    argv = ["walky", "send", address]
-    if wake:
-        argv.append("--wake")
-    sent = collie([*argv, "--subject", WALKY_SUBJECT, walky_text(run_id)])
-    if sent.returncode != 0:
-        detail = (sent.stderr or sent.stdout).strip().splitlines()
-        return [
-            f"{head}. Not sent to {address}: {detail[0] if detail else sent.returncode}.",
-            close,
-        ]
-    receipt = "; ".join(
-        part for part in (ln.strip() for ln in sent.stdout.splitlines()) if part
-    )
-    said = f"Messaged {address}: {receipt or 'collie printed no receipt'}."
-    lowered = receipt.lower()
-    if not wake and ("inbox" in lowered or "not typed" in lowered):
-        said = f"{said} {WAKE_HINT}"
-    return [f"{head}. {said}", close]
+    status = "Queued in worker inbox" if result.outcome == "queued" else result.detail
+    head = f"Unit {held.unit}: session {held.holder[:8]}, last renewed {age(now - held.renewed)} ago"
+    lines = [f"{head}. {status}."]
+    if pane:
+        lines.append(f"  The owner may close it with: {PANE_CLOSE} {pane}")
+    return lines
 
 
 def drain_report(
-    run_id: str,
-    *,
-    now: float | None = None,
-    collie: Runner | None = None,
-    wake: bool = False,
+    run_id: str, *, now: float | None = None, wake: bool = False
 ) -> list[str]:
-    """After the grace period, the sessions still holding claims, each sent a
-    WalkyTalky message. Lines for the owner; the tool closes nothing.
-
-    ``collie`` replaces the real binary, for tests. Running it twice sends
-    each holder a second message. Collie leaves a message for a resting
-    session in its inbox unless ``wake`` is set, which passes ``--wake``.
-    """
+    """Queue one drain notice for each holder after the grace period."""
     run = load_run(run_id)
     if run is None or run.units_repo is None:
         return [f"No run {run_id} with units."]
@@ -455,12 +339,8 @@ def drain_report(
         return [f"Run {run_id}: no session holds a claim. The drain is complete."]
     folder = _folder(run)
     panes = _panes(ledger.read(folder)) if folder is not None else {}
-    runner = collie if collie is not None else find_collie()
-    rows = _rows(runner(["walky", "who", "--json"])) if runner is not None else None
     lines = [f"Run {run_id}: {len(holding)} session(s) still hold claims."]
     for held in holding:
-        lines.extend(
-            _tell(held, panes.get(held.unit), rows, runner, run_id, moment, wake)
-        )
+        lines.extend(_tell(held, panes.get(held.unit), run_id, moment))
     log_event("drain-report", run=run_id, holders=[c.holder for c in holding])
     return lines

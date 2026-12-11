@@ -134,20 +134,27 @@ def test_working_leader_resets_idle_clock() -> None:
     assert later == 0.0
 
 
-def test_leader_with_delivered_handoff_defers_nudge_and_stays() -> None:
+def test_leader_with_delivered_handoff_queues_one_nudge_and_stays() -> None:
     hid = _deliver_handoff()
     _idle_for(3 * HOUR)
     calls: list[list[str]] = []
     runner = _herdr("idle", calls=calls)
     out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
     assert len(out) == 1
-    assert out[0].startswith("deferred nudge ap:ovr (Idle >= 2h holding")
+    assert out[0].startswith("queued nudge ap:ovr (Idle >= 2h holding")
     assert not any(c[:2] == ["agent", "prompt"] for c in calls)
-    assert not oversee_sessions.session_info("ap:ovr")[1]
-    assert (
-        rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
-        == out
+    assert oversee_sessions.session_info("ap:ovr")[1]
+    notices = [
+        item
+        for item in handoffs.list_handoffs(inbox=True)
+        if item.message.startswith("Prepare a handoff note")
+    ]
+    assert len(notices) == 1
+    repeated = rotate.run_rotation(
+        runner, _divs(), "ap", force=False, relaunch=_no_relaunch
     )
+    assert repeated[0].startswith("held ap:ovr")
+    assert len(handoffs.list_handoffs(inbox=True)) == len(notices)
     forced = rotate.run_rotation(
         runner, _divs(), "ap", force=True, relaunch=_no_relaunch
     )
@@ -429,9 +436,9 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
     ]
     assert herdr.agents == {"wH2:p2": "ovr-ap"}
     call_count = len(herdr.calls)
-    result = wake.wake_agent("ovr-ap", "New work", opts=wake.WakeOptions(herdr=herdr))
-    assert result.outcome == "deferred"
-    assert herdr.calls[call_count:] == [["agent", "list"]]
+    result = wake.wake_agent("ovr-ap", "New work")
+    assert result.outcome == "queued"
+    assert herdr.calls[call_count:] == []
 
 
 @pytest.mark.parametrize(
@@ -459,7 +466,7 @@ def test_failed_replacement_keeps_canonical_leader_and_session(
     assert note.is_file()
 
 
-def test_working_leader_context_nudge_leaves_receipt_pending(
+def test_working_leader_context_nudge_queues_a_receipt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _idle_for(0)
@@ -472,9 +479,9 @@ def test_working_leader_context_nudge_leaves_receipt_pending(
         force=False,
         relaunch=_no_relaunch,
     )
-    assert out[0].startswith("deferred nudge ap:ovr (Context usage")
+    assert out[0].startswith("queued nudge ap:ovr (Context usage")
     assert not any(c[:2] == ["agent", "prompt"] for c in calls)
-    assert not oversee_sessions.session_info("ap:ovr")[1]
+    assert oversee_sessions.session_info("ap:ovr")[1]
 
 
 @pytest.mark.parametrize("installed", [True, False])

@@ -15,6 +15,7 @@ from agent_ops import (
     clean_cli,
     clean_hold,
     dispatch_worktree_store,
+    handoffs,
 )
 from agent_ops.commands import CommandResult
 
@@ -206,17 +207,13 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
         (),
     )
     assert sweep(1000.0 + 31 * 60, dry_run=True).nudged_panes == ()
-    herdr.fail_prompt = True
-    failed = sweep(1000.0 + 31 * 60)
-    assert (failed.nudged_panes, len(failed.skipped_errors)) == ((), 1)
-    herdr.fail_prompt = False
-    nudged = sweep(1000.0 + 32 * 60)
+    nudged = sweep(1000.0 + 31 * 60)
     assert (nudged.closed_panes, nudged.nudged_panes) == ((), ("p-slow",))
-    assert len(herdr.prompts) == 1
-    target, text = herdr.prompts[0]
-    assert target == "p-slow"
-    assert str(wt) in text
-    assert "agent-ops brief add" in text
+    (message,) = handoffs.list_handoffs("dispatch:d-slow", inbox=True)
+    assert message.id.startswith("h-message-")
+    assert message.message.startswith("agent-ops clean")
+    assert str(wt) in message.message
+    assert herdr.prompts == []
 
     pane["agent_status"] = "working"
     assert sweep(1000.0 + 34 * 60).held_panes == ()
@@ -224,10 +221,10 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
     agent["state_change_seq"] = 9
     _ = sweep(1000.0 + 40 * 60)
     later = sweep(1000.0 + 90 * 60)
-    assert (later.held_panes, later.nudged_panes, len(herdr.prompts)) == (
+    assert (later.held_panes, later.nudged_panes, herdr.prompts) == (
         ("p-slow",),
         (),
-        1,
+        [],
     )
 
     _ = _git(wt, "commit", "-q", "-am", "work")
@@ -253,6 +250,25 @@ def test_clean_nudges_edits_after_a_commit(tmp_path: Path) -> None:
     herdr = _Herdr([pane], [])
     res = clean.run_clean(now=2000.0, runner=herdr, state_dir=state)
     assert res.nudged_panes == ("p-edit",)
+
+
+def test_clean_nudge_uses_the_explicit_state_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "default-state"))
+    state = tmp_path / "explicit-state"
+    wt = _worktree(state, tmp_path / "repo", "d-explicit")
+    _ = (wt / "new.txt").write_text("unfinished\n")
+    pane = _worker("p-explicit", wt, "done")
+    pane["idle_since"] = 10.0
+    herdr = _Herdr([pane], [])
+
+    result = clean.run_clean(now=2000.0, runner=herdr, state_dir=state)
+
+    assert result.nudged_panes == ("p-explicit",)
+    inbox = state / "handoffs" / "inbox" / "dispatch:d-explicit.json"
+    assert len(handoffs.read_handoffs(inbox)) == 1
+    assert not (tmp_path / "default-state" / "agent-ops" / "handoffs").exists()
 
 
 def test_clean_cli_accepts_nudge_grace() -> None:

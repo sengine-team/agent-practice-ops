@@ -1,13 +1,16 @@
-"""Shared wake delivery and deferral for standing desks."""
+"""Durable, out-of-band agent messages.
+
+This module is the sole automated-message safety gate.  It writes an inbox
+record and never inspects or submits input to a Herdr pane.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import inbox_cutover
-from agent_ops.commands import make_runner
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops import handoff_messages, handoffs, inbox_cutover
 from agent_ops.wake_scan import (
     STUCK_HANDOFF_SECONDS as STUCK_HANDOFF_SECONDS,
 )
@@ -25,21 +28,26 @@ from agent_ops.wake_scan import (
 )
 
 type WakeOutcome = Literal[
-    "prompted", "started", "deferred", "blocked", "sleeping", "failed"
+    "queued", "prompted", "started", "deferred", "blocked", "sleeping", "failed"
 ]
 
+type SourceState = handoff_messages.SourceState
+
 if TYPE_CHECKING:
-    from agent_ops.commands import Runner
-
-
-_LEGACY_WAKE_DEFERRED = "Herdr cannot safely submit automatic wakes to a composer"
+    from pathlib import Path
 
 
 @dataclass(frozen=True)
 class WakeOptions:
-    """Override the runner used to read Herdr state."""
+    """Deduplication and source-recipient details for one queued message."""
 
-    herdr: Runner | None = None
+    key: str = ""
+    source_id: str = ""
+    source_state: SourceState = "queued"
+    source_generation: int | None = None
+    source_runs: tuple[str, ...] = ()
+    now: float | None = None
+    state_dir: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -51,30 +59,33 @@ class WakeResult:
     status: str = ""
     detail: str = ""
 
-
-def _list_agents(herdr: Runner | None) -> list[JsonObject] | None:
-    runner = make_runner("herdr") if herdr is None else herdr
-    res = runner(["agent", "list"])
-    if res.returncode != 0:
-        return None
-    parsed = loads_object(res.stdout)
-    result = parsed.get("result") if parsed is not None else None
-    rows = result.get("agents") if isinstance(result, JsonObject) else None
-    return [r for r in rows if isinstance(r, JsonObject)] if is_list(rows) else []
+    @property
+    def error(self) -> str:
+        """Return a concise failure indicator for callers that only need success."""
+        return "" if self.outcome == "queued" else self.detail or self.outcome
 
 
-def _leader_alias(target: str, candidate: object) -> bool:
-    if not isinstance(candidate, str):
-        return False
-    if target == "oversee":
-        return candidate.startswith("oversee-")
-    base, _, suffix = candidate.rpartition("-")
-    return (
-        target.startswith("ovr-")
-        and base == target[:27]
-        and len(suffix) == 4
-        and suffix.isdecimal()
+def _recipient(target_agent: str, division: str | None) -> str:
+    """Choose the inbox queue that owns a message recipient."""
+    if division is not None and division.strip():
+        return division.strip()
+    if target_agent == inbox_cutover.OVERSEE or target_agent.startswith("oversee-"):
+        return inbox_cutover.OVERSEE
+    return f"agent:{target_agent.strip()}"
+
+
+def _safe_recipient(recipient: str) -> bool:
+    """Accept one printable queue key that remains inside the inbox folder."""
+    return bool(recipient) and all(
+        character.isprintable() and character not in "/\\" for character in recipient
     )
+
+
+def _receipt(recipient: str, body: str, key: str) -> str:
+    """Return a repeatable cross-queue-safe ID for one message intent."""
+    identity = key.strip() or body.strip()
+    digest = sha256(f"{recipient}\n{identity}".encode()).hexdigest()
+    return f"h-message-{digest[:20]}"
 
 
 def wake_agent(
@@ -82,32 +93,66 @@ def wake_agent(
     body: str,
     *,
     division: str | None = None,
-    wake_if_sleeping: bool = True,
     opts: WakeOptions | None = None,
 ) -> WakeResult:
-    """Report a legacy wake deferral without submitting PTY input."""
-    if inbox_cutover.fenced(target_agent, division=division):
-        return WakeResult("deferred", target_agent, detail="Oversee inbox cutover")
-    agents = _list_agents(opts.herdr if opts is not None else None)
-    if agents is None:
-        return WakeResult("deferred", target_agent, detail=_LEGACY_WAKE_DEFERRED)
-    match = next((row for row in agents if row.get("name") == target_agent), None)
-    if match is None:
-        aliases = [
-            row for row in agents if _leader_alias(target_agent, row.get("name"))
-        ]
-        if len(aliases) > 1:
-            return WakeResult(
-                "deferred", target_agent, detail="leader rotation in progress"
+    """Queue one deduplicated message without touching a live agent pane."""
+    options = WakeOptions() if opts is None else opts
+    target = target_agent.strip()
+    recipient = handoffs.canonical_division(_recipient(target, division))
+    if not _safe_recipient(target):
+        result = WakeResult("failed", target_agent, detail="unsafe message recipient")
+    elif (
+        inbox_cutover.fenced(target, division=recipient, state_dir=options.state_dir)
+        and inbox_cutover.mode() != "inbox"
+    ):
+        result = WakeResult("deferred", target_agent, detail="Oversee inbox cutover")
+    else:
+        result = _queue_message(target, recipient, body, options)
+    return result
+
+
+def _queue_message(
+    target: str, recipient: str, body: str, options: WakeOptions
+) -> WakeResult:
+    if not _safe_recipient(recipient):
+        return WakeResult("failed", target, detail="unsafe inbox recipient")
+    receipt = _receipt(recipient, body, options.key)
+    message = handoffs.HandoffInput(
+        division=recipient,
+        title=f"Message for {target}",
+        message=body,
+        inbox=True,
+    )
+    try:
+        item = (
+            handoff_messages.add_source_message(
+                message,
+                handoff_messages.SourceMessage(
+                    handoff_id=options.source_id,
+                    state=options.source_state,
+                    generation=options.source_generation,
+                    runs=options.source_runs,
+                    now=options.now,
+                    receipt=receipt,
+                    state_dir=options.state_dir,
+                ),
             )
-        if aliases:
-            match = aliases[0]
-    if match is not None:
-        raw_status = match.get("agent_status")
-        status = raw_status.strip().lower() if isinstance(raw_status, str) else ""
-        outcome: WakeOutcome = "blocked" if status == "blocked" else "deferred"
-        return WakeResult(outcome, str(match["name"]), status, _LEGACY_WAKE_DEFERRED)
-    if not wake_if_sleeping:
-        return WakeResult("sleeping", target_agent)
-    # Oversee startup also sends a PTY prompt, so it cannot be the fallback.
-    return WakeResult("deferred", target_agent, detail=_LEGACY_WAKE_DEFERRED)
+            if options.source_id
+            else handoffs.add_handoff(
+                message,
+                now=options.now,
+                receipt=receipt,
+                state_dir=options.state_dir,
+            )
+        )
+    except inbox_cutover.InboxFencedError as error:
+        result = WakeResult("deferred", target, detail=str(error))
+    except (OSError, ValueError) as error:
+        result = WakeResult("failed", target, detail=str(error))
+    else:
+        result = (
+            WakeResult("deferred", target, detail="message source changed")
+            if item is None
+            else WakeResult("queued", target, detail=item.id)
+        )
+    return result

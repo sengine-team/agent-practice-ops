@@ -103,7 +103,11 @@ def _finish_launch(
     ptr = prompts.prompt_pointer(prompts.write_prompt(target.agent_name, full))
     started = time.time()
     if not launched.waiting_on_prompt:
-        _ = herdr(["agent", "prompt", launched.name or target.agent_name, ptr], runner)
+        error = herdr_launch.prompt_agent(
+            runner, launched.name or target.agent_name, ptr
+        )
+        if error:
+            raise OverseeError(error)
     rotate.record_session_start(
         target.session_label or target.workspace_label, pane_id, now=started
     )

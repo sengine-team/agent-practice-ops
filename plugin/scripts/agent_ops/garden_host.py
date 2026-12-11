@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -116,7 +117,10 @@ def scan_systemd_failed(run: ExecFn) -> list[str]:
 
 
 def notify_oversee(summary: str, run: ExecFn, *, wake: bool = False) -> bool:
-    """Attempt a wake for General Staff and report whether it was delivered."""
-    opts = WakeOptions(herdr=lambda args: run(["herdr", *args], None))
-    res = wake_agent("oversee", summary, wake_if_sleeping=wake, opts=opts)
-    return res.outcome in ("prompted", "started")
+    """Queue a General Staff digest notice and report durable acceptance."""
+    res = wake_agent(
+        "oversee",
+        summary,
+        opts=WakeOptions(key=f"garden:{sha256(summary.encode()).hexdigest()[:16]}"),
+    )
+    return res.outcome == "queued"

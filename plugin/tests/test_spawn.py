@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import claims, cli, ledger, units
+from agent_ops import claims, cli, handoffs, ledger, units, wake
 from agent_ops.commands import CommandResult, make_runner
 from agent_ops.declare import parse_short
 from agent_ops.integration import (
@@ -341,7 +341,7 @@ def test_a_brief_that_fails_to_send_is_a_partial_success(
     assert "agent prompt failed" in result.prompt_error
     lines = "\n".join(describe(result))
     assert "brief was not sent" in lines
-    assert f"herdr agent prompt {result.agent}" in lines
+    assert "agent-ops spawn a --resume" in lines
     spawned = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn"]
     assert spawned[0].fields["prompted"] is False
 
@@ -709,13 +709,10 @@ def test_resume_sends_the_brief_to_the_recorded_agent_and_makes_nothing(
     worktrees = git(setup.repo, "worktree", "list")
     herdr = FakeHerdr()
     done = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
-    assert herdr.names() == ["agent get", "agent prompt"]
-    assert herdr.calls[0] == ["agent", "get", started.agent]
-    prompt = herdr.calls[1]
-    assert prompt[:3] == ["agent", "prompt", started.agent]
-    assert len(prompt) == 4  # no --wait
-    assert "unit a (Core)" in prompt[3]
-    assert str(started.worktree) in prompt[3]
+    assert herdr.calls == [["agent", "get", started.agent]]
+    (notice,) = handoffs.list_handoffs(f"agent:{started.agent}", inbox=True)
+    assert "unit a (Core)" in notice.message
+    assert str(started.worktree) in notice.message
     assert done.prompt_error == ""
     assert git(setup.repo, "branch", "--list") == branches
     assert git(setup.repo, "worktree", "list") == worktrees
@@ -723,7 +720,7 @@ def test_resume_sends_the_brief_to_the_recorded_agent_and_makes_nothing(
     assert len(resumed) == 1
     assert resumed[0].fields["prompted"] is True
     assert resumed[0].fields["unit"] == "a"
-    assert "brief was sent" in "\n".join(describe_resume(done))
+    assert "brief was queued" in "\n".join(describe_resume(done))
 
 
 def test_resume_records_a_brief_that_fails_to_send(
@@ -739,9 +736,16 @@ def test_resume_records_a_brief_that_fails_to_send(
         GIT,
         now=NOW,
     )
-    herdr = FakeHerdr(fail="agent prompt")
+    monkeypatch.setattr(
+        wake,
+        "wake_agent",
+        lambda *args, **kwargs: wake.WakeResult(
+            "failed", "worker", detail="inbox unavailable"
+        ),
+    )
+    herdr = FakeHerdr()
     done = resume(setup.repo, setup.run, "a", herdr, now=NOW + 60)
-    assert "agent prompt failed" in done.prompt_error
+    assert "inbox unavailable" in done.prompt_error
     resumed = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn-resumed"]
     assert resumed[0].fields["prompted"] is False
 

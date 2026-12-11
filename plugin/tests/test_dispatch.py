@@ -22,6 +22,7 @@ from agent_ops import (
     dispatch_batch,
     dispatch_wake,
     dispatch_worker,
+    handoffs,
     herdr_prompt,
     herdr_verify,
     hook,
@@ -283,6 +284,35 @@ def test_dispatch_retries_only_busy_shells_within_startup_window(
             assert attempts == [0.0]
 
 
+def test_startup_dialog_leaves_dispatch_brief_in_workers_inbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting = herdr_verify.VerifiedLaunch(
+        ready=False, waiting_on_prompt=True, kind="claude"
+    )
+    monkeypatch.setattr(
+        dispatch_worker, "start_agent_verified", lambda *_args, **_kwargs: waiting
+    )
+    calls: list[list[str]] = []
+    result = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(
+            str(tmp_path), "Check logs", "investigate", "claude"
+        ),
+        runner=_fake_herdr(calls),
+    )
+    assert result.waiting_on_prompt
+    assert not result.error
+    (notice,) = handoffs.list_handoffs(inbox=True)
+    assert notice.message == result.brief
+    assert not any(call[:2] == ["agent", "prompt"] for call in calls)
+    monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "other")
+    assert cli.main(["handoff", "ack", notice.id]) == 1
+    monkeypatch.setenv(
+        "AGENT_OPS_DISPATCH_ID", notice.division.removeprefix("dispatch:")
+    )
+    assert cli.main(["handoff", "ack", notice.id]) == 0
+
+
 @pytest.mark.parametrize("kind", ["agy", "codex"])
 def test_dispatch_prompt_waits_for_agy_background_checks(
     tmp_path: Path, kind: str
@@ -477,11 +507,9 @@ def test_claude_dispatch_checks_composer_after_folder_trust(
         args for args in calls[sent_at + 1 :] if args[:2] == ["agent", "send-keys"]
     ]
     assert result.trust_approved
-    assert reads == (2 if pending_reads else 1)
-    assert retries == (
-        [["agent", "send-keys", result.agent, "enter"]] if pending_reads else []
-    )
-    assert ("still in" in result.error) == (pending_reads == 2)
+    assert reads == 1
+    assert retries == []
+    assert ("still in" in result.error) == bool(pending_reads)
 
 
 def _make_run(repo: Path, run_id: str) -> Run:
@@ -797,7 +825,7 @@ def test_tick_keeps_kind_from_start(
         assert expected in capsys.readouterr().out
 
 
-def test_tick_book_workbench_liveness_idle_preserves_wake_fingerprint(
+def test_tick_book_workbench_liveness_idle_queues_one_durable_wake(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -833,7 +861,7 @@ def test_tick_book_workbench_liveness_idle_preserves_wake_fingerprint(
         ok_calls.append(list(argv))
         return CommandResult(0, "ok", "")
 
-    # Failed wake does NOT save fingerprint, so next tick retries.
+    # The durable queue accepts the wake without invoking external transports.
     first = dispatch.tick(
         repo,
         run_id,
@@ -843,10 +871,10 @@ def test_tick_book_workbench_liveness_idle_preserves_wake_fingerprint(
         ),
     )
     assert first.liveness_idle
-    assert not first.wake_delivered
-    assert not (folder / dispatch.WAKE_FILE).exists()
+    assert first.wake_delivered
+    assert (folder / dispatch.WAKE_FILE).is_file()
 
-    # An unverified desk also suppresses the configured fallback command.
+    # The receipt suppresses a repeat queue entry.
     second = dispatch.tick(
         repo,
         run_id,
@@ -858,7 +886,7 @@ def test_tick_book_workbench_liveness_idle_preserves_wake_fingerprint(
     assert second.liveness_idle
     assert not second.wake_delivered
     assert not ok_calls
-    assert not (folder / dispatch.WAKE_FILE).exists()
+    assert (folder / dispatch.WAKE_FILE).is_file()
 
     # CLI dry-run tick exits 0 cleanly.
     assert cli.main(["tick", run_id, "--dry-run"], now=150.0) == 0
@@ -889,9 +917,11 @@ def test_backlog_fingerprint_paths_and_cmd(tmp_path: Path) -> None:
     assert dispatch.backlog_fingerprint(repo, cmd_fail) == ""
 
 
-@pytest.mark.parametrize("mode", ["hold", "inbox"])
-def test_tick_consult_preserves_notification_fingerprint_on_cutover(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+@pytest.mark.parametrize(
+    ("mode", "expected_delivery"), [("hold", False), ("inbox", True)]
+)
+def test_tick_consult_respects_cutover_queue_delivery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, expected_delivery: bool
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
@@ -936,9 +966,12 @@ def test_tick_consult_preserves_notification_fingerprint_on_cutover(
             )
         )
         assert idle
-        assert not delivered
+        assert delivered is (allow_wake and expected_delivery)
         assert not notify_calls
-        assert receipt.read_bytes() == before
+        if delivered:
+            assert receipt.read_bytes() != before
+        else:
+            assert receipt.read_bytes() == before
     assert not herdr_calls
     assert '"liveness-idle"' in paths.events_file().read_text()
 

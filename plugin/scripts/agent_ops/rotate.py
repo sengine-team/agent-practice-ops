@@ -17,6 +17,7 @@ from agent_ops import (
     rotate_herdr,
     rotate_policy,
     rotation_stop,
+    wake,
 )
 from agent_ops.rotate_policy import (
     ROTATABLE,
@@ -112,6 +113,24 @@ def _rotate(
     return f"rotated {leader.label} -> {chosen_kind} ({new_pane})"
 
 
+def _nudge(leader: rotate_policy.Leader, reason: str) -> str:
+    started = oversee_sessions.session_started_at(leader.label, pane_id=leader.pane_id)
+    options = wake.WakeOptions(
+        state_dir=wake.resolve_state_dir(),
+        key=f"rotation-nudge:{leader.label}:{leader.pane_id}:{started}",
+    )
+    result = wake.wake_agent(
+        divisions.agent_name(leader.div_arg),
+        f"Prepare a handoff note for {leader.label}. {reason}",
+        division=leader.div_arg,
+        opts=options,
+    )
+    if result.error:
+        return f"deferred nudge {leader.label} ({reason}; {result.error})"
+    mark_nudged(leader.label)
+    return f"queued nudge {leader.label} ({reason})"
+
+
 def _apply_one(
     runner: Runner,
     leader: rotate_policy.Leader,
@@ -125,8 +144,7 @@ def _apply_one(
         return f"held {leader.label} (Oversee inbox cutover)"
     action = rotation_action(state, force=force)
     if action == "nudge":
-        reason = rotate_policy.nudge_reason(state, load.describe())
-        return f"deferred nudge {leader.label} ({reason})"
+        return _nudge(leader, rotate_policy.nudge_reason(state, load.describe()))
     if action == "sleep":
         ws_id, label = leader.ws_id, leader.label
         pane = rotate_herdr.sleep_workspace(runner, ws_id, label, default_cwd(None))

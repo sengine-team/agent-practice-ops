@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import json
-import shlex
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, divisions_match, pane_tmp
+from agent_ops import divisions, divisions_match, pane_tmp, wake
 from agent_ops.herdr_launch import (
     DEFAULT_PERMISSIONS,
     LaunchOptions,
@@ -182,27 +181,33 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
     expected_name = divisions.agent_name(div)
     ws_id = _find_workspace_id(herdr, divisions.leader_workspace_labels(div))
     live_name, live_pane = _find_live_route(herdr, ws_id, expected_name)
-    reused_ovr = bool(live_name and live_pane)
+    recipient = div.name
     if not live_name:
         lws = _find_workspace_id(
             herdr, (f"agent-ops:{spec.repo.name}", f"agent-runs:{spec.repo.name}")
         )
         lname, lpane = _find_live_route(herdr, lws)
-        if lname and lpane:
+        if lname:
             ws_id, live_name, live_pane = lws, lname, lpane
+            recipient = f"agent:{lname}"
     brief = _route_brief(spec, div)
-    if live_name and live_pane:
-        if reused_ovr:
+    if live_name:
+        if recipient == div.name:
             prune_stale_oversee_panes(herdr, ws_id, live_pane)
         _tag_route(herdr, spec, div, ws_id, live_pane)
-        prompt_err = prompt_agent(herdr, live_name, brief)
+        queued = wake.wake_agent(
+            live_name,
+            brief,
+            division=recipient,
+            opts=wake.WakeOptions(key=f"route:{spec.run_id}"),
+        )
         return RouteSpawnResult(
             name=live_name,
             workspace=ws_id,
             pane=live_pane,
             brief=brief,
             reused=True,
-            prompt_error=prompt_err,
+            prompt_error=queued.error,
         )
     ws_id, pane, open_err = _open_route_pane(herdr, div, ws_id)
     if open_err:
@@ -230,23 +235,16 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
         return RouteSpawnResult(
             name=actual_name, workspace=ws_id, pane=pane, error=launched.error
         )
-    if launched.waiting_on_prompt:
-        return RouteSpawnResult(
-            name=actual_name,
-            workspace=ws_id,
-            pane=pane,
-            brief=brief,
-            waiting_on_prompt=True,
-            trust_approved=launched.trust_approved,
-            fallback=launched.fallback,
-        )
-    prompt_err = prompt_agent(herdr, actual_name, brief)
+    prompt_err = (
+        "" if launched.waiting_on_prompt else prompt_agent(herdr, actual_name, brief)
+    )
     return RouteSpawnResult(
         name=actual_name,
         workspace=ws_id,
         pane=pane,
         brief=brief,
         trust_approved=launched.trust_approved,
+        waiting_on_prompt=launched.waiting_on_prompt,
         prompt_error=prompt_err,
         fallback=launched.fallback,
         kind=launched.kind,
@@ -264,8 +262,7 @@ def format_route_lines(spec: RouteSpec, res: RouteSpawnResult) -> list[str]:
         return [
             f'Run "{spec.title}" ({spec.run_id}): route pane {res.pane} ({res.name}) '
             "is waiting on a startup prompt that only the owner can answer.",
-            f"After answering it, send the brief with: herdr agent prompt "
-            f"{res.name} {shlex.quote(res.brief)}",
+            "After answering it, retry the route command to queue the brief.",
         ]
     trust_note = " (approved folder trust)" if res.trust_approved else ""
     kind = res.kind or spec.kind

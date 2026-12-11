@@ -71,6 +71,7 @@ def _build_pane_env(
         clean_hold.load_nudged(state_dir),
         inputs.nudge,
         inputs.dry_run,
+        state_dir,
         idle_ctx.brief_runs,
     )
     t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or []

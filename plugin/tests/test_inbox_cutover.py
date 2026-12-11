@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 @pytest.fixture(autouse=True)
 def _private_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
 
 
 def _mode(mode: str) -> None:
@@ -58,15 +59,9 @@ def test_absent_and_invalid_selectors(config: str | None, expected: str) -> None
 def test_oversee_wakes_are_fenced(mode: str) -> None:
     _mode(mode)
 
-    def unexpected(_args: object) -> Never:
-        pytest.fail("Oversee wake reached the external transport")
-
-    assert (
-        wake.wake_agent(
-            "oversee-1234", "automatic pointer", opts=wake.WakeOptions(herdr=unexpected)
-        ).outcome
-        == "deferred"
-    )
+    result = wake.wake_agent("oversee-1234", "automatic pointer")
+    assert result.outcome == ("queued" if mode == "inbox" else "deferred")
+    assert bool(handoffs.list_handoffs("oversee", inbox=True)) == (mode == "inbox")
 
 
 @pytest.mark.parametrize("after_destination_write", [False, True])
@@ -140,7 +135,8 @@ def test_decision_route_and_notification_respect_cutover() -> None:
         JsonObject(name="renamed-pilot", agent_status="idle"),
         unexpected,
     )
-    assert "notified" not in row
+    assert "notified" in row
+    assert len(handoffs.list_handoffs("oversee", inbox=True)) == 2
 
 
 def test_garden_and_run_tick_hold_backlog_without_notifying(tmp_path: Path) -> None:

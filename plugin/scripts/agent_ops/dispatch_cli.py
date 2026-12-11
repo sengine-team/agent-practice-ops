@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shlex
 import sys
 from typing import TYPE_CHECKING
 
@@ -66,9 +65,6 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
     if res.waiting_on_prompt:
         _ = sys.stdout.write(
             f"Pane {res.pane} ({res.agent}) is waiting on a startup prompt. "
-            f"Inspect with `herdr agent read {res.agent} --source visible`; "
-            f"approve folder trust with `herdr agent send-keys {res.agent} y enter` (or `enter`), "
-            f"escalating hooks/auth prompts to the owner.\n"
-            f"Then send the brief: herdr agent prompt {res.agent} {shlex.quote(res.brief)}\n"
+            "The brief is queued in the worker's dispatch inbox.\n"
         )
     return 0

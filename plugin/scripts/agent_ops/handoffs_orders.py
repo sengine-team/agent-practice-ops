@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, handoffs, wake
+from agent_ops import briefs, divisions, handoffs, wake
 from agent_ops.handoff_records import DuplicateHandoffError
 
 if TYPE_CHECKING:
@@ -69,7 +70,24 @@ def delivery_ready(item: Handoff, moment: float, obsolete: set[str]) -> bool:
         dependency = handoffs.find_handoff(item.after_handoff)
     except DuplicateHandoffError:
         return False
-    return dependency is not None and dependency.done is not None
+    if dependency is None:
+        return False
+    return (
+        dependency.done is not None or dependency_brief(dependency, moment) is not None
+    )
+
+
+def dependency_brief(dependency: Handoff, moment: float) -> briefs.Brief | None:
+    """Find a result from the dependency owner that identifies this investigation."""
+    reference = re.compile(rf"(?<![\w-]){re.escape(dependency.id)}(?![\w-])")
+    for brief in briefs.list_briefs(dependency.division, include_resolved=True):
+        if not dependency.created <= brief.created <= moment:
+            continue
+        if brief.run_id in dependency.runs or reference.search(
+            f"{brief.title} {brief.summary}"
+        ):
+            return brief
+    return None
 
 
 def inbox_ready(item: Handoff, moment: float) -> bool:

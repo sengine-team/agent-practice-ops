@@ -103,7 +103,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.inbox_cutover", "agent_ops.codex_hook_incidents", "agent_ops.leader_lifecycle", "agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.decisions", "agent_ops.sprawl_approvals"]
+consumers = ["agent_ops.inbox_cutover", "agent_ops.codex_hook_incidents", "agent_ops.leader_lifecycle", "agent_ops.adhoc", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.interactive", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.decisions", "agent_ops.sprawl_approvals", "agent_ops.handoff_messages"]
 
 [[module]]
 name = "agent_ops.gitrun"
@@ -222,7 +222,7 @@ reason = "Division configuration, prefix/remote repo resolution, hierarchy, dete
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.sidecars", "agent_ops.tools"]
-consumers = ["agent_ops.inbox_cutover", "agent_ops.codex_hook_incidents", "agent_ops.worker_models", "agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.decisions", "agent_ops.sprawl_approvals"]
+consumers = ["agent_ops.inbox_cutover", "agent_ops.codex_hook_incidents", "agent_ops.worker_models", "agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.decisions", "agent_ops.sprawl_approvals", "agent_ops.handoff_messages"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -241,7 +241,7 @@ budget_lines = 1740
 reason = "Deterministic worker pane cleaner (finished and stale idle panes in <short>:ao / ao) and stale session pruner split from agent_ops.divisions; it also holds dispatch workers that still have unsaved or background work."
 owns = "Closing eligible worker panes and recording why each closed, holding live run worktrees and unreported dispatch builds, prompting idle dispatch workers with uncommitted edits once, and pruning stale session files."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.tools"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -277,11 +277,11 @@ name = "agent_ops.wake"
 paths = ["plugin/scripts/agent_ops/wake.py", "plugin/scripts/agent_ops/wake_scan.py"]
 tests = ["plugin/tests/test_wake.py"]
 budget_lines = 500
-reason = "Shared Herdr state-gated pointer wake transport and stuck-handoff scanning."
-owns = "Shared Herdr state-gated pointer wake transport and stuck-handoff scanning behind a thin transport interface."
+reason = "Durable inbox delivery and stuck-handoff scanning."
+owns = "Durable inbox delivery and stuck-handoff scanning behind a thin transport interface."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.inbox_cutover", "agent_ops.prompts", "agent_ops.tools"]
-consumers = ["agent_ops.garden", "agent_ops.handoffs", "agent_ops.workers", "agent_ops.decisions"]
+may_import = ["agent_ops.inbox_cutover", "agent_ops.tools", "agent_ops.handoffs", "agent_ops.handoff_messages"]
+consumers = ["agent_ops.garden", "agent_ops.handoffs", "agent_ops.workers", "agent_ops.decisions", "agent_ops.clean", "agent_ops.leader_lifecycle", "agent_ops.herdr_launch", "agent_ops.fleet", "agent_ops.dispatch"]
 
 [[module]]
 name = "agent_ops.interactive"
@@ -330,18 +330,18 @@ reason = "Separate stored handoff decoding and unique receipt selection from que
 owns = "Decoding persisted handoff records and identifying an unambiguous exact ID."
 capabilities = []
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.inbox_cutover", "agent_ops.handoffs"]
+consumers = ["agent_ops.inbox_cutover", "agent_ops.handoffs", "agent_ops.handoff_messages"]
 
 [[module]]
 name = "agent_ops.inbox_cutover"
 paths = ["plugin/scripts/agent_ops/inbox_cutover.py", "plugin/scripts/agent_ops/handoff_migration.py", "plugin/scripts/agent_ops/handoff_journal.py"]
 tests = []
-budget_lines = 215
+budget_lines = 228
 reason = "Isolate the Oversee-only selector and crash recovery journal from automated wake and queue consumers."
 owns = "Selecting the Oversee inbox mode and executing a journaled move across the two Oversee queues."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.tools"]
-consumers = ["agent_ops.handoffs", "agent_ops.leader_lifecycle", "agent_ops.wake"]
+consumers = ["agent_ops.handoffs", "agent_ops.leader_lifecycle", "agent_ops.wake", "agent_ops.handoff_messages"]
 
 [[module]]
 name = "tests.inbox_cutover"
@@ -363,21 +363,34 @@ may_import = []
 consumers = ["agent_ops.handoffs"]
 
 [[module]]
+name = "agent_ops.handoff_messages"
+paths = ["plugin/scripts/agent_ops/handoff_messages.py"]
+tests = []
+budget_lines = 130
+reason = "Approved source-linked inbox transaction in b-20261211-1525-4650."
+owns = "Enqueueing a notice and recording its source delivery or reminder under the queue lock."
+capabilities = []
+may_import = ["agent_ops.handoffs", "agent_ops.divisions", "agent_ops.inbox_cutover", "agent_ops.handoff_records", "agent_ops.tools"]
+consumers = ["agent_ops.wake"]
+
+[[module]]
 name = "agent_ops.handoffs"
 paths = [
     "plugin/scripts/agent_ops/handoffs.py",
+    "plugin/scripts/agent_ops/handoff_store.py",
     "plugin/scripts/agent_ops/handoff_identity.py",
     "plugin/scripts/agent_ops/handoffs_deliver.py",
     "plugin/scripts/agent_ops/handoffs_cli.py",
     "plugin/scripts/agent_ops/handoffs_orders.py",
+    "plugin/scripts/agent_ops/handoff_reminders.py",
 ]
 tests = []
-budget_lines = 660
+budget_lines = 770
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004)."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.inbox_cutover", "agent_ops.handoff_cli_parser", "agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.decisions"]
+consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.decisions", "agent_ops.wake", "agent_ops.handoff_messages"]
 
 [[module]]
 name = "tests.handoffs"
@@ -424,18 +437,18 @@ budget_lines = 1050
 reason = "Shared Herdr agent startup, division route session spawning, and verified folder-trust confirmation."
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
-may_import = ["agent_ops.codex_launch", "agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools"]
+may_import = ["agent_ops.codex_launch", "agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.leader_lifecycle", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.fleet"
 paths = ["plugin/scripts/agent_ops/fleet.py"]
 tests = ["plugin/tests/test_fleet.py"]
-budget_lines = 1265
-reason = "Split from agent_ops.workers after dispatch_wake migrated off fleet.py onto agent_ops.wake; budget is measured 1097 lines plus 15%."
+budget_lines = 860
+reason = "Drain notices now use the shared inbox. The budget covers the remaining fleet status and drain code and tests."
 owns = "Watching and winding down a parallel run: live claim status, drain grace periods, and drain reports."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.summary", "agent_ops.tools", "agent_ops.units"]
+may_import = ["agent_ops.base", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
 consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
@@ -521,11 +534,11 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_release.py",
 ]
 tests = ["plugin/tests/test_dispatch_release.py"]
-budget_lines = 650
+budget_lines = 659
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and validating a release worker's tag and push grants."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals"]
+may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake"]
 consumers = ["agent_ops.oversee"]
 
 [[module]]
@@ -604,11 +617,11 @@ paths = [
     "plugin/scripts/agent_ops/rotation_stop.py",
 ]
 tests = ["plugin/tests/test_rotation_guard.py"]
-budget_lines = 1590
+budget_lines = 1597
 reason = "Separate leader startup and rotation from prompt storage and workspace layout."
 owns = "Rotating and relaunching standing leaders, naming their Herdr workspaces and agents, and scheduling rotation after a leader Stop."
 capabilities = ["subprocess", "network"]
-may_import = ["agent_ops.inbox_cutover", "agent_ops.codex_launch", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.leader_guard", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.tools"]
+may_import = ["agent_ops.inbox_cutover", "agent_ops.codex_launch", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.leader_guard", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.hook", "agent_ops.oversee"]
 
 [[module]]

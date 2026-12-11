@@ -19,6 +19,7 @@ from agent_ops import (
     prompts,
     quota_select,
     sidecars,
+    wake,
     worker_models,
 )
 from agent_ops.commands import Runner, make_runner
@@ -38,6 +39,8 @@ from agent_ops.herdr_verify import (
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Mapping
+
+    from agent_ops.herdr_verify import VerifiedLaunch
 
 DispatchMode = Literal["build", "investigate", "review", "garden", "release"]
 DISPATCH_MODES: tuple[DispatchMode, ...] = get_args(DispatchMode)
@@ -145,6 +148,19 @@ def _worker_host(
     )
 
 
+def _dispatch_brief(
+    herdr: Runner, launched: VerifiedLaunch, name: str, brief: str, dispatch_id: str
+) -> str:
+    if launched.waiting_on_prompt:
+        return wake.wake_agent(
+            name,
+            brief,
+            division=f"dispatch:{dispatch_id}",
+            opts=wake.WakeOptions(key=f"bootstrap:{dispatch_id}"),
+        ).error
+    return prompt_dispatch(herdr, name, brief, launched.kind)
+
+
 def dispatch_worker(
     opts: DispatchOptions,
     *,
@@ -223,9 +239,7 @@ def dispatch_worker(
     brief = prompts.prompt_pointer(
         prompts.write_prompt(f"dispatch-{dispatch_id}", body)
     )
-    prompt_err = (
-        "" if launched.waiting_on_prompt else prompt_dispatch(herdr, who, brief, chosen)
-    )
+    prompt_err = _dispatch_brief(herdr, launched, who, brief, dispatch_id)
     if int_spec is not None:
         _ = interactive.register_interactive(
             herdr, int_spec, (who, ws_id, pane), opts.task

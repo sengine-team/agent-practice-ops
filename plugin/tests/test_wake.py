@@ -1,110 +1,178 @@
-"""Tests for shared Herdr state-gated pointer wake transport and stuck-handoff scan."""
+"""Tests for durable out-of-band agent messaging and stuck-handoff scan."""
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-import pytest
-from agent_ops import handoffs_deliver, wake
-from agent_ops.commands import CommandResult
+from agent_ops import briefs, divisions, handoffs, handoffs_deliver, wake
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
-
-def _herdr_stub(
-    agents: list[dict[str, object]],
-    calls: list[list[str]],
-    *,
-    list_rc: int = 0,
-    prompt_rc: int = 0,
-):
-    def run(args: Sequence[str]) -> CommandResult:
-        cmd = list(args)
-        calls.append(cmd)
-        if cmd[:2] == ["agent", "list"]:
-            if list_rc != 0:
-                return CommandResult(list_rc, "", "herdr offline")
-            return CommandResult(0, json.dumps({"result": {"agents": agents}}), "")
-        if cmd[:2] == ["agent", "prompt"]:
-            return CommandResult(prompt_rc, "ok" if prompt_rc == 0 else "", "err")
-        return CommandResult(0, "", "")
-
-    return run
+    import pytest
 
 
-@pytest.mark.parametrize(
-    ("status", "focused"),
-    [("idle", True), ("done", False), ("working", False), ("drafting", False)],
-)
-def test_legacy_wake_never_calls_pty(
-    tmp_path: Path, status: str, *, focused: bool
+def test_wake_queues_one_deduplicated_inbox_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    calls: list[list[str]] = []
-    agents = [
-        {
-            "name": "ovr-ap",
-            "pane_id": "wH2:p2E",
-            "agent_status": status,
-            "focused": focused,
-        }
-    ]
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    options = wake.WakeOptions(key="wake:ap")
+    first = wake.wake_agent("ovr-ap", "Keep queued", opts=options)
+    second = wake.wake_agent("ovr-ap", "Updated body", opts=options)
+
+    assert first.outcome == second.outcome == "queued"
+    assert first.detail == second.detail
+    queued = handoffs.list_handoffs("agent:ovr-ap", inbox=True)
+    assert len(queued) == 1
+    assert queued[0].message == "Keep queued"
+    assert queued[0].id == first.detail
+    acknowledged = handoffs.acknowledge(queued[0], now=20.0)
+    assert acknowledged is not None
+    assert acknowledged.delivered == 20.0
+
+
+def test_wake_uses_explicit_recipient_and_rejects_unsafe_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    queued = wake.wake_agent(
+        "worker",
+        "Body",
+        division="dispatch:d-1",
+        opts=wake.WakeOptions(key="clean:d-1"),
+    )
+    unsafe = wake.wake_agent("worker", "Body", division="../outside")
+    assert queued.outcome == "queued"
+    assert handoffs.find_handoff(queued.detail) is not None
+    assert unsafe.outcome == "failed"
+
+
+def test_wake_writes_to_its_explicit_state_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    default_state = tmp_path / "default"
+    scratch_state = tmp_path / "scratch" / "agent-ops"
+    monkeypatch.setenv("XDG_STATE_HOME", str(default_state))
     result = wake.wake_agent(
-        "ovr-ap",
-        "Keep queued",
-        opts=wake.WakeOptions(herdr=_herdr_stub(agents, calls)),
+        "worker",
+        "Body",
+        division="dispatch:d-1",
+        opts=wake.WakeOptions(key="clean:d-1", state_dir=scratch_state),
     )
+    assert result.outcome == "queued"
+    assert not handoffs.division_file("dispatch:d-1", inbox=True).exists()
+    assert (
+        handoffs.read_handoffs(
+            handoffs.division_file("dispatch:d-1", inbox=True, state_dir=scratch_state)
+        )[0].id
+        == result.detail
+    )
+
+
+def test_wake_defers_oversee_inbox_during_unfinished_migration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state" / "agent-ops"
+    config = tmp_path / "config"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    (config / "agent-ops").mkdir(parents=True)
+    (config / "agent-ops" / "config.toml").write_text(
+        '[inbox_cutover]\ndivision = "oversee"\nmode = "inbox"\n'
+    )
+    journal = state / "handoffs" / ".oversee-inbox-migration"
+    journal.parent.mkdir(parents=True)
+    journal.write_text('[{"id": "h-moving"}]')
+
+    result = wake.wake_agent(
+        "oversee", "Migrate safely", opts=wake.WakeOptions(state_dir=state)
+    )
+
     assert result.outcome == "deferred"
-    assert calls == [["agent", "list"]]
-    assert not (tmp_path / "prompts").exists()
+    assert result.detail == "Oversee inbox cutover"
+    assert not handoffs.division_file("oversee", inbox=True, state_dir=state).exists()
 
 
-def test_wake_sleeping_desk_defers_without_automatic_start(tmp_path: Path) -> None:
-    calls: list[list[str]] = []
-    opts = wake.WakeOptions(herdr=_herdr_stub([], calls))
-    for allow, expected in ((True, "deferred"), (False, "sleeping")):
-        result = wake.wake_agent("oversee", "Digest", wake_if_sleeping=allow, opts=opts)
-        assert result.outcome == expected
-    assert calls == [["agent", "list"], ["agent", "list"]]
+def test_source_message_advances_only_current_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    source = handoffs.add_handoff(
+        handoffs.HandoffInput("agent-practice", "Source", "Body"), receipt="h-source"
+    )
+    sent = wake.wake_agent(
+        "ovr-ap",
+        "Pointer",
+        division="agent-practice",
+        opts=wake.WakeOptions(key="source:first", source_id=source.id),
+    )
+    assert sent.outcome == "queued"
+    delivered_source = handoffs.find_handoff(source.id)
+    assert delivered_source is not None
+    assert delivered_source.delivered is not None
 
+    stale = wake.wake_agent(
+        "ovr-ap",
+        "Second pointer",
+        division="agent-practice",
+        opts=wake.WakeOptions(key="source:second", source_id=source.id),
+    )
+    assert stale.outcome == "deferred"
+    assert handoffs.find_handoff(stale.detail) is None
 
-def test_wake_working_blocked_and_failures(tmp_path: Path) -> None:
-    working_calls: list[list[str]] = []
-    working = wake.wake_agent(
-        "ovr-pd",
-        "Body",
+    reminder_source = handoffs.add_handoff(
+        handoffs.HandoffInput("agent-practice", "Reminder", "Body"),
+        receipt="h-reminder",
+    )
+    prepared = handoffs.update_handoff(
+        reminder_source.id,
+        lambda item: replace(item, delivered=1.0, reminders=2),
+    )
+    assert prepared is not None
+    reminder = wake.wake_agent(
+        "ovr-ap",
+        "Reminder pointer",
+        division="agent-practice",
         opts=wake.WakeOptions(
-            herdr=_herdr_stub(
-                [{"name": "ovr-pd", "agent_status": "working"}], working_calls
-            ),
+            key="source:reminder",
+            source_id=reminder_source.id,
+            source_state="open",
+            source_generation=2,
         ),
     )
-    assert working.outcome == "deferred"
-    assert working.status == "working"
-    assert working_calls == [["agent", "list"]]
+    assert reminder.outcome == "queued"
+    updated_reminder = handoffs.find_handoff(reminder_source.id)
+    assert updated_reminder is not None
+    assert updated_reminder.reminders == 3
 
-    blocked_calls: list[list[str]] = []
-    blocked = wake.wake_agent(
-        "ovr-pd",
-        "Body",
-        opts=wake.WakeOptions(
-            herdr=_herdr_stub(
-                [{"name": "ovr-pd", "agent_status": "blocked"}], blocked_calls
-            ),
-        ),
-    )
-    assert blocked.outcome == "blocked"
-    assert blocked.status == "blocked"
-    assert blocked_calls == [["agent", "list"]]
 
-    list_fail = wake.wake_agent(
-        "ovr-pd",
-        "Body",
-        opts=wake.WakeOptions(herdr=_herdr_stub([], [], list_rc=1)),
+def test_notice_retry_after_interrupted_source_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = handoffs.add_handoff(
+        handoffs.HandoffInput("desk", "Check receipts", "Review")
     )
-    assert list_fail.outcome == "deferred"
+    source_path = handoffs.division_file(source.division)
+    write = divisions.write_json_list
+
+    def interrupt(path: Path, rows: Sequence[Mapping[str, object]]) -> None:
+        if path == source_path:
+            raise OSError("source write interrupted")
+        write(path, rows)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(divisions, "write_json_list", interrupt)
+        assert handoffs_deliver.deliver_pending(now=10) == ([], ["desk"])
+    (notice,) = handoffs.list_handoffs("desk", inbox=True)
+    first_receipt = handoffs.acknowledge(notice, now=11)
+    assert handoffs.find_handoff(source.id) == source
+    sent, failed = handoffs_deliver.deliver_pending(now=12)
+    assert [item.id for item in sent] == [source.id]
+    assert not failed
+    assert handoffs.find_handoff(notice.id) == first_receipt
+    assert not handoffs.list_handoffs("desk", inbox=True)
 
 
 def test_scan_and_delivery_skip_obsolete_decision_handoffs(
@@ -170,8 +238,42 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
     monkeypatch.setattr(
         wake,
         "wake_agent",
-        lambda target, *_a, **_kw: wake.WakeResult("prompted", target),
+        lambda target, *_a, **_kw: wake.WakeResult("queued", target),
     )
     delivered, failed = handoffs_deliver.deliver_pending(now=5000.0)
     assert not failed
     assert [item.id for item in delivered] == ["h-old", "h-fresh", "h-live-dialog"]
+
+
+def test_dependency_brief_wakes_only_its_waiter_once() -> None:
+    dep = handoffs.add_handoff(
+        handoffs.HandoffInput("investigation", "Runner", "Check runner"), now=100
+    )
+    follow = handoffs.add_handoff(
+        handoffs.HandoffInput(
+            "desk", "Review result", "Read the receipt", after_handoff=dep.id
+        ),
+        now=110,
+    )
+    for division, ref in (("other", dep.id), ("investigation", dep.id + "-extra")):
+        _ = briefs.add_brief(
+            briefs.BriefInput(division, "Result", ref, "info"), now=111
+        )
+    assert handoffs_deliver.deliver_pending(division="desk", now=112) == ([], [])
+    result = briefs.add_brief(
+        briefs.BriefInput(
+            "investigation", "Runner result", f"For {dep.id}, checks passed.", "info"
+        ),
+        now=113,
+    )
+    sent, failed = handoffs_deliver.deliver_pending(division="desk", now=114)
+    assert [item.id for item in sent] == [follow.id]
+    assert not failed
+    (notice,) = handoffs.list_handoffs("desk", inbox=True)
+    assert follow.id in notice.message
+    assert dep.id in notice.message
+    assert result.id in notice.message
+    assert notice.delivered is None
+    _ = handoffs.mark_done(dep.id, now=115)
+    assert handoffs_deliver.deliver_pending(division="desk", now=2000) == ([], [])
+    assert handoffs.list_handoffs("desk", inbox=True) == [notice]
