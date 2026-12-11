@@ -108,6 +108,9 @@ _OWNER_Q = (
 )
 
 _QUEUE_LOOP = (
+    "Write status replies to the owner in plain language. Name the project, what changed, and what happens next. "
+    "Keep internal handoff, brief, pane, and task IDs in briefs and handoffs. "
+    "Include an ID in a reply only when the owner specifically asks for that record. "
     "After routing work or an owner answer, check open briefs, handoffs, and independent blocked panes "
     "(read the visible pane with `herdr agent read <agent> --source visible`). Apply verified existing "
     "decisions through the owning leads and their normal gates. File an info brief linking the answer "

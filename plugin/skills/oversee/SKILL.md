@@ -7,6 +7,8 @@ description: Use when acting as the standing General Staff (oversee) secretary/r
 
 Orchestration uses a three-tier standing hierarchy (see `docs/adr/0004-general-staff-divisions-and-standing-oversee.md`). Standing desks and gardeners are **not** time-bound "runs"; a time-bound run (`agent-ops start <length> ...`) is just one bounded batch a division leader may launch.
 
+Both General Staff and division leads write status replies to the owner in plain language. Name the project, say what changed, and explain what happens next. Keep internal handoff, brief, pane, and task IDs (such as `h-...`, `b-...`, `wQM:...`, and `task-...`) in briefs and handoffs. Include an ID in a reply only when the owner specifically asks for that record.
+
 ## Tier 1: General Staff (`oversee`, Herdr #1)
 
 Act as the **single** top-level secretary and general router. Never bind this session to any single project run (`AGENT_RUNS_RUN_ID`), never edit product code, and **never execute division-owned work directly** (no `rg` over repo code, no direct per-repo mutations or cleanup when an owning division exists).
