@@ -32,6 +32,7 @@ from agent_ops import (
     pane_tmp,
     sprawl_approvals,
     units,
+    wake,
     worker_models,
 )
 from agent_ops.integration import (
@@ -577,8 +578,7 @@ def describe(result: SpawnResult) -> Sequence[str]:
     elif result.prompt_error:
         lines += [
             f"The agent started, but its brief was not sent: {result.prompt_error}.",
-            f"Send it with: herdr agent prompt {result.agent} '<brief>', or type "
-            f"the unit's brief into pane {result.pane}.",
+            f"Retry with agent-ops spawn {result.unit} --resume.",
         ]
     else:
         lines.append("Its brief was sent; it claims the unit on its first hook call.")
@@ -634,7 +634,10 @@ def resume(
     _refuse_taken_unit(repo, run_id, unit, moment)
     _check_agent_pane(herdr, name, pane)
     text = brief(run_id, _approved_unit(run_id, unit), Path(worktree), branch)
-    prompt_error = herdr_launch.prompt_agent(herdr, name, text)
+    queued = wake.wake_agent(
+        name, text, opts=wake.WakeOptions(key=f"resume:{run_id}:{unit}:{pane}")
+    )
+    prompt_error = queued.error
     ledger.append(
         folder,
         "spawn-resumed",
@@ -707,9 +710,6 @@ def describe_resume(result: ResumeResult) -> Sequence[str]:
         return [
             f"Agent {result.agent} is live, but its brief was not sent: "
             f"{result.prompt_error}.",
-            f"Send it by hand to pane {result.pane}, or run the resume again.",
+            "Retry the resume command.",
         ]
-    return [
-        f"The brief was sent to agent {result.agent} (pane {result.pane}); "
-        "it claims the unit on its first hook call."
-    ]
+    return [f"The brief was queued for agent {result.agent} (pane {result.pane})."]

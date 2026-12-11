@@ -16,7 +16,7 @@ until the order is complete.
 - **Status:** active
 - **Last verified:** 2026-12-11
 - **Read when:** delivering a standing order or checking its linked runs.
-- **Search terms:** handoff list, typed delivery, standing order, run link, completion.
+- **Search terms:** handoff list, inbox receipt, standing order, run link, completion.
 
 ## Sub-features
 
@@ -24,7 +24,7 @@ until the order is complete.
 | --- | --- | --- | --- |
 | `feat.deliver-standing-order` | Queue, deliver, and inspect a standing handoff. | human, llm | cli, tui |
 | `feat.link-handoff-run` | Link a ticked run and mark the order complete. | llm | cli |
-| `feat.follow-up-on-handoff` | Wake a desk when an investigation closes or its review is overdue. | human, llm | cli, tui |
+| `feat.follow-up-on-handoff` | Queue a follow-up when a dependency brief arrives, the investigation closes, or review is overdue. | human, llm | cli, tui |
 
 ## How to get to it
 
@@ -50,9 +50,10 @@ orders.
 
 Inbox acknowledgment records receipt and leaves completion to `handoff done`.
 A new run needs an open handoff ID. An active linked run suppresses reminders
-while it runs. The checkout defers automatic legacy delivery and reminders
-because Herdr cannot safely submit through an existing composer. Legacy work
-stays visible in `handoff list` with its original receipt state.
+while it runs. The delivery tick records when it queues a notice. The receiver
+uses `agent-ops handoff list --division DIVISION --inbox` to read the notice
+and `agent-ops handoff ack ID` to record its first receipt. Automatic messages
+reach the same inbox while a desk is working, blocked, drafting, or between sessions.
 
 ## Follow up after a blocker
 
@@ -63,9 +64,9 @@ as the dependency, and name the existing blocker or decision in the action.
 agent-ops handoff add DIVISION "Review the runner receipt" "Check the receipt and update the existing blocker." --after INVESTIGATION_ID
 ```
 
-The delivery tick considers the follow-up after the dependency closes or after
-30 minutes, whichever comes first. The follow-up stays queued while automatic
-legacy wakes are deferred. Use `agent-ops divisions --report --refresh` to see
+A brief from the investigation's division triggers the next delivery tick when
+it cites the exact dependency ID or reports on a run linked to the investigation. Closing the dependency or reaching
+the 30-minute fallback also makes the follow-up eligible. Use `agent-ops divisions --report --refresh` to see
 the queued action and dependency. Use `agent-ops handoff list --division DIVISION`
 to read the action. Closing the follow-up cancels its wake.
 
@@ -96,8 +97,8 @@ mode = "hold"
    migration. Keep the committed inbox rows and current receipts. A return to an
    older provider also requires authorization to resume legacy typed delivery.
 
-With the selector absent and the migration finished, the candidate uses legacy
-delivery. A malformed selector or an unfinished journal keeps Oversee wakes held.
+With the selector absent and the migration finished, the delivery tick queues
+notices for eligible legacy handoffs in the durable inbox. A malformed selector or an unfinished journal keeps Oversee wakes held.
 
 ## Verification
 

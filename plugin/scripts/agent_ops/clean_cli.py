@@ -45,7 +45,7 @@ def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
     _ = cmd.add_argument(
         "--nudge-grace",
         default=clean.DEFAULT_NUDGE_GRACE,
-        help="idle time with uncommitted dispatch edits before prompting the worker "
+        help="idle time with uncommitted dispatch edits before queuing a worker reminder "
         "once (default 30m)",
     )
     _ = cmd.add_argument("--dry-run", action="store_true", help="preview without edits")
@@ -65,7 +65,7 @@ def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
     for pane in res.held_panes:
         _ = sys.stdout.write(f"  held: {pane}\n")
     for pane in res.nudged_panes:
-        _ = sys.stdout.write(f"  prompted to commit or file a brief: {pane}\n")
+        _ = sys.stdout.write(f"  queued a reminder to commit or file a brief: {pane}\n")
     for err in res.skipped_errors:
         _ = sys.stderr.write(f"agent-ops clean: failed: {err}\n")
     return 1 if res.skipped_errors else 0

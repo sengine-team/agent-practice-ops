@@ -285,7 +285,7 @@ def test_spawn_route_keeps_brief_visible_on_non_trust_startup_prompt(
     assert not any(c[:2] == ["agent", "prompt"] for c in runner.calls)
     lines = route_spawn.format_route_lines(spec, res)
     assert "waiting on a startup prompt" in lines[0]
-    assert "herdr agent prompt" in lines[1]
+    assert "retry the route command" in lines[1]
 
 
 def test_spawn_route_reuses_existing_live_route_in_project_workspace(
@@ -307,7 +307,8 @@ def test_spawn_route_reuses_existing_live_route_in_project_workspace(
     assert not any(
         c[:2] in (["tab", "create"], ["agent", "start"]) for c in runner.calls
     )
-    assert any(c[:3] == ["agent", "prompt", "ar-aaaa-route"] for c in runner.calls)
+    assert not any(c[:2] == ["agent", "prompt"] for c in runner.calls)
+    assert not res.prompt_error
     assert (
         "reused existing route session" in route_spawn.format_route_lines(spec, res)[0]
     )

@@ -80,20 +80,38 @@ def verify_follow_up(
         dependency,
     ).split()[1]
     status = smoke.run(cli, "divisions", "--report", "--refresh")
-    assert f"wake when {dependency} closes" in status
+    assert f"wake on a brief for {dependency}" in status
     assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
-    smoke.run(cli, "handoff", "done", dependency)
+    smoke.run(
+        cli,
+        "brief",
+        "add",
+        "--division",
+        "agent-practice",
+        "--severity",
+        "info",
+        "--title",
+        "Runner investigation result",
+        "--summary",
+        f"Completed investigation for {dependency}",
+    )
     report_state(smoke, pane, session, "working")
-    assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
+    assert "Delivered 1 handoff(s)." in smoke.run(*delivery)
     report_state(smoke, pane, session)
     assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
-    receipt = smoke.run(cli, "handoff", "list", "--division", "series-engine", "--json")
+    receipt = smoke.run(
+        cli, "handoff", "list", "--division", "series-engine", "--inbox", "--json"
+    )
     (item,) = json.loads(receipt)["handoffs"]
-    assert (item["id"], item["delivered"]) == (follow_up, None)
+    assert follow_up in item["message"]
+    assert dependency in item["message"]
+    assert item["delivered"] is None
     assert not (smoke.state / "prompts/wake-ovr-se.md").exists()
     assert user_messages(transcript) == before
     smoke.run("herdr", "agent", "rename", pane, "oversee")
-    print("Completed dependency left the follow-up queued while working and idle.")
+    print(
+        "Dependency brief queued one follow-up while working and preserved the transcript."
+    )
 
 
 def verify(smoke: Smoke, cli: Path) -> None:
@@ -127,13 +145,16 @@ def verify(smoke: Smoke, cli: Path) -> None:
                 + f'\n[inbox_cutover]\ndivision = "oversee"\nmode = "{mode}"\n',
                 encoding="utf-8",
             )
-        assert "Delivered 0 handoff(s)." in smoke.run(
+        expected = 1 if mode == "legacy" else 0
+        assert f"Delivered {expected} handoff(s)." in smoke.run(
             cli, "handoff", "deliver", "--division", "oversee"
         )
         rows = json.loads(
             smoke.run(cli, "handoff", "list", "--division", "oversee", "--json")
         )["handoffs"]
-        assert next(row for row in rows if row["id"] == legacy_id)["delivered"] is None
+        assert (
+            next(row for row in rows if row["id"] == legacy_id)["delivered"] is not None
+        )
         assert "\u203a owner-draft-one" in smoke.screen(pane)
         assert user_messages(transcript) == before
     assert not (smoke.state / "prompts/wake-oversee.md").exists()
@@ -149,9 +170,13 @@ def verify(smoke: Smoke, cli: Path) -> None:
     for _ in range(2):
         queued = smoke.run("python3", "-c", WRITER, cli.parent, WAKE_ID, MARKER)
         assert queued.strip() == WAKE_ID
-        assert "Delivered 0 handoff(s)." in smoke.run(cli, "handoff", "deliver")
+        assert "Delivered 0 handoff(s)." in smoke.run(
+            cli, "handoff", "deliver", "--division", "oversee"
+        )
     unacked = (cli, "handoff", "list", "--division", "oversee", "--inbox", "--json")
-    (item,) = json.loads(smoke.run(*unacked))["handoffs"]
+    pending = json.loads(smoke.run(*unacked))["handoffs"]
+    (item,) = (row for row in pending if row["id"] == WAKE_ID)
+    (legacy_notice,) = (row for row in pending if legacy_id in row["message"])
     assert (item["id"], item["message"], item["delivered"]) == (WAKE_ID, MARKER, None)
     assert "\u203a owner-draft-two" in smoke.screen(pane)
     assert not any(MARKER in value for value in user_messages(transcript))
@@ -170,6 +195,7 @@ def verify(smoke: Smoke, cli: Path) -> None:
         "ack",
         WAKE_ID,
     )
+    smoke.run(*command[:-1], legacy_notice["id"])
     first = json.loads(smoke.run(*command))["delivered"]
     assert first is not None
     assert json.loads(smoke.run(*command))["delivered"] == first

@@ -83,28 +83,20 @@ def _notify(
     row: JsonObject, desk: JsonObject, run: Runner, *, review: bool = False
 ) -> None:
     name = field(desk, "name")
-    if not name or desk.get("agent_status") not in ("idle", "done"):
+    if not name:
         return
-    generation = repr(
-        (
-            name,
-            desk.get("pane_id"),
-            desk.get("agent_session"),
-            desk.get("completion_seq"),
-            review,
-        )
-    )
-    if row.get("notified") == generation:
+    phase = "review" if review else "active"
+    notification_key = f"decision:{field(row, 'id')}:{phase}"
+    if row.get("notified") == notification_key:
         return
     result = wake.wake_agent(
         name,
         _REVIEW_NOTE if review else _DESK_NOTE,
         division=divisions.OVERSEE_DIVISION,
-        wake_if_sleeping=False,
-        opts=wake.WakeOptions(herdr=run),
+        opts=wake.WakeOptions(key=notification_key),
     )
-    if result.outcome == "prompted":
-        row["notified"] = generation
+    if result.outcome == "queued":
+        row["notified"] = notification_key
 
 
 def _select(rows: list[JsonObject]) -> JsonObject | None:

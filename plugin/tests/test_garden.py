@@ -89,7 +89,7 @@ def test_repo_scans_overlap_and_keep_report_order(tmp_path: Path) -> None:
     assert found == [repo.name for repo in repos]
 
 
-def test_run_garden_keeps_digest_when_legacy_wake_is_deferred(
+def test_run_garden_queues_digest_without_prompting_a_live_desk(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -138,7 +138,7 @@ def test_run_garden_keeps_digest_when_legacy_wake_is_deferred(
     res = garden.run_garden(
         opts, now=5000.0, events_path=events, nightly_dir=nightly, exec_fn=fake_exec
     )
-    assert res.notified is False
+    assert res.notified is True
     assert res.report_path.is_file()
     joined = "\n".join(res.findings)
     assert "hook-error" not in joined

@@ -216,7 +216,9 @@ def _parser() -> argparse.ArgumentParser:
     _ = wind.add_argument(
         "--report", action="store_true", help="list and message holdouts"
     )
-    _ = wind.add_argument("--wake", action="store_true", help="type into resting panes")
+    _ = wind.add_argument(
+        "--wake", action="store_true", help="queue drain notices in worker inboxes"
+    )
     role = sub.add_parser("integrator", help="the run's integrator session")
     role_sub = role.add_subparsers(dest="integrator_command", required=True)
     reset = role_sub.add_parser(

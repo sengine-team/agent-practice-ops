@@ -162,10 +162,9 @@ def test_tick_reopens_and_routes_two_questions(
     assert json.loads(decision("next")) is None
     assert {h.division for h in routes("Review Herdr question")} == {"demo"}
     assert {h.division for h in routes("Help demo recover")} == {"household", "oversee"}
-    sent, failed = handoffs_deliver.deliver_pending(
-        division="oversee", now=100, herdr=host.run
-    )
-    assert (sent, failed, host.prompts) == ([], [], [])
+    _sent, failed = handoffs_deliver.deliver_pending(division="oversee", now=100)
+    assert failed == []
+    assert host.prompts == []
 
     legacy = decision_records.list_decisions()
     legacy[0].pop("semantic_key", None)
@@ -291,10 +290,10 @@ def test_tick_reopens_and_routes_two_questions(
     assert routes("stale owner dialog") == stale
 
     host.panes["wA:p1"] = ("ovr-demo-7104", "idle", "demo:ovr", "")
-    delivered, failed = handoffs_deliver.deliver_pending(
-        division="demo", now=111, herdr=host.run
-    )
-    assert (delivered, failed, host.prompts) == ([], [], [])
+    delivered, failed = handoffs_deliver.deliver_pending(division="demo", now=111)
+    assert delivered
+    assert failed == []
+    assert host.prompts == []
 
 
 def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
@@ -544,7 +543,7 @@ def test_expired_monitor_decision_stays_with_owning_lead(
         "brief": evidence.id,
         "scope": "expired-monitor",
     }
-    assert not handoffs.list_handoffs()
+    assert not [item for item in handoffs.list_handoffs() if not item.inbox]
 
 
 def test_brief_decision_reuses_queue_across_desk_rotation(
@@ -564,7 +563,8 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
     host.completion_seq += 1
     _ = decision("tick")
     assert not host.prompts
-    assert all(not row.get("notified") for row in decision_records.list_decisions())
+    (review,) = decision_records.list_decisions()
+    assert review["notified"] == f"decision:{chosen.id}:review"
 
     _ = decision(
         "qualify",
@@ -586,7 +586,7 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
     _ = decision("tick", now=101)
     _ = decision("tick", now=102)
     assert json.loads(decision("next")) is None
-    [receipt] = handoffs.list_handoffs()
+    [receipt] = [item for item in handoffs.list_handoffs() if not item.inbox]
     assert (receipt.repo, receipt.division) == ("demo-repo", "demo")
     assert all(
         term in receipt.message

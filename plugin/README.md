@@ -124,7 +124,7 @@ These commands serve a run with units, and the orchestrate-run skill uses them:
 | `agent-ops reconcile-landing RUN UNIT COMMIT --receipt BRIEF` | Records an approved unit already landed on the primary branch with a passing gate receipt. The run awaits manual completion. |
 | `agent-ops integrator reset <run>` | For the owner. Clears the run's integrator session. |
 | `agent-ops drain <run> [--grace S]` | Sets the run to draining. Each worker's next call is told to commit WIP, release and stop. Claims and spawns are refused. The grace period is 600 s by default. |
-| `agent-ops drain --report <run> [--wake]` | After the grace period, lists sessions still holding claims and sends each a WalkyTalky message through `collie`, then shows collie's receipt; a message left in a resting session's inbox is typed only with `--wake`. It closes no pane. It prints `herdr pane close <pane>` for the owner. |
+| `agent-ops drain --report <run> [--wake]` | After the grace period, lists sessions still holding claims and queues one drain notice per held unit. Read it with `agent-ops handoff list --division session:<session-id> --inbox`. The report also prints the owner's pane-close command. |
 
 `agent-ops status <id>` for such a run shows each unit's state (todo, claimed, done, blocked
 or merged), the claims with their age, collisions, merges, the agent budget used and the last

@@ -9,14 +9,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_ops import claims, cli, collide, fleet, hook, ledger, paths, units
-from agent_ops.commands import CommandResult, make_runner
+from agent_ops import claims, cli, collide, fleet, handoffs, hook, ledger, paths, units
+from agent_ops.commands import make_runner
 from agent_ops.declare import parse_short
 from agent_ops.integration import ensure_integration
 from agent_ops.runs import create_run, load_run
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
 NOW = 1_800_000_000.0
 GRACE = 600.0
@@ -400,152 +400,42 @@ def test_old_run_records_load_without_the_drain_fields(
 # ------------------------------------------------------------- drain report
 
 
-class FakeCollie:
-    """Stands in for ``collie``: records each call and answers ``who``."""
-
-    def __init__(
-        self,
-        rows: Sequence[Mapping[str, str]],
-        *,
-        send_code: int = 0,
-        send_out: str = "",
-    ) -> None:
-        self.rows: list[Mapping[str, str]] = list(rows)
-        self.send_code: int = send_code
-        self.send_out: str = send_out
-        self.calls: list[list[str]] = []
-
-    def __call__(self, args: Sequence[str]) -> CommandResult:
-        self.calls.append(list(args))
-        if args[:2] == ["walky", "who"]:
-            return CommandResult(0, json.dumps(self.rows))
-        if args[:2] == ["walky", "send"]:
-            return CommandResult(
-                self.send_code, self.send_out, "refused" if self.send_code else ""
-            )
-        return CommandResult(2, "", "unknown")
-
-    def sends(self) -> list[list[str]]:
-        return [call for call in self.calls if call[:2] == ["walky", "send"]]
-
-
-def test_drain_report_lists_holders_and_sends_walky(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    setup = make_run(tmp_path, monkeypatch)
-    for unit, pane in (("a", "w1:p2"), ("b", "w1:p3")):
-        ledger.append(setup.folder, "spawn", NOW, unit=unit, pane=pane, agent="x")
-    for unit, holder in (("a", "sess-a"), ("b", "sess-b")):
-        got = claims.claim(
-            setup.repo, setup.run, unit, holder, f"/wt/{unit}", f"run/{setup.run}/{unit}",
-            NOW + 5, base="0" * 40,
-        )  # fmt: skip
-        assert not isinstance(got, str)
-    _ = fleet.drain(setup.run, GRACE, now=NOW + 10)
-    collie = FakeCollie([{"address": "crew-1/w1:p2#abcd"}])
-    early = fleet.drain_report(setup.run, now=NOW + 100, collie=collie)
-    assert "grace period" in early[0]
-    assert not collie.calls
-    lines = fleet.drain_report(setup.run, now=NOW + 10 + GRACE + 1, collie=collie)
-    text = "\n".join(lines)
-    assert "2 session(s) still hold claims" in text
-    assert "Unit a: session sess-a" in text
-    assert "Messaged crew-1/w1:p2#abcd" in text
-    assert "Unit b: session sess-b" in text
-    assert "Unreachable: no WalkyTalky address has that pane" in text
-    assert "herdr pane close w1:p3" in text
-    sent = collie.sends()
-    assert sent == [
-        [
-            "walky", "send", "crew-1/w1:p2#abcd", "--subject", fleet.WALKY_SUBJECT,
-            f"Run {setup.run} is draining. {fleet.DRAIN_TEXT}",
-        ]
-    ]  # fmt: skip
-    assert 4 <= len(fleet.WALKY_SUBJECT.split()) <= 6
-
-
-def _one_holder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    setup = make_run(tmp_path, monkeypatch)
-    ledger.append(setup.folder, "spawn", NOW, unit="a", pane="w1:p2", agent="x")
-    got = claims.claim(
-        setup.repo, setup.run, "a", "sess-a", "/wt/a", f"run/{setup.run}/a",
-        NOW + 5, base="0" * 40,
-    )  # fmt: skip
-    assert not isinstance(got, str)
-    _ = fleet.drain(setup.run, GRACE, now=NOW + 10)
-    return setup.run
-
-
-LATE = NOW + 10 + GRACE + 1
-ADDRESS = {"address": "crew-1/w1:p2#abcd"}
-WAKE_HINT = "Re-run with --wake to type it into the session."
-
-
-def test_drain_report_shows_inbox_receipt_with_wake_hint(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    run = _one_holder(tmp_path, monkeypatch)
-    collie = FakeCollie([ADDRESS], send_out="waiting in the inbox, not typed\n")
-    text = "\n".join(fleet.drain_report(run, now=LATE, collie=collie))
-    assert "Messaged crew-1/w1:p2#abcd: waiting in the inbox, not typed." in text
-    assert WAKE_HINT in text
-    assert "--wake" not in collie.sends()[0]
-
-
-def test_drain_report_shows_typed_receipt_without_hint(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    run = _one_holder(tmp_path, monkeypatch)
-    collie = FakeCollie([ADDRESS], send_out="typed into the pane\n")
-    text = "\n".join(fleet.drain_report(run, now=LATE, collie=collie))
-    assert "Messaged crew-1/w1:p2#abcd: typed into the pane." in text
-    assert "--wake" not in text
-
-
-def test_drain_report_wake_reaches_collie_argv(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    run = _one_holder(tmp_path, monkeypatch)
-    collie = FakeCollie([ADDRESS], send_out="typed into the pane")
-    _ = fleet.drain_report(run, now=LATE, collie=collie, wake=True)
-    (argv,) = collie.sends()
-    assert argv[:4] == ["walky", "send", "crew-1/w1:p2#abcd", "--wake"]
-    assert argv[argv.index("--subject") + 1] == fleet.WALKY_SUBJECT
-    assert len(fleet.WALKY_SUBJECT) <= 48
-
-
-def test_drain_report_with_no_collie_or_no_holders(
+def test_drain_report_queues_one_notice_per_claim_holder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
     assert "not draining" in fleet.drain_report(setup.run, now=NOW)[0]
-    _ = fleet.drain(setup.run, 0.0, now=NOW)
-    assert "no session holds a claim" in fleet.drain_report(setup.run, now=NOW + 1)[0]
+    for unit in ("a", "b"):
+        held = claims.claim(
+            setup.repo,
+            setup.run,
+            unit,
+            f"sess-{unit}",
+            f"/wt/{unit}",
+            f"run/{setup.run}/{unit}",
+            NOW + 5,
+            base="0" * 40,
+        )
+        assert not isinstance(held, str)
     ledger.append(setup.folder, "spawn", NOW, unit="a", pane="w1:p2", agent="x")
-    got = claims.claim(
-        setup.repo, setup.run, "a", "sess-a", "/wt/a", f"run/{setup.run}/a",
-        NOW + 2, base="0" * 40,
-    )  # fmt: skip
-    assert not isinstance(got, str)
-    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
-    assert fleet.find_collie(tmp_path / "home") is None
-    failing = FakeCollie([{"address": "crew-1/w1:p2#abcd"}], send_code=1)
-    text = "\n".join(fleet.drain_report(setup.run, now=NOW + 3, collie=failing))
-    assert "Not sent to crew-1/w1:p2#abcd: refused" in text
-    assert "herdr pane close w1:p2" in text
-
-
-def test_find_collie_falls_back_to_local_bin(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
-    binary = tmp_path / "home" / ".local" / "bin" / "collie"
-    binary.parent.mkdir(parents=True)
-    _ = binary.write_text("#!/bin/sh\necho '[]'\n")
-    binary.chmod(0o755)
-    runner = fleet.find_collie(tmp_path / "home")
-    assert runner is not None
-    assert runner(["walky", "who", "--json"]).stdout.strip() == "[]"
+    _ = fleet.drain(setup.run, GRACE, now=NOW + 10)
+    assert "grace period" in fleet.drain_report(setup.run, now=NOW + 100)[0]
+    assert not handoffs.list_handoffs(inbox=True)
+    for wake in (True, False):
+        lines = fleet.drain_report(setup.run, now=NOW + 10 + GRACE + 1, wake=wake)
+        assert "2 session(s) still hold claims" in lines[0]
+        assert any("herdr pane close w1:p2" in line for line in lines)
+    notices = handoffs.list_handoffs(inbox=True)
+    assert sorted(note.division for note in notices) == [
+        "session:sess-a",
+        "session:sess-b",
+    ]
+    assert all(fleet.DRAIN_TEXT in note.message for note in notices)
+    monkeypatch.setenv("CODEX_THREAD_ID", "sess-a")
+    first = next(note for note in notices if note.division == "session:sess-a")
+    second = next(note for note in notices if note.division == "session:sess-b")
+    assert cli.main(["handoff", "ack", first.id]) == 0
+    assert cli.main(["handoff", "ack", second.id]) == 1
 
 
 # -------------------------------------------------------------------- status

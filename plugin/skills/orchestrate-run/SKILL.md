@@ -124,5 +124,7 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
 
 Run `agent-ops drain <id>`. Each worker's next tool call is told to commit its work as WIP,
 run `agent-ops release` and stop. After the grace period, 600 s unless you pass `--grace`, run
-`agent-ops drain --report <id>`. It lists the sessions still holding claims and messages each
-one and prints collie's receipt (add `--wake` to type it into a resting session). It never closes a pane: it prints the `herdr pane close` command, and the owner decides.
+`agent-ops drain --report <id>`. It lists the sessions still holding claims and queues their drain notices.
+The worker reads its notice with `agent-ops handoff list --division session:<session-id> --inbox`
+and acknowledges it with `agent-ops handoff ack ID`. The report prints the pane-close
+command for the owner.

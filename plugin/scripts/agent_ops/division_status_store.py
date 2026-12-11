@@ -52,7 +52,7 @@ def collect_handoffs(root: Path) -> dict[str, list[str]]:
             title = str(row.get("title") or hid or "handoff")
             dependency = row.get("after_handoff")
             if state == "queued" and isinstance(dependency, str) and dependency:
-                state = f"wake when {dependency} closes or after 30m"
+                state = f"wake on a brief for {dependency}, its closure, or after 30m"
             by_div.setdefault(div, []).append(f"{hid} [{state}] {title}")
     return by_div
 

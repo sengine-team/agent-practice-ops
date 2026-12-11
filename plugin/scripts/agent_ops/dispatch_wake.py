@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import herdr_launch, wake
-from agent_ops.commands import make_runner
 from agent_ops.jsontypes import loads_object
 from agent_ops.runs import atomic_write, log_event
 from agent_ops.titles import run_title
@@ -73,7 +72,7 @@ def _load_wake_fp(folder: Path) -> str:
     return val if isinstance(val, str) else ""
 
 
-def _deliver_wake(req: WakeRequest, message: str) -> bool:
+def _deliver_wake(req: WakeRequest, message: str, key: str) -> bool:
     target, div = (
         herdr_launch.leader_for_repo(Path(req.run.units_repo))
         if req.run.units_repo
@@ -83,22 +82,13 @@ def _deliver_wake(req: WakeRequest, message: str) -> bool:
         target,
         message,
         division=div,
-        wake_if_sleeping=True,
-        opts=wake.WakeOptions(herdr=req.herdr or req.collie),
+        opts=wake.WakeOptions(key=key),
     )
-    if res.outcome in ("prompted", "started"):
+    if res.outcome == "queued":
         return True
-    if res.outcome in ("deferred", "blocked"):
-        return False
     if res.detail:
         log_event("tick-wake-failed", run=req.run.id, agent=target, error=res.detail)
-    if req.notify is not None:
-        return req.notify([message]).returncode == 0
-    return (
-        bool(req.run.notify)
-        and make_runner(req.run.notify[0])([*req.run.notify[1:], message]).returncode
-        == 0
-    )
+    return False
 
 
 @dataclass(frozen=True)
@@ -150,7 +140,7 @@ def evaluate_wake(req: WakeRequest) -> tuple[bool, bool, str]:
         if req.consult_needed
         else f'Run "{title}" ({req.run.id}): liveness-idle with open backlog ({bfp}).'
     )
-    if not _deliver_wake(req, msg):
+    if not _deliver_wake(req, msg, f"tick:{req.run.id}:{fp}"):
         return idle, False, bfp
     atomic_write(
         req.folder / WAKE_FILE,

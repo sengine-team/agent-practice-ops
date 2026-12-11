@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, interactive_store
+from agent_ops import divisions, interactive_store, wake
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -43,6 +43,7 @@ class HoldContext:
     nudged: Mapping[str, str]
     nudge_cutoff: float
     dry_run: bool
+    state_dir: Path
     briefed: frozenset[str] = frozenset()
 
 
@@ -84,11 +85,20 @@ def nudge_message(record: dispatch_worktree.DispatchWorktree) -> str:
 def send_nudge(
     hold: HoldContext, pane_id: str, record: dispatch_worktree.DispatchWorktree
 ) -> str:
-    """Prompt the worker in ``pane_id``; empty string on success, else the error."""
-    res = hold.herdr(["agent", "prompt", pane_id, nudge_message(record)])
-    if res.returncode == 0:
+    """Queue one durable worker nudge; empty string on success, else the error."""
+    target = f"worker-{record.dispatch_id}"
+    result = wake.wake_agent(
+        target,
+        nudge_message(record),
+        division=f"dispatch:{record.dispatch_id}",
+        opts=wake.WakeOptions(
+            key=f"clean:{record.dispatch_id}", state_dir=hold.state_dir
+        ),
+    )
+    if result.outcome == "queued":
         return ""
-    return f"{pane_id}: prompt failed: {(res.stderr or res.stdout).strip()}"
+    detail = result.detail or result.outcome
+    return f"{pane_id}: nudge failed: {detail}"
 
 
 @dataclass(frozen=True)
