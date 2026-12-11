@@ -674,14 +674,22 @@ owns = "Decision queue integration coverage for division review, scoped Sprawl g
 
 [[module]]
 name = "agent_ops.codex_hook_incidents"
-paths = ["plugin/scripts/agent_ops/codex_hook_incidents.py", "plugin/scripts/agent_ops/codex_hook_screen.py", "plugin/scripts/agent_ops/codex_hook_evidence.py", "plugin/scripts/agent_ops/codex_hook_incidents_scan.py"]
-tests = ["plugin/tests/test_codex_hook_incidents.py"]
+paths = ["plugin/scripts/agent_ops/codex_hook_incidents.py", "plugin/scripts/agent_ops/codex_hook_screen.py", "plugin/scripts/agent_ops/codex_hook_evidence.py", "plugin/scripts/agent_ops/codex_hook_incidents_scan.py", "plugin/scripts/agent_ops/codex_hook_records.py"]
+tests = []
 budget_lines = 520
 reason = "Monitor worker panes as well as standing desks, retain structured hook evidence, and check idle resume readiness."
 owns = "Observing Codex hook approval failures across Herdr, filing deduplicated recovery briefs, and preparing a same-transcript resume."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools", "agent_ops.divisions", "agent_ops.decisions"]
 consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "tests.codex_hook_incidents"
+paths = []
+tests = ["plugin/tests/test_codex_hook_incidents.py"]
+budget_lines = 200
+reason = "Cover pane selection, incident deduplication, attribution and idle recovery independently of production size."
+owns = "Regression coverage for the Codex hook incident watcher and resume command."
 
 [[module]]
 name = "tests"

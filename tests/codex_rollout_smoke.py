@@ -329,6 +329,13 @@ with CodexAppServer() as server:
         self.launch(fresh, "resume", changed_session)
         self.wait_screen(fresh, "receipt-after-rollback-open")
         self.run_turn(fresh, changed_session, "after-rollback-resume")
+        self.run("git", "checkout", "--quiet", "--detach", candidate, cwd=self.clone)
+        marketplace = self.clone / ".agents/plugins/marketplace.json"
+        listing = json.loads(marketplace.read_bytes())
+        listing["interface"]["displayName"] = "Agent Practice Ops smoke metadata"
+        self.install(self.commit_fixture(marketplace, json.dumps(listing)))
+        assert len(self.cache_roots().keys() - retained.keys()) == 2
+        self.run_turn(pane, session, "after-marketplace-change")
         print(
             "Identical install kept cache inodes. Changed hooks and rollback kept old and new TUIs working."
         )

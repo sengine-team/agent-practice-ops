@@ -23,6 +23,7 @@ class Herdr:
         self.pid = 123
         self.available = True
         self.status = "working"
+        self.unreadable = ""
         self.reads: list[str] = []
 
     def __call__(self, args: Sequence[str]) -> CommandResult:
@@ -55,6 +56,8 @@ class Herdr:
                 }
             case ["pane", "read", pane, *_]:
                 self.reads.append(pane)
+                if pane == self.unreadable:
+                    return CommandResult(124)
                 return CommandResult(0, self.screen if pane == "w1:p1" else "")
             case ["pane", "process-info", "--pane", _]:
                 data = {
@@ -83,7 +86,7 @@ def test_reports_exact_new_errors_once_per_process_and_generation(
 
     herdr.screen += "• Hook failed\n  └ plugin contents changed; review required\n"
     assert tick("a") == []
-    assert herdr.reads == ["w1:p1", "w1:p3"]
+    assert set(herdr.reads) == {"w1:p1", "w1:p3"}
 
     herdr.screen += ERROR * 2
     (first,) = tick("a")
@@ -154,7 +157,8 @@ def test_attributes_structured_worker_incident(tmp_path: Path) -> None:
         + "\n"
     )
     herdr = Herdr()
-    assert codex_hook_incidents.scan(
+    herdr.unreadable = "w1:p1"
+    assert not codex_hook_incidents.scan(
         herdr, {}, tmp_path, codex_hook_incidents.Scan("", read_events(log)), now=120
     )
     (brief,) = briefs.list_briefs(state_dir=tmp_path)

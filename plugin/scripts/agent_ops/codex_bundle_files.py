@@ -45,7 +45,9 @@ def _runtime(root: Path) -> set[str]:
 
 def _write(path: Path, data: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    _ = path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    _ = path.write_text(
+        json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 def build(source: Path, stage: Path, *, skills: bool = False) -> tuple[str, str]:
@@ -69,16 +71,19 @@ def build(source: Path, stage: Path, *, skills: bool = False) -> tuple[str, str]
     if manifest is None or not isinstance(manifest.get("version"), str):
         raise ValueError("Missing version in the Codex plugin manifest")
     _ = manifest.pop("hooks" if skills else "skills", None)
-    fingerprint = json.dumps([manifest, tree_digest(bundle)], sort_keys=True).encode()
+    listing = loads_object((source / MARKETPLACE_FILE).read_text(encoding="utf-8"))
+    if listing is None:
+        raise ValueError("Invalid Codex marketplace manifest")
+    _ = listing.pop("name", None)
+    fingerprint = json.dumps(
+        [listing, manifest, tree_digest(bundle)], sort_keys=True
+    ).encode()
     digest = hashlib.sha256(fingerprint).hexdigest()
     market = f"{_MARKET}-skills-{digest}" if skills else f"{_MARKET}-{digest}"
     version = f"{manifest['version']}+local.{digest}"
     manifest["version"] = version
     _write(bundle / PLUGIN_FILE, manifest)
 
-    listing = loads_object((source / MARKETPLACE_FILE).read_text(encoding="utf-8"))
-    if listing is None:
-        raise ValueError("Invalid Codex marketplace manifest")
     listing["name"] = market
     _write(stage / MARKETPLACE_FILE, listing)
     return market, version
