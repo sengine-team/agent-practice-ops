@@ -18,8 +18,6 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import Runner
 
-INTERACTIVE_IDLE_SECONDS = 2 * 3600
-HANDOFF_GRACE_SECONDS = 10 * 60
 INTERACTIVE_PREFIX = "int:"
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
 _KEYS = ("division", "workspace_id", "agent", "repo", "mode", "handoff_path")

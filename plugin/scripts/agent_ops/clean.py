@@ -157,7 +157,7 @@ def run_clean(
     acc = _clean_panes(herdr, cfg, root, inputs)
     errors = [*acc.errors, *acc.hold.errors]
     swept = interactive.sweep_interactive_tabs(
-        herdr, now=moment, state_dir=root, dry_run=cfg.dry_run
+        herdr, state_dir=root, dry_run=cfg.dry_run
     )
     closed = (*acc.closed, *swept.closed_panes)
     errors.extend(swept.errors)
