@@ -84,21 +84,6 @@ def _build_state(
     )
 
 
-def _nudge(
-    runner: Runner,
-    leader: rotate_policy.Leader,
-    state: RotationState,
-    load: leader_load.LeaderLoad,
-) -> str:
-    _ = rotate_herdr.prune_stale_panes(runner, leader.ws_id, leader.label)
-    reason = rotate_policy.nudge_reason(state, load.describe())
-    agent_name = divisions.agent_name(leader.div_arg)
-    msg = prompts.handoff_nudge_text(agent_name, reason=reason)
-    _ = runner(["agent", "prompt", leader.name or agent_name, msg])
-    mark_nudged(leader.label)
-    return f"nudged {leader.label} ({reason})"
-
-
 def _rotate(
     runner: Runner,
     leader: rotate_policy.Leader,
@@ -137,7 +122,8 @@ def _apply_one(
     state = _build_state(leader, load, force=force)
     action = rotation_action(state, force=force)
     if action == "nudge":
-        return _nudge(runner, leader, state, load)
+        reason = rotate_policy.nudge_reason(state, load.describe())
+        return f"deferred nudge {leader.label} ({reason})"
     if action == "sleep":
         ws_id, label = leader.ws_id, leader.label
         pane = rotate_herdr.sleep_workspace(runner, ws_id, label, default_cwd(None))

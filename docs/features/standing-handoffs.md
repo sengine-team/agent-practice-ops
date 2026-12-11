@@ -36,10 +36,11 @@ orders.
 
 1. From an orchestrator session queue the order with
    `agent-ops handoff add DIVISION TITLE MESSAGE --run 8h`. Save the printed handoff ID.
-2. Run `agent-ops handoff deliver --division DIVISION` to type the handoff into the
-   recipient's Herdr desk. Check the delivery time in `handoff list`. The typed
-   message tells the recipient which ID to reuse.
-3. From the receiving division, use the supplied
+2. The receiving lead opens `agent-ops handoff list --division DIVISION` and
+   reads the queued order. Use `--inbox` when adding an order that needs an
+   out-of-band receipt. The receiving lead records that receipt with
+   `agent-ops handoff ack ID`.
+3. From the receiving division, use the handoff ID with the
    `agent-ops start 8h --title TITLE GOAL --plan PLAN --tick --handoff ID` command
    with the approved plan. Confirm that the order lists the new run's ID.
 4. When the order's work is done, run `agent-ops handoff done ID`. Confirm its
@@ -47,12 +48,11 @@ orders.
 
 ## Gotchas
 
-Typed delivery records receipt and leaves the order open. A new run needs an
-open handoff ID. An active linked run suppresses reminders while it runs.
-
-The checkout adds opt-in `--inbox` and `handoff ack ID` for receiving leads.
 Inbox acknowledgment records receipt and leaves completion to `handoff done`.
-The installed provider checked below exposes the typed delivery flow.
+A new run needs an open handoff ID. An active linked run suppresses reminders
+while it runs. The checkout defers automatic legacy delivery and reminders
+because Herdr cannot safely submit through an existing composer. Legacy work
+stays visible in `handoff list` with its original receipt state.
 
 ## Follow up after a blocker
 
@@ -63,9 +63,9 @@ as the dependency, and name the existing blocker or decision in the action.
 agent-ops handoff add DIVISION "Review the runner receipt" "Check the receipt and update the existing blocker." --after INVESTIGATION_ID
 ```
 
-The next normal delivery tick can wake the receiving desk after the dependency
-closes or after 30 minutes, whichever comes first. A working or blocked desk
-keeps the follow-up queued. Use `agent-ops divisions --report --refresh` to see
+The delivery tick considers the follow-up after the dependency closes or after
+30 minutes, whichever comes first. The follow-up stays queued while automatic
+legacy wakes are deferred. Use `agent-ops divisions --report --refresh` to see
 the queued action and dependency. Use `agent-ops handoff list --division DIVISION`
 to read the action. Closing the follow-up cancels its wake.
 
@@ -77,6 +77,5 @@ to read the action. Closing the follow-up cancels its wake.
   `574ba4c` and checkout `a4b6b89`. With a fake Herdr transport, they check typed
   delivery and completion, the linked start command, and the saved run link.
   A checkout-only fixture verified inbox receipt and completion.
-- The private Herdr and Codex replay in `tests/oversee_wake_smoke.py` verified
-  the queued dependency in the division report, deferral while the desk was
-  working, and one wake after it became idle.
+- The private Herdr and Codex replay in `tests/oversee_wake_smoke.py` checks
+  queued follow-ups, draft preservation, and receipt deferral.

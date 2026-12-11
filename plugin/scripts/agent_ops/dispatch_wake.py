@@ -84,7 +84,7 @@ def _deliver_wake(req: WakeRequest, message: str) -> bool:
         message,
         division=div,
         wake_if_sleeping=True,
-        opts=wake.WakeOptions(herdr=req.herdr or req.collie, ops_runner=req.ops_runner),
+        opts=wake.WakeOptions(herdr=req.herdr or req.collie),
     )
     if res.outcome in ("prompted", "started"):
         return True
@@ -119,7 +119,6 @@ class WakeRequest:
     collie: Runner | None = None
     notify: Runner | None = None
     herdr: Runner | None = None
-    ops_runner: Runner | None = None
 
 
 def evaluate_wake(req: WakeRequest) -> tuple[bool, bool, str]:

@@ -116,10 +116,7 @@ def scan_systemd_failed(run: ExecFn) -> list[str]:
 
 
 def notify_oversee(summary: str, run: ExecFn, *, wake: bool = False) -> bool:
-    """Wake ``oversee`` via state-gated Herdr pointer delivery."""
-    opts = WakeOptions(
-        herdr=lambda args: run(["herdr", *args], None),
-        ops_runner=lambda args: run(["agent-ops", *args], None),
-    )
+    """Attempt a wake for General Staff and report whether it was delivered."""
+    opts = WakeOptions(herdr=lambda args: run(["herdr", *args], None))
     res = wake_agent("oversee", summary, wake_if_sleeping=wake, opts=opts)
     return res.outcome in ("prompted", "started")

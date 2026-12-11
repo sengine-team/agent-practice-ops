@@ -14,7 +14,6 @@ from agent_ops import (
     cli,
     codex_fallback,
     divisions,
-    handoff_carry,
     handoffs,
     hook,
     leader_load,
@@ -135,18 +134,20 @@ def test_working_leader_resets_idle_clock() -> None:
     assert later == 0.0
 
 
-def test_leader_with_delivered_handoff_is_nudged_then_held_never_slept() -> None:
+def test_leader_with_delivered_handoff_defers_nudge_and_stays() -> None:
     hid = _deliver_handoff()
     _idle_for(3 * HOUR)
     calls: list[list[str]] = []
     runner = _herdr("idle", calls=calls)
     out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
-    assert out == ["nudged ap:ovr (Idle >= 2h holding 1 delivered handoff(s))"]
-    prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
-    assert prompt[2] == "ovr-ap"
-    assert handoff_carry.SESSION_STATE_HEADING in prompt[3]
-    out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
-    assert out == ["held ap:ovr (idle 180m; 1 delivered handoff(s); no handoff note)"]
+    assert len(out) == 1
+    assert out[0].startswith("deferred nudge ap:ovr (Idle >= 2h holding")
+    assert not any(c[:2] == ["agent", "prompt"] for c in calls)
+    assert not oversee_sessions.session_info("ap:ovr")[1]
+    assert (
+        rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
+        == out
+    )
     forced = rotate.run_rotation(
         runner, _divs(), "ap", force=True, relaunch=_no_relaunch
     )
@@ -427,14 +428,10 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
         "rotated ap:ovr -> claude (wH2:p2)"
     ]
     assert herdr.agents == {"wH2:p2": "ovr-ap"}
+    call_count = len(herdr.calls)
     result = wake.wake_agent("ovr-ap", "New work", opts=wake.WakeOptions(herdr=herdr))
-    assert result.outcome == "prompted"
-    assert [
-        "agent",
-        "prompt",
-        "ovr-ap",
-        f"Read {result.prompt_path} and follow it.",
-    ] in herdr.calls
+    assert result.outcome == "deferred"
+    assert herdr.calls[call_count:] == [["agent", "list"]]
 
 
 @pytest.mark.parametrize(
@@ -462,24 +459,22 @@ def test_failed_replacement_keeps_canonical_leader_and_session(
     assert note.is_file()
 
 
-@pytest.mark.parametrize("status", ["idle", "done"])
-def test_wake_defers_only_for_current_leader_handoff(status: str) -> None:
+def test_working_leader_context_nudge_leaves_receipt_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _idle_for(0)
-    divs = _divs()
-    target = division_target(divs["agent-practice"], divs)
-    note = _write_note(target)
+    monkeypatch.setattr(rotate.context_usage, "read_context_tokens", lambda _d: 200_000)
     calls: list[list[str]] = []
-    opts = wake.WakeOptions(herdr=_herdr(status, calls=calls))
-    held = wake.wake_agent("ovr-ap", "New work", division="ap", opts=opts)
-    assert held.outcome == "deferred"
+    out = rotate.run_rotation(
+        _herdr("working", calls=calls),
+        _divs(),
+        "ap",
+        force=False,
+        relaunch=_no_relaunch,
+    )
+    assert out[0].startswith("deferred nudge ap:ovr (Context usage")
     assert not any(c[:2] == ["agent", "prompt"] for c in calls)
-    oversee_sessions.record_session_start(
-        "ap:ovr", "wH2:p7", now=note.stat().st_mtime + 1
-    )
-    assert (
-        wake.wake_agent("ovr-ap", "New work", division="ap", opts=opts).outcome
-        == "prompted"
-    )
+    assert not oversee_sessions.session_info("ap:ovr")[1]
 
 
 @pytest.mark.parametrize("installed", [True, False])

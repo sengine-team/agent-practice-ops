@@ -61,6 +61,7 @@ def user_messages(transcript: Path) -> list[str]:
 def verify_follow_up(
     smoke: Smoke, cli: Path, pane: str, transcript: Path, session: str
 ) -> None:
+    before = user_messages(transcript)
     add = (cli, "handoff", "add")
     delivery = (cli, "handoff", "deliver", "--division", "series-engine")
     config = smoke.root / "config/agent-ops/config.toml"
@@ -85,17 +86,14 @@ def verify_follow_up(
     report_state(smoke, pane, session, "working")
     assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
     report_state(smoke, pane, session)
-    assert follow_up in smoke.run(*delivery)
-    path = smoke.state / "prompts/wake-ovr-se.md"
-    pointer = f"Read {path} and follow it."
-    smoke.wait_screen(pane, f"receipt-{pointer}", settled=True)
-    assert dependency in path.read_text(encoding="utf-8")
     assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
-    assert user_messages(transcript).count(pointer) == 1
+    receipt = smoke.run(cli, "handoff", "list", "--division", "series-engine", "--json")
+    (item,) = json.loads(receipt)["handoffs"]
+    assert (item["id"], item["delivered"]) == (follow_up, None)
+    assert not (smoke.state / "prompts/wake-ovr-se.md").exists()
+    assert user_messages(transcript) == before
     smoke.run("herdr", "agent", "rename", pane, "oversee")
-    print(
-        "Investigation completion woke the idle desk once after a working-state deferral."
-    )
+    print("Completed dependency left the follow-up queued while working and idle.")
 
 
 def verify(smoke: Smoke, cli: Path) -> None:
@@ -116,15 +114,35 @@ def verify(smoke: Smoke, cli: Path) -> None:
     smoke.run("herdr", "pane", "send-text", pane, "owner-draft-one")
     smoke.wait_screen(pane, "\u203a owner-draft-one")
     report_state(smoke, pane, session)
-    smoke.run(cli, "handoff", "add", "oversee", "Legacy wake", "Legacy handoff body")
-    assert "Delivered 1 handoff(s)." in smoke.run(cli, "handoff", "deliver")
-    pointer = f"Read {smoke.state / 'prompts/wake-oversee.md'} and follow it."
-    wait_for(
-        lambda: f"owner-draft-one{pointer}" in user_messages(transcript),
-        "the legacy wake submitted inside the owner draft",
-    )
+    legacy_id = smoke.run(
+        cli, "handoff", "add", "oversee", "Legacy wake", "Legacy handoff body"
+    ).split()[1]
+    config = smoke.root / "config/agent-ops/config.toml"
+    original = config.read_text(encoding="utf-8")
+    before = user_messages(transcript)
+    for mode in ("legacy", "hold", "inbox"):
+        if mode != "legacy":
+            config.write_text(
+                original
+                + f'\n[inbox_cutover]\ndivision = "oversee"\nmode = "{mode}"\n',
+                encoding="utf-8",
+            )
+        assert "Delivered 0 handoff(s)." in smoke.run(
+            cli, "handoff", "deliver", "--division", "oversee"
+        )
+        rows = json.loads(
+            smoke.run(cli, "handoff", "list", "--division", "oversee", "--json")
+        )["handoffs"]
+        assert next(row for row in rows if row["id"] == legacy_id)["delivered"] is None
+        assert "\u203a owner-draft-one" in smoke.screen(pane)
+        assert user_messages(transcript) == before
+    assert not (smoke.state / "prompts/wake-oversee.md").exists()
+    smoke.run("herdr", "pane", "send-keys", pane, "enter")
     smoke.wait_screen(pane, "receipt-owner-draft-one", settled=True)
-    print("Legacy handoff delivered while Herdr reported idle and submitted the draft.")
+    assert user_messages(transcript)[-1] == "owner-draft-one"
+    print(
+        "Legacy, hold, and inbox modes kept the idle desk's draft and receipt intact."
+    )
 
     smoke.run("herdr", "pane", "send-text", pane, "owner-draft-two")
     smoke.wait_screen(pane, "\u203a owner-draft-two")
@@ -199,7 +217,7 @@ def main() -> None:
     if herdr is None or not args.codex.is_file() or not args.agent_ops.is_file():
         parser.error("Provide the native Herdr, Codex, and Agent Ops executables.")
     with (
-        TemporaryDirectory(prefix="ao-wake.", dir="/tmp") as folder,
+        TemporaryDirectory(prefix="ao-wake.") as folder,
         ThreadingHTTPServer(("127.0.0.1", 0), Model) as model,
     ):
         thread = threading.Thread(target=model.serve_forever, daemon=True)
