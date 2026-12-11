@@ -20,10 +20,9 @@ from agent_ops.garden_host import (
 from agent_ops.garden_report import GardenOptions as GardenOptions
 from agent_ops.garden_scan import (
     default_exec,
-    default_repos,
+    recent_runs,
     scan_events,
     scan_ledgers,
-    scan_nightly_review,
     scan_repo,
 )
 from agent_ops.runs import atomic_write
@@ -45,6 +44,38 @@ class GardenDigest:
 def configure_parser(cmd: argparse.ArgumentParser) -> None:
     """Register ``agent-ops garden`` flags on ``cmd``."""
     garden_report.configure_garden_parser(cmd)
+
+
+def default_repos(now: float) -> tuple[Path, ...]:
+    """Return ``agent-practice-*`` repos plus all repos with runs in the last 7d."""
+    found: set[Path] = set()
+    base = Path("/mnt/work/projects")
+    if base.is_dir():
+        found.update(p for p in base.glob("agent-practice-*") if (p / ".git").exists())
+    for run in recent_runs(now):
+        candidates = [*(run.repos or ()), *([run.units_repo] if run.units_repo else [])]
+        for raw in candidates:
+            path = Path(raw)
+            if (path / ".git").exists():
+                found.add(path)
+    return tuple(sorted(found))
+
+
+def scan_nightly_review(review_dir: Path) -> list[str]:
+    """Return a finding if the latest nightly knowledge review flagged CHECK/REVERT."""
+    if not review_dir.is_dir():
+        return []
+    reports = sorted(
+        p for p in review_dir.glob("*.md") if not p.name.endswith(".prompt.md")
+    )
+    if not reports:
+        return []
+    latest = reports[-1]
+    first = latest.read_text(encoding="utf-8").splitlines()[:1]
+    line = first[0].strip() if first else ""
+    if "CHECK" in line or "REVERT" in line:
+        return [f"knowledge-nightly-review ({latest.name}): {line}"]
+    return []
 
 
 def _host_findings(

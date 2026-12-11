@@ -1,4 +1,4 @@
-"""Event, repo, ledger, and nightly-review scan helpers for ``agent_ops.garden``."""
+"""Event, repo, and ledger scan helpers for ``agent_ops.garden``."""
 
 from __future__ import annotations
 
@@ -67,26 +67,11 @@ def scan_events(events_path: Path, cutoff: float) -> list[str]:
     return [f"events: {kind} x{count}" for kind, count in counts.most_common()]
 
 
-def _recent_runs(now: float) -> list[runs.Run]:
+def recent_runs(now: float) -> list[runs.Run]:
     cutoff = now - _RECENT_REPO_WINDOW_S
     return [
         r for r in runs.all_runs() if r.status in _LIVE_STATUSES or r.created >= cutoff
     ]
-
-
-def default_repos(now: float) -> tuple[Path, ...]:
-    """Return ``agent-practice-*`` repos plus all repos with runs in the last 7d."""
-    found: set[Path] = set()
-    base = Path("/mnt/work/projects")
-    if base.is_dir():
-        found.update(p for p in base.glob("agent-practice-*") if (p / ".git").exists())
-    for run in _recent_runs(now):
-        candidates = [*(run.repos or ()), *([run.units_repo] if run.units_repo else [])]
-        for raw in candidates:
-            path = Path(raw)
-            if (path / ".git").exists():
-                found.add(path)
-    return tuple(sorted(found))
 
 
 def _ledger_subject(entry: JsonObject, kind: str) -> tuple[str, ...]:
@@ -129,7 +114,7 @@ def scan_ledgers(now: float, cutoff: float) -> list[str]:
     """Summarize incident transitions in recent runs' shared Git ledgers."""
     items: list[str] = []
     git = make_runner("git", seconds=45.0)
-    for run in _recent_runs(now):
+    for run in recent_runs(now):
         if not run.units_repo:
             continue
         result = git(
@@ -167,20 +152,3 @@ def scan_repo(repo: Path, run: ExecFn) -> list[str]:
         if res.returncode != 0:
             items.append(f"{repo.name}: agent-practice-docs check failed")
     return items
-
-
-def scan_nightly_review(review_dir: Path) -> list[str]:
-    """Return a finding if the latest nightly knowledge review flagged CHECK/REVERT."""
-    if not review_dir.is_dir():
-        return []
-    reports = sorted(
-        p for p in review_dir.glob("*.md") if not p.name.endswith(".prompt.md")
-    )
-    if not reports:
-        return []
-    latest = reports[-1]
-    first = latest.read_text(encoding="utf-8").splitlines()[:1]
-    line = first[0].strip() if first else ""
-    if "CHECK" in line or "REVERT" in line:
-        return [f"knowledge-nightly-review ({latest.name}): {line}"]
-    return []
