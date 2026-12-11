@@ -165,7 +165,7 @@ def run_clean(
     tmp_res = pane_tmp.clean_from_herdr(
         herdr,
         closed,
-        pane_tmp.TmpCleanOptions(state_dir=root, dry_run=cfg.dry_run, now=moment),
+        pane_tmp.TmpCleanOptions(state_dir=state_dir, dry_run=cfg.dry_run, now=moment),
     )
     errors.extend(tmp_res.errors)
     verb = "would close" if cfg.dry_run else "closed"

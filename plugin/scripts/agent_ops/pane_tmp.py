@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import pwd
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -27,12 +28,23 @@ clean_pane_tmpdirs = _clean.clean_pane_tmpdirs
 live_pane_ids = _clean.live_pane_ids
 
 
-def resolve_tmp_root(tmp_root: Path | None = None) -> Path:
-    """Return the parent directory for per-pane tmpdirs (default ``/tmp/agent-ops``)."""
+def resolve_tmp_root(
+    tmp_root: Path | None = None, *, state_dir: Path | None = None
+) -> Path:
+    """Use the shared tmp root only for the account's default state directory."""
     if tmp_root is not None:
         return tmp_root
     raw = os.environ.get(TMP_ROOT_ENV, "").strip()
-    return Path(raw).expanduser() if raw else DEFAULT_TMP_ROOT
+    if raw:
+        return Path(raw).expanduser()
+    state = resolve_state_dir(state_dir).resolve()
+    try:
+        account_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        return state / "pane-tmp"
+    if state == (account_home / ".local/state/agent-ops").resolve():
+        return DEFAULT_TMP_ROOT
+    return state / "pane-tmp"
 
 
 def resolve_state_dir(state_dir: Path | None = None) -> Path:

@@ -104,6 +104,36 @@ def test_registry_atomic_flock_concurrent_and_finalize(tmp_path: Path) -> None:
     assert not unused.exists()
 
 
+@pytest.mark.parametrize("source", ["state-env", "state-argument", "xdg", "home"])
+def test_clean_private_state_skips_shared_orphans(
+    source: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared = tmp_path / "shared"
+    monkeypatch.setattr(pane_tmp, "DEFAULT_TMP_ROOT", shared)
+    monkeypatch.delenv("AGENT_OPS_TMP_ROOT")
+    foreign = pane_tmp.allocate(tmp_root=shared)
+    state_arg = tmp_path / "private" if source == "state-argument" else None
+    if source != "xdg":
+        monkeypatch.delenv("XDG_STATE_HOME")
+    if source == "home":
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    if source == "state-env":
+        monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "private"))
+
+    private_root = pane_tmp.resolve_state_dir(state_arg) / "pane-tmp"
+    private = (
+        pane_tmp.allocate(tmp_root=private_root) if state_arg else pane_tmp.allocate()
+    )
+    assert private.parent == private_root
+
+    result = pane_tmp.clean_pane_tmpdirs(
+        set(), pane_tmp.TmpCleanOptions(state_dir=state_arg, orphan_grace_s=0)
+    )
+    assert foreign.is_dir()
+    assert result.removed == (private,)
+    assert not private.exists()
+
+
 def test_clean_via_tmp_guard_removes_closed_and_orphans_retains_refused(
     tmp_path: Path,
 ) -> None:
@@ -327,7 +357,11 @@ def _setup_env(
 def test_wiring_dispatch_and_clean(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state, _root, repo = _setup_env(tmp_path, monkeypatch)
+    _, _, repo = _setup_env(tmp_path, monkeypatch)
+    state = tmp_path / "dispatch-state"
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(state))
+    monkeypatch.delenv("AGENT_OPS_TMP_ROOT")
+    monkeypatch.setattr(pane_tmp, "DEFAULT_TMP_ROOT", tmp_path / "shared")
     calls: list[list[str]] = []
     herdr = _stub_herdr(
         {
@@ -367,7 +401,7 @@ def test_wiring_dispatch_and_clean(
         },
         [],
     )
-    c_res = clean.run_clean(clean.CleanOptions(), runner=c_herdr, state_dir=state)
+    c_res = clean.run_clean(clean.CleanOptions(), runner=c_herdr)
     assert c_res.closed_panes == ("wD:p1",)
     assert c_res.removed_tmpdirs == (Path(env["TMPDIR"]),)
     assert not Path(env["TMPDIR"]).exists()

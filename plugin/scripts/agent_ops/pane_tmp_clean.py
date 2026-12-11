@@ -91,7 +91,7 @@ def clean_pane_tmpdirs(
     moment = time.time() if cfg.now is None else cfg.now
     state = pane_tmp.resolve_state_dir(cfg.state_dir)
     reg_file = state / pane_tmp.REGISTRY_NAME
-    root = pane_tmp.resolve_tmp_root(cfg.tmp_root)
+    root = pane_tmp.resolve_tmp_root(cfg.tmp_root, state_dir=state)
     candidates, closed_map, stale_panes = _plan_candidates(
         pane_tmp.read_registry(reg_file), set(live_panes), root, cfg, moment
     )
