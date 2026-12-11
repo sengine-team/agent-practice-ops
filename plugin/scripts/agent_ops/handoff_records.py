@@ -20,6 +20,7 @@ class HandoffInput:
     message: str
     repo: str = ""
     run_length: str = ""
+    inbox: bool = False
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class Handoff:
     runs: tuple[str, ...] = ()
     reminded: float | None = None
     reminders: int = 0
+    inbox: bool = False
 
     @property
     def standing(self) -> bool:
@@ -47,6 +49,8 @@ class Handoff:
     def to_dict(self) -> dict[str, object]:
         data: dict[str, object] = asdict(self)
         data["runs"] = list(self.runs)
+        if not self.inbox:
+            del data["inbox"]
         return data
 
 
@@ -83,4 +87,5 @@ def decode_handoff(raw: JsonObject) -> Handoff | None:
         reminders=count
         if isinstance(count, int) and not isinstance(count, bool)
         else 0,
+        inbox=raw.get("inbox") is True,
     )

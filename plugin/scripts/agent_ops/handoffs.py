@@ -26,9 +26,15 @@ def handoffs_dir() -> Path:
     return divisions.state_path() / "handoffs"
 
 
-def division_file(division: str) -> Path:
+def division_file(division: str, *, inbox: bool = False) -> Path:
     safe = division.replace("/", "_").strip() or "general"
-    return handoffs_dir() / f"{safe}.json"
+    folder = handoffs_dir() / "inbox" if inbox else handoffs_dir()
+    return folder / f"{safe}.json"
+
+
+def _queue_files() -> list[Path]:
+    folder = handoffs_dir()
+    return sorted(folder.glob("*.json")) + sorted((folder / "inbox").glob("*.json"))
 
 
 def read_handoffs(path: Path) -> list[Handoff]:
@@ -59,8 +65,9 @@ def add_handoff(
         created=moment,
         repo=item.repo.strip(),
         run_length=item.run_length.strip(),
+        inbox=item.inbox,
     )
-    target = division_file(canonical)
+    target = division_file(canonical, inbox=item.inbox)
     with divisions.file_lock(target):
         existing = read_handoffs(target)
         prior = next((entry for entry in existing if entry.id == created.id), None)
@@ -75,9 +82,8 @@ def list_handoffs(
     division: str | None = None, *, include_done: bool = False
 ) -> list[Handoff]:
     """Return queued handoffs across all divisions or one division."""
-    folder = handoffs_dir()
     found: list[Handoff] = []
-    for path in sorted(folder.glob("*.json")):
+    for path in _queue_files():
         for item in read_handoffs(path):
             if division and item.division != division:
                 continue
@@ -89,11 +95,13 @@ def list_handoffs(
 
 
 def update_handoff(
-    handoff_id: str, change: Callable[[Handoff], Handoff]
+    handoff_id: str,
+    change: Callable[[Handoff], Handoff],
+    *,
+    queue: Path | None = None,
 ) -> Handoff | None:
     """Apply ``change`` to ``handoff_id`` under its division lock; return the result."""
-    folder = handoffs_dir()
-    for path in sorted(folder.glob("*.json")):
+    for path in _queue_files() if queue is None else [queue]:
         with divisions.file_lock(path):
             items = read_handoffs(path)
             for idx, item in enumerate(items):
@@ -112,13 +120,26 @@ def find_handoff(handoff_id: str) -> Handoff | None:
     )
 
 
+def acknowledge(item: Handoff, *, now: float) -> Handoff | None:
+    """Record inbox receipt independently of completion, preserving the first time."""
+    return update_handoff(
+        item.id,
+        lambda current: (
+            replace(current, delivered=now) if current.delivered is None else current
+        ),
+        queue=division_file(item.division, inbox=True),
+    )
+
+
 def mark_done(handoff_id: str, *, now: float | None = None) -> Handoff | None:
     """Mark ``handoff_id`` completed and return the updated record."""
     moment = time.time() if now is None else now
     return update_handoff(
         handoff_id,
         lambda item: replace(
-            item, delivered=item.delivered or moment, done=item.done or moment
+            item,
+            delivered=moment if item.delivered is None else item.delivered,
+            done=moment if item.done is None else item.done,
         ),
     )
 

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import divisions, handoffs, handoffs_deliver, handoffs_orders
 from agent_ops.declare import parse_short
-from agent_ops.handoff_identity import is_live_leader
+from agent_ops.handoff_identity import owns_handoff
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
@@ -33,6 +33,9 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     _ = add_cmd.add_argument("message", help="concise handoff instructions")
     _ = add_cmd.add_argument("--repo", default="", help="optional target repo")
     _ = add_cmd.add_argument(
+        "--inbox", action="store_true", help="queue for out-of-band receipt"
+    )
+    _ = add_cmd.add_argument(
         "--run",
         dest="run_length",
         default="",
@@ -45,9 +48,17 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     _ = list_cmd.add_argument("--division", default="", help="filter to one division")
     _ = list_cmd.add_argument("--all", dest="include_done", action="store_true")
     _ = list_cmd.add_argument("--json", dest="json_out", action="store_true")
+    _ = list_cmd.add_argument(
+        "--inbox", action="store_true", help="only unacknowledged inbox handoffs"
+    )
 
     done_cmd = sub.add_parser("done", help="mark a handoff completed")
     _ = done_cmd.add_argument("id", help="handoff id (e.g. h-20261209-1340-a1b2)")
+
+    ack_cmd = sub.add_parser(
+        "ack", help="acknowledge inbox receipt without completing the handoff"
+    )
+    _ = ack_cmd.add_argument("id", help="exact inbox handoff id")
 
     del_cmd = sub.add_parser(
         "deliver", help="deliver undelivered handoffs to division leaders"
@@ -81,6 +92,7 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
             message=str(getattr(args, "message", "")),
             repo=str(getattr(args, "repo", "")),
             run_length=length,
+            inbox=bool(getattr(args, "inbox", False)),
         ),
         now=moment,
     )
@@ -89,26 +101,30 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
     return 0
 
 
-def _owns_decision_handoff(hid: str) -> bool:
-    item = handoffs.find_handoff(hid)
-    if item is None or divisions.require_orchestrator(os.environ) is not None:
-        return False
-    caller = os.environ.get("AGENT_OPS_DIVISION") or os.environ.get(
-        "AGENT_RUNS_DIVISION"
-    )
-    return caller == item.division if caller else is_live_leader(item.division)
-
-
-def _cmd_done(args: argparse.Namespace, moment: float) -> int:
+def _cmd_finish(args: argparse.Namespace, moment: float, *, ack: bool = False) -> int:
     hid = str(getattr(args, "id", ""))
-    if hid.startswith(("h-q-", "h-b-")) and not _owns_decision_handoff(hid):
+    item = handoffs.find_handoff(hid)
+    if item is None or (ack and not item.inbox):
+        _err(f"No handoff {hid}.")
+        return 1
+    if (item.inbox or hid.startswith(("h-q-", "h-b-"))) and not owns_handoff(
+        item.division
+    ):
         _err("Only the receiving division lead can acknowledge this handoff.")
         return 1
-    updated = handoffs.mark_done(hid, now=moment)
+    updated = (
+        handoffs.acknowledge(item, now=moment)
+        if ack
+        else handoffs.mark_done(hid, now=moment)
+    )
     if updated is None:
         _err(f"No handoff {hid}.")
         return 1
-    _out(f"Completed {updated.id} [{updated.division}]: {updated.title}")
+    _out(
+        json.dumps(updated.to_dict())
+        if ack
+        else f"Completed {updated.id} [{updated.division}]: {updated.title}"
+    )
     return 0
 
 
@@ -133,6 +149,8 @@ def _cmd_list(args: argparse.Namespace) -> int:
     items = handoffs.list_handoffs(
         div, include_done=bool(getattr(args, "include_done", False))
     )
+    if getattr(args, "inbox", False):
+        items = [item for item in items if item.inbox and item.delivered is None]
     if bool(getattr(args, "json_out", False)):
         _out(json.dumps({"handoffs": [h.to_dict() for h in items]}, indent=2))
         return 0
@@ -140,18 +158,10 @@ def _cmd_list(args: argparse.Namespace) -> int:
         _out("No pending handoffs.")
         return 0
     for item in items:
-        _out(f"{item.id} [{_state(item)}] {item.title} — {item.message}")
+        _out(
+            f"{item.id} [{handoffs_orders.handoff_state(item)}] {item.title} — {item.message}"
+        )
     return 0
-
-
-def _state(item: handoffs.Handoff) -> str:
-    state = "done" if item.done else ("delivered" if item.delivered else "queued")
-    parts = [item.division, state]
-    if item.standing:
-        stalled = ", stalled" if handoffs_orders.stalled(item) else ""
-        runs = ", ".join(item.runs) if item.runs else "no runs"
-        parts.append(f"standing {item.run_length}: {runs}{stalled}")
-    return " | ".join(parts)
 
 
 def require_open_order(handoff_id: str) -> None:
@@ -186,11 +196,12 @@ def link_standing_order(handoff_id: str, run_id: str) -> int:
 
 
 def dispatch_handoff(args: argparse.Namespace, moment: float) -> int:
-    """Dispatch ``agent-ops handoff <add|list|done|deliver>``."""
+    """Dispatch an ``agent-ops handoff`` subcommand."""
     sub = str(getattr(args, "handoff_command", "list"))
     handlers = {
         "add": lambda: _cmd_add(args, moment),
-        "done": lambda: _cmd_done(args, moment),
+        "ack": lambda: _cmd_finish(args, moment, ack=True),
+        "done": lambda: _cmd_finish(args, moment),
         "deliver": lambda: _cmd_deliver(args, moment),
         "list": lambda: _cmd_list(args),
     }
