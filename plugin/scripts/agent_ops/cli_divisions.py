@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Protocol
 from agent_ops import briefs, divisions, divisions_match
 from agent_ops.briefs import list_briefs as list_briefs
 from agent_ops.commands import make_runner
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
     import argparse
@@ -79,57 +79,64 @@ def configure_brief_parser(cmd: argparse.ArgumentParser) -> None:
     _ = res_cmd.add_argument("id", help="brief id (e.g. b-20261209-0755-a1b2)")
 
 
-def _live_agents() -> dict[str, tuple[str, str]]:
-    res = make_runner("herdr")(["agent", "list"])
-    if res.returncode != 0:
-        return {}
-    parsed = loads_object(res.stdout)
-    result = parsed.get("result") if parsed is not None else None
-    rows = result.get("agents") if isinstance(result, JsonObject) else None
-    if not is_list(rows):
-        return {}
-    live: dict[str, tuple[str, str]] = {}
-    for row in rows:
-        if not isinstance(row, JsonObject):
-            continue
-        name, ws_id, pane = row.get("name"), row.get("workspace_id"), row.get("pane_id")
-        if isinstance(name, str) and isinstance(ws_id, str) and isinstance(pane, str):
-            live[name] = (ws_id, pane)
-    return live
+def _division_rows(*, json_out: bool) -> list[dict[str, object]]:
+    loaded = divisions.load_divisions()
+    herdr = make_runner("herdr")
+    agents = divisions.live_agents(herdr)
+    live: dict[str, str] = {}
+    for agent in agents:
+        name, workspace, pane = (
+            agent.get("name"),
+            agent.get("workspace_id"),
+            agent.get("pane_id"),
+        )
+        if (
+            isinstance(name, str)
+            and isinstance(workspace, str)
+            and isinstance(pane, str)
+        ):
+            live[name] = f"live ({workspace}/{pane})"
+    rows: list[dict[str, object]] = [
+        {
+            "name": div.name,
+            "short": div.tag,
+            "workspace": divisions.workspace_label(div),
+            "parent": div.parent,
+            "description": div.description,
+            "repos": [
+                str(path) for path in divisions_match.division_repos(div, loaded)
+            ],
+            "open_briefs": len(list_briefs(div.name, divisions=loaded)),
+            "status": live.get(divisions.agent_name(div), "stopped"),
+        }
+        for div in loaded.values()
+        if not json_out or div.name != divisions.OVERSEE_DIVISION
+    ]
+    if json_out:
+        desk = divisions.oversee_desk(herdr, agents)
+        rows.append(
+            {
+                "name": divisions.OVERSEE_DIVISION,
+                "short": divisions.OVERSEE_DIVISION,
+                "workspace": divisions.workspace_label(None),
+                "parent": None,
+                "description": "General Staff",
+                "repos": [],
+                "open_briefs": len(list_briefs(divisions.OVERSEE_DIVISION)),
+                "status": f"live ({desk.workspace}/{desk.pane})" if desk else "stopped",
+            }
+        )
+    return rows
 
 
 def cmd_divisions(*, json_out: bool = False) -> int:
     """List configured divisions, hierarchy, matched repos, and live status."""
-    loaded = divisions.load_divisions()
-    if not loaded:
-        _out(
-            json.dumps({"divisions": []}, indent=2)
-            if json_out
-            else "No divisions configured in ~/.config/agent-ops/config.toml."
-        )
-        return 0
-    live = _live_agents()
-    rows: list[dict[str, object]] = []
-    for div in loaded.values():
-        repos = divisions_match.division_repos(div, loaded)
-        open_count = len(list_briefs(div.name, divisions=loaded))
-        hit = live.get(divisions.agent_name(div))
-        status = f"live ({hit[0]}/{hit[1]})" if hit else "stopped"
-        rows.append(
-            {
-                "name": div.name,
-                "short": div.tag,
-                "workspace": divisions.workspace_label(div),
-                "parent": div.parent,
-                "description": div.description,
-                "repos": [str(p) for p in repos],
-                "open_briefs": open_count,
-                "status": status,
-            }
-        )
+    rows = _division_rows(json_out=json_out)
     if json_out:
         _out(json.dumps({"divisions": rows}, indent=2))
         return 0
+    if not rows:
+        _out("No divisions configured in ~/.config/agent-ops/config.toml.")
     for row in rows:
         parent = f" (under {row['parent']})" if row["parent"] else ""
         repo_list = row["repos"]

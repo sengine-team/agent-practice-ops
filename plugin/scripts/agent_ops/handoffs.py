@@ -3,22 +3,26 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions
+from agent_ops.handoff_identity import canonical_division
+from agent_ops.handoff_records import (
+    DuplicateHandoffError,
+    decode_handoff,
+    unique_entry,
+)
 from agent_ops.handoff_records import (
     Handoff as Handoff,
 )
 from agent_ops.handoff_records import (
     HandoffInput as HandoffInput,
 )
-from agent_ops.handoff_records import (
-    decode_handoff,
-)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
 
@@ -35,6 +39,12 @@ def division_file(division: str, *, inbox: bool = False) -> Path:
 def _queue_files() -> list[Path]:
     folder = handoffs_dir()
     return sorted(folder.glob("*.json")) + sorted((folder / "inbox").glob("*.json"))
+
+
+def _entries() -> Iterator[tuple[Path, Handoff]]:
+    for path in _queue_files():
+        for item in read_handoffs(path):
+            yield path, item
 
 
 def read_handoffs(path: Path) -> list[Handoff]:
@@ -54,9 +64,7 @@ def add_handoff(
 ) -> Handoff:
     """Append a new undelivered handoff to ``item.division``'s queue."""
     moment = time.time() if now is None else now
-    loaded = divisions.load_divisions()
-    matched = divisions.find_division(item.division, loaded)
-    canonical = matched.name if matched is not None else item.division.strip()
+    canonical = canonical_division(item.division)
     created = Handoff(
         id=receipt or divisions.make_id("h", moment),
         division=canonical,
@@ -69,13 +77,14 @@ def add_handoff(
         after_handoff=item.after_handoff,
     )
     target = division_file(canonical, inbox=item.inbox)
-    with divisions.file_lock(target):
-        existing = read_handoffs(target)
-        prior = next((entry for entry in existing if entry.id == created.id), None)
+    with divisions.file_lock(handoffs_dir() / "queues"), divisions.file_lock(target):
+        prior = unique_entry(_entries(), created.id)
         if prior is not None:
-            return prior
-        existing.append(created)
-        write_handoffs(target, existing)
+            path, existing_item = prior
+            if path != target or existing_item.division != canonical or not receipt:
+                raise DuplicateHandoffError(created.id)
+            return existing_item
+        write_handoffs(target, [*read_handoffs(target), created])
     return created
 
 
@@ -86,8 +95,7 @@ def list_handoffs(
     return sorted(
         (
             item
-            for path in _queue_files()
-            for item in read_handoffs(path)
+            for _, item in _entries()
             if (not division or item.division == division)
             and (include_done or item.done is None)
         ),
@@ -102,23 +110,34 @@ def update_handoff(
     queue: Path | None = None,
 ) -> Handoff | None:
     """Apply ``change`` to ``handoff_id`` under its division lock; return the result."""
-    for path in _queue_files() if queue is None else [queue]:
+    with divisions.file_lock(handoffs_dir() / "queues"):
+        found = unique_entry(_entries(), handoff_id)
+        if found is None or (queue is not None and found[0] != queue):
+            return None
+        path, _ = found
         with divisions.file_lock(path):
             items = read_handoffs(path)
             for idx, item in enumerate(items):
                 if item.id != handoff_id:
                     continue
-                items[idx] = change(item)
-                write_handoffs(path, items)
-                return items[idx]
+                updated = change(item)
+                if updated != item:
+                    items[idx] = updated
+                    write_handoffs(path, items)
+                return updated
     return None
 
 
 def find_handoff(handoff_id: str) -> Handoff | None:
-    """Return ``handoff_id`` from any division's queue, done or not."""
-    return next(
-        (h for h in list_handoffs(include_done=True) if h.id == handoff_id), None
-    )
+    """Return the unique handoff, including completed records."""
+    found = unique_entry(_entries(), handoff_id)
+    return found[1] if found is not None else None
+
+
+def duplicate_ids() -> set[str]:
+    """Find IDs claimed by multiple rows, including historical receipts."""
+    counts = Counter(item.id for item in list_handoffs(include_done=True))
+    return {handoff_id for handoff_id, count in counts.items() if count > 1}
 
 
 def acknowledge(item: Handoff, *, now: float) -> Handoff | None:

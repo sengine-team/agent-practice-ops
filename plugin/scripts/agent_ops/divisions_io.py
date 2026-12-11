@@ -9,14 +9,19 @@ import os
 import secrets
 import tempfile
 import tomllib
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.jsontypes import JsonObject, is_list
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
+
+    from agent_ops.commands import Runner
+
+OVERSEE_DIVISION = "oversee"
 
 
 def read_divisions_config(source: Path) -> object:
@@ -85,7 +90,56 @@ def write_json_list(path: Path, items: Sequence[Mapping[str, object]]) -> None:
 def is_oversee_workspace(label: str) -> bool:
     """True for ``oversee``, ``<short>:ovr``, and legacy ``oversee-runs`` / ``ovr:*``."""
     return (
-        label in ("oversee", "oversee-runs")
+        label in (OVERSEE_DIVISION, "oversee-runs")
         or label.endswith(":ovr")
         or label.startswith("ovr:")
     )
+
+
+def live_agents(herdr: Runner) -> list[JsonObject]:
+    reply = herdr(["agent", "list"])
+    data = loads_object(reply.stdout) if reply.returncode == 0 else None
+    result = data.get("result") if data is not None else None
+    rows = result.get("agents") if isinstance(result, JsonObject) else None
+    return [row for row in rows if isinstance(row, JsonObject)] if is_list(rows) else []
+
+
+def live_workspace_label(herdr: Runner, workspace: str) -> object:
+    reply = herdr(["workspace", "get", workspace])
+    data = loads_object(reply.stdout) if reply.returncode == 0 else None
+    result = data.get("result") if data is not None else None
+    row = result.get("workspace") if isinstance(result, JsonObject) else None
+    if isinstance(row, JsonObject) and row.get("workspace_id") == workspace:
+        return row.get("label")
+    return None
+
+
+@dataclass(frozen=True)
+class OverseeDesk:
+    workspace: str
+    tab: str
+    pane: str
+
+
+def oversee_desk(herdr: Runner, agents: Sequence[JsonObject]) -> OverseeDesk | None:
+    """Resolve the unique named agent on the canonical Oversee workspace."""
+    named = [row for row in agents if row.get("name") == OVERSEE_DIVISION]
+    if len(named) != 1:
+        return None
+    row = named[0]
+    workspace, tab, pane = (
+        row.get("workspace_id"),
+        row.get("tab_id"),
+        row.get("pane_id"),
+    )
+    if not all((workspace, tab, pane)):
+        return None
+    if (
+        not isinstance(workspace, str)
+        or not isinstance(tab, str)
+        or not isinstance(pane, str)
+    ):
+        return None
+    if live_workspace_label(herdr, workspace) != OVERSEE_DIVISION:
+        return None
+    return OverseeDesk(workspace, tab, pane)

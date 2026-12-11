@@ -34,6 +34,9 @@ from agent_ops.division_identity import (
     workspace_label as workspace_label,
 )
 from agent_ops.divisions_io import (
+    OVERSEE_DIVISION as OVERSEE_DIVISION,
+)
+from agent_ops.divisions_io import (
     atomic_write as atomic_write,
 )
 from agent_ops.divisions_io import (
@@ -43,7 +46,16 @@ from agent_ops.divisions_io import (
     is_oversee_workspace as is_oversee_workspace,
 )
 from agent_ops.divisions_io import (
+    live_agents as live_agents,
+)
+from agent_ops.divisions_io import (
+    live_workspace_label as live_workspace_label,
+)
+from agent_ops.divisions_io import (
     make_id as make_id,
+)
+from agent_ops.divisions_io import (
+    oversee_desk as oversee_desk,
 )
 from agent_ops.divisions_io import read_divisions_config
 from agent_ops.divisions_io import (

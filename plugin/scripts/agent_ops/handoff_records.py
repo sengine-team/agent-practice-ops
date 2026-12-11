@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+    from pathlib import Path
+
     from agent_ops.jsontypes import JsonObject
 
 
@@ -85,3 +88,23 @@ def decode_handoff(raw: JsonObject) -> Handoff | None:
         inbox=raw.get("inbox") is True,
         after_handoff=after if isinstance(after, str) else "",
     )
+
+
+class DuplicateHandoffError(ValueError):
+    """The same ID would identify more than one handoff."""
+
+    def __init__(self, handoff_id: str) -> None:
+        super().__init__(f"Duplicate handoff ID {handoff_id}; no handoff was changed.")
+
+
+def unique_entry(
+    entries: Iterable[tuple[Path, Handoff]], handoff_id: str
+) -> tuple[Path, Handoff] | None:
+    found: tuple[Path, Handoff] | None = None
+    for path, item in entries:
+        if item.id != handoff_id:
+            continue
+        if found is not None:
+            raise DuplicateHandoffError(handoff_id)
+        found = (path, item)
+    return found

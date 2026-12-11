@@ -581,6 +581,11 @@
         "reason": "Approved in b-20261211-1429-2195 for the extracted division identity and Herdr label compatibility",
         "value": 1
       },
+      "agent_ops.divisions -> agent_ops.divisions_io : plugin/scripts/agent_ops/divisions_io.py": {
+        "accepted": "2026-12-11",
+        "reason": "b-20261211-1436-787f approves the divisions facade calling the extracted state and registration module",
+        "value": 1
+      },
       "agent_ops.divisions -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 sidecars: garden skips upstream repos",
@@ -594,6 +599,11 @@
       "agent_ops.divisions -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004: agent_ops.divisions -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py",
+        "value": 1
+      },
+      "agent_ops.divisions_io -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-11",
+        "reason": "b-20261211-1436-787f approves use of the Runner contract in extracted Herdr registration queries",
         "value": 1
       },
       "agent_ops.fleet -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
@@ -729,6 +739,11 @@
       "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
+        "accepted": "2026-12-11",
+        "reason": "b-20261211-1436-787f approves queue commands using the extracted persisted handoff decoder and unique receipt selector",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {

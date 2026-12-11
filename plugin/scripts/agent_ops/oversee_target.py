@@ -15,9 +15,9 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import CommandResult, Runner
 
-WORKSPACE_LABEL = "oversee"
+WORKSPACE_LABEL = divisions.workspace_label(None)
 LEGACY_WORKSPACE_LABEL = "oversee-runs"
-AGENT_NAME = "oversee"
+AGENT_NAME = divisions.agent_name(None)
 LEGACY_AGENT_NAME = "oversee-runs"
 _SOCKET_TIMEOUT_S = 5.0
 

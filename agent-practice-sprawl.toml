@@ -194,10 +194,20 @@ may_import = []
 consumers = ["agent_ops.divisions"]
 
 [[module]]
+name = "agent_ops.divisions_io"
+paths = ["plugin/scripts/agent_ops/divisions_io.py"]
+tests = []
+budget_lines = 135
+reason = "Separate division file access and live Herdr registration lookup from roster policy."
+owns = "Reading division state and live Herdr desk identity, and writing locked division state files."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.tools"]
+consumers = ["agent_ops.divisions"]
+
+[[module]]
 name = "agent_ops.divisions"
 paths = [
     "plugin/scripts/agent_ops/divisions.py",
-    "plugin/scripts/agent_ops/divisions_io.py",
     "plugin/scripts/agent_ops/divisions_git.py",
     "plugin/scripts/agent_ops/divisions_hierarchy.py",
     "plugin/scripts/agent_ops/divisions_match.py",
@@ -211,7 +221,7 @@ budget_lines = 1210
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.division_identity", "agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.sidecars", "agent_ops.tools"]
 consumers = ["agent_ops.codex_hook_incidents", "agent_ops.worker_models", "agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.leader_guard", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.decisions", "agent_ops.sprawl_approvals"]
 
 [[module]]
@@ -312,10 +322,20 @@ reason = "Account for the Git integration tests that exercise dispatch, CLI, bri
 owns = "Real Git worktree fixtures for dispatch creation, integration, and escalation across the CLI and garden."
 
 [[module]]
+name = "agent_ops.handoff_records"
+paths = ["plugin/scripts/agent_ops/handoff_records.py"]
+tests = []
+budget_lines = 106
+reason = "Separate stored handoff decoding and unique receipt selection from queue writes and delivery."
+owns = "Decoding persisted handoff records and identifying an unambiguous exact ID."
+capabilities = []
+may_import = ["agent_ops.tools"]
+consumers = ["agent_ops.handoffs"]
+
+[[module]]
 name = "agent_ops.handoffs"
 paths = [
     "plugin/scripts/agent_ops/handoffs.py",
-    "plugin/scripts/agent_ops/handoff_records.py",
     "plugin/scripts/agent_ops/handoff_identity.py",
     "plugin/scripts/agent_ops/handoffs_deliver.py",
     "plugin/scripts/agent_ops/handoffs_cli.py",
@@ -326,14 +346,15 @@ budget_lines = 660
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004)."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.decisions"]
 
 [[module]]
 name = "tests.handoffs"
 paths = []
 tests = ["plugin/tests/test_handoffs.py"]
-budget_lines = 515
+# b-20261211-1426-8fc7 approved Oversee inbox and duplicate receipt regressions.
+budget_lines = 610
 reason = "Budget CLI and delivery integration coverage separately from handoff runtime code."
 owns = "Regression coverage for handoff identity, delivery, and standing build orders."
 

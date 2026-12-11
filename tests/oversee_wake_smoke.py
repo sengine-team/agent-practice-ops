@@ -139,7 +139,19 @@ def verify(smoke: Smoke, cli: Path) -> None:
     assert not any(MARKER in value for value in user_messages(transcript))
     smoke.run("herdr", "pane", "send-keys", pane, "enter")
     smoke.wait_screen(pane, "receipt-owner-draft-two", settled=True)
-    command = ("env", "AGENT_OPS_DIVISION=oversee", cli, "handoff", "ack", WAKE_ID)
+    agent = json.loads(smoke.run("herdr", "agent", "get", pane))["result"]["agent"]
+    command = (
+        "env",
+        "AGENT_OPS_DIVISION=oversee",
+        "HERDR_ENV=1",
+        f"HERDR_WORKSPACE_ID={agent['workspace_id']}",
+        f"HERDR_TAB_ID={agent['tab_id']}",
+        f"HERDR_PANE_ID={pane}",
+        cli,
+        "handoff",
+        "ack",
+        WAKE_ID,
+    )
     first = json.loads(smoke.run(*command))["delivered"]
     assert first is not None
     assert json.loads(smoke.run(*command))["delivered"] == first

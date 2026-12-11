@@ -22,8 +22,14 @@ _QUESTION_TOOL_LINE = (
 
 
 def _wake_division(
-    div_name: str, lines: list[str], transport: wake.WakeTransport
+    div_name: str,
+    lines: list[str],
+    transport: wake.WakeTransport,
+    items: list[handoffs.Handoff],
+    duplicates: set[str],
 ) -> wake.WakeResult:
+    if any(item.id in duplicates for item in items):
+        return wake.WakeResult("failed", div_name, detail="Duplicate handoff ID")
     div = divisions.load_divisions().get(div_name, div_name)
     target = "oversee" if div_name == "oversee" else divisions.agent_name(div)
     result = wake.wake_agent(
@@ -52,13 +58,14 @@ def _deliver_group(
     div_name: str,
     pending: list[handoffs.Handoff],
     transport: wake.WakeTransport,
+    duplicates: set[str],
 ) -> wake.WakeResult:
     lines = [
         f"New handoff(s) queued for division `{div_name}` "
         "(mark finished with `agent-ops handoff done <id>`):",
         *map(_handoff_line, pending),
     ]
-    return _wake_division(div_name, lines, transport)
+    return _wake_division(div_name, lines, transport, pending, duplicates)
 
 
 def deliver_pending(
@@ -74,6 +81,7 @@ def deliver_pending(
     xport = transport or wake.HerdrWakeTransport(herdr=herdr, ops_runner=ops_runner)
     folder = handoffs.handoffs_dir()
     obsolete = wake.obsolete_decision_receipts(folder.parent)
+    duplicates = handoffs.duplicate_ids()
     delivered: list[handoffs.Handoff] = []
     failed: list[str] = []
     for path in sorted(folder.glob("*.json")):
@@ -83,12 +91,12 @@ def deliver_pending(
                 h
                 for h in items
                 if (not division or h.division == division)
-                and _delivery_ready(h, moment, obsolete)
+                and handoffs_orders.delivery_ready(h, moment, obsolete)
             ]
             if not pending:
                 continue
             div_name = pending[0].division
-            res = _deliver_group(div_name, pending, xport)
+            res = _deliver_group(div_name, pending, xport, duplicates)
             if res.outcome in ("started", "prompted"):
                 marked = {
                     h.id: replace(h, delivered=moment)
@@ -100,18 +108,6 @@ def deliver_pending(
             elif res.outcome == "failed":
                 failed.append(div_name)
     return delivered, failed
-
-
-def _delivery_ready(item: handoffs.Handoff, moment: float, obsolete: set[str]) -> bool:
-    if (item.done, item.delivered) != (None, None) or item.id in obsolete:
-        return False
-    if (
-        not item.after_handoff
-        or moment - item.created >= handoffs_orders.REMIND_AFTER_S
-    ):
-        return True
-    dependency = handoffs.find_handoff(item.after_handoff)
-    return dependency is not None and dependency.done is not None
 
 
 def _count_reminder(seen: handoffs.Handoff, moment: float) -> handoffs.Handoff | None:
@@ -165,6 +161,7 @@ def remind_standing(
     moment = time.time() if now is None else now
     xport = transport or wake.HerdrWakeTransport()
     due: dict[str, list[handoffs.Handoff]] = {}
+    duplicates = handoffs.duplicate_ids()
     for item in handoffs.list_handoffs(division):
         if not item.inbox and handoffs_orders.needs_reminder(item, moment, load):
             due.setdefault(item.division, []).append(item)
@@ -175,7 +172,7 @@ def remind_standing(
             f"Standing build order(s) for division `{div_name}` have no active run:",
             *map(handoffs_orders.reminder_line, items),
         ]
-        res = _wake_division(div_name, lines, xport)
+        res = _wake_division(div_name, lines, xport, items, duplicates)
         if res.outcome in ("started", "prompted"):
             _record_reminders(items, moment)
             reminded.extend(items)

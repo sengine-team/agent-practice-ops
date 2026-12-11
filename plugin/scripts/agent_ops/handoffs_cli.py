@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 
 from agent_ops import divisions, handoffs, handoffs_deliver, handoffs_orders
 from agent_ops.declare import parse_short
-from agent_ops.handoff_identity import owns_handoff
+from agent_ops.handoff_identity import canonical_division, owns_handoff
+from agent_ops.handoff_records import DuplicateHandoffError
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
@@ -71,13 +72,6 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     )
     _ = del_cmd.add_argument("--division", default="", help="deliver one division only")
     del_cmd.set_defaults(handoff_handler=_cmd_deliver)
-
-
-def _canonical(query: str) -> str | None:
-    if not query.strip():
-        return None
-    matched = divisions.find_division(query, divisions.load_divisions())
-    return matched.name if matched is not None else query.strip()
 
 
 def _cmd_add(args: argparse.Namespace, moment: float) -> int:
@@ -142,7 +136,7 @@ def _cmd_finish(args: argparse.Namespace, moment: float) -> int:
 
 
 def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
-    div = _canonical(str(args.division))
+    div = canonical_division(str(args.division)) or None
     sent, failed = handoffs_deliver.deliver_pending(division=div, now=moment)
     _out(f"Delivered {len(sent)} handoff(s).")
     for item in sent:
@@ -159,7 +153,8 @@ def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
 
 def _cmd_list(args: argparse.Namespace, _moment: float) -> int:
     items = handoffs.list_handoffs(
-        _canonical(str(args.division)), include_done=bool(args.include_done)
+        canonical_division(str(args.division)) or None,
+        include_done=bool(args.include_done),
     )
     if args.inbox:
         items = [item for item in items if item.inbox and item.delivered is None]
@@ -210,4 +205,8 @@ def link_standing_order(handoff_id: str, run_id: str) -> int:
 def dispatch_handoff(args: argparse.Namespace, moment: float) -> int:
     """Dispatch an ``agent-ops handoff`` subcommand."""
     handler: Callable[[argparse.Namespace, float], int] = args.handoff_handler
-    return handler(args, moment)
+    try:
+        return handler(args, moment)
+    except DuplicateHandoffError as exc:
+        _err(str(exc))
+        return 1

@@ -1,9 +1,12 @@
-"""Run links and reminder policy for standing build orders."""
+"""Delivery and reminder policy for handoffs and standing build orders."""
 
 from __future__ import annotations
 
 import shlex
 from typing import TYPE_CHECKING
+
+from agent_ops import handoffs
+from agent_ops.handoff_records import DuplicateHandoffError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -55,6 +58,19 @@ def handoff_state(item: Handoff) -> str:
         runs = ", ".join(item.runs) if item.runs else "no runs"
         parts.append(f"standing {item.run_length}: {runs}{overdue}")
     return " | ".join(parts)
+
+
+def delivery_ready(item: Handoff, moment: float, obsolete: set[str]) -> bool:
+    """Check whether a queued handoff can wake its receiving desk."""
+    if (item.done, item.delivered) != (None, None) or item.id in obsolete:
+        return False
+    if not item.after_handoff or moment - item.created >= REMIND_AFTER_S:
+        return True
+    try:
+        dependency = handoffs.find_handoff(item.after_handoff)
+    except DuplicateHandoffError:
+        return False
+    return dependency is not None and dependency.done is not None
 
 
 def needs_reminder(item: Handoff, now: float, load: RunLoader) -> bool:

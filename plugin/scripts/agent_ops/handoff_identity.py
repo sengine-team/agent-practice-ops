@@ -3,14 +3,9 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
 
-from agent_ops import divisions, wake
+from agent_ops import divisions
 from agent_ops.commands import make_runner
-from agent_ops.jsontypes import JsonObject, loads_object
-
-if TYPE_CHECKING:
-    from agent_ops.commands import Runner
 
 
 def owns_handoff(division: str) -> bool:
@@ -20,17 +15,9 @@ def owns_handoff(division: str) -> bool:
     caller = os.environ.get("AGENT_OPS_DIVISION") or os.environ.get(
         "AGENT_RUNS_DIVISION"
     )
+    if division == divisions.OVERSEE_DIVISION:
+        return (not caller or caller == division) and is_live_leader(division)
     return caller == division if caller else is_live_leader(division)
-
-
-def _workspace_label(herdr: Runner, workspace: str) -> object:
-    reply = herdr(["workspace", "get", workspace])
-    payload = loads_object(reply.stdout) if reply.returncode == 0 else None
-    result = payload.get("result") if payload is not None else None
-    row = result.get("workspace") if isinstance(result, JsonObject) else None
-    if isinstance(row, JsonObject) and row.get("workspace_id") == workspace:
-        return row.get("label")
-    return None
 
 
 def is_live_leader(division: str) -> bool:
@@ -39,22 +26,35 @@ def is_live_leader(division: str) -> bool:
     pane = os.environ.get("HERDR_PANE_ID")
     if os.environ.get("HERDR_ENV") != "1" or not workspace or not pane:
         return False
-    if division == "oversee":
-        names = labels = ("oversee", "oversee-runs")
-    else:
-        div = divisions.load_divisions().get(division)
-        if div is None:
-            return False
-        names = (divisions.agent_name(div),)
-        labels = divisions.leader_workspace_labels(div)
-
     herdr = make_runner("herdr", seconds=5.0)
-    agents = wake.HerdrWakeTransport(herdr=herdr).list_agents()
+    agents = divisions.live_agents(herdr)
+    if division == divisions.OVERSEE_DIVISION:
+        desk = divisions.oversee_desk(herdr, agents)
+        tab = os.environ.get("HERDR_TAB_ID")
+        return (
+            desk is not None
+            and desk.workspace == workspace
+            and desk.pane == pane
+            and desk.tab == tab
+        )
+    div = divisions.load_divisions().get(division)
+    if div is None:
+        return False
     if not any(
         row.get("pane_id") == pane
         and row.get("workspace_id") == workspace
-        and row.get("name") in names
-        for row in agents or ()
+        and row.get("name") == divisions.agent_name(div)
+        for row in agents
     ):
         return False
-    return _workspace_label(herdr, workspace) in labels
+    return divisions.live_workspace_label(
+        herdr, workspace
+    ) in divisions.leader_workspace_labels(div)
+
+
+def canonical_division(query: str) -> str:
+    name = query.strip()
+    if not name or name.casefold() == divisions.OVERSEE_DIVISION:
+        return name.lower()
+    matched = divisions.find_division(name, divisions.load_divisions())
+    return matched.name if matched is not None else name

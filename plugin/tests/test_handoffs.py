@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING, override
 
 import pytest
 from agent_ops import (
     briefs,
     cli,
+    cli_divisions,
     decision_owner,
     decision_routes,
     divisions,
@@ -94,6 +96,7 @@ def test_decision_handoff_uses_live_leader_when_division_env_is_missing(
     _ = (cfg / "config.toml").write_text('[divisions.public-domain]\nshort = "pd"\n')
     monkeypatch.setenv("HERDR_ENV", "1")
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    monkeypatch.setenv("HERDR_TAB_ID", "w1:t2")
     monkeypatch.setenv("HERDR_PANE_ID", caller_pane)
     monkeypatch.setenv("AGENT_OPS_DIVISION", caller_division)
     if worker:
@@ -105,7 +108,12 @@ def test_decision_handoff_uses_live_leader_when_division_env_is_missing(
         if list(args) == ["agent", "list"]:
             result = {
                 "agents": [
-                    {"workspace_id": "w1", "pane_id": "w1:p2", "name": leader_name}
+                    {
+                        "workspace_id": "w1",
+                        "tab_id": "w1:t2",
+                        "pane_id": "w1:p2",
+                        "name": leader_name,
+                    }
                 ]
             }
         else:
@@ -337,6 +345,107 @@ def test_inbox_handoff_lifecycle(
     assert completed.done is not None
     assert completed.delivered == first["delivered"]
     assert item.id not in (standing_env / "prompts" / "wake-ovr-pd.md").read_text()
+
+
+def test_oversee_roster_and_ack_follow_the_singleton_registration(
+    standing_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HERDR_ENV", "1")
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
+    monkeypatch.setenv("HERDR_TAB_ID", "w1:t2")
+    monkeypatch.setenv("HERDR_PANE_ID", "w1:p2")
+    workspace_label = "oversee"
+    desk = {
+        "workspace_id": "w1",
+        "tab_id": "w1:t2",
+        "pane_id": "w1:p2",
+        "name": "oversee",
+    }
+    agents = [desk]
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        if list(args) == ["agent", "list"]:
+            result = {"agents": agents}
+        else:
+            assert list(args) == ["workspace", "get", "w1"]
+            result = {"workspace": {"workspace_id": "w1", "label": workspace_label}}
+        return CommandResult(0, json.dumps({"result": result}))
+
+    monkeypatch.setattr(handoff_identity, "make_runner", lambda *_a, **_kw: herdr)
+    monkeypatch.setattr(cli_divisions, "make_runner", lambda *_a, **_kw: herdr)
+    item = handoffs.add_handoff(
+        handoffs.HandoffInput("oversee", "Inbox", "Test", inbox=True)
+    )
+
+    def roster() -> dict[str, str]:
+        assert cli.main(["divisions", "--json"]) == 0
+        return next(
+            row
+            for row in json.loads(capsys.readouterr().out)["divisions"]
+            if row["name"] == "oversee"
+        )
+
+    row = roster()
+    assert (row["short"], row["workspace"], row["status"]) == (
+        "oversee",
+        "oversee",
+        "live (w1/w1:p2)",
+    )
+    ack = ["handoff", "ack", item.id]
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "oversee")
+    monkeypatch.setenv("HERDR_PANE_ID", "w1:p3")
+    assert cli.main(ack, now=100) == 1
+    monkeypatch.setenv("HERDR_PANE_ID", "w1:p2")
+    monkeypatch.setenv("HERDR_TAB_ID", "w1:t3")
+    assert cli.main(ack, now=101) == 1
+    monkeypatch.setenv("HERDR_TAB_ID", "w1:t2")
+    workspace_label = "oversee-runs"
+    assert roster()["status"] == "stopped"
+    assert cli.main(ack, now=102) == 1
+    workspace_label = "oversee"
+    agents.append({**desk, "pane_id": "w1:p3"})
+    assert roster()["status"] == "stopped"
+    assert cli.main(ack, now=103) == 1
+    agents.pop(0)
+    assert roster()["status"] == "live (w1/w1:p3)"
+    assert cli.main(ack, now=104) == 1
+
+    monkeypatch.delenv("AGENT_OPS_DIVISION")
+    monkeypatch.setenv("HERDR_PANE_ID", "w1:p3")
+    for now in (105, 106):
+        assert cli.main(ack, now=now) == 0
+        receipt = json.loads(capsys.readouterr().out)
+        assert receipt["delivered"] == 105
+        assert receipt["done"] is None
+
+
+@pytest.mark.parametrize("legacy_delivered", [None, 120.0])
+def test_duplicate_id_fails_without_changing_either_queue(
+    standing_env: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    legacy_delivered: float | None,
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "pdomain")
+    inbox = handoffs.add_handoff(
+        handoffs.HandoffInput("pd", "Inbox", "Test", inbox=True), now=100
+    )
+    legacy_path = handoffs.division_file(inbox.division)
+    inbox_path = handoffs.division_file(inbox.division, inbox=True)
+    handoffs.write_handoffs(
+        legacy_path, [replace(inbox, inbox=False, delivered=legacy_delivered)]
+    )
+    before = (legacy_path.read_bytes(), inbox_path.read_bytes())
+    for action in ("ack", "done"):
+        assert cli.main(["handoff", action, inbox.id], now=140) == 1
+        assert "Duplicate handoff ID" in capsys.readouterr().err
+    transport = _Transport()
+    failed = ["pdomain"] if legacy_delivered is None else []
+    assert handoffs_deliver.deliver_pending(transport=transport) == ([], failed)
+    assert transport.prompts == []
+    assert (legacy_path.read_bytes(), inbox_path.read_bytes()) == before
 
 
 def _standing(length: str = "8h") -> handoffs.Handoff:
