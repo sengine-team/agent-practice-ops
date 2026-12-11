@@ -21,6 +21,22 @@ def field(row: Mapping[str, object], name: str) -> str:
     return value if isinstance(value, str) else ""
 
 
+def shows_queued_question_footer(screen: str) -> bool:
+    lines = [line.strip() for line in screen.splitlines() if line.strip()]
+    # The collapsed card exposes a count. Its composer footer distinguishes it from an open dialog.
+    return (
+        lines[-6:-2]
+        == [
+            "• Queued follow-up inputs",
+            "? 1 question",
+            "shift+← to answer",
+            "\u203a Ask Codex to do anything",
+        ]
+        and " · " in lines[-2]
+        and lines[-1] == "← for agents · ? for shortcuts"
+    )
+
+
 def classify(screen: str, host: str) -> DialogKind:
     text = " ".join(screen.lower().split())
     if is_folder_trust_prompt(screen, host):
