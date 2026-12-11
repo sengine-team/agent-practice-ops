@@ -47,7 +47,7 @@ def register(parser: argparse.ArgumentParser) -> None:
     local = commands.add_parser("local", help="record a division's local disposition")
     _ = local.add_argument("id")
     _ = local.add_argument("brief", help="owning division's info brief")
-    _ = local.add_argument("--scope", required=True, help="exact Sprawl grant scope")
+    _ = local.add_argument("--scope", required=True, help="Sprawl or expired-monitor")
     answer = commands.add_parser("answer", help="record an actual owner answer")
     _ = answer.add_argument("id")
     _ = answer.add_argument("answer")
@@ -126,7 +126,7 @@ def _decision_action(command: str, args: argparse.Namespace, now: float) -> str:
             decision_id, str(args.brief), str(args.scope)
         ):
             return f"Recorded division disposition for {key}."
-        msg = "Local disposition requires a current managed question qualified as a binding-rule gate, with a matching Sprawl brief and grant."
+        msg = "Local disposition requires a current question and verified division evidence for expired-monitor cleanup or a matching Sprawl grant."
         raise ValueError(msg)
     if decision_id and decision_records.record_answer(
         decision_id,

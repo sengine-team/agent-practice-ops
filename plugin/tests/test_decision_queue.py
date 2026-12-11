@@ -427,6 +427,124 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
     assert release in routes[0].title
 
 
+@pytest.mark.parametrize(
+    ("source", "owner", "reference", "run_ids"),
+    [
+        (
+            "sys",
+            "sys",
+            "b-20261211-1331-3de6",
+            "r-20261210-0201-a2aa r-20261209-2259-3a92 "
+            "r-20261209-2255-4e9d r-20261209-2250-5b20",
+        ),
+        (
+            "agent-practice",
+            "agent-practice",
+            "b-20261211-0947-33a7",
+            "r-20261209-2107-154f",
+        ),
+        ("media", "media", "b-20261211-1202-da35", "r-20261210-0507-22a4"),
+        (
+            "agent-practice",
+            "lgs",
+            "b-20261211-0411-40a5",
+            "r-20261210-0459-627d r-20261210-0300-42c4 r-20261210-0102-7659",
+        ),
+    ],
+)
+def test_expired_monitor_decision_stays_with_owning_lead(
+    config: Path,
+    host: Herdr,
+    decision: DecisionCommand,
+    source: str,
+    owner: str,
+    reference: str,
+    run_ids: str,
+) -> None:
+    repo = config.parent / "local-generation-services"
+    config.write_text(f'[divisions.lgs]\nrepos = ["{repo}"]\n')
+    host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
+    pending = briefs.add_brief(
+        briefs.BriefInput(
+            source,
+            "Authorize ending overdue monitors",
+            f"{reference} {run_ids}",
+            repo=repo.name if owner == "lgs" else "",
+        )
+    )
+    held = briefs.add_brief(
+        briefs.BriefInput(source, "Explicit owner hold", "Leave open")
+    )
+    grounds = (
+        "--basis=reserved-action",
+        "--expert=Lead",
+        "--source=Original owner reservation",
+        "--action=End run",
+        "--consequence=End recorded in ledger",
+        "--recommendation=Leave open",
+    )
+    if owner == "sys":
+        _ = decision("qualify", pending.id, *grounds)
+    _ = decision("tick")
+    active = json.loads(decision("next"))
+    if owner == "sys":
+        assert active["id"] == pending.id
+    else:
+        assert active is None
+    checks = "expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false"
+    summary = f"{pending.id}\n{checks}\n{run_ids}\n{reference}"
+    evidence = briefs.add_brief(
+        briefs.BriefInput(
+            owner, "Lead's verified monitor disposition", summary, "info", str(repo)
+        )
+    )
+    wrong = briefs.add_brief(
+        briefs.BriefInput(
+            "other", "Other division's evidence", summary, "info", str(repo)
+        )
+    )
+    _ = decision("local", pending.id, wrong.id, "--scope=expired-monitor", status=1)
+    _ = decision("local", held.id, evidence.id, "--scope=expired-monitor", status=1)
+    for bad_checks in (
+        checks.replace(" units=0", ""),
+        checks.replace("hold=false", "hold=true"),
+    ):
+        refused = briefs.add_brief(
+            briefs.BriefInput(
+                owner,
+                "Incomplete or held",
+                summary.replace(checks, bad_checks),
+                "info",
+                str(repo),
+            )
+        )
+        _ = decision(
+            "local", pending.id, refused.id, "--scope=expired-monitor", status=1
+        )
+    _ = decision("local", pending.id, evidence.id, "--scope=expired-monitor")
+    _ = decision("local", pending.id, evidence.id, "--scope=expired-monitor")
+    _ = decision("qualify", pending.id, *grounds, status=1)
+    _ = decision("qualify", held.id, "--basis=owner-record", *grounds[1:])
+    hold_evidence = briefs.add_brief(
+        briefs.BriefInput(
+            source, "Conflicting evidence", f"{held.id}\n{checks}", "info"
+        )
+    )
+    _ = decision(
+        "local", held.id, hold_evidence.id, "--scope=expired-monitor", status=1
+    )
+    _ = decision("tick")
+    assert json.loads(decision("next"))["id"] == held.id
+    assert pending.id not in {brief.id for brief in briefs.list_briefs()}
+    [row] = [row for row in json.loads(decision("list")) if row["id"] == pending.id]
+    assert row.get("answer") is None
+    assert row["local_disposition"] == {
+        "brief": evidence.id,
+        "scope": "expired-monitor",
+    }
+    assert not handoffs.list_handoffs()
+
+
 def test_brief_decision_reuses_queue_across_desk_rotation(
     monkeypatch: pytest.MonkeyPatch, host: Herdr, decision: DecisionCommand
 ) -> None:

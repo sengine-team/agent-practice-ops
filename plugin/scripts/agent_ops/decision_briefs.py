@@ -6,6 +6,8 @@ from agent_ops import briefs
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
 
+EXPIRED_MONITOR_SCOPE = "expired-monitor"
+
 
 def open_briefs() -> dict[str, JsonObject]:
     """Project open division decision briefs into the queue's question format."""
@@ -56,10 +58,14 @@ def review_candidate(rows: list[JsonObject]) -> JsonObject | None:
     )
 
 
-def close_acknowledged(row: JsonObject, now: float) -> None:
+def close_completed(row: JsonObject, now: float) -> None:
+    local = row.get("local_disposition")
+    monitor = (
+        isinstance(local, JsonObject) and local.get("scope") == EXPIRED_MONITOR_SCOPE
+    )
     if (
         row.get("source") == "brief"
-        and row.get("acknowledged") is not None
+        and (row.get("acknowledged") is not None or monitor)
         and row.get("cleared") is None
     ):
         _ = briefs.resolve_brief(field(row, "id"), now=now)

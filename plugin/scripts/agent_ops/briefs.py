@@ -115,6 +115,17 @@ def list_briefs(
     return found
 
 
+def find_info_brief(key: str, division: str | None) -> Brief | None:
+    return next(
+        (
+            b
+            for b in list_briefs(division, include_resolved=True)
+            if (b.id, b.severity) == (key, "info")
+        ),
+        None,
+    )
+
+
 def auto_brief_on_stop(
     environ: Mapping[str, str], *, now: float | None = None
 ) -> Brief | None:

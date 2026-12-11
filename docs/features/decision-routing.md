@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-10
-last_verified: 2026-12-10
+last_verified: 2026-12-11
 ---
 
 # Decision routing
@@ -14,7 +14,7 @@ qualified choice to the owner, and track acknowledgment of the answer.
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-10
+- **Last verified:** 2026-12-11
 - **Read when:** reviewing a Herdr question or recovering delivery of an owner answer.
 - **Search terms:** decisions list, decision tick, review recovery, Bede, acknowledgment.
 
@@ -47,6 +47,30 @@ question when one is active.
    the receiving lead uses `agent-ops handoff done HANDOFF_ID` to acknowledge the
    routed work. A subsequent tick resolves the brief.
 
+## Expired Monitor cleanup
+
+The owning division lead handles expired Monitor records after verifying zero
+live pane or session bindings, zero workload and units, ledger-only effects,
+and no explicit hold. General Staff routes the review to the lead using a normal
+handoff. The lead rechecks the evidence before ending any exact run ID and records
+the checks and disposition in a division info brief. Runs with live bindings,
+workload, units, or consequential effects stay with the owner.
+
+If an unanswered owner brief claimed the former blanket reservation, put its
+decision ID on its own line in the lead's info brief. After verifying each
+condition, add this line to the info brief.
+
+```text
+expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false
+```
+
+Include the absolute repo path when the old brief came from another division.
+General Staff verifies the scope and runs
+`agent-ops decisions local ID INFO_BRIEF --scope expired-monitor`. This records
+the local disposition, removes the question from the owner queue, and resolves
+the old brief on the next tick. The command changes decision records only.
+Previously recorded owner replies keep their existing handoffs.
+
 ## Gotchas
 
 The queue preserves prior revisions and receipts. Obsolete review handoffs stay in
@@ -59,6 +83,10 @@ before treating the brief as resolved.
 
 ## Verification
 
+- The isolated decision CLI replay covers the four Sys Monitor IDs, plus the
+  Agent Practice, Media, and Local Generation Services analogues. It checks
+  division evidence, retires the superseded brief, and keeps a separate owner
+  decision eligible.
 - A disposable Herdr replay used the captured Oversee pane and verified brief
   `b-20261211-0340-dd0d`. Three ticks on changing tool output produced zero
   unknown-dialog routes for the queued question. A separate unknown prompt
