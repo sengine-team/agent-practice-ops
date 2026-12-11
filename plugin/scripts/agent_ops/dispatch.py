@@ -24,6 +24,8 @@ from agent_ops.dispatch_batch import (
     active_writable_count,
     spawn_ready,
 )
+from agent_ops.dispatch_batch import route_host as route_host
+from agent_ops.dispatch_batch import unit_host as unit_host
 from agent_ops.dispatch_wake import (
     WAKE_FILE,
     WakeRequest,

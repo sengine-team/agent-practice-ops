@@ -376,3 +376,82 @@ def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
     )
     assert (migrated.action, migrated.workspace_id) == ("restarted", "wLEG")
     assert ["workspace", "rename", "wLEG", "pd:ovr"] in calls
+
+
+def test_scheduled_oversee_uses_temporary_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_ops import quota_select
+
+    def override(args: Sequence[str]) -> CommandResult:
+        assert list(args) == ["override", "show", "--json", "--no-refresh"]
+        return CommandResult(
+            0, '{"active":true,"agent":"codex","model":"gpt-6.2-sol"}', ""
+        )
+
+    monkeypatch.setattr(quota_select, "make_runner", lambda *_a, **_k: override)
+    responses = {
+        ("workspace", "list"): _res(workspaces=[]),
+        ("agent", "list"): _res(agents=[]),
+        ("workspace", "create"): _res(
+            root_pane={"workspace_id": "wOV", "pane_id": "wOV:p1"}
+        ),
+    }
+    _, calls, _ = _run_ensure(oversee.OverseeOptions(), responses)
+    start = next(call for call in calls if call[:2] == ["agent", "start"])
+    assert start[3:5] == ["--kind", "codex"]
+    assert start[start.index("-m") + 1] == "gpt-6.2-sol"
+
+
+def test_override_lookup_failure_stops_start_before_opening_a_pane(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_ops import quota_select
+
+    monkeypatch.setattr(
+        quota_select,
+        "make_runner",
+        lambda *_a, **_k: (
+            lambda _args: CommandResult(1, "", "override state unreadable")
+        ),
+    )
+    calls: list[list[str]] = []
+    with pytest.raises(quota_select.OverrideError, match="override state unreadable"):
+        _ = oversee.ensure_oversee(runner=_fake_runner({}, calls))
+    assert calls == [["workspace", "list"], ["agent", "list"]]
+
+
+def test_dispatch_temporary_override_reports_native_launch_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_ops import dispatch_worker, quota_select
+
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    monkeypatch.setattr(
+        quota_select, "active_override", lambda _role: ("codex", ("-m", "gpt-6.2-sol"))
+    )
+    calls: list[list[str]] = []
+    fake = _fake_runner(
+        {
+            ("workspace", "create"): _res(
+                root_pane={"workspace_id": "wQ1", "pane_id": "wQ1:p1"}
+            )
+        },
+        calls,
+    )
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        reply = fake(args)
+        if list(args[:2]) == ["agent", "start"]:
+            return CommandResult(1, "", "Codex account quota unavailable")
+        return reply
+
+    options = dispatch_worker.DispatchOptions(str(repo), "Inspect files", "investigate")
+    result = dispatch_worker.dispatch_worker(options, runner=herdr)
+    assert "Codex account quota unavailable" in result.error
+    (start,) = [call for call in calls if call[:2] == ["agent", "start"]]
+    assert start[3:5] == ["--kind", "codex"]
+    assert start[start.index("-m") + 1] == "gpt-6.2-sol"
+    assert ["pane", "close", "wQ1:p1"] in calls

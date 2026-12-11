@@ -20,7 +20,7 @@ from agent_ops.herdr_launch import (
     prune_stale_oversee_panes,
 )
 from agent_ops.herdr_trust import herdr_rows
-from agent_ops.herdr_verify import start_leader, where
+from agent_ops.herdr_verify import CODEX_STARTUP_BLOCKED, start_leader, where
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -70,9 +70,8 @@ def _find_workspace_id(herdr: Runner, wanted: tuple[str, ...]) -> str:
 
 def _is_route_agent(name: object, expected_name: str) -> bool:
     return isinstance(name, str) and (
-        name == expected_name
+        name in (expected_name, "ar-route")
         or name.endswith("-route")
-        or name == "ar-route"
         or name.startswith("ovr-")
     )
 
@@ -136,12 +135,11 @@ def _open_route_pane(
         pane_tmp.release_unused(tmpdir)
         return "", "", f"Could not open route pane in herdr: {made.stderr.strip()}"
     root_pane = json.loads(made.stdout or "{}").get("result", {}).get("root_pane", {})
-    out_ws = str(root_pane.get("workspace_id", ws_id))
     new_pane = str(root_pane.get("pane_id", ""))
     pane_tmp.finalize(new_pane, tmpdir)
     if new_pane:
         close_superseded_panes(herdr, old_panes, new_pane)
-    return out_ws, new_pane, ""
+    return str(root_pane.get("workspace_id", ws_id)), new_pane, ""
 
 
 def _tag_route(
@@ -228,6 +226,8 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
     actual_name = launched.name or expected_name
     ws_id, pane = where(launched, ws_id, pane)
     if launched.error:
+        if launched.error_code == CODEX_STARTUP_BLOCKED:
+            close_superseded_panes(herdr, [pane])
         return RouteSpawnResult(
             name=actual_name, workspace=ws_id, pane=pane, error=launched.error
         )

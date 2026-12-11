@@ -104,7 +104,7 @@ from agent_ops.decide import owner_prompt
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
 from agent_ops.handoffs_cli import configure_handoff_parser, dispatch_handoff
 from agent_ops.jsontypes import loads_object
-from agent_ops.quota_select import pick_worker
+from agent_ops.quota_select import OverrideError, SelectContext, select_host
 from agent_ops.runs import (
     ENV_RUN_ID,
     all_runs,
@@ -291,8 +291,8 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     run.worker_kind = args.kind
     run.worker_model = args.model
     if run.worker_model and run.worker_kind is None:
-        run.worker_kind, _ = pick_worker(
-            "build", environ=os.environ, herdr=make_runner("herdr")
+        run.worker_kind, _ = select_host(
+            SelectContext("build", environ=os.environ, herdr=make_runner("herdr"))
         )
     create_run(run)
     linked = handoffs_cli.link_standing_order(args.handoff, run.id)
@@ -574,4 +574,8 @@ def main(
     """Run one ``agent-ops`` command and return its exit code."""
     args = _parser().parse_args(argv, namespace=_Args())
     moment = time.time() if now is None else now
-    return _COMMANDS.get(args.command, _events_command)(args, moment, cwd)
+    try:
+        return _COMMANDS.get(args.command, _events_command)(args, moment, cwd)
+    except OverrideError as exc:
+        _err(str(exc))
+        return 1

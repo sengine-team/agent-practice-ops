@@ -7,13 +7,31 @@ import shlex
 import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import dispatch_worker, divisions
+from agent_ops import dispatch_worker, divisions, herdr_launch
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable
 
-    from agent_ops import herdr_launch
+
+def configure_dispatch_parser(
+    cmd: argparse.ArgumentParser, kinds: tuple[str, ...]
+) -> None:
+    """Register ``agent-ops dispatch`` flags on ``cmd``."""
+    _ = cmd.add_argument("repo", help="target repository path or project name")
+    _ = cmd.add_argument("task", help="concise task brief for the worker")
+    _ = cmd.add_argument(
+        "--mode", choices=dispatch_worker.DISPATCH_MODES, default="build", help="mode"
+    )
+    _ = cmd.add_argument(
+        "--kind", choices=kinds, default=None, help="host kind (auto if omitted)"
+    )
+    _ = cmd.add_argument("--model", help="native model ID for the selected host")
+    cmd.epilog = dispatch_worker.MODEL_HELP
+    _ = cmd.add_argument("--name", default="", help="optional short worker slug")
+    _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)
+    _ = cmd.add_argument("--interactive", action="store_true", help="int:<slug> tab")
+    dispatch_worker.add_release_flags(cmd)
 
 
 def cmd_dispatch_args(

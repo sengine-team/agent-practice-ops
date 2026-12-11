@@ -24,6 +24,7 @@ class RelaunchSpec:
     use_quota: bool
     permissions: object
     previous_kind: str = ""
+    configured_kind: str | None = None
 
 
 _OVERSEE_FLAGS = (

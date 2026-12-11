@@ -9,7 +9,7 @@ the caller can open a replacement pane.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from agent_ops import codex_fallback
@@ -75,16 +75,23 @@ _HOOK_SCREEN_MARKERS = (
 )
 _BUSY_RETRY_SECONDS = 15.0
 _BUSY_RETRY_INTERVAL = 0.5
-CODEX_PREFLIGHT_BLOCKED = "codex_preflight_blocked"
+CODEX_STARTUP_BLOCKED = "codex_startup_blocked"
+_PINNED_BLOCKERS = (
+    *_HOOK_SCREEN_MARKERS,
+    "hit your usage limit",
+    "usage limit reached",
+    "quota exceeded",
+)
 
 
 def _screen(herdr: Runner, name: str) -> str:
     read = read_startup_pane(herdr, name)
-    return " ".join(read.stdout.lower().split()) if read.returncode == 0 else ""
+    return " ".join(read.stdout.split()) if read.returncode == 0 else ""
 
 
-def _hook_dialog(text: str) -> bool:
-    return any(m in text for m in _HOOK_SCREEN_MARKERS)
+def _hook_dialog(text: str, markers: tuple[str, ...] = _HOOK_SCREEN_MARKERS) -> bool:
+    normalized = text.lower()
+    return any(m in normalized for m in markers)
 
 
 def startup_screen_blocked(herdr: Runner, name: str, kind: str) -> bool:
@@ -165,11 +172,9 @@ def start_agent_verified(
 ) -> VerifiedLaunch:
     """Start ``opts.name``, retrying a busy pane, and report a stuck startup as waiting.
 
-    A result with ``error`` set means Herdr could not start the agent at all. ``kind`` is
-    the engine started. A Codex launch whose hooks are not all trusted starts the host
-    quota selection ranks best for ``task`` among claude, grok and agy instead, with
-    model flags for ``role`` (default ``task``), and says so in ``fallback``. ``reopen``
-    lets a hook dialog that slips past the check do the same in a new pane.
+    A pinned Codex launch returns hook and quota blockers in ``error``. With fallback
+    allowed, untrusted hooks select the highest-ranked other host for ``task``.
+    ``reopen`` lets a late hook dialog use that fallback in a new pane.
     """
     if opts.kind == "codex":
         check, cwd = codex_fallback.check_pane(runner, opts.pane)
@@ -180,12 +185,23 @@ def start_agent_verified(
                     error=check.error
                     or f"Codex hooks need review: {', '.join(check.untrusted)}",
                     kind=opts.kind,
-                    error_code=CODEX_PREFLIGHT_BLOCKED,
+                    error_code=CODEX_STARTUP_BLOCKED,
                 )
             return _fall_back(
                 runner, codex_fallback.as_fallback(opts, task, role), check, cwd
             )
     launched, screen = _start(runner, opts)
+    if (
+        opts.kind == "codex"
+        and not opts.allow_host_fallback
+        and _hook_dialog(screen, _PINNED_BLOCKERS)
+    ):
+        launched = LaunchResult(
+            False,
+            error=f"Codex startup blocked: {screen}",
+            name=launched.name,
+            error_code=CODEX_STARTUP_BLOCKED,
+        )
     if (
         not opts.allow_host_fallback
         or opts.kind != "codex"
@@ -199,29 +215,5 @@ def start_agent_verified(
 def start_leader(
     runner: Runner, opts: LaunchOptions, reopen: Reopen | None, role: str = "route"
 ) -> VerifiedLaunch:
-    """``start_agent_verified`` for a leader: a fallback host is picked for the oversee task.
-
-    ``role`` is ``route`` for a division leader and ``oversee`` for General Staff.
-    """
+    """Start a leader with quota selection for the oversee task and the given role."""
     return start_agent_verified(runner, opts, reopen, task="oversee", role=role)
-
-
-@dataclass
-class TrackedReopen:
-    """A ``Reopen`` that remembers the panes it opened, so a failed launch can close them."""
-
-    open_pane: Reopen
-    opened: list[str] = field(default_factory=list[str])
-
-    def __call__(self, cwd: str) -> tuple[str, str, object]:
-        found = self.open_pane(cwd)
-        if found[1]:
-            self.opened.append(found[1])
-        return found
-
-
-def started_label(launched: VerifiedLaunch) -> str:
-    """The engine started, followed by why when it replaced Codex."""
-    return (
-        f"{launched.kind} ({launched.fallback})" if launched.fallback else launched.kind
-    )

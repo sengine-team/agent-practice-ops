@@ -29,8 +29,11 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
         "codex",
     ):
         stub = stub_dir / name
+        body = ""
+        if name == "agent-quota":
+            body = "if [ \"$*\" = 'override show --json --no-refresh' ]; then echo '{\"active\":false}'; exit 0; fi\n"
         _ = stub.write_text(
-            f"#!/bin/sh\necho '{name} blocked in pytest' >&2\nexit 127\n"
+            f"#!/bin/sh\n{body}echo '{name} blocked in pytest' >&2\nexit 127\n"
         )
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
     os.environ["AGENT_RUNS_NO_TICK"] = "1"

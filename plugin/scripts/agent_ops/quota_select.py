@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -33,6 +32,40 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 QUOTA_SELECT_BIN = "agent-practice-quota-select"
+
+
+class OverrideError(ValueError):
+    """The quota service could not determine a usable temporary override."""
+
+
+def active_override(role: str) -> tuple[Kind, tuple[str, ...]] | None:
+    """Read the effective override from agent-quota, which owns expiry and exhaustion."""
+    if shutil.which("agent-quota") is None:
+        return None
+    result = make_runner("agent-quota", seconds=10)(
+        ["override", "show", "--json", "--no-refresh"]
+    )
+    if result.returncode == 2 and "invalid choice: 'override'" in result.stderr:
+        return None
+    data = loads_object(result.stdout) if result.returncode == 0 else None
+    if data is None:
+        detail = (result.stderr or result.stdout).strip() or (
+            f"exit {result.returncode}"
+            if result.returncode
+            else "invalid JSON response"
+        )
+        raise OverrideError(f"Cannot check temporary quota override: {detail}")
+    if data.get("active") is False:
+        return None
+    kind = parse_kind(data.get("agent"))
+    model = data.get("model")
+    if (
+        data.get("active") is not True
+        or kind is None
+        or (model is not None and not isinstance(model, str))
+    ):
+        raise OverrideError("Invalid active override from agent-quota")
+    return kind, model_args_for(kind, model or "", role=role)
 
 
 @dataclass(frozen=True)
@@ -124,36 +157,12 @@ def pick_oversee(
     """Select host and model flags for ``oversee``, division ``route``, or rotation."""
     return select_host(
         SelectContext(
-            task="oversee",
-            role=role,
-            explicit_kind=explicit_kind or None,
-            use_quota=True,
+            "oversee",
+            role,
+            explicit_kind,
             environ=environ,
             herdr=herdr,
             division_agent=division_agent,
-        )
-    )
-
-
-def pick_worker(
-    mode: str,
-    explicit_kind: str | None = None,
-    *,
-    environ: Mapping[str, str] | None = None,
-    herdr: Runner | None = None,
-    quota_runner: Runner | None = None,
-) -> tuple[Kind, tuple[str, ...]]:
-    """Select host and model flags for ``agent-ops dispatch`` workers."""
-    env = os.environ if environ is None else environ
-    return select_host(
-        SelectContext(
-            task=mode,
-            role=mode,
-            explicit_kind=explicit_kind or None,
-            use_quota=not explicit_kind,
-            environ=env,
-            herdr=herdr,
-            quota_runner=quota_runner,
         )
     )
 
@@ -167,15 +176,13 @@ def resolve_spawn_host(
     quota_runner: Runner | None = None,
 ) -> tuple[Kind, tuple[str, ...]] | None:
     """Resolve ``agent-ops spawn`` host/model: validate explicit kind or pick via quota/overseer."""
-    if kind:
-        explicit = parse_kind(kind)
-        return (
-            None if explicit is None else (explicit, default_model_args(explicit, mode))
-        )
+    if kind and parse_kind(kind) is None:
+        return None
     return select_host(
         SelectContext(
-            task=mode,
-            role=mode,
+            mode,
+            mode,
+            kind,
             default_kind="claude",
             environ=environ,
             herdr=herdr,

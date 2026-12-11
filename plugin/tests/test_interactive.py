@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean, dispatch_worker, garden, interactive
+from agent_ops import clean, dispatch_cli, dispatch_worker, garden, interactive
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -71,7 +71,7 @@ def test_dispatch_interactive_and_missing_ovr(
         ("notification", "show"): CommandResult(1, "", "off"),
     }
     parser = argparse.ArgumentParser()
-    dispatch_worker.configure_dispatch_parser(parser, ("agy", "claude"))
+    dispatch_cli.configure_dispatch_parser(parser, ("agy", "claude"))
     assert parser.parse_args([str(repo), "Pair", "--interactive"]).interactive is True
     opts = dispatch_worker.DispatchOptions(
         str(repo), "Pair API", "review", "agy", "API Design!", interactive=True

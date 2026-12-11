@@ -1036,3 +1036,21 @@ def test_cli_spawn_refusal_exits_1(
     monkeypatch.setenv("PATH", "")  # no herdr, and the refusal comes first anyway
     assert cli.main(["spawn", "f"], now=NOW) == 1
     assert "not merged into the integration branch yet" in capsys.readouterr().err
+
+
+def test_cli_auto_spawn_reports_override_blocker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent_ops import quota_select
+
+    _ = make_run(tmp_path, monkeypatch)
+
+    def unavailable(_role: str) -> None:
+        raise quota_select.OverrideError("override store is unavailable")
+
+    monkeypatch.setattr(quota_select, "active_override", unavailable)
+    assert cli.main(["spawn", "a"], now=NOW) == 1
+    assert "override store is unavailable" in capsys.readouterr().err
+    assert not any((tmp_path / "repo").glob(".worktrees/*"))

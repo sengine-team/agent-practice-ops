@@ -398,7 +398,7 @@ def spawn(
     )
     launched = herdr_verify.start_agent_verified(herdr, opts, reopen, task=row.mode)
     if launched.error:
-        if launched.error_code == herdr_verify.CODEX_PREFLIGHT_BLOCKED:
+        if launched.error_code == herdr_verify.CODEX_STARTUP_BLOCKED:
             herdr_launch.close_superseded_panes(herdr, [pane])
             raise SpawnError(
                 f"{launched.error}. Retry in worktree {worktree} on {branch}."
