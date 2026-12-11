@@ -145,6 +145,8 @@ def handoff_nudge_text(
     return (
         f"{reason}: finish your current step. Write a concise handoff to {dest} "
         f"using a direct file edit or a single `cat > {shlex.quote(str(dest))} <<'HANDOFF'` heredoc. "
+        "End the shell command at the closing `HANDOFF` line. "
+        "Run any verification in a separate tool call. "
         "Record open blockers via `agent-ops brief add`, then stop so "
         "the next rotation replaces you cleanly. In the note, list delivered "
         "handoffs you have not finished, running dispatches, and active runs. "
