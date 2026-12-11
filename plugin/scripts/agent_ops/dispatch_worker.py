@@ -31,11 +31,7 @@ from agent_ops.dispatch_context import (
     worker_brief,
 )
 from agent_ops.dispatch_release import add_release_flags as add_release_flags
-from agent_ops.herdr_verify import (
-    prompt_dispatch,
-    start_agent_verified,
-    where,
-)
+from agent_ops.herdr_verify import prompt_dispatch, start_agent_verified, where
 
 if TYPE_CHECKING:
     import argparse
@@ -217,14 +213,7 @@ def dispatch_worker(
     perm_role = dispatch_release.perm_role(opts.mode)
     perms = herdr_launch.as_perm_spec(opts.permissions, default_role=perm_role)
     l_opts = herdr_launch.LaunchOptions(
-        name,
-        chosen,
-        pane,
-        extra,
-        True,
-        True,
-        perms,
-        allow_host_fallback=fallback,
+        name, chosen, pane, extra, True, True, perms, allow_host_fallback=fallback
     )
     launched = start_agent_verified(
         herdr, l_opts, lambda _c: open_pane(herdr, ctx), task=pick
