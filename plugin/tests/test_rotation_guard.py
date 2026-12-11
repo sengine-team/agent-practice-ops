@@ -620,6 +620,43 @@ def test_leader_stop_queues_detached_division_rotation(
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("valid_provider", [True, False])
+def test_codex_hook_bundle_uses_only_the_managed_launcher(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, valid_provider: bool
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    path_dir = tmp_path / "path"
+    path_dir.mkdir()
+    path_command = path_dir / "agent-ops"
+    path_command.touch()
+    path_command.chmod(0o700)
+    data = tmp_path / "data"
+    provider = data / "agent-practices/host-providers/agent-practice-ops" / ("a" * 40)
+    launcher = provider / "plugin/scripts/agent-ops" if valid_provider else path_command
+    if valid_provider:
+        launcher.parent.mkdir(parents=True)
+        launcher.touch()
+        launcher.chmod(0o700)
+    (bin_dir / "agent-ops").symlink_to(launcher)
+    bundle_module = tmp_path / "bundle/plugin/scripts/agent_ops/rotation_stop.py"
+    monkeypatch.setattr(rotation_stop, "__file__", str(bundle_module))
+    monkeypatch.setenv("AGENT_RUNS_HOOK_HOST", "codex")
+    monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(bin_dir))
+    monkeypatch.setenv("XDG_DATA_HOME", str(data))
+    monkeypatch.setenv("PATH", str(path_dir))
+    calls: list[list[str]] = []
+
+    def spawn(argv: list[str], **_kwargs: object) -> None:
+        calls.append(argv)
+
+    monkeypatch.setattr("subprocess.Popen", spawn)
+    rotation_stop.launch_detached(["tick", "run-id", "--wake"])
+
+    expected = [[str(launcher), "tick", "run-id", "--wake"]] if valid_provider else []
+    assert calls == expected
+
+
 @pytest.mark.parametrize("replaced", [False, True])
 def test_stop_rotation_checks_current_pane_under_lock(
     monkeypatch: pytest.MonkeyPatch, *, replaced: bool

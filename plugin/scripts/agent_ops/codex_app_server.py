@@ -7,12 +7,16 @@ import os
 import select
 import subprocess
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Self, final
 
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from types import TracebackType
+
+    from agent_ops.codex_hook_trust import AppServer
 
 ANSWER_SECONDS = 30.0
 STOP_SECONDS = 2.0
@@ -22,12 +26,40 @@ class AppServerError(RuntimeError):
     """Codex's app-server did not answer, or answered with an error."""
 
 
+def _user_config(layer: object) -> Path | None:
+    source = layer.get("name") if isinstance(layer, JsonObject) else None
+    if not isinstance(source, JsonObject) or source.get("type") != "user":
+        return None
+    file = source.get("file")
+    if isinstance(file, str) and Path(file).is_absolute():
+        return Path(file)
+    return None
+
+
+def app_server_home(server: AppServer) -> Path:
+    """Resolve the user config directory, including account-selecting launchers."""
+    if explicit := os.environ.get("CODEX_HOME"):
+        return Path(explicit).resolve()
+    layers = server.request("config/read", JsonObject(includeLayers=True)).get("layers")
+    for layer in layers if is_list(layers) else ():
+        if config := _user_config(layer):
+            return config.parent.resolve()
+    raise AppServerError("Codex did not identify its user config directory")
+
+
 @final
 class CodexAppServer:
     """``codex app-server`` over stdio, one request at a time."""
 
-    def __init__(self, program: str = "codex", seconds: float = ANSWER_SECONDS) -> None:
+    def __init__(
+        self,
+        program: str = "codex",
+        seconds: float = ANSWER_SECONDS,
+        *,
+        overrides: Sequence[str] = (),
+    ) -> None:
         self._argv = [program, "app-server"]
+        self._argv.extend(arg for override in overrides for arg in ("-c", override))
         self._seconds = seconds
         self._proc: subprocess.Popen[bytes] | None = None
         self._buf = b""

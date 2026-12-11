@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, wait
+from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from agent_ops.commands import Runner
 
+_SCAN_SECONDS = 30
+_WORKERS = 12
+_LINES = "120"
 _REASON = "└ plugin contents changed; hook approval required"
 
 
@@ -27,13 +34,48 @@ def occurrences(screen: str) -> list[str]:
     ]
 
 
-def foreground_group(run: Runner, pane: str) -> object:
+def process_info(run: Runner, pane: str) -> JsonObject:
     reply = run(["pane", "process-info", "--pane", pane])
     data = loads_object(reply.stdout) if reply.returncode == 0 else None
     result = data.get("result") if data is not None else None
     info = result.get("process_info") if isinstance(result, JsonObject) else None
-    return (
-        info.get("foreground_process_group_id")
-        if isinstance(info, JsonObject)
-        else None
+    return info if isinstance(info, JsonObject) else JsonObject()
+
+
+@dataclass(frozen=True)
+class PaneSnapshot:
+    """Visible evidence and foreground identity from a single Herdr pane."""
+
+    errors: list[str]
+    process: object
+    read_ok: bool
+
+
+def _snapshot(run: Runner, pane: str, structured: bool) -> PaneSnapshot:
+    screen = run(
+        ["pane", "read", pane, "--source", "recent-unwrapped", "--lines", _LINES]
     )
+    read_ok = screen.returncode == 0
+    errors = occurrences(screen.stdout) if read_ok else []
+    info = process_info(run, pane) if errors or structured else JsonObject()
+    return PaneSnapshot(errors, info.get("foreground_process_group_id"), read_ok)
+
+
+def read_panes(
+    run: Runner, panes: Mapping[str, bool], *, now: float
+) -> dict[str, PaneSnapshot]:
+    """Poll panes concurrently within the time available to the scheduled scan."""
+    if not panes:
+        return {}
+    ordered = sorted(panes)
+    offset = (int(now // 120) * _WORKERS) % len(ordered)
+    pool = ThreadPoolExecutor(max_workers=_WORKERS)
+    try:
+        futures = {
+            pool.submit(_snapshot, run, pane, panes[pane]): pane
+            for pane in ordered[offset:] + ordered[:offset]
+        }
+        completed, _ = wait(futures, timeout=_SCAN_SECONDS)
+        return {futures[future]: future.result() for future in completed}
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)

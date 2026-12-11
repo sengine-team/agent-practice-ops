@@ -7,9 +7,9 @@ trap 'rm -rf -- "$scratch"' EXIT
 
 export XDG_DATA_HOME="$scratch/data"
 export GROK_HOME="$scratch/grok"
+export CODEX_HOME="$scratch/codex"
 export AGENT_RUNS_BIN_DIR="$scratch/bin"
 export AGENT_RUNS_INSTALL_LOG="$scratch/calls"
-export AGENT_RUNS_TEST_MARKETPLACE="$scratch/marketplace"
 export PATH="$scratch/hosts:/usr/bin:/bin"
 mkdir -p -- "$scratch/hosts" "$AGENT_RUNS_BIN_DIR"
 
@@ -63,25 +63,29 @@ cat >"$scratch/hosts/codex" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' codex "$@" >> "$AGENT_RUNS_INSTALL_LOG"
-[[ ${1-} == app-server ]] && exec python3 "$AGENT_RUNS_TEST_APP_SERVER"
+if [[ ${1-} == app-server ]]; then
+    shift
+    exec python3 "$AGENT_RUNS_TEST_APP_SERVER" "$@"
+fi
 case "$*" in
     'plugin marketplace list --json')
-        if [[ -f "$AGENT_RUNS_TEST_MARKETPLACE" ]]; then
-            jq -n --arg source "$(cat "$AGENT_RUNS_TEST_MARKETPLACE")" \
-                '{marketplaces:[{name:"agent-practice-ops-local",marketplaceSource:{sourceType:"local",source:$source}}]}'
-        else
-            printf '%s\n' '{"marketplaces":[]}'
-        fi
-        ;;
-    'plugin marketplace remove agent-practice-ops-local')
-        rm -- "$AGENT_RUNS_TEST_MARKETPLACE"
+        python3 -c '
+import json, os, tomllib
+from pathlib import Path
+config = Path(os.environ["CODEX_HOME"]) / "config.toml"
+markets = tomllib.loads(config.read_text())["marketplaces"] if config.exists() else {}
+print(json.dumps({"marketplaces": [{"name": name} for name in markets]}))
+'
         ;;
     'plugin marketplace add '*)
         if [[ ${AGENT_RUNS_TEST_CODEX_STATUS:-0} != 0 ]]; then
             exit "$AGENT_RUNS_TEST_CODEX_STATUS"
         fi
-        printf '%s\n' "$4" > "$AGENT_RUNS_TEST_MARKETPLACE"
+        market=${4##*/}
+        printf '\n[marketplaces.%s]\nsource_type = "local"\nsource = "%s"\n' \
+            "$market" "$4" >> "$CODEX_HOME/config.toml"
         ;;
+    *) exit 7 ;;
 esac
 SH
 # A Codex app-server that lists the snapshot's own hooks and records the trust written for them.
@@ -89,33 +93,58 @@ export AGENT_RUNS_TEST_APP_SERVER="$scratch/app-server.py"
 export AGENT_RUNS_TEST_TRUSTED="$scratch/trusted.json"
 cat >"$AGENT_RUNS_TEST_APP_SERVER" <<'PY'
 import json, os, re, sys
-root = os.environ["AGENT_RUNS_TEST_PLUGIN"]
-store = os.environ["AGENT_RUNS_TEST_TRUSTED"]
-spec = json.load(open(f"{root}/hooks/codex/hooks.json"))["hooks"]
-def trusted():
-    return json.load(open(store)) if os.path.exists(store) else {}
+from pathlib import Path
+
+store = Path(os.environ["AGENT_RUNS_TEST_TRUSTED"])
+home = Path(os.environ["CODEX_HOME"])
+def state():
+    return json.loads(store.read_bytes()) if store.exists() else {"plugins": {}, "trust": {}}
+def plugins():
+    configured = state()["plugins"]
+    if sys.argv[1:]:
+        assert sys.argv[1] == "-c"
+        configured[sys.argv[2].split(".")[1]] = {"enabled": True}
+    return configured
 def hooks():
-    seen = trusted()
-    for event, groups in spec.items():
-        snake = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
-        for g, group in enumerate(groups):
-            for h, hook in enumerate(group["hooks"]):
-                key = f"agent-ops@agent-practice-ops-local:hooks/codex/hooks.json:{snake}:{g}:{h}"
-                yield {"key": key, "pluginId": "agent-ops@agent-practice-ops-local",
-                       "enabled": True,
-                       "source": "plugin", "sourcePath": f"{root}/hooks/codex/hooks.json",
-                       "command": hook["command"].replace("${CLAUDE_PLUGIN_ROOT}", root),
-                       "currentHash": "sha256:d/sha256:c",
-                       "trustStatus": "trusted" if key in seen else "modified"}
+    trusted = state()["trust"]
+    for plugin, config in plugins().items():
+        if not config["enabled"]:
+            continue
+        _, market = plugin.split("@")
+        (root,) = (home / "plugins/cache" / market / "agent-ops").iterdir()
+        source = root / "hooks/codex/hooks.json"
+        if not source.is_file():
+            continue
+        for event, groups in json.loads(source.read_bytes())["hooks"].items():
+            snake = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
+            for g, group in enumerate(groups):
+                for h, hook in enumerate(group["hooks"]):
+                    key = f"{plugin}:hooks/codex/hooks.json:{snake}:{g}:{h}"
+                    yield {"key": key, "pluginId": plugin, "enabled": True,
+                           "source": "plugin", "sourcePath": str(source),
+                           "command": hook["command"].replace("${CLAUDE_PLUGIN_ROOT}", str(root)),
+                           "currentHash": "sha256:d/sha256:c",
+                           "trustStatus": "trusted" if key in trusted else "modified"}
+def write(edits):
+    current = state()
+    for edit in edits:
+        path, value = edit["keyPath"], edit["value"]
+        if path == "hooks.state":
+            current["trust"].update(value)
+        else:
+            current["plugins"][path.split(".")[1]] = {"enabled": value}
+    store.write_text(json.dumps(current))
 for line in sys.stdin:
     msg = json.loads(line)
     if "id" not in msg:
         continue
     result = {}
     if msg["method"] == "hooks/list":
-        result = {"data": [{"cwd": "/", "hooks": list(hooks()), "errors": [], "warnings": []}]}
+        result = {"data": [{"cwd": "/", "hooks": list(hooks())}]}
+    elif msg["method"] == "config/read":
+        result = {"config": {"plugins": plugins()}}
     elif msg["method"] == "config/batchWrite":
-        json.dump({**trusted(), **msg["params"]["edits"][0]["value"]}, open(store, "w"))
+        write(msg["params"]["edits"])
     print(json.dumps({"id": msg["id"], "result": result}), flush=True)
 PY
 cat >"$scratch/hosts/grok" <<'SH'
@@ -132,7 +161,6 @@ chmod +x "$scratch/hosts/"{claude,codex,grok,agy}
 
 revision=$(git -C "$root" rev-parse HEAD)
 snapshot="$XDG_DATA_HOME/agent-practices/host-providers/agent-practice-ops/$revision"
-export AGENT_RUNS_TEST_PLUGIN="$snapshot/plugin"
 command_link="$AGENT_RUNS_BIN_DIR/agent-ops"
 printf '%s\n' 'existing command' >"$command_link"
 if "$root/install.sh" claude; then
@@ -146,33 +174,32 @@ if AGENT_RUNS_TEST_CODEX_STATUS=9 "$root/install.sh" codex; then
 	printf '%s\n' 'Installer ignored a failed marketplace registration.' >&2
 	exit 1
 else
-	[[ $? -eq 9 ]]
+	[[ $? -eq 1 ]]
 fi
 [[ ! -L "$command_link" ]]
 : >"$AGENT_RUNS_INSTALL_LOG"
 "$root/install.sh" claude
-# An old managed revision owns both the marketplace and the command link.
 previous="${snapshot%/*}/0000000000000000000000000000000000000000"
-printf '%s\n' "$previous" >"$AGENT_RUNS_TEST_MARKETPLACE"
 ln -sfnT -- "$previous/plugin/scripts/agent-ops" "$command_link"
 upgrade=$("$root/install.sh" codex)
-grep -Fq 'agent-ops oversee --rotate --handoff-pane PANE' <<<"$upgrade"
+grep -Fq 'Activated Codex hook bundle ' <<<"$upgrade"
+cache=("$CODEX_HOME"/plugins/cache/agent-practice-ops-local-[0-9a-f]*/agent-ops/*)
+[[ ${#cache[@]} == 1 && -f "${cache[0]}/hooks/common/hook.py" ]]
+[[ ! -e "${cache[0]}/tests" && ! -e "${cache[0]}/skills" && ! -e "${cache[0]}/systemd" ]]
+inode=$(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json")
 reinstall=$("$root/install.sh" codex)
-if grep -Fq 'agent-ops oversee --rotate --handoff-pane PANE' <<<"$reinstall"; then
-	exit 1
-fi
+grep -Fq 'is already installed and trusted' <<<"$reinstall"
+[[ $(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json") == "$inode" ]]
+[[ $(grep -Fxc 'add' "$AGENT_RUNS_INSTALL_LOG") == 2 ]]
+companion=("$CODEX_HOME"/plugins/cache/agent-practice-ops-local-skills-*/agent-ops/*)
+[[ -f "${companion[0]}/skills/agent-ops/SKILL.md" && ! -e "${companion[0]}/hooks" ]]
 "$root/install.sh" grok
 "$root/install.sh" grok
 "$root/install.sh" agy
-diff -u <(printf '%s\n' claude plugin install agent-ops --marketplace "$snapshot" \
-	codex plugin marketplace list --json codex plugin marketplace remove agent-practice-ops-local \
-	codex plugin marketplace add "$snapshot" codex plugin add agent-ops@agent-practice-ops-local \
-	codex app-server \
-	codex plugin marketplace list --json \
-	codex plugin marketplace add "$snapshot" codex plugin add agent-ops@agent-practice-ops-local \
-	codex app-server \
-	grok plugin install "$snapshot/plugin" --trust grok plugin install "$snapshot/plugin" --trust \
-	agy plugin install "$snapshot/plugin") "$AGENT_RUNS_INSTALL_LOG"
+if grep -Fxq 'remove' "$AGENT_RUNS_INSTALL_LOG"; then
+	printf '%s\n' 'The installer removed a registered Codex marketplace.' >&2
+	exit 1
+fi
 jq -e --arg entry "'$snapshot/plugin'/hooks/common/hook.py" \
 	'[.hooks[][] | .hooks[].command] | length == 6 and all(contains($entry))' \
 	"$GROK_HOME/hooks/agent-ops-gate.json" >/dev/null
@@ -202,7 +229,7 @@ for size in (10, 100_000):
         if result.returncode or result.stderr:
             sys.exit(f"brief list {args} with a closed pipe: {result.returncode}, {result.stderr!r}")
 PY
-jq -e 'length == 5 and all(.[]; .trusted_hash == "sha256:d" and .trusted_content_hash == "sha256:c")' \
+jq -e '.trust | length == 5 and all(.[]; .trusted_hash == "sha256:d" and .trusted_content_hash == "sha256:c")' \
 	"$AGENT_RUNS_TEST_TRUSTED" >/dev/null
 cp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
 printf '\n' >>"$snapshot/plugin/hooks/codex/hooks.json"

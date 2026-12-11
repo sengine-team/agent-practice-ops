@@ -263,8 +263,8 @@ def _parser() -> argparse.ArgumentParser:
     configure_handoff_parser(
         sub.add_parser("handoff", help="queue or deliver handoffs")
     )
-    _ = sub.add_parser(
-        "codex-hook-incidents", help="record Codex hook failures at Herdr desks"
+    codex_hook_incidents.register(
+        sub.add_parser("codex-hook-incidents", help="record live Codex hook failures")
     )
     decisions_cli.register(sub.add_parser("decisions", help="manage Herdr decisions"))
     garden.configure_parser(
@@ -537,7 +537,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "brief": lambda a, m, _c: dispatch_brief(a, m),
     "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(a),
     "handoff": lambda a, m, _c: dispatch_handoff(a, m),
-    "codex-hook-incidents": lambda _a, m, _c: codex_hook_incidents.tick(m),
+    "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
     "decisions": lambda a, m, _c: decisions_cli.run_command(a, m, _out, _err),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),

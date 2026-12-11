@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops.codex_app_server import AppServerError, CodexAppServer
+from agent_ops.codex_app_server import AppServerError, CodexAppServer, app_server_home
 from agent_ops.codex_hook_trust import TRUSTED, listed_hooks, trust_shipped_hooks
 from agent_ops.codex_local_plugins import local_plugin
 
@@ -60,6 +60,7 @@ def _check(server: AppServer, cwd: Path, home: Path | None) -> HookCheck:
     pending = _untrusted(listed_hooks(server, cwd))
     if not pending:
         return HookCheck()
+    home = home or app_server_home(server)
     retrusted: list[str] = []
     refused: list[str] = []
     for plugin_id in _plugins(pending):
