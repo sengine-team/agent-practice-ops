@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, interactive_store, wake
+from agent_ops import clean_receipt, divisions, interactive_store, wake
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -66,9 +66,7 @@ def pane_shows_background_work(herdr: Runner, pane_id: str) -> bool:
 
 def has_unsaved_work(git: Runner, record: dispatch_worktree.DispatchWorktree) -> bool:
     """True when the worktree has uncommitted changes."""
-    wt = record.worktree
-    dirty = git(["-C", wt, "status", "--porcelain", "--untracked-files=normal"])
-    return dirty.returncode == 0 and bool(dirty.stdout.strip())
+    return clean_receipt.worktree_is_dirty(git, record.worktree)
 
 
 def nudge_message(record: dispatch_worktree.DispatchWorktree) -> str:
@@ -103,30 +101,47 @@ def send_nudge(
 
 @dataclass(frozen=True)
 class HoldVerdict:
-    """Whether to keep a pane open, and the dispatch it was prompted about."""
+    """Whether to keep a pane open, why, and the dispatch it was prompted about."""
 
     held: bool
+    reason: str = ""
     prompted_for: str = ""
     prompted_now: bool = False
     error: str = ""
 
 
+def _has_live_work(herdr: Runner, pane_id: str) -> bool:
+    return pane_shows_background_work(
+        herdr, pane_id
+    ) or clean_receipt.pane_has_live_children(herdr, pane_id)
+
+
+def _active_worktree_hold(
+    hold: HoldContext, record: dispatch_worktree.DispatchWorktree, pane_id: str
+) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
+    if _has_live_work(hold.herdr, pane_id):
+        return "live background task or child process", None
+    if has_unsaved_work(hold.git, record):
+        return "uncommitted worktree changes", record
+    reason = "" if record.dispatch_id in hold.briefed else "missing completion receipt"
+    return reason, None
+
+
 def _hold_reason(
-    hold: HoldContext, record: dispatch_worktree.DispatchWorktree | None, pane_id: str
-) -> tuple[bool, dispatch_worktree.DispatchWorktree | None]:
-    """Return ``(held, record)``; ``record`` is set only for unsaved dispatch work."""
-    ended = record is not None and (
-        record.status != "active"
-        or record.dispatch_id in hold.briefed
-        or not Path(record.worktree).is_dir()
-    )
-    if ended:
-        return False, None
-    if pane_shows_background_work(hold.herdr, pane_id):
-        return True, None
-    if record is not None and has_unsaved_work(hold.git, record):
-        return True, record
-    return record is not None, None
+    hold: HoldContext,
+    record: dispatch_worktree.DispatchWorktree | None,
+    pane_id: str,
+    dispatch_id: str = "",
+) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
+    """Return ``(reason, record)``; ``record`` is set only for unsaved dispatch work."""
+    if record is not None:
+        if record.status != "active" or not Path(record.worktree).is_dir():
+            return "", None
+        return _active_worktree_hold(hold, record, pane_id)
+    if _has_live_work(hold.herdr, pane_id):
+        return "live background task or child process", None
+    missing = bool(dispatch_id and dispatch_id not in hold.briefed)
+    return ("missing completion receipt" if missing else ""), None
 
 
 def judge(
@@ -134,23 +149,23 @@ def judge(
     record: dispatch_worktree.DispatchWorktree | None,
     pane_id: str,
     since: float,
+    dispatch_id: str = "",
 ) -> HoldVerdict:
     """Decide whether a closable live worker pane stays open, prompting it once.
 
-    Keep active build panes open until they file a manual brief. Other live panes
-    can still be held by their background-work footer. Prompt once after the
-    cutoff for unsaved dispatch edits.
+    Dispatched worker panes require a manual completion brief, a clean worktree,
+    and no live background task or child command before ``clean`` may close them.
     """
-    held, unsaved = _hold_reason(hold, record, pane_id)
+    reason, unsaved = _hold_reason(hold, record, pane_id, dispatch_id)
     if unsaved is None:
-        return HoldVerdict(held=held)
+        return HoldVerdict(held=bool(reason), reason=reason)
     did = unsaved.dispatch_id
     if hold.nudged.get(pane_id) == did:
-        return HoldVerdict(held=True, prompted_for=did)
+        return HoldVerdict(held=True, reason=reason, prompted_for=did)
     if since > hold.nudge_cutoff or hold.dry_run:
-        return HoldVerdict(held=True)
+        return HoldVerdict(held=True, reason=reason)
     err = send_nudge(hold, pane_id, unsaved)
-    return HoldVerdict(True, "" if err else did, not err, err)
+    return HoldVerdict(True, reason, "" if err else did, not err, err)
 
 
 @dataclass
@@ -158,9 +173,15 @@ class HoldTally:
     """Panes held and prompted during one sweep, and prompt records to keep."""
 
     held: list[str] = field(default_factory=list)
+    reasons: dict[str, str] = field(default_factory=dict)
     prompted: list[str] = field(default_factory=list)
     prompted_for: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+
+    def hold_pane(self, pane_id: str, reason: str) -> None:
+        """Record a pane skipped without running dispatch-nudge logic."""
+        self.held.append(pane_id)
+        self.reasons[pane_id] = reason
 
     def add(self, pane_id: str, verdict: HoldVerdict) -> bool:
         """Record ``verdict`` for ``pane_id``; return whether the pane is held."""
@@ -171,7 +192,7 @@ class HoldTally:
         if verdict.prompted_now:
             self.prompted.append(pane_id)
         if verdict.held:
-            self.held.append(pane_id)
+            self.hold_pane(pane_id, verdict.reason or "held")
         return verdict.held
 
     def save(

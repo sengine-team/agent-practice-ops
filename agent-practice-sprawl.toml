@@ -103,7 +103,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.module_scope", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.module_scope", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.gitrun"
@@ -252,7 +252,7 @@ reason = "Division configuration, prefix/remote repo resolution, hierarchy, dete
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.sidecars", "agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.worker_models"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.worker_models"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -262,17 +262,26 @@ paths = [
     "plugin/scripts/agent_ops/clean_hold.py",
     "plugin/scripts/agent_ops/clean_idle.py",
     "plugin/scripts/agent_ops/clean_idle_store.py",
+    "plugin/scripts/agent_ops/clean_receipt.py",
     "plugin/scripts/agent_ops/clean_sessions.py",
     "plugin/scripts/agent_ops/clean_sweep.py",
 ]
-tests = ["plugin/tests/test_clean.py", "plugin/tests/test_clean_hold.py"]
-# raised 2026-12-10 from 1050 for holding busy dispatch workers (clean_hold, clean_sweep, test_clean_hold); budget is the measured size, 1511, plus 15%, rounded up
-budget_lines = 1740
-reason = "Deterministic worker pane cleaner (finished and stale idle panes in <short>:ao / ao) and stale session pruner split from agent_ops.divisions; it also holds dispatch workers that still have unsaved or background work."
-owns = "Closing eligible worker panes and recording why each closed, holding live run worktrees and unreported dispatch builds, prompting idle dispatch workers with uncommitted edits once, and pruning stale session files."
+tests = []
+# lowered 2026-12-11 from 1740 to 1271 under decision b-20261211-2111-7066 when clean tests moved to tests.clean (measured 1105 plus 15%)
+budget_lines = 1271
+reason = "Deterministic worker pane cleaner with completion-receipt verification, live child checks, and --force; tests moved to tests.clean under decision b-20261211-2111-7066."
+owns = "Closing eligible worker panes with deterministic completion receipts and reporting skipped reasons, holding live run worktrees and unreported/dirty/active dispatch panes unless forced, prompting idle workers with uncommitted edits once, and pruning stale session files."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "tests.clean"
+paths = []
+tests = ["plugin/tests/test_clean.py", "plugin/tests/test_clean_hold.py", "plugin/tests/test_clean_receipt.py"]
+budget_lines = 1221
+reason = "Account separately for worker pane cleanup, hold, and completion-receipt tests under decision b-20261211-2111-7066 (measured 1061 plus 15%)."
+owns = "Regression coverage for worker pane cleanup, idle tracking, completion receipts, live child checks, and --force."
 
 [[module]]
 name = "agent_ops.division_status"
@@ -341,7 +350,7 @@ reason = "Git worktree isolation for dispatch --mode build, deterministic clean 
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions", "agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.oversee"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.oversee", "agent_ops.pipeline"]
 
 [[module]]
 name = "tests.dispatch_worktree"
@@ -468,7 +477,7 @@ reason = "Shared Herdr agent startup, division route session spawning, and verif
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
 may_import = ["agent_ops.codex_launch", "agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.grok_startup", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.oversee", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.grok_startup", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.fleet"
@@ -629,7 +638,31 @@ reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, 
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and validating a release worker's tag and push grants."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake"]
-consumers = ["agent_ops.oversee"]
+consumers = ["agent_ops.oversee", "agent_ops.pipeline"]
+
+[[module]]
+name = "agent_ops.pipeline"
+paths = [
+    "plugin/scripts/agent_ops/pipeline.py",
+    "plugin/scripts/agent_ops/pipeline_briefs.py",
+    "plugin/scripts/agent_ops/pipeline_git.py",
+    "plugin/scripts/agent_ops/pipeline_cli.py",
+]
+tests = []
+budget_lines = 865
+reason = "Deterministic build -> verify clean commit -> review -> fast-forward land pipeline under decision b-20261211-2111-7066 (measured 752 plus 15%)."
+owns = "Driving the deterministic build -> verify clean commit -> review -> fast-forward merge (and explicit --push) pipeline from the CLI."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools"]
+consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "tests.pipeline"
+paths = []
+tests = ["plugin/tests/test_pipeline.py"]
+budget_lines = 596
+reason = "Real-Git and CLI regression coverage for agent_ops.pipeline under decision b-20261211-2111-7066 (measured 518 plus 15%)."
+owns = "Unit and real-Git integration tests for build -> review -> fast-forward land pipeline stages, blockers, divergence checks, and --push."
 
 [[module]]
 name = "agent_ops.isolation"
@@ -835,7 +868,7 @@ budget_lines = 1570
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.oversee", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers"]
+may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers"]
 consumers = []
 
 [[module]]

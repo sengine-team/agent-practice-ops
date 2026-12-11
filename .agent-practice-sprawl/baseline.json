@@ -246,6 +246,11 @@
         "reason": "Wire agent-ops oversee CLI subcommand to agent_ops.oversee",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.pipeline : plugin/scripts/agent_ops/pipeline_cli.py": {
+        "accepted": "2026-12-11",
+        "reason": "Declared agent_ops.pipeline boundary edge under decision b-20261211-2111-7066.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
         "accepted": "2026-12-09",
         "reason": "cli_parallel.py wires spawn and route-spawn to opt-in agent_ops.quota_select",
@@ -1344,6 +1349,46 @@
       "agent_ops.pane_tmp -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-09",
         "reason": "agent_ops.pane_tmp narrows registry, guard log, and Herdr JSON via jsontypes",
+        "value": 1
+      },
+      "agent_ops.pipeline -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
+        "accepted": "2026-12-11",
+        "reason": "pipeline dispatches build and review workers through dispatch_worker under b-20261211-2111-7066",
+        "value": 1
+      },
+      "agent_ops.pipeline -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
+        "accepted": "2026-12-11",
+        "reason": "pipeline loads build worktree records and worker briefs via dispatch_worktree under b-20261211-2111-7066",
+        "value": 1
+      },
+      "agent_ops.pipeline -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_store.py": {
+        "accepted": "2026-12-11",
+        "reason": "pipeline updates merged worktree state in dispatch_worktree_store under b-20261211-2111-7066",
+        "value": 1
+      },
+      "agent_ops.pipeline -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_target.py": {
+        "accepted": "2026-12-11",
+        "reason": "pipeline resolves the repository integration branch via dispatch_worktree_target under b-20261211-2111-7066",
+        "value": 1
+      },
+      "agent_ops.pipeline -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-11",
+        "reason": "pipeline resolves open integration blockers on clean land via briefs under b-20261211-2111-7066",
+        "value": 1
+      },
+      "agent_ops.pipeline -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-11",
+        "reason": "pipeline_cli checks orchestrator guard via divisions.require_orchestrator under b-20261211-2111-7066",
+        "value": 1
+      },
+      "agent_ops.pipeline -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "accepted": "2026-12-11",
+        "reason": "pipeline uses PermSpec and permission levels from herdr_launch under b-20261211-2111-7066",
+        "value": 1
+      },
+      "agent_ops.pipeline -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-11",
+        "reason": "pipeline_git runs git commands through commands.make_runner under b-20261211-2111-7066",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {

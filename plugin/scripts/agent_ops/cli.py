@@ -23,6 +23,7 @@ from agent_ops import (
     handoffs_cli,
     oversee,
     paths,
+    pipeline_cli,
     standing_desk,
     summary_format,
     units,
@@ -57,7 +58,6 @@ from agent_ops.cli_parallel import (
 from agent_ops.commands import make_runner
 from agent_ops.decide import owner_prompt
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
-from agent_ops.handoffs_cli import configure_handoff_parser, dispatch_handoff
 from agent_ops.jsontypes import loads_object
 from agent_ops.quota_select import OverrideError, SelectContext, select_host
 from agent_ops.runs import (
@@ -225,9 +225,8 @@ def _parser() -> argparse.ArgumentParser:
     oversee.register_oversee_commands(sub, KINDS)
     division_status.add_report_flags(register_commands(sub))
     clean_cli.configure_clean_parser(sub.add_parser("clean", help="clean worker panes"))
-    configure_handoff_parser(
-        sub.add_parser("handoff", help="queue or deliver handoffs")
-    )
+    handoffs_cli.configure_handoff_parser(sub.add_parser("handoff", help="handoffs"))
+    pipeline_cli.register(sub, KINDS)
     codex_hook_incidents.register(
         sub.add_parser("codex-hook-incidents", help="record live Codex hook failures")
     )
@@ -498,7 +497,8 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "brief": lambda a, m, _c: dispatch_brief(a, m),
     "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(a),
-    "handoff": lambda a, m, _c: dispatch_handoff(a, m),
+    "handoff": lambda a, m, _c: handoffs_cli.dispatch_handoff(a, m),
+    "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
     "decisions": lambda a, m, _c: decisions_cli.run_command(a, m, _out, _err),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),

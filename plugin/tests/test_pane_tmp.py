@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import (
+    briefs,
     clean,
     dispatch_worker,
     oversee_herdr,
@@ -400,6 +401,14 @@ def test_wiring_dispatch_and_clean(
             ),
         },
         [],
+    )
+    held_res = clean.run_clean(clean.CleanOptions(), runner=c_herdr)
+    assert held_res.closed_panes == ()
+    assert held_res.held_panes == ("wD:p1",)
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            res.division, "Done", "Check complete", "info", run_id=res.dispatch_id
+        ),
     )
     c_res = clean.run_clean(clean.CleanOptions(), runner=c_herdr)
     assert c_res.closed_panes == ("wD:p1",)

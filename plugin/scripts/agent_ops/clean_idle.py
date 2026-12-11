@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_idle_store
+from agent_ops import clean_idle_store, clean_receipt
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -88,12 +88,30 @@ def dispatch_record_for_pane(
     return _match_worktree(ctx, pane, who, _pane_cwds(pane, agent))
 
 
+def dispatch_id_for_pane(
+    ctx: IdleContext, pane: JsonObject, agent: JsonObject | None
+) -> str:
+    """Return the dispatch ID associated with a worker pane, if any."""
+    return clean_receipt.dispatch_id_for_pane(
+        ctx.dispatch_by_pane, ctx.dispatch_by_agent, pane, agent
+    )
+
+
 def _has_deleted_worktree(
     cwds: Sequence[str], record: dispatch_worktree.DispatchWorktree | None
 ) -> bool:
     if record is not None and not Path(record.worktree).is_dir():
         return True
     return any(_worktree_entry(cwd) and not Path(cwd).is_dir() for cwd in cwds)
+
+
+def has_deleted_worktree(
+    pane: JsonObject,
+    agent: JsonObject | None,
+    record: dispatch_worktree.DispatchWorktree | None,
+) -> bool:
+    """True when the pane points to a worktree directory that no longer exists."""
+    return _has_deleted_worktree(_pane_cwds(pane, agent), record)
 
 
 def _worktree_matches_run(cwds: Sequence[str], run_ids: frozenset[str]) -> bool:
@@ -108,12 +126,13 @@ def _worktree_matches_run(cwds: Sequence[str], run_ids: frozenset[str]) -> bool:
 def _dispatch_ended(
     ctx: IdleContext,
     pane: JsonObject,
-    cwds: Sequence[str],
+    agent: JsonObject | None,
     record: dispatch_worktree.DispatchWorktree | None,
 ) -> bool:
     if record is not None:
         return record.status != "active"
-    return any(did in ctx.brief_runs for did in _dispatch_ids(pane, cwds))
+    did = dispatch_id_for_pane(ctx, pane, agent)
+    return bool(did and did in ctx.brief_runs)
 
 
 def in_live_run_worktree(
@@ -138,7 +157,7 @@ def idle_close_reason(
     record = dispatch_record_for_pane(ctx, pane, agent)
     if _has_deleted_worktree(cwds, record):
         return "worktree removed"
-    if _dispatch_ended(ctx, pane, cwds, record):
+    if _dispatch_ended(ctx, pane, agent, record):
         return "dispatch ended"
     ended = ctx.ended_runs and (
         _pane_token(pane, "run") in ctx.ended_runs

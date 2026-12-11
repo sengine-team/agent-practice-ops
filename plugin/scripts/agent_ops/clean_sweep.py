@@ -35,6 +35,7 @@ class CleanOptions:
     idle_grace: str = DEFAULT_IDLE_GRACE
     nudge_grace: str = DEFAULT_NUDGE_GRACE
     dry_run: bool = False
+    force: bool = False
 
 
 @dataclass(frozen=True)
@@ -123,22 +124,30 @@ def attempt_close(sweep: Sweep, pane_id: str, reason: str) -> bool:
 
 
 def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) -> bool:
-    if status in _CLOSEABLE_STATUSES:
+    if sweep.opts.force or status in _CLOSEABLE_STATUSES:
         return False
     pid, env = _field(row, "pane_id"), sweep.env
     if clean_idle.in_live_run_worktree(env.idle_ctx, row, agent):
-        sweep.acc.hold.held.append(pid)
+        sweep.acc.hold.hold_pane(pid, "live run worktree")
         return True
     record = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
-    if agent is None and record is None:
+    if clean_idle.has_deleted_worktree(row, agent, record):
+        return False
+    did = clean_idle.dispatch_id_for_pane(env.idle_ctx, row, agent)
+    if agent is None and record is None and not did:
         return False
     entry = clean_idle.idle_entry_for_pane(
         pid, row, agent, env.tracked_idle, env.moment
     )
-    verdict = clean_hold.judge(env.hold, record, pid, entry.since)
+    verdict = clean_hold.judge(env.hold, record, pid, entry.since, did)
     if sweep.acc.hold.add(pid, verdict):
         sweep.acc.next_tracked[pid] = entry
     return verdict.held
+
+
+def _close_reason(opts: CleanOptions, status: str) -> str:
+    prefix = "forced: " if opts.force else ""
+    return f"{prefix}agent status {status}"
 
 
 def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
@@ -154,7 +163,7 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     status = raw.strip().lower()
     if status in _immediate_statuses(opts):
         if not _held(sweep, row, agent, status):
-            _ = attempt_close(sweep, pid, f"agent status {status}")
+            _ = attempt_close(sweep, pid, _close_reason(opts, status))
         return
     bare = status in ("", "unknown") and agent is None
     if (status != "idle" and not bare) or not opts.include_done:

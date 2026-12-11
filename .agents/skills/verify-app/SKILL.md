@@ -67,6 +67,10 @@ just test -v \
   plugin/tests/test_grok_prompt.py::test_grok_waits_for_composer_and_checks_submission \
   plugin/tests/test_standing_desk.py::test_cli_resolves_the_calling_run_on_a_standing_desk \
   plugin/tests/test_standing_desk.py::test_integrator_reset_keeps_the_agent_binding \
+  plugin/tests/test_clean_receipt.py::test_clean_holds_non_worktree_dispatch_on_transient_done_until_manual_brief \
+  plugin/tests/test_clean_receipt.py::test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused \
+  plugin/tests/test_pipeline.py::test_pipeline_end_to_end_build_review_fast_forward_without_push \
+  plugin/tests/test_pipeline.py::test_pipeline_attach_dispatch_and_explicit_push \
   2>&1 | tee "$proof/replays.txt"
 just smoke 2>&1 | tee "$proof/installer.txt"
 ```
@@ -116,3 +120,5 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | codex-worker-selection.md | `worker_models.py`, `dispatch_worker.py`, `dispatch_hosts.py`, `dispatch_batch.py`, `spawn.py`, `codex_fallback.py`, `quota_select.py` |
 | grok-startup-and-dispatch.md | `grok_startup.py`, `grok_screen.py`, `grok_prompt.py`, `herdr_trust.py`, `herdr_panes.py`, `herdr_verify.py`, `herdr_prompt.py` |
 | standing-desk-isolation.md | `standing_desk.py`, `cli.py`, `divisions_io.py` |
+| receipt-based-clean.md | `clean.py`, `clean_cli.py`, `clean_hold.py`, `clean_idle.py`, `clean_idle_store.py`, `clean_receipt.py`, `clean_sweep.py` |
+| build-review-land-pipeline.md | `pipeline.py`, `pipeline_briefs.py`, `pipeline_git.py`, `pipeline_cli.py`, `cli.py`, `dispatch_worker.py` |

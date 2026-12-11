@@ -154,10 +154,22 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     _ = (dirty / "README.md").write_text("edited\n", "utf-8")
     shell = _worktree(st_dir, root, "d-shell")
     briefed = _worktree(st_dir, root, "d-briefed")
-    _ = (briefed / "README.md").write_text("edited\n", "utf-8")
+    _ = (briefed / "README.md").write_text("committed\n", "utf-8")
+    _ = _git(briefed, "commit", "-q", "-am", "done")
     _ = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice", "Blocked", "Work remains", "blocker", run_id="d-briefed"
+        )
+    )
+    dirty_briefed = _worktree(st_dir, root, "d-dirty-briefed")
+    _ = (dirty_briefed / "README.md").write_text("uncommitted\n", "utf-8")
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice",
+            "Done",
+            "Premature brief",
+            "info",
+            run_id="d-dirty-briefed",
         )
     )
     merged = _worktree(st_dir, root, "d-merged", status="merged")
@@ -167,6 +179,7 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
         ("p-shell", shell),
         ("p-merged", merged),
         ("p-briefed", briefed),
+        ("p-dirty-briefed", dirty_briefed),
     )
     herdr = _Herdr(
         panes=[_worker(pid, wt, "done") for pid, wt in rows],
@@ -178,7 +191,7 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     )
     assert res.closed_panes == ("p-merged", "p-briefed")
     assert (res.held_panes, res.nudged_panes, herdr.prompts) == (
-        ("p-dirty", "p-shell"),
+        ("p-dirty", "p-shell", "p-dirty-briefed"),
         (),
         [],
     )

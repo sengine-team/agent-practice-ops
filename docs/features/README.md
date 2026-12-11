@@ -19,7 +19,7 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 ## Coverage
 
-Coverage is partial. The table covers the twelve workflows below. For other commands, including claims,
+Coverage is partial. The table covers the fourteen workflows below. For other commands, including claims,
 release and garden, the
 [command reference](../../plugin/README.md) lists the available operations.
 
@@ -37,5 +37,7 @@ release and garden, the
 | [Codex worker selection](codex-worker-selection.md) | Select Codex until a cutoff, override with explicit `--kind`, and inspect a held launch. | human, llm | cli |
 | [Grok startup and dispatch](grok-startup-and-dispatch.md) | Auto-confirm Grok directory trust once and verify initial dispatch delivery. | llm | cli, tui |
 | [Standing-desk isolation](standing-desk-isolation.md) | Detach inherited run and session env bindings on standing leader desks. | human, llm | cli |
+| [Receipt-based clean](receipt-based-clean.md) | Require a deterministic completion receipt before closing dispatched worker panes unless `--force` is passed. | human, llm | cli, tui |
+| [Build-review-land pipeline](build-review-land-pipeline.md) | Deterministically drive build -> verify clean commit -> review -> fast-forward merge with explicit `--push`. | human, llm | cli |
 
 Run the [verification skill](../../.agents/skills/verify-app/SKILL.md) for isolated commands and the feature-to-source map.

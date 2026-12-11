@@ -42,6 +42,7 @@ class CleanResult:
     held_panes: tuple[str, ...] = ()
     nudged_panes: tuple[str, ...] = ()
     closure_lines: tuple[str, ...] = ()
+    held_lines: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -174,6 +175,10 @@ def run_clean(
         *(f"{verb} {pane} ({reason})" for pane, reason in acc.closed.items()),
         *(line for line in swept.lines if line.startswith(f"{verb} ")),
     )
+    held_lines = tuple(
+        f"skipped {pane} ({acc.hold.reasons.get(pane, 'held')})"
+        for pane in acc.hold.held
+    )
     return CleanResult(
         closed,
         tuple(pruned),
@@ -182,4 +187,5 @@ def run_clean(
         tuple(acc.hold.held),
         tuple(acc.hold.prompted),
         closure_lines,
+        held_lines,
     )

@@ -82,6 +82,7 @@ class DispatchResult:
     fallback: str = ""
     model: str | None = None
     policy_note: str = ""
+    dispatch_id: str = ""
 
 
 def parse_mode(text: str) -> DispatchMode:
@@ -245,6 +246,7 @@ def dispatch_worker(
         error=prompt_err,
         fallback=launched.fallback,
         model=launched.model,
+        dispatch_id=dispatch_id,
     )
 
 

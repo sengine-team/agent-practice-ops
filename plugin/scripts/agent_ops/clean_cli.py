@@ -49,6 +49,11 @@ def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
         "once (default 30m)",
     )
     _ = cmd.add_argument("--dry-run", action="store_true", help="preview without edits")
+    _ = cmd.add_argument(
+        "--force",
+        action="store_true",
+        help="close done/idle worker panes without a completion receipt or clean worktree",
+    )
 
 
 def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
@@ -57,13 +62,15 @@ def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
     t_verb = "would remove" if opts.dry_run else "removed"
     _ = sys.stdout.write(
         f"clean: {verb} {len(res.closed_panes)} pane(s), "
+        f"skipped {len(res.held_panes)} pane(s), "
         f"{p_verb} {len(res.pruned_sessions)} session file(s), "
         f"{t_verb} {len(res.removed_tmpdirs)} tmpdir(s)\n"
     )
     for line in res.closure_lines:
         _ = sys.stdout.write(f"clean: {line}\n")
-    for pane in res.held_panes:
-        _ = sys.stdout.write(f"  held: {pane}\n")
+    skipped = res.held_lines or tuple(f"skipped {pane}" for pane in res.held_panes)
+    for line in skipped:
+        _ = sys.stdout.write(f"clean: {line}\n")
     for pane in res.nudged_panes:
         _ = sys.stdout.write(f"  queued a reminder to commit or file a brief: {pane}\n")
     for err in res.skipped_errors:
@@ -92,6 +99,7 @@ def cmd_clean_args(args: argparse.Namespace) -> int:
         idle_grace=grace,
         nudge_grace=nudge,
         dry_run=bool(getattr(args, "dry_run", False)),
+        force=bool(getattr(args, "force", False)),
     )
     try:
         res = clean.run_clean(opts)

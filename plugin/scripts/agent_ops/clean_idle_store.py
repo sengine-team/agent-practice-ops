@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from dataclasses import field as dc_field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    clean_receipt,
     clean_sessions,
     dispatch_worktree,
     divisions,
@@ -29,6 +31,10 @@ class IdleEntry:
     seq: int | None = None
 
 
+def _empty_map() -> dict[str, str]:
+    return {}
+
+
 @dataclass(frozen=True)
 class IdleContext:
     """Snapshot of ended runs, dispatch worktrees, and filed briefs for one sweep."""
@@ -40,6 +46,8 @@ class IdleContext:
     by_dispatch: Mapping[str, dispatch_worktree.DispatchWorktree]
     brief_runs: frozenset[str]
     live_runs: frozenset[str]
+    dispatch_by_pane: Mapping[str, str] = dc_field(default_factory=_empty_map)
+    dispatch_by_agent: Mapping[str, str] = dc_field(default_factory=_empty_map)
 
 
 def field(row: JsonObject | None, key: str) -> str:
@@ -99,16 +107,11 @@ def _run_state(state_dir: Path) -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(ended), frozenset(live)
 
 
-def _brief_run_ids(state_dir: Path) -> frozenset[str]:
-    return frozenset(
-        brief.run_id for brief in dispatch_worktree.worker_reports(state_dir)
-    )
-
-
 def load_idle_context(state_dir: Path) -> IdleContext:
     """Load ended runs, dispatch worktrees, and brief run IDs from ``state_dir``."""
     worktrees = dispatch_worktree.load_worktrees(state_dir)
     ended, live = _run_state(state_dir)
+    by_pane, by_agent = clean_receipt.load_dispatch_launches(state_dir)
     return IdleContext(
         state_dir=state_dir,
         ended_runs=ended,
@@ -117,8 +120,10 @@ def load_idle_context(state_dir: Path) -> IdleContext:
             rec.worktree.rstrip("/"): rec for rec in worktrees if rec.worktree
         },
         by_dispatch={rec.dispatch_id: rec for rec in worktrees if rec.dispatch_id},
-        brief_runs=_brief_run_ids(state_dir),
+        brief_runs=clean_receipt.completion_brief_run_ids(state_dir),
         live_runs=live,
+        dispatch_by_pane=by_pane,
+        dispatch_by_agent=by_agent,
     )
 
 
