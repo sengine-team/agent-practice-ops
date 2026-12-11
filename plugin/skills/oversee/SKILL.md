@@ -44,6 +44,19 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
 
 - **Start or focus a division leader:** `agent-ops oversee <division-or-short> --focus`.
 - **Act immediately on turn 1 when work is queued:** Check the Startup Snapshot right away. Whenever pending handoffs, open blockers/decisions, or a prior handoff file with unfinished work exist, act immediately on turn 1 (inspect via `agent-ops handoff list` / `agent-ops brief list`, dispatch workers into `<short>:ao`, or ask the owner one genuine open decision via the question tool) instead of stopping at `Next: Standing by.`. Reply `Standing by.` only when the queue is empty.
+- **Track blocking external outages.** When an outage stalls an owner goal or a held retry,
+  check the provider's official status page or API promptly. Check the affected component,
+  such as Sigstore Rekor, TestPyPI, PyPI, GitHub Actions, or an upstream API. Update the owner
+  in the division desk without waiting to be asked. Include the source, when you checked it,
+  the reported status, any published recovery ETA, and what work is blocked. Say if the
+  provider gives no ETA or its status does not confirm the outage.
+  - If the service is still degraded or recovery is unconfirmed, schedule a read-only
+    follow-up using an available wakeup or reminder. Use the provider's next update time
+    when available, or pick a concrete check time. Record it in the blocker brief and carry
+    it into any rotation handoff. Report changes and recovery proactively, and schedule
+    the next check while the service still blocks the work.
+  - Keep any owner-imposed hold in force after recovery and follow the existing authorization
+    for retrying or publishing.
 - **Standing build orders (`standing <length>` in `agent-ops handoff list`):** A handoff queued with `--run <length>` means keep building until the ready list is done. Do the review the message asks for, then put every ready-to-build item into one ticked run linked to the order, split into units along module boundaries:
   ```sh
   agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick --handoff <handoff-id>
