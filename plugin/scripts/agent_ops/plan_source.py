@@ -11,6 +11,7 @@ from agent_ops.unit_rows import (
     bad_units_table,
     parse_unit_row,
     split_cells,
+    validate_config_writes,
 )
 
 if TYPE_CHECKING:
@@ -68,10 +69,18 @@ def _header_extras(header: Sequence[str]) -> dict[str, int]:
     return extras
 
 
+def _bullets(lines: Sequence[str], heading: str) -> list[str]:
+    return [
+        line.strip()[2:].strip().strip("`")
+        for line in _section(lines, heading)
+        if line.strip().startswith(("- ", "* "))
+    ]
+
+
 def parse_plan_full(
     text: str,
-) -> tuple[list[Unit], list[str], RunPolicy | None]:
-    """The units, integrator paths, and optional Run policy of a plan."""
+) -> tuple[list[Unit], list[str], list[str], RunPolicy | None]:
+    """The units, integrator paths, config writes, and optional Run policy."""
     lines = text.splitlines()
     rows = [line for line in _section(lines, "Units") if line.strip().startswith("|")]
     if len(rows) < 2:
@@ -83,18 +92,20 @@ def parse_plan_full(
     if not found:
         raise bad_units_table("it lists no units")
     _check_graph(found)
-    integrator: list[str] = []
-    for line in _section(lines, "Integrator paths"):
-        text_line = line.strip()
-        if text_line.startswith(("- ", "* ")):
-            integrator.append(text_line[2:].strip().strip("`"))
+    integrator = _bullets(lines, "Integrator paths")
+    try:
+        integrator_config_writes = validate_config_writes(
+            _bullets(lines, "Integrator config writes")
+        )
+    except ValueError as exc:
+        raise ValueError(f"The plan's ## Integrator config writes: {exc}") from exc
     policy = run_policy.parse_run_policy(_section(lines, "Run policy"))
-    return found, integrator, policy
+    return found, integrator, integrator_config_writes, policy
 
 
 def parse_plan(text: str) -> tuple[list[Unit], list[str]]:
     """The units and integrator paths of a plan. Raises ValueError when malformed."""
-    found, integrator, _ = parse_plan_full(text)
+    found, integrator, _, _ = parse_plan_full(text)
     return found, integrator
 
 

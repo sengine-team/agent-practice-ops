@@ -250,6 +250,8 @@ def test_drain_denies_new_work_and_asks_for_wip_commit(
     assert read == ""
     assert shell(setup, tree, "w1", "git status --short", at=NOW + 14) == ""
     assert shell(setup, tree, "w1", "git add -A", at=NOW + 15) == ""
+    denied = shell(setup, tree, "w1", "git add pyproject.toml", at=NOW + 15)
+    assert "protected configuration pyproject.toml" in reason(denied)
     assert shell(setup, tree, "w1", 'git commit -m "WIP"', at=NOW + 16) == ""
     assert shell(setup, tree, "w1", "agent-ops release", at=NOW + 17) == ""
     assert send(setup, "Stop", tree, "w1", at=NOW + 18) == ""

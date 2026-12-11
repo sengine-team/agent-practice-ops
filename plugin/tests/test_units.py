@@ -356,6 +356,50 @@ def test_units_init_writes_units_json_in_git_common_dir(
     assert run.units_repo == str(repo)
 
 
+def test_config_writes_are_exact_and_frozen_in_approval(repo: Path) -> None:
+    plan = repo / "docs" / "plans" / "x.md"
+    source = f"""# A plan
+
+## Units
+
+| id | title | modules | depends_on | skeleton | check | config_writes |
+| --- | --- | --- | --- | --- | --- | --- |
+| u1 | Walking skeleton | core | - | yes | {PASS} | settings/tool.toml |
+
+## Integrator config writes
+
+- `agent-ops-guard.toml`
+"""
+    _ = plan.write_text(source)
+    run_id = "r-20270115-0300-c0de"
+    _, initialized = units.init_units(plan, run_id, now=NOW)
+    approval = units.load_approval(run_id)
+    assert initialized.units[0].config_writes == ["settings/tool.toml"]
+    assert initialized.integrator_config_writes == ["agent-ops-guard.toml"]
+    assert approval is not None
+    assert approval.units == initialized
+
+    _ = plan.write_text(source.replace("settings/tool.toml", "settings/other.toml"))
+    _, revised = units.init_units(plan, run_id, now=NOW + 1)
+    assert any(
+        "config_writes changed" in line
+        for line in units.diff_units(approval.units, revised)
+    )
+
+
+def test_config_writes_reject_globs() -> None:
+    source = f"""# A plan
+
+## Units
+
+| id | title | modules | depends_on | skeleton | check | config_writes |
+| --- | --- | --- | --- | --- | --- | --- |
+| u1 | Walking skeleton | core | - | yes | {PASS} | settings/*.toml |
+"""
+    with pytest.raises(ValueError, match="config_writes"):
+        _ = units.parse_plan_full(source)
+
+
 @pytest.mark.parametrize(
     "table",
     [

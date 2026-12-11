@@ -5,7 +5,9 @@ A run gets units when ``agent-ops units init <plan.md>`` reads the plan's
 skeleton | check``: lists are comma-separated, ``-`` or empty means none,
 ``skeleton`` is yes, no, true or false, and ``check`` is one command in
 backticks, split like a shell would. An optional ``## Integrator paths``
-bullet list names the files only the integrator writes.
+bullet list names the files only the integrator writes. Config files need an
+exact path in a unit's ``config_writes`` column or in ``## Integrator config
+writes``.
 
 ``units.json`` lives in the repo's git common dir, at
 ``<common>/agent-ops/<run_id>/units.json``, so every worktree sees one copy.
@@ -27,7 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -57,6 +59,7 @@ from agent_ops.unit_rows import UNIT_ID as UNIT_ID
 from agent_ops.unit_rows import UNIT_ID_RULE as UNIT_ID_RULE
 from agent_ops.unit_rows import Unit as Unit
 from agent_ops.unit_rows import UnitStatus as UnitStatus
+from agent_ops.unit_rows import validate_config_writes
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence
@@ -81,6 +84,7 @@ class Units:
     integrator_paths: list[str]
     units: list[Unit]
     run_policy: RunPolicy | None = None
+    integrator_config_writes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -246,6 +250,13 @@ def _texts(data: Mapping[str, object], key: str) -> list[str]:
     return found
 
 
+def _config_writes(data: Mapping[str, object], key: str) -> list[str]:
+    try:
+        return validate_config_writes(_texts(data, key)) if key in data else []
+    except ValueError as exc:
+        raise ValueError(key) from exc
+
+
 def _number(data: Mapping[str, object], key: str) -> float:
     value = data.get(key)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -272,6 +283,7 @@ def _unit_from(raw: object) -> Unit:
     tier = DEFAULT_TIER if tier_raw is None else parse_tier(str(tier_raw))
     mode = DEFAULT_MODE if mode_raw is None else parse_mode(str(mode_raw))
     rev = DEFAULT_IRREVERSIBILITY if rev_raw is None else parse_irreversibility(rev_raw)
+    config_writes = _config_writes(raw, "config_writes")
     return Unit(
         id=_text(raw, "id"),
         title=_text(raw, "title"),
@@ -283,6 +295,7 @@ def _unit_from(raw: object) -> Unit:
         tier=tier,
         mode=mode,
         irreversibility=rev,
+        config_writes=config_writes,
     )
 
 
@@ -292,6 +305,7 @@ def _units_from(data: Mapping[str, object]) -> Units:
         raise ValueError("units")
     raw_policy = data.get("run_policy")
     policy = None if raw_policy is None else run_policy.from_dict(raw_policy)
+    integrator_config_writes = _config_writes(data, "integrator_config_writes")
     return Units(
         run=_text(data, "run"),
         plan=_text(data, "plan"),
@@ -299,6 +313,7 @@ def _units_from(data: Mapping[str, object]) -> Units:
         integrator_paths=_texts(data, "integrator_paths"),
         units=[_unit_from(row) for row in rows],
         run_policy=policy,
+        integrator_config_writes=integrator_config_writes,
     )
 
 
@@ -318,6 +333,8 @@ def _unit_dict(unit: Unit) -> dict[str, object]:
         out["mode"] = unit.mode
     if unit.irreversibility != DEFAULT_IRREVERSIBILITY:
         out["irreversibility"] = unit.irreversibility
+    if unit.config_writes:
+        out["config_writes"] = list(unit.config_writes)
     return out
 
 
@@ -331,6 +348,8 @@ def _units_dict(units: Units) -> dict[str, object]:
     }
     if units.run_policy is not None:
         out["run_policy"] = run_policy.to_dict(units.run_policy)
+    if units.integrator_config_writes:
+        out["integrator_config_writes"] = list(units.integrator_config_writes)
     return out
 
 
@@ -346,6 +365,8 @@ def _units_json(units: Units) -> str:
     }
     if "run_policy" in data:
         ordered["run_policy"] = data["run_policy"]
+    if "integrator_config_writes" in data:
+        ordered["integrator_config_writes"] = data["integrator_config_writes"]
     return json.dumps(ordered, indent=1)
 
 
@@ -413,7 +434,9 @@ def prepare_units(
         raw = plan_file.read_bytes()
     except OSError as exc:
         raise ValueError(f"Cannot read {plan_file}: {exc.strerror}") from exc
-    found, integrator, policy = parse_plan_full(raw.decode(errors="replace"))
+    found, integrator, integrator_config_writes, policy = parse_plan_full(
+        raw.decode(errors="replace")
+    )
     repo = git_toplevel(plan_file.parent)
     if repo is None:
         raise ValueError(f"{plan_file} is not in a git repo")
@@ -432,6 +455,7 @@ def prepare_units(
         integrator_paths=integrator,
         units=found,
         run_policy=policy,
+        integrator_config_writes=integrator_config_writes,
     )
     return repo, units
 
@@ -466,6 +490,7 @@ def _auth_key(unit: Unit) -> tuple[object, ...]:
     return (
         tuple(unit.check),
         tuple(unit.modules),
+        tuple(unit.config_writes),
         unit.mode,
         unit.irreversibility,
     )
@@ -507,12 +532,17 @@ def _added_under_run_policy(approval: Approval, current: Units) -> list[Unit] | 
         policy is not None
         and current.run_policy == policy
         and current.integrator_paths == approval.units.integrator_paths
+        and current.integrator_config_writes == approval.units.integrator_config_writes
         and _unchanged_existing(old_by_id, new_by_id)
     )
     added = [u for u in current.units if u.id not in old_by_id] if base_ok else []
-    if not added or not all(
-        run_policy.can_auto_approve_addition(policy, u.irreversibility, u.mode)
-        for u in added
+    if (
+        not added
+        or any(unit.config_writes for unit in added)
+        or not all(
+            run_policy.can_auto_approve_addition(policy, u.irreversibility, u.mode)
+            for u in added
+        )
     ):
         return None
     return added
@@ -787,8 +817,16 @@ def _planned(repo: Path, run_id: str, current: Units) -> tuple[Units, str] | Non
 
 
 def _parsed_revision(current: Units, sha: str, source: str) -> Units:
-    found, integrator, policy = parse_plan_full(source)
-    return Units(current.run, current.plan, sha, integrator, found, policy)
+    found, integrator, config_writes, policy = parse_plan_full(source)
+    return Units(
+        current.run,
+        current.plan,
+        sha,
+        integrator,
+        found,
+        policy,
+        config_writes,
+    )
 
 
 def _only_added_rows(approval: Approval, planned: Units, source: str) -> bool:

@@ -644,6 +644,25 @@ def restores(command: str) -> bool:
     return words[0] == "git" and _git_subcommand(words[1:]) in _GIT_RESTORERS
 
 
+def config_restore(command: str, base: str, dirty: Sequence[str]) -> bool:
+    """Allow a literal Git restore of named dirty paths from the recorded base."""
+    words = _plain_words(command)
+    if not words or "--" not in words:
+        return False
+    marker = words.index("--")
+    prefix, targets = words[:marker], words[marker + 1 :]
+    source = f"--source={base}"
+    checkout = prefix == ["git", "checkout", base]
+    restore = prefix[:2] == ["git", "restore"] and sorted(prefix[2:]) == sorted(
+        (source, "--staged", "--worktree")
+    )
+    return (
+        (checkout or restore or prefix == ["git", "clean", "-f"])
+        and bool(targets)
+        and all(path in dirty and re.fullmatch(r"[\w./ -]+", path) for path in targets)
+    )
+
+
 def agent_ops_command(command: str) -> bool:
     """Whether a shell command is one plain ``agent-ops ...`` call."""
     words = _plain_words(command)
@@ -670,6 +689,75 @@ _STORE_PIECES = (
     "units.json",
     "done.json",
 )
+
+
+def _argument_paths(word: str, cwd: Path) -> list[str]:
+    if not word or set(word) <= _SHELL_PUNCTUATION:
+        return []
+    if "=" in word and (word.startswith("-") or _ASSIGNMENT.fullmatch(word)):
+        word = word.split("=", 1)[1]
+    return [str(cwd / word)]
+
+
+def _literal_paths(words: Sequence[str], cwd: Path) -> list[str]:
+    """Interpret literal directory changes in git and nested shell commands."""
+    if not words:
+        return []
+    args = list(words)
+    while args[:2] == ["git", "-C"] and len(args) >= 3:
+        cwd /= args[2]
+        del args[1:3]
+    nested: list[str] = []
+    if Path(args[0]).name in {"sh", "bash", "dash", "zsh"}:
+        index = next(
+            (
+                i + 1
+                for i, opt in enumerate(args[1:-1], 1)
+                if opt.startswith("-") and "c" in opt
+            ),
+            None,
+        )
+        if index is not None:
+            nested = [str(cwd / path) for path in shell_paths(args.pop(index))]
+    return nested + [path for word in args for path in _argument_paths(word, cwd)]
+
+
+def _shell_segments(command: str) -> list[tuple[list[str], str]]:
+    lexer = shlex.shlex(
+        _split_lines(command) or command, posix=True, punctuation_chars=True
+    )
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        words = list(lexer)
+    except ValueError:
+        words = command.split()
+    segments: list[tuple[list[str], str]] = []
+    segment: list[str] = []
+    for word in [*words, ";"]:
+        if word and set(word) <= set(";&|()"):
+            segments.append((segment, word))
+            segment = []
+        else:
+            segment.append(word)
+    return segments
+
+
+def shell_paths(command: str) -> list[str]:
+    """Find literal shell paths, including redirects, assignments and option values."""
+    cwd = Path()
+    parents: list[Path] = []
+    paths: list[str] = []
+    for args, separator in _shell_segments(command):
+        paths.extend(_literal_paths(args, cwd))
+        if args[:1] == ["cd"] and len(args) >= 2:
+            cwd /= args[-1]
+        for ch in separator:
+            if ch == "(":
+                parents.append(cwd)
+            elif ch == ")" and parents:
+                cwd = parents.pop()
+    return paths
 
 
 def names_store(

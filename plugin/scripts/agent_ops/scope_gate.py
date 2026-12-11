@@ -22,7 +22,7 @@ import re
 import shlex
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, final
 
 from agent_ops import claims, integration, ledger, mode_gate, modules, paths, units
 from agent_ops.decide import Decision, PlanCall, plan_gate
@@ -34,6 +34,7 @@ from agent_ops.hosts import (
     agent_ops_command,
     allowed_while_held,
     commits,
+    config_restore,
     drain_chain,
     is_owner_prompt,
     is_read,
@@ -43,6 +44,7 @@ from agent_ops.hosts import (
     render,
     restores,
     save_command,
+    shell_paths,
     write_paths,
 )
 from agent_ops.integrate import INTEGRATOR_LINE, integrator_refusal
@@ -252,6 +254,14 @@ class Fetched:
     integrator_of: str = ""  # a run this session may now be integrator of
     renewal_run: str = ""
     merged: frozenset[str] | None = None
+    config_changed: list[str] | None = None
+
+
+@dataclass(frozen=True)
+class _SharedConfig:
+    run: Run
+    approval: Approval
+    integrator: bool
 
 
 def _units_run(run_id: str | None) -> Run | None:
@@ -303,6 +313,28 @@ def prefetch(
     return replace(found, integrator_of=integrator) if integrator else found
 
 
+def _call_cwd(call: HookInput) -> str:
+    """The shell's selected directory, falling back to the hook directory."""
+    selected = call.tool_input.get("workdir", call.tool_input.get("cwd", ""))
+    if not isinstance(selected, str) or not selected:
+        return call.cwd
+    try:
+        path = Path(selected)
+        return str(path if path.is_absolute() else Path(call.cwd) / path)
+    except (OSError, RuntimeError, ValueError):
+        return call.cwd
+
+
+def _prefetch_config_changes(call: HookInput, repo: Path) -> list[str] | None:
+    """Changed tracked paths after a shell call, before the hook takes locks."""
+    if call.name not in POST_EVENTS or not call.is_shell:
+        return None
+    tree = git_root(_call_cwd(call))
+    if not tree or not _same_repo(Path(tree), repo):
+        return None
+    return claims.scope_changes(repo, tree, "HEAD")
+
+
 def record_integrator(session_id: str, run: Run, fetched: Fetched) -> None:
     """Under the run lock: record the session ``_integrator_of`` allowed,
     unless another session became integrator meanwhile."""
@@ -333,14 +365,16 @@ def _prefetch_claim(
     mine = claims.held_by(repo, run.id, session_id)
     if mine is None:
         return _prefetch_unclaimed(call, saved, run, repo, environ)
-    fetched = _prefetch_held(call, saved, mine)
+    fetched = _prefetch_held(call, saved, mine, repo)
     if not claims.renew_due(mine, now):
         return fetched
     merged = integration.merged_units(repo, run.id)
     return replace(fetched, renewal_run=run.id, merged=merged)
 
 
-def _prefetch_held(call: HookInput, saved: SessionState | None, mine: Claim) -> Fetched:
+def _prefetch_held(
+    call: HookInput, saved: SessionState | None, mine: Claim, repo: Path
+) -> Fetched:
     pending = saved is not None and bool(saved.out_of_scope)
     wanted = (call.name in POST_EVENTS and call.is_shell) or (
         call.name == "PreToolUse" and pending
@@ -349,7 +383,9 @@ def _prefetch_held(call: HookInput, saved: SessionState | None, mine: Claim) -> 
         wanted=wanted,
         snapshot=tuple(saved.out_of_scope) if wanted and saved is not None else (),
         claim=mine,
-        changed=claims.changed_paths(mine.worktree, mine.base) if wanted else None,
+        changed=claims.scope_changes(repo, mine.worktree, mine.base)
+        if wanted
+        else None,
     )
 
 
@@ -361,19 +397,21 @@ def _prefetch_unclaimed(
     environ: Mapping[str, str],
 ) -> Fetched:
     """The git answers a first claim will need, or none if it cannot apply."""
+    changed = _prefetch_config_changes(call, repo)
     unit = environ.get(UNIT_ENV, "").strip()
     if not unit or env_run_id(environ) != run.id:
-        return Fetched()
+        return Fetched(config_changed=changed)
     if saved is not None and saved.held_unit:
-        return Fetched()
+        return Fetched(config_changed=changed)
     tree = git_root(call.cwd)
     if not tree or not _same_repo(Path(tree), repo):
-        return Fetched()
+        return Fetched(config_changed=changed)
     return Fetched(
         tree=tree,
         branch=claims.current_branch(tree),
         base=claims.branch_base(tree, run.id),
         merged=integration.merged_units(repo, run.id),
+        config_changed=changed,
     )
 
 
@@ -486,6 +524,7 @@ def _lost_reply(
     )
 
 
+@final
 class _Scope:
     """What one hook call needs to judge paths for a claimed unit. The
     module map is read at most once per call."""
@@ -499,6 +538,13 @@ class _Scope:
         self.unit: Unit = unit
         self.shared: list[str] = approval.units.integrator_paths
         self.tree: Path = Path(mine.worktree).resolve()
+        self.integrator: bool = session_id == run.integrator_session
+        grants = (
+            approval.units.integrator_config_writes
+            if self.integrator
+            else unit.config_writes
+        )
+        self.config_guard = claims.config_guard_for(Path(run.units_repo or ""), grants)
         self._map: ModuleMap | None = None
         scopes = claims.file_scopes(Path(run.units_repo or ""), run.id, approval)
         self.files: frozenset[str] | None = (
@@ -518,15 +564,39 @@ class _Scope:
         return self._map
 
     def allowed(self, rel: str) -> bool:
+        if self.config_guard.denies(rel):
+            return False
         if claims.scope_exempt(rel, self.tree, self.run.report):
             return True
-        integrator = self.session_id == self.run.integrator_session
         if self.files is not None:
-            return claims.in_scope(rel, self.unit, self.files, self.shared, integrator)
+            return claims.in_scope(
+                rel, self.unit, self.files, self.shared, self.integrator
+            )
         found = self.modules()
         if not found.available:  # Module lookup fails open (ruling R2).
-            return integrator or not claims.integrator_path(rel, self.shared)
-        return claims.in_scope(rel, self.unit, found, self.shared, integrator)
+            return self.integrator or not claims.integrator_path(rel, self.shared)
+        return claims.in_scope(rel, self.unit, found, self.shared, self.integrator)
+
+    def config_refusal(self, call: HookInput, dirty: Sequence[str]) -> str:
+        """Check each protected target against the grant and its owning worktree."""
+        repo = Path(self.run.units_repo or "")
+        for root, path in _repo_targets(call, repo):
+            if self.config_guard.denies(path):
+                if self.restoring(call, dirty) and root == self.tree:
+                    continue
+                return _config_text(self.run, path, integrator=self.integrator)
+            if path in self.config_guard.grants and (
+                root != self.tree or not self.allowed(path)
+            ):
+                return claims.outside_scope_text(self.unit, self.files)
+        return ""
+
+    def restoring(self, call: HookInput, dirty: Sequence[str]) -> bool:
+        return (
+            call.is_shell
+            and Path(_call_cwd(call)).resolve() == self.tree
+            and config_restore(call.command, self.mine.base, dirty)
+        )
 
     def outside(self, changed: Sequence[str] | None) -> list[str] | None:
         """The changed paths outside the unit; None when there is no fresh
@@ -536,6 +606,12 @@ class _Scope:
         return [rel for rel in changed if not self.allowed(rel)]
 
     def dirty_text(self, found: Sequence[str]) -> str:
+        protected = [path for path in found if self.config_guard.denies(path)]
+        if protected:
+            return (
+                _config_text(self.run, protected[0], integrator=self.integrator)
+                + " Restore the protected file before going on."
+            )
         return (
             f"Unit {self.unit.id} changed paths outside its scope "
             f"({claims.scope_label(self.unit, self.files)}): {', '.join(found)}. Restore each "
@@ -553,11 +629,54 @@ def _written(call: HookInput, report: str) -> list[Path]:
     return [target for target in targets if target != report_path]
 
 
-def _scope_reply(
+def _repo_targets(call: HookInput, repo: Path) -> list[tuple[Path, str]]:
+    """Return literal tool or shell targets with their owning worktree."""
+    words = list(write_paths(call))
+    if call.is_shell:
+        words.extend(shell_paths(call.command))
+    here = Path(_call_cwd(call))
+    found: list[tuple[Path, str]] = []
+    for word in words:
+        for item in _word_targets(word, here, repo):
+            if item not in found:
+                found.append(item)
+    return found
+
+
+def _word_targets(word: str, here: Path, repo: Path) -> list[tuple[Path, str]]:
+    """Resolve a literal word before and after following its symlinks."""
+    try:
+        raw = Path(word)
+        target = raw if raw.is_absolute() else here / raw
+        candidates = (Path(os.path.normpath(str(target))), target.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return []
+    return [item for target in candidates if (item := _target_item(target, repo))]
+
+
+def _target_item(target: Path, repo: Path) -> tuple[Path, str] | None:
+    root = git_root(str(target.parent))
+    if not root or not _same_repo(Path(root), repo):
+        return None
+    try:
+        return Path(root).resolve(), target.relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        return None
+
+
+def _repo_paths(call: HookInput, repo: Path) -> list[str]:
+    return [path for _, path in _repo_targets(call, repo)]
+
+
+def _config_text(run: Run, path: str, *, integrator: bool) -> str:
+    grant = "Integrator config writes" if integrator else "the unit's config_writes"
+    return f"Run {run.id}: protected configuration {path} requires exact approval in {grant}."
+
+
+def _dirty_scope_reply(
     call: HookInput, session: SessionState, scope: _Scope, changed: list[str] | None
 ) -> str:
-    """PreToolUse in a claimed worktree: deny while a shell call left paths
-    outside the unit, and deny a write outside it."""
+    """Keep a worker on its cleanup path after an out-of-scope shell write."""
     if session.out_of_scope:
         found = scope.outside(changed)
         if found is not None:
@@ -568,6 +687,19 @@ def _scope_reply(
         )
         if session.out_of_scope and not settles:
             return _deny(call, scope.dirty_text(session.out_of_scope))
+    return ""
+
+
+def _scope_reply(
+    call: HookInput, session: SessionState, scope: _Scope, changed: list[str] | None
+) -> str:
+    """PreToolUse in a claimed worktree: enforce scope and config grants."""
+    dirty = _dirty_scope_reply(call, session, scope, changed)
+    if dirty:
+        return dirty
+    refusal = scope.config_refusal(call, session.out_of_scope)
+    if refusal:
+        return _deny(call, refusal)
     repo = Path(scope.run.units_repo or "")
     for target in _written(call, scope.run.report):
         if target.is_relative_to(scope.tree):
@@ -579,18 +711,65 @@ def _scope_reply(
     return ""
 
 
+def _shared_restore(call: HookInput, dirty: Sequence[str]) -> bool:
+    if not call.is_shell or not dirty:
+        return False
+    here = Path(_call_cwd(call)).resolve()
+    relative = [
+        str(path.relative_to(here))
+        for entry in dirty
+        if (path := Path(entry)).is_relative_to(here)
+    ]
+    return config_restore(call.command, "HEAD", relative)
+
+
+def _shared_config_reply(
+    call: HookInput,
+    session: SessionState,
+    config: _SharedConfig,
+    fetched: Fetched,
+) -> str:
+    """Record and enforce an unclaimed session's protected config hold."""
+    repo = Path(config.run.units_repo or "")
+    grants = config.approval.units.integrator_config_writes if config.integrator else []
+    guard = claims.config_guard_for(repo, grants)
+    if (
+        call.name in POST_EVENTS
+        and call.is_shell
+        and fetched.config_changed is not None
+    ):
+        root = Path(git_root(_call_cwd(call))).resolve()
+        session.out_of_scope = [
+            str(root / path) for path in fetched.config_changed if guard.denies(path)
+        ]
+    if call.name != "PreToolUse":
+        return ""
+    denied = [path for path in _repo_paths(call, repo) if guard.denies(path)]
+    held = session.out_of_scope or denied
+    if held and not _shared_restore(call, session.out_of_scope):
+        return _config_text(config.run, held[0], integrator=config.integrator)
+    return ""
+
+
 def _shared_reply(
-    call: HookInput, session_id: str, run: Run, shared: Sequence[str], now: float
+    call: HookInput,
+    session_id: str,
+    run: Run,
+    shared: Sequence[str],
+    now: float,
 ) -> str:
     """A session with no claim may not write in a worktree another session
     holds a live claim on, and only the integrator writes the integrator's
     paths, in any worktree of the repo. The integrator itself is exempt."""
-    if call.name != "PreToolUse" or session_id == run.integrator_session:
+    integrator = session_id == run.integrator_session
+    if call.name != "PreToolUse":
         return ""
+    if integrator:
+        return ""
+    repo = Path(run.units_repo or "")
     targets = _written(call, run.report)
     if not targets:
         return ""
-    repo = Path(run.units_repo or "")
     held = claims.live_claims(repo, run.id, now)
     for target in targets:
         owner = next(
@@ -700,15 +879,20 @@ def claim_step(
         return ""
     if state.held or approval is None:
         return _check_mode_pre(call, session_id, session, run)
-    shared = approval.units.integrator_paths
     mine, reply = _session_claim(
         call, session_id, session, run, now, environ, fetched, mine
     )
     if reply is not None:
         return reply
     if mine is None:
+        integrator = session_id == run.integrator_session
+        config_reply = _shared_config_reply(
+            call, session, _SharedConfig(run, approval, integrator), fetched
+        )
+        if config_reply:
+            return _deny(call, config_reply)
         return _check_mode_pre(call, session_id, session, run) or _shared_reply(
-            call, session_id, run, shared, now
+            call, session_id, run, approval.units.integrator_paths, now
         )
     session.held_unit = mine.unit
     unit = next((u for u in approval.units.units if u.id == mine.unit), None)

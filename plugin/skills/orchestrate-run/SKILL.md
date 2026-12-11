@@ -17,7 +17,14 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
 
 1. **Get a plan with a `## Units` table.** If the plan has none, add one. The required columns are
    `id | title | modules | depends_on | skeleton | check`, and optional columns are
-   `tier | mode | irreversibility`.
+   `tier | mode | irreversibility | config_writes`.
+   - When a unit needs to edit a protected verification input, list its exact repo-relative
+     path in `config_writes`. Separate multiple paths with commas. For the integrator, list
+     one exact path per bullet under `## Integrator config writes`. Approval freezes both
+     lists. Keep unit files inside their assigned scope.
+   - The guard covers build recipes, lint and test configuration, Sprawl inputs and hook
+     settings. To protect more files, add repo-relative globs to the top-level `protected`
+     array in `agent-ops-guard.toml`, for example `protected = ["scripts/checks/**"]`.
    - `id` matches `[a-z0-9][a-z0-9-]*`, and `integration` is reserved. `modules` and
      `depends_on` are comma-separated, and `-` means none.
    - Each module must be a `[[module]]` name in the repo's `agent-practice-sprawl.toml`. A parallel run needs

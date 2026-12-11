@@ -679,11 +679,11 @@ def _step(
         or _leader_handoff_write(call, environ)
     ):
         return ""
+    state = plan_state(Path(run.units_repo), run.id)
     if run.status == "draining":
         drained = scope_gate.drain_reply(call, session, run, mine)
-        if drained is not None:
+        if drained is not None and (drained or state.held):
             return drained
-    state = plan_state(Path(run.units_repo), run.id)
     reply = scope_gate.plan_step(call, session_id, session, run, now, state)
     if reply:
         return reply

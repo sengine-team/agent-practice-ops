@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -112,6 +113,24 @@ SCOPE_B = (
 )
 
 
+def plan_with_config_writes(*, unit_b: str = "", integrator: str = "") -> str:
+    """Add optional unit and integrator configuration grants to ``PLAN``."""
+    lines: list[str] = []
+    for line in PLAN.splitlines():
+        if line.startswith("| id |"):
+            lines.append(f"{line.removesuffix('|').rstrip()} | config_writes |")
+        elif line.startswith("|----"):
+            lines.append(f"{line.removesuffix('|').rstrip()}|---------------|")
+        elif line.startswith("| "):
+            grant = unit_b if line.startswith("| b |") and unit_b else "-"
+            lines.append(f"{line.removesuffix('|').rstrip()} | {grant} |")
+        else:
+            lines.append(line)
+    if integrator:
+        lines.extend(["", "## Integrator config writes", "", f"- {integrator}"])
+    return "\n".join(lines) + "\n"
+
+
 @dataclass(frozen=True)
 class Setup:
     repo: Path
@@ -155,6 +174,7 @@ def make_run(
     *,
     plan: str = PLAN,
     growth: str | None = GROWTH,
+    guard: str | None = None,
 ) -> Setup:
     """A committed repo with a plan whose units are approved."""
     repo = tmp_path / "repo"
@@ -163,10 +183,14 @@ def make_run(
         ".gitignore": ".worktrees/\n",
         "src/core/a.py": "core\n",
         "src/proofs/p.py": "proofs\n",
+        "src/proofs/ruff.toml": "[lint]\n",
         "pyproject.toml": "[project]\n",
     }
     if growth is not None:
         files["agent-practice-sprawl.toml"] = growth
+    if guard is not None:
+        files["agent-ops-guard.toml"] = guard
+        files["src/proofs/guarded.txt"] = "guarded\n"
     for name, text in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         _ = (repo / name).write_text(text)
@@ -266,10 +290,24 @@ def write(
 
 
 def shell(
-    setup: Setup, event: str, cwd: Path, session: str, command: str, *, at: float
+    setup: Setup,
+    event: str,
+    cwd: Path,
+    session: str,
+    command: str,
+    *,
+    at: float,
+    unit: str = "",
 ) -> str:
     return send(
-        setup, event, cwd, session, at=at, tool="Bash", tool_input={"command": command}
+        setup,
+        event,
+        cwd,
+        session,
+        at=at,
+        unit=unit,
+        tool="Bash",
+        tool_input={"command": command},
     )
 
 
@@ -757,7 +795,9 @@ def test_write_outside_modules_denied_tests_allowed(
 def test_integrator_paths_only_integrator(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    setup = make_run(tmp_path, monkeypatch)
+    setup = make_run(
+        tmp_path, monkeypatch, plan=plan_with_config_writes(integrator="pyproject.toml")
+    )
     found = modules.load_modules(setup.repo)
     approved = units.load_units(setup.repo, setup.run)
     assert approved is not None
@@ -770,15 +810,139 @@ def test_integrator_paths_only_integrator(
 
     tree = worktree(setup, "b")
     worker = write(setup, tree, "w1", tree / "pyproject.toml", at=NOW + 1, unit="b")
-    assert reason(worker) == SCOPE_B
+    assert "protected configuration" in reason(worker)
     main = setup.repo / "pyproject.toml"
     text = reason(write(setup, setup.repo, "integ", main, at=NOW + 2))
-    assert "belongs to the integrator" in text
+    assert "protected configuration" in text
     assert write(setup, setup.repo, "integ", setup.repo / "src/x.py", at=NOW + 3) == ""
     with locked_run(setup.run) as run:
         assert run is not None
         run.integrator_session = "integ"
     assert write(setup, setup.repo, "integ", main, at=NOW + 4) == ""
+
+
+@pytest.mark.parametrize(
+    ("guard", "target"),
+    [
+        (None, "src/proofs/ruff.toml"),
+        ('protected = ["src/proofs/*.txt"]', "src/proofs/guarded.txt"),
+        ("protected = []", "src/proofs/ruff.toml"),
+    ],
+)
+def test_protected_write_requires_exact_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guard: str | None, target: str
+) -> None:
+    setup = make_run(tmp_path, monkeypatch, guard=guard)
+    tree = worktree(setup, "b")
+    denied = reason(write(setup, tree, "w1", tree / target, at=NOW + 1, unit="b"))
+    assert "protected configuration" in denied
+    assert target in denied
+
+
+def test_protected_configuration_exact_unit_grant_allows_only_that_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(
+        tmp_path,
+        monkeypatch,
+        plan=plan_with_config_writes(unit_b="src/proofs/ruff.toml, src/core/ruff.toml"),
+    )
+    tree = worktree(setup, "b")
+
+    assert (
+        write(
+            setup,
+            tree,
+            "w1",
+            tree / "src/proofs/ruff.toml",
+            at=NOW + 1,
+            unit="b",
+        )
+        == ""
+    )
+    for target in (tree / "src/core/ruff.toml", setup.repo / "src/proofs/ruff.toml"):
+        command = shlex.join(["touch", str(target)])
+        assert reason(shell(setup, "PreToolUse", tree, "w1", command, at=NOW + 2))
+    denied = reason(
+        write(setup, tree, "w1", tree / "pyproject.toml", at=NOW + 2, unit="b")
+    )
+    assert "protected configuration" in denied
+
+
+def test_protected_configuration_integrator_needs_its_exact_grant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    with locked_run(setup.run) as run:
+        assert run is not None
+        run.integrator_session = "integ"
+
+    denied = reason(
+        write(
+            setup,
+            setup.repo,
+            "integ",
+            setup.repo / "pyproject.toml",
+            at=NOW + 1,
+        )
+    )
+
+    assert "protected configuration" in denied
+
+
+def test_protected_configuration_shell_path_denied_before_execution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    target = tree / "src/proofs/ruff.toml"
+    command = "printf changed > src/proofs/ruff.toml"
+
+    denied = reason(
+        shell(setup, "PreToolUse", tree, "w1", command, at=NOW + 1, unit="b")
+    )
+
+    assert "protected configuration" in denied
+    assert target.read_text() == "[lint]\n"
+
+
+@pytest.mark.parametrize("stem", ["ruff", ".ruff"])
+def test_hidden_shell_configuration_write_is_caught_by_git_diff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stem: str
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "b")
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    run_shell = _shell_runner(setup, tree)
+
+    command = f'folder=src/proofs; stem={stem}; printf changed > "$folder/$stem.toml"'
+    assert run_shell(command, NOW + 2) == ""
+
+    denied = reason(write(setup, tree, "w1", inside, at=NOW + 4))
+    assert f"src/proofs/{stem}.toml" in denied
+    if stem == ".ruff":
+        assert run_shell("git clean -f -- src/proofs/.ruff.toml", NOW + 5) == ""
+        assert write(setup, tree, "w1", inside, at=NOW + 7) == ""
+
+
+def test_integrator_restores_a_hidden_protected_configuration_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    with locked_run(setup.run) as run:
+        assert run is not None
+        run.integrator_session = "integ"
+
+    run_shell = _shell_runner(setup, setup.repo, session="integ")
+    hidden = "printf changed > \"$(find . -name 'pyproject*')\""
+    assert run_shell(hidden, NOW + 1) == ""
+    denied = reason(
+        write(setup, setup.repo, "integ", setup.repo / "src/x.py", at=NOW + 3)
+    )
+    assert "pyproject.toml" in denied
+    assert run_shell("git checkout HEAD -- pyproject.toml", NOW + 4) == ""
+    assert write(setup, setup.repo, "integ", setup.repo / "src/x.py", at=NOW + 6) == ""
 
 
 def test_bash_redirect_out_of_scope_denied_next_call(
@@ -790,13 +954,7 @@ def test_bash_redirect_out_of_scope_denied_next_call(
     inside = tree / "src/proofs/n.py"
     assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
 
-    def run_shell(command: str, at: float) -> str:
-        pre = shell(setup, "PreToolUse", tree, "w1", command, at=at)
-        if pre:
-            return pre
-        _ = subprocess.run(command, shell=True, cwd=tree, check=True)
-        return shell(setup, "PostToolUse", tree, "w1", command, at=at + 0.5)
-
+    run_shell = _shell_runner(setup, tree)
     command = (
         "echo changed > src/core/a.py && mkdir -p src/reports .superpowers && "
         "cp src/core/a.py src/reports/r.py && git add src/reports/r.py && "
@@ -824,13 +982,15 @@ def test_bash_redirect_out_of_scope_denied_next_call(
     assert write(setup, tree, "w1", inside, at=NOW + 14) == ""
 
 
-def _shell_runner(setup: Setup, tree: Path) -> Callable[[str, float], str]:
+def _shell_runner(
+    setup: Setup, tree: Path, *, session: str = "w1"
+) -> Callable[[str, float], str]:
     def run_shell(command: str, at: float) -> str:
-        pre = shell(setup, "PreToolUse", tree, "w1", command, at=at)
+        pre = shell(setup, "PreToolUse", tree, session, command, at=at)
         if pre:
             return pre
         _ = subprocess.run(command, shell=True, cwd=tree, check=True)
-        return shell(setup, "PostToolUse", tree, "w1", command, at=at + 0.5)
+        return shell(setup, "PostToolUse", tree, session, command, at=at + 0.5)
 
     return run_shell
 

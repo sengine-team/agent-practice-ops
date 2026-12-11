@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import glob
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops.tiers import (
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
 
 UnitStatus = Literal["todo", "claimed", "done", "blocked"]
 COLUMNS = ("id", "title", "modules", "depends_on", "skeleton", "check")
-OPTIONAL_COLUMNS = frozenset({"tier", "mode", "irreversibility"})
+OPTIONAL_COLUMNS = frozenset({"tier", "mode", "irreversibility", "config_writes"})
 UNIT_ID_RULE = "[a-z0-9][a-z0-9-]*"
 UNIT_ID = re.compile(UNIT_ID_RULE)
 # ``run/<id>/integration`` is the run's integration branch, so no unit has it.
@@ -48,6 +49,7 @@ class Unit:
     tier: Tier = DEFAULT_TIER
     mode: Mode = DEFAULT_MODE
     irreversibility: int = DEFAULT_IRREVERSIBILITY
+    config_writes: list[str] = field(default_factory=list)
 
 
 def is_repo_file(path: str) -> bool:
@@ -57,6 +59,20 @@ def is_repo_file(path: str) -> bool:
         and "\\" not in path
         and all(part.lower() not in {"", ".", "..", ".git"} for part in path.split("/"))
     )
+
+
+def validate_config_writes(paths: Sequence[str]) -> list[str]:
+    """Validate exact repo paths authorized to change protected configuration."""
+    if any(not is_repo_file(path) or glob.has_magic(path) for path in paths):
+        raise ValueError("config_writes must contain exact repo-relative paths")
+    if len(set(paths)) != len(paths):
+        raise ValueError("config_writes repeats a path")
+    return list(paths)
+
+
+def config_writes(cell: str | None) -> list[str]:
+    """Parse exact repo paths authorized to change protected configuration."""
+    return validate_config_writes([] if cell is None else _names(cell))
 
 
 def bad_units_table(problem: str) -> ValueError:
@@ -101,10 +117,11 @@ def _optional_cell(
 
 def _parse_extras(
     ident: str, cells: Sequence[str], extras: Mapping[str, int]
-) -> tuple[Tier, Mode, int]:
+) -> tuple[Tier, Mode, int, list[str]]:
     tier_raw = _optional_cell(cells, extras, "tier")
     mode_raw = _optional_cell(cells, extras, "mode")
     rev_raw = _optional_cell(cells, extras, "irreversibility")
+    config_raw = _optional_cell(cells, extras, "config_writes")
     try:
         tier = DEFAULT_TIER if tier_raw is None else parse_tier(tier_raw)
         mode = DEFAULT_MODE if mode_raw is None else parse_mode(mode_raw)
@@ -115,7 +132,11 @@ def _parse_extras(
         )
     except ValueError as exc:
         raise bad_units_table(f"unit {ident}: {exc}") from exc
-    return tier, mode, rev
+    try:
+        writes = config_writes(config_raw)
+    except ValueError as exc:
+        raise bad_units_table(f"unit {ident}: {exc}") from exc
+    return tier, mode, rev, writes
 
 
 def parse_unit_row(
@@ -146,7 +167,7 @@ def parse_unit_row(
         raise bad_units_table(f"unit {ident}: cannot split its check: {exc}") from exc
     if not command:
         raise bad_units_table(f"unit {ident}: check is empty")
-    tier, mode, rev = _parse_extras(ident, cells, col_map)
+    tier, mode, rev, writes = _parse_extras(ident, cells, col_map)
     return Unit(
         id=ident,
         title=title,
@@ -157,4 +178,5 @@ def parse_unit_row(
         tier=tier,
         mode=mode,
         irreversibility=rev,
+        config_writes=writes,
     )

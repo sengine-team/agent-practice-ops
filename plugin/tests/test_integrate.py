@@ -520,6 +520,7 @@ def test_rejects_merge_touching_paths_outside_unit(
         "b",
         {
             "src/proofs/p.py": "proofs v2\n",
+            "src/proofs/ruff.toml": "lint.select = []\n",
             "tests/test_proofs.py": "def test_x() -> None: ...\n",  # its tests: fine
             "src/core/a.py": "core changed by b\n",  # another unit's module
             "pyproject.toml": "[project]\nname = 'b'\n",  # the integrator's
@@ -529,13 +530,14 @@ def test_rejects_merge_touching_paths_outside_unit(
     tip = git(setup.repo, "rev-parse", setup.integration)
     results = integrate(setup.repo, setup.run, [], now=NOW)
     assert [(r.unit, r.outcome) for r in results] == [("b", "blocked")]
-    assert results[0].paths == ("pyproject.toml", "src/core/a.py")
+    rejected = ("pyproject.toml", "src/core/a.py", "src/proofs/ruff.toml")
+    assert results[0].paths == rejected
     assert "outside unit b" in results[0].reason
     assert git(setup.repo, "rev-parse", setup.integration) == tip
     assert status_of(setup, "b") == "blocked"
     blocked = entries(setup, "blocked")
     assert blocked[0].fields["reason"] == "scope"
-    assert blocked[0].fields["paths"] == ["pyproject.toml", "src/core/a.py"]
+    assert blocked[0].fields["paths"] == list(rejected)
 
 
 def test_notes_the_hook_allows_are_not_out_of_scope_at_merge(

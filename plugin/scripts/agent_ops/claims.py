@@ -30,6 +30,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import ledger, paths, units
+from agent_ops.config_guard import config_guard_for as config_guard_for
 from agent_ops.gitrun import run_git
 from agent_ops.integration import integration_branch, merged_units, unit_worktree
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
@@ -802,3 +803,19 @@ def changed_paths(worktree: str, base: str) -> list[str] | None:
     if diff is None:
         return None
     return sorted({path for path in diff.split("\0") if path})
+
+
+def scope_changes(repo: Path, worktree: str, base: str) -> list[str] | None:
+    """Include untracked verification inputs alongside the tracked diff."""
+    tracked = changed_paths(worktree, base)
+    if tracked is None:
+        return None
+    others = run_git(worktree, "ls-files", "--others", "--exclude-standard", "-z")
+    if others is None:
+        return None
+    guard = config_guard_for(repo, ())
+    return sorted(
+        set(tracked).union(
+            path for path in others.split("\0") if path and guard.denies(path)
+        )
+    )

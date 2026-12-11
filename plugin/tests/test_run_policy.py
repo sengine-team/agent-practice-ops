@@ -125,6 +125,34 @@ def test_legacy_approval_json_loads_with_matching_sha(
     ) == ("T2-build", "build", 1)
 
 
+def test_run_policy_addition_with_config_writes_needs_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, run_id = _init_repo(tmp_path), "r-20261206-0006-ffff"
+    plan = repo / "plan.md"
+    base = (
+        "# Plan\n\n## Run policy\n\n- allow_proposed_up_to_rev: 2\n\n"
+        "## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check | irreversibility | config_writes |\n"
+        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
+        "| skel | Skeleton | unassigned | - | yes | `true` | 1 | - |\n"
+    )
+    plan.write_text(base)
+    _ = units.init_units(plan, run_id, now=100.0)
+    approved = units.load_approval(run_id)
+    assert approved is not None
+
+    plan.write_text(
+        base + "| a | A | unassigned | skel | no | `true` | 1 | settings/tool.toml |\n"
+    )
+    _ = units.init_units(plan, run_id, now=110.0)
+    state = units.plan_state(repo, run_id)
+    assert state.approval is not None
+    assert state.approval.plan_sha == approved.plan_sha
+    assert "waiting for the owner's confirmation" in state.held
+
+
 def test_additive_run_policy_auto_approval_and_ceiling(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -197,7 +197,9 @@ def _plan_problem(repo: Path, approval: Approval) -> str:
     if hashlib.sha256(raw).hexdigest() != approval.plan_sha:
         return f"the plan {plan} changed after it was approved"
     try:
-        found, integrator, policy = units.parse_plan_full(raw.decode(errors="replace"))
+        found, integrator, config_writes, policy = units.parse_plan_full(
+            raw.decode(errors="replace")
+        )
     except ValueError as exc:
         return str(exc)
     planned = units.Units(
@@ -207,6 +209,7 @@ def _plan_problem(repo: Path, approval: Approval) -> str:
         integrator_paths=integrator,
         units=found,
         run_policy=policy,
+        integrator_config_writes=config_writes,
     )
     drift = units.diff_units(approval.units, planned)
     if drift:
@@ -399,11 +402,15 @@ def _outside(ctx: _Context, unit: Unit, commit: str) -> list[str]:
     tree = unit_worktree(ctx.repo, ctx.run_id, unit.id)
     files = ctx.file_scopes[unit.id] if ctx.file_scopes is not None else None
     scope = files if files is not None else ctx.cfg
+    guard = claims.config_guard_for(ctx.repo, unit.config_writes)
     return sorted(
         path
         for path in {name for name in diff.split("\0") if name}
-        if not claims.scope_exempt(path, tree, ctx.report)
-        and not claims.in_scope(path, unit, scope, integrator, False)
+        if guard.denies(path)
+        or (
+            not claims.scope_exempt(path, tree, ctx.report)
+            and not claims.in_scope(path, unit, scope, integrator, False)
+        )
     )
 
 

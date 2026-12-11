@@ -21,11 +21,13 @@ from agent_ops.hosts import (
     HOSTS,
     Host,
     allowed_while_held,
+    config_restore,
     deny_text,
     is_owner_prompt,
     parse,
     render,
     render_block,
+    shell_paths,
     to_event,
 )
 from agent_ops.runs import create_run, locked_run, locked_session
@@ -1059,3 +1061,27 @@ def test_agy_parse_and_render() -> None:
         "reason": "write report",
     }
     assert render("agy", Decision("pause", reason="stuck"), "Stop") == ""
+
+
+@pytest.mark.parametrize(
+    ("command", "path"),
+    [
+        ("cd 'a b' && cmd --config=checks/lint.toml", "a b/checks/lint.toml"),
+        ("git -C pkg add justfile", "pkg/justfile"),
+        ("bash -c 'command>settings.toml'", "settings.toml"),
+        ("command --file 'rules/with space.toml'", "rules/with space.toml"),
+    ],
+)
+def test_guard_finds_literal_shell_paths(command: str, path: str) -> None:
+    assert path in shell_paths(command)
+
+
+def test_config_restore_accepts_only_the_recorded_base_and_dirty_paths() -> None:
+    dirty = ["pkg/ruff.toml", "justfile"]
+    assert config_restore("git checkout HEAD -- justfile", "HEAD", dirty)
+    assert config_restore(
+        "git restore --worktree --staged --source=HEAD -- pkg/ruff.toml", "HEAD", dirty
+    )
+    assert not config_restore("git checkout other -- justfile", "HEAD", dirty)
+    assert not config_restore("git checkout HEAD -- ruff.toml", "HEAD", dirty)
+    assert not config_restore("git checkout HEAD -- justfile && true", "HEAD", dirty)
