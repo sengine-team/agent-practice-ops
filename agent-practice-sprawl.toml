@@ -397,9 +397,17 @@ reason = "Account separately for the integration suite that exercises real Git, 
 owns = "Integration queue regression tests for merge gates, scope checks, and recovery."
 
 [[module]]
+name = "tests.mode-gate"
+paths = []
+tests = ["plugin/tests/test_mode_gate.py"]
+budget_lines = 524
+reason = "Account separately for mode tests that exercise hooks, the CLI, and unit state. The budget adds 15% to 455 nonblank lines."
+owns = "Regression coverage for session mode binding, write and Stop gates, and consult decisions."
+
+[[module]]
 name = "agent_ops.hook"
 paths = ["plugin/scripts/agent_ops/hook.py", "plugin/scripts/agent_ops/hosts.py", "plugin/scripts/agent_ops/scope_gate.py", "plugin/scripts/agent_ops/mode_gate.py", "plugin/scripts/agent_ops/gates.py", "plugin/scripts/agent_ops/notify.py"]
-tests = ["plugin/tests/test_hook.py", "plugin/tests/test_hosts.py", "plugin/tests/test_mode_gate.py", "plugin/tests/test_review_fixes.py", "plugin/tests/fixtures/**"]
+tests = ["plugin/tests/test_hook.py", "plugin/tests/test_hosts.py", "plugin/tests/test_review_fixes.py", "plugin/tests/fixtures/**"]
 # split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 5605, plus 15%, rounded up
 budget_lines = 6446
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
