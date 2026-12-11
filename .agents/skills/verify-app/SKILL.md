@@ -49,18 +49,24 @@ drive status "$run" --json | tee "$proof/status.json"
 jq -e --arg run "$run" '.id == $run and .status == "running" and .title == "Check fixture"' "$proof/status.json"
 ```
 
-Use the matching replay for subdirectory dispatch, plan validation, Codex selection and installer checks.
+Use the matching replay for subdirectory dispatch, plan validation, protected verification inputs, Codex selection, Grok startup/delivery, standing-desk isolation, and unified installer checks.
 The dispatch tests use real Git and capture Herdr requests. They simulate host and quota responses.
-The smoke test runs the installer with disposable host commands.
+The smoke test runs `./install.sh` (backed by `scripts/install.bash`) with disposable host commands.
 
 ```bash
 if command -v wait-for-cpu >/dev/null; then wait-for-cpu; fi
 just test -v \
   plugin/tests/test_dispatch_worktree.py::test_civ_build_routes_by_subdirectory_and_isolates_containing_repo \
   plugin/tests/test_units.py::test_invalid_start_plan_leaves_no_run \
-  plugin/tests/test_dispatch.py::test_dispatch_rotates_codex_models \
+  plugin/tests/test_scope_gate.py::test_protected_write_requires_exact_approval \
+  plugin/tests/test_scope_gate.py::test_integrator_restores_a_hidden_protected_configuration_change \
+  plugin/tests/test_dispatch_worker.py::test_dispatch_rotates_codex_models \
   plugin/tests/test_dispatch.py::test_tick_keeps_kind_from_start \
-  plugin/tests/test_dispatch.py::test_worker_cutoff_supersedes_explicit_provider_until_expiry \
+  plugin/tests/test_dispatch_worker.py::test_explicit_provider_bypasses_worker_cutoff_until_expiry \
+  plugin/tests/test_grok_startup.py::test_verified_start_approves_a_visible_directory_trust_prompt \
+  plugin/tests/test_grok_prompt.py::test_grok_waits_for_composer_and_checks_submission \
+  plugin/tests/test_standing_desk.py::test_cli_resolves_the_calling_run_on_a_standing_desk \
+  plugin/tests/test_standing_desk.py::test_integrator_reset_keeps_the_agent_binding \
   2>&1 | tee "$proof/replays.txt"
 just smoke 2>&1 | tee "$proof/installer.txt"
 ```
@@ -100,10 +106,13 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | --- | --- |
 | decision-routing.md | `decisions_cli.py`, `decision_*.py`, `wake.py`, `wake_scan.py` |
 | leader-rotation.md | `rotate*.py`, `rotation_stop.py`, `oversee*.py`, `./plugin/systemd/agent-oversee-rotate.*` |
-| codex-hook-recovery.md | `codex_*.py`, `herdr_launch.py`, `./install.sh`, `./plugin/hooks/codex/*` |
+| codex-hook-recovery.md | `codex_*.py`, `herdr_launch.py`, `./install.sh`, `./scripts/install.bash`, `./plugin/hooks/codex/*` |
 | standing-handoffs.md | `handoff*.py`, `inbox_cutover.py`, `cli.py`, `wake.py` |
 | worker-run-reconciliation.md | `run_completion.py`, `reconcile.py`, `landing_*.py`, `dispatch.py`, `summary*.py`, `fleet.py` |
 | subdirectory-dispatch.md | `dispatch_cli.py`, `dispatch_worker.py`, `dispatch_worktree*.py`, `divisions_match.py`, `dispatch_context.py` |
-| worker-run-creation.md | `cli.py`, `cli_parallel.py`, `declare.py`, `runs.py`, `units.py`, `route_spawn.py`, `dispatch.py` |
-| installer-smoke.md | `./justfile`, `./tests/install-smoke.bash`, `./install.sh`, `codex_*.py`, `./plugin/hooks/grok/install_grok_hooks.sh`, `./plugin/systemd/*` |
+| worker-run-creation.md | `cli.py`, `cli_parallel.py`, `declare.py`, `runs.py`, `units.py`, `units_*.py`, `route_spawn.py`, `dispatch.py` |
+| protected-verification-inputs.md | `config_guard.py`, `scope_gate*.py`, `hosts*.py`, `claims.py`, `units.py`, `unit_rows.py`, `plan_source.py`, `./agent-ops-guard.toml` |
+| installer-smoke.md | `./justfile`, `./tests/install-smoke.bash`, `./install.sh`, `./scripts/install.bash`, `codex_*.py`, `./plugin/hooks/grok/install_grok_hooks.sh`, `./plugin/systemd/*` |
 | codex-worker-selection.md | `worker_models.py`, `dispatch_worker.py`, `dispatch_hosts.py`, `dispatch_batch.py`, `spawn.py`, `codex_fallback.py`, `quota_select.py` |
+| grok-startup-and-dispatch.md | `grok_startup.py`, `grok_screen.py`, `grok_prompt.py`, `herdr_trust.py`, `herdr_panes.py`, `herdr_verify.py`, `herdr_prompt.py` |
+| standing-desk-isolation.md | `standing_desk.py`, `cli.py`, `divisions_io.py` |

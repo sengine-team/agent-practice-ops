@@ -22,18 +22,19 @@ Run the installer against temporary host configurations to check installation, r
 
 | ID | Operator action | Actors | Surfaces |
 | --- | --- | --- | --- |
-| `feat.replay-installer` | Exercise installation and repeat installation across supported hosts. | human, llm | cli |
-| `feat.check-install-refusal` | Check that conflicts and a changed snapshot stop installation. | human, llm | cli |
+| `feat.replay-installer` | Exercise unified `./install.sh` host selection, repeat installation, `--dry-run`, and `--uninstall` across supported hosts. | human, llm | cli |
+| `feat.check-install-refusal` | Check that command conflicts and a changed snapshot stop installation. | human, llm | cli |
 
 ## How to get to it
 
-Run `TMPDIR=/var/tmp just smoke` from the repository root. The fixture provides Claude, Codex, Grok and Antigravity host commands.
+Run `TMPDIR=/var/tmp just smoke` from the repository root. The fixture provides Claude, Codex, Grok, and Antigravity (`agy`) host commands and drives `./install.sh` (dispatched to `scripts/install.bash`).
 
 ## Driving it
 
-1. Check the final exit status. Zero means all assertions passed, including the refusal cases.
-2. The replay checks the installed command link and exercises it. Reinstalling Codex preserves its trusted hook file.
-3. The replay places an existing command at the destination and later changes a snapshot. It checks that the installer refuses both cases.
+1. Use `./install.sh` (or `just install`) to install the CLI and register every available host, or select hosts explicitly with `--host auto|all|claude|codex|grok|agy|none|CSV`. Add `--revision REV` for an earlier commit, `--dry-run` to preview, `--systemd` to refresh managed user unit links, `--uninstall` to remove registrations, or `--skip-cli` / `--cli-only` to split launcher and host work.
+2. Check the smoke suite's final exit status. Zero means all installation, idempotency, uninstall, and refusal assertions passed.
+3. The replay checks the installed `agent-ops` command link and exercises it. Reinstalling Codex preserves its trusted hook file.
+4. The replay places an existing command at the destination and later changes a snapshot. It checks that the installer refuses both cases.
 
 ## Gotchas
 
@@ -41,4 +42,5 @@ Expected refusal messages appear during a passing run. The installer reads the c
 
 ## Verification
 
-The temporary installer fixture passed with the committed checkout. Real host registration is Unrun (external side-effect).
+- Commit `dea64bf` unified host selection and registration behind `./install.sh` and `scripts/install.bash`.
+- `TMPDIR=/var/tmp just smoke` passed against the committed checkout with disposable Claude, Codex, Grok, and Antigravity host commands. Real host registration is Unrun (external side-effect).

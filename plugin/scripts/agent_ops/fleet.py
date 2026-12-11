@@ -71,17 +71,8 @@ class Drain:
 # ------------------------------------------------------------------ helpers
 
 
-def clock(stamp: float) -> str:
-    return summary.clock_label(stamp)
-
-
 def _hhmm(stamp: float) -> str:
     return datetime.fromtimestamp(stamp).strftime("%H:%M")
-
-
-def age(seconds: float) -> str:
-    """A short age, such as ``45s``, ``4m`` or ``2h05m``."""
-    return summary.age_label(seconds)
 
 
 def _text(value: object) -> str:
@@ -106,7 +97,7 @@ def run_lines(run: Run, *, now: float | None = None) -> list[str]:
 def plan_line(repo: Path, run_id: str) -> str:
     state = units.plan_state(repo, run_id)
     if state.approval is not None and not state.held:
-        return f"Plan: approved {clock(state.approval.time)}."
+        return f"Plan: approved {summary.clock_label(state.approval.time)}."
     return f"Plan: {state.held}"
 
 
@@ -135,7 +126,7 @@ def _unit_note(
     if state == "claimed":
         held = live[unit.id]
         notes.append(
-            f"session {held.holder[:8]}, renewed {age(now - held.renewed)} ago"
+            f"session {held.holder[:8]}, renewed {summary.age_label(now - held.renewed)} ago"
         )
     elif state == BLOCKED and outcome is not None:
         notes.append(
@@ -190,7 +181,7 @@ def _progress_line(run: Run, now: float) -> str:
             stamps.append(session.last_progress)
     if not stamps:
         return "Last progress: none yet."
-    return f"Last progress: {age(now - max(stamps))} ago."
+    return f"Last progress: {summary.age_label(now - max(stamps))} ago."
 
 
 def _drain_line(run: Run, now: float) -> str:
@@ -283,7 +274,7 @@ def drain_lines(result: Drain, run_id: str) -> list[str]:
     head = "is already draining" if result.already else "is draining"
     return [
         f"Run {run_id} {head}. Each worker's next tool call is told: {DRAIN_TEXT}",
-        f"New claims and spawns are refused. Grace ends {clock(result.ends)}.",
+        f"New claims and spawns are refused. Grace ends {summary.clock_label(result.ends)}.",
         f"After that, list the sessions still holding claims and message them "
         f"with: agent-ops drain --report {run_id}",
     ]
@@ -308,7 +299,7 @@ def _tell(held: Claim, pane: str | None, run_id: str, now: float) -> list[str]:
         opts=messaging.WakeOptions(key=f"drain:{run_id}:{held.unit}"),
     )
     status = "Queued in worker inbox" if result.outcome == "queued" else result.detail
-    head = f"Unit {held.unit}: session {held.holder[:8]}, last renewed {age(now - held.renewed)} ago"
+    head = f"Unit {held.unit}: session {held.holder[:8]}, last renewed {summary.age_label(now - held.renewed)} ago"
     lines = [f"{head}. {status}."]
     if pane:
         lines.append(f"  The owner may close it with: {PANE_CLOSE} {pane}")
@@ -330,7 +321,7 @@ def drain_report(
     ends = run.draining_since + run.drain_grace_s
     if moment < ends:
         return [
-            f"Run {run_id}: the grace period has {age(ends - moment)} left. "
+            f"Run {run_id}: the grace period has {summary.age_label(ends - moment)} left. "
             "Nothing is sent before it ends."
         ]
     repo = Path(run.units_repo)

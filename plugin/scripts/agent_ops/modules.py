@@ -7,7 +7,7 @@ local, so a hook never starts that command once for every changed path.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
@@ -30,9 +30,10 @@ from agent_ops.landing_scope import (
 from agent_ops.landing_scope import (
     verify_module_scope as verify_module_scope,
 )
+from agent_ops.sprawl_api import sprawl_command as sprawl_command
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
 
     from agent_ops.sprawl_api import SprawlModule as _Module
 
@@ -46,10 +47,6 @@ type CacheKey = tuple[Path, str, int, int]
 _CACHE: dict[CacheKey, ModuleMap] = {}
 
 
-def _unassigned(_path: str) -> str:
-    return UNASSIGNED
-
-
 @dataclass(frozen=True)
 class ModuleMap:
     """The modules and test globs declared by one repository.
@@ -61,7 +58,7 @@ class ModuleMap:
     state: ModulesState
     reason: str = ""
     test_globs: tuple[str, ...] = ()
-    lookup: Callable[[str], str] = field(default=_unassigned)
+    rules: tuple[_Module, ...] = ()
     names: frozenset[str] = frozenset({UNASSIGNED})
 
     @property
@@ -70,7 +67,11 @@ class ModuleMap:
 
     def module_of(self, path: str) -> str:
         """Return the module containing a repo-relative POSIX path."""
-        return self.lookup(path)
+        posix = PurePosixPath(path)
+        for module in self.rules:
+            if any(posix.full_match(glob) for glob in module.paths):
+                return module.name
+        return UNASSIGNED
 
 
 def _config_path(root: Path) -> Path | None:
@@ -86,28 +87,12 @@ def has_config(root: Path) -> bool:
     return _config_path(root) is not None
 
 
-def sprawl_command() -> str | None:
-    """Return the installed Agent Practice Sprawl command, if it is on PATH."""
-    return sprawl_api.sprawl_command()
-
-
 def _cache_key(root: Path, config_path: Path) -> CacheKey | None:
     try:
         stat = config_path.stat()
     except OSError:
         return None
     return (root.resolve(), config_path.name, stat.st_mtime_ns, stat.st_size)
-
-
-def _module_lookup(rows: tuple[_Module, ...]) -> Callable[[str], str]:
-    def lookup(path: str) -> str:
-        posix = PurePosixPath(path)
-        for module in rows:
-            if any(posix.full_match(glob) for glob in module.paths):
-                return module.name
-        return UNASSIGNED
-
-    return lookup
 
 
 def load_modules(root: Path) -> ModuleMap:
@@ -124,7 +109,7 @@ def load_modules(root: Path) -> ModuleMap:
     result = ModuleMap(
         "sprawl-toml",
         test_globs=loaded.tests,
-        lookup=_module_lookup(loaded.modules),
+        rules=loaded.modules,
         names=frozenset({UNASSIGNED, *(module.name for module in loaded.modules)}),
     )
     if key is not None:

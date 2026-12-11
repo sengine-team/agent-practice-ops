@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, cli, hook, ledger, mode_gate, runs, units
+from agent_ops import claims, cli, hook, ledger, mode_gate, runs, unit_rows, units
 from agent_ops.decide import Decision
 from agent_ops.declare import Run
 from agent_ops.hosts import HookInput
@@ -98,7 +98,7 @@ def test_effective_mode_derives_from_recorded_state_only(
     assert mode_gate.effective_mode("sess-r", sess, run) == "route"
     sess.mode = "consult"
     assert mode_gate.effective_mode("sess-r", sess, run) == "consult"
-    unit = units.Unit("u1", "T", [], [], True, ["true"], mode="research")
+    unit = unit_rows.Unit("u1", "T", [], [], True, ["true"], mode="research")
     assert mode_gate.effective_mode("sess-r", sess, run, unit) == "research"
     sess.mode = "invalid-mode"
     assert mode_gate.effective_mode("sess-unknown", sess, run) is None

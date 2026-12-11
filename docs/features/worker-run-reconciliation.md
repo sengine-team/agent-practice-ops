@@ -77,8 +77,8 @@ An active claim on an unfinished or unmerged unit can hold the run open.
 ## Temporarily use Codex for workers
 
 Write a timezone-aware ISO 8601 cutoff to `worker-codex-until` in the Agent Ops
-state directory, usually `~/.local/state/agent-ops/`. Until that instant, worker
-dispatch, run spawning and tick use Codex. The default model is `gpt-6.2-sol`.
+state directory, usually `~/.local/state/agent-ops/`. Until that instant, unpinned worker
+dispatch, run spawning, and tick use Codex (an explicit non-Codex `--kind` overrides the temporary pin). The default model is `gpt-6.2-sol`.
 Agent Ops keeps exact Codex model pins and reports quota or hook trust failures
 without starting another provider. Remove the file to end the rule early.
 The cutoff applies to worker launches and leaves standing leader rotation to

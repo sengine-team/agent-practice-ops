@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_ops import gitrun, hook, paths, progress, prompts
+from agent_ops import gitrun, hook, hook_binding, paths, progress, prompts
 from agent_ops.declare import Run, describe, parse_short
 from agent_ops.hosts import HookInput, Host, read_only_command
 from agent_ops.notify import undeclared_report
@@ -259,7 +259,7 @@ def test_start_binding_loses_to_a_session_that_bound_first(
                 saved.sessions.append("other-session")
         return run.id
 
-    monkeypatch.setattr(hook, "_started_run", racing)
+    monkeypatch.setattr(hook_binding, "started_run", racing)
     send(
         "claude-post-bash.json",
         tmp_path,

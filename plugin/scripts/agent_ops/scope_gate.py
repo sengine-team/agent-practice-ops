@@ -19,40 +19,43 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, final
 
-from agent_ops import claims, integration, ledger, mode_gate, modules, paths, units
-from agent_ops.decide import Decision, PlanCall, plan_gate
-from agent_ops.fleet import DRAIN_TEXT
-from agent_ops.gates import common_dir, git_root
+from agent_ops import (
+    claims,
+    ledger,
+    mode_gate,
+    modules,
+    scope_gate_plan,
+    scope_gate_prefetch,
+    units,
+)
+from agent_ops.decide import Decision
+from agent_ops.gates import git_root
 from agent_ops.hosts import (
     POST_EVENTS,
     HookInput,
     agent_ops_command,
     allowed_while_held,
-    commits,
     config_restore,
-    drain_chain,
-    is_owner_prompt,
     is_read,
-    names_store,
-    plan_text,
-    release_command,
     render,
     restores,
-    save_command,
     shell_paths,
     write_paths,
 )
 from agent_ops.integrate import INTEGRATOR_LINE, integrator_refusal
-from agent_ops.runs import env_run_id, load_run, load_session, log_event
-from agent_ops.units import (
-    record_approval,
-    store_dir,
-)
+from agent_ops.runs import env_run_id, load_session, log_event
+from agent_ops.scope_gate_prefetch import UNIT_ENV, Fetched
+from agent_ops.scope_gate_prefetch import call_cwd as _call_cwd
+from agent_ops.scope_gate_prefetch import same_repo as _same_repo
+
+drain_reply = scope_gate_plan.drain_reply
+is_agent_ops = scope_gate_plan.is_agent_ops
+plan_step = scope_gate_plan.plan_step
+_INTEGRATOR = re.compile(rf"{INTEGRATOR_LINE} (r-\d{{8}}-\d{{4}}-[0-9a-f]{{4}}):")
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -63,199 +66,6 @@ if TYPE_CHECKING:
     from agent_ops.runs import SessionState
     from agent_ops.units import Approval, PlanState, Unit
 
-UNIT_ENV = "AGENT_RUNS_UNIT"
-
-_UNSAFE = re.compile(r"[;&|<>`#\n\r]|\$\(")
-_INTEGRATOR = re.compile(rf"{INTEGRATOR_LINE} (r-\d{{8}}-\d{{4}}-[0-9a-f]{{4}}):")
-
-
-def is_agent_ops(command: str, subcommand: str) -> bool:
-    """Whether a shell command is itself ``agent-ops <subcommand> ...``,
-    with nothing chained, piped or substituted around it."""
-    if _UNSAFE.search(command):
-        return False
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return False
-    return (
-        len(words) >= 2
-        and Path(words[0]).name == "agent-ops"
-        and words[1] == subcommand
-    )
-
-
-# ----------------------------------------------------------------- draining
-
-
-def drain_reply(
-    call: HookInput, session: SessionState, run: Run, mine: Claim | None
-) -> str | None:
-    """A worker's answer while the run drains; None for any other session.
-
-    A worker is a session that holds a claim or last held one. It may read,
-    write its report, run ``agent-ops release`` and ``git add``/``git
-    commit`` in its own worktree (past the plan gate's commit rule), and a
-    chain of those joined by ``;``, ``&&``, ``||`` or newlines; all else is
-    denied with ``DRAIN_TEXT``. After its release it may only read
-    and write its report, and is told to stop.
-    """
-    if mine is None and not session.held_unit:
-        return None
-    if mine is not None:
-        session.held_unit = mine.unit
-    if call.name != "PreToolUse":
-        return ""
-    if allowed_while_held(call, [run.report]):
-        return ""
-    if mine is None:
-        return _deny(
-            call,
-            f"Run {run.id} is draining and this session no longer holds unit "
-            f"{session.held_unit}. Write what you finished to {run.report} if "
-            "you have not, then stop.",
-        )
-    if call.is_shell:
-        if release_command(call.command):
-            return ""
-        tree = Path(mine.worktree).resolve()
-        here = Path(call.cwd).resolve()
-        in_tree = here.is_relative_to(tree)
-        if save_command(call.command) and in_tree:
-            return ""
-        if drain_chain(call.command, may_save=in_tree):
-            return ""
-    return _deny(call, DRAIN_TEXT)
-
-
-# ------------------------------------------------------------ plan approval
-
-
-def _repo_relative(path: str, cwd: str) -> str:
-    """A written path relative to its repo root, symlinks resolved; empty
-    when it is in no repo."""
-    target = (Path(cwd) / path).resolve()
-    root = git_root(str(target.parent))
-    if not root:
-        return ""
-    try:
-        return target.relative_to(root).as_posix()
-    except ValueError:
-        return ""
-
-
-def _stores(repo: Path) -> tuple[Path, ...]:
-    """The folders only agent-ops writes: its state folder, and the units
-    folder in the repo's git common dir."""
-    found = [paths.state_dir().resolve()]
-    store = store_dir(repo)
-    if store is not None:
-        found.append(store)
-    return tuple(found)
-
-
-def _inside(path: str, cwd: str, stores: Sequence[Path]) -> bool:
-    target = (Path(cwd) / path).resolve()
-    return any(target.is_relative_to(store) for store in stores)
-
-
-def _owner_plan_prompt(
-    call: HookInput,
-    session: SessionState,
-    state: PlanState,
-    run: Run,
-    now: float,
-) -> None:
-    """Record an owner's confirmation of a revised plan."""
-    if (
-        not state.confirmable
-        or state.units is None
-        or session.pending_plan_sha != state.units.plan_sha
-    ):
-        return
-    repo = Path(run.units_repo or "")
-    approved = record_approval(
-        repo, run.id, call.prompt or "", now, expected=state.units
-    )
-    if approved:
-        session.pending_plan_sha = ""
-
-
-def plan_step(
-    call: HookInput,
-    session_id: str,
-    session: SessionState,
-    run: Run,
-    now: float,
-    state: PlanState,
-) -> str:
-    """The approval gate in a run with units (plan 2b).
-
-    Every call compares the plan and ``units.json`` with the approval. A
-    changed plan holds writes and keeps the approved fingerprint for comparison.
-    A PreToolUse write outside ``docs/`` and
-    ``.superpowers/``, or a ``git commit``, is denied until the plan holds.
-    Other shell commands are not inspected before approval (ruling R13),
-    except that no tool call may write the agent-ops stores, at any time.
-    """
-    if run.units_repo is None:
-        return ""
-    if call.name == "UserPromptSubmit":
-        if is_owner_prompt(call.host, call, session.cron_prompts):
-            _owner_plan_prompt(call, session, state, run, now)
-        return ""
-    if call.name != "PreToolUse":
-        return ""
-    report = os.path.normpath(run.report)
-    written = [
-        path
-        for path in write_paths(call)
-        if os.path.normpath(Path(call.cwd) / path) != report
-    ]
-    stores = _stores(Path(run.units_repo))
-    targets = tuple(_repo_relative(path, call.cwd) for path in written)
-    commit = call.is_shell and commits(call.command)
-    store = any(_inside(path, call.cwd, stores) for path in written) or (
-        call.is_shell
-        and names_store(call.command, [str(s) for s in stores], run.report, call.cwd)
-    )
-    decision = plan_gate(PlanCall(state.held, targets, commit, store))
-    if decision.action == "allow":
-        return ""
-    log_event("plan-gate", run=run.id, session=session_id, tool=call.tool)
-    text = plan_text(run.id, decision.reason)
-    return render(call.host, Decision("deny", reason=text), "PreToolUse")
-
-
-# ------------------------------------------------------- claims and scope
-
-
-@dataclass(frozen=True)
-class Fetched:
-    """Git answers gathered before the session and run locks are taken, so
-    no git subprocess runs while a lock every session shares is held.
-
-    ``claim`` is the session's claim as read then. ``wanted`` says the call
-    needed its worktree's changes since the claim's base, and ``changed``
-    holds them, or None when git failed. ``snapshot`` is the session's
-    ``out_of_scope`` as read then: under the lock, ``changed`` replaces it
-    only if no other call of the session changed it meanwhile. ``tree``,
-    ``branch`` and ``base`` describe the worktree for a first claim of
-    ``AGENT_RUNS_UNIT``.
-    """
-
-    claim: Claim | None = None
-    wanted: bool = False
-    changed: list[str] | None = None
-    snapshot: tuple[str, ...] = ()
-    tree: str = ""
-    branch: str = ""
-    base: str | None = None
-    integrator_of: str = ""  # a run this session may now be integrator of
-    renewal_run: str = ""
-    merged: frozenset[str] | None = None
-    config_changed: list[str] | None = None
-
 
 @dataclass(frozen=True)
 class _SharedConfig:
@@ -264,184 +74,8 @@ class _SharedConfig:
     integrator: bool
 
 
-def _units_run(run_id: str | None) -> Run | None:
-    run = load_run(run_id) if run_id is not None else None
-    if run is None or run.units_repo is None or run.status == "ended":
-        return None
-    return run
-
-
-def _integrator_of(call: HookInput, session_id: str) -> str:
-    """R12 for hosts with no session variable, such as Grok: the run whose
-    integrator this session became by running ``agent-ops integrate``.
-
-    The command must be the call's whole shell command, its output must
-    carry the ``Integrator for run <id>:`` line, the session must be bound
-    to that run, and ``integrator_refusal`` must allow it. Empty otherwise.
-    Unlocked; the caller sets the field under the run lock.
-    """
-    if call.name not in POST_EVENTS or not call.is_shell:
-        return ""
-    if not is_agent_ops(call.command, "integrate"):
-        return ""
-    found = next(
-        (m for m in map(_INTEGRATOR.match, call.output.splitlines()) if m), None
-    )
-    if found is None:
-        return ""
-    saved = load_session(session_id)
-    run = _units_run(found.group(1))
-    if saved is None or run is None or run.units_repo is None:
-        return ""
-    if saved.run_id != run.id or run.integrator_session == session_id:
-        return ""
-    refused = integrator_refusal(
-        Path(run.units_repo), run.id, run.integrator_session, session_id
-    )
-    if refused is not None:
-        log_event("integrator-refused", run=run.id, session=session_id, why=refused)
-        return ""
-    return run.id
-
-
-def prefetch(
-    call: HookInput, session_id: str, environ: Mapping[str, str], now: float
-) -> Fetched:
-    """Run the call's git work, unlocked and within the call's git budget."""
-    found = _prefetch_claim(call, session_id, environ, now)
-    integrator = _integrator_of(call, session_id)
-    return replace(found, integrator_of=integrator) if integrator else found
-
-
-def _call_cwd(call: HookInput) -> str:
-    """The shell's selected directory, falling back to the hook directory."""
-    selected = call.tool_input.get("workdir", call.tool_input.get("cwd", ""))
-    if not isinstance(selected, str) or not selected:
-        return call.cwd
-    try:
-        path = Path(selected)
-        return str(path if path.is_absolute() else Path(call.cwd) / path)
-    except (OSError, RuntimeError, ValueError):
-        return call.cwd
-
-
-def _prefetch_config_changes(call: HookInput, repo: Path) -> list[str] | None:
-    """Changed tracked paths after a shell call, before the hook takes locks."""
-    if call.name not in POST_EVENTS or not call.is_shell:
-        return None
-    tree = git_root(_call_cwd(call))
-    if not tree or not _same_repo(Path(tree), repo):
-        return None
-    return claims.scope_changes(repo, tree, "HEAD")
-
-
-def record_integrator(session_id: str, run: Run, fetched: Fetched) -> None:
-    """Under the run lock: record the session ``_integrator_of`` allowed,
-    unless another session became integrator meanwhile."""
-    if fetched.integrator_of != run.id:
-        return
-    if run.integrator_session not in (None, session_id):
-        log_event(
-            "integrator-refused",
-            run=run.id,
-            session=session_id,
-            why=f"session {run.integrator_session} is the integrator",
-        )
-        return
-    if run.integrator_session is None:
-        run.integrator_session = session_id
-        log_event("integrator", run=run.id, session=session_id, previous=None)
-
-
-def _prefetch_claim(
-    call: HookInput, session_id: str, environ: Mapping[str, str], now: float
-) -> Fetched:
-    saved = load_session(session_id)
-    run_id = saved.run_id if saved is not None else None
-    run = _units_run(run_id or env_run_id(environ))
-    if run is None or run.units_repo is None:
-        return Fetched()
-    repo = Path(run.units_repo)
-    mine = claims.held_by(repo, run.id, session_id)
-    if mine is None:
-        return _prefetch_unclaimed(call, saved, run, repo, environ)
-    fetched = _prefetch_held(call, saved, mine, repo)
-    if not claims.renew_due(mine, now):
-        return fetched
-    merged = integration.merged_units(repo, run.id)
-    return replace(fetched, renewal_run=run.id, merged=merged)
-
-
-def _prefetch_held(
-    call: HookInput, saved: SessionState | None, mine: Claim, repo: Path
-) -> Fetched:
-    pending = saved is not None and bool(saved.out_of_scope)
-    wanted = (call.name in POST_EVENTS and call.is_shell) or (
-        call.name == "PreToolUse" and pending
-    )
-    return Fetched(
-        wanted=wanted,
-        snapshot=tuple(saved.out_of_scope) if wanted and saved is not None else (),
-        claim=mine,
-        changed=claims.scope_changes(repo, mine.worktree, mine.base)
-        if wanted
-        else None,
-    )
-
-
-def _prefetch_unclaimed(
-    call: HookInput,
-    saved: SessionState | None,
-    run: Run,
-    repo: Path,
-    environ: Mapping[str, str],
-) -> Fetched:
-    """The git answers a first claim will need, or none if it cannot apply."""
-    changed = _prefetch_config_changes(call, repo)
-    unit = environ.get(UNIT_ENV, "").strip()
-    if not unit or env_run_id(environ) != run.id:
-        return Fetched(config_changed=changed)
-    if saved is not None and saved.held_unit:
-        return Fetched(config_changed=changed)
-    tree = git_root(call.cwd)
-    if not tree or not _same_repo(Path(tree), repo):
-        return Fetched(config_changed=changed)
-    return Fetched(
-        tree=tree,
-        branch=claims.current_branch(tree),
-        base=claims.branch_base(tree, run.id),
-        merged=integration.merged_units(repo, run.id),
-        config_changed=changed,
-    )
-
-
-def renew(
-    session_id: str, run: Run | None, now: float, fetched: Fetched
-) -> Claim | None:
-    """Renew before hook rules answer so paused workers keep unmerged claims."""
-    if run is None or run.units_repo is None or run.status == "ended":
-        return None
-    repo = Path(run.units_repo)
-    mine = claims.held_by(repo, run.id, session_id)
-    if mine is not None and fetched.renewal_run == run.id and fetched.claim == mine:
-        merged = fetched.merged
-        assert merged is not None
-        _ = claims.renew(repo, run.id, mine.unit, session_id, now, merged=merged)
-    return mine
-
-
 def _deny(call: HookInput, text: str) -> str:
     return render(call.host, Decision("deny", reason=text), "PreToolUse")
-
-
-def _same_repo(target: Path, repo: Path) -> bool:
-    """Whether a path is in some worktree of ``repo``. Starts no git
-    subprocess, so it is safe under the locks."""
-    root = git_root(str(target))
-    store = store_dir(repo)  # cached by prefetch
-    if not root or store is None:
-        return False
-    return common_dir(Path(root)) == store.parent
 
 
 def _first_claim(
@@ -965,3 +599,75 @@ def _note_out_of_scope(
             unit=scope.unit.id,
             paths=found,
         )
+
+
+def _integrator_of(call: HookInput, session_id: str) -> str:
+    """The run whose integrator this session became by running ``agent-ops integrate``."""
+    if (
+        call.name not in POST_EVENTS
+        or not call.is_shell
+        or not is_agent_ops(call.command, "integrate")
+    ):
+        return ""
+    found = next(
+        (m for m in map(_INTEGRATOR.match, call.output.splitlines()) if m), None
+    )
+    saved = load_session(session_id) if found is not None else None
+    run = scope_gate_prefetch.units_run(found.group(1)) if found is not None else None
+    if (
+        saved is None
+        or run is None
+        or run.units_repo is None
+        or saved.run_id != run.id
+        or run.integrator_session == session_id
+    ):
+        return ""
+    refused = integrator_refusal(
+        Path(run.units_repo), run.id, run.integrator_session, session_id
+    )
+    if refused is not None:
+        log_event("integrator-refused", run=run.id, session=session_id, why=refused)
+        return ""
+    return run.id
+
+
+def prefetch(
+    call: HookInput, session_id: str, environ: Mapping[str, str], now: float
+) -> Fetched:
+    """Run the call's git work, unlocked and within the call's git budget."""
+    found = scope_gate_prefetch.prefetch_claim(call, session_id, environ, now)
+    integrator = _integrator_of(call, session_id)
+    return replace(found, integrator_of=integrator) if integrator else found
+
+
+def record_integrator(session_id: str, run: Run, fetched: Fetched) -> None:
+    """Under the run lock: record the session ``_integrator_of`` allowed,
+    unless another session became integrator meanwhile."""
+    if fetched.integrator_of != run.id:
+        return
+    if run.integrator_session not in (None, session_id):
+        log_event(
+            "integrator-refused",
+            run=run.id,
+            session=session_id,
+            why=f"session {run.integrator_session} is the integrator",
+        )
+        return
+    if run.integrator_session is None:
+        run.integrator_session = session_id
+        log_event("integrator", run=run.id, session=session_id, previous=None)
+
+
+def renew(
+    session_id: str, run: Run | None, now: float, fetched: Fetched
+) -> Claim | None:
+    """Renew before hook rules answer so paused workers keep unmerged claims."""
+    if run is None or run.units_repo is None or run.status == "ended":
+        return None
+    repo = Path(run.units_repo)
+    mine = claims.held_by(repo, run.id, session_id)
+    if mine is not None and fetched.renewal_run == run.id and fetched.claim == mine:
+        merged = fetched.merged
+        assert merged is not None
+        _ = claims.renew(repo, run.id, mine.unit, session_id, now, merged=merged)
+    return mine

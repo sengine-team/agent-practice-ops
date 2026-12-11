@@ -42,9 +42,7 @@ class GardenDigest:
     notified: bool = False
 
 
-def configure_parser(cmd: argparse.ArgumentParser) -> None:
-    """Register ``agent-ops garden`` flags on ``cmd``."""
-    garden_report.configure_garden_parser(cmd)
+configure_parser = garden_report.configure_garden_parser
 
 
 def default_repos(now: float) -> tuple[Path, ...]:

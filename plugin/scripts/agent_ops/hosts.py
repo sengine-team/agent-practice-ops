@@ -33,8 +33,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
+from agent_ops import hosts_chain, hosts_paths, hosts_report
 from agent_ops.decide import Decision, Event, Kind
 from agent_ops.gates import gate_name, git_root
+from agent_ops.hosts_chain import git_subcommand
+from agent_ops.hosts_report import GIT_READS, UNSAFE_SHELL
+
+commits = hosts_chain.commits
+drain_chain = hosts_chain.drain_chain
+shell_paths = hosts_paths.shell_paths
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -75,11 +82,6 @@ TOOL_EVENTS = frozenset({"PreToolUse", *POST_EVENTS})
 _PATCH_FILE = re.compile(
     r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$", re.MULTILINE
 )
-_UNSAFE_SHELL = re.compile(r"[;&<>`\n\r]|\$\(")
-_PLAIN_READERS = frozenset({"cat", "head", "tail", "ls", "grep", "wc"})
-_GIT_READS = frozenset({"status", "log", "diff", "show"})
-_GIT_SAVES = frozenset({"add", "commit"})
-_SED_PRINT = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")
 
 
 @dataclass(frozen=True)
@@ -270,516 +272,6 @@ def is_owner_prompt(
     if call.subagent or call.agent_id:
         return False
     return text not in {cron.strip() for cron in cron_prompts}
-
-
-def read_only_command(command: str) -> bool:
-    """Whether a shell command only reads. Conservative: unsure means no.
-
-    Allowed: ``cat``, ``head``, ``tail``, ``ls``, ``grep``, ``wc``, ``rg``
-    without ``--pre``, ``sed -n '<range>p'``, and ``git status|log|diff|show``
-    without ``--output``, joined only by plain pipes.
-    """
-    if not command.strip() or _UNSAFE_SHELL.search(command):
-        return False
-    for segment in command.split("|"):
-        try:
-            words = shlex.split(segment)
-        except ValueError:
-            return False
-        if not words or not _reads_only(words):
-            return False
-    return True
-
-
-def _reads_only(words: list[str]) -> bool:
-    name, args = words[0], words[1:]
-    if name in _PLAIN_READERS:
-        return True
-    if name == "rg":
-        return not any(arg.startswith("--pre") for arg in args)
-    if name == "sed":
-        return (
-            len(args) >= 2
-            and args[0] == "-n"
-            and _SED_PRINT.fullmatch(args[1]) is not None
-            and not any(arg.startswith("-") for arg in args[2:])
-        )
-    if name == "git":
-        return (
-            bool(args)
-            and args[0] in _GIT_READS
-            and not any(arg.startswith("--output") for arg in args)
-        )
-    return False
-
-
-_REPORT_WRITERS = frozenset({"printf", "echo", "cat"})
-# Only a quoted delimiter: the shell expands nothing in the body and never
-# joins its lines, so the body is plain data that ends at the exact tag line.
-_HEREDOC = re.compile(
-    r"^(?P<cmd>.*?)\s*<<(?P<dash>-?)\s*(?P<quote>['\"])"
-    r"(?P<tag>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)\s*$"
-)
-_FD_NUMBER = re.compile(r"[0-9]+")
-# Outside single quotes the shell would expand, join, glob or comment these.
-_LIVE_CHARS = frozenset("$`\\*?[{#")
-
-
-def _step_quoted(ch: str, quote: str, cur: list[str]) -> str | None:
-    """Take one character inside ``quote``; return the quote now open.
-
-    Returns ``None`` when a double-quoted character would be expanded.
-    """
-    if quote == "'":
-        if ch == "'":
-            return ""
-    elif ch == '"':
-        return ""
-    elif ch in "$`\\":
-        return None
-    cur.append(ch)
-    return quote
-
-
-def _scan_words(line: str) -> list[tuple[str, bool]] | None:
-    """Split one shell line into ``(text, is_redirect)`` words, or ``None``.
-
-    ``None`` means the line chains, pipes, substitutes, expands, globs, uses
-    an fd-numbered or non-plain redirect, or is malformed. Only a ``>`` or
-    ``>>`` outside quotes is a redirect word, and no digit-only word may sit
-    right before it. Single-quoted text is literal.
-    """
-    words: list[tuple[str, bool]] = []
-    cur: list[str] = []
-    live = False  # a word is open, even if empty ('')
-    quote = ""
-
-    def flush() -> None:
-        nonlocal cur, live
-        if live or cur:
-            words.append(("".join(cur), False))
-        cur, live = [], False
-
-    i = 0
-    while i < len(line):
-        ch = line[i]
-        if quote:
-            stepped = _step_quoted(ch, quote, cur)
-            if stepped is None:
-                return None
-            quote = stepped
-        elif ch in "'\"":
-            quote, live = ch, True
-        elif ch in _LIVE_CHARS or ch in ";&|<()\n\r":
-            return None
-        elif ch in " \t":
-            flush()
-        elif ch == ">":
-            flush()
-            if words and _FD_NUMBER.fullmatch(words[-1][0]):
-                return None
-            width = 2 if line.startswith(">>", i) else 1
-            words.append((">" * width, True))
-            i += width - 1
-        else:
-            cur.append(ch)
-            live = True
-        i += 1
-    if quote:
-        return None
-    flush()
-    return words
-
-
-def _heredoc_ok(lines: list[str], tag: str, *, dash: bool) -> bool:
-    """Whether the body ends with its delimiter line and nothing follows."""
-    body = lines[1:]
-    while body and not body[-1]:
-        body.pop()
-    ends = [
-        n for n, text in enumerate(body) if (text.lstrip("\t") if dash else text) == tag
-    ]
-    return bool(ends) and ends[0] == len(body) - 1
-
-
-def _is_allowed_target(target: str, cwd: str, allow_paths: Sequence[str]) -> bool:
-    """Whether ``target`` is exactly one of ``allow_paths``, with no tricks.
-
-    The target is made absolute against ``cwd`` and may have no ``..``
-    component and no ``~`` start. Its parent directory must resolve to the
-    allowed path's parent, the file name must match exactly, and an existing
-    target may not be a symlink.
-    """
-    if not target or target.startswith("~"):
-        return False
-    path = Path(target)
-    if not path.is_absolute():
-        path = Path(cwd) / path
-    if not path.is_absolute() or ".." in path.parts:
-        return False
-    if not path.name or path.is_symlink():
-        return False
-    parent = path.parent.resolve()
-    return any(
-        path.name == full.name and parent == full.parent.resolve()
-        for full in (Path(allowed).expanduser() for allowed in allow_paths)
-    )
-
-
-def _writer_allowed(name: str, args: Sequence[str], *, heredoc: bool) -> bool:
-    """Whether the command word and its arguments may write a report."""
-    if name == "cat":
-        return heredoc and not args
-    if name not in _REPORT_WRITERS or heredoc:
-        return False
-    return not (
-        name == "echo" and any(re.fullmatch(r"-[a-zA-Z]*e[a-zA-Z]*", a) for a in args)
-    )
-
-
-def report_write_command(
-    command: str, allow_paths: Sequence[str], cwd: str = ""
-) -> bool:
-    """Whether a shell command only writes one allowed path.
-
-    Allowed: ``printf`` or ``echo`` (not ``echo -e``) with plain literal
-    arguments and exactly one ``>`` or ``>>`` whose target is last and is in
-    ``allow_paths``; and bare ``cat > <path>`` with a quoted heredoc. Chains,
-    pipes, substitutions, ``$``, backticks or backslashes outside single
-    quotes, globs, fd-numbered or other redirects, a second redirect, ``cat``
-    with file arguments, an unquoted heredoc and any other command are
-    refused. A quoted heredoc body is data.
-    """
-    lines = command.split("\n")
-    here = _HEREDOC.fullmatch(lines[0]) if len(lines) > 1 else None
-    words = _scan_words(here.group("cmd") if here else command)
-    if words is None or len(words) < 3:
-        return False
-    *head, (_, is_op), (target, target_op) = words
-    if not is_op or target_op or any(redirect for _, redirect in head):
-        return False
-    name = head[0][0] if head else ""
-    args = [text for text, _ in head[1:]]
-    if not _writer_allowed(name, args, heredoc=here is not None):
-        return False
-    if here is not None and not _heredoc_ok(
-        lines, here.group("tag"), dash=bool(here.group("dash"))
-    ):
-        return False
-    return _is_allowed_target(target, cwd, allow_paths)
-
-
-def save_command(command: str) -> bool:
-    """Whether a shell command is one plain ``git add`` or ``git commit``.
-
-    A run that is wrapping up may still commit its last work. No pipes,
-    chains, redirects or substitutions.
-    """
-    if _UNSAFE_SHELL.search(command) or "|" in command:
-        return False
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return False
-    return len(words) >= 2 and words[0] == "git" and words[1] in _GIT_SAVES
-
-
-_CHAIN_JOINERS = frozenset({";", "&&", "||"})
-_CHAIN_BANNED_WORDS = frozenset({"-C", "-c"})
-_CHAIN_BANNED_PREFIXES = ("--git-dir", "--work-tree", "--namespace", "--output")
-
-
-def _split_lines(command: str) -> str | None:
-    """``command`` with each newline outside quotes turned into ``;``.
-
-    None when a backslash, ``$``, backtick or carriage return appears, or a
-    quote is left open.
-    """
-    if any(ch in command for ch in "\\$`\r"):
-        return None
-    out: list[str] = []
-    quote = ""
-    for ch in command:
-        if quote:
-            quote = "" if ch == quote else quote
-        elif ch in "'\"":
-            quote = ch
-        elif ch == "\n":
-            ch = ";"
-        out.append(ch)
-    return None if quote else "".join(out)
-
-
-def _chain_parts(command: str) -> list[list[str]] | None:
-    """The commands of a chain joined by ``;``, ``&&``, ``||`` or newlines.
-
-    None for anything else shell-like: a pipe, ``&``, redirect, subshell,
-    substitution, comment, empty part, or a quote left open.
-    """
-    text = _split_lines(command)
-    if text is None:
-        return None
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        words = list(lexer)
-    except ValueError:
-        return None
-    parts: list[list[str]] = [[]]
-    for word in words:
-        if set(word) <= _SHELL_PUNCTUATION:
-            if word not in _CHAIN_JOINERS or not parts[-1]:
-                return None
-            parts.append([])
-        else:
-            parts[-1].append(word)
-    return None if not parts[-1] else parts
-
-
-def _drain_part_ok(words: Sequence[str], *, may_save: bool) -> bool:
-    """Whether one chain part is read-only git, a git save, or a release."""
-    if words[0] == "git":
-        allowed = _GIT_READS | _GIT_SAVES if may_save else _GIT_READS
-        return (
-            len(words) >= 2
-            and words[1] in allowed
-            and not any(
-                word in _CHAIN_BANNED_WORDS or word.startswith(_CHAIN_BANNED_PREFIXES)
-                for word in words[2:]
-            )
-        )
-    return (
-        len(words) == 2 and Path(words[0]).name == "agent-ops" and words[1] == "release"
-    )
-
-
-def drain_chain(command: str, *, may_save: bool) -> bool:
-    """Whether a shell command is a chain of drain commands. Unsure means no.
-
-    Every part, split on ``;``, ``&&``, ``||`` and newlines, must be
-    ``git status|log|diff|show``, ``git add|commit`` (only when ``may_save``)
-    or ``agent-ops release``. No git ``-C``, ``-c``, ``--git-dir`` or
-    ``--work-tree``, and no pipe, redirect, subshell or substitution.
-    """
-    parts = _chain_parts(command)
-    return parts is not None and all(
-        _drain_part_ok(part, may_save=may_save) for part in parts
-    )
-
-
-_GIT_VALUE_OPTIONS = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace"})
-_SHELL_PUNCTUATION = frozenset("();<>|&")
-_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
-
-
-def _git_subcommand(words: Sequence[str]) -> str:
-    """The subcommand of ``git [options] <subcommand> ...``; empty if none."""
-    rest = iter(words)
-    for word in rest:
-        if word in _GIT_VALUE_OPTIONS:
-            _ = next(rest, None)
-        elif not word.startswith("-"):
-            return word
-    return ""
-
-
-def commits(command: str) -> bool:
-    """Whether a shell command runs ``git commit``. Unsure means yes.
-
-    Every command in a chain or pipe counts, after any ``NAME=value``
-    prefixes and git's own options, and so does a quoted word that is itself
-    a command, as in ``sh -c 'git commit'``.
-    """
-    if "commit" not in command:
-        return False
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    try:
-        words = list(lexer)
-    except ValueError:
-        return "git" in command
-    segment: list[str] = []
-    for word in [*words, ";"]:
-        if word and set(word) <= _SHELL_PUNCTUATION:
-            while segment and _ASSIGNMENT.fullmatch(segment[0]):
-                segment = segment[1:]
-            if (
-                segment
-                and Path(segment[0].lstrip("`")).name == "git"
-                and _git_subcommand(segment[1:]) == "commit"
-            ):
-                return True
-            segment = []
-            continue
-        if " " in word.strip() and commits(word):
-            return True
-        segment.append(word)
-    return False
-
-
-_GIT_RESTORERS = frozenset({"checkout", "restore", "rm", "clean", "stash"})
-
-
-def _plain_words(command: str) -> list[str] | None:
-    """The words of one plain command: no chain, pipe, redirect or
-    substitution. None otherwise."""
-    if _UNSAFE_SHELL.search(command) or "|" in command:
-        return None
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return None
-    return words or None
-
-
-def restores(command: str) -> bool:
-    """Whether a shell command is one plain way to put files back:
-    ``git checkout|restore|rm|clean|stash`` or ``rm`` (plan 2b)."""
-    words = _plain_words(command)
-    if words is None:
-        return False
-    if words[0] == "rm":
-        return True
-    return words[0] == "git" and _git_subcommand(words[1:]) in _GIT_RESTORERS
-
-
-def config_restore(command: str, base: str, dirty: Sequence[str]) -> bool:
-    """Allow a literal Git restore of named dirty paths from the recorded base."""
-    words = _plain_words(command)
-    if not words or "--" not in words:
-        return False
-    marker = words.index("--")
-    prefix, targets = words[:marker], words[marker + 1 :]
-    source = f"--source={base}"
-    checkout = prefix == ["git", "checkout", base]
-    restore = prefix[:2] == ["git", "restore"] and sorted(prefix[2:]) == sorted(
-        (source, "--staged", "--worktree")
-    )
-    return (
-        (checkout or restore or prefix == ["git", "clean", "-f"])
-        and bool(targets)
-        and all(path in dirty and re.fullmatch(r"[\w./ -]+", path) for path in targets)
-    )
-
-
-def agent_ops_command(command: str) -> bool:
-    """Whether a shell command is one plain ``agent-ops ...`` call."""
-    words = _plain_words(command)
-    return words is not None and Path(words[0]).name == "agent-ops"
-
-
-def release_command(command: str) -> bool:
-    """Whether a shell command is exactly ``agent-ops release``."""
-    words = _plain_words(command)
-    return (
-        words is not None
-        and len(words) == 2
-        and Path(words[0]).name == "agent-ops"
-        and words[1] == "release"
-    )
-
-
-# Path pieces that name the agent-ops stores however the shell spells them.
-_STORE_PIECES = (
-    "state/agent-ops",
-    "agent-ops/runs",
-    ".git/agent-ops",
-    "approval.json",
-    "units.json",
-    "done.json",
-)
-
-
-def _argument_paths(word: str, cwd: Path) -> list[str]:
-    if not word or set(word) <= _SHELL_PUNCTUATION:
-        return []
-    if "=" in word and (word.startswith("-") or _ASSIGNMENT.fullmatch(word)):
-        word = word.split("=", 1)[1]
-    return [str(cwd / word)]
-
-
-def _literal_paths(words: Sequence[str], cwd: Path) -> list[str]:
-    """Interpret literal directory changes in git and nested shell commands."""
-    if not words:
-        return []
-    args = list(words)
-    while args[:2] == ["git", "-C"] and len(args) >= 3:
-        cwd /= args[2]
-        del args[1:3]
-    nested: list[str] = []
-    if Path(args[0]).name in {"sh", "bash", "dash", "zsh"}:
-        index = next(
-            (
-                i + 1
-                for i, opt in enumerate(args[1:-1], 1)
-                if opt.startswith("-") and "c" in opt
-            ),
-            None,
-        )
-        if index is not None:
-            nested = [str(cwd / path) for path in shell_paths(args.pop(index))]
-    return nested + [path for word in args for path in _argument_paths(word, cwd)]
-
-
-def _shell_segments(command: str) -> list[tuple[list[str], str]]:
-    lexer = shlex.shlex(
-        _split_lines(command) or command, posix=True, punctuation_chars=True
-    )
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        words = list(lexer)
-    except ValueError:
-        words = command.split()
-    segments: list[tuple[list[str], str]] = []
-    segment: list[str] = []
-    for word in [*words, ";"]:
-        if word and set(word) <= set(";&|()"):
-            segments.append((segment, word))
-            segment = []
-        else:
-            segment.append(word)
-    return segments
-
-
-def shell_paths(command: str) -> list[str]:
-    """Find literal shell paths, including redirects, assignments and option values."""
-    cwd = Path()
-    parents: list[Path] = []
-    paths: list[str] = []
-    for args, separator in _shell_segments(command):
-        paths.extend(_literal_paths(args, cwd))
-        if args[:1] == ["cd"] and len(args) >= 2:
-            cwd /= args[-1]
-        for ch in separator:
-            if ch == "(":
-                parents.append(cwd)
-            elif ch == ")" and parents:
-                cwd = parents.pop()
-    return paths
-
-
-def names_store(
-    command: str, stores: Sequence[str], report: str = "", cwd: str = ""
-) -> bool:
-    """Whether a shell command may write an agent-ops store. Unsure means yes.
-
-    A command that only reads, or that only writes the run's ``report``, is
-    fine. Any other command that names a store folder, or a piece of a store
-    path such as ``units.json`` or ``.git/agent-ops``, is not. The
-    ``agent-ops`` command itself names none of them.
-    """
-    if read_only_command(command):
-        return False
-    if report and report_write_command(command, [report], cwd):
-        return False
-    pieces = (*(store for store in stores if store), *_STORE_PIECES)
-    if any(piece in command for piece in pieces):
-        return True
-    # The legacy pane temp directory also contains agent-ops/r-.
-    without_tmp_prefix = re.sub(r"""(?<![^\s'"])/tmp/agent-ops/r-""", "", command)
-    return "agent-ops/r-" in without_tmp_prefix
 
 
 def write_paths(call: HookInput) -> tuple[str, ...]:
@@ -1019,3 +511,165 @@ def render_block(host: Host, text: str) -> str:
     """
     decision = "continue" if host == "agy" else "block"
     return json.dumps({"decision": decision, "reason": text})
+
+
+_PLAIN_READERS = frozenset({"cat", "head", "tail", "ls", "grep", "wc"})
+_SED_PRINT = re.compile(r"(?:\d+|\$)(?:,(?:\d+|\$))?p")
+# Only a quoted delimiter: the shell expands nothing in the body and never
+# joins its lines, so the body is plain data that ends at the exact tag line.
+_HEREDOC = re.compile(
+    r"^(?P<cmd>.*?)\s*<<(?P<dash>-?)\s*(?P<quote>['\"])"
+    r"(?P<tag>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)\s*$"
+)
+_GIT_SAVES = frozenset({"add", "commit"})
+_GIT_RESTORERS = frozenset({"checkout", "restore", "rm", "clean", "stash"})
+_STORE_PIECES = (
+    "state/agent-ops",
+    "agent-ops/runs",
+    ".git/agent-ops",
+    "approval.json",
+    "units.json",
+    "done.json",
+)
+
+
+def _plain_words(command: str) -> list[str] | None:
+    """The words of one plain command: no chain, pipe, redirect or substitution."""
+    if UNSAFE_SHELL.search(command) or "|" in command:
+        return None
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    return words or None
+
+
+def read_only_command(command: str) -> bool:
+    """Whether a shell command only reads. Conservative: unsure means no."""
+    if not command.strip() or UNSAFE_SHELL.search(command):
+        return False
+    for segment in command.split("|"):
+        try:
+            words = shlex.split(segment)
+        except ValueError:
+            return False
+        if not words or not _reads_only(words):
+            return False
+    return True
+
+
+def _reads_only(words: list[str]) -> bool:
+    name, args = words[0], words[1:]
+    if name in _PLAIN_READERS:
+        return True
+    if name == "rg":
+        return not any(arg.startswith("--pre") for arg in args)
+    if name == "sed":
+        return (
+            len(args) >= 2
+            and args[0] == "-n"
+            and _SED_PRINT.fullmatch(args[1]) is not None
+            and not any(arg.startswith("-") for arg in args[2:])
+        )
+    return (
+        name == "git"
+        and bool(args)
+        and args[0] in GIT_READS
+        and not any(arg.startswith("--output") for arg in args)
+    )
+
+
+def report_write_command(
+    command: str, allow_paths: Sequence[str], cwd: str = ""
+) -> bool:
+    """Whether a shell command only writes one allowed path."""
+    lines = command.split("\n")
+    here = _HEREDOC.fullmatch(lines[0]) if len(lines) > 1 else None
+    words = hosts_report.scan_words(here.group("cmd") if here else command)
+    if words is None or len(words) < 3:
+        return False
+    *head, (_, is_op), (target, target_op) = words
+    if not is_op or target_op or any(redirect for _, redirect in head):
+        return False
+    name = head[0][0] if head else ""
+    args = [text for text, _ in head[1:]]
+    if not hosts_report.writer_allowed(name, args, heredoc=here is not None):
+        return False
+    if here is not None and not hosts_report.heredoc_ok(
+        lines, here.group("tag"), dash=bool(here.group("dash"))
+    ):
+        return False
+    return hosts_report.is_allowed_target(target, cwd, allow_paths)
+
+
+def save_command(command: str) -> bool:
+    """Whether a shell command is one plain ``git add`` or ``git commit``."""
+    words = _plain_words(command)
+    return (
+        words is not None
+        and len(words) >= 2
+        and words[0] == "git"
+        and words[1] in _GIT_SAVES
+    )
+
+
+def restores(command: str) -> bool:
+    """Whether a shell command is one plain way to put files back."""
+    words = _plain_words(command)
+    if words is None:
+        return False
+    return words[0] == "rm" or (
+        words[0] == "git" and git_subcommand(words[1:]) in _GIT_RESTORERS
+    )
+
+
+def config_restore(command: str, base: str, dirty: Sequence[str]) -> bool:
+    """Allow a literal Git restore of named dirty paths from the recorded base."""
+    words = _plain_words(command)
+    if not words or "--" not in words:
+        return False
+    marker = words.index("--")
+    prefix, targets = words[:marker], words[marker + 1 :]
+    source = f"--source={base}"
+    checkout = prefix == ["git", "checkout", base]
+    restore = prefix[:2] == ["git", "restore"] and sorted(prefix[2:]) == sorted(
+        (source, "--staged", "--worktree")
+    )
+    return (
+        (checkout or restore or prefix == ["git", "clean", "-f"])
+        and bool(targets)
+        and all(path in dirty and re.fullmatch(r"[\w./ -]+", path) for path in targets)
+    )
+
+
+def agent_ops_command(command: str) -> bool:
+    """Whether a shell command is one plain ``agent-ops ...`` call."""
+    words = _plain_words(command)
+    return words is not None and Path(words[0]).name == "agent-ops"
+
+
+def release_command(command: str) -> bool:
+    """Whether a shell command is exactly ``agent-ops release``."""
+    words = _plain_words(command)
+    return (
+        words is not None
+        and len(words) == 2
+        and Path(words[0]).name == "agent-ops"
+        and words[1] == "release"
+    )
+
+
+def names_store(
+    command: str, stores: Sequence[str], report: str = "", cwd: str = ""
+) -> bool:
+    """Whether a shell command may write an agent-ops store. Unsure means yes."""
+    if read_only_command(command):
+        return False
+    if report and report_write_command(command, [report], cwd):
+        return False
+    pieces = (*(store for store in stores if store), *_STORE_PIECES)
+    if any(piece in command for piece in pieces):
+        return True
+    # The legacy pane temp directory also contains agent-ops/r-.
+    without_tmp_prefix = re.sub(r"""(?<![^\s'"])/tmp/agent-ops/r-""", "", command)
+    return "agent-ops/r-" in without_tmp_prefix

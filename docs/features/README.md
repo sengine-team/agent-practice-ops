@@ -19,7 +19,7 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 ## Coverage
 
-Coverage is partial. The table covers the nine workflows below. For other commands, including claims,
+Coverage is partial. The table covers the twelve workflows below. For other commands, including claims,
 release and garden, the
 [command reference](../../plugin/README.md) lists the available operations.
 
@@ -32,7 +32,10 @@ release and garden, the
 | [Worker run reconciliation](worker-run-reconciliation.md) | Check whether finished work has landed and the run has closed. | human, llm | cli, hook |
 | [Subdirectory dispatch](subdirectory-dispatch.md) | Start a build or investigation in the division that owns a directory. | human, llm | cli |
 | [Worker run creation](worker-run-creation.md) | Declare a deadline and load a unit plan. | human, llm | cli |
-| [Installer smoke](installer-smoke.md) | Replay installation and refusal cases in temporary host configurations. | human, llm | cli |
-| [Codex worker selection](codex-worker-selection.md) | Select Codex until a cutoff and inspect a held launch. | human, llm | cli |
+| [Protected verification inputs](protected-verification-inputs.md) | Require exact plan approval before modifying verification configs or hooks. | human, llm | cli, hook |
+| [Installer smoke](installer-smoke.md) | Replay unified `./install.sh` host selection, uninstall, and refusal cases in temporary host configurations. | human, llm | cli |
+| [Codex worker selection](codex-worker-selection.md) | Select Codex until a cutoff, override with explicit `--kind`, and inspect a held launch. | human, llm | cli |
+| [Grok startup and dispatch](grok-startup-and-dispatch.md) | Auto-confirm Grok directory trust once and verify initial dispatch delivery. | llm | cli, tui |
+| [Standing-desk isolation](standing-desk-isolation.md) | Detach inherited run and session env bindings on standing leader desks. | human, llm | cli |
 
 Run the [verification skill](../../.agents/skills/verify-app/SKILL.md) for isolated commands and the feature-to-source map.

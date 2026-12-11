@@ -1,8 +1,4 @@
-"""Regression tests for the final whole-branch review, driven through the hook.
-
-The first two tests are the reviewer's probe scripts (``probe_loop.py`` and
-``probe_rebind.py``) turned into tests.
-"""
+"""Tests for hook session binding, paused-session guards, and state safety."""
 
 from __future__ import annotations
 
@@ -11,39 +7,33 @@ import sqlite3
 from typing import TYPE_CHECKING, cast
 
 import pytest
-from agent_ops import hook, paths
-from agent_ops.declare import Run, describe, parse_short
-from agent_ops.runs import (
-    VERSION,
-    create_run,
-    load_run,
-    load_session,
-    locked_run,
-    locked_session,
+from _hook_helpers import (
+    HOUR,
+    MINUTE,
+    T,
+    bash,
+    denied,
+    edit,
+    isolate_hook_state,
+    kinds,
+    new_run,
+    post_bash,
+    pre,
+    run_ids,
+    send,
+    session_of,
 )
+from agent_ops import paths
+from agent_ops.declare import describe
+from agent_ops.runs import VERSION, load_run, load_session, locked_run, locked_session
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
     from pathlib import Path
-
-    from agent_ops.hosts import Host
-
-T = 1_800_000_000.0
-MINUTE = 60.0
-HOUR = 3600.0
 
 
 @pytest.fixture(autouse=True)
-def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
-    monkeypatch.setattr(hook, "progress_stamp", lambda _run, _repos: (0.0, ""))
-    config = tmp_path / "config" / "agent-ops" / "config.toml"
-    config.parent.mkdir(parents=True)
-    config.write_text('mode = "enforce"\n')
-    return tmp_path / "state"
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    return isolate_hook_state(tmp_path, monkeypatch)
 
 
 @pytest.fixture
@@ -51,107 +41,6 @@ def cwd(tmp_path: Path) -> Path:
     folder = tmp_path / "work"
     folder.mkdir()
     return folder
-
-
-def send(
-    name: str,
-    session: str,
-    cwd: Path,
-    now: float,
-    *,
-    host: Host = "claude",
-    environ: Mapping[str, str] | None = None,
-    **fields: object,
-) -> str:
-    payload: dict[str, object] = {
-        "session_id": session,
-        "cwd": str(cwd),
-        "prompt_id": "p",
-        **fields,
-    }
-    return hook.handle(
-        host, name, payload, environ=environ or {}, now=now, runner=lambda _c: None
-    )
-
-
-def pre(
-    session: str,
-    cwd: Path,
-    now: float,
-    tool: str,
-    tool_input: Mapping[str, object],
-    *,
-    host: Host = "claude",
-    environ: Mapping[str, str] | None = None,
-) -> str:
-    return send(
-        "PreToolUse",
-        session,
-        cwd,
-        now,
-        host=host,
-        environ=environ,
-        tool_name=tool,
-        tool_input=dict(tool_input),
-    )
-
-
-def post_bash(
-    session: str, cwd: Path, now: float, command: str, stdout: str, **fields: object
-) -> str:
-    return send(
-        "PostToolUse",
-        session,
-        cwd,
-        now,
-        tool_name="Bash",
-        tool_input={"command": command},
-        tool_response={"stdout": stdout, "stderr": ""},
-        **fields,
-    )
-
-
-def bash(session: str, cwd: Path, now: float, command: str, stdout: str) -> str:
-    """A whole shell call: its PreToolUse reply, after the PostToolUse ran."""
-    reply = pre(session, cwd, now, "Bash", {"command": command})
-    if not reply:
-        _ = post_bash(session, cwd, now + 1, command, stdout)
-    return reply
-
-
-def edit(
-    session: str, cwd: Path, now: float, *, environ: Mapping[str, str] | None = None
-) -> str:
-    target = {"file_path": str(cwd / "a.py")}
-    return pre(session, cwd, now, "Edit", target, environ=environ)
-
-
-def denied(reply: str) -> bool:
-    return reply != ""
-
-
-def kinds() -> list[str]:
-    path = paths.events_file()
-    if not path.exists():
-        return []
-    return [str(json.loads(line)["kind"]) for line in path.read_text().splitlines()]
-
-
-def run_ids() -> list[str]:
-    root = paths.state_dir() / "runs"
-    return sorted(p.name for p in root.iterdir()) if root.is_dir() else []
-
-
-def new_run(text: str = "8h job", now: float = T) -> Run:
-    run = parse_short(text, now)
-    create_run(run)
-    return run
-
-
-def session_of(session_id: str) -> tuple[str | None, str | None]:
-    state = load_session(session_id)
-    assert state is not None
-    return state.run_id, state.paused_reason
 
 
 # ------------------------------------------------------------------------ C1
@@ -312,106 +201,6 @@ def test_ended_codex_goal_is_not_adopted_again(tmp_path: Path, cwd: Path) -> Non
     assert codex_bash(cwd, T + 125) == ""
     assert session_of("C")[0] is None
     assert run_ids() == [first]
-
-
-# ------------------------------------------------------------------------ I2
-
-
-def test_adopted_loop_alternating_check_and_wakeup_never_pauses(cwd: Path) -> None:
-    """A /loop that checks, then schedules its next wake, for 3 hours."""
-    for n in range(10):
-        now = T + n * 20 * MINUTE
-        if n:
-            _ = send("UserPromptSubmit", "L", cwd, now, prompt="/loop check the PR")
-        assert bash("L", cwd, now + 1, "gh pr checks 12", "pending") == ""
-        assert pre("L", cwd, now + 3, "ScheduleWakeup", {"delaySeconds": 1200}) == ""
-        _ = send(
-            "PostToolUse",
-            "L",
-            cwd,
-            now + 4,
-            tool_name="ScheduleWakeup",
-            tool_input={"delaySeconds": 1200},
-            tool_response={"ok": True},
-        )
-        _ = send("Stop", "L", cwd, now + 5)
-    run_id, reason = session_of("L")
-    assert reason is None
-    assert run_id is not None
-    saved = load_run(run_id)
-    assert saved is not None
-    assert (saved.source, saved.status) == ("loop", "running")
-
-
-def test_polling_with_changing_output_does_not_pause(cwd: Path) -> None:
-    for n in range(8):
-        reply = bash("P", cwd, T + n * 60, "gh pr checks 12", f"pending {n}")
-        assert reply == ""
-    assert session_of("P")[1] is None
-
-
-def test_same_call_with_same_output_four_times_pauses(cwd: Path) -> None:
-    for n in range(4):
-        assert bash("P", cwd, T + n * 60, "gh pr checks 12", "pending") == ""
-    assert session_of("P")[1] == "The same call ran 4 times in a row."
-    assert denied(bash("P", cwd, T + 300, "gh pr checks 12", "pending"))
-
-
-def test_parallel_subagents_running_one_diff_do_not_pause(cwd: Path) -> None:
-    for n in range(4):
-        command = "git diff master...HEAD"
-        assert pre("S", cwd, T + n, "Bash", {"command": command}) == ""
-        _ = post_bash("S", cwd, T + n + 0.5, command, "same diff", agent_id=f"a{n}")
-    assert session_of("S")[1] is None
-
-
-# ------------------------------------------------------------------------ I3
-
-
-@pytest.mark.parametrize(
-    ("command", "allowed"),
-    [
-        ("git add a.py b.py", True),
-        ("git add -A", True),
-        ("git commit -m 'last work'", True),
-        ('git commit -am "wip: finish"', True),
-        ("git commit -m x && git push", False),
-        ("git add . ; rm -rf x", False),
-        ("git push", False),
-        ("git commit -m $(rm x)", False),
-        ("make build", False),
-    ],
-)
-def test_wrapping_up_may_still_commit(cwd: Path, command: str, allowed: bool) -> None:
-    run = new_run("1h job")
-    env = {"AGENT_RUNS_RUN_ID": run.id}
-    assert pre("W", cwd, T + 10, "Bash", {"command": "ls"}, environ=env) == ""
-    reply = pre("W", cwd, T + HOUR + 5, "Bash", {"command": command}, environ=env)
-    saved = load_run(run.id)
-    assert saved is not None
-    assert saved.status == "wrapping-up"
-    assert (reply == "") is allowed
-    assert denied(edit("W", cwd, T + HOUR + 6, environ=env))
-
-
-# ------------------------------------------------------------------------ I4
-
-
-def test_system_started_turns_do_not_count_as_turns_without_tools(cwd: Path) -> None:
-    run = new_run()
-    env = {"AGENT_RUNS_RUN_ID": run.id}
-    assert pre("N", cwd, T + 1, "Bash", {"command": "ls"}, environ=env) == ""
-    _ = send("Stop", "N", cwd, T + 2, environ=env)
-    for n, text in enumerate(
-        ["<task-notification>done</task-notification>", "<agent-message>hi"] * 3
-    ):
-        now = T + 10 + n * 10
-        _ = send("UserPromptSubmit", "N", cwd, now, environ=env, prompt=text)
-        assert send("Stop", "N", cwd, now + 1, environ=env) == ""
-    state = load_session("N")
-    assert state is not None
-    assert state.paused_reason is None
-    assert state.turns_without_tool == 0
 
 
 # ------------------------------------------------------------------------ I5

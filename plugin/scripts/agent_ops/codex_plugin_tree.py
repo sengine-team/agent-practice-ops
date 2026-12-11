@@ -29,7 +29,9 @@ def _file_digest(path: Path) -> str:
     if path.is_symlink():
         return SYMLINK
     mode = "x" if path.stat().st_mode & stat.S_IXUSR else "-"
-    return f"{hashlib.sha256(path.read_bytes()).hexdigest()}:{mode}"
+    with path.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    return f"{digest}:{mode}"
 
 
 def tree_digest(root: Path) -> dict[str, str]:

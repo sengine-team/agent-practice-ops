@@ -400,6 +400,21 @@ def test_config_writes_reject_globs() -> None:
         _ = units.parse_plan_full(source)
 
 
+def test_units_codec_rejects_unsafe_config_writes() -> None:
+    from agent_ops.units_codec import units_from
+
+    payload = {
+        "run": "r-20261211-0000-0000",
+        "plan": "docs/plan.md",
+        "plan_sha": "abc",
+        "integrator_paths": [],
+        "integrator_config_writes": ["../escape.toml"],
+        "units": [],
+    }
+    with pytest.raises(ValueError, match="integrator_config_writes"):
+        _ = units_from(payload)
+
+
 @pytest.mark.parametrize(
     "table",
     [

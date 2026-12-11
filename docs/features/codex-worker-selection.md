@@ -32,10 +32,11 @@ In the Agent Ops state directory, use the file `worker-codex-until`. The default
 
 ## Driving it
 
-1. Write a future ISO 8601 timestamp with an offset to the file. With quota available, a worker requested for another provider uses Codex. The default model is `gpt-6.2-sol`.
-2. With `--kind codex` or no explicit provider, pass `--model gpt-6.2-astra` to dispatch to request that exact Codex model.
-3. If quota is exhausted or unavailable, check the reported reason. If hook trust blocks startup, inspect the recorded hook error. The worker stays unstarted.
-4. After expiry, the requested provider can run again. Remove the file to end the rule early.
+1. Write a future ISO 8601 timestamp with an offset to the file. With quota available, unpinned worker launches (`--kind` omitted) use Codex. The default model is `gpt-6.2-sol`.
+2. Pass an explicit non-Codex `--kind` (such as `--kind grok` or `--kind claude`) to override the temporary cutoff for that dispatch; Agent Ops prints an override note and launches the requested host.
+3. With `--kind codex` or no explicit provider, pass `--model gpt-6.2-astra` to dispatch to request that exact Codex model.
+4. If quota is exhausted or unavailable for a pinned Codex launch, check the reported reason. If hook trust blocks startup, inspect the recorded hook error. The worker stays unstarted.
+5. After expiry, unpinned workers return to normal quota selection. Remove the file to end the rule early.
 
 Outside the cutoff, set `AGENT_OPS_CODEX_MODELS` to a comma-separated list and dispatch with `--kind codex`. Successive unpinned workers cycle through the list in order. An empty list lets Codex choose.
 
@@ -45,4 +46,5 @@ Include the time zone. Standing leader rotation has its own provider policy.
 
 ## Verification
 
-The cutoff and tick replays passed with fixture quota and hook responses. They checked the selected provider and model, expiry, and held launches.
+- Commit `1b583f7` updated `worker-codex-until` so explicit non-Codex `--kind` choices supersede the temporary worker pin while unpinned workers still use Codex.
+- The cutoff, rotation, and tick replays passed in `plugin/tests/test_dispatch_worker.py` and `plugin/tests/test_dispatch.py` with fixture quota and hook responses.

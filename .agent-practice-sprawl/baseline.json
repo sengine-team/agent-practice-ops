@@ -96,6 +96,31 @@
         "reason": "agent_ops.adhoc parses JSONL entries with jsontypes.loads_object",
         "value": 1
       },
+      "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.module_scope : plugin/scripts/agent_ops/modules.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.units : plugin/scripts/agent_ops/unit_rows.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
       "agent_ops.clean -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
         "accepted": "2026-12-09",
         "reason": "agent_ops.clean reads dispatch-worktrees.json to detect deleted or finished build dispatch worktrees",
@@ -961,6 +986,21 @@
         "reason": "Carry forward the approved hook Git dependency after c2dedaf separated the gitrun module",
         "value": 1
       },
+      "agent_ops.hook -> agent_ops.hosts : plugin/scripts/agent_ops/gates.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.hosts : plugin/scripts/agent_ops/hosts.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.hosts : plugin/scripts/agent_ops/notify.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
       "agent_ops.hook -> agent_ops.isolation : plugin/scripts/agent_ops/isolation.py": {
         "accepted": "2026-12-09",
         "reason": "hook delegates PreToolUse role and repo isolation checks to isolation module",
@@ -1069,6 +1109,16 @@
       "agent_ops.isolation -> agent_ops.release : plugin/scripts/agent_ops/release_mode.py": {
         "accepted": "2026-12-09",
         "reason": "isolation guard asks agent_ops.release whether a shell call is a blocked or granted release step",
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.leader_guard -> agent_ops.division_status : plugin/scripts/agent_ops/division_status_collect.py": {
@@ -1184,6 +1234,11 @@
       "agent_ops.leader_lifecycle -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "accepted": "2026-12-11",
         "reason": "Approved by ap:ovr in b-20261211-1520-62bf for durable out-of-band delivery.",
+        "value": 1
+      },
+      "agent_ops.module_scope -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
@@ -1486,6 +1541,11 @@
         "reason": "Carry forward the approved units Git dependency after c2dedaf separated the gitrun module",
         "value": 1
       },
+      "agent_ops.units -> agent_ops.module_scope : plugin/scripts/agent_ops/modules.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
       "agent_ops.units -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "accepted": "2026-12-02",
         "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.units -> agent_ops.tools : commands.py was inside agent_ops before and may_import allows it",
@@ -1559,6 +1619,16 @@
       "agent_ops.workers -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
         "accepted": "2026-12-07",
         "reason": "Worker spawn reuses shared Herdr agent start, trust approval, and prompt delivery",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.landing : plugin/scripts/agent_ops/dispatch_lock.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.landing : plugin/scripts/agent_ops/integrate.py": {
+        "accepted": "2026-12-11",
+        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {

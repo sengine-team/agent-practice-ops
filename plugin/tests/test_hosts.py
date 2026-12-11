@@ -23,6 +23,7 @@ from agent_ops.hosts import (
     allowed_while_held,
     config_restore,
     deny_text,
+    drain_chain,
     is_owner_prompt,
     parse,
     render,
@@ -1085,3 +1086,9 @@ def test_config_restore_accepts_only_the_recorded_base_and_dirty_paths() -> None
     assert not config_restore("git checkout other -- justfile", "HEAD", dirty)
     assert not config_restore("git checkout HEAD -- ruff.toml", "HEAD", dirty)
     assert not config_restore("git checkout HEAD -- justfile && true", "HEAD", dirty)
+
+
+def test_drain_chain_rejects_banned_git_options() -> None:
+    assert drain_chain("git status && agent-ops release", may_save=False)
+    assert not drain_chain("git status -C /tmp", may_save=True)
+    assert not drain_chain("git diff --output=/tmp/out", may_save=True)

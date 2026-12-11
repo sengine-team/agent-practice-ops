@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
-import shlex
 import sys
 import time
 from dataclasses import dataclass
@@ -28,6 +26,7 @@ from agent_ops import (
     collide,
     context_usage,
     gitrun,
+    hook_binding,
     isolation,
     ledger,
     mode_gate,
@@ -53,6 +52,8 @@ from agent_ops.decide import (
 )
 from agent_ops.declare import parse_short
 from agent_ops.gates import common_dir, git_root
+from agent_ops.hook_binding import HOURS_ENV as HOURS_ENV
+from agent_ops.hook_binding import START_SECONDS as START_SECONDS
 from agent_ops.hosts import (
     HOSTS,
     POST_EVENTS,
@@ -107,10 +108,8 @@ if TYPE_CHECKING:
 type Status = Literal["running", "paused", "wrapping-up", "ended"]
 
 HOST_ENV = "AGENT_RUNS_HOOK_HOST"
-HOURS_ENV = "AGENT_RUNS_HOURS"
 STAMP_SECONDS = 30.0
 WRAP_BLOCKS = 2  # Stop blocks while wrapping up, before the hook lets it stop
-START_SECONDS = 60.0  # a started run binds only this soon after it was created
 SWEPT_FOLDERS = ("sessions", "pending", "children", "newcomers")
 
 # Plan 2b hooks in here: each runs at every Stop of a session bound to a run.
@@ -121,11 +120,6 @@ ON_STOP: list[Callable[[Event, SessionState, Run], None]] = []
 # within the call's git budget. ``handle`` empties it on every call.
 AFTER_LOCKS: list[Callable[[], None]] = []
 
-_DESCRIBED = re.compile(
-    r'Run (?:(r-\d{8}-\d{4}-[0-9a-f]{4})|"[^"\n]*" \((r-\d{8}-\d{4}-[0-9a-f]{4})\)):'
-)
-_EXIT_LINE = re.compile(r"exit: (\d+)")
-_UNSAFE_COMMAND = re.compile(r"[;&|<>`#\n\r]|\$\(")
 _ANY = frozenset({"tool", "gate", "subagent", "turn-end", "result"})
 # Judged on every event with an outcome, whatever its kind.
 _LOOP_RULES = ("repeat-call", "ping-pong")
@@ -142,182 +136,6 @@ _JUDGED_ON: Mapping[str, frozenset[str]] = {
     "max-agents": frozenset({"subagent"}),
     "undeclared-agents": frozenset({"subagent"}),
 }
-
-
-# -------------------------------------------------------------------- binding
-
-
-def _described_id(line: str) -> str | None:
-    match = _DESCRIBED.match(line)
-    if match is None:
-        return None
-    return match.group(1) or match.group(2)
-
-
-def _is_spawn_route(command: str) -> bool:
-    try:
-        return "--spawn-route" in shlex.split(command)
-    except ValueError:
-        return "--spawn-route" in command
-
-
-def _started_run(call: HookInput, now: float) -> str | None:
-    """Ruling E: the run this session's own ``agent-ops start`` just made.
-
-    The id comes only from the first output line, ``describe()``'s ``Run ...``
-    header. ``--spawn-route`` starts a separate route session so it never binds
-    the caller. Grok puts an ``exit: <code>`` line before the output; it is
-    skipped when the code is 0 and refuses the bind otherwise. The run must be
-    live, made in the last 60 s, with no session yet, so a command that merely
-    mentions ``agent-ops start`` or prints another run's id binds nothing.
-    """
-    if call.name != "PostToolUse" or not call.is_shell:
-        return None
-    if not scope_gate.is_agent_ops(call.command, "start"):
-        return None
-    if _is_spawn_route(call.command):
-        return None
-    lines = call.output.splitlines()
-    if lines:
-        leading = _EXIT_LINE.fullmatch(lines[0])
-        if leading is not None:
-            if int(leading.group(1)) != 0:
-                return None
-            lines = lines[1:]
-    run_id = _described_id(lines[0]) if lines else None
-    if run_id is None:
-        return None
-    run = load_run(run_id)
-    if run is None or run.status == "ended" or run.sessions:
-        return None
-    if not 0.0 <= now - run.created <= START_SECONDS:
-        return None
-    return run.id
-
-
-def _initialized_run(call: HookInput) -> str | None:
-    """The run a successful direct ``units init`` call just initialized.
-
-    Codex can give a command a one-call ``AGENT_RUNS_RUN_ID`` assignment.
-    That reaches the CLI but not its next hook event. Accept only that
-    unchained command form and its own ``Run <id>:`` output.
-    """
-    if call.name != "PostToolUse" or not call.is_shell or call.failed is True:
-        return None
-    if not _is_direct_units_init(call.command):
-        return None
-    run = _run_from_output(call.output)
-    return run.id if run is not None and run.status != "ended" else None
-
-
-def _is_direct_units_init(command: str) -> bool:
-    """Whether ``command`` is one unchained units-init invocation."""
-    if _UNSAFE_COMMAND.search(command):
-        return False
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return False
-    index = 1 if words and words[0].startswith("AGENT_RUNS_RUN_ID=") else 0
-    return (
-        len(words) >= index + 3
-        and Path(words[index]).name == "agent-ops"
-        and words[index + 1 : index + 3] == ["units", "init"]
-    )
-
-
-def _run_from_output(output: str) -> Run | None:
-    """Return the live run named by a successful Agent Ops output line."""
-    found = next(
-        (rid for line in output.splitlines() if (rid := _described_id(line))), None
-    )
-    return load_run(found) if found is not None else None
-
-
-def _remember_initialized_plan(session: SessionState, run: Run) -> None:
-    """Keep the changed revision this session showed to the owner."""
-    if run.units_repo is None:
-        return
-    state = plan_state(Path(run.units_repo), run.id)
-    if state.units is None:
-        return
-    session.pending_plan_sha = state.units.plan_sha if state.confirmable else ""
-
-
-def _known_run(run_id: str, session_id: str) -> str | None:
-    """The id when the run exists and has not ended; a session never joins an
-    ended run, so one detached by the owner stays detached."""
-    if not (paths.run_dir(run_id) / "run.json").is_file():
-        log_event("unknown-run", session=session_id, run=run_id)
-        return None
-    with locked_run(run_id) as run:  # session lock first, then run: allowed
-        usable = run is not None and run.status != "ended"
-    return run_id if usable else None
-
-
-def _headless(environ: Mapping[str, str], now: float) -> Run | None:
-    hours = environ.get(HOURS_ENV, "").strip()
-    if not hours:
-        return None
-    try:
-        run = parse_short(f"{hours}h headless run", now)
-    except ValueError as exc:
-        log_event("env-error", key=HOURS_ENV, error=str(exc))
-        return None
-    run.source = "env"
-    return run
-
-
-def _pick_run(
-    call: HookInput, session_id: str, environ: Mapping[str, str], now: float
-) -> str | None:
-    """Binding steps 2, 3, 5 and 6 for a session that has no run and no pause."""
-    started = _started_run(call, now)
-    for found in (env_run_id(environ), started):
-        if found is not None:
-            known = _known_run(found, session_id)
-            if known is not None:
-                if found == started:
-                    retire_pending(known)
-                return known
-    tool = (
-        call.tool
-        if call.name == "PreToolUse" and not isolation.is_leader(environ)
-        else None
-    )
-    run = detect_markers(call.cwd, session_id, call.host, tool, now=now)
-    if run is None:
-        run = _headless(environ, now)
-    if run is None:
-        return None
-    create_run(run)
-    remember_marker(run.marker, run.id)
-    log_event("adopt", run=run.id, session=session_id, source=run.source)
-    return run.id
-
-
-def _rebind_on_start(
-    call: HookInput, session: SessionState, session_id: str, now: float
-) -> None:
-    """Ruling E wins over an earlier binding: the session's own ``agent-ops
-    start`` names the run it works for, even if a marker adopted it a moment
-    before, on that same call's PreToolUse. A paused session is not rebound."""
-    if session.paused_reason is not None:
-        return
-    old = session.run_id
-    if old is None:
-        return
-    started = _started_run(call, now)
-    if started is None or started == old:
-        return
-    with locked_run(old) as previous:
-        if previous is not None and previous.status == "paused":
-            return
-        if previous is not None:
-            previous.sessions = [s for s in previous.sessions if s != session_id]
-    reset_for_run(session, started)
-    retire_pending(started)
-    log_event("rebind", session=session_id, run=started, previous=old)
 
 
 # ------------------------------------------------------------------ the step
@@ -903,8 +721,8 @@ def _locked_step(
 ) -> str:
     """Bind the session and run the step, under the session then run locks.
     Git work runs first, unlocked (``scope_gate.prefetch``)."""
-    started = _started_run(call, now)  # a run only this session may join
-    initialized = _initialized_run(call)
+    started = hook_binding.started_run(call, now)  # a run only this session may join
+    initialized = hook_binding.initialized_run(call)
     if not paths.session_file(session_id).exists():
         note_new_session(session_id, call.cwd, now)
         if env_run_id(environ) is None and started is None:
@@ -938,10 +756,85 @@ def _locked_step(
                 run.sessions.append(session_id)
             _bind_env_mode(session_id, session, run, environ)
             if initialized == run.id:
-                _remember_initialized_plan(session, run)
+                hook_binding.remember_initialized_plan(session, run)
             return _step(
                 call, session_id, session, run, now, runner, environ, fetched, stamp
             )
+
+
+def _known_run(run_id: str, session_id: str) -> str | None:
+    if not (paths.run_dir(run_id) / "run.json").is_file():
+        log_event("unknown-run", session=session_id, run=run_id)
+        return None
+    with locked_run(run_id) as run:  # session lock first, then run: allowed
+        usable = run is not None and run.status != "ended"
+    return run_id if usable else None
+
+
+def _headless(environ: Mapping[str, str], now: float) -> Run | None:
+    hours = environ.get(HOURS_ENV, "").strip()
+    if not hours:
+        return None
+    try:
+        run = parse_short(f"{hours}h headless run", now)
+    except ValueError as exc:
+        log_event("env-error", key=HOURS_ENV, error=str(exc))
+        return None
+    run.source = "env"
+    return run
+
+
+def _bound_known(
+    call: HookInput, session_id: str, environ: Mapping[str, str], now: float
+) -> str | None:
+    started = hook_binding.started_run(call, now)
+    for found in (env_run_id(environ), started):
+        known = _known_run(found, session_id) if found is not None else None
+        if known is not None:
+            if found == started:
+                retire_pending(known)
+            return known
+    return None
+
+
+def _pick_run(
+    call: HookInput, session_id: str, environ: Mapping[str, str], now: float
+) -> str | None:
+    if known := _bound_known(call, session_id, environ, now):
+        return known
+    tool = (
+        call.tool
+        if call.name == "PreToolUse" and not isolation.is_leader(environ)
+        else None
+    )
+    run = detect_markers(call.cwd, session_id, call.host, tool, now=now) or _headless(
+        environ, now
+    )
+    if run is None:
+        return None
+    create_run(run)
+    remember_marker(run.marker, run.id)
+    log_event("adopt", run=run.id, session=session_id, source=run.source)
+    return run.id
+
+
+def _rebind_on_start(
+    call: HookInput, session: SessionState, session_id: str, now: float
+) -> None:
+    if session.paused_reason is not None or session.run_id is None:
+        return
+    old = session.run_id
+    started = hook_binding.started_run(call, now)
+    if started is None or started == old:
+        return
+    with locked_run(old) as previous:
+        if previous is not None and previous.status == "paused":
+            return
+        if previous is not None:
+            previous.sessions = [s for s in previous.sessions if s != session_id]
+    reset_for_run(session, started)
+    retire_pending(started)
+    log_event("rebind", session=session_id, run=started, previous=old)
 
 
 def _bind_env_mode(
