@@ -500,7 +500,7 @@ consumers = ["agent_ops.oversee"]
 
 [[module]]
 name = "agent_ops.isolation"
-paths = ["plugin/scripts/agent_ops/isolation.py", "plugin/scripts/agent_ops/isolation_sprawl.py"]
+paths = ["plugin/scripts/agent_ops/isolation.py", "plugin/scripts/agent_ops/isolation_shell.py", "plugin/scripts/agent_ops/isolation_sprawl.py"]
 tests = ["plugin/tests/test_isolation.py"]
 budget_lines = 465
 reason = "PreToolUse isolation guardrails for oversee, division leaders, read-only subagents, and dispatched workers."

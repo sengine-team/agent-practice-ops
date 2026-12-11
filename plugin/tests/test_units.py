@@ -874,6 +874,10 @@ def test_write_to_approval_json_after_approval_is_denied(
     assert denied(bash(repo, run_id, f"echo '{{}}' > {approval}"))
     assert denied(bash(repo, run_id, "python3 -c 'x' .git/agent-ops"))
     assert denied(bash(repo, run_id, "sed -i s/core/all/ units.json"))
+    scratch = f"/tmp/agent-ops/{run_id}-worker/scratchpad/scan.py"
+    assert not bash(repo, run_id, f"python3 -I '{scratch}'")
+    assert denied(bash(repo, run_id, f"python3 '{scratch}' > {approval}"))
+    assert denied(bash(repo, run_id, f"touch agent-ops/{run_id}/marker"))
     assert not bash(repo, run_id, f"cat {units_file(repo, run_id)}")
     assert not bash(repo, run_id, "/opt/plugin/scripts/agent-ops units done u1")
     run = load_run(run_id)
