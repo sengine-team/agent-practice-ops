@@ -22,6 +22,7 @@ from agent_ops import (
     fleet,
     garden,
     handoffs_cli,
+    message_cli,
     offload_cli,
     oversee,
     paths,
@@ -124,6 +125,9 @@ class _Args(argparse.Namespace):
     show_all: bool
     raw: bool
     limit: int | None
+    target: str
+    subject: str
+    body: str
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -232,6 +236,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     offload_cli.configure_parser(
         sub.add_parser("offload", help="list and toggle portable offload hosts")
+    )
+    message_cli.configure_parser(
+        sub.add_parser("message", help="send a follow-up, wake, or oversee notice")
     )
     token_usage.configure_usage_parser(
         sub.add_parser("usage", help="show token and cache-efficiency telemetry")
@@ -471,6 +478,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "decisions": lambda a, m, _c: decisions_cli.run_command(a, m, _out, _err),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
     "offload": lambda a, _m, _c: offload_cli.cmd_args(a),
+    "message": lambda a, _m, _c: message_cli.cmd_message(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
     "check-worker": lambda a, _m, c: prebrief_audit.cmd_args(a, _here(c)),

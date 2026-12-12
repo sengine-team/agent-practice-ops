@@ -29,6 +29,7 @@ from agent_ops import (
     hook_binding,
     isolation,
     ledger,
+    message_guard,
     mode_gate,
     paths,
     rotation_stop,
@@ -664,6 +665,30 @@ def _sweep() -> None:
                 continue  # another hook removed it first
 
 
+def _pre_tool_block(call: HookInput, host: Host, environ: Mapping[str, str]) -> str:
+    """Deny a PreToolUse call for isolation or the message guard."""
+    if call.name != "PreToolUse":
+        return ""
+    iso_call = isolation.PreToolCall(
+        call.cwd,
+        call.is_shell,
+        call.command,
+        call.subagent,
+        write_paths(call),
+        call.tool_input,
+        leader_handoff_write=_leader_handoff_write(call, environ),
+    )
+    iso_reason = isolation.pre_tool_reason(environ, iso_call)
+    if iso_reason:
+        return render(host, Decision("pause", [], iso_reason), "PreToolUse")
+    if not (call.is_shell and call.command):
+        return ""
+    guard_reason = message_guard.deny_reason(call.command)
+    if guard_reason:
+        return render(host, Decision("pause", [], guard_reason), "PreToolUse")
+    return ""
+
+
 def handle(
     host: Host,
     event_name: str,
@@ -681,19 +706,9 @@ def handle(
             host, call.name, environ, payload, call.cwd, call.session_id, now
         )
     )
-    if call.name == "PreToolUse":
-        iso_call = isolation.PreToolCall(
-            call.cwd,
-            call.is_shell,
-            call.command,
-            call.subagent,
-            write_paths(call),
-            call.tool_input,
-            leader_handoff_write=_leader_handoff_write(call, environ),
-        )
-        iso_reason = isolation.pre_tool_reason(environ, iso_call)
-        if iso_reason:
-            return render(host, Decision("pause", [], iso_reason), "PreToolUse")
+    blocked = _pre_tool_block(call, host, environ)
+    if blocked:
+        return blocked
     if call.name == "PreToolUse" and call.is_shell and call.command:
         _ = adhoc.record_pre_tool(
             call.cwd, call.command, host=call.host, session_id=call.session_id, now=now

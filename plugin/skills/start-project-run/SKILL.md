@@ -29,3 +29,4 @@ Use the installed `agent-ops` command on `PATH`. Default host/model unless the o
 - Report the **division (`<short>:ovr`), project, run title, and concise description** (with the internal `r-...` ID in parentheses), and what the initial `tick` spawned in `<short>:ao`.
 - Tell the owner if `agent-ops-tick.timer` is not yet active on this machine.
 - Remind the owner of the interaction model: **direct decisions surface in `<short>:ovr` (and once confirmed there, execute locally without double-confirmation in `oversee`), open briefs roll up deterministically into `garden/latest.md` for general `oversee`, and you can pull directly into worker panes in `<short>:ao` anytime.**
+- Send follow-ups and wakes with `agent-ops message`. Never type a raw `herdr agent prompt`. Never send unsolicited WalkyTalky to `oversee`. Never set `TimerCondition: any` alongside background tasks.

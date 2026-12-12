@@ -95,6 +95,7 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
 
 ## Keep to these limits
 
+- Send follow-ups and wakes with `agent-ops message`. Never type a raw `herdr agent prompt`. Never send unsolicited WalkyTalky to `oversee`. Never set `TimerCondition: any` alongside background tasks.
 - Never give two workers the same module. Two units that share a module run one after the other:
   make the second depend on the first.
 - Never run more writable workers than there are units that can be claimed (or `max_workers` in

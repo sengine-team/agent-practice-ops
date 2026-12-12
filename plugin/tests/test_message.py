@@ -1,0 +1,991 @@
+"""Tests for agent-ops message routing, WalkyTalky fallback, and the PreToolUse guard."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import stat
+import sys
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_ops import briefs, cli, handoffs, hook
+from agent_ops.message_guard import deny_reason
+from agent_ops.message_walky import match_rows
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
+SUBJECT = "four word subject here"
+BODY = "please continue the assigned worker task"
+JSON_FIELDS = (
+    "ok",
+    "target",
+    "kind",
+    "route",
+    "status",
+    "retryable",
+    "detail",
+    "address",
+    "wake_id",
+    "brief_id",
+    "refused_walkytalky",
+)
+HERDR_PROMPT_REASON = "Use agent-ops message instead of raw herdr agent prompt."
+OVERSEE_WALKY_REASON = "Do not WalkyTalky oversee. Use agent-ops brief add or agent-ops message oversee --kind wake."
+WORKER_ADDRESS = "herdr:w1:p2"
+WORKER_PANE = "w1:p2"
+
+
+WORKER_NAME = "worker-1"
+MSG = ("message", WORKER_NAME, "--subject", SUBJECT, "--body", BODY, "--json")
+
+
+def _chmod_exec(path: Path) -> None:
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+def _write_tool(path: Path, source: str) -> None:
+    _ = path.write_text(source)
+    _chmod_exec(path)
+
+
+def install_fakes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    who: object,
+    agents: list[dict[str, object]],
+    agent: dict[str, object] | None = None,
+) -> Path:
+    """Put recording collie/herdr fakes first on PATH and return the log dir."""
+    bindir = tmp_path / "fake-bin"
+    bindir.mkdir()
+    logdir = tmp_path / "fake-log"
+    logdir.mkdir()
+    who_path = logdir / "who.json"
+    agents_path = logdir / "agents.json"
+    agent_path = logdir / "agent.json"
+    _ = who_path.write_text(json.dumps(who))
+    _ = agents_path.write_text(json.dumps({"result": {"agents": agents}}))
+    chosen = agent if agent is not None else (agents[0] if agents else {})
+    _ = agent_path.write_text(json.dumps({"result": {"agent": chosen}}))
+    _write_tool(
+        bindir / "collie",
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "log = Path(os.environ['FAKE_LOG'])\n"
+        "args = sys.argv[1:]\n"
+        "stdin = sys.stdin.read() if args[:2] == ['walky', 'send'] else ''\n"
+        "record = {'argv': args, 'stdin': stdin}\n"
+        "with (log / 'collie.jsonl').open('a', encoding='utf-8') as handle:\n"
+        "    handle.write(json.dumps(record) + '\\n')\n"
+        "if args[:3] == ['walky', 'who', '--all']:\n"
+        "    sys.stdout.write((log / 'who.json').read_text(encoding='utf-8'))\n"
+        "    raise SystemExit(0)\n"
+        "if args[:2] == ['walky', 'send']:\n"
+        "    err = os.environ.get('FAKE_SEND_ERR', '')\n"
+        "    if err:\n"
+        "        sys.stderr.write(err)\n"
+        "        raise SystemExit(int(os.environ.get('FAKE_SEND_CODE', '3')))\n"
+        "    raise SystemExit(0)\n"
+        "raise SystemExit(1)\n",
+    )
+    _write_tool(
+        bindir / "herdr",
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "log = Path(os.environ['FAKE_LOG'])\n"
+        "args = sys.argv[1:]\n"
+        "record = {'argv': args, 'stdin': ''}\n"
+        "with (log / 'herdr.jsonl').open('a', encoding='utf-8') as handle:\n"
+        "    handle.write(json.dumps(record) + '\\n')\n"
+        "if args[:2] == ['agent', 'list']:\n"
+        "    sys.stdout.write((log / 'agents.json').read_text(encoding='utf-8'))\n"
+        "    raise SystemExit(0)\n"
+        "if args[:2] == ['agent', 'get']:\n"
+        "    sys.stdout.write((log / 'agent.json').read_text(encoding='utf-8'))\n"
+        "    raise SystemExit(0)\n"
+        "if args[:2] == ['agent', 'prompt']:\n"
+        "    raise SystemExit(0)\n"
+        "raise SystemExit(1)\n",
+    )
+    monkeypatch.setenv("FAKE_LOG", str(logdir))
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
+    return logdir
+
+
+def logged(logdir: Path, name: str) -> list[dict[str, object]]:
+    path = logdir / f"{name}.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def run_cli(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
+    code = cli.main(list(args))
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+def parse_json(out: str) -> dict[str, object]:
+    payload = json.loads(out)
+    assert isinstance(payload, dict)
+    return payload
+
+
+def assert_json_shape(payload: Mapping[str, object]) -> None:
+    assert tuple(payload) == JSON_FIELDS or set(JSON_FIELDS) <= set(payload)
+    for field in JSON_FIELDS:
+        assert field in payload
+    assert isinstance(payload["ok"], bool)
+    assert isinstance(payload["retryable"], bool)
+    assert isinstance(payload["refused_walkytalky"], bool)
+    for field in (
+        "target",
+        "kind",
+        "route",
+        "status",
+        "detail",
+        "address",
+        "wake_id",
+        "brief_id",
+    ):
+        assert isinstance(payload[field], str)
+
+
+def worker_who() -> dict[str, object]:
+    return {
+        "agents": [
+            {
+                "name": WORKER_NAME,
+                "address": WORKER_ADDRESS,
+                "pane_id": WORKER_PANE,
+                "space": {"key": "ap:ao", "label": "ap:ao"},
+            }
+        ]
+    }
+
+
+def worker_agent(
+    *, status: str, ready: bool, focused: bool = False
+) -> dict[str, object]:
+    return {
+        "name": WORKER_NAME,
+        "pane_id": WORKER_PANE,
+        "agent_status": status,
+        "interactive_ready": ready,
+        "focused": focused,
+    }
+
+
+def hook_bash(tmp_path: Path, command: str, *, host: str = "claude") -> str:
+    payload: dict[str, object]
+    if host == "agy":
+        payload = {
+            "session_id": "interactive-session",
+            "cwd": str(tmp_path),
+            "toolCall": {"name": "run_command", "args": {"CommandLine": command}},
+        }
+    elif host == "grok":
+        payload = {
+            "session_id": "interactive-session",
+            "cwd": str(tmp_path),
+            "tool_name": "run_terminal_command",
+            "tool_input": {"command": command},
+        }
+    else:
+        payload = {
+            "session_id": "interactive-session",
+            "cwd": str(tmp_path),
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+        }
+    return hook.handle(host, "PreToolUse", payload, environ={}, now=2.0)
+
+
+def test_oversee_auto_refuses_walkytalky_and_files_brief_and_inbox(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[{"name": "oversee", "pane_id": "wOV:p1", "agent_status": "idle"}],
+    )
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        "oversee",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--json",
+    )
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 0
+    assert payload["ok"] is True
+    assert payload["target"] == "oversee"
+    assert payload["refused_walkytalky"] is True
+    assert payload["route"] in {"brief", "inbox"}
+    assert payload["brief_id"]
+    assert payload["wake_id"]
+    filed = briefs.list_briefs("oversee")
+    assert any(
+        item.id == payload["brief_id"] and item.severity == "info" for item in filed
+    )
+    queued = handoffs.list_handoffs("oversee", inbox=True)
+    assert any(item.id == payload["wake_id"] for item in queued)
+    assert all(
+        call["argv"][:2] != ["walky", "send"] for call in logged(logdir, "collie")
+    )
+    assert all(
+        call["argv"][:2] != ["agent", "prompt"] for call in logged(logdir, "herdr")
+    )
+
+
+@pytest.mark.parametrize("target", [WORKER_NAME, WORKER_PANE, WORKER_ADDRESS])
+def test_walkytalky_resolves_name_pane_and_address(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    target: str,
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[worker_agent(status="idle", ready=True)],
+    )
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        target,
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--json",
+    )
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 0
+    assert payload["ok"] is True
+    assert payload["route"] == "walky"
+    assert payload["status"] == "sent"
+    assert payload["address"] == WORKER_ADDRESS
+    sends = [
+        call
+        for call in logged(logdir, "collie")
+        if isinstance(call.get("argv"), list) and call["argv"][:2] == ["walky", "send"]
+    ]
+    assert len(sends) == 1
+    argv = sends[0]["argv"]
+    assert isinstance(argv, list)
+    assert argv[:4] == ["walky", "send", WORKER_ADDRESS, "--subject"]
+    assert SUBJECT in argv
+    assert sends[0]["stdin"] == BODY or str(sends[0]["stdin"]).rstrip("\n") == BODY
+
+
+def test_no_collie_working_pane_is_retryable_and_idle_pane_is_prompted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    real_which = shutil.which
+    monkeypatch.setattr(
+        "shutil.which",
+        lambda name: None if name == "collie" else real_which(name),
+    )
+    working = worker_agent(status="working", ready=False)
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[working],
+        agent=working,
+    )
+    code, out, _err = run_cli(capsys, *MSG)
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 1
+    assert payload["ok"] is False
+    assert payload["retryable"] is True
+    assert payload["status"] == "retryable"
+    assert all(
+        call["argv"][:2] != ["agent", "prompt"] for call in logged(logdir, "herdr")
+    )
+
+    idle = worker_agent(status="idle", ready=True)
+    idle_dir = tmp_path / "idle"
+    idle_dir.mkdir()
+    logdir = install_fakes(
+        idle_dir,
+        monkeypatch,
+        who=worker_who(),
+        agents=[idle],
+        agent=idle,
+    )
+    code, out, _err = run_cli(capsys, *MSG)
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 0
+    assert payload["ok"] is True
+    assert payload["route"] == "idle-prompt"
+    prompts = [
+        call
+        for call in logged(logdir, "herdr")
+        if isinstance(call.get("argv"), list)
+        and call["argv"][:2] == ["agent", "prompt"]
+    ]
+    assert prompts
+
+
+def test_kind_wake_writes_stable_inbox_receipt_and_ack_is_not_completion(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _ = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[worker_agent(status="working", ready=False)],
+    )
+    first_code, first_out, _err = run_cli(
+        capsys,
+        "message",
+        WORKER_NAME,
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--kind",
+        "wake",
+        "--json",
+    )
+    second_code, second_out, _err = run_cli(
+        capsys,
+        "message",
+        WORKER_NAME,
+        "--subject",
+        SUBJECT,
+        "--body",
+        "updated body that must not change the wake id",
+        "--kind",
+        "wake",
+        "--json",
+    )
+    first = parse_json(first_out)
+    second = parse_json(second_out)
+    assert_json_shape(first)
+    assert first_code == second_code == 0
+    assert first["route"] == "inbox"
+    assert first["status"] == "queued"
+    assert first["wake_id"]
+    assert first["wake_id"] == second["wake_id"]
+    queued = handoffs.list_handoffs(inbox=True)
+    match = next(item for item in queued if item.id == first["wake_id"])
+    acknowledged = handoffs.acknowledge(match, now=20.0)
+    assert acknowledged is not None
+    assert acknowledged.delivered == 20.0
+    assert acknowledged.done is None
+    found = handoffs.find_handoff(str(first["wake_id"]))
+    assert found is not None
+    assert found.done is None
+
+
+def test_pretooluse_guard_denies_raw_prompt_and_oversee_walky(
+    tmp_path: Path,
+) -> None:
+    assert deny_reason("herdr agent prompt worker-1 hello") == HERDR_PROMPT_REASON
+    assert (
+        deny_reason("/usr/bin/herdr agent prompt worker-1 hello") == HERDR_PROMPT_REASON
+    )
+    assert deny_reason("env herdr agent prompt worker-1 hello") == HERDR_PROMPT_REASON
+    assert deny_reason("collie walky send oversee --subject hi") == OVERSEE_WALKY_REASON
+    assert (
+        deny_reason("collie walky send oversee-desk --subject hi")
+        == OVERSEE_WALKY_REASON
+    )
+    assert (
+        deny_reason("echo ok && herdr agent prompt worker-1 hello")
+        == HERDR_PROMPT_REASON
+    )
+    assert deny_reason("echo ok; collie walky send oversee hi") == OVERSEE_WALKY_REASON
+    for command, reason in (
+        ("echo ok\nherdr agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("echo ok & herdr agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("(herdr agent prompt worker-1 hello)", HERDR_PROMPT_REASON),
+        ("bash -c 'herdr agent prompt worker-1 hello'", HERDR_PROMPT_REASON),
+        ("sh -c 'herdr agent prompt worker-1 hello'", HERDR_PROMPT_REASON),
+        ("zsh -c 'herdr agent prompt worker-1 hello'", HERDR_PROMPT_REASON),
+        ("command herdr agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("env -i herdr agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("herdr --json agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("echo ok\ncollie walky send oversee --subject hi", OVERSEE_WALKY_REASON),
+        ("echo ok & collie walky send oversee --subject hi", OVERSEE_WALKY_REASON),
+        ("(collie walky send oversee --subject hi)", OVERSEE_WALKY_REASON),
+        ("bash -c 'collie walky send oversee --subject hi'", OVERSEE_WALKY_REASON),
+        ("command collie walky send oversee --subject hi", OVERSEE_WALKY_REASON),
+        ("env -i collie walky send oversee --subject hi", OVERSEE_WALKY_REASON),
+    ):
+        assert deny_reason(command) == reason
+    assert deny_reason("collie walky send worker-1 --subject hi") == ""
+    assert (
+        deny_reason("agent-ops message worker-1 --subject 'four word subject here'")
+        == ""
+    )
+    assert deny_reason("agent-ops dispatch repo 'do the work'") == ""
+
+    for host in ("claude", "codex", "grok", "agy"):
+        denied_prompt = hook_bash(
+            tmp_path, "herdr agent prompt worker-1 hello", host=host
+        )
+        denied_oversee = hook_bash(
+            tmp_path, "collie walky send oversee --subject hi", host=host
+        )
+        allowed_worker = hook_bash(
+            tmp_path, "collie walky send worker-1 --subject hi", host=host
+        )
+        allowed_message = hook_bash(
+            tmp_path,
+            "agent-ops message worker-1 --subject 'four word subject here' --body hi",
+            host=host,
+        )
+        assert HERDR_PROMPT_REASON in denied_prompt
+        assert "deny" in denied_prompt
+        assert OVERSEE_WALKY_REASON in denied_oversee
+        assert allowed_worker == ""
+        assert allowed_message == ""
+
+
+def test_guard_denies_live_oversee_pane_and_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    address = "space/wGQ:p35#sfx"
+    who = {
+        "agents": [{"name": "oversee", "address": address, "space": {"key": "oversee"}}]
+    }
+    _ = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=who,
+        agents=[{"name": "oversee", "pane_id": "wGQ:p35"}],
+    )
+    assert deny_reason("collie walky send wGQ:p35") == OVERSEE_WALKY_REASON
+    assert deny_reason(f"collie walky send {address}") == OVERSEE_WALKY_REASON
+    assert deny_reason("collie walky send space/wGQ:p35") == OVERSEE_WALKY_REASON
+    monkeypatch.setattr("agent_ops.message_guard._pane", lambda _address: "")
+    assert deny_reason("collie walky send space/wGQ:p35") == OVERSEE_WALKY_REASON
+    assert OVERSEE_WALKY_REASON in hook_bash(tmp_path, "collie walky send wGQ:p35")
+    assert OVERSEE_WALKY_REASON in hook_bash(tmp_path, f"collie walky send {address}")
+
+
+def test_subject_and_body_usage_errors_and_json_shape(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[worker_agent(status="idle", ready=True)],
+    )
+    short = run_cli(
+        capsys,
+        "message",
+        WORKER_NAME,
+        "--subject",
+        "too short",
+        "--body",
+        BODY,
+        "--json",
+    )
+    long = run_cli(
+        capsys,
+        "message",
+        WORKER_NAME,
+        "--subject",
+        "one two three four five six seven",
+        "--body",
+        BODY,
+        "--json",
+    )
+    wide_subject = "aaaa bbbb cccc " + "d" * 48
+    wide_args = ("message", WORKER_NAME, "--subject", wide_subject, "--body", BODY)
+    wide = run_cli(capsys, *wide_args, "--json")
+    assert len(wide_subject) == 63
+    assert len(wide_subject.split()) == 4
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    missing_body = run_cli(
+        capsys,
+        "message",
+        WORKER_NAME,
+        "--subject",
+        SUBJECT,
+        "--json",
+    )
+    assert short[0] == long[0] == wide[0] == missing_body[0] == 2
+    assert all(
+        call["argv"][:2] != ["walky", "send"] for call in logged(logdir, "collie")
+    )
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO(BODY))
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        WORKER_NAME,
+        "--subject",
+        SUBJECT,
+        "--json",
+    )
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 0
+    assert payload["ok"] is True
+
+
+def test_live_collie_targets_match_pane_from_address(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    live_address = "ap:ao/w1:p2#live"
+    who = {
+        "targets": [
+            {
+                "name": "collie-worker",
+                "address": live_address,
+                "label": "worker-1",
+                "space": {"key": "ap:ao", "label": "ap:ao"},
+            }
+        ]
+    }
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=who,
+        agents=[worker_agent(status="idle", ready=True)],
+    )
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        WORKER_PANE,
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--json",
+    )
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 0
+    assert payload["ok"] is True
+    assert payload["route"] == "walky"
+    assert payload["address"] == live_address
+    sends = [
+        call
+        for call in logged(logdir, "collie")
+        if isinstance(call.get("argv"), list) and call["argv"][:2] == ["walky", "send"]
+    ]
+    assert len(sends) == 1
+    argv = sends[0]["argv"]
+    assert isinstance(argv, list)
+    assert argv[:3] == ["walky", "send", live_address]
+
+
+def test_herdr_name_resolves_to_collie_pane_when_who_name_differs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    live_address = "ap:ao/w1:p2#live"
+    who = {
+        "targets": [
+            {
+                "name": "walky-worker",
+                "address": live_address,
+                "space": {"key": "ap:ao", "label": "ap:ao"},
+            }
+        ]
+    }
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=who,
+        agents=[worker_agent(status="idle", ready=True)],
+    )
+    code, out, _err = run_cli(capsys, *MSG)
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 0
+    assert payload["ok"] is True
+    assert payload["route"] == "walky"
+    assert payload["address"] == live_address
+    sends = [
+        call
+        for call in logged(logdir, "collie")
+        if isinstance(call.get("argv"), list) and call["argv"][:2] == ["walky", "send"]
+    ]
+    assert len(sends) == 1
+    argv = sends[0]["argv"]
+    assert isinstance(argv, list)
+    assert argv[2] == live_address
+
+
+def test_oversee_wake_queues_inbox_without_brief_or_prompt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[{"name": "oversee", "pane_id": "wOV:p1", "agent_status": "working"}],
+    )
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        "oversee",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--kind",
+        "wake",
+        "--json",
+    )
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 0
+    assert payload["ok"] is True
+    assert payload["route"] == "inbox"
+    assert payload["status"] == "queued"
+    assert payload["refused_walkytalky"] is True
+    assert payload["wake_id"]
+    assert payload["brief_id"] == ""
+    assert briefs.list_briefs("oversee") == []
+    queued = handoffs.list_handoffs("oversee", inbox=True)
+    assert any(item.id == payload["wake_id"] for item in queued)
+    assert all(
+        call["argv"][:2] != ["walky", "send"] for call in logged(logdir, "collie")
+    )
+    assert all(
+        call["argv"][:2] != ["agent", "prompt"] for call in logged(logdir, "herdr")
+    )
+
+
+def test_collie_send_refusals_fallback_or_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv(
+        "FAKE_SEND_ERR", "walky talky: run this inside a pane, or send from the phone"
+    )
+    idle = worker_agent(status="idle", ready=True)
+    logdir = install_fakes(
+        tmp_path, monkeypatch, who=worker_who(), agents=[idle], agent=idle
+    )
+    code, out, _err = run_cli(capsys, *MSG)
+    payload = parse_json(out)
+    assert code == 0
+    assert payload["route"] == "idle-prompt"
+    prompts = [
+        call
+        for call in logged(logdir, "herdr")
+        if isinstance(call.get("argv"), list)
+        and call["argv"][:2] == ["agent", "prompt"]
+    ]
+    assert prompts
+
+    working = worker_agent(status="working", ready=False)
+    busy = tmp_path / "busy"
+    busy.mkdir()
+    logdir = install_fakes(
+        busy, monkeypatch, who=worker_who(), agents=[working], agent=working
+    )
+    code, out, _err = run_cli(capsys, *MSG)
+    payload = parse_json(out)
+    assert code == 1
+    assert payload["retryable"] is True
+    herdr_calls = logged(logdir, "herdr")
+    assert all(
+        not (
+            isinstance(call.get("argv"), list)
+            and call["argv"][:2] == ["agent", "prompt"]
+        )
+        for call in herdr_calls
+    )
+
+    monkeypatch.setenv("FAKE_SEND_ERR", "not sent: outside your space")
+    other = tmp_path / "out"
+    other.mkdir()
+    logdir = install_fakes(
+        other, monkeypatch, who=worker_who(), agents=[idle], agent=idle
+    )
+    code, out, _err = run_cli(capsys, *MSG)
+    payload = parse_json(out)
+    assert code == 1
+    assert payload["ok"] is False
+    assert "outside your space" in str(payload["detail"])
+    sends = [
+        call
+        for call in logged(logdir, "collie")
+        if isinstance(call.get("argv"), list) and call["argv"][:2] == ["walky", "send"]
+    ]
+    assert sends
+    assert all(
+        isinstance(call["argv"], list) and "--outside" not in call["argv"]
+        for call in sends
+    )
+    assert all(
+        not (
+            isinstance(call.get("argv"), list)
+            and call["argv"][:2] == ["agent", "prompt"]
+        )
+        for call in logged(logdir, "herdr")
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        ("if true; then herdr agent prompt worker-1 hello; fi", HERDR_PROMPT_REASON),
+        ("while true; do herdr agent prompt worker-1 hello; done", HERDR_PROMPT_REASON),
+        ("{ herdr agent prompt worker-1 hello; }", HERDR_PROMPT_REASON),
+        ("! herdr agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        (
+            "if true; then collie walky send oversee --subject hi; fi",
+            OVERSEE_WALKY_REASON,
+        ),
+        ("herdr --session named agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("herdr --machine box agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("herdr --remote host agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        (
+            "herdr --remote-keybindings local agent prompt worker-1 hello",
+            HERDR_PROMPT_REASON,
+        ),
+        ("herdr --session=named agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("command -p herdr agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("env -u HOME herdr agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("env -u HOME collie walky send oversee --subject hi", OVERSEE_WALKY_REASON),
+        ("env -iu HOME herdr agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ("env -iu HOME collie walky send oversee --subject hi", OVERSEE_WALKY_REASON),
+        ("env -iC /tmp herdr agent prompt worker-1 hello", HERDR_PROMPT_REASON),
+        ('"herdr" agent prompt worker-1 hello', HERDR_PROMPT_REASON),
+        ("'collie' walky send oversee --subject hi", OVERSEE_WALKY_REASON),
+    ],
+)
+def test_guard_denies_practical_wrappers(command: str, reason: str) -> None:
+    assert deny_reason(command) == reason
+
+
+def test_match_rows_and_wake_accept_tokenless_walky_address(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tokened = "member/w1:p2#tok"
+    row: dict[str, object] = {
+        "name": WORKER_NAME,
+        "address": tokened,
+        "pane_id": WORKER_PANE,
+    }
+    assert match_rows([row], "member/w1:p2")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    who = {"agents": [row]}
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=who,
+        agents=[worker_agent(status="idle", ready=True)],
+    )
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        "member/w1:p2",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--json",
+    )
+    payload = parse_json(out)
+    assert code == 0
+    assert payload["route"] == "walky"
+    assert payload["address"] == tokened
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        "member/w1:p2",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--kind",
+        "wake",
+        "--json",
+    )
+    payload = parse_json(out)
+    assert code == 0
+    assert payload["route"] == "inbox"
+    queued = handoffs.list_handoffs(inbox=True)
+    match = next(item for item in queued if item.id == payload["wake_id"])
+    assert match.division == f"agent:{WORKER_NAME}"
+    assert all(
+        call["argv"][:2] != ["walky", "send"] or call["argv"][2] == tokened
+        for call in logged(logdir, "collie")
+        if isinstance(call.get("argv"), list)
+    )
+
+
+def test_kind_wake_refuses_unresolved_slash_address(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _ = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[worker_agent(status="idle", ready=True)],
+    )
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        "no/such/pane",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--kind",
+        "wake",
+        "--json",
+    )
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 1
+    assert payload["ok"] is False
+    assert payload["detail"] == "unsafe message recipient 'no/such/pane'"
+
+
+def test_tokenless_oversee_address_routes_without_walkytalky(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    address = "space/wGQ:p35#sfx"
+    who = {
+        "agents": [{"name": "oversee", "address": address, "space": {"key": "oversee"}}]
+    }
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=who,
+        agents=[{"name": "oversee", "pane_id": "wGQ:p35"}],
+    )
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        "space/wGQ:p35",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--kind",
+        "wake",
+        "--json",
+    )
+    payload = parse_json(out)
+    assert code == 0
+    assert payload["refused_walkytalky"] is True
+    assert payload["route"] == "inbox"
+    assert all(
+        call["argv"][:2] != ["walky", "send"] for call in logged(logdir, "collie")
+    )
+
+
+def test_guard_fails_closed_for_pane_sends_without_inventory() -> None:
+    assert deny_reason("collie walky send wGQ:p35 --subject hi") == OVERSEE_WALKY_REASON
+    assert (
+        deny_reason("collie walky send space/wGQ:p35 --subject hi")
+        == OVERSEE_WALKY_REASON
+    )
+    assert (
+        deny_reason("collie walky send space/wGQ:p35#sfx --subject hi")
+        == OVERSEE_WALKY_REASON
+    )
+    assert deny_reason("collie walky send worker-1 --subject hi") == ""
+    assert deny_reason("collie walky send oversee --subject hi") == OVERSEE_WALKY_REASON
+
+
+def test_guard_allows_worker_pane_when_inventory_loads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[worker_agent(status="idle", ready=True)],
+    )
+    assert deny_reason(f"collie walky send {WORKER_PANE} --subject hi") == ""
+    assert deny_reason("collie walky send wGQ:p35 --subject hi") == ""
+    assert deny_reason("collie walky send oversee --subject hi") == OVERSEE_WALKY_REASON
+
+
+def test_wake_refuses_unresolved_pane_when_inventory_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who={"agents": []},
+        agents=[],
+    )
+    for name in ("collie", "herdr"):
+        _write_tool(logdir.parent / "fake-bin" / name, "#!/bin/sh\nexit 1\n")
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        "wOV:p1",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--kind",
+        "wake",
+        "--json",
+    )
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 1
+    assert payload["ok"] is False
+    assert payload["wake_id"] == ""
+    inbox = tmp_path / "state" / "agent-ops" / "handoffs" / "inbox"
+    assert not (inbox / "agent:wOV:p1.json").exists()
+    assert not (inbox / "oversee.json").exists()

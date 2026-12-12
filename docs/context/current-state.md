@@ -73,6 +73,8 @@ A remote build does not create a local worktree.
 
 `--dry-run` prints the estimate and chosen machine without launching.
 
+`agent-ops message TARGET --subject WORDS` sends a follow-up or wake. Worker and peer follow-ups use Collie WalkyTalky when `collie` is on `PATH`, otherwise an idle-gated Herdr prompt. `oversee` never receives WalkyTalky or a PTY prompt. `--kind wake` writes a durable inbox receipt. Hooked sessions deny raw `herdr agent prompt` and WalkyTalky to `oversee`.
+
 The operator docs explain three standing facts.
 
 Ops uses Herdr, quota-select, Builds, Sprawl, Docs, and suite-doctor without taking over those tools.

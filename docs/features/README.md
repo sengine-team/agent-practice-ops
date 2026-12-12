@@ -19,7 +19,7 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 ## Coverage
 
-Coverage is partial. The table covers the twenty workflows below. For other commands, including claims
+Coverage is partial. The table covers the twenty-one workflows below. For other commands, including claims
 and release, the
 [command reference](../../plugin/README.md) lists the available operations. The
 [architecture notes](../architecture/README.md) explain suite integration, bounded leader context, and Ops non-goals.
@@ -47,5 +47,6 @@ and release, the
 | [Folder-trust pre-approval](folder-trust-preapproval.md) | Write Claude and Codex workspace trust before a worker starts. | human, llm | cli |
 | [Bounded leader context](bounded-leader-context.md) | Read filtered leader lists and garden digests, and preview garden upkeep. | human, llm | cli |
 | [Deterministic cleanup](deterministic-cleanup.md) | Preview and apply bounded state, tmp, worktree, and optional host-session cleanup. | human, llm | cli |
+| [Agent Ops message](agent-ops-message.md) | Send a follow-up or wake without raw pane prompts, and refuse WalkyTalky to `oversee`. | human, llm | cli, hook |
 
 Run the [verification skill](../../.agents/skills/verify-app/SKILL.md) for isolated commands and the feature-to-source map.

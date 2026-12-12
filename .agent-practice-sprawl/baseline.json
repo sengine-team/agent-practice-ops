@@ -63,7 +63,6 @@
         "value": 1
       },
       "agent_ops.clean -> agent_ops.cleanup : plugin/scripts/agent_ops/cleanup.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "clean invokes the new bounded cleanup module for state tmp and worktrees",
         "value": 1
@@ -96,37 +95,31 @@
         "value": 1
       },
       "agent_ops.cleanup -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "cleanup reads Agent Ops state paths from the base module",
         "value": 1
       },
       "agent_ops.cleanup -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "event prune shares the events.jsonl lock with log_event",
         "value": 1
       },
       "agent_ops.cleanup -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "cleanup loads dispatch worktree records before reaping",
         "value": 1
       },
       "agent_ops.cleanup -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_target.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "worktree reaping resolves the integration branch through dispatch target helpers",
         "value": 1
       },
       "agent_ops.cleanup -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "cleanup runs git through the shared command runner",
         "value": 1
       },
       "agent_ops.cleanup -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "host config and state prune narrow JSON and TOML values",
         "value": 1
@@ -185,8 +178,10 @@
       "agent_ops.cli -> agent_ops.list_views : plugin/scripts/agent_ops/events_view.py": {
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.message : plugin/scripts/agent_ops/message_cli.py": {
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.offload : plugin/scripts/agent_ops/offload_cli.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "CLI registers the portable offload list and toggle commands",
         "value": 1
@@ -372,13 +367,11 @@
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.offload : plugin/scripts/agent_ops/dispatch_offload.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Dispatch places remote launches through the offload adapter",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.offload : plugin/scripts/agent_ops/offload.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Dispatch launch reads offload placement and host types",
         "value": 1
@@ -510,7 +503,6 @@
         "value": 1
       },
       "agent_ops.garden -> agent_ops.cleanup : plugin/scripts/agent_ops/cleanup.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "garden previews or applies the same bounded cleanup pass",
         "value": 1
@@ -728,6 +720,9 @@
       "agent_ops.hook -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotation_stop.py": {
         "value": 1
       },
+      "agent_ops.hook -> agent_ops.message : plugin/scripts/agent_ops/message_guard.py": {
+        "value": 1
+      },
       "agent_ops.hook -> agent_ops.module_scope : plugin/scripts/agent_ops/modules.py": {
         "value": 1
       },
@@ -902,107 +897,114 @@
       "agent_ops.list_views -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "value": 1
       },
+      "agent_ops.message -> agent_ops.cli : plugin/scripts/agent_ops/cli_io.py": {
+        "value": 1
+      },
+      "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
+        "value": 1
+      },
+      "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "value": 1
+      },
+      "agent_ops.message -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "value": 1
+      },
+      "agent_ops.message -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_panes.py": {
+        "value": 1
+      },
+      "agent_ops.message -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "value": 1
+      },
+      "agent_ops.message -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "value": 1
+      },
+      "agent_ops.message -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "value": 1
+      },
       "agent_ops.module_scope -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
       "agent_ops.offload -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Offload cursor persistence uses the shared state directory",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Offload enable and disable reuse atomic host.toml writes",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Remote Codex skip reads verified launch helpers",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_context.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Dispatch metadata stores the workload estimate",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_release.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Remote worker briefs use release permission roles",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Placed worker start reuses dispatch launch verification",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Local offload launches still create the existing build worktree",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Offload enable and disable require the orchestrator guard",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Remote Herdr starts use shared launch options",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Interactive remote dispatch is refused through the interactive spec",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.offload_workspace : plugin/scripts/agent_ops/offload_host.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Offload host records moved into the workspace module",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.offload_workspace : plugin/scripts/agent_ops/offload_sync.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Warm clone fetch and sync live in the workspace module",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.offload_workspace : plugin/scripts/agent_ops/offload_workspace.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Remote worktree create lives in the workspace module",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Remote briefs write the prompt body through the prompt helper",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Offload probes remote CPU and RAM through the shared SSH runner",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Offload parsing narrows TOML and probe JSON without casts",
         "value": 1
       },
       "agent_ops.offload_workspace -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Warm clone Git commands use the shared SSH runner",
         "value": 1

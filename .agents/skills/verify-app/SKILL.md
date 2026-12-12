@@ -49,7 +49,7 @@ drive status "$run" --json | tee "$proof/status.json"
 jq -e --arg run "$run" '.id == $run and .status == "running" and .title == "Check fixture"' "$proof/status.json"
 ```
 
-Use the matching replay for subdirectory dispatch, offload list, scheduling, estimates, workspace cleanup, warm-clone sync, and dispatch gates, plan validation, protected verification inputs, Codex selection, Grok startup/delivery, standing-desk isolation, token/cache-efficiency telemetry, and unified installer checks.
+Use the matching replay for subdirectory dispatch, offload list, scheduling, estimates, workspace cleanup, warm-clone sync, dispatch gates, agent-ops message routing, plan validation, protected verification inputs, Codex selection, Grok startup/delivery, standing-desk isolation, token/cache-efficiency telemetry, and unified installer checks.
 The dispatch tests use real Git and capture Herdr requests. They simulate host and quota responses.
 Strength and effort flags are forwarded to quota-select when `--kind` is omitted. An older quota-select that rejects the flags is retried without them. An explicit `--kind` or `--model` stays in place.
 The smoke test runs `./install.sh` (backed by `scripts/install.bash`) with disposable host commands.
@@ -85,6 +85,7 @@ just test -v \
   plugin/tests/test_offload_sync.py \
   plugin/tests/test_bounded_lists_and_garden_prune.py \
   plugin/tests/test_cleanup.py \
+  plugin/tests/test_message.py \
   2>&1 | tee "$proof/replays.txt"
 just smoke 2>&1 | tee "$proof/installer.txt"
 ```
@@ -143,3 +144,4 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | folder-trust-preapproval.md | `folder_trust.py`, `folder_trust_toml.py`, `dispatch_worker.py`, `dispatch_worktree.py` |
 | bounded-leader-context.md | `list_format.py`, `brief_list_view.py`, `brief_records.py`, `decision_list_view.py`, `handoff_list_view.py`, `events_view.py`, `garden.py`, `garden_prune.py`, `handoff_carry.py` |
 | deterministic-cleanup.md | `cleanup.py`, `cleanup_events.py`, `cleanup_state.py`, `cleanup_tmp.py`, `cleanup_worktrees.py`, `cleanup_sessions.py`, `host_config.py`, `clean.py`, `clean_cli.py`, `garden.py`, `garden_report.py`, `./justfile`, `./plugin/systemd/agent-ops-cleanup.*`, `./scripts/install.bash` |
+| agent-ops-message.md | `message.py`, `message_cli.py`, `message_deliver.py`, `message_idle.py`, `message_walky.py`, `message_guard.py`, `message_shell.py`, `message_prefix.py`, `message_wrap.py`, `message_env.py`, `message_split.py`, `message_expand.py`, `cli.py`, `hook.py`, `wake.py` |
