@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf '%s\n' 'Usage: ./install.sh [--host auto|all|claude|codex|grok|agy|none|CSV] [--revision REV] [--systemd] [--dry-run] [--uninstall] [--skip-cli] [--cli-only]' '       ./install.sh HOST [REVISION] | systemd (deprecated)'
+	printf '%s\n' 'Usage: ./install.sh [--host auto|all|claude|codex|grok|agy|none|CSV] [--revision REV] [--systemd] [--cleanup-timer] [--dry-run] [--uninstall] [--skip-cli] [--cli-only]' '       ./install.sh HOST [REVISION] | systemd (deprecated)'
 }
 
 die() {
@@ -61,6 +61,48 @@ refresh_systemd() {
 	printf 'Refreshed %s Agent Ops systemd links for commit %s.\n' "${#links[@]}" "${snapshot##*/}"
 }
 
+cleanup_snapshot() {
+	local installed snapshot
+	[[ -L $command_link && -x $command_link ]] ||
+		die "Install Agent Ops before linking cleanup units. Check $command_link."
+	installed=$(readlink -- "$command_link")
+	snapshot=${installed%/plugin/scripts/agent-ops}
+	if [[ $installed != "$snapshot/plugin/scripts/agent-ops" || -L $snapshot ]] ||
+		! managed_snapshot "$snapshot"; then
+		die "The command link at $command_link must point to an installed Agent Ops snapshot."
+	fi
+	printf '%s\n' "$snapshot"
+}
+
+link_cleanup_timer() {
+	local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+	local snapshot unit target
+	snapshot=$(cleanup_snapshot)
+	mkdir -p -- "$units"
+	for unit in agent-ops-cleanup.service agent-ops-cleanup.timer; do
+		target="$snapshot/plugin/systemd/$unit"
+		[[ -f $target && ! -L $target ]] || die "Missing unit $target."
+		ln -sfnT -- "$target" "$units/$unit"
+	done
+	systemctl --user daemon-reload
+	printf 'Linked Agent Ops cleanup units for commit %s. Enable the timer separately.\n' "${snapshot##*/}"
+}
+
+unlink_cleanup_timer() {
+	local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+	local snapshot unit link previous
+	snapshot=$(cleanup_snapshot)
+	for unit in agent-ops-cleanup.service agent-ops-cleanup.timer; do
+		link="$units/$unit"
+		[[ -L $link ]] || continue
+		previous=$(readlink -- "$link")
+		[[ $previous == "$snapshot/plugin/systemd/$unit" ]] || continue
+		rm -- "$link"
+	done
+	systemctl --user daemon-reload
+	printf 'Unlinked Agent Ops cleanup units.\n'
+}
+
 verify_snapshot() {
 	python3 -IB - "$stage/source" "$snapshot" <<'PY'
 import sys
@@ -89,6 +131,7 @@ dry=0
 remove=0
 cli=1
 systemd=0
+cleanup_timer=0
 while (($#)); do
 	case $1 in
 	-h | --help)
@@ -99,6 +142,7 @@ while (($#)); do
 	--uninstall) remove=1 ;;
 	--skip-cli) cli=0 ;;
 	--systemd | systemd) systemd=1 ;;
+	--cleanup-timer) cleanup_timer=1 ;;
 	--cli-only) requests+=(none) ;;
 	--host)
 		[[ ${2-} && $2 != ,* && $2 != *, && $2 != *,,* ]] || bad_args
@@ -125,7 +169,7 @@ done
 if ((systemd && remove)); then bad_args; fi
 refresh_only=0
 if ((${#requests[@]} == 0)); then
-	if ((systemd)) && [[ $rev == HEAD ]]; then refresh_only=1; else requests+=(auto); fi
+	if ((systemd || cleanup_timer)) && [[ $rev == HEAD ]]; then refresh_only=1; else requests+=(auto); fi
 fi
 for request in "${requests[@]}"; do
 	case $request in
@@ -145,13 +189,27 @@ for host in "${known[@]}"; do
 	esac
 	hosts+=("$host")
 done
-if ((systemd)); then command -v systemctl >/dev/null || die 'Missing systemctl.'; fi
+if ((systemd || cleanup_timer)); then command -v systemctl >/dev/null || die 'Missing systemctl.'; fi
 
 providers=$(realpath -m -- "${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops")
 bin_dir="${AGENT_RUNS_BIN_DIR:-$HOME/.local/bin}"
 command_link="$bin_dir/agent-ops"
 if ((refresh_only)); then
-	if ((dry)); then echo 'Would refresh installed Agent Ops systemd links.'; else refresh_systemd; fi
+	if ((dry)); then
+		if ((systemd)); then echo 'Would refresh installed Agent Ops systemd links.'; fi
+		if ((cleanup_timer && remove)); then
+			echo 'Would unlink Agent Ops cleanup units.'
+		elif ((cleanup_timer)); then
+			echo 'Would link Agent Ops cleanup units without enabling the timer.'
+		fi
+	else
+		if ((systemd)); then refresh_systemd; fi
+		if ((cleanup_timer && remove)); then
+			unlink_cleanup_timer
+		elif ((cleanup_timer)); then
+			link_cleanup_timer
+		fi
+	fi
 	exit 0
 fi
 
@@ -278,6 +336,11 @@ if ((dry)); then
 		else printf 'Would link %s to %s.\n' "$command_link" "$target"; fi
 	fi
 	if ((systemd)); then echo 'Would refresh installed systemd links.'; fi
+	if ((cleanup_timer && remove)); then
+		echo 'Would unlink Agent Ops cleanup units.'
+	elif ((cleanup_timer)); then
+		echo 'Would link Agent Ops cleanup units without enabling the timer.'
+	fi
 	exit 0
 fi
 mkdir -p -- "$providers"
@@ -311,7 +374,12 @@ if ((cli)); then
 		ln -sfnT -- "$target" "$command_link"
 	fi
 fi
-if ((systemd)); then
+if ((systemd || cleanup_timer)); then
 	flock -u "$install_lock"
-	refresh_systemd
+	if ((systemd)); then refresh_systemd; fi
+	if ((cleanup_timer && remove)); then
+		unlink_cleanup_timer
+	elif ((cleanup_timer)); then
+		link_cleanup_timer
+	fi
 fi

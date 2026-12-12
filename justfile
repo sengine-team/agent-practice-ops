@@ -7,6 +7,22 @@ default:
 install *args:
     ./install.sh "$@"
 
+[doc("Preview bounded Agent Ops cleanup. Pass --apply to delete.")]
+clean *args:
+    #!/bin/sh
+    set -eu
+    apply=0
+    for arg in "$@"; do
+        if [ "$arg" = "--apply" ]; then
+            apply=1
+        fi
+    done
+    if [ "$apply" -eq 1 ]; then
+        plugin/scripts/agent-ops clean "$@"
+    else
+        plugin/scripts/agent-ops clean --dry-run "$@"
+    fi
+
 # agent-practice-builds: pytest
 [doc("Run the Agent Ops pytest suite or pass pytest selectors.")]
 test *args:

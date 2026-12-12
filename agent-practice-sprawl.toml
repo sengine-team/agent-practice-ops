@@ -106,7 +106,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.module_scope", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.module_scope", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.gitrun"
@@ -128,7 +128,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-ops keeps its files."
 capabilities = ["database"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.hosts", "agent_ops.inbox_cutover", "agent_ops.landing", "agent_ops.rules", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.units", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.hosts", "agent_ops.inbox_cutover", "agent_ops.landing", "agent_ops.rules", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.units", "agent_ops.workers"]
 
 [[module]]
 name = "tests.rules-replay"
@@ -275,8 +275,34 @@ budget_lines = 1271
 reason = "Deterministic worker pane cleaner with completion-receipt verification, live child checks, and --force; tests moved to tests.clean under decision b-20261211-2111-7066."
 owns = "Closing eligible worker panes with deterministic completion receipts and reporting skipped reasons, holding live run worktrees and unreported/dirty/active dispatch panes unless forced, prompting idle workers with uncommitted edits once, and pruning stale session files."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.pane_tmp", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "agent_ops.cleanup"
+paths = [
+    "plugin/scripts/agent_ops/cleanup.py",
+    "plugin/scripts/agent_ops/cleanup_sessions.py",
+    "plugin/scripts/agent_ops/cleanup_state.py",
+    "plugin/scripts/agent_ops/cleanup_tmp.py",
+    "plugin/scripts/agent_ops/cleanup_worktrees.py",
+    "plugin/scripts/agent_ops/host_config.py",
+]
+tests = []
+budget_lines = 635
+reason = "Portable bounded cleanup of aged Agent Ops state, dead-PID temp entries, merged dispatch worktrees, and optional host-session logs (measured 552 plus 15%)."
+owns = "Reading optional host.toml settings and previewing or applying bounded cleanup of Agent Ops state, dead-PID temp files, merged dispatch worktrees, and optional host-session logs."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.base", "agent_ops.dispatch_worktree", "agent_ops.tools"]
+consumers = ["agent_ops.clean", "agent_ops.garden"]
+
+[[module]]
+name = "tests.cleanup"
+paths = []
+tests = ["plugin/tests/test_cleanup.py"]
+budget_lines = 379
+reason = "Regression coverage for host.toml parsing, dry-run cleanup, dead-PID tmp removal, worktree refusal, and state pruning (measured 329 plus 15%)."
+owns = "Regression coverage for portable host.toml parsing and bounded deterministic cleanup."
 
 [[module]]
 name = "tests.clean"
@@ -355,7 +381,7 @@ reason = "Git worktree isolation for dispatch --mode build, deterministic clean 
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.oversee", "agent_ops.pipeline"]
+consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.oversee", "agent_ops.pipeline"]
 
 [[module]]
 name = "tests.dispatch_worktree"
@@ -790,13 +816,13 @@ consumers = ["agent_ops.garden", "agent_ops.hook"]
 
 [[module]]
 name = "agent_ops.garden"
-paths = ["plugin/scripts/agent_ops/garden.py", "plugin/scripts/agent_ops/garden_scan.py", "plugin/scripts/agent_ops/garden_host.py"]
+paths = ["plugin/scripts/agent_ops/garden.py", "plugin/scripts/agent_ops/garden_cli.py", "plugin/scripts/agent_ops/garden_scan.py", "plugin/scripts/agent_ops/garden_host.py"]
 # raised from 480 to 530 under decision b-20261212-0450-4231 (approved by ap:ovr) for deterministic garden upkeep wiring
 budget_lines = 530
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals"]
+may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals"]
 consumers = ["agent_ops.cli"]
 
 [[module]]

@@ -25,8 +25,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class GardenOptions:
-    """Options controlling one read-only ``agent-ops garden`` pass."""
-
     since: str = "24h"
     repos: tuple[Path, ...] = ()
     division: str | None = None
@@ -36,10 +34,11 @@ class GardenOptions:
     cache_hit_threshold: float | None = None
     dry_run: bool = False
     retention_days: float = 3.0
+    apply: bool = False
+    host_sessions: bool = False
 
 
 def options_from_args(args: argparse.Namespace) -> GardenOptions:
-    """Build ``GardenOptions`` from parsed CLI arguments."""
     raw_repos: object = getattr(args, "repos", None)
     repos = (
         tuple(Path(p) for p in raw_repos if isinstance(p, str))
@@ -63,11 +62,12 @@ def options_from_args(args: argparse.Namespace) -> GardenOptions:
         wake=bool(getattr(args, "wake", False)),
         dry_run=bool(getattr(args, "dry_run", False)),
         retention_days=retention,
+        apply=bool(getattr(args, "apply", False)),
+        host_sessions=bool(getattr(args, "host_sessions", False)),
     )
 
 
 def configure_garden_parser(cmd: argparse.ArgumentParser) -> None:
-    """Register ``agent-ops garden`` flags on ``cmd``."""
     _ = cmd.add_argument(
         "--since", default="24h", help="lookback window for events.jsonl (default 24h)"
     )

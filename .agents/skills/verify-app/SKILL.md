@@ -81,6 +81,7 @@ just test -v \
   plugin/tests/test_prebrief_audit.py \
   plugin/tests/test_folder_trust.py \
   plugin/tests/test_bounded_lists_and_garden_prune.py \
+  plugin/tests/test_cleanup.py \
   2>&1 | tee "$proof/replays.txt"
 just smoke 2>&1 | tee "$proof/installer.txt"
 ```
@@ -137,3 +138,4 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | suite-integration.md | `quota_select.py`, `dispatch_worker.py`, `dispatch_worktree.py`, `dispatch_context.py`, `division_identity.py`, `folder_trust.py`, `garden_scan.py`, `prebrief_audit.py`, `host_perms.py`, `isolation.py`, `isolation_sprawl.py`, `worker_models.py`, `codex_fallback.py` |
 | folder-trust-preapproval.md | `folder_trust.py`, `folder_trust_toml.py`, `dispatch_worker.py`, `dispatch_worktree.py` |
 | bounded-leader-context.md | `list_format.py`, `brief_list_view.py`, `brief_records.py`, `decision_list_view.py`, `handoff_list_view.py`, `events_view.py`, `garden.py`, `garden_prune.py`, `handoff_carry.py` |
+| deterministic-cleanup.md | `cleanup.py`, `cleanup_state.py`, `cleanup_tmp.py`, `cleanup_worktrees.py`, `cleanup_sessions.py`, `host_config.py`, `clean.py`, `clean_cli.py`, `garden.py`, `garden_report.py`, `./justfile`, `./plugin/systemd/agent-ops-cleanup.*`, `./scripts/install.bash` |

@@ -1,0 +1,8 @@
+[Unit]
+Description=Agent Practice Ops deterministic cleanup of aged state, dead tmp, and merged dispatch worktrees
+
+[Service]
+Type=oneshot
+TimeoutStartSec=300
+ExecStart=/bin/sh -c 'exec %h/.local/bin/agent-ops clean --apply --keep-done'
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims

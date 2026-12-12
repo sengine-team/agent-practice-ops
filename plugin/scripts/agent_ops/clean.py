@@ -12,6 +12,7 @@ from agent_ops import (
     clean_idle_store,
     clean_sessions,
     clean_sweep,
+    cleanup,
     divisions,
     garden_report,
     interactive,
@@ -43,6 +44,7 @@ class CleanResult:
     nudged_panes: tuple[str, ...] = ()
     closure_lines: tuple[str, ...] = ()
     held_lines: tuple[str, ...] = ()
+    cleanup: cleanup.CleanupResult | None = None
 
 
 @dataclass(frozen=True)
@@ -170,6 +172,13 @@ def run_clean(
         pane_tmp.TmpCleanOptions(state_dir=state_dir, dry_run=cfg.dry_run, now=moment),
     )
     errors.extend(tmp_res.errors)
+    cleaned = cleanup.run_for_pass(
+        apply=cfg.apply,
+        dry_run=cfg.dry_run,
+        host_sessions=cfg.host_sessions,
+        state_dir=root,
+        git=inputs.git,
+    )
     verb = "would close" if cfg.dry_run else "closed"
     closure_lines = (
         *(f"{verb} {pane} ({reason})" for pane, reason in acc.closed.items()),
@@ -188,4 +197,5 @@ def run_clean(
         tuple(acc.hold.prompted),
         closure_lines,
         held_lines,
+        cleaned,
     )

@@ -345,6 +345,15 @@ cmp "$scratch/timeout.conf" "$units/agent-garden-refresh.service.d/timeout.conf"
 cmp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
 ln -sfnT "$snapshot/plugin/scripts/agent-ops" "$command_link"
 
+cleanup_preview=$("$root/install.sh" --cleanup-timer --dry-run)
+grep -Fq 'Would link Agent Ops cleanup units without enabling the timer.' <<<"$cleanup_preview"
+[[ ! -e "$units/agent-ops-cleanup.timer" ]]
+"$root/install.sh" --cleanup-timer
+[[ $(readlink "$units/agent-ops-cleanup.service") == "$snapshot/plugin/systemd/agent-ops-cleanup.service" ]]
+[[ $(readlink "$units/agent-ops-cleanup.timer") == "$snapshot/plugin/systemd/agent-ops-cleanup.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-ops-cleanup.timer" ]]
+grep -Fq 'agent-ops clean --apply --keep-done' "$root/plugin/systemd/agent-ops-cleanup.service"
+
 export XDG_STATE_HOME="$scratch/state"
 export AGENT_OPS_TMP_ROOT="$scratch/pane-tmp"
 export AOPS_HERDR_STATE="$scratch/herdr.json"

@@ -36,6 +36,8 @@ class CleanOptions:
     nudge_grace: str = DEFAULT_NUDGE_GRACE
     dry_run: bool = False
     force: bool = False
+    apply: bool = False
+    host_sessions: bool = False
 
 
 @dataclass(frozen=True)

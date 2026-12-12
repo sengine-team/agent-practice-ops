@@ -36,7 +36,7 @@ From a leader desk, run `agent-ops brief list`, `agent-ops decisions list`, `age
 2. Pass `--for-oversee` for the General Staff view, or `--all` to include resolved, heartbeat, info, and duplicate briefs.
 3. Run `agent-ops decisions list` and `agent-ops handoff list`. Expect open or active records, 140-character previews, and a footer when items were omitted.
 4. Run `agent-ops events`. Expect a 24-hour compact view with routine kinds omitted unless `--all` is set.
-5. Run `agent-ops garden --dry-run`, then `agent-ops garden`. Expect an upkeep line in the digest, archived JSONL under the state `archive/` folder after a real pass, and at most 25 actionable briefs per division in `garden/latest.md`.
+5. Run `agent-ops garden --dry-run`, then `agent-ops garden`. Expect an upkeep line in the digest, archived JSONL under the state `archive/` folder after a real pass, and at most 25 actionable briefs per division in `garden/latest.md`. Bounded state, tmp, and worktree cleanup stays in preview unless `--apply` is passed. See [Preview and apply bounded Agent Ops cleanup](deterministic-cleanup.md).
 
 ## Gotchas
 

@@ -37,6 +37,8 @@ The optional dispatcher timer, named T0 in Agent Ops, is a user systemd unit. `.
 
 First-time setup is a separate owner step: link the tick units, reload the user systemd manager, and run `systemctl --user enable --now agent-ops-tick.timer`. `start-project-run` tells the operator to report when that timer is not active. A run started with both `--plan` and `--tick` can still dispatch once from the calling session. The two-minute global pass waits until the owner enables the timer.
 
+The cleanup-only timer is also opt-in. `./install.sh --cleanup-timer` links `agent-ops-cleanup.timer` and does not enable it. That timer can run deterministic cleanup while the tick timer stays paused.
+
 ## Related non-goals already enforced elsewhere
 
 Every stuck rule starts in observe mode. Only the owner switches a rule to enforce. No hook sets `failClosed`. Release, tag, and publish stay blocked unless a release worker received the exact grants the owner named.

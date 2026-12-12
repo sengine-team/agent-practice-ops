@@ -19,7 +19,7 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 ## Coverage
 
-Coverage is partial. The table covers the nineteen workflows below. For other commands, including claims
+Coverage is partial. The table covers the twenty workflows below. For other commands, including claims
 and release, the
 [command reference](../../plugin/README.md) lists the available operations. The
 [architecture notes](../architecture/README.md) explain suite integration, bounded leader context, and Ops non-goals.
@@ -45,5 +45,6 @@ and release, the
 | [Suite integration](suite-integration.md) | Dispatch through Herdr and quota-select, then read Sprawl and Docs findings from garden. | human, llm | cli, hook |
 | [Folder-trust pre-approval](folder-trust-preapproval.md) | Write Claude and Codex workspace trust before a worker starts. | human, llm | cli |
 | [Bounded leader context](bounded-leader-context.md) | Read filtered leader lists and garden digests, and preview garden upkeep. | human, llm | cli |
+| [Deterministic cleanup](deterministic-cleanup.md) | Preview and apply bounded state, tmp, worktree, and optional host-session cleanup. | human, llm | cli |
 
 Run the [verification skill](../../.agents/skills/verify-app/SKILL.md) for isolated commands and the feature-to-source map.

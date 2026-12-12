@@ -68,6 +68,8 @@ The optional T0 timer runs every two minutes. It queues each active run and the 
 
 After updating Agent Ops for your host, run `./install.sh --systemd` to refresh existing managed user unit links. The command uses the snapshot selected by the installed `agent-ops` link, preserves enabled timers and local drop-ins, and runs `systemctl --user daemon-reload`. If the reload fails, the links already point to the installed snapshot. Fix the reported error and rerun the command to finish the refresh.
 
+To link the optional cleanup-only timer without enabling it, run `./install.sh --cleanup-timer`. That unit runs `agent-ops clean --apply --keep-done` daily at 04:40 and stays separate from `agent-ops-tick.timer`. Enable it yourself with `systemctl --user enable --now agent-ops-cleanup.timer` if you want the scheduled pass.
+
 To set up the optional dispatcher timer for the first time, install Agent Ops from this checkout, then link the units and enable the timer.
 
 ```sh

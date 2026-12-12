@@ -6,7 +6,7 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import clean, divisions
+from agent_ops import clean, cleanup, divisions
 
 if TYPE_CHECKING:
     import argparse
@@ -49,6 +49,7 @@ def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
         "once (default 30m)",
     )
     _ = cmd.add_argument("--dry-run", action="store_true", help="preview without edits")
+    cleanup.configure_flags(cmd)
     _ = cmd.add_argument(
         "--force",
         action="store_true",
@@ -73,6 +74,8 @@ def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
         _ = sys.stdout.write(f"clean: {line}\n")
     for pane in res.nudged_panes:
         _ = sys.stdout.write(f"  queued a reminder to commit or file a brief: {pane}\n")
+    if res.cleanup is not None:
+        _ = sys.stdout.write(f"clean: {res.cleanup.summary_line()}\n")
     for err in res.skipped_errors:
         _ = sys.stderr.write(f"agent-ops clean: failed: {err}\n")
     return 1 if res.skipped_errors else 0
@@ -100,6 +103,8 @@ def cmd_clean_args(args: argparse.Namespace) -> int:
         nudge_grace=nudge,
         dry_run=bool(getattr(args, "dry_run", False)),
         force=bool(getattr(args, "force", False)),
+        apply=bool(getattr(args, "apply", False)),
+        host_sessions=bool(getattr(args, "host_sessions", False)),
     )
     try:
         res = clean.run_clean(opts)

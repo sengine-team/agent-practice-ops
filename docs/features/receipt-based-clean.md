@@ -38,6 +38,7 @@ Run `agent-ops clean` from an orchestrator or operator terminal. `--include-done
    - For active build worktrees, a clean git worktree (`git status --porcelain --untracked-files=normal` is empty).
    - A manual `info` or `blocker` completion brief filed for that dispatch (auto-stop notices and `decision` briefs do not count).
 3. Skipped panes are printed with explicit reasons (`missing completion receipt`, `uncommitted worktree changes`, `live background task or child process`, or `live run worktree`).
+4. The same command also previews bounded cleanup of aged state, dead-PID tmp entries, and merged dispatch worktrees. Pass `--apply` to delete those items. See [Preview and apply bounded Agent Ops cleanup](deterministic-cleanup.md).
 4. Pass `agent-ops clean --force` to close unfocused `done` or `idle` worker panes without waiting for a completion receipt or clean worktree.
 
 ## Gotchas
