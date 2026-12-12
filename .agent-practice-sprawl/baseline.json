@@ -1,6 +1,5 @@
 {
   "graph_rule": 1,
-  "identity_origin": "cf7f153fc0754cdd297cecd2e6a3d19d29c4b3a6",
   "sections": {
     "arch-api-break": {},
     "arch-crossing": {},
@@ -9,9 +8,6 @@
     "arch-divergent": {},
     "arch-middle-man": {},
     "arch-passthrough": {
-      "plugin/scripts/agent_ops/modules.py::<module>": {
-        "value": 1
-      },
       "plugin/scripts/agent_ops/runs.py::<module>": {
         "value": 1
       }
@@ -22,1908 +18,1091 @@
     "arch-unstable-interface": {},
     "arch-unused-dependency": {},
     "arch-version-pair": {},
-    "boundary-edges": {
-      "agent_ops.hook->agent_ops.leader_lifecycle": {
-        "accepted": "2026-12-10",
-        "reason": "The Stop hook queues standing leader rotation through the lifecycle module.",
-        "value": 1
-      },
-      "agent_ops.leader_lifecycle->agent_ops.codex_launch": {
-        "accepted": "2026-12-10",
-        "reason": "Leader relaunch uses the common verified Codex startup and fallback.",
-        "value": 1
-      },
-      "agent_ops.leader_lifecycle->agent_ops.context_usage": {
-        "accepted": "2026-12-10",
-        "reason": "Leader rotation reads transcript context usage when deciding whether to replace a leader.",
-        "value": 1
-      },
-      "agent_ops.leader_lifecycle->agent_ops.divisions": {
-        "accepted": "2026-12-10",
-        "reason": "Leader targets and workspace names use the configured division labels.",
-        "value": 4
-      },
-      "agent_ops.leader_lifecycle->agent_ops.herdr_launch": {
-        "accepted": "2026-12-10",
-        "reason": "Leader startup and replacement use the shared Herdr launch routines.",
-        "value": 3
-      },
-      "agent_ops.leader_lifecycle->agent_ops.leader_guard": {
-        "accepted": "2026-12-10",
-        "reason": "Leader rotation consults the existing sleep and replacement safeguards.",
-        "value": 3
-      },
-      "agent_ops.leader_lifecycle->agent_ops.pane_tmp": {
-        "accepted": "2026-12-10",
-        "reason": "Leader workspace creation uses shared pane temporary directory setup.",
-        "value": 1
-      },
-      "agent_ops.leader_lifecycle->agent_ops.prompts": {
-        "accepted": "2026-12-10",
-        "reason": "Leader rotation and relaunch read or deliver the saved handoff prompts.",
-        "value": 6
-      },
-      "agent_ops.leader_lifecycle->agent_ops.quota_select": {
-        "accepted": "2026-12-10",
-        "reason": "Leader relaunch selects eligible agent hosts and models through quota.",
-        "value": 1
-      },
-      "agent_ops.leader_lifecycle->agent_ops.tools": {
-        "accepted": "2026-12-10",
-        "reason": "Leader lifecycle reads Herdr command results and shared JSON types.",
-        "value": 8
-      },
-      "agent_ops.oversee->agent_ops.leader_lifecycle": {
-        "accepted": "2026-12-10",
-        "reason": "Oversee delegates leader targeting, startup and rotation to the extracted module.",
-        "value": 6
-      },
-      "agent_ops.wake->agent_ops.prompts": {
-        "accepted": "2026-12-10",
-        "reason": "Wake uses the shared prompt storage to deliver the saved handoff pointer.",
-        "value": 1
-      }
-    },
+    "boundary-edges": {},
+    "boundary-edges-full": {},
     "clones": {},
     "edges": {
       "agent_ops.adhoc -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.adhoc stores per-repo ad-hoc logs under paths.state_dir()",
         "value": 1
       },
       "agent_ops.adhoc -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.adhoc parses JSONL entries with jsontypes.loads_object",
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
         "value": 1
       },
       "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
         "value": 1
       },
       "agent_ops.claims -> agent_ops.module_scope : plugin/scripts/agent_ops/modules.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "value": 1
+      },
+      "agent_ops.claims -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
       "agent_ops.claims -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.claims -> agent_ops.units : plugin/scripts/agent_ops/unit_rows.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.claims -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.clean reads dispatch-worktrees.json to detect deleted or finished build dispatch worktrees",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "Split agent_ops.clean module uses divisions workspace predicates, state paths, and locked JSON helpers",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py": {
-        "accepted": "2026-12-09",
-        "reason": "Split agent_ops.clean module reuses garden_report.cutoff_time for session-age and idle-grace parsing",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
-        "accepted": "2026-12-09",
-        "reason": "Split agent_ops.clean module delegates 2h interactive tab sweeps to interactive.sweep_interactive_tabs",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.interactive : plugin/scripts/agent_ops/interactive_store.py": {
-        "accepted": "2026-12-09",
-        "reason": "Split agent_ops.clean module protects tracked interactive int:* tabs and reuses Herdr row helpers",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
-        "accepted": "2026-12-09",
-        "reason": "clean.run_clean removes closed and orphaned pane tmpdirs via agent_ops.pane_tmp",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "Split agent_ops.clean module invokes Herdr through tools.commands.make_runner",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "Split agent_ops.clean module parses JSON objects with tools.jsontypes.loads_object",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1520-62bf for durable out-of-band delivery.",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-02",
-        "reason": "Import was inside agent_ops before the ADR 0002 split; the charter may_import allows it; owner approved 2026-12-02",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.base : paths.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.base : runs.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
-        "accepted": "2026-12-07",
-        "reason": "ADR 0003: cli.py validates agent-ops mode choices against tiers.MODES and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.cli -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
         "value": 1
       },
       "agent_ops.cli -> agent_ops.clean : plugin/scripts/agent_ops/clean_cli.py": {
-        "accepted": "2026-12-09",
-        "reason": "cli registers agent-ops clean directly on the split agent_ops.clean module",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.codex_hook_incidents : plugin/scripts/agent_ops/codex_hook_incidents.py": {
-        "accepted": "2026-12-10",
-        "reason": "Expose the watcher through the Agent Ops service tick command",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.codex_trust : plugin/scripts/agent_ops/codex_trust_cli.py": {
-        "accepted": "2026-12-09",
-        "reason": "cli registers and runs agent-ops trust-codex-hooks (h-20261210-0139-ece2)",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.decisions : plugin/scripts/agent_ops/decisions_cli.py": {
-        "accepted": "2026-12-10",
-        "reason": "The existing Agent Ops command line exposes the tick and the owner decision queue.",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
-        "accepted": "2026-12-09",
-        "reason": "cli_parallel.cmd_tick integrates completed build worktrees via agent_ops.dispatch_worktree",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.division_status : plugin/scripts/agent_ops/division_status.py": {
-        "accepted": "2026-12-09",
-        "reason": "cli wires divisions --report to chartered division_status module",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.divisions : plugin/scripts/agent_ops/cli_divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: chartered agent_ops.divisions module",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.fleet : plugin/scripts/agent_ops/fleet.py": {
-        "accepted": "2026-12-09",
-        "reason": "cli status and drain subcommands delegate to split agent_ops.fleet module",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.garden : plugin/scripts/agent_ops/garden.py": {
-        "accepted": "2026-12-08",
-        "reason": "Wire agent-ops garden CLI subcommand to agent_ops.garden",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs_cli.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004 handoff+auto-brief: agent_ops.cli -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs_cli.py",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.herdr_launch : plugin/scripts/agent_ops/route_spawn.py": {
-        "accepted": "2026-12-07",
-        "reason": "CLI spawn-route delegates Herdr route pane creation and folder-trust handling to agent_ops.herdr_launch",
+        "value": 1
+      },
+      "agent_ops.cli -> agent_ops.landing : plugin/scripts/agent_ops/integrate.py": {
         "value": 1
       },
       "agent_ops.cli -> agent_ops.list_views : plugin/scripts/agent_ops/events_view.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): CLI events subcommand delegates parser setup and compact rendering to agent_ops.list_views.events_view.",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.oversee : plugin/scripts/agent_ops/oversee.py": {
-        "accepted": "2026-12-07",
-        "reason": "Wire agent-ops oversee CLI subcommand to agent_ops.oversee",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.pipeline : plugin/scripts/agent_ops/pipeline_cli.py": {
-        "accepted": "2026-12-11",
-        "reason": "Declared agent_ops.pipeline boundary edge under decision b-20261211-2111-7066.",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.prebrief_audit : plugin/scripts/agent_ops/prebrief_audit.py": {
-        "accepted": "2026-12-11",
-        "reason": "Decision b-20261211-2126-0ae2 lets the command line call the pre-brief audit.",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
-        "accepted": "2026-12-09",
-        "reason": "cli_parallel.py wires spawn and route-spawn to opt-in agent_ops.quota_select",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.rules : plugin/scripts/agent_ops/config.py": {
-        "accepted": "2026-12-06",
-        "reason": "ADR 0003 Phase 3: cmd_tick loads [tiers] config from agent_ops.rules and may_import allows it",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.rules : plugin/scripts/agent_ops/decide.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.rules : decide.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
-        "accepted": "2026-12-10",
-        "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.standing_desk : plugin/scripts/agent_ops/standing_desk.py": {
-        "accepted": "2026-12-11",
-        "reason": "Count the declared startup and standing-desk dependencies separately under b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.summary : plugin/scripts/agent_ops/summary_format.py": {
-        "accepted": "2026-12-07",
-        "reason": "CLI list and status format text and JSON summaries via agent_ops.summary",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.summary : plugin/scripts/agent_ops/titles.py": {
-        "accepted": "2026-12-07",
-        "reason": "CLI start derives and stores human-readable run titles via agent_ops.summary",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
-        "accepted": "2026-12-11",
-        "reason": "Declared module edge for agent_ops.token_usage under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.tools : commands.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.cli -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.tools : jsontypes.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.cli -> agent_ops.units : plugin/scripts/agent_ops/claims.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.units : claims.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.units : ledger.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.units : units.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.worker_models : plugin/scripts/agent_ops/worker_models.py": {
-        "accepted": "2026-12-10",
-        "reason": "Start and manual spawn need the shared model selection policy.",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.workers : plugin/scripts/agent_ops/dispatch.py": {
-        "accepted": "2026-12-06",
-        "reason": "ADR 0003 Phase 3: cmd_tick invokes dispatch.tick in agent_ops.workers and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.cli -> agent_ops.workers : plugin/scripts/agent_ops/integrate.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.workers : integrate.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.workers : plugin/scripts/agent_ops/spawn.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.cli -> agent_ops.workers : spawn.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.codex_hook_incidents -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_dialog.py": {
-        "accepted": "2026-12-11",
-        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
         "value": 1
       },
       "agent_ops.codex_hook_incidents -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_owner.py": {
-        "accepted": "2026-12-11",
-        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
         "value": 1
       },
       "agent_ops.codex_hook_incidents -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_scan.py": {
-        "accepted": "2026-12-11",
-        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
-        "value": 1
-      },
-      "agent_ops.codex_hook_incidents -> agent_ops.decisions : plugin/scripts/agent_ops/decision_dialog.py": {
-        "accepted": "2026-12-10",
-        "reason": "Reuse the narrow extractor for Herdr inventory string fields",
-        "value": 1
-      },
-      "agent_ops.codex_hook_incidents -> agent_ops.decisions : plugin/scripts/agent_ops/decision_owner.py": {
-        "accepted": "2026-12-10",
-        "reason": "Route standing desk reports using the configured division workspace labels",
-        "value": 1
-      },
-      "agent_ops.codex_hook_incidents -> agent_ops.decisions : plugin/scripts/agent_ops/decision_scan.py": {
-        "accepted": "2026-12-10",
-        "reason": "Reuse the existing read-only Herdr workspace and agent inventory",
         "value": 1
       },
       "agent_ops.codex_hook_incidents -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-10",
-        "reason": "Send observed incidents to the existing durable division brief store",
         "value": 1
       },
       "agent_ops.codex_hook_incidents -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-10",
-        "reason": "Use the shared atomic state storage and standing workspace classifier",
         "value": 1
       },
       "agent_ops.codex_hook_incidents -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-10",
-        "reason": "Reuse bounded Herdr subprocess calls from the shared runner",
         "value": 1
       },
       "agent_ops.codex_hook_incidents -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-10",
-        "reason": "Decode Herdr and incident records with shared typed JSON boundaries",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.codex_trust : plugin/scripts/agent_ops/codex_hook_gate.py": {
-        "accepted": "2026-12-09",
-        "reason": "Codex launches check and re-trust hooks before start (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-09",
-        "reason": "A Codex-to-Claude fallback files one decision brief (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "The fallback brief goes to the caller's division (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-09",
-        "reason": "The fallback brief resolves the division from the session folder (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.grok_prompt : plugin/scripts/agent_ops/grok_prompt.py": {
-        "accepted": "2026-12-11",
-        "reason": "Division approved the Grok composer verifier dependency in b-20261211-1801-fd7c.",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.grok_startup : plugin/scripts/agent_ops/grok_startup.py": {
-        "accepted": "2026-12-11",
-        "reason": "Verified launches settle the Grok composer before reporting readiness. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-09",
-        "reason": "herdr_verify moved here from leader_guard; it wraps start_agent (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
-        "accepted": "2026-12-09",
-        "reason": "herdr_verify moved here from leader_guard; it reads the startup screen (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
-        "accepted": "2026-12-10",
-        "reason": "the Codex fallback picks claude, grok or agy through quota selection, as dispatch does without --kind (owner decision 2026-12-09)",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "herdr_verify moved here from leader_guard; it takes a Runner (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "Reads herdr pane get JSON for the session folder (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.codex_launch -> agent_ops.worker_models : plugin/scripts/agent_ops/worker_models.py": {
-        "accepted": "2026-12-10",
-        "reason": "Verified launches report the native model selected after provider fallback.",
         "value": 1
       },
       "agent_ops.codex_trust -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "codex_hook_trust and codex_app_server narrow app-server JSON-RPC answers via jsontypes",
         "value": 1
       },
-      "agent_ops.decisions -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-10",
-        "reason": "Run metadata identifies the local repository whose leader owns a worker dialog.",
+      "agent_ops.decision_observation -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "value": 1
+      },
+      "agent_ops.decision_observation -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "value": 1
+      },
+      "agent_ops.decision_observation -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
+        "value": 1
+      },
+      "agent_ops.decision_observation -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
+        "value": 1
+      },
+      "agent_ops.decision_observation -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "value": 1
+      },
+      "agent_ops.decision_observation -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_dialog.py": {
-        "accepted": "2026-12-11",
-        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_scan.py": {
-        "accepted": "2026-12-11",
-        "reason": "Existing Herdr observation imports cross the decision workflow and hook incident boundaries after the split requested in h-20261211-1340-cf9a.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-10",
-        "reason": "Decision routing checks the owning division's existing disposition brief before closing escalation.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-10",
-        "reason": "The decision queue uses configured leader identities, the division hierarchy and shared atomic state storage.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-10",
-        "reason": "The collector resolves a run repository with existing local division matching and avoids git queries during the tick.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
-        "accepted": "2026-12-10",
-        "reason": "The queue delivers answers and technical follow-ups through the owning division's durable handoff queue.",
-        "value": 1
-      },
-      "agent_ops.decisions -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
-        "accepted": "2026-12-10",
-        "reason": "The collector reuses Herdr startup folder trust classification without sending input.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.list_views : plugin/scripts/agent_ops/decision_list_view.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): decisions CLI delegates bounded unresolved list formatting to agent_ops.list_views.decision_list_view.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
-        "accepted": "2026-12-10",
-        "reason": "Verify the existing scoped grant before closing a Sprawl escalation.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-10",
-        "reason": "The collector runs bounded Herdr commands through the shared command runner.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-10",
-        "reason": "The collector and queue use the shared typed JSON records.",
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-10",
-        "reason": "The queue uses the existing state-gated transport to notify General Staff of the active question.",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
-        "accepted": "2026-12-09",
-        "reason": "dispatch starts each worker through the verified start in codex_launch, which falls back from Codex when its hooks need review (b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: build mode isolates each worker in a git worktree",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: dispatch ids and the worker workspace label",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: resolving the target repo to its division",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: starting the worker agent with role permissions",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: --interactive tabs and the workspace lookup",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: allocating the worker pane's private tmpdir",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: writing the worker brief as a prompt file",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: picking the worker host and model by quota",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.release : plugin/scripts/agent_ops/release_auth.py": {
-        "accepted": "2026-12-09",
-        "reason": "dispatch_release builds the release grants the worker env carries, from agent_ops.release",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: pointing the worker at its out-of-repo sidecar",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
-        "accepted": "2026-12-10",
-        "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "moved from oversee with dispatch_worker: herdr and git runners tests can fake",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "dispatch_release narrows parsed --allow-tag and --allow-push lists via jsontypes",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1525-4650 and b-20261211-1528-766b for source-linked receipts and startup-blocked dispatch inboxes.",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.worker_models : plugin/scripts/agent_ops/worker_models.py": {
-        "accepted": "2026-12-10",
-        "reason": "Dispatch applies explicit and rotating worker choices before it starts a pane.",
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.dispatch_worktree escalates merge conflicts via briefs.add_brief",
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.dispatch_worktree persists dispatch-worktrees.json via divisions file_lock and JSON helpers",
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
-        "accepted": "2026-12-11",
-        "reason": "Clean dispatch merges attribute final session token totals under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.dispatch_worktree runs git and herdr commands via commands.Runner",
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.dispatch_worktree narrows Herdr and worktree JSON records via jsontypes",
         "value": 1
       },
       "agent_ops.division_status -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "division_status loads divisions config and reads JSON stores via divisions module",
         "value": 1
       },
       "agent_ops.division_status -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-09",
-        "reason": "division_status maps runs and hierarchy via divisions_match",
         "value": 1
       },
       "agent_ops.division_status -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py": {
-        "accepted": "2026-12-09",
-        "reason": "division_status parses --max-age durations via garden_report.cutoff_time",
         "value": 1
       },
       "agent_ops.division_status -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "division_status runs read-only herdr queries via commands.Runner",
         "value": 1
       },
       "agent_ops.division_status -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "division_status narrows JSON records via jsontypes",
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.division_identity : plugin/scripts/agent_ops/division_identity.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved in b-20261211-1429-2195 for the extracted division identity and Herdr label compatibility",
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.divisions_io : plugin/scripts/agent_ops/divisions_io.py": {
-        "accepted": "2026-12-11",
-        "reason": "b-20261211-1436-787f approves the divisions facade calling the extracted state and registration module",
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.list_views : plugin/scripts/agent_ops/brief_list_view.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): division brief CLI and garden reports delegate bounded brief rendering to agent_ops.list_views.brief_list_view.",
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.list_views : plugin/scripts/agent_ops/list_format.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_report uses shared preview_text formatting from agent_ops.list_views.list_format.",
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004 sidecars: garden skips upstream repos",
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.divisions -> agent_ops.tools : plugin/scripts/agent_ops/commands.py",
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.divisions -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py",
         "value": 1
       },
       "agent_ops.divisions_io -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-11",
-        "reason": "b-20261211-1436-787f approves use of the Runner contract in extracted Herdr registration queries",
+        "value": 1
+      },
+      "agent_ops.divisions_io -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
       "agent_ops.fleet -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet reads Run and DEFAULT_DRAIN_GRACE_S from agent_ops.base",
         "value": 1
       },
       "agent_ops.fleet -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet loads and locks run state and logs drain events via runs.py",
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.claims : plugin/scripts/agent_ops/collide.py": {
+        "value": 1
+      },
+      "agent_ops.fleet -> agent_ops.claims : plugin/scripts/agent_ops/integration.py": {
         "value": 1
       },
       "agent_ops.fleet -> agent_ops.summary : plugin/scripts/agent_ops/summary.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet formats run summaries via agent_ops.summary",
         "value": 1
       },
       "agent_ops.fleet -> agent_ops.summary : plugin/scripts/agent_ops/summary_format.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet formats status lines via summary_format.py",
-        "value": 1
-      },
-      "agent_ops.fleet -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet invokes collie via commands.Runner",
-        "value": 1
-      },
-      "agent_ops.fleet -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet narrows collie JSON output via jsontypes",
-        "value": 1
-      },
-      "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/claims.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet inspects live worker claims via claims.py",
-        "value": 1
-      },
-      "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/collide.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet reports module collisions via collide.py",
-        "value": 1
-      },
-      "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/integration.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet checks merged units via integration.py",
         "value": 1
       },
       "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet reads unit ledger entries via ledger.py",
         "value": 1
       },
       "agent_ops.fleet -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.fleet loads unit plan state via units.py",
         "value": 1
       },
       "agent_ops.fleet -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1520-62bf for durable out-of-band delivery.",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.adhoc : plugin/scripts/agent_ops/adhoc.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.garden summarizes per-repo ad-hoc shell calls and blocked prompt excerpts via agent_ops.adhoc",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-08",
-        "reason": "agent_ops.garden locates state_dir and events_file via agent_ops.base.paths",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-08",
-        "reason": "agent_ops.garden scans active and 7d-recent runs for repos and ledger stalls",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
-        "accepted": "2026-12-09",
-        "reason": "garden.py surfaces unresolved build worktree merge conflicts via agent_ops.dispatch_worktree",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.garden_prune : plugin/scripts/agent_ops/garden_prune.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden runs deterministic brief, decision, and handoff archiving via agent_ops.garden_prune.",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
-        "accepted": "2026-12-09",
-        "reason": "garden.py surfaces unfinished interactive handoffs via agent_ops.interactive",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
-        "accepted": "2026-12-10",
-        "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
-        "accepted": "2026-12-11",
-        "reason": "Garden digests include grouped token telemetry and low-cache-hit outliers under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-08",
-        "reason": "agent_ops.garden invokes sprawl/docs/collie via agent_ops.tools.commands",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-08",
-        "reason": "agent_ops.garden parses JSON via agent_ops.tools.jsontypes",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-09",
-        "reason": "herdr-wake-transport: chartered agent_ops.wake module edge",
         "value": 1
       },
       "agent_ops.garden_prune -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune decodes brief records and identifies heartbeats via agent_ops.divisions.brief_records.",
         "value": 1
       },
       "agent_ops.garden_prune -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune acquires division file locks and writes archived JSONL via agent_ops.divisions.",
         "value": 1
       },
       "agent_ops.garden_prune -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune_handoffs decodes persisted handoff records via agent_ops.handoff_records.",
         "value": 1
       },
       "agent_ops.garden_prune -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/handoff_journal.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune_handoffs checks active Oversee inbox migration journals via agent_ops.inbox_cutover.handoff_journal.",
         "value": 1
       },
       "agent_ops.garden_prune -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/handoff_migration.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune_handoffs resolves Oversee inbox queue paths via agent_ops.inbox_cutover.handoff_migration.",
         "value": 1
       },
       "agent_ops.garden_prune -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune decision and handoff pruners parse JSONL objects via agent_ops.tools.jsontypes.",
         "value": 1
       },
       "agent_ops.garden_prune -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune_handoffs checks stale handoff thresholds via agent_ops.wake.",
         "value": 1
       },
       "agent_ops.grok_prompt -> agent_ops.grok_startup : plugin/scripts/agent_ops/grok_screen.py": {
-        "accepted": "2026-12-11",
-        "reason": "Prompt delivery shares the visible composer and bounded polling code with startup verification. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.grok_prompt -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-11",
-        "reason": "Division approved the Runner dependency for Grok pane reads in b-20261211-1801-fd7c.",
         "value": 1
       },
       "agent_ops.grok_startup -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-11",
-        "reason": "The Grok startup adapter reports readiness using the existing Herdr launch result. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.grok_startup -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
-        "accepted": "2026-12-11",
-        "reason": "Startup checks shared folder-trust and unsafe-dialog rules. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.grok_startup -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-11",
-        "reason": "Grok startup polls Herdr via the injectable command runner. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1525-4650 and b-20261211-1528-766b for source-linked receipts and startup-blocked dispatch inboxes.",
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1525-4650 and b-20261211-1528-766b for source-linked receipts and startup-blocked dispatch inboxes.",
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1525-4650 and b-20261211-1528-766b for source-linked receipts and startup-blocked dispatch inboxes.",
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/handoff_journal.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1525-4650 and b-20261211-1528-766b for source-linked receipts and startup-blocked dispatch inboxes.",
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/handoff_migration.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1525-4650 and b-20261211-1528-766b for source-linked receipts and startup-blocked dispatch inboxes.",
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1535-a92b to retain the migration fence inside the source-message queue lock.",
         "value": 1
       },
       "agent_ops.handoff_messages -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1525-4650 and b-20261211-1528-766b for source-linked receipts and startup-blocked dispatch inboxes.",
+        "value": 1
+      },
+      "agent_ops.handoff_records -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-09",
-        "reason": "handoff add --run validates the run length with declare.parse_short, the same parser agent-ops start uses",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-09",
-        "reason": "standing build orders read linked run records with runs.load_run and log handoff-run events",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-09",
-        "reason": "a standing build order whose last reminder goes unanswered files a blocker brief via agent_ops.briefs",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.handoff_cli_parser : plugin/scripts/agent_ops/handoff_cli_parser.py": {
-        "accepted": "2026-12-11",
-        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
-        "accepted": "2026-12-11",
-        "reason": "b-20261211-1436-787f approves queue commands using the extracted persisted handoff decoder and unique receipt selector",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/handoff_journal.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved in b-20261211-1521-4ef2 for strict inbox ledger reads and the legacy Oversee migration fence.",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/handoff_migration.py": {
-        "accepted": "2026-12-11",
-        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved in b-20261211-1521-4ef2 for strict inbox ledger reads and the legacy Oversee migration fence.",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.list_views : plugin/scripts/agent_ops/handoff_list_view.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoffs CLI delegates active-only bounded handoff listing to agent_ops.list_views.handoff_list_view.",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/commands.py",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004 handoff+auto-brief: agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-09",
-        "reason": "handoffs_deliver delivers pending division handoffs via state-gated agent_ops.wake",
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
-        "accepted": "2026-12-09",
-        "reason": "route_spawn starts leaders through the verified start with Codex fallback (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.herdr_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.herdr_launch -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py",
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.host_perms : plugin/scripts/agent_ops/host_perms.py": {
-        "accepted": "2026-12-09",
-        "reason": "herdr_launch delegates per-host CLI permission flag translation to dedicated agent_ops.host_perms module",
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
-        "accepted": "2026-12-09",
-        "reason": "route_spawn allocates and registers per-pane tmpdirs via agent_ops.pane_tmp",
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-07",
-        "reason": "Herdr launch module types its command runner against agent_ops.tools commands",
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-07",
-        "reason": "Herdr launch module decodes Herdr JSON replies using agent_ops.tools jsontypes",
         "value": 1
       },
       "agent_ops.herdr_launch -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1520-62bf for durable out-of-band delivery.",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.adhoc : plugin/scripts/agent_ops/adhoc.py": {
-        "accepted": "2026-12-09",
-        "reason": "PreToolUse hook passively records ad-hoc shell commands per repo via agent_ops.adhoc",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/adopt.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.base : adopt.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.base : declare.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.base : paths.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.base : runs.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
-        "accepted": "2026-12-06",
-        "reason": "ADR 0003 Phase 2: mode_gate.py in agent_ops.hook imports pure Mode/tier helpers from agent_ops.base and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.claims : plugin/scripts/agent_ops/collide.py": {
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.claims : plugin/scripts/agent_ops/integration.py": {
         "value": 1
       },
       "agent_ops.hook -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {
-        "accepted": "2026-12-09",
-        "reason": "hook records route transcript paths for agy grok claude codex",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004 handoff+auto-brief: agent_ops.hook -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.fleet : plugin/scripts/agent_ops/fleet.py": {
-        "accepted": "2026-12-09",
-        "reason": "scope_gate reads DRAIN_TEXT from split agent_ops.fleet module",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
-        "accepted": "2026-12-10",
-        "reason": "Carry forward the approved hook Git dependency after c2dedaf separated the gitrun module",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.hosts : plugin/scripts/agent_ops/gates.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.hosts : plugin/scripts/agent_ops/hosts.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.hosts : plugin/scripts/agent_ops/notify.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.isolation : plugin/scripts/agent_ops/isolation.py": {
-        "accepted": "2026-12-09",
-        "reason": "hook delegates PreToolUse role and repo isolation checks to isolation module",
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.landing : plugin/scripts/agent_ops/integrate.py": {
         "value": 1
       },
       "agent_ops.hook -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotation_stop.py": {
-        "accepted": "2026-12-10",
-        "reason": "The approved leader Stop schedules a detached handoff rotation through the lifecycle module in d-20261210-1312-4932.",
+        "value": 1
+      },
+      "agent_ops.hook -> agent_ops.module_scope : plugin/scripts/agent_ops/modules.py": {
         "value": 1
       },
       "agent_ops.hook -> agent_ops.prebrief_audit : plugin/scripts/agent_ops/prebrief_audit.py": {
-        "accepted": "2026-12-11",
-        "reason": "Decision b-20261211-2126-0ae2 lets the Stop hook call the pre-brief audit.",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.release : plugin/scripts/agent_ops/release_guard.py": {
-        "accepted": "2026-12-09",
-        "reason": "mode_gate shares the release and tag-write check with the isolation guard",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.rules : plugin/scripts/agent_ops/config.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.rules : config.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.rules : plugin/scripts/agent_ops/decide.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.rules : decide.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.rules : plugin/scripts/agent_ops/progress.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.rules : progress.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
-        "accepted": "2026-12-11",
-        "reason": "SessionStart and Stop hooks record transcript bindings and token usage snapshots under decision b-20261211-2131-7be2.",
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.tools : plugin/scripts/agent_ops/gitrun.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.tools : gitrun.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.units : plugin/scripts/agent_ops/claims.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.units : claims.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.units : plugin/scripts/agent_ops/collide.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.units : collide.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.units : plugin/scripts/agent_ops/integration.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.units : integration.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.units : ledger.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.hook -> agent_ops.units : plugin/scripts/agent_ops/modules.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.units : modules.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.hook -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.units : units.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
-      "agent_ops.hook -> agent_ops.workers : plugin/scripts/agent_ops/integrate.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.hook -> agent_ops.workers : integrate.py was inside agent_ops before and may_import allows it",
+      "agent_ops.hosts -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
+        "value": 1
+      },
+      "agent_ops.hosts -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
+        "value": 1
+      },
+      "agent_ops.hosts -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "value": 1
+      },
+      "agent_ops.hosts -> agent_ops.rules : plugin/scripts/agent_ops/decide.py": {
         "value": 1
       },
       "agent_ops.inbox_cutover -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-11",
-        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.inbox_cutover -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-11",
-        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.inbox_cutover -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
-        "accepted": "2026-12-11",
-        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.inbox_cutover -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-11",
-        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.interactive -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.interactive runs herdr CLI commands via commands.Runner",
         "value": 1
       },
       "agent_ops.interactive -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.interactive parses Herdr and session JSON via jsontypes",
         "value": 1
       },
       "agent_ops.isolation -> agent_ops.release : plugin/scripts/agent_ops/release_auth.py": {
-        "accepted": "2026-12-09",
-        "reason": "isolation resolves a dispatched worker's assigned repo through release_auth.resolve_repo_root",
         "value": 1
       },
       "agent_ops.isolation -> agent_ops.release : plugin/scripts/agent_ops/release_mode.py": {
-        "accepted": "2026-12-09",
-        "reason": "isolation guard asks agent_ops.release whether a shell call is a blocked or granted release step",
         "value": 1
       },
       "agent_ops.landing -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "value": 1
       },
       "agent_ops.landing -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.claims : plugin/scripts/agent_ops/integration.py": {
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.module_scope : plugin/scripts/agent_ops/modules.py": {
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
+        "value": 1
+      },
+      "agent_ops.landing -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
         "value": 1
       },
       "agent_ops.leader_guard -> agent_ops.division_status : plugin/scripts/agent_ops/division_status_collect.py": {
-        "accepted": "2026-12-09",
-        "reason": "leader_load counts a division's active runs via division_status_collect.collect_runs (h-20261209-2215-2b67)",
         "value": 1
       },
       "agent_ops.leader_guard -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "leader_guard reads the state path, division labels and atomic writes from agent_ops.divisions",
         "value": 1
       },
       "agent_ops.leader_guard -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
-        "accepted": "2026-12-09",
-        "reason": "leader_load counts delivered, unfinished handoffs a leader holds before it may sleep or rotate",
-        "value": 1
-      },
-      "agent_ops.leader_guard -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-09",
-        "reason": "herdr_verify wraps herdr_launch.start_agent and checks the screen before a leader counts as started",
-        "value": 1
-      },
-      "agent_ops.leader_guard -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_trust.py": {
-        "accepted": "2026-12-09",
-        "reason": "herdr_verify reads the startup pane and reuses the folder-trust classifier from herdr_trust",
-        "value": 1
-      },
-      "agent_ops.leader_guard -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "herdr_verify types its Herdr runner against agent_ops.tools commands",
         "value": 1
       },
       "agent_ops.leader_guard -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "leader_guard parses session records and Herdr rows via agent_ops.tools.jsontypes",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
-        "accepted": "2026-12-09",
-        "reason": "Leaders and dispatch start through the verified start, now in codex_launch (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {
-        "accepted": "2026-12-09",
-        "reason": "rotate reads real context tokens from recorded transcript files",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-07",
-        "reason": "Oversee workspace launcher reuses shared Herdr startup and folder-trust confirmation",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
-        "accepted": "2026-12-11",
-        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.leader_guard : plugin/scripts/agent_ops/leader_load.py": {
-        "accepted": "2026-12-09",
-        "reason": "rotate holds leaders with delivered handoffs, running dispatches or active runs via leader_load",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.leader_guard : plugin/scripts/agent_ops/oversee_sessions.py": {
-        "accepted": "2026-12-09",
-        "reason": "rotate reads session age, idle time and failed rotations from oversee_sessions",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.leader_guard : plugin/scripts/agent_ops/rotate_policy.py": {
-        "accepted": "2026-12-09",
-        "reason": "rotate takes its sleep, rotate, nudge and hold decisions from rotate_policy",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
-        "accepted": "2026-12-10",
-        "reason": "Leader workspace creation retains its existing pane scratch-directory allocation after the lifecycle split in d-20261210-1312-4932.",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.prompts : plugin/scripts/agent_ops/prompt_snapshot.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee_herdr embeds deterministic startup snapshots via prompt_snapshot module",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
-        "accepted": "2026-12-09",
-        "reason": "chartered agent_ops.prompts module for file-backed prompts and rotation",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee, oversee_herdr, and dispatch_worker select host/model via agent_ops.quota_select",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-07",
-        "reason": "agent_ops.oversee runs herdr via agent_ops.tools.commands",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-07",
-        "reason": "agent_ops.oversee parses herdr JSON via agent_ops.tools.jsontypes",
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1520-62bf for durable out-of-band delivery.",
         "value": 1
       },
       "agent_ops.list_views -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): list_views brief filtering and parser options use Brief types and helpers from agent_ops.divisions.brief_records.",
         "value": 1
       },
       "agent_ops.list_views -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): list_views resolves division scope and headings via agent_ops.divisions.",
         "value": 1
       },
       "agent_ops.list_views -> agent_ops.handoffs : plugin/scripts/agent_ops/handoff_identity.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoff_list_view formats handoff targets and identities via agent_ops.handoffs.handoff_identity.",
         "value": 1
       },
       "agent_ops.list_views -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoff_list_view inspects Handoff records via agent_ops.handoffs.",
         "value": 1
       },
       "agent_ops.list_views -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs_orders.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoff_list_view checks standing build orders via agent_ops.handoffs.handoffs_orders.",
         "value": 1
       },
       "agent_ops.list_views -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): decision_list_view and events_view decode JSONL records via agent_ops.tools.jsontypes.",
         "value": 1
       },
       "agent_ops.list_views -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-12",
-        "expires": "2027-06-08",
-        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoff_list_view reads wake delivery state via agent_ops.wake.",
         "value": 1
       },
       "agent_ops.module_scope -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
-        "accepted": "2026-12-09",
-        "reason": "Leaders and dispatch start through the verified start, now in codex_launch (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee registers the dispatch subcommand that moved into agent_ops.dispatch with the split",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-09",
-        "reason": "ADR 0004: agent_ops.oversee -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-07",
-        "reason": "Oversee workspace launcher reuses shared Herdr startup and folder-trust confirmation",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
-        "accepted": "2026-12-09",
-        "reason": "dispatch_worker.py and oversee.py wire --interactive and 2h sweep via agent_ops.interactive",
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.leader_guard : plugin/scripts/agent_ops/herdr_verify.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee_herdr starts leaders through herdr_verify so a stuck startup never replaces a working leader",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/oversee_herdr.py": {
-        "accepted": "2026-12-10",
-        "reason": "The oversee command delegates its verified leader launch through the lifecycle module split in d-20261210-1312-4932.",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/oversee_target.py": {
-        "accepted": "2026-12-10",
-        "reason": "Workspace layout and leader launches share their existing target definitions after the lifecycle split in d-20261210-1312-4932.",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotate.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee delegates 2h idle rotation and 4h nudging to rotate",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotate_herdr.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee delegates CLI parser configuration to rotate_herdr helper",
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
-        "accepted": "2026-12-09",
-        "reason": "dispatch_worker and oversee_herdr allocate and register per-pane tmpdirs via agent_ops.pane_tmp",
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.prompts : plugin/scripts/agent_ops/prompt_snapshot.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee_herdr embeds deterministic startup snapshots via prompt_snapshot module",
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
-        "accepted": "2026-12-09",
-        "reason": "chartered agent_ops.prompts module for file-backed prompts and rotation",
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.prompts : plugin/scripts/agent_ops/rotate.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee delegates 2h idle rotation and 4h nudging to rotate",
-        "value": 1
-      },
-      "agent_ops.oversee -> agent_ops.prompts : plugin/scripts/agent_ops/rotate_herdr.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee delegates CLI parser configuration to rotate_herdr helper",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
-        "accepted": "2026-12-09",
-        "reason": "oversee, oversee_herdr, and dispatch_worker select host/model via agent_ops.quota_select",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-07",
-        "reason": "agent_ops.oversee runs herdr via agent_ops.tools.commands",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-07",
-        "reason": "agent_ops.oversee parses herdr JSON via agent_ops.tools.jsontypes",
         "value": 1
       },
       "agent_ops.pane_tmp -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.pane_tmp invokes agent-quota tmp-guard and herdr via commands.Runner",
         "value": 1
       },
       "agent_ops.pane_tmp -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.pane_tmp narrows registry, guard log, and Herdr JSON via jsontypes",
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
-        "accepted": "2026-12-11",
-        "reason": "pipeline dispatches build and review workers through dispatch_worker under b-20261211-2111-7066",
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
-        "accepted": "2026-12-11",
-        "reason": "pipeline loads build worktree records and worker briefs via dispatch_worktree under b-20261211-2111-7066",
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_store.py": {
-        "accepted": "2026-12-11",
-        "reason": "pipeline updates merged worktree state in dispatch_worktree_store under b-20261211-2111-7066",
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_target.py": {
-        "accepted": "2026-12-11",
-        "reason": "pipeline resolves the repository integration branch via dispatch_worktree_target under b-20261211-2111-7066",
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-11",
-        "reason": "pipeline resolves open integration blockers on clean land via briefs under b-20261211-2111-7066",
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-11",
-        "reason": "pipeline_cli checks orchestrator guard via divisions.require_orchestrator under b-20261211-2111-7066",
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-11",
-        "reason": "pipeline uses PermSpec and permission levels from herdr_launch under b-20261211-2111-7066",
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-11",
-        "reason": "pipeline_git runs git commands through commands.make_runner under b-20261211-2111-7066",
-        "value": 1
-      },
-      "agent_ops.prompts -> agent_ops.context_usage : plugin/scripts/agent_ops/context_usage.py": {
-        "accepted": "2026-12-09",
-        "reason": "rotate reads real context tokens from recorded transcript files",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.division_status : plugin/scripts/agent_ops/division_status.py": {
-        "accepted": "2026-12-09",
-        "reason": "prompt_snapshot ensures all-division status report and reads brief/handoff snapshots via division_status",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-09",
-        "reason": "rotate resolves division labels and defaults from divisions module",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/handoff_carry.py": {
-        "accepted": "2026-12-09",
-        "reason": "prompt_snapshot and prompts carry the handoff note and session-local state to the next leader via handoff_carry",
-        "value": 1
-      },
-      "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/leader_load.py": {
-        "accepted": "2026-12-09",
-        "reason": "rotate holds leaders with delivered handoffs, running dispatches or active runs via leader_load",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/oversee_sessions.py": {
-        "accepted": "2026-12-09",
-        "reason": "rotate reads session age, idle time and failed rotations from oversee_sessions",
-        "value": 1
-      },
-      "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/rotate_policy.py": {
-        "accepted": "2026-12-09",
-        "reason": "rotate takes its sleep, rotate, nudge and hold decisions from rotate_policy",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
-        "accepted": "2026-12-09",
-        "reason": "prompts.pick_oversee_host delegates host/model selection to agent_ops.quota_select",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "prompts runs agent-quota pick through the shared Runner abstraction",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "prompts and rotate parse JSON safely via shared jsontypes helpers",
         "value": 1
       },
       "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "quota_select runs agent-practice-quota-select and herdr via commands.Runner",
         "value": 1
       },
       "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "quota_select narrows quota-select and herdr JSON replies via jsontypes",
         "value": 1
       },
       "agent_ops.release -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "release_auth decodes the worker's AGENT_OPS_RELEASE_AUTH grants with jsontypes",
         "value": 1
       },
       "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.rules -> agent_ops.base : declare.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.rules -> agent_ops.base : paths.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.rules -> agent_ops.base : runs.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.rules -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
-        "accepted": "2026-12-06",
-        "reason": "ADR 0003 Phase 3: config.py parses [tiers] into pure TierTarget types in agent_ops.base and may_import allows it",
         "value": 1
       },
       "agent_ops.rules -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
-        "accepted": "2026-12-10",
-        "reason": "Carry forward the approved rules Git dependency after c2dedaf separated the gitrun module",
-        "value": 1
-      },
-      "agent_ops.rules -> agent_ops.tools : plugin/scripts/agent_ops/gitrun.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.rules -> agent_ops.tools : gitrun.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.sprawl_approvals -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-10",
-        "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
         "value": 1
       },
       "agent_ops.sprawl_approvals -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-10",
-        "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
         "value": 1
       },
       "agent_ops.sprawl_approvals -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-10",
-        "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
         "value": 1
       },
       "agent_ops.sprawl_approvals -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-10",
-        "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
         "value": 1
       },
       "agent_ops.standing_desk -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-11",
-        "reason": "The CLI shares the session and run keys used by run lookup. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.standing_desk -> agent_ops.divisions_io : plugin/scripts/agent_ops/divisions_io.py": {
-        "accepted": "2026-12-11",
-        "reason": "Standing desk detection checks the live workspace ID and canonical labels. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.standing_desk -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-11",
-        "reason": "Desk identity lookup uses a short timeout on the Herdr runner. Decision b-20261211-1947-dfe0.",
         "value": 1
       },
       "agent_ops.summary -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-07",
-        "reason": "Run summary module reads Run dataclass fields and describe helper from agent_ops.base",
         "value": 1
       },
       "agent_ops.summary -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-07",
-        "reason": "Run summary module loads session pause reasons and progress timestamps from agent_ops.base",
         "value": 1
       },
-      "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/claims.py": {
-        "accepted": "2026-12-07",
-        "reason": "Run summary module inspects live worker claims from agent_ops.units",
+      "agent_ops.summary -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
         "value": 1
       },
-      "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/collide.py": {
-        "accepted": "2026-12-07",
-        "reason": "Run summary module extracts active branch collisions from agent_ops.units",
+      "agent_ops.summary -> agent_ops.claims : plugin/scripts/agent_ops/collide.py": {
         "value": 1
       },
-      "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/integration.py": {
-        "accepted": "2026-12-07",
-        "reason": "Run summary module reads merged unit sets from agent_ops.units integration",
+      "agent_ops.summary -> agent_ops.claims : plugin/scripts/agent_ops/integration.py": {
+        "value": 1
+      },
+      "agent_ops.summary -> agent_ops.claims : plugin/scripts/agent_ops/run_completion.py": {
         "value": 1
       },
       "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
-        "accepted": "2026-12-07",
-        "reason": "Run summary module reads blocked outcomes and open need entries from agent_ops.units ledger",
-        "value": 1
-      },
-      "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/run_completion.py": {
-        "accepted": "2026-12-10",
-        "reason": "Report and record run completion from one verified units lifecycle implementation under the existing module charters.",
         "value": 1
       },
       "agent_ops.summary -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
-        "accepted": "2026-12-07",
-        "reason": "Run summary module inspects plan state and consult requirements from agent_ops.units",
         "value": 1
       },
       "agent_ops.token_usage -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-11",
-        "reason": "Token telemetry reads XDG config and state directories via agent_ops.paths under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.token_usage -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-11",
-        "reason": "Token telemetry uses atomic_write and log_event from agent_ops.runs under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.token_usage -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-11",
-        "reason": "Token telemetry loads division definitions for scoped usage reporting under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.token_usage -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-11",
-        "reason": "Token telemetry resolves repository divisions and descendant scopes under decision b-20261211-2131-7be2.",
         "value": 1
       },
       "agent_ops.token_usage -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-11",
-        "reason": "Token transcript parsers decode JSONL records via JsonObject helpers under decision b-20261211-2131-7be2.",
-        "value": 1
-      },
-      "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-10",
-        "reason": "Report and record run completion from one verified units lifecycle implementation under the existing module charters.",
         "value": 1
       },
       "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.units -> agent_ops.base : paths.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.units -> agent_ops.base : runs.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
-        "accepted": "2026-12-06",
-        "reason": "ADR 0003 Phase 1: pure tier/role types live in agent_ops.base and may_import allows agent_ops.units -> agent_ops.base",
         "value": 1
       },
       "agent_ops.units -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
-        "accepted": "2026-12-10",
-        "reason": "Carry forward the approved units Git dependency after c2dedaf separated the gitrun module",
         "value": 1
       },
       "agent_ops.units -> agent_ops.module_scope : plugin/scripts/agent_ops/modules.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
-        "value": 1
-      },
-      "agent_ops.units -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.units -> agent_ops.tools : commands.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.units -> agent_ops.tools : plugin/scripts/agent_ops/gitrun.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.units -> agent_ops.tools : gitrun.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.units -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.units -> agent_ops.tools : jsontypes.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.wake -> agent_ops.handoff_messages : plugin/scripts/agent_ops/handoff_messages.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1525-4650 and b-20261211-1528-766b for source-linked receipts and startup-blocked dispatch inboxes.",
         "value": 1
       },
       "agent_ops.wake -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
-        "accepted": "2026-12-11",
-        "reason": "Approved by ap:ovr in b-20261211-1520-62bf for durable out-of-band delivery.",
         "value": 1
       },
       "agent_ops.wake -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
-        "accepted": "2026-12-11",
-        "reason": "ap:ovr approved these eight candidate edges in b-20261211-1459-de31 for the Oversee-only selector, journal, and CLI grammar.",
-        "value": 1
-      },
-      "agent_ops.wake -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
-        "accepted": "2026-12-10",
-        "reason": "The approved wake behavior checks the current session handoff before delivering a pointer in d-20261210-1312-4932.",
-        "value": 1
-      },
-      "agent_ops.wake -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.wake invokes herdr and agent-ops CLIs via commands.Runner",
         "value": 1
       },
       "agent_ops.wake -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-09",
-        "reason": "agent_ops.wake narrows herdr agent list and handoff JSON via jsontypes",
         "value": 1
       },
       "agent_ops.worker_models -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-10",
-        "reason": "The model rotation cursor uses existing atomic state writes and locks.",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.base : declare.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.base : runs.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
-        "accepted": "2026-12-06",
-        "reason": "ADR 0003 Phase 3: dispatch.py resolves TierTarget from agent_ops.base and may_import allows it",
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.claims : plugin/scripts/agent_ops/integration.py": {
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.claims : plugin/scripts/agent_ops/run_completion.py": {
         "value": 1
       },
       "agent_ops.workers -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
-        "accepted": "2026-12-09",
-        "reason": "spawn starts workers through the verified start with Codex fallback (h-20261210-0140-9981 / b-20261210-0156-14f4)",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-07",
-        "reason": "Worker spawn reuses shared Herdr agent start, trust approval, and prompt delivery",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.landing : plugin/scripts/agent_ops/dispatch_lock.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.landing : plugin/scripts/agent_ops/integrate.py": {
-        "accepted": "2026-12-11",
-        "reason": "Split-crossing edge explicitly declared in may_import under b-20261211-2024-db24 and b-20261211-2024-3768.",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
-        "accepted": "2026-12-09",
-        "reason": "spawn._open_pane allocates and registers per-pane tmpdirs via agent_ops.pane_tmp",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
-        "accepted": "2026-12-09",
-        "reason": "dispatch_batch falls back to opt-in agent_ops.quota_select when [tiers] omits a tier",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
-        "accepted": "2026-12-10",
-        "reason": "Wire scoped Sprawl grant delivery to the approved division configuration and durable evidence records for b-20261210-1942-acb5.",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.summary : plugin/scripts/agent_ops/titles.py": {
-        "accepted": "2026-12-07",
-        "reason": "Dispatch wake messages include human-readable run titles ahead of run IDs",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.tools : commands.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.tools : jsontypes.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/claims.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.units : claims.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/integration.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.units : integration.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.units : ledger.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/modules.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.units : modules.py was inside agent_ops before and may_import allows it",
-        "value": 1
-      },
-      "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/run_completion.py": {
-        "accepted": "2026-12-10",
-        "reason": "Report and record run completion from one verified units lifecycle implementation under the existing module charters.",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/run_policy.py": {
-        "accepted": "2026-12-06",
-        "reason": "ADR 0003 Phase 3: dispatch.py reads RunPolicy from agent_ops.units and may_import allows it",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
-        "accepted": "2026-12-02",
-        "reason": "ADR 0002 split, owner approved 2026-12-02: agent_ops.workers -> agent_ops.units : units.py was inside agent_ops before and may_import allows it",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-09",
-        "reason": "dispatch_wake delivers tick liveness and consult wakes via agent_ops.wake",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.worker_models : plugin/scripts/agent_ops/worker_models.py": {
-        "accepted": "2026-12-10",
-        "reason": "Tick and dispatch share one worker model rotation across processes.",
         "value": 1
       }
     },
@@ -1941,10 +1120,19 @@
       "agent_ops.base::clusters": {
         "value": 1
       },
+      "agent_ops.claims::clusters": {
+        "value": 1
+      },
       "agent_ops.clean::clusters": {
         "value": 1
       },
       "agent_ops.cli::clusters": {
+        "value": 1
+      },
+      "agent_ops.codex_hook_incidents::clusters": {
+        "value": 1
+      },
+      "agent_ops.codex_launch::clusters": {
         "value": 1
       },
       "agent_ops.codex_trust::clusters": {
@@ -1953,11 +1141,20 @@
       "agent_ops.context_usage::clusters": {
         "value": 0
       },
+      "agent_ops.decision_observation::clusters": {
+        "value": 1
+      },
+      "agent_ops.decisions::clusters": {
+        "value": 1
+      },
       "agent_ops.dispatch::clusters": {
         "value": 0
       },
       "agent_ops.dispatch_worktree::clusters": {
         "value": 1
+      },
+      "agent_ops.division_identity::clusters": {
+        "value": 0
       },
       "agent_ops.division_status::clusters": {
         "value": 1
@@ -1965,11 +1162,35 @@
       "agent_ops.divisions::clusters": {
         "value": 1
       },
+      "agent_ops.divisions_io::clusters": {
+        "value": 0
+      },
       "agent_ops.fleet::clusters": {
         "value": 0
       },
       "agent_ops.garden::clusters": {
         "value": 1
+      },
+      "agent_ops.garden_prune::clusters": {
+        "value": 1
+      },
+      "agent_ops.gitrun::clusters": {
+        "value": 0
+      },
+      "agent_ops.grok_prompt::clusters": {
+        "value": 0
+      },
+      "agent_ops.grok_startup::clusters": {
+        "value": 0
+      },
+      "agent_ops.handoff_cli_parser::clusters": {
+        "value": 0
+      },
+      "agent_ops.handoff_messages::clusters": {
+        "value": 0
+      },
+      "agent_ops.handoff_records::clusters": {
+        "value": 0
       },
       "agent_ops.handoffs::clusters": {
         "value": 1
@@ -1983,14 +1204,32 @@
       "agent_ops.host_perms::clusters": {
         "value": 0
       },
+      "agent_ops.hosts::clusters": {
+        "value": 1
+      },
+      "agent_ops.inbox_cutover::clusters": {
+        "value": 1
+      },
       "agent_ops.interactive::clusters": {
         "value": 1
       },
       "agent_ops.isolation::clusters": {
         "value": 0
       },
+      "agent_ops.landing::clusters": {
+        "value": 1
+      },
       "agent_ops.leader_guard::clusters": {
         "value": 0
+      },
+      "agent_ops.leader_lifecycle::clusters": {
+        "value": 1
+      },
+      "agent_ops.list_views::clusters": {
+        "value": 1
+      },
+      "agent_ops.module_scope::clusters": {
+        "value": 1
       },
       "agent_ops.oversee::clusters": {
         "value": 1
@@ -1998,8 +1237,14 @@
       "agent_ops.pane_tmp::clusters": {
         "value": 1
       },
-      "agent_ops.prompts::clusters": {
+      "agent_ops.pipeline::clusters": {
         "value": 1
+      },
+      "agent_ops.prebrief_audit::clusters": {
+        "value": 1
+      },
+      "agent_ops.prompts::clusters": {
+        "value": 0
       },
       "agent_ops.quota_select::clusters": {
         "value": 0
@@ -2013,7 +1258,16 @@
       "agent_ops.sidecars::clusters": {
         "value": 0
       },
+      "agent_ops.sprawl_approvals::clusters": {
+        "value": 0
+      },
+      "agent_ops.standing_desk::clusters": {
+        "value": 0
+      },
       "agent_ops.summary::clusters": {
+        "value": 1
+      },
+      "agent_ops.token_usage::clusters": {
         "value": 1
       },
       "agent_ops.tools::clusters": {
@@ -2025,11 +1279,135 @@
       "agent_ops.wake::clusters": {
         "value": 0
       },
+      "agent_ops.worker_models::clusters": {
+        "value": 0
+      },
       "agent_ops.workers::clusters": {
+        "value": 0
+      },
+      "tests.claims::clusters": {
+        "value": 0
+      },
+      "tests.clean::clusters": {
+        "value": 0
+      },
+      "tests.codex_hook_incidents::clusters": {
+        "value": 0
+      },
+      "tests.codex_trust::clusters": {
+        "value": 0
+      },
+      "tests.context_filtering::clusters": {
+        "value": 0
+      },
+      "tests.decision-workflow::clusters": {
+        "value": 0
+      },
+      "tests.dispatch::clusters": {
+        "value": 0
+      },
+      "tests.dispatch_worktree::clusters": {
+        "value": 0
+      },
+      "tests.garden::clusters": {
+        "value": 0
+      },
+      "tests.handoffs::clusters": {
+        "value": 0
+      },
+      "tests.hook-fixtures::clusters": {
+        "value": 0
+      },
+      "tests.hook::clusters": {
+        "value": 0
+      },
+      "tests.hosts::clusters": {
+        "value": 0
+      },
+      "tests.inbox_cutover::clusters": {
+        "value": 0
+      },
+      "tests.integrate::clusters": {
+        "value": 0
+      },
+      "tests.mode-gate::clusters": {
+        "value": 0
+      },
+      "tests.pipeline::clusters": {
+        "value": 0
+      },
+      "tests.plan-approval::clusters": {
+        "value": 0
+      },
+      "tests.reconcile::clusters": {
+        "value": 0
+      },
+      "tests.rules-replay::clusters": {
+        "value": 0
+      },
+      "tests.spawn::clusters": {
+        "value": 0
+      },
+      "tests.token_usage::clusters": {
         "value": 0
       }
     },
-    "module-cochange": {},
+    "module-cochange": {
+      "plugin/scripts/agent_ops/dispatch_worker.py <> plugin/scripts/agent_ops/herdr_verify.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/dispatch_worker.py <> plugin/scripts/agent_ops/oversee_herdr.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/divisions.py <> plugin/scripts/agent_ops/divisions_io.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/divisions.py <> plugin/scripts/agent_ops/oversee_target.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/handoff_records.py <> plugin/scripts/agent_ops/handoffs.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/handoff_records.py <> plugin/scripts/agent_ops/handoffs_cli.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/herdr_verify.py <> plugin/scripts/agent_ops/route_spawn.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/herdr_verify.py <> plugin/scripts/agent_ops/spawn.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/oversee.py <> plugin/scripts/agent_ops/oversee_herdr.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/oversee.py <> plugin/scripts/agent_ops/oversee_target.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/oversee.py <> plugin/scripts/agent_ops/rotate.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/oversee.py <> plugin/scripts/agent_ops/rotate_herdr.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/oversee_herdr.py <> plugin/scripts/agent_ops/prompts.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/oversee_herdr.py <> plugin/scripts/agent_ops/route_spawn.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/oversee_herdr.py <> plugin/scripts/agent_ops/spawn.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/oversee_target.py <> plugin/scripts/agent_ops/prompts.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/prompts.py <> plugin/scripts/agent_ops/rotate.py": {
+        "value": 1
+      },
+      "plugin/scripts/agent_ops/prompts.py <> plugin/scripts/agent_ops/rotate_herdr.py": {
+        "value": 1
+      }
+    },
     "module-consumer": {},
     "module-prefixes": {},
     "module-surface": {
@@ -2042,14 +1420,23 @@
       "agent_ops.codex_trust::cli": {
         "value": 1
       },
+      "agent_ops.decisions::cli": {
+        "value": 6
+      },
       "agent_ops.divisions::cli": {
         "value": 5
       },
-      "agent_ops.handoffs::cli": {
-        "value": 4
+      "agent_ops.handoff_cli_parser::cli": {
+        "value": 5
       },
       "agent_ops.oversee::cli": {
         "value": 3
+      },
+      "agent_ops.pipeline::cli": {
+        "value": 1
+      },
+      "agent_ops.prebrief_audit::cli": {
+        "value": 1
       },
       "agent_ops.summary::export": {
         "value": 14
@@ -2059,7 +1446,7 @@
       "plugin/scripts/agent_ops/runs.py::_read_any#json-io": {
         "value": 1
       },
-      "plugin/scripts/agent_ops/units.py::file_sha#file-hash": {
+      "plugin/scripts/agent_ops/units_codec.py::file_sha#file-hash": {
         "value": 1
       }
     },
@@ -2081,16 +1468,7 @@
       "plugin/scripts/agent_ops/hosts.py::_kind": {
         "value": 1
       },
-      "plugin/scripts/agent_ops/hosts.py::_scan_words": {
-        "value": 1
-      },
-      "plugin/scripts/agent_ops/hosts.py::commits": {
-        "value": 1
-      },
       "plugin/scripts/agent_ops/progress.py::progress_stamp": {
-        "value": 1
-      },
-      "plugin/scripts/agent_ops/scope_gate.py::_scope_reply": {
         "value": 1
       }
     },
@@ -2183,16 +1561,10 @@
       "plugin/scripts/agent_ops/claims.py::why_not": {
         "value": 1
       },
-      "plugin/scripts/agent_ops/cli_parallel.py::_done_refusal": {
-        "value": 1
-      },
       "plugin/scripts/agent_ops/cli_parallel.py::cmd_spawn": {
         "value": 1
       },
       "plugin/scripts/agent_ops/declare.py::make_run": {
-        "value": 1
-      },
-      "plugin/scripts/agent_ops/fleet.py::_tell": {
         "value": 1
       },
       "plugin/scripts/agent_ops/fleet.py::_unit_note": {
@@ -2231,7 +1603,7 @@
       "plugin/scripts/agent_ops/scope_gate.py::claim_step": {
         "value": 1
       },
-      "plugin/scripts/agent_ops/scope_gate.py::plan_step": {
+      "plugin/scripts/agent_ops/scope_gate_plan.py::plan_step": {
         "value": 1
       },
       "plugin/scripts/agent_ops/spawn.py::_make_worktree": {
@@ -2241,9 +1613,6 @@
         "value": 1
       },
       "plugin/scripts/agent_ops/spawn.py::_plan_worktree": {
-        "value": 1
-      },
-      "plugin/scripts/agent_ops/spawn.py::_start_agent": {
         "value": 1
       },
       "plugin/scripts/agent_ops/spawn.py::spawn": {
@@ -2263,19 +1632,13 @@
       "plugin/scripts/agent_ops/cli_parallel.py::cmd_units_done": {
         "value": 1
       },
-      "plugin/scripts/agent_ops/hook.py::_started_run": {
-        "value": 1
-      },
       "plugin/scripts/agent_ops/runs.py::claim_pending": {
-        "value": 1
-      },
-      "plugin/scripts/agent_ops/scope_gate.py::_integrator_of": {
         "value": 1
       },
       "plugin/scripts/agent_ops/scope_gate.py::claim_step": {
         "value": 1
       },
-      "plugin/scripts/agent_ops/scope_gate.py::drain_reply": {
+      "plugin/scripts/agent_ops/scope_gate_plan.py::drain_reply": {
         "value": 1
       },
       "plugin/tests/test_spawn.py::<module>": {
@@ -2286,7 +1649,8 @@
       "plugin/scripts/agent_ops/hook.py::handle": {
         "value": 1
       }
-    }
+    },
+    "vendor-or-clean-room": {}
   },
   "version": 1
 }

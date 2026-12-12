@@ -13,6 +13,9 @@ pytest_timeout = true
 [graph]
 loose = ["plugin/hooks/common/hook.py"]
 
+[guardrails]
+max_expiry_days = 90
+
 [sections.boundary]
 severity = "fail"
 
