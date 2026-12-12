@@ -146,14 +146,14 @@ def _apply_one(
     if action == "nudge":
         return _nudge(leader, rotate_policy.nudge_reason(state, load.describe()))
     if action == "sleep":
-        ws_id, label = leader.ws_id, leader.label
-        pane = rotate_herdr.sleep_workspace(runner, ws_id, label, default_cwd(None))
-        return f"slept {label} ({pane or ws_id})"
+        ws_id, lbl = leader.ws_id, leader.ws_label
+        pane = rotate_herdr.sleep_workspace(runner, ws_id, lbl, default_cwd(None))
+        return f"slept {leader.label} ({pane or ws_id})"
     if action == "hold":
         return rotate_policy.held_line(leader, state, load.describe())
     if action == "rotate":
         return _rotate(runner, leader, relaunch)
-    pruned = rotate_herdr.prune_stale_panes(runner, leader.ws_id, leader.label)
+    pruned = rotate_herdr.prune_stale_panes(runner, leader.ws_id, leader.ws_label)
     note = f"; pruned {len(pruned)} stale" if pruned else ""
     return f"skipped {leader.label} ({leader.status}{note})"
 

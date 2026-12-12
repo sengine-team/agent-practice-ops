@@ -7,10 +7,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 _AGENT_NAME_MAX = 32
+TAB_LABEL_MAX = 10
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
+_TAB_SEP_RE = re.compile(r"[^a-z0-9]+")
+_TAB_STRIP_RE = re.compile(
+    r"^(?:agent-practice|agent-ops|fix|audit|update|add|check|"
+    r"review|investigate|implement|refactor)-"
+)
 
 
 @dataclass(frozen=True)
@@ -101,3 +108,29 @@ def agent_name(division: Division | str | None) -> str:
     tag = division.tag if isinstance(division, Division) else division
     slug = _SLUG_RE.sub("-", tag.lower()).strip("-") or "div"
     return f"ovr-{slug}"[:_AGENT_NAME_MAX]
+
+
+def compact_tab_label(candidates: Sequence[str], prefix: str = "") -> str:
+    """Return a concise ``<=10``-char Herdr tab/pane label with no trailing hyphen."""
+    limit = TAB_LABEL_MAX - len(prefix)
+    if limit <= 0:
+        return prefix[:TAB_LABEL_MAX].rstrip("-") or "worker"
+    slug = next(
+        (
+            s
+            for raw in candidates
+            if (s := _TAB_SEP_RE.sub("-", raw.lower()).strip("-"))
+        ),
+        "worker",
+    )
+    while len(slug) > limit:
+        trimmed = _TAB_STRIP_RE.sub("", slug, count=1)
+        if not trimmed or trimmed == slug:
+            break
+        slug = trimmed
+    if len(slug) > limit:
+        head = slug[:limit]
+        cut = head.rfind("-")
+        kept = head[:cut] if slug[limit] != "-" and cut >= max(1, limit - 2) else head
+        slug = kept.rstrip("-") or head
+    return f"{prefix}{slug}"

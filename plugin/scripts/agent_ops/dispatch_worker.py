@@ -129,7 +129,7 @@ def _dispatch_division(
         return divisions.Division("oversee")
     if not owner.standalone:
         raise ValueError(
-            f"Route {opts.mode} work for {opts.repo} through {owner.tag}:ovr."
+            f"Route {opts.mode} work for {opts.repo} through {divisions.workspace_label(owner)}."
         )
     return owner
 

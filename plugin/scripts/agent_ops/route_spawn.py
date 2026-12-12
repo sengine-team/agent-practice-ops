@@ -93,7 +93,7 @@ def _find_live_route(
 def _route_brief(spec: RouteSpec, div: divisions.Division) -> str:
     goal_note = f" Description: {spec.goal}." if spec.goal.strip() else ""
     return (
-        f'Division `{div.name}` (`{div.tag}:ovr`): new run "{spec.title}" ({spec.run_id}) '
+        f'Division `{div.name}` (`{divisions.workspace_label(div)}`): new run "{spec.title}" ({spec.run_id}) '
         f"in {spec.repo}.{goal_note} Coordinate only: do not edit product code or "
         "run deploys/migrations directly — dispatch workers in per-repo "
         "`agent-ops:<repo>` workspaces (`agent-ops spawn` / `agent-ops tick --wake`), "

@@ -18,6 +18,7 @@ from agent_ops.division_identity import (
 from agent_ops.division_identity import (
     agent_name as agent_name,
 )
+from agent_ops.division_identity import compact_tab_label as compact_tab_label
 from agent_ops.division_identity import (
     is_worker_workspace as is_worker_workspace,
 )

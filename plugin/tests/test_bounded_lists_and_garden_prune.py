@@ -19,9 +19,13 @@ from agent_ops import (
     garden_report,
     handoff_carry,
     handoffs,
+    layout,
     list_format,
+    oversee_target,
     paths,
     prompt_snapshot,
+    rotate_policy,
+    standing_desk,
 )
 from agent_ops.commands import CommandResult
 
@@ -547,119 +551,147 @@ def _dispatch_herdr(
     return herdr
 
 
-def test_dispatch_uses_descriptive_herdr_tab_labels(
+def test_dispatch_concise_tab_pane_labels_and_bounded_agent_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = tmp_path / "agent-practice-ops"
     repo.mkdir()
-    monkeypatch.setattr(
-        divisions,
-        "load_divisions",
-        lambda: {
-            "agent-practice": divisions.Division(
-                "agent-practice", short="ap", repos=(repo,)
-            )
-        },
-    )
+    ap = {"agent-practice": divisions.Division("agent-practice", "ap", repos=(repo,))}
+    monkeypatch.setattr(divisions, "load_divisions", lambda: ap)
+    ws = [
+        {"workspace_id": wid, "label": lbl}
+        for wid, lbl in (
+            ("w-ap", "ap:ao"),
+            ("w-ov", "oversee"),
+            ("w-ova", "oversee:ao"),
+        )
+    ]
     calls: list[list[str]] = []
-    herdr = _dispatch_herdr(
-        calls,
-        [
-            {"workspace_id": "w-ap", "label": "ap:ao"},
-            {"workspace_id": "w-ov", "label": "oversee"},
-            {"workspace_id": "w-ova", "label": "oversee:ao"},
-        ],
-    )
-
+    herdr, opts = _dispatch_herdr(calls, ws), dispatch_worker.DispatchOptions
+    long_name = "fix-sprawl-grok-uninstall-name-long-slug"
     named = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(
-            str(repo),
-            "Fix context blowup",
-            "investigate",
-            "claude",
-            name="fix-oversee-context-blowup-and-garden",
-        ),
+        opts(str(repo), "Fix uninstall", "investigate", "claude", name=long_name),
         runner=herdr,
     )
     assert not named.error
-    assert len(named.agent) <= 32
-    assert _AGENT_NAME_RE.fullmatch(named.agent)
-    first_tab = next(c for c in calls if c[:2] == ["tab", "create"])
-    assert (
-        first_tab[first_tab.index("--label") + 1]
-        == "agent-practice-ops: fix-oversee-context-blowup-and-garden (investigate)"
-    )
+    start = next(c for c in calls if c[:2] == ["agent", "start"])
+    assert (start[2], len(start[2]) <= 32) == (named.agent, True)
+    assert _AGENT_NAME_RE.fullmatch(start[2])
+    tab = next(c for c in calls if c[:2] == ["tab", "create"])
+    assert tab[tab.index("--label") + 1] == "sprawl-gro"
+    assert ["pane", "rename", named.pane, "sprawl-gro"] in calls
 
     calls.clear()
     derived = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(
-            str(repo),
-            "Audit slow startup latency in herdr launch.\nSecond line detail.",
-            "review",
-            "claude",
-        ),
+        opts(str(repo), "Audit slow startup latency.\nMore.", "review", "claude"),
         runner=herdr,
         environ={"AGENT_RUNS_MODE": "route", "HERDR_WORKSPACE_ID": "w-ov"},
     )
     assert not derived.error
     second_tab = next(c for c in calls if c[:2] == ["tab", "create"])
-    assert (
-        second_tab[second_tab.index("--label") + 1]
-        == "ao:agent-practice-ops: Audit slow startup latency in herdr launch (review)"
-    )
-
-
-def test_dispatch_long_name_bounds_herdr_agent_and_keeps_full_labels(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    repo = tmp_path / "agent-practice-ops"
-    repo.mkdir()
-    monkeypatch.setattr(
-        divisions,
-        "load_divisions",
-        lambda: {
-            "agent-practice": divisions.Division(
-                "agent-practice", short="ap", repos=(repo,)
-            )
-        },
-    )
-    long_name = "fix-sprawl-grok-uninstall-name-long-slug"
-    assert len(long_name) == 40
-    expected_label = f"agent-practice-ops: {long_name} (investigate)"
-
-    calls: list[list[str]] = []
-    herdr = _dispatch_herdr(calls, [{"workspace_id": "w-ap", "label": "ap:ao"}])
-    res = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(
-            str(repo), "Fix uninstall name", "investigate", "claude", name=long_name
-        ),
-        runner=herdr,
-    )
-    assert not res.error
-    start = next(c for c in calls if c[:2] == ["agent", "start"])
-    assert start[2] == res.agent
-    assert len(start[2]) <= 32
-    assert _AGENT_NAME_RE.fullmatch(start[2])
-    tab = next(c for c in calls if c[:2] == ["tab", "create"])
-    assert tab[tab.index("--label") + 1] == expected_label
-    assert ["pane", "rename", res.pane, expected_label] in calls
+    assert second_tab[second_tab.index("--label") + 1] == "ao:slow-st"
+    assert ["pane", "rename", derived.pane, "ao:slow-st"] in calls
 
     fresh_calls: list[list[str]] = []
     fresh = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(
-            str(repo), "Fix uninstall name", "investigate", "claude", name=long_name
-        ),
+        opts(str(repo), "Fix uninstall", "investigate", "claude", name=long_name),
         runner=_dispatch_herdr(fresh_calls, []),
     )
     assert not fresh.error
-    assert ["tab", "rename", "w1:t1", expected_label] in fresh_calls
-    assert ["pane", "rename", fresh.pane, expected_label] in fresh_calls
+    assert ["tab", "rename", "w1:t1", "sprawl-gro"] in fresh_calls
+    assert ["pane", "rename", fresh.pane, "sprawl-gro"] in fresh_calls
 
-    for edge in (
-        "123-UPPER!&symbols-" + "x" * 30,
-        "a-b-c-d-e-f-g-h-i-j-k-l-m-n",
-        "---",
-    ):
+    cases = [
+        (("agent-practice-sprawl-fix",), "", "sprawl-fix"),
+        (("agent-practice-docs-win",), "", "docs-win"),
+        (("fix-suite-doc-headers",), "", "suite-doc"),
+        (("fix-oversee-context-blowup-and-garden",), "", "oversee-co"),
+        (("fix-sprawl",), "", "fix-sprawl"),
+        (("---", "agent-practice-ops"), "", "ops"),
+        (("", "---"), "", "worker"),
+        (("a-b-c-d-e-f-g-h",), "", "a-b-c-d-e"),
+        (("fix-sprawl",), "ao:", "ao:sprawl"),
+        (("foo",), "0123456789-", "0123456789"),
+    ]
+    for candidates, prefix, expected in cases:
+        lbl = divisions.compact_tab_label(candidates, prefix)
+        assert (lbl, len(lbl) <= 10, lbl.endswith("-")) == (expected, True, False)
+    for edge in ("123-UPPER!&-" + "x" * 30, "a-b-c-d-e-f-g-h-i-j-k-l-m-n", "---"):
         agent = dispatch_worker._worker_name(repo.name, "build", edge)
-        assert len(agent) <= 32
-        assert _AGENT_NAME_RE.fullmatch(agent)
+        assert (len(agent) <= 32, bool(_AGENT_NAME_RE.fullmatch(agent))) == (True, True)
+
+
+def test_ten_char_division_workspace_labels_across_surfaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "series-engine"
+    repo.mkdir()
+    configured = divisions.parse_divisions(
+        {
+            "agent-practice": {"short": "practice"},
+            "series-engine": {"short": "series-eng", "repos": [str(repo)]},
+            "standard-ebooks": {"short": "seb", "workspace_prefix": "std-ebooks"},
+            "local-generation-services": {"short": "local-gen"},
+            "retvrn-to-civ": {"short": "globe-civ"},
+        }
+    )
+    prefixes = [
+        ("agent-practice", "practice"),
+        ("series-engine", "series-eng"),
+        ("standard-ebooks", "std-ebooks"),
+        ("local-generation-services", "local-gen"),
+        ("retvrn-to-civ", "globe-civ"),
+    ]
+    for name, pfx in prefixes:
+        div, ovr_lbl, ao_lbl = configured[name], f"{pfx}:ovr", f"{pfx}:ao"
+        assert (
+            divisions.workspace_label(div),
+            divisions.worker_workspace_label(div),
+            divisions.find_division(pfx, configured),
+        ) == (ovr_lbl, ao_lbl, div)
+        assert _AGENT_NAME_RE.fullmatch(divisions.agent_name(div))
+        target = oversee_target.division_target(div, configured)
+        assert (
+            target.workspace_label,
+            ovr_lbl in target.brief,
+            ao_lbl in target.brief,
+        ) == (ovr_lbl, True, True)
+        leader = rotate_policy.find_leader(
+            configured, [], {ovr_lbl: ("w", "idle")}, div.tag, target.session_label
+        )
+        assert leader is not None
+        assert leader.ws_label == ovr_lbl
+        for lbl, detached in ((ovr_lbl, True), (ao_lbl, False)):
+            monkeypatch.setattr(
+                standing_desk, "_lookup_workspace_label", lambda _w, v=lbl: v
+            )
+            env = {
+                "HERDR_ENV": "1",
+                "HERDR_WORKSPACE_ID": "w1",
+                "AGENT_RUNS_RUN_ID": "r-1",
+            }
+            with standing_desk.detached_bindings(env):
+                assert ("AGENT_RUNS_RUN_ID" not in env) is detached
+
+    rows = [
+        layout.WorkspaceRow(f"w{i}", lbl)
+        for i, (_, pfx) in enumerate(reversed(prefixes))
+        for lbl in (f"{pfx}:ao", f"{pfx}:ovr")
+    ]
+    assert [r.label for r in layout.compute_order(rows, configured)] == [
+        lbl for _, pfx in prefixes for lbl in (f"{pfx}:ovr", f"{pfx}:ao")
+    ]
+
+    monkeypatch.setattr(divisions, "load_divisions", lambda: configured)
+    calls: list[list[str]] = []
+    res = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(
+            str(repo), "Fix docs", "investigate", "claude", name="fix-docs-win-ci"
+        ),
+        runner=_dispatch_herdr(calls, []),
+    )
+    assert not res.error
+    ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
+    assert ws_create[ws_create.index("--label") + 1] == "series-eng:ao"
+    assert ["tab", "rename", "w1:t1", "docs-win"] in calls
+    assert ["pane", "rename", res.pane, "docs-win"] in calls

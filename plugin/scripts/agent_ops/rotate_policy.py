@@ -99,6 +99,7 @@ class Leader:
     kind: str = ""
     name: str = ""
     pane_id: str = ""
+    ws_label: str = ""
 
 
 def _leader_row(agents: list[JsonObject], ws_id: str, name: str) -> JsonObject | None:
@@ -127,17 +128,18 @@ def find_leader(
         labels = divisions.leader_workspace_labels(div)
     else:
         labels = (label, f"ovr:{label[:-4]}") if label.endswith(":ovr") else (label,)
-    hit = next((ws_map[name] for name in labels if name in ws_map), None)
-    if hit is None:
+    matched = next(((name, ws_map[name]) for name in labels if name in ws_map), None)
+    if matched is None:
         return None
+    ws_lbl, hit = matched
     row = _leader_row(agents, hit[0], divisions.agent_name(div_arg))
     if row is None:
-        return Leader(div_arg, div, label, hit[0], hit[1])
+        return Leader(div_arg, div, label, hit[0], hit[1], ws_label=ws_lbl)
     status = str(row.get("agent_status") or hit[1])
     seq, kind = str(row.get("state_change_seq") or ""), str(row.get("agent") or "")
     name = str(row.get("name") or "")
     pane = str(row.get("pane_id") or "")
-    return Leader(div_arg, div, label, hit[0], status, seq, kind, name, pane)
+    return Leader(div_arg, div, label, hit[0], status, seq, kind, name, pane, ws_lbl)
 
 
 def held_line(leader: Leader, state: RotationState, open_work: str) -> str:

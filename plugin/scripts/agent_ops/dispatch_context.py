@@ -32,9 +32,6 @@ FILE_OUTPUT = re.compile(
 )
 
 
-_TASK_LABEL_MAX = 64
-
-
 @dataclass(frozen=True)
 class DispatchContext:
     repo: Path
@@ -50,16 +47,11 @@ class DispatchContext:
 
 
 def worker_tab_label(ctx: DispatchContext, prefix: str = "") -> str:
-    """Build a full descriptive Herdr tab label for a dispatched worker."""
-    if explicit := " ".join(ctx.name.split()):
-        return f"{prefix}{ctx.repo.name}: {explicit} ({ctx.mode})"
+    """Build a concise Herdr tab/pane label (<=10 chars) for a dispatched worker."""
     first = next((ln.strip() for ln in ctx.task.splitlines() if ln.strip()), "")
-    raw = " ".join(first.split())
-    if len(raw) > _TASK_LABEL_MAX:
-        raw = raw[:_TASK_LABEL_MAX].rsplit(" ", 1)[0] or raw[:_TASK_LABEL_MAX]
-    desc = raw.rstrip(".,;:")
-    suffix = f": {desc} ({ctx.mode})" if desc else f":{ctx.mode}"
-    return f"{prefix}{ctx.repo.name}{suffix}"
+    return divisions.compact_tab_label(
+        (ctx.name, first, ctx.repo.name, ctx.mode), prefix
+    )
 
 
 def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:

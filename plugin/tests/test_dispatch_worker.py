@@ -547,3 +547,21 @@ def test_explicit_host_can_dispatch_with_malformed_pin(
         worker_models.WorkerPolicyError, match="Cannot read worker Codex cutoff"
     ):
         dispatch_worker.dispatch_worker(replace(opts, kind=""), runner=_fake_herdr([]))
+
+
+def test_workspace_prefix_surfaces_match_live_label(tmp_path: Path) -> None:
+    from agent_ops import brief_list_view, divisions, rotate_policy, route_spawn
+
+    div = divisions.Division(
+        "standard-ebooks", short="seb", workspace_prefix="std-ebooks"
+    )
+    cfg = {"standard-ebooks": div}
+    assert "std-ebooks:ovr" in brief_list_view._division_heading("standard-ebooks", cfg)
+    spec = route_spawn.RouteSpec("r-1", "Check", "", tmp_path, "claude")
+    assert "std-ebooks:ovr" in route_spawn._route_brief(spec, div)
+    for live in ("seb:ovr", "std-ebooks:ovr"):
+        found = rotate_policy.find_leader(
+            cfg, [], {live: ("w", "idle")}, "seb", "seb:ovr"
+        )
+        assert found is not None
+        assert found.ws_label == live
