@@ -965,6 +965,24 @@
         "reason": "Interactive remote dispatch is refused through the interactive spec",
         "value": 1
       },
+      "agent_ops.offload -> agent_ops.offload_workspace : plugin/scripts/agent_ops/offload_host.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "Offload host records moved into the workspace module",
+        "value": 1
+      },
+      "agent_ops.offload -> agent_ops.offload_workspace : plugin/scripts/agent_ops/offload_sync.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "Warm clone fetch and sync live in the workspace module",
+        "value": 1
+      },
+      "agent_ops.offload -> agent_ops.offload_workspace : plugin/scripts/agent_ops/offload_workspace.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "Remote worktree create lives in the workspace module",
+        "value": 1
+      },
       "agent_ops.offload -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
         "accepted": "2026-12-12",
         "expires": "2027-03-12",
@@ -981,6 +999,12 @@
         "accepted": "2026-12-12",
         "expires": "2027-03-12",
         "reason": "Offload parsing narrows TOML and probe JSON without casts",
+        "value": 1
+      },
+      "agent_ops.offload_workspace -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "Warm clone Git commands use the shared SSH runner",
         "value": 1
       },
       "agent_ops.oversee -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {

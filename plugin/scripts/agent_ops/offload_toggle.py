@@ -72,7 +72,7 @@ def _offload_header(line: str) -> bool:
 
 def _table_header(line: str) -> bool:
     text = _header_text(line)
-    return text.startswith("[") and text.endswith("]")
+    return text[:1] == "[" and text[-1:] == "]"
 
 
 def _block_name(lines: Sequence[str]) -> str:

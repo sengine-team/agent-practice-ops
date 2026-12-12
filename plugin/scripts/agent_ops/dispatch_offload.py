@@ -108,6 +108,8 @@ def placed_cwd(
     if not root and mode in {"build", "release"} and host.repo_root:
         root = f"{host.repo_root.rstrip('/')}/.worktrees"
     if not root:
+        if host.sync_on_dispatch or host.keep_warm_repos:
+            offload.prepare_warm(host)
         return cwd
     head = make_runner("git")(["-C", str(repo), "rev-parse", "HEAD"])
     commit = head.stdout.strip()

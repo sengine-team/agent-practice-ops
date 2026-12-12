@@ -10,11 +10,10 @@ from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
-    from agent_ops.offload import OffloadHost
+    from agent_ops.offload_host import OffloadHost
 
-_PROBE = (
-    "python3 -c "
-    "'import json,os,subprocess;"
+PROBE_BODY = (
+    "import json,os,subprocess;"
     "load=os.getloadavg()[0];"
     "cores=os.cpu_count() or 1;"
     "cpu=min(100.0,100.0*load/cores);"
@@ -42,8 +41,9 @@ _PROBE = (
     '"--format=csv,noheader,nounits"],text=True,timeout=2).splitlines()[0])\n'
     "except Exception:\n"
     " gpu=None\n"
-    'print(json.dumps({"cpu_pct":cpu,"ram_pct":ram,"workers":workers,"gpu_pct":gpu}))\''
+    'print(json.dumps({"cpu_pct":cpu,"ram_pct":ram,"workers":workers,"gpu_pct":gpu}))'
 )
+_PROBE = "python3 -c '" + PROBE_BODY + "'"
 
 
 @dataclass(frozen=True)

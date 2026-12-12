@@ -32,7 +32,7 @@ and release, the
 | [Standing handoffs](standing-handoffs.md) | Deliver a build order and track linked runs to completion. | human, llm | cli, tui |
 | [Worker run reconciliation](worker-run-reconciliation.md) | Check whether finished work has landed and the run has closed. | human, llm | cli, hook |
 | [Subdirectory dispatch](subdirectory-dispatch.md) | Start a build or investigation in the division that owns a directory. | human, llm | cli |
-| [Offload dispatch](offload-dispatch.md) | Estimate a dispatch workload, list portable offload hosts, and send a worker to a named host or to `auto`. | human, llm | cli |
+| [Offload dispatch](offload-dispatch.md) | Estimate a dispatch workload, list portable offload hosts, sync warm clones, and send a worker to a named host or to `auto`. | human, llm | cli |
 | [Worker run creation](worker-run-creation.md) | Declare a deadline and load a unit plan. | human, llm | cli |
 | [Protected verification inputs](protected-verification-inputs.md) | Require exact plan approval before modifying verification configs or hooks. | human, llm | cli, hook |
 | [Installer smoke](installer-smoke.md) | Replay unified `./install.sh` host selection, uninstall, and refusal cases in temporary host configurations. | human, llm | cli |

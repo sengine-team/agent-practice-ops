@@ -17,17 +17,75 @@ last_verified: 2026-12-12
 
 ## What matters now
 
-Local dispatch pre-approves Claude and Codex folder trust for the launch directory. Dispatched worker tab and pane labels are capped at ten characters. Division workspace prefixes stay within ten characters as a configuration convention.
+Local dispatch pre-approves Claude and Codex folder trust for the launch directory.
 
-Offload hosts live only in `${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml` under `[[offload]]`. `[offload_policy]` in that same host file sets the `--machine auto` strategy.
+Dispatched worker tab and pane labels are capped at ten characters.
 
-`agent-ops offload list` shows those hosts. `agent-ops offload status` shows the same list with a live probe. `agent-ops offload enable NAME` and `agent-ops offload disable NAME` rewrite `enabled`. `agent-ops offload cleanup` removes only clean, merged, expired remote workspaces and leftover merged `dispatch/*` branches.
+Division workspace prefixes stay within ten characters as a configuration convention.
 
-Dispatch estimates the repository workload before it selects a machine. `agent-ops dispatch --machine NAME` launches on that named host. `--machine auto` may choose this machine or an enabled `[[offload]]` host. Interactive auto dispatch stays on this machine. A named host is refused when it is unknown, disabled, missing the class, incomplete, unreachable, over cap, unfit, has an unknown worker count, or is asked for interactive remote work. A host at `workspace_max_gb` refuses a new workspace. Omitting `--machine` still launches on this machine. A remote build does not create a local worktree. `--dry-run` prints the estimate and chosen machine without launching.
+Offload hosts live only in `${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml` under `[[offload]]`.
 
-The operator docs explain three standing facts. Ops uses Herdr, quota-select, Builds, Sprawl, Docs, and suite-doctor without taking over those tools. List commands and `agent-ops garden` keep oversee and division-leader context bounded. Ops does not replace repo-local `just ci`, bypass Sprawl or Docs gates, or enable `agent-ops-tick.timer` without the owner.
+`[offload_policy]` in that same host file sets the `--machine auto` strategy.
 
-Read [the architecture index](../architecture/README.md) for the durable explanation. Read [the feature map](../features/README.md) for operator flows. The repository gate remains `just ci`.
+`agent-ops offload list` shows those hosts.
+
+`agent-ops offload status` shows the same list after an SSH probe of reachability and current CPU/RAM use.
+
+`agent-ops offload enable NAME` and `agent-ops offload disable NAME` rewrite `enabled`.
+
+`agent-ops offload cleanup` removes only clean, merged, expired remote workspaces and leftover merged `dispatch/*` branches.
+
+A warm base clone is the checkout at each host `repo_root`.
+
+`agent-ops offload sync` fast-forwards every enabled host that keeps a warm clone to `origin/master`. Pass a host name to sync only that host.
+
+Sync refuses a missing clone, a dirty base, a base that is not on `master`, a disabled named host, and a named host with `keep_warm_repos = false`.
+
+Sync leaves active or dirty worktrees alone.
+
+Dispatch estimates the repository workload before it selects a machine.
+
+`agent-ops dispatch --machine NAME` launches on that named host.
+
+`--machine auto` may choose this machine or an enabled `[[offload]]` host.
+
+Interactive auto dispatch stays on this machine.
+
+A named host is refused when it is unknown, disabled, missing the class, or missing `repo_root` or `herdr_machine`.
+
+A named host is also refused when it is unreachable, over cap, unfit, has an unknown worker count, or is asked for interactive remote work.
+
+A host at `workspace_max_gb` refuses a new workspace.
+
+When `keep_warm_repos` is true, dispatch requires that warm clone.
+
+When `sync_on_dispatch` is true, dispatch runs `git fetch --prune` on that clone.
+
+When `workspace_root` is set, dispatch then creates `workspace_root/dispatch-<id>` with `git worktree add`.
+
+A read-only launch with empty `workspace_root` uses `repo_root`.
+
+A remote build or release with empty `workspace_root` uses `repo_root/.worktrees/dispatch-<id>`.
+
+Omitting `--machine` still launches on this machine.
+
+A remote build does not create a local worktree.
+
+`--dry-run` prints the estimate and chosen machine without launching.
+
+The operator docs explain three standing facts.
+
+Ops uses Herdr, quota-select, Builds, Sprawl, Docs, and suite-doctor without taking over those tools.
+
+List commands and `agent-ops garden` keep oversee and division-leader context bounded.
+
+Ops does not replace repo-local `just ci`, bypass Sprawl or Docs gates, or enable `agent-ops-tick.timer` without the owner.
+
+Read [the architecture index](../architecture/README.md) for the durable explanation.
+
+Read [the feature map](../features/README.md) for operator flows.
+
+The repository gate remains `just ci`.
 
 ## In flight
 

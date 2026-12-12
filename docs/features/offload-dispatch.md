@@ -16,8 +16,8 @@ List portable offload hosts, estimate the dispatch workload, and place the worke
 - **Kind:** feature
 - **Status:** active
 - **Last verified:** 2026-12-12
-- **Read when:** listing offload hosts, toggling a host, cleaning remote workspaces, or dispatching with `--machine`.
-- **Search terms:** offload, host.toml, --machine, --workload, --gpu, --dry-run, SSH probe, workload class, offload_policy, workspace_root.
+- **Read when:** listing offload hosts, toggling a host, cleaning remote workspaces, syncing a warm clone, or dispatching with `--machine`.
+- **Search terms:** offload, host.toml, --machine, --workload, --gpu, --dry-run, SSH probe, workload class, offload_policy, workspace_root, keep_warm_repos, sync_on_dispatch, offload sync.
 
 ## Sub-features
 
@@ -27,12 +27,13 @@ List portable offload hosts, estimate the dispatch workload, and place the worke
 | `feat.offload-enable-disable` | Turn one named host on or off in the local host file. | human, llm | cli |
 | `feat.offload-dispatch-machine` | Estimate the workload, then dispatch to a named host or to `auto`. | human, llm | cli |
 | `feat.offload-workspace-cleanup` | Remove clean, merged, expired remote dispatch workspaces. | human, llm | cli |
+| `feat.offload-sync` | Fast-forward clean warm base clones to `origin/master`. | human, llm | cli |
 
 ## How to get to it
 
 Define hosts in `${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml` under `[[offload]]`. Set `[offload_policy]` when `--machine auto` should use a strategy other than `least_loaded`. Then run `agent-ops offload` or `agent-ops dispatch` with `--machine`.
 
-Each host needs `name` and `ssh_host`. Optional fields are `enabled` (default true), `herdr_machine`, `cpu_cores`, `ram_gb`, `has_gpu` (default false), `gpu_vram_gb`, `max_cpu_pct`, `max_ram_pct`, `max_gpu_pct`, `workload_classes`, `max_concurrent_workers` (default 2), `repo_root`, `workspace_root`, `workspace_retention_hours` (default 24), and `workspace_max_gb`.
+Each host needs `name` and `ssh_host`. Optional fields are `enabled` (default true), `herdr_machine`, `cpu_cores`, `ram_gb`, `has_gpu` (default false), `gpu_vram_gb`, `max_cpu_pct`, `max_ram_pct`, `max_gpu_pct`, `workload_classes`, `max_concurrent_workers` (default 2), `repo_root`, `workspace_root`, `workspace_retention_hours` (default 24), `workspace_max_gb`, `keep_warm_repos` (default true), and `sync_on_dispatch` (default true).
 
 `[offload_policy]` accepts `strategy = "least_loaded"`, `"round_robin"`, or `"local_first"`. A missing table keeps `least_loaded`. Equal-headroom ties and `round_robin` persist the last chosen name in `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/offload_cursor.json`.
 
@@ -42,15 +43,16 @@ Each host needs `name` and `ssh_host`. Optional fields are `enabled` (default tr
 2. Run `agent-ops offload status` for the same list with a live probe. `--json` is supported.
 3. Run `agent-ops offload disable NAME` or `agent-ops offload enable NAME` to rewrite `enabled` for that host. Other tables in the host file stay in place.
 4. Run `agent-ops offload cleanup` to remove clean, merged, expired `dispatch-*` workspaces under each host `workspace_root`, or under `repo_root/.worktrees` when `workspace_root` is empty. Add `--dry-run` to list those paths and leftover branch names without deleting them. Dirty or unmerged trees stay. Cleanup also deletes leftover merged `dispatch/*` branches whose worktree is already gone.
-5. Omit `--machine` to launch on this machine, as before. Pass `--machine NAME` to launch on that host. Pass `--machine auto` to pick an eligible host, including this machine.
-6. Pass `--workload CLASS` when the class should differ from `--mode`. The defaults are `build` to `build`, `investigate` to `investigate`, `review` to `review`, `garden` to `garden`, and `release` to `build`. Pass `--gpu` when the work needs a GPU host. `--gpu` with no `--workload` sets class `gpu`.
-7. Pass `--dry-run` to print the workload estimate and chosen machine without launching a worker. Dry-run still probes eligible hosts.
+5. Run `agent-ops offload sync` to fast-forward every enabled host that keeps a warm clone. Pass a host name to sync only that host. Sync refuses a missing warm clone, a dirty base checkout, a base that is not on `master`, a disabled named host, and a named host with `keep_warm_repos = false`. It does not enter, reset, or check out worktrees.
+6. Omit `--machine` to launch on this machine, as before. Pass `--machine NAME` to launch on that host. Pass `--machine auto` to pick an eligible host, including this machine.
+7. Pass `--workload CLASS` when the class should differ from `--mode`. The defaults are `build` to `build`, `investigate` to `investigate`, `review` to `review`, `garden` to `garden`, and `release` to `build`. Pass `--gpu` when the work needs a GPU host. `--gpu` with no `--workload` sets class `gpu`.
+8. Pass `--dry-run` to print the workload estimate and chosen machine without launching a worker. Dry-run still probes eligible hosts.
 
 Dispatch estimates the target repository before it selects a machine. The fingerprint uses the containing Git root. `Cargo.toml` is a heavy Rust compile. `CMakeLists.txt` or `meson.build` is a heavy C++ compile. `package.json` is medium-heavy TypeScript or UI work, and Playwright raises the RAM estimate. `pyproject.toml` is light-medium Python. A docs-only tree is light. Investigate, review, and garden modes stay no-build unless `--workload` is `ci` or `fuzz`. The estimate records `workload_class`, `needs_build`, `needs_gpu`, `est_ram_gb`, and `cpu_heavy` in the dispatch metadata and in the dry-run or dispatch summary.
 
 A named host is refused when it is unknown, disabled, missing the requested class, or missing `repo_root` or `herdr_machine`. It is also refused when it is unreachable, over its CPU, RAM, GPU, or worker cap, unfit for the estimate, or has an unknown worker count. Live free RAM below `est_ram_gb` is also refused. Omitted `ram_gb` or `cpu_cores` skip those fitness checks. `--machine auto` skips those hosts, including a host with an empty `repo_root` or `herdr_machine`, then applies the configured strategy. `local_first` keeps an eligible local host. Heavy compile, CI, fuzz, and GPU work stays on hosts whose classes, RAM, CPU, and GPU match the estimate. Lightweight no-build work can spread to smaller hosts. Every successful auto pick writes the cursor. `--interactive --machine auto` stays on this machine. `--interactive` with a named remote `--machine` is refused, including on `--dry-run`. A failed placement summary uses `machine=none` when no host was chosen. `--dry-run` does not write the auto-selection cursor.
 
-When a remote launch proceeds, Herdr calls use `herdr --machine HERDR_MACHINE`. The worker directory is `repo_root` for a read-only mode with empty `workspace_root`, which uses the remote checkout as it stands. When `workspace_root` is set, the worker directory is `workspace_root/dispatch-<id>` on branch `dispatch/<id>`. A remote build or release with an empty `workspace_root` uses `repo_root/.worktrees/dispatch-<id>`. Workspace create checks out the local HEAD and fetches that commit if the remote does not have it. Uncommitted files are not copied. A remote host with an empty `repo_root` or `herdr_machine` is refused. A remote build does not create a local worktree. The remote worker receives the brief body. Local General Staff workspace and overseer-kind lookups stay on this machine's Herdr.
+When a remote launch proceeds, Herdr calls use `herdr --machine HERDR_MACHINE`. The warm base clone is the checkout at `repo_root`. When `keep_warm_repos` is true, dispatch refuses a missing clone at that path. When `sync_on_dispatch` is true, dispatch runs `git fetch --prune` on that clone before launch. The worker directory is `repo_root` for a read-only mode with empty `workspace_root`. When `workspace_root` is set, dispatch creates `workspace_root/dispatch-<id>` with `git worktree add` on branch `dispatch/<id>`, sharing the warm clone object store. A remote build or release with an empty `workspace_root` uses `repo_root/.worktrees/dispatch-<id>`. Workspace create checks out the local HEAD and fetches that commit if the remote does not have it. Uncommitted files are not copied. A remote host with an empty `repo_root` or `herdr_machine` is refused. A remote build does not create a local worktree. The remote worker receives the brief body. Local General Staff workspace and overseer-kind lookups stay on this machine's Herdr.
 
 ## Gotchas
 
@@ -64,7 +66,9 @@ Workspace cleanup never deletes a dirty tree or an unmerged branch. An expired t
 
 A waiting remote dispatch does not send or queue the brief. Answering the remote startup prompt does not deliver that brief. The waiting line keeps the local inbox sentence only when the last `machine=` field is missing or exactly `local`. Every other value, including `local-desk` and a host name with a space, omits that sentence.
 
-`enable`, `disable`, `cleanup`, and `dispatch` require an orchestrator session. A dispatched worker cannot toggle hosts or start another dispatch.
+`enable`, `disable`, `cleanup`, `sync`, and `dispatch` require an orchestrator session. A dispatched worker cannot toggle hosts, sync warm clones, or start another dispatch.
+
+Warm-clone dirty checks ignore `.worktrees` and the configured `workspace_root`, so an active dispatch worktree does not make the base look dirty. Sync still refuses any other dirty path in the base checkout. A dirty worktree keeps its files and HEAD while the base fast-forwards.
 
 Local subdirectory dispatch still uses a worktree of the containing repository. See [Dispatch from a repository subdirectory](subdirectory-dispatch.md).
 
@@ -72,4 +76,4 @@ Local subdirectory dispatch still uses a worktree of the containing repository. 
 
 - A disposable CLI fixture listed two hosts, disabled and re-enabled `desk-a`, and refused an unknown name.
 - The same fixture refused a disabled named host, a small-RAM host asked for `build`, an unreachable named host, and `--machine auto` when every host failed the probe.
-- Isolated unit replays live in `plugin/tests/test_offload.py` and `plugin/tests/test_offload_schedule.py`. They cover parsing, toggles, class refusal, auto headroom, scheduling strategies, workload estimates, dry-run summaries, dispatch metadata, remote workspace sync, and safe cleanup. Live remote Herdr launches are Unrun (external side-effect).
+- Isolated unit replays live in `plugin/tests/test_offload.py`, `plugin/tests/test_offload_schedule.py`, and `plugin/tests/test_offload_sync.py`. They cover parsing, toggles, class refusal, auto headroom, scheduling strategies, workload estimates, dry-run summaries, dispatch metadata, remote workspace sync, safe cleanup, warm-clone fetch, worktree add, and `offload sync`. Live remote Herdr launches are Unrun (external side-effect).

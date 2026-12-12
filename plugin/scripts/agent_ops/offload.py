@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import offload_host
 from agent_ops.jsontypes import is_list
 from agent_ops.offload_estimate import WorkloadEstimate as WorkloadEstimate
 from agent_ops.offload_estimate import estimate_workload as estimate_workload
@@ -24,6 +25,8 @@ from agent_ops.offload_select import refusal as refusal
 from agent_ops.offload_select import select_auto as select_auto
 from agent_ops.offload_select import short_ram as short_ram
 from agent_ops.offload_select import unfit as unfit
+from agent_ops.offload_sync import prepare_warm as prepare_warm
+from agent_ops.offload_sync import sync_warm as sync_warm
 from agent_ops.offload_toggle import set_enabled as toggle_enabled
 from agent_ops.offload_workspace import cleanup_workspaces as cleanup_workspaces
 from agent_ops.offload_workspace import prepare_workspace as prepare_workspace
@@ -33,6 +36,8 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import CommandResult, Runner
 
+OffloadHost = offload_host.OffloadHost
+
 _MODE_WORKLOAD = {
     "build": "build",
     "investigate": "investigate",
@@ -40,30 +45,6 @@ _MODE_WORKLOAD = {
     "garden": "garden",
     "release": "build",
 }
-
-
-@dataclass(frozen=True)
-class OffloadHost:
-    """One ``[[offload]]`` entry from the local host config."""
-
-    name: str
-    ssh_host: str
-    enabled: bool = True
-    herdr_machine: str = ""
-    cpu_cores: int | None = None
-    ram_gb: int | None = None
-    has_gpu: bool = False
-    gpu_vram_gb: int | None = None
-    max_cpu_pct: int = 100
-    max_ram_pct: int = 100
-    max_gpu_pct: int | None = None
-    workload_classes: tuple[str, ...] = ()
-    max_concurrent_workers: int = 2
-    repo_root: str = ""
-    workspace_root: str = ""
-    workspace_retention_hours: int = 24
-    workspace_max_gb: int | None = None
-    local: bool = False
 
 
 @dataclass(frozen=True)
@@ -164,42 +145,47 @@ def placement(
     if reason:
         return Placement(host, "", reason, True)
     if unfit(host, estimate):
-        return Placement(
-            host, "", f"offload host {host.name!r} cannot take this workload", True
-        )
+        why = f"offload host {host.name!r} cannot take this workload"
+        return Placement(host, "", why, True)
     return _place_named(host, local_repo, probe, estimate)
+
+
+_HOST_FIELDS = (
+    "name",
+    "enabled",
+    "ssh_host",
+    "herdr_machine",
+    "cpu_cores",
+    "ram_gb",
+    "has_gpu",
+    "gpu_vram_gb",
+    "max_cpu_pct",
+    "max_ram_pct",
+    "max_gpu_pct",
+    "max_concurrent_workers",
+    "repo_root",
+    "workspace_root",
+    "workspace_retention_hours",
+    "workspace_max_gb",
+    "keep_warm_repos",
+    "sync_on_dispatch",
+)
 
 
 def host_view(host: OffloadHost, probe: ProbeResult | None = None) -> dict[str, object]:
     """JSON-ready view of one configured host."""
-    row: dict[str, object] = {
-        "name": host.name,
-        "enabled": host.enabled,
-        "ssh_host": host.ssh_host,
-        "herdr_machine": host.herdr_machine,
-        "cpu_cores": host.cpu_cores,
-        "ram_gb": host.ram_gb,
-        "has_gpu": host.has_gpu,
-        "gpu_vram_gb": host.gpu_vram_gb,
-        "max_cpu_pct": host.max_cpu_pct,
-        "max_ram_pct": host.max_ram_pct,
-        "max_gpu_pct": host.max_gpu_pct,
-        "workload_classes": list(host.workload_classes),
-        "max_concurrent_workers": host.max_concurrent_workers,
-        "repo_root": host.repo_root,
-        "workspace_root": host.workspace_root,
-        "workspace_retention_hours": host.workspace_retention_hours,
-        "workspace_max_gb": host.workspace_max_gb,
-    }
-    if probe is not None:
-        row["reachable"] = probe.reachable
-        row["cpu_pct"] = probe.cpu_pct
-        row["ram_pct"] = probe.ram_pct
-        row["workers"] = probe.workers if probe.workers_ok else None
-        row["probe_error"] = probe.error
-        if probe.reachable:
-            row["cpu_headroom"] = host.max_cpu_pct - probe.cpu_pct
-            row["ram_headroom"] = host.max_ram_pct - probe.ram_pct
+    row: dict[str, object] = {name: getattr(host, name) for name in _HOST_FIELDS}
+    row["workload_classes"] = list(host.workload_classes)
+    if probe is None:
+        return row
+    row["reachable"] = probe.reachable
+    row["cpu_pct"] = probe.cpu_pct
+    row["ram_pct"] = probe.ram_pct
+    row["workers"] = probe.workers if probe.workers_ok else None
+    row["probe_error"] = probe.error
+    if probe.reachable:
+        row["cpu_headroom"] = host.max_cpu_pct - probe.cpu_pct
+        row["ram_headroom"] = host.max_ram_pct - probe.ram_pct
     return row
 
 
@@ -251,9 +237,8 @@ def _place_named(
         if cap:
             return Placement(host, "", cap, True)
         if short_ram(host, estimate, result):
-            return Placement(
-                host, "", f"offload host {host.name!r} cannot take this workload", True
-            )
+            why = f"offload host {host.name!r} cannot take this workload"
+            return Placement(host, "", why, True)
     return _placed(host, local_repo)
 
 
@@ -261,8 +246,7 @@ def _placed(host: OffloadHost, local_repo: Path | None) -> Placement:
     if not host.repo_root:
         return Placement(host, "", f"offload host {host.name!r} has no repo_root", True)
     if not host.herdr_machine:
-        return Placement(
-            host, "", f"offload host {host.name!r} has no herdr_machine", True
-        )
+        why = f"offload host {host.name!r} has no herdr_machine"
+        return Placement(host, "", why, True)
     _ = local_repo
     return Placement(host, launch_cwd(host, Path()), "", True)

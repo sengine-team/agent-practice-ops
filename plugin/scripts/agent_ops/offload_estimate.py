@@ -25,13 +25,7 @@ class WorkloadEstimate:
 
     def as_dict(self) -> dict[str, object]:
         """JSON-ready estimate record."""
-        return {
-            "workload_class": self.workload_class,
-            "needs_build": self.needs_build,
-            "needs_gpu": self.needs_gpu,
-            "est_ram_gb": self.est_ram_gb,
-            "cpu_heavy": self.cpu_heavy,
-        }
+        return {name: getattr(self, name) for name in self.__dataclass_fields__}
 
     def summary(self, machine: str) -> str:
         """One-line dispatch summary."""

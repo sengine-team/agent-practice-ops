@@ -1077,17 +1077,31 @@ paths = [
     "plugin/scripts/agent_ops/offload_policy.py",
     "plugin/scripts/agent_ops/offload_estimate.py",
     "plugin/scripts/agent_ops/offload_local.py",
-    "plugin/scripts/agent_ops/offload_workspace.py",
-    "plugin/scripts/agent_ops/offload_cleanup.py",
     "plugin/scripts/agent_ops/dispatch_offload.py",
 ]
 tests = []
 budget_lines = 1400
-reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom probe, workload estimates, scheduling policy, remote workspaces, and auto-selection for dispatch --machine."
-owns = "Loading portable offload hosts from local host.toml, toggling enabled, probing CPU/RAM headroom, estimating dispatch workload, scheduling auto placement, preparing remote workspaces, and launching the placed worker brief."
+reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom probe, workload estimates, scheduling policy, and auto-selection for dispatch --machine."
+owns = "Loading portable offload hosts from local host.toml, toggling enabled, probing CPU/RAM headroom, estimating dispatch workload, scheduling auto placement, and launching the placed worker brief."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.prompts", "agent_ops.tools"]
+may_import = ["agent_ops.base", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload_workspace", "agent_ops.prompts", "agent_ops.tools"]
 consumers = ["agent_ops.cli", "agent_ops.dispatch"]
+
+[[module]]
+name = "agent_ops.offload_workspace"
+paths = [
+    "plugin/scripts/agent_ops/offload_host.py",
+    "plugin/scripts/agent_ops/offload_workspace.py",
+    "plugin/scripts/agent_ops/offload_cleanup.py",
+    "plugin/scripts/agent_ops/offload_sync.py",
+]
+tests = []
+budget_lines = 360
+reason = "Split remote workspaces and warm-clone sync out of agent_ops.offload so that module stays inside its 1400-line budget."
+owns = "The OffloadHost record, remote dispatch worktrees, leftover branch cleanup, and warm base clone fetch and fast-forward."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.tools"]
+consumers = ["agent_ops.offload"]
 
 [[module]]
 name = "tests.offload"
@@ -1107,6 +1121,17 @@ tests = ["plugin/tests/test_offload_schedule.py"]
 budget_lines = 697
 reason = "Scheduling tests grew with review regressions for interactive auto, failed placement summaries, and integration-branch cleanup."
 owns = "Regression coverage for offload scheduling strategies, workload estimates, and remote workspace cleanup."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "tests.offload-sync"
+paths = []
+tests = ["plugin/tests/test_offload_sync.py"]
+budget_lines = 230
+reason = "Keep warm-clone and offload sync tests counted apart from tests.offload and tests.offload-schedule."
+owns = "Regression coverage for warm offload clones, dispatch fetch, worktree add, and agent-ops offload sync."
 capabilities = []
 may_import = []
 consumers = []

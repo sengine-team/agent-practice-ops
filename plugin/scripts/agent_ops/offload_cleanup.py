@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from agent_ops.commands import CommandResult, Runner
-    from agent_ops.offload import OffloadHost
+    from agent_ops.offload_host import OffloadHost
 
 
 def leftover_branches(

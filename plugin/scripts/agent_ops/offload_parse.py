@@ -9,12 +9,12 @@ from agent_ops.jsontypes import is_list
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from agent_ops.offload import OffloadHost
+    from agent_ops.offload_host import OffloadHost
 
 
 def parse_host(raw: object) -> OffloadHost:
     """Build one host from a TOML table."""
-    from agent_ops.offload import OffloadHost
+    from agent_ops.offload_host import OffloadHost
 
     if not _is_object_map(raw):
         raise TypeError("each [[offload]] entry must be a table")
@@ -40,6 +40,8 @@ def parse_host(raw: object) -> OffloadHost:
         workspace_root=_opt_str(table.get("workspace_root")),
         workspace_retention_hours=_int(table.get("workspace_retention_hours"), 24),
         workspace_max_gb=_opt_int(table.get("workspace_max_gb")),
+        keep_warm_repos=_bool(table.get("keep_warm_repos"), True),
+        sync_on_dispatch=_bool(table.get("sync_on_dispatch"), True),
     )
 
 

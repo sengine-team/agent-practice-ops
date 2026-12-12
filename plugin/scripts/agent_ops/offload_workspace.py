@@ -8,10 +8,11 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops.offload_cleanup import integration_branch, leftover_branches, ssh_run
+from agent_ops.offload_sync import prepare_warm
 
 if TYPE_CHECKING:
-    from agent_ops.commands import Runner
-    from agent_ops.offload import OffloadHost
+    from agent_ops.commands import CommandResult, Runner
+    from agent_ops.offload_host import OffloadHost
 
 
 def prepare_workspace(
@@ -25,6 +26,7 @@ def prepare_workspace(
     """Create or reuse ``workspace_root/dispatch-<id>`` on ``dispatch/<id>``."""
     if not host.workspace_root:
         return host.repo_root
+    prepare_warm(host, ssh)
     _enforce_quota(host, ssh, now)
     _ensure_commit(host, commit, ssh)
     path = f"{host.workspace_root.rstrip('/')}/dispatch-{dispatch_id}"
@@ -39,9 +41,7 @@ def prepare_workspace(
         f'test "$(git -C {dest} rev-parse HEAD)" = {rev}; '
         f"else git -C {repo} worktree add -B {name} {dest} {rev}; fi"
     )
-    done = ssh_run(host, ssh, command)
-    if done.returncode != 0:
-        raise ValueError(done.stderr.strip() or f"could not create workspace {path}")
+    _ok(ssh_run(host, ssh, command), f"could not create workspace {path}")
     return path
 
 
@@ -73,11 +73,7 @@ def cleanup_workspaces(
             f"git -C {repo} merge-base --is-ancestor {branch} {target} && "
             f"git -C {repo} branch -D {branch}"
         )
-        done = ssh_run(placed, ssh, command)
-        if done.returncode != 0:
-            raise ValueError(
-                done.stderr.strip() or f"could not remove workspace {path}"
-            )
+        _ok(ssh_run(placed, ssh, command), f"could not remove workspace {path}")
         removed.append(path)
     removed.extend(leftover_branches(placed, ssh, dry_run))
     return tuple(removed)
@@ -131,10 +127,7 @@ def _workspace_paths(host: OffloadHost, ssh: Runner | None) -> tuple[str, ...]:
         f"if [ -d {root} ]; then find {root} -mindepth 1 -maxdepth 1 "
         "-type d -name 'dispatch-*' | sort; fi",
     )
-    if done.returncode != 0:
-        raise ValueError(
-            done.stderr.strip() or f"could not list workspaces for {host.name!r}"
-        )
+    _ok(done, f"could not list workspaces for {host.name!r}")
     return tuple(line.strip() for line in done.stdout.splitlines() if line.strip())
 
 
@@ -172,6 +165,11 @@ def _workspace_root(host: OffloadHost) -> str:
     if host.repo_root:
         return f"{host.repo_root.rstrip('/')}/.worktrees"
     return ""
+
+
+def _ok(done: CommandResult, fallback: str) -> None:
+    if done.returncode != 0:
+        raise ValueError(done.stderr.strip() or fallback)
 
 
 def _branch_name(path: str) -> str:

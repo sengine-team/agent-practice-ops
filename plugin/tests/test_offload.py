@@ -34,6 +34,8 @@ max_gpu_pct = 80
 workload_classes = ["build", "ci", "fuzz", "gpu", "investigate", "review", "garden"]
 max_concurrent_workers = 2
 repo_root = "/srv/work/app"
+keep_warm_repos = false
+sync_on_dispatch = false
 
 [[offload]]
 name = "small-ram"

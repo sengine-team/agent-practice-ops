@@ -9,8 +9,8 @@ from agent_ops.offload_policy import next_name, read_cursor, write_cursor
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from agent_ops.offload import OffloadHost
     from agent_ops.offload_estimate import WorkloadEstimate
+    from agent_ops.offload_host import OffloadHost
     from agent_ops.offload_probe import ProbeResult
 
 
@@ -59,25 +59,17 @@ def headroom(host: OffloadHost, probe: ProbeResult) -> float:
 
 def over_cap(host: OffloadHost, probe: ProbeResult) -> str:
     """Return a cap refusal, or empty when the host still has room."""
-    if probe.cpu_pct >= host.max_cpu_pct:
-        return (
-            f"offload host {host.name!r} is over its CPU cap "
-            f"({probe.cpu_pct:.0f}% >= {host.max_cpu_pct}%)"
-        )
-    if probe.ram_pct >= host.max_ram_pct:
-        return (
-            f"offload host {host.name!r} is over its RAM cap "
-            f"({probe.ram_pct:.0f}% >= {host.max_ram_pct}%)"
-        )
-    if (
-        host.max_gpu_pct is not None
-        and probe.gpu_pct is not None
-        and probe.gpu_pct >= host.max_gpu_pct
-    ):
-        return (
-            f"offload host {host.name!r} is over its GPU cap "
-            f"({probe.gpu_pct:.0f}% >= {host.max_gpu_pct}%)"
-        )
+    caps = (
+        ("CPU", probe.cpu_pct, host.max_cpu_pct),
+        ("RAM", probe.ram_pct, host.max_ram_pct),
+        ("GPU", probe.gpu_pct, host.max_gpu_pct),
+    )
+    for label, used, limit in caps:
+        if used is not None and limit is not None and used >= limit:
+            return (
+                f"offload host {host.name!r} is over its {label} cap "
+                f"({used:.0f}% >= {limit}%)"
+            )
     if not probe.workers_ok:
         return f"offload host {host.name!r} worker count is unknown"
     if probe.workers >= host.max_concurrent_workers:
