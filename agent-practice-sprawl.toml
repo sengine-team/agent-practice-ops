@@ -103,7 +103,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.module_scope", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.module_scope", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
 
 [[module]]
 name = "agent_ops.gitrun"
@@ -251,8 +251,8 @@ budget_lines = 1210
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.sidecars", "agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.token_usage", "agent_ops.worker_models"]
+may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.list_views", "agent_ops.sidecars", "agent_ops.tools"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.token_usage", "agent_ops.worker_models"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -320,7 +320,7 @@ reason = "Durable inbox delivery and stuck-handoff scanning."
 owns = "Durable inbox delivery and stuck-handoff scanning behind a thin transport interface."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.inbox_cutover", "agent_ops.tools", "agent_ops.handoffs", "agent_ops.handoff_messages"]
-consumers = ["agent_ops.garden", "agent_ops.handoffs", "agent_ops.workers", "agent_ops.decisions", "agent_ops.clean", "agent_ops.leader_lifecycle", "agent_ops.herdr_launch", "agent_ops.fleet", "agent_ops.dispatch"]
+consumers = ["agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoffs", "agent_ops.list_views", "agent_ops.workers", "agent_ops.decisions", "agent_ops.clean", "agent_ops.leader_lifecycle", "agent_ops.herdr_launch", "agent_ops.fleet", "agent_ops.dispatch"]
 
 [[module]]
 name = "agent_ops.interactive"
@@ -369,7 +369,7 @@ reason = "Separate stored handoff decoding and unique receipt selection from que
 owns = "Decoding persisted handoff records and identifying an unambiguous exact ID."
 capabilities = []
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.inbox_cutover", "agent_ops.handoffs", "agent_ops.handoff_messages"]
+consumers = ["agent_ops.garden_prune", "agent_ops.inbox_cutover", "agent_ops.handoffs", "agent_ops.handoff_messages"]
 
 [[module]]
 name = "agent_ops.inbox_cutover"
@@ -380,7 +380,7 @@ reason = "Isolate the Oversee-only selector and crash recovery journal from auto
 owns = "Selecting the Oversee inbox mode and executing a journaled move across the two Oversee queues."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.tools"]
-consumers = ["agent_ops.handoffs", "agent_ops.leader_lifecycle", "agent_ops.wake", "agent_ops.handoff_messages"]
+consumers = ["agent_ops.garden_prune", "agent_ops.handoffs", "agent_ops.leader_lifecycle", "agent_ops.wake", "agent_ops.handoff_messages"]
 
 [[module]]
 name = "tests.inbox_cutover"
@@ -428,8 +428,8 @@ budget_lines = 770
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004)."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.inbox_cutover", "agent_ops.handoff_cli_parser", "agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.decisions", "agent_ops.wake", "agent_ops.handoff_messages"]
+may_import = ["agent_ops.inbox_cutover", "agent_ops.handoff_cli_parser", "agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.list_views", "agent_ops.tools", "agent_ops.wake"]
+consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.decisions", "agent_ops.list_views", "agent_ops.wake", "agent_ops.handoff_messages"]
 
 [[module]]
 name = "tests.handoffs"
@@ -778,12 +778,53 @@ consumers = ["agent_ops.garden", "agent_ops.hook"]
 [[module]]
 name = "agent_ops.garden"
 paths = ["plugin/scripts/agent_ops/garden.py", "plugin/scripts/agent_ops/garden_scan.py", "plugin/scripts/agent_ops/garden_host.py"]
-budget_lines = 480
+# raised from 480 to 530 under decision b-20261212-0450-4231 (approved by ap:ovr) for deterministic garden upkeep wiring
+budget_lines = 530
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals"]
+may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals"]
 consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "agent_ops.garden_prune"
+paths = [
+    "plugin/scripts/agent_ops/garden_prune.py",
+    "plugin/scripts/agent_ops/garden_prune_decisions.py",
+    "plugin/scripts/agent_ops/garden_prune_handoffs.py",
+]
+tests = []
+budget_lines = 470
+reason = "Decision b-20261212-0450-4231 (approved by ap:ovr) charters deterministic garden upkeep and archiving at measured 408 nonblank lines plus 15%."
+owns = "Archiving aged info and heartbeat briefs, resolved decisions, and completed or stale handoffs during garden runs while flagging stale blockers and decisions."
+capabilities = []
+may_import = ["agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.inbox_cutover", "agent_ops.tools", "agent_ops.wake"]
+consumers = ["agent_ops.garden"]
+
+[[module]]
+name = "agent_ops.list_views"
+paths = [
+    "plugin/scripts/agent_ops/list_format.py",
+    "plugin/scripts/agent_ops/brief_list_view.py",
+    "plugin/scripts/agent_ops/decision_list_view.py",
+    "plugin/scripts/agent_ops/handoff_list_view.py",
+    "plugin/scripts/agent_ops/events_view.py",
+]
+tests = []
+budget_lines = 915
+reason = "Decision b-20261212-0450-4231 (approved by ap:ovr) charters bounded context-filtering list and event views at measured 792 nonblank lines plus 15%."
+owns = "Bounded text formatting, deduplication, and deterministic context-filtering views for briefs, decisions, handoffs, and events."
+capabilities = []
+may_import = ["agent_ops.divisions", "agent_ops.handoffs", "agent_ops.tools", "agent_ops.wake"]
+consumers = ["agent_ops.cli", "agent_ops.decisions", "agent_ops.divisions", "agent_ops.handoffs"]
+
+[[module]]
+name = "tests.context_filtering"
+paths = []
+tests = ["plugin/tests/test_bounded_lists_and_garden_prune.py"]
+budget_lines = 635
+reason = "Decision b-20261212-0450-4231 (approved by ap:ovr) budgets context-filtering and garden-prune regression tests separately at measured 550 nonblank lines plus 15%."
+owns = "Regression coverage for bounded list and event views, digest capping, handoff carry truncation, dispatch tab labels, and deterministic garden pruning."
 
 [[module]]
 name = "agent_ops.token_usage"
@@ -899,7 +940,7 @@ budget_lines = 1570
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers"]
+may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers"]
 consumers = []
 
 [[module]]
@@ -942,7 +983,7 @@ budget_lines = 960
 reason = "Decision brief collection, division review, gate provenance, and one durable owner decision in flight."
 owns = "Collecting decision briefs, recording decision state, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.decision_observation", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.sprawl_approvals", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.decision_observation", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.list_views", "agent_ops.sprawl_approvals", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]

@@ -206,17 +206,12 @@ def dispatch_worker(
         if opts.interactive
         else None
     )
-    ctx = DispatchContext(
-        repo,
-        div,
-        opts.mode,
-        dispatch_id,
-        sidecar,
-        int_spec,
-        wt,
-        release,
-        opts.name,
-        opts.task,
+    ctx = replace(
+        DispatchContext(
+            repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt, release
+        ),
+        name=opts.name,
+        task=opts.task,
     )
     ws_id, pane, open_err = open_pane(herdr, ctx)
     result = DispatchResult(

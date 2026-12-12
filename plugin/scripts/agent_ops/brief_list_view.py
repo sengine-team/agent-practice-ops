@@ -3,27 +3,20 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import brief_records, divisions, list_format
+from agent_ops import brief_records, divisions
+from agent_ops import list_format as list_format
 
 if TYPE_CHECKING:
+    import argparse
     from collections.abc import Mapping, Sequence
 
-    from agent_ops.brief_records import Brief, BriefFilterResult
+    from agent_ops.brief_records import Brief
+    from agent_ops.list_format import BriefFilterResult, BriefListPolicy
 
 MAX_DIGEST_BRIEFS_PER_DIV = 25
 MAX_DIGEST_FINDINGS = 50
-
-
-@dataclass(frozen=True)
-class BriefListPolicy:
-    selected: str
-    unfiltered: bool
-    actionable_only: bool
-    include_heartbeats: bool
-    has_explicit_filter: bool
 
 
 def resolve_scope(
@@ -81,13 +74,49 @@ def _format_brief_lines(
     return lines
 
 
+def configure_brief_list_parser(list_cmd: argparse.ArgumentParser) -> None:
+    """Register ``agent-ops brief list`` arguments."""
+    _ = list_cmd.add_argument(
+        "--division",
+        default="",
+        help="filter to one division (defaults to AGENT_OPS_DIVISION when set)",
+    )
+    _ = list_cmd.add_argument(
+        "--for-oversee",
+        action="store_true",
+        help="cross-division General Staff view (actionable blockers and decisions only)",
+    )
+    _ = list_cmd.add_argument(
+        "--include-heartbeats",
+        action="store_true",
+        help="include 'Dispatched worker ended a turn' heartbeat briefs",
+    )
+    _ = list_cmd.add_argument("--status", choices=("open", "resolved"))
+    _ = list_cmd.add_argument(
+        "--severity",
+        type=brief_records.parse_severity_filter,
+        metavar="LEVEL[,LEVEL...]",
+        help="filter by info, decision, or blocker",
+    )
+    _ = list_cmd.add_argument(
+        "--all",
+        dest="include_resolved",
+        action="store_true",
+        help="include resolved, heartbeats, routine info, duplicates, and disable limit",
+    )
+    list_format.add_bounded_list_args(list_cmd)
+    _ = list_cmd.add_argument(
+        "--json", dest="json_out", action="store_true", help="emit JSON"
+    )
+
+
 def render_brief_list(
     raw_items: list[Brief],
     policy: BriefListPolicy,
     view: list_format.ListView,
 ) -> list[str]:
     """Filter, slice, and render briefs into JSON or bounded text lines."""
-    filtered = brief_records.filter_context_briefs(
+    filtered = list_format.filter_context_briefs(
         raw_items,
         include_heartbeats=policy.include_heartbeats or policy.unfiltered,
         actionable_only=policy.actionable_only and not policy.unfiltered,
@@ -103,7 +132,7 @@ def render_brief_list(
 
 def actionable_briefs(open_briefs: list[Brief]) -> BriefFilterResult:
     """Filter open briefs to actionable current blockers and decisions for digests."""
-    return brief_records.filter_context_briefs(
+    return list_format.filter_context_briefs(
         open_briefs,
         include_heartbeats=False,
         actionable_only=True,

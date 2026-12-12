@@ -8,6 +8,7 @@ import sys
 import time
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -70,31 +71,26 @@ def configure_parser(cmd: argparse.ArgumentParser) -> None:
 
 def default_repos(now: float) -> tuple[Path, ...]:
     """Return ``agent-practice-*`` repos plus all repos with runs in the last 7d."""
-    found: set[Path] = set()
     base = Path("/mnt/work/projects")
-    if base.is_dir():
-        found.update(p for p in base.glob("agent-practice-*") if (p / ".git").exists())
+    candidates: list[Path] = (
+        list(base.glob("agent-practice-*")) if base.is_dir() else []
+    )
     for run in recent_runs(now):
-        candidates = [*(run.repos or ()), *([run.units_repo] if run.units_repo else [])]
-        for raw in candidates:
-            path = Path(raw)
-            if (path / ".git").exists():
-                found.add(path)
-    return tuple(sorted(found))
+        candidates.extend(map(Path, run.repos))
+        if run.units_repo:
+            candidates.append(Path(run.units_repo))
+    return tuple(sorted({p for p in candidates if (p / ".git").exists()}))
 
 
 def scan_nightly_review(review_dir: Path) -> list[str]:
     """Return a finding if the latest nightly knowledge review flagged CHECK/REVERT."""
     if not review_dir.is_dir():
         return []
-    reports = sorted(
-        p for p in review_dir.glob("*.md") if not p.name.endswith(".prompt.md")
-    )
+    reports = sorted(set(review_dir.glob("*.md")) - set(review_dir.glob("*.prompt.md")))
     if not reports:
         return []
     latest = reports[-1]
-    first = latest.read_text(encoding="utf-8").splitlines()[:1]
-    line = first[0].strip() if first else ""
+    line = next(iter(latest.read_text(encoding="utf-8").splitlines()), "").strip()
     if "CHECK" in line or "REVERT" in line:
         return [f"knowledge-nightly-review ({latest.name}): {line}"]
     return []
@@ -136,7 +132,7 @@ def _handoff_findings(
         by_div.setdefault(div, []).append(line)
     if target is not None:
         return garden_report.scoped_findings(target, stalled, loaded)
-    return [line for lines in stalled.values() for line in lines]
+    return list(chain.from_iterable(stalled.values()))
 
 
 def run_garden(
@@ -193,7 +189,7 @@ def run_garden(
         *upkeep.stale_findings,
     ]
     actionable = garden_report.actionable_briefs(open_briefs).items
-    findings = [garden_report.brief_line(item) for item in actionable] + system_findings
+    findings = [*map(garden_report.brief_line, actionable), *system_findings]
     day = datetime.fromtimestamp(moment, tz=UTC).strftime("%Y-%m-%d")
     default_out = (
         paths.state_dir() / "garden" / "divisions" / f"{target_div.name}.md"

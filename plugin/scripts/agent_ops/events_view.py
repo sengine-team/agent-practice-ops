@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from agent_ops import list_format
+from agent_ops import list_format as list_format
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    import argparse
+    from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
 
 DEFAULT_EVENTS_LIMIT = 50
 NOISY_EVENT_KINDS: frozenset[str] = frozenset(
@@ -156,3 +158,54 @@ def format_events(
             lines[-cap:] if cap > 0 and len(lines) > cap else lines
         ), collected.skipped
     return _render_compact(collected, window_label, view), collected.skipped
+
+
+def configure_events_parser(events: argparse.ArgumentParser) -> None:
+    """Register ``agent-ops events`` flags on ``events``."""
+    _ = events.add_argument(
+        "--since",
+        help="lookback length such as 24h or ISO time (default 24h unless --all)",
+    )
+    _ = events.add_argument(
+        "--all",
+        dest="show_all",
+        action="store_true",
+        help="include routine events and disable default 24h window and line cap",
+    )
+    _ = events.add_argument(
+        "--raw",
+        action="store_true",
+        help="emit raw JSONL lines instead of compact summary",
+    )
+    _ = events.add_argument(
+        "--limit",
+        type=list_format.non_negative_int,
+        default=None,
+        metavar="N",
+        help="maximum events to show (default 50; 0 for unlimited)",
+    )
+
+
+def run_events(
+    since: str | None,
+    *,
+    events_path: Path,
+    cutoff_fn: Callable[[str], float | None],
+    view: list_format.ListView = list_format.DEFAULT_VIEW,
+    raw_mode: bool = False,
+) -> tuple[int, list[str], str]:
+    """Read, filter, and format ``events_path``; return ``(code, out_lines, err)``."""
+    effective_since = since if since is not None else (None if view.show_all else "24h")
+    cutoff = cutoff_fn(effective_since) if effective_since is not None else None
+    if effective_since is not None and cutoff is None:
+        return 2, [], f"--since needs a length like 2h or an ISO time, not {since!r}"
+    try:
+        lines = events_path.read_text().splitlines()
+    except FileNotFoundError:
+        return 0, [], ""
+    label = f"since {effective_since}" if effective_since is not None else "all time"
+    rendered, skipped = format_events(
+        lines, cutoff=cutoff, window_label=label, view=view, raw_mode=raw_mode
+    )
+    err = f"skipped {skipped} unreadable line(s) in {events_path}" if skipped else ""
+    return 0, rendered, err

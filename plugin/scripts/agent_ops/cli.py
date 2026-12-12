@@ -22,7 +22,6 @@ from agent_ops import (
     fleet,
     garden,
     handoffs_cli,
-    list_format,
     oversee,
     paths,
     pipeline_cli,
@@ -152,28 +151,7 @@ def _parser() -> argparse.ArgumentParser:
     list_cmd = sub.add_parser("list", help="list every run, newest first")
     _ = list_cmd.add_argument("--json", dest="json_out", action="store_true")
     events = sub.add_parser("events", help="print actionable logged events")
-    _ = events.add_argument(
-        "--since",
-        help="lookback length such as 24h or ISO time (default 24h unless --all)",
-    )
-    _ = events.add_argument(
-        "--all",
-        dest="show_all",
-        action="store_true",
-        help="include routine events and disable default 24h window and line cap",
-    )
-    _ = events.add_argument(
-        "--raw",
-        action="store_true",
-        help="emit raw JSONL lines instead of compact summary",
-    )
-    _ = events.add_argument(
-        "--limit",
-        type=list_format.non_negative_int,
-        default=None,
-        metavar="N",
-        help="maximum events to show (default 50; 0 for unlimited)",
-    )
+    events_view.configure_events_parser(events)
     unit_cmd = sub.add_parser("units", help="the units of a parallel run")
     unit_sub = unit_cmd.add_subparsers(dest="units_command", required=True)
     init = unit_sub.add_parser("init", help="write units.json from a plan")
@@ -426,37 +404,6 @@ def _cutoff(since: str, now: float) -> float | None:
         return None
 
 
-def _events(
-    since: str | None,
-    now: float,
-    *,
-    view: list_format.ListView = list_format.DEFAULT_VIEW,
-    raw_mode: bool = False,
-) -> int:
-    effective_since = since if since is not None else (None if view.show_all else "24h")
-    cutoff = None
-    if effective_since is not None:
-        cutoff = _cutoff(effective_since, now)
-        if cutoff is None:
-            _err(f"--since needs a length like 2h or an ISO time, not {since!r}")
-            return 2
-    try:
-        lines = paths.events_file().read_text().splitlines()
-    except FileNotFoundError:
-        return 0
-    window_label = (
-        f"since {effective_since}" if effective_since is not None else "all time"
-    )
-    rendered, skipped = events_view.format_events(
-        lines, cutoff=cutoff, window_label=window_label, view=view, raw_mode=raw_mode
-    )
-    for line in rendered:
-        _out(line)
-    if skipped:
-        _err(f"skipped {skipped} unreadable line(s) in {paths.events_file()}")
-    return 0
-
-
 def _here(cwd: str | None) -> str:
     return cwd if cwd is not None else str(Path.cwd())
 
@@ -543,12 +490,18 @@ def _units_command(args: _Args, moment: float, cwd: str | None) -> int:
 
 
 def _events_command(args: _Args, moment: float, _cwd: str | None) -> int:
-    return _events(
+    code, rendered, err = events_view.run_events(
         args.since,
-        moment,
-        view=list_format.ListView(limit=args.limit, show_all=args.show_all),
+        events_path=paths.events_file(),
+        cutoff_fn=lambda spec: _cutoff(spec, moment),
+        view=events_view.list_format.ListView(limit=args.limit, show_all=args.show_all),
         raw_mode=args.raw,
     )
+    for line in rendered:
+        _out(line)
+    if err:
+        _err(err)
+    return code
 
 
 def _must_keep_agent_binding(args: _Args) -> bool:

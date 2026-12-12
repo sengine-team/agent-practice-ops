@@ -6,12 +6,119 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agent_ops.brief_records import is_heartbeat_brief
+
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping, Sequence
 
+    from agent_ops.brief_records import Brief
+
 DEFAULT_LIST_LIMIT = 25
 DEFAULT_PREVIEW_CHARS = 140
+ACTIONABLE_SEVERITIES: frozenset[str] = frozenset({"blocker", "decision"})
+
+
+@dataclass(frozen=True)
+class BriefFilterResult:
+    """Filtered briefs plus exact counts omitted by deterministic context rules."""
+
+    items: tuple[Brief, ...]
+    collapsed_counts: dict[str, int]
+    omitted_heartbeats: int = 0
+    omitted_info: int = 0
+    omitted_superseded: int = 0
+
+    def omitted_notes(self) -> list[str]:
+        notes: list[str] = []
+        if self.omitted_info:
+            notes.append(f"{self.omitted_info:,} routine info")
+        if self.omitted_heartbeats:
+            notes.append(f"{self.omitted_heartbeats:,} heartbeats")
+        if self.omitted_superseded:
+            notes.append(f"{self.omitted_superseded:,} superseded")
+        return notes
+
+
+def _brief_subject_key(brief: Brief) -> tuple[str, ...]:
+    if brief.run_id:
+        return (brief.division, "run", brief.run_id)
+    normalized = " ".join(brief.title.lower().split())
+    return (brief.division, "subject", brief.repo.lower(), normalized)
+
+
+@dataclass(frozen=True)
+class BriefListPolicy:
+    selected: str
+    unfiltered: bool
+    actionable_only: bool
+    include_heartbeats: bool
+    has_explicit_filter: bool
+
+
+def build_brief_policy(
+    selected: str,
+    *,
+    show_all: bool,
+    filters: tuple[bool, bool],
+    target_none: bool,
+    has_explicit_filter: bool,
+) -> BriefListPolicy:
+    for_oversee, include_heartbeats = filters
+    unfiltered = show_all or selected == "resolved"
+    actionable = for_oversee or (
+        target_none and not unfiltered and not has_explicit_filter
+    )
+    return BriefListPolicy(
+        selected=selected,
+        unfiltered=unfiltered,
+        actionable_only=actionable,
+        include_heartbeats=include_heartbeats,
+        has_explicit_filter=has_explicit_filter,
+    )
+
+
+def view_from_brief_args(args: argparse.Namespace) -> ListView:
+    raw_limit: object = getattr(args, "limit", None)
+    return ListView(
+        limit=raw_limit if isinstance(raw_limit, int) else None,
+        full=bool(getattr(args, "full", False)),
+        show_all=bool(getattr(args, "include_resolved", False)),
+        json_out=bool(getattr(args, "json_out", False)),
+    )
+
+
+def filter_context_briefs(
+    items: list[Brief],
+    *,
+    include_heartbeats: bool = False,
+    actionable_only: bool = False,
+    collapse_duplicates: bool = True,
+) -> BriefFilterResult:
+    """Filter heartbeats, routine info (for oversee), and collapse superseded items."""
+    omitted_hb = 0
+    omitted_info = 0
+    omitted_dup = 0
+    kept: list[Brief] = []
+    counts: dict[str, int] = {}
+    seen: dict[tuple[str, ...], str] = {}
+    for brief in items:
+        if not include_heartbeats and is_heartbeat_brief(brief):
+            omitted_hb += 1
+            continue
+        if actionable_only and brief.severity not in ACTIONABLE_SEVERITIES:
+            omitted_info += 1
+            continue
+        if collapse_duplicates:
+            key = _brief_subject_key(brief)
+            if key in seen:
+                counts[seen[key]] = counts.get(seen[key], 1) + 1
+                omitted_dup += 1
+                continue
+            seen[key] = brief.id
+            counts[brief.id] = 1
+        kept.append(brief)
+    return BriefFilterResult(tuple(kept), counts, omitted_hb, omitted_info, omitted_dup)
 
 
 @dataclass(frozen=True)

@@ -49,24 +49,18 @@ class DispatchContext:
     task: str = ""
 
 
-def _task_descriptor(task: str) -> str:
-    first_line = next((ln.strip() for ln in task.splitlines() if ln.strip()), "")
-    collapsed = " ".join(first_line.split())
-    if len(collapsed) <= _TASK_LABEL_MAX:
-        return collapsed.rstrip(".,;:")
-    clipped = (
-        collapsed[:_TASK_LABEL_MAX].rsplit(" ", 1)[0] or collapsed[:_TASK_LABEL_MAX]
-    )
-    return clipped.rstrip(".,;:")
-
-
 def worker_tab_label(ctx: DispatchContext, prefix: str = "") -> str:
     """Build a full descriptive Herdr tab label for a dispatched worker."""
-    explicit = " ".join(ctx.name.split())
-    descriptor = explicit or _task_descriptor(ctx.task)
-    if not descriptor:
+    if explicit := " ".join(ctx.name.split()):
+        return f"{prefix}{ctx.repo.name}: {explicit} ({ctx.mode})"
+    first = next((ln.strip() for ln in ctx.task.splitlines() if ln.strip()), "")
+    raw = " ".join(first.split())
+    if len(raw) > _TASK_LABEL_MAX:
+        raw = raw[:_TASK_LABEL_MAX].rsplit(" ", 1)[0] or raw[:_TASK_LABEL_MAX]
+    desc = raw.rstrip(".,;:")
+    if not desc:
         return f"{prefix}{ctx.repo.name}:{ctx.mode}"
-    return f"{prefix}{ctx.repo.name}: {descriptor} ({ctx.mode})"
+    return f"{prefix}{ctx.repo.name}: {desc} ({ctx.mode})"
 
 
 def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
@@ -123,13 +117,12 @@ def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
     if ctx.sidecar is not None:
         env_pairs.append(("AGENT_OPS_SIDECAR", str(ctx.sidecar.dir)))
     if ctx.int_spec is not None:
-        out_ws, out_pane, err = interactive.open_interactive_pane(
+        ws, pane, err = interactive.open_interactive_pane(
             herdr, ctx.int_spec, env_pairs
         )
-        pane_tmp.finalize(out_pane, tmpdir)
-        if not out_pane and not err:
-            err = "Could not identify the interactive worker pane."
-        return out_ws, out_pane, err
+        pane_tmp.finalize(pane, tmpdir)
+        fallback = "" if pane else "Could not identify the interactive worker pane."
+        return ws, pane, err or fallback
     return _open_worker_tab(herdr, ctx, cwd, env_pairs, tmpdir)
 
 
@@ -144,25 +137,21 @@ def _open_worker_tab(
     general = ws_label == divisions.GENERAL_WORKER_LABEL
     prefix = divisions.GENERAL_WORKER_TAB_PREFIX if general else ""
     env_args = ["--no-focus", *(f for k, v in env_pairs for f in ("--env", f"{k}={v}"))]
-    lock = (
-        divisions.file_lock(divisions.state_path() / "locks" / ws_label)
-        if general
-        else nullcontext()
-    )
+    lock_path = divisions.state_path() / "locks" / ws_label
+    lock = divisions.file_lock(lock_path) if general else nullcontext()
     with lock:
-        ws_id = interactive.find_workspace_id(
-            herdr, *divisions.worker_workspace_labels(ctx.div)
-        )
+        labels = divisions.worker_workspace_labels(ctx.div)
+        ws_id = interactive.find_workspace_id(herdr, *labels)
         if general and ws_id is None:
             pane_tmp.release_unused(tmpdir)
             return "", "", f"Could not list Herdr workspaces to locate {ws_label}."
-        command = (
+        cmd = (
             ["tab", "create", "--workspace", ws_id]
             if ws_id
             else ["workspace", "create"]
         )
         label = worker_tab_label(ctx, prefix) if ws_id else ws_label
-        made = herdr([*command, "--cwd", cwd, "--label", label, *env_args])
+        made = herdr([*cmd, "--cwd", cwd, "--label", label, *env_args])
     if made.returncode != 0:
         pane_tmp.release_unused(tmpdir)
         return "", "", f"could not open worker pane: {made.stderr.strip()}"

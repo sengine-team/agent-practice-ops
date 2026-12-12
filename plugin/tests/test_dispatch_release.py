@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shlex
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -42,14 +43,14 @@ def _release_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _ = (cfg / "config.toml").write_text(toml, encoding="utf-8")
     repo = tmp_path / "agent-practice-rel"
     repo.mkdir()
-    for cmd in (
-        ("init", "-b", "master"),
-        ("config", "user.name", "T"),
-        ("config", "user.email", "t@e"),
-        ("commit", "--allow-empty", "-m", "initial"),
-        ("remote", "add", "origin", str(tmp_path / "remote.git")),
+    for raw in (
+        "init -b master",
+        "config user.name T",
+        "config user.email t@e",
+        "commit --allow-empty -m initial",
     ):
-        _ = _git(repo, *cmd)
+        _ = _git(repo, *raw.split())
+    _ = _git(repo, "remote", "add", "origin", str(tmp_path / "remote.git"))
     return repo
 
 
@@ -74,13 +75,11 @@ def test_dispatch_release_pins_commit_in_env_and_brief(
     repo = _release_repo(tmp_path, monkeypatch)
     head = _git(repo, "rev-parse", "HEAD")
     calls: list[list[str]] = []
+    flags = dispatch_release.ReleaseFlags(
+        (f"v0.1.5@{head[:8]}",), (("origin", "refs/tags/v0.1.5"),)
+    )
     opts = dispatch_worker.DispatchOptions(
-        str(repo),
-        "Release v0.1.5",
-        mode="release",
-        release=dispatch_release.ReleaseFlags(
-            (f"v0.1.5@{head[:8]}",), (("origin", "refs/tags/v0.1.5"),)
-        ),
+        str(repo), "Release v0.1.5", mode="release", release=flags
     )
     res = dispatch_worker.dispatch_worker(opts, runner=_herdr_stub(calls))
     assert res.error == ""
@@ -89,8 +88,10 @@ def test_dispatch_release_pins_commit_in_env_and_brief(
     assert "AGENT_OPS_MODE=release" in ws
     auth = next(a for a in ws if a.startswith(f"{rg.RELEASE_AUTH_ENV}="))
     grants = rg.grants_from_env(dict([auth.split("=", 1)]))
-    assert grants.tags == (rg.TagGrant("v0.1.5", head),)
-    assert grants.pushes == (rg.PushGrant("origin", "refs/tags/v0.1.5"),)
+    assert (grants.tags, grants.pushes) == (
+        (rg.TagGrant("v0.1.5", head),),
+        (rg.PushGrant("origin", "refs/tags/v0.1.5"),),
+    )
     assert dispatch_worktree.load_worktrees(tmp_path / "st" / "agent-ops") == []
     prompt = next(c for c in calls if c[:2] == ["agent", "prompt"])
     body = Path(prompt[3].removeprefix("Read ").removesuffix(" and follow it."))
@@ -128,11 +129,9 @@ def test_grant_flags_need_release_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _release_repo(tmp_path, monkeypatch)
+    flags = dispatch_release.ReleaseFlags(("v1@HEAD",))
     opts = dispatch_worker.DispatchOptions(
-        str(repo),
-        "Build",
-        mode="build",
-        release=dispatch_release.ReleaseFlags(("v1@HEAD",)),
+        str(repo), "Build", mode="build", release=flags
     )
     with pytest.raises(ValueError, match="need --mode release"):
         _ = dispatch_worker.dispatch_worker(opts, runner=_herdr_stub([]))
@@ -141,26 +140,10 @@ def test_grant_flags_need_release_mode(
 def test_cli_parses_release_flags(monkeypatch: pytest.MonkeyPatch) -> None:
     parser = argparse.ArgumentParser()
     dispatch_cli.configure_dispatch_parser(parser, ("claude",))
-    args = parser.parse_args(
-        [
-            "agent-knowledge",
-            "Release v0.1.5",
-            "--mode",
-            "release",
-            "--allow-tag",
-            "v0.1.5@abc1234",
-            "--allow-push",
-            "origin",
-            "refs/tags/v0.1.5",
-        ]
-    )
+    raw = 'agent-knowledge "Release v0.1.5" --mode release --allow-tag v0.1.5@abc1234'
+    args = parser.parse_args(shlex.split(f"{raw} --allow-push origin refs/tags/v0.1.5"))
     seen: list[dispatch_worker.DispatchOptions] = []
-
-    def capture(opts: dispatch_worker.DispatchOptions) -> int:
-        seen.append(opts)
-        return 0
-
-    monkeypatch.setattr(dispatch_cli, "cmd_dispatch", capture)
+    monkeypatch.setattr(dispatch_cli, "cmd_dispatch", lambda o: (seen.append(o), 0)[1])
     perm = herdr_launch.as_perm_spec(herdr_launch.DEFAULT_PERMISSIONS)
     assert oversee.cmd_dispatch_args(args, lambda *_a: perm) == 0
     assert seen[0].mode == "release"

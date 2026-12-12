@@ -537,11 +537,8 @@ def test_expired_monitor_decision_stays_with_owning_lead(
     _ = decision("tick")
     assert json.loads(decision("next"))["id"] == held.id
     assert pending.id not in {brief.id for brief in briefs.list_briefs()}
-    [row] = [
-        r
-        for r in json.loads(decision("list", "--all", "--json"))
-        if r["id"] == pending.id
-    ]
+    rows = json.loads(decision("list", "--all", "--json"))
+    [row] = [r for r in rows if r["id"] == pending.id]
     assert row.get("answer") is None
     assert row["local_disposition"] == {
         "brief": evidence.id,
@@ -592,10 +589,8 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
     assert json.loads(decision("next")) is None
     [receipt] = [item for item in handoffs.list_handoffs() if not item.inbox]
     assert (receipt.repo, receipt.division) == ("demo-repo", "demo")
-    assert all(
-        term in receipt.message
-        for term in (chosen.title, "Hold publication", "demo/decisions")
-    )
+    for term in (chosen.title, "Hold publication", "demo/decisions"):
+        assert term in receipt.message
     assert chosen.id in {brief.id for brief in briefs.list_briefs()}
     assert cli.main(["handoff", "done", receipt.id], now=103) == 1
     with monkeypatch.context() as lead:
@@ -603,9 +598,6 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
         assert cli.main(["handoff", "done", receipt.id], now=103) == 0
     _ = decision("tick", now=104)
     assert chosen.id not in {brief.id for brief in briefs.list_briefs()}
-    row = next(
-        r
-        for r in json.loads(decision("list", "--all", "--json"))
-        if r["id"] == chosen.id
-    )
+    rows = json.loads(decision("list", "--all", "--json"))
+    row = next(r for r in rows if r["id"] == chosen.id)
     assert (row["acknowledged"], row["cleared"]) == (103, 104)

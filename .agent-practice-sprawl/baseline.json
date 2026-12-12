@@ -241,6 +241,12 @@
         "reason": "CLI spawn-route delegates Herdr route pane creation and folder-trust handling to agent_ops.herdr_launch",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.list_views : plugin/scripts/agent_ops/events_view.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): CLI events subcommand delegates parser setup and compact rendering to agent_ops.list_views.events_view.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.oversee : plugin/scripts/agent_ops/oversee.py": {
         "accepted": "2026-12-07",
         "reason": "Wire agent-ops oversee CLI subcommand to agent_ops.oversee",
@@ -496,6 +502,12 @@
         "reason": "The collector reuses Herdr startup folder trust classification without sending input.",
         "value": 1
       },
+      "agent_ops.decisions -> agent_ops.list_views : plugin/scripts/agent_ops/decision_list_view.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): decisions CLI delegates bounded unresolved list formatting to agent_ops.list_views.decision_list_view.",
+        "value": 1
+      },
       "agent_ops.decisions -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
         "accepted": "2026-12-10",
         "reason": "Verify the existing scoped grant before closing a Sprawl escalation.",
@@ -656,6 +668,18 @@
         "reason": "b-20261211-1436-787f approves the divisions facade calling the extracted state and registration module",
         "value": 1
       },
+      "agent_ops.divisions -> agent_ops.list_views : plugin/scripts/agent_ops/brief_list_view.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): division brief CLI and garden reports delegate bounded brief rendering to agent_ops.list_views.brief_list_view.",
+        "value": 1
+      },
+      "agent_ops.divisions -> agent_ops.list_views : plugin/scripts/agent_ops/list_format.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_report uses shared preview_text formatting from agent_ops.list_views.list_format.",
+        "value": 1
+      },
       "agent_ops.divisions -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
         "accepted": "2026-12-09",
         "reason": "ADR 0004 sidecars: garden skips upstream repos",
@@ -771,6 +795,12 @@
         "reason": "ADR 0004: agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py",
         "value": 1
       },
+      "agent_ops.garden -> agent_ops.garden_prune : plugin/scripts/agent_ops/garden_prune.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden runs deterministic brief, decision, and handoff archiving via agent_ops.garden_prune.",
+        "value": 1
+      },
       "agent_ops.garden -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
         "accepted": "2026-12-09",
         "reason": "garden.py surfaces unfinished interactive handoffs via agent_ops.interactive",
@@ -799,6 +829,48 @@
       "agent_ops.garden -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "accepted": "2026-12-09",
         "reason": "herdr-wake-transport: chartered agent_ops.wake module edge",
+        "value": 1
+      },
+      "agent_ops.garden_prune -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune decodes brief records and identifies heartbeats via agent_ops.divisions.brief_records.",
+        "value": 1
+      },
+      "agent_ops.garden_prune -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune acquires division file locks and writes archived JSONL via agent_ops.divisions.",
+        "value": 1
+      },
+      "agent_ops.garden_prune -> agent_ops.handoff_records : plugin/scripts/agent_ops/handoff_records.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune_handoffs decodes persisted handoff records via agent_ops.handoff_records.",
+        "value": 1
+      },
+      "agent_ops.garden_prune -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/handoff_journal.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune_handoffs checks active Oversee inbox migration journals via agent_ops.inbox_cutover.handoff_journal.",
+        "value": 1
+      },
+      "agent_ops.garden_prune -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/handoff_migration.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune_handoffs resolves Oversee inbox queue paths via agent_ops.inbox_cutover.handoff_migration.",
+        "value": 1
+      },
+      "agent_ops.garden_prune -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune decision and handoff pruners parse JSONL objects via agent_ops.tools.jsontypes.",
+        "value": 1
+      },
+      "agent_ops.garden_prune -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): garden_prune_handoffs checks stale handoff thresholds via agent_ops.wake.",
         "value": 1
       },
       "agent_ops.grok_prompt -> agent_ops.grok_startup : plugin/scripts/agent_ops/grok_screen.py": {
@@ -904,6 +976,12 @@
       "agent_ops.handoffs -> agent_ops.inbox_cutover : plugin/scripts/agent_ops/inbox_cutover.py": {
         "accepted": "2026-12-11",
         "reason": "Approved in b-20261211-1521-4ef2 for strict inbox ledger reads and the legacy Oversee migration fence.",
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.list_views : plugin/scripts/agent_ops/handoff_list_view.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoffs CLI delegates active-only bounded handoff listing to agent_ops.list_views.handoff_list_view.",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
@@ -1269,6 +1347,48 @@
       "agent_ops.leader_lifecycle -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "accepted": "2026-12-11",
         "reason": "Approved by ap:ovr in b-20261211-1520-62bf for durable out-of-band delivery.",
+        "value": 1
+      },
+      "agent_ops.list_views -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): list_views brief filtering and parser options use Brief types and helpers from agent_ops.divisions.brief_records.",
+        "value": 1
+      },
+      "agent_ops.list_views -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): list_views resolves division scope and headings via agent_ops.divisions.",
+        "value": 1
+      },
+      "agent_ops.list_views -> agent_ops.handoffs : plugin/scripts/agent_ops/handoff_identity.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoff_list_view formats handoff targets and identities via agent_ops.handoffs.handoff_identity.",
+        "value": 1
+      },
+      "agent_ops.list_views -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoff_list_view inspects Handoff records via agent_ops.handoffs.",
+        "value": 1
+      },
+      "agent_ops.list_views -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs_orders.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoff_list_view checks standing build orders via agent_ops.handoffs.handoffs_orders.",
+        "value": 1
+      },
+      "agent_ops.list_views -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): decision_list_view and events_view decode JSONL records via agent_ops.tools.jsontypes.",
+        "value": 1
+      },
+      "agent_ops.list_views -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-06-08",
+        "reason": "Decision b-20261212-0450-4231 (ap:ovr): handoff_list_view reads wake delivery state via agent_ops.wake.",
         "value": 1
       },
       "agent_ops.module_scope -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
