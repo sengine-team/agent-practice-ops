@@ -58,9 +58,8 @@ def worker_tab_label(ctx: DispatchContext, prefix: str = "") -> str:
     if len(raw) > _TASK_LABEL_MAX:
         raw = raw[:_TASK_LABEL_MAX].rsplit(" ", 1)[0] or raw[:_TASK_LABEL_MAX]
     desc = raw.rstrip(".,;:")
-    if not desc:
-        return f"{prefix}{ctx.repo.name}:{ctx.mode}"
-    return f"{prefix}{ctx.repo.name}: {desc} ({ctx.mode})"
+    suffix = f": {desc} ({ctx.mode})" if desc else f":{ctx.mode}"
+    return f"{prefix}{ctx.repo.name}{suffix}"
 
 
 def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
@@ -145,20 +144,21 @@ def _open_worker_tab(
         if general and ws_id is None:
             pane_tmp.release_unused(tmpdir)
             return "", "", f"Could not list Herdr workspaces to locate {ws_label}."
+        tab_label = worker_tab_label(ctx, prefix)
         cmd = (
-            ["tab", "create", "--workspace", ws_id]
+            ["tab", "create", "--workspace", ws_id, "--label", tab_label]
             if ws_id
-            else ["workspace", "create"]
+            else ["workspace", "create", "--label", ws_label]
         )
-        label = worker_tab_label(ctx, prefix) if ws_id else ws_label
-        made = herdr([*cmd, "--cwd", cwd, "--label", label, *env_args])
+        made = herdr([*cmd, "--cwd", cwd, *env_args])
     if made.returncode != 0:
         pane_tmp.release_unused(tmpdir)
         return "", "", f"could not open worker pane: {made.stderr.strip()}"
-    out_ws, out_pane = interactive.pane_root(made.stdout, ws_id or "")
-    pane_tmp.finalize(out_pane, tmpdir)
-    err = "" if out_pane else f"Could not identify the worker pane in {ws_label}."
-    return out_ws, out_pane, err
+    out_ws, pane = interactive.pane_root(made.stdout, ws_id or "")
+    pane_tmp.finalize(pane, tmpdir)
+    interactive.label_pane(herdr, made.stdout, pane, tab_label, rename_tab=not ws_id)
+    err = "" if pane else f"Could not identify the worker pane in {ws_label}."
+    return out_ws, pane, err
 
 
 def record_launch(

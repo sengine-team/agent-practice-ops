@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -530,6 +531,22 @@ def test_handoff_carry_caps_large_notes_under_4kb_preserving_session_state(
     assert len(rendered.encode("utf-8")) < 4096
 
 
+_AGENT_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+
+
+def _dispatch_herdr(
+    calls: list[list[str]], workspaces: list[dict[str, str]]
+) -> dispatch_worker.Runner:
+    launch = _fake_herdr(calls)
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        if list(args) == ["workspace", "list"]:
+            return CommandResult(0, json.dumps({"result": {"workspaces": workspaces}}))
+        return launch(args)
+
+    return herdr
+
+
 def test_dispatch_uses_descriptive_herdr_tab_labels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -545,25 +562,14 @@ def test_dispatch_uses_descriptive_herdr_tab_labels(
         },
     )
     calls: list[list[str]] = []
-    launch = _fake_herdr(calls)
-
-    def herdr(args: Sequence[str]) -> CommandResult:
-        if list(args) == ["workspace", "list"]:
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "result": {
-                            "workspaces": [
-                                {"workspace_id": "w-ap", "label": "ap:ao"},
-                                {"workspace_id": "w-ov", "label": "oversee"},
-                                {"workspace_id": "w-ova", "label": "oversee:ao"},
-                            ]
-                        }
-                    }
-                ),
-            )
-        return launch(args)
+    herdr = _dispatch_herdr(
+        calls,
+        [
+            {"workspace_id": "w-ap", "label": "ap:ao"},
+            {"workspace_id": "w-ov", "label": "oversee"},
+            {"workspace_id": "w-ova", "label": "oversee:ao"},
+        ],
+    )
 
     named = dispatch_worker.dispatch_worker(
         dispatch_worker.DispatchOptions(
@@ -576,7 +582,8 @@ def test_dispatch_uses_descriptive_herdr_tab_labels(
         runner=herdr,
     )
     assert not named.error
-    assert "fix-oversee-context-blowup-and-garden" in named.agent
+    assert len(named.agent) <= 32
+    assert _AGENT_NAME_RE.fullmatch(named.agent)
     first_tab = next(c for c in calls if c[:2] == ["tab", "create"])
     assert (
         first_tab[first_tab.index("--label") + 1]
@@ -600,3 +607,59 @@ def test_dispatch_uses_descriptive_herdr_tab_labels(
         second_tab[second_tab.index("--label") + 1]
         == "ao:agent-practice-ops: Audit slow startup latency in herdr launch (review)"
     )
+
+
+def test_dispatch_long_name_bounds_herdr_agent_and_keeps_full_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "agent-practice-ops"
+    repo.mkdir()
+    monkeypatch.setattr(
+        divisions,
+        "load_divisions",
+        lambda: {
+            "agent-practice": divisions.Division(
+                "agent-practice", short="ap", repos=(repo,)
+            )
+        },
+    )
+    long_name = "fix-sprawl-grok-uninstall-name-long-slug"
+    assert len(long_name) == 40
+    expected_label = f"agent-practice-ops: {long_name} (investigate)"
+
+    calls: list[list[str]] = []
+    herdr = _dispatch_herdr(calls, [{"workspace_id": "w-ap", "label": "ap:ao"}])
+    res = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(
+            str(repo), "Fix uninstall name", "investigate", "claude", name=long_name
+        ),
+        runner=herdr,
+    )
+    assert not res.error
+    start = next(c for c in calls if c[:2] == ["agent", "start"])
+    assert start[2] == res.agent
+    assert len(start[2]) <= 32
+    assert _AGENT_NAME_RE.fullmatch(start[2])
+    tab = next(c for c in calls if c[:2] == ["tab", "create"])
+    assert tab[tab.index("--label") + 1] == expected_label
+    assert ["pane", "rename", res.pane, expected_label] in calls
+
+    fresh_calls: list[list[str]] = []
+    fresh = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(
+            str(repo), "Fix uninstall name", "investigate", "claude", name=long_name
+        ),
+        runner=_dispatch_herdr(fresh_calls, []),
+    )
+    assert not fresh.error
+    assert ["tab", "rename", "w1:t1", expected_label] in fresh_calls
+    assert ["pane", "rename", fresh.pane, expected_label] in fresh_calls
+
+    for edge in (
+        "123-UPPER!&symbols-" + "x" * 30,
+        "a-b-c-d-e-f-g-h-i-j-k-l-m-n",
+        "---",
+    ):
+        agent = dispatch_worker._worker_name(repo.name, "build", edge)
+        assert len(agent) <= 32
+        assert _AGENT_NAME_RE.fullmatch(agent)

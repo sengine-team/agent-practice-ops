@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import sys
@@ -185,9 +186,10 @@ def test_dispatch_passes_multiline_context_as_one_environment_value(
         repo, divisions.Division("public-domain"), "review", "dispatch-1", None
     )
     assert dispatch_context.open_pane(herdr, ctx) == ("w1", "p1", "")
+    created = next(c for c in calls if c[:2] == ["workspace", "create"])
     passed = {
         value.partition("=")[0]: value.partition("=")[2]
-        for flag, value in zip(calls[-1], calls[-1][1:], strict=False)
+        for flag, value in itertools.pairwise(created)
         if flag == "--env"
     }
     assert passed[sprawl_approvals.CONTEXT_ENV].splitlines() == [

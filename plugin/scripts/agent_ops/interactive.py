@@ -67,6 +67,29 @@ def pane_root(stdout: str, fallback_ws: str = "") -> tuple[str, str]:
     ) or fallback_ws, _store.str_field(pane, "pane_id")
 
 
+def created_tab_id(stdout: str) -> str:
+    """Return ``tab_id`` from ``tab`` or ``root_pane`` of a Herdr creation reply."""
+    parsed = loads_object(stdout)
+    res = parsed.get("result") if parsed is not None else None
+    if not isinstance(res, JsonObject):
+        return ""
+    for key in ("tab", "root_pane"):
+        node = res.get(key)
+        if isinstance(node, JsonObject) and (tid := _store.str_field(node, "tab_id")):
+            return tid
+    return ""
+
+
+def label_pane(
+    herdr: Runner, stdout: str, pane: str, label: str, *, rename_tab: bool
+) -> None:
+    """Apply ``label`` to ``pane``, and to its initial tab when ``rename_tab``."""
+    if rename_tab and (tab_id := created_tab_id(stdout)):
+        _ = herdr(["tab", "rename", tab_id, label])
+    if pane:
+        _ = herdr(["pane", "rename", pane, label])
+
+
 def open_interactive_pane(
     herdr: Runner, spec: InteractiveSpec, env_pairs: Sequence[tuple[str, str]] = ()
 ) -> tuple[str, str, str]:

@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 DispatchMode = Literal["build", "investigate", "review", "garden", "release"]
 DISPATCH_MODES: tuple[DispatchMode, ...] = get_args(DispatchMode)
 _PROJECTS_ROOT = Path("/mnt/work/projects")
-_NAME_MAX = 64
+_NAME_MAX = 32
 MODEL_HELP = (
     f"Set {worker_models.CODEX_MODELS_ENV} to a comma-separated list for Codex workers "
     f"(default: {worker_models.DEFAULT_CODEX_MODELS}). An empty list uses Codex's default model."
@@ -104,7 +104,8 @@ def resolve_repo(raw: str) -> Path:
 
 def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
     cleaned = interactive.normalize_slug(slug.strip() or f"{mode}-{repo_name}")
-    return f"ao-{cleaned[: _NAME_MAX - 8]}-{secrets.token_hex(2)}"
+    stem = cleaned[: _NAME_MAX - 8].rstrip("-_") or "worker"
+    return f"ao-{stem}-{secrets.token_hex(2)}"
 
 
 def _dispatch_division(
