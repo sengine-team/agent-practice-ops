@@ -199,7 +199,9 @@ def test_untrusted_hooks_start_the_best_ranked_host_other_than_codex(
     calls = _quota_pick(monkeypatch, tmp_path, "codex")
     _real_check_pane(monkeypatch, UNTRUSTED)
     herdr = Herdr(tmp_path)
-    launched = herdr_verify.start_agent_verified(herdr, _opts(), task="review")
+    launched = herdr_verify.start_agent_verified(
+        herdr, _opts(), None, ("review", "", True)
+    )
     assert herdr.starts() == [("grok", "w1:p1")]
     assert launched.kind == "grok"
     assert "started grok instead" in launched.fallback
@@ -214,7 +216,7 @@ def test_a_non_codex_pick_starts_as_picked_with_its_role_model(
     _real_check_pane(monkeypatch, UNTRUSTED)
     herdr = Herdr(tmp_path)
     launched = herdr_verify.start_agent_verified(
-        herdr, _opts(), task="oversee", role="route"
+        herdr, _opts(), None, ("oversee", "route", True)
     )
     start = next(c for c in herdr.calls if c[:2] == ["agent", "start"])
     assert launched.kind == "agy"

@@ -484,7 +484,7 @@ def test_explicit_provider_bypasses_worker_cutoff_until_expiry(
         str(repo), "Check route", kind="grok", model="grok-4.7"
     )
     ctx = quota_select.SelectContext("build", explicit_kind="grok")
-    kind, flags, fallback = dispatch_worker._worker_host(opts, ctx)
+    kind, flags, fallback = dispatch_worker.worker_host(opts, ctx)
     assert (kind, flags, fallback) == (
         "grok",
         ("--reasoning-effort", "high", "--model", "grok-4.7"),
@@ -506,7 +506,7 @@ def test_explicit_provider_bypasses_worker_cutoff_until_expiry(
         codex = dispatch_worker.DispatchOptions(str(repo), "Check route", kind="codex")
         if left:
             assert (
-                dispatch_worker._worker_host(
+                dispatch_worker.worker_host(
                     codex, quota_select.SelectContext("build", explicit_kind="codex")
                 )[0]
                 == "codex"
@@ -515,7 +515,7 @@ def test_explicit_provider_bypasses_worker_cutoff_until_expiry(
                 ["dispatch", "repo", "Check route", "--model", "gpt-6.2-astra"]
             )
             pinned = dispatch_worker.options_from_args(parsed, cli_parallel.perm_spec)
-            host, flags, fallback = dispatch_worker._worker_host(
+            host, flags, fallback = dispatch_worker.worker_host(
                 pinned, quota_select.SelectContext("build")
             )
             assert (host, flags[1], fallback) == ("codex", "gpt-6.2-astra", False)
@@ -524,7 +524,7 @@ def test_explicit_provider_bypasses_worker_cutoff_until_expiry(
             with pytest.raises(
                 worker_models.WorkerPolicyError, match=f"quota is {reason}"
             ):
-                dispatch_worker._worker_host(
+                dispatch_worker.worker_host(
                     codex, quota_select.SelectContext("build", explicit_kind="codex")
                 )
 

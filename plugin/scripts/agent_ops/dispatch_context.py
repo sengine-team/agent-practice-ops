@@ -44,6 +44,9 @@ class DispatchContext:
     release: dispatch_release.ReleaseGrants | None = None
     name: str = ""
     task: str = ""
+    launch_cwd: str = ""
+    estimate: dict[str, object] | None = None
+    machine: str = ""
 
 
 def worker_tab_label(ctx: DispatchContext, prefix: str = "") -> str:
@@ -73,10 +76,12 @@ def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
     sidecar_note = (
         f" Sidecar dir: {ctx.sidecar.dir} (store plans, notes, and intake files there, "
         "not inside the upstream repo)."
-        if ctx.sidecar is not None
+        if ctx.sidecar is not None and not ctx.launch_cwd
         else ""
     )
-    loc = ctx.worktree.worktree if ctx.worktree is not None else ctx.repo
+    loc = ctx.launch_cwd or (
+        ctx.worktree.worktree if ctx.worktree is not None else ctx.repo
+    )
     desk = divisions.workspace_label(None if ctx.div.name == "oversee" else ctx.div)
     return (
         f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {loc} "
@@ -91,8 +96,10 @@ def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
 
 def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
     hook_mode = "research" if ctx.mode == "investigate" else ctx.mode
-    cwd = ctx.worktree.worktree if ctx.worktree is not None else str(ctx.repo)
-    tmpdir = pane_tmp.allocate(ctx.dispatch_id)
+    cwd = ctx.launch_cwd or (
+        ctx.worktree.worktree if ctx.worktree is not None else str(ctx.repo)
+    )
+    tmpdir = None if ctx.launch_cwd else pane_tmp.allocate(ctx.dispatch_id)
     env_pairs = [
         ("AGENT_OPS_DIVISION", ctx.div.name),
         ("AGENT_RUNS_DIVISION", ctx.div.name),
@@ -102,16 +109,17 @@ def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
         ("AGENT_RUNS_MODE", hook_mode),
         *dispatch_worktree.worktree_env(ctx.worktree),
         *dispatch_release.release_env(ctx.release),
-        *pane_tmp.env_pairs(tmpdir),
-        *sprawl_approvals.env_pairs(ctx.repo, Path(cwd)),
+        *(pane_tmp.env_pairs(tmpdir) if tmpdir is not None else ()),
+        *(() if ctx.launch_cwd else sprawl_approvals.env_pairs(ctx.repo, Path(cwd))),
     ]
-    if ctx.sidecar is not None:
+    if ctx.sidecar is not None and not ctx.launch_cwd:
         env_pairs.append(("AGENT_OPS_SIDECAR", str(ctx.sidecar.dir)))
     if ctx.int_spec is not None:
         ws, pane, err = interactive.open_interactive_pane(
             herdr, ctx.int_spec, env_pairs
         )
-        pane_tmp.finalize(pane, tmpdir)
+        if tmpdir is not None:
+            pane_tmp.finalize(pane, tmpdir)
         fallback = "" if pane else "Could not identify the interactive worker pane."
         return ws, pane, err or fallback
     return _open_worker_tab(herdr, ctx, cwd, env_pairs, tmpdir)
@@ -122,7 +130,7 @@ def _open_worker_tab(
     ctx: DispatchContext,
     cwd: str,
     env_pairs: list[tuple[str, str]],
-    tmpdir: Path,
+    tmpdir: Path | None,
 ) -> tuple[str, str, str]:
     ws_label = divisions.worker_workspace_label(ctx.div)
     general = ws_label == divisions.GENERAL_WORKER_LABEL
@@ -134,7 +142,8 @@ def _open_worker_tab(
         labels = divisions.worker_workspace_labels(ctx.div)
         ws_id = interactive.find_workspace_id(herdr, *labels)
         if general and ws_id is None:
-            pane_tmp.release_unused(tmpdir)
+            if tmpdir is not None:
+                pane_tmp.release_unused(tmpdir)
             return "", "", f"Could not list Herdr workspaces to locate {ws_label}."
         tab_label = worker_tab_label(ctx, prefix)
         cmd = (
@@ -144,10 +153,12 @@ def _open_worker_tab(
         )
         made = herdr([*cmd, "--cwd", cwd, *env_args])
     if made.returncode != 0:
-        pane_tmp.release_unused(tmpdir)
+        if tmpdir is not None:
+            pane_tmp.release_unused(tmpdir)
         return "", "", f"could not open worker pane: {made.stderr.strip()}"
     out_ws, pane = interactive.pane_root(made.stdout, ws_id or "")
-    pane_tmp.finalize(pane, tmpdir)
+    if tmpdir is not None:
+        pane_tmp.finalize(pane, tmpdir)
     interactive.label_pane(herdr, made.stdout, pane, tab_label, rename_tab=not ws_id)
     err = "" if pane else f"Could not identify the worker pane in {ws_label}."
     return out_ws, pane, err
@@ -167,5 +178,7 @@ def record_launch(
         "agent_kind": kind,
         "model": model,
         "pane": pane,
+        "machine": ctx.machine,
+        "estimate": ctx.estimate or {},
     }
     divisions.atomic_write(path, f"{json.dumps(data)}\n")

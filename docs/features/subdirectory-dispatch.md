@@ -37,7 +37,7 @@ From the dispatching desk, pass the registered directory as the first argument t
 
 ## Gotchas
 
-Write build paths relative to the repository root. Uncommitted changes in the primary checkout stay there.
+Write build paths relative to the repository root. Uncommitted changes in the primary checkout stay there. A remote `--machine` launch uses that host's `repo_root`, or `workspace_root/dispatch-<id>` when `workspace_root` is set, and does not create a local worktree. See [Offload dispatch](offload-dispatch.md).
 
 ## Verification
 

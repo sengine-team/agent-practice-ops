@@ -617,7 +617,7 @@ def test_dispatch_concise_tab_pane_labels_and_bounded_agent_names(
         lbl = divisions.compact_tab_label(candidates, prefix)
         assert (lbl, len(lbl) <= 10, lbl.endswith("-")) == (expected, True, False)
     for edge in ("123-UPPER!&-" + "x" * 30, "a-b-c-d-e-f-g-h-i-j-k-l-m-n", "---"):
-        agent = dispatch_worker._worker_name(repo.name, "build", edge)
+        agent = dispatch_worker.worker_name(repo.name, "build", edge)
         assert (len(agent) <= 32, bool(_AGENT_NAME_RE.fullmatch(agent))) == (True, True)
 
 

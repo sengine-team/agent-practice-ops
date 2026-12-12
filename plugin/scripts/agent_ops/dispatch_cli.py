@@ -42,6 +42,7 @@ def configure_dispatch_parser(
     )
     _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)
     _ = cmd.add_argument("--interactive", action="store_true", help="int:<slug> tab")
+    dispatch_worker.add_offload_flags(cmd)
     dispatch_worker.add_release_flags(cmd)
 
 
@@ -61,12 +62,11 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
         return 1
     if opts.mode == "investigate" and dispatch_worker.FILE_OUTPUT.search(opts.task):
         _ = sys.stderr.write(
-            "agent-ops: warning: Investigate mode is read-only. Findings go in the division brief. "
-            "Use build mode if you need a report saved to disk.\n"
+            "agent-ops: warning: Investigate mode is read-only. Findings go in the division brief. Use build mode if you need a report saved to disk.\n"
         )
     try:
         res = dispatch_worker.dispatch_worker(opts)
-    except ValueError as exc:
+    except (OSError, TypeError, ValueError) as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
     if res.policy_note:
@@ -74,6 +74,8 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
     if res.error:
         _ = sys.stderr.write(f"agent-ops: {res.error}\n")
         return 1
+    if res.dry_run:
+        return 0
     trust = " (approved folder trust)" if res.trust_approved else ""
     host = f"{res.kind}, {res.model}" if res.model else res.kind
     _ = sys.stdout.write(
@@ -83,7 +85,6 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
     )
     if res.waiting_on_prompt:
         _ = sys.stdout.write(
-            f"Pane {res.pane} ({res.agent}) is waiting on a startup prompt. "
-            "The brief is queued in the worker's dispatch inbox.\n"
+            f"Pane {res.pane} ({res.agent}) is waiting on a startup prompt{dispatch_worker.waiting_suffix(res.policy_note)}.\n"
         )
     return 0

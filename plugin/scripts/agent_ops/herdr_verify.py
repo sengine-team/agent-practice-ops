@@ -163,17 +163,18 @@ def start_agent_verified(
     runner: Runner,
     opts: LaunchOptions,
     reopen: Reopen | None = None,
-    *,
-    task: str = "build",
-    role: str = "",
+    job: tuple[str, str, bool] = ("build", "", True),
 ) -> VerifiedLaunch:
     """Start ``opts.name``, retrying a busy pane, and report a stuck startup as waiting.
 
     A pinned Codex launch returns hook and quota blockers in ``error``. With fallback
     allowed, untrusted hooks select the highest-ranked other host for ``task``.
     ``reopen`` lets a late hook dialog use that fallback in a new pane.
+    ``job`` is ``(task, role, check_hooks)``. ``check_hooks`` is false for a remote
+    launch, whose folder is not on this machine.
     """
-    if opts.kind == "codex":
+    task, role, check_hooks = job
+    if opts.kind == "codex" and check_hooks:
         check, cwd = codex_fallback.check_pane(runner, opts.pane)
         if not check.ok:
             if not opts.allow_host_fallback:
@@ -200,7 +201,8 @@ def start_agent_verified(
             error_code=CODEX_STARTUP_BLOCKED,
         )
     if (
-        not opts.allow_host_fallback
+        not check_hooks
+        or not opts.allow_host_fallback
         or opts.kind != "codex"
         or reopen is None
         or not _hook_dialog(screen)
@@ -213,4 +215,4 @@ def start_leader(
     runner: Runner, opts: LaunchOptions, reopen: Reopen | None, role: str = "route"
 ) -> VerifiedLaunch:
     """Start a leader with quota selection for the oversee task and the given role."""
-    return start_agent_verified(runner, opts, reopen, task="oversee", role=role)
+    return start_agent_verified(runner, opts, reopen, ("oversee", role, True))

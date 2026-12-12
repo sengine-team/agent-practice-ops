@@ -562,7 +562,7 @@ def test_dispatch_strength_keeps_kind_and_model_pins() -> None:
         body = '{"kind": "claude", "model": "from-pick", "effort": "low"}'
         return CommandResult(0, body, "")
 
-    host, flags, fallback = dispatch_worker._worker_host(
+    host, flags, fallback = dispatch_worker.worker_host(
         opts,
         quota_select.SelectContext(
             "build", strength="max", effort="high", quota_runner=run

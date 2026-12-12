@@ -2,36 +2,33 @@
 
 from __future__ import annotations
 
-import os
 import secrets
-import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
 from agent_ops import (
-    dispatch_context,
     dispatch_release,
-    dispatch_worktree,
     divisions,
-    divisions_match,
     herdr_launch,
     interactive,
-    prompts,
     quota_select,
-    sidecars,
     wake,
     worker_models,
 )
-from agent_ops.commands import Runner, make_runner
+from agent_ops.commands import make_runner as make_runner
 from agent_ops.dispatch_context import FILE_OUTPUT as FILE_OUTPUT
+from agent_ops.dispatch_offload import add_offload_flags as add_offload_flags
+from agent_ops.dispatch_offload import waiting_suffix as waiting_suffix
 from agent_ops.dispatch_release import add_release_flags as add_release_flags
-from agent_ops.herdr_verify import prompt_dispatch, start_agent_verified, where
+from agent_ops.herdr_verify import prompt_dispatch as prompt_dispatch
+from agent_ops.herdr_verify import start_agent_verified as start_agent_verified
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Mapping
 
+    from agent_ops.commands import Runner
     from agent_ops.herdr_verify import VerifiedLaunch
 
 DispatchMode = Literal["build", "investigate", "review", "garden", "release"]
@@ -59,6 +56,10 @@ class DispatchOptions:
     model: str | None = None
     strength: str = ""
     effort: str = ""
+    machine: str = ""
+    workload: str = ""
+    gpu: bool = False
+    dry_run: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,7 @@ class DispatchResult:
     model: str | None = None
     policy_note: str = ""
     dispatch_id: str = ""
+    dry_run: bool = False
 
 
 def parse_mode(text: str) -> DispatchMode:
@@ -97,13 +99,13 @@ def resolve_repo(raw: str) -> Path:
     raise ValueError(f"repository directory not found: {raw!r}")
 
 
-def _worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
+def worker_name(repo_name: str, mode: DispatchMode, slug: str) -> str:
     cleaned = interactive.normalize_slug(slug.strip() or f"{mode}-{repo_name}")
     stem = cleaned[: _NAME_MAX - 8].rstrip("-_") or "worker"
     return f"ao-{stem}-{secrets.token_hex(2)}"
 
 
-def _dispatch_division(
+def dispatch_division(
     opts: DispatchOptions,
     owner: divisions.Division,
     herdr: Runner,
@@ -129,7 +131,7 @@ def _dispatch_division(
     return owner
 
 
-def _worker_host(
+def worker_host(
     opts: DispatchOptions, ctx: quota_select.SelectContext
 ) -> tuple[str, tuple[str, ...], bool]:
     if (not opts.kind or opts.kind == "codex") and worker_models.codex_workers_only():
@@ -141,7 +143,7 @@ def _worker_host(
     return kind, flags, opts.model is None
 
 
-def _dispatch_brief(
+def dispatch_brief(
     herdr: Runner, launched: VerifiedLaunch, name: str, brief: str, dispatch_id: str
 ) -> str:
     if launched.waiting_on_prompt:
@@ -162,95 +164,9 @@ def dispatch_worker(
     environ: Mapping[str, str] | None = None,
 ) -> DispatchResult:
     """Spawn one scoped worker into ``<short>:ao`` and send its brief."""
-    repo = resolve_repo(opts.repo)
-    herdr = make_runner("herdr") if runner is None else runner
-    owner = divisions_match.resolve_division(repo, divisions.load_divisions())
-    env = os.environ if environ is None else environ
-    div = _dispatch_division(opts, owner, herdr, env)
-    release = dispatch_release.grants_for(opts.mode, repo, opts.release)
-    sidecar = sidecars.resolve_sidecar(repo)
-    pick = "build" if release else opts.mode
-    chosen, extra, fallback = _worker_host(
-        opts,
-        quota_select.SelectContext(
-            pick,
-            pick,
-            opts.kind,
-            not opts.kind,
-            environ=env,
-            herdr=herdr,
-            quota_runner=quota_runner,
-            strength=opts.strength,
-            effort=opts.effort,
-        ),
-    )
-    policy_note = worker_models.explicit_kind_override_note(opts.kind)
-    name = _worker_name(repo.name, opts.mode, opts.name)
-    dispatch_id = divisions.make_id("d", time.time())
-    wt = dispatch_worktree.for_mode(opts.mode, repo, dispatch_id, div.name, name)
-    cwd = Path(wt.worktree) if wt else repo
-    int_spec = (
-        interactive.InteractiveSpec(
-            cwd,
-            div.name,
-            div.tag,
-            opts.mode,
-            dispatch_id,
-            opts.name or repo.name,
-            sidecar.dir if sidecar else None,
-            workspace_prefix=div.workspace_prefix,
-        )
-        if opts.interactive
-        else None
-    )
-    ctx = replace(
-        dispatch_context.DispatchContext(
-            repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt, release
-        ),
-        name=opts.name,
-        task=opts.task,
-    )
-    ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)
-    result = DispatchResult(
-        name, repo, div.name, ws_id, pane, opts.mode, chosen, policy_note=policy_note
-    )
-    if open_err:
-        return replace(result, error=open_err)
-    perm_role = dispatch_release.perm_role(opts.mode)
-    perms = herdr_launch.as_perm_spec(opts.permissions, default_role=perm_role)
-    l_opts = herdr_launch.LaunchOptions(
-        name, chosen, pane, extra, True, True, perms, allow_host_fallback=fallback
-    )
-    pre_trust = dispatch_worktree.preapprove_folder_trust(chosen, cwd, environ=env)
-    launched = start_agent_verified(
-        herdr, l_opts, lambda _c: dispatch_context.open_pane(herdr, ctx), task=pick
-    )
-    who, chosen = launched.name or name, launched.kind
-    ws_id, pane = where(launched, ws_id, pane)
-    result = replace(result, agent=who, workspace=ws_id, pane=pane, kind=chosen)
-    if launched.error:
-        herdr_launch.close_superseded_panes(herdr, [pane])
-        return replace(result, error=launched.error)
-    dispatch_context.record_launch(ctx, who, chosen, pane, launched.model)
-    body = dispatch_context.worker_brief(ctx, opts.task, chosen)
-    brief = prompts.prompt_pointer(
-        prompts.write_prompt(f"dispatch-{dispatch_id}", body)
-    )
-    prompt_err = _dispatch_brief(herdr, launched, who, brief, dispatch_id)
-    if int_spec is not None:
-        _ = interactive.register_interactive(
-            herdr, int_spec, (who, ws_id, pane), opts.task
-        )
-    return replace(
-        result,
-        waiting_on_prompt=launched.waiting_on_prompt and not prompt_err,
-        trust_approved=(pre_trust and chosen == l_opts.kind) or launched.trust_approved,
-        brief=brief,
-        error=prompt_err,
-        fallback=launched.fallback,
-        model=launched.model,
-        dispatch_id=dispatch_id,
-    )
+    from agent_ops.dispatch_launch import run
+
+    return run(opts, runner=runner, quota_runner=quota_runner, environ=environ)
 
 
 def options_from_args(
@@ -275,4 +191,8 @@ def options_from_args(
         model if isinstance(model, str) else None,
         str(getattr(args, "strength", "") or ""),
         str(getattr(args, "effort", "") or ""),
+        str(getattr(args, "machine", "")),
+        str(getattr(args, "workload", "")),
+        bool(getattr(args, "gpu", False)),
+        bool(getattr(args, "dry_run", False)),
     )

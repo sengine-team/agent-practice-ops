@@ -397,7 +397,9 @@ def spawn(
         permissions=perms,
         allow_host_fallback=allow_host_fallback,
     )
-    launched = herdr_verify.start_agent_verified(herdr, opts, reopen, task=row.mode)
+    launched = herdr_verify.start_agent_verified(
+        herdr, opts, reopen, (row.mode, "", True)
+    )
     if launched.error:
         if launched.error_code == herdr_verify.CODEX_STARTUP_BLOCKED:
             herdr_launch.close_superseded_panes(herdr, [pane])
