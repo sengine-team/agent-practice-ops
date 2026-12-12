@@ -1,5 +1,6 @@
 {
   "graph_rule": 1,
+  "identity_origin": "a5a90709db83db765f0b8b66b14e2bbfee23660c",
   "sections": {
     "arch-api-break": {},
     "arch-crossing": {},
@@ -61,6 +62,12 @@
       "agent_ops.claims -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
         "value": 1
       },
+      "agent_ops.clean -> agent_ops.cleanup : plugin/scripts/agent_ops/cleanup.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "clean invokes the new bounded cleanup module for state tmp and worktrees",
+        "value": 1
+      },
       "agent_ops.clean -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
         "value": 1
       },
@@ -86,6 +93,36 @@
         "value": 1
       },
       "agent_ops.clean -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "value": 1
+      },
+      "agent_ops.cleanup -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "cleanup reads Agent Ops state paths from the base module",
+        "value": 1
+      },
+      "agent_ops.cleanup -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "cleanup loads dispatch worktree records before reaping",
+        "value": 1
+      },
+      "agent_ops.cleanup -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_target.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "worktree reaping resolves the integration branch through dispatch target helpers",
+        "value": 1
+      },
+      "agent_ops.cleanup -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "cleanup runs git through the shared command runner",
+        "value": 1
+      },
+      "agent_ops.cleanup -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "host config and state prune narrow JSON and TOML values",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
@@ -446,6 +483,12 @@
         "value": 1
       },
       "agent_ops.garden -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "value": 1
+      },
+      "agent_ops.garden -> agent_ops.cleanup : plugin/scripts/agent_ops/cleanup.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "garden previews or applies the same bounded cleanup pass",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
