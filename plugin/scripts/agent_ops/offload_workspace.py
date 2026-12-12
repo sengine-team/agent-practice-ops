@@ -131,7 +131,7 @@ def _workspace_paths(host: OffloadHost, ssh: Runner | None) -> tuple[str, ...]:
     return tuple(line.strip() for line in done.stdout.splitlines() if line.strip())
 
 
-def _eligible(host: OffloadHost, path: str, ssh: Runner | None, now: float) -> bool:
+def _ready_workspace(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
     quoted = shlex.quote(path)
     dirty = ssh_run(host, ssh, f"git -C {quoted} status --porcelain")
     if dirty.returncode != 0 or dirty.stdout.strip():
@@ -139,7 +139,11 @@ def _eligible(host: OffloadHost, path: str, ssh: Runner | None, now: float) -> b
     head = ssh_run(host, ssh, f"git -C {quoted} rev-parse --abbrev-ref HEAD")
     if head.returncode != 0 or head.stdout.strip() != _branch_name(path):
         return False
-    if _cwd_busy(host, path, ssh):
+    return not _cwd_busy(host, path, ssh)
+
+
+def _eligible(host: OffloadHost, path: str, ssh: Runner | None, now: float) -> bool:
+    if not _ready_workspace(host, path, ssh):
         return False
     branch = shlex.quote(_branch_name(path))
     target = integration_branch(host, ssh)
@@ -157,7 +161,7 @@ def _eligible(host: OffloadHost, path: str, ssh: Runner | None, now: float) -> b
         )
     if merged.returncode != 0:
         return False
-    stamp = ssh_run(host, ssh, f"stat -c %Y {quoted}")
+    stamp = ssh_run(host, ssh, f"stat -c %Y {shlex.quote(path)}")
     if stamp.returncode != 0 or not stamp.stdout.strip().isdigit():
         return False
     age_hours = (now - float(stamp.stdout.strip())) / 3600.0

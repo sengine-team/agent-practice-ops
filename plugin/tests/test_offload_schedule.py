@@ -497,6 +497,23 @@ def test_auto_skips_host_over_gpu_cap(tmp_path: Path) -> None:
     assert chosen.name == "local"
 
 
+def _cleanup_reply(cmd: str, listed: str) -> CommandResult | None:
+    replies = (
+        ("find ", CommandResult(0, listed, "")),
+        ("branch --list", CommandResult(0, "dispatch/d-old\n", "")),
+        ("rev-parse --abbrev-ref HEAD", CommandResult(0, "dispatch/d-old\n", "")),
+        ("python3 -c", CommandResult(1, "", "")),
+    )
+    for needle, result in replies:
+        if needle in cmd:
+            return result
+    if "rev-parse --verify" in cmd:
+        return CommandResult(0 if " main" in cmd else 1, "abc\n", "")
+    if "test -d" in cmd:
+        return CommandResult(0 if listed else 1, "", "")
+    return None
+
+
 def _cleanup_fail(
     kind: str, err: str, code: int = 255, listed: str = ""
 ) -> Callable[[Sequence[str]], CommandResult]:
@@ -504,19 +521,8 @@ def _cleanup_fail(
         cmd = argv[-1]
         if kind in cmd:
             return CommandResult(code, "", err)
-        if "find " in cmd:
-            return CommandResult(0, listed, "")
-        if "branch --list" in cmd:
-            return CommandResult(0, "dispatch/d-old\n", "")
-        if "rev-parse --verify" in cmd:
-            return CommandResult(0 if " main" in cmd else 1, "abc\n", "")
-        if "test -d" in cmd:
-            return CommandResult(0 if listed else 1, "", "")
-        if "rev-parse --abbrev-ref HEAD" in cmd:
-            return CommandResult(0, "dispatch/d-old\n", "")
-        if "python3 -c" in cmd:
-            return CommandResult(1, "", "")
-        return CommandResult(0, "", "")
+        found = _cleanup_reply(cmd, listed)
+        return found if found is not None else CommandResult(0, "", "")
 
     return ssh
 
@@ -670,6 +676,31 @@ def test_cleanup_deletes_merged_branch_when_head_diverged(tmp_path: Path) -> Non
     assert not expired.exists()
 
 
+def _branch_delete_reply(cmd: str, path: Path) -> CommandResult:
+    stdout = f"{path}\n" if "find " in cmd else ""
+    if "stat -c %Y" in cmd:
+        stdout = "1\n"
+    if "rev-parse --verify" in cmd:
+        stdout = "abc\n"
+        if " main" not in cmd and not cmd.endswith(" main"):
+            return CommandResult(1, stdout, "")
+    if "rev-parse --abbrev-ref HEAD" in cmd:
+        stdout = "dispatch/d-old\n"
+    if "python3 -c" in cmd:
+        return CommandResult(1, "", "")
+    return CommandResult(0, stdout, "")
+
+
+def _branch_delete_ssh(path: Path) -> Callable[[Sequence[str]], CommandResult]:
+    def ssh(argv: Sequence[str]) -> CommandResult:
+        cmd = argv[-1]
+        if "worktree remove" in cmd:
+            return CommandResult(1, "", "branch delete failed")
+        return _branch_delete_reply(cmd, path)
+
+    return ssh
+
+
 def test_cleanup_fails_when_branch_delete_fails(tmp_path: Path) -> None:
     host = offload.OffloadHost(
         name="desk-a",
@@ -679,26 +710,8 @@ def test_cleanup_fails_when_branch_delete_fails(tmp_path: Path) -> None:
     )
     path = tmp_path / "ws" / "dispatch-d-old"
     path.mkdir(parents=True)
-
-    def ssh(argv: Sequence[str]) -> CommandResult:
-        cmd = argv[-1]
-        if "worktree remove" in cmd:
-            return CommandResult(1, "", "branch delete failed")
-        stdout = f"{path}\n" if "find " in cmd else ""
-        if "stat -c %Y" in cmd:
-            stdout = "1\n"
-        if "rev-parse --verify" in cmd:
-            stdout = "abc\n"
-            if " main" not in cmd and not cmd.endswith(" main"):
-                return CommandResult(1, stdout, "")
-        if "rev-parse --abbrev-ref HEAD" in cmd:
-            stdout = "dispatch/d-old\n"
-        if "python3 -c" in cmd:
-            return CommandResult(1, "", "")
-        return CommandResult(0, stdout, "")
-
     with pytest.raises(ValueError, match="branch delete failed"):
-        _ = offload.cleanup_workspaces(host, ssh=ssh, now=10**12)
+        _ = offload.cleanup_workspaces(host, ssh=_branch_delete_ssh(path), now=10**12)
 
 
 def test_cleanup_uses_default_worktrees_when_workspace_root_empty(

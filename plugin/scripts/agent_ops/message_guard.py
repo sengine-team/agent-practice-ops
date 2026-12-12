@@ -52,7 +52,9 @@ def _deny_groups(
 
 
 def _remember_assign(groups: list[list[str]], store: MutableMapping[str, str]) -> None:
-    tokens = [token for group in groups for token in group]
+    tokens: list[str] = []
+    for group in groups:
+        tokens.extend(group)
     if not tokens or not all(message_shell.assignment(token) for token in tokens):
         return
     for token in tokens:
