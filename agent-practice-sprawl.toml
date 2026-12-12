@@ -347,6 +347,8 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_worktree_merge.py",
     "plugin/scripts/agent_ops/dispatch_worktree_store.py",
     "plugin/scripts/agent_ops/dispatch_worktree_target.py",
+    "plugin/scripts/agent_ops/folder_trust.py",
+    "plugin/scripts/agent_ops/folder_trust_toml.py",
 ]
 budget_lines = 760
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
@@ -362,6 +364,14 @@ tests = ["plugin/tests/test_dispatch_worktree.py"]
 budget_lines = 450
 reason = "Account for the Git integration tests that exercise dispatch, CLI, brief storage, and garden together."
 owns = "Real Git worktree fixtures for dispatch creation, integration, and escalation across the CLI and garden."
+
+[[module]]
+name = "tests.folder_trust"
+paths = []
+tests = ["plugin/tests/test_folder_trust.py"]
+budget_lines = 265
+reason = "Cover Claude Code and Codex workspace folder-trust pre-approval and dispatch integration independently."
+owns = "Regression coverage for atomic, idempotent Claude Code and Codex folder-trust pre-approval."
 
 [[module]]
 name = "agent_ops.handoff_records"

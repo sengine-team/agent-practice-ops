@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
 from agent_ops import (
+    dispatch_context,
     dispatch_release,
     dispatch_worktree,
     divisions,
@@ -24,12 +25,6 @@ from agent_ops import (
 )
 from agent_ops.commands import Runner, make_runner
 from agent_ops.dispatch_context import FILE_OUTPUT as FILE_OUTPUT
-from agent_ops.dispatch_context import (
-    DispatchContext,
-    open_pane,
-    record_launch,
-    worker_brief,
-)
 from agent_ops.dispatch_release import add_release_flags as add_release_flags
 from agent_ops.herdr_verify import prompt_dispatch, start_agent_verified, where
 
@@ -193,9 +188,10 @@ def dispatch_worker(
     name = _worker_name(repo.name, opts.mode, opts.name)
     dispatch_id = divisions.make_id("d", time.time())
     wt = dispatch_worktree.for_mode(opts.mode, repo, dispatch_id, div.name, name)
+    cwd = Path(wt.worktree) if wt else repo
     int_spec = (
         interactive.InteractiveSpec(
-            Path(wt.worktree) if wt else repo,
+            cwd,
             div.name,
             div.tag,
             opts.mode,
@@ -208,13 +204,13 @@ def dispatch_worker(
         else None
     )
     ctx = replace(
-        DispatchContext(
+        dispatch_context.DispatchContext(
             repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt, release
         ),
         name=opts.name,
         task=opts.task,
     )
-    ws_id, pane, open_err = open_pane(herdr, ctx)
+    ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)
     result = DispatchResult(
         name, repo, div.name, ws_id, pane, opts.mode, chosen, policy_note=policy_note
     )
@@ -225,8 +221,9 @@ def dispatch_worker(
     l_opts = herdr_launch.LaunchOptions(
         name, chosen, pane, extra, True, True, perms, allow_host_fallback=fallback
     )
+    pre_trust = dispatch_worktree.preapprove_folder_trust(chosen, cwd, environ=env)
     launched = start_agent_verified(
-        herdr, l_opts, lambda _c: open_pane(herdr, ctx), task=pick
+        herdr, l_opts, lambda _c: dispatch_context.open_pane(herdr, ctx), task=pick
     )
     who, chosen = launched.name or name, launched.kind
     ws_id, pane = where(launched, ws_id, pane)
@@ -234,8 +231,8 @@ def dispatch_worker(
     if launched.error:
         herdr_launch.close_superseded_panes(herdr, [pane])
         return replace(result, error=launched.error)
-    record_launch(ctx, who, chosen, pane, launched.model)
-    body = worker_brief(ctx, opts.task, chosen)
+    dispatch_context.record_launch(ctx, who, chosen, pane, launched.model)
+    body = dispatch_context.worker_brief(ctx, opts.task, chosen)
     brief = prompts.prompt_pointer(
         prompts.write_prompt(f"dispatch-{dispatch_id}", body)
     )
@@ -247,7 +244,7 @@ def dispatch_worker(
     return replace(
         result,
         waiting_on_prompt=launched.waiting_on_prompt and not prompt_err,
-        trust_approved=launched.trust_approved,
+        trust_approved=(pre_trust and chosen == l_opts.kind) or launched.trust_approved,
         brief=brief,
         error=prompt_err,
         fallback=launched.fallback,

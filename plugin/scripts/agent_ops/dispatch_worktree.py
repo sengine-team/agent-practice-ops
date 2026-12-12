@@ -7,6 +7,7 @@ from pathlib import Path
 
 from agent_ops import dispatch_worktree_merge as _merge
 from agent_ops import dispatch_worktree_store as _store
+from agent_ops import folder_trust as _trust
 from agent_ops.commands import Runner, make_runner
 
 DispatchWorktree = _store.DispatchWorktree
@@ -15,6 +16,7 @@ IntegrateResult = _store.IntegrateResult
 WorktreeStatus = _store.WorktreeStatus
 integrate_dispatch = _merge.integrate_dispatch
 load_worktrees = _store.load_worktrees
+preapprove_folder_trust = _trust.preapprove_folder_trust
 worker_reports = _store.worker_reports
 
 _WORKTREES_DIR = ".worktrees"
