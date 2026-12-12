@@ -35,14 +35,14 @@ From an operator terminal, run `agent-ops garden` or `agent-ops clean`. From thi
 ## Driving it
 
 1. Run `agent-ops garden` or `agent-ops clean`. Expect a cleanup line that reports a dry-run preview. Aged briefs, decisions, and handoffs still archive during a normal garden pass. Pane close and session prune still follow the existing `clean` rules.
-2. Pass `--apply` to delete aged events, dispatches, ended runs, prompts, and garden logs, to remove dead-PID temp entries under the configured fast tmp `agent-ops` directory, and to reap merged, clean, inactive `dispatch/*` worktrees.
-3. Pass `--host-sessions` to include the conservative host-session cleaner. It stays off unless that flag or `cleanup.host_sessions = true` is set. Recent session files stay.
-4. Run `just clean` to preview. Run `just clean --apply` to apply.
-5. After installing Agent Ops, run `./install.sh --cleanup-timer` to link `agent-ops-cleanup.service` and `agent-ops-cleanup.timer`. Enable the timer yourself if you want the daily 04:40 pass. The cleanup timer stays separate from `agent-ops-tick.timer`.
+2. Pass `--apply` to delete aged events, dispatches, ended runs, prompts, and garden logs. The same pass removes dead-PID temp entries under the shared Agent Ops tmp root and reaps merged, clean, inactive `dispatch/*` worktrees. `garden --apply` is an orchestrator command, so a dispatched worker is refused.
+3. Pass `--host-sessions` to include the conservative host-session cleaner. It stays off unless that flag or `cleanup.host_sessions = true` is set. Recent session files stay. Aged project and session trees delete only `.jsonl`, `.log`, and `.cache` files.
+4. Run `just clean` to preview. Run `just clean --apply` to apply. Both pass `--keep-done`, so done worker panes stay open. Session prune still follows the existing `clean` rules.
+5. After installing Agent Ops, run `./install.sh --cleanup-timer` to link `agent-ops-cleanup.service` and `agent-ops-cleanup.timer`. Enable the timer yourself if you want the daily 04:40 pass. The cleanup timer stays separate from `agent-ops-tick.timer`. `./install.sh --uninstall --cleanup-timer` unlinks those managed units and a managed `timers.target.wants` link.
 
 ## Gotchas
 
-`--dry-run` keeps the new cleanup in preview even when `--apply` is also passed. Live PIDs and unknown tmp names stay. Dirty, unmerged, or active dispatch worktrees are refused. `agent-ops clean` remains an orchestrator command, so a dispatched worker cannot run it. Garden dry-run stays available to workers. Missing or invalid `host.toml` keeps portable defaults: 21-day state retention, 30-day host-session retention, and fast tmp from `TMPDIR`, then `XDG_RUNTIME_DIR`, then the OS temp directory.
+`--dry-run` keeps the new cleanup in preview even when `--apply` is also passed. Live PIDs and unknown tmp names stay. Dirty, unmerged, or active dispatch worktrees are refused. An unreadable `dispatch-worktrees.json` also refuses reap. `agent-ops clean` remains an orchestrator command, so a dispatched worker cannot run it. Garden dry-run stays available to workers. Missing or invalid `host.toml` keeps portable defaults: 21-day state retention, 30-day host-session retention, and fast tmp from `TMPDIR`, then `XDG_RUNTIME_DIR`, then the OS temp directory. Dead-PID cleanup uses `AGENT_OPS_TMP_ROOT` when set, otherwise `/tmp/agent-ops` for the default state directory, otherwise `state/pane-tmp`. A `paths.fast_tmp` value in `host.toml` still wins as `fast_tmp/agent-ops`.
 
 ## Verification
 

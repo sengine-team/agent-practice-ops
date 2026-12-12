@@ -75,7 +75,7 @@ def read_json_list(path: Path) -> list[JsonObject]:
         data: object = json.loads(
             path.read_text(encoding="utf-8"), object_pairs_hook=JsonObject
         )
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeError, json.JSONDecodeError):
         return []
     if not is_list(data):
         return []

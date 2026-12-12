@@ -88,15 +88,42 @@ link_cleanup_timer() {
 	printf 'Linked Agent Ops cleanup units for commit %s. Enable the timer separately.\n' "${snapshot##*/}"
 }
 
+resolve_unit_link() {
+	local link=$1 previous
+	previous=$(readlink -- "$link")
+	if [[ $previous != /* ]]; then
+		previous=$(realpath -ms -- "${link%/*}/$previous")
+	fi
+	printf '%s\n' "$previous"
+}
+
+managed_cleanup_unit() {
+	local target=$1 unit=$2 snapshot
+	[[ ${target##*/} == "$unit" ]] || return 1
+	snapshot=${target%/plugin/systemd/"$unit"}
+	[[ $target == "$snapshot/plugin/systemd/$unit" ]] || return 1
+	managed_snapshot "$snapshot"
+}
+
 unlink_cleanup_timer() {
 	local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-	local snapshot unit link previous
-	snapshot=$(cleanup_snapshot)
+	local unit link previous wants local_timer
+	local_timer="$units/agent-ops-cleanup.timer"
+	wants="$units/timers.target.wants/agent-ops-cleanup.timer"
+	if [[ -L $wants ]]; then
+		previous=$(resolve_unit_link "$wants")
+		if [[ $previous == "$local_timer" && -L $local_timer ]] &&
+			managed_cleanup_unit "$(resolve_unit_link "$local_timer")" agent-ops-cleanup.timer; then
+			rm -- "$wants"
+		elif managed_cleanup_unit "$previous" agent-ops-cleanup.timer; then
+			rm -- "$wants"
+		fi
+	fi
 	for unit in agent-ops-cleanup.service agent-ops-cleanup.timer; do
 		link="$units/$unit"
 		[[ -L $link ]] || continue
-		previous=$(readlink -- "$link")
-		[[ $previous == "$snapshot/plugin/systemd/$unit" ]] || continue
+		previous=$(resolve_unit_link "$link")
+		managed_cleanup_unit "$previous" "$unit" || continue
 		rm -- "$link"
 	done
 	systemctl --user daemon-reload
@@ -366,6 +393,9 @@ if ((! remove)); then
 	[[ -x $target ]] || die "Incomplete snapshot at $snapshot."
 fi
 for host in "${hosts[@]}"; do "${host}_host"; done
+if ((cleanup_timer && remove)); then
+	unlink_cleanup_timer
+fi
 if ((cli)); then
 	if ((remove)); then
 		if [[ $previous == */plugin/scripts/agent-ops ]] && managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then rm -- "$command_link"; fi

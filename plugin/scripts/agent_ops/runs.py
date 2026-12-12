@@ -185,12 +185,13 @@ def log_event(kind: str, **fields: object) -> None:
     path = paths.events_file()
     _mkdir(path.parent)
     line = json.dumps({"ts": time.time(), "kind": kind, **fields}, default=str)
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, FILE_MODE)
-    try:
-        os.fchmod(fd, FILE_MODE)
-        os.write(fd, f"{line}\n".encode())
-    finally:
-        os.close(fd)
+    with _flock(path):
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, FILE_MODE)
+        try:
+            os.fchmod(fd, FILE_MODE)
+            os.write(fd, f"{line}\n".encode())
+        finally:
+            os.close(fd)
 
 
 # ------------------------------------------------------------ typed field reads

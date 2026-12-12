@@ -18,9 +18,9 @@ clean *args:
         fi
     done
     if [ "$apply" -eq 1 ]; then
-        plugin/scripts/agent-ops clean "$@"
+        plugin/scripts/agent-ops clean --keep-done "$@"
     else
-        plugin/scripts/agent-ops clean --dry-run "$@"
+        plugin/scripts/agent-ops clean --dry-run --keep-done "$@"
     fi
 
 # agent-practice-builds: pytest

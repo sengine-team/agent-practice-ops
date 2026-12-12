@@ -101,6 +101,12 @@
         "reason": "cleanup reads Agent Ops state paths from the base module",
         "value": 1
       },
+      "agent_ops.cleanup -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "accepted": "2026-12-12",
+        "expires": "2027-03-12",
+        "reason": "event prune shares the events.jsonl lock with log_event",
+        "value": 1
+      },
       "agent_ops.cleanup -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
         "accepted": "2026-12-12",
         "expires": "2027-03-12",

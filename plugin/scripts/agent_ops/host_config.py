@@ -1,10 +1,3 @@
-"""Optional local host settings for portable Agent Ops cleanup.
-
-The file is ``${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml``.
-Missing or broken files keep portable defaults. No machine-specific path is
-baked into those defaults.
-"""
-
 from __future__ import annotations
 
 import os
@@ -25,36 +18,53 @@ DEFAULT_HOST_SESSION_RETENTION_DAYS = 30.0
 
 @dataclass(frozen=True)
 class HostConfig:
-    """Resolved cleanup settings for one host."""
-
     state_retention_days: float = DEFAULT_STATE_RETENTION_DAYS
     host_session_retention_days: float = DEFAULT_HOST_SESSION_RETENTION_DAYS
     host_sessions: bool = False
     fast_tmp: Path = Path()
+    tmp_root: Path = Path()
     projects: tuple[Path, ...] = ()
 
 
-def _home() -> Path:
-    return Path(os.environ.get("HOME") or Path.home())
+def _account_home() -> Path:
+    try:
+        import pwd
+
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, AttributeError, OSError):
+        return Path.home()
 
 
 def host_config_path() -> Path:
-    """Return the optional host.toml path under the XDG config home."""
     raw = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    base = Path(raw) if raw else _home() / ".config"
+    base = Path(raw) if raw else Path(os.environ.get("HOME") or Path.home()) / ".config"
     return base / "agent-practice" / "host.toml"
 
 
 def default_fast_tmp(environ: Mapping[str, str] | None = None) -> Path:
-    """Return a portable fast-tmp root from TMPDIR, XDG_RUNTIME_DIR, or the OS temp dir."""
     env = os.environ if environ is None else environ
-    tmp = env.get("TMPDIR", "").strip()
-    if tmp:
-        return Path(tmp)
-    runtime = env.get("XDG_RUNTIME_DIR", "").strip()
-    if runtime:
-        return Path(runtime)
+    for key in ("TMPDIR", "XDG_RUNTIME_DIR"):
+        if value := env.get(key, "").strip():
+            return Path(value)
     return Path(tempfile.gettempdir())
+
+
+def default_tmp_root(environ: Mapping[str, str] | None = None) -> Path:
+    env = os.environ if environ is None else environ
+    if raw := env.get("AGENT_OPS_TMP_ROOT", "").strip():
+        return Path(raw).expanduser()
+    override = env.get("AGENT_OPS_STATE_DIR", "").strip()
+    xdg = env.get("XDG_STATE_HOME", "").strip()
+    live = _account_home() / ".local/state/agent-ops"
+    state = (
+        Path(override).expanduser()
+        if override
+        else Path(xdg).expanduser() / "agent-ops"
+        if xdg
+        else Path.home() / ".local/state/agent-ops"
+    )
+    pane = state / "pane-tmp"
+    return Path("/tmp/agent-ops") if state.resolve() == live.resolve() else pane
 
 
 def _days(raw: object, fallback: float) -> float:
@@ -64,38 +74,18 @@ def _days(raw: object, fallback: float) -> float:
     return value if value >= 0 else fallback
 
 
-def _flag(raw: object, fallback: bool) -> bool:
-    return raw if isinstance(raw, bool) else fallback
-
-
 def _path(raw: object) -> Path | None:
     if not isinstance(raw, str) or not raw.strip():
         return None
     return Path(raw).expanduser()
 
 
-def _projects(raw: object) -> tuple[Path, ...]:
-    if not is_list(raw):
-        return ()
-    found: list[Path] = []
-    for item in raw:
-        path = _path(item)
-        if path is not None:
-            found.append(path)
-    return tuple(found)
-
-
 def _is_table(value: object) -> TypeGuard[dict[str, object]]:
     return isinstance(value, dict)
 
 
-def _table(raw: object) -> Mapping[str, object]:
-    return raw if _is_table(raw) else {}
-
-
 def load_host_config(path: Path | None = None) -> HostConfig:
-    """Load host.toml, or return portable defaults when it is missing or invalid."""
-    defaults = HostConfig(fast_tmp=default_fast_tmp())
+    defaults = HostConfig(fast_tmp=default_fast_tmp(), tmp_root=default_tmp_root())
     source = host_config_path() if path is None else path
     try:
         parsed: object = tomllib.loads(source.read_text(encoding="utf-8"))
@@ -103,18 +93,26 @@ def load_host_config(path: Path | None = None) -> HostConfig:
         return defaults
     if not _is_table(parsed):
         return defaults
-    cleanup = _table(parsed.get("cleanup"))
-    paths = _table(parsed.get("paths"))
-    fast = _path(paths.get("fast_tmp"))
+    cleanup = parsed.get("cleanup")
+    paths = parsed.get("paths")
+    cleanup_tbl = cleanup if _is_table(cleanup) else {}
+    paths_tbl = paths if _is_table(paths) else {}
+    fast = _path(paths_tbl.get("fast_tmp"))
+    projects_raw = paths_tbl.get("projects")
+    found: list[Path] = []
+    if is_list(projects_raw):
+        found.extend(path for item in projects_raw if (path := _path(item)) is not None)
+    host_flag = cleanup_tbl.get("host_sessions")
     return HostConfig(
         state_retention_days=_days(
-            cleanup.get("state_retention_days"), defaults.state_retention_days
+            cleanup_tbl.get("state_retention_days"), defaults.state_retention_days
         ),
         host_session_retention_days=_days(
-            cleanup.get("host_session_retention_days"),
+            cleanup_tbl.get("host_session_retention_days"),
             defaults.host_session_retention_days,
         ),
-        host_sessions=_flag(cleanup.get("host_sessions"), defaults.host_sessions),
+        host_sessions=host_flag if isinstance(host_flag, bool) else False,
         fast_tmp=fast if fast is not None else defaults.fast_tmp,
-        projects=_projects(paths.get("projects")),
+        tmp_root=(fast / "agent-ops") if fast is not None else defaults.tmp_root,
+        projects=tuple(found),
     )

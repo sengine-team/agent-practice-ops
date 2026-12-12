@@ -1,144 +1,148 @@
-"""Prune aged Agent Ops state files while keeping live runs and latest.md."""
-
 from __future__ import annotations
 
+import json
 import shutil
 import time
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops.jsontypes import loads_object
+from agent_ops.cleanup_events import StateCleanup, prune_events
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
-_LIVE_RUNS = frozenset({"running", "paused", "draining", "wrapping-up"})
-_KEEP_GARDEN = frozenset({"latest.md"})
-
-
-@dataclass(frozen=True)
-class StateCleanup:
-    """Counts of aged state files previewed or removed."""
-
-    removed: int = 0
-    kept: int = 0
-
-
-def _mtime(path: Path) -> float | None:
-    try:
-        return path.stat().st_mtime
-    except OSError:
-        return None
+_LIVE = frozenset({"running", "paused", "draining", "wrapping-up"})
+_KEEP_WT = frozenset({"active", "conflict"})
 
 
 def _old(path: Path, cutoff: float) -> bool:
-    stamp = _mtime(path)
-    return stamp is not None and stamp < cutoff
-
-
-def _event_ts(line: str) -> float | None:
-    raw = loads_object(line)
-    if raw is None:
-        return None
-    stamp = raw.get("ts")
-    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)):
-        return None
-    return float(stamp)
-
-
-def prune_events(path: Path, cutoff: float, *, apply: bool) -> StateCleanup:
-    """Drop events.jsonl lines older than ``cutoff`` and keep undated lines."""
-    if not path.is_file():
-        return StateCleanup()
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeError):
-        return StateCleanup()
-    kept: list[str] = []
-    removed = 0
-    for line in lines:
-        stamp = _event_ts(line)
-        if stamp is not None and stamp < cutoff:
-            removed += 1
-            continue
-        kept.append(line)
-    if apply and removed:
-        path.write_text("".join(f"{line}\n" for line in kept), encoding="utf-8")
-    return StateCleanup(removed, len(kept))
+        return path.stat().st_mtime < cutoff
+    except OSError:
+        return False
 
 
 def _run_live(folder: Path) -> bool:
-    record = folder / "run.json"
     try:
-        raw = loads_object(record.read_text(encoding="utf-8"))
+        raw = loads_object((folder / "run.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        return True
+    status = raw.get("status") if raw is not None else None
+    return not isinstance(status, str) or status in _LIVE
+
+
+def _keep_ids(state_dir: Path) -> frozenset[str] | None:
+    path = state_dir / "dispatch-worktrees.json"
+    if not path.is_file():
+        return frozenset()
+    try:
+        raw: object = json.loads(
+            path.read_text(encoding="utf-8"), object_pairs_hook=JsonObject
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    if not is_list(raw):
+        return None
+    return frozenset(
+        dispatch_id
+        for row in raw
+        if isinstance(row, JsonObject)
+        and isinstance(dispatch_id := row.get("dispatch_id"), str)
+        and (row.get("status") in _KEEP_WT or not isinstance(row.get("status"), str))
+    )
+
+
+def _keep_prompt(path: Path) -> bool:
+    return path.name.startswith("handoff-") and path.suffix == ".md"
+
+
+def _keep_dispatch(path: Path, keep_ids: frozenset[str] | None) -> bool:
+    if keep_ids is None:
+        return True
+    try:
+        raw = loads_object(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        return True
+    dispatch_id = None if raw is None else raw.get("dispatch_id")
+    return raw is None or (isinstance(dispatch_id, str) and dispatch_id in keep_ids)
+
+
+def _drop(path: Path, *, tree: bool = False) -> bool:
+    try:
+        shutil.rmtree(path) if tree else path.unlink(missing_ok=True)
     except OSError:
         return False
-    status = raw.get("status") if raw is not None else None
-    return isinstance(status, str) and status in _LIVE_RUNS
+    return True
 
 
-def _prune_files(folder: Path, cutoff: float, *, apply: bool) -> StateCleanup:
-    if not folder.is_dir():
-        return StateCleanup()
+def _prune(
+    items: Iterable[Path],
+    cutoff: float,
+    *,
+    apply: bool,
+    keep: Callable[[Path], bool],
+    drop: Callable[[Path], bool] = _drop,
+) -> StateCleanup:
     removed = 0
-    kept = 0
-    for path in sorted(folder.iterdir()):
-        if not path.is_file() or path.is_symlink():
-            kept += 1
+    for path in items:
+        if keep(path) or not _old(path, cutoff):
             continue
-        if not _old(path, cutoff):
-            kept += 1
+        if apply and not drop(path):
             continue
         removed += 1
-        if apply:
-            path.unlink(missing_ok=True)
-    return StateCleanup(removed, kept)
-
-
-def _prune_runs(folder: Path, cutoff: float, *, apply: bool) -> StateCleanup:
-    if not folder.is_dir():
-        return StateCleanup()
-    removed = 0
-    kept = 0
-    for path in sorted(folder.iterdir()):
-        live = _run_live(path)
-        aged = _old(path, cutoff)
-        if not path.is_dir() or path.is_symlink() or live or not aged:
-            kept += 1
-            continue
-        removed += 1
-        if apply:
-            shutil.rmtree(path)
-    return StateCleanup(removed, kept)
-
-
-def _prune_garden(folder: Path, cutoff: float, *, apply: bool) -> StateCleanup:
-    if not folder.is_dir():
-        return StateCleanup()
-    removed = 0
-    kept = 0
-    files = [*folder.glob("*.md"), *folder.glob("divisions/*.md")]
-    for path in sorted(files):
-        if path.name in _KEEP_GARDEN or not _old(path, cutoff):
-            kept += 1
-            continue
-        removed += 1
-        if apply:
-            path.unlink(missing_ok=True)
-    return StateCleanup(removed, kept)
+    return StateCleanup(removed)
 
 
 def prune_state(state_dir: Path, retention_days: float, *, apply: bool) -> StateCleanup:
-    """Prune aged events, dispatches, ended runs, prompts, and garden logs."""
     cutoff = time.time() - max(0.0, retention_days) * 86400.0
+    keep_ids = _keep_ids(state_dir)
+    garden = state_dir / "garden"
+    garden_files = (
+        sorted([*garden.glob("*.md"), *garden.glob("divisions/*.md")])
+        if garden.is_dir()
+        else []
+    )
     parts = (
         prune_events(state_dir / "events.jsonl", cutoff, apply=apply),
-        _prune_files(state_dir / "dispatches", cutoff, apply=apply),
-        _prune_runs(state_dir / "runs", cutoff, apply=apply),
-        _prune_files(state_dir / "prompts", cutoff, apply=apply),
-        _prune_garden(state_dir / "garden", cutoff, apply=apply),
+        _prune(
+            sorted((state_dir / "dispatches").iterdir())
+            if (state_dir / "dispatches").is_dir()
+            else [],
+            cutoff,
+            apply=apply,
+            keep=lambda path: (
+                not path.is_file()
+                or path.is_symlink()
+                or _keep_dispatch(path, keep_ids)
+            ),
+        ),
+        _prune(
+            sorted((state_dir / "runs").iterdir())
+            if (state_dir / "runs").is_dir()
+            else [],
+            cutoff,
+            apply=apply,
+            keep=lambda path: (
+                (not path.is_dir()) or path.is_symlink() or _run_live(path)
+            ),
+            drop=lambda path: _drop(path, tree=True),
+        ),
+        _prune(
+            sorted((state_dir / "prompts").iterdir())
+            if (state_dir / "prompts").is_dir()
+            else [],
+            cutoff,
+            apply=apply,
+            keep=lambda path: (
+                not path.is_file() or path.is_symlink() or _keep_prompt(path)
+            ),
+        ),
+        _prune(
+            garden_files,
+            cutoff,
+            apply=apply,
+            keep=lambda path: path.name == "latest.md",
+        ),
     )
-    return StateCleanup(
-        sum(part.removed for part in parts),
-        sum(part.kept for part in parts),
-    )
+    return StateCleanup(sum(part.removed for part in parts))

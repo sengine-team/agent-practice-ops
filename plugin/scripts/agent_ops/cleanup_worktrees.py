@@ -1,5 +1,3 @@
-"""Reap only merged, clean, inactive dispatch worktrees and their branches."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,28 +15,28 @@ _BRANCH = "dispatch/"
 
 @dataclass(frozen=True)
 class WorktreeCleanup:
-    """Dispatch worktrees previewed or removed, plus refused candidates."""
-
     reaped: tuple[str, ...] = ()
     refused: tuple[str, ...] = ()
 
 
-def _git_ok(git: Runner, repo: Path, *args: str) -> bool:
-    return git(["-C", str(repo), *args]).returncode == 0
+@dataclass(frozen=True)
+class _ReapPass:
+    apply: bool
+    active_ids: frozenset[str]
+    git: Runner
+    cwd: Path
 
 
-def _porcelain_clean(git: Runner, worktree: Path) -> bool:
-    result = git(["-C", str(worktree), "status", "--porcelain"])
-    return result.returncode == 0 and not result.stdout.strip()
-
-
-def _branch_name(git: Runner, worktree: Path) -> str:
+def _branch(git: Runner, worktree: Path) -> str:
     result = git(["-C", str(worktree), "rev-parse", "--abbrev-ref", "HEAD"])
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
 def _merged(git: Runner, repo: Path, branch: str, base: str) -> bool:
-    return _git_ok(git, repo, "merge-base", "--is-ancestor", branch, base)
+    return (
+        git(["-C", str(repo), "merge-base", "--is-ancestor", branch, base]).returncode
+        == 0
+    )
 
 
 def _inside(path: Path, root: Path) -> bool:
@@ -49,62 +47,71 @@ def _inside(path: Path, root: Path) -> bool:
     return True
 
 
-def _candidates(repo: Path) -> list[Path]:
-    folder = repo / ".worktrees"
-    if not folder.is_dir():
-        return []
-    return sorted(
-        path
-        for path in folder.iterdir()
-        if path.is_dir() and not path.is_symlink() and path.name.startswith(_PREFIX)
-    )
+def _cwd_busy(worktree: Path) -> bool:
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return True
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if _inside((entry / "cwd").readlink(), worktree):
+                return True
+        except OSError:
+            continue
+    return False
 
 
-def _dispatch_id(worktree: Path) -> str:
-    return worktree.name.removeprefix(_PREFIX)
-
-
-def _branch_block(git: Runner, worktree: Path) -> str:
-    branch = _branch_name(git, worktree)
-    if branch.startswith(_BRANCH):
-        return ""
-    return "not a dispatch branch"
-
-
-def _merge_block(git: Runner, repo: Path, worktree: Path) -> str:
-    branch = _branch_name(git, worktree)
+def _refuse(
+    repo: Path, worktree: Path, active_ids: frozenset[str], git: Runner, cwd: Path
+) -> str | None:
+    dispatch_id = worktree.name.removeprefix(_PREFIX)
+    if dispatch_id in active_ids or _inside(cwd, worktree) or _cwd_busy(worktree):
+        return f"{dispatch_id}: active"
+    status = git(["-C", str(worktree), "status", "--porcelain"])
+    if status.returncode != 0 or status.stdout.strip():
+        return f"{dispatch_id}: dirty"
+    branch = _branch(git, worktree)
+    if not branch.startswith(_BRANCH):
+        return f"{dispatch_id}: not a dispatch branch"
     try:
         base = integration_branch(str(repo), git)
     except ValueError:
-        return "no integration branch"
-    if _merged(git, repo, branch, base):
-        return ""
-    return "unmerged"
-
-
-def _refuse_reason(
-    repo: Path,
-    worktree: Path,
-    *,
-    active_ids: frozenset[str],
-    git: Runner,
-    cwd: Path,
-) -> str | None:
-    dispatch_id = _dispatch_id(worktree)
-    if dispatch_id in active_ids or _inside(cwd, worktree):
-        return f"{dispatch_id}: active"
-    if not _porcelain_clean(git, worktree):
-        return f"{dispatch_id}: dirty"
-    reason = _branch_block(git, worktree) or _merge_block(git, repo, worktree)
-    return f"{dispatch_id}: {reason}" if reason else None
+        return f"{dispatch_id}: no integration branch"
+    return None if _merged(git, repo, branch, base) else f"{dispatch_id}: unmerged"
 
 
 def _reap(git: Runner, repo: Path, worktree: Path, branch: str) -> bool:
-    removed = git(["-C", str(repo), "worktree", "remove", str(worktree)])
-    if removed.returncode != 0:
+    if git(["-C", str(repo), "worktree", "remove", str(worktree)]).returncode != 0:
         return False
-    _ = git(["-C", str(repo), "branch", "-d", branch])
-    return True
+    if git(["-C", str(repo), "branch", "-d", branch]).returncode == 0:
+        return True
+    try:
+        base = integration_branch(str(repo), git)
+    except ValueError:
+        return False
+    return (
+        _merged(git, repo, branch, base)
+        and git(["-C", str(repo), "branch", "-D", branch]).returncode == 0
+    )
+
+
+def _candidate(
+    repo: Path, worktree: Path, ctx: _ReapPass
+) -> tuple[str | None, str | None]:
+    if (
+        not worktree.is_dir()
+        or worktree.is_symlink()
+        or not worktree.name.startswith(_PREFIX)
+    ):
+        return None, None
+    dispatch_id = worktree.name.removeprefix(_PREFIX)
+    reason = _refuse(repo, worktree, ctx.active_ids, ctx.git, ctx.cwd)
+    if reason is not None:
+        return None, reason
+    if ctx.apply and not _reap(ctx.git, repo, worktree, _branch(ctx.git, worktree)):
+        return None, f"{dispatch_id}: remove failed"
+    return dispatch_id, None
 
 
 def reap_dispatch_worktrees(
@@ -115,23 +122,17 @@ def reap_dispatch_worktrees(
     git: Runner,
     cwd: Path | None = None,
 ) -> WorktreeCleanup:
-    """Preview or remove merged, clean, inactive ``dispatch/*`` worktrees."""
-    here = Path.cwd() if cwd is None else cwd
+    ctx = _ReapPass(apply, active_ids, git, Path.cwd() if cwd is None else cwd)
     reaped: list[str] = []
     refused: list[str] = []
     for repo in repos:
-        if not repo.is_dir():
+        folder = repo / ".worktrees"
+        if not repo.is_dir() or not folder.is_dir():
             continue
-        for worktree in _candidates(repo):
-            reason = _refuse_reason(
-                repo, worktree, active_ids=active_ids, git=git, cwd=here
-            )
-            dispatch_id = _dispatch_id(worktree)
-            if reason is not None:
+        for worktree in sorted(folder.iterdir()):
+            kept, reason = _candidate(repo, worktree, ctx)
+            if kept is not None:
+                reaped.append(kept)
+            elif reason is not None:
                 refused.append(reason)
-                continue
-            if apply and not _reap(git, repo, worktree, _branch_name(git, worktree)):
-                refused.append(f"{dispatch_id}: remove failed")
-                continue
-            reaped.append(dispatch_id)
     return WorktreeCleanup(tuple(reaped), tuple(refused))

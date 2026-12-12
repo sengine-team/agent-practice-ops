@@ -1,7 +1,6 @@
-"""Bounded deterministic cleanup for Agent Ops state, tmp, worktrees, and host logs."""
-
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,15 +16,9 @@ from agent_ops import (
 )
 from agent_ops.commands import Runner, make_runner
 
-clean_dead_tmp = cleanup_tmp.clean_dead_tmp
-clean_host_sessions = cleanup_sessions.clean_host_sessions
-reap_dispatch_worktrees = cleanup_worktrees.reap_dispatch_worktrees
-
 
 @dataclass(frozen=True)
 class CleanupOptions:
-    """Switches for one bounded cleanup pass."""
-
     dry_run: bool = True
     apply: bool = False
     host_sessions: bool | None = None
@@ -36,8 +29,6 @@ class CleanupOptions:
 
 @dataclass(frozen=True)
 class CleanupResult:
-    """Counts from one cleanup pass."""
-
     dry_run: bool
     state_removed: int = 0
     tmp_removed: int = 0
@@ -47,13 +38,7 @@ class CleanupResult:
 
     def summary_line(self) -> str:
         tag = "cleanup (dry-run)" if self.dry_run else "cleanup"
-        return (
-            f"{tag}: state {self.state_removed} removed; "
-            f"tmp {self.tmp_removed} removed; "
-            f"worktrees {len(self.worktrees_reaped)} reaped / "
-            f"{len(self.worktrees_refused)} refused; "
-            f"host sessions {self.host_sessions_removed} removed"
-        )
+        return f"{tag}: state {self.state_removed} removed; tmp {self.tmp_removed} removed; worktrees {len(self.worktrees_reaped)} reaped / {len(self.worktrees_refused)} refused; host sessions {self.host_sessions_removed} removed"
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -66,20 +51,35 @@ class CleanupResult:
         }
 
 
-def _active_ids(state_dir: Path) -> frozenset[str]:
-    return frozenset(
-        rec.dispatch_id
-        for rec in dispatch_worktree.load_worktrees(state_dir)
-        if rec.status == "active"
-    )
+def _state_dir(explicit: Path | None) -> Path:
+    override = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return explicit if explicit is not None else paths.state_dir()
 
 
-def _repos(host: host_config.HostConfig, state_dir: Path) -> tuple[Path, ...]:
+def _resolved(
+    opts: CleanupOptions | None,
+) -> tuple[CleanupOptions, host_config.HostConfig, bool]:
+    cfg = CleanupOptions() if opts is None else opts
+    host = host_config.load_host_config() if cfg.host is None else cfg.host
+    return cfg, host, cfg.apply and not cfg.dry_run
+
+
+def _store_ok(store: Path) -> bool:
+    if not store.is_file():
+        return True
+    try:
+        return isinstance(json.loads(store.read_text(encoding="utf-8")), list)
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+
+
+def _repos(
+    host: host_config.HostConfig, records: list[dispatch_worktree.DispatchWorktree]
+) -> tuple[Path, ...]:
     found = {path for path in host.projects if path.is_dir()}
-    for rec in dispatch_worktree.load_worktrees(state_dir):
-        repo = Path(rec.repo)
-        if repo.is_dir():
-            found.add(repo)
+    found.update(Path(rec.repo) for rec in records if Path(rec.repo).is_dir())
     return tuple(sorted(found))
 
 
@@ -91,7 +91,6 @@ def run_for_pass(
     state_dir: Path | None = None,
     git: Runner | None = None,
 ) -> CleanupResult:
-    """Preview unless ``apply`` is set and ``dry_run`` is not."""
     do_apply = apply and not dry_run
     return run_cleanup(
         CleanupOptions(
@@ -105,50 +104,46 @@ def run_for_pass(
 
 
 def append_markdown(markdown: str, result: CleanupResult) -> str:
-    """Append the cleanup summary to a garden digest."""
     return f"{markdown.rstrip()}\n\n## Cleanup\n\n{result.summary_line()}\n"
 
 
 def configure_flags(cmd: object) -> None:
-    """Register ``--apply`` and ``--host-sessions`` on a parser."""
     add = getattr(cmd, "add_argument", None)
     if not callable(add):
         return
+    _ = add("--apply", action="store_true", help="apply bounded cleanup")
     _ = add(
-        "--apply",
-        action="store_true",
-        help="apply bounded state, tmp, worktree, and optional host-session cleanup",
-    )
-    _ = add(
-        "--host-sessions",
-        action="store_true",
-        help="include conservative host-session log and cache retention",
+        "--host-sessions", action="store_true", help="include host-session retention"
     )
 
 
 def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
-    """Preview or apply bounded cleanup using host.toml and portable fallbacks."""
-    cfg = CleanupOptions() if opts is None else opts
-    host = host_config.load_host_config() if cfg.host is None else cfg.host
-    apply = cfg.apply and not cfg.dry_run
-    state = paths.state_dir() if cfg.state_dir is None else cfg.state_dir
+    cfg, host, apply = _resolved(opts)
+    state = _state_dir(cfg.state_dir)
     git = make_runner("git") if cfg.git is None else cfg.git
     state_res = cleanup_state.prune_state(state, host.state_retention_days, apply=apply)
-    tmp_res = cleanup_tmp.clean_dead_tmp(host.fast_tmp / "agent-ops", dry_run=not apply)
-    trees = cleanup_worktrees.reap_dispatch_worktrees(
-        _repos(host, state),
-        apply=apply,
-        active_ids=_active_ids(state),
-        git=git,
+    tmp_res = cleanup_tmp.clean_dead_tmp(host.tmp_root, dry_run=not apply)
+    store_ok = _store_ok(state / "dispatch-worktrees.json")
+    records = dispatch_worktree.load_worktrees(state) if store_ok else []
+    trees = (
+        cleanup_worktrees.reap_dispatch_worktrees(
+            _repos(host, records),
+            apply=apply,
+            active_ids=frozenset(
+                rec.dispatch_id for rec in records if rec.status == "active"
+            ),
+            git=git,
+        )
+        if store_ok
+        else cleanup_worktrees.WorktreeCleanup(refused=("store unreadable",))
     )
-    want_hosts = host.host_sessions if cfg.host_sessions is None else cfg.host_sessions
     sessions = (
         cleanup_sessions.clean_host_sessions(
             retention_days=host.host_session_retention_days,
             apply=apply,
             home=Path(os.environ.get("HOME") or Path.home()),
         )
-        if want_hosts
+        if host.host_sessions or bool(cfg.host_sessions)
         else cleanup_sessions.SessionCleanup()
     )
     return CleanupResult(

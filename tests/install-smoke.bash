@@ -353,6 +353,10 @@ grep -Fq 'Would link Agent Ops cleanup units without enabling the timer.' <<<"$c
 [[ $(readlink "$units/agent-ops-cleanup.timer") == "$snapshot/plugin/systemd/agent-ops-cleanup.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-ops-cleanup.timer" ]]
 grep -Fq 'agent-ops clean --apply --keep-done' "$root/plugin/systemd/agent-ops-cleanup.service"
+mkdir -p -- "$units/timers.target.wants"
+ln -sfnT -- ../agent-ops-cleanup.timer "$units/timers.target.wants/agent-ops-cleanup.timer"
+ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.service" "$units/agent-ops-cleanup.service"
+ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.timer" "$units/agent-ops-cleanup.timer"
 
 export XDG_STATE_HOME="$scratch/state"
 export AGENT_OPS_TMP_ROOT="$scratch/pane-tmp"
@@ -475,3 +479,8 @@ refresh="$root/plugin/systemd/agent-garden-refresh.service"
 refresh_timer="$root/plugin/systemd/agent-garden-refresh.timer"
 grep -Fxq 'OnUnitActiveSec=30min' "$refresh_timer"
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 24h' "$refresh"
+"$root/install.sh" --host none --uninstall --cleanup-timer
+[[ ! -e "$units/agent-ops-cleanup.service" ]]
+[[ ! -e "$units/agent-ops-cleanup.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-ops-cleanup.timer" ]]
+[[ ! -L "$command_link" ]]

@@ -57,9 +57,7 @@ class GardenDigest:
 def default_repos(now: float) -> tuple[Path, ...]:
     """Return ``agent-practice-*`` repos plus all repos with runs in the last 7d."""
     base = Path("/mnt/work/projects")
-    candidates: list[Path] = (
-        list(base.glob("agent-practice-*")) if base.is_dir() else []
-    )
+    candidates = list(base.glob("agent-practice-*")) if base.is_dir() else []
     for run in recent_runs(now):
         candidates.extend(map(Path, run.repos))
         if run.units_repo:

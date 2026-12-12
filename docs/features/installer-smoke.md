@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-11
-last_verified: 2026-12-11
+last_verified: 2026-12-12
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -15,7 +15,7 @@ Run the installer against temporary host configurations to check installation, r
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-11
+- **Last verified:** 2026-12-12
 - **Search terms:** just smoke, host installation, command conflict, snapshot.
 
 ## Sub-features
@@ -31,7 +31,7 @@ Run `TMPDIR=/var/tmp just smoke` from the repository root. The fixture provides 
 
 ## Driving it
 
-1. Use `./install.sh` (or `just install`) to install the CLI and register every available host, or select hosts explicitly with `--host auto|all|claude|codex|grok|agy|none|CSV`. Add `--revision REV` for an earlier commit, `--dry-run` to preview, `--systemd` to refresh managed user unit links, `--cleanup-timer` to link the cleanup units without enabling them, `--uninstall` to remove registrations, or `--skip-cli` / `--cli-only` to split launcher and host work.
+1. Use `./install.sh` (or `just install`) to install the CLI and register every available host, or select hosts explicitly with `--host auto|all|claude|codex|grok|agy|none|CSV`. Add `--revision REV` for an earlier commit, `--dry-run` to preview, `--systemd` to refresh managed user unit links, `--cleanup-timer` to link the cleanup units without enabling them, `--uninstall` to remove registrations, or `--skip-cli` / `--cli-only` to split launcher and host work. `--uninstall --cleanup-timer` also unlinks managed cleanup units and a managed wants link, including units that still point at an older managed snapshot.
 2. Check the smoke suite's final exit status. Zero means all installation, idempotency, uninstall, and refusal assertions passed.
 3. The replay checks the installed `agent-ops` command link and exercises it. Reinstalling Codex preserves its trusted hook file.
 4. The replay places an existing command at the destination and later changes a snapshot. It checks that the installer refuses both cases.

@@ -282,6 +282,7 @@ consumers = ["agent_ops.cli"]
 name = "agent_ops.cleanup"
 paths = [
     "plugin/scripts/agent_ops/cleanup.py",
+    "plugin/scripts/agent_ops/cleanup_events.py",
     "plugin/scripts/agent_ops/cleanup_sessions.py",
     "plugin/scripts/agent_ops/cleanup_state.py",
     "plugin/scripts/agent_ops/cleanup_tmp.py",

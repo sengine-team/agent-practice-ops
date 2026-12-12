@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup, garden, garden_report, token_usage
+from agent_ops import cleanup, divisions, garden, garden_report, token_usage
 
 if TYPE_CHECKING:
     import argparse
-
-    from agent_ops.garden_report import GardenOptions
 
 
 def configure_parser(cmd: argparse.ArgumentParser) -> None:
@@ -31,13 +30,18 @@ def configure_parser(cmd: argparse.ArgumentParser) -> None:
 
 def cmd_garden_args(args: argparse.Namespace) -> int:
     """Build ``GardenOptions`` from parsed CLI args and run ``cmd_garden``."""
+    apply = bool(getattr(args, "apply", False))
+    denied = divisions.require_orchestrator(os.environ) if apply else None
+    if denied is not None:
+        _ = sys.stderr.write(f"agent-ops: {denied}\n")
+        return 1
     raw_t: object = getattr(args, "cache_hit_threshold", None)
     threshold = float(raw_t) if isinstance(raw_t, (int, float)) else None
     opts = replace(garden_report.options_from_args(args), cache_hit_threshold=threshold)
     return cmd_garden(opts, json_out=bool(getattr(args, "json_out", False)))
 
 
-def cmd_garden(opts: GardenOptions, *, json_out: bool = False) -> int:
+def cmd_garden(opts: garden_report.GardenOptions, *, json_out: bool = False) -> int:
     """CLI entry point for ``agent-ops garden``."""
     try:
         res = garden.run_garden(opts)
@@ -54,9 +58,7 @@ def cmd_garden(opts: GardenOptions, *, json_out: bool = False) -> int:
             "findings": list(res.findings),
             "upkeep": res.upkeep.to_dict() if res.upkeep is not None else None,
             "cleanup": res.cleanup.to_dict() if res.cleanup is not None else None,
-            "usage": token_usage.report_to_dict(res.usage)
-            if res.usage is not None
-            else None,
+            "usage": token_usage.report_to_dict(res.usage) if res.usage else None,
         }
         _ = sys.stdout.write(json.dumps(payload, indent=2) + "\n")
         return 0
