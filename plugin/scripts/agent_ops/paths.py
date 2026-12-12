@@ -15,7 +15,7 @@ def _base(variable: str, fallback: tuple[str, ...]) -> Path:
     value = os.environ.get(variable)
     if value:
         return Path(value)
-    return Path.home().joinpath(*fallback)
+    return Path(os.environ.get("HOME") or Path.home()).joinpath(*fallback)
 
 
 def config_file() -> Path:

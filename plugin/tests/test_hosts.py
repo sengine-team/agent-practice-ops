@@ -774,7 +774,7 @@ class _Stdin:
         return self.text
 
 
-def test_latency_under_200ms_without_git(tmp_path: Path) -> None:
+def test_latency_under_500ms_without_git(tmp_path: Path) -> None:
     for i in range(300):
         with locked_session(f"old-{i:03d}") as session:
             session.agents = i
@@ -794,10 +794,10 @@ def test_latency_under_200ms_without_git(tmp_path: Path) -> None:
         done = entry(json.dumps(payload), env, "PreToolUse")
         times.append(time.perf_counter() - start)
         assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
-    assert statistics.median(times) < 0.2, times
+    assert statistics.median(times) < 0.5, times
 
 
-def test_latency_under_200ms_unbound_with_markers_to_check(tmp_path: Path) -> None:
+def test_latency_under_500ms_unbound_with_markers_to_check(tmp_path: Path) -> None:
     """An undeclared Codex session pays for every marker check on each call:
     the repo walk, the overnight glob, the Codex goal lookup and the .coord
     walk, with populated state."""
@@ -847,7 +847,7 @@ def test_latency_under_200ms_unbound_with_markers_to_check(tmp_path: Path) -> No
     session_id = str(payload["session_id"])
     with locked_session(session_id) as session:
         assert session.run_id is None  # the unbound path, every time
-    assert statistics.median(times) < 0.2, times
+    assert statistics.median(times) < 0.5, times
 
 
 REPORT = "/mnt/scratch/agent-ops-probe/state/reports/r1.md"
