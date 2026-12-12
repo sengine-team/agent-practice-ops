@@ -79,6 +79,8 @@ just test -v \
   plugin/tests/test_token_usage.py::test_usage_and_garden_cli_json_and_human_outputs_with_division_digests \
   plugin/tests/test_token_usage.py::test_dispatch_completion_attributes_totals_on_clean_merge \
   plugin/tests/test_prebrief_audit.py \
+  plugin/tests/test_folder_trust.py \
+  plugin/tests/test_bounded_lists_and_garden_prune.py \
   2>&1 | tee "$proof/replays.txt"
 just smoke 2>&1 | tee "$proof/installer.txt"
 ```
@@ -132,3 +134,6 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | build-review-land-pipeline.md | `pipeline.py`, `pipeline_briefs.py`, `pipeline_git.py`, `pipeline_cli.py`, `cli.py`, `dispatch_worker.py` |
 | token-cache-telemetry.md | `token_usage*.py`, `garden.py`, `garden_report.py`, `hook.py`, `dispatch_worktree_merge.py`, `cli.py`, `cli_parallel.py`, `./plugin/skills/garden-guardrails/SKILL.md` |
 | prebrief-audit.md | `prebrief_audit.py`, `prebrief_sources.py`, `prebrief_repo.py`, `prebrief_receipt.py`, `prebrief_discovery.py`, `cli.py`, `hook.py` |
+| suite-integration.md | `quota_select.py`, `dispatch_worker.py`, `dispatch_worktree.py`, `dispatch_context.py`, `division_identity.py`, `folder_trust.py`, `garden_scan.py`, `prebrief_audit.py`, `host_perms.py`, `isolation.py`, `isolation_sprawl.py`, `worker_models.py`, `codex_fallback.py` |
+| folder-trust-preapproval.md | `folder_trust.py`, `folder_trust_toml.py`, `dispatch_worker.py`, `dispatch_worktree.py` |
+| bounded-leader-context.md | `list_format.py`, `brief_list_view.py`, `brief_records.py`, `decision_list_view.py`, `handoff_list_view.py`, `events_view.py`, `garden.py`, `garden_prune.py`, `handoff_carry.py` |

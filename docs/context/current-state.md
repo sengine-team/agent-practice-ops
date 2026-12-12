@@ -1,0 +1,35 @@
+---
+kind: process
+status: active
+date: 2026-12-12
+last_verified: 2026-12-12
+---
+
+# Current State
+
+## Agent Index
+
+- **Kind:** process
+- **Status:** active
+- **Last verified:** 2026-12-12
+- **Read when:** starting work in this repo, to learn what matters now and where the operator docs live.
+- **Search terms:** current state, suite integration, bounded context, just ci, tick timer.
+
+## What matters now
+
+Dispatch pre-approves Claude and Codex folder trust for the launch directory. Dispatched worker tab and pane labels are capped at ten characters. Division workspace prefixes stay within ten characters as a configuration convention.
+
+The operator docs explain three standing facts. Ops uses Herdr, quota-select, Builds, Sprawl, Docs, and suite-doctor without taking over those tools. List commands and `agent-ops garden` keep oversee and division-leader context bounded. Ops does not replace repo-local `just ci`, bypass Sprawl or Docs gates, or enable `agent-ops-tick.timer` without the owner.
+
+Read [the architecture index](../architecture/README.md) for the durable explanation. Read [the feature map](../features/README.md) for operator flows. The repository gate remains `just ci`.
+
+## In flight
+
+The global tick timer stays an owner-enabled user unit. First-time enablement is an owner step after install.
+
+## Related records
+
+- [Suite integration](../architecture/suite-integration.md)
+- [Bounded leader context](../architecture/bounded-leader-context.md)
+- [What Ops does not do](../architecture/ops-non-goals.md)
+- [Plugin command reference](../../plugin/README.md)

@@ -1,12 +1,33 @@
 ---
 kind: reference
 status: active
-last_verified: 2026-12-07
+last_verified: 2026-12-12
 ---
 
 # Agent Practice Ops
 
 Agent Practice Ops sets deadlines and agent caps for automatic runs and records progress through Claude Code, Codex, Grok, and Antigravity (`agy`) hooks. The plugin ID and command are both `agent-ops`. See the [plugin reference](plugin/README.md) for commands, hook events, and state.
+
+## Place in the Agent Practice suite
+
+Ops launches and watches agent work. Sibling tools keep their own jobs. [Suite integration](docs/architecture/suite-integration.md) is the full account.
+
+- Herdr hosts standing desks and workers. Configured workspace prefixes stay within ten characters as a convention. Dispatched worker tab and pane labels are capped at ten characters.
+- `agent-practice-quota-select` picks a host when `--kind` is omitted. Dispatch forwards `--strength` and `--effort`. Codex hook-trust fallback excludes Codex and takes the next scored host, or Claude if quota-select returns none.
+- Dispatch pre-approves Claude and Codex folder trust for the launch directory before the worker starts.
+- Agent Practice Builds PreToolUse denies raw suite commands when a justfile has `test`, `ci`, or `check`, and tells the agent to use those recipes and `wait-for-cpu`. Build-worker briefs tell the worker to run `wait-for-cpu` before heavy `just ci` when parallel builds may be active and the command is on `PATH`.
+- Garden runs Sprawl and Docs checks and reports failures. `agent-ops check-worker` runs Sprawl and test-audit. Neither command rewrites those gates.
+- `suite-doctor.sh` in Agent Practice Suite checks installed host plugins, staged hashes, and symlinks. Ops install registers this plugin. Suite-doctor verifies that installed state.
+
+## Bounded leader context
+
+Standing leaders read filtered lists and `garden/latest.md`. [Bounded leader context](docs/architecture/bounded-leader-context.md) records the rules.
+
+`agent-ops brief list` omits routine noise, collapses duplicates, and caps the default view at 25 items. `agent-ops decisions list` and `handoff list` omit resolved or retired records and use the same 25-item cap. `agent-ops events` omits routine kinds and caps the compact view at 50 events. Garden digests keep actionable briefs and findings. Each non-dry-run garden pass archives resolved briefs and aged routine records. A recent unacknowledged decision answer stays until it is acknowledged or aged. The pass flags aged open `decision` and `blocker` briefs. Open standing handoffs and `--after` dependencies stay. [Bounded leader context](docs/architecture/bounded-leader-context.md) records the keep rules. Leader rotation carries a prior handoff note under 4 KB.
+
+## What Ops does not do
+
+Ops does not replace a repository's `just ci`. It does not bypass Sprawl or Docs gates. It does not enable `agent-ops-tick.timer` until the owner does. [What Ops does not do](docs/architecture/ops-non-goals.md) lists those limits.
 
 ## Start an unattended run
 
@@ -16,14 +37,14 @@ From a project checkout with a plan file containing `## Units` (and optional `##
 agent-ops start 8h "work the backlog" --plan docs/plans/run.md --tick
 ```
 
-That declares the run, binds the calling session to `route`, loads the plan, and runs the first `agent-ops tick --wake` pass. Workers spawn into the project's dedicated `agent-ops:<project>` `herdr` workspace. Check progress with `agent-ops status` and wind down early with `agent-ops drain <id>`.
+That declares the run, binds the calling session to `route`, loads the plan, and runs the first `agent-ops tick --wake` pass. Workers spawn into the division's `<prefix>:ao` Herdr workspace. Check progress with `agent-ops status` and wind down early with `agent-ops drain <id>`.
 
 Three ways to enter:
 - **Have a `plan.md`:** run `agent-ops start ... --plan <plan.md> --tick`.
 - **Have an intake backlog:** use `run-intake-backlog` to emit `plan.md` (with `## Run policy` and `## Units`), then launch it.
 - **Starting from raw ideas ("intake for intake"):** run `collect-requirements` first, or start a run whose skeleton unit has `mode: intake` to groom raw notes into `docs/intake/` before `plan` and `build` units run.
 
-When you are available during a run: **push goes through `route`, pull goes to specialists**. Workers log blockers via `agent-ops need` and `tick` wakes `route` (so one session brings you prioritized decisions one at a time), while you can click directly into any `consult`, `intake`, or `review` pane in `agent-ops:<project>` for deep back-and-forth.
+When you are available during a run: **push goes through `route`, pull goes to specialists**. Workers log blockers via `agent-ops need` and `tick` wakes `route` (so one session brings you prioritized decisions one at a time), while you can click directly into any `consult`, `intake`, or `review` pane in `<prefix>:ao` for deep back-and-forth.
 
 ## Verify a checkout
 
@@ -67,6 +88,8 @@ On a machine with the old plugin installed, follow the [migration plan](docs/pla
 
 ## Project records
 
+- [Agent Ops architecture](docs/architecture/README.md)
+- [Current state](docs/context/current-state.md)
 - [Agent Ops operator flows](docs/features/README.md)
 - [General staff, multi-repo divisions, and standing oversight ADR](docs/adr/0004-general-staff-divisions-and-standing-oversee.md)
 - [Agent hierarchy, T0 dispatcher, and tiering ADR](docs/adr/0003-agent-hierarchy-t0-dispatcher-and-tiering.md)

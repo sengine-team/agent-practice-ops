@@ -2,7 +2,7 @@
 kind: process
 status: active
 date: 2026-12-10
-last_verified: 2026-12-11
+last_verified: 2026-12-12
 ---
 
 # Agent Ops operator flows
@@ -13,15 +13,16 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 - **Kind:** process
 - **Status:** active
-- **Last verified:** 2026-12-11
+- **Last verified:** 2026-12-12
 - **Read when:** operating or verifying an Agent Ops workflow.
 - **Search terms:** Agent Ops features, operator flows, verification.
 
 ## Coverage
 
-Coverage is partial. The table covers the sixteen workflows below. For other commands, including claims
+Coverage is partial. The table covers the nineteen workflows below. For other commands, including claims
 and release, the
-[command reference](../../plugin/README.md) lists the available operations.
+[command reference](../../plugin/README.md) lists the available operations. The
+[architecture notes](../architecture/README.md) explain suite integration, bounded leader context, and Ops non-goals.
 
 | Feature | Operator task | Actors | Surfaces |
 | --- | --- | --- | --- |
@@ -41,5 +42,8 @@ and release, the
 | [Build-review-land pipeline](build-review-land-pipeline.md) | Deterministically drive build -> verify clean commit -> review -> fast-forward merge with explicit `--push`. | human, llm | cli |
 | [Token and cache-efficiency telemetry](token-cache-telemetry.md) | Parse four-host transcripts, flag low-cache-hit outliers, and report grouped usage in `usage` and `garden`. | human, llm | cli, hook |
 | [Pre-brief audit](prebrief-audit.md) | Check Sprawl and test-audit before a completion brief. | human, llm | cli, hook |
+| [Suite integration](suite-integration.md) | Dispatch through Herdr and quota-select, then read Sprawl and Docs findings from garden. | human, llm | cli, hook |
+| [Folder-trust pre-approval](folder-trust-preapproval.md) | Write Claude and Codex workspace trust before a worker starts. | human, llm | cli |
+| [Bounded leader context](bounded-leader-context.md) | Read filtered leader lists and garden digests, and preview garden upkeep. | human, llm | cli |
 
 Run the [verification skill](../../.agents/skills/verify-app/SKILL.md) for isolated commands and the feature-to-source map.
