@@ -35,8 +35,11 @@ def sync_warm(host: OffloadHost, ssh: Runner | None = None) -> str:
 def _require_warm(host: OffloadHost, ssh: Runner | None) -> None:
     if not host.repo_root:
         raise ValueError(f"offload host {host.name!r} has no repo_root")
+    repo = shlex.quote(host.repo_root)
     found = ssh_run(
-        host, ssh, f"git -C {shlex.quote(host.repo_root)} rev-parse --git-dir"
+        host,
+        ssh,
+        f'cd {repo} && test "$(pwd -P)" = "$(git rev-parse --show-toplevel)"',
     )
     if found.returncode != 0:
         raise ValueError(
@@ -70,9 +73,10 @@ def _ignored_roots(host: OffloadHost) -> tuple[str, ...]:
 
 
 def _workspace_relative(repo_root: str, workspace: str) -> str:
-    if not repo_root or not workspace.startswith(repo_root):
+    root = repo_root.rstrip("/")
+    if not root or not (workspace == root or workspace.startswith(f"{root}/")):
         return ""
-    return workspace[len(repo_root) :].lstrip("/")
+    return workspace[len(root) :].lstrip("/")
 
 
 def _porcelain_path(line: str) -> str:

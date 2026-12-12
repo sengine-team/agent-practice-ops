@@ -68,7 +68,7 @@ A waiting remote dispatch does not send or queue the brief. Answering the remote
 
 `enable`, `disable`, `cleanup`, `sync`, and `dispatch` require an orchestrator session. A dispatched worker cannot toggle hosts, sync warm clones, or start another dispatch.
 
-Warm-clone dirty checks ignore `.worktrees` and the configured `workspace_root`, so an active dispatch worktree does not make the base look dirty. Sync still refuses any other dirty path in the base checkout. A dirty worktree keeps its files and HEAD while the base fast-forwards.
+Warm-clone dirty checks ignore `.worktrees` and the configured `workspace_root`, so an active dispatch worktree does not make the base look dirty. Sync still refuses any other dirty path in the base checkout. A dirty worktree keeps its files and HEAD while the base fast-forwards. `repo_root` must be the warm clone's own top-level checkout. A subdirectory of another Git repository is refused as a missing warm clone.
 
 Local subdirectory dispatch still uses a worktree of the containing repository. See [Dispatch from a repository subdirectory](subdirectory-dispatch.md).
 

@@ -45,12 +45,8 @@ def _warm_clone(tmp_path: Path) -> tuple[Path, Path]:
     _ = git(seed, "remote", "add", "origin", str(origin))
     _ = git(seed, "push", "-u", "origin", "master")
     warm = tmp_path / "warm"
-    _ = subprocess.run(
-        ["git", "clone", str(origin), str(warm)],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    clone = ["git", "clone", str(origin), str(warm)]
+    _ = subprocess.run(clone, check=True, capture_output=True, text=True)
     _ = git(warm, "config", "user.email", "test@example.com")
     _ = git(warm, "config", "user.name", "Test")
     return origin, warm
@@ -129,6 +125,19 @@ def test_keep_warm_repos_refuses_a_missing_base_clone(tmp_path: Path) -> None:
         _ = offload.prepare_workspace(host, "d-miss", "abc", ssh=_ssh_local())
 
 
+def test_keep_warm_repos_refuses_a_nested_path_inside_a_parent_repo(
+    tmp_path: Path,
+) -> None:
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    _ = git(parent, "init", "-b", "master")
+    nested = parent / "not-a-clone"
+    nested.mkdir()
+    host = _host(nested)
+    with pytest.raises(ValueError, match="warm"):
+        _ = offload.prepare_workspace(host, "d-nested", "abc", ssh=_ssh_local())
+
+
 def test_sync_fast_forwards_clean_master_and_leaves_dirty_worktree(
     tmp_path: Path,
 ) -> None:
@@ -158,6 +167,31 @@ def test_sync_refuses_a_dirty_warm_base(tmp_path: Path) -> None:
         _ = offload.sync_warm(host, ssh=_ssh_local())
     assert git(warm, "rev-parse", "HEAD") == before
     assert (warm / "dirty.txt").is_file()
+
+
+def test_sync_treats_a_prefix_sibling_workspace_as_outside_the_base(
+    tmp_path: Path,
+) -> None:
+    origin, warm = _warm_clone(tmp_path)
+    sibling = Path(f"{warm}2") / "ws"
+    host = offload.OffloadHost(
+        name="desk-a",
+        ssh_host="desk-a.example",
+        repo_root=str(warm),
+        workspace_root=str(sibling),
+    )
+    dirty = warm / "2" / "ws"
+    dirty.mkdir(parents=True)
+    tracked = dirty / "scratch.txt"
+    _ = tracked.write_text("ok\n", encoding="utf-8")
+    _ = git(warm, "add", "2/ws/scratch.txt")
+    _ = git(warm, "commit", "-m", "tracked prefix path")
+    _ = tracked.write_text("no\n", encoding="utf-8")
+    before = git(warm, "rev-parse", "HEAD")
+    _ = _advance_origin(tmp_path, origin)
+    with pytest.raises(ValueError, match="dirty"):
+        _ = offload.sync_warm(host, ssh=_ssh_local())
+    assert git(warm, "rev-parse", "HEAD") == before
 
 
 def test_read_only_dispatch_fetches_the_warm_clone(
