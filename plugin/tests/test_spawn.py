@@ -352,6 +352,8 @@ def test_first_worktree_adds_worktrees_to_info_exclude_once(
     setup = make_run(tmp_path, monkeypatch)
     exclude = setup.repo / ".git" / "info" / "exclude"
     _ = exclude.write_text("# git ls-files --others --exclude-from=.git/info/exclude")
+    # git init copies the template mode. An executable template becomes 0o755.
+    exclude.chmod(0o644)
     herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
     for unit in ("a", "b"):
         _ = spawn(setup.repo, setup.run, unit, "claude", herdr, GIT, now=NOW)
