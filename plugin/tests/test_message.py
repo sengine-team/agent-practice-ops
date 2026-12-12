@@ -927,6 +927,57 @@ def test_tokenless_oversee_address_routes_without_walkytalky(
     )
 
 
+def test_kind_wake_resolves_live_walky_address(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    _ = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[worker_agent(status="working", ready=False)],
+    )
+    code, out, _err = run_cli(
+        capsys,
+        "message",
+        WORKER_ADDRESS,
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--kind",
+        "wake",
+        "--json",
+    )
+    payload = parse_json(out)
+    assert_json_shape(payload)
+    assert code == 0
+    assert payload["route"] == "inbox"
+    queued = handoffs.list_handoffs(inbox=True)
+    match = next(item for item in queued if item.id == payload["wake_id"])
+    assert match.division == f"agent:{WORKER_NAME}"
+
+
+def test_guard_bounds_inventory_lookup_and_fails_closed_on_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_ops.commands import COMMAND_TIMEOUT, TIMED_OUT, CommandResult
+
+    seen: list[float] = []
+
+    def timed_out(_args: object) -> CommandResult:
+        seen.append(COMMAND_TIMEOUT.get())
+        return CommandResult(TIMED_OUT, "", "timeout")
+
+    monkeypatch.setattr("agent_ops.message_walky.collie_runner", lambda: timed_out)
+    monkeypatch.setattr("agent_ops.commands.make_runner", lambda *_a, **_k: timed_out)
+    assert deny_reason("collie walky send wGQ:p35 --subject hi") == OVERSEE_WALKY_REASON
+    assert seen
+    assert all(value <= 2.0 for value in seen)
+
+
 def test_guard_fails_closed_for_pane_sends_without_inventory() -> None:
     assert deny_reason("collie walky send wGQ:p35 --subject hi") == OVERSEE_WALKY_REASON
     assert (

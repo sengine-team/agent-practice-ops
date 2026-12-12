@@ -136,6 +136,11 @@ def _eligible(host: OffloadHost, path: str, ssh: Runner | None, now: float) -> b
     dirty = ssh_run(host, ssh, f"git -C {quoted} status --porcelain")
     if dirty.returncode != 0 or dirty.stdout.strip():
         return False
+    head = ssh_run(host, ssh, f"git -C {quoted} rev-parse --abbrev-ref HEAD")
+    if head.returncode != 0 or head.stdout.strip() != _branch_name(path):
+        return False
+    if _cwd_busy(host, path, ssh):
+        return False
     branch = shlex.quote(_branch_name(path))
     target = integration_branch(host, ssh)
     if not target:
@@ -170,6 +175,23 @@ def _workspace_root(host: OffloadHost) -> str:
 def _ok(done: CommandResult, fallback: str) -> None:
     if done.returncode != 0:
         raise ValueError(done.stderr.strip() or fallback)
+
+
+def _cwd_busy(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
+    script = (
+        "import sys\nfrom pathlib import Path\n"
+        "root = Path(sys.argv[1]).resolve()\n"
+        "proc = Path('/proc')\n"
+        "if not proc.is_dir():\n    raise SystemExit(0)\n"
+        "for entry in proc.iterdir():\n"
+        "    if not entry.name.isdigit():\n        continue\n"
+        "    try:\n        cwd = (entry / 'cwd').readlink().resolve()\n"
+        "    except OSError:\n        continue\n"
+        "    if cwd == root or root in cwd.parents:\n        raise SystemExit(0)\n"
+        "raise SystemExit(1)\n"
+    )
+    done = ssh_run(host, ssh, f"python3 -c {shlex.quote(script)} {shlex.quote(path)}")
+    return done.returncode != 1
 
 
 def _branch_name(path: str) -> str:

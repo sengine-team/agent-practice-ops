@@ -512,6 +512,10 @@ def _cleanup_fail(
             return CommandResult(0 if " main" in cmd else 1, "abc\n", "")
         if "test -d" in cmd:
             return CommandResult(0 if listed else 1, "", "")
+        if "rev-parse --abbrev-ref HEAD" in cmd:
+            return CommandResult(0, "dispatch/d-old\n", "")
+        if "python3 -c" in cmd:
+            return CommandResult(1, "", "")
         return CommandResult(0, "", "")
 
     return ssh
@@ -610,6 +614,38 @@ def test_dry_run_refuses_interactive_remote(
     assert "interactive" in result.error
 
 
+def test_cleanup_keeps_busy_or_switched_workspaces(tmp_path: Path) -> None:
+    repo = init_repo(tmp_path)
+    host = offload.OffloadHost(
+        name="desk-a",
+        ssh_host="desk-a.example",
+        repo_root=str(repo),
+        workspace_root=str(repo / ".worktrees"),
+        workspace_retention_hours=24,
+    )
+    ssh = _ssh_local(repo)
+    commit = git(repo, "rev-parse", "HEAD")
+    busy = Path(offload.prepare_workspace(host, "d-busy", commit, ssh=ssh))
+    switched = Path(offload.prepare_workspace(host, "d-switch", commit, ssh=ssh))
+    _ = git(repo, "merge", "--ff-only", "dispatch/d-busy")
+    _ = git(repo, "merge", "--ff-only", "dispatch/d-switch")
+    _ = git(switched, "checkout", "--detach")
+    old = time.time() - (25 * 3600)
+    os.utime(busy, (old, old))
+    os.utime(switched, (old, old))
+    holder = subprocess.Popen(["sleep", "30"], cwd=busy)
+    try:
+        removed = offload.cleanup_workspaces(host, ssh=ssh, now=time.time())
+    finally:
+        holder.kill()
+        _ = holder.wait()
+    kept = {str(path) for path in removed}
+    assert str(busy) not in kept
+    assert busy.exists()
+    assert str(switched) not in kept
+    assert switched.exists()
+
+
 def test_cleanup_deletes_merged_branch_when_head_diverged(tmp_path: Path) -> None:
     repo = init_repo(tmp_path)
     host = offload.OffloadHost(
@@ -655,6 +691,10 @@ def test_cleanup_fails_when_branch_delete_fails(tmp_path: Path) -> None:
             stdout = "abc\n"
             if " main" not in cmd and not cmd.endswith(" main"):
                 return CommandResult(1, stdout, "")
+        if "rev-parse --abbrev-ref HEAD" in cmd:
+            stdout = "dispatch/d-old\n"
+        if "python3 -c" in cmd:
+            return CommandResult(1, "", "")
         return CommandResult(0, stdout, "")
 
     with pytest.raises(ValueError, match="branch delete failed"):

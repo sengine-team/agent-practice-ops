@@ -19,7 +19,7 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 ## Coverage
 
-Coverage is partial. The table covers the twenty-one workflows below. For other commands, including claims
+Coverage is partial. The table covers the twenty-two workflows below. For other commands, including claims
 and release, the
 [command reference](../../plugin/README.md) lists the available operations. The
 [architecture notes](../architecture/README.md) explain suite integration, bounded leader context, and Ops non-goals.

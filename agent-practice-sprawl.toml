@@ -1096,8 +1096,8 @@ paths = [
     "plugin/scripts/agent_ops/offload_sync.py",
 ]
 tests = []
-budget_lines = 360
-reason = "Split remote workspaces and warm-clone sync out of agent_ops.offload so that module stays inside its 1400-line budget."
+budget_lines = 380
+reason = "Keep remote cleanup from removing a switched or busy dispatch worktree after review of the offload cherry-picks."
 owns = "The OffloadHost record, remote dispatch worktrees, leftover branch cleanup, and warm base clone fetch and fast-forward."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
@@ -1118,8 +1118,8 @@ consumers = []
 name = "tests.offload-schedule"
 paths = []
 tests = ["plugin/tests/test_offload_schedule.py"]
-budget_lines = 697
-reason = "Scheduling tests grew with review regressions for interactive auto, failed placement summaries, and integration-branch cleanup."
+budget_lines = 740
+reason = "Cover remote cleanup refusal for a busy cwd or a switched worktree HEAD after the offload review."
 owns = "Regression coverage for offload scheduling strategies, workload estimates, and remote workspace cleanup."
 capabilities = []
 may_import = []
@@ -1164,8 +1164,8 @@ paths = [
     "plugin/scripts/agent_ops/message_expand.py",
 ]
 tests = []
-budget_lines = 1400
-reason = "Charter the message command at measured 1381 nonblank source lines so routing, WalkyTalky fallback, wake receipts, and the practical PreToolUse guard stay inside one module."
+budget_lines = 1420
+reason = "Keep wake address resolution and the bounded PreToolUse inventory lookup inside the message module after review."
 owns = "Routing follow-ups, wakes, and oversee notices through WalkyTalky, idle-gated prompts, briefs, and durable inbox receipts, plus the PreToolUse deny for raw Herdr prompts and oversee WalkyTalky."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.cli", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools", "agent_ops.wake"]

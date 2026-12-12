@@ -41,7 +41,7 @@ The body may also come from remaining words or stdin. Pass `--kind auto|followup
 
 ## Driving it
 
-1. Message a worker or peer with `--kind auto` or `--kind followup`. When `collie` is on `PATH`, the command resolves the live WalkyTalky address from `collie walky who --json` by worker name, pane id, tokened address, or tokenless `member/pane` address, then runs `collie walky send ADDRESS --subject SUBJECT` with the body on stdin. Collie holds a mid-turn prompt until the composer is idle.
+1. Message a worker or peer with `--kind auto` or `--kind followup`. When `collie` is on `PATH`, the command resolves the live WalkyTalky address from `collie walky who --all --json` by worker name, pane id, tokened address, or tokenless `member/pane` address, then runs `collie walky send ADDRESS --subject SUBJECT` with the body on stdin. Collie holds a mid-turn prompt until the composer is idle.
 2. If `collie` is not installed, or Collie refuses a send from outside a pane, the command prompts the pane only when Herdr reports `idle` or `done` and `interactive_ready`. A `working` pane returns a retryable status and does not send Enter. Other Collie send failures stay structured refusals.
 3. Message `oversee`, or any oversee alias or pane, with `--kind auto` or `--kind followup`. The command refuses WalkyTalky, files an info brief, and queues an inbox receipt. `--kind wake` queues the inbox receipt only.
 4. Pass `--kind wake` for a completion or handoff wake. The command writes a durable inbox receipt with a stable wake ID. Acknowledgment is separate from completion. It never PTY-prompts a working, drafting, focused, blocked, or unknown pane.

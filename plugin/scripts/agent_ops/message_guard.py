@@ -115,23 +115,27 @@ def _pane(address: str) -> str:
 def _live() -> tuple[set[str], bool]:
     from agent_ops import commands, herdr_panes, message_walky
 
-    found: set[str] = set()
-    walky = message_walky
-    who = walky.collie_runner()(["walky", "who", "--all", "--json"])
-    agents = commands.make_runner("herdr")(["agent", "list"])
-    loaded = who.returncode == 0 and agents.returncode == 0
-    for row in walky.who_rows(walky.collie_runner()):
-        if walky.walky_is_oversee(row):
-            address = walky.row_address(row)
-            pane = message.text_field(row.get("pane_id"))
-            found |= {walky.row_name(row), address, address.split("#", 1)[0], pane}
-            found.add(walky.pane_from_address(address))
-    rows = herdr_panes.herdr_rows(
-        commands.make_runner("herdr"), ["agent", "list"], "agents"
-    )
-    for row in rows:
-        name = message.text_field(row.get("name"))
-        if message.is_oversee_name(name):
-            found.update({name, message.text_field(row.get("pane_id"))})
-    found.discard("")
-    return found, loaded
+    token = commands.COMMAND_TIMEOUT.set(2.0)
+    try:
+        found: set[str] = set()
+        walky = message_walky
+        who = walky.collie_runner()(["walky", "who", "--all", "--json"])
+        agents = commands.make_runner("herdr")(["agent", "list"])
+        loaded = who.returncode == 0 and agents.returncode == 0
+        for row in walky.who_rows(walky.collie_runner()):
+            if walky.walky_is_oversee(row):
+                address = walky.row_address(row)
+                pane = message.text_field(row.get("pane_id"))
+                found |= {walky.row_name(row), address, address.split("#", 1)[0], pane}
+                found.add(walky.pane_from_address(address))
+        rows = herdr_panes.herdr_rows(
+            commands.make_runner("herdr"), ["agent", "list"], "agents"
+        )
+        for row in rows:
+            name = message.text_field(row.get("name"))
+            if message.is_oversee_name(name):
+                found.update({name, message.text_field(row.get("pane_id"))})
+        found.discard("")
+        return found, loaded
+    finally:
+        commands.COMMAND_TIMEOUT.reset(token)

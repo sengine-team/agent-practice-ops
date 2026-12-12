@@ -17,11 +17,13 @@ from agent_ops.message import (
 from agent_ops.message_idle import deliver_idle, resolve_herdr_agent, resolved_name
 from agent_ops.message_walky import (
     collie_available,
+    collie_runner,
     match_rows,
     pane_from_address,
     row_address,
     row_name,
     send_walky,
+    who_rows,
 )
 from agent_ops.wake import WakeOptions
 
@@ -35,7 +37,7 @@ if TYPE_CHECKING:
 
 def deliver_wake(request: DeliveryRequest) -> MessageResult:
     herdr = request.herdr if request.herdr is not None else make_runner("herdr")
-    recipient = _wake_recipient(request.target, herdr)
+    recipient = _wake_recipient(request, herdr)
     if not recipient:
         spec = FailureSpec(f"unsafe message recipient {request.target!r}")
         return failure(request.target, request.kind, spec)
@@ -130,17 +132,36 @@ def _deliver_walky(job: WalkyJob) -> MessageResult:
     return ok_result(request, "walky", "sent", detail, (address, "", "", False))
 
 
-def _wake_recipient(target: str, herdr: Runner) -> str:
+def _wake_recipient(request: DeliveryRequest, herdr: Runner) -> str:
+    target = request.target
     name = resolved_name(target, herdr)
     pane = pane_from_address(target)
     if not name and pane:
         name = resolved_name(pane, herdr)
-    if not name and ":" in target:
+    if not name:
+        name = _walky_wake_name(request, herdr)
+    if not name and (":" in target or "/" in target):
         return ""
     candidate = name or pane or target
     if candidate and all(c.isprintable() and c not in "/\\" for c in candidate):
         return candidate
     return ""
+
+
+def _walky_wake_name(request: DeliveryRequest, herdr: Runner) -> str:
+    collie = request.collie
+    if collie is None:
+        collie = collie_runner() if collie_available() else None
+    if collie is None:
+        return ""
+    matches = match_rows(who_rows(collie), request.target)
+    if len(matches) != 1:
+        return ""
+    name = row_name(matches[0])
+    if name:
+        return name
+    pane = pane_from_address(row_address(matches[0]))
+    return resolved_name(pane, herdr) if pane else ""
 
 
 def _queue_wake(
