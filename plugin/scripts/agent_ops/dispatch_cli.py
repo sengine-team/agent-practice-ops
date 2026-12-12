@@ -37,7 +37,9 @@ def configure_dispatch_parser(
         help="quota-select effort when --kind is omitted",
     )
     cmd.epilog = dispatch_worker.MODEL_HELP
-    _ = cmd.add_argument("--name", default="", help="optional short worker slug")
+    _ = cmd.add_argument(
+        "--name", default="", help="optional descriptive worker and tab name"
+    )
     _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)
     _ = cmd.add_argument("--interactive", action="store_true", help="int:<slug> tab")
     dispatch_worker.add_release_flags(cmd)

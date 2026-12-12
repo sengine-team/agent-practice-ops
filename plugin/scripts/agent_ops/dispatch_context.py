@@ -32,6 +32,9 @@ FILE_OUTPUT = re.compile(
 )
 
 
+_TASK_LABEL_MAX = 64
+
+
 @dataclass(frozen=True)
 class DispatchContext:
     repo: Path
@@ -42,6 +45,28 @@ class DispatchContext:
     int_spec: interactive.InteractiveSpec | None = None
     worktree: dispatch_worktree.DispatchWorktree | None = None
     release: dispatch_release.ReleaseGrants | None = None
+    name: str = ""
+    task: str = ""
+
+
+def _task_descriptor(task: str) -> str:
+    first_line = next((ln.strip() for ln in task.splitlines() if ln.strip()), "")
+    collapsed = " ".join(first_line.split())
+    if len(collapsed) <= _TASK_LABEL_MAX:
+        return collapsed.rstrip(".,;:")
+    clipped = (
+        collapsed[:_TASK_LABEL_MAX].rsplit(" ", 1)[0] or collapsed[:_TASK_LABEL_MAX]
+    )
+    return clipped.rstrip(".,;:")
+
+
+def worker_tab_label(ctx: DispatchContext, prefix: str = "") -> str:
+    """Build a full descriptive Herdr tab label for a dispatched worker."""
+    explicit = " ".join(ctx.name.split())
+    descriptor = explicit or _task_descriptor(ctx.task)
+    if not descriptor:
+        return f"{prefix}{ctx.repo.name}:{ctx.mode}"
+    return f"{prefix}{ctx.repo.name}: {descriptor} ({ctx.mode})"
 
 
 def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
@@ -136,7 +161,7 @@ def _open_worker_tab(
             if ws_id
             else ["workspace", "create"]
         )
-        label = f"{prefix}{ctx.repo.name}:{ctx.mode}" if ws_id else ws_label
+        label = worker_tab_label(ctx, prefix) if ws_id else ws_label
         made = herdr([*command, "--cwd", cwd, "--label", label, *env_args])
     if made.returncode != 0:
         pane_tmp.release_unused(tmpdir)

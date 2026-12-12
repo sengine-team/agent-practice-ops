@@ -244,7 +244,7 @@ def test_handoff_list_filters(capsys: pytest.CaptureFixture[str]) -> None:
     handoffs.acknowledge(delivered, now=5)
     handoffs.mark_done(done.id, now=6)
     for status, expected in [
-        ("pending", [queued, delivered]),
+        ("pending", [delivered, queued]),
         ("queued", [queued]),
         ("delivered", [delivered]),
         ("done", [done]),

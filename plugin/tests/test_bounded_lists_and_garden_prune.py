@@ -1,0 +1,602 @@
+"""Tests for deterministic context filtering, bounded outputs, garden upkeep, and dispatch labels."""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+from _dispatch_helpers import fake_herdr as _fake_herdr
+from agent_ops import (
+    briefs,
+    cli,
+    decision_records,
+    dispatch_worker,
+    divisions,
+    garden,
+    garden_report,
+    handoff_carry,
+    handoffs,
+    list_format,
+    paths,
+    prompt_snapshot,
+)
+from agent_ops.commands import CommandResult
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    import pytest
+
+_DAY = 86400.0
+
+
+def test_brief_list_context_filtering_oversee_env_dedup_and_caps(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_summary = "Line one of details.\n" + ("detailed context " * 14)
+    for idx in range(30):
+        _ = briefs.add_brief(
+            briefs.BriefInput("media", f"Routine log {idx:02d}", long_summary, "info"),
+            now=1000.0 + idx,
+        )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "media",
+            "Dispatched worker ended a turn (demo)",
+            "Worker d-hb1 ended a turn without filing a manual brief. Completion is unconfirmed.",
+            "info",
+            run_id="d-hb1",
+        ),
+        now=1040.0,
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "media", "Retry storm", "Attempt 1 failed", "blocker", run_id="d-dup"
+        ),
+        now=1050.0,
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "media", "Retry storm", long_summary, "blocker", run_id="d-dup"
+        ),
+        now=1060.0,
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput("ops", "Approve rollout", "Choose canary window", "decision"),
+        now=1070.0,
+    )
+    resolved = briefs.add_brief(
+        briefs.BriefInput("media", "Resolved item", "Done already", "blocker"),
+        now=900.0,
+    )
+    _ = briefs.resolve_brief(resolved.id, now=950.0)
+
+    # Cross-division / General Staff default: ONLY actionable blockers/decisions, no routine info/heartbeats, collapsed duplicates.
+    assert cli.main(["brief", "list"]) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 3
+    assert "Approve rollout" in lines[0]
+    assert "Retry storm (+1 earlier)" in lines[1]
+    assert lines[1].endswith("...")
+    assert len(lines[1].split(" — ", 1)[1]) <= list_format.DEFAULT_PREVIEW_CHARS
+    assert "Showing 2 of 2 actionable briefs" in lines[2]
+    assert "30 routine info" in lines[2]
+    assert "1 heartbeats" in lines[2]
+    assert "1 superseded" in lines[2]
+
+    # Auto-scope to AGENT_OPS_DIVISION includes that division's info logs, still omitting heartbeats and duplicates, capped at 25.
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "media")
+    assert cli.main(["brief", "list"]) == 0
+    div_lines = capsys.readouterr().out.strip().splitlines()
+    assert len(div_lines) == 26
+    assert "Approve rollout" not in "\n".join(div_lines)
+    assert "Retry storm (+1 earlier)" in div_lines[0]
+    assert (
+        "Showing 25 of 31 open briefs (6 older, 1 heartbeats, 1 superseded omitted;"
+        in div_lines[-1]
+    )
+
+    # --for-oversee overrides AGENT_OPS_DIVISION to show cross-division actionable view.
+    assert cli.main(["brief", "list", "--for-oversee", "--json"]) == 0
+    oversee_json = json.loads(capsys.readouterr().out)["briefs"]
+    assert [row["title"] for row in oversee_json] == ["Approve rollout", "Retry storm"]
+
+    # --include-heartbeats surfaces worker end-of-turn heartbeats.
+    assert (
+        cli.main(["brief", "list", "--include-heartbeats", "--limit", "0", "--json"])
+        == 0
+    )
+    hb_titles = [row["title"] for row in json.loads(capsys.readouterr().out)["briefs"]]
+    assert "Dispatched worker ended a turn (demo)" in hb_titles
+
+    # --full preserves untruncated summary text; --all includes resolved + unfiltered history across divisions.
+    assert cli.main(["brief", "list", "--for-oversee", "--limit", "2", "--full"]) == 0
+    assert "Line one of details.\ndetailed context" in capsys.readouterr().out
+
+    assert cli.main(["brief", "list", "--all", "--json"]) == 0
+    assert len(json.loads(capsys.readouterr().out)["briefs"]) == 35
+
+
+def test_decisions_list_filters_resolved_by_default_and_caps(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_body = "First line\n" + ("option explanation " * 14)
+    rows: list[dict[str, object]] = [
+        {
+            "id": f"d-old-{idx:02d}",
+            "division": "media",
+            "kind": "unknown",
+            "cleared": 1000.0 + idx,
+            "seen": 900.0 + idx,
+        }
+        for idx in range(40)
+    ]
+    rows.append(
+        {
+            "id": "d-ans",
+            "division": "media",
+            "kind": "question",
+            "title": "Answered choice",
+            "answer": "Ship it",
+            "seen": 1500.0,
+        }
+    )
+    rows.extend(
+        {
+            "id": f"d-open-{idx:02d}",
+            "division": "media" if idx % 2 == 0 else "ops",
+            "kind": "question",
+            "title": f"Open choice {idx:02d}",
+            "summary": long_body,
+            "seen": 2000.0 + idx,
+        }
+        for idx in range(3)
+    )
+    divisions.write_json_list(decision_records.path_for_decisions(), rows)
+
+    assert cli.main(["decisions", "list"]) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 4
+    assert lines[0].startswith("d-open-02 [media | question | open] Open choice 02 — ")
+    assert lines[0].endswith("...")
+    assert "Showing 3 of 3 open decisions (41 resolved omitted;" in lines[-1]
+
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "ops")
+    assert cli.main(["decisions", "list", "--json"]) == 0
+    ops_rows = json.loads(capsys.readouterr().out)
+    assert [row["id"] for row in ops_rows] == ["d-open-01"]
+
+    monkeypatch.delenv("AGENT_OPS_DIVISION")
+    assert cli.main(["decisions", "list", "--limit", "1", "--full"]) == 0
+    full_out = capsys.readouterr().out
+    assert "First line\noption explanation" in full_out
+    assert "Showing 1 of 3 open decisions (2 older, 41 resolved omitted;" in full_out
+
+    assert cli.main(["decisions", "list", "--all", "--json"]) == 0
+    assert len(json.loads(capsys.readouterr().out)) == 44
+
+
+def test_handoff_list_filters_retired_scopes_and_orders_newest_first(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long_msg = "Step one.\n" + ("follow-up action " * 14)
+    for idx in range(30):
+        _ = handoffs.add_handoff(
+            handoffs.HandoffInput("media", f"Active {idx:02d}", long_msg),
+            now=3000.0 + idx,
+        )
+    done_item = handoffs.add_handoff(
+        handoffs.HandoffInput("media", "Completed", "Already done"), now=2900.0
+    )
+    _ = handoffs.mark_done(done_item.id, now=2950.0)
+    acked_inbox = handoffs.add_handoff(
+        handoffs.HandoffInput("media", "Acked notice", "Already seen", inbox=True),
+        now=2960.0,
+    )
+    _ = handoffs.acknowledge(acked_inbox, now=2970.0)
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput("ops", "Ops task", "Other division"), now=3050.0
+    )
+
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "media")
+    assert cli.main(["handoff", "list"]) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert len(lines) == 26
+    assert "Active 29" in lines[0]
+    assert "Ops task" not in "\n".join(lines)
+    assert "Completed" not in "\n".join(lines)
+    assert "Acked notice" not in "\n".join(lines)
+    assert lines[0].endswith("...")
+    assert "Showing 25 of 30 active handoffs (5 older, 2 retired omitted;" in lines[-1]
+
+    assert cli.main(["handoff", "list", "--limit", "3", "--full"]) == 0
+    full_out = capsys.readouterr().out
+    assert "Step one.\nfollow-up action" in full_out
+    assert "Showing 3 of 30 active handoffs (27 older, 2 retired omitted;" in full_out
+
+    assert cli.main(["handoff", "list", "--all", "--json"]) == 0
+    assert len(json.loads(capsys.readouterr().out)["handoffs"]) == 33
+
+    assert cli.main(["handoff", "list", "--limit", "-1"]) == 2
+    assert "--limit must be >= 0" in capsys.readouterr().err
+
+
+def _seed_garden_upkeep_state(now: float) -> dict[str, str]:
+    old_hb = briefs.add_brief(
+        briefs.BriefInput(
+            "alpha",
+            "Dispatched worker ended a turn (repo)",
+            "Worker d-old ended a turn without filing a manual brief. Completion is unconfirmed.",
+            "info",
+            run_id="d-old",
+        ),
+        now=now - 2 * _DAY,
+    )
+    fresh_hb = briefs.add_brief(
+        briefs.BriefInput(
+            "alpha",
+            "Dispatched worker ended a turn (repo)",
+            "Worker d-new ended a turn without filing a manual brief. Completion is unconfirmed.",
+            "info",
+            run_id="d-new",
+        ),
+        now=now - 3600.0,
+    )
+    aged_info = briefs.add_brief(
+        briefs.BriefInput("alpha", "Aged info", "Old notice", "info"),
+        now=now - 5 * _DAY,
+    )
+    fresh_info = briefs.add_brief(
+        briefs.BriefInput("alpha", "Fresh info", "Recent notice", "info"),
+        now=now - _DAY,
+    )
+    stale_blocker = briefs.add_brief(
+        briefs.BriefInput("alpha", "Old blocker", "Still blocked", "blocker"),
+        now=now - 4 * _DAY,
+    )
+    stale_decision = briefs.add_brief(
+        briefs.BriefInput("alpha", "Old decision", "Needs choice", "decision"),
+        now=now - 4 * _DAY,
+    )
+    resolved_brief = briefs.add_brief(
+        briefs.BriefInput("alpha", "Resolved brief", "Closed", "info"),
+        now=now - 100.0,
+    )
+    _ = briefs.resolve_brief(resolved_brief.id, now=now - 50.0)
+
+    divisions.write_json_list(
+        decision_records.path_for_decisions(),
+        [
+            {
+                "id": "dec-cleared",
+                "division": "alpha",
+                "kind": "unknown",
+                "cleared": now - 10.0,
+            },
+            {
+                "id": "dec-local",
+                "division": "alpha",
+                "kind": "question",
+                "local_disposition": "sprawl",
+                "seen": now - 10.0,
+            },
+            {
+                "id": "dec-done",
+                "division": "alpha",
+                "kind": "question",
+                "answer": "yes",
+                "acknowledged": now - 10.0,
+                "seen": now - 20.0,
+            },
+            {
+                "id": "dec-active",
+                "division": "alpha",
+                "kind": "question",
+                "active": True,
+                "seen": now - 10 * _DAY,
+            },
+            {
+                "id": "dec-stale",
+                "division": "alpha",
+                "kind": "question",
+                "title": "Pending choice",
+                "seen": now - 5 * _DAY,
+            },
+        ],
+    )
+
+    done_h = handoffs.add_handoff(
+        handoffs.HandoffInput("alpha", "Done work", "Finished"), now=now - _DAY
+    )
+    _ = handoffs.mark_done(done_h.id, now=now - 100.0)
+    dep_done = handoffs.add_handoff(
+        handoffs.HandoffInput("alpha", "Dep work", "Prerequisite"), now=now - 5 * _DAY
+    )
+    _ = handoffs.mark_done(dep_done.id, now=now - 4 * _DAY)
+    dependent_open = handoffs.add_handoff(
+        handoffs.HandoffInput(
+            "alpha", "Follow-up", "Needs dep", after_handoff=dep_done.id
+        ),
+        now=now - 1000.0,
+    )
+    stale_h = handoffs.add_handoff(
+        handoffs.HandoffInput("alpha", "Stale handoff", "Old task"), now=now - 5 * _DAY
+    )
+    standing_h = handoffs.add_handoff(
+        handoffs.HandoffInput("alpha", "Standing build", "Keep going", run_length="8h"),
+        now=now - 6 * _DAY,
+    )
+    handoffs.write_handoffs(
+        handoffs.division_file("alpha"),
+        [
+            replace(h, delivered=now - 4 * _DAY) if h.id == stale_h.id else h
+            for h in handoffs.read_handoffs(handoffs.division_file("alpha"))
+        ],
+    )
+    return {
+        "old_hb": old_hb.id,
+        "fresh_hb": fresh_hb.id,
+        "aged_info": aged_info.id,
+        "fresh_info": fresh_info.id,
+        "stale_blocker": stale_blocker.id,
+        "stale_decision": stale_decision.id,
+        "resolved_brief": resolved_brief.id,
+        "done_h": done_h.id,
+        "dep_done": dep_done.id,
+        "dependent_open": dependent_open.id,
+        "stale_h": stale_h.id,
+        "standing_h": standing_h.id,
+    }
+
+
+def test_garden_deterministic_upkeep_dry_run_and_archive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    now = time.time()
+    ids = _seed_garden_upkeep_state(now)
+
+    def noop(_argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        return CommandResult(0, "", "")
+
+    dry = garden.run_garden(
+        garden.GardenOptions(repos=(tmp_path,), dry_run=True, notify=True),
+        now=now,
+        events_path=tmp_path / "missing-events",
+        nightly_dir=tmp_path / "missing-nightly",
+        exec_fn=noop,
+    )
+    assert dry.notified is False
+    assert not dry.report_path.exists()
+    assert dry.upkeep is not None
+    assert dry.upkeep.dry_run is True
+    assert (
+        dry.upkeep.briefs_archived,
+        dry.upkeep.briefs_kept,
+        dry.upkeep.briefs_flagged_stale,
+    ) == (3, 4, 2)
+    assert (
+        dry.upkeep.decisions_archived,
+        dry.upkeep.decisions_kept,
+        dry.upkeep.decisions_flagged_stale,
+    ) == (3, 2, 1)
+    assert (dry.upkeep.handoffs_archived, dry.upkeep.handoffs_kept) == (2, 3)
+    assert not (divisions.state_path() / "archive").exists()
+
+    live = garden.run_garden(
+        garden.GardenOptions(repos=(tmp_path,)),
+        now=now,
+        events_path=tmp_path / "missing-events",
+        nightly_dir=tmp_path / "missing-nightly",
+        exec_fn=noop,
+    )
+    assert live.upkeep is not None
+    assert (
+        live.upkeep.briefs_archived,
+        live.upkeep.briefs_kept,
+        live.upkeep.briefs_flagged_stale,
+    ) == (3, 4, 2)
+    assert {b.id for b in briefs.list_briefs(include_resolved=True)} == {
+        ids["fresh_hb"],
+        ids["fresh_info"],
+        ids["stale_blocker"],
+        ids["stale_decision"],
+    }
+    archived_briefs = [
+        json.loads(line)
+        for line in (divisions.state_path() / "archive" / "briefs" / "alpha.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert {row["id"] for row in archived_briefs} == {
+        ids["old_hb"],
+        ids["aged_info"],
+        ids["resolved_brief"],
+    }
+    assert {row["id"] for row in decision_records.list_decisions()} == {
+        "dec-active",
+        "dec-stale",
+    }
+    assert {h.id for h in handoffs.list_handoffs(include_done=True)} == {
+        ids["dep_done"],
+        ids["dependent_open"],
+        ids["standing_h"],
+    }
+
+    joined = "\n".join(live.findings)
+    assert (
+        f"stale brief [alpha | blocker] Old blocker ({ids['stale_blocker']}" in joined
+    )
+    assert (
+        f"stale brief [alpha | decision] Old decision ({ids['stale_decision']}"
+        in joined
+    )
+    assert "stale decision [alpha] Pending choice (dec-stale" in joined
+    assert "## Upkeep" in live.markdown
+    assert "Fresh info" not in live.markdown
+    assert "1 routine info, 1 heartbeats omitted" in live.markdown
+
+    assert cli.main(["garden", "--dry-run", "--json", "--repos", str(tmp_path)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["dry_run"] is True
+    assert payload["upkeep"]["briefs_kept"] == 4
+
+
+def test_garden_digest_collapses_noise_and_stays_lean() -> None:
+    noisy_briefs = [
+        briefs.Brief(
+            id=f"b-info-{idx}",
+            division="alpha",
+            title=f"Routine update {idx}",
+            summary="Verbose log payload " * 40,
+            severity="info",
+            created=1000.0 + idx,
+        )
+        for idx in range(120)
+    ]
+    noisy_briefs.extend(
+        briefs.Brief(
+            id=f"b-blk-{idx}",
+            division="alpha",
+            title="Repeated blocker",
+            summary="Same error detail " * 30,
+            severity="blocker",
+            created=2000.0 + idx,
+        )
+        for idx in range(5)
+    )
+    findings = ["demo: sprawl 1 fail, 0 warn"] * 12
+    md = garden_report.render_markdown("2026-12-12", "24h", noisy_briefs, findings, {})
+    assert len(md.encode("utf-8")) < 2048
+    assert "120 routine info" in md
+    assert "4 superseded" in md
+    assert "Repeated blocker** (+4 earlier)" in md
+    assert "demo: sprawl 1 fail, 0 warn (x12)" in md
+
+
+def test_events_command_defaults_to_compact_actionable_window(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    now = 1_700_000_000.0
+    ev_path = paths.events_file()
+    ev_path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        json.dumps({"ts": now - 3 * _DAY, "kind": "hook-error", "msg": "too old"}),
+        *[
+            json.dumps({"ts": now - 600 + i, "kind": "state-reset", "n": i})
+            for i in range(40)
+        ],
+        json.dumps({"ts": now - 300, "kind": "tick-spawn-failed", "unit": "u1"}),
+        json.dumps({"ts": now - 100, "kind": "config-error", "detail": "bad toml"}),
+    ]
+    _ = ev_path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    assert cli.main(["events"], now=now) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert "40 routine omitted" in lines[0]
+    assert "config-error" in lines[1]
+    assert "tick-spawn-failed" in lines[2]
+    assert "too old" not in "\n".join(lines)
+    assert "state-reset" not in "\n".join(lines)
+
+    assert cli.main(["events", "--all", "--raw"], now=now) == 0
+    raw_lines = capsys.readouterr().out.strip().splitlines()
+    assert len(raw_lines) == 43
+
+
+def test_handoff_carry_caps_large_notes_under_4kb_preserving_session_state(
+    tmp_path: Path,
+) -> None:
+    note_file = tmp_path / "handoff-ovr-ap.md"
+    huge_body = "\n".join(
+        f"- Historical item {idx}: " + ("x" * 90) for idx in range(120)
+    )
+    session_section = "## Session-local state\n- monitor: watch build worker w1:p2\n"
+    _ = note_file.write_text(f"{huge_body}\n\n{session_section}", encoding="utf-8")
+    assert note_file.stat().st_size > 10_000
+
+    carried = handoff_carry.prior_handoff_note(note_file)
+    assert len(carried.encode("utf-8")) < 4096
+    assert "truncated" in carried
+    assert str(note_file) in carried
+    assert "watch build worker w1:p2" in carried
+    assert "Restart everything listed under Session-local state" in carried
+
+    rendered = prompt_snapshot.render_oversee_prompt(
+        "ovr-ap", "Base", division_name="alpha", state_dir=tmp_path
+    )
+    assert len(rendered.encode("utf-8")) < 4096
+
+
+def test_dispatch_uses_descriptive_herdr_tab_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "agent-practice-ops"
+    repo.mkdir()
+    monkeypatch.setattr(
+        divisions,
+        "load_divisions",
+        lambda: {
+            "agent-practice": divisions.Division(
+                "agent-practice", short="ap", repos=(repo,)
+            )
+        },
+    )
+    calls: list[list[str]] = []
+    launch = _fake_herdr(calls)
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        if list(args) == ["workspace", "list"]:
+            return CommandResult(
+                0,
+                json.dumps(
+                    {
+                        "result": {
+                            "workspaces": [
+                                {"workspace_id": "w-ap", "label": "ap:ao"},
+                                {"workspace_id": "w-ov", "label": "oversee"},
+                                {"workspace_id": "w-ova", "label": "oversee:ao"},
+                            ]
+                        }
+                    }
+                ),
+            )
+        return launch(args)
+
+    named = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(
+            str(repo),
+            "Fix context blowup",
+            "investigate",
+            "claude",
+            name="fix-oversee-context-blowup-and-garden",
+        ),
+        runner=herdr,
+    )
+    assert not named.error
+    assert "fix-oversee-context-blowup-and-garden" in named.agent
+    first_tab = next(c for c in calls if c[:2] == ["tab", "create"])
+    assert (
+        first_tab[first_tab.index("--label") + 1]
+        == "agent-practice-ops: fix-oversee-context-blowup-and-garden (investigate)"
+    )
+
+    calls.clear()
+    derived = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(
+            str(repo),
+            "Audit slow startup latency in herdr launch.\nSecond line detail.",
+            "review",
+            "claude",
+        ),
+        runner=herdr,
+        environ={"AGENT_RUNS_MODE": "route", "HERDR_WORKSPACE_ID": "w-ov"},
+    )
+    assert not derived.error
+    second_tab = next(c for c in calls if c[:2] == ["tab", "create"])
+    assert (
+        second_tab[second_tab.index("--label") + 1]
+        == "ao:agent-practice-ops: Audit slow startup latency in herdr launch (review)"
+    )

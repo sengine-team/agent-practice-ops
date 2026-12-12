@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 DispatchMode = Literal["build", "investigate", "review", "garden", "release"]
 DISPATCH_MODES: tuple[DispatchMode, ...] = get_args(DispatchMode)
 _PROJECTS_ROOT = Path("/mnt/work/projects")
-_NAME_MAX = 32
+_NAME_MAX = 64
 MODEL_HELP = (
     f"Set {worker_models.CODEX_MODELS_ENV} to a comma-separated list for Codex workers "
     f"(default: {worker_models.DEFAULT_CODEX_MODELS}). An empty list uses Codex's default model."
@@ -207,7 +207,16 @@ def dispatch_worker(
         else None
     )
     ctx = DispatchContext(
-        repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt, release
+        repo,
+        div,
+        opts.mode,
+        dispatch_id,
+        sidecar,
+        int_spec,
+        wt,
+        release,
+        opts.name,
+        opts.task,
     )
     ws_id, pane, open_err = open_pane(herdr, ctx)
     result = DispatchResult(

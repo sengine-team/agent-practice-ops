@@ -8,7 +8,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions, divisions_match, sidecars
+from agent_ops import (
+    brief_list_view,
+    briefs,
+    divisions,
+    divisions_match,
+    list_format,
+    sidecars,
+)
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -27,6 +34,8 @@ class GardenOptions:
     notify: bool = False
     wake: bool = False
     cache_hit_threshold: float | None = None
+    dry_run: bool = False
+    retention_days: float = 3.0
 
 
 def options_from_args(args: argparse.Namespace) -> GardenOptions:
@@ -39,6 +48,12 @@ def options_from_args(args: argparse.Namespace) -> GardenOptions:
     )
     out_raw: object = getattr(args, "output", None)
     div_raw: object = getattr(args, "division", None)
+    raw_days: object = getattr(args, "retention_days", None)
+    retention = (
+        float(raw_days)
+        if isinstance(raw_days, (int, float)) and not isinstance(raw_days, bool)
+        else 3.0
+    )
     return GardenOptions(
         since=str(getattr(args, "since", None) or "24h"),
         repos=repos,
@@ -46,6 +61,8 @@ def options_from_args(args: argparse.Namespace) -> GardenOptions:
         output=Path(out_raw) if isinstance(out_raw, str) and out_raw else None,
         notify=bool(getattr(args, "notify", False)),
         wake=bool(getattr(args, "wake", False)),
+        dry_run=bool(getattr(args, "dry_run", False)),
+        retention_days=retention,
     )
 
 
@@ -66,6 +83,17 @@ def configure_garden_parser(cmd: argparse.ArgumentParser) -> None:
         "--wake",
         action="store_true",
         help="with --notify: ensure oversee is live and type the alert (--wake)",
+    )
+    _ = cmd.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="preview deterministic brief/decision/handoff archiving without writing",
+    )
+    _ = cmd.add_argument(
+        "--retention-days",
+        type=float,
+        default=3.0,
+        help="retention days before archiving aged info briefs and stale handoffs (default 3)",
     )
 
 
@@ -132,50 +160,26 @@ def adhoc_targets(
     return True, target_repos or None
 
 
+actionable_briefs = brief_list_view.actionable_briefs
+render_markdown = brief_list_view.render_garden_markdown
+
+
 def brief_line(item: briefs.Brief) -> str:
     extra = f" [{item.repo}]" if item.repo else ""
+    summary = list_format.preview_text(item.summary)
     return (
         f"brief [{item.division} | {item.severity}]{extra} "
-        f"{item.title}: {item.summary} ({item.id})"
+        f"{item.title}: {summary} ({item.id})"
     )
 
 
-def _division_heading(name: str, loaded: Mapping[str, divisions.Division]) -> str:
-    div = loaded.get(name)
-    if div is None:
-        return f"`{name}`"
-    parent_note = f" (under `{div.parent}`)" if div.parent else ""
-    return f"`{div.name}` (`{div.tag}:ovr`){parent_note}"
-
-
-def render_markdown(
-    day: str,
-    since: str,
-    open_briefs: list[briefs.Brief],
-    system_findings: list[str],
-    loaded: Mapping[str, divisions.Division],
-) -> str:
-    lines = [f"# Agent garden digest ({day}, window {since})", ""]
-    if not open_briefs and not system_findings:
-        lines.append("No actionable findings.")
-        return "\n".join(lines) + "\n"
-    if open_briefs:
-        lines.extend(["## Division briefs", ""])
-        by_div: dict[str, list[briefs.Brief]] = {}
-        for item in open_briefs:
-            by_div.setdefault(item.division, []).append(item)
-        for div_name in sorted(by_div):
-            lines.append(f"### {_division_heading(div_name, loaded)}")
-            lines.extend(
-                f"- [{item.severity}] **{item.title}** ({item.id}): {item.summary}"
-                for item in by_div[div_name]
-            )
-            lines.append("")
-    if system_findings:
-        lines.extend(["## System & repo findings", ""])
-        lines.extend(f"- {finding}" for finding in system_findings)
-        lines.append("")
-    return "\n".join(lines)
+def division_scope(
+    target_div: divisions.Division | None, loaded: Mapping[str, divisions.Division]
+) -> frozenset[str] | None:
+    """Return the set of division names in scope, or None for all divisions."""
+    if target_div is None:
+        return None
+    return frozenset(divisions_match.descendant_names(target_div.name, loaded))
 
 
 def write_digests(

@@ -125,6 +125,78 @@ def brief_from_json(raw: JsonObject) -> Brief | None:
     )
 
 
+_HEARTBEAT_PREFIX = "Dispatched worker ended a turn"
+ACTIONABLE_SEVERITIES: frozenset[str] = frozenset({"blocker", "decision"})
+
+
+@dataclass(frozen=True)
+class BriefFilterResult:
+    """Filtered briefs plus exact counts omitted by deterministic context rules."""
+
+    items: tuple[Brief, ...]
+    collapsed_counts: dict[str, int]
+    omitted_heartbeats: int = 0
+    omitted_info: int = 0
+    omitted_superseded: int = 0
+
+    def omitted_notes(self) -> list[str]:
+        notes: list[str] = []
+        if self.omitted_info:
+            notes.append(f"{self.omitted_info:,} routine info")
+        if self.omitted_heartbeats:
+            notes.append(f"{self.omitted_heartbeats:,} heartbeats")
+        if self.omitted_superseded:
+            notes.append(f"{self.omitted_superseded:,} superseded")
+        return notes
+
+
+def is_heartbeat_brief(brief: Brief) -> bool:
+    """Identify automatic end-of-turn worker heartbeat notices."""
+    if brief.title.startswith(_HEARTBEAT_PREFIX):
+        return True
+    return bool(brief.run_id) and not brief.is_worker_result
+
+
+def _subject_key(brief: Brief) -> tuple[str, ...]:
+    if brief.run_id:
+        return (brief.division, "run", brief.run_id)
+    normalized = " ".join(brief.title.lower().split())
+    return (brief.division, "subject", brief.repo.lower(), normalized)
+
+
+def filter_context_briefs(
+    items: list[Brief],
+    *,
+    include_heartbeats: bool = False,
+    actionable_only: bool = False,
+    collapse_duplicates: bool = True,
+) -> BriefFilterResult:
+    """Filter heartbeats, routine info (for oversee), and collapse superseded items."""
+    omitted_hb = 0
+    omitted_info = 0
+    omitted_dup = 0
+    kept: list[Brief] = []
+    counts: dict[str, int] = {}
+    seen: dict[tuple[str, ...], str] = {}
+    for brief in items:
+        if not include_heartbeats and is_heartbeat_brief(brief):
+            omitted_hb += 1
+            continue
+        if actionable_only and brief.severity not in ACTIONABLE_SEVERITIES:
+            omitted_info += 1
+            continue
+        if collapse_duplicates:
+            key = _subject_key(brief)
+            if key in seen:
+                counts[seen[key]] = counts.get(seen[key], 1) + 1
+                omitted_dup += 1
+                continue
+            seen[key] = brief.id
+            counts[brief.id] = 1
+        kept.append(brief)
+    return BriefFilterResult(tuple(kept), counts, omitted_hb, omitted_info, omitted_dup)
+
+
 def stop_summary(dispatch_id: str) -> str:
     return (
         f"Worker {dispatch_id} ended a turn without filing a manual brief. "

@@ -49,6 +49,8 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
         help="pending includes queued and delivered handoffs",
     )
     _ = list_cmd.add_argument("--all", dest="include_done", action="store_true")
+    _ = list_cmd.add_argument("--limit", type=int, default=None, metavar="N")
+    _ = list_cmd.add_argument("--full", action="store_true")
     _ = list_cmd.add_argument("--json", dest="json_out", action="store_true")
     _ = list_cmd.add_argument(
         "--inbox", action="store_true", help="only unacknowledged inbox handoffs"

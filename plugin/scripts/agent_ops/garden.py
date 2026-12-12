@@ -15,6 +15,7 @@ from agent_ops import (
     adhoc,
     briefs,
     divisions,
+    garden_prune,
     garden_report,
     interactive,
     paths,
@@ -51,6 +52,7 @@ class GardenDigest:
     markdown: str
     notified: bool = False
     usage: token_usage.UsageReport | None = None
+    upkeep: garden_prune.PruneSummary | None = None
 
 
 def configure_parser(cmd: argparse.ArgumentParser) -> None:
@@ -145,7 +147,7 @@ def run_garden(
     nightly_dir: Path | None = None,
     exec_fn: ExecFn = default_exec,
 ) -> GardenDigest:
-    """Execute one read-only gardening sweep and write its Markdown digest."""
+    """Execute one deterministic gardening sweep, upkeep pass, and Markdown digest."""
     cfg = GardenOptions() if opts is None else opts
     moment = time.time() if now is None else now
     cutoff = garden_report.cutoff_time(cfg.since, moment)
@@ -153,11 +155,20 @@ def run_garden(
     target_div, target_repos = garden_report.scope_repos(
         cfg.division, loaded, cfg.repos, default_repos(moment)
     )
-    open_briefs = briefs.list_briefs(
-        target_div.name if target_div else None, divisions=loaded
-    )
     repo_found, by_div = garden_report.scan_grouped(
         target_repos, loaded, lambda r: scan_repo(r, exec_fn)
+    )
+    upkeep = garden_prune.run_for_garden(
+        paths.state_dir(),
+        now=moment,
+        policy=garden_prune.PrunePolicy(
+            retention_days=cfg.retention_days, dry_run=cfg.dry_run
+        ),
+        allowed_divisions=garden_report.division_scope(target_div, loaded),
+        by_div=by_div,
+    )
+    open_briefs = briefs.list_briefs(
+        target_div.name if target_div else None, divisions=loaded
     )
     handoff_found = _handoff_findings(moment, target_div, loaded, by_div)
     host_found = (
@@ -179,10 +190,10 @@ def run_garden(
         *repo_found,
         *adhoc_found,
         *usage_found,
+        *upkeep.stale_findings,
     ]
-    findings = [
-        garden_report.brief_line(item) for item in open_briefs
-    ] + system_findings
+    actionable = garden_report.actionable_briefs(open_briefs).items
+    findings = [garden_report.brief_line(item) for item in actionable] + system_findings
     day = datetime.fromtimestamp(moment, tz=UTC).strftime("%Y-%m-%d")
     default_out = (
         paths.state_dir() / "garden" / "divisions" / f"{target_div.name}.md"
@@ -190,28 +201,54 @@ def run_garden(
         else paths.state_dir() / "garden" / f"{day}.md"
     )
     report_path = cfg.output or default_out
-    markdown = token_usage.append_markdown(
-        garden_report.render_markdown(
-            day, cfg.since, open_briefs, system_findings, loaded
-        ),
-        usage_report,
+    markdown = upkeep.append_markdown(
+        token_usage.append_markdown(
+            garden_report.render_markdown(
+                day, cfg.since, open_briefs, system_findings, loaded
+            ),
+            usage_report,
+        )
     )
-    atomic_write(report_path, markdown)
-    if cfg.output is None and target_div is None:
-        atomic_write(paths.state_dir() / "garden" / "latest.md", markdown)
-        if loaded:
-            garden_report.write_digests(day, cfg.since, open_briefs, by_div, loaded)
-            token_usage.append_division_digests(loaded, usage_report)
-
+    if not cfg.dry_run:
+        _persist_digests(
+            cfg,
+            report_path,
+            markdown,
+            (day, target_div, open_briefs, by_div, loaded, usage_report),
+        )
     notified = False
-    if cfg.notify and findings:
+    if cfg.notify and not cfg.dry_run and findings:
         alert = (
             f"Garden digest ({len(findings)} items) at {report_path} — "
             "run triage-alerts (read-only) to prepare the Morning Brief: "
             + "; ".join(findings[:3])
         )
         notified = notify_oversee(alert, exec_fn, wake=cfg.wake)
-    return GardenDigest(tuple(findings), report_path, markdown, notified, usage_report)
+    return GardenDigest(
+        tuple(findings), report_path, markdown, notified, usage_report, upkeep
+    )
+
+
+def _persist_digests(
+    cfg: GardenOptions,
+    report_path: Path,
+    markdown: str,
+    bundle: tuple[
+        str,
+        divisions.Division | None,
+        list[briefs.Brief],
+        dict[str, list[str]],
+        dict[str, divisions.Division],
+        token_usage.UsageReport,
+    ],
+) -> None:
+    day, target_div, open_briefs, by_div, loaded, usage_report = bundle
+    atomic_write(report_path, markdown)
+    if cfg.output is None and target_div is None:
+        atomic_write(paths.state_dir() / "garden" / "latest.md", markdown)
+        if loaded:
+            garden_report.write_digests(day, cfg.since, open_briefs, by_div, loaded)
+            token_usage.append_division_digests(loaded, usage_report)
 
 
 def cmd_garden_args(args: argparse.Namespace) -> int:
@@ -233,20 +270,25 @@ def cmd_garden(opts: GardenOptions, *, json_out: bool = False) -> int:
         payload = {
             "since": opts.since,
             "division": opts.division,
+            "dry_run": opts.dry_run,
             "report_path": str(res.report_path),
             "notified": res.notified,
             "findings": list(res.findings),
+            "upkeep": res.upkeep.to_dict() if res.upkeep is not None else None,
             "usage": token_usage.report_to_dict(res.usage)
             if res.usage is not None
             else None,
         }
         _ = sys.stdout.write(json.dumps(payload, indent=2) + "\n")
         return 0
+    action = "previewed for" if opts.dry_run else "written to"
     _ = sys.stdout.write(
-        f"garden: {len(res.findings)} finding(s) written to {res.report_path}"
+        f"garden: {len(res.findings)} finding(s) {action} {res.report_path}"
         + (" (notified oversee)" if res.notified else "")
         + "\n"
     )
+    if res.upkeep is not None and res.upkeep.has_activity:
+        _ = sys.stdout.write(f"  {res.upkeep.summary_line()}\n")
     if line := token_usage.garden_summary_line(res.usage):
         _ = sys.stdout.write(f"  {line}")
     for item in res.findings:

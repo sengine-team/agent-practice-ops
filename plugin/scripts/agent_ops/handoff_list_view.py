@@ -1,0 +1,106 @@
+"""Context-filtered handoff list filtering and rendering."""
+
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+from agent_ops import divisions, handoffs, handoffs_orders, list_format, wake
+from agent_ops.handoff_identity import canonical_division
+
+if TYPE_CHECKING:
+    import argparse
+
+
+def _is_retired(
+    item: handoffs.Handoff, obsolete: set[str], *, explicit_status: str | None
+) -> bool:
+    if item.done is not None or item.id in obsolete:
+        return True
+    return explicit_status is None and item.inbox and item.delivered is not None
+
+
+def _select_handoffs(
+    args: argparse.Namespace, moment: float, target_div: str, *, show_all: bool
+) -> tuple[list[handoffs.Handoff], int]:
+    all_in_scope = handoffs.list_handoffs(target_div, include_done=True)
+    items = handoffs.list_handoffs(
+        target_div,
+        status=args.status,
+        include_done=show_all,
+        inbox=bool(args.inbox),
+    )
+    if args.inbox:
+        items = handoffs_orders.pending_inbox(items, moment)
+    obsolete = wake.obsolete_decision_receipts(divisions.state_path())
+    if not show_all and args.status != "done":
+        items = [
+            h
+            for h in items
+            if not _is_retired(h, obsolete, explicit_status=args.status)
+        ]
+    omitted_retired = (
+        max(0, len(all_in_scope) - len(items))
+        if not show_all and not args.status and not args.inbox
+        else 0
+    )
+    return sorted(items, key=lambda h: h.created, reverse=True), omitted_retired
+
+
+def _handoff_label(status: str | None, *, show_all: bool) -> str:
+    if status:
+        return f"{status} handoffs"
+    return "handoffs" if show_all else "active handoffs"
+
+
+def _render_handoff_text(
+    ordered: list[handoffs.Handoff],
+    shown: list[handoffs.Handoff],
+    *,
+    omitted_retired: int,
+    status: str | None,
+    view: list_format.ListView,
+) -> str:
+    notes = [f"{omitted_retired:,} retired"] if omitted_retired else []
+    label = _handoff_label(status, show_all=view.show_all)
+    if not ordered:
+        footer = list_format.summary_footer(0, 0, label, omitted_notes=notes)
+        return footer or ("No matching handoffs." if status else "No pending handoffs.")
+    lines = [
+        f"{h.id} [{handoffs_orders.handoff_state(h)}] {h.title} — "
+        f"{list_format.preview_text(h.message, full=view.full)}"
+        for h in shown
+    ]
+    if footer := list_format.summary_footer(
+        len(shown), len(ordered), label, omitted_notes=notes
+    ):
+        lines.append(footer)
+    return "\n".join(lines)
+
+
+def format_handoff_list(
+    args: argparse.Namespace, moment: float
+) -> tuple[int, str, str]:
+    """Return ``(exit_code, stdout, stderr)`` for ``agent-ops handoff list``."""
+    raw_limit: object = getattr(args, "limit", None)
+    limit = raw_limit if isinstance(raw_limit, int) else None
+    if limit is not None and limit < 0:
+        return 2, "", "--limit must be >= 0."
+    show_all = bool(args.include_done)
+    raw_div = str(args.division or "").strip() or (
+        "" if show_all else list_format.env_division()
+    )
+    target_div = canonical_division(raw_div) if raw_div else ""
+    ordered, omitted_retired = _select_handoffs(
+        args, moment, target_div, show_all=show_all
+    )
+    shown, _ = list_format.slice_newest(ordered, limit=limit, show_all=show_all)
+    if args.json_out:
+        return 0, json.dumps({"handoffs": [h.to_dict() for h in shown]}, indent=2), ""
+    view = list_format.ListView(
+        limit=limit, full=bool(getattr(args, "full", False)), show_all=show_all
+    )
+    text = _render_handoff_text(
+        ordered, shown, omitted_retired=omitted_retired, status=args.status, view=view
+    )
+    return 0, text, ""

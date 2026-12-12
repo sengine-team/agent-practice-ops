@@ -342,14 +342,16 @@ def test_events_since_a_duration(capsys: pytest.CaptureFixture[str]) -> None:
     old = json.dumps({"ts": NOW - 7200, "kind": "old"})
     new = json.dumps({"ts": NOW - 600, "kind": "new"})
     _ = path.write_text(f"{old}\n{new}\n")
-    code, lines, _ = run_cli(capsys, "events", "--since", "1h")
+    code, lines, _ = run_cli(capsys, "events", "--since", "1h", "--raw")
     assert code == 0
     assert lines == [new]
 
 
 def test_events_since_an_iso_time(capsys: pytest.CaptureFixture[str]) -> None:
     log_event("first")
-    code, lines, _ = run_cli(capsys, "events", "--since", "2000-01-01T00:00:00")
+    code, lines, _ = run_cli(
+        capsys, "events", "--since", "2000-01-01T00:00:00", "--raw"
+    )
     assert code == 0
     assert [json.loads(line)["kind"] for line in lines] == ["first"]
 

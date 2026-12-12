@@ -7,7 +7,7 @@ import os
 import sys
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import briefs, divisions, divisions_match
+from agent_ops import brief_list_view, briefs, divisions, divisions_match, list_format
 from agent_ops.brief_records import filter_briefs, parse_severity_filter
 from agent_ops.briefs import list_briefs as list_briefs
 from agent_ops.commands import make_runner
@@ -68,7 +68,21 @@ def configure_brief_parser(cmd: argparse.ArgumentParser) -> None:
     _ = add_cmd.add_argument("--run", dest="run_id", default="", help="optional run id")
 
     list_cmd = sub.add_parser("list", help="list open (or all) division briefs")
-    _ = list_cmd.add_argument("--division", default="", help="filter to one division")
+    _ = list_cmd.add_argument(
+        "--division",
+        default="",
+        help="filter to one division (defaults to AGENT_OPS_DIVISION when set)",
+    )
+    _ = list_cmd.add_argument(
+        "--for-oversee",
+        action="store_true",
+        help="cross-division General Staff view (actionable blockers and decisions only)",
+    )
+    _ = list_cmd.add_argument(
+        "--include-heartbeats",
+        action="store_true",
+        help="include 'Dispatched worker ended a turn' heartbeat briefs",
+    )
     _ = list_cmd.add_argument("--status", choices=("open", "resolved"))
     _ = list_cmd.add_argument(
         "--severity",
@@ -77,8 +91,12 @@ def configure_brief_parser(cmd: argparse.ArgumentParser) -> None:
         help="filter by info, decision, or blocker",
     )
     _ = list_cmd.add_argument(
-        "--all", dest="include_resolved", action="store_true", help="include resolved"
+        "--all",
+        dest="include_resolved",
+        action="store_true",
+        help="include resolved, heartbeats, routine info, duplicates, and disable limit",
     )
+    list_format.add_bounded_list_args(list_cmd)
     _ = list_cmd.add_argument(
         "--json", dest="json_out", action="store_true", help="emit JSON"
     )
@@ -192,31 +210,34 @@ def cmd_brief_add(item: briefs.BriefInput, now: float) -> int:
 def cmd_brief_list(
     division: str,
     *,
-    include_resolved: bool = False,
-    json_out: bool = False,
     status: str = "",
     severities: frozenset[str] = frozenset(),
+    view: list_format.ListView = list_format.DEFAULT_VIEW,
+    filters: tuple[bool, bool] = (False, False),
 ) -> int:
-    """List briefs across all divisions or one division (including children)."""
+    """List briefs with deterministic context filtering before applying a safety cap."""
+    for_oversee, include_heartbeats = filters
     loaded = divisions.load_divisions()
-    target: str | None = None
-    if division.strip():
-        matched = divisions.find_division(division, loaded)
-        target = matched.name if matched is not None else division.strip()
-    selected = status or ("all" if include_resolved else "open")
-    items = list_briefs(target, include_resolved=selected != "open", divisions=loaded)
-    items = filter_briefs(items, selected, severities)
-    if json_out:
-        _out(json.dumps({"briefs": [b.to_dict() for b in items]}, indent=2))
-        return 0
-    if not items:
-        _out("No matching briefs." if status or severities else "No open briefs.")
-        return 0
-    for item in items:
-        _out(
-            f"{item.id} [{item.division} | {item.severity} | {item.status}] "
-            f"{item.title} — {item.summary}"
-        )
+    target = brief_list_view.resolve_scope(
+        division, bypass_env=for_oversee or view.show_all, loaded=loaded
+    )
+    selected = status or ("all" if view.show_all else "open")
+    raw_items = filter_briefs(
+        list_briefs(target, include_resolved=selected != "open", divisions=loaded),
+        selected,
+        severities,
+    )
+    unfiltered = view.show_all or selected == "resolved"
+    policy = brief_list_view.BriefListPolicy(
+        selected=selected,
+        unfiltered=unfiltered,
+        actionable_only=for_oversee
+        or (target is None and not unfiltered and not status and not severities),
+        include_heartbeats=include_heartbeats,
+        has_explicit_filter=bool(status or severities),
+    )
+    for line in brief_list_view.render_brief_list(raw_items, policy, view):
+        _out(line)
     return 0
 
 
@@ -249,10 +270,19 @@ def dispatch_brief(args: argparse.Namespace, moment: float) -> int:
         )
     if sub == "resolve":
         return cmd_brief_resolve(str(getattr(args, "id", "") or ""), moment)
+    raw_limit: object = getattr(args, "limit", None)
     return cmd_brief_list(
         str(getattr(args, "division", "") or ""),
         status=str(args.status or ""),
         severities=args.severity or frozenset(),
-        include_resolved=bool(getattr(args, "include_resolved", False)),
-        json_out=bool(getattr(args, "json_out", False)),
+        view=list_format.ListView(
+            limit=raw_limit if isinstance(raw_limit, int) else None,
+            full=bool(getattr(args, "full", False)),
+            show_all=bool(getattr(args, "include_resolved", False)),
+            json_out=bool(getattr(args, "json_out", False)),
+        ),
+        filters=(
+            bool(getattr(args, "for_oversee", False)),
+            bool(getattr(args, "include_heartbeats", False)),
+        ),
     )

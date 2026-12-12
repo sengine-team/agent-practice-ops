@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     decision_briefs,
+    decision_list_view,
     decision_local,
     decision_queue,
     decision_records,
@@ -28,11 +29,13 @@ def register(parser: argparse.ArgumentParser) -> None:
     commands = parser.add_subparsers(dest="decisions_command", required=True)
     for name, summary in (
         ("tick", "observe dialog and brief decisions, and route answers"),
-        ("list", "show decisions and route receipts"),
         ("scan", "show current Herdr dialogs and open decision briefs"),
         ("next", "show the single active owner question"),
     ):
         _ = commands.add_parser(name, help=summary)
+    decision_list_view.configure_list_parser(
+        commands.add_parser("list", help="show decisions and route receipts")
+    )
     verify = commands.add_parser("verify", help="check the current dialog or brief")
     _ = verify.add_argument("id")
     qualify = commands.add_parser(
@@ -156,7 +159,9 @@ def _dispatch(args: argparse.Namespace, now: float) -> str:
         )
         return json.dumps([*dialogs, *sources.values()], indent=2)
     if command == "list":
-        return json.dumps(decision_records.list_decisions(), indent=2)
+        return decision_list_view.render_decisions_list(
+            decision_records.list_decisions(), args
+        )
     if command == "next":
         current = decision_queue.active(decision_records.list_decisions())
         return json.dumps(

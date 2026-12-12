@@ -156,7 +156,7 @@ def test_tick_reopens_and_routes_two_questions(
     assert {h.division for h in routes("Help demo recover")} == {"household"}
     host.panes["wO:p1"] = ("oversee-live", "idle", "oversee", "")
     _ = decision("tick", now=100)
-    observed = {row["pane"]: row for row in json.loads(decision("list"))}
+    observed = {r["pane"]: r for r in json.loads(decision("list", "--all", "--json"))}
     first_id = observed["wA:p1"]["id"]
     second_id = observed["wA:p3"]["id"]
     assert json.loads(decision("next")) is None
@@ -207,7 +207,7 @@ def test_tick_reopens_and_routes_two_questions(
     _ = decision("verify", first_id)
     _ = decision("verify", revision_id)
     assert current() == first | {"revision_id": revision_id}
-    assert len(json.loads(decision("list"))) == 3
+    assert len(json.loads(decision("list", "--all", "--json"))) == 3
     assert len(routes("Review Herdr question")) == 2
     assert len(routes("Help demo recover")) == 6
     assert not host.prompts
@@ -261,7 +261,7 @@ def test_tick_reopens_and_routes_two_questions(
     _ = decision("tick", now=106)
     _ = decision("tick", now=107)
     assert len(routes("Owner answer", include_done=True)) == 2
-    results = {row["id"]: row for row in json.loads(decision("list"))}
+    results = {r["id"]: r for r in json.loads(decision("list", "--all", "--json"))}
     assert results[first["id"]]["division_knowledge"] == nona
     assert results[first["id"]]["cleared"] == 106
     assert results[second["id"]]["answer"] == py_pi
@@ -537,7 +537,11 @@ def test_expired_monitor_decision_stays_with_owning_lead(
     _ = decision("tick")
     assert json.loads(decision("next"))["id"] == held.id
     assert pending.id not in {brief.id for brief in briefs.list_briefs()}
-    [row] = [row for row in json.loads(decision("list")) if row["id"] == pending.id]
+    [row] = [
+        r
+        for r in json.loads(decision("list", "--all", "--json"))
+        if r["id"] == pending.id
+    ]
     assert row.get("answer") is None
     assert row["local_disposition"] == {
         "brief": evidence.id,
@@ -599,5 +603,9 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
         assert cli.main(["handoff", "done", receipt.id], now=103) == 0
     _ = decision("tick", now=104)
     assert chosen.id not in {brief.id for brief in briefs.list_briefs()}
-    row = next(row for row in json.loads(decision("list")) if row["id"] == chosen.id)
+    row = next(
+        r
+        for r in json.loads(decision("list", "--all", "--json"))
+        if r["id"] == chosen.id
+    )
     assert (row["acknowledged"], row["cleared"]) == (103, 104)

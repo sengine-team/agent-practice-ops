@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     divisions,
+    handoff_list_view,
     handoffs,
     handoffs_deliver,
     handoffs_orders,
@@ -132,25 +133,12 @@ def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
 
 
 def _cmd_list(args: argparse.Namespace, moment: float) -> int:
-    items = handoffs.list_handoffs(
-        canonical_division(str(args.division)),
-        status=args.status,
-        include_done=bool(args.include_done),
-        inbox=bool(args.inbox),
-    )
-    if args.inbox:
-        items = handoffs_orders.pending_inbox(items, moment)
-    if args.json_out:
-        _out(json.dumps({"handoffs": [h.to_dict() for h in items]}, indent=2))
-    else:
-        _out(
-            "\n".join(
-                f"{h.id} [{handoffs_orders.handoff_state(h)}] {h.title} — {h.message}"
-                for h in items
-            )
-            or ("No matching handoffs." if args.status else "No pending handoffs.")
-        )
-    return 0
+    code, stdout_text, stderr_text = handoff_list_view.format_handoff_list(args, moment)
+    if stderr_text:
+        _err(stderr_text)
+    if stdout_text:
+        _out(stdout_text)
+    return code
 
 
 def require_open_order(handoff_id: str) -> None:
