@@ -16,6 +16,7 @@ from agent_ops import (
     dispatch,
     fleet,
     ledger,
+    offload_return_collect,
     route_spawn,
     sprawl_approvals,
     token_usage,
@@ -755,6 +756,8 @@ def cmd_tick_schedule(now: float) -> int:
 
 
 def cmd_tick_dispatches() -> int:
+    for line in offload_return_collect.collect():
+        out(line)
     for result in integrate_completed():
         if result.outcome == "pending" and result.brief_id:
             out(f"Dispatch {result.dispatch_id}: {result.detail} ({result.brief_id}).")

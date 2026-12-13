@@ -106,7 +106,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.module_scope", "agent_ops.offload", "agent_ops.offload_workspace", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.module_scope", "agent_ops.offload", "agent_ops.offload_workspace", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.offload_guard", "agent_ops.offload_return"]
 
 [[module]]
 name = "agent_ops.gitrun"
@@ -128,7 +128,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-ops keeps its files."
 capabilities = ["database"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.hosts", "agent_ops.inbox_cutover", "agent_ops.landing", "agent_ops.offload", "agent_ops.rules", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.units", "agent_ops.workers"]
+consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.hosts", "agent_ops.inbox_cutover", "agent_ops.landing", "agent_ops.offload", "agent_ops.rules", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.units", "agent_ops.workers", "agent_ops.offload_guard"]
 
 [[module]]
 name = "tests.rules-replay"
@@ -255,7 +255,7 @@ reason = "Division configuration, prefix/remote repo resolution, hierarchy, dete
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.list_views", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.projects_root"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.token_usage", "agent_ops.worker_models"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -415,7 +415,7 @@ reason = "Git worktree isolation for dispatch --mode build, deterministic clean 
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools"]
-consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline"]
+consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return"]
 
 [[module]]
 name = "tests.dispatch_worktree"
@@ -1017,7 +1017,7 @@ budget_lines = 1570
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers"]
+may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return"]
 consumers = ["agent_ops.message"]
 
 [[module]]
@@ -1130,11 +1130,12 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_scope.py",
 ]
 tests = []
-budget_lines = 1400
+# d-20261213-1705-9e39 asks practice:ovr for 25 lines (decision b-20261213-1736-d2f2): wiring main-only routing, remote launch tracking and offload return; measured 1421
+budget_lines = 1425
 reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom probe, workload estimates, scheduling policy, and auto-selection for dispatch --machine."
 owns = "Loading portable offload hosts from local host.toml, toggling enabled, probing CPU/RAM headroom, estimating dispatch workload, scheduling auto placement, and launching the placed worker brief with its plugin scope."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload_workspace", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.tools", "agent_ops.host_spread"]
+may_import = ["agent_ops.base", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload_workspace", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.tools", "agent_ops.host_spread", "agent_ops.offload_guard", "agent_ops.offload_return"]
 consumers = ["agent_ops.cli", "agent_ops.dispatch", "agent_ops.dispatch_queue"]
 
 [[module]]
@@ -1194,6 +1195,44 @@ owns = "The OffloadHost record, remote dispatch worktrees, leftover branch clean
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
 consumers = ["agent_ops.offload"]
+
+[[module]]
+name = "agent_ops.offload_guard"
+paths = ["plugin/scripts/agent_ops/offload_guard.py"]
+tests = []
+budget_lines = 97
+reason = "Decision b-20261213-1736-d2f2 (pending). Split from agent_ops.offload for d-20261213-1705-9e39, which sits at its budget: Legion workers got tasks that needed main (push, main checkout paths, main briefs and plans) and needed an SSH master back to main that did not exist."
+owns = "Deciding whether a dispatch may leave this machine: main-only task text (push, release mode, pkexec/sudo, host config, handoff IDs, this machine's projects and state roots) and the optional return_ssh_host check that an offload host holds a live SSH master back here."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.base", "agent_ops.projects_root", "agent_ops.tools"]
+consumers = ["agent_ops.offload"]
+
+[[module]]
+name = "agent_ops.offload_return"
+paths = [
+    "plugin/scripts/agent_ops/offload_return.py",
+    "plugin/scripts/agent_ops/offload_return_adopt.py",
+    "plugin/scripts/agent_ops/offload_return_collect.py",
+    "plugin/scripts/agent_ops/offload_return_git.py",
+]
+tests = []
+budget_lines = 413
+reason = "Decision b-20261213-1736-d2f2 (pending). New for d-20261213-1705-9e39: Legion workers committed and filed briefs on Legion, but nothing tracked them on main, so no brief, branch, or clean receipt came back."
+owns = "Records of dispatches running on an offload host, relaying their worker briefs into this machine's brief store, and fetching a finished build branch back as a tracked dispatch worktree so the normal dispatch merge integrates it."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.tools"]
+consumers = ["agent_ops.cli", "agent_ops.offload"]
+
+[[module]]
+name = "tests.offload-return"
+paths = []
+tests = ["plugin/tests/test_offload_return.py"]
+budget_lines = 424
+reason = "Cover main-only routing, the return SSH master check, brief relay, branch return and merge, and remote pane resolution apart from the offload suites, which sit at their budgets."
+owns = "Regression coverage for keeping main-only dispatches local, refusing an offload host with no SSH master back, relaying remote briefs once, returning and merging a remote branch, and resolving a recorded remote pane before a local twin."
+capabilities = []
+may_import = []
+consumers = []
 
 [[module]]
 name = "tests.offload"
@@ -1369,7 +1408,7 @@ reason = "New leaf for the projects-root fix (d-20261213-1448-1020), granted by 
 owns = "Where this host keeps its repos: the offload host repo_root a dispatcher carries to a remote worker, else main's /mnt/work/projects."
 capabilities = []
 may_import = []
-consumers = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.garden", "agent_ops.isolation", "agent_ops.prompts", "agent_ops.release"]
+consumers = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.garden", "agent_ops.isolation", "agent_ops.prompts", "agent_ops.release", "agent_ops.offload_guard"]
 
 [[module]]
 name = "agent_ops.dispatch_queue"

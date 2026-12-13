@@ -1,0 +1,121 @@
+"""Relay a remote dispatch's briefs here and return its branch when it finishes."""
+
+from __future__ import annotations
+
+import json
+import shlex
+import time
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from agent_ops import briefs
+from agent_ops.commands import make_runner
+from agent_ops.jsontypes import JsonObject, is_list
+from agent_ops.offload_return import RemoteDispatch, load, remember
+from agent_ops.offload_return_git import return_branch
+
+if TYPE_CHECKING:
+    from agent_ops.commands import Runner
+
+MAX_AGE_S = 3 * 86400
+_SSH = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5")
+_DUMP = (
+    "import json,os,sys\nfrom pathlib import Path\n"
+    "x=os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.local/state')\n"
+    "d=Path(os.environ.get('AGENT_OPS_STATE_DIR') or Path(x,'agent-ops'),'briefs')\n"
+    "out=[]\n"
+    "for p in sorted(d.glob('*.json')) if d.is_dir() else ():\n"
+    " try: rows=json.loads(p.read_text(encoding='utf-8'))\n"
+    " except (OSError,ValueError): continue\n"
+    " if isinstance(rows,list): out+=[r for r in rows if isinstance(r,dict) and r.get('run_id')==sys.argv[1]]\n"
+    "print(json.dumps(out))\n"
+)
+
+
+def relay_briefs(
+    rec: RemoteDispatch, ssh: Runner, state_dir: Path | None = None
+) -> tuple[RemoteDispatch, str]:
+    """File the remote worker's new briefs here; return the record and any error."""
+    cmd = f"python3 -c {shlex.quote(_DUMP)} {shlex.quote(rec.dispatch_id)}"
+    done = ssh((*_SSH, rec.ssh_host, cmd))
+    rows = _json_list(done.stdout) if done.returncode == 0 else None
+    if rows is None:
+        why = done.stderr.strip().splitlines()[-1:] or ["unreadable brief list"]
+        return rec, f"{rec.host} unreachable for {rec.dispatch_id}: {why[0]}"
+    found = (briefs.brief_from_json(r) for r in rows if isinstance(r, JsonObject))
+    remote = sorted((b for b in found if b is not None), key=lambda b: b.created)
+    seen = list(rec.relayed)
+    for item in (b for b in remote if b.id not in seen):
+        seen.append(item.id)
+        if item.is_worker_result:
+            _ = briefs.add_brief(_relayed(rec, item), state_dir=state_dir)
+    return replace(rec, relayed=tuple(seen)), ""
+
+
+def _json_list(text: str) -> list[object] | None:
+    try:
+        raw: object = json.loads(text, object_pairs_hook=JsonObject)
+    except ValueError:
+        return None
+    return raw if is_list(raw) else None
+
+
+def _relayed(rec: RemoteDispatch, item: briefs.Brief) -> briefs.BriefInput:
+    return briefs.BriefInput(
+        division=item.division or rec.division,
+        title=item.title,
+        summary=f"{item.summary} [relayed from {rec.host} brief {item.id}]",
+        severity=item.severity,
+        repo=item.repo or Path(rec.repo).name,
+        run_id=rec.dispatch_id,
+    )
+
+
+def _completion(rec: RemoteDispatch, state_dir: Path | None) -> str:
+    reports = [
+        b
+        for b in briefs.list_briefs(include_resolved=True, state_dir=state_dir)
+        if b.run_id == rec.dispatch_id and b.is_worker_result
+    ]
+    return next((b.severity for b in reports if b.severity != "decision"), "")
+
+
+def collect(
+    state_dir: Path | None = None,
+    *,
+    ssh: Runner | None = None,
+    git: Runner | None = None,
+    now: float | None = None,
+) -> list[str]:
+    """Relay briefs and return finished branches for every active remote dispatch."""
+    run_ssh = make_runner("ssh", seconds=30.0) if ssh is None else ssh
+    moment = time.time() if now is None else now
+    lines: list[str] = []
+    for rec in (r for r in load(state_dir) if r.status == "active"):
+        new, line = _collect_one(rec, run_ssh, git, (state_dir, moment))
+        if new != rec:
+            remember(new, state_dir)
+        if line:
+            lines.append(line)
+    return lines
+
+
+def _collect_one(
+    rec: RemoteDispatch,
+    ssh: Runner,
+    git: Runner | None,
+    where: tuple[Path | None, float],
+) -> tuple[RemoteDispatch, str]:
+    state_dir, moment = where
+    relayed, err = relay_briefs(rec, ssh, state_dir)
+    done = _completion(relayed, state_dir)
+    if moment - rec.created_at > MAX_AGE_S and done != "info":
+        return replace(relayed, status="closed", detail="expired"), (
+            f"Remote dispatch {rec.dispatch_id} on {rec.host} expired unreturned."
+        )
+    if err or not done:
+        return relayed, err
+    if done == "blocker" or relayed.mode not in {"build", "release"}:
+        return replace(relayed, status="closed", detail=f"worker filed {done}"), ""
+    return return_branch(relayed, git, state_dir)
