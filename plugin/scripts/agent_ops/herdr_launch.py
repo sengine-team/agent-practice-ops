@@ -6,43 +6,10 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from agent_ops.herdr_panes import (
-    agent_is_idle_ready,
-    herdr_rows,
-    is_int_pane,
-    tab_label_map,
-)
-from agent_ops.herdr_panes import (
-    close_superseded_panes as close_superseded_panes,
-)
-from agent_ops.herdr_panes import (
-    prune_stale_oversee_panes as prune_stale_oversee_panes,
-)
-from agent_ops.herdr_trust import (
-    TRUST_WAIT_TIMEOUT_MS as TRUST_WAIT_TIMEOUT_MS,
-)
-from agent_ops.herdr_trust import is_agy_ready_or_banner, read_startup_pane, trust_keys
-from agent_ops.herdr_trust import (
-    is_folder_trust_prompt as is_folder_trust_prompt,
-)
-from agent_ops.herdr_trust import (
-    is_hook_review_prompt as is_hook_review_prompt,
-)
-from agent_ops.host_perms import (
-    DEFAULT_PERMISSIONS as DEFAULT_PERMISSIONS,
-)
-from agent_ops.host_perms import (
-    PERMISSION_LEVELS as PERMISSION_LEVELS,
-)
-from agent_ops.host_perms import (
-    PermSpec as PermSpec,
-)
-from agent_ops.host_perms import (
-    as_perm_spec as as_perm_spec,
-)
-from agent_ops.host_perms import (
-    permission_args as permission_args,
-)
+from agent_ops import divisions, divisions_match
+from agent_ops import herdr_panes as _panes
+from agent_ops import herdr_trust as _trust
+from agent_ops import host_perms as _perms
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
@@ -51,7 +18,23 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import CommandResult, Runner
 
-from agent_ops import divisions, divisions_match
+agent_is_idle_ready = _panes.agent_is_idle_ready
+herdr_rows = _panes.herdr_rows
+is_int_pane = _panes.is_int_pane
+tab_label_map = _panes.tab_label_map
+close_superseded_panes = _panes.close_superseded_panes
+prune_stale_oversee_panes = _panes.prune_stale_oversee_panes
+AGY_CONSENT_BLOCKER = _trust.AGY_CONSENT_BLOCKER
+AGY_CONSENT_ERROR = _trust.AGY_CONSENT_ERROR
+TRUST_WAIT_TIMEOUT_MS = _trust.TRUST_WAIT_TIMEOUT_MS
+is_agy_consent_prompt = _trust.is_agy_consent_prompt
+is_folder_trust_prompt = _trust.is_folder_trust_prompt
+is_hook_review_prompt = _trust.is_hook_review_prompt
+DEFAULT_PERMISSIONS = _perms.DEFAULT_PERMISSIONS
+PERMISSION_LEVELS = _perms.PERMISSION_LEVELS
+PermSpec = _perms.PermSpec
+as_perm_spec = _perms.as_perm_spec
+permission_args = _perms.permission_args
 
 AGENT_NOT_READY = "agent_not_ready"
 AGENT_WAIT_TIMEOUT = "agent_wait_timeout"
@@ -130,48 +113,25 @@ def host_args(
     return [*prefix, *extra_args]
 
 
-_WAIT_READY = ("--until", "idle", "--until", "done", "--timeout", TRUST_WAIT_TIMEOUT_MS)
-
-
-def _send_trust_and_wait(
-    herdr: Runner, name: str, output: str, renamed: str
+def approve_trust_screen(
+    herdr: Runner, name: str, output: str, renamed: str = ""
 ) -> LaunchResult:
-    keys = trust_keys(output)
-    if herdr(["agent", "send-keys", name, *keys]).returncode != 0:
-        return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
-    waited = herdr(["agent", "wait", name, *_WAIT_READY])
-    ok = waited.returncode == 0
-    return LaunchResult(
-        ready=ok, waiting_on_prompt=not ok, trust_approved=True, name=renamed
-    )
-
-
-def _settle_agy_banner(
-    herdr: Runner, name: str, kind: str, renamed: str
-) -> LaunchResult:
-    if agent_is_idle_ready(herdr, name):
-        return LaunchResult(ready=True, waiting_on_prompt=False, name=renamed)
-    waited = herdr(["agent", "wait", name, *_WAIT_READY])
-    if waited.returncode == 0:
-        return LaunchResult(ready=True, waiting_on_prompt=False, name=renamed)
-    recheck = read_startup_pane(herdr, name)
-    if recheck.returncode == 0 and is_folder_trust_prompt(recheck.stdout, kind):
-        return _send_trust_and_wait(herdr, name, recheck.stdout, renamed)
-    return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
+    """Send keys for a verified folder-trust dialog and wait for idle."""
+    ok, approved = _trust.send_trust_and_wait(herdr, name, output)
+    return LaunchResult(ok, not ok, trust_approved=approved, name=renamed)
 
 
 def _approve_folder_trust(
     herdr: Runner, name: str, kind: str, renamed: str = ""
 ) -> LaunchResult:
-    read = read_startup_pane(herdr, name)
-    if read.returncode != 0:
-        ready = kind == "agy" and agent_is_idle_ready(herdr, name)
-        return LaunchResult(ready=ready, waiting_on_prompt=not ready, name=renamed)
-    if is_folder_trust_prompt(read.stdout, kind):
-        return _send_trust_and_wait(herdr, name, read.stdout, renamed)
-    if is_agy_ready_or_banner(read.stdout, kind):
-        return _settle_agy_banner(herdr, name, kind, renamed)
-    return LaunchResult(ready=False, waiting_on_prompt=True, name=renamed)
+    outcome, ready, approved = _trust.settle_startup_screen(
+        herdr, name, kind, lambda: agent_is_idle_ready(herdr, name)
+    )
+    if outcome == "consent":
+        return LaunchResult(
+            False, error=AGY_CONSENT_BLOCKER, name=renamed, error_code=AGY_CONSENT_ERROR
+        )
+    return LaunchResult(ready, not ready, approved, name=renamed)
 
 
 def start_agent(herdr: Runner, opts: LaunchOptions) -> LaunchResult:

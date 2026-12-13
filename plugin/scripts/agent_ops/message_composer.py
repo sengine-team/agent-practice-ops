@@ -47,30 +47,39 @@ def draft_in_composer(screen: str) -> bool:
 
 
 def owner_division(target: str) -> str:
-    return _named_division(target) or _dispatch_division(target) or "oversee"
+    return _named_division(target) or _dispatch_field(target, "division") or "oversee"
+
+
+def dispatch_machine(target: str) -> str:
+    """Return the recorded offload ``machine`` for ``target``, or empty if local/unknown."""
+    machine = _dispatch_field(target, "machine")
+    return "" if machine in {"", "local"} else machine
 
 
 def _named_division(target: str) -> str:
     loaded = briefs.load_divisions()
-    found = briefs.find_division(target.split(":", 1)[0], loaded)
-    if found is None:
-        found = briefs.find_division(target, loaded)
+    found = briefs.find_division(
+        target.split(":", 1)[0], loaded
+    ) or briefs.find_division(target, loaded)
     return "" if found is None else found.name
 
 
-def _dispatch_division(target: str) -> str:
+def _dispatch_field(target: str, field: str) -> str:
     folder = briefs.state_path() / "dispatches"
     if not folder.is_dir():
         return ""
     pane = pane_from_address(target)
-    for path in sorted(folder.glob("*.json"), reverse=True):
-        found = _record_division(path, target, pane)
-        if found:
-            return found
-    return ""
+    return next(
+        (
+            v
+            for p in sorted(folder.glob("*.json"), reverse=True)
+            if (v := _record_field(p, target, pane, field))
+        ),
+        "",
+    )
 
 
-def _record_division(path: Path, target: str, pane: str) -> str:
+def _record_field(path: Path, target: str, pane: str, field: str) -> str:
     try:
         raw = loads_object(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError):
@@ -78,6 +87,6 @@ def _record_division(path: Path, target: str, pane: str) -> str:
     if raw is None:
         return ""
     names = {text_field(raw.get("agent")), text_field(raw.get("pane"))}
-    division = text_field(raw.get("division"))
+    value = text_field(raw.get(field))
     matched = target in names or (bool(pane) and pane in names)
-    return division if division and matched else ""
+    return value if value and matched else ""

@@ -66,9 +66,11 @@ def _build_pane_env(
     workspaces: tuple[dict[str, str], dict[str, str]],
     state_dir: Path,
     inputs: _SweepInputs,
+    remote: tuple[str, str] = ("", ""),
 ) -> clean_sweep.PaneEnv:
     worker_ws, oversee_ws = workspaces
-    idle_ctx = clean_idle.load_idle_context(state_dir)
+    host_name, herdr_machine = remote
+    idle_ctx = clean_idle.load_idle_context(state_dir, host_name)
     hold = clean_hold.HoldContext(
         herdr,
         inputs.git,
@@ -81,7 +83,11 @@ def _build_pane_env(
     t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or []
     a_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents") or []
     tabs = {tid: _field(r, "label") for tid, r in _index_by(t_rows, "tab_id").items()}
-    int_panes = frozenset(s.pane_id for s in interactive_store.load_sessions(state_dir))
+    int_panes: frozenset[str] = (
+        frozenset()
+        if herdr_machine
+        else frozenset(s.pane_id for s in interactive_store.load_sessions(state_dir))
+    )
     return clean_sweep.PaneEnv(
         worker_ws,
         oversee_ws,
@@ -93,19 +99,46 @@ def _build_pane_env(
         inputs.moment,
         inputs.idle,
         hold,
+        herdr_machine,
     )
 
 
-def _persist(
-    sweep: clean_sweep.Sweep, state_dir: Path, pane_rows: list[JsonObject]
-) -> None:
-    opts, env, acc = sweep.opts, sweep.env, sweep.acc
-    if opts.dry_run or not (opts.include_done or opts.include_idle):
-        return
-    if acc.next_tracked != env.tracked_idle:
-        clean_idle.save_idle_tracker(state_dir, acc.next_tracked)
-    live = {_field(row, "pane_id") for row in pane_rows}
-    acc.hold.save(state_dir, env.hold.nudged, live)
+def _sweep_machine(
+    herdr: Runner,
+    opts: CleanOptions,
+    state_dir: Path,
+    inputs: _SweepInputs,
+    shared: tuple[clean_sweep.SweepAcc, set[str], tuple[str, str]],
+) -> bool:
+    from agent_ops import clean_cli
+
+    acc, live, remote = shared
+    workspaces = clean_sessions.classify_workspaces(herdr)
+    if workspaces is None:
+        return False
+    pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
+    if pane_rows is None:
+        return False
+    env = _build_pane_env(herdr, workspaces, state_dir, inputs, remote)
+    sweep = clean_sweep.Sweep(env, opts, herdr, acc)
+    for row in pane_rows:
+        clean_sweep.evaluate_pane(row, sweep)
+    if not remote[1]:
+        stale = clean_sessions.stale_oversee_pane_ids(
+            pane_rows,
+            env.oversee_ws,
+            env.tab_labels,
+            env.agents_by_pane,
+            env.interactive_panes,
+        )
+        for pid in stale:
+            _ = clean_sweep.attempt_close(sweep, pid, "surplus oversee shell")
+    live.update(
+        clean_cli.pane_key(remote[1], pid)
+        for row in pane_rows
+        if (pid := _field(row, "pane_id"))
+    )
+    return True
 
 
 def _clean_panes(
@@ -114,27 +147,32 @@ def _clean_panes(
     state_dir: Path,
     inputs: _SweepInputs,
 ) -> clean_sweep.SweepAcc:
+    from agent_ops import clean_cli
+
     acc = clean_sweep.SweepAcc()
-    workspaces = clean_sessions.classify_workspaces(herdr)
-    if workspaces is None:
-        return acc
-    pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
-    if pane_rows is None:
-        return acc
-    env = _build_pane_env(herdr, workspaces, state_dir, inputs)
-    sweep = clean_sweep.Sweep(env, opts, herdr, acc)
-    for row in pane_rows:
-        clean_sweep.evaluate_pane(row, sweep)
-    stale = clean_sessions.stale_oversee_pane_ids(
-        pane_rows,
-        env.oversee_ws,
-        env.tab_labels,
-        env.agents_by_pane,
-        env.interactive_panes,
-    )
-    for pid in stale:
-        _ = clean_sweep.attempt_close(sweep, pid, "surplus oversee shell")
-    _persist(sweep, state_dir, pane_rows)
+    live: set[str] = set()
+    ran = _sweep_machine(herdr, opts, state_dir, inputs, (acc, live, ("", "")))
+    skipped: list[str] = []
+    for host_name, herdr_machine in clean_cli.enabled_offload_machines():
+        remote_ran = _sweep_machine(
+            clean_cli.bind_remote(herdr, herdr_machine),
+            opts,
+            state_dir,
+            inputs,
+            (acc, live, (host_name, herdr_machine)),
+        )
+        ran = ran or remote_ran
+        if not remote_ran:
+            skipped.append(f"{herdr_machine}/")
+    if ran and not opts.dry_run and (opts.include_done or opts.include_idle):
+        tracked = clean_idle.load_idle_tracker(state_dir)
+        for key, entry in tracked.items():
+            if any(key.startswith(pfx) for pfx in skipped):
+                acc.next_tracked.setdefault(key, entry)
+                live.add(key)
+        if acc.next_tracked != tracked:
+            clean_idle.save_idle_tracker(state_dir, acc.next_tracked)
+        acc.hold.save(state_dir, clean_hold.load_nudged(state_dir), live)
     return acc
 
 
@@ -180,9 +218,10 @@ def run_clean(
     closed = (*acc.closed, *swept.closed_panes)
     errors.extend(swept.errors)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
+    local_closed = tuple(p for p in closed if "/" not in p)
     tmp_res = pane_tmp.clean_from_herdr(
         herdr,
-        closed,
+        local_closed,
         pane_tmp.TmpCleanOptions(state_dir=state_dir, dry_run=cfg.dry_run, now=moment),
     )
     errors.extend(tmp_res.errors)

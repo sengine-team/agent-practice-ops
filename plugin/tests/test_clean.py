@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    import pytest
+
 
 @dataclass
 class _FakeHerdr:
@@ -505,3 +507,102 @@ def test_cmd_clean_args_rejects_bad_idle_grace(monkeypatch: object) -> None:
     parser = argparse.ArgumentParser()
     clean_cli.configure_clean_parser(parser)
     assert clean_cli.cmd_clean_args(parser.parse_args(["--idle-grace", "bogus"])) == 2
+
+
+def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import briefs
+
+    st_dir, repo = tmp_path / "state" / "agent-ops", tmp_path / "repo"
+    repo.mkdir()
+    cfg = tmp_path / "config" / "agent-practice"
+    cfg.mkdir(parents=True)
+    _ = (cfg / "host.toml").write_text(
+        '[[offload]]\nname = "desk-a"\nenabled = true\nherdr_machine = "desk-a-herdr"\n\n'
+        '[[offload]]\nname = "desk-down"\nenabled = true\nherdr_machine = "down-herdr"\n\n'
+        '[[offload]]\nname = "desk-off"\nenabled = false\nherdr_machine = "off-herdr"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    dispatches = st_dir / "dispatches"
+    dispatches.mkdir(parents=True)
+    for did, mach, pane, ag in (
+        ("d-loc", "local", "w3:p2", "ao-local-1"),
+        ("d-rem-hold", "desk-a", "w3:p2", "ao-remote-1"),
+        ("d-rem-done", "desk-a", "w3:p3", "ao-remote-done"),
+    ):
+        row = {
+            "dispatch_id": did,
+            "division": "sys",
+            "repo": str(repo),
+            "mode": "investigate",
+            "agent": ag,
+            "pane": pane,
+            "machine": mach,
+        }
+        _ = (dispatches / f"{did}.json").write_text(json.dumps(row), encoding="utf-8")
+    _ = briefs.add_brief(
+        briefs.BriefInput("sys", "Local done", "ok", "info", run_id="d-loc")
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput("sys", "Remote done", "ok", "info", run_id="d-rem-done")
+    )
+    entry = clean_idle.IdleEntry("down-herdr/w9:p1", 500.0)
+    clean_idle.save_idle_tracker(st_dir, {"down-herdr/w9:p1": entry})
+
+    local_h = _FakeHerdr(
+        workspaces=[{"workspace_id": "w3", "label": "sys:ao"}],
+        agents=[{"pane_id": "w3:p2", "name": "ao-local-1"}],
+        panes=[_pane("w3", "w3:p2", cwd=str(repo), idle_since=100.0)],
+    )
+    remote_h = _FakeHerdr(
+        workspaces=[{"workspace_id": "w3", "label": "sys:ao"}],
+        agents=[
+            {"pane_id": "w3:p2", "name": "ao-remote-1"},
+            {"pane_id": "w3:p3", "name": "ao-remote-done"},
+        ],
+        panes=[
+            _pane(
+                "w3",
+                "w3:p2",
+                cwd="/mnt/data/offload/dispatch-d-rem-hold",
+                idle_since=100.0,
+            ),
+            _pane(
+                "w3",
+                "w3:p3",
+                cwd="/mnt/data/offload/dispatch-d-rem-done",
+                idle_since=100.0,
+            ),
+        ],
+    )
+    queried: list[list[str]] = []
+
+    def multi_herdr(args: Sequence[str]) -> CommandResult:
+        cmd = list(args)
+        queried.append(cmd)
+        if cmd[:2] == ["--machine", "desk-a-herdr"]:
+            return remote_h(cmd[2:])
+        if cmd[:2] == ["--machine", "down-herdr"]:
+            return CommandResult(1, "", "ssh unreachable")
+        if cmd[:2] == ["--machine", "off-herdr"]:
+            raise AssertionError("disabled offload host must not be queried")
+        return local_h(cmd)
+
+    res = clean.run_clean(
+        clean.CleanOptions(idle_grace="10m"),
+        now=2000.0,
+        runner=multi_herdr,
+        state_dir=st_dir,
+    )
+    assert res.closed_panes == ("w3:p2", "desk-a-herdr/w3:p3")
+    assert res.held_panes == ("desk-a-herdr/w3:p2",)
+    assert res.held_lines == (
+        "skipped desk-a-herdr/w3:p2 (missing completion receipt)",
+    )
+    assert ["pane", "close", "w3:p2"] in queried
+    assert ["--machine", "desk-a-herdr", "pane", "close", "w3:p3"] in queried
+    assert ["--machine", "desk-a-herdr", "pane", "close", "w3:p2"] not in queried
+    assert clean_idle.load_idle_tracker(st_dir).get("down-herdr/w9:p1") == entry

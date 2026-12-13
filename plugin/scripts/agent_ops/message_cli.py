@@ -46,7 +46,7 @@ def cmd_message(args: MessageArgs) -> int:
     if args.target.strip() == "check-stale":
         return message_stale.cli_check(json_out=args.json_out)
     kinds: dict[str, MessageKind] = {"followup": "followup", "wake": "wake"}
-    resolved_kind = kinds.get(args.kind or "auto", "auto")
+    kind = kinds.get(args.kind or "auto", "auto")
     text = _resolve_body(args.body, args.words)
     delivery, timeout = message_delivery.cli_options(args)
     usage = (
@@ -55,8 +55,8 @@ def cmd_message(args: MessageArgs) -> int:
         else _usage_error(args.subject, text)
     )
     if usage:
-        return _emit_usage(args.target, resolved_kind, usage, json_out=args.json_out)
-    req = DeliveryRequest(args.target, args.subject, text, kind=resolved_kind)
+        return _emit_usage(args.target, kind, usage, json_out=args.json_out)
+    req = DeliveryRequest(args.target, args.subject, text, kind=kind)
     sent = message_delivery.send(req, message_delivery.SendOptions(delivery, timeout))
     if not args.json_out:
         return _emit_result(sent.result, json_out=False)
@@ -65,14 +65,11 @@ def cmd_message(args: MessageArgs) -> int:
 
 
 def _usage_error(subject: str, body: str) -> str:
-    words = subject.split()
-    if not (4 <= len(words) <= 6):
+    if not (4 <= len(subject.split()) <= 6):
         return "subject must be 4 to 6 words"
     if len(subject) > 48:
         return "subject must be at most 48 characters"
-    if not body.strip():
-        return "message body is required"
-    return ""
+    return "" if body.strip() else "message body is required"
 
 
 def _resolve_body(body: str, words: Sequence[str]) -> str:
@@ -80,27 +77,31 @@ def _resolve_body(body: str, words: Sequence[str]) -> str:
         return body
     if words:
         return " ".join(words)
-    if sys.stdin.isatty():
-        return ""
-    return sys.stdin.read()
+    return "" if sys.stdin.isatty() else sys.stdin.read()
 
 
 def _emit_usage(target: str, kind: str, detail: str, *, json_out: bool) -> int:
-    result = MessageResult(False, target, kind, "", "usage", False, detail, exit_code=2)
-    _ = _emit_result(result, json_out=json_out)
+    res = MessageResult(False, target, kind, "", "usage", False, detail, exit_code=2)
+    _ = _emit_result(res, json_out=json_out)
     if not json_out:
         _err(detail)
     return 2
 
 
-def _emit_result(result: MessageResult, *, json_out: bool) -> int:
+def _emit_result(res: MessageResult, *, json_out: bool) -> int:
     if json_out:
-        _out(json.dumps(result.as_json(), separators=(",", ":")))
-        return result.exit_code
-    if result.ok:
-        bits = [result.status, result.route, result.target]
-        bits += [result.address, result.wake_id, result.brief_id]
-        _out(" ".join(part for part in bits if part))
+        _out(json.dumps(res.as_json(), separators=(",", ":")))
+        return res.exit_code
+    if res.ok:
+        bits = (
+            res.status,
+            res.route,
+            res.target,
+            res.address,
+            res.wake_id,
+            res.brief_id,
+        )
+        _out(" ".join(p for p in bits if p))
         return 0
-    _err(result.detail)
-    return result.exit_code
+    _err(res.detail)
+    return res.exit_code

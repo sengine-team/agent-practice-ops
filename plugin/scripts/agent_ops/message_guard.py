@@ -106,18 +106,18 @@ def _live() -> tuple[set[str], bool]:
         who = walky.collie_runner()(["walky", "who", "--all", "--json"])
         agents = commands.make_runner("herdr")(["agent", "list"])
         loaded = who.returncode == 0 and agents.returncode == 0
-        for row in walky.who_rows(lambda _args: who):
+        for row in walky.who_rows(lambda _a: who):
             if walky.walky_is_oversee(row):
-                address = walky.row_address(row)
+                addr = walky.row_address(row)
                 pane = message.text_field(row.get("pane_id"))
-                found |= {walky.row_name(row), address, address.split("#", 1)[0], pane}
-                found.add(walky.pane_from_address(address))
+                found |= {walky.row_name(row), addr, addr.split("#", 1)[0], pane}
+                found.add(walky.pane_from_address(addr))
         for row in herdr_panes.herdr_rows(
-            lambda _args: agents, ["agent", "list"], "agents"
+            lambda _a: agents, ["agent", "list"], "agents"
         ):
             name = message.text_field(row.get("name"))
             if message.is_oversee_name(name):
-                found.update({name, message.text_field(row.get("pane_id"))})
+                found |= {name, message.text_field(row.get("pane_id"))}
         found.discard("")
         return found, loaded
     finally:

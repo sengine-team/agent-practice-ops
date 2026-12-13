@@ -33,7 +33,9 @@ def completion_brief_run_ids(state_dir: Path) -> frozenset[str]:
     )
 
 
-def load_dispatch_launches(state_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
+def load_dispatch_launches(
+    state_dir: Path, allowed_machines: frozenset[str] = frozenset({"", "local"})
+) -> tuple[dict[str, str], dict[str, str]]:
     """Map pane IDs and agent names from ``dispatches/*.json`` to dispatch IDs."""
     by_pane: dict[str, str] = {}
     by_agent: dict[str, str] = {}
@@ -42,7 +44,10 @@ def load_dispatch_launches(state_dir: Path) -> tuple[dict[str, str], dict[str, s
         did = interactive_store.str_field(row, "dispatch_id") if row else ""
         if not did or row is None:
             continue
-        if pane := interactive_store.str_field(row, "pane"):
+        rec_machine = interactive_store.str_field(row, "machine")
+        if rec_machine in allowed_machines and (
+            pane := interactive_store.str_field(row, "pane")
+        ):
             by_pane[pane] = did
         if agent := interactive_store.str_field(row, "agent"):
             by_agent[agent] = did

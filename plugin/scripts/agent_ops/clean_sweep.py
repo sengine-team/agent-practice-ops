@@ -54,6 +54,7 @@ class PaneEnv:
     moment: float
     idle_cutoff: float
     hold: clean_hold.HoldContext
+    machine: str = ""
 
 
 @dataclass
@@ -113,37 +114,45 @@ def _immediate_statuses(opts: CleanOptions) -> frozenset[str]:
 
 def attempt_close(sweep: Sweep, pane_id: str, reason: str) -> bool:
     """Close a pane and record the result and reason in the sweep."""
+    from agent_ops import clean_cli
+
     acc = sweep.acc
+    key = clean_cli.pane_key(sweep.env.machine, pane_id)
     if sweep.opts.dry_run:
-        acc.closed[pane_id] = reason
+        acc.closed[key] = reason
         return True
     res = sweep.herdr(["pane", "close", pane_id])
     if res.returncode == 0:
-        acc.closed[pane_id] = reason
+        acc.closed[key] = reason
         return True
-    acc.errors.append(f"{pane_id}: {res.stderr.strip() or res.returncode}")
+    acc.errors.append(f"{key}: {res.stderr.strip() or res.returncode}")
     return False
 
 
 def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) -> bool:
+    from agent_ops import clean_cli
+
     if sweep.opts.force or status in _CLOSEABLE_STATUSES:
         return False
     pid, env = _field(row, "pane_id"), sweep.env
-    if clean_idle.in_live_run_worktree(env.idle_ctx, row, agent):
-        sweep.acc.hold.hold_pane(pid, "live run worktree")
+    key = clean_cli.pane_key(env.machine, pid)
+    if not env.idle_ctx.remote and clean_idle.in_live_run_worktree(
+        env.idle_ctx, row, agent
+    ):
+        sweep.acc.hold.hold_pane(key, "live run worktree")
         return True
     record = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
-    if clean_idle.has_deleted_worktree(row, agent, record):
+    if not env.idle_ctx.remote and clean_idle.has_deleted_worktree(row, agent, record):
         return False
     did = clean_idle.dispatch_id_for_pane(env.idle_ctx, row, agent)
     if agent is None and record is None and not did:
         return False
     entry = clean_idle.idle_entry_for_pane(
-        pid, row, agent, env.tracked_idle, env.moment
+        key, row, agent, env.tracked_idle, env.moment
     )
     verdict = clean_hold.judge(env.hold, record, pid, entry.since, did)
-    if sweep.acc.hold.add(pid, verdict):
-        sweep.acc.next_tracked[pid] = entry
+    if sweep.acc.hold.add(key, verdict):
+        sweep.acc.next_tracked[key] = entry
     return verdict.held
 
 
@@ -152,9 +161,26 @@ def _close_reason(opts: CleanOptions, status: str) -> str:
     return f"{prefix}agent status {status}"
 
 
+def _evaluate_idle(
+    row: JsonObject, agent: JsonObject | None, status: str, pid: str, sweep: Sweep
+) -> None:
+    from agent_ops import clean_cli
+
+    env = sweep.env
+    key = clean_cli.pane_key(env.machine, pid)
+    entry = clean_idle.idle_entry_for_pane(
+        key, row, agent, env.tracked_idle, env.moment
+    )
+    reason = clean_cli.idle_reason(env.idle_ctx, row, agent, entry, env.idle_cutoff)
+    if reason and _held(sweep, row, agent, status):
+        return
+    if not (reason and attempt_close(sweep, pid, reason)):
+        sweep.acc.next_tracked[key] = entry
+
+
 def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     """Close, hold, or keep tracking one pane from ``herdr pane list``."""
-    env, opts, acc = sweep.env, sweep.opts, sweep.acc
+    env, opts = sweep.env, sweep.opts
     pid = _field(row, "pane_id")
     if not pid or _field(row, "workspace_id") not in env.worker_ws:
         return
@@ -168,15 +194,5 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
             _ = attempt_close(sweep, pid, _close_reason(opts, status))
         return
     bare = status in ("", "unknown") and agent is None
-    if (status != "idle" and not bare) or not opts.include_done:
-        return
-    entry = clean_idle.idle_entry_for_pane(
-        pid, row, agent, env.tracked_idle, env.moment
-    )
-    reason = clean_idle.idle_close_reason(
-        env.idle_ctx, row, agent, entry, env.idle_cutoff
-    )
-    if reason and _held(sweep, row, agent, status):
-        return
-    if not (reason and attempt_close(sweep, pid, reason)):
-        acc.next_tracked[pid] = entry
+    if (status == "idle" or bare) and opts.include_done:
+        _evaluate_idle(row, agent, status, pid, sweep)

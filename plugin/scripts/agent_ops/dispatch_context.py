@@ -21,6 +21,7 @@ from agent_ops import (
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worker import DispatchMode
+    from agent_ops.offload import OffloadHost
     from agent_ops.sidecars import Sidecar
 
 
@@ -47,6 +48,7 @@ class DispatchContext:
     launch_cwd: str = ""
     estimate: dict[str, object] | None = None
     machine: str = ""
+    offload_host: OffloadHost | None = None
 
 
 def worker_tab_label(ctx: DispatchContext, prefix: str = "") -> str:

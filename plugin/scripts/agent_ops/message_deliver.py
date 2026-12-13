@@ -35,42 +35,47 @@ if TYPE_CHECKING:
     from agent_ops.message import EffectiveKind, MessageResult
 
 
+def _err(req: DeliveryRequest, spec: FailureSpec) -> MessageResult:
+    return failure(req.target, req.kind, spec)
+
+
 def deliver_wake(request: DeliveryRequest) -> MessageResult:
     herdr = request.herdr if request.herdr is not None else make_runner("herdr")
     recipient = _wake_recipient(request, herdr)
     if not recipient:
-        spec = FailureSpec(f"unsafe message recipient {request.target!r}")
-        return failure(request.target, request.kind, spec)
-    wake_id, wake_error = _queue_wake(
+        return _err(
+            request, FailureSpec(f"unsafe message recipient {request.target!r}")
+        )
+    wid, werr = _queue_wake(
         recipient, request.body, subject=request.subject, division=None
     )
-    if wake_error:
-        return failure(
-            request.target, request.kind, FailureSpec(wake_error, wake_id=wake_id)
-        )
-    extra = ("", wake_id, "", False)
-    return ok_result(request, "inbox", "queued", "queued durable inbox receipt", extra)
+    if werr:
+        return _err(request, FailureSpec(werr, wake_id=wid))
+    return ok_result(
+        request, "inbox", "queued", "queued durable inbox receipt", ("", wid, "", False)
+    )
 
 
 def deliver_oversee(
     request: DeliveryRequest, effective: EffectiveKind
 ) -> MessageResult:
-    wake_id, wake_error = _queue_wake(
+    wid, werr = _queue_wake(
         "oversee", request.body, subject=request.subject, division="oversee"
     )
-    if wake_error:
-        spec = FailureSpec(wake_error, refused_walkytalky=True, wake_id=wake_id)
-        return failure(request.target, request.kind, spec)
+    if werr:
+        return _err(request, FailureSpec(werr, refused_walkytalky=True, wake_id=wid))
     if effective == "wake":
-        extra = ("", wake_id, "", True)
         return ok_result(
-            request, "inbox", "queued", "queued oversee inbox receipt", extra
+            request,
+            "inbox",
+            "queued",
+            "queued oversee inbox receipt",
+            ("", wid, "", True),
         )
-    brief = briefs.add_brief(
-        BriefInput("oversee", request.subject, request.body, severity="info")
-    )
-    detail = "refused WalkyTalky; filed oversee brief and inbox receipt"
-    return ok_result(request, "brief", "queued", detail, ("", wake_id, brief.id, True))
+    msg = BriefInput("oversee", request.subject, request.body, severity="info")
+    brief = briefs.add_brief(msg)
+    note = "refused WalkyTalky; filed oversee brief and inbox receipt"
+    return ok_result(request, "brief", "queued", note, ("", wid, brief.id, True))
 
 
 def deliver_followup(job: FollowupJob) -> MessageResult:
@@ -99,31 +104,38 @@ def walky_matches(
 
 
 def _deliver_walky(job: WalkyJob) -> MessageResult:
-    request = job.request
-    matches = walky_matches(request.target, job.rows, job.herdr)
+    req = job.request
+    matches = walky_matches(req.target, job.rows, job.herdr)
     if len(matches) != 1:
-        detail = (
-            f"ambiguous WalkyTalky target {request.target!r}"
-            if matches
-            else f"no WalkyTalky target matched {request.target!r}"
+        why = "ambiguous" if matches else "no"
+        return _err(
+            req,
+            FailureSpec(
+                f"{why} WalkyTalky target matched {req.target!r}"
+                if not matches
+                else f"ambiguous WalkyTalky target {req.target!r}"
+            ),
         )
-        return failure(request.target, request.kind, FailureSpec(detail))
     row = matches[0]
-    address = row_address(row)
-    if not address:
-        detail = f"WalkyTalky target {request.target!r} has no address"
-        return failure(request.target, request.kind, FailureSpec(detail))
-    sent = send_walky(address, request.subject, request.body)
+    addr = row_address(row)
+    if not addr:
+        return _err(
+            req, FailureSpec(f"WalkyTalky target {req.target!r} has no address")
+        )
+    sent = send_walky(addr, req.subject, req.body)
     if sent.returncode != 0:
         detail = (sent.stderr or sent.stdout).strip() or "collie walky send failed"
         if "run this inside a pane" in detail:
-            return deliver_idle(request, job.herdr)
-        return failure(
-            request.target, request.kind, FailureSpec(detail, address=address)
-        )
-    name = row_name(row) or request.target
-    detail = f"sent WalkyTalky message to {name}"
-    return ok_result(request, "walky", "sent", detail, (address, "", "", False))
+            return deliver_idle(req, job.herdr)
+        return _err(req, FailureSpec(detail, address=addr))
+    name = row_name(row) or req.target
+    return ok_result(
+        req,
+        "walky",
+        "sent",
+        f"sent WalkyTalky message to {name}",
+        (addr, "", "", False),
+    )
 
 
 def _wake_recipient(request: DeliveryRequest, herdr: Runner) -> str:
@@ -132,25 +144,21 @@ def _wake_recipient(request: DeliveryRequest, herdr: Runner) -> str:
     pane = pane_from_address(target)
     if not name and pane:
         name = resolved_name(pane, herdr)
-    if not name:
-        name = _walky_wake_name(request, herdr)
+    name = name or _walky_wake_name(request, herdr)
     if not name and (":" in target or "/" in target):
         return ""
-    candidate = name or pane or target
-    if candidate and all(c.isprintable() and c not in "/\\" for c in candidate):
-        return candidate
-    return ""
+    cand = name or pane or target
+    return (
+        cand if cand and all(c.isprintable() and c not in "/\\" for c in cand) else ""
+    )
 
 
 def _walky_wake_name(request: DeliveryRequest, herdr: Runner) -> str:
     collie = request.collie or (collie_runner() if collie_available() else None)
-    if collie is None:
-        return ""
-    matches = match_rows(who_rows(collie), request.target)
+    matches = match_rows(who_rows(collie), request.target) if collie is not None else []
     if len(matches) != 1:
         return ""
-    name = row_name(matches[0])
-    if name:
+    if name := row_name(matches[0]):
         return name
     pane = pane_from_address(row_address(matches[0]))
     return resolved_name(pane, herdr) if pane else ""
@@ -160,7 +168,7 @@ def _queue_wake(
     recipient: str, body: str, *, subject: str, division: str | None
 ) -> tuple[str, str]:
     opts = WakeOptions(key=f"message:{recipient}:{subject}")
-    result = wake.wake_agent(recipient, body, division=division, opts=opts)
-    if result.outcome == "queued":
-        return result.detail, ""
-    return "", result.detail or result.outcome
+    res = wake.wake_agent(recipient, body, division=division, opts=opts)
+    return (
+        (res.detail, "") if res.outcome == "queued" else ("", res.detail or res.outcome)
+    )
