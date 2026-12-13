@@ -14,7 +14,10 @@ if TYPE_CHECKING:
     from agent_ops.commands import CommandResult, Runner
     from agent_ops.offload_return import RemoteDispatch
 
-_GIT_SSH = "ssh -o BatchMode=yes -o ConnectTimeout=5"
+PEER_SSH = "peer-ssh"
+"""Rides this machine's existing SSH master to the host; it never logs in."""
+GIT_SSH_ENV = {"GIT_SSH_COMMAND": PEER_SSH, "GIT_SSH_VARIANT": "ssh"}
+"""Fetch over this machine's master to the host; the host never connects back."""
 
 
 def _last(done: CommandResult, fallback: str) -> str:
@@ -30,11 +33,7 @@ def return_branch(
     The next ``integrate_completed`` pass then merges it exactly like a local
     worker's branch, behind the same gate brief, clean-tree, and conflict checks.
     """
-    run = (
-        make_runner("git", seconds=120.0, env={"GIT_SSH_COMMAND": _GIT_SSH})
-        if git is None
-        else git
-    )
+    run = make_runner("git", seconds=120.0, env=GIT_SSH_ENV) if git is None else git
     tip, base, err = _fetch(rec, run)
     if err:
         return rec, err

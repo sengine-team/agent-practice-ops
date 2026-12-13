@@ -158,15 +158,10 @@ def test_main_only_task_stays_local_for_any_requested_host(
     assert dispatch_offload.launch_machine("legion", False, named) == "local"
 
 
-def test_back_channel_needs_a_live_master_only_when_configured(
+@pytest.mark.master_gate
+def test_offload_needs_a_live_master_from_this_machine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    host = '[[offload]]\nname = "legion"\nssh_host = "lx"\nreturn_ssh_host = "omarchy-main"\n'
-    _ = _env(tmp_path, monkeypatch, host)
-    path = offload.host_file()
-    assert offload_guard.return_alias("legion", path) == "omarchy-main"
-    assert offload_guard.return_alias("basement", path) == ""
-    assert offload_guard.back_channel_error("basement", "bx", "") == ""
     seen: list[list[str]] = []
 
     def master(code: int, err: str) -> Runner:
@@ -176,16 +171,25 @@ def test_back_channel_needs_a_live_master_only_when_configured(
 
         return run
 
-    up = master(0, "Master running (pid=4242)")
-    assert offload_guard.back_channel_error("legion", "lx", "omarchy-main", up) == ""
-    assert seen[-1][-2:] == ["lx", "ssh -O check omarchy-main"]
-    down = master(255, "Control socket connect(/run/x): No such file or directory")
-    why = offload_guard.back_channel_error("legion", "lx", "omarchy-main", down)
-    assert "no live SSH master back to 'omarchy-main'" in why
-    assert "No such file or directory" in why
+    assert offload_guard.master_error("legion", "lx", master(0, "")) == ""
+    assert seen[-1] == ["lx", "true"]
+    down = master(
+        255, "peer-ssh: no SSH master from omarchy-main to lx, so nothing was run."
+    )
+    why = offload_guard.master_error("legion", "lx", down)
+    assert "no live SSH master from this machine to offload host 'legion'" in why
+    assert "peer-ssh: no SSH master" in why
     place = offload.Placement(offload.OffloadHost("legion", "lx"), "/r", "", True)
+    monkeypatch.setattr(offload_guard, "make_runner", lambda *_a, **_k: down)
     with pytest.raises(ValueError, match="no live SSH master"):
         _ = dispatch_offload.placed_cwd(place, None, tmp_path, ("d-x", "build"))
+
+
+def test_return_paths_pull_over_peer_ssh() -> None:
+    from agent_ops import offload_return_git
+
+    assert offload_return_git.GIT_SSH_ENV["GIT_SSH_COMMAND"] == "peer-ssh"
+    assert offload_guard.PEER_SSH == "peer-ssh"
 
 
 def test_relay_files_remote_briefs_once_and_clean_sees_completion(
@@ -203,7 +207,7 @@ def test_relay_files_remote_briefs_once_and_clean_sees_completion(
     new, err = offload_return_collect.relay_briefs(rec, _ssh_briefs(rows, calls), state)
     assert err == ""
     assert HOST in calls[0]
-    assert "BatchMode=yes" in calls[0]
+    assert calls[0].startswith(f"{HOST} python3 -c ")
     assert new.relayed == ("b-20261213-1640-0000", "b-20261213-1643-1109")
     filed = briefs.list_briefs(state_dir=state)
     assert [b.run_id for b in filed] == [DID]

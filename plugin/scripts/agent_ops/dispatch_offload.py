@@ -104,8 +104,7 @@ def placed_cwd(
     host = place.host
     if not (place.remote and host is not None):
         return cwd
-    alias = offload_guard.return_alias(host.name, offload.host_file())
-    if why := offload_guard.back_channel_error(host.name, host.ssh_host, alias):
+    if why := offload_guard.master_error(host.name, host.ssh_host):
         raise ValueError(why)
     root = host.workspace_root
     if not root and mode not in {"build", "release"}:

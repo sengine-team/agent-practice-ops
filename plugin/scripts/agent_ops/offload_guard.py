@@ -1,20 +1,18 @@
-"""Keep main-only dispatches on this machine and check an offload host's way back."""
+"""Keep main-only dispatches on this machine and check this machine's master to a host."""
 
 from __future__ import annotations
 
 import re
-import shlex
-import tomllib
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING
 
 from agent_ops import paths, projects_root
 from agent_ops.commands import make_runner
-from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from agent_ops.commands import Runner
+
+PEER_SSH = "peer-ssh"
+"""Rides this machine's existing SSH master to a peer; it never logs in."""
 
 _NEGATED_PUSH = re.compile(
     r"\b(?:do\s+not|don'?t|never|not|no|without)\b[^.;:!?\n]{0,40}?\bpush\w*",
@@ -68,43 +66,23 @@ def keep_local(machine: str, task: str, mode: str) -> str:
     return machine
 
 
-def return_alias(name: str, path: Path) -> str:
-    """Return ``return_ssh_host`` for the ``[[offload]]`` host ``name``, or empty."""
-    try:
-        raw: object = tomllib.loads(path.read_text(encoding="utf-8")).get("offload")
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
-        return ""
-    for row in (r for r in raw if _is_table(r)) if is_list(raw) else ():
-        alias = row.get("return_ssh_host")
-        if row.get("name") == name and isinstance(alias, str):
-            return alias.strip()
-    return ""
+def master_error(name: str, ssh_host: str, ssh: Runner | None = None) -> str:
+    """Refuse an offload host this machine holds no live SSH master to.
 
-
-def _is_table(value: object) -> TypeGuard[dict[str, object]]:
-    return isinstance(value, dict)
-
-
-def back_channel_error(
-    name: str, ssh_host: str, alias: str, ssh: Runner | None = None
-) -> str:
-    """Refuse when the offload host holds no live SSH master back to ``alias``.
-
-    ``ssh -O check`` only asks an existing master; it never authenticates, so it
-    cannot trigger a security-key touch on the offload host.
+    ``peer-ssh HOST true`` only rides an existing master: with none it exits 255
+    at once and never asks for a security-key touch. The brief relay and the
+    branch fetch use the same master from this machine, so remote workers never
+    need SSH back here.
     """
-    if not alias:
-        return ""
-    run = make_runner("ssh", seconds=15.0) if ssh is None else ssh
-    check = f"ssh -O check {shlex.quote(alias)}"
-    done = run(("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ssh_host, check))
+    run = make_runner(PEER_SSH, seconds=15.0) if ssh is None else ssh
+    done = run((ssh_host, "true"))
     if done.returncode == 0:
         return ""
     lines = done.stderr.strip().splitlines()
-    detail = lines[-1] if lines else f"exit {done.returncode}"
+    detail = lines[0] if lines else f"exit {done.returncode}"
     return (
-        f"offload host {name!r} has no live SSH master back to {alias!r} ({detail}). "
-        f"Start the keeper for {alias} on {name}, or dispatch with --machine local"
+        f"no live SSH master from this machine to offload host {name!r} ({detail}). "
+        "Ask the owner to run `herdr-ssh-keeper once`, or dispatch with --machine local"
     )
 
 

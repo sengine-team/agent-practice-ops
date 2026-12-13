@@ -1130,7 +1130,7 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_scope.py",
 ]
 tests = []
-# d-20261213-1705-9e39 asks practice:ovr for 25 lines (decision b-20261213-1736-d2f2): wiring main-only routing, remote launch tracking and offload return; measured 1421
+# practice:ovr granted d-20261213-1705-9e39 25 lines in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2): wiring main-only routing, remote launch tracking and offload return; measured 1421
 budget_lines = 1425
 reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom probe, workload estimates, scheduling policy, and auto-selection for dispatch --machine."
 owns = "Loading portable offload hosts from local host.toml, toggling enabled, probing CPU/RAM headroom, estimating dispatch workload, scheduling auto placement, and launching the placed worker brief with its plugin scope."
@@ -1201,8 +1201,8 @@ name = "agent_ops.offload_guard"
 paths = ["plugin/scripts/agent_ops/offload_guard.py"]
 tests = []
 budget_lines = 97
-reason = "Decision b-20261213-1736-d2f2 (pending). Split from agent_ops.offload for d-20261213-1705-9e39, which sits at its budget: Legion workers got tasks that needed main (push, main checkout paths, main briefs and plans) and needed an SSH master back to main that did not exist."
-owns = "Deciding whether a dispatch may leave this machine: main-only task text (push, release mode, pkexec/sudo, host config, handoff IDs, this machine's projects and state roots) and the optional return_ssh_host check that an offload host holds a live SSH master back here."
+reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). Split from agent_ops.offload for d-20261213-1705-9e39, which sits at its budget: Legion workers got tasks that needed main (push, main checkout paths, main briefs and plans) and needed an SSH master back to main that did not exist."
+owns = "Deciding whether a dispatch may leave this machine: main-only task text (push, release mode, pkexec/sudo, host config, handoff IDs, this machine's projects and state roots) and the peer-ssh check that this machine holds a live SSH master to an offload host."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.projects_root", "agent_ops.tools"]
 consumers = ["agent_ops.offload"]
@@ -1217,7 +1217,7 @@ paths = [
 ]
 tests = []
 budget_lines = 413
-reason = "Decision b-20261213-1736-d2f2 (pending). New for d-20261213-1705-9e39: Legion workers committed and filed briefs on Legion, but nothing tracked them on main, so no brief, branch, or clean receipt came back."
+reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). New for d-20261213-1705-9e39: Legion workers committed and filed briefs on Legion, but nothing tracked them on main, so no brief, branch, or clean receipt came back."
 owns = "Records of dispatches running on an offload host, relaying their worker briefs into this machine's brief store, and fetching a finished build branch back as a tracked dispatch worktree so the normal dispatch merge integrates it."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.tools"]
@@ -1226,10 +1226,10 @@ consumers = ["agent_ops.cli", "agent_ops.offload"]
 [[module]]
 name = "tests.offload-return"
 paths = []
-tests = ["plugin/tests/test_offload_return.py"]
+tests = ["plugin/tests/test_offload_return.py", "plugin/tests/offload_master_up.py"]
 budget_lines = 424
-reason = "Cover main-only routing, the return SSH master check, brief relay, branch return and merge, and remote pane resolution apart from the offload suites, which sit at their budgets."
-owns = "Regression coverage for keeping main-only dispatches local, refusing an offload host with no SSH master back, relaying remote briefs once, returning and merging a remote branch, and resolving a recorded remote pane before a local twin."
+reason = "Cover main-only routing, the peer-ssh master check, brief relay, branch return and merge, and remote pane resolution apart from the offload suites, which sit at their budgets."
+owns = "Regression coverage for keeping main-only dispatches local, refusing an offload host this machine holds no SSH master to, relaying remote briefs once, returning and merging a remote branch, and resolving a recorded remote pane before a local twin."
 capabilities = []
 may_import = []
 consumers = []

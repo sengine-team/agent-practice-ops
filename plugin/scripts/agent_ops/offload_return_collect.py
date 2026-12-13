@@ -13,13 +13,12 @@ from agent_ops import briefs
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.offload_return import RemoteDispatch, load, remember
-from agent_ops.offload_return_git import return_branch
+from agent_ops.offload_return_git import PEER_SSH, return_branch
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
 MAX_AGE_S = 3 * 86400
-_SSH = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5")
 _DUMP = (
     "import json,os,sys\nfrom pathlib import Path\n"
     "x=os.environ.get('XDG_STATE_HOME') or os.path.expanduser('~/.local/state')\n"
@@ -36,9 +35,12 @@ _DUMP = (
 def relay_briefs(
     rec: RemoteDispatch, ssh: Runner, state_dir: Path | None = None
 ) -> tuple[RemoteDispatch, str]:
-    """File the remote worker's new briefs here; return the record and any error."""
+    """File the remote worker's new briefs here; return the record and any error.
+
+    ``ssh`` is ``peer-ssh`` by default: this machine pulls over its own master.
+    """
     cmd = f"python3 -c {shlex.quote(_DUMP)} {shlex.quote(rec.dispatch_id)}"
-    done = ssh((*_SSH, rec.ssh_host, cmd))
+    done = ssh((rec.ssh_host, cmd))
     rows = _json_list(done.stdout) if done.returncode == 0 else None
     if rows is None:
         why = done.stderr.strip().splitlines()[-1:] or ["unreadable brief list"]
@@ -89,7 +91,7 @@ def collect(
     now: float | None = None,
 ) -> list[str]:
     """Relay briefs and return finished branches for every active remote dispatch."""
-    run_ssh = make_runner("ssh", seconds=30.0) if ssh is None else ssh
+    run_ssh = make_runner(PEER_SSH, seconds=30.0) if ssh is None else ssh
     moment = time.time() if now is None else now
     lines: list[str] = []
     for rec in (r for r in load(state_dir) if r.status == "active"):
