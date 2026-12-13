@@ -13,6 +13,7 @@ from agent_ops import (
     herdr_launch,
     interactive,
     quota_select,
+    relabel,
     rotate,
     rotate_herdr,
 )
@@ -39,6 +40,8 @@ from agent_ops.oversee_target import (
     herdr,
     move_workspace_to_top,
 )
+from agent_ops.relabel import cmd_relabel_args as cmd_relabel_args
+from agent_ops.relabel import configure_relabel_parser
 
 if TYPE_CHECKING:
     import argparse
@@ -80,11 +83,14 @@ class _SubParsers(Protocol):
 
 
 def register_oversee_commands(sub: _SubParsers, kinds: tuple[str, ...]) -> None:
-    """Register ``oversee``, ``dispatch``, and ``layout`` subcommands."""
+    """Register ``oversee``, ``dispatch``, ``layout``, and ``relabel`` subcommands."""
     configure_parser(sub.add_parser("oversee", help="start or focus oversee"), kinds)
     configure_dispatch_parser(sub.add_parser("dispatch", help="dispatch worker"), kinds)
     configure_layout_parser(
         sub.add_parser("layout", help="enforce Herdr sidebar order")
+    )
+    configure_relabel_parser(
+        sub.add_parser("relabel", help="rename managed Herdr tabs and panes")
     )
 
 
@@ -130,6 +136,7 @@ def _pin_if_needed(ws_id: str, index: int | None, ctx: _PinContext) -> bool:
 
 def _focus_if(focus: bool, ws_id: str, runner: Runner) -> None:
     if focus:
+        _ = relabel.run_relabel(runner, apply=True)
         _ = herdr(["workspace", "focus", ws_id], runner)
 
 

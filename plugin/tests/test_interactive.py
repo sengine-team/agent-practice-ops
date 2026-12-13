@@ -78,11 +78,12 @@ def test_dispatch_interactive_and_missing_ovr(
     res = dispatch_worker.dispatch_worker(opts, runner=_stub(rep, calls))
     assert (res.error, res.workspace, res.pane) == ("", "wO", "wO:p2")
     tab = next(c for c in calls if c[:2] == ["tab", "create"])
-    assert {"wO", "int:api-design", "AGENT_OPS_INTERACTIVE=1"} <= set(tab)
+    assert {"wO", "ap:ovr-int-api-design", "AGENT_OPS_INTERACTIVE=1"} <= set(tab)
+    assert ["pane", "rename", "wO:p2", "ap:ovr-int-api-design"] in calls
     assert "AGENT_OPS_INTERACTIVE_SLUG=api-design" in tab
     note = next(c for c in calls if c[:2] == ["notification", "show"])
     assert note[:5] == ["notification", "show", "--sound", "request", "--body"]
-    assert note[-1] == "int:api-design"
+    assert note[-1] == "ap:ovr-int-api-design"
     p3 = next(c for c in calls if c[:2] == ["agent", "prompt"])[3]
     body = Path(p3.removeprefix("Read ").removesuffix(" and follow it.")).read_text(
         "utf-8"
@@ -91,7 +92,11 @@ def test_dispatch_interactive_and_missing_ovr(
     assert "herdr notification show --sound request" in body
     assert "handoff-int-api-design.md" in body
     s0 = interactive.load_sessions(state)[0]
-    assert (s0.tab_label, s0.pane_id, s0.nudged_at) == ("int:api-design", "wO:p2", None)
+    assert (s0.tab_label, s0.pane_id, s0.nudged_at) == (
+        "ap:ovr-int-api-design",
+        "wO:p2",
+        None,
+    )
     c2: list[list[str]] = []
     c3: list[list[str]] = []
     r2 = {
@@ -102,7 +107,8 @@ def test_dispatch_interactive_and_missing_ovr(
     spec = interactive.InteractiveSpec(tmp_path, "pd", "pd", "build", "d1", "My_Repo")
     assert interactive.open_interactive_pane(_stub(r2, c2), spec) == ("wN", "wN:p2", "")
     assert any(c[:2] == ["workspace", "create"] and "pd:ovr" in c for c in c2)
-    assert any(c[:2] == ["tab", "create"] and "int:my_repo" in c for c in c2)
+    assert any(c[:2] == ["tab", "create"] and "pd:ovr-int-my_repo" in c for c in c2)
+    assert ["pane", "rename", "wN:p2", "pd:ovr-int-my_repo"] in c2
     assert ["pane", "close", "wN:p1"] in c2
     r3 = {**r2, ("tab", "create"): CommandResult(1, "", "boom")}
     err = interactive.open_interactive_pane(_stub(r3, c3), spec)[2]

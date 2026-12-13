@@ -7,17 +7,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
 
 _AGENT_NAME_MAX = 32
-TAB_LABEL_MAX = 10
+_WORKER_STEM_MAX = 24
+INTERACTIVE_PREFIX = "int:"
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
-_TAB_SEP_RE = re.compile(r"[^a-z0-9]+")
-_TAB_STRIP_RE = re.compile(
-    r"^(?:agent-practice|agent-ops|fix|audit|update|add|check|"
-    r"review|investigate|implement|refactor)-"
-)
+_WORKER_AGENT_RE = re.compile(r"^ao-(.+)-[0-9a-f]{4}$")
+_UNIT_AGENT_RE = re.compile(r"^ar-(?:[0-9a-f]{4}-)?(.+)$")
 
 
 @dataclass(frozen=True)
@@ -110,27 +107,42 @@ def agent_name(division: Division | str | None) -> str:
     return f"ovr-{slug}"[:_AGENT_NAME_MAX]
 
 
-def compact_tab_label(candidates: Sequence[str], prefix: str = "") -> str:
-    """Return a concise ``<=10``-char Herdr tab/pane label with no trailing hyphen."""
-    limit = TAB_LABEL_MAX - len(prefix)
-    if limit <= 0:
-        return prefix[:TAB_LABEL_MAX].rstrip("-") or "worker"
-    slug = next(
-        (
-            s
-            for raw in candidates
-            if (s := _TAB_SEP_RE.sub("-", raw.lower()).strip("-"))
-        ),
-        "worker",
+def normalize_slug(raw: str, *, fallback: str = "session") -> str:
+    return _SLUG_RE.sub("-", raw.strip().lower()).strip("-_") or fallback
+
+
+def worker_tab_slug(name: str, repo_name: str, mode: str) -> str:
+    cleaned = normalize_slug(name.strip() or f"{mode}-{repo_name}", fallback="worker")
+    return cleaned[:_WORKER_STEM_MAX].rstrip("-_") or "worker"
+
+
+def workspace_tab_label(ws_label: str, suffix: str = "") -> str:
+    clean = normalize_slug(suffix, fallback="") if suffix else ""
+    return f"{ws_label}-{clean}" if clean else ws_label
+
+
+def interactive_tab_label(ws_label: str, slug: str) -> str:
+    return f"{ws_label}-int-{normalize_slug(slug, fallback='session')}"
+
+
+def is_interactive_label(label: str) -> bool:
+    return (
+        label.startswith((INTERACTIVE_PREFIX, "oversee-int-"))
+        or ":ovr-int-" in label
+        or (label.startswith("ovr:") and "-int-" in label)
     )
-    while len(slug) > limit:
-        trimmed = _TAB_STRIP_RE.sub("", slug, count=1)
-        if not trimmed or trimmed == slug:
-            break
-        slug = trimmed
-    if len(slug) > limit:
-        head = slug[:limit]
-        cut = head.rfind("-")
-        kept = head[:cut] if slug[limit] != "-" and cut >= max(1, limit - 2) else head
-        slug = kept.rstrip("-") or head
-    return f"{prefix}{slug}"
+
+
+def interactive_slug_from_label(label: str) -> str:
+    if label.startswith(INTERACTIVE_PREFIX):
+        return normalize_slug(label.removeprefix(INTERACTIVE_PREFIX))
+    if is_interactive_label(label) and "-int-" in label:
+        return normalize_slug(label.split("-int-", 1)[1])
+    return ""
+
+
+def suffix_from_agent(agent_name: str) -> str:
+    for pattern in (_WORKER_AGENT_RE, _UNIT_AGENT_RE):
+        if match := pattern.match(agent_name):
+            return normalize_slug(match.group(1), fallback="")
+    return ""

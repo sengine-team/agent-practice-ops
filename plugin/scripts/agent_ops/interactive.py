@@ -67,33 +67,14 @@ def pane_root(stdout: str, fallback_ws: str = "") -> tuple[str, str]:
     ) or fallback_ws, _store.str_field(pane, "pane_id")
 
 
-def created_tab_id(stdout: str) -> str:
-    """Return ``tab_id`` from ``tab`` or ``root_pane`` of a Herdr creation reply."""
-    parsed = loads_object(stdout)
-    res = parsed.get("result") if parsed is not None else None
-    if not isinstance(res, JsonObject):
-        return ""
-    for key in ("tab", "root_pane"):
-        node = res.get(key)
-        if isinstance(node, JsonObject) and (tid := _store.str_field(node, "tab_id")):
-            return tid
-    return ""
-
-
-def label_pane(
-    herdr: Runner, stdout: str, pane: str, label: str, *, rename_tab: bool
-) -> None:
-    """Apply ``label`` to ``pane``, and to its initial tab when ``rename_tab``."""
-    if rename_tab and (tab_id := created_tab_id(stdout)):
-        _ = herdr(["tab", "rename", tab_id, label])
-    if pane:
-        _ = herdr(["pane", "rename", pane, label])
+def interactive_tab_label(ws_label: str, slug: str) -> str:
+    return f"{ws_label}-int-{normalize_slug(slug)}"
 
 
 def open_interactive_pane(
     herdr: Runner, spec: InteractiveSpec, env_pairs: Sequence[tuple[str, str]] = ()
 ) -> tuple[str, str, str]:
-    """Open ``int:<slug>`` inside ``<short>:ovr``, creating ``<short>:ovr`` if needed."""
+    """Open ``<short>:ovr-int-<slug>`` inside ``<short>:ovr``, creating it if needed."""
     ws_lbl, cwd = spec.workspace_label, str(spec.repo)
     ws_id = find_workspace_id(
         herdr, ws_lbl, f"{spec.division_tag}:ovr", f"ovr:{spec.division_tag}"
@@ -108,7 +89,7 @@ def open_interactive_pane(
         if not ws_id:
             return "", "", f"missing workspace_id for {ws_lbl}"
     slug = normalize_slug(spec.slug)
-    lbl = f"int:{slug}"
+    lbl = interactive_tab_label(ws_lbl, slug)
     extra = (("AGENT_OPS_INTERACTIVE", "1"), ("AGENT_OPS_INTERACTIVE_SLUG", slug))
     env_args = [t for k, v in (*env_pairs, *extra) for t in ("--env", f"{k}={v}")]
     base = ["tab", "create", "--workspace", ws_id, "--cwd", cwd, "--label", lbl]
@@ -118,6 +99,8 @@ def open_interactive_pane(
             _ = herdr(["pane", "close", seed_pane])
         return "", "", f"could not open {lbl}: {tab.stderr.strip()}"
     out_ws, pid = pane_root(tab.stdout, fallback_ws=ws_id)
+    if pid:
+        _ = herdr(["pane", "rename", pid, lbl])
     if seed_pane and pid and seed_pane != pid:
         _ = herdr(["pane", "close", seed_pane])
     return out_ws, pid, ""
@@ -126,9 +109,10 @@ def open_interactive_pane(
 def interactive_brief(
     spec: InteractiveSpec, task: str, *, state_dir: Path | None = None
 ) -> str:
-    """Render the worker prompt for an interactive ``int:<slug>`` session."""
+    """Render the worker prompt for an interactive session."""
     slug = normalize_slug(spec.slug)
-    lbl, dest = f"int:{slug}", handoff_path(slug, state_dir=state_dir)
+    lbl = interactive_tab_label(spec.workspace_label, slug)
+    dest = handoff_path(slug, state_dir=state_dir)
     ro = spec.mode in ("investigate", "review")
     note = (
         " Read-only: do not edit files or run destructive commands."
@@ -146,10 +130,10 @@ def interactive_brief(
     )
 
 
-def notify_owner(herdr: Runner, slug: str, body: str) -> bool:
-    """Send a best-effort ``herdr notification show --sound request`` for ``int:<slug>``."""
+def notify_owner(herdr: Runner, slug: str, body: str, *, label: str = "") -> bool:
+    """Send a best-effort ``herdr notification show --sound request`` for an interactive tab."""
     summary = " ".join(body.split())[:160] or "Owner input requested"
-    lbl = f"int:{normalize_slug(slug)}"
+    lbl = label or f"int:{normalize_slug(slug)}"
     cmd = ["notification", "show", "--sound", "request", "--body", summary, lbl]
     return herdr(cmd).returncode == 0
 
@@ -160,12 +144,13 @@ def register_interactive(
     """Record ``(agent, workspace_id, pane_id)`` metadata and ping the owner."""
     agent, ws, pid = target
     slug, now = normalize_slug(spec.slug), time.time()
+    lbl = interactive_tab_label(spec.workspace_label, slug)
     dest, r = str(handoff_path(slug)), str(spec.repo)
     sess = InteractiveSession(
-        slug, f"int:{slug}", spec.division, ws, pid, agent, r, spec.mode, now, dest
+        slug, lbl, spec.division, ws, pid, agent, r, spec.mode, now, dest
     )
     record_session(sess)
-    _ = notify_owner(herdr, slug, task)
+    _ = notify_owner(herdr, slug, task, label=lbl)
     return sess
 
 

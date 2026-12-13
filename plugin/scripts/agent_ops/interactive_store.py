@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops.interactive_labels import INTERACTIVE_PREFIX as INTERACTIVE_PREFIX
+from agent_ops.interactive_labels import is_interactive_label as is_interactive_label
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -18,7 +20,6 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import Runner
 
-INTERACTIVE_PREFIX = "int:"
 _SLUG_RE = re.compile(r"[^a-z0-9_-]+")
 _KEYS = ("division", "workspace_id", "agent", "repo", "mode", "handoff_path")
 
@@ -146,6 +147,6 @@ def is_protected_pane(
 ) -> bool:
     lbl = str_field(pane, "tab_label") or str_field(pane, "label")
     who = str_field(live, "name") if live else ""
-    bad = bool(lbl) and not lbl.startswith(INTERACTIVE_PREFIX)
-    not_int = not sess.tab_label.startswith(INTERACTIVE_PREFIX)
+    bad = bool(lbl) and not is_interactive_label(lbl)
+    not_int = not is_interactive_label(sess.tab_label)
     return not_int or bad or who == "oversee" or who.startswith("ovr-")

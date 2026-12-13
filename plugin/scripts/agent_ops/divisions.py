@@ -12,28 +12,26 @@ from agent_ops.division_identity import (
 from agent_ops.division_identity import (
     GENERAL_WORKER_TAB_PREFIX as GENERAL_WORKER_TAB_PREFIX,
 )
+from agent_ops.division_identity import Division as Division
+from agent_ops.division_identity import agent_name as agent_name
 from agent_ops.division_identity import (
-    Division as Division,
+    interactive_slug_from_label as interactive_slug_from_label,
 )
-from agent_ops.division_identity import (
-    agent_name as agent_name,
-)
-from agent_ops.division_identity import compact_tab_label as compact_tab_label
-from agent_ops.division_identity import (
-    is_worker_workspace as is_worker_workspace,
-)
+from agent_ops.division_identity import interactive_tab_label as interactive_tab_label
+from agent_ops.division_identity import is_interactive_label as is_interactive_label
+from agent_ops.division_identity import is_worker_workspace as is_worker_workspace
 from agent_ops.division_identity import (
     leader_workspace_labels as leader_workspace_labels,
 )
-from agent_ops.division_identity import (
-    worker_workspace_label as worker_workspace_label,
-)
+from agent_ops.division_identity import normalize_slug as normalize_slug
+from agent_ops.division_identity import suffix_from_agent as suffix_from_agent
+from agent_ops.division_identity import worker_tab_slug as worker_tab_slug
+from agent_ops.division_identity import worker_workspace_label as worker_workspace_label
 from agent_ops.division_identity import (
     worker_workspace_labels as worker_workspace_labels,
 )
-from agent_ops.division_identity import (
-    workspace_label as workspace_label,
-)
+from agent_ops.division_identity import workspace_label as workspace_label
+from agent_ops.division_identity import workspace_tab_label as workspace_tab_label
 from agent_ops.divisions_io import (
     OVERSEE_DIVISION as OVERSEE_DIVISION,
 )

@@ -1,8 +1,8 @@
 ---
 kind: feature
 status: active
-date: 2026-12-12
-last_verified: 2026-12-12
+date: 2026-12-13
+last_verified: 2026-12-13
 actors: [human, llm]
 surfaces: [cli, hook]
 ---
@@ -15,7 +15,7 @@ Launch workers through Herdr, quota-select, and folder-trust pre-approval, then 
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-12
+- **Last verified:** 2026-12-13
 - **Read when:** dispatching a worker, reading a garden digest, or checking whether Ops or a sibling tool owns a failed gate.
 - **Search terms:** suite integration, Herdr, quota-select, folder trust, wait-for-cpu, Sprawl, Docs, suite-doctor.
 
@@ -33,7 +33,7 @@ Run `agent-ops dispatch` from a leader desk. Run `agent-ops garden` for the suit
 ## Driving it
 
 1. Dispatch without `--kind`. While `worker-codex-until` is still in the future, an unpinned worker stays on Codex, `--strength` and `--effort` are not forwarded, and Codex hook-review fallback is off. After that pin expires, Ops forwards `--strength` and `--effort` to quota-select when those flags are set, and an `agent-quota` override wins before quota-select and turns hook-review fallback off. After the pin expires, if `--model` is omitted and no override won, a Codex session that would stop at hook review starts the next scored non-Codex host, or Claude if quota-select returns none.
-2. For a non-interactive worker, confirm the tab label is at most ten characters and the workspace is `<prefix>:ao` or `oversee:ao`. An `--interactive` tab uses `int:<slug>`.
+2. Confirm the tab and pane labels match the workspace: `<workspace label>` for a sole or primary tab (such as `books:ovr` or a new `books:ao`) and `<workspace label>-<suffix>` for additional tabs (such as `books:ao-workshop-epubcheck` or `books:ovr-int-<slug>`). Run `agent-ops relabel` to preview renames on existing tabs without changing anything, or `agent-ops relabel --apply` (also run by `agent-ops oversee --focus` and `agent-ops layout`) to rename them in place.
 3. For a Claude or Codex worker, confirm folder trust was written before startup. See [folder-trust pre-approval](folder-trust-preapproval.md).
 4. Before heavy `just ci`, run `wait-for-cpu` when parallel builds may be active and the command is on `PATH`. Builds PreToolUse may also deny a raw suite command and point at `just test` or `just ci`.
 5. Run `agent-ops garden`. Expect Sprawl fail counts and failed Docs checks in the digest when those configs exist.

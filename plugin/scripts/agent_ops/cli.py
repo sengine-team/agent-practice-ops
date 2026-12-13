@@ -193,9 +193,7 @@ def _parser() -> argparse.ArgumentParser:
     _ = spawn.add_argument("unit")
     _ = spawn.add_argument("--kind", choices=KINDS, default=None)
     _ = spawn.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
-    _ = spawn.add_argument(
-        "--resume", action="store_true", help="send brief after prompt"
-    )
+    _ = spawn.add_argument("--resume", action="store_true", help="send brief")
     merge = sub.add_parser("integrate", help="merge done units, producers first")
     _ = merge.add_argument("--continue", dest="keep_going", action="store_true")
     _ = merge.add_argument("--check", dest="checks", action="append", metavar="CMD")
@@ -465,6 +463,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "oversee": lambda a, _m, _c: oversee.cmd_oversee_args(a, perm_spec),
     "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, perm_spec),
     "layout": lambda a, _m, _c: oversee.cmd_layout_args(a),
+    "relabel": lambda a, _m, _c: oversee.cmd_relabel_args(a),
     "divisions": lambda a, _m, _c: (
         division_status.cmd_divisions_report(a)
         if a.report

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_ops import divisions
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -50,13 +51,38 @@ def close_superseded_panes(
             _ = herdr(["pane", "close", pane_id])
 
 
+_TAB_LOCS = (("tab", "tab_id"), ("root_pane", "tab_id"), ("workspace", "active_tab_id"))
+
+
+def created_tab_id(reply: str | JsonObject) -> str:
+    parsed = reply if isinstance(reply, JsonObject) else loads_object(reply)
+    res = parsed.get("result") if parsed is not None else None
+    if not isinstance(res, JsonObject):
+        return ""
+    for key, fld in _TAB_LOCS:
+        node = res.get(key)
+        val = node.get(fld) if isinstance(node, JsonObject) else None
+        if isinstance(val, str) and val:
+            return val
+    return ""
+
+
+def label_pane(
+    herdr: Runner, reply: str | JsonObject, pane: str, label: str, *, rename_tab: bool
+) -> None:
+    if rename_tab and (tab_id := created_tab_id(reply)):
+        _ = herdr(["tab", "rename", tab_id, label])
+    if pane:
+        _ = herdr(["pane", "rename", pane, label])
+
+
 def is_int_pane(row: JsonObject, tab_labels: dict[str, str]) -> bool:
     vals = (
         tab_labels.get(str(row.get("tab_id", "")), ""),
         str(row.get("tab_label", "")),
         str(row.get("label", "")),
     )
-    return any(v.startswith("int:") for v in vals)
+    return any(divisions.is_interactive_label(v) for v in vals)
 
 
 def prune_stale_oversee_panes(herdr: Runner, ws_id: str, keep_pane: str | None) -> None:

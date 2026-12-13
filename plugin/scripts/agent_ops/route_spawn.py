@@ -14,6 +14,7 @@ from agent_ops.herdr_launch import (
     PermSpec,
     as_perm_spec,
     close_superseded_panes,
+    label_pane,
     list_oversee_panes,
     prompt_agent,
     prune_stale_oversee_panes,
@@ -115,17 +116,8 @@ def _open_route_pane(
         *("--env", f"AGENT_RUNS_DIVISION={div.name}", "--env", "AGENT_RUNS_MODE=route"),
         *pane_tmp.env_flags(tmpdir),
     ]
-    cmd = (
-        [
-            *("tab", "create", "--workspace", ws_id, "--cwd", target_cwd),
-            *("--label", label, *env_args),
-        ]
-        if ws_id
-        else [
-            *("workspace", "create", "--cwd", target_cwd, "--label", label),
-            *env_args,
-        ]
-    )
+    head = ["tab", "create", "--workspace", ws_id] if ws_id else ["workspace", "create"]
+    cmd = [*head, "--cwd", target_cwd, "--label", label, *env_args]
     old_panes = list_oversee_panes(herdr, ws_id) if ws_id else []
     if ws_id:
         _ = herdr(["workspace", "rename", ws_id, label])
@@ -136,6 +128,7 @@ def _open_route_pane(
     root_pane = json.loads(made.stdout or "{}").get("result", {}).get("root_pane", {})
     new_pane = str(root_pane.get("pane_id", ""))
     pane_tmp.finalize(new_pane, tmpdir)
+    label_pane(herdr, made.stdout, new_pane, label, rename_tab=not ws_id)
     if new_pane:
         close_superseded_panes(herdr, old_panes, new_pane)
     return str(root_pane.get("workspace_id", ws_id)), new_pane, ""

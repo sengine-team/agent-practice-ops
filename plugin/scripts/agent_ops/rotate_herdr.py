@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import prompt_snapshot
+from agent_ops import divisions, herdr_launch, prompt_snapshot
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -81,14 +81,18 @@ def _non_int_panes(
     tab_labels = {
         str(tid): str(t.get("label", "")) for t in tabs if (tid := t.get("tab_id"))
     }
-    int_tabs = {tid for tid, lbl in tab_labels.items() if lbl.startswith("int:")}
+    int_tabs = {
+        tid for tid, lbl in tab_labels.items() if divisions.is_interactive_label(lbl)
+    }
     kept = [
         (r, p)
         for r in panes
         if isinstance((p := r.get("pane_id")), str)
         and p
         and str(r.get("tab_id", "")) not in int_tabs
-        and not str(r.get("tab_label", r.get("label", ""))).startswith("int:")
+        and not divisions.is_interactive_label(
+            str(r.get("tab_label", r.get("label", "")))
+        )
     ]
     return kept, tab_labels
 
@@ -138,22 +142,13 @@ def close_panes(runner: Runner, pane_ids: list[str]) -> None:
 def sleep_workspace(runner: Runner, ws_id: str, label: str, cwd: str) -> str:
     """Replace live agent panes in ``ws_id`` with one idle shell tab so the workspace stays open."""
     old_panes = list_workspace_panes(runner, ws_id)
-    cmd = [
-        "tab",
-        "create",
-        "--workspace",
-        ws_id,
-        "--cwd",
-        cwd,
-        "--label",
-        label,
-        "--no-focus",
-    ]
-    made = runner(cmd)
+    head = ["tab", "create", "--workspace", ws_id, "--cwd", cwd]
+    made = runner([*head, "--label", label, "--no-focus"])
     data = loads_object(made.stdout) if made.returncode == 0 else None
     result = data.get("result") if data is not None else None
     root = result.get("root_pane") if isinstance(result, JsonObject) else None
     new_pane = str(root.get("pane_id") or "") if isinstance(root, JsonObject) else ""
     if new_pane:
+        herdr_launch.label_pane(runner, made.stdout, new_pane, label, rename_tab=False)
         close_panes(runner, [p for p in old_panes if p != new_pane])
     return new_pane

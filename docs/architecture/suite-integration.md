@@ -1,8 +1,8 @@
 ---
 kind: architecture
 status: built
-date: 2026-12-12
-last_verified: 2026-12-12
+date: 2026-12-13
+last_verified: 2026-12-13
 ---
 
 # How Ops uses the rest of the Agent Practice suite
@@ -13,17 +13,17 @@ Agent Practice Ops launches and watches agent work. It does that by calling the 
 
 - **Kind:** architecture
 - **Status:** built
-- **Last verified:** 2026-12-12
+- **Last verified:** 2026-12-13
 - **Read when:** tracing a dispatch, a leader start, a garden pass, or a suite health check across Ops and its sibling tools.
 - **Search terms:** Herdr, workspace prefix, tab label, quota-select, strength, effort, exclude, folder trust, wait-for-cpu, PreToolUse, Sprawl, Docs, suite-doctor.
 
-## Herdr workspaces and ten-character labels
+## Herdr workspaces and tab labels
 
 Ops starts standing leaders and workers in Herdr. General Staff lives in the workspace labeled `oversee`. A division leader lives in `<prefix>:ovr`. Ephemeral workers live in `<prefix>:ao`. General Staff workers use `oversee:ao`.
 
-The prefix is the division's `workspace_prefix` when that key is set, otherwise the division `short` tag. Configured prefixes such as `std-ebooks` stay within ten characters as a convention so the Herdr sidebar can show the full prefix. Code does not length-check the prefix. Tab and pane labels for non-interactive dispatched workers are capped at ten characters. `compact_tab_label` builds that label from the worker name, the first task line, the repo name, or the mode, and it drops a trailing hyphen. Interactive `--interactive` tabs use `int:<slug>` and are not under that ten-character cap.
+The prefix is the division's `workspace_prefix` when that key is set, otherwise the division `short` tag. Configured prefixes such as `std-ebooks` stay within ten characters as a convention so the Herdr sidebar can show the full prefix. Code does not length-check the prefix. Every tab and pane Ops creates is labelled `<workspace label>` when it is the sole or primary tab, and `<workspace label>-<suffix>` when another tab shares the workspace (for example, `books:ao-workshop-epubcheck` for a dispatched worker, `repo:ao-a` for a run unit, or `books:ovr-int-api-design` for an `--interactive` tab). `agent-ops relabel` previews renames in dry-run mode and renames existing tabs and panes in place with `--apply` without closing anything; `agent-ops oversee --focus` and `agent-ops layout` apply it automatically.
 
-Leader agent names use `ovr-<slug>` and are cut to Herdr's 32-character agent-name limit. Interactive owner work uses `int:<slug>` tabs in the leader workspace. Legacy labels such as `ovr:<short>` and `agent-ops:<repo>` are still recognized during migration.
+Leader agent names use `ovr-<slug>` and worker agent names use `ao-<stem>-<hex>` or `ar-<hex>-<unit>`, all within Herdr's 32-character agent-name limit. Legacy labels such as `ovr:<short>`, `int:<slug>`, `ao:<slug>`, and `agent-ops:<repo>` remain recognized during cleanup, rotation, and relabelling.
 
 ## Quota-select strength, effort, and exclude routing
 

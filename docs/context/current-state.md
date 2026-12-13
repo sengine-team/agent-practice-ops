@@ -1,8 +1,8 @@
 ---
 kind: process
 status: active
-date: 2026-12-12
-last_verified: 2026-12-12
+date: 2026-12-13
+last_verified: 2026-12-13
 ---
 
 # Current State
@@ -11,7 +11,7 @@ last_verified: 2026-12-12
 
 - **Kind:** process
 - **Status:** active
-- **Last verified:** 2026-12-12
+- **Last verified:** 2026-12-13
 - **Read when:** starting work in this repo, to learn what matters now and where the operator docs live.
 - **Search terms:** current state, suite integration, bounded context, just ci, tick timer.
 
@@ -19,7 +19,7 @@ last_verified: 2026-12-12
 
 Local dispatch pre-approves Claude and Codex folder trust for the launch directory.
 
-Dispatched worker tab and pane labels are capped at ten characters.
+Managed Herdr tabs and panes match their workspace label (`<workspace label>` when sole or primary, `<workspace label>-<suffix>` for additional tabs such as `books:ao-workshop-epubcheck` or `books:ovr-int-<slug>`). `agent-ops relabel` previews renames by default (`--apply` renames in place without closing panes), and `agent-ops oversee --focus` and `agent-ops layout` apply it.
 
 Division workspace prefixes stay within ten characters as a configuration convention.
 

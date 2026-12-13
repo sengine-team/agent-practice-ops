@@ -44,13 +44,14 @@ def _is_int_row(
     tab_labels: Mapping[str, str],
     interactive_panes: frozenset[str],
 ) -> bool:
-    pfx = interactive_store.INTERACTIVE_PREFIX
     lbls = (
         tab_labels.get(_field(row, "tab_id"), ""),
         _field(row, "tab_label"),
         _field(row, "label"),
     )
-    return pid in interactive_panes or any(lbl.startswith(pfx) for lbl in lbls)
+    return pid in interactive_panes or any(
+        divisions.is_interactive_label(lbl) for lbl in lbls
+    )
 
 
 def _keep_sleeping(
