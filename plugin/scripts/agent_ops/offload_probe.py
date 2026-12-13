@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import offload_guard
-from agent_ops.commands import make_runner
+from agent_ops.commands import PEER_SSH, make_runner
 from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
@@ -66,7 +66,7 @@ def probe_host(host: OffloadHost, ssh: Runner | None = None) -> ProbeResult:
     """Check the SSH master first, then ask for CPU and RAM over ``peer-ssh``."""
     if why := offload_guard.master_error(host.name, host.ssh_host, ssh):
         return ProbeResult(False, 0.0, 0.0, 0, why)
-    runner = make_runner(offload_guard.PEER_SSH, seconds=8.0) if ssh is None else ssh
+    runner = make_runner(PEER_SSH, seconds=8.0) if ssh is None else ssh
     done = runner(
         [
             "-o",

@@ -529,7 +529,8 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
         out = " M f\n" if "dirty" in args[-1] else ""
         return CommandResult(255 if args[-2] == "down" else 0, out, "")
 
-    monkeypatch.setattr(clean_cli, "make_runner", lambda *_a, **_k: ssh)
+    only_peer_ssh = {"peer-ssh": ssh}  # plain ssh can ask for a key touch
+    monkeypatch.setattr(clean_cli, "make_runner", lambda p, **_k: only_peer_ssh[p])
     res = clean.run_clean(
         clean.CleanOptions(idle_grace="10m"),
         now=2000.0,

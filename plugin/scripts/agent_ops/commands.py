@@ -26,6 +26,8 @@ NOT_FOUND = 127
 TIMED_OUT = 124
 COMMAND_TIMEOUT = ContextVar("command_timeout", default=float("inf"))
 COMMAND_SECONDS = 120.0  # `herdr agent start` waits up to 30 s for the agent
+PEER_SSH = "peer-ssh"
+"""Rides this machine's existing SSH master to a peer; it never logs in."""
 
 
 @dataclass(frozen=True)
