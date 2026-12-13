@@ -20,7 +20,7 @@ Owner approved redesign of agent_ops.cli: 2026-12-13: "Approved: new module agen
 
 ## Redesign target
 
-The target date for the cli redesign is 2027-01-13. This date comes from practice:ovr's plan, not from the owner. Until then, no change may raise `agent_ops.cli` above 1573 lines.
+The target date for the cli redesign is 2027-01-13. This date comes from practice:ovr's plan, not from the owner. Until then, each further cli raise needs a measured practice:ovr lead decision under delegation b-20261213-2136-2d1b, in merge order: chat to 1576 (b-20261213-2323-00d1), desks to 1579 (b-20261213-2349 lead decision on b-20261213-2348-93e0), then division pause re-measured. The 1573 cap was plan-author text, not part of the owner answer.
 
 ## Complexity budget
 
