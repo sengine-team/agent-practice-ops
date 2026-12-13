@@ -91,11 +91,8 @@ def worker_reports(
 def gate_readiness(
     rec: DispatchWorktree, state_dir: Path | None
 ) -> IntegrateResult | None:
-    reports = [
-        brief
-        for brief in worker_reports(state_dir, rec.division)
-        if brief.run_id == rec.dispatch_id
-    ]
+    ours = (b for b in worker_reports(state_dir) if b.run_id == rec.dispatch_id)
+    reports = sorted(ours, key=lambda b: b.division != rec.division)
     gate = next((brief for brief in reports if brief.severity != "decision"), None)
     if gate is not None and gate.severity == "info":
         return None
