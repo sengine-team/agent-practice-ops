@@ -68,7 +68,7 @@ def _plan_ws_tabs(
         if tid in int_map:
             raw = int_map[tid]
         elif tid == primary or sole:
-            raw = ws_label
+            raw = rm.primary_tab_label(ws_label, tab, idx)
         else:
             panes = idx.panes_by_tab.get(tid, ())
             raw = divisions.workspace_tab_label(

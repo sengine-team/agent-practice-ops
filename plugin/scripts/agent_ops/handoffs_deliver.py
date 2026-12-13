@@ -7,6 +7,7 @@ import time
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    desk_hook,
     divisions,
     handoff_reminders,
     handoffs,
@@ -37,6 +38,7 @@ def _source_delivery_allowed(item: handoffs.Handoff) -> bool:
 def _wake_division(
     item: handoffs.Handoff, lines: list[str], opts: wake.WakeOptions
 ) -> wake.WakeResult:
+    _ = desk_hook.wake(item.division, f"handoff {item.id}")
     div = divisions.load_divisions().get(item.division, item.division)
     target = "oversee" if item.division == "oversee" else divisions.agent_name(div)
     result = wake.wake_agent(

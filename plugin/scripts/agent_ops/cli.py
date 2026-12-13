@@ -17,6 +17,7 @@ from agent_ops import (
     codex_trust_cli,
     config,
     decisions_cli,
+    desk_cli,
     dispatch_queue,
     division_status,
     events_view,
@@ -239,6 +240,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     dispatch_queue.register(sub)
     merge_holds_cli.register(sub)
+    desk_cli.register(sub, perm_spec)
     message_cli.configure_parser(
         sub.add_parser("message", help="send a follow-up, wake, or oversee notice")
     )
@@ -480,6 +482,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, perm_spec),
     "hold": lambda a, _m, _c: merge_holds_cli.cmd_args(a),
     "message": lambda a, _m, _c: message_cli.cmd_message(a),
+    "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
     "check-worker": lambda a, _m, c: prebrief_audit.cmd_args(a, _here(c)),

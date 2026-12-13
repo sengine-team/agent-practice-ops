@@ -8,6 +8,8 @@ The file is ``$XDG_CONFIG_HOME/agent-ops/config.toml``::
     [undeclared]
     idle_minutes = 120
     max_agents = 400
+    [desks]
+    sleep_after_minutes = 20    # idle time before a division desk may sleep
 
 Every rule ships in observe mode, so each signal starts as a warning. Rereads
 are always observed, whatever the file says. A missing file gives the
@@ -108,6 +110,7 @@ class Config:
     undeclared_max_agents: int = 400
     reread_min_lines: int = 1500
     reread_count: int = 4
+    desk_sleep_minutes: int = 20
 
     def mode(self, rule: Rule) -> Mode:
         if rule in ALWAYS_OBSERVED:
@@ -222,6 +225,7 @@ def load_config(path: Path | None = None) -> Config:
         permissions=parse_permissions(_table(raw, "permissions")),
         undeclared_idle_minutes=_positive(undeclared, "idle_minutes", 120),
         undeclared_max_agents=_positive(undeclared, "max_agents", 400),
+        desk_sleep_minutes=_positive(_table(raw, "desks"), "sleep_after_minutes", 20),
     )
 
 

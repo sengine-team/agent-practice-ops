@@ -7,7 +7,7 @@ import os
 import sys
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import brief_list_view, briefs, divisions, divisions_match
+from agent_ops import brief_list_view, briefs, desk_hook, divisions, divisions_match
 from agent_ops.brief_records import filter_briefs
 from agent_ops.briefs import list_briefs as list_briefs
 from agent_ops.commands import make_runner
@@ -169,6 +169,8 @@ def cmd_brief_add(item: briefs.BriefInput, now: float) -> int:
         ),
         now=now,
     )
+    if created.severity != "info" or created.is_worker_result:
+        _ = desk_hook.wake(created.division, f"brief {created.id}")
     _out(
         f"Recorded {created.id} [{created.division} | {created.severity}]: "
         f"{created.title}"

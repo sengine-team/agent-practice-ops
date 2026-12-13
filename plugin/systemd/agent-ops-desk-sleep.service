@@ -1,0 +1,8 @@
+[Unit]
+Description=Sleep idle agent-ops division desks to free RAM (oversee never sleeps)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=900
+ExecStart=%h/.local/bin/agent-ops desks sleep
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
