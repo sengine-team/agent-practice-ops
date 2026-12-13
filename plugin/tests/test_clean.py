@@ -469,7 +469,8 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
     cfg = tmp_path / "config" / "agent-practice"
     cfg.mkdir(parents=True)
     _ = (cfg / "host.toml").write_text(
-        '[[offload]]\nname = "desk-a"\nenabled = true\nherdr_machine = "desk-a-herdr"\n\n'
+        '[[offload]]\nname = "desk-a"\nenabled = true\nherdr_machine = "desk-a-herdr"\n'
+        'ssh_host = "desk-a.example"\nworkspace_root = "/mnt/data/offload"\n\n'
         '[[offload]]\nname = "desk-down"\nenabled = true\nherdr_machine = "down-herdr"\n\n'
         '[[offload]]\nname = "desk-off"\nenabled = false\nherdr_machine = "off-herdr"\n',
         encoding="utf-8",
@@ -523,6 +524,12 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
             raise AssertionError("disabled offload host must not be queried")
         return local_h(cmd)
 
+    def ssh(args: Sequence[str]) -> CommandResult:
+        queried.append(list(args[-2:]))
+        out = " M f\n" if "dirty" in args[-1] else ""
+        return CommandResult(255 if args[-2] == "down" else 0, out, "")
+
+    monkeypatch.setattr(clean_cli, "make_runner", lambda *_a, **_k: ssh)
     res = clean.run_clean(
         clean.CleanOptions(idle_grace="10m"),
         now=2000.0,
@@ -530,6 +537,13 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
         state_dir=st_dir,
     )
     assert res.closed_panes == ("w3:p2", "desk-a-herdr/w3:p3")
+    assert any(
+        "--no-optional-locks" in c[-1] and "d-rem-done" in c[-1] for c in queried
+    )
+    r, hs = "/m/off", ("a", "down", "", "x", "a")
+    cs = (f"{r}/w",) * 3 + ("/home/u", "/r/.worktrees/dirty")
+    got = [clean_cli.remote_dirty(h, r, [c]) for h, c in zip(hs, cs, strict=True)]
+    assert got == [False, True, True, False, True]
     assert res.held_panes == ("desk-a-herdr/w3:p2",)
     assert res.held_lines == (
         "skipped desk-a-herdr/w3:p2 (missing completion receipt)",

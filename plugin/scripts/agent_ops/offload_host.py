@@ -1,8 +1,19 @@
-"""One configured offload host record."""
+"""One configured offload host record and SSH commit shipping."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from agent_ops.commands import make_runner
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_SSH_SAFE = frozenset(
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/"
+)
+_SSH_PUSH = "ssh -o BatchMode=yes -o ConnectTimeout=5"
 
 
 @dataclass(frozen=True)
@@ -29,3 +40,22 @@ class OffloadHost:
     keep_warm_repos: bool = True
     sync_on_dispatch: bool = True
     local: bool = False
+
+
+def ship_commit(host: OffloadHost, commit: str, local_repo: Path) -> str:
+    """Push ``commit`` from ``local_repo`` to ``refs/offload/<commit>`` over SSH."""
+    if not host.ssh_host or not host.repo_root:
+        return "missing ssh_host or repo_root"
+    raw = host.repo_root.lstrip("/").encode("utf-8")
+    enc = "".join(chr(b) if b in _SSH_SAFE else f"%{b:02X}" for b in raw)
+    args = (
+        "-C",
+        str(local_repo),
+        "push",
+        "--no-tags",
+        "--no-verify",
+        f"ssh://{host.ssh_host}/{enc}",
+        f"{commit}:refs/offload/{commit}",
+    )
+    done = make_runner("git", seconds=120.0, env={"GIT_SSH_COMMAND": _SSH_PUSH})(args)
+    return "" if done.returncode == 0 else (done.stderr.strip() or "git push failed")

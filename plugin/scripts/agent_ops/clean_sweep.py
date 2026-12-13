@@ -54,6 +54,7 @@ class PaneEnv:
     idle_cutoff: float
     hold: clean_hold.HoldContext
     machine: str = ""
+    remote_ssh: tuple[str, str] = ("", "")
 
 
 type PendingClose = tuple[
@@ -143,9 +144,7 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
         return False
     pid, env = _field(row, "pane_id"), sweep.env
     key = clean_cli.pane_key(env.machine, pid)
-    if not env.idle_ctx.remote and clean_idle.in_live_run_worktree(
-        env.idle_ctx, row, agent
-    ):
+    if clean_idle.in_live_run_worktree(env.idle_ctx, row, agent):
         sweep.acc.hold.hold_pane(key, "live run worktree")
         return True
     record = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
@@ -154,6 +153,10 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
     did = clean_idle.dispatch_id_for_pane(env.idle_ctx, row, agent)
     if agent is None and record is None and not did:
         return False
+    cwds = clean_idle.pane_cwds(row, agent)
+    if env.machine and clean_cli.remote_dirty(*env.remote_ssh, cwds):
+        sweep.acc.hold.hold_pane(key, "uncommitted worktree changes")
+        return True
     entry = clean_idle.idle_entry_for_pane(
         key, row, agent, env.tracked_idle, env.moment
     )

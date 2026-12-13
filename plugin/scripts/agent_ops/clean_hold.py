@@ -52,11 +52,6 @@ def pane_shows_background_work(herdr: Runner, pane_id: str) -> bool:
     return res.returncode == 0 and shows_background_work(res.stdout)
 
 
-def has_unsaved_work(git: Runner, record: dispatch_worktree.DispatchWorktree) -> bool:
-    """True when the worktree has uncommitted changes."""
-    return clean_receipt.worktree_is_dirty(git, record.worktree)
-
-
 def nudge_message(record: dispatch_worktree.DispatchWorktree) -> str:
     """One-line prompt asking an idle worker to commit or file a brief."""
     return (
@@ -101,17 +96,6 @@ def _has_live_work(herdr: Runner, pane_id: str) -> bool:
     ) or clean_receipt.pane_has_live_children(herdr, pane_id)
 
 
-def _active_worktree_hold(
-    hold: HoldContext, record: dispatch_worktree.DispatchWorktree, pane_id: str
-) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
-    if _has_live_work(hold.herdr, pane_id):
-        return "live background task or child process", None
-    if record.dispatch_id not in hold.briefed:
-        unsaved = record if has_unsaved_work(hold.git, record) else None
-        return "missing completion receipt", unsaved
-    return "", None
-
-
 def _hold_reason(
     hold: HoldContext,
     record: dispatch_worktree.DispatchWorktree | None,
@@ -119,14 +103,15 @@ def _hold_reason(
     dispatch_id: str = "",
 ) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
     """Return ``(reason, record)``; ``record`` is set only for unsaved dispatch work."""
-    if record is not None:
-        if record.status != "active" or not Path(record.worktree).is_dir():
-            return "", None
-        return _active_worktree_hold(hold, record, pane_id)
+    if record and (record.status != "active" or not Path(record.worktree).is_dir()):
+        return "", None
     if _has_live_work(hold.herdr, pane_id):
         return "live background task or child process", None
-    missing = bool(dispatch_id and dispatch_id not in hold.briefed)
-    return ("missing completion receipt" if missing else ""), None
+    did = record.dispatch_id if record else dispatch_id
+    if not did or did in hold.briefed:
+        return "", None
+    dirty = record and clean_receipt.worktree_is_dirty(hold.git, record.worktree)
+    return "missing completion receipt", record if dirty else None
 
 
 def judge(

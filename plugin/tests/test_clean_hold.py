@@ -115,18 +115,13 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     )
     assert (dirty_briefed / "README.md").read_text("utf-8") == "uncommitted\n"
     assert (merged / "README.md").read_text("utf-8") == "edited\n"
-    (dirty_brief,) = [
-        b
-        for b in briefs.list_briefs(state_dir=st_dir)
-        if b.title == dirty_report.HANDOFF_TITLE
-    ]
+    found = briefs.list_briefs(state_dir=st_dir)
+    (dirty_brief,) = [b for b in found if b.title == dirty_report.HANDOFF_TITLE]
     assert (dirty_brief.division, dirty_brief.severity) == ("agent-practice", "blocker")
     assert str(dirty_briefed.resolve()) in dirty_brief.summary
     (h,) = handoffs.read_handoffs(st_dir / "handoffs/agent-practice.json")
-    assert (h.title, h.id.startswith("clean-dirty-agent-practice-")) == (
-        "Garden: dirty checkouts",
-        True,
-    )
+    assert h.title == dirty_report.HANDOFF_TITLE
+    assert h.id.startswith("clean-dirty-agent-practice-")
 
 
 def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
@@ -185,42 +180,26 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
     assert clean_hold.load_nudged(st_dir) == {}
 
 
-def test_clean_nudges_edits_after_a_commit(tmp_path: Path) -> None:
-    state = tmp_path / "state"
-    wt = _worktree(state, tmp_path / "repo", "d-edit")
-    _ = _git(wt, "commit", "-q", "--allow-empty", "-m", "work")
-    _ = (wt / "new.txt").write_text("unfinished\n")
-    pane = _worker("p-edit", wt, "done")
-    pane["idle_since"] = 10.0
-    herdr = _Herdr([pane], [])
-    res = clean.run_clean(now=2000.0, runner=herdr, state_dir=state)
-    assert res.nudged_panes == ("p-edit",)
-
-
-def test_clean_nudge_uses_the_explicit_state_directory(
+def test_clean_nudges_edits_after_a_commit_and_explicit_state_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "default-state"))
-    state = tmp_path / "explicit-state"
-    wt = _worktree(state, tmp_path / "repo", "d-explicit")
-    _ = (wt / "new.txt").write_text("unfinished\n")
-    pane = _worker("p-explicit", wt, "done")
-    pane["idle_since"] = 10.0
-    herdr = _Herdr([pane], [])
-
-    result = clean.run_clean(now=2000.0, runner=herdr, state_dir=state)
-
-    assert result.nudged_panes == ("p-explicit",)
-    inbox = state / "handoffs" / "inbox" / "dispatch:d-explicit.json"
-    assert len(handoffs.read_handoffs(inbox)) == 1
+    for did, commit in (("d-edit", True), ("d-explicit", False)):
+        state = tmp_path / did
+        wt = _worktree(state, tmp_path / f"repo-{did}", did)
+        if commit:
+            _ = _git(wt, "commit", "-q", "--allow-empty", "-m", "work")
+        _ = (wt / "new.txt").write_text("unfinished\n")
+        pane = _worker(f"p-{did}", wt, "done") | {"idle_since": 10.0}
+        res = clean.run_clean(now=2000.0, runner=_Herdr([pane], []), state_dir=state)
+        assert res.nudged_panes == (f"p-{did}",)
+        inbox = state / "handoffs" / "inbox" / f"dispatch:{did}.json"
+        assert len(handoffs.read_handoffs(inbox)) == 1
     assert not (tmp_path / "default-state" / "agent-ops" / "handoffs").exists()
-
-
-def test_clean_cli_accepts_nudge_grace() -> None:
     parser = argparse.ArgumentParser()
     clean_cli.configure_clean_parser(parser)
-    assert parser.parse_args([]).nudge_grace == "30m"
-    assert parser.parse_args(["--nudge-grace", "1h"]).nudge_grace == "1h"
+    grace = [parser.parse_args(a).nudge_grace for a in ([], ["--nudge-grace", "1h"])]
+    assert grace == ["30m", "1h"]
 
 
 @pytest.mark.parametrize("legacy_notice", [False, True])

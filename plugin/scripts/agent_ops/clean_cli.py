@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops import clean, cleanup, divisions
+from agent_ops.commands import make_runner
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -88,18 +91,26 @@ def _is_table(value: object) -> TypeGuard[dict[str, object]]:
     return isinstance(value, dict)
 
 
-def _host_pair(item: object) -> tuple[str, str] | None:
+type OffloadMachine = tuple[str, str, str, str]
+_REMOTE_WT = re.compile(r"/\.worktrees/|/dispatch-")
+_GIT, _SSH = (
+    "git --no-optional-locks",
+    ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5"),
+)
+
+
+def _host_pair(item: object) -> OffloadMachine | None:
     if not _is_table(item) or item.get("enabled", True) is False:
         return None
-    mach = item.get("herdr_machine")
-    if not isinstance(mach, str) or not mach.strip():
-        return None
-    name = item.get("name")
-    return (name.strip() if isinstance(name, str) else "", mach.strip())
+    keys = ("name", "herdr_machine", "ssh_host", "workspace_root")
+    name, mach, ssh, root = (
+        v.strip() if isinstance(v := item.get(k), str) else "" for k in keys
+    )
+    return (name, mach, ssh, root) if mach else None
 
 
-def enabled_offload_machines() -> tuple[tuple[str, str], ...]:
-    """Return enabled ``(host_name, herdr_machine)`` pairs from ``host.toml``."""
+def enabled_offload_machines() -> tuple[OffloadMachine, ...]:
+    """Return enabled ``(name, herdr_machine, ssh_host, workspace_root)`` hosts."""
     raw_cfg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     base = Path(raw_cfg) if raw_cfg else Path.home() / ".config"
     try:
@@ -112,6 +123,18 @@ def enabled_offload_machines() -> tuple[tuple[str, str], ...]:
     if not is_list(raw):
         return ()
     return tuple(pair for item in raw if (pair := _host_pair(item)) is not None)
+
+
+def remote_dirty(ssh_host: str, root: str, cwds: Sequence[str]) -> bool:
+    """True when a remote worktree cwd is dirty or cannot be checked over SSH."""
+    base, run = f"{root.rstrip('/') or chr(0)}/", make_runner("ssh", seconds=15.0)
+    for wt in (c for c in cwds if _REMOTE_WT.search(c) or c.startswith(base)):
+        q = shlex.quote(wt)
+        cmd = f"if [ -d {q} ]; then {_GIT} -C {q} status --porcelain -unormal; fi"
+        done = run((*_SSH, ssh_host, cmd)) if ssh_host else None
+        if done is None or done.returncode != 0 or done.stdout.strip():
+            return True
+    return False
 
 
 def bind_remote(herdr: Runner, machine: str) -> Runner:

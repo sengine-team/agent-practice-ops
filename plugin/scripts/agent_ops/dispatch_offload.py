@@ -125,7 +125,7 @@ def placed_cwd(
         keep_warm_repos=False,
         sync_on_dispatch=False,
     )
-    return Path(offload.prepare_workspace(placed, dispatch_id, commit))
+    return Path(offload.prepare_workspace(placed, dispatch_id, commit, local_repo=repo))
 
 
 def prepare_launch_target(

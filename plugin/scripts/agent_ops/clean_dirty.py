@@ -77,15 +77,13 @@ def _report(sweep: clean_sweep.Sweep, state_dir: Path) -> frozenset[str]:
 
 
 def close_pending(sweep: clean_sweep.Sweep, state_dir: Path) -> None:
-    """Report dirty local cwds of queued panes, then close every pane not blocked.
+    """Report dirty local cwds of queued panes, then close the panes not blocked.
 
-    Remote panes close without a report: their cwds are not on this host. A pane
-    whose report failed stays open and keeps its idle entry.
+    Remote cwds are not on this host (``_held`` checks them over SSH instead).
     """
     from agent_ops import clean_cli
 
-    remote = bool(sweep.env.machine)
-    blocked = frozenset[str]() if remote else _report(sweep, state_dir)
+    blocked = frozenset[str]() if sweep.env.machine else _report(sweep, state_dir)
     for row, _agent, reason, entry in sweep.acc.pending:
         pid = _field(row, "pane_id")
         closed = pid not in blocked and clean_sweep.attempt_close(sweep, pid, reason)

@@ -32,6 +32,7 @@ _MCP_TOKEN_RE = re.compile(
     r"|(?:^|/)(?:[^/]+-mcp|mcp-[^/]+)(?:\.[^/.]+)?$"
     r"|/mcp/"
 )
+_WT_DID_RE = re.compile(r"(?:^|[/\\])\.worktrees[/\\]dispatch-([^/\\]+)")
 
 
 def completion_brief_run_ids(state_dir: Path) -> frozenset[str]:
@@ -97,12 +98,8 @@ def worktree_is_dirty(git: Runner, worktree: str) -> bool:
 
 
 def _worktree_dispatch_id(raw_path: str) -> str:
-    parts = Path(raw_path).parts
-    if ".worktrees" not in parts:
-        return ""
-    idx = parts.index(".worktrees") + 1
-    entry = parts[idx] if idx < len(parts) else ""
-    return entry.removeprefix("dispatch-") if entry.startswith("dispatch-") else ""
+    hit = _WT_DID_RE.search(raw_path)
+    return hit.group(1) if hit else ""
 
 
 def dispatch_id_for_pane(
@@ -112,21 +109,14 @@ def dispatch_id_for_pane(
     agent: JsonObject | None,
 ) -> str:
     """Return the dispatch ID associated with a pane from launch records, cwd, or tokens."""
-    pid = interactive_store.str_field(pane, "pane_id")
-    who = (
-        interactive_store.str_field(agent, "name") if agent else ""
-    ) or interactive_store.str_field(pane, "name")
-    if direct := by_pane.get(pid, "") or by_agent.get(who, ""):
+    sf = interactive_store.str_field
+    who = (sf(agent, "name") if agent else "") or sf(pane, "name")
+    if direct := by_pane.get(sf(pane, "pane_id"), "") or by_agent.get(who, ""):
         return direct
     tokens = pane.get("tokens")
-    if isinstance(tokens, JsonObject) and (
-        tok := interactive_store.str_field(tokens, "dispatch")
-    ):
+    if isinstance(tokens, JsonObject) and (tok := sf(tokens, "dispatch")):
         return tok
-    for row in (pane, agent):
-        if row is None:
-            continue
-        for key in ("cwd", "foreground_cwd"):
-            if did := _worktree_dispatch_id(interactive_store.str_field(row, key)):
-                return did
-    return ""
+    cwds = (
+        sf(row, k) for row in (pane, agent) if row for k in ("cwd", "foreground_cwd")
+    )
+    return next((did for c in cwds if (did := _worktree_dispatch_id(c))), "")

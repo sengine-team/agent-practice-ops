@@ -26,6 +26,7 @@ from agent_ops.commands import Runner, make_runner
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from agent_ops.clean_cli import OffloadMachine
     from agent_ops.jsontypes import JsonObject
 
 CleanOptions = clean_sweep.CleanOptions
@@ -68,10 +69,10 @@ def _build_pane_env(
     workspaces: tuple[dict[str, str], dict[str, str]],
     state_dir: Path,
     inputs: _SweepInputs,
-    machine: tuple[str, str, list[JsonObject]],
+    machine: tuple[str, str, str, str, list[JsonObject]],
 ) -> clean_sweep.PaneEnv:
     worker_ws, oversee_ws = workspaces
-    host_name, herdr_machine, a_rows = machine
+    host_name, herdr_machine, ssh_host, root, a_rows = machine
     idle_ctx = clean_idle.load_idle_context(state_dir, host_name)
     nudged = clean_hold.load_nudged(state_dir)
     hold = clean_hold.HoldContext(
@@ -103,6 +104,7 @@ def _build_pane_env(
         inputs.idle,
         hold,
         herdr_machine,
+        (ssh_host, root),
     )
 
 
@@ -111,7 +113,7 @@ def _sweep_machine(
     opts: CleanOptions,
     state_dir: Path,
     inputs: _SweepInputs,
-    shared: tuple[clean_sweep.SweepAcc, set[str], tuple[str, str]],
+    shared: tuple[clean_sweep.SweepAcc, set[str], OffloadMachine],
 ) -> cleanup.HerdrSnapshot | None:
     from agent_ops import clean_cli
 
@@ -158,23 +160,25 @@ def _clean_panes(
 
     acc = clean_sweep.SweepAcc()
     live: set[str] = set()
-    local = _sweep_machine(herdr, opts, state_dir, inputs, (acc, live, ("", "")))
+    local = _sweep_machine(
+        herdr, opts, state_dir, inputs, (acc, live, ("", "", "", ""))
+    )
     ran = local is not None
     skipped: list[str] = []
-    for host_name, herdr_machine in clean_cli.enabled_offload_machines():
+    for target in clean_cli.enabled_offload_machines():
         remote_ran = (
             _sweep_machine(
-                clean_cli.bind_remote(herdr, herdr_machine),
+                clean_cli.bind_remote(herdr, target[1]),
                 opts,
                 state_dir,
                 inputs,
-                (acc, live, (host_name, herdr_machine)),
+                (acc, live, target),
             )
             is not None
         )
         ran = ran or remote_ran
         if not remote_ran:
-            skipped.append(f"{herdr_machine}/")
+            skipped.append(f"{target[1]}/")
     if ran and not opts.dry_run and (opts.include_done or opts.include_idle):
         tracked = clean_idle.load_idle_tracker(state_dir)
         for key, entry in tracked.items():

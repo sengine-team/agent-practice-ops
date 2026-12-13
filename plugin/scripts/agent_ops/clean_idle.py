@@ -39,10 +39,10 @@ def pane_cwds(pane: JsonObject, agent: JsonObject | None) -> tuple[str, ...]:
 
 def _worktree_entry(raw_path: str) -> str:
     parts = Path(raw_path).parts
-    if _WORKTREES_DIR not in parts:
+    try:
+        return parts[parts.index(_WORKTREES_DIR) + 1]
+    except (ValueError, IndexError):
         return ""
-    idx = parts.index(_WORKTREES_DIR) + 1
-    return parts[idx] if idx < len(parts) else ""
 
 
 def _pane_token(pane: JsonObject, key: str) -> str:
@@ -67,10 +67,9 @@ def _match_worktree(
 ) -> dispatch_worktree.DispatchWorktree | None:
     if agent_name in ctx.by_agent:
         return ctx.by_agent[agent_name]
-    by_path = next((r for c in cwds if (r := ctx.by_worktree.get(c.rstrip("/")))), None)
-    if by_path is not None:
-        return by_path
     return next(
+        (r for c in cwds if (r := ctx.by_worktree.get(c.rstrip("/")))), None
+    ) or next(
         (r for d in _dispatch_ids(pane, cwds) if (r := ctx.by_dispatch.get(d))), None
     )
 
@@ -132,7 +131,7 @@ def in_live_run_worktree(
     ctx: IdleContext, pane: JsonObject, agent: JsonObject | None
 ) -> bool:
     """Whether the pane is in an existing worktree owned by a live run."""
-    cwds = tuple(cwd for cwd in pane_cwds(pane, agent) if Path(cwd).is_dir())
+    cwds = tuple(c for c in pane_cwds(pane, agent) if ctx.remote or Path(c).is_dir())
     return _worktree_matches_run(cwds, ctx.live_runs)
 
 
