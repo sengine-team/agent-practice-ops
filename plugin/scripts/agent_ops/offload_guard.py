@@ -6,15 +6,12 @@ import re
 from typing import TYPE_CHECKING
 
 from agent_ops import paths, projects_root
-from agent_ops.commands import make_runner
+from agent_ops.commands import PEER_SSH, make_runner
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from agent_ops.commands import Runner
-
-PEER_SSH = "peer-ssh"
-"""Rides this machine's existing SSH master to a peer; it never logs in."""
 
 _NEGATED_PUSH = re.compile(
     r"\b(?:do\s+not|don'?t|never|not|no|without)\b[^.;:!?\n]{0,40}?\bpush\w*",

@@ -8,8 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.commands import make_runner
-from agent_ops.offload_guard import PEER_SSH
+from agent_ops.commands import PEER_SSH, make_runner
 from agent_ops.offload_probe import PROBE_BODY, ProbeResult, parse_probe
 
 if TYPE_CHECKING:

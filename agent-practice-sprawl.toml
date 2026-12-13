@@ -101,7 +101,8 @@ name = "agent_ops.tools"
 paths = ["plugin/scripts/agent_ops/jsontypes.py", "plugin/scripts/agent_ops/commands.py", "plugin/scripts/agent_ops/git_merge_diagnostics.py"]
 tests = []
 # split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 134, plus 15%, rounded up
-budget_lines = 155
+# raised 155 -> 157 by practice:ovr lead decision b-20261213-2155-7ee7 (expert opinion b-20261213-2155-4a5e) so commands.py holds the one PEER_SSH constant
+budget_lines = 157
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]

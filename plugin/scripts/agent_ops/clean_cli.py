@@ -10,8 +10,8 @@ import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
-from agent_ops import clean, cleanup, divisions, offload_guard
-from agent_ops.commands import make_runner
+from agent_ops import clean, cleanup, divisions
+from agent_ops.commands import PEER_SSH, make_runner
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -132,7 +132,7 @@ def remote_dirty(ssh_host: str, root: str, cwds: Sequence[str]) -> bool:
     exits 255 at once, never asks for a security-key touch, and counts as dirty.
     """
     base = f"{root.rstrip('/') or chr(0)}/"
-    run = make_runner(offload_guard.PEER_SSH, seconds=15.0)
+    run = make_runner(PEER_SSH, seconds=15.0)
     for wt in (c for c in cwds if _REMOTE_WT.search(c) or c.startswith(base)):
         q = shlex.quote(wt)
         cmd = f"if [ -d {q} ]; then {_GIT} -C {q} status --porcelain -unormal; fi"
