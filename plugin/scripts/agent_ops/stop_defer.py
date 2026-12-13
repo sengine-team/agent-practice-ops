@@ -62,6 +62,8 @@ def on_stop(
     herdr: Runner | None = None,
 ) -> briefs.Brief | None:
     """File the end-of-turn notice, or hold it while background work runs."""
+    if environ.get("AGENT_OPS_CHAT_SUBJECT", "").strip():
+        return None
     item = _stopping(payload, environ, now)
     if not item.dispatch_id or not item.division:
         return None

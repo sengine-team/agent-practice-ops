@@ -205,6 +205,11 @@
       "agent_ops.cli -> agent_ops.list_views : plugin/scripts/agent_ops/events_view.py": {
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.merge_holds : plugin/scripts/agent_ops/merge_holds_cli.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.message : plugin/scripts/agent_ops/message_cli.py": {
         "value": 1
       },
@@ -537,6 +542,11 @@
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "value": 1
+      },
+      "agent_ops.dispatch_worktree -> agent_ops.merge_holds : plugin/scripts/agent_ops/merge_hold_gate.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
@@ -956,6 +966,11 @@
       "agent_ops.landing -> agent_ops.claims : plugin/scripts/agent_ops/integration.py": {
         "value": 1
       },
+      "agent_ops.landing -> agent_ops.merge_holds : plugin/scripts/agent_ops/merge_hold_gate.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
+        "value": 1
+      },
       "agent_ops.landing -> agent_ops.module_scope : plugin/scripts/agent_ops/modules.py": {
         "value": 1
       },
@@ -1050,6 +1065,36 @@
         "value": 1
       },
       "agent_ops.list_views -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "value": 1
+      },
+      "agent_ops.merge_holds -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
+        "value": 1
+      },
+      "agent_ops.merge_holds -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
+        "value": 1
+      },
+      "agent_ops.merge_holds -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
+        "value": 1
+      },
+      "agent_ops.merge_holds -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
+        "value": 1
+      },
+      "agent_ops.merge_holds -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
+        "value": 1
+      },
+      "agent_ops.merge_holds -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2235-09d2 (digest 24045e8c031a): the new agent_ops.merge_holds module keeps structured merge holds so owner review and live-config changes are not merged on prose alone (h-20261213-2210-732c, 96186e5)",
         "value": 1
       },
       "agent_ops.message -> agent_ops.cli : plugin/scripts/agent_ops/cli_io.py": {

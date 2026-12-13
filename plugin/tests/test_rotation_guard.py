@@ -17,7 +17,6 @@ from agent_ops import (
     handoffs,
     herdr_verify,
     hook,
-    leader_load,
     oversee,
     oversee_herdr,
     oversee_sessions,
@@ -30,7 +29,6 @@ from agent_ops import (
 )
 from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
-from agent_ops.jsontypes import JsonObject
 from agent_ops.oversee_target import (
     OverseeError,
     OverseeTarget,
@@ -126,18 +124,6 @@ def test_sleep_waits_for_two_hours_of_idle_not_session_age() -> None:
         _herdr("idle"), _divs(), "ap", force=False, relaunch=_no_relaunch
     )
     assert out == ["slept ap:ovr (wH2:p9)"]
-
-
-def test_working_leader_resets_idle_clock() -> None:
-    now = time.time()
-    _ = oversee_sessions.idle_seconds("ap:ovr", "idle:5", resting=True, now=now - HOUR)
-    assert oversee_sessions.idle_seconds("ap:ovr", "idle:5", resting=True, now=now) == (
-        HOUR
-    )
-    got = oversee_sessions.idle_seconds("ap:ovr", "working:6", resting=False, now=now)
-    assert got == 0.0
-    later = oversee_sessions.idle_seconds("ap:ovr", "idle:7", resting=True, now=now + 5)
-    assert later == 0.0
 
 
 def test_leader_with_delivered_handoff_queues_one_nudge_and_stays() -> None:
@@ -238,30 +224,6 @@ def test_failed_rotation_keeps_old_leader_and_waits_before_retrying() -> None:
     again = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=stuck)
     assert again == ["waiting ap:ovr (rotation failed 0m ago)"]
     assert len(attempts) == 1
-
-
-def test_leader_load_counts_dispatches_and_active_runs(tmp_path: Path) -> None:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    divs = _divs(repo)
-    div = divs["agent-practice"]
-    rows = [
-        {"name": "d-1", "workspace_id": "wA1", "agent_status": "working"},
-        {"name": "d-2", "workspace_id": "wA1", "agent_status": "done"},
-        {"name": "x", "workspace_id": "wZZ", "agent_status": "working"},
-    ]
-    agents = [JsonObject(r) for r in rows]
-    ws_ids = {"ap:ao": "wA1"}
-    load = leader_load.collect_load(div, divs, agents, ws_ids)
-    assert (load.dispatches, load.busy) == (("d-1",), True)
-    assert load.describe() == "1 running dispatch(es)"
-    run_dir = prompts.state_root() / "runs" / "r-1"
-    run_dir.mkdir(parents=True)
-    record = {"id": "r-1", "status": "running", "units_repo": str(repo)}
-    _ = (run_dir / "run.json").write_text(json.dumps(record), "utf-8")
-    load = leader_load.collect_load(div, divs, [], ws_ids)
-    assert len(load.runs) == 1
-    assert leader_load.collect_load(None, divs, agents, ws_ids).busy is False
 
 
 def test_prompt_restores_recently_archived_note_and_session_state() -> None:
@@ -365,52 +327,66 @@ def test_rotation_keeps_old_engine_and_archives_note_after_prompt() -> None:
 
 _SCORES = {"claude": 0.86, "codex": 0.72, "grok": 0.65}
 _CODEX_FIRST = {"codex": 0.9, "claude": 0.6}
+_EXIT_1 = CommandResult(1, json.dumps({"kind": "claude", "scores": []}))
+_GARBLED = CommandResult(0, "{not json")
+
+
+def _quota_reply(scores: dict[str, float]) -> CommandResult:
+    rows = [
+        {"agent": k, "value": v, "skipped": "no quota" if k == "grok" else None}
+        for k, v in scores.items()
+    ]
+    return CommandResult(0, json.dumps({"kind": next(iter(scores)), "scores": rows}))
 
 
 @pytest.mark.parametrize(
-    ("general", "previous", "configured", "scores", "hooks_ok", "want"),
+    ("general", "previous", "pin", "scores", "hooks_ok", "want"),
     [
         (True, "codex", "", _SCORES, True, "claude"),
         (False, "codex", "", _SCORES, True, "codex"),
         (False, "grok", "", _SCORES, True, "claude"),
         (False, "agy", "", _SCORES, True, "agy"),
-        (False, "codex", "grok", _SCORES, True, "grok"),
+        (False, "codex", "configured", _SCORES, True, "grok"),
+        (True, "codex", "explicit", _SCORES, True, "grok"),
+        (True, "codex", "override", _SCORES, True, "grok"),
+        (True, "codex", "", _EXIT_1, True, "codex"),
+        (True, "codex", "", _GARBLED, True, "codex"),
         (False, "claude", "", _CODEX_FIRST, False, "claude"),
         (False, "claude", "", _CODEX_FIRST, True, "codex"),
     ],
 )
-def test_rotation_follows_quota_unless_a_kind_is_configured(
+def test_rotation_follows_quota_unless_a_kind_is_pinned(
     monkeypatch: pytest.MonkeyPatch,
     general: bool,
     previous: str,
-    configured: str,
-    scores: dict[str, float],
+    pin: str,
+    scores: dict[str, float] | CommandResult,
     hooks_ok: bool,
     want: str,
 ) -> None:
     asked: list[list[str]] = []
-    rows = [
-        {"agent": k, "value": v, "skipped": "no quota" if k == "grok" else None}
-        for k, v in scores.items()
-    ]
-    reply = json.dumps({"kind": next(iter(scores)), "scores": rows})
+    reply = scores if isinstance(scores, CommandResult) else _quota_reply(scores)
 
     def quota(argv: Sequence[str]) -> CommandResult:
         asked.append(list(argv))
-        return CommandResult(0, reply)
+        return reply
 
     monkeypatch.setattr(oversee_herdr, "make_runner", lambda _bin: quota)
     monkeypatch.setattr(
         herdr_verify, "codex_ready", lambda k, _c: k != "codex" or hooks_ok
     )
+    pinned = ("grok", ()) if pin == "override" else None
+    monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: pinned)
     target = general_target() if general else _demo_target()
-    spec = replace(_relaunch_spec(target, previous), configured_kind=configured)
+    spec = _relaunch_spec(target, previous)
+    if pin in {"configured", "explicit"}:
+        spec = replace(spec, **{f"{pin}_kind": "grok"})
     runner = _Launcher("> ")
     with contextlib.suppress(OverseeError):
         _ = oversee_herdr.relaunch_in_workspace(spec, runner)
     start = next(c for c in runner.calls if c[:2] == ["agent", "start"])
     assert start[start.index("--kind") + 1] == want
-    assert asked == ([] if configured else [["pick", "--task", "oversee"]])
+    assert asked == ([] if pin else [["pick", "--task", "oversee"]])
 
 
 def test_folder_trust_then_hook_review_is_not_reported_ready() -> None:

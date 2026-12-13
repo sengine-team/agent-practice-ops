@@ -206,4 +206,6 @@ def _interactive_spec(
         opts.name or repo.name,
         sidecar.dir if sidecar else None,
         workspace_prefix=div.workspace_prefix,
+        workspace=opts.workspace,
+        extra_env=opts.extra_env,
     )

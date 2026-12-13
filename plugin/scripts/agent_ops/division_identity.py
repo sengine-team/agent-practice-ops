@@ -127,7 +127,7 @@ def interactive_tab_label(ws_label: str, slug: str) -> str:
 
 def is_interactive_label(label: str) -> bool:
     return (
-        label.startswith((INTERACTIVE_PREFIX, "oversee-int-"))
+        label.startswith((INTERACTIVE_PREFIX, "oversee-int-", "chat-int-"))
         or ":ovr-int-" in label
         or (label.startswith("ovr:") and "-int-" in label)
     )
