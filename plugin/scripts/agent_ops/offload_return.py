@@ -1,0 +1,132 @@
+"""Remote dispatch records on this machine: relay their briefs and return their branch."""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import asdict, dataclass, replace
+from typing import TYPE_CHECKING
+
+from agent_ops import briefs, divisions
+from agent_ops.jsontypes import JsonObject, is_list
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_STORE = "offload-returns.json"
+_BRIEF_ID = re.compile(r"\bb-\d{8}-\d{4}-[0-9a-f]{4}\b")
+
+
+@dataclass(frozen=True)
+class RemoteDispatch:
+    """One dispatch that runs on an offload host, as this machine tracks it."""
+
+    dispatch_id: str
+    division: str
+    repo: str
+    mode: str
+    host: str
+    ssh_host: str
+    remote_path: str
+    agent: str = ""
+    base_commit: str = ""
+    created_at: float = 0.0
+    relayed: tuple[str, ...] = ()
+    status: str = "active"
+    detail: str = ""
+
+
+def _store(state_dir: Path | None) -> Path:
+    return (divisions.state_path() if state_dir is None else state_dir) / _STORE
+
+
+def _decode(row: JsonObject) -> RemoteDispatch | None:
+    keys = ("dispatch_id", "division", "repo", "mode", "host", "ssh_host")
+    texts = [row.get(k) for k in (*keys, "remote_path", "agent", "base_commit")]
+    texts += [row.get("status", "active"), row.get("detail", "")]
+    created, relayed = row.get("created_at", 0.0), row.get("relayed", [])
+    if not all(isinstance(t, str) for t in texts) or not is_list(relayed):
+        return None
+    if isinstance(created, bool) or not isinstance(created, int | float):
+        return None
+    did, div, repo, mode, host, ssh, path, agent, base, status, detail = map(str, texts)
+    ids = tuple(i for i in relayed if isinstance(i, str))
+    rec = RemoteDispatch(did, div, repo, mode, host, ssh, path, agent, base)
+    return replace(
+        rec, created_at=float(created), relayed=ids, status=status, detail=detail
+    )
+
+
+def load(state_dir: Path | None = None) -> list[RemoteDispatch]:
+    """Return every tracked remote dispatch."""
+    rows = divisions.read_json_list(_store(state_dir))
+    return [rec for row in rows if (rec := _decode(row)) is not None]
+
+
+def remember(rec: RemoteDispatch, state_dir: Path | None = None) -> None:
+    """Atomically insert or replace ``rec`` by dispatch ID."""
+    target = _store(state_dir)
+    with divisions.file_lock(target):
+        kept = [
+            asdict(old)
+            for row in divisions.read_json_list(target)
+            if (old := _decode(row)) is not None and old.dispatch_id != rec.dispatch_id
+        ]
+        divisions.write_json_list(target, [*kept, asdict(rec)])
+
+
+def remote_note(rec: RemoteDispatch, task: str) -> str:
+    """Tell a remote worker what stays on this machine and how its work comes back."""
+    branch = f"dispatch/{rec.dispatch_id}"
+    build = rec.mode in {"build", "release"}
+    steps = (
+        f" For the gate run `just ci` (or repo tests), commit cleanly on `{branch}`, file any"
+        " `decision` briefs before the final `info` gate brief, and file a `blocker`"
+        " brief if verification fails."
+        if build
+        else ""
+    )
+    back = (
+        f" and, after your `info` gate brief, fetches `{branch}` and merges it"
+        if build
+        else ""
+    )
+    return (
+        f" This worker runs on offload host {rec.host} in {rec.remote_path}, not on the"
+        f" dispatching machine.{steps} Do not push and do not SSH back. Report only"
+        " with `agent-ops brief add`: the dispatching machine pulls those briefs over"
+        f" its own SSH master{back}. Never use `agent-ops message` or"
+        " `agent-ops handoff add` toward the dispatching machine; nothing sent that"
+        " way reaches it. Put any question in a `decision` brief and wait: the lead"
+        " answers by typing into this pane. The dispatching machine's checkouts,"
+        " plans, briefs and handoffs are not reachable from here."
+        f"{_quoted_briefs(task)}"
+    )
+
+
+def _quoted_briefs(task: str) -> str:
+    wanted = dict.fromkeys(_BRIEF_ID.findall(task))
+    if not wanted:
+        return ""
+    found = {
+        b.id: b for b in briefs.list_briefs(include_resolved=True) if b.id in wanted
+    }
+    quoted = [
+        f" {bid} [{b.severity}] {b.title}: {b.summary[:1500]}"
+        for bid in wanted
+        if (b := found.get(bid)) is not None
+    ]
+    return " Briefs the task names, copied here:" + ";".join(quoted) if quoted else ""
+
+
+def track_launch(
+    ids: tuple[str, str, str, str], where: tuple[str, str, str, str], task: str
+) -> str:
+    """Track a remote launch so its work returns, and return the worker's note.
+
+    ``ids`` is ``(dispatch_id, division, repo, mode)`` and ``where`` is
+    ``(host, ssh_host, remote_path, agent)``.
+    """
+    rec = RemoteDispatch(*ids, *where, created_at=time.time())
+    remember(rec)
+    return remote_note(rec, task)

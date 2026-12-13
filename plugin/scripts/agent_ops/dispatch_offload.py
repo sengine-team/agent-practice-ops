@@ -10,6 +10,7 @@ from agent_ops import (
     dispatch_scope,
     dispatch_worktree,
     offload,
+    offload_guard,
     offload_local,
     offload_policy,
     plugin_scope,
@@ -103,6 +104,8 @@ def placed_cwd(
     host = place.host
     if not (place.remote and host is not None):
         return cwd
+    if why := offload_guard.master_error(host.name, host.ssh_host):
+        raise ValueError(why)
     root = host.workspace_root
     if not root and mode not in {"build", "release"}:
         if host.sync_on_dispatch or host.keep_warm_repos:
@@ -163,12 +166,14 @@ def _prepare_remote_repo(host: offload.OffloadHost, repo: Path) -> str:
     )
 
 
-def launch_machine(machine: str, interactive: bool) -> str:
-    """Keep interactive auto placement on this machine."""
+def launch_machine(
+    machine: str, interactive: bool, job: tuple[str, str] = ("", "")
+) -> str:
+    """Keep interactive auto placement and main-only ``(task, mode)`` jobs here."""
     chosen = machine or offload_policy.default_machine(offload.host_file())
     if interactive and chosen == "auto":
         return "local"
-    return chosen
+    return offload_guard.keep_local(chosen, *job)
 
 
 def summary_machine(place: offload.Placement) -> str:

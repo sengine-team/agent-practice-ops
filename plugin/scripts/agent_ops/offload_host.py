@@ -13,7 +13,9 @@ if TYPE_CHECKING:
 _SSH_SAFE = frozenset(
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/"
 )
-_SSH_PUSH = "ssh -o BatchMode=yes -o ConnectTimeout=5"
+PEER_SSH = "peer-ssh"
+"""Rides this machine's existing SSH master to a host; it never logs in."""
+GIT_SSH_ENV = {"GIT_SSH_COMMAND": PEER_SSH, "GIT_SSH_VARIANT": "ssh"}
 
 
 @dataclass(frozen=True)
@@ -43,7 +45,7 @@ class OffloadHost:
 
 
 def ship_commit(host: OffloadHost, commit: str, local_repo: Path) -> str:
-    """Push ``commit`` from ``local_repo`` to ``refs/offload/<commit>`` over SSH."""
+    """Push ``commit`` from ``local_repo`` to ``refs/offload/<commit>`` over ``peer-ssh``."""
     if not host.ssh_host or not host.repo_root:
         return "missing ssh_host or repo_root"
     raw = host.repo_root.lstrip("/").encode("utf-8")
@@ -57,5 +59,5 @@ def ship_commit(host: OffloadHost, commit: str, local_repo: Path) -> str:
         f"ssh://{host.ssh_host}/{enc}",
         f"{commit}:refs/offload/{commit}",
     )
-    done = make_runner("git", seconds=120.0, env={"GIT_SSH_COMMAND": _SSH_PUSH})(args)
+    done = make_runner("git", seconds=120.0, env=GIT_SSH_ENV)(args)
     return "" if done.returncode == 0 else (done.stderr.strip() or "git push failed")

@@ -815,7 +815,7 @@ def test_uncloneable_repo_and_clone_error_fall_back_gracefully_to_local(
 def _stub_ssh_push_bin(tmp_path: Path) -> Path:
     stub = tmp_path / "ssh-bin"
     stub.mkdir(exist_ok=True)
-    ssh = stub / "ssh"
+    ssh = stub / "peer-ssh"
     _ = ssh.write_text(
         '#!/bin/sh\nwhile [ "$1" = "-o" ]; do shift 2; done\nshift\nexec sh -c "$*"\n',
         encoding="utf-8",
