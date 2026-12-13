@@ -27,7 +27,7 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
         if name in bindings or name.startswith(("AGENT_OPS_", "AGENT_RUNS_")):
             del os.environ[name]
     stub_dir = tmp_path_factory.mktemp("blocked-bin")
-    for name in (*_TOOLS, "ssh"):
+    for name in (*_TOOLS, "ssh", "peer-ssh"):
         stub = stub_dir / name
         body = ""
         if name == "agent-quota":

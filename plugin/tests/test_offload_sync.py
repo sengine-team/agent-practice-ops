@@ -196,7 +196,7 @@ def test_prepare_workspace_ships_unpushed_commits_over_ssh(
     )
     with pytest.raises(ValueError, match="does not have commit"):
         _ = prep(host, "d-no-local", unpushed, ssh=ssh)
-    ssh_bin = tmp_path / "bin" / "ssh"
+    ssh_bin = tmp_path / "bin" / "peer-ssh"
     ssh_bin.parent.mkdir()
     _ = ssh_bin.write_text(
         '#!/bin/sh\nwhile [ "$1" = "-o" ]; do shift 2; done\nshift\nexec sh -c "$*"\n',

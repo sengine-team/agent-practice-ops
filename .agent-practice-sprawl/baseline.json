@@ -213,6 +213,11 @@
         "reason": "CLI registers the portable offload list and toggle commands",
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.offload_return : plugin/scripts/agent_ops/offload_return_collect.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.oversee : plugin/scripts/agent_ops/oversee.py": {
         "value": 1
       },
@@ -1137,6 +1142,21 @@
         "reason": "Interactive remote dispatch is refused through the interactive spec",
         "value": 1
       },
+      "agent_ops.offload -> agent_ops.offload_guard : plugin/scripts/agent_ops/offload_guard.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
+      "agent_ops.offload -> agent_ops.offload_return : plugin/scripts/agent_ops/offload_return.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
+      "agent_ops.offload -> agent_ops.offload_return : plugin/scripts/agent_ops/offload_return_adopt.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
       "agent_ops.offload -> agent_ops.offload_workspace : plugin/scripts/agent_ops/offload_host.py": {
         "expires": "2027-03-12",
         "reason": "Offload host records moved into the workspace module",
@@ -1177,6 +1197,46 @@
       "agent_ops.offload -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "expires": "2027-03-12",
         "reason": "Offload parsing narrows TOML and probe JSON without casts",
+        "value": 1
+      },
+      "agent_ops.offload_guard -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
+      "agent_ops.offload_guard -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
+      "agent_ops.offload_guard -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
+      "agent_ops.offload_return -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
+      "agent_ops.offload_return -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
+      "agent_ops.offload_return -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
+      "agent_ops.offload_return -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
+        "value": 1
+      },
+      "agent_ops.offload_return -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
         "value": 1
       },
       "agent_ops.offload_workspace -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {

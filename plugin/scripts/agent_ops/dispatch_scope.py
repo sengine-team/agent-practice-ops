@@ -12,6 +12,7 @@ from agent_ops import (
     herdr_launch,
     interactive,
     offload_local,
+    offload_return,
     plugin_scope_launch,
     prompts,
 )
@@ -108,14 +109,11 @@ def start_and_brief(
         herdr_launch.close_superseded_panes(herdr, [pane])
         return replace(result, error=launched.error)
     dispatch_context.record_launch(ctx, who, chosen, pane, launched.model)
-    body = dispatch_context.worker_brief(ctx, opts.task, chosen)
-    brief = (
-        body
-        if ctx.launch_cwd
-        else prompts.prompt_pointer(
-            prompts.write_prompt(f"dispatch-{ctx.dispatch_id}", body)
-        )
+    body = dispatch_context.worker_brief(ctx, opts.task, chosen) + track_remote(
+        ctx, who
     )
+    saved = prompts.write_prompt(f"dispatch-{ctx.dispatch_id}", body)
+    brief = body if ctx.launch_cwd else prompts.prompt_pointer(saved)
     prompt_err = ""
     if not (ctx.launch_cwd and launched.waiting_on_prompt):
         prompt_err = (
@@ -140,3 +138,13 @@ def start_and_brief(
         model=launched.model,
         dispatch_id=ctx.dispatch_id,
     )
+
+
+def track_remote(ctx: dispatch_context.DispatchContext, agent: str) -> str:
+    """Track a remote launch here so its briefs and branch come back; return its note."""
+    host = ctx.offload_host
+    if host is None or not ctx.launch_cwd:
+        return ""
+    ids = (ctx.dispatch_id, ctx.div.name, str(ctx.repo), ctx.mode)
+    where = (host.name, host.ssh_host, ctx.launch_cwd, agent)
+    return offload_return.track_launch(ids, where, ctx.task)
