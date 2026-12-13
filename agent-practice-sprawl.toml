@@ -254,7 +254,7 @@ budget_lines = 1210
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.list_views", "agent_ops.sidecars", "agent_ops.tools"]
+may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.list_views", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.projects_root"]
 consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.token_usage", "agent_ops.worker_models"]
 
 [[module]]
@@ -694,7 +694,7 @@ budget_lines = 582
 reason = "New for dispatch --mode release (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%."
 owns = "Reading shell commands for release, publish and tag-writing steps, telling read-only tag queries from tag writes, and allowing a release worker only the tags and pushes its dispatcher granted."
 capabilities = []
-may_import = ["agent_ops.tools"]
+may_import = ["agent_ops.tools", "agent_ops.projects_root"]
 consumers = ["agent_ops.dispatch", "agent_ops.hook", "agent_ops.isolation"]
 
 [[module]]
@@ -710,7 +710,7 @@ budget_lines = 659
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and validating a release worker's tag and push grants."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake"]
+may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake", "agent_ops.projects_root"]
 consumers = ["agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline"]
 
 [[module]]
@@ -745,7 +745,7 @@ budget_lines = 465
 reason = "PreToolUse isolation guardrails for oversee, division leaders, read-only subagents, and dispatched workers."
 owns = "Enforcing role-scoped read, write, repo-boundary, and shell isolation at PreToolUse while keeping interactive sessions untouched."
 capabilities = []
-may_import = ["agent_ops.release"]
+may_import = ["agent_ops.release", "agent_ops.projects_root"]
 consumers = ["agent_ops.hook"]
 
 [[module]]
@@ -782,7 +782,7 @@ budget_lines = 600
 reason = "File-backed prompt persistence, quota-aware overseer model selection, and handoff note readiness."
 owns = "Writing file-backed prompts and handoff pointers, selecting overseer host/model via agent-practice-quota-select, and checking whether a handoff note belongs to the current leader session."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.context_usage", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.leader_guard", "agent_ops.quota_select", "agent_ops.tools"]
+may_import = ["agent_ops.context_usage", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.leader_guard", "agent_ops.quota_select", "agent_ops.tools", "agent_ops.projects_root"]
 consumers = ["agent_ops.dispatch", "agent_ops.leader_lifecycle", "agent_ops.offload", "agent_ops.oversee"]
 
 [[module]]
@@ -859,7 +859,7 @@ budget_lines = 530
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals"]
+may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -1311,3 +1311,14 @@ name = "unassigned"
 paths = []
 budget_lines = 0
 reason = "Set by growth-check init 2026-11-23: current size plus 15%. Owner to review."
+
+[[module]]
+name = "agent_ops.projects_root"
+paths = ["plugin/scripts/agent_ops/projects_root.py"]
+tests = ["plugin/tests/test_projects_root.py"]
+budget_lines = 141
+reason = "New leaf for the projects-root fix (d-20261213-1448-1020), granted by practice:ovr in b-20261213-1459-c4e2; budget at its measured size, source plus tests, plus 15%."
+owns = "Where this host keeps its repos: the offload host repo_root a dispatcher carries to a remote worker, else main's /mnt/work/projects."
+capabilities = []
+may_import = []
+consumers = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.garden", "agent_ops.isolation", "agent_ops.prompts", "agent_ops.release"]

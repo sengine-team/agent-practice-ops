@@ -427,6 +427,12 @@
       "agent_ops.dispatch -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
         "value": 1
       },
+      "agent_ops.dispatch -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
+        "value": 1
+      },
       "agent_ops.dispatch -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
         "value": 1
       },
@@ -494,6 +500,12 @@
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.list_views : plugin/scripts/agent_ops/list_format.py": {
+        "value": 1
+      },
+      "agent_ops.divisions -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.sidecars : plugin/scripts/agent_ops/sidecars.py": {
@@ -571,6 +583,12 @@
         "value": 1
       },
       "agent_ops.garden -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
+        "value": 1
+      },
+      "agent_ops.garden -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
@@ -826,6 +844,12 @@
         "value": 1
       },
       "agent_ops.interactive -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "value": 1
+      },
+      "agent_ops.isolation -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
       },
       "agent_ops.isolation -> agent_ops.release : plugin/scripts/agent_ops/release_auth.py": {
@@ -1165,6 +1189,12 @@
       "agent_ops.prompts -> agent_ops.leader_guard : plugin/scripts/agent_ops/oversee_sessions.py": {
         "value": 1
       },
+      "agent_ops.prompts -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
+        "value": 1
+      },
       "agent_ops.prompts -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
         "value": 1
       },
@@ -1178,6 +1208,12 @@
         "value": 1
       },
       "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "value": 1
+      },
+      "agent_ops.release -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
       },
       "agent_ops.release -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
