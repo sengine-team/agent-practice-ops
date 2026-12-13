@@ -6,6 +6,7 @@ import socket
 import subprocess
 import threading
 import time
+from contextlib import chdir
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -90,9 +91,8 @@ def _orch(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _sock(path: Path) -> None:
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.bind(str(path))
-    sock.close()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock, chdir(path.parent):
+        sock.bind(path.name)
 
 
 def test_host_toml_defaults_overrides_and_invalid(

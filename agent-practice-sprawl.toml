@@ -328,7 +328,7 @@ owns = "Regression coverage for portable host.toml parsing and bounded determini
 [[module]]
 name = "tests.cleanup-worktrees"
 paths = []
-tests = ["plugin/tests/test_cleanup_worktrees.py"]
+tests = ["plugin/tests/test_cleanup_worktrees.py", "plugin/tests/no_proc_host.py"]
 budget_lines = 498
 reason = "practice:ovr grant per review b-20261213-1230-c91f"
 owns = "Regression coverage for guarded worktree reaping, leftover branch pruning, and oversee dirty-worktree blocker briefs."
