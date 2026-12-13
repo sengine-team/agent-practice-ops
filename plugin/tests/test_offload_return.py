@@ -153,13 +153,13 @@ def test_main_only_task_stays_local_for_any_requested_host(
 ) -> None:
     host = '[offload_policy]\ndefault_machine = "auto"\n\n[[offload]]\nname = "legion"\nssh_host = "x"\n'
     _ = _env(tmp_path, monkeypatch, host)
-    push = ("Push master to origin.", "build")
+    push = ("Push master to origin.", "build", None)
     for asked in ("", "auto", "offload", "legion"):
         assert dispatch_offload.launch_machine(asked, False, push) == "local"
-    plain = ("Fix lint.", "build")
+    plain = ("Fix lint.", "build", None)
     assert dispatch_offload.launch_machine("", False, plain) == "auto"
     assert dispatch_offload.launch_machine("legion", False, plain) == "legion"
-    named = (f"Copy {offload_guard.state_roots()[1]}/plans/a.md here.", "garden")
+    named = (f"Copy {offload_guard.state_roots()[1]}/plans/a.md here.", "garden", None)
     assert dispatch_offload.launch_machine("legion", False, named) == "local"
 
 
