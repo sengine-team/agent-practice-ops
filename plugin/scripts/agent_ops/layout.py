@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions
+from agent_ops import divisions, herdr_launch, relabel
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.layout_order import (
@@ -23,6 +23,7 @@ from agent_ops.oversee_target import (
     herdr_json,
     move_workspace,
 )
+from agent_ops.relabel import format_relabel
 
 if TYPE_CHECKING:
     import argparse
@@ -44,6 +45,7 @@ class LayoutResult:
     order: tuple[str, ...]
     moves: int
     home_created: bool = False
+    relabel: relabel.RelabelResult = field(default_factory=relabel.RelabelResult)
 
 
 def configure_layout_parser(cmd: argparse.ArgumentParser) -> None:
@@ -98,6 +100,13 @@ def _apply_moves(
     return moves
 
 
+def _home_pane_id(reply: JsonObject) -> str:
+    res = reply.get("result")
+    root = res.get("root_pane") if isinstance(res, JsonObject) else None
+    pid = root.get("pane_id") if isinstance(root, JsonObject) else None
+    return pid if isinstance(pid, str) else ""
+
+
 def apply_layout(
     opts: LayoutOptions | None = None,
     *,
@@ -105,30 +114,28 @@ def apply_layout(
     move_fn: Callable[[str, int, str], None] = move_workspace,
     configured: Mapping[str, divisions.Division] | None = None,
 ) -> LayoutResult:
-    """Apply deterministic sidebar ordering across live Herdr workspaces."""
+    """Apply deterministic sidebar ordering and tab/pane relabelling across Herdr."""
     cfg = LayoutOptions() if opts is None else opts
     run_cmd = make_runner("herdr") if runner is None else runner
     loaded = divisions.load_divisions() if configured is None else configured
     current = _list_workspaces(run_cmd)
     home_created = False
     if cfg.ensure_home and not cfg.dry_run and not any(r.label == "~" for r in current):
-        _ = herdr_json(
-            [
-                *("workspace", "create", "--cwd", str(Path.home())),
-                *("--label", "~", "--no-focus"),
-            ],
-            run_cmd,
+        cmd = ["workspace", "create", "--cwd", str(Path.home()), "--label", "~"]
+        made = herdr_json([*cmd, "--no-focus"], run_cmd)
+        herdr_launch.label_pane(
+            run_cmd, made, _home_pane_id(made), "~", rename_tab=True
         )
         home_created = True
         current = _list_workspaces(run_cmd)
     target = compute_order(current, loaded)
-    if cfg.dry_run or [r.workspace_id for r in current] == [
-        r.workspace_id for r in target
-    ]:
-        return LayoutResult(tuple(r.label for r in target), 0, home_created)
+    relabeled = relabel.run_relabel(run_cmd, apply=not cfg.dry_run)
+    same = [r.workspace_id for r in current] == [r.workspace_id for r in target]
+    if cfg.dry_run or same:
+        return LayoutResult(tuple(r.label for r in target), 0, home_created, relabeled)
     sock = find_socket(os.environ, run_cmd)
     moves = _apply_moves(current, target, sock, move_fn)
-    return LayoutResult(tuple(r.label for r in target), moves, home_created)
+    return LayoutResult(tuple(r.label for r in target), moves, home_created, relabeled)
 
 
 def cmd_layout_args(args: argparse.Namespace) -> int:
@@ -148,4 +155,6 @@ def cmd_layout_args(args: argparse.Namespace) -> int:
         return 1
     note = " (dry-run)" if opts.dry_run else f" ({res.moves} move(s))"
     _ = sys.stdout.write(f"layout{note}: {', '.join(res.order)}\n")
-    return 0
+    if res.relabel.changes or res.relabel.errors:
+        _ = sys.stdout.write(f"{format_relabel(res.relabel)}\n")
+    return 1 if res.relabel.errors else 0

@@ -13,6 +13,7 @@ from agent_ops import (
     dispatch_release,
     dispatch_worktree,
     divisions,
+    herdr_launch,
     interactive,
     pane_tmp,
     sprawl_approvals,
@@ -49,12 +50,15 @@ class DispatchContext:
     machine: str = ""
 
 
-def worker_tab_label(ctx: DispatchContext, prefix: str = "") -> str:
-    """Build a concise Herdr tab/pane label (<=10 chars) for a dispatched worker."""
-    first = next((ln.strip() for ln in ctx.task.splitlines() if ln.strip()), "")
-    return divisions.compact_tab_label(
-        (ctx.name, first, ctx.repo.name, ctx.mode), prefix
-    )
+def worker_tab_label(
+    ctx: DispatchContext, ws_label: str = "", *, sole: bool = False
+) -> str:
+    """Return ``<ws_label>`` for a sole tab, or ``<ws_label>-<slug>`` otherwise."""
+    target = ws_label or divisions.worker_workspace_label(ctx.div)
+    if sole:
+        return target
+    slug = divisions.worker_tab_slug(ctx.name, ctx.repo.name, ctx.mode)
+    return divisions.workspace_tab_label(target, slug)
 
 
 def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
@@ -134,7 +138,6 @@ def _open_worker_tab(
 ) -> tuple[str, str, str]:
     ws_label = divisions.worker_workspace_label(ctx.div)
     general = ws_label == divisions.GENERAL_WORKER_LABEL
-    prefix = divisions.GENERAL_WORKER_TAB_PREFIX if general else ""
     env_args = ["--no-focus", *(f for k, v in env_pairs for f in ("--env", f"{k}={v}"))]
     lock_path = divisions.state_path() / "locks" / ws_label
     lock = divisions.file_lock(lock_path) if general else nullcontext()
@@ -145,7 +148,7 @@ def _open_worker_tab(
             if tmpdir is not None:
                 pane_tmp.release_unused(tmpdir)
             return "", "", f"Could not list Herdr workspaces to locate {ws_label}."
-        tab_label = worker_tab_label(ctx, prefix)
+        tab_label = worker_tab_label(ctx, ws_label, sole=not ws_id)
         cmd = (
             ["tab", "create", "--workspace", ws_id, "--label", tab_label]
             if ws_id
@@ -159,7 +162,7 @@ def _open_worker_tab(
     out_ws, pane = interactive.pane_root(made.stdout, ws_id or "")
     if tmpdir is not None:
         pane_tmp.finalize(pane, tmpdir)
-    interactive.label_pane(herdr, made.stdout, pane, tab_label, rename_tab=not ws_id)
+    herdr_launch.label_pane(herdr, made.stdout, pane, tab_label, rename_tab=not ws_id)
     err = "" if pane else f"Could not identify the worker pane in {ws_label}."
     return out_ws, pane, err
 

@@ -1,7 +1,7 @@
 ---
 kind: reference
 status: active
-last_verified: 2026-12-12
+last_verified: 2026-12-13
 ---
 
 # Agent Practice Ops
@@ -12,7 +12,7 @@ Agent Practice Ops sets deadlines and agent caps for automatic runs and records 
 
 Ops launches and watches agent work. Sibling tools keep their own jobs. [Suite integration](docs/architecture/suite-integration.md) is the full account.
 
-- Herdr hosts standing desks and workers. Configured workspace prefixes stay within ten characters as a convention. Dispatched worker tab and pane labels are capped at ten characters.
+- Herdr hosts standing desks and workers. Configured workspace prefixes stay within ten characters as a convention. Every tab and pane Ops creates is labelled `<workspace label>` when sole or primary, and `<workspace label>-<suffix>` when another tab shares that workspace (for example, `books:ao-workshop-epubcheck` or `books:ovr-int-api-design`). `agent-ops relabel` previews renames in dry-run mode (pass `--apply` to rename), and `agent-ops oversee --focus` and `agent-ops layout` apply it without closing panes.
 - `agent-practice-quota-select` picks a host when `--kind` is omitted. Dispatch forwards `--strength` and `--effort`. Codex hook-trust fallback excludes Codex and takes the next scored host, or Claude if quota-select returns none.
 - Dispatch pre-approves Claude and Codex folder trust for the launch directory before the worker starts.
 - Agent Practice Builds PreToolUse denies raw suite commands when a justfile has `test`, `ci`, or `check`, and tells the agent to use those recipes and `wait-for-cpu`. Build-worker briefs tell the worker to run `wait-for-cpu` before heavy `just ci` when parallel builds may be active and the command is on `PATH`.

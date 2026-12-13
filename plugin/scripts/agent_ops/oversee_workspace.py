@@ -85,24 +85,27 @@ def create_or_reopen(
     ]
     try:
         if ws_id is None:
-            created = herdr_json(
+            reply = herdr_json(
                 ["workspace", "create", "--cwd", target_cwd, *tail], runner
             )
-            out_ws = _root_field(created, "workspace_id")
-            pane_id, action, old_panes = _root_field(created, "pane_id"), "started", []
+            out_ws = _root_field(reply, "workspace_id")
+            pane_id, action, old_panes = _root_field(reply, "pane_id"), "started", []
         else:
             old_panes = (
                 herdr_launch.list_oversee_panes(runner, ws_id) if close_existing else []
             )
             _ = runner(["workspace", "rename", ws_id, spec.workspace_label])
-            tab = herdr_json(
+            reply = herdr_json(
                 ["tab", "create", "--workspace", ws_id, "--cwd", target_cwd, *tail],
                 runner,
             )
-            out_ws, pane_id, action = ws_id, _root_field(tab, "pane_id"), "restarted"
+            out_ws, pane_id, action = ws_id, _root_field(reply, "pane_id"), "restarted"
     except Exception:
         pane_tmp.release_unused(tmpdir)
         raise
+    herdr_launch.label_pane(
+        runner, reply, pane_id, spec.workspace_label, rename_tab=ws_id is None
+    )
     pane_tmp.register(pane_id, tmpdir)
     if old_panes:
         herdr_launch.close_superseded_panes(runner, old_panes, pane_id)

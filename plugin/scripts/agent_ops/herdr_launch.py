@@ -12,37 +12,18 @@ from agent_ops.herdr_panes import (
     is_int_pane,
     tab_label_map,
 )
-from agent_ops.herdr_panes import (
-    close_superseded_panes as close_superseded_panes,
-)
-from agent_ops.herdr_panes import (
-    prune_stale_oversee_panes as prune_stale_oversee_panes,
-)
-from agent_ops.herdr_trust import (
-    TRUST_WAIT_TIMEOUT_MS as TRUST_WAIT_TIMEOUT_MS,
-)
+from agent_ops.herdr_panes import close_superseded_panes as close_superseded_panes
+from agent_ops.herdr_panes import label_pane as label_pane
+from agent_ops.herdr_panes import prune_stale_oversee_panes as prune_stale_oversee_panes
+from agent_ops.herdr_trust import TRUST_WAIT_TIMEOUT_MS as TRUST_WAIT_TIMEOUT_MS
 from agent_ops.herdr_trust import is_agy_ready_or_banner, read_startup_pane, trust_keys
-from agent_ops.herdr_trust import (
-    is_folder_trust_prompt as is_folder_trust_prompt,
-)
-from agent_ops.herdr_trust import (
-    is_hook_review_prompt as is_hook_review_prompt,
-)
-from agent_ops.host_perms import (
-    DEFAULT_PERMISSIONS as DEFAULT_PERMISSIONS,
-)
-from agent_ops.host_perms import (
-    PERMISSION_LEVELS as PERMISSION_LEVELS,
-)
-from agent_ops.host_perms import (
-    PermSpec as PermSpec,
-)
-from agent_ops.host_perms import (
-    as_perm_spec as as_perm_spec,
-)
-from agent_ops.host_perms import (
-    permission_args as permission_args,
-)
+from agent_ops.herdr_trust import is_folder_trust_prompt as is_folder_trust_prompt
+from agent_ops.herdr_trust import is_hook_review_prompt as is_hook_review_prompt
+from agent_ops.host_perms import DEFAULT_PERMISSIONS as DEFAULT_PERMISSIONS
+from agent_ops.host_perms import PERMISSION_LEVELS as PERMISSION_LEVELS
+from agent_ops.host_perms import PermSpec as PermSpec
+from agent_ops.host_perms import as_perm_spec as as_perm_spec
+from agent_ops.host_perms import permission_args as permission_args
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
@@ -62,6 +43,11 @@ def worker_workspaces_for_repo(repo: Path) -> tuple[str, ...]:
     """Resolve ``repo`` to its preferred and pre-rename worker workspace labels."""
     div = divisions_match.resolve_division(repo, divisions.load_divisions())
     return divisions.worker_workspace_labels(div)
+
+
+def workspace_tab_label(ws_label: str, suffix: str = "") -> str:
+    """Return ``<ws_label>`` alone or ``<ws_label>-<suffix>`` when disambiguating."""
+    return divisions.workspace_tab_label(ws_label, suffix)
 
 
 def leader_for_repo(repo: Path) -> tuple[str, str | None]:

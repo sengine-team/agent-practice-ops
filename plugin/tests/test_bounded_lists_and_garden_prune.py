@@ -578,8 +578,8 @@ def test_dispatch_concise_tab_pane_labels_and_bounded_agent_names(
     assert (start[2], len(start[2]) <= 32) == (named.agent, True)
     assert _AGENT_NAME_RE.fullmatch(start[2])
     tab = next(c for c in calls if c[:2] == ["tab", "create"])
-    assert tab[tab.index("--label") + 1] == "sprawl-gro"
-    assert ["pane", "rename", named.pane, "sprawl-gro"] in calls
+    assert tab[tab.index("--label") + 1] == "ap:ao-fix-sprawl-grok-uninstal"
+    assert ["pane", "rename", named.pane, "ap:ao-fix-sprawl-grok-uninstal"] in calls
 
     calls.clear()
     derived = dispatch_worker.dispatch_worker(
@@ -589,8 +589,9 @@ def test_dispatch_concise_tab_pane_labels_and_bounded_agent_names(
     )
     assert not derived.error
     second_tab = next(c for c in calls if c[:2] == ["tab", "create"])
-    assert second_tab[second_tab.index("--label") + 1] == "ao:slow-st"
-    assert ["pane", "rename", derived.pane, "ao:slow-st"] in calls
+    want_ov = "oversee:ao-review-agent-practice-op"
+    assert second_tab[second_tab.index("--label") + 1] == want_ov
+    assert ["pane", "rename", derived.pane, want_ov] in calls
 
     fresh_calls: list[list[str]] = []
     fresh = dispatch_worker.dispatch_worker(
@@ -598,24 +599,17 @@ def test_dispatch_concise_tab_pane_labels_and_bounded_agent_names(
         runner=_dispatch_herdr(fresh_calls, []),
     )
     assert not fresh.error
-    assert ["tab", "rename", "w1:t1", "sprawl-gro"] in fresh_calls
-    assert ["pane", "rename", fresh.pane, "sprawl-gro"] in fresh_calls
+    assert ["tab", "rename", "w1:t1", "ap:ao"] in fresh_calls
+    assert ["pane", "rename", fresh.pane, "ap:ao"] in fresh_calls
 
     cases = [
-        (("agent-practice-sprawl-fix",), "", "sprawl-fix"),
-        (("agent-practice-docs-win",), "", "docs-win"),
-        (("fix-suite-doc-headers",), "", "suite-doc"),
-        (("fix-oversee-context-blowup-and-garden",), "", "oversee-co"),
-        (("fix-sprawl",), "", "fix-sprawl"),
-        (("---", "agent-practice-ops"), "", "ops"),
-        (("", "---"), "", "worker"),
-        (("a-b-c-d-e-f-g-h",), "", "a-b-c-d-e"),
-        (("fix-sprawl",), "ao:", "ao:sprawl"),
-        (("foo",), "0123456789-", "0123456789"),
+        ("books:ao", "", "books:ao"),
+        ("books:ao", "workshop-epubcheck", "books:ao-workshop-epubcheck"),
+        ("oversee:ao", "audit_ci", "oversee:ao-audit_ci"),
+        ("ap:ao", "---", "ap:ao"),
     ]
-    for candidates, prefix, expected in cases:
-        lbl = divisions.compact_tab_label(candidates, prefix)
-        assert (lbl, len(lbl) <= 10, lbl.endswith("-")) == (expected, True, False)
+    for ws_lbl, suffix, expected in cases:
+        assert divisions.workspace_tab_label(ws_lbl, suffix) == expected
     for edge in ("123-UPPER!&-" + "x" * 30, "a-b-c-d-e-f-g-h-i-j-k-l-m-n", "---"):
         agent = dispatch_worker.worker_name(repo.name, "build", edge)
         assert (len(agent) <= 32, bool(_AGENT_NAME_RE.fullmatch(agent))) == (True, True)
@@ -693,5 +687,5 @@ def test_ten_char_division_workspace_labels_across_surfaces(
     assert not res.error
     ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
     assert ws_create[ws_create.index("--label") + 1] == "series-eng:ao"
-    assert ["tab", "rename", "w1:t1", "docs-win"] in calls
-    assert ["pane", "rename", res.pane, "docs-win"] in calls
+    assert ["tab", "rename", "w1:t1", "series-eng:ao"] in calls
+    assert ["pane", "rename", res.pane, "series-eng:ao"] in calls

@@ -356,6 +356,7 @@ consumers = ["agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoffs",
 name = "agent_ops.interactive"
 paths = [
     "plugin/scripts/agent_ops/interactive.py",
+    "plugin/scripts/agent_ops/interactive_labels.py",
     "plugin/scripts/agent_ops/interactive_store.py",
     "plugin/scripts/agent_ops/interactive_sweep.py",
 ]
@@ -795,6 +796,9 @@ paths = [
     "plugin/scripts/agent_ops/oversee.py",
     "plugin/scripts/agent_ops/layout.py",
     "plugin/scripts/agent_ops/layout_order.py",
+    "plugin/scripts/agent_ops/relabel.py",
+    "plugin/scripts/agent_ops/relabel_match.py",
+    "plugin/scripts/agent_ops/relabel_plan.py",
 ]
 tests = ["plugin/tests/test_oversee.py"]
 # lowered from 1350 when dispatch_worker.py (289 lines) moved to agent_ops.dispatch (d-20261210-0152-b6e8)
@@ -1197,6 +1201,28 @@ tests = ["plugin/tests/test_message_receipts.py"]
 budget_lines = 348
 reason = "Cover delivery modes, durable receipts, and stale-message escalation separately from tests.message."
 owns = "Regression coverage for idle-only and force delivery, receipt persistence, and check-stale escalation."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "tests.oversee-dispatch"
+paths = []
+tests = ["plugin/tests/test_oversee_dispatch.py"]
+budget_lines = 378
+reason = "Keep dispatch, decision-scan, and worker-prompt regression tests counted apart from agent_ops.oversee."
+owns = "Regression coverage for dispatch worker spawning, temporary overrides, strength pins, and queued-question decision scans."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "tests.relabel"
+paths = []
+tests = ["plugin/tests/test_relabel.py"]
+budget_lines = 520
+reason = "Regression coverage for workspace-matching Herdr tab/pane labels, relabel dry-run/apply, oversee --focus, and layout."
+owns = "Unit and CLI tests for Herdr tab/pane naming across desks, workers, interactive tabs, run units, offload tabs, and relabel."
 capabilities = []
 may_import = []
 consumers = []

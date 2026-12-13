@@ -155,7 +155,12 @@ class FakeHerdr:
             made = _created("workspace_created", "wNEW", "wNEW:p1")
             made["workspace"] = {"workspace_id": "wNEW", "label": "x"}
             return _reply(made)
-        if verb in ("workspace report-metadata", "pane report-metadata"):
+        if verb in (
+            "workspace report-metadata",
+            "pane report-metadata",
+            "tab rename",
+            "pane rename",
+        ):
             return _reply({"type": "metadata_reported"})
         return CommandResult(2, "", f"unexpected {verb}")
 
@@ -231,6 +236,18 @@ def _folder(setup: Setup) -> Path:
     return found
 
 
+_SPAWN_TAB_NAMES = [
+    "workspace list",
+    "tab create",
+    "pane rename",
+    "workspace report-metadata",
+    "pane report-metadata",
+    "agent start",
+    "agent read",
+    "agent prompt",
+]
+
+
 def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -247,24 +264,17 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
     # The worker branch starts at the integration tip, which starts at HEAD.
     integration = git(setup.repo, "rev-parse", integration_branch(setup.run))
     assert integration == start == git(worktree, "rev-parse", "HEAD")
-    assert herdr.names() == [
-        "workspace list",
-        "tab create",
-        "workspace report-metadata",
-        "pane report-metadata",
-        "agent start",
-        "agent read",
-        "agent prompt",
-    ]
+    assert herdr.names() == _SPAWN_TAB_NAMES
     env = [
         *("--env", f"AGENT_RUNS_RUN_ID={setup.run}"),
         *("--env", "AGENT_RUNS_UNIT=a"),
     ]
     base_tab = [
         *("tab", "create", "--workspace", "w2", "--cwd", str(worktree)),
-        *("--label", "repo:a", "--no-focus", *env),
+        *("--label", "repo:ao-a", "--no-focus", *env),
     ]
     assert herdr.calls[1][: len(base_tab)] == base_tab
+    assert herdr.calls[2] == ["pane", "rename", "w2:p9", "repo:ao-a"]
     extra_env = herdr.calls[1][len(base_tab) :]
     assert extra_env[0::2] == ["--env", "--env", "--env"]
     assert {item.split("=", 1)[0] for item in extra_env[1::2]} == {
@@ -272,16 +282,16 @@ def test_spawn_creates_worktree_branch_and_tab_in_matching_workspace(
         "AGENT_QUOTA_TMP_PARENT",
         "AGENT_OPS_TMPDIR",
     }
-    assert "managed=agent-ops" in herdr.calls[2]
-    assert "project=repo" in herdr.calls[2]
-    assert "unit=a" in herdr.calls[3]
-    assert "mode=build" in herdr.calls[3]
-    assert "tier=T2-build" in herdr.calls[3]
+    assert "managed=agent-ops" in herdr.calls[3]
+    assert "project=repo" in herdr.calls[3]
+    assert "unit=a" in herdr.calls[4]
+    assert "mode=build" in herdr.calls[4]
+    assert "tier=T2-build" in herdr.calls[4]
     name = agent_name(setup.run, "a")
     head = ["agent", "start", name, "--kind", "claude", "--pane", "w2:p9"]
-    assert herdr.calls[4][:7] == head
+    assert herdr.calls[5][:7] == head
     assert {"--dangerously-skip-permissions", "--disallowedTools"} <= set(
-        herdr.calls[4]
+        herdr.calls[5]
     )
     assert (result.workspace, result.pane, result.new_workspace) == (
         "w2",
@@ -408,6 +418,8 @@ def test_new_workspace_when_no_pane_matches(
     assert herdr.names() == [
         "workspace list",
         "workspace create",
+        "tab rename",
+        "pane rename",
         "workspace report-metadata",
         "pane report-metadata",
         "agent start",
@@ -417,14 +429,17 @@ def test_new_workspace_when_no_pane_matches(
     assert herdr.calls[1][:6] == [
         *("workspace", "create", "--cwd", str(worktree), "--label", "repo:ao")
     ]
-    assert "--no-focus" in herdr.calls[1]
-    assert "AGENT_RUNS_UNIT=a" in herdr.calls[1]
+    assert herdr.calls[2:4] == [
+        ["tab", "rename", "wNEW:t9", "repo:ao"],
+        ["pane", "rename", "wNEW:p1", "repo:ao"],
+    ]
+    assert {"--no-focus", "AGENT_RUNS_UNIT=a"} <= set(herdr.calls[1])
     assert (result.workspace, result.pane, result.new_workspace) == (
         "wNEW",
         "wNEW:p1",
         True,
     )
-    assert herdr.calls[4][5:7] == ["--pane", "wNEW:p1"]
+    assert herdr.calls[6][5:7] == ["--pane", "wNEW:p1"]
 
 
 def test_workspace_create_prefixes_dash_leading_folder_safely(
@@ -447,15 +462,7 @@ def test_workspace_labelled_with_agent_ops_project_wins(
     )
     result = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
     assert result.workspace == "w7"
-    assert herdr.names() == [
-        "workspace list",
-        "tab create",
-        "workspace report-metadata",
-        "pane report-metadata",
-        "agent start",
-        "agent read",
-        "agent prompt",
-    ]
+    assert herdr.names() == _SPAWN_TAB_NAMES
 
 
 def test_main_checkout_matches_when_the_run_is_in_a_worktree(
@@ -579,15 +586,7 @@ def test_the_claim_holder_may_respawn_into_its_worktree(
     again = FakeHerdr(labels={"w2": "repo:ao"})
     result = spawn(setup.repo, setup.run, "a", "codex", again, GIT, now=NOW + 5)
     assert result.reused_worktree
-    assert again.names() == [
-        "workspace list",
-        "tab create",
-        "workspace report-metadata",
-        "pane report-metadata",
-        "agent start",
-        "agent read",
-        "agent prompt",
-    ]
+    assert again.names() == _SPAWN_TAB_NAMES
     # A claim on the same unit in another worktree does not count as the same claim.
     other = tmp_path / "elsewhere"
     _ = git(setup.repo, "worktree", "add", "-q", "-b", "other", str(other))
@@ -673,15 +672,14 @@ def test_agent_not_ready_is_a_recorded_spawn_waiting_on_a_startup_prompt(
     herdr = FakeHerdr(labels={"w2": "repo:ao"}, start_code="agent_not_ready")
     result = spawn(setup.repo, setup.run, "a", "codex", herdr, GIT, now=NOW)
     assert result.waiting_on_prompt
-    assert herdr.names() == [
-        "workspace list",
-        "tab create",
+    assert herdr.names()[:3] == ["workspace list", "tab create", "pane rename"]
+    assert herdr.names()[3:] == [
         "workspace report-metadata",
         "pane report-metadata",
         "agent start",
         "agent read",
         "agent read",
-    ]  # no brief; non-trust startup prompt waits for owner
+    ]
     entries = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn"]
     assert len(entries) == 1
     assert entries[0].fields["prompted"] is False
@@ -980,7 +978,7 @@ FAKE_HERDR = textwrap.dedent(
     elif verb == "tab create":
         reply({{"type": "tab_created", "tab": {{"tab_id": "w5:t2"}},
                "root_pane": {{"pane_id": "w5:p7", "workspace_id": "w5"}}}})
-    elif verb in ("workspace report-metadata", "pane report-metadata"):
+    elif verb in ("workspace report-metadata", "pane report-metadata", "tab rename", "pane rename"):
         reply({{"type": "metadata_reported"}})
     elif verb == "agent start":
         reply({{"type": "agent_started"}})
@@ -1015,17 +1013,9 @@ def test_cli_spawn_drives_fake_herdr_on_path(
     assert f"worktree {worktree}" in out
     assert "w5:p7" in out
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    assert [" ".join(c[:2]) for c in calls] == [
-        "workspace list",
-        "tab create",
-        "workspace report-metadata",
-        "pane report-metadata",
-        "agent start",
-        "agent read",
-        "agent prompt",
-    ]
+    assert [" ".join(c[:2]) for c in calls] == _SPAWN_TAB_NAMES
     assert not any("AGENT_RUNS_REPO" in arg for arg in calls[1])
-    assert calls[4][calls[4].index("--") :] == [
+    assert calls[5][calls[5].index("--") :] == [
         "--",
         "--no-daemon",
         "--yolo",

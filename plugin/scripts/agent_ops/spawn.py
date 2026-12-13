@@ -511,30 +511,23 @@ def _open_pane(
         *_env_args(run_id, unit, main, worktree),
         *pane_tmp.env_flags(tmpdir),
     ]
+    ws_label = project_workspace_label(main)
     try:
         if workspace is None:
-            made = herdr(
-                [
-                    *("workspace", "create", "--cwd", str(worktree)),
-                    *_label_args(project_workspace_label(main)),
-                    *common,
-                ]
-            )
+            head = ["workspace", "create", "--cwd", str(worktree)]
+            made = herdr([*head, *_label_args(ws_label), *common])
             workspace, pane = _created(made, "herdr workspace create")
-            created = True
+            tab_label, created = ws_label, True
         else:
-            made = herdr(
-                [
-                    *("tab", "create", "--workspace", workspace),
-                    *("--cwd", str(worktree), "--label", f"{main.name}:{unit}"),
-                    *common,
-                ]
-            )
+            tab_label = herdr_launch.workspace_tab_label(ws_label, unit)
+            head = ["tab", "create", "--workspace", workspace, "--cwd", str(worktree)]
+            made = herdr([*head, "--label", tab_label, *common])
             _, pane = _created(made, "herdr tab create")
             created = False
     except Exception:
         pane_tmp.release_unused(tmpdir)
         raise
+    herdr_launch.label_pane(herdr, made.stdout, pane, tab_label, rename_tab=created)
     pane_tmp.register(pane, tmpdir)
     return workspace, pane, created
 

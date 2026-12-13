@@ -10,7 +10,6 @@ from agent_ops import (
     clean_idle,
     clean_idle_store,
     divisions,
-    interactive_store,
 )
 
 if TYPE_CHECKING:
@@ -87,17 +86,18 @@ def _is_protected_pane(row: JsonObject, pane_id: str, env: PaneEnv) -> bool:
         _field(row, "name"),
         _field(row, "agent_name"),
     )
-    pfx = interactive_store.INTERACTIVE_PREFIX
     workspace = env.worker_ws.get(_field(row, "workspace_id"))
-    unmanaged = workspace == divisions.GENERAL_WORKER_LABEL and not (
-        any(lbl.startswith(divisions.GENERAL_WORKER_TAB_PREFIX) for lbl in lbls)
-        or any(n.startswith("ao-") for n in who)
-    )
+    general_lbl = divisions.GENERAL_WORKER_LABEL
+    general_prefixes = (divisions.GENERAL_WORKER_TAB_PREFIX, f"{general_lbl}-")
+    managed_general = any(
+        lbl == general_lbl or lbl.startswith(general_prefixes) for lbl in lbls
+    ) or any(n.startswith("ao-") for n in who)
+    unmanaged = workspace == general_lbl and not managed_general
     return (
         row.get("focused") is True
         or unmanaged
         or pane_id in env.interactive_panes
-        or any(lbl.startswith(pfx) for lbl in lbls)
+        or any(divisions.is_interactive_label(lbl) for lbl in lbls)
         or any(n == "oversee" or n.startswith("ovr-") for n in who)
     )
 
