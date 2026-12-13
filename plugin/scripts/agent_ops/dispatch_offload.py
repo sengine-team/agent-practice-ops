@@ -27,7 +27,8 @@ def add_offload_flags(cmd: argparse.ArgumentParser) -> None:
     _ = cmd.add_argument(
         "--machine",
         default="",
-        help="offload host name, auto, or local; omit to use default_machine",
+        help="offload host name, auto, offload (auto without this machine), or "
+        "local; omit to use default_machine",
     )
     _ = cmd.add_argument(
         "--workload",

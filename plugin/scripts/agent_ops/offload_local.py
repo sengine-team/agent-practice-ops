@@ -60,18 +60,22 @@ def probe_local() -> ProbeResult:
     return parse_probe(done.stdout)
 
 
-def _ram_gb() -> int | None:
+def meminfo_kib(key: str, meminfo: Path = Path("/proc/meminfo")) -> int | None:
+    """Return one ``/proc/meminfo`` field such as ``MemAvailable`` in KiB, or None."""
     try:
-        text = Path("/proc/meminfo").read_text(encoding="utf-8")
+        text = meminfo.read_text(encoding="utf-8")
     except OSError:
         return None
     for line in text.splitlines():
-        if line.startswith("MemTotal:"):
+        if line.startswith(f"{key}:"):
             parts = line.split()
-            if len(parts) < 2 or not parts[1].isdigit():
-                return None
-            return max(1, int(parts[1]) // (1024 * 1024))
+            return int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else None
     return None
+
+
+def _ram_gb() -> int | None:
+    kib = meminfo_kib("MemTotal")
+    return None if kib is None else max(1, kib // (1024 * 1024))
 
 
 def _has_gpu() -> bool:

@@ -1,9 +1,10 @@
-"""Workload refusal, capacity caps, and auto host selection."""
+"""Auto host selection among the hosts that pass the per-host checks."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_ops.offload_fit import fits, headroom, over_cap, short_ram
 from agent_ops.offload_policy import next_name, read_cursor, write_cursor
 
 if TYPE_CHECKING:
@@ -14,72 +15,6 @@ if TYPE_CHECKING:
     from agent_ops.offload_probe import ProbeResult
 
 
-def refusal(host: OffloadHost, workload: str) -> str:
-    """Return a refusal reason, or empty when the host may take ``workload``."""
-    if not host.enabled:
-        return f"offload host {host.name!r} is disabled"
-    if workload not in host.workload_classes:
-        allowed = ", ".join(host.workload_classes) or "none"
-        return (
-            f"offload host {host.name!r} does not allow workload {workload!r} "
-            f"(allowed: {allowed})"
-        )
-    if workload == "gpu" and not host.has_gpu:
-        return f"offload host {host.name!r} has no GPU for workload 'gpu'"
-    return ""
-
-
-def unfit(host: OffloadHost, estimate: WorkloadEstimate | None) -> bool:
-    """True when the host cannot take this estimate's RAM, CPU, or GPU needs."""
-    if estimate is None:
-        return False
-    if estimate.needs_gpu and not host.has_gpu:
-        return True
-    if host.ram_gb is not None and host.ram_gb < estimate.est_ram_gb:
-        return True
-    return bool(
-        estimate.cpu_heavy and host.cpu_cores is not None and host.cpu_cores < 4
-    )
-
-
-def short_ram(
-    host: OffloadHost, estimate: WorkloadEstimate | None, probe: ProbeResult
-) -> bool:
-    """True when live free RAM is below the estimate."""
-    if estimate is None or host.ram_gb is None:
-        return False
-    free = host.ram_gb * (100.0 - probe.ram_pct) / 100.0
-    return free < estimate.est_ram_gb
-
-
-def headroom(host: OffloadHost, probe: ProbeResult) -> float:
-    """Return remaining CPU/RAM capacity under the host caps."""
-    return min(host.max_cpu_pct - probe.cpu_pct, host.max_ram_pct - probe.ram_pct)
-
-
-def over_cap(host: OffloadHost, probe: ProbeResult) -> str:
-    """Return a cap refusal, or empty when the host still has room."""
-    caps = (
-        ("CPU", probe.cpu_pct, host.max_cpu_pct),
-        ("RAM", probe.ram_pct, host.max_ram_pct),
-        ("GPU", probe.gpu_pct, host.max_gpu_pct),
-    )
-    for label, used, limit in caps:
-        if used is not None and limit is not None and used >= limit:
-            return (
-                f"offload host {host.name!r} is over its {label} cap "
-                f"({used:.0f}% >= {limit}%)"
-            )
-    if not probe.workers_ok:
-        return f"offload host {host.name!r} worker count is unknown"
-    if probe.workers >= host.max_concurrent_workers:
-        return (
-            f"offload host {host.name!r} is at max_concurrent_workers "
-            f"({host.max_concurrent_workers})"
-        )
-    return ""
-
-
 def select_auto(
     hosts: Sequence[OffloadHost],
     workload: str,
@@ -87,11 +22,17 @@ def select_auto(
     choice: tuple[str, WorkloadEstimate | None] = ("least_loaded", None),
     persist: bool = True,
 ) -> OffloadHost:
-    """Pick one eligible host with the configured strategy."""
+    """Pick one eligible host with the configured strategy.
+
+    The local host is never capped by worker count; RAM admission decides
+    whether it is a candidate at all, and its CPU cap still applies.
+    """
     strategy, estimate = choice
     ready = _eligible(hosts, workload, probes, estimate)
     if not ready:
-        raise ValueError(f"no eligible offload host for workload {workload!r}")
+        able = any(fits(host, workload, estimate) for host in hosts)
+        lead = "no eligible offload host for" if able else "no offload host can take"
+        raise ValueError(f"{lead} workload {workload!r}")
     chosen = _pick(ready, probes, strategy)
     if persist:
         write_cursor(chosen.name)
@@ -106,14 +47,12 @@ def _eligible(
 ) -> tuple[OffloadHost, ...]:
     ready: list[OffloadHost] = []
     for host in hosts:
-        if refusal(host, workload) or unfit(host, estimate):
-            continue
-        if not host.local and (not host.repo_root or not host.herdr_machine):
+        if not fits(host, workload, estimate):
             continue
         probe = probes.get(host.name)
         if probe is None or not probe.reachable or over_cap(host, probe):
             continue
-        if short_ram(host, estimate, probe):
+        if not host.local and short_ram(host, estimate, probe):
             continue
         ready.append(host)
     return tuple(ready)

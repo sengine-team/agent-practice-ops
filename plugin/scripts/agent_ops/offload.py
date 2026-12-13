@@ -12,19 +12,22 @@ from agent_ops import offload_host
 from agent_ops.jsontypes import is_list
 from agent_ops.offload_estimate import WorkloadEstimate as WorkloadEstimate
 from agent_ops.offload_estimate import estimate_workload as estimate_workload
+from agent_ops.offload_fit import headroom as headroom
+from agent_ops.offload_fit import over_cap as over_cap
+from agent_ops.offload_fit import refusal as refusal
+from agent_ops.offload_fit import short_ram as short_ram
+from agent_ops.offload_fit import unfit as unfit
 from agent_ops.offload_local import local_host as local_host
+from agent_ops.offload_local import meminfo_kib as meminfo_kib
 from agent_ops.offload_local import probe_local as probe_local
 from agent_ops.offload_parse import parse_host
+from agent_ops.offload_policy import AUTO_MACHINES, auto_candidates
+from agent_ops.offload_policy import OFFLOAD_ONLY as OFFLOAD_ONLY
 from agent_ops.offload_policy import OffloadPolicy as OffloadPolicy
 from agent_ops.offload_policy import load_policy as load_policy_file
 from agent_ops.offload_probe import ProbeResult as ProbeResult
 from agent_ops.offload_probe import probe_host as probe_host
-from agent_ops.offload_select import headroom as headroom
-from agent_ops.offload_select import over_cap as over_cap
-from agent_ops.offload_select import refusal as refusal
 from agent_ops.offload_select import select_auto as select_auto
-from agent_ops.offload_select import short_ram as short_ram
-from agent_ops.offload_select import unfit as unfit
 from agent_ops.offload_sync import prepare_warm as prepare_warm
 from agent_ops.offload_sync import sync_warm as sync_warm
 from agent_ops.offload_toggle import set_enabled as toggle_enabled
@@ -136,8 +139,9 @@ def placement(
     if machine in {"", "local"}:
         return Placement(None, "", "", False)
     hosts = load_hosts()
-    if machine == "auto":
-        return _place_auto(hosts, work, repo, (probe, persist), estimate)
+    if machine in AUTO_MACHINES:
+        candidates = auto_candidates(machine, local_host(repo), hosts)
+        return _place_auto(candidates, work, repo, (probe, persist), estimate)
     host = next((item for item in hosts if item.name == machine), None)
     if host is None:
         return Placement(None, "", f"unknown offload host {machine!r}", False)
@@ -190,15 +194,13 @@ def host_view(host: OffloadHost, probe: ProbeResult | None = None) -> dict[str, 
 
 
 def _place_auto(
-    hosts: Sequence[OffloadHost],
+    candidates: Sequence[OffloadHost],
     workload: str,
     local_repo: Path,
     flags: tuple[bool, bool],
     estimate: WorkloadEstimate,
 ) -> Placement:
     probe, persist = flags
-    local = local_host(local_repo)
-    candidates = (local, *hosts)
     idle = ProbeResult(True, 0.0, 0.0, 0, "")
     probes = {
         host.name: (

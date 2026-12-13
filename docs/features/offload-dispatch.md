@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-12
-last_verified: 2026-12-12
+last_verified: 2026-12-13
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -15,7 +15,7 @@ List portable offload hosts, estimate the dispatch workload, and place the worke
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-12
+- **Last verified:** 2026-12-13
 - **Read when:** listing offload hosts, toggling a host, cleaning remote workspaces, syncing a warm clone, or dispatching with `--machine`.
 - **Search terms:** offload, host.toml, --machine, --workload, --gpu, --dry-run, SSH probe, workload class, offload_policy, default_machine, workspace_root, keep_warm_repos, sync_on_dispatch, offload sync.
 
@@ -44,19 +44,19 @@ Each host needs `name` and `ssh_host`. Optional fields are `enabled` (default tr
 3. Run `agent-ops offload disable NAME` or `agent-ops offload enable NAME` to rewrite `enabled` for that host. Other tables in the host file stay in place.
 4. Run `agent-ops offload cleanup` to remove clean, merged, expired `dispatch-*` workspaces under each host `workspace_root`, or under `repo_root/.worktrees` when `workspace_root` is empty. Add `--dry-run` to list those paths and leftover branch names without deleting them. Dirty or unmerged trees stay. Cleanup also deletes leftover merged `dispatch/*` branches whose worktree is already gone.
 5. Run `agent-ops offload sync` to fast-forward every enabled host that keeps a warm clone. Pass a host name to sync only that host. Sync refuses a missing warm clone, a dirty base checkout, a base that is not on `master`, a disabled named host, and a named host with `keep_warm_repos = false`. It does not enter, reset, or check out worktrees.
-6. Omit `--machine` to use `default_machine`. That stays local unless the host file sets `default_machine = "auto"` and at least one `[[offload]]` host is enabled. Pass `--machine NAME` to launch on that host. Pass `--machine local` to force this machine. Pass `--machine auto` to pick an eligible host, including this machine.
+6. Omit `--machine` to use `default_machine`. That stays local unless the host file sets `default_machine = "auto"` and at least one `[[offload]]` host is enabled. Pass `--machine NAME` to launch on that host. Pass `--machine local` to force this machine. Pass `--machine auto` to pick an eligible host, including this machine. Pass `--machine offload` to pick like `auto` but never this machine. Local and `auto` dispatches first pass RAM admission; see [Admit dispatches by RAM and queue the rest](dispatch-admission-queue.md).
 7. Pass `--workload CLASS` when the class should differ from `--mode`. The defaults are `build` to `build`, `investigate` to `investigate`, `review` to `review`, `garden` to `garden`, and `release` to `build`. Pass `--gpu` when the work needs a GPU host. `--gpu` with no `--workload` sets class `gpu`.
 8. Pass `--dry-run` to print the workload estimate and chosen machine without launching a worker. Dry-run still probes eligible hosts.
 
 Dispatch estimates the target repository before it selects a machine. The fingerprint uses the containing Git root. `Cargo.toml` is a heavy Rust compile. `CMakeLists.txt` or `meson.build` is a heavy C++ compile. `package.json` is medium-heavy TypeScript or UI work, and Playwright raises the RAM estimate. `pyproject.toml` is light-medium Python. A docs-only tree is light. Investigate, review, and garden modes stay no-build unless `--workload` is `ci` or `fuzz`. The estimate records `workload_class`, `needs_build`, `needs_gpu`, `est_ram_gb`, and `cpu_heavy` in the dispatch metadata and in the dry-run or dispatch summary.
 
-A named host is refused when it is unknown, disabled, missing the requested class, or missing `repo_root` or `herdr_machine`. It is also refused when it is unreachable, over its CPU, RAM, GPU, or worker cap, unfit for the estimate, or has an unknown worker count. Live free RAM below `est_ram_gb` is also refused. Omitted `ram_gb` or `cpu_cores` skip those fitness checks. `--machine auto` skips those hosts, including a host with an empty `repo_root` or `herdr_machine`, then applies the configured strategy. `local_first` keeps an eligible local host. Heavy compile, CI, fuzz, and GPU work stays on hosts whose classes, RAM, CPU, and GPU match the estimate. Lightweight no-build work can spread to smaller hosts. Every successful auto pick writes the cursor. `--interactive --machine auto` stays on this machine. `--interactive` with a named remote `--machine` is refused, including on `--dry-run`. A failed placement summary uses `machine=none` when no host was chosen. `--dry-run` does not write the auto-selection cursor.
+A named host is refused when it is unknown, disabled, missing the requested class, or missing `repo_root` or `herdr_machine`. It is also refused when it is unreachable, over its CPU, RAM, GPU, or worker cap, unfit for the estimate, or has an unknown worker count. The local host has no worker cap; RAM admission replaces it. Live free RAM below `est_ram_gb` is also refused. Omitted `ram_gb` or `cpu_cores` skip those fitness checks. `--machine auto` skips those hosts, including a host with an empty `repo_root` or `herdr_machine`, then applies the configured strategy. `local_first` keeps an eligible local host. Heavy compile, CI, fuzz, and GPU work stays on hosts whose classes, RAM, CPU, and GPU match the estimate. Lightweight no-build work can spread to smaller hosts. Every successful auto pick writes the cursor. `--interactive --machine auto` stays on this machine. `--interactive` with a named remote `--machine` is refused, including on `--dry-run`. A failed placement summary uses `machine=none` when no host was chosen. `--dry-run` does not write the auto-selection cursor.
 
 When a remote launch proceeds, Herdr calls use `herdr --machine HERDR_MACHINE`. Dispatch resolves the remote warm base clone over SSH at `<repo_root>/<repo_name>` first (where `<repo_name>` is the local repository's canonical root directory name) and falls back to `repo_root` itself when `repo_root` is already a top-level Git checkout. When `keep_warm_repos` is true and no warm clone exists yet on the remote host, dispatch automatically runs `git clone <remote_url> <repo_root>/<repo_name>` over SSH using the local repository's `origin`, `fork`, `upstream`, or first configured remote URL. If the repository has no cloneable remote URL, SSH clone fails, or remote workspace setup fails, dispatch falls back gracefully to launching on `local` instead of failing with exit 2. When `sync_on_dispatch` is true, dispatch runs `git fetch --prune` on the resolved warm clone before launch. The worker directory is the resolved warm clone for a read-only mode with empty `workspace_root`. When `workspace_root` is set, dispatch creates `workspace_root/dispatch-<id>` with `git worktree add` on branch `dispatch/<id>`, sharing the warm clone object store. A remote build or release with an empty `workspace_root` uses `<resolved_warm_clone>/.worktrees/dispatch-<id>`. Workspace create checks out the local HEAD and fetches that commit if the remote does not have it. Uncommitted files are not copied. A remote host with an empty `repo_root` or `herdr_machine` is refused. A remote build does not create a local worktree unless it falls back to `local`. The remote worker receives the brief body. Local General Staff workspace and overseer-kind lookups stay on this machine's Herdr.
 
 ## Gotchas
 
-Host names and SSH targets live only in the local host file. The command does not ship a default machine list. Host names `local` and `auto` are reserved.
+Host names and SSH targets live only in the local host file. The command does not ship a default machine list. Host names `local`, `auto` and `offload` are reserved.
 
 An empty `workload_classes` list refuses every offload class. A `gpu` class or `--gpu` also needs `has_gpu = true`. When `nvidia-smi` reports GPU use and `max_gpu_pct` is set, a host at or over that cap is refused.
 

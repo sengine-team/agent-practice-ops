@@ -51,6 +51,10 @@ Dispatch estimates the repository workload before it selects a machine.
 
 `--machine auto` may choose this machine or an enabled `[[offload]]` host.
 
+`--machine offload` chooses like `auto` but never this machine.
+
+A local or `auto` dispatch launches here only when `MemAvailable` minus the new worker still covers the CI build-slot reserve, 37 GiB by default. Otherwise it goes to an offload host or waits in the dispatch queue. Worker count never limits local launches. The tick starts queued dispatches in order, and `agent-ops dispatch-queue list` and `cancel` manage them.
+
 Interactive auto dispatch stays on this machine.
 
 A named host is refused when it is unknown, disabled, missing the class, or missing `repo_root` or `herdr_machine`.

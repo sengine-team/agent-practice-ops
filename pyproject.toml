@@ -20,6 +20,7 @@ default-groups = ["dev"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["plugin/tests"]
+addopts = ["-p", "plugin.tests.roomy_meminfo"]
 timeout = 120
 
 [tool.ruff]
