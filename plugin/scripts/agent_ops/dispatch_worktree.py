@@ -140,7 +140,9 @@ def build_note(wt: DispatchWorktree | None) -> str:
         " deterministic integration will merge and remove the worktree)."
         " File any `decision` briefs before the final `info` gate brief."
         " After the gate passes and the final commit is ready, file a manual `info` brief"
-        " with the gate result. If verification fails, file a `blocker` brief."
+        " whose title starts with `gate: pass`; only that brief lets the merge run, and"
+        " an open `decision` or `blocker` brief for the run holds it."
+        " If verification fails, file a `blocker` brief titled `gate: fail ...`."
     )
 
 

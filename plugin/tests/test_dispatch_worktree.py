@@ -74,11 +74,12 @@ def _file_result(
     *,
     now: float | None = None,
     division: str = "agent-practice",
-) -> None:
-    _ = briefs.add_brief(
+    title: str = "gate: pass",
+) -> briefs.Brief:
+    return briefs.add_brief(
         briefs.BriefInput(
             division,
-            "Gate result",
+            title,
             "Test gate finished",
             severity,
             repo.name,
@@ -230,11 +231,12 @@ def test_clean_merge_and_deferrals(
     )
     for blocked in (False, True):
         if blocked:
-            _file_result(repo, rec.dispatch_id, "blocker")
+            blocker = _file_result(repo, rec.dispatch_id, "blocker")
         pending = dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)
         assert [m.outcome for m in pending] == ["pending"]
         assert wt.is_dir()
-    _file_result(repo, rec.dispatch_id)
+    _ = _file_result(repo, rec.dispatch_id)
+    _ = briefs.resolve_brief(blocker.id)
     _ = (repo / "app.txt").write_text("local edit\n", encoding="utf-8")
     assert (
         dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)[0].outcome
@@ -251,23 +253,26 @@ def test_clean_merge_and_deferrals(
 
 
 @pytest.mark.parametrize(
-    ("severities", "outcome", "logs_decision", "elsewhere"),
+    ("severities", "outcome", "held_by", "elsewhere"),
     [
-        (("info", "decision"), "merged", False, None),
-        (("decision", "info"), "merged", False, None),
-        (("info", "blocker"), "pending", False, None),
-        (("decision",), "pending", True, None),
-        ((), "merged", False, "info"),
-        (("blocker",), "pending", False, "info"),
+        (("info", "decision"), "pending", "decision", None),
+        (("decision", "info"), "pending", "decision", None),
+        (("info", "blocker"), "pending", "blocker", None),
+        (("decision",), "pending", "decision", None),
+        ((), "merged", None, "info"),
+        (("blocker",), "pending", "blocker", "info"),
+        (("info gate: fail on Sprawl",), "pending", None, None),
+        (("info gate blocked only on Sprawl decision",), "pending", None, None),
+        (("info Gate: PASS, just ci green",), "merged", None, None),
     ],
 )
 def test_merge_uses_latest_gate_brief(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    severities: tuple[briefs.Severity, ...],
+    severities: tuple[str, ...],
     outcome: str,
-    logs_decision: bool,
+    held_by: str | None,
     elsewhere: briefs.Severity | None,
 ) -> None:
     state = _setup_env(tmp_path, monkeypatch)
@@ -279,10 +284,12 @@ def test_merge_uses_latest_gate_brief(
     assert rec is not None
     wt = Path(rec.worktree)
     _commit_file(wt, "feature.txt", "feature\n", "add feature")
-    for moment, severity in enumerate(severities, start=100):
-        _file_result(repo, rec.dispatch_id, severity, now=moment)
+    for moment, entry in enumerate(severities, start=100):
+        sev = next(known for known in briefs.SEVERITIES if entry.startswith(known))
+        title = entry.removeprefix(sev).strip() or "gate: pass"
+        _ = _file_result(repo, rec.dispatch_id, sev, now=moment, title=title)
     if elsewhere is not None:
-        _file_result(repo, rec.dispatch_id, elsewhere, now=200, division="sys")
+        _ = _file_result(repo, rec.dispatch_id, elsewhere, now=200, division="sys")
 
     results = dispatch_worktree.integrate_completed(
         herdr=_herdr_stub([{"name": "ao-gate", "agent_status": "done"}]),
@@ -294,8 +301,8 @@ def test_merge_uses_latest_gate_brief(
     assert wt.exists() == (outcome == "pending")
     monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: results)
     assert cli_parallel.cmd_tick_dispatches() == 0
-    message = f"Dispatch {rec.dispatch_id}: waiting for worker gate brief (last worker brief was a decision)"
-    assert capsys.readouterr().out.startswith(message) == logs_decision
+    message = f"Dispatch {rec.dispatch_id}: waiting for worker gate brief (open {held_by} brief)"
+    assert capsys.readouterr().out.startswith(message) == (held_by is not None)
 
 
 @pytest.mark.parametrize(

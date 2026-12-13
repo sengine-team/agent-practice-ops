@@ -411,7 +411,7 @@ def test_dispatch_merge_hook_failure_reports_rewrites_and_restores_main(
     _ = git(wt, "commit", "-m", "worker edit")
     _ = briefs.add_brief(
         briefs.BriefInput(
-            "agent-practice", "Gate", "Passed", "info", repo.name, rec.dispatch_id
+            "agent-practice", "gate: pass", "Passed", "info", repo.name, rec.dispatch_id
         )
     )
     notes = repo / "notes.txt"
