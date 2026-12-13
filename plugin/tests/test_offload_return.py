@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -476,3 +477,58 @@ def test_recorded_remote_pane_resolves_there_before_a_local_twin(
     local = message_idle.resolve_herdr_target("local-twin", herdr)
     assert local is not None
     assert local[2] == ""
+
+
+INFO = [_remote_brief("b-20261213-1643-1109", "info")]
+
+
+@pytest.mark.parametrize(
+    ("step", "stderr", "said"),
+    [
+        ("fetch", "fatal: Could not read from remote repository.", "Could not fetch"),
+        ("rev-parse", "fatal: Needed a single revision", "Could not read"),
+    ],
+)
+def test_git_fetch_failure_is_an_error_never_no_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str, stderr: str, said: str
+) -> None:
+    state = _env(tmp_path, monkeypatch)
+    offload_return.remember(_rec(tmp_path, tmp_path / "w"), state)
+
+    def git(argv: Sequence[str]) -> CommandResult:
+        return CommandResult(*((255, "", stderr) if step in argv else (0, "", "")))
+
+    lines = offload_return_collect.collect(
+        state, ssh=_ssh_briefs(INFO), git=git, now=150.0
+    )
+    assert len(lines) == 1
+    assert lines[0].startswith(f"{said} dispatch/{DID} ")
+    assert lines[0].endswith(stderr)
+    assert offload_return.load(state)[0].status == "active"
+    assert all(b.severity == "info" for b in briefs.list_briefs(state_dir=state))
+
+
+@pytest.mark.parametrize("base", ["none", "older", "tip"])
+def test_tip_already_in_head_returns_as_merged_whatever_base_was_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: str
+) -> None:
+    state = _env(tmp_path, monkeypatch)
+    repo, work, tip = _remote_branch(tmp_path)
+    older = _git(repo, "rev-parse", "HEAD")
+    rec = _rec(repo, work)
+    if base == "tip":
+        rec = replace(rec, base_commit=older)
+        _ = _git(work, "reset", "-q", "--hard", older)
+    else:
+        rec = replace(rec, base_commit=older if base == "older" else "")
+        _ = _git(repo, "fetch", "-q", str(work), f"dispatch/{DID}")
+        _ = _git(repo, "merge", "-q", "--no-ff", "-m", "merge", "FETCH_HEAD")
+    offload_return.remember(rec, state)
+    git = _git_via({f"{HOST}:{work}": work})
+    lines = offload_return_collect.collect(
+        state, ssh=_ssh_briefs(INFO), git=git, now=150.0
+    )
+    said = "returned no commits" if base == "tip" else f"is already merged at {tip[:7]}"
+    assert lines == [f"Remote dispatch {DID} on legion {said}."]
+    assert offload_return.load(state)[0].status == "returned"
+    assert dispatch_worktree.load_worktrees(state) == []
