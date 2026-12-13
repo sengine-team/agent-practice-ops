@@ -148,7 +148,8 @@ name = "agent_ops.rules"
 paths = ["plugin/scripts/agent_ops/decide.py", "plugin/scripts/agent_ops/signature.py", "plugin/scripts/agent_ops/config.py", "plugin/scripts/agent_ops/permissions.py", "plugin/scripts/agent_ops/progress.py"]
 tests = ["plugin/tests/test_config.py", "plugin/tests/test_decide.py", "plugin/tests/test_signature.py"]
 # split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 6543, plus 15%, rounded up
-budget_lines = 7525
+# lowered from 7525 to 6925 on 2026-12-13 (measured 2196): 600 unused lines reallocated to agent_ops.decisions (+10) and agent_ops.sprawl_approvals (+583) under owner brief b-20261213-2136-2d1b
+budget_lines = 6925
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The stop rules and the owner's settings for them: counting a session's progress, repeated gate failures and time, and deciding whether a hook call continues, pauses or ends the run."
 capabilities = []
@@ -683,11 +684,12 @@ owns = "Captured per-host hook request and golden reply fixtures."
 
 [[module]]
 name = "agent_ops.sprawl_approvals"
-paths = ["plugin/scripts/agent_ops/sprawl_approvals.py", "plugin/scripts/agent_ops/sprawl_delegations.py"]
-tests = ["plugin/tests/test_sprawl_approvals.py"]
-budget_lines = 397
-reason = "Scoped grant lookup, environment handoff, and tests for b-20261210-1942-acb5. Measured 345 nonblank lines plus 15%."
-owns = "Matching verified Sprawl approval records to the owning division and its delegated repo scope, and binding the resulting context to the checked checkout."
+paths = ["plugin/scripts/agent_ops/sprawl_approvals.py", "plugin/scripts/agent_ops/sprawl_delegations.py", "plugin/scripts/agent_ops/sprawl_scopes.py", "plugin/scripts/agent_ops/sprawl_exports.py", "plugin/scripts/agent_ops/sprawl_repo.py", "plugin/scripts/agent_ops/sprawl_grant.py"]
+tests = ["plugin/tests/test_sprawl_approvals.py", "plugin/tests/test_sprawl_grant.py"]
+# raised from 397 to 980 under owner brief b-20261213-2136-2d1b: limit-weakening and edge kinds plus the decisions sprawl-grant command; measured 849 plus 15%, within the agent_ops.rules reallocation
+budget_lines = 980
+reason = "Scoped grant lookup, environment handoff, and tests for b-20261210-1942-acb5, extended by owner brief b-20261213-2136-2d1b with module budget and internal edge grants and the agent-ops decisions sprawl-grant command."
+owns = "Matching verified Sprawl approval records to the owning division and its delegated repo scope, validating and recording lead grants, and binding the resulting context to the checked checkout."
 capabilities = []
 may_import = ["agent_ops.divisions", "agent_ops.tools"]
 consumers = ["agent_ops.cli", "agent_ops.decisions", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.landing", "agent_ops.workers"]
@@ -1075,7 +1077,8 @@ paths = [
     "plugin/scripts/agent_ops/decision_records.py",
     "plugin/scripts/agent_ops/decisions_cli.py",
 ]
-budget_lines = 960
+# raised from 960 to 970 on 2026-12-13 for decisions sprawl-grant (owner brief b-20261213-2136-2d1b), within the agent_ops.rules reallocation
+budget_lines = 970
 reason = "Decision brief collection, division review, gate provenance, and one durable owner decision in flight."
 owns = "Collecting decision briefs, recording decision state, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]

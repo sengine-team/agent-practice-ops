@@ -16,6 +16,7 @@ from agent_ops import (
     decision_records,
     decision_scan,
     divisions,
+    sprawl_grant,
 )
 from agent_ops.commands import make_runner
 from agent_ops.decision_dialog import field
@@ -79,6 +80,7 @@ def register(parser: argparse.ArgumentParser) -> None:
         commands.add_parser("close", help="close a decision or blocker brief"),
         commands.add_parser("authority", help="show who may approve a class"),
     )
+    sprawl_grant.register(commands)
     answer = commands.add_parser("answer", help="record an actual owner answer")
     _ = answer.add_argument("id")
     _ = answer.add_argument("answer")
@@ -214,6 +216,8 @@ def _dispatch(
             current if current and decision_briefs.source_is_current(current) else None,
             indent=2,
         )
+    if command == "sprawl-grant":
+        return sprawl_grant.cmd_args(args)
     if command in ("verify", "qualify", "local", "answer", "authority", "close"):
         return _decision_action(command, args, now, log)
     if decision_queue.tick(now):

@@ -376,6 +376,9 @@
       "agent_ops.decisions -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_approvals.py": {
         "value": 1
       },
+      "agent_ops.decisions -> agent_ops.sprawl_approvals : plugin/scripts/agent_ops/sprawl_grant.py": {
+        "value": 1
+      },
       "agent_ops.decisions -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "value": 1
       },

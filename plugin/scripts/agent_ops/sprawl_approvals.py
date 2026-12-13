@@ -3,19 +3,31 @@
 from __future__ import annotations
 
 import os
-import re
-from pathlib import Path, PurePosixPath
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs, divisions, divisions_match
 from agent_ops.sprawl_delegations import delegation_refs
+from agent_ops.sprawl_exports import charters, sprawl_lines
+from agent_ops.sprawl_scopes import ID, target_problem
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
 CONTEXT_ENV = "AGENT_PRACTICE_SPRAWL_APPROVAL_CONTEXT"
 ROOT_ENV = "AGENT_PRACTICE_SPRAWL_APPROVAL_ROOT"
-_ID = re.compile(r"[A-Za-z0-9_.-]+")
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """The remit, briefs and Sprawl modules one repository's grants are checked against."""
+
+    repo: Path
+    division: str
+    delegated: frozenset[tuple[str, str, str]]
+    briefs: Mapping[str, briefs.Brief]
+    modules: frozenset[str]
 
 
 def _text(row: Mapping[str, object], key: str) -> str:
@@ -23,17 +35,15 @@ def _text(row: Mapping[str, object], key: str) -> str:
     return value if isinstance(value, str) and value.strip() else ""
 
 
-def _valid_target(kind: str, target: str) -> bool:
-    if kind == "redesign":
-        return _ID.fullmatch(target) is not None
-    if not target or not target.isprintable() or "=" in target or "\\" in target:
-        return False
-    path = PurePosixPath(target)
-    return (
-        not path.is_absolute()
-        and ".." not in path.parts
-        and path.suffix == ".md"
-        and path.as_posix() == target
+def evidence_for(repo: Path, division: str) -> Evidence:
+    """Load what a grant row for ``division`` in ``repo`` must match."""
+    found = {brief.id: brief for brief in briefs.list_briefs(include_resolved=True)}
+    return Evidence(
+        repo,
+        division,
+        frozenset(delegation_refs(repo, division)),
+        found,
+        frozenset(charters(repo)),
     )
 
 
@@ -48,40 +58,48 @@ def _supports(
     )
 
 
+def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
+    """Why one sprawl-approvals.json row grants nothing, or "" when it is verified."""
+    kind, target = _text(row, "kind"), _text(row, "target")
+    delegation, scope = _text(row, "delegation"), f"{kind}:{target}"
+    decision = ev.briefs.get(_text(row, "decision"))
+    remit = {(kind, delegation, ""), (kind, delegation, target)} & ev.delegated
+    checks = (
+        (row.get("overseer") == ev.division, f"overseer is not {ev.division}"),
+        (row.get("verdict") == "approve", "verdict is not approve"),
+        (bool(remit), f"{scope} is outside the {ev.division} [[sprawl_delegations]]"),
+        (delegation in ev.briefs, f"delegation {delegation!r} is not a recorded brief"),
+        (
+            not target_problem(kind, target, ev.modules),
+            target_problem(kind, target, ev.modules),
+        ),
+        (
+            decision is not None
+            and decision.division == ev.division
+            and _supports(decision, ev.repo, scope, "decision"),
+            f"decision must be a {ev.division} decision brief for {ev.repo} with the line {scope}",
+        ),
+        (
+            _supports(
+                ev.briefs.get(_text(row, "expert_opinion")), ev.repo, scope, "info"
+            ),
+            f"expert opinion must be an info brief for {ev.repo} with the line {scope}",
+        ),
+    )
+    return next((message for ok, message in checks if not ok), "")
+
+
 def _verified_grants(
     records: Sequence[Mapping[str, object]], repo: Path, division: str
 ) -> set[str]:
-    delegated = delegation_refs(repo, division)
-    if not delegated:
+    ev = evidence_for(repo, division)
+    if not ev.delegated:
         return set()
-    evidence = {brief.id: brief for brief in briefs.list_briefs(include_resolved=True)}
-    decisions = {
-        key: brief for key, brief in evidence.items() if brief.division == division
+    return {
+        f"{_text(row, 'kind')}:{_text(row, 'target')}={division}"
+        for row in records
+        if not row_problem(row, ev)
     }
-    grants: set[str] = set()
-    for row in records:
-        kind = _text(row, "kind")
-        target = _text(row, "target")
-        delegation = _text(row, "delegation")
-        if (
-            row.get("overseer") != division
-            or row.get("verdict") != "approve"
-            or (
-                (kind, delegation, "") not in delegated
-                and (kind, delegation, target) not in delegated
-            )
-            or delegation not in evidence
-            or not _valid_target(kind, target)
-        ):
-            continue
-        scope = f"{kind}:{target}"
-        decision = decisions.get(_text(row, "decision"))
-        opinion = evidence.get(_text(row, "expert_opinion"))
-        if _supports(decision, repo, scope, "decision") and _supports(
-            opinion, repo, scope, "info"
-        ):
-            grants.add(f"{scope}={division}")
-    return grants
 
 
 def _grants(repo: Path) -> set[str]:
@@ -93,7 +111,7 @@ def _grants(repo: Path) -> set[str]:
         if not candidates:
             return set()
         division = divisions_match.resolve_division(repo, divisions.load_divisions())
-        if division.standalone or _ID.fullmatch(division.name) is None:
+        if division.standalone or ID.fullmatch(division.name) is None:
             return set()
         return _verified_grants(candidates, repo, division.name)
     except UnicodeError:
@@ -107,12 +125,15 @@ def has_grant(repo: Path, scope: str, division: str) -> bool:
 
 def env_pairs(repo: Path, checkout: Path) -> tuple[tuple[str, str], ...]:
     """Export grants from the verified decision store for this managed checkout."""
-    grants = _grants(repo.resolve())
-    if not grants:
+    main, tree = repo.resolve(), checkout.resolve()
+    lines = {
+        line for grant in _grants(main) for line in sprawl_lines(grant, main, tree)
+    }
+    if not lines:
         return ()
     return (
-        (CONTEXT_ENV, "\n".join(sorted(grants))),
-        (ROOT_ENV, str(checkout.resolve())),
+        (CONTEXT_ENV, "\n".join(sorted(lines))),
+        (ROOT_ENV, str(tree)),
     )
 
 
