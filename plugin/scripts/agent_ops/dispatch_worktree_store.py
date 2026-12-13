@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -18,6 +19,8 @@ IntegrateOutcome = Literal[
     "merged", "conflict", "failed", "deferred", "pending", "missing"
 ]
 INTEGRATION_BLOCKER_PREFIX = "Dispatch integration deferred for "
+_GATE_PASS = re.compile(r"\A(?!.*gate: fail).*gate: pass", re.IGNORECASE | re.DOTALL)
+_NO_REPORT = briefs.Brief("", "", "", "", "decision", 0.0, resolved=0.0)
 _STORE_FILENAME = "dispatch-worktrees.json"
 _FINISHED: dict[str, WorktreeStatus] = {
     "merged": "merged",
@@ -91,17 +94,26 @@ def worker_reports(
 def gate_readiness(
     rec: DispatchWorktree, state_dir: Path | None
 ) -> IntegrateResult | None:
-    ours = (b for b in worker_reports(state_dir) if b.run_id == rec.dispatch_id)
-    reports = sorted(ours, key=lambda b: b.division != rec.division)
-    gate = next((brief for brief in reports if brief.severity != "decision"), None)
-    if gate is not None and gate.severity == "info":
+    """Hold the merge until an ``info`` brief says ``gate: pass`` and no hold is open.
+
+    An open ``decision`` or ``blocker`` brief for the run sorts first and holds it.
+    """
+    reports = sorted(
+        (b for b in worker_reports(state_dir) if b.run_id == rec.dispatch_id),
+        key=lambda b: (
+            b.severity == "info" or b.resolved is not None,
+            b.severity == "decision",
+            b.division != rec.division,
+        ),
+    )
+    head = next(iter(reports), _NO_REPORT)
+    if head.severity == "info" and _GATE_PASS.search(f"{head.title}\n{head.summary}"):
         return None
-    detail = "waiting for worker gate brief"
-    decision_id = ""
-    if reports and reports[0].severity == "decision":
-        decision_id = reports[0].id
-        detail += " (last worker brief was a decision)"
-    return rec.result("pending", detail, brief_id=decision_id)
+    held = head.severity != "info" and head.resolved is None
+    why = f"open {head.severity} brief" if held else "no 'gate: pass' info brief"
+    return rec.result(
+        "pending", f"waiting for worker gate brief ({why})", brief_id=head.id
+    )
 
 
 def _store_path(state_dir: Path | None = None) -> Path:

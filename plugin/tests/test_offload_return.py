@@ -95,7 +95,7 @@ def _remote_brief(
     return {
         "id": bid,
         "division": "agent-practice",
-        "title": "Gate",
+        "title": "gate: pass",
         "summary": summary,
         "severity": severity,
         "created": 1.0,

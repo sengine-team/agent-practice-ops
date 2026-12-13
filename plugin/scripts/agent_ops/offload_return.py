@@ -81,8 +81,10 @@ def remote_note(rec: RemoteDispatch, task: str) -> str:
     build = rec.mode in {"build", "release"}
     steps = (
         f" For the gate run `just ci` (or repo tests), commit cleanly on `{branch}`, file any"
-        " `decision` briefs before the final `info` gate brief, and file a `blocker`"
-        " brief if verification fails."
+        " `decision` briefs before the final `info` gate brief, title that brief"
+        " `gate: pass ...` (no other brief merges), and file a `blocker` brief titled"
+        " `gate: fail ...` if verification fails. An open `decision` or `blocker`"
+        " brief for the run holds the merge until the lead resolves it."
         if build
         else ""
     )

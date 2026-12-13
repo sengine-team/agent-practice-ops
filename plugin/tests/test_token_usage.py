@@ -227,7 +227,7 @@ def test_dispatch_completion_attributes_totals_on_clean_merge(
     _ = briefs.add_brief(
         briefs.BriefInput(
             division="agent-practice",
-            title="Done",
+            title="gate: pass",
             summary="ci passed",
             severity="info",
             repo="demo-repo",
