@@ -142,6 +142,25 @@ def test_acknowledged_inbox_drops_the_pointer_without_typing(
     assert desk.prompts() == []
 
 
+def test_ack_of_a_delivered_route_handoff_clears_its_notice(
+    desk: Desk, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk.set("working")
+    route = handoffs.HandoffInput("sys", "Inspect Herdr dialog", "Check the mount")
+    route = handoffs.add_handoff(route, receipt="h-b-20261213-2236-6208-route")
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "sysadmin")
+    assert cli.main(["handoff", "ack", route.id]) == 1
+    assert "has not been delivered" in capsys.readouterr().err
+    _ = _deliver(capsys)
+    for _attempt in range(2):
+        assert cli.main(["handoff", "ack", route.id]) == 0
+        receipt = json.loads(capsys.readouterr().out)
+        assert (receipt["id"], receipt["done"]) == (route.id, None)
+    desk.set()
+    assert "inbox pointer" not in _deliver(capsys)
+    assert desk.prompts() == []
+
+
 def test_message_wake_types_pointer_only_into_idle_empty_desk(
     desk: Desk, capsys: pytest.CaptureFixture[str]
 ) -> None:

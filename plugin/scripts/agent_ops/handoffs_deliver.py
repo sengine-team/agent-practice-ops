@@ -70,6 +70,19 @@ def _handoff_line(item: handoffs.Handoff, moment: float) -> str:
     return line
 
 
+def acknowledge_receipt(
+    item: handoffs.Handoff, *, now: float
+) -> handoffs.Handoff | None:
+    """Record receipt of an inbox handoff, or of the notice that delivered a queue one."""
+    if item.inbox:
+        return handoffs.acknowledge(item, now=now)
+    notice_id = wake.receipt_id(item.division, "", f"handoff:{item.id}")
+    notice = handoffs.find_handoff(notice_id)
+    if notice is not None and notice.inbox:
+        _ = handoffs.acknowledge(notice, now=now)
+    return item
+
+
 def _deliver_one(
     item: handoffs.Handoff,
     now: float,

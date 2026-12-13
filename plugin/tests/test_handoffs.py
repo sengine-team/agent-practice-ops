@@ -285,8 +285,8 @@ def test_inbox_handoff_lifecycle(
 
     monkeypatch.setenv("AGENT_OPS_DIVISION", "other")
     assert cli.main(["handoff", "ack", item.id]) == 1
-    monkeypatch.setenv("AGENT_OPS_DIVISION", "pdomain")
     assert cli.main(["handoff", "ack", legacy.id]) == 1
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "pdomain")
     assert cli.main(["handoff", "ack", item.id.upper()]) == 1
     capsys.readouterr()
     assert cli.main(["handoff", "ack", item.id]) == 0
