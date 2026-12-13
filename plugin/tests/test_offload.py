@@ -396,15 +396,39 @@ def test_toggle_edge_cases_and_crlf(tmp_path: Path) -> None:
     assert offload.load_hosts(p2)[0].enabled is False
 
 
+# Fixed host readings for the real probe script: load 1.0 on 4 cores is 25% CPU,
+# 900 of 1000 kB available is 10% RAM, and nvidia-smi fails so GPU is unknown.
+_PROBE_SITECUSTOMIZE = """\
+import builtins, io, os
+os.getloadavg = lambda: (1.0, 1.0, 1.0)
+os.cpu_count = lambda: 4
+_real_open = builtins.open
+def _open(file, *args, **kwargs):
+    if file == "/proc/meminfo":
+        return io.StringIO("MemTotal: 1000 kB\\nMemAvailable: 900 kB\\n")
+    return _real_open(file, *args, **kwargs)
+builtins.open = _open
+"""
+
+
+def _probe_stub_env(tmp_path: Path, script: str) -> dict[str, str]:
+    """Stub herdr and nvidia-smi, and pin the CPU and RAM the probe reads."""
+    stub = tmp_path / "bin"
+    stub.mkdir(parents=True, exist_ok=True)
+    for name, body in (("herdr", script), ("nvidia-smi", "#!/bin/sh\nexit 1\n")):
+        tool = stub / name
+        _ = tool.write_text(body, encoding="utf-8")
+        tool.chmod(0o755)
+    site = tmp_path / "site"
+    site.mkdir(parents=True, exist_ok=True)
+    _ = (site / "sitecustomize.py").write_text(_PROBE_SITECUSTOMIZE, encoding="utf-8")
+    return {"PATH": f"{stub}:/usr/bin:/bin", "PYTHONPATH": str(site)}
+
+
 def _stub_probe_ssh(
     tmp_path: Path, script: str
 ) -> Callable[[Sequence[str]], CommandResult]:
-    stub = tmp_path / "bin"
-    stub.mkdir(parents=True, exist_ok=True)
-    herdr = stub / "herdr"
-    _ = herdr.write_text(script, encoding="utf-8")
-    herdr.chmod(0o755)
-    env = {"PATH": f"{stub}:/usr/bin:/bin", "HOME": str(tmp_path)}
+    env = {**_probe_stub_env(tmp_path, script), "HOME": str(tmp_path)}
 
     def ssh(argv: Sequence[str]) -> CommandResult:
         done = subprocess.run(
@@ -438,14 +462,13 @@ def test_probe_counts_herdr_result_agents(
             }
         }
     )
-    res = offload.probe_host(
-        host, _stub_probe_ssh(tmp_path / "m", f"#!/bin/sh\nprintf '%s\\n' '{mixed}'\n")
+    mixed_script = f"#!/bin/sh\nprintf '%s\\n' '{mixed}'\n"
+    res = offload.probe_host(host, _stub_probe_ssh(tmp_path / "m", mixed_script))
+    assert (res.cpu_pct, res.ram_pct, res.gpu_pct) == (25.0, 10.0, None)
+    assert offload.over_cap(host, res) == (
+        "offload host 'desk-a' is at max_concurrent_workers (2)"
     )
-    assert (res.reachable, res.workers, bool(offload.over_cap(host, res))) == (
-        True,
-        2,
-        True,
-    )
+    assert (res.reachable, res.workers) == (True, 2)
     idle = '{"result":{"agents":[{"name":"ao-1","agent_status":"idle"},{"name":"ao-2","agent_status":"done"}]}}'
     i_res = offload.probe_host(
         host, _stub_probe_ssh(tmp_path / "i", f"#!/bin/sh\nprintf '%s\\n' '{idle}'\n")
@@ -455,13 +478,17 @@ def test_probe_counts_herdr_result_agents(
         0,
         "",
     )
-    monkeypatch.setenv("PATH", f"{tmp_path / 'm' / 'bin'}:/usr/bin:/bin")
-    assert offload.probe_local().workers == 2
+    for key, value in _probe_stub_env(tmp_path / "m", mixed_script).items():
+        monkeypatch.setenv(key, value)
+    local = offload.probe_local()
+    assert (local.cpu_pct, local.ram_pct, local.workers) == (25.0, 10.0, 2)
     fail = offload.probe_host(
         host, _stub_probe_ssh(tmp_path / "f", "#!/bin/sh\nexit 1\n")
     )
     assert fail.reachable is True
-    assert offload.over_cap(host, fail)
+    assert (
+        offload.over_cap(host, fail) == "offload host 'desk-a' worker count is unknown"
+    )
     assert offload.host_view(host, fail)["workers"] is None
 
 
