@@ -67,26 +67,24 @@ def _probes(
     }
 
 
-def test_default_reserve_is_one_heavy_ci_run_plus_margin(tmp_path: Path) -> None:
+def test_default_limits_keep_a_small_floor_and_no_ci_reserve(tmp_path: Path) -> None:
     limits = offload.AdmissionLimits()
-    assert (limits.reserve_gib, limits.worker_ram_gib) == (16.0, 0.5)
+    assert (limits.floor_gib, limits.worker_ram_gib) == (2.0, 0.5)
     assert (limits.pending_window_s, limits.ramp_launches) == (180.0, 2)
-    path = _config(tmp_path, "[build_queue]\nslots = 3\ndefault_peak_gib = 11\n")
-    assert offload.load_limits(path).reserve_gib == 16.0
+    path = _config(tmp_path, "[build_queue]\nslots = 3\nreserve_peak_gib = 11\n")
+    assert offload.load_limits(path).floor_gib == 2.0
     _ = path.write_text(
-        "[worker_admission]\nreserve_ci_runs = 2\nramp_launches = 1\n"
-        "[build_queue]\nreserve_peak_gib = 4\n",
-        encoding="utf-8",
+        "[worker_admission]\nfloor_gib = 4\nramp_launches = 1\n", encoding="utf-8"
     )
     loaded = offload.load_limits(path)
-    assert (loaded.reserve_gib, loaded.ramp_launches) == (2 * 4 + 5, 1)
+    assert (loaded.floor_gib, loaded.ramp_launches) == (4, 1)
 
 
-def test_local_ram_cap_leaves_the_reserve_free() -> None:
+def test_local_ram_cap_leaves_only_the_floor_free() -> None:
     spread = host_spread.Spread()
-    assert spread.local_ram_cap(64) == 75
+    assert spread.local_ram_cap(64) == 96
     assert spread.local_ram_cap(None) == 100
-    assert spread.local_ram_cap(10) == 0
+    assert spread.local_ram_cap(2) == 0
 
 
 def test_gpu_need_defaults_under_eight_gib() -> None:

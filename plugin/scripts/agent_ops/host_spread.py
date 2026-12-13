@@ -1,6 +1,6 @@
 """How auto dispatch spreads workers over hosts and keeps big GPU work on main.
 
-Caps this machine's RAM so the CI reserve stays free, admits offload hosts by
+Caps this machine's RAM so the session floor stays free, admits offload hosts by
 RAM under their own cap, keeps GPU work larger than an offload host's VRAM on
 this machine, and limits how many workers each host takes inside the pending
 window so every host ramps up slowly.
@@ -88,10 +88,10 @@ class Spread:
     launches: Path | None = None
 
     def local_ram_cap(self, ram_gb: int | None) -> int:
-        """This machine's RAM cap in percent: everything but the CI reserve."""
+        """This machine's RAM cap in percent: everything but the session floor."""
         if not ram_gb:
             return 100
-        return max(0, int(100.0 * (ram_gb - self.limits.reserve_gib) / ram_gb))
+        return max(0, int(100.0 * (ram_gb - self.limits.floor_gib) / ram_gb))
 
     def blocked(self, host: Host, ram_pct: float, est_ram_gb: int | None) -> bool:
         """True at the ramp limit, or for an offload host short of RAM for one more."""
