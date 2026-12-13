@@ -18,10 +18,15 @@ from agent_ops import (
     divisions,
     message_idle,
     offload,
+    offload_cleanup,
     offload_guard,
+    offload_host,
+    offload_local,
+    offload_probe,
     offload_return,
     offload_return_adopt,
     offload_return_collect,
+    offload_return_git,
 )
 from agent_ops.commands import CommandResult
 
@@ -185,11 +190,50 @@ def test_offload_needs_a_live_master_from_this_machine(
         _ = dispatch_offload.placed_cwd(place, None, tmp_path, ("d-x", "build"))
 
 
-def test_return_paths_pull_over_peer_ssh() -> None:
-    from agent_ops import offload_return_git
-
+def test_every_ssh_path_to_a_host_rides_peer_ssh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert offload_return_git.GIT_SSH_ENV["GIT_SSH_COMMAND"] == "peer-ssh"
-    assert offload_guard.PEER_SSH == "peer-ssh"
+    assert offload_host.GIT_SSH_ENV == offload_return_git.GIT_SSH_ENV
+    made: list[tuple[str, object]] = []
+
+    def make(name: str, **kw: object) -> Runner:
+        made.append((name, kw.get("env")))
+        return lambda _argv: CommandResult(0, '{"cpu_pct": 1, "ram_pct": 2}', "")
+
+    for mod in (offload_probe, offload_host, offload_cleanup, offload_local):
+        monkeypatch.setattr(mod, "make_runner", make)
+    host = offload.OffloadHost("legion", "lx", repo_root="/r")
+    assert offload_probe.probe_host(host).reachable
+    assert offload_host.ship_commit(host, "abc", Path("/repo")) == ""
+    _ = offload_cleanup.ssh_run(host, None, "true")
+    _ = offload_local.preapprove_remote_trust(host, "claude", "/w")
+    assert made == [
+        ("peer-ssh", None),
+        ("git", offload_host.GIT_SSH_ENV),
+        ("peer-ssh", None),
+        ("peer-ssh", None),
+    ]
+
+
+@pytest.mark.master_gate
+def test_master_gate_runs_before_the_probe_and_blocks_it() -> None:
+    seen: list[list[str]] = []
+
+    def ssh(code: int) -> Runner:
+        def run(argv: Sequence[str]) -> CommandResult:
+            seen.append(list(argv))
+            return CommandResult(code, '{"cpu_pct": 1, "ram_pct": 2}', "peer-ssh: no")
+
+        return run
+
+    host = offload.OffloadHost("legion", "lx")
+    down = offload_probe.probe_host(host, ssh(255))
+    gated = (down.reachable, seen, "no live SSH master" in down.error)
+    assert gated == (False, [["lx", "true"]], True)
+    seen.clear()
+    assert offload_probe.probe_host(host, ssh(0)).reachable
+    assert (seen[0], seen[1][-2]) == (["lx", "true"], "lx")
 
 
 def test_relay_files_remote_briefs_once_and_clean_sees_completion(
@@ -342,6 +386,10 @@ def test_remote_launch_is_tracked_and_told_how_work_returns(
     note = dispatch_scope.track_remote(ctx, "ao-worker")
     assert f"commit cleanly on `dispatch/{DID}`" in note
     assert "Do not push and do not SSH back" in note
+    assert "Report only with `agent-ops brief add`" in note
+    assert "Never use `agent-ops message` or `agent-ops handoff add`" in note
+    assert "question in a `decision` brief" in note
+    assert "the lead answers by typing into this pane" in note
     assert f"{quoted.id} [decision] Approval design: Write the plan." in note
     (rec,) = offload_return.load(state)
     assert (rec.host, rec.ssh_host, rec.remote_path, rec.agent) == (

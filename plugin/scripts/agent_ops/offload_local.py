@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.commands import make_runner
+from agent_ops.offload_guard import PEER_SSH
 from agent_ops.offload_probe import PROBE_BODY, ProbeResult, parse_probe
 
 if TYPE_CHECKING:
@@ -191,7 +192,7 @@ def preapprove_remote_trust(
     script = {"claude": _REMOTE_CLAUDE_TRUST, "codex": _REMOTE_CODEX_TRUST}.get(kind)
     if host is None or script is None or not host.ssh_host:
         return False
-    runner = make_runner("ssh", seconds=15.0) if ssh is None else ssh
+    runner = make_runner(PEER_SSH, seconds=15.0) if ssh is None else ssh
     cmd = f"python3 -c {shlex.quote(script)} {shlex.quote(str(cwd))}"
     done = runner(("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host, cmd))
     return done.returncode == 0 and done.stdout.strip() == "changed"

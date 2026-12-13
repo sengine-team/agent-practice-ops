@@ -756,8 +756,7 @@ def cmd_tick_schedule(now: float) -> int:
 
 
 def cmd_tick_dispatches() -> int:
-    for line in offload_return_collect.collect():
-        out(line)
+    _ = list(map(out, offload_return_collect.collect()))
     for result in integrate_completed():
         if result.outcome == "pending" and result.brief_id:
             out(f"Dispatch {result.dispatch_id}: {result.detail} ({result.brief_id}).")

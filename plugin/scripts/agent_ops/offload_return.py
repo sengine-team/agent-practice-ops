@@ -93,10 +93,13 @@ def remote_note(rec: RemoteDispatch, task: str) -> str:
     )
     return (
         f" This worker runs on offload host {rec.host} in {rec.remote_path}, not on the"
-        f" dispatching machine.{steps} Do not push and do not SSH back: the dispatching"
-        " machine pulls the briefs you file with `agent-ops brief add` over its own"
-        f" SSH master{back}. Its"
-        " checkouts, plans, briefs and handoffs are not reachable from here."
+        f" dispatching machine.{steps} Do not push and do not SSH back. Report only"
+        " with `agent-ops brief add`: the dispatching machine pulls those briefs over"
+        f" its own SSH master{back}. Never use `agent-ops message` or"
+        " `agent-ops handoff add` toward the dispatching machine; nothing sent that"
+        " way reaches it. Put any question in a `decision` brief and wait: the lead"
+        " answers by typing into this pane. The dispatching machine's checkouts,"
+        " plans, briefs and handoffs are not reachable from here."
         f"{_quoted_briefs(task)}"
     )
 

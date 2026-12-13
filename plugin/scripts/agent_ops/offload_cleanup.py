@@ -6,6 +6,7 @@ import shlex
 from typing import TYPE_CHECKING
 
 from agent_ops.commands import make_runner
+from agent_ops.offload_host import PEER_SSH
 
 if TYPE_CHECKING:
     from agent_ops.commands import CommandResult, Runner
@@ -69,9 +70,9 @@ def integration_branch(host: OffloadHost, ssh: Runner | None) -> str:
 
 
 def ssh_run(host: OffloadHost, ssh: Runner | None, command: str) -> CommandResult:
-    """Run one remote command on ``host.ssh_host``."""
+    """Run one remote command on ``host.ssh_host`` over this machine's SSH master."""
     args = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host, command)
-    return (make_runner("ssh", seconds=120.0) if ssh is None else ssh)(args)
+    return (make_runner(PEER_SSH, seconds=120.0) if ssh is None else ssh)(args)
 
 
 def ssh_ok(
