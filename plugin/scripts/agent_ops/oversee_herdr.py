@@ -19,7 +19,6 @@ from agent_ops.commands import make_runner
 from agent_ops.oversee_target import (
     OverseeError,
     OverseeTarget,
-    clear_lead,
     general_target,
     herdr,
 )
@@ -39,15 +38,12 @@ from agent_ops.quota_select import (
     pick_oversee,
     pick_via_quota,
 )
+from agent_ops.rotate_policy import DIVISION_SWITCH_MARGIN, clear_lead
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from agent_ops.commands import CommandResult, Runner
-
-# A division leader changes engine on rotation only for a quota-select score lead this big
-# (scores run 0 to 1); General Staff follows every pick. b-20261213-2206-3ee9.
-DIVISION_SWITCH_MARGIN = 0.15
 
 
 @dataclass(frozen=True)

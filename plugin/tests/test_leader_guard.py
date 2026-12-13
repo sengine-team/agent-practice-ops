@@ -1,0 +1,76 @@
+"""Unit tests for leader_guard: idle clocks, held work, and rotation engine policy."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_ops import divisions, leader_load, oversee_sessions, prompts
+from agent_ops.jsontypes import JsonObject
+from agent_ops.rotate_engine import DIVISION_SWITCH_MARGIN, clear_lead
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+HOUR = 3600.0
+
+
+def test_working_leader_resets_idle_clock() -> None:
+    now = time.time()
+    _ = oversee_sessions.idle_seconds("ap:ovr", "idle:5", resting=True, now=now - HOUR)
+    assert oversee_sessions.idle_seconds("ap:ovr", "idle:5", resting=True, now=now) == (
+        HOUR
+    )
+    got = oversee_sessions.idle_seconds("ap:ovr", "working:6", resting=False, now=now)
+    assert got == 0.0
+    later = oversee_sessions.idle_seconds("ap:ovr", "idle:7", resting=True, now=now + 5)
+    assert later == 0.0
+
+
+def test_leader_load_counts_dispatches_and_active_runs(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    divs = divisions.parse_divisions(
+        {"agent-practice": {"short": "ap", "repos": [str(repo)]}}
+    )
+    div = divs["agent-practice"]
+    rows = [
+        {"name": "d-1", "workspace_id": "wA1", "agent_status": "working"},
+        {"name": "d-2", "workspace_id": "wA1", "agent_status": "done"},
+        {"name": "x", "workspace_id": "wZZ", "agent_status": "working"},
+    ]
+    agents = [JsonObject(r) for r in rows]
+    ws_ids = {"ap:ao": "wA1"}
+    load = leader_load.collect_load(div, divs, agents, ws_ids)
+    assert (load.dispatches, load.busy) == (("d-1",), True)
+    assert load.describe() == "1 running dispatch(es)"
+    run_dir = prompts.state_root() / "runs" / "r-1"
+    run_dir.mkdir(parents=True)
+    record = {"id": "r-1", "status": "running", "units_repo": str(repo)}
+    _ = (run_dir / "run.json").write_text(json.dumps(record), "utf-8")
+    load = leader_load.collect_load(div, divs, [], ws_ids)
+    assert len(load.runs) == 1
+    assert leader_load.collect_load(None, divs, agents, ws_ids).busy is False
+
+
+@pytest.mark.parametrize(
+    ("scores", "want"),
+    [
+        ({"codex": 0.95, "claude": 0.80}, True),
+        ({"codex": 0.94, "claude": 0.80}, False),
+        ({"codex": 0.5, "claude": None}, True),
+        ({"codex": 0.9}, False),
+        ({"claude": 0.1}, False),
+    ],
+)
+def test_clear_lead_needs_a_switch_margin_or_a_skipped_engine(
+    scores: dict[str, float | None], *, want: bool
+) -> None:
+    rows = [
+        {"agent": k, "value": v, "skipped": None if v else "no quota"}
+        for k, v in scores.items()
+    ]
+    reply = json.dumps({"scores": rows})
+    assert clear_lead(reply, "codex", "claude", DIVISION_SWITCH_MARGIN) is want

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, oversee_sessions
+from agent_ops.rotate_engine import DIVISION_SWITCH_MARGIN as DIVISION_SWITCH_MARGIN
+from agent_ops.rotate_engine import clear_lead as clear_lead
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
