@@ -365,6 +365,14 @@ def test_wake_starts_only_a_sleeping_desk(divs: dict[str, divisions.Division]) -
     assert not desk_wake.state_file("ovr-ap").exists()
 
 
+def test_waking_an_awake_desk_only_lists_herdr_state(
+    divs: dict[str, divisions.Division],
+) -> None:
+    herdr = FakeHerdr()
+    assert desk_wake.wake_division("ap", "t", runner=herdr) == "awake"
+    assert {c[1] for c in herdr.calls} == {"list"}
+
+
 def test_deliver_starts_sleeping_desk_before_queuing_the_notice(
     divs: dict[str, divisions.Division],
 ) -> None:

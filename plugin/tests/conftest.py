@@ -44,11 +44,10 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
 
 @pytest.fixture(autouse=True)
 def _isolate_state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give each test a clean XDG state dir, host config homes and no desk waker."""
+    """Give each test a clean XDG state dir and host config homes."""
     for key in ("XDG_STATE_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"):
         monkeypatch.setenv(key, str(tmp_path / key.lower()))
     monkeypatch.delenv("AGENT_OPS_STATE_DIR", raising=False)
-    monkeypatch.setattr("agent_ops.desk_hook._waker", [])
 
 
 @pytest.fixture(autouse=True)
