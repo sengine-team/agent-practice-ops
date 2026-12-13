@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -13,61 +12,15 @@ from agent_ops import (
     clean,
     clean_cli,
     clean_receipt,
-    dispatch_worktree_store,
 )
 from agent_ops.commands import CommandResult
+from test_clean_hold import git_run, make_worktree
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
     import pytest
-
-
-def _git(cwd: Path, *args: str) -> str:
-    done = subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-C",
-            str(cwd),
-            *args,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return done.stdout.strip()
-
-
-def _worktree(st_dir: Path, root: Path, did: str) -> Path:
-    wt = root / ".worktrees" / f"dispatch-{did}"
-    wt.mkdir(parents=True)
-    _ = _git(wt, "init", "-q")
-    _ = (wt / "README.md").write_text("base\n", "utf-8")
-    _ = _git(wt, "add", "README.md")
-    _ = _git(wt, "commit", "-q", "-m", "base")
-    base = _git(wt, "rev-parse", "HEAD")
-    rec = dispatch_worktree_store.DispatchWorktree(
-        did,
-        "agent-practice",
-        str(root),
-        str(wt),
-        f"dispatch/{did}",
-        base,
-        f"ao-{did}",
-        1000.0,
-        "active",
-    )
-    dispatch_worktree_store.upsert_record(rec, st_dir)
-    return wt
 
 
 def _write_launch(
@@ -186,9 +139,9 @@ def test_clean_holds_active_worktree_with_only_decision_brief(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    wt = _worktree(st_dir, root, "d-dec")
+    wt = make_worktree(st_dir, root, "d-dec")
     _ = (wt / "README.md").write_text("committed\n", "utf-8")
-    _ = _git(wt, "commit", "-q", "-am", "done")
+    _ = git_run(wt, "commit", "-q", "-am", "done")
     _ = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice",
@@ -225,7 +178,7 @@ def test_clean_holds_pane_with_live_child_process_and_ignores_mcp_helpers(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    wt = _worktree(st_dir, root, "d-proc")
+    wt = make_worktree(st_dir, root, "d-proc")
     _ = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice", "CI passed", "Done", "info", run_id="d-proc"
@@ -295,9 +248,9 @@ def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    dirty = _worktree(st_dir, root, "d-force")
+    dirty = make_worktree(st_dir, root, "d-force")
     _ = (dirty / "README.md").write_text("unsaved\n", "utf-8")
-    focused_wt = _worktree(st_dir, root, "d-focus")
+    focused_wt = make_worktree(st_dir, root, "d-focus")
     herdr = _Herdr(
         panes=[
             _pane("wAO:p-force", status="done", cwd=str(dirty)),
@@ -355,6 +308,9 @@ def test_clean_cli_reports_skipped_reasons_and_accepts_force(
     assert "clean: skipped wAO:p2 (uncommitted worktree changes)" in out
 
 
+_PYTEST_ARGV = ["uv", "run", "--project", "..", "--locked", "pytest", "/cfg/mcp/run.py"]
+
+
 def _proc(pid: int, name: str, argv: list[str] | None = None) -> dict[str, object]:
     if argv is None:
         return {"pid": pid, "name": name}
@@ -366,8 +322,8 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    wt_done = _worktree(st_dir, root, "d-done-mcp")
-    wt_dirty = _worktree(st_dir, root, "d-dirty-mcp")
+    wt_done = make_worktree(st_dir, root, "d-done-mcp")
+    wt_dirty = make_worktree(st_dir, root, "d-dirty-mcp")
     _ = (wt_dirty / "README.md").write_text("dirty\n", "utf-8")
     for did in ("d-done-mcp", "d-dirty-mcp"):
         _ = briefs.add_brief(
@@ -414,21 +370,7 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
         proc_info={
             "wAO:p-done": info(),
             "wAO:p-dirty": info(),
-            "wAO:p-pytest": info(
-                _proc(
-                    206,
-                    "uv",
-                    [
-                        "uv",
-                        "run",
-                        "--project",
-                        "..",
-                        "--locked",
-                        "pytest",
-                        "/cfg/mcp/run.py",
-                    ],
-                )
-            ),
+            "wAO:p-pytest": info(_proc(206, "uv", _PYTEST_ARGV)),
             "wAO:p-ruff": info(
                 _proc(207, "bash", ["bash", "-c", "python3 /cfg/mcp/run.py"])
             ),

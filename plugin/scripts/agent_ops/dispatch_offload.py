@@ -247,7 +247,7 @@ def start_and_brief(
         allow_host_fallback=fallback,
     )
     pre_trust = (
-        False
+        offload_local.preapprove_remote_trust(ctx.offload_host, result.kind, cwd)
         if ctx.launch_cwd
         else dispatch_worktree.preapprove_folder_trust(result.kind, cwd, environ=env)
     )

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import json
 import os
 import tempfile
@@ -12,10 +10,10 @@ from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypeGuard
 
+from agent_ops import briefs
 from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
     from contextlib import AbstractContextManager
 
 type ReceiptState = Literal["pending", "held", "delivered", "failed"]
@@ -72,24 +70,15 @@ def _xdg_path(env_var: str, fallback_dir: str, *parts: str) -> Path:
 
 
 def receipts_dir(root: Path | None = None) -> Path:
-    return (
+    base = (
         _xdg_path("XDG_STATE_HOME", ".local/state", "agent-ops")
         if root is None
         else root
-    ) / "messages"
+    )
+    return base / "messages"
 
 
-@contextlib.contextmanager
-def file_lock(path: Path) -> Generator[None]:
-    lock = path.with_name(f"{path.name}.lock")
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
-    try:
-        os.fchmod(fd, 0o644)
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
+file_lock = briefs.file_lock
 
 
 def atomic_write(path: Path, text: str) -> None:
@@ -112,18 +101,16 @@ def host_file() -> Path:
 def timeout_minutes(flag: int = 0, path: Path | None = None) -> int:
     if flag > 0:
         return flag
-    source = host_file() if path is None else path
+    src = host_file() if path is None else path
     try:
-        parsed: dict[str, object] = tomllib.loads(source.read_text(encoding="utf-8"))
+        parsed: dict[str, object] = tomllib.loads(src.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError):
         return DEFAULT_TIMEOUT_MINUTES
     raw = parsed.get("message")
-    value = raw.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES) if _is_table(raw) else 0
-    return (
-        DEFAULT_TIMEOUT_MINUTES
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1
-        else value
-    )
+    val = raw.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES) if _is_table(raw) else 0
+    if isinstance(val, bool) or not isinstance(val, int) or val < 1:
+        return DEFAULT_TIMEOUT_MINUTES
+    return val
 
 
 def new_id(target: str, subject: str, created_at: float, body: str = "") -> str:
@@ -132,30 +119,29 @@ def new_id(target: str, subject: str, created_at: float, body: str = "") -> str:
 
 
 def open_receipt(
-    draft: NewReceipt,
+    d: NewReceipt,
     *,
     now: float | None = None,
     root: Path | None = None,
     receipt_id: str = "",
 ) -> MessageReceipt:
-    existing = load_receipt(receipt_id, root=root) if receipt_id else None
-    if existing is not None:
+    if receipt_id and (existing := load_receipt(receipt_id, root=root)) is not None:
         return existing
     moment = time.time() if now is None else now
-    ident = receipt_id or new_id(draft.target, draft.subject, moment, draft.body)
-    receipt = MessageReceipt(
+    ident = receipt_id or new_id(d.target, d.subject, moment, d.body)
+    rec = MessageReceipt(
         ident,
-        draft.target,
-        draft.subject,
-        draft.body,
-        draft.kind,
+        d.target,
+        d.subject,
+        d.body,
+        d.kind,
         moment,
-        draft.delivery_mode,
+        d.delivery_mode,
         "pending",
-        draft.timeout,
+        d.timeout,
         "none",
     )
-    return save_receipt(receipt, root=root)
+    return save_receipt(rec, root=root)
 
 
 def send_lock(
@@ -164,19 +150,16 @@ def send_lock(
     return file_lock(receipts_dir(root) / f"{receipt_id}.send")
 
 
-def save_receipt(
-    receipt: MessageReceipt, *, root: Path | None = None
-) -> MessageReceipt:
-    path = receipts_dir(root) / f"{receipt.id}.json"
+def save_receipt(rec: MessageReceipt, *, root: Path | None = None) -> MessageReceipt:
+    path = receipts_dir(root) / f"{rec.id}.json"
     with file_lock(path):
-        live = load_receipt(receipt.id, root=root)
-        stored = receipt
+        live = load_receipt(rec.id, root=root)
+        stored = rec
         if live is not None:
             if live.state == "delivered":
                 stored = replace(stored, state="delivered")
-            if ESCALATION_STATES.index(live.escalation_state) > ESCALATION_STATES.index(
-                stored.escalation_state
-            ):
+            esc_i = ESCALATION_STATES.index
+            if esc_i(live.escalation_state) > esc_i(stored.escalation_state):
                 stored = replace(stored, escalation_state=live.escalation_state)
         atomic_write(path, json.dumps(asdict(stored), separators=(",", ":")) + "\n")
         return stored
@@ -200,39 +183,30 @@ def list_receipts(*, root: Path | None = None) -> tuple[MessageReceipt, ...]:
     folder = receipts_dir(root)
     if not folder.is_dir():
         return ()
-    found = [
-        item
-        for path in sorted(folder.glob("*.json"))
-        if (item := _read_receipt(path)) is not None
-    ]
+    found = [it for p in sorted(folder.glob("*.json")) if (it := _read_receipt(p))]
     return tuple(sorted(found, key=lambda item: item.created_at))
 
 
 def update_receipt(
-    receipt: MessageReceipt, change: ReceiptUpdate, *, root: Path | None = None
+    rec: MessageReceipt, chg: ReceiptUpdate, *, root: Path | None = None
 ) -> MessageReceipt:
-    state = (
-        "delivered" if receipt.state == "delivered" else change.state or receipt.state
-    )
-    updated = replace(
-        receipt,
+    state = "delivered" if rec.state == "delivered" else chg.state or rec.state
+    upd = replace(
+        rec,
         state=state,
-        escalation_state=change.escalation_state or receipt.escalation_state,
-        detail=receipt.detail if change.detail is None else change.detail,
-        division=change.division or receipt.division,
+        escalation_state=chg.escalation_state or rec.escalation_state,
+        detail=rec.detail if chg.detail is None else chg.detail,
+        division=chg.division or rec.division,
     )
-    return save_receipt(updated, root=root)
+    return save_receipt(upd, root=root)
 
 
 def undelivered(receipt: MessageReceipt) -> bool:
     return receipt.state in {"pending", "held", "failed"}
 
 
-def stale(receipt: MessageReceipt, now: float) -> bool:
-    return (
-        undelivered(receipt)
-        and now - receipt.created_at >= receipt.timeout_minutes * 60
-    )
+def stale(rec: MessageReceipt, now: float) -> bool:
+    return undelivered(rec) and now - rec.created_at >= rec.timeout_minutes * 60
 
 
 def _is_table(value: object) -> TypeGuard[dict[str, object]]:

@@ -655,53 +655,45 @@ def test_herdr_name_resolves_to_collie_pane_when_who_name_differs(
     assert argv[2] == live_address
 
 
+def _msg_args(target: str, *extra: str) -> tuple[str, ...]:
+    return ("message", target, "--subject", SUBJECT, "--body", BODY, *extra, "--json")
+
+
 def test_oversee_wake_queues_inbox_without_brief_or_prompt(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    logdir = install_fakes(
-        tmp_path,
-        monkeypatch,
-        who=worker_who(),
-        agents=[{"name": "oversee", "pane_id": "wOV:p1", "agent_status": "working"}],
+    ovr = [{"name": "oversee", "pane_id": "wOV:p1", "agent_status": "working"}]
+    logdir = install_fakes(tmp_path, monkeypatch, who=worker_who(), agents=ovr)
+    code, out, _ = run_cli(capsys, *_msg_args("oversee", "--kind", "wake"))
+    p = parse_json(out)
+    assert_json_shape(p)
+    assert (
+        code,
+        p["ok"],
+        p["route"],
+        p["status"],
+        p["refused_walkytalky"],
+        p["brief_id"],
+    ) == (0, True, "inbox", "queued", True, "")
+    assert (bool(p["wake_id"]), briefs.list_briefs("oversee")) == (True, [])
+    assert any(
+        i.id == p["wake_id"] for i in handoffs.list_handoffs("oversee", inbox=True)
     )
-    code, out, _err = run_cli(
-        capsys,
-        "message",
-        "oversee",
-        "--subject",
-        SUBJECT,
-        "--body",
-        BODY,
-        "--kind",
-        "wake",
-        "--json",
-    )
-    payload = parse_json(out)
-    assert_json_shape(payload)
-    assert code == 0
-    assert payload["ok"] is True
-    assert payload["route"] == "inbox"
-    assert payload["status"] == "queued"
-    assert payload["refused_walkytalky"] is True
-    assert payload["wake_id"]
-    assert payload["brief_id"] == ""
-    assert briefs.list_briefs("oversee") == []
-    queued = handoffs.list_handoffs("oversee", inbox=True)
-    assert any(item.id == payload["wake_id"] for item in queued)
-    assert all(
-        call["argv"][:2] != ["walky", "send"] for call in logged(logdir, "collie")
-    )
-    assert all(
-        call["argv"][:2] != ["agent", "prompt"] for call in logged(logdir, "herdr")
-    )
+    assert all(c["argv"][:2] != ["walky", "send"] for c in logged(logdir, "collie"))
+    assert all(c["argv"][:2] != ["agent", "prompt"] for c in logged(logdir, "herdr"))
 
 
 def test_collie_send_refusals_fallback_or_fail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    def _has(logdir: Path, tool: str, head: list[str]) -> list[dict[str, object]]:
+        return [
+            c
+            for c in logged(logdir, tool)
+            if isinstance(c.get("argv"), list) and c["argv"][:2] == head
+        ]
+
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv(
         "FAKE_SEND_ERR", "walky talky: run this inside a pane, or send from the phone"
@@ -710,36 +702,18 @@ def test_collie_send_refusals_fallback_or_fail(
     logdir = install_fakes(
         tmp_path, monkeypatch, who=worker_who(), agents=[idle], agent=idle
     )
-    code, out, _err = run_cli(capsys, *MSG)
-    payload = parse_json(out)
-    assert code == 0
-    assert payload["route"] == "idle-prompt"
-    prompts = [
-        call
-        for call in logged(logdir, "herdr")
-        if isinstance(call.get("argv"), list)
-        and call["argv"][:2] == ["agent", "prompt"]
-    ]
-    assert prompts
+    code, out, _ = run_cli(capsys, *MSG)
+    assert (code, parse_json(out)["route"]) == (0, "idle-prompt")
+    assert _has(logdir, "herdr", ["agent", "prompt"])
 
-    working = worker_agent(status="working", ready=False)
-    busy = tmp_path / "busy"
+    working, busy = worker_agent(status="working", ready=False), tmp_path / "busy"
     busy.mkdir()
     logdir = install_fakes(
         busy, monkeypatch, who=worker_who(), agents=[working], agent=working
     )
-    code, out, _err = run_cli(capsys, *MSG)
-    payload = parse_json(out)
-    assert code == 1
-    assert payload["retryable"] is True
-    herdr_calls = logged(logdir, "herdr")
-    assert all(
-        not (
-            isinstance(call.get("argv"), list)
-            and call["argv"][:2] == ["agent", "prompt"]
-        )
-        for call in herdr_calls
-    )
+    code, out, _ = run_cli(capsys, *MSG)
+    assert (code, parse_json(out)["retryable"]) == (1, True)
+    assert not _has(logdir, "herdr", ["agent", "prompt"])
 
     monkeypatch.setenv("FAKE_SEND_ERR", "not sent: outside your space")
     other = tmp_path / "out"
@@ -747,28 +721,15 @@ def test_collie_send_refusals_fallback_or_fail(
     logdir = install_fakes(
         other, monkeypatch, who=worker_who(), agents=[idle], agent=idle
     )
-    code, out, _err = run_cli(capsys, *MSG)
-    payload = parse_json(out)
-    assert code == 1
-    assert payload["ok"] is False
-    assert "outside your space" in str(payload["detail"])
-    sends = [
-        call
-        for call in logged(logdir, "collie")
-        if isinstance(call.get("argv"), list) and call["argv"][:2] == ["walky", "send"]
-    ]
+    code, out, _ = run_cli(capsys, *MSG)
+    p = parse_json(out)
+    assert (code, p["ok"], "outside your space" in str(p["detail"])) == (1, False, True)
+    sends = _has(logdir, "collie", ["walky", "send"])
     assert sends
     assert all(
-        isinstance(call["argv"], list) and "--outside" not in call["argv"]
-        for call in sends
+        isinstance(c["argv"], list) and "--outside" not in c["argv"] for c in sends
     )
-    assert all(
-        not (
-            isinstance(call.get("argv"), list)
-            and call["argv"][:2] == ["agent", "prompt"]
-        )
-        for call in logged(logdir, "herdr")
-    )
+    assert not _has(logdir, "herdr", ["agent", "prompt"])
 
 
 @pytest.mark.parametrize(
@@ -805,9 +766,7 @@ def test_guard_denies_practical_wrappers(command: str, reason: str) -> None:
 
 
 def test_match_rows_and_wake_accept_tokenless_walky_address(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     tokened = "member/w1:p2#tok"
     row: dict[str, object] = {
@@ -817,56 +776,25 @@ def test_match_rows_and_wake_accept_tokenless_walky_address(
     }
     assert match_rows([row], "member/w1:p2")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    who = {"agents": [row]}
-    logdir = install_fakes(
-        tmp_path,
-        monkeypatch,
-        who=who,
-        agents=[worker_agent(status="idle", ready=True)],
-    )
-    code, out, _err = run_cli(
-        capsys,
-        "message",
-        "member/w1:p2",
-        "--subject",
-        SUBJECT,
-        "--body",
-        BODY,
-        "--json",
-    )
-    payload = parse_json(out)
-    assert code == 0
-    assert payload["route"] == "walky"
-    assert payload["address"] == tokened
-    code, out, _err = run_cli(
-        capsys,
-        "message",
-        "member/w1:p2",
-        "--subject",
-        SUBJECT,
-        "--body",
-        BODY,
-        "--kind",
-        "wake",
-        "--json",
-    )
-    payload = parse_json(out)
-    assert code == 0
-    assert payload["route"] == "inbox"
-    queued = handoffs.list_handoffs(inbox=True)
-    match = next(item for item in queued if item.id == payload["wake_id"])
+    idle = [worker_agent(status="idle", ready=True)]
+    logdir = install_fakes(tmp_path, monkeypatch, who={"agents": [row]}, agents=idle)
+    code, out, _ = run_cli(capsys, *_msg_args("member/w1:p2"))
+    p = parse_json(out)
+    assert (code, p["route"], p["address"]) == (0, "walky", tokened)
+    code, out, _ = run_cli(capsys, *_msg_args("member/w1:p2", "--kind", "wake"))
+    p = parse_json(out)
+    assert (code, p["route"]) == (0, "inbox")
+    match = next(i for i in handoffs.list_handoffs(inbox=True) if i.id == p["wake_id"])
     assert match.division == f"agent:{WORKER_NAME}"
     assert all(
-        call["argv"][:2] != ["walky", "send"] or call["argv"][2] == tokened
-        for call in logged(logdir, "collie")
-        if isinstance(call.get("argv"), list)
+        c["argv"][:2] != ["walky", "send"] or c["argv"][2] == tokened
+        for c in logged(logdir, "collie")
+        if isinstance(c.get("argv"), list)
     )
 
 
 def test_kind_wake_refuses_unresolved_slash_address(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     _ = install_fakes(
@@ -875,34 +803,28 @@ def test_kind_wake_refuses_unresolved_slash_address(
         who=worker_who(),
         agents=[worker_agent(status="idle", ready=True)],
     )
-    code, out, _err = run_cli(
-        capsys,
-        "message",
-        "no/such/pane",
-        "--subject",
-        SUBJECT,
-        "--body",
-        BODY,
-        "--kind",
-        "wake",
-        "--json",
+    code, out, _ = run_cli(capsys, *_msg_args("no/such/pane", "--kind", "wake"))
+    p = parse_json(out)
+    assert_json_shape(p)
+    assert (code, p["ok"], p["detail"]) == (
+        1,
+        False,
+        "unsafe message recipient 'no/such/pane'",
     )
-    payload = parse_json(out)
-    assert_json_shape(payload)
-    assert code == 1
-    assert payload["ok"] is False
-    assert payload["detail"] == "unsafe message recipient 'no/such/pane'"
 
 
 def test_tokenless_oversee_address_routes_without_walkytalky(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    address = "space/wGQ:p35#sfx"
     who = {
-        "agents": [{"name": "oversee", "address": address, "space": {"key": "oversee"}}]
+        "agents": [
+            {
+                "name": "oversee",
+                "address": "space/wGQ:p35#sfx",
+                "space": {"key": "oversee"},
+            }
+        ]
     }
     logdir = install_fakes(
         tmp_path,
@@ -910,31 +832,14 @@ def test_tokenless_oversee_address_routes_without_walkytalky(
         who=who,
         agents=[{"name": "oversee", "pane_id": "wGQ:p35"}],
     )
-    code, out, _err = run_cli(
-        capsys,
-        "message",
-        "space/wGQ:p35",
-        "--subject",
-        SUBJECT,
-        "--body",
-        BODY,
-        "--kind",
-        "wake",
-        "--json",
-    )
-    payload = parse_json(out)
-    assert code == 0
-    assert payload["refused_walkytalky"] is True
-    assert payload["route"] == "inbox"
-    assert all(
-        call["argv"][:2] != ["walky", "send"] for call in logged(logdir, "collie")
-    )
+    code, out, _ = run_cli(capsys, *_msg_args("space/wGQ:p35", "--kind", "wake"))
+    p = parse_json(out)
+    assert (code, p["refused_walkytalky"], p["route"]) == (0, True, "inbox")
+    assert all(c["argv"][:2] != ["walky", "send"] for c in logged(logdir, "collie"))
 
 
 def test_kind_wake_resolves_live_walky_address(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     _ = install_fakes(
@@ -943,24 +848,11 @@ def test_kind_wake_resolves_live_walky_address(
         who=worker_who(),
         agents=[worker_agent(status="working", ready=False)],
     )
-    code, out, _err = run_cli(
-        capsys,
-        "message",
-        WORKER_ADDRESS,
-        "--subject",
-        SUBJECT,
-        "--body",
-        BODY,
-        "--kind",
-        "wake",
-        "--json",
-    )
-    payload = parse_json(out)
-    assert_json_shape(payload)
-    assert code == 0
-    assert payload["route"] == "inbox"
-    queued = handoffs.list_handoffs(inbox=True)
-    match = next(item for item in queued if item.id == payload["wake_id"])
+    code, out, _ = run_cli(capsys, *_msg_args(WORKER_ADDRESS, "--kind", "wake"))
+    p = parse_json(out)
+    assert_json_shape(p)
+    assert (code, p["route"]) == (0, "inbox")
+    match = next(i for i in handoffs.list_handoffs(inbox=True) if i.id == p["wake_id"])
     assert match.division == f"agent:{WORKER_NAME}"
 
 
@@ -978,22 +870,15 @@ def test_guard_bounds_inventory_lookup_and_fails_closed_on_timeout(
     monkeypatch.setattr("agent_ops.message_walky.collie_runner", lambda: timed_out)
     monkeypatch.setattr("agent_ops.commands.make_runner", lambda *_a, **_k: timed_out)
     assert deny_reason("collie walky send wGQ:p35 --subject hi") == OVERSEE_WALKY_REASON
-    assert seen
-    assert all(value <= 2.0 for value in seen)
+    assert (bool(seen), all(v <= 2.0 for v in seen)) == (True, True)
 
 
 def test_guard_fails_closed_for_pane_sends_without_inventory() -> None:
-    assert deny_reason("collie walky send wGQ:p35 --subject hi") == OVERSEE_WALKY_REASON
-    assert (
-        deny_reason("collie walky send space/wGQ:p35 --subject hi")
-        == OVERSEE_WALKY_REASON
-    )
-    assert (
-        deny_reason("collie walky send space/wGQ:p35#sfx --subject hi")
-        == OVERSEE_WALKY_REASON
-    )
+    for tgt in ("wGQ:p35", "space/wGQ:p35", "space/wGQ:p35#sfx", "oversee"):
+        assert (
+            deny_reason(f"collie walky send {tgt} --subject hi") == OVERSEE_WALKY_REASON
+        )
     assert deny_reason("collie walky send worker-1 --subject hi") == ""
-    assert deny_reason("collie walky send oversee --subject hi") == OVERSEE_WALKY_REASON
 
 
 def test_guard_allows_worker_pane_when_inventory_loads(
@@ -1011,36 +896,16 @@ def test_guard_allows_worker_pane_when_inventory_loads(
 
 
 def test_wake_refuses_unresolved_pane_when_inventory_fails(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    logdir = install_fakes(
-        tmp_path,
-        monkeypatch,
-        who={"agents": []},
-        agents=[],
-    )
+    logdir = install_fakes(tmp_path, monkeypatch, who={"agents": []}, agents=[])
     for name in ("collie", "herdr"):
         _write_tool(logdir.parent / "fake-bin" / name, "#!/bin/sh\nexit 1\n")
-    code, out, _err = run_cli(
-        capsys,
-        "message",
-        "wOV:p1",
-        "--subject",
-        SUBJECT,
-        "--body",
-        BODY,
-        "--kind",
-        "wake",
-        "--json",
-    )
-    payload = parse_json(out)
-    assert_json_shape(payload)
-    assert code == 1
-    assert payload["ok"] is False
-    assert payload["wake_id"] == ""
+    code, out, _ = run_cli(capsys, *_msg_args("wOV:p1", "--kind", "wake"))
+    p = parse_json(out)
+    assert_json_shape(p)
+    assert (code, p["ok"], p["wake_id"]) == (1, False, "")
     inbox = tmp_path / "state" / "agent-ops" / "handoffs" / "inbox"
     assert not (inbox / "agent:wOV:p1.json").exists()
     assert not (inbox / "oversee.json").exists()
@@ -1082,52 +947,50 @@ def test_check_stale_separates_leftover_findings_from_scan_errors(
 def test_escalate_skips_receipt_delivered_after_retry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    from agent_ops import message_receipts
-    from agent_ops.message_stale import check_stale
+    from dataclasses import replace
 
-    held = message_receipts.open_receipt(
-        message_receipts.NewReceipt("worker-1", SUBJECT, BODY, "auto", "idle-only", 1),
-        now=10.0,
+    from agent_ops import message_receipts as rec
+    from agent_ops.message_stale import _escalate, check_stale
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    held = rec.open_receipt(
+        rec.NewReceipt("worker-1", SUBJECT, BODY, "auto", "idle-only", 1), now=10.0
     )
-    _ = message_receipts.update_receipt(
-        held, message_receipts.ReceiptUpdate(state="held")
-    )
+    _ = rec.update_receipt(held, rec.ReceiptUpdate(state="held"))
 
     def race_retry(
-        receipt: message_receipts.MessageReceipt, *, now: float, root: Path | None
-    ) -> tuple[message_receipts.MessageReceipt, bool]:
-        live = message_receipts.load_receipt(receipt.id, root=root) or receipt
-        _ = message_receipts.update_receipt(
-            live, message_receipts.ReceiptUpdate(state="delivered"), root=root
-        )
+        receipt: rec.MessageReceipt, *, now: float, root: Path | None
+    ) -> tuple[rec.MessageReceipt, bool]:
+        live = rec.load_receipt(receipt.id, root=root) or receipt
+        _ = rec.update_receipt(live, rec.ReceiptUpdate(state="delivered"), root=root)
         return live, True
 
     monkeypatch.setattr("agent_ops.message_stale._retry", race_retry)
     scan = check_stale(now=80.0)
-    after = message_receipts.load_receipt(held.id)
+    after = rec.load_receipt(held.id)
     assert after is not None
-    got = after.state, after.escalation_state, scan.escalated
-    assert got == ("delivered", "none", 0)
-    assert scan.findings == ()
-    from dataclasses import replace
-
-    from agent_ops.message_stale import _escalate
-
-    memory = replace(after, state="held", escalation_state="none")
-    kept, stepped = _escalate(memory, now=80.0, root=None, retried=True)
-    assert (kept.state, kept.escalation_state, stepped) == ("delivered", "none", False)
-    assert briefs.list_briefs("oversee") == []
-    stale = message_receipts.update_receipt(
-        after, message_receipts.ReceiptUpdate(state="held")
+    assert (after.state, after.escalation_state, scan.escalated, scan.findings) == (
+        "delivered",
+        "none",
+        0,
+        (),
     )
-    _ = message_receipts.update_receipt(
-        stale, message_receipts.ReceiptUpdate(escalation_state="leader")
+    kept, stepped = _escalate(
+        replace(after, state="held", escalation_state="none"),
+        now=80.0,
+        root=None,
+        retried=True,
     )
-    _ = message_receipts.update_receipt(
-        stale, message_receipts.ReceiptUpdate(state="held", detail="late send")
-    )
-    kept_state = message_receipts.load_receipt(stale.id)
+    assert (
+        kept.state,
+        kept.escalation_state,
+        stepped,
+        briefs.list_briefs("oversee"),
+    ) == ("delivered", "none", False, [])
+    stale = rec.update_receipt(after, rec.ReceiptUpdate(state="held"))
+    _ = rec.update_receipt(stale, rec.ReceiptUpdate(escalation_state="leader"))
+    _ = rec.update_receipt(stale, rec.ReceiptUpdate(state="held", detail="late send"))
+    kept_state = rec.load_receipt(stale.id)
     assert kept_state is not None
     assert (kept_state.escalation_state, kept_state.detail) == ("leader", "late send")
 
@@ -1135,10 +998,10 @@ def test_escalate_skips_receipt_delivered_after_retry(
 def test_escalate_reloads_before_leader_brief_and_oversee_wake(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     from agent_ops import message_receipts as rec
     from agent_ops.message_stale import _escalate
 
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     held = rec.open_receipt(
         rec.NewReceipt("worker-1", SUBJECT, BODY, "auto", "idle-only", 1), now=10.0
     )
@@ -1146,16 +1009,19 @@ def test_escalate_reloads_before_leader_brief_and_oversee_wake(
         held, rec.ReceiptUpdate(state="held", escalation_state="retried")
     )
 
-    def deliver_now(target: str) -> str:
+    def deliver_now(_target: str) -> str:
         live = rec.load_receipt(retried.id) or retried
         _ = rec.update_receipt(live, rec.ReceiptUpdate(state="delivered"))
         return "oversee"
 
     monkeypatch.setattr("agent_ops.message_stale.owner_division", deliver_now)
     kept, stepped = _escalate(retried, now=80.0, root=None, retried=True)
-    got = kept.state, kept.escalation_state, stepped
-    assert got == ("delivered", "retried", False)
-    assert briefs.list_briefs("oversee") == []
+    assert (
+        kept.state,
+        kept.escalation_state,
+        stepped,
+        briefs.list_briefs("oversee"),
+    ) == ("delivered", "retried", False, [])
     blocked = rec.open_receipt(
         rec.NewReceipt("worker-2", SUBJECT, BODY, "auto", "idle-only", 1), now=11.0
     )
@@ -1169,13 +1035,139 @@ def test_escalate_reloads_before_leader_brief_and_oversee_wake(
         worker.start()
         worker.join(0.2)
         assert worker.is_alive()
-        live = rec.load_receipt(blocked.id) or blocked
-        _ = rec.update_receipt(live, rec.ReceiptUpdate(state="delivered"))
+        _ = rec.update_receipt(
+            rec.load_receipt(blocked.id) or blocked,
+            rec.ReceiptUpdate(state="delivered"),
+        )
     worker.join(1)
     kept_blocked = rec.load_receipt(blocked.id)
     assert kept_blocked is not None
-    assert (kept_blocked.state, kept_blocked.escalation_state) == (
-        "delivered",
-        "leader",
+    assert (
+        kept_blocked.state,
+        kept_blocked.escalation_state,
+        briefs.list_briefs("oversee"),
+    ) == ("delivered", "leader", [])
+
+
+def test_message_resolves_offloaded_agent_on_herdr_machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops.commands import CommandResult
+    from agent_ops.message import DeliveryRequest
+    from agent_ops.message_delivery import SendOptions, send
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    cfg = tmp_path / "config" / "agent-practice"
+    cfg.mkdir(parents=True)
+    _ = (cfg / "host.toml").write_text(
+        '[[offload]]\nname = "desk-a"\nenabled = true\nherdr_machine = "desk-a-herdr"\n\n'
+        '[[offload]]\nname = "desk-b"\nenabled = true\nherdr_machine = "desk-b-herdr"\n',
+        encoding="utf-8",
     )
-    assert briefs.list_briefs("oversee") == []
+    dispatches = tmp_path / "state" / "agent-ops" / "dispatches"
+    dispatches.mkdir(parents=True)
+    _ = (dispatches / "d-rem.json").write_text(
+        json.dumps(
+            {
+                "agent": "ao-remote-1",
+                "pane": "w3:p2",
+                "machine": "desk-a",
+                "division": "sys",
+            }
+        ),
+        encoding="utf-8",
+    )
+    st_a = {
+        "name": "ao-remote-1",
+        "pane_id": "w3:p2",
+        "agent_status": "idle",
+        "interactive_ready": True,
+        "focused": False,
+    }
+    st_b = {
+        "name": "ao-remote-2",
+        "pane_id": "w4:p2",
+        "agent_status": "idle",
+        "interactive_ready": True,
+        "focused": False,
+    }
+    dup_a = {
+        "name": "ao-dup-a",
+        "pane_id": "w9:p9",
+        "agent_status": "idle",
+        "interactive_ready": True,
+        "focused": False,
+    }
+    dup_b = {
+        "name": "ao-dup-b",
+        "pane_id": "w9:p9",
+        "agent_status": "idle",
+        "interactive_ready": True,
+        "focused": False,
+    }
+    by_mach = {"": [], "desk-a-herdr": [st_a, dup_a], "desk-b-herdr": [st_b, dup_b]}
+    calls: list[list[str]] = []
+
+    def fake_herdr(argv: object) -> CommandResult:
+        cmd = list(argv) if isinstance(argv, (list, tuple)) else []
+        calls.append(cmd)
+        mach, sub = (
+            (cmd[1], cmd[2:]) if len(cmd) >= 2 and cmd[0] == "--machine" else ("", cmd)
+        )
+        rows = by_mach.get(mach, [])
+        if sub[:2] == ["agent", "list"]:
+            return CommandResult(0, json.dumps({"result": {"agents": rows}}), "")
+        if sub[:2] == ["agent", "get"]:
+            hit = next((r for r in rows if r["name"] == sub[2]), {})
+            return CommandResult(0, json.dumps({"result": {"agent": hit}}), "")
+        if sub[:2] == ["agent", "read"]:
+            return CommandResult(0, "\u276f \n", "")
+        return CommandResult(0, "{}", "")
+
+    real_which = shutil.which
+    monkeypatch.setattr(
+        "shutil.which",
+        lambda name: "/usr/bin/collie" if name == "collie" else real_which(name),
+    )
+    assert (
+        send(
+            DeliveryRequest("ao-remote-1", SUBJECT, BODY, herdr=fake_herdr)
+        ).receipt_state
+        == "delivered"
+    )
+    assert any(c[:4] == ["--machine", "desk-a-herdr", "agent", "prompt"] for c in calls)
+    assert (
+        send(
+            DeliveryRequest("ao-remote-2", SUBJECT, BODY, herdr=fake_herdr)
+        ).receipt_state
+        == "delivered"
+    )
+    assert any(c[:4] == ["--machine", "desk-b-herdr", "agent", "prompt"] for c in calls)
+    assert (
+        send(
+            DeliveryRequest("desk-a/w3:p2", SUBJECT, BODY, herdr=fake_herdr)
+        ).receipt_state
+        == "delivered"
+    )
+    assert (
+        send(
+            DeliveryRequest("desk-b-herdr/w9:p9", SUBJECT, BODY, herdr=fake_herdr)
+        ).receipt_state
+        == "delivered"
+    )
+    assert (
+        send(DeliveryRequest("w9:p9", SUBJECT, BODY, herdr=fake_herdr)).receipt_state
+        == "held"
+    )
+    st_a["agent_status"], st_a["interactive_ready"] = "working", False
+    held = send(DeliveryRequest("ao-remote-1", SUBJECT, BODY, herdr=fake_herdr))
+    assert (
+        held.receipt_state,
+        "held until the pane is idle" in held.result.detail,
+    ) == ("held", True)
+    forced = send(
+        DeliveryRequest("ao-remote-1", SUBJECT, BODY, herdr=fake_herdr),
+        SendOptions(delivery="force"),
+    )
+    assert forced.receipt_state == "delivered"

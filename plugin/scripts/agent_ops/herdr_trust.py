@@ -6,10 +6,25 @@ import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from agent_ops.commands import CommandResult, Runner
 
 TRUST_WAIT_TIMEOUT_MS = "30000"
-
+AGY_CONSENT_ERROR = "agy_consent_required"
+AGY_CONSENT_BLOCKER = (
+    "Antigravity CLI (agy) is blocked on its first-run Google data-sharing / "
+    "Terms of Service consent screen; owner choice is required (never auto-accepted)."
+)
+_AGY_CONSENT_MARKERS = (
+    "terms of service & data use",
+    "security notice & data use",
+    "terms of service:",
+    "privacy notice",
+    "data-sharing",
+    "data sharing",
+    "improve google products",
+)
 _HOOK_REVIEW_MARKERS = (
     "hooks",
     "hook ",
@@ -24,6 +39,7 @@ _HOOK_REVIEW_MARKERS = (
 )
 _UNSAFE_MARKERS = (
     *_HOOK_REVIEW_MARKERS,
+    *_AGY_CONSENT_MARKERS,
     "api key",
     "login",
     "sign in",
@@ -124,6 +140,13 @@ def is_folder_trust_prompt(output: str, kind: str) -> bool:
     return _matches_trust(text, kind)
 
 
+def is_agy_consent_prompt(output: str, kind: str) -> bool:
+    """True when ``output`` shows agy's first-run consent/Terms screen."""
+    return kind == "agy" and _has_any(
+        " ".join(output.lower().split()), _AGY_CONSENT_MARKERS
+    )
+
+
 def is_agy_ready_or_banner(output: str, kind: str) -> bool:
     """True when an ``agy`` pane displays its startup banner or interactive prompt."""
     if kind != "agy":
@@ -132,13 +155,8 @@ def is_agy_ready_or_banner(output: str, kind: str) -> bool:
     return _has_any(text, _AGY_BANNER_MARKERS) and not has_unsafe_marker(text)
 
 
-_NO_EXIT_CURSORS = (
-    "\u276f no, exit",
-    "\u276f 1. no, exit",
-    "> no, exit",
-    "> 1. no, exit",
-    "\u203a no, exit",
-    "\u203a 1. no, exit",
+_NO_EXIT_CURSORS = tuple(
+    f"{cur} {num}no, exit" for cur in ("\u276f", ">", "\u203a") for num in ("", "1. ")
 )
 
 
@@ -164,3 +182,46 @@ def read_startup_pane(herdr: Runner, name: str) -> CommandResult:
     return herdr(
         ["agent", "read", name, "--source", "recent-unwrapped", "--lines", "40"]
     )
+
+
+_WAIT_READY = ("--until", "idle", "--until", "done", "--timeout", TRUST_WAIT_TIMEOUT_MS)
+
+
+def send_trust_and_wait(herdr: Runner, name: str, output: str) -> tuple[bool, bool]:
+    """Send trust keys and wait for idle; return ``(ready, trust_approved)``."""
+    if herdr(["agent", "send-keys", name, *trust_keys(output)]).returncode != 0:
+        return False, False
+    return herdr(["agent", "wait", name, *_WAIT_READY]).returncode == 0, True
+
+
+def _settle_banner(
+    herdr: Runner, name: str, kind: str, idle_ready: Callable[[], bool]
+) -> tuple[str, bool, bool]:
+    if idle_ready() or herdr(["agent", "wait", name, *_WAIT_READY]).returncode == 0:
+        return "wait", True, False
+    again = read_startup_pane(herdr, name)
+    if again.returncode != 0:
+        return "wait", False, False
+    if is_agy_consent_prompt(again.stdout, kind):
+        return "consent", False, False
+    if is_folder_trust_prompt(again.stdout, kind):
+        ok, approved = send_trust_and_wait(herdr, name, again.stdout)
+        return "wait", ok, approved
+    return "wait", False, False
+
+
+def settle_startup_screen(
+    herdr: Runner, name: str, kind: str, idle_ready: Callable[[], bool]
+) -> tuple[str, bool, bool]:
+    """Inspect and settle a startup screen: ``(outcome, ready, trust_approved)``."""
+    read = read_startup_pane(herdr, name)
+    if read.returncode != 0:
+        return "wait", kind == "agy" and idle_ready(), False
+    if is_agy_consent_prompt(read.stdout, kind):
+        return "consent", False, False
+    if is_folder_trust_prompt(read.stdout, kind):
+        ok, approved = send_trust_and_wait(herdr, name, read.stdout)
+        return "wait", ok, approved
+    if is_agy_ready_or_banner(read.stdout, kind):
+        return _settle_banner(herdr, name, kind, idle_ready)
+    return "wait", False, False

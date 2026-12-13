@@ -71,7 +71,7 @@ def test_shows_background_work_reads_only_the_footer(visible: str, busy: bool) -
     assert clean_hold.shows_background_work(visible) is busy
 
 
-def _git(cwd: Path, *args: str) -> str:
+def git_run(cwd: Path, *args: str) -> str:
     done = subprocess.run(
         [
             "git",
@@ -94,14 +94,14 @@ def _git(cwd: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def _worktree(st_dir: Path, root: Path, did: str, status: str = "active") -> Path:
+def make_worktree(st_dir: Path, root: Path, did: str, status: str = "active") -> Path:
     wt = root / ".worktrees" / f"dispatch-{did}"
     wt.mkdir(parents=True)
-    _ = _git(wt, "init", "-q")
+    _ = git_run(wt, "init", "-q")
     _ = (wt / "README.md").write_text("base\n", "utf-8")
-    _ = _git(wt, "add", "README.md")
-    _ = _git(wt, "commit", "-q", "-m", "base")
-    base = _git(wt, "rev-parse", "HEAD")
+    _ = git_run(wt, "add", "README.md")
+    _ = git_run(wt, "commit", "-q", "-m", "base")
+    base = git_run(wt, "rev-parse", "HEAD")
     rec = dispatch_worktree_store.DispatchWorktree(
         did,
         "agent-practice",
@@ -168,18 +168,18 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    dirty = _worktree(st_dir, root, "d-dirty")
+    dirty = make_worktree(st_dir, root, "d-dirty")
     _ = (dirty / "README.md").write_text("edited\n", "utf-8")
-    shell = _worktree(st_dir, root, "d-shell")
-    briefed = _worktree(st_dir, root, "d-briefed")
+    shell = make_worktree(st_dir, root, "d-shell")
+    briefed = make_worktree(st_dir, root, "d-briefed")
     _ = (briefed / "README.md").write_text("committed\n", "utf-8")
-    _ = _git(briefed, "commit", "-q", "-am", "done")
+    _ = git_run(briefed, "commit", "-q", "-am", "done")
     _ = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice", "Blocked", "Work remains", "blocker", run_id="d-briefed"
         )
     )
-    dirty_briefed = _worktree(st_dir, root, "d-dirty-briefed")
+    dirty_briefed = make_worktree(st_dir, root, "d-dirty-briefed")
     _ = (dirty_briefed / "README.md").write_text("uncommitted\n", "utf-8")
     _ = briefs.add_brief(
         briefs.BriefInput(
@@ -190,7 +190,7 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
             run_id="d-dirty-briefed",
         )
     )
-    merged = _worktree(st_dir, root, "d-merged", status="merged")
+    merged = make_worktree(st_dir, root, "d-merged", status="merged")
     _ = (merged / "README.md").write_text("edited\n", "utf-8")
     rows = (
         ("p-dirty", dirty),
@@ -220,7 +220,7 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    wt = _worktree(st_dir, root, "d-slow")
+    wt = make_worktree(st_dir, root, "d-slow")
     _ = (wt / "README.md").write_text("edited\n", "utf-8")
     pane, agent = _worker("p-slow", wt, "idle", 5), _agent("p-slow", 5)
     herdr = _Herdr(panes=[pane], agents=[agent])
@@ -258,7 +258,7 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
         [],
     )
 
-    _ = _git(wt, "commit", "-q", "-am", "work")
+    _ = git_run(wt, "commit", "-q", "-am", "work")
     assert sweep(1000.0 + 91 * 60).held_panes == ("p-slow",)
     _ = briefs.add_brief(
         briefs.BriefInput(
@@ -273,8 +273,8 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
 
 def test_clean_nudges_edits_after_a_commit(tmp_path: Path) -> None:
     state = tmp_path / "state"
-    wt = _worktree(state, tmp_path / "repo", "d-edit")
-    _ = _git(wt, "commit", "-q", "--allow-empty", "-m", "work")
+    wt = make_worktree(state, tmp_path / "repo", "d-edit")
+    _ = git_run(wt, "commit", "-q", "--allow-empty", "-m", "work")
     _ = (wt / "new.txt").write_text("unfinished\n")
     pane = _worker("p-edit", wt, "done")
     pane["idle_since"] = 10.0
@@ -288,7 +288,7 @@ def test_clean_nudge_uses_the_explicit_state_directory(
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "default-state"))
     state = tmp_path / "explicit-state"
-    wt = _worktree(state, tmp_path / "repo", "d-explicit")
+    wt = make_worktree(state, tmp_path / "repo", "d-explicit")
     _ = (wt / "new.txt").write_text("unfinished\n")
     pane = _worker("p-explicit", wt, "done")
     pane["idle_since"] = 10.0
@@ -315,9 +315,9 @@ def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    wt = _worktree(st_dir, root, "d-running")
+    wt = make_worktree(st_dir, root, "d-running")
     _ = (wt / "README.md").write_text("committed while gate runs\n", "utf-8")
-    _ = _git(wt, "commit", "-q", "-am", "work")
+    _ = git_run(wt, "commit", "-q", "-am", "work")
     herdr = _Herdr(panes=[_worker("p-running", wt, "done")], agents=[])
     if legacy_notice:
         _ = briefs.add_brief(

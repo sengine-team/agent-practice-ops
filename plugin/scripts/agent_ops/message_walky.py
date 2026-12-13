@@ -89,29 +89,30 @@ def _rows_from_payload(text: str) -> list[JsonObject]:
     if not isinstance(raw, JsonObject):
         return []
     for key in ("agents", "peers", "sessions", "targets", "rows"):
-        value = raw.get(key)
-        if is_list(value):
-            return [row for row in value if isinstance(row, JsonObject)]
-    result = raw.get("result")
-    if isinstance(result, JsonObject) or is_list(result):
-        return _rows_from_payload(json.dumps(result))
-    return []
+        if is_list(val := raw.get(key)):
+            return [row for row in val if isinstance(row, JsonObject)]
+    res = raw.get("result")
+    return (
+        _rows_from_payload(json.dumps(res))
+        if isinstance(res, JsonObject) or is_list(res)
+        else []
+    )
 
 
 def pane_from_address(address: str) -> str:
-    if "/" not in address:
-        return ""
-    rest = address.split("/", 1)[1]
-    return rest.split("#", 1)[0].strip()
+    return address.split("/", 1)[1].split("#", 1)[0].strip() if "/" in address else ""
 
 
 def _row_matches(row: JsonObject, target: str) -> bool:
-    name = _text(row.get("name"))
-    address = _text(row.get("address"))
-    pane = _text(row.get("pane_id")) or pane_from_address(address)
-    label = _text(row.get("label"))
-    bare = address.split("#", 1)[0]
-    return target in {name, address, label, bare} or (bool(pane) and target == pane)
+    name, addr, label = (
+        _text(row.get("name")),
+        _text(row.get("address")),
+        _text(row.get("label")),
+    )
+    pane = _text(row.get("pane_id")) or pane_from_address(addr)
+    return target in {name, addr, label, addr.split("#", 1)[0]} or (
+        bool(pane) and target == pane
+    )
 
 
 def _row_key(row: JsonObject) -> str:
@@ -119,8 +120,8 @@ def _row_key(row: JsonObject) -> str:
 
 
 def _is_oversee_name(name: str) -> bool:
-    lowered = name.strip().lower()
-    return lowered == "oversee" or lowered.startswith("oversee-")
+    low = name.strip().lower()
+    return low == "oversee" or low.startswith("oversee-")
 
 
 def _text(value: object) -> str:
@@ -137,26 +138,30 @@ def _stop_timed_out(process: subprocess.Popen[str]) -> None:
 
 def _run_with_stdin(program: str, args: Sequence[str], stdin: str) -> CommandResult:
     timeout = min(COMMAND_SECONDS, COMMAND_TIMEOUT.get())
+    pipe = subprocess.PIPE
     try:
-        process = subprocess.Popen(
+        proc = subprocess.Popen(
             [program, *args],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            stdin=pipe,
+            stdout=pipe,
+            stderr=pipe,
             text=True,
             env=os.environ,
         )
     except OSError as exc:
-        missing = isinstance(exc, FileNotFoundError)
-        detail = f"{program}: not found on PATH" if missing else f"{program}: {exc}"
-        return CommandResult(NOT_FOUND, "", detail)
+        msg = (
+            f"{program}: not found on PATH"
+            if isinstance(exc, FileNotFoundError)
+            else f"{program}: {exc}"
+        )
+        return CommandResult(NOT_FOUND, "", msg)
     try:
-        stdout, stderr = process.communicate(stdin, timeout=timeout)
+        stdout, stderr = proc.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
-        _stop_timed_out(process)
+        _stop_timed_out(proc)
         return CommandResult(TIMED_OUT, "", f"{program}: no answer in {timeout}s")
     except OSError as exc:
-        detail = f"{program}: {exc}"
-        return CommandResult(NOT_FOUND, "", detail)
-    code = NOT_FOUND if process.returncode is None else process.returncode
-    return CommandResult(code, stdout, stderr)
+        return CommandResult(NOT_FOUND, "", f"{program}: {exc}")
+    return CommandResult(
+        NOT_FOUND if proc.returncode is None else proc.returncode, stdout, stderr
+    )

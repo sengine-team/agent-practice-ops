@@ -1,11 +1,4 @@
-"""Start another host in place of a Codex session that would stop at hook review, and say so.
-
-The owner decided on 2026-12-09 that when Codex hooks are untrusted at launch and cannot be
-re-trusted safely, the session starts on another host and one decision brief lists the
-untrusted keys. Later that evening the owner chose the host: claude, grok or agy, whichever
-``agent-practice-quota-select`` ranks best, and Claude only when no selection is available.
-Launches that hit the same keys while that brief is open reuse it instead of filing another.
-"""
+"""Start a fallback host when Codex hooks are untrusted at launch."""
 
 from __future__ import annotations
 
