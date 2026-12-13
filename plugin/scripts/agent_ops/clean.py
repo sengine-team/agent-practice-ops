@@ -66,6 +66,7 @@ def _build_pane_env(
     workspaces: tuple[dict[str, str], dict[str, str]],
     state_dir: Path,
     inputs: _SweepInputs,
+    agent_rows: list[JsonObject] | None = None,
 ) -> clean_sweep.PaneEnv:
     worker_ws, oversee_ws = workspaces
     idle_ctx = clean_idle.load_idle_context(state_dir)
@@ -79,7 +80,11 @@ def _build_pane_env(
         idle_ctx.brief_runs,
     )
     t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or []
-    a_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents") or []
+    a_rows = (
+        interactive_store.herdr_rows(herdr, ["agent", "list"], "agents") or []
+        if agent_rows is None
+        else agent_rows
+    )
     tabs = {tid: _field(r, "label") for tid, r in _index_by(t_rows, "tab_id").items()}
     int_panes = frozenset(s.pane_id for s in interactive_store.load_sessions(state_dir))
     return clean_sweep.PaneEnv(
@@ -113,15 +118,18 @@ def _clean_panes(
     opts: CleanOptions,
     state_dir: Path,
     inputs: _SweepInputs,
-) -> clean_sweep.SweepAcc:
+) -> tuple[clean_sweep.SweepAcc, cleanup.HerdrSnapshot]:
     acc = clean_sweep.SweepAcc()
     workspaces = clean_sessions.classify_workspaces(herdr)
     if workspaces is None:
-        return acc
+        return acc, cleanup.HerdrSnapshot(None, None)
     pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
     if pane_rows is None:
-        return acc
-    env = _build_pane_env(herdr, workspaces, state_dir, inputs)
+        return acc, cleanup.HerdrSnapshot(None, None)
+    agent_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents")
+    env = _build_pane_env(
+        herdr, workspaces, state_dir, inputs, agent_rows=agent_rows or []
+    )
     sweep = clean_sweep.Sweep(env, opts, herdr, acc)
     for row in pane_rows:
         clean_sweep.evaluate_pane(row, sweep)
@@ -135,7 +143,7 @@ def _clean_panes(
     for pid in stale:
         _ = clean_sweep.attempt_close(sweep, pid, "surplus oversee shell")
     _persist(sweep, state_dir, pane_rows)
-    return acc
+    return acc, cleanup.HerdrSnapshot(pane_rows, agent_rows)
 
 
 def _stale_report(
@@ -172,7 +180,7 @@ def run_clean(
     )
     herdr = make_runner("herdr") if runner is None else runner
     root = divisions.state_path() if state_dir is None else state_dir
-    acc = _clean_panes(herdr, cfg, root, inputs)
+    acc, snapshot = _clean_panes(herdr, cfg, root, inputs)
     errors = [*acc.errors, *acc.hold.errors]
     swept = interactive.sweep_interactive_tabs(
         herdr, state_dir=root, dry_run=cfg.dry_run
@@ -186,12 +194,19 @@ def run_clean(
         pane_tmp.TmpCleanOptions(state_dir=state_dir, dry_run=cfg.dry_run, now=moment),
     )
     errors.extend(tmp_res.errors)
-    cleaned = cleanup.run_for_pass(
-        apply=cfg.apply,
-        dry_run=cfg.dry_run,
-        host_sessions=cfg.host_sessions,
-        state_dir=root,
-        git=inputs.git,
+    cleaned = cleanup.run_cleanup(
+        cleanup.CleanupOptions(
+            dry_run=cfg.dry_run,
+            apply=cfg.apply,
+            apply_worktrees=not cfg.dry_run,
+            host_sessions=cfg.host_sessions,
+            state_dir=root,
+            git=inputs.git,
+            herdr=herdr,
+            herdr_snapshot=snapshot,
+            closed_panes=frozenset(closed),
+            now=moment,
+        )
     )
     stale_errors, stale_lines = _stale_report(root, moment, dry_run=cfg.dry_run)
     errors.extend(stale_errors)

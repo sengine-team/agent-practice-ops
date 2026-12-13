@@ -23,7 +23,8 @@ def _old(path: Path, cutoff: float) -> bool:
         return False
 
 
-def _run_live(folder: Path) -> bool:
+def run_is_live(folder: Path) -> bool:
+    """True when ``folder/run.json`` is missing, unreadable, or still active."""
     try:
         raw = loads_object((folder / "run.json").read_text(encoding="utf-8"))
     except (OSError, UnicodeError):
@@ -124,7 +125,7 @@ def prune_state(state_dir: Path, retention_days: float, *, apply: bool) -> State
             cutoff,
             apply=apply,
             keep=lambda path: (
-                (not path.is_dir()) or path.is_symlink() or _run_live(path)
+                (not path.is_dir()) or path.is_symlink() or run_is_live(path)
             ),
             drop=lambda path: _drop(path, tree=True),
         ),

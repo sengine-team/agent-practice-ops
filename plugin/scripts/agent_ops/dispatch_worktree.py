@@ -17,6 +17,7 @@ WorktreeStatus = _store.WorktreeStatus
 integrate_dispatch = _merge.integrate_dispatch
 load_worktrees = _store.load_worktrees
 preapprove_folder_trust = _trust.preapprove_folder_trust
+upsert_record = _store.upsert_record
 worker_reports = _store.worker_reports
 
 _WORKTREES_DIR = ".worktrees"
