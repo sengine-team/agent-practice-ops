@@ -16,7 +16,6 @@ from agent_ops import (
     desk_close,
     desk_hook,
     desk_idle,
-    desk_wake,
     divisions,
     rotation_stop,
 )
@@ -77,9 +76,7 @@ def _finish(div: divisions.Division, run: _Pass, *, requested: bool) -> str:
         line = desk_close.close_desk(div, leader, run.herdr.runner, closing)
     if any(desk_idle.pending_work(div, closing.now)):
         reason = "work arrived while it slept"
-        woke = desk_hook.wake(div.name, reason) or desk_wake.wake_division(
-            div.name, reason, runner=run.herdr.runner, configured=run.configured
-        )
+        woke = desk_hook.wake(div.name, reason) or "not started"
         line += f"; {woke} again: {reason}"
     return line
 

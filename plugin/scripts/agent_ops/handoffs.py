@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, inbox_cutover
+from agent_ops import desk_hook, divisions, inbox_cutover
 from agent_ops.handoff_identity import canonical_division
 from agent_ops.handoff_journal import read_queue
 from agent_ops.handoff_migration import Migration, mode
@@ -80,6 +80,7 @@ def add_handoff(
                 raise DuplicateHandoffError(created.id)
             return existing_item
         divisions.write_json_list(target, [*read_queue(target), created.to_dict()])
+    _ = desk_hook.wake(canonical, f"handoff {created.id}")
     return created
 
 

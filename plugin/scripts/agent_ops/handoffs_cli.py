@@ -8,7 +8,6 @@ import sys
 from typing import TYPE_CHECKING
 
 from agent_ops import (
-    desk_hook,
     divisions,
     handoff_list_view,
     handoffs,
@@ -68,7 +67,6 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
         receipt=str(args.receipt).strip(),
     )
     order = f" (standing order, {length} runs)" if length else ""
-    _ = desk_hook.wake(created.division, f"handoff {created.id}")
     _out(f"Queued {created.id} -> {created.division}: {created.title}{order}")
     return 0
 

@@ -72,7 +72,9 @@ stopped when it has no workspace, and nothing starts it then.
 
 Work producers start a sleeping desk at once, with no wait for any timer:
 
-- `agent-ops handoff add` starts it after it queues the handoff.
+- Any new handoff starts it after it is queued. That covers `agent-ops handoff add`
+  and an owner answer or question review that `agent-ops decisions` routes to the
+  division.
 - `agent-ops handoff deliver` starts it before it queues the inbox notice.
 - `agent-ops message TARGET --kind wake` starts it before it queues the message.
   Only `--kind wake` does. A default or `followup` message cannot find a
@@ -112,7 +114,8 @@ Each sleep and wake goes to
 | `desk-sleep-skipped` | `division`, `reason` |
 | `desk-wake-failed` | `division`, `reason`, `error` |
 
-`rss_kib` sums resident memory over the desk pane's foreground process group.
+`rss_kib` sums resident memory over the processes Herdr lists in the desk pane's
+foreground.
 `desk-sleep-skipped` covers only a missing handoff note. Every other reason a desk
 stayed awake appears only in the command's output. For timer runs, read it with
 `journalctl --user -u agent-ops-desk-sleep`.
@@ -124,10 +127,12 @@ stayed awake appears only in the command's output. For timer runs, read it with
 - Sleeping happens under the same leader lock that starting uses. If a handoff
   or message arrives while the desk closes, the desk starts again at once.
 - The older 2-hour sleep in `agent-ops oversee --rotate` is unchanged and does
-  not use these checks.
+  not use these checks. It retires by 2027-01-13, as
+  [the retirement plan](../plans/2026-12-13-retire-rotation-sleep.md) describes.
 
 ## Verification
 
 - `plugin/tests/test_desks.py` covers each blocking condition, the handoff
   request and wait, closing with a fake Herdr and `/proc`, waking, wake on
-  `handoff deliver`, and the producer hooks. No live desk was slept.
+  `handoff deliver` and on a routed owner answer, and the producer hooks. No live
+  desk was slept.

@@ -13,6 +13,7 @@ import pytest
 from agent_ops import (
     cli,
     config,
+    decision_routes,
     desk_hook,
     desk_idle,
     desk_sleep,
@@ -29,7 +30,7 @@ from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Sequence
 
 MIN = 60.0
 CLEAN = desk_idle.DeskView(status="idle", idle_s=30 * MIN)
@@ -78,7 +79,10 @@ class FakeHerdr:
             },
             ("tab", "create"): {"root_pane": {"pane_id": "wH2:p9"}},
             ("pane", "process-info"): {
-                "process_info": {"shell_pid": 10, "foreground_process_group_id": 4242}
+                "process_info": {
+                    "shell_pid": 10,
+                    "foreground_processes": [{"pid": 4242}, {"pid": 4243}],
+                }
             },
         }
         return table.get(tuple(args[:2]), {})
@@ -100,13 +104,6 @@ def divs(monkeypatch: pytest.MonkeyPatch) -> dict[str, divisions.Division]:
     loaded = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
     monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
     return loaded
-
-
-@pytest.fixture(autouse=True)
-def _no_hook() -> Iterator[None]:
-    desk_hook.clear()
-    yield
-    desk_hook.clear()
 
 
 def _events(kind: str) -> list[JsonObject]:
@@ -228,9 +225,8 @@ def test_idle_desk_with_handoff_sleeps_and_keeps_its_workspace(
     _idle_for(30 * MIN)
     _write_handoff()
     proc = tmp_path / "proc"
-    for pid, pgid, pages in ((4242, 4242, 1000), (4243, 4242, 500), (99, 1, 7)):
+    for pid, pages in ((4242, 1000), (4243, 500), (99, 7)):
         (proc / str(pid)).mkdir(parents=True)
-        _ = (proc / str(pid) / "stat").write_text(f"{pid} (x y) S 1 {pgid} {pgid}")
         _ = (proc / str(pid) / "statm").write_text(f"9 {pages} 0")
     herdr = FakeHerdr()
     lines = desk_sleep.sleep_desks(
@@ -259,7 +255,8 @@ def test_work_that_arrives_while_closing_starts_the_desk_again(
     [line] = desk_sleep.sleep_desks([divs["agent-practice"]], herdr, divs, _opts())
     assert line.startswith("slept ap:ovr")
     assert line.endswith("; started again: work arrived while it slept")
-    assert woken == ["agent-practice"]
+    # add_handoff asks first, while the agent still runs; the recheck asks again.
+    assert woken == ["agent-practice", "agent-practice"]
 
 
 def test_busy_desk_is_not_slept(divs: dict[str, divisions.Division]) -> None:
@@ -380,13 +377,29 @@ def test_deliver_starts_sleeping_desk_before_queuing_the_notice(
             target, reason, runner=FakeHerdr(leader=None), start=(ensure, None)
         )
 
-    desk_hook.register(waker)
     item = handoffs.add_handoff(handoffs.HandoffInput("agent-practice", "T", "M"))
+    desk_hook.register(waker)
     sent, failed = handoffs_deliver.deliver_pending(division="agent-practice")
     assert ([h.id for h in sent], failed) == ([item.id], [])
     assert unread_at_wake == [0]
     assert len(ensure.calls) == 1
     assert len(handoffs.list_handoffs("agent-practice", inbox=True)) == 1
+
+
+def test_owner_answer_routed_from_decisions_starts_the_sleeping_desk(
+    divs: dict[str, divisions.Division],
+) -> None:
+    ensure = FakeEnsure()
+    desk_hook.register(
+        lambda target, reason: desk_wake.wake_division(
+            target, reason, runner=FakeHerdr(leader=None), start=(ensure, None)
+        )
+    )
+    row = JsonObject(id="q1", division="agent-practice", kind="question", answer="Yes")
+    decision_routes.route_dialog(row, {}, time.time())
+    [item] = handoffs.list_handoffs("agent-practice")
+    assert item.title == "Owner answer (q1)"
+    assert len(ensure.calls) == 1
 
 
 def test_producers_wake_the_division_desk(
@@ -395,7 +408,8 @@ def test_producers_wake_the_division_desk(
     woken: list[tuple[str, str]] = []
 
     def record(target: str, reason: str, **_kw: object) -> str:
-        woken.append((target, reason.split()[0]))
+        if desk_wake.resolve(target, divs) is not None:
+            woken.append((target, reason.split()[0]))
         return "awake"
 
     monkeypatch.setattr(desk_wake, "wake_division", record)

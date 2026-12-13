@@ -12,13 +12,12 @@ from agent_ops import (
     divisions,
     handoffs,
     message_delivery,
-    oversee_sessions,
     prompt_snapshot,
     prompts,
+    rotate,
     rotate_herdr,
-    wake,
 )
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
@@ -54,22 +53,15 @@ def _read(path: Path) -> str:
 
 
 def pane_rss_kib(runner: Runner, pane_id: str, proc: Path) -> int:
-    """Sum resident memory over the pane's foreground process group."""
+    """Sum resident memory over the processes Herdr lists in the pane's foreground."""
     res = runner(["pane", "process-info", "--pane", pane_id])
     data = loads_object(res.stdout) if res.returncode == 0 else None
     result = data.get("result") if data is not None else None
     info = result.get("process_info") if isinstance(result, JsonObject) else None
-    if not isinstance(info, JsonObject):
-        return 0
-    pgid = info.get("foreground_process_group_id")
-    if not isinstance(pgid, int) or isinstance(pgid, bool):
-        return 0
-    pages = 0
-    for stat in proc.glob("[0-9]*/stat"):
-        fields = _read(stat).rsplit(")", 1)[-1].split()
-        if len(fields) > 2 and fields[2] == str(pgid):
-            statm = _read(stat.with_name("statm")).split()
-            pages += int(statm[1]) if len(statm) > 1 and statm[1].isdigit() else 0
+    procs = info.get("foreground_processes") if isinstance(info, JsonObject) else None
+    rows = [p for p in procs if isinstance(p, JsonObject)] if is_list(procs) else []
+    statm = [_read(proc / str(p.get("pid")) / "statm").split() for p in rows]
+    pages = sum(int(f[1]) for f in statm if len(f) > 1 and f[1].isdigit())
     return pages * os.sysconf("SC_PAGE_SIZE") // 1024
 
 
@@ -83,16 +75,12 @@ def handoff_ready(div: divisions.Division, leader: Leader) -> bool:
 def request_handoff(div: divisions.Division, leader: Leader) -> str:
     """Queue the handoff request in the desk's inbox; return why its pointer waits."""
     agent = divisions.agent_name(div)
-    started = oversee_sessions.session_started_at(leader.label, pane_id=leader.pane_id)
     body = (
         f"{desk_idle.SLEEP_REQUEST_MARK} {leader.label} is idle and will sleep to free RAM. "
         "Agent Ops starts it again when new work arrives. "
         + prompts.handoff_nudge_text(agent, reason="Idle desk sleep")
     )
-    key = f"desk-sleep:{leader.label}:{leader.pane_id}:{started}"
-    sent = wake.wake_agent(
-        agent, body, division=div.name, opts=wake.WakeOptions(key=key, pointer=True)
-    )
+    sent = rotate.ask_for_note(leader, body, "desk-sleep", pointer=True)
     if sent.outcome != "queued":
         return sent.detail or sent.outcome
     held = [r for r in message_delivery.flush_pointers(div.name) if not r.typed]

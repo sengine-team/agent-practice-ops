@@ -113,18 +113,20 @@ def _rotate(
     return f"rotated {leader.label} -> {chosen_kind} ({new_pane})"
 
 
-def _nudge(leader: rotate_policy.Leader, reason: str) -> str:
+def ask_for_note(
+    leader: rotate_policy.Leader, body: str, key: str, *, pointer: bool = False
+) -> wake.WakeResult:
+    """Queue ``body`` for ``leader`` once per agent session, deduplicated by ``key``."""
     started = oversee_sessions.session_started_at(leader.label, pane_id=leader.pane_id)
-    options = wake.WakeOptions(
-        state_dir=wake.resolve_state_dir(),
-        key=f"rotation-nudge:{leader.label}:{leader.pane_id}:{started}",
-    )
-    result = wake.wake_agent(
-        divisions.agent_name(leader.div_arg),
-        f"Prepare a handoff note for {leader.label}. {reason}",
-        division=leader.div_arg,
-        opts=options,
-    )
+    key = f"{key}:{leader.label}:{leader.pane_id}:{started}"
+    opts = wake.WakeOptions(key, state_dir=wake.resolve_state_dir(), pointer=pointer)
+    agent = divisions.agent_name(leader.div_arg)
+    return wake.wake_agent(agent, body, division=leader.div_arg, opts=opts)
+
+
+def _nudge(leader: rotate_policy.Leader, reason: str) -> str:
+    body = f"Prepare a handoff note for {leader.label}. {reason}"
+    result = ask_for_note(leader, body, "rotation-nudge")
     if result.error:
         return f"deferred nudge {leader.label} ({reason}; {result.error})"
     mark_nudged(leader.label)

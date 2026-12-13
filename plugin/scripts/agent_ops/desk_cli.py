@@ -18,14 +18,6 @@ if TYPE_CHECKING:
 type PermFn = Callable[[str, int, str | None], PermSpec]
 
 
-def out(text: str) -> None:
-    _ = sys.stdout.write(f"{text}\n")
-
-
-def err(text: str) -> None:
-    _ = sys.stderr.write(f"agent-ops: {text}\n")
-
-
 class _SubParsers(Protocol):
     def add_parser(self, name: str, *, help: str = ...) -> argparse.ArgumentParser: ...
 
@@ -64,7 +56,7 @@ def _targets(names: list[str]) -> list[divisions.Division] | str:
 def _sleep(args: argparse.Namespace) -> int:
     targets = _targets([str(n) for n in getattr(args, "divisions", [])])
     if isinstance(targets, str):
-        err(targets)
+        print(f"agent-ops: {targets}", file=sys.stderr)
         return 2
     minutes = config.load_config().desk_sleep_minutes
     opts = desk_sleep.SleepOptions(
@@ -75,7 +67,7 @@ def _sleep(args: argparse.Namespace) -> int:
     for line in desk_sleep.sleep_desks(
         targets, make_runner("herdr"), divisions.load_divisions(), opts
     ):
-        out(line)
+        print(line)
     return 0
 
 
@@ -85,15 +77,15 @@ def cmd_args(args: argparse.Namespace) -> int:
     if action:
         denied = divisions.require_orchestrator(os.environ)
         if denied is not None:
-            err(denied)
+            print(f"agent-ops: {denied}", file=sys.stderr)
             return 1
     if action == "sleep":
         return _sleep(args)
     if action == "wake":
         name, reason = str(args.division), str(args.reason)
-        outcome = desk_hook.wake(name, reason) or desk_wake.wake_division(name, reason)
-        out(f"{name}: {outcome}")
+        outcome = desk_hook.wake(name, reason) or "skipped"
+        print(f"{name}: {outcome}")
         return 0 if outcome in ("started", "awake") else 1
     for line in desk_wake.desk_lines(make_runner("herdr"), divisions.load_divisions()):
-        out(line)
+        print(line)
     return 0
