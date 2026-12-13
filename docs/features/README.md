@@ -27,6 +27,7 @@ and release, the
 | Feature | Operator task | Actors | Surfaces |
 | --- | --- | --- | --- |
 | [Decision routing](decision-routing.md) | Review a question, recover delivery, and record acknowledgment. | human, llm | cli, tui |
+| [Desk sleep and wake](desk-sleep.md) | Sleep idle division desks and start them when work arrives. | human, llm | cli, systemd |
 | [Leader rotation](leader-rotation.md) | Replace a standing leader after its checkpoint. | human, llm | cli, tui, hook |
 | [Codex hook recovery](codex-hook-recovery.md) | Recover an open Codex thread after a verified rollout. | human, llm | cli, tui, hook |
 | [Standing handoffs](standing-handoffs.md) | Deliver a build order and track linked runs to completion. | human, llm | cli, tui |

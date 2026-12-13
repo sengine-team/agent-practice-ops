@@ -48,6 +48,14 @@ def _has_leader(panes: Sequence[JsonObject], idx: WorkspaceIndex) -> bool:
     return False
 
 
+def primary_tab_label(ws_label: str, tab: JsonObject, idx: WorkspaceIndex) -> str:
+    """Keep a leaderless desk's ``-sleeping`` marker; otherwise use the workspace label."""
+    asleep = divisions.workspace_tab_label(ws_label, "sleeping")
+    panes = idx.panes_by_tab.get(field_str(tab, "tab_id"), ())
+    keep = field_str(tab, "label") == asleep and not _has_leader(panes, idx)
+    return asleep if keep else ws_label
+
+
 def pick_primary_tab(
     ws_label: str, non_int: Sequence[JsonObject], idx: WorkspaceIndex
 ) -> str:
