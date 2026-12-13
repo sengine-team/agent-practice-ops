@@ -31,12 +31,7 @@ if TYPE_CHECKING:
 _HOST = """\
 [worker_admission]
 worker_ram_gib = 2
-reserve_margin_gib = 3
-reserve_ci_runs = 2
-
-[build_queue]
-slots = 3
-reserve_peak_gib = 5
+floor_gib = 13
 """
 
 _REMOTE = """\
@@ -85,30 +80,48 @@ def _entry(entry_id: str, queued_at: float, **extra: str) -> store.QueuedDispatc
     )
 
 
-def test_limits_reserve_is_ci_runs_times_peak_plus_margin(tmp_path: Path) -> None:
+def test_limits_read_worker_ram_and_floor_and_ignore_the_old_reserve(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "host.toml"
     _ = path.write_text(_HOST, encoding="utf-8")
     limits = admission.load_limits(path)
-    assert limits.reserve_gib == 2 * 5 + 3
-    assert limits.worker_ram_gib == 2
-    _ = path.write_text("[worker_admission]\nreserve_gib = 7\n", encoding="utf-8")
-    assert admission.load_limits(path).reserve_gib == 7
-    _ = path.write_text("[worker_admission]\nreserve_gib = -5\n", encoding="utf-8")
-    assert admission.load_limits(path).reserve_gib == 1 * 11 + 5 == 16
+    assert (limits.floor_gib, limits.worker_ram_gib) == (13, 2)
+    _ = path.write_text(
+        "[worker_admission]\nreserve_gib = 16\nreserve_ci_runs = 2\nfloor_gib = -5\n"
+        "[build_queue]\nreserve_peak_gib = 11\n",
+        encoding="utf-8",
+    )
+    assert admission.load_limits(path) == admission.AdmissionLimits()
     assert (
         admission.load_limits(tmp_path / "missing.toml") == admission.AdmissionLimits()
     )
 
 
 def test_decide_counts_this_and_pending_workers() -> None:
-    limits = admission.AdmissionLimits(worker_ram_gib=2, reserve_override_gib=10)
+    limits = admission.AdmissionLimits(worker_ram_gib=2, floor_gib=10)
     assert admission.decide(limits, 12.0).admitted
     assert not admission.decide(limits, 11.9).admitted
     assert not admission.decide(limits, 13.0, pending=1).admitted
     short = admission.decide(limits, 11.0)
     assert "short" in short.reason()
-    assert "CI reserve 10.0" in short.reason()
+    assert "floor 10.0" in short.reason()
     assert admission.decide(limits, None).admitted
+
+
+@pytest.mark.parametrize("mode", ["build", "investigate", "review", "garden", "docs"])
+def test_every_mode_starts_its_session_without_a_ci_reserve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    _ = _host(tmp_path, monkeypatch, "")
+    _meminfo(tmp_path, monkeypatch, 3.0)
+    calls: list[list[str]] = []
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path), "Look", mode, "claude", machine="local"
+    )
+    result = dispatch_gate.dispatch(opts, runner=fake_herdr(calls))
+    assert not result.queued
+    assert "needs 2.5 GiB (floor 2.0 + 1 x worker 0.5)" in result.policy_note
 
 
 def test_mem_available_reads_meminfo(tmp_path: Path) -> None:
@@ -167,7 +180,7 @@ def test_short_ram_queues_local_dispatch_with_its_request(
     assert result.queued
     assert not result.error
     assert result.policy_note.startswith(f"queued {result.queued} at position 1")
-    assert "CI reserve 13.0" in result.policy_note
+    assert "floor 13.0" in result.policy_note
     assert not [c for c in calls if c[:2] == ["agent", "start"]]
     (entry,) = store.entries()
     assert entry.repo == str(tmp_path)

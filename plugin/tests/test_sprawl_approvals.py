@@ -8,7 +8,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, dispatch_context, divisions, garden_scan, sprawl_approvals
+from agent_ops import (
+    briefs,
+    decision_local,
+    decision_records,
+    dispatch_context,
+    divisions,
+    garden_scan,
+    sprawl_approvals,
+)
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -266,3 +274,82 @@ def test_one_time_remit_cannot_grant_another_target_in_the_same_repo(
     assert dict(sprawl_approvals.env_pairs(repo, repo))[
         sprawl_approvals.CONTEXT_ENV
     ] == ("redesign:parser=public-domain")
+
+
+def test_standing_division_remit_does_not_cover_another_divisions_repo(
+    approvals: tuple[Path, Callable[..., None]], tmp_path: Path
+) -> None:
+    repo, _ = approvals
+    other = tmp_path / "finance-ledger"
+    other.mkdir()
+    config = divisions.config_path()
+    delegation = config.read_text(encoding="utf-8").split("[[sprawl_delegations]]")[1]
+    standing = delegation.replace(f'\nrepo = "{repo}"\n', "\n")
+    scope = "redesign:parser"
+    opinion = briefs.add_brief(
+        briefs.BriefInput("experts", "Ledger opinion", scope, "info", repo=str(other))
+    )
+    decision = briefs.add_brief(
+        briefs.BriefInput(
+            "public-domain", "Ledger approval", scope, "decision", repo=str(other)
+        )
+    )
+    (divisions.state_path() / "sprawl-approvals.json").write_text(
+        json.dumps(
+            [
+                {
+                    "repo": str(other),
+                    "overseer": overseer,
+                    "kind": "redesign",
+                    "target": "parser",
+                    "verdict": "approve",
+                    "decision": decision.id,
+                    "delegation": delegation.split('evidence = "')[1].split('"')[0],
+                    "expert_opinion": opinion.id,
+                }
+                for overseer in ("public-domain", "finance")
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    config.write_text(
+        f'[divisions.public-domain]\nrepos = ["{repo}", "{other}"]\n'
+        f"[[sprawl_delegations]]{standing}",
+        encoding="utf-8",
+    )
+    assert sprawl_approvals.has_grant(other, scope, "public-domain")
+
+    config.write_text(
+        f'[divisions.public-domain]\nrepos = ["{repo}"]\n'
+        f'[divisions.finance]\nrepos = ["{other}"]\n'
+        f"[[sprawl_delegations]]{standing}",
+        encoding="utf-8",
+    )
+    assert not sprawl_approvals.env_pairs(other, other)
+    assert not sprawl_approvals.has_grant(other, scope, "public-domain")
+    assert not sprawl_approvals.has_grant(other, scope, "finance")
+
+
+@pytest.mark.parametrize(
+    ("basis", "recorded"), [("reserved-action", False), ("binding-rule", True)]
+)
+def test_local_disposition_refuses_reserved_action_basis(
+    approvals: tuple[Path, Callable[..., None]], basis: str, recorded: bool
+) -> None:
+    repo, _ = approvals
+    key, scope = "q-reserved", "redesign:parser"
+    provenance = dict.fromkeys(decision_records.PROVENANCE_FIELDS, "Grounds")
+    row = {"id": key, "kind": "question", "division": "public-domain"}
+    path = decision_records.path_for_decisions()
+    divisions.write_json_list(
+        path, [row | {"provenance": provenance | {"basis": basis}}]
+    )
+    local = briefs.add_brief(
+        briefs.BriefInput(
+            "public-domain", "Disposition", f"{scope}\n{key}", "info", repo=str(repo)
+        )
+    )
+    assert decision_local.record_local(key, local.id, scope) is recorded
+    [stored] = decision_records.list_decisions()
+    assert ("local_disposition" in stored) is recorded

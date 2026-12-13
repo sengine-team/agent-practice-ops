@@ -15,9 +15,11 @@ from agent_ops import (
     rotate,
     rotate_herdr,
 )
+from agent_ops.commands import make_runner
 from agent_ops.oversee_target import (
     OverseeError,
     OverseeTarget,
+    clear_lead,
     general_target,
     herdr,
 )
@@ -30,10 +32,22 @@ from agent_ops.oversee_workspace import (
 from agent_ops.oversee_workspace import (
     find_workspace as find_workspace,
 )
-from agent_ops.quota_select import OverrideError, active_override, pick_oversee
+from agent_ops.quota_select import (
+    QUOTA_SELECT_BIN,
+    OverrideError,
+    active_override,
+    pick_oversee,
+    pick_via_quota,
+)
 
 if TYPE_CHECKING:
-    from agent_ops.commands import Runner
+    from collections.abc import Sequence
+
+    from agent_ops.commands import CommandResult, Runner
+
+# A division leader changes engine on rotation only for a quota-select score lead this big
+# (scores run 0 to 1); General Staff follows every pick. b-20261213-2206-3ee9.
+DIVISION_SWITCH_MARGIN = 0.15
 
 
 @dataclass(frozen=True)
@@ -123,7 +137,7 @@ def _finish_launch(
 def relaunch_in_workspace(
     spec: rotate_herdr.RelaunchSpec, runner: Runner
 ) -> tuple[str, str]:
-    """Start a replacement on the old engine, or close it, raise, and keep the old one."""
+    """Start a replacement on the engine rotation picks, or close it, raise, and keep the old one."""
     target = spec.target if isinstance(spec.target, OverseeTarget) else general_target()
     kind, extra, fallback = _rotation_host(spec, target, runner)
     new_ws, pane_id, _ = create_or_reopen(
@@ -178,6 +192,9 @@ def _rotation_host(
         raise OverseeError(str(exc)) from exc
     if pinned:
         return (*pinned, False)
+    picked = _quota_rotation(spec, target, role)
+    if picked:
+        return (*picked, True)
     return (
         *pick_oversee(
             role,
@@ -187,6 +204,37 @@ def _rotation_host(
         ),
         not spec.explicit_kind,
     )
+
+
+def _quota_rotation(
+    spec: rotate_herdr.RelaunchSpec, target: OverseeTarget, role: str
+) -> tuple[str, tuple[str, ...]] | None:
+    """Quota's engine for a leader rotating with no kind named, or None to keep the old one.
+
+    General Staff takes any pick. A division leader needs a clear lead, and Codex needs
+    hooks that will not stop it at review in the leader's folder.
+    """
+    if spec.explicit_kind or spec.configured_kind or not spec.previous_kind:
+        return None
+    replies: list[str] = []
+    picked = pick_via_quota("oversee", role=role, quota_runner=_recorded(replies))
+    if picked is None or target.pin_top:
+        return picked
+    kind, prev = picked[0], spec.previous_kind
+    lead = clear_lead(replies[-1], kind, prev, DIVISION_SWITCH_MARGIN)
+    return picked if lead and herdr_verify.codex_ready(kind, spec.cwd) else None
+
+
+def _recorded(replies: list[str]) -> Runner:
+    """A quota-select runner that keeps each reply, so its scores can be read."""
+    run = make_runner(QUOTA_SELECT_BIN)
+
+    def call(argv: Sequence[str]) -> CommandResult:
+        res = run(argv)
+        replies.append(res.stdout)
+        return res
+
+    return call
 
 
 @dataclass

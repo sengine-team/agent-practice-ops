@@ -8,12 +8,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, codex_fallback, herdr_verify
+from agent_ops import briefs, codex_fallback, herdr_verify, oversee_herdr
 from agent_ops.codex_fallback import check_pane as real_check_pane
 from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
+from agent_ops.divisions import parse_divisions
 from agent_ops.herdr_launch import LaunchOptions
+from agent_ops.oversee import OverseeError
+from agent_ops.oversee_target import division_target
 from agent_ops.quota_select import DIVISION_AGY_MODEL
+from agent_ops.rotate_herdr import RelaunchSpec
 from agent_ops.route_spawn import RouteSpawnResult, RouteSpec, format_route_lines
 
 if TYPE_CHECKING:
@@ -232,24 +236,19 @@ def test_route_lines_report_the_fallback(tmp_path: Path) -> None:
     assert ("(grok)" in lines[0], lines[1]) == (True, "Codex not started")
 
 
-def _rotation_spec(ws: str, tmp_path: Path, kind: str = "") -> object:
-    from agent_ops import divisions, rotate_herdr
-    from agent_ops.oversee_target import division_target
-
-    divs = divisions.parse_divisions({"demo": {"short": "demo"}})
+def _rotation_spec(ws: str, tmp_path: Path, kind: str = "") -> RelaunchSpec:
+    divs = parse_divisions({"demo": {"short": "demo"}})
     tgt = division_target(divs["demo"], divs)
-    return rotate_herdr.RelaunchSpec(ws, str(tmp_path), tgt, "", False, "bypass", kind)
+    return RelaunchSpec(ws, str(tmp_path), tgt, "", False, "bypass", kind)
 
 
 def test_leader_rotation_with_untrusted_hooks_reports_claude(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
 ) -> None:
-    from agent_ops import oversee_herdr, rotate_herdr
 
     monkeypatch.setattr(oversee_herdr, "pick_oversee", lambda *_a, **_k: ("codex", ()))
     _real_check_pane(monkeypatch, UNTRUSTED)
     spec = _rotation_spec("wH2", tmp_path, "codex")
-    assert isinstance(spec, rotate_herdr.RelaunchSpec)
     herdr = Herdr(tmp_path)
     kind, _pane = oversee_herdr.relaunch_in_workspace(spec, herdr)
     assert [k for k, _ in herdr.starts()] == ["claude"]
@@ -260,13 +259,11 @@ def test_leader_rotation_with_untrusted_hooks_reports_claude(
 def test_leader_rotation_replaces_a_stuck_codex_pane_with_the_picked_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
 ) -> None:
-    from agent_ops import oversee_herdr, rotate_herdr
 
     _ = _quota_pick(monkeypatch, tmp_path, "codex")
     monkeypatch.setattr(oversee_herdr, "pick_oversee", lambda *_a, **_k: ("codex", ()))
     _real_check_pane(monkeypatch, HookCheck())
     spec = _rotation_spec("w1", tmp_path, "codex")
-    assert isinstance(spec, rotate_herdr.RelaunchSpec)
     herdr = Herdr(tmp_path, stuck=True)
     kind, pane = oversee_herdr.relaunch_in_workspace(spec, herdr)
     assert (herdr.starts(), pane) == ([("codex", "w1:p5"), ("grok", "w1:p6")], "w1:p6")
@@ -280,13 +277,10 @@ def test_leader_rotation_replaces_a_stuck_codex_pane_with_the_picked_host(
 def test_failed_rotation_closes_the_replacement_pane_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
 ) -> None:
-    from agent_ops import oversee_herdr, rotate_herdr
-    from agent_ops.oversee import OverseeError
 
     monkeypatch.setattr(oversee_herdr, "pick_oversee", lambda *_a, **_k: ("codex", ()))
     _real_check_pane(monkeypatch, HookCheck())
     spec = _rotation_spec("w1", tmp_path)
-    assert isinstance(spec, rotate_herdr.RelaunchSpec)
 
     class Refusing(Herdr):
         def __call__(self, args: Sequence[str]) -> CommandResult:
