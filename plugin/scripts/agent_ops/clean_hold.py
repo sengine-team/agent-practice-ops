@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_receipt, divisions, interactive_store, wake
+from agent_ops import clean_receipt, divisions, interactive_store, stop_defer, wake
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -17,14 +16,6 @@ if TYPE_CHECKING:
 
 DEFAULT_NUDGE_GRACE = "30m"
 _NUDGED_FILE = "clean-held.json"
-_FOOTER_LINES = 12
-_BACKGROUND_RE = re.compile(
-    r"\b[1-9]\d* (?:shells?|monitors?|local agents?)"
-    r"(?=\s*(?:·|\||$|still running\b|running\b))"
-    r"|\b[1-9]\d* background (?:tasks?|terminals?|agents?|jobs?|shells?|processes)\b"
-    r"|\bwaiting for [1-9]\d* background\b",
-    re.IGNORECASE | re.MULTILINE,
-)
 
 
 @dataclass(frozen=True)
@@ -40,16 +31,8 @@ class HoldContext:
     briefed: frozenset[str] = frozenset()
 
 
-def shows_background_work(visible: str) -> bool:
-    """True when a pane's last visible footer lines report a running background task."""
-    lines = [line for line in visible.splitlines() if line.strip()]
-    return _BACKGROUND_RE.search("\n".join(lines[-_FOOTER_LINES:])) is not None
-
-
-def pane_shows_background_work(herdr: Runner, pane_id: str) -> bool:
-    """Read the pane's visible screen and check its footer for background work."""
-    res = herdr(["agent", "read", pane_id, "--source", "visible"])
-    return res.returncode == 0 and shows_background_work(res.stdout)
+shows_background_work = stop_defer.shows_background_work
+pane_shows_background_work = stop_defer.pane_shows_background_work
 
 
 def nudge_message(record: dispatch_worktree.DispatchWorktree) -> str:
@@ -90,7 +73,8 @@ class HoldVerdict:
     error: str = ""
 
 
-def _has_live_work(herdr: Runner, pane_id: str) -> bool:
+def has_live_work(herdr: Runner, pane_id: str) -> bool:
+    """True when the pane's footer shows background work or it has a live child."""
     return pane_shows_background_work(
         herdr, pane_id
     ) or clean_receipt.pane_has_live_children(herdr, pane_id)
@@ -105,7 +89,7 @@ def _hold_reason(
     """Return ``(reason, record)``; ``record`` is set only for unsaved dispatch work."""
     if record and (record.status != "active" or not Path(record.worktree).is_dir()):
         return "", None
-    if _has_live_work(hold.herdr, pane_id):
+    if has_live_work(hold.herdr, pane_id):
         return "live background task or child process", None
     did = record.dispatch_id if record else dispatch_id
     if not did or did in hold.briefed:

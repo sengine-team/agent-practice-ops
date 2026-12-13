@@ -27,7 +27,7 @@ When a division desk has `AGENT_OPS_DIVISION` or `AGENT_RUNS_DIVISION`, unscoped
 
 `agent-ops brief list` filters before it applies the cap.
 
-- Heartbeat briefs are omitted unless `--include-heartbeats` or `--all` is set. A heartbeat is a title that starts with `Dispatched worker ended a turn`, or a run-tagged brief that is not a worker result.
+- Heartbeat briefs are omitted unless `--include-heartbeats` or `--all` is set. A heartbeat is a title that starts with `Dispatched worker ended a turn`, or a run-tagged brief that is not a worker result. The Stop hook holds this notice while the worker still has background work running, and `agent-ops clean` files it once that work ends (see [receipt-based clean](../features/receipt-based-clean.md)).
 - With no division, no status, and no severity filter, the list keeps only `blocker` and `decision` briefs. `--for-oversee` does the same for General Staff, even when a division is named.
 - Duplicate open briefs for the same run, or the same division, repo, and normalized title, collapse to the newest item. The line shows `(+N earlier)`.
 - `--all` shows resolved, heartbeat, routine info, and duplicate briefs, and lifts the cap.

@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from agent_ops import (
     adhoc,
-    briefs,
     collide,
     context_usage,
     gitrun,
@@ -35,6 +34,7 @@ from agent_ops import (
     release_guard,
     rotation_stop,
     scope_gate,
+    stop_defer,
     token_usage,
     units,
 )
@@ -732,7 +732,7 @@ def handle(
                 if denial:
                     AFTER_LOCKS.clear()
                     return render_block(host, denial)
-                _ = briefs.auto_brief_on_stop(environ, now=now)
+                _ = stop_defer.on_stop(payload, environ, now)
                 AFTER_LOCKS.append(partial(_rotate_on_stop, call, environ))
             return reply
         finally:
