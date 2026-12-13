@@ -1,0 +1,248 @@
+# Approval authority table, phase 1: observe only. Commands log a would-refuse
+# event instead of refusing. Plan: docs/plans/2026-12-13-approval-authority-table.md.
+#
+# Tiers from lowest to highest: worker, lead, staff, owner. A higher tier may
+# approve anything a lower tier may. Owner authority is never inferred from the
+# environment; it comes only from `decisions answer` or a cited owner ruling.
+#
+# status = "settled": the row has an owner answer or an existing grant behind it.
+# status = "open": the tier is the plan's draft default until the owner answers
+# the named question.
+
+version = 1
+
+# ------------------------------------------------------------------ lead rows
+
+[[class]]
+id = "routine-integration"
+tier = "lead"
+status = "settled"
+summary = "Integrate verified work within the division's remit."
+requires = ["verified integration within the division remit"]
+source = [
+    "leader prompt paragraph 1 (agent_ops.prompts)",
+    "oversee skill, decision queue steps 2 and 3",
+]
+
+[[class]]
+id = "reversible-work"
+tier = "lead"
+status = "settled"
+summary = "Reversible work within the division's remit."
+requires = ["the work is reversible", "the work is within the division remit"]
+source = [
+    "leader prompt paragraph 1 (agent_ops.prompts)",
+    "oversee skill, decision queue steps 2 and 3",
+]
+
+[[class]]
+id = "acknowledge-landed-work"
+tier = "lead"
+status = "settled"
+summary = "Accept work that has landed, passed its checks and can be reverted."
+requires = ["landed", "checks passed", "revertible"]
+source = ["owner-preferences.md: do not ask the owner to confirm landed, checked, revertible work"]
+
+[[class]]
+id = "sprawl-within-remit"
+tier = "lead"
+status = "settled"
+summary = "Sprawl budget or redesign work inside the division's delegated remit."
+requires = ["a matching [[sprawl_delegations]] grant for the owning division in ~/.config/agent-ops/config.toml"]
+source = [
+    "knowledge/decisions 20261210 routine-sprawl-division-remit",
+    "Q7 owner answer, brief b-20261213-1704-8cf7",
+    "agent-practice [[sprawl_delegations]] grant, brief b-20261213-1711-6820",
+]
+
+[[class]]
+id = "expired-monitor-cleanup"
+tier = "lead"
+status = "settled"
+summary = "End a monitor run whose lease has expired."
+requires = ["info brief attesting expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false"]
+source = ["knowledge/decisions 20261211 expired-monitor cleanup"]
+
+[[class]]
+id = "outage-report"
+tier = "lead"
+status = "settled"
+summary = "Report an outage."
+requires = []
+source = ["knowledge/decisions 20261211 outage reporting"]
+
+[[class]]
+id = "push-ff-no-ci"
+tier = "lead"
+status = "settled"
+summary = "Fast-forward push with no CI, release or deploy effect."
+requires = ["fast-forward", "no CI trigger", "no release", "no deploy"]
+source = ["leader prompt paragraph 1 (agent_ops.prompts)"]
+
+[[class]]
+id = "push-starts-ci"
+tier = "lead"
+status = "settled"
+summary = "Push that starts public CI. Public CI minutes are limited, so reserve them for real need."
+requires = [
+    "passing run on the local Windows VM (omarchy-windows, dockurr/windows)",
+    "passing run on the local Mac simulator",
+    "a stated reason public CI is needed",
+]
+source = ["Q1 owner answer, 2026-12-13, brief b-20261213-1704-8cf7"]
+
+[[class]]
+id = "dependency-or-check-change"
+tier = "lead"
+status = "settled"
+summary = "Change a dependency, guarantee, permission or check."
+requires = ["a recorded review by the division's staff or expert reviewer"]
+source = [
+    "oversee skill, decision queue",
+    "Q4 owner answer, 2026-12-13, brief b-20261213-1704-8cf7",
+]
+
+[[class]]
+id = "folder-trust"
+tier = "lead"
+status = "settled"
+summary = "Trust a project folder for a dispatched agent."
+requires = []
+source = ["oversee skill, dispatching section"]
+
+[[class]]
+id = "host-config-edit"
+tier = "lead"
+status = "settled"
+summary = "Edit host config whose placement is clear."
+requires = ["placement is clear under the sort rule"]
+source = ["AGENTS.md, Sort each change: shared, local or ask"]
+
+# ----------------------------------------------------------------- owner rows
+
+[[class]]
+id = "sprawl-beyond-remit"
+tier = "owner"
+status = "settled"
+summary = "Sprawl work outside the December 10 division remit."
+requires = []
+source = ["knowledge/decisions 20261210 routine-sprawl-division-remit"]
+
+[[class]]
+id = "hook-trust-or-login"
+tier = "owner"
+status = "settled"
+summary = "Trust hooks or sign in to an account."
+requires = []
+source = []
+
+[[class]]
+id = "plan-change-outside-run-policy"
+tier = "owner"
+status = "open"
+question = "Q6: may a lead add a reversible unit outside the run policy?"
+summary = "Add a unit or change outside the approved run policy."
+requires = []
+source = ["agent-ops skill, units"]
+
+[[class]]
+id = "release-tag"
+tier = "owner"
+status = "settled"
+summary = "Tag or publish a production release."
+requires = ["the owner names the repo, tag and commit"]
+source = ["oversee skill, release bullet"]
+
+[[class]]
+id = "spend"
+tier = "owner"
+status = "settled"
+summary = "Any new paid charge: paid API use beyond subscriptions, paid CI minutes, purchases, and bulk operations on billable mounts. Normal subscription use is not spend."
+requires = []
+source = ["Q2 owner answer, 2026-12-13, brief b-20261213-1704-8cf7"]
+
+[[class]]
+id = "destructive-delete"
+tier = "owner"
+status = "settled"
+summary = "Destructive actions, except rows that carve them out, such as expired-monitor-cleanup."
+requires = []
+source = ["leader prompt paragraph 1 (agent_ops.prompts)"]
+
+[[class]]
+id = "external-communication"
+tier = "owner"
+status = "open"
+question = "Q3: do PRs or issues on the owner's own repos count as external communication?"
+summary = "Communicate outside the owner's machines and accounts."
+requires = []
+source = ["leader prompt paragraph 1 (agent_ops.prompts)"]
+
+[[class]]
+id = "personal-identifier-external"
+tier = "owner"
+status = "settled"
+summary = "Send any personal identifier to an external API."
+requires = []
+source = ["AGENTS.md", "owner standing preferences"]
+
+[[class]]
+id = "rule-direct-edit"
+tier = "owner"
+status = "open"
+question = "Q5: does 'only the owner edits' mean direct edits only, with proposals as the agent route?"
+summary = "Edit agents/ or knowledge/decisions/ directly."
+requires = []
+source = ["AGENTS.md, shared knowledge section"]
+
+[[class]]
+id = "host-config-unclear-placement"
+tier = "owner"
+status = "settled"
+summary = "Host config whose placement is unclear."
+requires = []
+source = ["AGENTS.md, Sort each change: shared, local or ask"]
+
+[[class]]
+id = "root-command"
+tier = "owner"
+status = "settled"
+summary = "Run a command as root through pkexec."
+requires = []
+source = ["AGENTS.md, Root commands: use pkexec, not sudo"]
+
+[[class]]
+id = "reboot"
+tier = "owner"
+status = "settled"
+summary = "Reboot any machine, except the update-rollout night timer."
+requires = []
+source = ["owner standing preferences: ask right before rebooting any machine"]
+
+[[class]]
+id = "edit-authority-table"
+tier = "owner"
+status = "open"
+question = "Q8: should the table live in the plugin, protected by agent-ops-guard.toml, or in knowledge/decisions?"
+summary = "Change this authority table."
+requires = []
+source = ["docs/plans/2026-12-13-approval-authority-table.md"]
+
+[[class]]
+id = "owner-choice"
+tier = "owner"
+status = "settled"
+summary = "A genuine choice of direction that only the owner can make."
+requires = []
+source = ["agent_ops.decision_records owner-choice basis"]
+
+# ---------------------------------------------------------------- worker rows
+
+[[class]]
+id = "rule-proposal"
+tier = "worker"
+status = "open"
+question = "Q5: are proposals under auto-approval the agent route for rule changes?"
+summary = "Propose a rule, preference or skill change."
+requires = ["filed through knowledge-remember propose"]
+source = ["knowledge-auto-approve proposal flow, reviewed nightly"]

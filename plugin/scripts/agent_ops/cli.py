@@ -470,7 +470,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     "handoff": lambda a, m, _: message_cli.handoff(handoffs_cli.dispatch_handoff, a, m),
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
-    "decisions": lambda a, m, _c: decisions_cli.run_command(a, m, _out, _err),
+    "decisions": lambda a, m, _c: decisions_cli.run_command(
+        a, m, _out, _err, log_event
+    ),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
     "offload": lambda a, _m, _c: offload_cli.cmd_args(a),
     "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, perm_spec),

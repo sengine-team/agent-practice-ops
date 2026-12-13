@@ -61,6 +61,7 @@ def _decision_line(row: JsonObject, *, full: bool) -> str:
         or _str_field(row, "source")
     )
     prefix = f"{did} [{div} | {kind} | {_decision_status(row)}] {subject}"
+    prefix += list_format.approval_note(row)
     if not detail:
         return prefix
     return f"{prefix} — {list_format.preview_text(detail, full=full)}"

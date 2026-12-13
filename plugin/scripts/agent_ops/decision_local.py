@@ -54,7 +54,9 @@ def _verified(row: JsonObject, evidence: str, scope: str) -> bool:
     )
 
 
-def record_local(key: str, evidence: str, scope: str) -> bool:
+def record_local(
+    key: str, evidence: str, scope: str, approval: JsonObject | None = None
+) -> bool:
     """Record an owning lead's disposition without entering an owner answer."""
     path = path_for_decisions()
     with divisions.file_lock(path):
@@ -67,5 +69,7 @@ def record_local(key: str, evidence: str, scope: str) -> bool:
         if not _verified(row, evidence, scope):
             return False
         row.update(local_disposition={"brief": evidence, "scope": scope}, active=False)
+        if approval is not None:
+            row["approval"] = approval
         divisions.write_json_list(path, rows)
     return True

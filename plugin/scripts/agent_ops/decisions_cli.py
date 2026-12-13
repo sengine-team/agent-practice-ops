@@ -9,9 +9,9 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    decision_authority,
     decision_briefs,
     decision_list_view,
-    decision_local,
     decision_queue,
     decision_records,
     decision_scan,
@@ -56,6 +56,7 @@ def register(parser: argparse.ArgumentParser) -> None:
     _ = qualify.add_argument(
         "--disposition", choices=decision_records.GATE_DISPOSITIONS, default=SUPPRESS
     )
+    _ = qualify.add_argument("--class", dest="class_id", default="", metavar="ID")
     for name, help_text in zip(
         decision_records.GATE_REVIEW_FIELDS,
         (
@@ -72,6 +73,11 @@ def register(parser: argparse.ArgumentParser) -> None:
     _ = local.add_argument("id")
     _ = local.add_argument("brief", help="owning division's info brief")
     _ = local.add_argument("--scope", required=True, help="Sprawl or expired-monitor")
+    _ = local.add_argument("--class", dest="class_id", default="", metavar="ID")
+    decision_authority.register(
+        commands.add_parser("close", help="close a decision or blocker brief"),
+        commands.add_parser("authority", help="show who may approve a class"),
+    )
     answer = commands.add_parser("answer", help="record an actual owner answer")
     _ = answer.add_argument("id")
     _ = answer.add_argument("answer")
@@ -121,7 +127,9 @@ def _verified_id(key: str, now: float) -> str | None:
     return None
 
 
-def _qualify(args: argparse.Namespace, decision_id: str | None) -> str:
+def _qualify(
+    args: argparse.Namespace, decision_id: str | None, log: decision_authority.EventLog
+) -> str:
     names = {
         "basis",
         *decision_records.PROVENANCE_FIELDS,
@@ -132,11 +140,14 @@ def _qualify(args: argparse.Namespace, decision_id: str | None) -> str:
         (name, str(getattr(args, name)).strip())
         for name in sorted(names.intersection(vars(args)))
     )
+    grant = decision_authority.classify(str(args.class_id), provenance)
     if decision_id and decision_records.qualify(decision_id, provenance):
         return _QUALIFICATION_MESSAGES.get(
             decision_records.gate_disposition(provenance),
             "Qualified {key} for the owner queue.",
-        ).format(key=args.id)
+        ).format(key=args.id) + decision_authority.qualify_note(
+            log, decision_id, grant, provenance
+        )
     msg = (
         "Qualification requires the owner or General Staff, a current question or brief, "
         "and complete provenance. For an approval gate, supply --lead-review, --authority, "
@@ -145,7 +156,11 @@ def _qualify(args: argparse.Namespace, decision_id: str | None) -> str:
     raise ValueError(msg)
 
 
-def _decision_action(command: str, args: argparse.Namespace, now: float) -> str:
+def _decision_action(
+    command: str, args: argparse.Namespace, now: float, log: decision_authority.EventLog
+) -> str:
+    if command in ("authority", "close"):
+        return decision_authority.run(command, args, (now, log, _desk_allowed))
     key = str(args.id)
     decision_id = (
         _verified_id(key, now) if command == "verify" or _desk_allowed() else None
@@ -156,14 +171,9 @@ def _decision_action(command: str, args: argparse.Namespace, now: float) -> str:
         msg = f"Cannot verify the current decision source for {args.id}."
         raise ValueError(msg)
     if command == "qualify":
-        return _qualify(args, decision_id)
+        return _qualify(args, decision_id, log)
     if command == "local":
-        if decision_id and decision_local.record_local(
-            decision_id, str(args.brief), str(args.scope)
-        ):
-            return f"Recorded division disposition for {key}."
-        msg = "Local disposition requires a current question and verified division evidence for expired-monitor cleanup or a matching Sprawl grant."
-        raise ValueError(msg)
+        return decision_authority.local(args, decision_id, now, log)
     if decision_id and decision_records.record_answer(
         decision_id,
         str(args.answer),
@@ -176,7 +186,9 @@ def _decision_action(command: str, args: argparse.Namespace, now: float) -> str:
     raise ValueError(msg)
 
 
-def _dispatch(args: argparse.Namespace, now: float) -> str:
+def _dispatch(
+    args: argparse.Namespace, now: float, log: decision_authority.EventLog
+) -> str:
     """Return CLI output, or raise ValueError on a refused action."""
     command = str(args.decisions_command)
     if command == "scan":
@@ -201,8 +213,8 @@ def _dispatch(args: argparse.Namespace, now: float) -> str:
             current if current and decision_briefs.source_is_current(current) else None,
             indent=2,
         )
-    if command in ("verify", "qualify", "local", "answer"):
-        return _decision_action(command, args, now)
+    if command in ("verify", "qualify", "local", "answer", "authority", "close"):
+        return _decision_action(command, args, now, log)
     if decision_queue.tick(now):
         return "Decision tick complete."
     msg = "Herdr inventory unavailable. Brief decisions reconciled and durable dialogs retained."
@@ -214,9 +226,10 @@ def run_command(
     now: float,
     out: Callable[[str], None],
     err: Callable[[str], None],
+    log: decision_authority.EventLog,
 ) -> int:
     try:
-        out(_dispatch(args, now))
+        out(_dispatch(args, now, log))
     except ValueError as exc:
         err(str(exc))
         return 1
