@@ -3,12 +3,20 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agent_ops import briefs, wake
 from agent_ops import message as _msg
 from agent_ops import message_receipts as _rcpt
 from agent_ops.commands import make_runner
 from agent_ops.herdr_launch import prompt_agent
-from agent_ops.message_composer import composer_known, draft_in_composer, owner_division
+from agent_ops.message_composer import owner_division
 from agent_ops.message_idle import deliver_idle, resolve_herdr_target
+from agent_ops.message_pointer import (
+    Desks,
+    composer_known,
+    draft_in_composer,
+    flush,
+    idle_hold,
+)
 from agent_ops.message_walky import collie_available, collie_runner, who_rows
 
 if TYPE_CHECKING:
@@ -18,6 +26,7 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.jsontypes import JsonObject
     from agent_ops.message import DeliveryRequest, MessageResult
+    from agent_ops.message_pointer import PointerResult
     from agent_ops.message_receipts import DeliveryMode, MessageReceipt
 
 
@@ -123,7 +132,7 @@ def _route(req: DeliveryRequest, mode: DeliveryMode, held: bool) -> MessageResul
             req, f"{req.target} pane could not be resolved; held until it is idle"
         )
     agent, target_herdr, machine = resolved
-    if hold := _idle_hold_agent(req.target, agent, target_herdr):
+    if hold := idle_hold(req.target, agent, target_herdr):
         return _retryable(req, hold)
     return deliver_idle(req, target_herdr, resolved) if machine else _msg.deliver(req)
 
@@ -132,21 +141,6 @@ def _oversee(req: DeliveryRequest, herdr: Runner) -> bool:
     collie = collie_runner() if req.collie is None else req.collie
     rows = [] if req.collie is None and not collie_available() else who_rows(collie)
     return _msg.is_oversee_target(req.target.strip(), herdr, rows)
-
-
-def _idle_hold_agent(target: str, agent: JsonObject, herdr: Runner) -> str:
-    status = _msg.text_field(agent.get("agent_status")).lower() or "unknown"
-    name = _msg.text_field(agent.get("name")) or target
-    if status not in {"idle", "done"}:
-        return f"{name} is {status}; held until the pane is idle"
-    if agent.get("focused") is True:
-        return f"{name} is focused; held until the composer is idle"
-    screen = herdr(["agent", "read", name, "--source", "visible"])
-    if screen.returncode != 0:
-        return f"{name} composer could not be read; held until it is empty"
-    if draft_in_composer(screen.stdout):
-        return f"{name} has a draft in the composer; held until it is empty"
-    return ""
 
 
 def _force_prompt(
@@ -182,3 +176,12 @@ def _store_result(
     return _rcpt.update_receipt(
         rec, _rcpt.ReceiptUpdate(state=state, detail=res.detail), root=root
     )
+
+
+def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerResult]:
+    """Type owed inbox pointers into idle, empty desks; ``only`` names one queue."""
+    found = briefs.find_division(only, briefs.load_divisions()) if only else None
+    runner = make_runner("herdr") if herdr is None else herdr
+    marks = (wake.pointer_queues, wake.unread_notices, wake.pointer_mark)
+    desks = Desks(*marks, resolve_herdr_target, prompt_agent, runner)
+    return flush(desks, found.name if found is not None else only)

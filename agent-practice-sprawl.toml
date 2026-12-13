@@ -376,7 +376,8 @@ consumers = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.oversee"]
 name = "agent_ops.wake"
 paths = ["plugin/scripts/agent_ops/wake.py", "plugin/scripts/agent_ops/wake_scan.py"]
 tests = ["plugin/tests/test_wake.py"]
-budget_lines = 500
+# practice:ovr grant b-20261213-1504-f1b2 on request b-20261213-1504-84fc: idle-desk inbox pointer fix, measured size
+budget_lines = 517
 reason = "Durable inbox delivery and stuck-handoff scanning."
 owns = "Durable inbox delivery and stuck-handoff scanning behind a thin transport interface."
 capabilities = ["subprocess"]
@@ -1234,7 +1235,7 @@ budget_lines = 1420
 reason = "Keep wake address resolution and the bounded PreToolUse inventory lookup inside the message module after review."
 owns = "Routing follow-ups, wakes, and oversee notices through WalkyTalky, idle-gated prompts, briefs, and durable inbox receipts, plus the PreToolUse deny for raw Herdr prompts and oversee WalkyTalky."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.cli", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.cli", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools", "agent_ops.wake", "agent_ops.message_pointer"]
 consumers = ["agent_ops.cli", "agent_ops.hook"]
 
 [[module]]
@@ -1244,6 +1245,15 @@ tests = ["plugin/tests/test_message.py"]
 budget_lines = 1100
 reason = "Cover message routing, WalkyTalky fallback, wake receipts, and the practical PreToolUse guard after dropping contrived shell-obfuscation cases."
 owns = "Regression coverage for agent-ops message routing, Collie fallback, wake receipts, and the PreToolUse message guard."
+
+[[module]]
+name = "tests.message-pointer"
+paths = []
+tests = ["plugin/tests/test_message_pointer.py"]
+# practice:ovr grant b-20261213-1504-f1b2 on request b-20261213-1504-84fc: new module; measured 136 plus 15%
+budget_lines = 156
+reason = "Cover idle-desk inbox pointers apart from the message routing suite, which sits near its budget."
+owns = "Regression coverage for typing one inbox pointer into an idle, empty-composer desk after handoff delivery and message wakes."
 
 [[module]]
 name = "tests.offload-default"
@@ -1312,6 +1322,18 @@ name = "unassigned"
 paths = []
 budget_lines = 0
 reason = "Set by growth-check init 2026-11-23: current size plus 15%. Owner to review."
+
+[[module]]
+name = "agent_ops.message_pointer"
+paths = ["plugin/scripts/agent_ops/message_pointer.py"]
+tests = []
+budget_lines = 137
+reason = "Leaf split out of agent_ops.message for the idle-desk wake fix (d-20261213-1452-5013) instead of a redesign approval, per practice:ovr ruling b-20261213-1513-2825; budget at its measured 119 lines plus 15%. Coverage lives in tests.message-pointer and tests.message."
+owns = "The idle-desk typing gate and owed inbox pointers: reading a desk's visible composer, holding while the desk is busy, focused, drafting or unreadable, and typing one short inbox pointer into an idle, empty desk after a wake. Its caller supplies the pointer marks, Herdr lookup and prompt sender. Oversee stays excluded."
+capabilities = []
+may_import = []
+# practice:ovr ruling b-20261213-1513-2825: accepted edge agent_ops.message -> agent_ops.message_pointer
+consumers = ["agent_ops.message"]
 
 [[module]]
 name = "agent_ops.projects_root"

@@ -467,7 +467,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "brief": lambda a, m, _c: dispatch_brief(a, m),
     "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(a),
-    "handoff": lambda a, m, _c: handoffs_cli.dispatch_handoff(a, m),
+    "handoff": lambda a, m, _: message_cli.handoff(handoffs_cli.dispatch_handoff, a, m),
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
     "decisions": lambda a, m, _c: decisions_cli.run_command(a, m, _out, _err),

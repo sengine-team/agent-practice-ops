@@ -1,7 +1,8 @@
 """Durable, out-of-band agent messages.
 
 This module is the sole automated-message safety gate.  It writes an inbox
-record and never inspects or submits input to a Herdr pane.
+record and never inspects or submits input to a Herdr pane.  A wake that asks
+for a pointer also marks its queue; ``message_pointer`` types the pointer.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ class WakeOptions:
     source_runs: tuple[str, ...] = ()
     now: float | None = None
     state_dir: Path | None = None
+    pointer: bool = False
 
 
 @dataclass(frozen=True)
@@ -103,7 +105,33 @@ def wake_agent(
         result = WakeResult("deferred", target_agent, detail="Oversee inbox cutover")
     else:
         result = _queue_message(target, recipient, body, options)
+    owed = options.pointer and recipient != inbox_cutover.OVERSEE
+    if owed and result.outcome == "queued":
+        _ = pointer_mark(recipient, options.state_dir).write_text(target)
     return result
+
+
+def _pointer_dir(state_dir: Path | None = None) -> Path:
+    folder = handoffs.handoffs_dir(state_dir) / "pointers"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def pointer_mark(recipient: str, state_dir: Path | None = None) -> Path:
+    """Return the file that marks ``recipient`` as owed one desk pointer."""
+    return _pointer_dir(state_dir) / f"{recipient}.pointer"
+
+
+def pointer_queues() -> dict[str, str]:
+    """Map each queue still owed one desk pointer to the desk's agent name."""
+    marks = sorted(_pointer_dir().glob("*.pointer"))
+    return {mark.stem: mark.read_text(encoding="utf-8").strip() for mark in marks}
+
+
+def unread_notices(recipient: str) -> int:
+    """Count the inbox notices ``recipient`` has not acknowledged."""
+    items = handoffs.list_handoffs(recipient, inbox=True)
+    return sum(1 for item in items if item.delivered is None)
 
 
 def _queue_message(

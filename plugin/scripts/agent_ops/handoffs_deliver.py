@@ -82,7 +82,9 @@ def _deliver_one(
     return _wake_division(
         item,
         lines,
-        wake.WakeOptions(now=now, key=f"handoff:{item.id}", source_id=item.id),
+        wake.WakeOptions(
+            now=now, key=f"handoff:{item.id}", source_id=item.id, pointer=True
+        ),
     )
 
 
@@ -156,6 +158,7 @@ def _send_reminder(
             source_state="open",
             source_generation=current.reminders,
             source_runs=current.runs,
+            pointer=True,
         ),
     )
     if result.outcome == "queued":

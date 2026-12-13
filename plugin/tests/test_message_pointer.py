@@ -1,0 +1,160 @@
+"""Regression tests: queued wakes type one short pointer into an idle, empty desk."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+from typing import TYPE_CHECKING
+
+import pytest
+from agent_ops import cli, handoffs
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+EMPTY = "\u276f \n"
+DRAFT = "\u276f half-typed owner note\n"
+FAKE_HERDR = """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+root = Path(os.environ["FAKE_HERDR"])
+args = sys.argv[1:]
+with (root / "calls.jsonl").open("a", encoding="utf-8") as log:
+    log.write(json.dumps(args) + "\\n")
+desk = json.loads((root / "desk.json").read_text(encoding="utf-8"))
+screen = desk.pop("screen")
+if args[:2] == ["agent", "list"]:
+    print(json.dumps({"result": {"agents": [desk]}}))
+elif args[:2] == ["agent", "get"]:
+    print(json.dumps({"result": {"agent": desk}}))
+elif args[:2] == ["agent", "read"]:
+    sys.stdout.write(screen)
+elif args[:2] != ["agent", "prompt"]:
+    raise SystemExit(1)
+"""
+
+
+class Desk:
+    """A fake Herdr exposing one leader desk and recording every call."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.root = tmp_path / "herdr"
+        bindir = self.root / "bin"
+        bindir.mkdir(parents=True)
+        tool = bindir / "herdr"
+        _ = tool.write_text(FAKE_HERDR, encoding="utf-8")
+        tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+        monkeypatch.setenv("FAKE_HERDR", str(self.root))
+        monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+        self.set()
+
+    def set(
+        self, status: str = "idle", *, focused: bool = False, screen: str = EMPTY
+    ) -> None:
+        desk = {
+            "name": "ovr-sys",
+            "pane_id": "wTT:p1",
+            "agent_status": status,
+            "focused": focused,
+            "interactive_ready": status in {"idle", "done"},
+            "screen": screen,
+        }
+        _ = (self.root / "desk.json").write_text(json.dumps(desk), encoding="utf-8")
+
+    def prompts(self) -> list[list[str]]:
+        log = self.root / "calls.jsonl"
+        calls = [json.loads(line) for line in log.read_text().splitlines()]
+        return [c for c in calls if c[:2] == ["agent", "prompt"]]
+
+
+@pytest.fixture
+def desk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Desk:
+    cfg = tmp_path / "config" / "agent-ops"
+    cfg.mkdir(parents=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg.parent))
+    _ = (cfg / "config.toml").write_text('[divisions.sysadmin]\nshort = "sys"\n')
+    return Desk(tmp_path, monkeypatch)
+
+
+def _deliver(capsys: pytest.CaptureFixture[str]) -> str:
+    assert cli.main(["handoff", "deliver", "--division", "sys"]) == 0
+    return capsys.readouterr().out
+
+
+def _queue(title: str) -> None:
+    _ = handoffs.add_handoff(handoffs.HandoffInput("sys", title, "Check the mount"))
+
+
+def test_handoff_deliver_types_one_pointer_into_idle_empty_desk(
+    desk: Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _queue("Check the mount")
+    out = _deliver(capsys)
+    assert "Delivered 1 handoff(s)." in out
+    assert "typed inbox pointer into ovr-sys" in out
+    [prompt] = desk.prompts()
+    assert prompt[:3] == ["agent", "prompt", "ovr-sys"]
+    assert "agent-ops handoff list --division sysadmin --inbox" in prompt[3]
+    assert "\n" not in prompt[3]
+    assert "Delivered 0 handoff(s)." in _deliver(capsys)
+    assert len(desk.prompts()) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "focused", "screen"),
+    [
+        ("working", False, EMPTY),
+        ("idle", True, EMPTY),
+        ("idle", False, DRAFT),
+        ("idle", False, "no composer on screen\n"),
+        ("blocked", False, EMPTY),
+    ],
+)
+def test_busy_or_drafting_desk_holds_the_pointer_until_it_is_idle(
+    desk: Desk,
+    capsys: pytest.CaptureFixture[str],
+    status: str,
+    focused: bool,
+    screen: str,
+) -> None:
+    desk.set(status, focused=focused, screen=screen)
+    _queue("Check the mount")
+    out = _deliver(capsys)
+    assert "inbox pointer held for ovr-sys" in out
+    assert desk.prompts() == []
+    desk.set()
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    assert len(desk.prompts()) == 1
+
+
+def test_acknowledged_inbox_drops_the_pointer_without_typing(
+    desk: Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desk.set("working")
+    _queue("Check the mount")
+    _ = _deliver(capsys)
+    for item in handoffs.list_handoffs("sysadmin", inbox=True):
+        assert handoffs.acknowledge(item, now=5.0) is not None
+    desk.set()
+    out = _deliver(capsys)
+    assert "inbox pointer" not in out
+    assert desk.prompts() == []
+
+
+def test_message_wake_types_pointer_only_into_idle_empty_desk(
+    desk: Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["message", "wTT:p1", "--kind", "wake", "--json", "--subject"]
+    desk.set(screen=DRAFT)
+    assert cli.main([*args, "check the sys inbox", "--body", "first"]) == 0
+    held = json.loads(capsys.readouterr().out)
+    assert (held["route"], held["status"]) == ("inbox", "queued")
+    assert "pointer held" in held["detail"]
+    assert desk.prompts() == []
+    desk.set()
+    assert cli.main([*args, "check the sys inbox now", "--body", "second"]) == 0
+    typed = json.loads(capsys.readouterr().out)
+    assert "typed inbox pointer into ovr-sys" in typed["detail"]
+    [prompt] = desk.prompts()
+    assert "agent-ops handoff list --division agent:ovr-sys --inbox" in prompt[3]
