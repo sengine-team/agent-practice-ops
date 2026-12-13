@@ -104,6 +104,12 @@
         "reason": "event prune shares the events.jsonl lock with log_event",
         "value": 1
       },
+      "agent_ops.cleanup -> agent_ops.dirty_report : plugin/scripts/agent_ops/dirty_report.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant per review b-20261213-1230-c91f (cleanup and handoff dirty_report edges)",
+        "value": 1
+      },
       "agent_ops.cleanup -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
         "expires": "2027-03-12",
         "reason": "cleanup loads dispatch worktree records before reaping",
@@ -346,6 +352,42 @@
         "value": 1
       },
       "agent_ops.decisions -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "value": 1
+      },
+      "agent_ops.dirty_report -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_target.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant per review b-20261213-1230-c91f (cleanup and handoff dirty_report edges)",
+        "value": 1
+      },
+      "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
+        "value": 1
+      },
+      "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
+        "value": 1
+      },
+      "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
+        "value": 1
+      },
+      "agent_ops.dirty_report -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant per review b-20261213-1230-c91f (cleanup and handoff dirty_report edges)",
+        "value": 1
+      },
+      "agent_ops.dirty_report -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant per review b-20261213-1230-c91f (cleanup and handoff dirty_report edges)",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {

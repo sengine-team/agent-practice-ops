@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import dispatch_worktree, interactive_store
+from agent_ops import cleanup, dispatch_worktree, interactive_store
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -34,13 +34,6 @@ _MCP_TOKEN_RE = re.compile(
 )
 
 
-def _read_json(path: Path) -> JsonObject | None:
-    try:
-        return loads_object(path.read_text(encoding="utf-8"))
-    except OSError:
-        return None
-
-
 def completion_brief_run_ids(state_dir: Path) -> frozenset[str]:
     """Return dispatch IDs with a manual completion brief (``info`` or ``blocker``)."""
     return frozenset(
@@ -50,19 +43,7 @@ def completion_brief_run_ids(state_dir: Path) -> frozenset[str]:
     )
 
 
-def load_dispatch_launches(state_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
-    """Map pane IDs and agent names from ``dispatches/*.json`` to dispatch IDs."""
-    by_pane: dict[str, str] = {}
-    by_agent: dict[str, str] = {}
-    for path in sorted((state_dir / "dispatches").glob("*.json")):
-        row = _read_json(path)
-        if row is None or not (did := interactive_store.str_field(row, "dispatch_id")):
-            continue
-        if pane := interactive_store.str_field(row, "pane"):
-            by_pane[pane] = did
-        if agent := interactive_store.str_field(row, "agent"):
-            by_agent[agent] = did
-    return by_pane, by_agent
+load_dispatch_launches = cleanup.load_dispatch_launches
 
 
 def _is_mcp_helper(tokens: list[str]) -> bool:

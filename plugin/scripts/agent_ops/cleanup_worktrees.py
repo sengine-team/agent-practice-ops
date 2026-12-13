@@ -1,117 +1,164 @@
+"""Guarded reaping of merged, clean, inactive dispatch and run worktrees."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.dispatch_worktree_target import integration_branch
+from agent_ops import (
+    cleanup_branches,
+    cleanup_git,
+    cleanup_worktree_eval,
+    dirty_report,
+    dispatch_worktree,
+    host_config,
+)
 
 if TYPE_CHECKING:
-    from agent_ops.commands import Runner
+    from collections.abc import Mapping, Sequence
 
-_PREFIX = "dispatch-"
-_BRANCH = "dispatch/"
+    from agent_ops.commands import Runner
 
 
 @dataclass(frozen=True)
 class WorktreeCleanup:
+    """Reaped worktrees, refusals, pruned leftover branches, and dirty items."""
+
     reaped: tuple[str, ...] = ()
     refused: tuple[str, ...] = ()
+    branches_pruned: tuple[str, ...] = ()
+    dirty_items: tuple[dirty_report.DirtyItem, ...] = ()
+    reaped_dispatch_ids: tuple[str, ...] = ()
+    incomplete: bool = False
 
 
 @dataclass(frozen=True)
-class _ReapPass:
-    apply: bool
-    active_ids: frozenset[str]
-    git: Runner
-    cwd: Path
+class ReapScope:
+    """Live activity sets and policy flags for one worktree-reaping sweep."""
+
+    apply: bool = False
+    active_ids: frozenset[str] = frozenset()
+    live_run_ids: frozenset[str] = frozenset()
+    live_cwds: tuple[Path, ...] = ()
+    cwd: Path | None = None
+    divisions_by_dispatch: Mapping[str, str] | None = None
+    pending_integration_ids: frozenset[str] = frozenset()
+    include_runs: bool = True
+    prune_branches: bool = True
 
 
-def _branch(git: Runner, worktree: Path) -> str:
-    result = git(["-C", str(worktree), "rev-parse", "--abbrev-ref", "HEAD"])
-    return result.stdout.strip() if result.returncode == 0 else ""
-
-
-def _merged(git: Runner, repo: Path, branch: str, base: str) -> bool:
-    return (
-        git(["-C", str(repo), "merge-base", "--is-ancestor", branch, base]).returncode
-        == 0
-    )
-
-
-def _inside(path: Path, root: Path) -> bool:
-    try:
-        path.resolve().relative_to(root.resolve())
-    except ValueError:
+def _reap_repo(
+    repo: Path,
+    cfg: ReapScope,
+    ctx: cleanup_worktree_eval.EvalContext,
+    acc: cleanup_worktree_eval.SweepAcc,
+) -> bool:
+    if not repo.is_dir() or not (repo / ".git").exists():
+        return True
+    info = cleanup_git.repo_info(ctx.git, repo, include_runs=cfg.include_runs)
+    if info is None:
+        acc.refused.append(f"{repo.name}: worktree list failed")
         return False
+    folder = repo / ".worktrees"
+    if folder.is_dir():
+        for worktree in sorted(folder.iterdir()):
+            cleanup_worktree_eval.evaluate_worktree(info, worktree, ctx, acc)
+    if cfg.apply and info.has_prunable_managed:
+        _ = ctx.git(["-C", str(repo), "worktree", "prune"])
+    if cfg.prune_branches:
+        acc.branches_pruned.extend(
+            cleanup_branches.prune_leftover_branches(
+                info,
+                ctx.git,
+                cleanup_branches.BranchPruneScope(
+                    apply=cfg.apply,
+                    active_ids=cfg.active_ids,
+                    live_run_ids=cfg.live_run_ids,
+                    include_runs=cfg.include_runs,
+                ),
+            )
+        )
     return True
 
 
-def _cwd_busy(worktree: Path) -> bool:
-    proc = Path("/proc")
-    if not proc.is_dir():
-        return True
-    for entry in proc.iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            if _inside((entry / "cwd").readlink(), worktree):
-                return True
-        except OSError:
-            continue
-    return False
-
-
-def _refuse(
-    repo: Path, worktree: Path, active_ids: frozenset[str], git: Runner, cwd: Path
-) -> str | None:
-    dispatch_id = worktree.name.removeprefix(_PREFIX)
-    if dispatch_id in active_ids or _inside(cwd, worktree) or _cwd_busy(worktree):
-        return f"{dispatch_id}: active"
-    status = git(["-C", str(worktree), "status", "--porcelain"])
-    if status.returncode != 0 or status.stdout.strip():
-        return f"{dispatch_id}: dirty"
-    branch = _branch(git, worktree)
-    if not branch.startswith(_BRANCH):
-        return f"{dispatch_id}: not a dispatch branch"
-    try:
-        base = integration_branch(str(repo), git)
-    except ValueError:
-        return f"{dispatch_id}: no integration branch"
-    return None if _merged(git, repo, branch, base) else f"{dispatch_id}: unmerged"
-
-
-def _reap(git: Runner, repo: Path, worktree: Path, branch: str) -> bool:
-    if git(["-C", str(repo), "worktree", "remove", str(worktree)]).returncode != 0:
-        return False
-    if git(["-C", str(repo), "branch", "-d", branch]).returncode == 0:
-        return True
-    try:
-        base = integration_branch(str(repo), git)
-    except ValueError:
-        return False
-    return (
-        _merged(git, repo, branch, base)
-        and git(["-C", str(repo), "branch", "-D", branch]).returncode == 0
+def reap_worktrees(
+    repos: tuple[Path, ...], git: Runner, scope: ReapScope | None = None
+) -> WorktreeCleanup:
+    """Reap clean, merged, inactive dispatch/run worktrees and prune merged branches."""
+    cfg = ReapScope() if scope is None else scope
+    proc = cleanup_git.proc_cwds()
+    cwd = Path.cwd() if cfg.cwd is None else cfg.cwd
+    busy = (
+        None
+        if proc is None
+        else tuple(dict.fromkeys((*proc, *cfg.live_cwds, cwd.resolve())))
+    )
+    ctx = cleanup_worktree_eval.EvalContext(
+        cfg.apply,
+        cfg.active_ids,
+        cfg.live_run_ids,
+        cfg.include_runs,
+        cfg.divisions_by_dispatch,
+        git,
+        busy,
+        dirty_report.load_divisions(),
+        cfg.pending_integration_ids,
+    )
+    acc = cleanup_worktree_eval.SweepAcc()
+    incomplete = busy is None
+    for repo in repos:
+        if not _reap_repo(repo, cfg, ctx, acc):
+            incomplete = True
+    return WorktreeCleanup(
+        tuple(acc.reaped),
+        tuple(acc.refused),
+        tuple(acc.branches_pruned),
+        tuple(acc.dirty_items),
+        tuple(acc.reaped_dispatch_ids),
+        incomplete=incomplete,
     )
 
 
-def _candidate(
-    repo: Path, worktree: Path, ctx: _ReapPass
-) -> tuple[str | None, str | None]:
-    if (
-        not worktree.is_dir()
-        or worktree.is_symlink()
-        or not worktree.name.startswith(_PREFIX)
-    ):
-        return None, None
-    dispatch_id = worktree.name.removeprefix(_PREFIX)
-    reason = _refuse(repo, worktree, ctx.active_ids, ctx.git, ctx.cwd)
-    if reason is not None:
-        return None, reason
-    if ctx.apply and not _reap(ctx.git, repo, worktree, _branch(ctx.git, worktree)):
-        return None, f"{dispatch_id}: remove failed"
-    return dispatch_id, None
+def report_dirty_worktrees(
+    result: WorktreeCleanup,
+    *,
+    state_dir: Path | None = None,
+    dry_run: bool = False,
+    now: float | None = None,
+) -> tuple[dirty_report.DivisionReport, ...]:
+    """Queue deduped per-division handoffs and blocker briefs for dirty worktrees."""
+    if result.incomplete:
+        return ()
+    return dirty_report.report_dirty_items(
+        result.dirty_items,
+        scope="worktrees",
+        state_dir=state_dir,
+        dry_run=dry_run,
+        now=now,
+    )
+
+
+def include_host_projects(state: Path, explicit_host: object) -> bool:
+    """False when a disposable state dir would otherwise read the live host.toml."""
+    if explicit_host is not None:
+        return True
+    live_cfg = (Path.home() / ".config/agent-practice/host.toml").resolve()
+    if host_config.host_config_path().resolve() != live_cfg:
+        return True
+    live_state = (Path.home() / ".local/state/agent-ops").resolve()
+    return state.resolve() == live_state
+
+
+def mark_reaped_records(
+    records: Sequence[dispatch_worktree.DispatchWorktree],
+    reaped_ids: frozenset[str],
+    state: Path,
+) -> None:
+    """Mark reaped active or conflict dispatch records as merged."""
+    for rec in records:
+        if rec.dispatch_id in reaped_ids and rec.status in {"active", "conflict"}:
+            dispatch_worktree.upsert_record(replace(rec, status="merged"), state)
 
 
 def reap_dispatch_worktrees(
@@ -122,17 +169,9 @@ def reap_dispatch_worktrees(
     git: Runner,
     cwd: Path | None = None,
 ) -> WorktreeCleanup:
-    ctx = _ReapPass(apply, active_ids, git, Path.cwd() if cwd is None else cwd)
-    reaped: list[str] = []
-    refused: list[str] = []
-    for repo in repos:
-        folder = repo / ".worktrees"
-        if not repo.is_dir() or not folder.is_dir():
-            continue
-        for worktree in sorted(folder.iterdir()):
-            kept, reason = _candidate(repo, worktree, ctx)
-            if kept is not None:
-                reaped.append(kept)
-            elif reason is not None:
-                refused.append(reason)
-    return WorktreeCleanup(tuple(reaped), tuple(refused))
+    """Compatibility wrapper for reaping dispatch worktrees only."""
+    return reap_worktrees(
+        repos,
+        git,
+        ReapScope(apply=apply, active_ids=active_ids, cwd=cwd, include_runs=False),
+    )
