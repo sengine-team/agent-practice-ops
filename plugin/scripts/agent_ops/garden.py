@@ -87,11 +87,8 @@ def _host_findings(
     exec_fn: ExecFn,
 ) -> list[str]:
     configured = os.environ.get("AGENT_OPS_NIGHTLY_REVIEW_DIR")
-    review_dir = (
-        Path(configured).expanduser()
-        if configured
-        else paths.state_dir().parent / "knowledge-review/nightly"
-    )
+    fallback = paths.state_dir().parent / "knowledge-review/nightly"
+    review_dir = Path(configured).expanduser() if configured else fallback
     return [
         *scan_events(events_path or paths.events_file(), cutoff),
         *scan_ledgers(moment, cutoff),
@@ -155,6 +152,7 @@ def run_garden(
     open_briefs = briefs.list_briefs(
         target_div.name if target_div else None, divisions=loaded
     )
+    wake.escalate_stale_messages(escalate=not cfg.dry_run, now=moment)
     handoff_found = _handoff_findings(moment, target_div, loaded, by_div)
     host_found = (
         []

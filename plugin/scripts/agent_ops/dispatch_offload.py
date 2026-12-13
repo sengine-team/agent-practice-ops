@@ -13,6 +13,7 @@ from agent_ops import (
     herdr_launch,
     interactive,
     offload,
+    offload_policy,
     prompts,
 )
 from agent_ops.commands import make_runner
@@ -31,7 +32,7 @@ def add_offload_flags(cmd: argparse.ArgumentParser) -> None:
     _ = cmd.add_argument(
         "--machine",
         default="",
-        help="offload host name, or auto; omit to launch on this machine",
+        help="offload host name, auto, or local; omit to use default_machine",
     )
     _ = cmd.add_argument(
         "--workload",
@@ -121,7 +122,10 @@ def placed_cwd(
 
 def launch_machine(machine: str, interactive: bool) -> str:
     """Keep interactive auto placement on this machine."""
-    return "local" if interactive and machine == "auto" else machine
+    chosen = machine or offload_policy.default_machine(offload.host_file())
+    if interactive and chosen == "auto":
+        return "local"
+    return chosen
 
 
 def summary_machine(place: offload.Placement) -> str:

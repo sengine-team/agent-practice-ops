@@ -25,7 +25,7 @@ Division workspace prefixes stay within ten characters as a configuration conven
 
 Offload hosts live only in `${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml` under `[[offload]]`.
 
-`[offload_policy]` in that same host file sets the `--machine auto` strategy.
+`[offload_policy]` in that same host file sets the `--machine auto` strategy and `default_machine`.
 
 `agent-ops offload list` shows those hosts.
 
@@ -67,13 +67,13 @@ A read-only launch with empty `workspace_root` uses `repo_root`.
 
 A remote build or release with empty `workspace_root` uses `repo_root/.worktrees/dispatch-<id>`.
 
-Omitting `--machine` still launches on this machine.
+Omitting `--machine` uses `default_machine`. That stays local unless the host file sets `auto` and an enabled `[[offload]]` host exists. An unknown `default_machine` or `strategy` is refused. `--machine local` still forces this machine.
 
 A remote build does not create a local worktree.
 
 `--dry-run` prints the estimate and chosen machine without launching.
 
-`agent-ops message TARGET --subject WORDS` sends a follow-up or wake. Worker and peer follow-ups use Collie WalkyTalky when `collie` is on `PATH`, otherwise an idle-gated Herdr prompt. `oversee` never receives WalkyTalky or a PTY prompt. `--kind wake` writes a durable inbox receipt. Hooked sessions deny raw `herdr agent prompt` and WalkyTalky to `oversee`.
+`agent-ops message TARGET --subject WORDS` sends a follow-up or wake. The default `--delivery idle-only` holds a worker or peer follow-up until the pane is idle with an empty composer, including WalkyTalky pane addresses. It also holds when the pane cannot be resolved. `--delivery force` interrupts a working pane, still refuses WalkyTalky and PTY prompts to `oversee`, and verifies submission. A held force retry does not prompt again until the composer can be identified. Every send writes a durable receipt. A later failure cannot overwrite `delivered`, and a later write keeps the later escalation state. `agent-ops message check-stale` retries pending, held, or failed receipts and escalates a message still undelivered past its timeout. Escalation reloads under the send lock and skips a delivered receipt before a leader brief or oversee wake. Unreadable receipt files are scan errors. A delivered receipt is not sent again. An all-runs tick or tick-schedule pass escalates once. A targeted tick reports stale receipts and scan errors without escalating. Tick still reports those findings when no run is active. Worker and peer follow-ups use Collie WalkyTalky when `collie` is on `PATH`, otherwise an idle-gated Herdr prompt. `oversee` never receives WalkyTalky or a PTY prompt. `--kind wake` writes a durable inbox receipt. Hooked sessions deny raw `herdr agent prompt` and WalkyTalky to `oversee`.
 
 The operator docs explain three standing facts.
 

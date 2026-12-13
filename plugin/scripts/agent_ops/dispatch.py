@@ -14,6 +14,7 @@ from agent_ops import (
     ledger,
     run_completion,
     units,
+    wake,
 )
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_batch import (
@@ -228,6 +229,7 @@ def tick(
     opts: TickOptions | None = None,
 ) -> TickResult:
     """Execute one deterministic T0 dispatch pass for ``run_id``."""
+    wake.escalate_stale_messages(escalate=False, now=now)
     run = load_run(run_id)
     folder = units.units_dir(repo, run_id)
     if (
@@ -244,34 +246,43 @@ def tick(
         return _tick_locked(_Ctx(repo, run, folder, now, opts or TickOptions()))
 
 
+def stale_lines(now: float, *, escalate: bool) -> tuple[str, ...]:
+    return wake.stale_message_lines(escalate=escalate, now=now)
+
+
 def tick_summary(run: Run, now: float, opts: TickOptions) -> str:
-    """Tick one run and format its result for the CLI."""
     assert run.units_repo is not None
     res = tick(Path(run.units_repo), run.id, now, opts)
+    stale = stale_lines(now, escalate=False)
     if res.skipped_locked:
-        return f"Run {run.id}: tick already running; skipped."
-    if res.external_hold:
-        return (
+        text = f"Run {run.id}: tick already running; skipped."
+    elif res.external_hold:
+        text = (
             f"Run {run.id}: external landings require manual completion; tick skipped."
         )
-    parts = [
-        f"integrated={len(res.integrated)}",
-        f"spawned={len(res.spawned)}",
-        f"consult_needed={len(res.consult_needed)}",
-        f"liveness_idle={res.liveness_idle}",
-        f"wake_delivered={res.wake_delivered}",
-    ]
-    if res.closed:
-        parts.append(
-            "would close (approved units finished)"
-            if opts.dry_run
-            else "closed (approved units finished)"
-        )
-    return f"Run {run.id}: tick " + " ".join(parts)
+    else:
+        parts = [
+            f"integrated={len(res.integrated)}",
+            f"spawned={len(res.spawned)}",
+            f"consult_needed={len(res.consult_needed)}",
+            f"liveness_idle={res.liveness_idle}",
+            f"wake_delivered={res.wake_delivered}",
+        ]
+        if res.closed:
+            parts.append(
+                "would close (approved units finished)"
+                if opts.dry_run
+                else "closed (approved units finished)"
+            )
+        text = f"Run {run.id}: tick " + " ".join(parts)
+    if not stale:
+        return text
+    return text + "\n" + "\n".join(stale)
 
 
 def schedule_ticks(now: float) -> CommandResult:
     """Queue all eligible runs and finished build dispatches with systemd."""
+    _ = stale_lines(now, escalate=True)
     services = [
         f"agent-ops-tick-run@{run.id}.service"
         for run in all_runs()

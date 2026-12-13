@@ -18,6 +18,7 @@ from agent_ops import (
     interactive,
     interactive_store,
     pane_tmp,
+    wake,
 )
 from agent_ops.commands import Runner, make_runner
 
@@ -137,6 +138,19 @@ def _clean_panes(
     return acc
 
 
+def _stale_report(
+    root: Path, moment: float, *, dry_run: bool
+) -> tuple[list[str], tuple[str, ...]]:
+    found = wake.stale_message_findings(root, now=moment)
+    if not dry_run:
+        wake.escalate_stale_messages(escalate=True, now=moment)
+    errors = [line for _division, line in found if "unreadable receipt" in line]
+    stale = tuple(
+        line for _division, line in found if line.startswith("message: stale")
+    )
+    return errors, stale
+
+
 def run_clean(
     opts: CleanOptions | None = None,
     *,
@@ -179,10 +193,13 @@ def run_clean(
         state_dir=root,
         git=inputs.git,
     )
+    stale_errors, stale_lines = _stale_report(root, moment, dry_run=cfg.dry_run)
+    errors.extend(stale_errors)
     verb = "would close" if cfg.dry_run else "closed"
     closure_lines = (
         *(f"{verb} {pane} ({reason})" for pane, reason in acc.closed.items()),
         *(line for line in swept.lines if line.startswith(f"{verb} ")),
+        *stale_lines,
     )
     held_lines = tuple(
         f"skipped {pane} ({acc.hold.reasons.get(pane, 'held')})"

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import message_shell, message_wrap
 from agent_ops.herdr_launch import prompt_agent
 from agent_ops.herdr_panes import herdr_rows
 from agent_ops.jsontypes import JsonObject, loads_object
@@ -16,16 +15,9 @@ from agent_ops.message import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import MutableMapping, Sequence
-
     from agent_ops.commands import Runner
 
-_SHELLS = frozenset({"ash", "bash", "dash", "ksh", "mksh", "sh", "zsh"})
-_SOURCE = frozenset({".", "source"})
-
-UNSAFE_PROMPT_STATES = frozenset(
-    {"working", "drafting", "focused", "blocked", "unknown"}
-)
+UNSAFE_PROMPT_STATES = ("working", "drafting", "focused", "blocked", "unknown")
 READY_PROMPT_STATES = frozenset({"idle", "done"})
 
 
@@ -57,10 +49,12 @@ def deliver_idle(request: DeliveryRequest, herdr: Runner) -> MessageResult:
 
 def resolve_herdr_agent(target: str, herdr: Runner) -> JsonObject | None:
     rows = herdr_rows(herdr, ["agent", "list"], "agents")
+    pane = target.split("/", 1)[-1].split("#", 1)[0].strip() if "/" in target else ""
+    keys = {target, pane, target.removeprefix("herdr:")} - {""}
     matches = [
         row
         for row in rows
-        if target in {text_field(row.get("name")), text_field(row.get("pane_id"))}
+        if keys & {text_field(row.get("name")), text_field(row.get("pane_id"))}
     ]
     if len(matches) != 1:
         return None
@@ -75,77 +69,3 @@ def resolve_herdr_agent(target: str, herdr: Runner) -> JsonObject | None:
 def resolved_name(target: str, herdr: Runner) -> str:
     agent = resolve_herdr_agent(target, herdr)
     return "" if agent is None else text_field(agent.get("name"))
-
-
-def nested_script(name: str, tokens: Sequence[str]) -> str:
-    if name == "eval":
-        return " ".join(tokens)
-    if name in _SHELLS:
-        return message_shell.shell_script(tokens)
-    if name == "script":
-        return message_wrap.script_command(tokens)
-    if name in _SOURCE:
-        return message_shell.stdin_script(tokens)
-    command = name.partition("=")
-    if command[0] in {"-c", "--command"}:
-        return command[2] or " ".join(tokens)
-    return ""
-
-
-def remember_export(tokens: Sequence[str], exported: MutableMapping[str, str]) -> None:
-    if tokens[:1] != ["export"]:
-        return
-    for token in tokens[1:]:
-        assigned = message_shell.assignment(token)
-        if assigned is not None:
-            exported[assigned[0]] = assigned[1]
-
-
-_GROUP_SEPS = ("&&", "||", ";", "|", "&")
-
-
-def logical_lines(command: str) -> list[str]:
-    from agent_ops.message_expand import quoted_end
-
-    lines: list[str] = []
-    piece: list[str] = []
-    command += "\n"
-    index = 0
-    while index < len(command):
-        if command[index] == "\\" and command[index + 1 : index + 2] in {"\n", "\r"}:
-            index += 3 if command[index + 1 : index + 3] == "\r\n" else 2
-            continue
-        spanned = quoted_end(command, index)
-        if spanned > index:
-            piece.append(command[index:spanned])
-            index = spanned
-            continue
-        if command[index] in "\n\r":
-            lines.extend([text] if (text := "".join(piece).strip()) else [])
-            piece = []
-        else:
-            piece.append(command[index])
-        index += 1
-    return lines
-
-
-def shell_groups(line: str) -> list[tuple[str, str]]:
-    from agent_ops.message_expand import quoted_end
-
-    groups: list[tuple[str, str]] = []
-    line += ";"
-    start = index = 0
-    while index < len(line):
-        spanned = quoted_end(line, index)
-        if spanned > index:
-            index = spanned
-            continue
-        sep = next((item for item in _GROUP_SEPS if line.startswith(item, index)), "")
-        if not sep:
-            index += 1
-            continue
-        piece = line[start:index].strip()
-        groups.extend([(piece, sep)] if piece else [])
-        index += len(sep)
-        start = index
-    return groups

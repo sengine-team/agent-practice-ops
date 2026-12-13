@@ -17,7 +17,7 @@ Use `agent-ops message` to reach a worker, a peer, or `oversee` without typing i
 - **Status:** active
 - **Last verified:** 2026-12-12
 - **Read when:** sending a follow-up or wake, refusing WalkyTalky to `oversee`, or checking why a raw `herdr agent prompt` was denied.
-- **Search terms:** agent-ops message, WalkyTalky, oversee, wake, inbox receipt, herdr agent prompt, PreToolUse.
+- **Search terms:** agent-ops message, WalkyTalky, oversee, wake, inbox receipt, herdr agent prompt, PreToolUse, idle-only, force, check-stale, delivery receipt.
 
 ## Sub-features
 
@@ -28,6 +28,8 @@ Use `agent-ops message` to reach a worker, a peer, or `oversee` without typing i
 | `feat.message-idle-fallback` | Follow up without Collie only when the pane is idle and interactive-ready. | human, llm | cli |
 | `feat.message-wake` | Queue a durable inbox receipt with an immutable wake ID. | human, llm | cli |
 | `feat.message-hook-guard` | Deny raw `herdr agent prompt` and WalkyTalky to `oversee` in hooked sessions. | llm | hook |
+| `feat.message-delivery-mode` | Hold a follow-up until the pane is idle with an empty composer, or force an urgent interrupt. | human, llm | cli |
+| `feat.message-stale-check` | Detect undelivered messages past the timeout and escalate once per threshold. | human, llm | cli |
 
 ## How to get to it
 
@@ -37,7 +39,7 @@ From an operator terminal or a hooked agent session, run:
 agent-ops message TARGET --subject "four to six words" --body "message text"
 ```
 
-The body may also come from remaining words or stdin. Pass `--kind auto|followup|wake` and `--json` when a script needs the structured result.
+The body may also come from remaining words or stdin. Pass `--kind auto|followup|wake`, `--delivery idle-only|force`, `--timeout-minutes N`, and `--json` when a script needs the structured result. Run `agent-ops message check-stale` to retry held receipts and escalate any message still undelivered past its timeout.
 
 ## Driving it
 
@@ -45,7 +47,10 @@ The body may also come from remaining words or stdin. Pass `--kind auto|followup
 2. If `collie` is not installed, or Collie refuses a send from outside a pane, the command prompts the pane only when Herdr reports `idle` or `done` and `interactive_ready`. A `working` pane returns a retryable status and does not send Enter. Other Collie send failures stay structured refusals.
 3. Message `oversee`, or any oversee alias or pane, with `--kind auto` or `--kind followup`. The command refuses WalkyTalky, files an info brief, and queues an inbox receipt. `--kind wake` queues the inbox receipt only.
 4. Pass `--kind wake` for a completion or handoff wake. The command writes a durable inbox receipt with a stable wake ID. Acknowledgment is separate from completion. It never PTY-prompts a working, drafting, focused, blocked, or unknown pane.
-5. Read `--json` for `ok`, `target`, `kind`, `route`, `status`, `retryable`, `detail`, `address`, `wake_id`, `brief_id`, and `refused_walkytalky`.
+5. The default `--delivery idle-only` holds a worker or peer follow-up while the pane is not idle, is focused, has a nonempty composer, cannot be read, shows no composer, or cannot be resolved. It resolves pane ids from WalkyTalky addresses such as `herdr:w1:p2` and `member/w1:p2`. It never interrupts a running turn or draft. `--delivery force` is the explicit interrupt path. It Herdr-prompts the worker pane even when Collie is on `PATH`. It still refuses WalkyTalky and PTY prompts to `oversee` and its pane. It records a durable receipt. It keeps the receipt held when the composer stays nonempty, cannot be read, or cannot be identified. A held force retry does not prompt again until the composer can be read and identified.
+6. Every send writes `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/messages/<id>.json` with `created_at`, `delivery_mode`, `state` (`pending`, `held`, `delivered`, or `failed`), `timeout_minutes`, and `escalation_state`. The timeout defaults to 10 minutes, or to `[message] timeout_minutes` in the local host file. A missing or unreadable host file keeps 10. A retry that reloads a delivered receipt does not send the message again, a later failure cannot overwrite `delivered`, and a later write keeps the later `escalation_state`.
+7. `agent-ops message check-stale` retries pending, held, or failed receipts, then escalates a still-undelivered message once per threshold: retry, then a division-leader blocker brief, then an `oversee` inbox receipt. The command exits 0 when a retry delivers every stale receipt and the scan records no errors. `--json` keeps leftover stale receipts in `findings` and scan failures, including unreadable receipt files, in `errors`. `agent-ops clean`, `agent-ops garden`, and `agent-ops tick` run the same check. Garden, clean, and tick dry-run report stale receipts and scan errors, and they do not retry or escalate. An all-runs `agent-ops tick` or `tick-schedule` pass escalates once. A targeted `agent-ops tick RUN` reports stale receipts and does not escalate. A tick with no running runs still reports those stale receipts and scan errors. Escalation reloads the receipt under the send lock and skips a receipt that is already `delivered` before it files a leader brief or an `oversee` wake.
+8. Read `--json` for `ok`, `target`, `kind`, `route`, `status`, `retryable`, `detail`, `address`, `wake_id`, `brief_id`, `refused_walkytalky`, `receipt_id`, `delivery_mode`, `receipt_state`, `timeout_minutes`, and `escalation_state`.
 
 ## Gotchas
 
@@ -53,5 +58,5 @@ Hooked Claude, Codex, Grok, and Antigravity sessions deny raw `herdr agent promp
 
 ## Verification
 
-- Isolated routing, WalkyTalky, idle fallback, wake, and hook replays live in `plugin/tests/test_message.py`.
+- Isolated routing, WalkyTalky, idle fallback, wake, and hook replays live in `plugin/tests/test_message.py`. Delivery modes, receipts, and stale escalation live in `plugin/tests/test_message_receipts.py`.
 - ADR 0004 records why division leaders do not send unsolicited WalkyTalky to general `oversee`.

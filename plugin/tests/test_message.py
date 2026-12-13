@@ -8,6 +8,7 @@ import os
 import shutil
 import stat
 import sys
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
@@ -112,6 +113,9 @@ def install_fakes(
         "    sys.stdout.write((log / 'agent.json').read_text(encoding='utf-8'))\n"
         "    raise SystemExit(0)\n"
         "if args[:2] == ['agent', 'prompt']:\n"
+        "    raise SystemExit(0)\n"
+        "if args[:2] == ['agent', 'read']:\n"
+        "    sys.stdout.write('\\u276f \\n')\n"
         "    raise SystemExit(0)\n"
         "raise SystemExit(1)\n",
     )
@@ -1040,3 +1044,138 @@ def test_wake_refuses_unresolved_pane_when_inventory_fails(
     inbox = tmp_path / "state" / "agent-ops" / "handoffs" / "inbox"
     assert not (inbox / "agent:wOV:p1.json").exists()
     assert not (inbox / "oversee.json").exists()
+
+
+def test_check_stale_separates_leftover_findings_from_scan_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    from agent_ops import message_receipts
+
+    folder = tmp_path / "state" / "agent-ops" / "messages"
+    folder.mkdir(parents=True)
+    unread = folder / "m-bad.json"
+    _ = unread.write_text("{", encoding="utf-8")
+    unread.chmod(0)
+    code, _out, err = run_cli(capsys, "message", "check-stale")
+    assert code == 1
+    assert "unreadable receipt m-bad.json" in err
+    jcode, jout, _jerr = run_cli(capsys, "message", "check-stale", "--json")
+    payload = parse_json(jout)
+    assert (jcode, payload["findings"]) == (1, [])
+    assert payload["errors"] == ["message: unreadable receipt m-bad.json"]
+    held = message_receipts.open_receipt(
+        message_receipts.NewReceipt("worker-1", SUBJECT, BODY, "auto", "idle-only", 1),
+        now=10.0,
+    )
+    _ = message_receipts.update_receipt(
+        held, message_receipts.ReceiptUpdate(state="held")
+    )
+    _code, _out, both = run_cli(capsys, "message", "check-stale")
+    assert "message: stale" in both
+    assert "unreadable receipt m-bad.json" in both
+    unread.chmod(0o644)
+
+
+def test_escalate_skips_receipt_delivered_after_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    from agent_ops import message_receipts
+    from agent_ops.message_stale import check_stale
+
+    held = message_receipts.open_receipt(
+        message_receipts.NewReceipt("worker-1", SUBJECT, BODY, "auto", "idle-only", 1),
+        now=10.0,
+    )
+    _ = message_receipts.update_receipt(
+        held, message_receipts.ReceiptUpdate(state="held")
+    )
+
+    def race_retry(
+        receipt: message_receipts.MessageReceipt, *, now: float, root: Path | None
+    ) -> tuple[message_receipts.MessageReceipt, bool]:
+        live = message_receipts.load_receipt(receipt.id, root=root) or receipt
+        _ = message_receipts.update_receipt(
+            live, message_receipts.ReceiptUpdate(state="delivered"), root=root
+        )
+        return live, True
+
+    monkeypatch.setattr("agent_ops.message_stale._retry", race_retry)
+    scan = check_stale(now=80.0)
+    after = message_receipts.load_receipt(held.id)
+    assert after is not None
+    got = after.state, after.escalation_state, scan.escalated
+    assert got == ("delivered", "none", 0)
+    assert scan.findings == ()
+    from dataclasses import replace
+
+    from agent_ops.message_stale import _escalate
+
+    memory = replace(after, state="held", escalation_state="none")
+    kept, stepped = _escalate(memory, now=80.0, root=None, retried=True)
+    assert (kept.state, kept.escalation_state, stepped) == ("delivered", "none", False)
+    assert briefs.list_briefs("oversee") == []
+    stale = message_receipts.update_receipt(
+        after, message_receipts.ReceiptUpdate(state="held")
+    )
+    _ = message_receipts.update_receipt(
+        stale, message_receipts.ReceiptUpdate(escalation_state="leader")
+    )
+    _ = message_receipts.update_receipt(
+        stale, message_receipts.ReceiptUpdate(state="held", detail="late send")
+    )
+    kept_state = message_receipts.load_receipt(stale.id)
+    assert kept_state is not None
+    assert (kept_state.escalation_state, kept_state.detail) == ("leader", "late send")
+
+
+def test_escalate_reloads_before_leader_brief_and_oversee_wake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    from agent_ops import message_receipts as rec
+    from agent_ops.message_stale import _escalate
+
+    held = rec.open_receipt(
+        rec.NewReceipt("worker-1", SUBJECT, BODY, "auto", "idle-only", 1), now=10.0
+    )
+    retried = rec.update_receipt(
+        held, rec.ReceiptUpdate(state="held", escalation_state="retried")
+    )
+
+    def deliver_now(target: str) -> str:
+        live = rec.load_receipt(retried.id) or retried
+        _ = rec.update_receipt(live, rec.ReceiptUpdate(state="delivered"))
+        return "oversee"
+
+    monkeypatch.setattr("agent_ops.message_stale.owner_division", deliver_now)
+    kept, stepped = _escalate(retried, now=80.0, root=None, retried=True)
+    got = kept.state, kept.escalation_state, stepped
+    assert got == ("delivered", "retried", False)
+    assert briefs.list_briefs("oversee") == []
+    blocked = rec.open_receipt(
+        rec.NewReceipt("worker-2", SUBJECT, BODY, "auto", "idle-only", 1), now=11.0
+    )
+    blocked = rec.update_receipt(
+        blocked, rec.ReceiptUpdate(state="held", escalation_state="leader")
+    )
+    with rec.send_lock(blocked.id):
+        worker = threading.Thread(
+            target=lambda: _escalate(blocked, now=80.0, root=None, retried=True)
+        )
+        worker.start()
+        worker.join(0.2)
+        assert worker.is_alive()
+        live = rec.load_receipt(blocked.id) or blocked
+        _ = rec.update_receipt(live, rec.ReceiptUpdate(state="delivered"))
+    worker.join(1)
+    kept_blocked = rec.load_receipt(blocked.id)
+    assert kept_blocked is not None
+    assert (kept_blocked.state, kept_blocked.escalation_state) == (
+        "delivered",
+        "leader",
+    )
+    assert briefs.list_briefs("oversee") == []

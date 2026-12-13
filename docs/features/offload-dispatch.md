@@ -17,7 +17,7 @@ List portable offload hosts, estimate the dispatch workload, and place the worke
 - **Status:** active
 - **Last verified:** 2026-12-12
 - **Read when:** listing offload hosts, toggling a host, cleaning remote workspaces, syncing a warm clone, or dispatching with `--machine`.
-- **Search terms:** offload, host.toml, --machine, --workload, --gpu, --dry-run, SSH probe, workload class, offload_policy, workspace_root, keep_warm_repos, sync_on_dispatch, offload sync.
+- **Search terms:** offload, host.toml, --machine, --workload, --gpu, --dry-run, SSH probe, workload class, offload_policy, default_machine, workspace_root, keep_warm_repos, sync_on_dispatch, offload sync.
 
 ## Sub-features
 
@@ -25,17 +25,17 @@ List portable offload hosts, estimate the dispatch workload, and place the worke
 | --- | --- | --- | --- |
 | `feat.offload-list-status` | List configured hosts, and probe live reachability and headroom. | human, llm | cli |
 | `feat.offload-enable-disable` | Turn one named host on or off in the local host file. | human, llm | cli |
-| `feat.offload-dispatch-machine` | Estimate the workload, then dispatch to a named host or to `auto`. | human, llm | cli |
+| `feat.offload-dispatch-machine` | Estimate the workload, then dispatch to a named host, to `auto`, or by `default_machine`. | human, llm | cli |
 | `feat.offload-workspace-cleanup` | Remove clean, merged, expired remote dispatch workspaces. | human, llm | cli |
 | `feat.offload-sync` | Fast-forward clean warm base clones to `origin/master`. | human, llm | cli |
 
 ## How to get to it
 
-Define hosts in `${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml` under `[[offload]]`. Set `[offload_policy]` when `--machine auto` should use a strategy other than `least_loaded`. Then run `agent-ops offload` or `agent-ops dispatch` with `--machine`.
+Define hosts in `${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml` under `[[offload]]`. Set `[offload_policy]` when `--machine auto` should use a strategy other than `least_loaded`, or when omitted `--machine` should default to `auto`. Then run `agent-ops offload` or `agent-ops dispatch` with `--machine`.
 
 Each host needs `name` and `ssh_host`. Optional fields are `enabled` (default true), `herdr_machine`, `cpu_cores`, `ram_gb`, `has_gpu` (default false), `gpu_vram_gb`, `max_cpu_pct`, `max_ram_pct`, `max_gpu_pct`, `workload_classes`, `max_concurrent_workers` (default 2), `repo_root`, `workspace_root`, `workspace_retention_hours` (default 24), `workspace_max_gb`, `keep_warm_repos` (default true), and `sync_on_dispatch` (default true).
 
-`[offload_policy]` accepts `strategy = "least_loaded"`, `"round_robin"`, or `"local_first"`. A missing table keeps `least_loaded`. Equal-headroom ties and `round_robin` persist the last chosen name in `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/offload_cursor.json`.
+`[offload_policy]` accepts `strategy = "least_loaded"`, `"round_robin"`, or `"local_first"`. A missing table keeps `least_loaded`. It also accepts `default_machine = "local"` or `"auto"`. A missing host file, a missing `default_machine`, a host file with no enabled `[[offload]]` entries, or an unreadable host file keeps omitted `--machine` on `local`. An unknown `default_machine` or `strategy` is refused. Equal-headroom ties and `round_robin` persist the last chosen name in `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/offload_cursor.json`.
 
 ## Driving it
 
@@ -44,7 +44,7 @@ Each host needs `name` and `ssh_host`. Optional fields are `enabled` (default tr
 3. Run `agent-ops offload disable NAME` or `agent-ops offload enable NAME` to rewrite `enabled` for that host. Other tables in the host file stay in place.
 4. Run `agent-ops offload cleanup` to remove clean, merged, expired `dispatch-*` workspaces under each host `workspace_root`, or under `repo_root/.worktrees` when `workspace_root` is empty. Add `--dry-run` to list those paths and leftover branch names without deleting them. Dirty or unmerged trees stay. Cleanup also deletes leftover merged `dispatch/*` branches whose worktree is already gone.
 5. Run `agent-ops offload sync` to fast-forward every enabled host that keeps a warm clone. Pass a host name to sync only that host. Sync refuses a missing warm clone, a dirty base checkout, a base that is not on `master`, a disabled named host, and a named host with `keep_warm_repos = false`. It does not enter, reset, or check out worktrees.
-6. Omit `--machine` to launch on this machine, as before. Pass `--machine NAME` to launch on that host. Pass `--machine auto` to pick an eligible host, including this machine.
+6. Omit `--machine` to use `default_machine`. That stays local unless the host file sets `default_machine = "auto"` and at least one `[[offload]]` host is enabled. Pass `--machine NAME` to launch on that host. Pass `--machine local` to force this machine. Pass `--machine auto` to pick an eligible host, including this machine.
 7. Pass `--workload CLASS` when the class should differ from `--mode`. The defaults are `build` to `build`, `investigate` to `investigate`, `review` to `review`, `garden` to `garden`, and `release` to `build`. Pass `--gpu` when the work needs a GPU host. `--gpu` with no `--workload` sets class `gpu`.
 8. Pass `--dry-run` to print the workload estimate and chosen machine without launching a worker. Dry-run still probes eligible hosts.
 
@@ -76,4 +76,4 @@ Local subdirectory dispatch still uses a worktree of the containing repository. 
 
 - A disposable CLI fixture listed two hosts, disabled and re-enabled `desk-a`, and refused an unknown name.
 - The same fixture refused a disabled named host, a small-RAM host asked for `build`, an unreachable named host, and `--machine auto` when every host failed the probe.
-- Isolated unit replays live in `plugin/tests/test_offload.py`, `plugin/tests/test_offload_schedule.py`, and `plugin/tests/test_offload_sync.py`. They cover parsing, toggles, class refusal, auto headroom, scheduling strategies, workload estimates, dry-run summaries, dispatch metadata, remote workspace sync, safe cleanup, warm-clone fetch, worktree add, and `offload sync`. Live remote Herdr launches are Unrun (external side-effect).
+- Isolated unit replays live in `plugin/tests/test_offload.py`, `plugin/tests/test_offload_schedule.py`, `plugin/tests/test_offload_sync.py`, and `plugin/tests/test_offload_default.py`. They cover parsing, toggles, class refusal, auto headroom, scheduling strategies, workload estimates, dry-run summaries, dispatch metadata, remote workspace sync, safe cleanup, warm-clone fetch, worktree add, `offload sync`, and `default_machine`. Live remote Herdr launches are Unrun (external side-effect).

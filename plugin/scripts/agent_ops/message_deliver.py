@@ -45,15 +45,11 @@ def deliver_wake(request: DeliveryRequest) -> MessageResult:
         recipient, request.body, subject=request.subject, division=None
     )
     if wake_error:
-        spec = FailureSpec(wake_error, wake_id=wake_id)
-        return failure(request.target, request.kind, spec)
-    return ok_result(
-        request,
-        "inbox",
-        "queued",
-        "queued durable inbox receipt",
-        ("", wake_id, "", False),
-    )
+        return failure(
+            request.target, request.kind, FailureSpec(wake_error, wake_id=wake_id)
+        )
+    extra = ("", wake_id, "", False)
+    return ok_result(request, "inbox", "queued", "queued durable inbox receipt", extra)
 
 
 def deliver_oversee(
@@ -66,12 +62,9 @@ def deliver_oversee(
         spec = FailureSpec(wake_error, refused_walkytalky=True, wake_id=wake_id)
         return failure(request.target, request.kind, spec)
     if effective == "wake":
+        extra = ("", wake_id, "", True)
         return ok_result(
-            request,
-            "inbox",
-            "queued",
-            "queued oversee inbox receipt",
-            ("", wake_id, "", True),
+            request, "inbox", "queued", "queued oversee inbox receipt", extra
         )
     brief = briefs.add_brief(
         BriefInput("oversee", request.subject, request.body, severity="info")
@@ -118,15 +111,16 @@ def _deliver_walky(job: WalkyJob) -> MessageResult:
     row = matches[0]
     address = row_address(row)
     if not address:
-        spec = FailureSpec(f"WalkyTalky target {request.target!r} has no address")
-        return failure(request.target, request.kind, spec)
+        detail = f"WalkyTalky target {request.target!r} has no address"
+        return failure(request.target, request.kind, FailureSpec(detail))
     sent = send_walky(address, request.subject, request.body)
     if sent.returncode != 0:
         detail = (sent.stderr or sent.stdout).strip() or "collie walky send failed"
         if "run this inside a pane" in detail:
             return deliver_idle(request, job.herdr)
-        spec = FailureSpec(detail, address=address)
-        return failure(request.target, request.kind, spec)
+        return failure(
+            request.target, request.kind, FailureSpec(detail, address=address)
+        )
     name = row_name(row) or request.target
     detail = f"sent WalkyTalky message to {name}"
     return ok_result(request, "walky", "sent", detail, (address, "", "", False))
@@ -149,9 +143,7 @@ def _wake_recipient(request: DeliveryRequest, herdr: Runner) -> str:
 
 
 def _walky_wake_name(request: DeliveryRequest, herdr: Runner) -> str:
-    collie = request.collie
-    if collie is None:
-        collie = collie_runner() if collie_available() else None
+    collie = request.collie or (collie_runner() if collie_available() else None)
     if collie is None:
         return ""
     matches = match_rows(who_rows(collie), request.target)

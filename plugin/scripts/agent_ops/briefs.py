@@ -20,6 +20,8 @@ from agent_ops.divisions import (
     state_path,
     write_json_list,
 )
+from agent_ops.divisions import find_division as find_division
+from agent_ops.divisions import load_divisions as load_divisions
 from agent_ops.divisions_match import descendant_names
 from agent_ops.sidecars import (
     readonly_dispatch_reason as readonly_dispatch_reason,
@@ -40,11 +42,7 @@ def _division_file(division: str, state_dir: Path | None = None) -> Path:
 
 
 def _read_briefs(path: Path) -> list[Brief]:
-    return [
-        item
-        for raw in read_json_list(path)
-        if (item := brief_from_json(raw)) is not None
-    ]
+    return [item for raw in read_json_list(path) if (item := brief_from_json(raw))]
 
 
 def add_brief(
@@ -116,14 +114,8 @@ def list_briefs(
 
 
 def find_info_brief(key: str, division: str | None) -> Brief | None:
-    return next(
-        (
-            b
-            for b in list_briefs(division, include_resolved=True)
-            if (b.id, b.severity) == (key, "info")
-        ),
-        None,
-    )
+    found = list_briefs(division, include_resolved=True)
+    return next((b for b in found if (b.id, b.severity) == (key, "info")), None)
 
 
 def auto_brief_on_stop(

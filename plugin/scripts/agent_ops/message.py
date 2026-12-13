@@ -91,7 +91,7 @@ def deliver(request: DeliveryRequest) -> MessageResult:
     routed = DeliveryRequest(
         cleaned, request.subject, request.body, request.kind, request.collie, herdr_run
     )
-    if _is_oversee_target(cleaned, herdr_run, walky_rows):
+    if is_oversee_target(cleaned, herdr_run, walky_rows):
         return message_deliver.deliver_oversee(routed, effective)
     if effective == "wake":
         return message_deliver.deliver_wake(routed)
@@ -156,7 +156,7 @@ def failure(target: str, kind: str, spec: FailureSpec) -> MessageResult:
     )
 
 
-def _is_oversee_target(
+def is_oversee_target(
     target: str, herdr: Runner, walky_rows: Sequence[JsonObject]
 ) -> bool:
     return (
@@ -175,18 +175,3 @@ def _is_oversee_target(
 def is_oversee_name(name: str) -> bool:
     lowered = name.strip().lower()
     return lowered == "oversee" or lowered.startswith("oversee-")
-
-
-def lookup_word(words: Sequence[str]) -> str | None:
-    from pathlib import Path
-
-    if len(words) < 2:
-        return None
-    name = Path(words[0]).name
-    flags = {("command", "-v"), ("type", "-p"), ("type", "-P")}
-    if name != "which" and (name, words[1]) not in flags:
-        return None
-    index = 1
-    while index < len(words) and words[index].startswith("-"):
-        index += 1
-    return words[index] if index < len(words) else ""

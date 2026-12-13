@@ -10,6 +10,7 @@ from pathlib import Path
 from agent_ops.jsontypes import JsonObject, is_list
 
 STUCK_HANDOFF_SECONDS = 1800.0
+_stale_check: object = None
 
 
 def _read_rows(path: Path) -> list[JsonObject]:
@@ -87,14 +88,48 @@ def stuck_handoff_findings(
     moment = time.time() if now is None else now
     state = resolve_state_dir(state_dir)
     obsolete = obsolete_decision_receipts(state)
-    return [
-        found
+    found = [
+        item
         for path in sorted((state / "handoffs").glob("*.json"))
         for entry in _read_rows(path)
         if isinstance(receipt := entry.get("id"), str)
         and receipt not in obsolete
-        and (found := _stuck_finding(entry, moment, max_age_s)) is not None
+        and (item := _stuck_finding(entry, moment, max_age_s)) is not None
     ]
+    found.extend(stale_message_findings(state, now=moment))
+    return found
+
+
+def register_stale_check(check: object) -> None:
+    global _stale_check
+    _stale_check = check
+
+
+def _stale_scan(escalate: bool, now: float | None, root: Path | None) -> object | None:
+    check = _stale_check
+    return check(escalate=escalate, now=now, root=root) if callable(check) else None
+
+
+def stale_message_findings(
+    state: Path, *, now: float | None = None
+) -> list[tuple[str, str]]:
+    scan = _stale_scan(False, now, state)
+    if scan is None:
+        return []
+    findings = getattr(scan, "findings", ())
+    errors = getattr(scan, "errors", ())
+    return [("oversee", line) for line in (*findings, *errors)]
+
+
+def escalate_stale_messages(*, escalate: bool = True, now: float | None = None) -> None:
+    _ = _stale_scan(escalate, now, None)
+
+
+def stale_message_lines(*, escalate: bool, now: float) -> tuple[str, ...]:
+    scan = _stale_scan(escalate, now, None)
+    if scan is None:
+        return ()
+    return (*getattr(scan, "findings", ()), *getattr(scan, "errors", ()))
 
 
 def scan_stuck_handoffs(

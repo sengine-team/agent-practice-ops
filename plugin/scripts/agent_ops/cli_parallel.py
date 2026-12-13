@@ -1,8 +1,4 @@
-"""The ``agent-ops`` commands for parallel runs.
-
-Units, claims, spawn, integrate and drain. ``cli`` owns the parser and the
-dispatch table and calls these handlers.
-"""
+"""The ``agent-ops`` commands for parallel runs."""
 
 from __future__ import annotations
 
@@ -66,7 +62,6 @@ OWNER_ONLY_ENVS = (*SESSION_ENVS, ENV_RUN_ID, "AGENT_RUNS_UNIT")
 
 
 def _calling_run(environ: Mapping[str, str]) -> str | None:
-    """The run the calling session is bound to, else ``AGENT_RUNS_RUN_ID``."""
     for session_id in calling_sessions(environ):
         session = load_session(session_id)
         if session is not None and session.run_id is not None:
@@ -773,7 +768,6 @@ def cmd_tick(
     environ: Mapping[str, str],
     now: float,
 ) -> int:
-    """Run one deterministic T0 dispatch pass for ``run_id`` or all active runs."""
     cfg = config.load_config()
     pol = cfg.permissions
     opts = dispatch.TickOptions(
@@ -786,6 +780,7 @@ def cmd_tick(
         environ=environ,
     )
     target_id = run_id or _calling_run(environ) or ""
+    stale = dispatch.stale_lines(now, escalate=not dry_run and not target_id)
     if target_id:
         run = load_run(target_id)
         if run is None or run.units_repo is None:
@@ -793,14 +788,18 @@ def cmd_tick(
             return 1
         out(dispatch.tick_summary(run, now, opts))
         return 0
+    ticked = 0
     for r in all_runs():
         if r.status == "running" and r.draining_since is None and r.units_repo:
             out(dispatch.tick_summary(r, now, opts))
+            ticked += 1
+    if not ticked:
+        for line in stale:
+            out(line)
     return 0 if dry_run else cmd_tick_dispatches()
 
 
 def cmd_integrator_reset(run_id: str, environ: Mapping[str, str]) -> int:
-    """Clear a run's integrator session; only from the owner's own terminal."""
     inside = [key for key in OWNER_ONLY_ENVS if environ.get(key, "").strip()]
     if inside:
         err(

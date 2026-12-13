@@ -7,7 +7,7 @@ import tomllib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeGuard
 
-from agent_ops.jsontypes import loads_object
+from agent_ops.jsontypes import is_list, loads_object
 from agent_ops.paths import state_dir
 from agent_ops.runs import atomic_write, file_lock
 
@@ -15,17 +15,31 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 STRATEGIES = ("least_loaded", "round_robin", "local_first")
+DEFAULT_MACHINES = ("local", "auto")
 
 
 @dataclass(frozen=True)
 class OffloadPolicy:
-    """Scheduling strategy for ``--machine auto``."""
+    """Scheduling strategy and default machine for dispatch."""
 
     strategy: str = "least_loaded"
+    default_machine: str = "local"
+
+
+def default_machine(path: Path) -> str:
+    """Return ``auto`` only when policy asks and an enabled offload host exists."""
+    try:
+        policy = load_policy(path)
+        enabled = _has_enabled_host(path)
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return "local"
+    if policy.default_machine != "auto":
+        return "local"
+    return "auto" if enabled else "local"
 
 
 def load_policy(path: Path) -> OffloadPolicy:
-    """Parse ``[offload_policy]``. A missing table keeps ``least_loaded``."""
+    """Parse ``[offload_policy]``. A missing table keeps local defaults."""
     if not path.is_file():
         return OffloadPolicy()
     parsed: dict[str, object] = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -37,11 +51,33 @@ def load_policy(path: Path) -> OffloadPolicy:
     strategy = raw.get("strategy", "least_loaded")
     if not isinstance(strategy, str) or strategy not in STRATEGIES:
         raise ValueError(f"unknown offload strategy {strategy!r}")
-    return OffloadPolicy(strategy)
+    machine = raw.get("default_machine", "local")
+    if not isinstance(machine, str) or machine not in DEFAULT_MACHINES:
+        raise ValueError(f"unknown default_machine {machine!r}")
+    return OffloadPolicy(strategy, machine)
 
 
 def _is_object_map(value: object) -> TypeGuard[dict[str, object]]:
     return isinstance(value, dict)
+
+
+def _has_enabled_host(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    parsed: dict[str, object] = tomllib.loads(path.read_text(encoding="utf-8"))
+    raw = parsed.get("offload")
+    if not is_list(raw):
+        return False
+    return any(_host_enabled(item) for item in raw if _is_object_map(item))
+
+
+def _host_enabled(table: dict[str, object]) -> bool:
+    value = table.get("enabled", True)
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    raise TypeError("offload boolean field has the wrong type")
 
 
 def cursor_file() -> Path:
@@ -54,7 +90,10 @@ def read_cursor() -> str:
     path = cursor_file()
     if not path.is_file():
         return ""
-    raw = loads_object(path.read_text(encoding="utf-8"))
+    try:
+        raw = loads_object(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        return ""
     last = raw.get("last") if raw is not None else None
     return last if isinstance(last, str) else ""
 

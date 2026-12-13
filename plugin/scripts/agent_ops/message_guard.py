@@ -1,86 +1,65 @@
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import message, message_expand, message_idle, message_shell
+from agent_ops import message, message_shell
 
 if TYPE_CHECKING:
-    from collections.abc import MutableMapping, Sequence
+    from collections.abc import Sequence
 
 HERDR_PROMPT_REASON = "Use agent-ops message instead of raw herdr agent prompt."
 OVERSEE_WALKY_REASON = (
     "Do not WalkyTalky oversee. "
     "Use agent-ops brief add or agent-ops message oversee --kind wake."
 )
-_SHELLS = frozenset({"ash", "bash", "dash", "ksh", "mksh", "sh", "zsh"})
 _HERDR_VALUE = frozenset({"--machine", "--remote", "--remote-keybindings", "--session"})
+_SHELLS = frozenset({"ash", "bash", "dash", "ksh", "mksh", "sh", "zsh"})
+_SHELL_VALUE = frozenset({"-O", "+O", "-o", "+o", "--rcfile", "--init-file"})
 
 
-def deny_reason(command: str, exported: MutableMapping[str, str] | None = None) -> str:
-    store: MutableMapping[str, str] = {} if exported is None else exported
-    for line in message_idle.logical_lines(command):
-        reason = _deny_line(line, store)
+def deny_reason(command: str) -> str:
+    for tokens in message_shell.command_groups(command):
+        reason = _deny(tokens)
         if reason:
             return reason
     return ""
 
 
-def _deny_line(line: str, store: MutableMapping[str, str]) -> str:
-    pending = ""
-    for group, sep in message_idle.shell_groups(line):
-        expanded = message_expand.expand_line(group, {**os.environ, **store})
-        groups = message_shell.command_groups(expanded)
-        reason = _deny_groups(groups, store, pending)
-        if reason:
-            return reason
-        _remember_assign(groups, store)
-        printed = message_shell.printed_script(groups[0]) if groups else ""
-        pending = (printed or pending) if sep == "|" else ""
-    return ""
-
-
-def _deny_groups(
-    groups: list[list[str]], store: MutableMapping[str, str], pending: str
-) -> str:
-    for tokens in groups:
-        reason = _deny(tokens, store, pending)
-        if reason:
-            return reason
-    return ""
-
-
-def _remember_assign(groups: list[list[str]], store: MutableMapping[str, str]) -> None:
-    tokens: list[str] = []
-    for group in groups:
-        tokens.extend(group)
-    if not tokens or not all(message_shell.assignment(token) for token in tokens):
-        return
-    for token in tokens:
-        found = message_shell.assignment(token)
-        if found is not None:
-            store[found[0]] = found[1]
-
-
-def _deny(
-    tokens: Sequence[str], exported: MutableMapping[str, str], stdin: str = ""
-) -> str:
-    message_idle.remember_export(tokens, exported)
-    words = message_shell.ready_command(tokens, {**os.environ, **exported})
+def _deny(tokens: Sequence[str]) -> str:
+    words = message_shell.ready_command(tokens)
     if not words:
         return ""
+    if " " in words[0]:
+        return _deny([*words[0].split(), *words[1:]])
     name = Path(words[0]).name or words[0]
     rest = words[1:]
-    nested = message_idle.nested_script(name, rest) or (
-        stdin if name in _SHELLS else ""
-    )
+    nested = _nested_script(name, rest)
     if nested:
-        return deny_reason(nested, exported)
+        return deny_reason(nested)
     if name == "herdr" and _herdr_prompt(rest):
         return HERDR_PROMPT_REASON
     if name == "collie" and _oversee_send(rest):
         return OVERSEE_WALKY_REASON
+    return ""
+
+
+def _nested_script(name: str, tokens: Sequence[str]) -> str:
+    if name == "eval":
+        return " ".join(tokens[1:] if tokens[:1] == ["--"] else tokens)
+    return _shell_c_script(tokens) if name in _SHELLS else ""
+
+
+def _shell_c_script(tokens: Sequence[str]) -> str:
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token.startswith("-") and not token.startswith("--") and "c" in token:
+            nxt = index + 1 + int(index + 1 < len(tokens) and tokens[index + 1] == "--")
+            return tokens[nxt] if nxt < len(tokens) else ""
+        if token == "--" or not token.startswith(("-", "+")):
+            return ""
+        index += 2 if token in _SHELL_VALUE else 1
     return ""
 
 
@@ -94,9 +73,12 @@ def _herdr_prompt(tokens: Sequence[str]) -> bool:
 
 
 def _oversee_send(tokens: Sequence[str]) -> bool:
-    if tokens[:2] != ["walky", "send"]:
+    rest = list(tokens)
+    while rest and rest[0].startswith("-"):
+        rest.pop(0)
+    if rest[:2] != ["walky", "send"]:
         return False
-    target = message.walky_send_target(tokens[2:]).strip()
+    target = message.walky_send_target(rest[2:]).strip()
     if not target:
         return False
     if message.is_oversee_name(target):
@@ -124,16 +106,15 @@ def _live() -> tuple[set[str], bool]:
         who = walky.collie_runner()(["walky", "who", "--all", "--json"])
         agents = commands.make_runner("herdr")(["agent", "list"])
         loaded = who.returncode == 0 and agents.returncode == 0
-        for row in walky.who_rows(walky.collie_runner()):
+        for row in walky.who_rows(lambda _args: who):
             if walky.walky_is_oversee(row):
                 address = walky.row_address(row)
                 pane = message.text_field(row.get("pane_id"))
                 found |= {walky.row_name(row), address, address.split("#", 1)[0], pane}
                 found.add(walky.pane_from_address(address))
-        rows = herdr_panes.herdr_rows(
-            commands.make_runner("herdr"), ["agent", "list"], "agents"
-        )
-        for row in rows:
+        for row in herdr_panes.herdr_rows(
+            lambda _args: agents, ["agent", "list"], "agents"
+        ):
             name = message.text_field(row.get("name"))
             if message.is_oversee_name(name):
                 found.update({name, message.text_field(row.get("pane_id"))})

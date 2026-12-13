@@ -14,6 +14,7 @@ from agent_ops import (
     clean_idle,
     dispatch_worktree_store,
     interactive_store,
+    message_stale,
 )
 from agent_ops.commands import CommandResult
 
@@ -464,6 +465,33 @@ def test_clean_prunes_stale_duplicate_and_bare_shell_oversee_tabs(
     assert real.closed_panes == want
     kept = ("wDIV:p2", "wDIV:p4", "wDIV:p5", "wLDIV:p2", "wOV:p1")
     assert all(["pane", "close", p] not in herdr.closed_cmds for p in kept)
+
+
+def test_clean_reports_stale_messages_without_failing(
+    tmp_path: Path, monkeypatch: object
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))  # type: ignore[attr-defined]
+    from agent_ops import message_receipts
+
+    _ = message_stale.check_stale
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    held = message_receipts.open_receipt(
+        message_receipts.NewReceipt(
+            "worker-1", "four word subject here", "body text", "auto", "idle-only", 1
+        ),
+        now=10.0,
+        root=state_dir,
+    )
+    _ = message_receipts.update_receipt(
+        held, message_receipts.ReceiptUpdate(state="held"), root=state_dir
+    )
+    herdr = _FakeHerdr(workspaces=_base_workspaces(), panes=[])
+    res = clean.run_clean(
+        clean.CleanOptions(dry_run=True), now=80.0, runner=herdr, state_dir=state_dir
+    )
+    assert any(line.startswith("message: stale") for line in res.closure_lines)
+    assert res.skipped_errors == ()
 
 
 def test_cmd_clean_args_rejects_bad_idle_grace(monkeypatch: object) -> None:

@@ -4,9 +4,12 @@ import json
 import sys
 from typing import TYPE_CHECKING, Protocol
 
+from agent_ops import message_delivery, message_stale
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
-from agent_ops.message import DeliveryRequest, MessageKind, MessageResult, deliver
+from agent_ops.message import DeliveryRequest, MessageKind, MessageResult
+
+_REGISTERED = message_stale.check_stale
 
 if TYPE_CHECKING:
     import argparse
@@ -28,27 +31,37 @@ _KINDS: tuple[MessageKind, ...] = ("auto", "followup", "wake")
 def configure_parser(cmd: argparse.ArgumentParser) -> None:
     _ = cmd.add_argument("target", help="oversee, worker, peer, pane id, or address")
     _ = cmd.add_argument("words", nargs="*", help="optional body words")
-    _ = cmd.add_argument(
-        "--subject", required=True, help="4 to 6 words, at most 48 characters"
-    )
+    _ = cmd.add_argument("--subject", default="", help="4 to 6 words, max 48 chars")
     _ = cmd.add_argument("--body", default="", help="message body")
-    kind_help = "auto, followup, or wake (default: auto)"
-    _ = cmd.add_argument("--kind", choices=_KINDS, default="auto", help=kind_help)
     _ = cmd.add_argument(
-        "--json", dest="json_out", action="store_true", help="emit one JSON object"
+        "--kind", choices=_KINDS, default="auto", help="auto|followup|wake"
+    )
+    message_delivery.add_flags(cmd)
+    _ = cmd.add_argument(
+        "--json", dest="json_out", action="store_true", help="emit JSON"
     )
 
 
 def cmd_message(args: MessageArgs) -> int:
-    kind = args.kind or "auto"
+    if args.target.strip() == "check-stale":
+        return message_stale.cli_check(json_out=args.json_out)
     kinds: dict[str, MessageKind] = {"followup": "followup", "wake": "wake"}
-    resolved_kind = kinds.get(kind, "auto")
+    resolved_kind = kinds.get(args.kind or "auto", "auto")
     text = _resolve_body(args.body, args.words)
-    usage = _usage_error(args.subject, text)
+    delivery, timeout = message_delivery.cli_options(args)
+    usage = (
+        "timeout-minutes must be at least 1"
+        if timeout < 0
+        else _usage_error(args.subject, text)
+    )
     if usage:
         return _emit_usage(args.target, resolved_kind, usage, json_out=args.json_out)
-    request = DeliveryRequest(args.target, args.subject, text, kind=resolved_kind)
-    return _emit_result(deliver(request), json_out=args.json_out)
+    req = DeliveryRequest(args.target, args.subject, text, kind=resolved_kind)
+    sent = message_delivery.send(req, message_delivery.SendOptions(delivery, timeout))
+    if not args.json_out:
+        return _emit_result(sent.result, json_out=False)
+    _out(json.dumps(sent.as_json(), separators=(",", ":")))
+    return sent.result.exit_code
 
 
 def _usage_error(subject: str, body: str) -> str:
@@ -91,95 +104,3 @@ def _emit_result(result: MessageResult, *, json_out: bool) -> int:
         return 0
     _err(result.detail)
     return result.exit_code
-
-
-def script_stdout(inner: str) -> str | None:
-    from agent_ops.message_idle import shell_groups
-
-    chunks: list[str] = []
-    pipe: list[str] = []
-    known = False
-    for group, sep in shell_groups(inner):
-        pipe.append(group)
-        if sep == "|":
-            continue
-        text = _pipe_stdout(pipe)
-        pipe = []
-        if text is None:
-            continue
-        known = True
-        if text:
-            chunks.append(text)
-    return " ".join(chunks) if known else None
-
-
-def _pipe_stdout(groups: Sequence[str]) -> str | None:
-    last = _group_stdout(groups[-1]) if groups else None
-    if last or len(groups) < 2:
-        return last
-    prev = _group_stdout(groups[-2])
-    return prev if last == "" else last
-
-
-def _group_stdout(group: str) -> str | None:
-    import shlex
-    from pathlib import Path
-
-    from agent_ops.message import lookup_word
-    from agent_ops.message_idle import nested_script
-    from agent_ops.message_shell import ready_command
-
-    try:
-        words = shlex.split(group)
-    except ValueError:
-        words = group.split()
-    found = lookup_word(words)
-    if found is not None:
-        return found
-    probe = ready_command(words)
-    found = lookup_word(probe)
-    if found is not None:
-        return found
-    if not probe:
-        return None
-    nested = nested_script(Path(probe[0]).name, probe[1:])
-    if nested:
-        return script_stdout(nested)
-    return _printed_out(probe)
-
-
-def _printed_out(probe: Sequence[str]) -> str | None:
-    from pathlib import Path
-
-    from agent_ops.message_shell import printed_script
-
-    name = Path(probe[0]).name
-    if name in {"cat", "tee"}:
-        return printed_script(probe)
-    if name == "echo":
-        return _echo_text(probe[1:])
-    if name == "printf":
-        return _printf_text(probe[1:])
-    return None
-
-
-def _echo_text(args: Sequence[str]) -> str:
-    words = list(args)
-    while words and (
-        words[0] in {"-n", "-e", "-E", "--"}
-        or (words[0].startswith("-") and set(words[0][1:]) <= {"n", "e", "E"})
-    ):
-        words.pop(0)
-    return " ".join(words)
-
-
-def _printf_text(args: Sequence[str]) -> str:
-    if not args:
-        return ""
-    fmt = args[0].replace("\\n", "\n")
-    if "%s" not in fmt:
-        return fmt
-    out = fmt
-    for value in args[1:]:
-        out = out.replace("%s", value, 1)
-    return out.replace("%s", "")

@@ -111,9 +111,7 @@ def _row_matches(row: JsonObject, target: str) -> bool:
     pane = _text(row.get("pane_id")) or pane_from_address(address)
     label = _text(row.get("label"))
     bare = address.split("#", 1)[0]
-    if target in {name, address, label, bare}:
-        return True
-    return bool(pane) and target == pane
+    return target in {name, address, label, bare} or (bool(pane) and target == pane)
 
 
 def _row_key(row: JsonObject) -> str:
@@ -160,7 +158,5 @@ def _run_with_stdin(program: str, args: Sequence[str], stdin: str) -> CommandRes
     except OSError as exc:
         detail = f"{program}: {exc}"
         return CommandResult(NOT_FOUND, "", detail)
-    code = process.returncode
-    if code is None:
-        return CommandResult(NOT_FOUND, stdout, stderr)
+    code = NOT_FOUND if process.returncode is None else process.returncode
     return CommandResult(code, stdout, stderr)

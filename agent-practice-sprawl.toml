@@ -1157,11 +1157,11 @@ paths = [
     "plugin/scripts/agent_ops/message_walky.py",
     "plugin/scripts/agent_ops/message_guard.py",
     "plugin/scripts/agent_ops/message_shell.py",
-    "plugin/scripts/agent_ops/message_prefix.py",
-    "plugin/scripts/agent_ops/message_wrap.py",
-    "plugin/scripts/agent_ops/message_env.py",
-    "plugin/scripts/agent_ops/message_split.py",
-    "plugin/scripts/agent_ops/message_expand.py",
+    "plugin/scripts/agent_ops/message_composer.py",
+    "plugin/scripts/agent_ops/message_delivery.py",
+    "plugin/scripts/agent_ops/message_receipt_parse.py",
+    "plugin/scripts/agent_ops/message_receipts.py",
+    "plugin/scripts/agent_ops/message_stale.py",
 ]
 tests = []
 budget_lines = 1420
@@ -1178,6 +1178,28 @@ tests = ["plugin/tests/test_message.py"]
 budget_lines = 1100
 reason = "Cover message routing, WalkyTalky fallback, wake receipts, and the practical PreToolUse guard after dropping contrived shell-obfuscation cases."
 owns = "Regression coverage for agent-ops message routing, Collie fallback, wake receipts, and the PreToolUse message guard."
+
+[[module]]
+name = "tests.offload-default"
+paths = []
+tests = ["plugin/tests/test_offload_default.py"]
+budget_lines = 115
+reason = "Cover config-driven default_machine placement separately from the full offload test budgets."
+owns = "Regression coverage for default_machine local and auto dispatch placement."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "tests.message-receipts"
+paths = []
+tests = ["plugin/tests/test_message_receipts.py"]
+budget_lines = 348
+reason = "Cover delivery modes, durable receipts, and stale-message escalation separately from tests.message."
+owns = "Regression coverage for idle-only and force delivery, receipt persistence, and check-stale escalation."
+capabilities = []
+may_import = []
+consumers = []
 
 [[module]]
 name = "tests"

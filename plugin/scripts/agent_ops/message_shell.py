@@ -1,127 +1,114 @@
 from __future__ import annotations
 
-import os
 import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import message_env, message_prefix, message_split, message_wrap
-
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
 
-_SPLIT = frozenset({"&&", ";", "||", "|", "&", "(", ")"})
-_LEAD_WORDS = "! { } case coproc do done elif else esac fi for function if in select then time until while"
-_LEAD = frozenset(shlex.split(_LEAD_WORDS))
-_SHELL_VALUE = frozenset({"-O", "+O", "-o", "+o", "--rcfile", "--init-file"})
+_SPLIT_CHARS = frozenset(";&|()\n\r")
+_LEAD = frozenset(
+    shlex.split(
+        "! { } case coproc do done elif else esac fi for function if in select then time until while"
+    )
+)
+_REDIRECTS = frozenset((">", ">>", "<", "<<", "<<<", ">&", "<&", "&>", "&>>", ">|"))
+_WRAPPERS = frozenset(
+    shlex.split("builtin command env exec ionice nice nohup setsid stdbuf sudo timeout")
+)
+_SHORT_VALUE = {
+    "env": "Cau",
+    "exec": "a",
+    "ionice": "cnPu",
+    "nice": "n",
+    "stdbuf": "eio",
+    "sudo": "cCdDghpRrtTuU",
+    "timeout": "ks",
+}
+_LONG_VALUE = frozenset(
+    shlex.split(
+        "--adjustment --argv0 --chdir --class --classdata --env0-from --error --group "
+        "--host --input --kill-after --output --pgid --pid --prompt --role --signal "
+        "--uid --unset --user"
+    )
+)
 
 
-def command_groups(line: str) -> list[list[str]]:
+def command_groups(command: str) -> list[list[str]]:
     try:
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lexer = shlex.shlex(command, posix=True, punctuation_chars="();<>|&\n\r")
         lexer.commenters = ""
+        lexer.whitespace = " \t"
         lexer.whitespace_split = True
         tokens = list(lexer)
     except ValueError:
-        tokens = line.split()
+        tokens = command.split()
     groups: list[list[str]] = [[]]
     for token in tokens:
-        if token in _SPLIT:
+        if token and set(token) <= _SPLIT_CHARS:
             groups.append([])
         else:
             groups[-1].append(token)
     return [group for group in groups if group]
 
 
-def shell_script(tokens: Sequence[str]) -> str:
-    index = 0
-    while index < len(tokens):
-        token = tokens[index]
-        if token.startswith("-") and not token.startswith("--") and "c" in token:
-            return message_wrap.after_script(tokens, index + 1)
-        if token == "--" or not token.startswith(("-", "+")):
-            return stdin_script(tokens[index:])
-        name = token.split("=", 1)[0]
-        index += 2 if name in _SHELL_VALUE and "=" not in token else 1
-    return ""
-
-
-def stdin_script(tokens: Sequence[str]) -> str:
-    if "<<<" not in tokens:
-        return ""
-    index = tokens.index("<<<") + 1
-    return tokens[index] if index < len(tokens) else ""
-
-
-def printed_script(tokens: Sequence[str]) -> str:
-    words = ready_command(tokens)
-    name = Path(words[0]).name if words else ""
-    if name in {"cat", "tee"}:
-        return stdin_script(words)
-    if len(words) < 2 or name not in {"echo", "printf"}:
-        return ""
-    args = words[1:]
-    if name == "echo":
-        return " ".join(arg for arg in args if arg not in {"-n", "-e", "-E", "--"})
-    fmt = args[0].replace("\\n", "\n")
-    return args[1] if len(args) > 1 and fmt in {"%s", "%s\n"} else fmt
-
-
-def assignment(token: str) -> tuple[str, str] | None:
-    name, sep, value = token.partition("=")
-    if sep and name.isidentifier():
-        return name, value
-    return None
-
-
-def ready_command(
-    tokens: Sequence[str], environ: Mapping[str, str] | None = None
-) -> list[str]:
-    words = message_prefix.strip_ticks(tokens)
-    overlay = dict(os.environ if environ is None else environ)
-    while True:
-        prepared = message_prefix.strip_function(words)
-        index = 0
-        while index < len(prepared) and prepared[index] in _LEAD:
-            index += 1
-        nxt = _unwrap(message_prefix.strip_redirects(prepared[index:]), overlay)
-        if nxt == words:
-            return nxt
-        words = nxt
-
-
-def _unwrap(tokens: Sequence[str], overlay: dict[str, str]) -> list[str]:
+def ready_command(tokens: Sequence[str]) -> list[str]:
     words = list(tokens)
     index = 0
     while index < len(words):
-        head = words[index]
-        name = Path(head).name
-        assigned = assignment(head)
-        if assigned is not None:
-            overlay[assigned[0]] = assigned[1]
-            index += 1
-            continue
-        if name == "busybox":
-            index += 1
-            continue
-        if name == "env":
-            return _after_env(words[index + 1 :], overlay)
-        if name == "script" and message_wrap.script_command(words[index + 1 :]):
-            break
-        if name in message_wrap.WRAPPERS:
-            index = message_wrap.skip_wrapper(name, words, index + 1)
-            continue
-        break
-    return words[index:]
+        nxt = _advance_prefix(words, index)
+        if nxt == index:
+            return words[index:]
+        index = nxt
+    return []
 
 
-def _after_env(args: Sequence[str], overlay: Mapping[str, str]) -> list[str]:
-    rest = list(args)
-    budget = sum(len(word) for word in rest) + len(rest) + 8
-    for _ in range(budget):
-        end, split = message_env.skip_env(rest, 0)
-        rest = rest[end:]
-        if not split:
-            return rest
-        rest = [*message_split.split_words(split, overlay), *rest]
-    return rest
+def _advance_prefix(words: Sequence[str], index: int) -> int:
+    token = words[index]
+    if token in _LEAD or _is_assignment(token):
+        return index + 1
+    redirect = _skip_redirect(words, index)
+    if redirect > index:
+        return redirect
+    name = Path(token).name
+    if name not in _WRAPPERS:
+        return index
+    nxt = _skip_flags(name, words, index + 1)
+    if name == "timeout" and nxt < len(words) and not words[nxt].startswith("-"):
+        return nxt + 1
+    return nxt
+
+
+def _is_assignment(token: str) -> bool:
+    name, sep, _ = token.partition("=")
+    return bool(sep) and name.isidentifier()
+
+
+def _skip_redirect(words: Sequence[str], index: int) -> int:
+    cursor = index + int(index + 1 < len(words) and words[index].isdigit())
+    if cursor >= len(words) or words[cursor] not in _REDIRECTS:
+        return index
+    return min(len(words), cursor + 2)
+
+
+def _skip_flags(name: str, words: Sequence[str], index: int) -> int:
+    while index < len(words):
+        token = words[index]
+        if token == "--" or (token == "-" and name == "env"):
+            return index + 1
+        if token == "-" or not token.startswith("-"):
+            return index
+        index += 1 + int(_needs_value(name, token) and index + 1 < len(words))
+    return index
+
+
+def _needs_value(name: str, token: str) -> bool:
+    if "=" in token:
+        return False
+    if token.startswith("--"):
+        return token in _LONG_VALUE
+    shorts = _SHORT_VALUE.get(name, "")
+    body = token[1:]
+    pos = next((offset for offset, char in enumerate(body, 1) if char in shorts), 0)
+    return pos == len(body) > 0
