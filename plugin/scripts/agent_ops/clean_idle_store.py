@@ -17,7 +17,7 @@ from agent_ops import (
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
 _IDLE_TRACKER_FILE = "clean-idle.json"
 
@@ -48,6 +48,7 @@ class IdleContext:
     live_runs: frozenset[str]
     dispatch_by_pane: Mapping[str, str] = dc_field(default_factory=_empty_map)
     dispatch_by_agent: Mapping[str, str] = dc_field(default_factory=_empty_map)
+    remote: bool = False
 
 
 def field(row: JsonObject | None, key: str) -> str:
@@ -107,11 +108,12 @@ def _run_state(state_dir: Path) -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(ended), frozenset(live)
 
 
-def load_idle_context(state_dir: Path) -> IdleContext:
+def load_idle_context(state_dir: Path, machines: Collection[str] = ()) -> IdleContext:
     """Load ended runs, dispatch worktrees, and brief run IDs from ``state_dir``."""
-    worktrees = dispatch_worktree.load_worktrees(state_dir)
+    remote = bool(machines)
+    worktrees = () if remote else dispatch_worktree.load_worktrees(state_dir)
     ended, live = _run_state(state_dir)
-    by_pane, by_agent = clean_receipt.load_dispatch_launches(state_dir)
+    by_pane, by_agent = clean_receipt.load_dispatch_launches(state_dir, machines)
     return IdleContext(
         state_dir=state_dir,
         ended_runs=ended,
@@ -124,6 +126,7 @@ def load_idle_context(state_dir: Path) -> IdleContext:
         live_runs=live,
         dispatch_by_pane=by_pane,
         dispatch_by_agent=by_agent,
+        remote=remote,
     )
 
 
@@ -168,3 +171,17 @@ def idle_entry_for_pane(
     if explicit is not None:
         since = min(since, explicit)
     return IdleEntry(pane_id, since, seq)
+
+
+def keep_unreachable(
+    prev_idle: Mapping[str, IdleEntry],
+    prev_nudged: Mapping[str, str],
+    next_tracked: dict[str, IdleEntry],
+    prefix: str,
+) -> set[str]:
+    """Preserve prior tracker entries for one unreachable local or remote Herdr."""
+    all_keys = (*prev_idle, *prev_nudged)
+    keys = {k for k in all_keys if (k.startswith(prefix) if prefix else "/" not in k)}
+    for k in keys & prev_idle.keys():
+        next_tracked[k] = prev_idle[k]
+    return keys

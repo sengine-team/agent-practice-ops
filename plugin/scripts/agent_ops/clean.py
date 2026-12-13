@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    clean_cli,
     clean_hold,
     clean_idle,
     clean_idle_store,
@@ -23,8 +24,10 @@ from agent_ops import (
 from agent_ops.commands import Runner, make_runner
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
+    from agent_ops.commands import CommandResult
     from agent_ops.jsontypes import JsonObject
 
 CleanOptions = clean_sweep.CleanOptions
@@ -49,12 +52,14 @@ class CleanResult:
 
 
 @dataclass(frozen=True)
-class _SweepInputs:
+class _SweepSpec:
+    opts: CleanOptions
+    state_dir: Path
     moment: float
     idle: float
     nudge: float
     git: Runner
-    dry_run: bool
+    target: clean_cli.OffloadTarget | None = None
 
 
 def _index_by(rows: list[JsonObject], key: str) -> dict[str, JsonObject]:
@@ -64,24 +69,30 @@ def _index_by(rows: list[JsonObject], key: str) -> dict[str, JsonObject]:
 def _build_pane_env(
     herdr: Runner,
     workspaces: tuple[dict[str, str], dict[str, str]],
-    state_dir: Path,
-    inputs: _SweepInputs,
+    spec: _SweepSpec,
 ) -> clean_sweep.PaneEnv:
     worker_ws, oversee_ws = workspaces
-    idle_ctx = clean_idle.load_idle_context(state_dir)
-    hold = clean_hold.HoldContext(
-        herdr,
-        inputs.git,
-        clean_hold.load_nudged(state_dir),
-        inputs.nudge,
-        inputs.dry_run,
-        state_dir,
-        idle_ctx.brief_runs,
-    )
+    tgt, state_dir = spec.target, spec.state_dir
+    idle_ctx = clean_idle.load_idle_context(state_dir, tgt.names if tgt else ())
     t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or []
     a_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents") or []
     tabs = {tid: _field(r, "label") for tid, r in _index_by(t_rows, "tab_id").items()}
-    int_panes = frozenset(s.pane_id for s in interactive_store.load_sessions(state_dir))
+    local_int = frozenset(s.pane_id for s in interactive_store.load_sessions(state_dir))
+    int_panes: frozenset[str] = frozenset() if tgt else local_int
+    ssh_host, ws_roots = (tgt.ssh_host, tgt.workspace_roots) if tgt else ("", ())
+    tracked = clean_idle.load_idle_tracker(state_dir)
+    nudged = clean_hold.load_nudged(state_dir)
+    hold = clean_hold.HoldContext(
+        herdr,
+        spec.git,
+        nudged,
+        spec.nudge,
+        spec.opts.dry_run,
+        state_dir,
+        idle_ctx.brief_runs,
+        ssh_host,
+        ws_roots,
+    )
     return clean_sweep.PaneEnv(
         worker_ws,
         oversee_ws,
@@ -89,40 +100,25 @@ def _build_pane_env(
         _index_by(a_rows, "pane_id"),
         int_panes,
         idle_ctx,
-        clean_idle.load_idle_tracker(state_dir),
-        inputs.moment,
-        inputs.idle,
+        tracked,
+        spec.moment,
+        spec.idle,
         hold,
+        f"{tgt.herdr_machine}/" if tgt else "",
     )
 
 
-def _persist(
-    sweep: clean_sweep.Sweep, state_dir: Path, pane_rows: list[JsonObject]
-) -> None:
-    opts, env, acc = sweep.opts, sweep.env, sweep.acc
-    if opts.dry_run or not (opts.include_done or opts.include_idle):
-        return
-    if acc.next_tracked != env.tracked_idle:
-        clean_idle.save_idle_tracker(state_dir, acc.next_tracked)
-    live = {_field(row, "pane_id") for row in pane_rows}
-    acc.hold.save(state_dir, env.hold.nudged, live)
-
-
-def _clean_panes(
-    herdr: Runner,
-    opts: CleanOptions,
-    state_dir: Path,
-    inputs: _SweepInputs,
-) -> clean_sweep.SweepAcc:
-    acc = clean_sweep.SweepAcc()
+def _sweep_one(
+    herdr: Runner, spec: _SweepSpec, acc: clean_sweep.SweepAcc
+) -> set[str] | None:
     workspaces = clean_sessions.classify_workspaces(herdr)
     if workspaces is None:
-        return acc
+        return None
     pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
     if pane_rows is None:
-        return acc
-    env = _build_pane_env(herdr, workspaces, state_dir, inputs)
-    sweep = clean_sweep.Sweep(env, opts, herdr, acc)
+        return None
+    env = _build_pane_env(herdr, workspaces, spec)
+    sweep = clean_sweep.Sweep(env, spec.opts, herdr, acc)
     for row in pane_rows:
         clean_sweep.evaluate_pane(row, sweep)
     stale = clean_sessions.stale_oversee_pane_ids(
@@ -134,8 +130,50 @@ def _clean_panes(
     )
     for pid in stale:
         _ = clean_sweep.attempt_close(sweep, pid, "surplus oversee shell")
-    _persist(sweep, state_dir, pane_rows)
-    return acc
+    return {f"{env.key_prefix}{_field(row, 'pane_id')}" for row in pane_rows}
+
+
+def _bind(herdr: Runner, machine: str) -> Runner:
+    def run(args: Sequence[str]) -> CommandResult:
+        return herdr(["--machine", machine, *args])
+
+    return run
+
+
+def _clean_panes(
+    herdr: Runner, base: _SweepSpec
+) -> tuple[clean_sweep.SweepAcc, tuple[str, ...]]:
+    acc, state_dir, opts = clean_sweep.SweepAcc(), base.state_dir, base.opts
+    prev_idle, prev_nudged = (
+        clean_idle.load_idle_tracker(state_dir),
+        clean_hold.load_nudged(state_dir),
+    )
+    live_keys: set[str] = set()
+    local_closed: tuple[str, ...] = ()
+    for tgt in (
+        None,
+        *clean_cli.offload_targets(cleanup.host_config.host_config_path()),
+    ):
+        bound = _bind(herdr, tgt.herdr_machine) if tgt else herdr
+        spec = _SweepSpec(
+            opts, state_dir, base.moment, base.idle, base.nudge, base.git, tgt
+        )
+        live = _sweep_one(bound, spec, acc)
+        if tgt is None:
+            local_closed = tuple(acc.closed)
+        prefix = f"{tgt.herdr_machine}/" if tgt else ""
+        live_keys.update(
+            clean_idle_store.keep_unreachable(
+                prev_idle, prev_nudged, acc.next_tracked, prefix
+            )
+            if live is None
+            else live
+        )
+    if not opts.dry_run and (opts.include_done or opts.include_idle):
+        if acc.next_tracked != prev_idle:
+            clean_idle.save_idle_tracker(state_dir, acc.next_tracked)
+        acc.hold.save(state_dir, prev_nudged, live_keys)
+    return acc, local_closed
 
 
 def _stale_report(
@@ -163,16 +201,18 @@ def run_clean(
     cfg = CleanOptions() if opts is None else opts
     moment = time.time() if now is None else now
     cutoff = garden_report.cutoff_time(cfg.session_age, moment)
-    inputs = _SweepInputs(
+    herdr = make_runner("herdr") if runner is None else runner
+    root = divisions.state_path() if state_dir is None else state_dir
+    git = make_runner("git") if git_runner is None else git_runner
+    base = _SweepSpec(
+        cfg,
+        root,
         moment,
         garden_report.cutoff_time(cfg.idle_grace, moment),
         garden_report.cutoff_time(cfg.nudge_grace, moment),
-        make_runner("git") if git_runner is None else git_runner,
-        cfg.dry_run,
+        git,
     )
-    herdr = make_runner("herdr") if runner is None else runner
-    root = divisions.state_path() if state_dir is None else state_dir
-    acc = _clean_panes(herdr, cfg, root, inputs)
+    acc, local_closed = _clean_panes(herdr, base)
     errors = [*acc.errors, *acc.hold.errors]
     swept = interactive.sweep_interactive_tabs(
         herdr, state_dir=root, dry_run=cfg.dry_run
@@ -180,10 +220,11 @@ def run_clean(
     closed = (*acc.closed, *swept.closed_panes)
     errors.extend(swept.errors)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
+    tmp_opts = pane_tmp.TmpCleanOptions(
+        state_dir=state_dir, dry_run=cfg.dry_run, now=moment
+    )
     tmp_res = pane_tmp.clean_from_herdr(
-        herdr,
-        closed,
-        pane_tmp.TmpCleanOptions(state_dir=state_dir, dry_run=cfg.dry_run, now=moment),
+        herdr, (*local_closed, *swept.closed_panes), tmp_opts
     )
     errors.extend(tmp_res.errors)
     cleaned = cleanup.run_for_pass(
@@ -191,7 +232,7 @@ def run_clean(
         dry_run=cfg.dry_run,
         host_sessions=cfg.host_sessions,
         state_dir=root,
-        git=inputs.git,
+        git=git,
     )
     stale_errors, stale_lines = _stale_report(root, moment, dry_run=cfg.dry_run)
     errors.extend(stale_errors)
@@ -202,8 +243,7 @@ def run_clean(
         *stale_lines,
     )
     held_lines = tuple(
-        f"skipped {pane} ({acc.hold.reasons.get(pane, 'held')})"
-        for pane in acc.hold.held
+        f"skipped {p} ({acc.hold.reasons.get(p, 'held')})" for p in acc.hold.held
     )
     return CleanResult(
         closed,

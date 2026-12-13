@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    clean_cli,
     clean_hold,
     clean_idle,
     clean_idle_store,
@@ -54,6 +55,7 @@ class PaneEnv:
     moment: float
     idle_cutoff: float
     hold: clean_hold.HoldContext
+    key_prefix: str = ""
 
 
 @dataclass
@@ -113,15 +115,15 @@ def _immediate_statuses(opts: CleanOptions) -> frozenset[str]:
 
 def attempt_close(sweep: Sweep, pane_id: str, reason: str) -> bool:
     """Close a pane and record the result and reason in the sweep."""
-    acc = sweep.acc
+    acc, key = sweep.acc, f"{sweep.env.key_prefix}{pane_id}"
     if sweep.opts.dry_run:
-        acc.closed[pane_id] = reason
+        acc.closed[key] = reason
         return True
     res = sweep.herdr(["pane", "close", pane_id])
     if res.returncode == 0:
-        acc.closed[pane_id] = reason
+        acc.closed[key] = reason
         return True
-    acc.errors.append(f"{pane_id}: {res.stderr.strip() or res.returncode}")
+    acc.errors.append(f"{key}: {res.stderr.strip() or res.returncode}")
     return False
 
 
@@ -129,21 +131,27 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
     if sweep.opts.force or status in _CLOSEABLE_STATUSES:
         return False
     pid, env = _field(row, "pane_id"), sweep.env
+    key = f"{env.key_prefix}{pid}"
     if clean_idle.in_live_run_worktree(env.idle_ctx, row, agent):
-        sweep.acc.hold.hold_pane(pid, "live run worktree")
+        sweep.acc.hold.hold_pane(key, "live run worktree")
         return True
     record = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
-    if clean_idle.has_deleted_worktree(row, agent, record):
+    if not env.idle_ctx.remote and clean_idle.has_deleted_worktree(row, agent, record):
         return False
-    did = clean_idle.dispatch_id_for_pane(env.idle_ctx, row, agent)
+    did = clean_idle.dispatch_id_for_pane(env.idle_ctx, row, agent) or (
+        clean_cli.remote_dispatch_id(row, agent) if env.idle_ctx.remote else ""
+    )
     if agent is None and record is None and not did:
         return False
     entry = clean_idle.idle_entry_for_pane(
-        pid, row, agent, env.tracked_idle, env.moment
+        key, row, agent, env.tracked_idle, env.moment
     )
-    verdict = clean_hold.judge(env.hold, record, pid, entry.since, did)
-    if sweep.acc.hold.add(pid, verdict):
-        sweep.acc.next_tracked[pid] = entry
+    cwds = clean_cli.remote_cwds(row, agent) if env.idle_ctx.remote else ()
+    verdict = clean_hold.judge(
+        env.hold, record, clean_hold.PaneSubject(pid, entry.since, did, cwds)
+    )
+    if sweep.acc.hold.add(key, verdict):
+        sweep.acc.next_tracked[key] = entry
     return verdict.held
 
 
@@ -170,8 +178,9 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     bare = status in ("", "unknown") and agent is None
     if (status != "idle" and not bare) or not opts.include_done:
         return
+    key = f"{env.key_prefix}{pid}"
     entry = clean_idle.idle_entry_for_pane(
-        pid, row, agent, env.tracked_idle, env.moment
+        key, row, agent, env.tracked_idle, env.moment
     )
     reason = clean_idle.idle_close_reason(
         env.idle_ctx, row, agent, entry, env.idle_cutoff
@@ -179,4 +188,4 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     if reason and _held(sweep, row, agent, status):
         return
     if not (reason and attempt_close(sweep, pid, reason)):
-        acc.next_tracked[pid] = entry
+        acc.next_tracked[key] = entry

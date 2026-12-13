@@ -32,7 +32,9 @@ PROBE_BODY = (
     ' result=listed.get("result");'
     ' agents=result.get("agents") if isinstance(result,dict) else listed.get("agents");'
     " workers=sum(1 for a in agents if isinstance(a,dict) and "
-    'str(a.get("name","")).startswith("ao-")) if isinstance(agents,list) else None;'
+    'str(a.get("name","")).startswith("ao-") and '
+    'str(a.get("agent_status","")).strip().lower()=="working") '
+    "if isinstance(agents,list) else None;"
     "\nexcept Exception:\n"
     " workers=None\n"
     "gpu=None\n"

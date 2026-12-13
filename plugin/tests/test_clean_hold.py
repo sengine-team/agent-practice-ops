@@ -72,26 +72,16 @@ def test_shows_background_work_reads_only_the_footer(visible: str, busy: bool) -
 
 
 def _git(cwd: Path, *args: str) -> str:
-    done = subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-C",
-            str(cwd),
-            *args,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
+    cfg = (
+        "user.name=t",
+        "user.email=t@example.invalid",
+        "commit.gpgsign=false",
+        "core.hooksPath=/dev/null",
     )
-    return done.stdout.strip()
+    cmd = ["git", *(x for c in cfg for x in ("-c", c)), "-C", str(cwd), *args]
+    return subprocess.run(
+        cmd, capture_output=True, text=True, check=True
+    ).stdout.strip()
 
 
 def _worktree(st_dir: Path, root: Path, did: str, status: str = "active") -> Path:
@@ -101,14 +91,13 @@ def _worktree(st_dir: Path, root: Path, did: str, status: str = "active") -> Pat
     _ = (wt / "README.md").write_text("base\n", "utf-8")
     _ = _git(wt, "add", "README.md")
     _ = _git(wt, "commit", "-q", "-m", "base")
-    base = _git(wt, "rev-parse", "HEAD")
     rec = dispatch_worktree_store.DispatchWorktree(
         did,
         "agent-practice",
         str(root),
         str(wt),
         f"dispatch/{did}",
-        base,
+        _git(wt, "rev-parse", "HEAD"),
         f"ao-{did}",
         1000.0,
         status,
@@ -271,42 +260,40 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
     assert clean_hold.load_nudged(st_dir) == {}
 
 
-def test_clean_nudges_edits_after_a_commit(tmp_path: Path) -> None:
+def test_clean_nudges_edits_after_a_commit_and_explicit_state_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     state = tmp_path / "state"
     wt = _worktree(state, tmp_path / "repo", "d-edit")
     _ = _git(wt, "commit", "-q", "--allow-empty", "-m", "work")
     _ = (wt / "new.txt").write_text("unfinished\n")
-    pane = _worker("p-edit", wt, "done")
-    pane["idle_since"] = 10.0
-    herdr = _Herdr([pane], [])
-    res = clean.run_clean(now=2000.0, runner=herdr, state_dir=state)
-    assert res.nudged_panes == ("p-edit",)
-
-
-def test_clean_nudge_uses_the_explicit_state_directory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+    pane = _worker("p-edit", wt, "done") | {"idle_since": 10.0}
+    assert clean.run_clean(
+        now=2000.0, runner=_Herdr([pane], []), state_dir=state
+    ).nudged_panes == ("p-edit",)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "default-state"))
-    state = tmp_path / "explicit-state"
-    wt = _worktree(state, tmp_path / "repo", "d-explicit")
-    _ = (wt / "new.txt").write_text("unfinished\n")
-    pane = _worker("p-explicit", wt, "done")
-    pane["idle_since"] = 10.0
-    herdr = _Herdr([pane], [])
-
-    result = clean.run_clean(now=2000.0, runner=herdr, state_dir=state)
-
-    assert result.nudged_panes == ("p-explicit",)
-    inbox = state / "handoffs" / "inbox" / "dispatch:d-explicit.json"
-    assert len(handoffs.read_handoffs(inbox)) == 1
+    ex = tmp_path / "explicit-state"
+    wt2 = _worktree(ex, tmp_path / "repo2", "d-explicit")
+    _ = (wt2 / "new.txt").write_text("unfinished\n")
+    p2 = _worker("p-explicit", wt2, "done") | {"idle_since": 10.0}
+    assert clean.run_clean(
+        now=2000.0, runner=_Herdr([p2], []), state_dir=ex
+    ).nudged_panes == ("p-explicit",)
+    assert (
+        len(
+            handoffs.read_handoffs(
+                ex / "handoffs" / "inbox" / "dispatch:d-explicit.json"
+            )
+        )
+        == 1
+    )
     assert not (tmp_path / "default-state" / "agent-ops" / "handoffs").exists()
-
-
-def test_clean_cli_accepts_nudge_grace() -> None:
     parser = argparse.ArgumentParser()
     clean_cli.configure_clean_parser(parser)
-    assert parser.parse_args([]).nudge_grace == "30m"
-    assert parser.parse_args(["--nudge-grace", "1h"]).nudge_grace == "1h"
+    assert (
+        parser.parse_args([]).nudge_grace,
+        parser.parse_args(["--nudge-grace", "1h"]).nudge_grace,
+    ) == ("30m", "1h")
 
 
 @pytest.mark.parametrize("legacy_notice", [False, True])
@@ -318,14 +305,14 @@ def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
     wt = _worktree(st_dir, root, "d-running")
     _ = (wt / "README.md").write_text("committed while gate runs\n", "utf-8")
     _ = _git(wt, "commit", "-q", "-am", "work")
-    herdr = _Herdr(panes=[_worker("p-running", wt, "done")], agents=[])
+    herdr = _Herdr([_worker("p-running", wt, "done")], [])
     if legacy_notice:
+        msg = "Worker d-running stopped without filing a manual brief; inspect its pane or git status if action is needed."
         _ = briefs.add_brief(
             briefs.BriefInput(
                 "agent-practice",
                 "Dispatched worker stopped (d-running)",
-                "Worker d-running stopped without filing a manual brief; "
-                "inspect its pane or git status if action is needed.",
+                msg,
                 "info",
                 run_id="d-running",
             )
@@ -341,14 +328,14 @@ def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
         assert "ended a turn" in notice.title
     res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
     assert (res.closed_panes, res.held_panes) == ((), ("p-running",))
-
     _ = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice", "Gate passed", "Done", "info", run_id="d-running"
         )
     )
-    res = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
-    assert res.closed_panes == ("p-running",)
+    assert clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir).closed_panes == (
+        "p-running",
+    )
 
 
 def test_clean_holds_live_run_worktree_until_run_ends(tmp_path: Path) -> None:

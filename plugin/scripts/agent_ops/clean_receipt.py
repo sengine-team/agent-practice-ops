@@ -10,7 +10,7 @@ from agent_ops import dispatch_worktree, interactive_store
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Collection, Mapping
 
     from agent_ops.commands import Runner
 
@@ -32,6 +32,7 @@ _MCP_TOKEN_RE = re.compile(
     r"|(?:^|/)(?:[^/]+-mcp|mcp-[^/]+)(?:\.[^/.]+)?$"
     r"|/mcp/"
 )
+_WT_DID_RE = re.compile(r"(?:^|[/\\])\.worktrees[/\\]dispatch-([^/\\]+)")
 
 
 def _read_json(path: Path) -> JsonObject | None:
@@ -50,17 +51,21 @@ def completion_brief_run_ids(state_dir: Path) -> frozenset[str]:
     )
 
 
-def load_dispatch_launches(state_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
-    """Map pane IDs and agent names from ``dispatches/*.json`` to dispatch IDs."""
+def load_dispatch_launches(
+    state_dir: Path, machines: Collection[str] = ()
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Map pane IDs (scoped to ``machines``) and agent names to dispatch IDs."""
+    allowed = set(machines) if machines else {"", "local"}
     by_pane: dict[str, str] = {}
     by_agent: dict[str, str] = {}
+    sf = interactive_store.str_field
     for path in sorted((state_dir / "dispatches").glob("*.json")):
         row = _read_json(path)
-        if row is None or not (did := interactive_store.str_field(row, "dispatch_id")):
+        if row is None or not (did := sf(row, "dispatch_id")):
             continue
-        if pane := interactive_store.str_field(row, "pane"):
+        if sf(row, "machine") in allowed and (pane := sf(row, "pane")):
             by_pane[pane] = did
-        if agent := interactive_store.str_field(row, "agent"):
+        if agent := sf(row, "agent"):
             by_agent[agent] = did
     return by_pane, by_agent
 
@@ -94,17 +99,15 @@ def pane_has_live_children(herdr: Runner, pane_id: str) -> bool:
     """True when ``herdr pane process-info`` reports a non-MCP child command."""
     res = herdr(["pane", "process-info", "--pane", pane_id])
     parsed = loads_object(res.stdout) if res.returncode == 0 else None
-    result = parsed.get("result") if parsed is not None else None
+    result = parsed.get("result") if parsed else None
     info = result.get("process_info") if isinstance(result, JsonObject) else None
     procs = info.get("foreground_processes") if isinstance(info, JsonObject) else None
     if not isinstance(info, JsonObject) or not is_list(procs):
         return False
-    shell_pid = info.get("shell_pid")
-    pgid = info.get("foreground_process_group_id")
+    shell_pid, pgid = info.get("shell_pid"), info.get("foreground_process_group_id")
     return any(
-        _is_live_child_proc(proc, shell_pid, pgid)
+        isinstance(proc, JsonObject) and _is_live_child_proc(proc, shell_pid, pgid)
         for proc in procs
-        if isinstance(proc, JsonObject)
     )
 
 
@@ -117,12 +120,8 @@ def worktree_is_dirty(git: Runner, worktree: str) -> bool:
 
 
 def _worktree_dispatch_id(raw_path: str) -> str:
-    parts = Path(raw_path).parts
-    if ".worktrees" not in parts:
-        return ""
-    idx = parts.index(".worktrees") + 1
-    entry = parts[idx] if idx < len(parts) else ""
-    return entry.removeprefix("dispatch-") if entry.startswith("dispatch-") else ""
+    hit = _WT_DID_RE.search(raw_path)
+    return hit.group(1) if hit else ""
 
 
 def dispatch_id_for_pane(
@@ -132,21 +131,18 @@ def dispatch_id_for_pane(
     agent: JsonObject | None,
 ) -> str:
     """Return the dispatch ID associated with a pane from launch records, cwd, or tokens."""
-    pid = interactive_store.str_field(pane, "pane_id")
-    who = (
-        interactive_store.str_field(agent, "name") if agent is not None else ""
-    ) or interactive_store.str_field(pane, "name")
+    sf = interactive_store.str_field
+    pid = sf(pane, "pane_id")
+    who = (sf(agent, "name") if agent is not None else "") or sf(pane, "name")
     if direct := by_pane.get(pid, "") or by_agent.get(who, ""):
         return direct
     tokens = pane.get("tokens")
-    if isinstance(tokens, JsonObject) and (
-        tok := interactive_store.str_field(tokens, "dispatch")
-    ):
+    if isinstance(tokens, JsonObject) and (tok := sf(tokens, "dispatch")):
         return tok
     for row in (pane, agent):
         if row is None:
             continue
         for key in ("cwd", "foreground_cwd"):
-            if did := _worktree_dispatch_id(interactive_store.str_field(row, key)):
+            if did := _worktree_dispatch_id(sf(row, key)):
                 return did
     return ""

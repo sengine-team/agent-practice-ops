@@ -87,16 +87,11 @@ def _require_clean_master(host: OffloadHost, ssh: Runner | None) -> None:
 
 
 def _ignored_roots(host: OffloadHost) -> tuple[str, ...]:
-    roots = [".worktrees"]
-    workspace = host.workspace_root.rstrip("/")
-    if workspace:
-        roots.append(workspace)
-        root = host.repo_root.rstrip("/")
-        if root and (workspace == root or workspace.startswith(f"{root}/")):
-            rel = workspace[len(root) :].lstrip("/")
-            if rel:
-                roots.append(rel)
-    return tuple(roots)
+    ws, root = host.workspace_root.rstrip("/"), host.repo_root.rstrip("/")
+    if not ws:
+        return (".worktrees",)
+    rel = ws[len(root) :].lstrip("/") if root and ws.startswith(f"{root}/") else ""
+    return (".worktrees", ws, rel) if rel else (".worktrees", ws)
 
 
 def _porcelain_dirty(line: str, roots: tuple[str, ...]) -> bool:

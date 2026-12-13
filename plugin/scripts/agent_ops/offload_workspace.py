@@ -7,11 +7,15 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops.offload_cleanup import integration_branch, leftover_branches, ssh_run
+from agent_ops import offload_cleanup
+from agent_ops.offload_cleanup import ssh_run
+from agent_ops.offload_host import ship_commit
 from agent_ops.offload_sync import prepare_warm
 
 if TYPE_CHECKING:
-    from agent_ops.commands import CommandResult, Runner
+    from pathlib import Path
+
+    from agent_ops.commands import Runner
     from agent_ops.offload_host import OffloadHost
 
 
@@ -21,24 +25,26 @@ def prepare_workspace(
     commit: str,
     *,
     ssh: Runner | None = None,
-    now: float | None = None,
+    local_repo: Path | None = None,
 ) -> str:
     """Create or reuse ``workspace_root/dispatch-<id>`` on ``dispatch/<id>``."""
     if not host.workspace_root:
         return host.repo_root
     _ = prepare_warm(host, ssh)
-    _enforce_quota(host, ssh, now)
-    _ensure_commit(host, commit, ssh)
+    _enforce_quota(host, ssh)
+    _ensure_commit(host, commit, ssh, local_repo)
     path = f"{host.workspace_root.rstrip('/')}/dispatch-{dispatch_id}"
-    branch = f"dispatch/{dispatch_id}"
-    repo, dest, name, rev = map(shlex.quote, (host.repo_root, path, branch, commit))
+    repo, dest, name, rev = map(
+        shlex.quote, (host.repo_root, path, f"dispatch/{dispatch_id}", commit)
+    )
     command = (
         f"mkdir -p {shlex.quote(host.workspace_root)} && if [ -d {dest} ]; then "
         f'test "$(git -C {dest} rev-parse --abbrev-ref HEAD)" = {name} && '
         f'test "$(git -C {dest} rev-parse HEAD)" = {rev}; '
-        f"else git -C {repo} worktree add -B {name} {dest} {rev}; fi"
+        f"else git -C {repo} worktree add -B {name} {dest} {rev}; rc=$?; "
+        f"git -C {repo} update-ref -d refs/offload/{rev}; exit $rc; fi"
     )
-    _ok(ssh_run(host, ssh, command), f"could not create workspace {path}")
+    _ = offload_cleanup.ssh_ok(host, ssh, command, f"could not create workspace {path}")
     return path
 
 
@@ -60,18 +66,21 @@ def cleanup_workspaces(
         if not _eligible(placed, path, ssh, moment):
             continue
         if not dry_run:
-            repo = shlex.quote(placed.repo_root)
-            branch = shlex.quote(_branch_name(path))
-            target = shlex.quote(integration_branch(placed, ssh))
-            command = (
-                f"git -C {repo} worktree remove {shlex.quote(path)} && "
-                f"git -C {repo} merge-base --is-ancestor {branch} {target} && "
-                f"git -C {repo} branch -D {branch}"
-            )
-            _ok(ssh_run(placed, ssh, command), f"could not remove workspace {path}")
+            _remove_workspace(placed, path, ssh)
         removed.append(path)
-    removed.extend(leftover_branches(placed, ssh, dry_run))
+    removed.extend(offload_cleanup.leftover_branches(placed, ssh, dry_run))
     return tuple(removed)
+
+
+def _remove_workspace(host: OffloadHost, path: str, ssh: Runner | None) -> None:
+    repo, branch = shlex.quote(host.repo_root), shlex.quote(_branch_name(path))
+    target = shlex.quote(offload_cleanup.integration_branch(host, ssh))
+    cmd = (
+        f"git -C {repo} worktree remove {shlex.quote(path)} && "
+        f"git -C {repo} merge-base --is-ancestor {branch} {target} && "
+        f"git -C {repo} branch -D {branch}"
+    )
+    _ = offload_cleanup.ssh_ok(host, ssh, cmd, f"could not remove workspace {path}")
 
 
 def workspace_bytes(host: OffloadHost, ssh: Runner | None = None) -> int:
@@ -79,50 +88,49 @@ def workspace_bytes(host: OffloadHost, ssh: Runner | None = None) -> int:
     root = _workspace_root(host)
     if not root:
         return 0
-    done = ssh_run(
-        host,
-        ssh,
-        f"if [ -d {shlex.quote(root)} ]; then "
-        f"du -sb {shlex.quote(root)} | awk '{{print $1}}'; "
-        "else echo 0; fi",
-    )
+    q = shlex.quote(root)
+    cmd = f"if [ -d {q} ]; then du -sb {q} | awk '{{print $1}}'; else echo 0; fi"
+    done = ssh_run(host, ssh, cmd)
     text = done.stdout.strip().splitlines()
     if done.returncode != 0 or not text or not text[-1].isdigit():
         raise ValueError(f"offload host {host.name!r} workspace size could not be read")
     return int(text[-1])
 
 
-def _enforce_quota(host: OffloadHost, ssh: Runner | None, now: float | None) -> None:
+def _enforce_quota(host: OffloadHost, ssh: Runner | None) -> None:
     limit = host.workspace_max_gb
     if limit is None:
         return
-    _ = cleanup_workspaces(host, ssh=ssh, now=now)
-    used = workspace_bytes(host, ssh)
-    if used >= limit * 1024 * 1024 * 1024:
+    _ = cleanup_workspaces(host, ssh=ssh)
+    if workspace_bytes(host, ssh) >= limit * 1024 * 1024 * 1024:
         raise ValueError(f"offload host {host.name!r} is at workspace_max_gb ({limit})")
 
 
-def _ensure_commit(host: OffloadHost, commit: str, ssh: Runner | None) -> None:
-    repo = shlex.quote(host.repo_root)
-    rev = shlex.quote(commit)
-    probe = ssh_run(host, ssh, f"git -C {repo} cat-file -e {rev}^{{commit}}")
-    if probe.returncode == 0:
+def _ensure_commit(
+    host: OffloadHost, commit: str, ssh: Runner | None, local_repo: Path | None = None
+) -> None:
+    repo, rev = shlex.quote(host.repo_root), shlex.quote(commit)
+    check = f"git -C {repo} cat-file -e {rev}^{{commit}}"
+    if ssh_run(host, ssh, check).returncode == 0:
         return
-    fetched = ssh_run(host, ssh, f"git -C {repo} fetch --no-tags origin {rev}")
-    again = ssh_run(host, ssh, f"git -C {repo} cat-file -e {rev}^{{commit}}")
-    if fetched.returncode != 0 or again.returncode != 0:
-        raise ValueError(f"offload host {host.name!r} does not have commit {commit}")
+    _ = ssh_run(host, ssh, f"git -C {repo} fetch --no-tags origin {rev}")
+    if ssh_run(host, ssh, check).returncode == 0:
+        return
+    err = ship_commit(host, commit, local_repo) if local_repo is not None else ""
+    if local_repo is not None and not err and ssh_run(host, ssh, check).returncode == 0:
+        return
+    detail = f": {err}" if err else ""
+    raise ValueError(
+        f"offload host {host.name!r} does not have commit {commit}{detail}"
+    )
 
 
 def _workspace_paths(host: OffloadHost, ssh: Runner | None) -> tuple[str, ...]:
     root = shlex.quote(host.workspace_root)
-    done = ssh_run(
-        host,
-        ssh,
-        f"if [ -d {root} ]; then find {root} -mindepth 1 -maxdepth 1 "
-        "-type d -name 'dispatch-*' | sort; fi",
+    cmd = f"if [ -d {root} ]; then find {root} -mindepth 1 -maxdepth 1 -type d -name 'dispatch-*' | sort; fi"
+    done = offload_cleanup.ssh_ok(
+        host, ssh, cmd, f"could not list workspaces for {host.name!r}"
     )
-    _ok(done, f"could not list workspaces for {host.name!r}")
     return tuple(line.strip() for line in done.stdout.splitlines() if line.strip())
 
 
@@ -138,33 +146,26 @@ def _ready_workspace(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
     head = ssh_run(host, ssh, f"git -C {quoted} rev-parse --abbrev-ref HEAD")
     if head.returncode != 0 or head.stdout.strip() != _branch_name(path):
         return False
-    return not _cwd_busy(host, path, ssh)
+    return not offload_cleanup.cwd_busy(host, path, ssh)
 
 
 def _eligible(host: OffloadHost, path: str, ssh: Runner | None, now: float) -> bool:
     if not _ready_workspace(host, path, ssh):
         return False
     branch = shlex.quote(_branch_name(path))
-    target = integration_branch(host, ssh)
+    target = offload_cleanup.integration_branch(host, ssh)
     if not target:
         return False
-    merged = ssh_run(
-        host,
-        ssh,
-        f"git -C {shlex.quote(host.repo_root)} merge-base --is-ancestor {branch} "
-        f"{shlex.quote(target)}",
-    )
-    if merged.returncode not in {0, 1}:
-        raise ValueError(
-            merged.stderr.strip() or f"could not check merge of {_branch_name(path)}"
-        )
-    if merged.returncode != 0:
+    cmd = f"git -C {shlex.quote(host.repo_root)} merge-base --is-ancestor {branch} {shlex.quote(target)}"
+    if not offload_cleanup.ssh_bool(
+        host, ssh, cmd, f"could not check merge of {_branch_name(path)}"
+    ):
         return False
     stamp = ssh_run(host, ssh, f"stat -c %Y {shlex.quote(path)}")
     if stamp.returncode != 0 or not stamp.stdout.strip().isdigit():
         return False
-    age_hours = (now - float(stamp.stdout.strip())) / 3600.0
-    return age_hours >= host.workspace_retention_hours
+    age = (now - float(stamp.stdout.strip())) / 3600.0
+    return age >= host.workspace_retention_hours
 
 
 def _workspace_root(host: OffloadHost) -> str:
@@ -173,27 +174,5 @@ def _workspace_root(host: OffloadHost) -> str:
     )
 
 
-def _ok(done: CommandResult, fallback: str) -> None:
-    if done.returncode != 0:
-        raise ValueError(done.stderr.strip() or fallback)
-
-
-def _cwd_busy(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
-    script = (
-        "import sys; from pathlib import Path\n"
-        "root, proc = Path(sys.argv[1]).resolve(), Path('/proc')\n"
-        "if not proc.is_dir(): raise SystemExit(0)\n"
-        "for e in proc.iterdir():\n"
-        " if not e.name.isdigit(): continue\n"
-        " try: cwd = (e / 'cwd').readlink().resolve()\n"
-        " except OSError: continue\n"
-        " if cwd == root or root in cwd.parents: raise SystemExit(0)\n"
-        "raise SystemExit(1)\n"
-    )
-    done = ssh_run(host, ssh, f"python3 -c {shlex.quote(script)} {shlex.quote(path)}")
-    return done.returncode != 1
-
-
 def _branch_name(path: str) -> str:
-    name = path.rstrip("/").rsplit("/", 1)[-1]
-    return f"dispatch/{name.removeprefix('dispatch-')}"
+    return f"dispatch/{path.rstrip('/').rsplit('/', 1)[-1].removeprefix('dispatch-')}"

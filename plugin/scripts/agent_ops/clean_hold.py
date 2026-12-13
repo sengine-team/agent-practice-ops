@@ -1,10 +1,4 @@
-"""Keep dispatched worker panes open while they still have unsaved or running work.
-
-``agent-ops clean`` would otherwise close a ``done`` or ``idle`` worker pane that is
-only waiting on its own background shell or subagent, or that has edits it has not
-committed yet. A held pane stays open; after a grace period with unsaved edits the
-worker is prompted once to commit or file a brief.
-"""
+"""Keep dispatched worker panes open while they still have unsaved or running work."""
 
 from __future__ import annotations
 
@@ -13,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_receipt, divisions, interactive_store, wake
+from agent_ops import clean_cli, clean_receipt, divisions, interactive_store, wake
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -44,15 +38,22 @@ class HoldContext:
     dry_run: bool
     state_dir: Path
     briefed: frozenset[str] = frozenset()
+    ssh_host: str = ""
+    remote_worktree_roots: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PaneSubject:
+    """Pane identity, idle start time, dispatch ID, and optional remote cwds."""
+
+    pane_id: str
+    since: float
+    dispatch_id: str = ""
+    remote_cwds: tuple[str, ...] = ()
 
 
 def shows_background_work(visible: str) -> bool:
-    """True when a pane's visible footer reports a running background task.
-
-    Claude shows ``1 shell``, ``1 monitor`` or ``2 background tasks``; Codex shows
-    ``1 background terminal running``. Only the last lines are checked, so text in
-    the transcript above the footer does not count.
-    """
+    """True when the last lines of a pane report a running background task."""
     lines = [line for line in visible.splitlines() if line.strip()]
     return _BACKGROUND_RE.search("\n".join(lines[-_FOOTER_LINES:])) is not None
 
@@ -94,8 +95,7 @@ def send_nudge(
     )
     if result.outcome == "queued":
         return ""
-    detail = result.detail or result.outcome
-    return f"{pane_id}: nudge failed: {detail}"
+    return f"{pane_id}: nudge failed: {result.detail or result.outcome}"
 
 
 @dataclass(frozen=True)
@@ -129,41 +129,38 @@ def _active_worktree_hold(
 def _hold_reason(
     hold: HoldContext,
     record: dispatch_worktree.DispatchWorktree | None,
-    pane_id: str,
-    dispatch_id: str = "",
+    subject: PaneSubject,
 ) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
     """Return ``(reason, record)``; ``record`` is set only for unsaved dispatch work."""
     if record is not None:
         if record.status != "active" or not Path(record.worktree).is_dir():
             return "", None
-        return _active_worktree_hold(hold, record, pane_id)
-    if _has_live_work(hold.herdr, pane_id):
+        return _active_worktree_hold(hold, record, subject.pane_id)
+    if _has_live_work(hold.herdr, subject.pane_id):
         return "live background task or child process", None
-    missing = bool(dispatch_id and dispatch_id not in hold.briefed)
+    if clean_cli.remote_worktree_dirty(
+        hold.ssh_host, subject.remote_cwds, hold.remote_worktree_roots
+    ):
+        return "uncommitted worktree changes", None
+    missing = bool(subject.dispatch_id and subject.dispatch_id not in hold.briefed)
     return ("missing completion receipt" if missing else ""), None
 
 
 def judge(
     hold: HoldContext,
     record: dispatch_worktree.DispatchWorktree | None,
-    pane_id: str,
-    since: float,
-    dispatch_id: str = "",
+    subject: PaneSubject,
 ) -> HoldVerdict:
-    """Decide whether a closable live worker pane stays open, prompting it once.
-
-    Dispatched worker panes require a manual completion brief, a clean worktree,
-    and no live background task or child command before ``clean`` may close them.
-    """
-    reason, unsaved = _hold_reason(hold, record, pane_id, dispatch_id)
+    """Decide whether a closable live worker pane stays open, prompting it once."""
+    reason, unsaved = _hold_reason(hold, record, subject)
     if unsaved is None:
         return HoldVerdict(held=bool(reason), reason=reason)
     did = unsaved.dispatch_id
-    if hold.nudged.get(pane_id) == did:
+    if hold.nudged.get(subject.pane_id) == did:
         return HoldVerdict(held=True, reason=reason, prompted_for=did)
-    if since > hold.nudge_cutoff or hold.dry_run:
+    if subject.since > hold.nudge_cutoff or hold.dry_run:
         return HoldVerdict(held=True, reason=reason)
-    err = send_nudge(hold, pane_id, unsaved)
+    err = send_nudge(hold, subject.pane_id, unsaved)
     return HoldVerdict(True, reason, "" if err else did, not err, err)
 
 
