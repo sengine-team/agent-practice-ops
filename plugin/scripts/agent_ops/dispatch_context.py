@@ -94,7 +94,7 @@ def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
         f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {loc} "
         f"(reports to `{desk}`). Task: {task.strip()}."
         f"{readonly_note}{sidecar_note}{wait_note} "
-        "When done or blocked, record a concise brief for your division with: "
+        f"When done or blocked, record a concise brief for division {ctx.div.name}, even if the task names another, with: "
         f"`agent-ops brief add --division {ctx.div.name} --repo {ctx.repo.name} "
         f'--run {ctx.dispatch_id} --severity info|decision|blocker --title "<short>" '
         '--summary "<result>"`.'

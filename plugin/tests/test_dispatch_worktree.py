@@ -73,10 +73,11 @@ def _file_result(
     severity: briefs.Severity = "info",
     *,
     now: float | None = None,
+    division: str = "agent-practice",
 ) -> None:
     _ = briefs.add_brief(
         briefs.BriefInput(
-            "agent-practice",
+            division,
             "Gate result",
             "Test gate finished",
             severity,
@@ -91,11 +92,12 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = _setup_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "sys")
     repo = tmp_path / "agent-practice-demo"
     _init_repo(repo)
     calls: list[list[str]] = []
     res = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(str(repo), "Implement cache", mode="build"),
+        dispatch_worker.DispatchOptions(str(repo), "Brief division sys", mode="build"),
         runner=_herdr_stub([], calls),
     )
     assert res.error == ""
@@ -108,7 +110,9 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     assert not (repo / ".gitignore").exists()
     ws = next(c for c in calls if c[:2] == ["workspace", "create"])
     assert ws[ws.index("--cwd") + 1] == str(wt)
+    assert rec.division == "agent-practice"
     assert {
+        f"AGENT_OPS_DIVISION={rec.division}",
         f"AGENT_OPS_WORKTREE={wt}",
         f"AGENT_OPS_BRANCH={rec.branch}",
         f"AGENT_OPS_MAIN_REPO={repo}",
@@ -121,6 +125,7 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     assert all(tok in body for tok in toks)
     assert "into main" not in body
     assert "File any `decision` briefs before the final `info` gate brief." in body
+    assert f"division {rec.division}, even if the task names another" in body
     for ro_mode in ("investigate", "review"):
         ro_calls: list[list[str]] = []
         ro = dispatch_worker.dispatch_worker(
@@ -246,12 +251,14 @@ def test_clean_merge_and_deferrals(
 
 
 @pytest.mark.parametrize(
-    ("severities", "outcome", "logs_decision"),
+    ("severities", "outcome", "logs_decision", "elsewhere"),
     [
-        (("info", "decision"), "merged", False),
-        (("decision", "info"), "merged", False),
-        (("info", "blocker"), "pending", False),
-        (("decision",), "pending", True),
+        (("info", "decision"), "merged", False, None),
+        (("decision", "info"), "merged", False, None),
+        (("info", "blocker"), "pending", False, None),
+        (("decision",), "pending", True, None),
+        ((), "merged", False, "info"),
+        (("blocker",), "pending", False, "info"),
     ],
 )
 def test_merge_uses_latest_gate_brief(
@@ -261,6 +268,7 @@ def test_merge_uses_latest_gate_brief(
     severities: tuple[briefs.Severity, ...],
     outcome: str,
     logs_decision: bool,
+    elsewhere: briefs.Severity | None,
 ) -> None:
     state = _setup_env(tmp_path, monkeypatch)
     repo = tmp_path / "agent-practice-gate"
@@ -273,6 +281,8 @@ def test_merge_uses_latest_gate_brief(
     _commit_file(wt, "feature.txt", "feature\n", "add feature")
     for moment, severity in enumerate(severities, start=100):
         _file_result(repo, rec.dispatch_id, severity, now=moment)
+    if elsewhere is not None:
+        _file_result(repo, rec.dispatch_id, elsewhere, now=200, division="sys")
 
     results = dispatch_worktree.integrate_completed(
         herdr=_herdr_stub([{"name": "ao-gate", "agent_status": "done"}]),
