@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_ops import divisions
 from agent_ops.jsontypes import JsonObject, loads_object
-from agent_ops.offload_return import RemoteDispatch, remember
+from agent_ops.offload_return import RemoteDispatch, load, remember
 from agent_ops.offload_return_collect import collect
+
+if TYPE_CHECKING:
+    from agent_ops.commands import Runner
 
 
 def adopt(
@@ -21,6 +26,8 @@ def adopt(
     ``host`` is ``(name, ssh_host, workspace_root, repo_root)`` from host.toml.
     """
     name, ssh_host, workspace, repo_root = host
+    if not ssh_host:
+        raise ValueError(f"offload host {name!r} has no ssh_host for peer-ssh")
     raw = _launch_record(dispatch_id, state_dir)
 
     def text(key: str) -> str:
@@ -41,8 +48,15 @@ def adopt(
         text("agent"),
         created_at=time.time(),
     )
+    if (old := tracked(dispatch_id, state_dir)) is not None:
+        rec = replace(rec, base_commit=old.base_commit, relayed=old.relayed)
     remember(rec, state_dir)
     return rec
+
+
+def tracked(dispatch_id: str, state_dir: Path | None = None) -> RemoteDispatch | None:
+    """Return this machine's record for ``dispatch_id``, if it tracks one."""
+    return next((r for r in load(state_dir) if r.dispatch_id == dispatch_id), None)
 
 
 def _launch_record(dispatch_id: str, state_dir: Path | None) -> JsonObject:
@@ -61,12 +75,19 @@ def recorded_machine(dispatch_id: str, state_dir: Path | None = None) -> str:
 
 
 def adopt_and_collect(
-    dispatch_id: str, hosts: list[tuple[str, str, str, str]]
+    dispatch_id: str,
+    hosts: list[tuple[str, str, str, str]],
+    *,
+    ssh: Runner | None = None,
+    git: Runner | None = None,
 ) -> list[str]:
-    """Adopt ``dispatch_id`` from whichever configured host it ran on, then collect."""
+    """Adopt ``dispatch_id`` from its configured host, then collect; never refetch."""
+    if (old := tracked(dispatch_id)) is not None and old.status == "returned":
+        return [f"Remote dispatch {dispatch_id} was already returned ({old.detail})."]
     machine = recorded_machine(dispatch_id)
     host = next((h for h in hosts if h[0] == machine), None)
     if host is None:
         raise ValueError(f"{dispatch_id} did not run on a configured offload host")
     _ = adopt(dispatch_id, host)
-    return collect() or [f"tracking {dispatch_id}; nothing to return yet"]
+    lines = collect(ssh=ssh, git=git)
+    return lines or [f"tracking {dispatch_id}; nothing to return yet"]

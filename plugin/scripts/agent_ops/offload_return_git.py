@@ -39,12 +39,13 @@ def return_branch(
         return rec, err
     if not (tip and base):
         return _wrong_base(rec, (tip, base), state_dir)
-    if tip == base:
-        done = replace(rec, status="returned", base_commit=base, detail="no commits")
-        return (
-            done,
-            f"Remote dispatch {rec.dispatch_id} on {rec.host} returned no commits.",
-        )
+    # With no recorded base, base is merge-base(tip, HEAD): the tip itself once merged.
+    merged = tip != rec.base_commit and _in_head(rec.repo, tip, run)
+    if merged or tip == base:
+        why = "already merged" if merged else "no commits"
+        done = replace(rec, status="returned", base_commit=base, detail=why)
+        said = f"is {why} at {tip[:7]}" if merged else "returned no commits"
+        return done, f"Remote dispatch {rec.dispatch_id} on {rec.host} {said}."
     branch = f"dispatch/{rec.dispatch_id}"
     path = Path(rec.repo) / ".worktrees" / f"dispatch-{rec.dispatch_id}"
     added = (
@@ -86,14 +87,21 @@ def _fetch(rec: RemoteDispatch, run: Runner) -> tuple[str, str, str]:
     if fetched.returncode != 0:
         why = _last(fetched, "git fetch failed")
         return "", "", f"Could not fetch dispatch/{did} from {rec.host}: {why}"
-    tip = run(["-C", repo, "rev-parse", "--verify", f"{scratch}^{{commit}}"]).stdout
+    read = run(["-C", repo, "rev-parse", "--verify", f"{scratch}^{{commit}}"])
     _ = run(["-C", repo, "update-ref", "-d", scratch])
-    tip = tip.strip()
+    tip = read.stdout.strip()
+    if read.returncode != 0 or not tip:
+        why = _last(read, "no commit at the fetched ref")
+        return "", "", f"Could not read dispatch/{did} fetched from {rec.host}: {why}"
     base = (
         rec.base_commit or run(["-C", repo, "merge-base", tip, "HEAD"]).stdout.strip()
     )
     ancestor = run(["-C", repo, "merge-base", "--is-ancestor", base or "-", tip or "-"])
     return (tip, base, "") if ancestor.returncode == 0 else (tip, "", "")
+
+
+def _in_head(repo: str, tip: str, run: Runner) -> bool:
+    return run(["-C", repo, "merge-base", "--is-ancestor", tip, "HEAD"]).returncode == 0
 
 
 def _wrong_base(
