@@ -252,8 +252,12 @@ Checking the table's integrity, for example with a signed commit, comes later as
 | New external services or daemons | 0 | 0 | 0 | |
 | New protocols or wire formats | 0 | 0 | 0 | The receipt is a new field in existing decisions.json rows. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | |
-| New lines in `agent_ops.authority` | 335 | 386 | 51 | Phase 1 measured 316. The Q3 rows and injection guards add about 50 table lines and 20 source lines. The raise to 400 awaits a practice:ovr decision. |
+| New lines in `agent_ops.authority` | 335 | 386 | 51 | Phase 1 measured 316. The Q3 rows and injection guards add about 50 table lines and 20 source lines. practice:ovr granted the raise to 400 under the agent-practice Sprawl delegation (b-20261213-1754-d951). |
 | New lines in existing modules | 158 | 158 | 0 | Spread across decisions, divisions, list_views, dispatch and garden, as the next section shows. Approval-gate tests add about 120 more unless they move into `agent_ops.authority`. |
+
+Overseer approved over-budget items: practice-ovr: 2026-12-13: "Granted: agent_ops.authority budget 335 -> 400, limit-weakening digest 317b4d03e13c, approver practice:ovr."
+
+This is a delegated lead grant, not an owner approval. practice:ovr gave it in brief b-20261213-1754-d951 under the agent-practice Sprawl delegation (b-20261213-1711-6820), which covers plan-budget overages. The check reads it from `AGENT_PRACTICE_SPRAWL_APPROVAL_CONTEXT=plan-budget:docs/plans/2026-12-13-approval-authority-table.md=practice-ovr`. Sprawl ids may not contain a colon, so the approver id is written `practice-ovr`.
 
 ## Library search
 
