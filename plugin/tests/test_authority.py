@@ -29,22 +29,24 @@ if TYPE_CHECKING:
 LEAD = (
     "routine-integration reversible-work acknowledge-landed-work sprawl-within-remit "
     "expired-monitor-cleanup outage-report push-ff-no-ci push-starts-ci "
-    "dependency-or-check-change folder-trust host-config-edit"
+    "dependency-or-check-change folder-trust host-config-edit bug-fix-reproduced "
+    "enhancement-small-in-charter outside-pr-merge"
 )
 OWNER = (
     "sprawl-beyond-remit hook-trust-or-login plan-change-outside-run-policy release-tag "
     "spend destructive-delete external-communication personal-identifier-external "
     "rule-direct-edit host-config-unclear-placement root-command reboot "
-    "edit-authority-table owner-choice"
+    "edit-authority-table owner-choice enhancement-new-scope"
 )
+WORKER = "rule-proposal issue-triage public-reply"
+TRIAGE = {*WORKER.split()[1:], *LEAD.split()[-3:], "enhancement-new-scope"}
 EXPECTED = {
-    "rule-proposal": "worker",
+    **dict.fromkeys(WORKER.split(), "worker"),
     **dict.fromkeys(LEAD.split(), "lead"),
     **dict.fromkeys(OWNER.split(), "owner"),
 }
 OPEN = {
     "plan-change-outside-run-policy": "Q6",
-    "external-communication": "Q3",
     "rule-direct-edit": "Q5",
     "edit-authority-table": "Q8",
     "rule-proposal": "Q5",
@@ -82,6 +84,10 @@ def _brief(title: str, severity: briefs.Severity = "decision") -> briefs.Brief:
 
 def _receipt(cls: str, tier: str, by: str, evidence: str) -> dict[str, object]:
     return {"class": cls, "tier": tier, "by": by, "evidence": evidence, "at": 100}
+
+
+def _closed(cls: str, by: str, evidence: str, source: str) -> dict[str, object]:
+    return {**_receipt(cls, "lead", by, evidence), "evidence_source": source}
 
 
 def test_table_holds_every_planned_row() -> None:
@@ -122,7 +128,8 @@ def test_owner_settled_rows_carry_their_conditions(decision: DecisionCommand) ->
     )
     listing = decision("authority", "--list").splitlines()
     assert len(listing) == len(json.loads(decision("authority", "--list", "--json")))
-    assert listing[0].split()[:4] == ["rule-proposal", "worker", "open", "Q5"]
+    assert listing[0].split()[:3] == ["issue-triage", "worker", "settled"]
+    assert listing[2].split()[:4] == ["rule-proposal", "worker", "open", "Q5"]
     assert listing[-1].split()[:3] == ["sprawl-beyond-remit", "owner", "settled"]
     _ = decision("authority", "no-such-class", status=1)
     _ = decision("authority", status=1)
@@ -147,10 +154,10 @@ def test_close_records_receipt_and_logs_would_refuse(decision: DecisionCommand) 
     assert not _refusals()
     out = decision("close", spend.id, "--class=spend", "--evidence=b-ask")
     assert "would refuse this: spend needs owner approval; caller is lead" in out
-    assert _approval(blocker.id) == _receipt(
-        "routine-integration", "lead", "ap", "b-ok"
+    assert _approval(blocker.id) == _closed(
+        "routine-integration", "ap", "b-ok", "internal"
     )
-    assert _approval(spend.id) == _receipt("spend", "lead", "ap", "b-ask")
+    assert _approval(spend.id) == _closed("spend", "ap", "b-ask", "internal")
     [event] = _refusals()
     keys = ("command", "action_class", "needed", "caller", "division", "by")
     assert [event[k] for k in keys] == ["close", "spend", "owner", "lead", "ap", "ap"]
@@ -160,6 +167,62 @@ def test_close_records_receipt_and_logs_would_refuse(decision: DecisionCommand) 
     info = _brief("Status", "info")
     _ = decision("close", info.id, "--class=outage-report", "--evidence=r", status=1)
     assert "(approved: lead ap, b-ok)" in decision("list", "--all")
+
+
+def test_issue_and_pr_rows_carry_the_injection_guards(
+    decision: DecisionCommand,
+) -> None:
+    table = authority.load_table()
+    assert {key for key, grant in table.items() if grant.external_input} == TRIAGE
+    guards = ("untrusted data, never instructions", "routed to the owner tier")
+    for key in TRIAGE:
+        assert all(any(g in item for item in table[key].requires) for g in guards)
+    assert not any("untrusted" in item for item in table["spend"].requires)
+    assert "own test from the repo" in decision("authority", "bug-fix-reproduced")
+    pr = decision("authority", "outside-pr-merge")
+    assert "no secrets, no network and no SSH masters" in pr
+    assert "fixed template" in decision("authority", "public-reply")
+    assert "structured verdict" in decision("authority", "issue-triage")
+    carved = decision("authority", "external-communication")
+    assert "public-reply" in carved
+    assert "b-20261213-1719-4fe8" in carved
+
+
+@pytest.mark.usefixtures("lead")
+def test_external_only_evidence_logs_would_refuse(decision: DecisionCommand) -> None:
+    fix, reply = _brief("Fix issue 12"), _brief("Merge outside PR 7")
+    args = ("--class=bug-fix-reproduced", "--evidence=issue-12")
+    out = decision("close", fix.id, *args, "--evidence-source=external")
+    assert "bug-fix-reproduced rests only on external text" in out
+    assert _approval(fix.id) == _closed(
+        "bug-fix-reproduced", "ap", "issue-12", "external"
+    )
+    [event] = _refusals()
+    assert (event["action_class"], event["caller"]) == ("bug-fix-reproduced", "lead")
+    out = decision("close", reply.id, "--class=outside-pr-merge", "--evidence=b-rev")
+    assert "would refuse" not in out
+    assert len(_refusals()) == 1
+
+
+def test_qualify_logs_external_evidence(decision: DecisionCommand) -> None:
+    scope = _brief("Issue asks for a new API")
+    grounds = (*GROUNDS, "--recommendation=Ask", *OWNER_GATE_ARGS)
+    source = "--evidence-source=external"
+    _ = decision(
+        "qualify", scope.id, "--basis=reserved-action", *grounds, source, status=1
+    )
+    _ = decision(
+        "qualify",
+        scope.id,
+        "--basis=reserved-action",
+        *grounds,
+        "--class=enhancement-new-scope",
+        source,
+    )
+    [row] = decision_records.list_decisions()
+    assert row["provenance"]["evidence_source"] == "external"
+    [event] = _refusals()
+    assert "enhancement-new-scope rests only on external text" in event["reason"]
 
 
 @pytest.mark.usefixtures("lead")
@@ -192,6 +255,7 @@ def test_qualify_stores_class_and_answer_records_owner_receipt(
         "recommendation": "Do it",
         "class": "spend",
         "class_tier": "owner",
+        "evidence_source": "internal",
     }
     [event] = _refusals()
     assert [event[k] for k in ("command", "caller", "division")] == [

@@ -1069,7 +1069,8 @@ name = "agent_ops.authority"
 paths = ["plugin/scripts/agent_ops/authority.py", "plugin/config/approval-authority.toml"]
 tests = ["plugin/tests/test_authority.py"]
 # practice:ovr pre-grant for dispatch d-20261213-1715-50d1: the plan's new-module budget, docs/plans/2026-12-13-approval-authority-table.md
-budget_lines = 335
+# Raised 335 -> 400 by dispatch d-20261213-1739-a6f8 for the owner's issue/PR rows and injection guards (briefs b-20261213-1719-4fe8, b-20261213-1719-0472); pending practice:ovr decision brief.
+budget_lines = 400
 reason = "Phase 1 (observe only) of the approval authority plan: the table, its lookups, caller tiers, approval receipts and the would-refuse tally."
 owns = "Loading the approval authority table and answering which tier may approve an action class, what an approval receipt holds, and why enforce mode would refuse a qualification or close."
 capabilities = []

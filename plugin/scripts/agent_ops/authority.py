@@ -20,6 +20,7 @@ TABLE_FILE = Path(__file__).resolve().parents[2] / "config" / "approval-authorit
 WOULD_REFUSE = "authority-would-refuse"
 _STATES = (("settled", False), ("open", True))
 _OWNER_BASES = ("reserved-action", "owner-record")
+EVIDENCE_SOURCES = ("internal", "external")
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class Grant:
     requires: tuple[str, ...]
     source: tuple[str, ...]
     question: str = ""
+    external_input: bool = False
 
 
 def _is_table(value: object) -> TypeGuard[dict[str, object]]:
@@ -47,17 +49,19 @@ def _strings(row: dict[str, object], key: str) -> tuple[str, ...]:
     return tuple(map(str, raw))
 
 
-def _grant(row: object) -> Grant:
+def _grant(row: object, guards: tuple[str, ...]) -> Grant:
     table = row if _is_table(row) else {}
     text = {key: value for key, value in table.items() if isinstance(value, str)}
+    external = table.get("external_input") is True
     grant = Grant(
         text.get("id", ""),
         text.get("tier", ""),
         text.get("status", ""),
         text.get("summary", ""),
-        _strings(table, "requires"),
+        _strings(table, "requires") + (guards if external else ()),
         _strings(table, "source"),
         text.get("question", ""),
+        external,
     )
     state = (grant.status, bool(grant.question))
     if not grant.id or grant.tier not in TIERS or state not in _STATES:
@@ -67,9 +71,15 @@ def _grant(row: object) -> Grant:
 
 
 def load_table(path: Path = TABLE_FILE) -> dict[str, Grant]:
-    """Load and check every row; raise ValueError on a malformed table."""
-    raw: object = tomllib.loads(path.read_text(encoding="utf-8")).get("class")
-    rows = [_grant(item) for item in raw] if is_list(raw) else []
+    """Load and check every row; raise ValueError on a malformed table.
+
+    A row marked external_input also requires the shared [untrusted_input] guards.
+    """
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    shared: object = data.get("untrusted_input", {})
+    guards = _strings(shared if _is_table(shared) else {}, "requires")
+    raw: object = data.get("class")
+    rows = [_grant(item, guards) for item in raw] if is_list(raw) else []
     table = {grant.id: grant for grant in rows}
     if not table or len(table) != len(rows):
         msg = f"{path} needs unique [[class]] ids"
@@ -117,6 +127,13 @@ def close_refusal(grant: Grant, tier: str, *, owner_answered: bool) -> str:
     if grant.tier == "owner" and owner_answered:
         return ""
     return f"{grant.id} needs {grant.tier} approval; caller is {tier}"
+
+
+def evidence_refusal(grant: Grant, source: str) -> str:
+    """Why enforce mode would refuse an approval whose only evidence is external text."""
+    if source != "external":
+        return ""
+    return f"{grant.id} rests only on external text, which is data, never approval"
 
 
 def local_class(scope: str) -> str:

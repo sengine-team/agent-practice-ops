@@ -29,9 +29,23 @@ def register(close: argparse.ArgumentParser, table: argparse.ArgumentParser) -> 
     _ = close.add_argument("brief")
     _ = close.add_argument("--class", dest="class_id", required=True, metavar="ID")
     _ = close.add_argument("--evidence", required=True, help="approval reference")
+    add_evidence_source(close)
     _ = table.add_argument("class_id", nargs="?", default="", metavar="CLASS")
     _ = table.add_argument("--list", dest="list_all", action="store_true")
     _ = table.add_argument("--json", dest="json_out", action="store_true")
+
+
+def add_evidence_source(parser: argparse.ArgumentParser) -> None:
+    _ = parser.add_argument(
+        "--evidence-source",
+        choices=authority.EVIDENCE_SOURCES,
+        default="internal",
+        help="external when the only evidence is issue, PR or other outside text",
+    )
+
+
+def _reasons(*reasons: str) -> str:
+    return "; ".join(filter(None, reasons))
 
 
 def grant_for(class_id: str) -> authority.Grant:
@@ -63,12 +77,20 @@ def _observed(
     return f" Observe mode: enforce would refuse this: {reason}."
 
 
-def classify(class_id: str, provenance: JsonObject) -> authority.Grant | None:
-    """Add an optional class and its tier to a qualification's provenance."""
+def classify(
+    args: argparse.Namespace, provenance: JsonObject
+) -> authority.Grant | None:
+    """Add an optional class, its tier and the evidence source to a qualification."""
+    class_id, source = str(args.class_id), str(args.evidence_source)
     if not class_id:
+        if source == "external":
+            msg = "--evidence-source external needs --class"
+            raise ValueError(msg)
         return None
     grant = grant_for(class_id)
-    provenance.update({"class": grant.id, "class_tier": grant.tier})
+    provenance.update(
+        {"class": grant.id, "class_tier": grant.tier, "evidence_source": source}
+    )
     return grant
 
 
@@ -78,7 +100,10 @@ def qualify_note(
     if grant is None:
         return ""
     basis, disposition = field(provenance, "basis"), field(provenance, "disposition")
-    reason = authority.qualify_refusal(grant, basis, disposition)
+    reason = _reasons(
+        authority.qualify_refusal(grant, basis, disposition),
+        authority.evidence_refusal(grant, field(provenance, "evidence_source")),
+    )
     return _observed(log, "qualify", key, (grant, reason, "staff", "oversee"))
 
 
@@ -125,9 +150,15 @@ def _close(args: argparse.Namespace, now: float, log: EventLog, desk: bool) -> s
         raise ValueError(msg)
     tier, by = authority.caller(os.environ, desk=desk, owner_division=found[0].division)
     answered = _owner_answered(key, evidence)
-    reason = authority.close_refusal(grant, tier, owner_answered=answered)
+    source = str(args.evidence_source)
+    reason = _reasons(
+        authority.close_refusal(grant, tier, owner_answered=answered),
+        authority.evidence_refusal(grant, source),
+    )
     note = _observed(log, "close", key, (grant, reason, tier, by))
-    _record_close(found[0], authority.receipt(grant.id, tier, by, evidence, now), now)
+    stamp = authority.receipt(grant.id, tier, by, evidence, now)
+    stamp["evidence_source"] = source
+    _record_close(found[0], stamp, now)
     return (
         f"Closed {key} as {grant.id} (needs {grant.tier}; approved: {tier} {by}).{note}"
     )

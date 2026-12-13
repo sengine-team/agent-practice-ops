@@ -57,6 +57,7 @@ def register(parser: argparse.ArgumentParser) -> None:
         "--disposition", choices=decision_records.GATE_DISPOSITIONS, default=SUPPRESS
     )
     _ = qualify.add_argument("--class", dest="class_id", default="", metavar="ID")
+    decision_authority.add_evidence_source(qualify)
     for name, help_text in zip(
         decision_records.GATE_REVIEW_FIELDS,
         (
@@ -140,7 +141,7 @@ def _qualify(
         (name, str(getattr(args, name)).strip())
         for name in sorted(names.intersection(vars(args)))
     )
-    grant = decision_authority.classify(str(args.class_id), provenance)
+    grant = decision_authority.classify(args, provenance)
     if decision_id and decision_records.qualify(decision_id, provenance):
         return _QUALIFICATION_MESSAGES.get(
             decision_records.gate_disposition(provenance),
