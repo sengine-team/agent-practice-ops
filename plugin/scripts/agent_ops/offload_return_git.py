@@ -1,0 +1,119 @@
+"""Fetch a remote dispatch branch and hand it to the normal dispatch merge."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import replace
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from agent_ops import briefs, dispatch_worktree
+from agent_ops.commands import make_runner
+
+if TYPE_CHECKING:
+    from agent_ops.commands import CommandResult, Runner
+    from agent_ops.offload_return import RemoteDispatch
+
+PEER_SSH = "peer-ssh"
+"""Rides this machine's existing SSH master to the host; it never logs in."""
+GIT_SSH_ENV = {"GIT_SSH_COMMAND": PEER_SSH, "GIT_SSH_VARIANT": "ssh"}
+"""Fetch over this machine's master to the host; the host never connects back."""
+
+
+def _last(done: CommandResult, fallback: str) -> str:
+    lines = done.stderr.strip().splitlines()
+    return lines[-1] if lines else fallback
+
+
+def return_branch(
+    rec: RemoteDispatch, git: Runner | None, state_dir: Path | None
+) -> tuple[RemoteDispatch, str]:
+    """Fetch ``dispatch/<id>`` from the offload host and track it as a build worktree.
+
+    The next ``integrate_completed`` pass then merges it exactly like a local
+    worker's branch, behind the same gate brief, clean-tree, and conflict checks.
+    """
+    run = make_runner("git", seconds=120.0, env=GIT_SSH_ENV) if git is None else git
+    tip, base, err = _fetch(rec, run)
+    if err:
+        return rec, err
+    if not (tip and base):
+        return _wrong_base(rec, (tip, base), state_dir)
+    if tip == base:
+        done = replace(rec, status="returned", base_commit=base, detail="no commits")
+        return (
+            done,
+            f"Remote dispatch {rec.dispatch_id} on {rec.host} returned no commits.",
+        )
+    branch = f"dispatch/{rec.dispatch_id}"
+    path = Path(rec.repo) / ".worktrees" / f"dispatch-{rec.dispatch_id}"
+    added = (
+        run(["-C", rec.repo, "worktree", "add", "-B", branch, str(path), tip])
+        if not path.is_dir()
+        else None
+    )
+    head = run(["-C", str(path), "rev-parse", "HEAD"]).stdout.strip()
+    if head != tip:
+        why = (
+            _last(added, "git worktree add failed") if added else f"it is at {head[:7]}"
+        )
+        return rec, f"Could not check out returned {branch} at {path}: {why}"
+    tracked = dispatch_worktree.DispatchWorktree(
+        rec.dispatch_id,
+        rec.division,
+        rec.repo,
+        str(path),
+        branch,
+        base,
+        rec.agent,
+        time.time(),
+    )
+    dispatch_worktree.upsert_record(tracked, state_dir)
+    done = replace(rec, status="returned", base_commit=base, detail=tip)
+    return (
+        done,
+        f"Returned {branch} ({tip[:7]}) from {rec.host}; integration merges it next.",
+    )
+
+
+def _fetch(rec: RemoteDispatch, run: Runner) -> tuple[str, str, str]:
+    """Return ``(tip, base, error)``; tip or base is empty when the branch is unrelated."""
+    repo, did = rec.repo, rec.dispatch_id
+    scratch = f"refs/offload/returns/{did}"
+    url = f"{rec.ssh_host}:{rec.remote_path}"
+    spec = f"+refs/heads/dispatch/{did}:{scratch}"
+    fetched = run(["-C", repo, "fetch", "--no-tags", url, spec])
+    if fetched.returncode != 0:
+        why = _last(fetched, "git fetch failed")
+        return "", "", f"Could not fetch dispatch/{did} from {rec.host}: {why}"
+    tip = run(["-C", repo, "rev-parse", "--verify", f"{scratch}^{{commit}}"]).stdout
+    _ = run(["-C", repo, "update-ref", "-d", scratch])
+    tip = tip.strip()
+    base = (
+        rec.base_commit or run(["-C", repo, "merge-base", tip, "HEAD"]).stdout.strip()
+    )
+    ancestor = run(["-C", repo, "merge-base", "--is-ancestor", base or "-", tip or "-"])
+    return (tip, base, "") if ancestor.returncode == 0 else (tip, "", "")
+
+
+def _wrong_base(
+    rec: RemoteDispatch, found: tuple[str, str], state_dir: Path | None
+) -> tuple[RemoteDispatch, str]:
+    tip, base = found
+    summary = (
+        f"Branch dispatch/{rec.dispatch_id} fetched from {rec.host} ({rec.remote_path}) "
+        f"at {tip or 'no commit'} does not descend from its base {base or 'unknown'}. "
+        "Nothing was merged. Inspect the remote workspace before redispatching."
+    )
+    brief = briefs.add_brief(
+        briefs.BriefInput(
+            division=rec.division,
+            title=f"Remote dispatch {rec.dispatch_id} returned an unrelated branch",
+            summary=summary,
+            severity="blocker",
+            repo=Path(rec.repo).name,
+            run_id=rec.dispatch_id,
+        ),
+        state_dir=state_dir,
+    )
+    return replace(rec, status="closed", detail=f"wrong base ({brief.id})"), summary

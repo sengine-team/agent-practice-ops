@@ -93,7 +93,8 @@ def dispatch(
     ``queued`` names the queue entry being drained; a drained entry that still
     cannot start comes back with ``queued`` set and is not queued again.
     """
-    machine = dispatch_offload.launch_machine(opts.machine, opts.interactive)
+    job = (opts.task, opts.mode)
+    machine = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
     if _bypass(opts, machine):
         return dispatch_worker.dispatch_worker(opts, runner=runner, environ=environ)
     repo = dispatch_worker.resolve_repo(opts.repo)

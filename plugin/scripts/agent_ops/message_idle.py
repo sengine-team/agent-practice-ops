@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from agent_ops import message as _msg
@@ -13,6 +14,7 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.message import DeliveryRequest, MessageResult
 
+_PANE_ID = re.compile(r"w[0-9A-Za-z]+:p[0-9A-Za-z]+")
 UNSAFE_PROMPT_STATES = ("working", "drafting", "focused", "blocked", "unknown")
 READY_PROMPT_STATES = frozenset({"idle", "done"})
 
@@ -69,33 +71,48 @@ def _resolve_on_runner(target: str, herdr: Runner) -> JsonObject | None:
 def resolve_herdr_target(
     target: str, herdr: Runner
 ) -> tuple[JsonObject, Runner, str] | None:
-    """Resolve ``target`` on local Herdr or a configured offload ``herdr_machine``."""
+    """Resolve ``target`` on local Herdr or a configured offload ``herdr_machine``.
+
+    A pane ID recorded for an offload host resolves there first: IDs repeat.
+    """
+    first = _recorded_machine(target) if _PANE_ID.fullmatch(target.strip()) else ""
+    if first and (found := _on_machine(target, herdr, first)) is not None:
+        return found
     if (local := _resolve_on_runner(target, herdr)) is not None:
         return local, herdr, ""
     machines = _parse.offload_herdr_machines()
-    if not machines:
-        return None
     prefix, sep, rest = target.partition("/")
-    if (
-        sep
-        and rest.strip()
-        and (explicit := _parse.match_machine(prefix.strip(), machines))
-    ):
-        bound = _parse.bind_machine(herdr, explicit)
-        agent = _resolve_on_runner(rest.strip(), bound)
-        return (agent, bound, explicit) if agent is not None else None
-    hinted = _parse.match_machine(dispatch_machine(target), machines)
-    if hinted:
-        bound = _parse.bind_machine(herdr, hinted)
-        if (agent := _resolve_on_runner(target, bound)) is not None:
-            return agent, bound, hinted
+    explicit = _parse.match_machine(prefix.strip(), machines) if sep else ""
+    if explicit and rest.strip():
+        return _on_machine(rest.strip(), herdr, explicit)
+    return _search_machines(target, herdr, machines, first) if machines else None
+
+
+def _search_machines(
+    target: str, herdr: Runner, machines: tuple[tuple[str, str], ...], tried: str
+) -> tuple[JsonObject, Runner, str] | None:
+    hinted = tried or _parse.match_machine(dispatch_machine(target), machines)
+    if hinted != tried and (found := _on_machine(target, herdr, hinted)):
+        return found
     hits = [
-        (agent, bound, m)
+        found
         for m in dict.fromkeys(mach for _, mach in machines if mach != hinted)
-        if (agent := _resolve_on_runner(target, bound := _parse.bind_machine(herdr, m)))
-        is not None
+        if (found := _on_machine(target, herdr, m)) is not None
     ]
     return hits[0] if len(hits) == 1 else None
+
+
+def _recorded_machine(target: str) -> str:
+    machines = _parse.offload_herdr_machines()
+    return _parse.match_machine(dispatch_machine(target), machines) if machines else ""
+
+
+def _on_machine(
+    target: str, herdr: Runner, machine: str
+) -> tuple[JsonObject, Runner, str] | None:
+    bound = _parse.bind_machine(herdr, machine)
+    agent = _resolve_on_runner(target, bound)
+    return None if agent is None else (agent, bound, machine)
 
 
 def resolve_herdr_agent(target: str, herdr: Runner) -> JsonObject | None:

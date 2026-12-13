@@ -49,7 +49,8 @@ def run(
     from agent_ops import dispatch_worker
 
     repo = dispatch_worker.resolve_repo(opts.repo)
-    machine = dispatch_offload.launch_machine(opts.machine, opts.interactive)
+    job = (opts.task, opts.mode)
+    machine = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
     if opts.dry_run:
         summary, error = dispatch_offload.dry_run_result(
             machine, opts.workload, opts.mode, repo, (opts.gpu, opts.interactive)

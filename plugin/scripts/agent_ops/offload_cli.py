@@ -7,11 +7,12 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, offload
+from agent_ops import divisions, offload, offload_return_adopt
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Callable
 
 
 def configure_parser(cmd: argparse.ArgumentParser) -> None:
@@ -33,6 +34,8 @@ def configure_parser(cmd: argparse.ArgumentParser) -> None:
     )
     _ = cleanup.add_argument("--dry-run", action="store_true")
     _ = cleanup.add_argument("--json", action="store_true", dest="json_out")
+    back = sub.add_parser("return", help="bring back an earlier remote dispatch")
+    _ = back.add_argument("dispatch_id", help="dispatch ID that ran offloaded")
     sync = sub.add_parser("sync", help="fast-forward clean warm base clones")
     _ = sync.add_argument("name", nargs="?", default="", help="offload host name")
 
@@ -41,15 +44,17 @@ def cmd_args(args: argparse.Namespace) -> int:
     """Run one ``agent-ops offload`` command."""
     command = str(getattr(args, "offload_command", ""))
     json_out = bool(getattr(args, "json_out", False))
+    name = str(getattr(args, "name", ""))
+    probe = command == "status" or bool(getattr(args, "probe", False))
+    runs: dict[str, Callable[[], int]] = {
+        "enable": lambda: _toggle(command, name),
+        "disable": lambda: _toggle(command, name),
+        "cleanup": lambda: _cleanup(json_out, bool(getattr(args, "dry_run", False))),
+        "return": lambda: _return(str(getattr(args, "dispatch_id", ""))),
+        "sync": lambda: _sync(name),
+    }
     try:
-        if command in {"enable", "disable"}:
-            return _toggle(command, str(getattr(args, "name", "")))
-        if command == "cleanup":
-            return _cleanup(json_out, bool(getattr(args, "dry_run", False)))
-        if command == "sync":
-            return _sync(str(getattr(args, "name", "")))
-        probe = command == "status" or bool(getattr(args, "probe", False))
-        return _show(json_out, probe)
+        return runs.get(command, lambda: _show(json_out, probe))()
     except (OSError, TypeError, ValueError) as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 1
@@ -89,6 +94,18 @@ def _sync(name: str) -> int:
         f"synced {len(synced)} warm clone(s)\n"
         + "".join(f"{item}\n" for item in synced)
     )
+    return 0
+
+
+def _return(dispatch_id: str) -> int:
+    if (code := _denied()) is not None:
+        return code
+    hosts = [
+        (h.name, h.ssh_host, h.workspace_root, h.repo_root)
+        for h in offload.load_hosts()
+    ]
+    lines = offload_return_adopt.adopt_and_collect(dispatch_id, hosts)
+    _ = sys.stdout.write("".join(f"{line}\n" for line in lines))
     return 0
 
 
