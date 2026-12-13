@@ -50,15 +50,15 @@ def run(
 
     repo = dispatch_worker.resolve_repo(opts.repo)
     job = (opts.task, opts.mode, repo)
-    machine = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
+    chosen = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
     if opts.dry_run:
         summary, error = dispatch_offload.dry_run_result(
-            machine, opts.workload, opts.mode, repo, (opts.gpu, opts.interactive)
+            chosen, opts.workload, opts.mode, repo, (opts.gpu, opts.interactive)
         )
         return _fail(repo, opts.mode, error, summary, dry_run=not error)
     herdr_runner = dispatch_worker.make_runner("herdr") if runner is None else runner
     place, herdr, place_err = dispatch_offload.place_launch(
-        machine, opts.workload, opts.mode, (repo, opts.gpu), herdr_runner
+        chosen[0], opts.workload, opts.mode, (repo, opts.gpu), herdr_runner
     )
     chosen = dispatch_offload.summary_machine(place)
     summary = offload.estimate_workload(
