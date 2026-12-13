@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import offload_host
+from agent_ops.host_spread import gpu_need as gpu_need
 from agent_ops.jsontypes import is_list
 from agent_ops.offload_estimate import WorkloadEstimate as WorkloadEstimate
 from agent_ops.offload_estimate import estimate_workload as estimate_workload
@@ -33,6 +33,9 @@ from agent_ops.offload_sync import sync_warm as sync_warm
 from agent_ops.offload_toggle import set_enabled as toggle_enabled
 from agent_ops.offload_workspace import cleanup_workspaces as cleanup_workspaces
 from agent_ops.offload_workspace import prepare_workspace as prepare_workspace
+from agent_ops.worker_limits import AdmissionLimits as AdmissionLimits
+from agent_ops.worker_limits import host_file as host_file
+from agent_ops.worker_limits import load_limits as load_limits
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -64,13 +67,6 @@ class Placement:
         if self.host is None:
             return runner
         return bind_herdr(self.host, runner)
-
-
-def host_file() -> Path:
-    """Return ``${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml``."""
-    raw = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(raw) if raw else Path(os.environ.get("HOME") or Path.home()) / ".config"
-    return base / "agent-practice" / "host.toml"
 
 
 def workload_for_mode(mode: str) -> str:
@@ -128,7 +124,7 @@ def placement(
     machine: str,
     workload: str,
     mode: str,
-    launch: tuple[Path | None, bool, bool] = (None, True, False),
+    launch: tuple[Path | None, bool, float] = (None, True, 0.0),
     persist: bool = True,
 ) -> Placement:
     """Resolve ``--machine`` into a launch placement or a refusal."""

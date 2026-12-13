@@ -38,8 +38,9 @@ def add_offload_flags(cmd: argparse.ArgumentParser) -> None:
     _ = cmd.add_argument(
         "--gpu",
         action="store_true",
-        help="mark the dispatch as needing a GPU host",
+        help="mark the dispatch as needing a GPU host (6 GiB unless --gpu-gib)",
     )
+    _ = cmd.add_argument("--gpu-gib", type=float, help="GPU GiB the dispatch needs")
     _ = cmd.add_argument(
         "--dry-run",
         action="store_true",
@@ -52,7 +53,7 @@ def place_launch(
     machine: str,
     workload: str,
     mode: str,
-    target: tuple[Path, bool],
+    target: tuple[Path, float],
     runner: Runner,
 ) -> tuple[offload.Placement, Runner, str]:
     """Resolve offload placement and the Herdr runner for one dispatch."""
@@ -191,7 +192,7 @@ def dry_run_result(
     workload: str,
     mode: str,
     repo: Path,
-    flags: tuple[bool, bool],
+    flags: tuple[float, bool],
 ) -> tuple[str, str]:
     """Return ``(summary, error)`` for a dispatch dry-run."""
     gpu, interactive = flags
@@ -204,7 +205,7 @@ def dry_run_result(
     return summary, place.error
 
 
-def launch_note(note: str, repo: Path, mode: str, extra: tuple[str, bool, str]) -> str:
+def launch_note(note: str, repo: Path, mode: str, extra: tuple[str, float, str]) -> str:
     """Append the workload estimate to the dispatch policy note."""
     workload, gpu, machine = extra
     summary = offload.estimate_workload(repo, mode, workload, gpu=gpu).summary(machine)

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops.offload_fit import fits, headroom, over_cap, short_ram
-from agent_ops.offload_policy import next_name, read_cursor, write_cursor
+from agent_ops.host_spread import Spread, load_spread
+from agent_ops.offload_fit import fits, headroom, over_cap
+from agent_ops.offload_policy import cursor_file, next_name, read_cursor, write_cursor
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -24,18 +26,20 @@ def select_auto(
 ) -> OffloadHost:
     """Pick one eligible host with the configured strategy.
 
-    The local host is never capped by worker count; RAM admission decides
-    whether it is a candidate at all, and its CPU cap still applies.
+    Each host is admitted by RAM under its own cap; this machine's cap leaves the
+    CI reserve free. Hosts at their launch ramp wait; fewer recent launches lead.
     """
     strategy, estimate = choice
-    ready = _eligible(hosts, workload, probes, estimate)
+    spread = load_spread(cursor_file())
+    ready = _eligible(hosts, workload, probes, (estimate, spread))
     if not ready:
         able = any(fits(host, workload, estimate) for host in hosts)
         lead = "no eligible offload host for" if able else "no offload host can take"
         raise ValueError(f"{lead} workload {workload!r}")
-    chosen = _pick(ready, probes, strategy)
+    chosen = _pick(ready, probes, strategy, spread.recent)
     if persist:
         write_cursor(chosen.name)
+        spread.record(chosen.name)
     return chosen
 
 
@@ -43,18 +47,20 @@ def _eligible(
     hosts: Sequence[OffloadHost],
     workload: str,
     probes: Mapping[str, ProbeResult],
-    estimate: WorkloadEstimate | None,
+    fit: tuple[WorkloadEstimate | None, Spread],
 ) -> tuple[OffloadHost, ...]:
+    estimate, spread = fit
+    est_ram = None if estimate is None else estimate.est_ram_gb
     ready: list[OffloadHost] = []
-    for host in hosts:
-        if not fits(host, workload, estimate):
-            continue
+    for listed in hosts:
+        host = listed
+        if listed.local:
+            host = replace(listed, max_ram_pct=spread.local_ram_cap(listed.ram_gb))
         probe = probes.get(host.name)
-        if probe is None or not probe.reachable or over_cap(host, probe):
+        if probe is None or not probe.reachable or not fits(host, workload, estimate):
             continue
-        if not host.local and short_ram(host, estimate, probe):
-            continue
-        ready.append(host)
+        if not (over_cap(host, probe) or spread.blocked(host, probe.ram_pct, est_ram)):
+            ready.append(host)
     return tuple(ready)
 
 
@@ -62,20 +68,19 @@ def _pick(
     ready: Sequence[OffloadHost],
     probes: Mapping[str, ProbeResult],
     strategy: str,
+    recent: Mapping[str, int],
 ) -> OffloadHost:
     by_name = {host.name: host for host in ready}
     if strategy == "local_first" and "local" in by_name:
         return by_name["local"]
     if strategy == "round_robin":
         return by_name[next_name(tuple(by_name), read_cursor())]
-    ranked = sorted(
-        ready,
-        key=lambda host: (-headroom(host, probes[host.name]), host.name),
-    )
-    best = headroom(ranked[0], probes[ranked[0].name])
-    tied = tuple(
-        host.name for host in ranked if headroom(host, probes[host.name]) == best
-    )
+
+    def rank(host: OffloadHost) -> tuple[int, float]:
+        return recent.get(host.name, 0), -headroom(host, probes[host.name])
+
+    ranked = sorted(ready, key=lambda host: (*rank(host), host.name))
+    tied = tuple(host.name for host in ranked if rank(host) == rank(ranked[0]))
     if len(tied) == 1:
         return by_name[tied[0]]
     last = read_cursor()

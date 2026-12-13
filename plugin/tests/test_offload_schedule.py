@@ -480,7 +480,7 @@ def test_auto_skips_host_over_gpu_cap(tmp_path: Path) -> None:
     local = offload.local_host(tmp_path)
     estimate = offload.WorkloadEstimate("gpu", False, True, 1, False)
     probes = {
-        "local": offload.ProbeResult(True, 90.0, 90.0, 0, "", True, 10.0),
+        "local": offload.ProbeResult(True, 90.0, 50.0, 0, "", True, 10.0),
         "desk-a": offload.ProbeResult(True, 10.0, 10.0, 0, "", True, 95.0),
         "small-ram": _probe(5.0, 5.0),
     }

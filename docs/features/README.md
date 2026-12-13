@@ -33,7 +33,7 @@ and release, the
 | [Worker run reconciliation](worker-run-reconciliation.md) | Check whether finished work has landed and the run has closed. | human, llm | cli, hook |
 | [Subdirectory dispatch](subdirectory-dispatch.md) | Start a build or investigation in the division that owns a directory. | human, llm | cli |
 | [Offload dispatch](offload-dispatch.md) | Estimate a dispatch workload, list portable offload hosts, sync warm clones, and send a worker to a named host, to `auto`, or by `default_machine`. | human, llm | cli |
-| [Dispatch admission queue](dispatch-admission-queue.md) | Launch a local worker only when RAM still covers the CI build-slot reserve, offload or queue the rest, and list or cancel queued dispatches. | human, llm | cli |
+| [Dispatch admission queue](dispatch-admission-queue.md) | Launch a local worker only when RAM still covers the one-CI-run reserve, offload or queue the rest, and list or cancel queued dispatches. | human, llm | cli |
 | [Worker run creation](worker-run-creation.md) | Declare a deadline and load a unit plan. | human, llm | cli |
 | [Protected verification inputs](protected-verification-inputs.md) | Require exact plan approval before modifying verification configs or hooks. | human, llm | cli, hook |
 | [Installer smoke](installer-smoke.md) | Replay unified `./install.sh` host selection, uninstall, and refusal cases in temporary host configurations. | human, llm | cli |

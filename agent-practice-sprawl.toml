@@ -1134,8 +1134,33 @@ budget_lines = 1400
 reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom probe, workload estimates, scheduling policy, and auto-selection for dispatch --machine."
 owns = "Loading portable offload hosts from local host.toml, toggling enabled, probing CPU/RAM headroom, estimating dispatch workload, scheduling auto placement, and launching the placed worker brief with its plugin scope."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload_workspace", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.tools"]
+may_import = ["agent_ops.base", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload_workspace", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.tools", "agent_ops.host_spread"]
 consumers = ["agent_ops.cli", "agent_ops.dispatch", "agent_ops.dispatch_queue"]
+
+[[module]]
+name = "agent_ops.host_spread"
+paths = [
+    "plugin/scripts/agent_ops/host_spread.py",
+    "plugin/scripts/agent_ops/worker_limits.py",
+]
+tests = []
+budget_lines = 214
+reason = "Leaf split out of agent_ops.offload and agent_ops.dispatch_queue for owner direction b-20261213-1624-2e58 (d-20261213-1624-de7a), because both sat at their budgets; measured 186 lines plus 15%. Coverage lives in tests.host-spread."
+owns = "The [worker_admission] numbers (CI reserve of one heavy CI run plus margin, worker RAM, pending window, per-host launch ramp), this machine's RAM cap that leaves the reserve free, RAM admission of offload hosts under their own caps, the GPU memory rule that keeps work larger than an offload host's VRAM on this machine, and the per-host launch stamps auto placement ranks by."
+capabilities = []
+may_import = []
+consumers = ["agent_ops.offload"]
+
+[[module]]
+name = "tests.host-spread"
+paths = []
+tests = ["plugin/tests/test_host_spread.py"]
+budget_lines = 172
+reason = "Cover worker admission numbers, spreading auto dispatch over hosts, and the GPU placement rule apart from the offload suites, which sit at their budgets; measured 149 lines plus 15%."
+owns = "Regression coverage for the one-CI-run reserve, local RAM cap, offload RAM admission without a count cap, the per-host launch ramp, and GPU placement by memory."
+capabilities = []
+may_import = []
+consumers = []
 
 [[module]]
 name = "agent_ops.plugin_scope"

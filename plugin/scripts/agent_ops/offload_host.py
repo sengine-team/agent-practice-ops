@@ -32,7 +32,7 @@ class OffloadHost:
     max_ram_pct: int = 100
     max_gpu_pct: int | None = None
     workload_classes: tuple[str, ...] = ()
-    max_concurrent_workers: int = 2
+    max_concurrent_workers: int | None = None
     repo_root: str = ""
     workspace_root: str = ""
     workspace_retention_hours: int = 24

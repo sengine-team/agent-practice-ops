@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.offload import gpu_need
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -31,7 +32,7 @@ class QueuedDispatch:
     effort: str = ""
     machine: str = ""
     workload: str = ""
-    gpu: bool = False
+    gpu: float = 0.0
     profile: str = ""
     permissions: str = ""
     reason: str = ""
@@ -79,7 +80,7 @@ def _entry(row: object) -> QueuedDispatch:
     return QueuedDispatch(
         **{k: str(v) for k, v in texts.items()},
         queued_at=float(queued_at),
-        gpu=row.get("gpu") is True,
+        gpu=gpu_need(row.get("gpu")),
         env={k: v for k, v in env.items() if isinstance(v, str)},
         wait_briefed=row.get("wait_briefed") is True,
         priority=_rank(row.get("priority")),
