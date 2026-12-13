@@ -1097,6 +1097,16 @@
         "reason": "Remote Herdr starts use shared launch options",
         "value": 1
       },
+      "agent_ops.offload -> agent_ops.host_spread : plugin/scripts/agent_ops/host_spread.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1646-749d on b-20261213-1640-263d: agent_ops.offload imports the new agent_ops.host_spread leaf (owner direction b-20261213-1624-2e58, d-20261213-1624-de7a)",
+        "value": 1
+      },
+      "agent_ops.offload -> agent_ops.host_spread : plugin/scripts/agent_ops/worker_limits.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1646-749d on b-20261213-1640-263d: agent_ops.offload imports the new agent_ops.host_spread leaf (owner direction b-20261213-1624-2e58, d-20261213-1624-de7a)",
+        "value": 1
+      },
       "agent_ops.offload -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
         "expires": "2027-03-12",
         "reason": "Interactive remote dispatch is refused through the interactive spec",
