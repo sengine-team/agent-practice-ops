@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 LEAD = (
     "routine-integration reversible-work acknowledge-landed-work sprawl-within-remit "
     "expired-monitor-cleanup host-clean-dead-tmp outage-report push-ff-no-ci "
+    "knowledge-repo-code-push "
     "push-starts-ci dependency-or-check-change folder-trust host-config-edit "
     "bug-fix-reproduced enhancement-small-in-charter outside-pr-merge"
 )
@@ -130,6 +131,10 @@ def test_owner_settled_rows_carry_their_conditions(decision: DecisionCommand) ->
     assert "push is fine" in decision("authority", "push-ff-no-ci")
     assert "min-ctime-min>=60" in decision("authority", "host-clean-dead-tmp")
     assert "host-clean-dead-tmp" in decision("authority", "destructive-delete")
+    push = decision("authority", "knowledge-repo-code-push")
+    for needle in ("rebased onto origin/master", "agents/, knowledge/decisions/"):
+        assert needle in push
+    assert "Agents may push code to the common repo" in push
     assert "Any new paid charge" in decision("authority", "spend")
     assert "must be filled before enforce" in decision(
         "authority", "hook-trust-or-login"

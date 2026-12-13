@@ -122,6 +122,22 @@ requires = [
 source = ["Q1 owner answer, 2026-12-13, brief b-20261213-1704-8cf7"]
 
 [[class]]
+id = "knowledge-repo-code-push"
+tier = "lead"
+status = "settled"
+summary = "Fast-forward code pushes to the common (knowledge) repo master: any path outside agents/ and knowledge/, plus adding or changing a top-level regular file in knowledge/."
+requires = [
+    "fast-forward only, rebased onto origin/master, pushed with the agent key",
+    "touches no path under agents/, knowledge/decisions/, knowledge/rejected/ or other knowledge/ subfolders; those keep the proposal or owner-key route",
+    "top-level knowledge/ files may be added or changed, never deleted or renamed",
+    "if the server refuses because omarchy-basement lacks the pre-receive hook (agent-practice-shared-knowledge 3327860 for code, 528b54c for top-level knowledge/ files), tell the owner instead of retrying",
+]
+source = [
+    "approved decision 'Agents may push code to the common repo' in agents/AGENTS.md",
+    "owner answer, 2026-12-13, brief b-20261213-2159-2de0",
+]
+
+[[class]]
 id = "dependency-or-check-change"
 tier = "lead"
 status = "settled"
