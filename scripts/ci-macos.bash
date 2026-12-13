@@ -204,6 +204,7 @@ if ((stop)); then
 fi
 
 "$simbox_mac" start
+commit=$(git -C "$repo" rev-parse --short HEAD)
 "$simbox_mac" copy-in "$repo" "$guest_dir"
 "$simbox_mac" ssh "cat > $guest_script" <<<"$plan"
 
@@ -218,7 +219,7 @@ elapsed=$((SECONDS - started))
 pytest_line=$(grep -E '^=+ .*(passed|failed|error|skipped|deselected).* in [0-9.]+s' "$log" | tail -n 1)
 failed_step=$(sed -n 's/^ci-macos: step failed: //p' "$log" | tail -n 1)
 printf '\n== ci-macos summary\n'
-printf 'checkout  %s at %s\n' "$repo" "$(git -C "$repo" rev-parse --short HEAD)"
+printf 'checkout  %s at %s plus working-tree changes\n' "$repo" "$commit"
 printf 'guest     SimBox macos26, Intel macOS %s\n' "$("$simbox_mac" ssh 'sw_vers -productVersion' 2>/dev/null || echo unknown)"
 printf 'pytest    %s\n' "${pytest_line:-no pytest summary line}"
 if ((status == 0)); then
