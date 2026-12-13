@@ -14,7 +14,13 @@ from agent_ops.message import (
     ok_result,
     text_field,
 )
-from agent_ops.message_idle import deliver_idle, resolve_herdr_agent, resolved_name
+from agent_ops.message_delivery import flush_pointers
+from agent_ops.message_idle import (
+    deliver_idle,
+    resolve_herdr_agent,
+    resolved_name,
+)
+from agent_ops.message_pointer import summary
 from agent_ops.message_walky import (
     collie_available,
     collie_runner,
@@ -51,9 +57,10 @@ def deliver_wake(request: DeliveryRequest) -> MessageResult:
     )
     if werr:
         return _err(request, FailureSpec(werr, wake_id=wid))
-    return ok_result(
-        request, "inbox", "queued", "queued durable inbox receipt", ("", wid, "", False)
-    )
+    typed = flush_pointers(f"agent:{recipient}", herdr)
+    notes = ["queued durable inbox receipt", *map(summary, typed)]
+    detail = "; ".join(notes)
+    return ok_result(request, "inbox", "queued", detail, ("", wid, "", False))
 
 
 def deliver_oversee(
@@ -167,7 +174,7 @@ def _walky_wake_name(request: DeliveryRequest, herdr: Runner) -> str:
 def _queue_wake(
     recipient: str, body: str, *, subject: str, division: str | None
 ) -> tuple[str, str]:
-    opts = WakeOptions(key=f"message:{recipient}:{subject}")
+    opts = WakeOptions(key=f"message:{recipient}:{subject}", pointer=True)
     res = wake.wake_agent(recipient, body, division=division, opts=opts)
     return (
         (res.detail, "") if res.outcome == "queued" else ("", res.detail or res.outcome)

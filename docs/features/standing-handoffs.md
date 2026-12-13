@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-10
-last_verified: 2026-12-11
+last_verified: 2026-12-13
 ---
 
 # Standing handoffs
@@ -14,7 +14,7 @@ until the order is complete.
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-11
+- **Last verified:** 2026-12-13
 - **Read when:** delivering a standing order or checking its linked runs.
 - **Search terms:** handoff list, inbox receipt, standing order, run link, completion.
 
@@ -54,6 +54,13 @@ while it runs. The delivery tick records when it queues a notice. The receiver
 uses `agent-ops handoff list --division DIVISION --inbox` to read the notice
 and `agent-ops handoff ack ID` to record its first receipt. Automatic messages
 reach the same inbox while a desk is working, blocked, drafting, or between sessions.
+After each delivery, `agent-ops handoff deliver` types one short pointer to the
+inbox into the division leader's desk. It types only when Herdr reports the desk
+`idle` or `done`, `interactive_ready`, and not focused, and the visible composer is
+empty. A busy or drafting desk keeps the pointer owed. A later `handoff deliver`,
+from the tick timer or by hand, types it once the desk is idle, or drops it once
+every notice is acknowledged. The command prints `typed inbox pointer into NAME` or
+`inbox pointer held for NAME`. `oversee` never gets a pointer.
 
 ## Follow up after a blocker
 

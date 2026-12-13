@@ -4,7 +4,7 @@ import json
 import sys
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import message_delivery, message_stale
+from agent_ops import message_delivery, message_pointer, message_stale
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
 from agent_ops.message import DeliveryRequest, MessageKind, MessageResult
@@ -13,7 +13,7 @@ _REGISTERED = message_stale.check_stale
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 
 class MessageArgs(Protocol):
@@ -105,3 +105,12 @@ def _emit_result(res: MessageResult, *, json_out: bool) -> int:
         return 0
     _err(res.detail)
     return res.exit_code
+
+
+def handoff(run: Callable[..., int], args: argparse.Namespace, moment: float) -> int:
+    """Run a handoff command; after ``deliver``, type owed inbox pointers."""
+    code = run(args, moment)
+    if getattr(args, "handoff_command", "") == "deliver":
+        for result in message_delivery.flush_pointers(str(args.division)):
+            _out(f"  {message_pointer.summary(result)}")
+    return code

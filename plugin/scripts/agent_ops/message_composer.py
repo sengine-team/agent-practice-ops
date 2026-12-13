@@ -10,41 +10,6 @@ from agent_ops.message_walky import pane_from_address
 if TYPE_CHECKING:
     from pathlib import Path
 
-_EMPTY_PROMPTS = frozenset({"", "ask codex to do anything"})
-_PROMPT_MARKS = frozenset({"\u276f", "\u276d", "\u203a", ">"})
-_PRIMARY_PROMPTS = frozenset({"\u276f", "\u276d", "\u203a"})
-
-
-def _composer_index(lines: list[str]) -> int:
-    found = [-1, -1]
-    for index, stripped in enumerate(lines):
-        if stripped[:1] in _PRIMARY_PROMPTS:
-            found[0] = index
-        elif stripped[:1] in _PROMPT_MARKS:
-            found[1] = index
-    return found[0] if found[0] >= 0 else found[1]
-
-
-def _clean_lines(screen: str) -> list[str]:
-    return [line.strip().strip("│").strip() for line in screen.splitlines()]
-
-
-def composer_known(screen: str) -> bool:
-    return _composer_index(_clean_lines(screen)) >= 0
-
-
-def draft_in_composer(screen: str) -> bool:
-    lines = _clean_lines(screen)
-    index = _composer_index(lines)
-    if index < 0:
-        return True
-    parts = [lines[index][1:].strip()]
-    for line in lines[index + 1 :]:
-        if not line or line.startswith("╰") or set(line) <= set("─-╭╰│╮╯═"):
-            break
-        parts.append(line)
-    return " ".join(parts).strip().lower() not in _EMPTY_PROMPTS
-
 
 def owner_division(target: str) -> str:
     return _named_division(target) or _dispatch_field(target, "division") or "oversee"

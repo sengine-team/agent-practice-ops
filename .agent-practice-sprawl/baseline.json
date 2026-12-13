@@ -1034,6 +1034,12 @@
       "agent_ops.message -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_panes.py": {
         "value": 1
       },
+      "agent_ops.message -> agent_ops.message_pointer : plugin/scripts/agent_ops/message_pointer.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr ruling b-20261213-1513-2825: agent_ops.message_pointer split out of agent_ops.message as a leaf for the idle-desk wake fix instead of a redesign approval",
+        "value": 1
+      },
       "agent_ops.message -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "value": 1
       },
