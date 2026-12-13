@@ -9,6 +9,8 @@ from agent_ops import paths, projects_root
 from agent_ops.commands import make_runner
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from agent_ops.commands import Runner
 
 PEER_SSH = "peer-ssh"
@@ -25,12 +27,19 @@ _HOST_CONFIG = re.compile(
     re.IGNORECASE,
 )
 _HANDOFF_ID = re.compile(r"\bh-\d{8}-\d{4}-[0-9a-f]{4}\b")
+_DISPATCH = re.compile(r"(?<![\w-])(?:dispatch[/-])?d-\d{8}-\d{4}-[0-9a-f]{4}\b")
+_WORKTREES = re.compile(r"(?<![\w.])\.worktrees(?![\w-])")
+_REF_TOKEN = re.compile(r"(?<![\w./-])[\w][\w./-]*[\w]")
+type Job = tuple[str, str, Path | None]
+"""A dispatch's ``(task, mode, repo)``, as placement weighs it."""
 _MAIN_STATE = ("~/.local/state/agent-ops", "$HOME/.local/state/agent-ops")
 _CHECKS = (
     (_PUSH, "pushes, which only this machine may do"),
     (_ROOT_TOOLS, "needs {} on this machine"),
     (_HOST_CONFIG, "touches host config ({})"),
     (_HANDOFF_ID, "reads handoff {}, kept on this machine"),
+    (_DISPATCH, "names {}, a dispatch whose branch and worktree live only here"),
+    (_WORKTREES, "names a {} checkout, which exists only here"),
 )
 
 
@@ -59,11 +68,22 @@ def main_only_reason(task: str, mode: str, roots: tuple[str, ...] | None = None)
     return "" if hit is None else f"the task {hit[1].format(hit[0].group(0))}"
 
 
-def keep_local(machine: str, task: str, mode: str) -> str:
+def local_branch_reason(task: str, repo: Path, git: Runner | None = None) -> str:
+    """Name a branch in ``task`` that no remote of ``repo`` carries, so no offload clone has."""
+    run = make_runner("git", seconds=10.0) if git is None else git
+    each = ("-C", str(repo), "for-each-ref")
+    done = run([*each, "--format=%(refname:lstrip=2)", "refs/heads"])
+    seen = run([*each, "--format=%(refname:lstrip=3)", "refs/remotes"])
+    ok = done.returncode == seen.returncode == 0
+    alone = set(done.stdout.split()) - set(seen.stdout.split()) if ok else set[str]()
+    hit = next((t for t in _REF_TOKEN.findall(task) if t in alone), "")
+    return f"the task names branch {hit}, which no remote carries" if hit else ""
+
+
+def keep_local(machine: str, task: str, mode: str, repo: Path | None = None) -> str:
     """Place a main-only task on ``local``, whatever host was asked for."""
-    if machine != "local" and main_only_reason(task, mode):
-        return "local"
-    return machine
+    stays = machine == "local" or bool(main_only_reason(task, mode))
+    return "local" if stays or (repo and local_branch_reason(task, repo)) else machine
 
 
 def master_error(name: str, ssh_host: str, ssh: Runner | None = None) -> str:
@@ -87,5 +107,7 @@ def master_error(name: str, ssh_host: str, ssh: Runner | None = None) -> str:
 
 
 def state_roots() -> tuple[str, ...]:
-    """Return this machine's projects root and Agent Ops state root as text."""
-    return (str(projects_root.projects_root()), str(paths.state_dir()))
+    """Return this machine's projects and Agent Ops state roots, as named and resolved."""
+    named = (projects_root.projects_root(), paths.state_dir())
+    found = (*named, *(p.resolve() for p in named))
+    return tuple(dict.fromkeys(str(p) for p in found))

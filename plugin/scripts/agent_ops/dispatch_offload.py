@@ -167,9 +167,9 @@ def _prepare_remote_repo(host: offload.OffloadHost, repo: Path) -> str:
 
 
 def launch_machine(
-    machine: str, interactive: bool, job: tuple[str, str] = ("", "")
+    machine: str, interactive: bool, job: offload_guard.Job = ("", "", None)
 ) -> str:
-    """Keep interactive auto placement and main-only ``(task, mode)`` jobs here."""
+    """Keep interactive auto placement and main-only ``(task, mode, repo)`` jobs here."""
     chosen = machine or offload_policy.default_machine(offload.host_file())
     if interactive and chosen == "auto":
         return "local"

@@ -1234,7 +1234,7 @@ paths = ["plugin/scripts/agent_ops/offload_guard.py"]
 tests = []
 budget_lines = 97
 reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). Split from agent_ops.offload for d-20261213-1705-9e39, which sits at its budget: Legion workers got tasks that needed main (push, main checkout paths, main briefs and plans) and needed an SSH master back to main that did not exist."
-owns = "Deciding whether a dispatch may leave this machine: main-only task text (push, release mode, pkexec/sudo, host config, handoff IDs, this machine's projects and state roots) and the peer-ssh check that this machine holds a live SSH master to an offload host."
+owns = "Deciding whether a dispatch may leave this machine: main-only task text (push, release mode, pkexec/sudo, host config, handoff IDs, dispatch IDs and branches, .worktrees paths, this machine's projects and state roots as named and resolved, branches no remote carries) and the peer-ssh check that this machine holds a live SSH master to an offload host."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.projects_root", "agent_ops.tools"]
 consumers = ["agent_ops.offload"]
@@ -1254,6 +1254,14 @@ owns = "Records of dispatches running on an offload host, relaying their worker 
 capabilities = ["subprocess"]
 may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.tools"]
 consumers = ["agent_ops.cli", "agent_ops.offload"]
+
+[[module]]
+name = "tests.offload-keep-local"
+paths = []
+tests = ["plugin/tests/test_offload_keep_local.py"]
+budget_lines = 110
+reason = "Cover main-only task text that names dispatch branches, .worktrees paths, resolved roots and branches no remote carries, apart from tests.offload-return, which sits near its budget (measured 96 plus 15%)."
+owns = "Regression coverage that a dispatch naming something only this machine has stays local for every mode, including the omarchy-narnia-theme garden task that went to basement."
 
 [[module]]
 name = "tests.offload-return"
