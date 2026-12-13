@@ -137,8 +137,7 @@ def local_reason(asked: str, machine: str, job: Job) -> str:
 
 def keep_local(machine: str, task: str, mode: str, repo: Path | None = None) -> str:
     """Place a main-only task on ``local``, whatever host the owner named."""
-    why = local_reason(machine, machine, (task, mode, repo))
-    return "local" if machine == "local" or why else machine
+    return "local" if local_reason(machine, machine, (task, mode, repo)) else machine
 
 
 def master_error(name: str, ssh_host: str, ssh: Runner | None = None) -> str:

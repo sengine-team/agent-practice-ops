@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 from _dispatch_helpers import init_repo
 from agent_ops import cli, dispatch_offload, dispatch_worker, offload, offload_guard
+from test_offload_keep_local import _env
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,13 +38,8 @@ ROOTS = ("/main/projects", "/main/state")
 
 
 @pytest.fixture
-def hosts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    folder = tmp_path / "config" / "agent-practice"
-    folder.mkdir(parents=True)
-    _ = (folder / "host.toml").write_text(_HOSTS, encoding="utf-8")
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    return folder / "host.toml"
+def hosts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _env(tmp_path, monkeypatch, _HOSTS)
 
 
 @pytest.mark.usefixtures("hosts")
