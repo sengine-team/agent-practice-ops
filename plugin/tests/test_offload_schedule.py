@@ -560,7 +560,7 @@ def test_failed_auto_summary_does_not_claim_local(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     down = offload.ProbeResult(False, 0, 0, 0, "down")
     monkeypatch.setattr(offload, "probe_host", lambda host, _ssh=None: down)
-    monkeypatch.setattr(offload, "probe_local", lambda: _probe(99.0, 99.0, 9))
+    monkeypatch.setattr(offload, "probe_local", lambda: _probe(100.0, 99.0, 9))
     opts = dispatch_worker.DispatchOptions(
         str(repo), "Inspect logs", "investigate", "claude", machine="auto", dry_run=True
     )

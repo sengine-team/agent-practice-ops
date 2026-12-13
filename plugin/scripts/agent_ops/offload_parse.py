@@ -20,7 +20,7 @@ def parse_host(raw: object) -> OffloadHost:
         raise TypeError("each [[offload]] entry must be a table")
     table = raw
     name = _req_str(table, "name")
-    if name in {"local", "auto"}:
+    if name in {"local", "auto", "offload"}:
         raise ValueError(f"offload host name {name!r} is reserved")
     return OffloadHost(
         name=name,

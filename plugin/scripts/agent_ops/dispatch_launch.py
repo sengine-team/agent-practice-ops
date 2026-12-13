@@ -112,9 +112,14 @@ def _launch_placed(
     from agent_ops import dispatch_worker
 
     quota_runner, environ, local_herdr = extras
-    owner = divisions_match.resolve_division(repo, divisions.load_divisions())
+    known = divisions.load_divisions()
+    owner = divisions_match.resolve_division(repo, known)
     env = os.environ if environ is None else environ
-    div = dispatch_worker.dispatch_division(opts, owner, local_herdr, env)
+    div = (
+        known.get(opts.division) or divisions.Division(opts.division)
+        if opts.division
+        else dispatch_worker.dispatch_division(opts, owner, local_herdr, env)
+    )
     release = dispatch_release.grants_for(opts.mode, repo, opts.release)
     sidecar = sidecars.resolve_sidecar(repo)
     pick = "build" if release else opts.mode
@@ -165,7 +170,15 @@ def _launch_placed(
         (opts.workload, opts.gpu, machine),
     )
     result = dispatch_worker.DispatchResult(
-        name, repo, div.name, ws_id, pane, opts.mode, chosen, policy_note=note
+        name,
+        repo,
+        div.name,
+        ws_id,
+        pane,
+        opts.mode,
+        chosen,
+        policy_note=note,
+        machine=machine,
     )
     if open_err:
         return replace(result, error=open_err)

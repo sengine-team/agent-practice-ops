@@ -17,6 +17,7 @@ from agent_ops import (
     codex_trust_cli,
     config,
     decisions_cli,
+    dispatch_queue,
     division_status,
     events_view,
     fleet,
@@ -235,6 +236,7 @@ def _parser() -> argparse.ArgumentParser:
     offload_cli.configure_parser(
         sub.add_parser("offload", help="list and toggle portable offload hosts")
     )
+    dispatch_queue.register(sub)
     message_cli.configure_parser(
         sub.add_parser("message", help="send a follow-up, wake, or oversee notice")
     )
@@ -432,13 +434,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "release": lambda _a, m, _c: cmd_release(os.environ, m),
     "need": lambda a, m, _c: cmd_need(a.words, os.environ, m),
     "spawn": lambda a, m, _c: cmd_spawn(
-        a.unit,
-        a.kind,
-        a.resume,
-        os.environ,
-        m,
-        make_runner,
-        permissions=a.permissions,
+        a.unit, a.kind, a.resume, os.environ, m, make_runner, permissions=a.permissions
     ),
     "integrate": lambda a, m, _c: cmd_integrate(
         a.checks, a.keep_going, os.environ, m, base_ref=a.base
@@ -477,6 +473,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "decisions": lambda a, m, _c: decisions_cli.run_command(a, m, _out, _err),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
     "offload": lambda a, _m, _c: offload_cli.cmd_args(a),
+    "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, perm_spec),
     "message": lambda a, _m, _c: message_cli.cmd_message(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),

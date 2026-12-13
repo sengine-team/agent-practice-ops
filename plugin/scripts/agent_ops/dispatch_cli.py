@@ -6,7 +6,7 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import dispatch_worker, divisions, herdr_launch
+from agent_ops import dispatch_gate, dispatch_worker, divisions, herdr_launch
 
 if TYPE_CHECKING:
     import argparse
@@ -65,7 +65,7 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
             "agent-ops: warning: Investigate mode is read-only. Findings go in the division brief. Use build mode if you need a report saved to disk.\n"
         )
     try:
-        res = dispatch_worker.dispatch_worker(opts)
+        res = dispatch_gate.dispatch(opts)
     except (OSError, TypeError, ValueError) as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
@@ -74,7 +74,7 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
     if res.error:
         _ = sys.stderr.write(f"agent-ops: {res.error}\n")
         return 1
-    if res.dry_run:
+    if res.dry_run or res.queued:
         return 0
     trust = " (approved folder trust)" if res.trust_approved else ""
     host = f"{res.kind}, {res.model}" if res.model else res.kind

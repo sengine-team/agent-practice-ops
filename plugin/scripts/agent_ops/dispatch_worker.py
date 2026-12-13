@@ -61,6 +61,8 @@ class DispatchOptions:
     gpu: bool = False
     dry_run: bool = False
     profile: str = ""
+    permissions_override: str = ""
+    division: str = ""
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,8 @@ class DispatchResult:
     policy_note: str = ""
     dispatch_id: str = ""
     dry_run: bool = False
+    queued: str = ""
+    machine: str = ""
 
 
 def parse_mode(text: str) -> DispatchMode:
@@ -197,4 +201,5 @@ def options_from_args(
         bool(getattr(args, "gpu", False)),
         bool(getattr(args, "dry_run", False)),
         str(getattr(args, "profile", "") or ""),
+        override or "",
     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops.jsontypes import is_list, loads_object
@@ -12,10 +12,28 @@ from agent_ops.paths import state_dir
 from agent_ops.runs import atomic_write, file_lock
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
+
+    from agent_ops.offload_host import OffloadHost
 
 STRATEGIES = ("least_loaded", "round_robin", "local_first")
 DEFAULT_MACHINES = ("local", "auto")
+OFFLOAD_ONLY = "offload"
+AUTO_MACHINES = frozenset({"auto", OFFLOAD_ONLY})
+
+
+def auto_candidates(
+    machine: str, local: OffloadHost, hosts: Sequence[OffloadHost]
+) -> tuple[OffloadHost, ...]:
+    """``offload`` places like ``auto`` but never on this machine.
+
+    This machine stays in the list at a zero CPU cap, so it is never picked but
+    still counts as a host that could take the workload once it has room.
+    """
+    if machine == OFFLOAD_ONLY:
+        return (replace(local, max_cpu_pct=0), *hosts)
+    return (local, *hosts)
 
 
 @dataclass(frozen=True)
