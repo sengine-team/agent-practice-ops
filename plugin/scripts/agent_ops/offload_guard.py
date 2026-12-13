@@ -27,24 +27,65 @@ _HANDOFF_ID = re.compile(r"\bh-\d{8}-\d{4}-[0-9a-f]{4}\b")
 _DISPATCH = re.compile(r"(?<![\w-])(?:dispatch[/-])?d-\d{8}-\d{4}-[0-9a-f]{4}\b")
 _WORKTREES = re.compile(r"(?<![\w.])\.worktrees(?![\w-])")
 _REF_TOKEN = re.compile(r"(?<![\w./-])[\w][\w./-]*[\w]")
+_LOCAL_BRANCH = re.compile(
+    r"(?<![\w./-])(?:dispatch|run)[/-](?:[dr]-[\d*]|\*)[\w./*-]*"
+)
+_HOST_PATH = re.compile(
+    r"(?<![\w.~/:-])(?:~|\$HOME|/home|/mnt|/media|/run/media|/run/user|/tmp|/var/tmp"
+    r"|/srv)(?:/[\w.-]*[\w-])+"
+)
+_LIVE = re.compile(
+    r"\b(?:gui-sandbox|hyprctl|journalctl|notify-send|screenshots?"
+    r"|herdr\s+(?:pane|tab|workspace|agent)s?"
+    r"|live\s+(?:panes?|sessions?|runtime|services?|gui|desktop|checks?)"
+    r"|running\s+(?:panes?|sessions?|services?|workers?))\b",
+    re.IGNORECASE,
+)
+_INSTALL = re.compile(
+    r"(?<![\w-])install\.sh\b|\bjust\s+(?:re)?install\b|\buv\s+tool\s+install\b"
+    r"|\b(?:cargo|pipx)\s+install\b|\bnpm\s+(?:i|install)\s+(?:-g|--global)\b"
+    r"|\b(?:pacman|yay|paru|makepkg)\b|\breinstall\w*|\blive\s+(?:re)?install\w*"
+    r"|\binstall(?:s|ed|ing)?\s+(?:it\s+)?live\b",
+    re.IGNORECASE,
+)
 type Job = tuple[str, str, Path | None]
 """A dispatch's ``(task, mode, repo)``, as placement weighs it."""
 _MAIN_STATE = ("~/.local/state/agent-ops", "$HOME/.local/state/agent-ops")
-_CHECKS = (
+_MAIN_CHECKS = (
     (_PUSH, "pushes, which only this machine may do"),
     (_ROOT_TOOLS, "needs {} on this machine"),
     (_HOST_CONFIG, "touches host config ({})"),
     (_HANDOFF_ID, "reads handoff {}, kept on this machine"),
+)
+"""Checks no host but this one can satisfy, even for that host's own cleanup."""
+_HOST_CHECKS = (
     (_DISPATCH, "names {}, a dispatch whose branch and worktree live only here"),
     (_WORKTREES, "names a {} checkout, which exists only here"),
+    (_LOCAL_BRANCH, "names {}, a local branch or worktree that lives only here"),
+    (_HOST_PATH, "names host-local path {}"),
+    (_LIVE, "needs a live check ({}) on this machine"),
+    (_INSTALL, "installs on this machine ({})"),
+)
+"""Checks about whichever host holds the checkout, skipped for a host's own garden."""
+GARDEN_REASON = (
+    "garden mode cleans the checkouts of the machine it runs on; "
+    "pass --machine HOST to clean that host's own"
 )
 
 
-def main_only_reason(task: str, mode: str, roots: tuple[str, ...] | None = None) -> str:
+def main_only_reason(
+    task: str,
+    mode: str,
+    roots: tuple[str, ...] | None = None,
+    *,
+    own_host: bool = False,
+) -> str:
     """Name why ``task`` must run on this machine, or return empty when it may leave.
 
     ``roots`` are this machine's checkout and state roots; omitted, they are the
-    projects root and the Agent Ops state directory.
+    projects root and the Agent Ops state directory. ``own_host`` marks a garden
+    the owner sent to a named host to clean that host, so its checkouts,
+    branches, paths, live checks and installs are that host's own.
     """
     if mode == "release":
         return "release mode pushes from this machine"
@@ -52,7 +93,7 @@ def main_only_reason(task: str, mode: str, roots: tuple[str, ...] | None = None)
     found_roots = state_roots() if roots is None else roots
     named = (r.rstrip("/") for r in (*_MAIN_STATE, *found_roots) if r.strip("/"))
     checks = (
-        *_CHECKS,
+        *_MAIN_CHECKS,
         *(
             (
                 re.compile(re.escape(r) + r"(?![\w-])"),
@@ -60,6 +101,7 @@ def main_only_reason(task: str, mode: str, roots: tuple[str, ...] | None = None)
             )
             for r in named
         ),
+        *(() if own_host else _HOST_CHECKS),
     )
     hit = next(((m, why) for rx, why in checks if (m := rx.search(text))), None)
     return "" if hit is None else f"the task {hit[1].format(hit[0].group(0))}"
@@ -77,10 +119,26 @@ def local_branch_reason(task: str, repo: Path, git: Runner | None = None) -> str
     return f"the task names branch {hit}, which no remote carries" if hit else ""
 
 
+def local_reason(asked: str, machine: str, job: Job) -> str:
+    """Name why ``job`` must stay here instead of ``machine``, chosen for ``--machine asked``.
+
+    A garden leaves only for a host the owner named in ``asked``, to clean that host.
+    """
+    task, mode, repo = job
+    own_host = mode == "garden" and asked not in {"", "auto", "local", "offload"}
+    if machine == "local":
+        return ""
+    if mode == "garden" and not own_host:
+        return GARDEN_REASON
+    if why := main_only_reason(task, mode, own_host=own_host):
+        return why
+    return local_branch_reason(task, repo) if repo and not own_host else ""
+
+
 def keep_local(machine: str, task: str, mode: str, repo: Path | None = None) -> str:
-    """Place a main-only task on ``local``, whatever host was asked for."""
-    stays = machine == "local" or bool(main_only_reason(task, mode))
-    return "local" if stays or (repo and local_branch_reason(task, repo)) else machine
+    """Place a main-only task on ``local``, whatever host the owner named."""
+    why = local_reason(machine, machine, (task, mode, repo))
+    return "local" if machine == "local" or why else machine
 
 
 def master_error(name: str, ssh_host: str, ssh: Runner | None = None) -> str:

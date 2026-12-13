@@ -65,20 +65,6 @@ def place_launch(
     return place, place.bind(runner), ""
 
 
-def local_worktree(
-    remote: bool,
-    mode: str,
-    repo: Path,
-    dispatch_id: str,
-    label: tuple[str, str],
-) -> dispatch_worktree.DispatchWorktree | None:
-    """Create a local worktree unless the launch is remote."""
-    if remote:
-        return None
-    division, name = label
-    return dispatch_worktree.for_mode(mode, repo, dispatch_id, division, name)
-
-
 def launch_cwd(
     place: offload.Placement,
     worktree: dispatch_worktree.DispatchWorktree | None,
@@ -154,7 +140,7 @@ def prepare_launch_target(
             fallback_note = f"offload fallback to local ({host_name}: {exc})"
             place = offload.Placement(None, "", "", False)
             herdr = local_herdr
-    wt = local_worktree(False, mode, repo, dispatch_id, label)
+    wt = dispatch_worktree.for_mode(mode, repo, dispatch_id, *label)
     return place, herdr, wt, launch_cwd(place, wt, repo), fallback_note
 
 
@@ -168,12 +154,13 @@ def _prepare_remote_repo(host: offload.OffloadHost, repo: Path) -> str:
 
 def launch_machine(
     machine: str, interactive: bool, job: offload_guard.Job = ("", "", None)
-) -> str:
-    """Keep interactive auto placement and main-only ``(task, mode, repo)`` jobs here."""
+) -> tuple[str, str]:
+    """Return ``(machine, why)``; ``why`` names what kept a ``(task, mode, repo)`` here."""
     chosen = machine or offload_policy.default_machine(offload.host_file())
     if interactive and chosen == "auto":
-        return "local"
-    return offload_guard.keep_local(chosen, *job)
+        return "local", ""
+    why = offload_guard.local_reason(machine, chosen, job)
+    return ("local", why) if why else (chosen, "")
 
 
 def summary_machine(place: offload.Placement) -> str:
@@ -193,18 +180,19 @@ def waiting_suffix(note: str) -> str:
 
 
 def dry_run_result(
-    opts_machine: str,
+    chosen: tuple[str, str],
     workload: str,
     mode: str,
     repo: Path,
     flags: tuple[float, bool],
 ) -> tuple[str, str]:
-    """Return ``(summary, error)`` for a dispatch dry-run."""
-    gpu, interactive = flags
-    machine = launch_machine(opts_machine, interactive)
+    """Return ``(summary, error)`` for a dry-run of ``launch_machine``'s ``chosen``."""
+    (machine, why), (gpu, interactive) = chosen, flags
     estimate = offload.estimate_workload(repo, mode, workload, gpu=gpu)
     place = offload.placement(machine, workload, mode, (repo, True, gpu), persist=False)
     summary = estimate.summary(summary_machine(place))
+    if why:
+        summary = f"{summary}\nkept local: {why}"
     if interactive and place.remote:
         return summary, "interactive dispatch cannot launch on a remote offload host"
     return summary, place.error
