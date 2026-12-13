@@ -27,7 +27,7 @@ def select_auto(
     """Pick one eligible host with the configured strategy.
 
     Each host is admitted by RAM under its own cap; this machine's cap leaves the
-    CI reserve free. Hosts at their launch ramp wait; fewer recent launches lead.
+    session floor free. Hosts at their launch ramp wait; fewer recent launches lead.
     """
     strategy, estimate = choice
     spread = load_spread(cursor_file())

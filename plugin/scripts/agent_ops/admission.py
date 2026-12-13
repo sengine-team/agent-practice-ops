@@ -1,4 +1,4 @@
-"""RAM-based local worker admission that keeps memory free for one heavy CI run."""
+"""RAM-based local worker admission: worker RAM plus a small floor, no CI reserve."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ class Verdict:
 
     admitted: bool
     available_gib: float | None
-    reserve_gib: float
+    floor_gib: float
     worker_ram_gib: float
     pending: int = 0
 
@@ -26,11 +26,11 @@ class Verdict:
         """Name the numbers in one line for the dispatch summary."""
         if self.available_gib is None:
             return "MemAvailable unreadable; local admission allowed"
-        need = self.reserve_gib + self.worker_ram_gib * (self.pending + 1)
+        need = self.floor_gib + self.worker_ram_gib * (self.pending + 1)
         verb = "fits" if self.admitted else "short"
         return (
             f"local RAM {verb}: MemAvailable {self.available_gib:.1f} GiB, "
-            f"needs {need:.1f} GiB (CI reserve {self.reserve_gib:.1f} + "
+            f"needs {need:.1f} GiB (floor {self.floor_gib:.1f} + "
             f"{self.pending + 1} x worker {self.worker_ram_gib:.1f})"
         )
 
@@ -44,15 +44,14 @@ def mem_available_gib(meminfo: Path = Path("/proc/meminfo")) -> float | None:
 def decide(
     limits: AdmissionLimits, available_gib: float | None, pending: int = 0
 ) -> Verdict:
-    """Admit when MemAvailable minus this and pending workers still covers the reserve.
+    """Admit when MemAvailable minus this and pending workers still covers the floor.
 
+    Every mode is admitted the same way; build steps wait in the build queue.
     ``pending`` counts local workers launched inside the pending window, whose
     memory MemAvailable may not show yet.
     """
-    reserve = limits.reserve_gib
+    floor = limits.floor_gib
     if available_gib is None:
-        return Verdict(True, None, reserve, limits.worker_ram_gib, pending)
+        return Verdict(True, None, floor, limits.worker_ram_gib, pending)
     left = available_gib - limits.worker_ram_gib * (pending + 1)
-    return Verdict(
-        left >= reserve, available_gib, reserve, limits.worker_ram_gib, pending
-    )
+    return Verdict(left >= floor, available_gib, floor, limits.worker_ram_gib, pending)

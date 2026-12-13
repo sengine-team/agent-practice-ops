@@ -53,7 +53,7 @@ Dispatch estimates the repository workload before it selects a machine.
 
 `--machine offload` chooses like `auto` but never this machine.
 
-A local or `auto` dispatch launches here only when `MemAvailable` minus the new worker still covers the reserve for one heavy CI run, 1 × 11 + 5 = 16 GiB by default. `auto` spreads admitted work over this machine and the offload hosts by headroom under each host's own limits, at most 2 placements per host per 180 s, and keeps GPU work over an offload host's `gpu_vram_gb` on this machine. Otherwise it goes to an offload host or waits in the dispatch queue. Worker count never limits local launches. The tick starts queued dispatches in order, and `agent-ops dispatch-queue list` and `cancel` manage them.
+A local or `auto` dispatch launches here only when `MemAvailable` minus the new worker still covers a 2 GiB floor, in every mode; heavy CI and compile steps wait in the build queue instead of a CI reserve. `auto` spreads admitted work over this machine and the offload hosts by headroom under each host's own limits, at most 2 placements per host per 180 s, and keeps GPU work over an offload host's `gpu_vram_gb` on this machine. Otherwise it goes to an offload host or waits in the dispatch queue. Worker count never limits local launches. The tick starts queued dispatches in order, and `agent-ops dispatch-queue list` and `cancel` manage them.
 
 Interactive auto dispatch stays on this machine.
 
