@@ -373,7 +373,8 @@ def test_codex_gets_no_daemon(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     )
     _ = spawn(setup.repo, setup.run, "b", "grok", other, GIT, now=NOW)
     started = next(c for c in other.calls if c[:2] == ["agent", "start"])
-    assert {"--always-approve", "--deny"} <= set(started)
+    assert "--always-approve" in started
+    assert "--deny" not in started
 
 
 def test_env_passed_as_separate_env_arguments(

@@ -28,13 +28,14 @@ from agent_ops.permissions import (
     PERMISSION_ROLES,
     PermissionLevel,
     PermissionPolicy,
+    matched_deny_command,
     parse_permissions,
 )
 from agent_ops.runs import log_event
 from agent_ops.tiers import Tier, TierTarget, parse_tier
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
 __all__ = [
@@ -50,6 +51,8 @@ __all__ = [
     "PermissionPolicy",
     "Rule",
     "load_config",
+    "matched_deny_command",
+    "shell_deny_reason",
 ]
 
 Mode = Literal["observe", "enforce"]
@@ -220,3 +223,29 @@ def load_config(path: Path | None = None) -> Config:
         undeclared_idle_minutes=_positive(undeclared, "idle_minutes", 120),
         undeclared_max_agents=_positive(undeclared, "max_agents", 400),
     )
+
+
+def shell_deny_reason(
+    host: str,
+    environ: Mapping[str, str],
+    command: str,
+    segments: Sequence[Sequence[str]] | None,
+    *,
+    default_denied: bool = False,
+) -> str:
+    """Enforce custom ``deny_commands`` and Grok default deny rules at PreToolUse."""
+    dispatched = bool(environ.get("AGENT_OPS_DISPATCH_ID"))
+    mode = (environ.get("AGENT_OPS_MODE") or environ.get("AGENT_RUNS_MODE", "")).strip()
+    managed = dispatched or mode == "route" or bool(environ.get("AGENT_RUNS_RUN_ID"))
+    if host == "grok" or managed:
+        matched = matched_deny_command(
+            command, load_config().permissions.deny_commands, segments
+        )
+        if matched:
+            return f"Command `{matched}` is denied by `[permissions] deny_commands`."
+    if host == "grok" and not (dispatched and mode == "release") and default_denied:
+        return (
+            "Automated agent sessions may not run sudo, pkexec, force-push, "
+            "release, tag-writing or publish commands."
+        )
+    return ""

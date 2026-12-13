@@ -457,7 +457,7 @@ _CODEX_MODEL = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
         ("codex", "bypass", "oversee", (), [_ND, "--yolo"]),
         ("codex", "auto", "build", (), _CODEX_AUTO),
         ("codex", "auto", "oversee", (), [_ND, "--approve-for-me"]),
-        ("grok", "bypass", "build", (), ["--always-approve", "--deny"]),
+        ("grok", "bypass", "build", (), ["--always-approve"]),
         ("grok", "auto", "build", (), [_PM, "auto", "--allow"]),
         ("codex", "auto", "build", (_ASK, "on-request"), [_ND, _ASK, "on-request"]),
         ("agy", "auto", "route", ("--mode", "plan"), [*_NEON, "--mode", "plan"]),

@@ -39,3 +39,27 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
     b_perms = json.loads(bypass_agy[bypass_agy.index("--settings") + 1])["permissions"]
     assert "allow" not in b_perms
     assert {"command(gh release *)", "command(rm -rf ~ *)"} <= set(b_perms["deny"])
+
+
+def test_grok_bypass_omits_deny_flags_while_auto_and_other_hosts_unchanged() -> None:
+    for role in ("build", "route", "oversee", "release"):
+        spec = PermSpec("bypass", role, deny_commands=("docker rmi",))
+        got = permission_args("grok", permissions=spec)
+        assert got == ["--always-approve"]
+        assert "--deny" not in got
+        assert not any(arg.startswith("Bash(") for arg in got)
+
+    auto_grok = permission_args(
+        "grok", permissions=PermSpec("auto", "build", deny_commands=("docker rmi",))
+    )
+    assert auto_grok[:2] == ["--permission-mode", "auto"]
+    assert "--allow" in auto_grok
+    assert "--deny" in auto_grok
+    assert "Bash(docker rmi *)" in auto_grok
+
+    bypass_claude = permission_args("claude", permissions=PermSpec("bypass", "build"))
+    assert bypass_claude[0] == "--dangerously-skip-permissions"
+    assert "--disallowedTools" in bypass_claude
+    assert permission_args("codex", permissions=PermSpec("bypass", "build")) == [
+        "--yolo"
+    ]

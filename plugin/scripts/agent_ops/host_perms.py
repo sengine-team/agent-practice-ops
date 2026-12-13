@@ -208,13 +208,12 @@ def _claude_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
 
 
 def _grok_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
-    bypass = spec.level == "bypass"
+    if spec.level == "bypass":
+        return ["--always-approve"]
     mode = "auto" if spec.level == "auto" else "acceptEdits"
-    flags = ["--always-approve"] if bypass else ["--permission-mode", mode]
+    flags = ["--permission-mode", mode]
     allowed, denied = role_commands(spec)
-    if not bypass and not _has_flag(
-        extra, ("--allow", "--allowedTools", "--allowed-tools")
-    ):
+    if not _has_flag(extra, ("--allow", "--allowedTools", "--allowed-tools")):
         for cmd in allowed:
             flags.extend(["--allow", f"Bash({cmd} *)"])
     if not _has_flag(extra, ("--deny", "--disallowedTools")):

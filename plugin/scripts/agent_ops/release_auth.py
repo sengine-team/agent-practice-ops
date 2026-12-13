@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
+from itertools import dropwhile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
 RELEASE_AUTH_ENV = "AGENT_OPS_RELEASE_AUTH"
 _PROJECTS_ROOT = Path("/mnt/work/projects")
@@ -78,3 +80,46 @@ def resolve_repo_root(environ: Mapping[str, str], cwd: str) -> Path:
     if repo_raw and candidate.is_dir():
         return candidate.resolve()
     return Path(cwd).resolve()
+
+
+_SUB_SEPS = frozenset({"(", ")", "<(", ">(", "}"})
+_PREFIX_RE = re.compile(
+    r"^(?:if|then|elif|else|while|until|do|\{|!|command|exec|time|builtin|env|[A-Za-z_]\w*=.*)$"
+)
+_OUTER_RE = re.compile(r"'[^']*'|\"((?:\\.|[^\"\\])*)\"|`([^`]+)`")
+_SUBST_RE = re.compile(r"\$\(((?:[^()]|\([^()]*\))+)\)|`([^`]+)`")
+
+
+def _split_sub(seg: Sequence[str]) -> list[list[str]]:
+    chunks: list[list[str]] = [[]]
+    for tok in seg:
+        chunks.append([]) if tok in _SUB_SEPS else chunks[-1].append(tok)
+    return [w for c in chunks if (w := list(dropwhile(_PREFIX_RE.match, c)))]
+
+
+def _embedded(command: str) -> list[str]:
+    return [
+        s.group(1) or s.group(2)
+        for m in _OUTER_RE.finditer(command)
+        if m.group(1) or m.group(2)
+        for s in (_SUBST_RE.finditer(m.group(1)) if m.group(1) else (m,))
+    ]
+
+
+def extract_subcommands(
+    command: str,
+    split_fn: Callable[[str], list[list[str]] | None],
+    *,
+    depth: int = 0,
+) -> list[list[str]] | None:
+    """Split ``command`` into normalized subcommand word lists, or None if unparseable."""
+    segments = split_fn(command)
+    if segments is None:
+        return None
+    out = [w for seg in segments for w in _split_sub(seg)]
+    if depth >= 2:
+        return out
+    for inner in _embedded(command):
+        if nested := extract_subcommands(inner, split_fn, depth=depth + 1):
+            out.extend(nested)
+    return out

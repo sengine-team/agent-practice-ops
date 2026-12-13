@@ -5,9 +5,11 @@ from __future__ import annotations
 import re
 import shlex
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.release_tags import is_tag_write
+from agent_ops.release_auth import extract_subcommands
+from agent_ops.release_tags import is_dangerous_rm, is_tag_write
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -17,18 +19,16 @@ RELEASE_MSG = (
     "tag-writing or publish commands."
 )
 _RELEASE_RE = re.compile(
-    r"(?:^|[;&|\n])\s*(?:"
-    r"git\b[^\n;&|]*\bpush\b[^\n;&|]*(?:--force(?:-with-lease)?|-f\b|--tags\b)"
-    r"|gh\s+release\b"
-    r"|(?:npm|pnpm|yarn|cargo|uv)\s+publish\b"
-    r"|twine\s+upload\b"
-    r"|gem\s+push\b"
-    r"|sudo\b"
-    r"|pkexec\b"
-    r"|rm\s+(?:-[^\n;&|]*r[^\n;&|]*f|-[^\n;&|]*f[^\n;&|]*r)\s+(?:/(?:\s|$|[;&|])|~(?:/|\s|$|[;&|]))"
-    r")"
+    r"(?:^|[;&|({\n])\s*(?:(?:if|then|elif|else|while|until|do|!|command|exec|time|builtin|env)\s+)*"
+    r"(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:/\S*/)?git\b[^\n;&|)}]*(?:\bpush\b[^\n;&|)}]*(?:--force(?:-with-lease)?|-f\b|--tags\b)|\btag\b)"
+    r"|gh\s+release\b|(?:npm|pnpm|yarn|cargo|uv)\s+publish\b|twine\s+upload\b|gem\s+push\b"
+    r"|(?:/\S*/)?(?:sudo|pkexec)\b"
+    r"|rm\s+(?:-[^\n;&|)}]*[rR][^\n;&|)}]*f|-[^\n;&|)}]*f[^\n;&|)}]*[rR])\s+(?:/(?:\s|$|[;&|)}])|~(?:/|\s|$|[;&|)}])))"
 )
-_RAW_TAG_RE = re.compile(r"(?:^|[;&|\n])\s*git\b[^\n;&|]*\btag\b")
+_PUSH_DENY_FLAGS = frozenset({"-f", "--force", "--force-with-lease", "--tags"})
+_SEG_DENY_RE = re.compile(
+    r"^(?:(?:sudo|pkexec)\b|(?:gh release|(?:npm|pnpm|yarn|cargo|uv) publish|twine upload|gem push)$)"
+)
 RAW_PUSH_RE = re.compile(r"(?:^|[;&|\n])\s*git\b[^\n;&|]*\bpush\b")
 _SEPARATORS = frozenset({";", "&&", "||", "|", "&", "|&", ";;"})
 _SHELL_META = ("$", "`", "(", ")", "<", ">")
@@ -104,14 +104,34 @@ def is_release_step(git: GitCall) -> bool:
     return git.sub == "push" or (git.sub == "tag" and is_tag_write(git.args))
 
 
+def subcommands(command: str) -> list[list[str]] | None:
+    """Split ``command`` into normalized subcommand word lists, or None if unparseable."""
+    return extract_subcommands(command, split_segments)
+
+
+def _is_git_deny(words: Sequence[str]) -> bool:
+    git = parse_git(["git", *words[1:]])
+    if git is None:
+        return False
+    if git.sub == "tag":
+        return is_tag_write(git.args)
+    return git.sub == "push" and any(
+        a in _PUSH_DENY_FLAGS or a.startswith("--force-with-lease=") for a in git.args
+    )
+
+
+def _words_block(words: Sequence[str]) -> bool:
+    head = Path(words[0]).name
+    if head == "git":
+        return _is_git_deny(words)
+    if head == "rm":
+        return is_dangerous_rm(words[1:])
+    return bool(_SEG_DENY_RE.match(" ".join((head, *words[1:2]))))
+
+
 def blocks_release(command: str) -> bool:
     """True when ``command`` holds a release, publish, root, or tag-writing step."""
-    if _RELEASE_RE.search(command):
-        return True
-    segments = split_segments(command)
-    if segments is None:
-        return bool(_RAW_TAG_RE.search(command))
-    gits = (parse_git(seg) for seg in segments)
-    return any(
-        git is not None and git.sub == "tag" and is_tag_write(git.args) for git in gits
-    )
+    cmds = subcommands(command)
+    if cmds is None:
+        return bool(_RELEASE_RE.search(command))
+    return any(_words_block(words) for words in cmds)

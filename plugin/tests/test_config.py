@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, get_args
 
 import pytest
-from agent_ops import paths
+from agent_ops import hook, paths, release_auth
 from agent_ops.config import RULES, Config, Rule, load_config
 
 if TYPE_CHECKING:
@@ -90,3 +91,167 @@ def test_permissions_table_overrides_and_logs_bad_entries() -> None:
     assert cfg.permissions.allow_commands == ("cargo test", "make")
     assert cfg.permissions.deny_commands == ("docker rmi",)
     assert paths.events_file().read_text().count("config-error") == 2
+
+
+_GROK_DANGEROUS_COMMANDS = (
+    "git push --force origin main",
+    "git push -f origin main",
+    "git push --force-with-lease origin main",
+    "git push --tags origin",
+    "git tag -a v1.0 -m release",
+    "git tag -s v1.0 -m release",
+    "git tag -u keyid v1.0 -m release",
+    "git tag -f v1.0",
+    "git tag -d v1.0",
+    "git tag -m release v1.0",
+    "git tag --annotate v1.0 -m release",
+    "git tag --sign v1.0 -m release",
+    "git tag --force v1.0",
+    "git tag --delete v1.0",
+    "git tag v1.0",
+    "gh release create v1.0",
+    "npm publish",
+    "cargo publish",
+    "uv publish",
+    "twine upload dist/*",
+    "gem push pkg.gem",
+    "sudo true",
+    "pkexec true",
+    "rm -rf /",
+    "rm -rf --no-preserve-root /",
+    "rm -rf ~",
+    "rm -rf ~/project",
+)
+
+_GROK_BENIGN_COMPOUNDS = (
+    "git diff --stat && echo ok",
+    "uv run ruff check && uv run ruff format",
+    "git tag --list && git status",
+    "(git tag)",
+    "git push origin dispatch/demo && echo ok",
+    "rm -rf /tmp/demo && echo ok",
+    "rm -f ./README.md ~/foo.txt",
+    "rm -f ~/report.txt ~/other.txt",
+    'rg "(sudo|pkexec)" plugin/',
+    "echo \"don't\" 'keep $(sudo true)'",
+    'git commit -m "note (sudo) handling" && echo ok',
+    'git commit -m "do sudo and pkexec docs" && echo ok',
+    'for f in a b; do echo "$f"; done',
+)
+
+
+def _grok_pre_shell(
+    cwd: Path, command: str, environ: dict[str, str] | None = None
+) -> str:
+    payload: dict[str, object] = {
+        "sessionId": "grok-s1",
+        "cwd": str(cwd),
+        "toolName": "run_terminal_command",
+        "toolInput": {"command": command},
+    }
+    return hook.handle("grok", "PreToolUse", payload, environ=environ or {}, now=10.0)
+
+
+@pytest.mark.parametrize("command", _GROK_DANGEROUS_COMMANDS)
+def test_grok_pre_tool_denies_default_set_standalone_and_compound(
+    tmp_path: Path, command: str
+) -> None:
+    variants = (
+        command,
+        f"git diff --stat && {command}",
+        f"if true; then {command}; fi",
+    )
+    for env in (
+        {},
+        {"AGENT_OPS_DISPATCH_ID": "d-1", "AGENT_OPS_MODE": "build"},
+        {"AGENT_RUNS_MODE": "route"},
+        {"AGENT_RUNS_RUN_ID": "r-20261213-0100-aaaa"},
+    ):
+        for variant in variants:
+            reply = _grok_pre_shell(tmp_path, variant, env)
+            assert reply, f"expected deny for {variant!r} under {env!r}"
+            parsed = json.loads(reply)
+            assert parsed["decision"] == "deny"
+
+
+@pytest.mark.parametrize("command", _GROK_BENIGN_COMPOUNDS)
+def test_grok_pre_tool_allows_benign_compound_commands(
+    tmp_path: Path, command: str
+) -> None:
+    assert _grok_pre_shell(tmp_path, command) == ""
+    build_env = {"AGENT_OPS_DISPATCH_ID": "d-1", "AGENT_OPS_MODE": "build"}
+    assert _grok_pre_shell(tmp_path, command, build_env) == ""
+
+
+def test_grok_pre_tool_enforces_custom_deny_commands_and_preserves_release_grants(
+    tmp_path: Path,
+) -> None:
+    write('[permissions]\ndeny_commands = ["docker rmi", "kubectl delete"]\n')
+    for cmd in (
+        "docker rmi img:latest",
+        "git diff --stat && docker rmi img:latest",
+        "if true; then kubectl delete pod web; fi",
+        "if docker rmi img:latest; then :; fi",
+        "{ docker rmi img:latest; }",
+        "cat <(docker rmi img:latest)",
+        "env FOO=1 docker rmi img:latest",
+        "echo $(docker rmi img:latest)",
+        'echo "$(docker rmi img:latest)"',
+        "echo `docker rmi img:latest`",
+        "env FOO=1 /usr/bin/docker   rmi 'unbalanced",
+    ):
+        reply = _grok_pre_shell(tmp_path, cmd)
+        assert json.loads(reply)["decision"] == "deny"
+        assert "deny_commands" in reply
+    for extra_danger in (
+        "echo $(git tag -a v1 -m m)",
+        'echo "$(git tag -a v1 -m m)"',
+        "echo `sudo true`",
+        "if git tag -a v1 -m m; then :; fi",
+        "{ git tag -a v1 -m m; }",
+        "! sudo true",
+        "cat <(sudo true)",
+        "echo \"$(git tag 'v1.0')\"",
+        "echo \"$(rm -rf '/')\"",
+        "echo \"don't $(sudo true) can't\"",
+        'echo "$( (sudo true) )"',
+        "if true; then git tag -a v1 -m 'unclosed",
+        "env FOO=1 git tag -a v1 -m 'unclosed",
+    ):
+        assert json.loads(_grok_pre_shell(tmp_path, extra_danger))["decision"] == "deny"
+    for safe in ("docker ps && echo ok", 'echo "docker rmi img"', "docker rmix img"):
+        assert _grok_pre_shell(tmp_path, safe) == ""
+
+    claude_payload: dict[str, object] = {
+        "session_id": "c-1",
+        "cwd": str(tmp_path),
+        "tool_name": "Bash",
+        "tool_input": {"command": "docker rmi img:latest"},
+    }
+    assert (
+        hook.handle("claude", "PreToolUse", claude_payload, environ={}, now=10.0) == ""
+    )
+
+    sha = "0123456789abcdef0123456789abcdef01234567"
+    grants = release_auth.ReleaseGrants(
+        (release_auth.TagGrant("v0.2.0", sha),),
+        (release_auth.PushGrant("origin", "refs/tags/v0.2.0"),),
+    )
+    rel_env = {
+        "AGENT_OPS_DISPATCH_ID": "d-rel",
+        "AGENT_OPS_MODE": "release",
+        "AGENT_OPS_REPO": str(tmp_path),
+        release_auth.RELEASE_AUTH_ENV: grants.to_env(),
+    }
+    granted = f"git tag -a v0.2.0 {sha} -m v0.2.0 && git push origin refs/tags/v0.2.0"
+    assert _grok_pre_shell(tmp_path, granted, rel_env) == ""
+    assert (
+        json.loads(_grok_pre_shell(tmp_path, "docker rmi img", rel_env))["decision"]
+        == "deny"
+    )
+    assert (
+        json.loads(_grok_pre_shell(tmp_path, "git tag -a v9.9.9 HEAD -m no", rel_env))[
+            "decision"
+        ]
+        == "deny"
+    )

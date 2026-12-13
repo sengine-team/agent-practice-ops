@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import re
+import shlex
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 PermissionLevel = Literal["prompt", "accept-edits", "auto", "bypass"]
 PERMISSION_LEVELS: tuple[PermissionLevel, ...] = (
@@ -124,4 +127,51 @@ def parse_permissions(table: Mapping[str, object]) -> PermissionPolicy:
         high_irreversibility=high_level,
         allow_commands=allow_cmds,
         deny_commands=deny_cmds,
+    )
+
+
+_RAW_PREFIX = (
+    r"(?:^|[;&|({\n])\s*(?:(?:if|then|elif|else|while|until|do|!|"
+    r"command|exec|time|builtin|env)\s+)*(?:[A-Za-z_]\w*=\S*\s+)*"
+)
+
+
+def _pattern_tokens(pattern: str) -> list[str]:
+    try:
+        return shlex.split(pattern)
+    except ValueError:
+        return pattern.split()
+
+
+def _words_match_prefix(words: Sequence[str], pattern: Sequence[str]) -> bool:
+    if len(words) < len(pattern):
+        return False
+    head = words[0] if "/" in pattern[0] else Path(words[0]).name
+    return head == pattern[0] and list(words[1 : len(pattern)]) == list(pattern[1:])
+
+
+def _raw_matches(command: str, toks: Sequence[str]) -> bool:
+    head = re.escape(toks[0]) if "/" in toks[0] else rf"(?:/\S*/)?{re.escape(toks[0])}"
+    body = r"\s+".join([head, *(re.escape(t) for t in toks[1:])])
+    return bool(re.search(rf"{_RAW_PREFIX}{body}(?:\s|$|[;&|)}}])", command))
+
+
+def matched_deny_command(
+    command: str,
+    deny_commands: Sequence[str],
+    cmds: Sequence[Sequence[str]] | None,
+) -> str:
+    """Return the first custom ``deny_commands`` prefix matched by ``command``, or empty."""
+    patterns = [(raw, toks) for raw in deny_commands if (toks := _pattern_tokens(raw))]
+    if not patterns:
+        return ""
+    if cmds is None:
+        return next((raw for raw, toks in patterns if _raw_matches(command, toks)), "")
+    return next(
+        (
+            raw
+            for raw, toks in patterns
+            if any(_words_match_prefix(words, toks) for words in cmds)
+        ),
+        "",
     )

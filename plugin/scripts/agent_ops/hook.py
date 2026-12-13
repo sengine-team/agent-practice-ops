@@ -32,6 +32,7 @@ from agent_ops import (
     message_guard,
     mode_gate,
     paths,
+    release_guard,
     rotation_stop,
     scope_gate,
     token_usage,
@@ -44,7 +45,7 @@ from agent_ops.adopt import (
     coordinator_deadline,
     detect_markers,
 )
-from agent_ops.config import load_config
+from agent_ops.config import load_config, shell_deny_reason
 from agent_ops.decide import (
     Decision,
     decide,
@@ -666,7 +667,7 @@ def _sweep() -> None:
 
 
 def _pre_tool_block(call: HookInput, host: Host, environ: Mapping[str, str]) -> str:
-    """Deny a PreToolUse call for isolation or the message guard."""
+    """Deny a PreToolUse call for isolation, shell deny rules, or the message guard."""
     if call.name != "PreToolUse":
         return ""
     iso_call = isolation.PreToolCall(
@@ -678,15 +679,14 @@ def _pre_tool_block(call: HookInput, host: Host, environ: Mapping[str, str]) -> 
         call.tool_input,
         leader_handoff_write=_leader_handoff_write(call, environ),
     )
-    iso_reason = isolation.pre_tool_reason(environ, iso_call)
-    if iso_reason:
-        return render(host, Decision("pause", [], iso_reason), "PreToolUse")
-    if not (call.is_shell and call.command):
-        return ""
-    guard_reason = message_guard.deny_reason(call.command)
-    if guard_reason:
-        return render(host, Decision("pause", [], guard_reason), "PreToolUse")
-    return ""
+    reason = isolation.pre_tool_reason(environ, iso_call)
+    if not reason and call.is_shell and (cmd := call.command):
+        blocked = host == "grok" and release_guard.blocks_release(cmd)
+        segs = release_guard.subcommands(cmd)
+        reason = shell_deny_reason(
+            host, environ, cmd, segs, default_denied=blocked
+        ) or message_guard.deny_reason(cmd)
+    return render(host, Decision("pause", [], reason), "PreToolUse") if reason else ""
 
 
 def handle(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -113,3 +114,21 @@ def tag_positionals(args: Sequence[str]) -> list[str] | None:
             return None
         skip = take
     return positionals
+
+
+_RM_OPT_RE = re.compile(r"^-.+")
+_RM_REC_RE = re.compile(r"^(?:--recursive|-[^-]*[rR])")
+_RM_FORCE_RE = re.compile(r"^(?:--force|-[^-]*f)")
+_ROOT_PATH_RE = re.compile(r"^(?:~(?:/|$)|/+\.?$)")
+
+
+def is_dangerous_rm(args: Sequence[str]) -> bool:
+    """True when ``rm <args>`` passes recursive + force flags against ``/`` or ``~``."""
+    cut = args.index("--") if "--" in args else len(args)
+    opts = [a for a in args[:cut] if _RM_OPT_RE.match(a)]
+    paths = [a for a in args[:cut] if not _RM_OPT_RE.match(a)] + list(args[cut + 1 :])
+    return (
+        any(_RM_REC_RE.match(o) for o in opts)
+        and any(_RM_FORCE_RE.match(o) for o in opts)
+        and any(_ROOT_PATH_RE.match(p) for p in paths)
+    )
