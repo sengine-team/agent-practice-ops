@@ -261,7 +261,7 @@ def test_oversee_and_division_briefs_require_question_tool() -> None:
         assert tok in div_b
 
 
-def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
+def test_layout_orders_oversee_interactive_tree_and_workers() -> None:
     from agent_ops import layout
 
     configured = divisions.parse_divisions(
@@ -283,8 +283,8 @@ def test_layout_orders_oversee_tree_home_interactive_and_workers() -> None:
     rows = [layout.WorkspaceRow(*tok.split("/")) for tok in raw.split()]
     ordered = layout.compute_order(rows, configured)
     expected = (
-        "oversee oversee:ao books:ovr books:ao ovr:pd pd:ao pda:ovr seb:ovr ap:ovr ap:ao "
-        "~ immich-config workbench agent-runs:se-llm ao misc:ao"
+        "oversee oversee:ao immich-config ~ workbench books:ovr books:ao ovr:pd pd:ao "
+        "pda:ovr seb:ovr ap:ovr ap:ao agent-runs:se-llm ao misc:ao"
     )
     assert " ".join(r.label for r in ordered) == expected
 

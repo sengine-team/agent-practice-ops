@@ -73,12 +73,11 @@ def compute_order(
     *,
     by_activity: bool = True,
 ) -> list[WorkspaceRow]:
-    """Order General Staff, division desks and workers, home, and other workspaces."""
+    """Order General Staff, interactive workspaces, then each desk above its workers."""
     top: list[WorkspaceRow] = []
     general_workers: list[WorkspaceRow] = []
     ovr_by_tag: dict[str, list[WorkspaceRow]] = {}
     scoped_ao: dict[str, list[tuple[int, WorkspaceRow]]] = {}
-    home: list[WorkspaceRow] = []
     interactive: list[WorkspaceRow] = []
     workers: list[tuple[int, WorkspaceRow]] = []
     aliases = _label_aliases(configured)
@@ -94,8 +93,6 @@ def compute_order(
             scoped_ao.setdefault(aliases.get(row.label, row.label), []).append(
                 (idx, row)
             )
-        elif row.label == "~":
-            home.append(row)
         elif divisions.is_worker_workspace(row.label):
             workers.append((idx, row))
         else:
@@ -113,4 +110,4 @@ def compute_order(
     workers_ordered = [
         row for _, row in sorted(workers, key=partial(_worker_sort_key, by_activity))
     ]
-    return [*top, *general_workers, *tree, *home, *interactive, *workers_ordered]
+    return [*top, *general_workers, *interactive, *tree, *workers_ordered]

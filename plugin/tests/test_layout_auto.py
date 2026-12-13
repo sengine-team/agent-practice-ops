@@ -53,10 +53,12 @@ def test_ao_without_its_ovr_keeps_its_division_slot() -> None:
     )
 
 
-def test_unmanaged_workspaces_keep_relative_order_after_managed_block() -> None:
-    rows = _rows("w1/zeta w2/books:ovr w3/~ w4/alpha w5/oversee w6/books:ao w7/mid")
+def test_unmanaged_workspaces_sit_below_oversee_in_relative_order() -> None:
+    rows = _rows(
+        "w1/zeta w2/books:ovr w3/~ w4/oversee:ao w5/alpha w6/oversee w7/books:ao w8/mid"
+    )
     ordered = compute_order(rows, _configured())
-    assert _labels(ordered) == "oversee books:ovr books:ao ~ zeta alpha mid"
+    assert _labels(ordered) == "oversee oversee:ao zeta ~ alpha mid books:ovr books:ao"
 
 
 def test_stable_mode_keeps_worker_order_whatever_their_status() -> None:
@@ -111,13 +113,13 @@ def test_auto_layout_moves_only_workspaces_and_is_idempotent() -> None:
     fake = _Herdr(
         _rows("w1/oversee w2/omarchy:ovr w3/books:ovr w4/scratch w5/omarchy:ao")
     )
-    assert _auto(fake) == 1
-    assert _labels(fake.rows) == "oversee omarchy:ovr omarchy:ao books:ovr scratch"
+    assert _auto(fake) == 2
+    assert _labels(fake.rows) == "oversee scratch omarchy:ovr omarchy:ao books:ovr"
     assert fake.calls == [["workspace", "list"]]
     fake.calls.clear()
     assert _auto(fake) == 0
     assert fake.calls == [["workspace", "list"]]
-    assert len(fake.moves) == 1
+    assert len(fake.moves) == 2
 
 
 @pytest.mark.usefixtures("_auto_on")
