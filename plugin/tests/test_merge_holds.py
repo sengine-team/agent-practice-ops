@@ -1,0 +1,149 @@
+"""Merge holds refuse deterministic dispatch integration until a release is recorded."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+from _dispatch_helpers import git, init_repo
+from agent_ops import briefs, cli, dispatch_worktree, merge_hold_gate, merge_holds
+from agent_ops.commands import CommandResult
+
+
+@pytest.fixture(autouse=True)
+def _config_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+
+
+def _herdr(_args: object) -> CommandResult:
+    return CommandResult(0, '{"result": {"agents": []}}', "")
+
+
+def _dispatch(tmp_path: Path, files: dict[str, str], gate: str = "gate: pass") -> str:
+    """A finished build dispatch with ``files`` committed and a gate brief filed."""
+    repo = init_repo(tmp_path)
+    rec = dispatch_worktree.prepare_build_worktree(repo, "d-held", "ap", "ao-held")
+    assert rec is not None
+    tree = Path(rec.worktree)
+    for name, text in files.items():
+        (tree / name).parent.mkdir(parents=True, exist_ok=True)
+        _ = (tree / name).write_text(text)
+    _ = git(tree, "add", "-A")
+    _ = git(tree, "commit", "-m", "work")
+    report = briefs.BriefInput("ap", "Done", gate, "info", "repo", rec.dispatch_id)
+    _ = briefs.add_brief(report)
+    return rec.dispatch_id
+
+
+def _tick() -> dispatch_worktree.IntegrateResult:
+    return dispatch_worktree.integrate_completed(herdr=_herdr)[0]
+
+
+def _release(hold_id: str) -> None:
+    assert not isinstance(merge_holds.release_hold(hold_id, {}), str)
+
+
+def test_brief_hold_lines_parse_reasons() -> None:
+    text = "gate: pass. hold: owner-review\nHold: wait for screenshots; hold: none"
+    assert merge_hold_gate.brief_hold_reasons(text) == [
+        "owner-review",
+        "wait for screenshots",
+    ]
+    assert merge_hold_gate.brief_hold_reasons("gate: pass, threshold: 3") == []
+
+
+def test_brief_hold_refuses_merge_until_owner_releases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    did = _dispatch(tmp_path, {"app.txt": "new\n"}, "gate: pass\nhold: owner-review")
+    held = _tick()
+    assert (held.outcome, held.brief_id[:3]) == ("pending", "mh-")
+    assert "owner-review" in held.detail
+    [hold] = merge_holds.load_holds()
+    assert (hold.key, hold.authority, hold.released) == (did, "owner", None)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s-1")
+    refused = merge_holds.release_hold(hold.id, os.environ)
+    assert "plain terminal" in str(refused)
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
+    assert cli.main(["hold", "release", hold.id, "--note", "seen"]) == 0
+    [done] = merge_holds.load_holds()
+    assert (done.released_by, done.release_note) == ("owner", "seen")
+    assert _tick().outcome == "merged"
+
+
+def test_cli_hold_by_branch_and_lead_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    did = _dispatch(tmp_path, {"app.txt": "new\n"})
+    argv = [
+        "hold",
+        "add",
+        f"dispatch/{did}",
+        "--reason",
+        "rebase",
+        "--authority",
+        "lead",
+    ]
+    assert cli.main(argv) == 0
+    assert _tick().outcome == "pending"
+    [hold] = merge_holds.load_holds()
+    assert cli.main(["hold", "list"]) == 0
+    assert (
+        f"{hold.id}  dispatch/{did}  rebase  [lead releases; open]"
+        in capsys.readouterr().out
+    )
+    monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "d-other")
+    assert cli.main(["hold", "release", hold.id]) == 1
+    assert "worker sessions" in capsys.readouterr().err
+    monkeypatch.delenv("AGENT_OPS_DISPATCH_ID")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "lead-1")
+    assert cli.main(["hold", "release", hold.id]) == 0
+    assert merge_holds.load_holds()[0].released_by == "session lead-1"
+    assert cli.main(["hold", "release", hold.id]) == 1
+    assert _tick().outcome == "merged"
+
+
+def test_live_config_symlink_holds_merge_until_released(tmp_path: Path) -> None:
+    did = _dispatch(tmp_path, {"plugin/Bar.qml": "Item {}\n"})
+    link = Path(os.environ["XDG_CONFIG_HOME"], "omarchy", "plugins", "bar")
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / "repo" / "plugin", target_is_directory=True)
+    (tmp_path / "repo" / "plugin").mkdir()
+    held = _tick()
+    assert held.outcome == "pending"
+    [hold] = merge_holds.load_holds()
+    assert (hold.key, hold.reason, hold.authority) == (did, "live-config", "owner")
+    assert hold.detail == f"plugin/Bar.qml live through {link}"
+    _release(hold.id)
+    assert _tick().outcome == "merged"
+
+
+def test_merge_ignores_paths_no_live_symlink_exposes(tmp_path: Path) -> None:
+    _ = _dispatch(tmp_path, {"docs/x.md": "x\n"})
+    link = Path(os.environ["XDG_CONFIG_HOME"], "plugin")
+    link.parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "repo" / "plugin").mkdir()
+    link.symlink_to(tmp_path / "repo" / "plugin")
+    assert _tick().outcome == "merged"
+    assert merge_holds.load_holds() == []
+
+
+def test_unreadable_hold_store_refuses_every_merge(tmp_path: Path) -> None:
+    _ = _dispatch(tmp_path, {"app.txt": "new\n"})
+    store = merge_holds.store_path()
+    store.parent.mkdir(parents=True, exist_ok=True)
+    _ = store.write_text("{not json")
+    held = _tick()
+    assert (held.outcome, held.brief_id) == ("pending", "store")
+    assert "unreadable" in held.detail
+    assert cli.main(["hold", "list"]) == 1
+    store.unlink()
+    assert _tick().outcome == "merged"
+
+
+def test_add_is_idempotent_and_release_unknown_refused() -> None:
+    first = merge_holds.add_hold(merge_holds.new_hold("k", "owner-review", "owner"))
+    again = merge_holds.add_hold(merge_holds.new_hold("k", "owner-review", "owner"))
+    assert again == first
+    assert merge_holds.release_hold("mh-missing", {}) == "No merge hold mh-missing."

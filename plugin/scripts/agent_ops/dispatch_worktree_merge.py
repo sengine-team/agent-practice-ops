@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, token_usage
+from agent_ops import briefs, merge_hold_gate, token_usage
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.commands import (
     Runner,
@@ -161,6 +161,11 @@ def _integrate_on_target(
     blocked = merge_readiness(rec, target, git_run, state_dir)
     if blocked is not None:
         return blocked
+    keys, diff = (rec.dispatch_id, rec.branch), (target_ref, branch_ref)
+    if held := merge_hold_gate.refusal(
+        keys, rec.repo, diff, git_run, state_dir=state_dir
+    ):
+        return rec.result("pending", held.describe(), brief_id=held.id)
     merged, hooks = merge_commit(rec.repo, branch_ref, git=git)
     if merged.returncode == 0:
         return _finalize_clean_merge(rec, git_run, state_dir)

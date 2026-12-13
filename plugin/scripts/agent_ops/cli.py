@@ -23,6 +23,7 @@ from agent_ops import (
     fleet,
     garden,
     handoffs_cli,
+    merge_holds_cli,
     message_cli,
     offload_cli,
     oversee,
@@ -237,6 +238,7 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_parser("offload", help="list and toggle portable offload hosts")
     )
     dispatch_queue.register(sub)
+    merge_holds_cli.register(sub)
     message_cli.configure_parser(
         sub.add_parser("message", help="send a follow-up, wake, or oversee notice")
     )
@@ -476,6 +478,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
     "offload": lambda a, _m, _c: offload_cli.cmd_args(a),
     "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, perm_spec),
+    "hold": lambda a, _m, _c: merge_holds_cli.cmd_args(a),
     "message": lambda a, _m, _c: message_cli.cmd_message(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
