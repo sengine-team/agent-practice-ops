@@ -16,6 +16,7 @@ from agent_ops import (
     herdr_launch,
     interactive,
     pane_tmp,
+    projects_root,
     sprawl_approvals,
 )
 
@@ -115,6 +116,9 @@ def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
         ("AGENT_RUNS_MODE", hook_mode),
         *dispatch_worktree.worktree_env(ctx.worktree),
         *dispatch_release.release_env(ctx.release),
+        *projects_root.env_pairs(
+            ctx.offload_host.repo_root if ctx.offload_host else ""
+        ),
         *(pane_tmp.env_pairs(tmpdir) if tmpdir is not None else ()),
         *(() if ctx.launch_cwd else sprawl_approvals.env_pairs(ctx.repo, Path(cwd))),
     ]

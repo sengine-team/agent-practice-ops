@@ -10,12 +10,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.projects_root import projects_root
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
 RELEASE_AUTH_ENV = "AGENT_OPS_RELEASE_AUTH"
-_PROJECTS_ROOT = Path("/mnt/work/projects")
 
 
 @dataclass(frozen=True)
@@ -76,7 +76,7 @@ def resolve_repo_root(environ: Mapping[str, str], cwd: str) -> Path:
     repo_raw = environ.get("AGENT_OPS_REPO", "").strip()
     if "/" in repo_raw:
         return Path(repo_raw).resolve()
-    candidate = _PROJECTS_ROOT / repo_raw
+    candidate = projects_root(environ) / repo_raw
     if repo_raw and candidate.is_dir():
         return candidate.resolve()
     return Path(cwd).resolve()

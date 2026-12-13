@@ -9,11 +9,11 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from agent_ops import isolation_shell, isolation_sprawl, release_auth, release_mode
+from agent_ops.projects_root import projects_root
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-_PROJECTS_ROOT = Path("/mnt/work/projects")
 _READ_ONLY_DISPATCH = frozenset({"research", "review", "investigate"})
 _SAFE_DIVISION_FILE_RE = re.compile(
     r"^(?:README\.md|AGENTS\.md|CLAUDE\.md|justfile|pyproject\.toml"
@@ -67,12 +67,12 @@ def _extract_read_path(tool_input: Mapping[str, object], cwd: str) -> Path | Non
     return None
 
 
-def _allowed_route_read(target: Path, is_general: bool) -> bool:
-    if not target.is_relative_to(_PROJECTS_ROOT):
+def _allowed_route_read(target: Path, is_general: bool, root: Path) -> bool:
+    if not target.is_relative_to(root):
         return True
     if is_general:
         return False
-    sub = target.relative_to(_PROJECTS_ROOT).parts[1:]
+    sub = target.relative_to(root).parts[1:]
     if not sub or sub[0] in ("docs", ".agents"):
         return True
     return len(sub) == 1 and bool(_SAFE_DIVISION_FILE_RE.match(sub[0]))
@@ -95,7 +95,7 @@ def _check_dispatched(environ: Mapping[str, str], call: PreToolCall) -> str:
     allowed = (repo_root, Path(sidecar).resolve()) if sidecar else (repo_root,)
     for raw in call.writes:
         target = (Path(call.cwd) / raw).resolve()
-        if target.is_relative_to(_PROJECTS_ROOT) and not any(
+        if target.is_relative_to(projects_root(environ)) and not any(
             target.is_relative_to(root) for root in allowed
         ):
             return (
@@ -105,14 +105,10 @@ def _check_dispatched(environ: Mapping[str, str], call: PreToolCall) -> str:
     return ""
 
 
-def _route_shell_reason(is_general: bool, command: str) -> str:
+def _route_shell_reason(is_general: bool, command: str, root: Path) -> str:
     if isolation_shell.is_mutating_shell(command):
         return f"{_ROLE_LABELS[is_general]} may not run mutating git/file shell commands; dispatch a worker."
-    if (
-        is_general
-        and _CODE_SEARCH_RE.search(command)
-        and "/mnt/work/projects/" in command
-    ):
+    if is_general and _CODE_SEARCH_RE.search(command) and f"{root}/" in command:
         return _GENERAL_SEARCH_MSG
     return ""
 
@@ -135,9 +131,10 @@ def _check_route(environ: Mapping[str, str], call: PreToolCall) -> str:
                 "route or dispatch a worker."
             )
     if call.is_shell:
-        return _route_shell_reason(is_general, call.command)
+        return _route_shell_reason(is_general, call.command, projects_root(environ))
     target = _extract_read_path(call.tool_input, call.cwd)
-    if target is None or call.writes or _allowed_route_read(target, is_general):
+    root = projects_root(environ)
+    if target is None or call.writes or _allowed_route_read(target, is_general, root):
         return ""
     return _READ_MSGS[is_general]
 
