@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -57,6 +58,10 @@ def _write_host(tmp_path: Path, body: str = _HOST_TOML) -> Path:
     path = folder / "host.toml"
     _ = path.write_text(body, encoding="utf-8")
     return path
+
+
+def _local(repo: Path) -> offload.OffloadHost:
+    return replace(offload.local_host(repo), ram_gb=128, has_gpu=True)
 
 
 def _probe(cpu: float, ram: float, workers: int = 0) -> offload.ProbeResult:
@@ -127,7 +132,7 @@ def test_least_loaded_tie_uses_persisted_round_robin(
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     hosts = offload.load_hosts(_write_host(tmp_path))
-    local = offload.local_host(tmp_path)
+    local = _local(tmp_path)
     probes = {
         "local": _probe(20.0, 20.0),
         "desk-a": _probe(15.0, 10.0),
@@ -151,7 +156,7 @@ def test_round_robin_rotates_eligible_hosts(
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     hosts = offload.load_hosts(_write_host(tmp_path))
-    local = offload.local_host(tmp_path)
+    local = _local(tmp_path)
     probes = {
         "local": _probe(10.0, 10.0),
         "desk-a": _probe(10.0, 10.0),
@@ -168,7 +173,7 @@ def test_round_robin_rotates_eligible_hosts(
 
 def test_local_first_keeps_eligible_local_host(tmp_path: Path) -> None:
     hosts = offload.load_hosts(_write_host(tmp_path))
-    local = offload.local_host(tmp_path)
+    local = _local(tmp_path)
     probes = {
         "local": _probe(40.0, 40.0),
         "desk-a": _probe(5.0, 5.0),
@@ -477,7 +482,7 @@ def test_workspace_max_gb_refuses_when_still_over_quota(tmp_path: Path) -> None:
 
 def test_auto_skips_host_over_gpu_cap(tmp_path: Path) -> None:
     hosts = offload.load_hosts(_write_host(tmp_path))
-    local = offload.local_host(tmp_path)
+    local = _local(tmp_path)
     estimate = offload.WorkloadEstimate("gpu", False, True, 1, False)
     probes = {
         "local": offload.ProbeResult(True, 90.0, 50.0, 0, "", True, 10.0),
@@ -485,10 +490,7 @@ def test_auto_skips_host_over_gpu_cap(tmp_path: Path) -> None:
         "small-ram": _probe(5.0, 5.0),
     }
     hosts = tuple(
-        offload.OffloadHost(**{**host.__dict__, "max_gpu_pct": 80})
-        if host.name == "desk-a"
-        else host
-        for host in hosts
+        replace(h, max_gpu_pct=80) if h.name == "desk-a" else h for h in hosts
     )
     chosen = offload.select_auto(
         (local, *hosts), "gpu", probes, ("least_loaded", estimate)
