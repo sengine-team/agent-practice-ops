@@ -149,6 +149,7 @@ def _launch_placed(
         launch_cwd=str(cwd) if place.remote else "",
         estimate=estimate.as_dict(),
         machine=machine,
+        offload_host=place.host if place.remote else None,
     )
     ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)
     override_note = worker_models.explicit_kind_override_note(opts.kind)

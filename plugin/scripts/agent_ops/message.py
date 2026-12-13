@@ -79,7 +79,7 @@ class WalkyJob:
 
 
 def deliver(request: DeliveryRequest) -> MessageResult:
-    from agent_ops import message_deliver
+    from agent_ops import message_deliver, message_idle, message_receipt_parse
 
     cleaned = request.target.strip()
     effective: EffectiveKind = "wake" if request.kind == "wake" else "followup"
@@ -95,6 +95,10 @@ def deliver(request: DeliveryRequest) -> MessageResult:
         return message_deliver.deliver_oversee(routed, effective)
     if effective == "wake":
         return message_deliver.deliver_wake(routed)
+    if message_receipt_parse.offload_herdr_machines():
+        resolved = message_idle.resolve_herdr_target(cleaned, herdr_run)
+        if resolved is not None and resolved[2]:
+            return message_idle.deliver_idle(routed, resolved[1], resolved)
     return message_deliver.deliver_followup(FollowupJob(routed, herdr_run, walky_rows))
 
 
@@ -103,24 +107,24 @@ def text_field(value: object) -> str:
 
 
 def ok_result(
-    request: DeliveryRequest,
+    req: DeliveryRequest,
     route: str,
     status: str,
     detail: str,
     extra: tuple[str, str, str, bool] = ("", "", "", False),
 ) -> MessageResult:
-    address, wake_id, brief_id, refused = extra
+    addr, wid, bid, refused = extra
     return MessageResult(
         True,
-        request.target,
-        request.kind,
+        req.target,
+        req.kind,
         route,
         status,
         False,
         detail,
-        address,
-        wake_id,
-        brief_id,
+        addr,
+        wid,
+        bid,
         refused,
     )
 
@@ -131,11 +135,10 @@ def walky_send_target(tokens: Sequence[str]) -> str:
         token = tokens[index]
         if token == "--subject" and index + 1 < len(tokens):
             index += 2
-            continue
-        if token.startswith("-"):
+        elif token.startswith("-"):
             index += 1
-            continue
-        return token
+        else:
+            return token
     return ""
 
 

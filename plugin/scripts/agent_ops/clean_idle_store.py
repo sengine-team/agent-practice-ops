@@ -48,6 +48,7 @@ class IdleContext:
     live_runs: frozenset[str]
     dispatch_by_pane: Mapping[str, str] = dc_field(default_factory=_empty_map)
     dispatch_by_agent: Mapping[str, str] = dc_field(default_factory=_empty_map)
+    remote: bool = False
 
 
 def field(row: JsonObject | None, key: str) -> str:
@@ -107,11 +108,12 @@ def _run_state(state_dir: Path) -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(ended), frozenset(live)
 
 
-def load_idle_context(state_dir: Path) -> IdleContext:
+def load_idle_context(state_dir: Path, machine: str = "") -> IdleContext:
     """Load ended runs, dispatch worktrees, and brief run IDs from ``state_dir``."""
-    worktrees = dispatch_worktree.load_worktrees(state_dir)
+    worktrees = () if machine else dispatch_worktree.load_worktrees(state_dir)
     ended, live = _run_state(state_dir)
-    by_pane, by_agent = clean_receipt.load_dispatch_launches(state_dir)
+    allowed = frozenset({machine}) if machine else frozenset({"", "local"})
+    by_pane, by_agent = clean_receipt.load_dispatch_launches(state_dir, allowed)
     return IdleContext(
         state_dir=state_dir,
         ended_runs=ended,
@@ -124,6 +126,7 @@ def load_idle_context(state_dir: Path) -> IdleContext:
         live_runs=live,
         dispatch_by_pane=by_pane,
         dispatch_by_agent=by_agent,
+        remote=bool(machine),
     )
 
 

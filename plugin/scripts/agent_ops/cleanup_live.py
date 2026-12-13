@@ -94,21 +94,26 @@ def live_herdr(herdr: Runner, closed_panes: frozenset[str]) -> LiveHerdr | None:
     return live_herdr_from_rows(panes, agents, closed_panes)
 
 
-def load_dispatch_launches(state_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
-    """Map pane IDs and agent names from ``dispatches/*.json`` to dispatch IDs."""
+def load_dispatch_launches(
+    state_dir: Path, allowed_machines: frozenset[str] | None = None
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Map pane IDs and agent names from ``dispatches/*.json`` to dispatch IDs.
+
+    With ``allowed_machines``, only records whose ``machine`` is in it map panes.
+    """
     by_pane: dict[str, str] = {}
     by_agent: dict[str, str] = {}
-    folder = state_dir / "dispatches"
-    if not folder.is_dir():
-        return by_pane, by_agent
-    for path in sorted(folder.glob("*.json")):
+    for path in sorted((state_dir / "dispatches").glob("*.json")):
         try:
             row = loads_object(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeError):
             continue
         if row is None or not (did := _str_val(row, "dispatch_id")):
             continue
-        if pane := _str_val(row, "pane"):
+        allowed = (
+            allowed_machines is None or _str_val(row, "machine") in allowed_machines
+        )
+        if allowed and (pane := _str_val(row, "pane")):
             by_pane[pane] = did
         if agent := _str_val(row, "agent"):
             by_agent[agent] = did

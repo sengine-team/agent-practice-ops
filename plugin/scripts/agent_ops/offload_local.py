@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,6 +12,7 @@ from agent_ops.commands import make_runner
 from agent_ops.offload_probe import PROBE_BODY, ProbeResult, parse_probe
 
 if TYPE_CHECKING:
+    from agent_ops.commands import Runner
     from agent_ops.offload_host import OffloadHost
 
 LOCAL_NAME = "local"
@@ -107,3 +109,85 @@ def clone_url(repo: Path) -> str:
         if done.returncode == 0 and url:
             return url
     return ""
+
+
+_REMOTE_CLAUDE_TRUST = (
+    "import json,os,sys,tempfile\n"
+    "from pathlib import Path\n"
+    "cwd=str(Path(sys.argv[1]).expanduser().resolve())\n"
+    "cfg=os.environ.get('CLAUDE_CONFIG_DIR')\n"
+    "p=Path(cfg).expanduser()/'.claude.json' if cfg else Path.home()/'.claude.json'\n"
+    "if p.is_symlink() and not p.exists(): raise SystemExit(1)\n"
+    "t=p.resolve() if p.is_symlink() else p\n"
+    "if t.is_dir(): raise SystemExit(1)\n"
+    "raw=t.read_text(encoding='utf-8') if t.exists() else ''\n"
+    "d=json.loads(raw) if raw.strip() else {}\n"
+    "if not isinstance(d,dict): raise SystemExit(1)\n"
+    "pr=d.setdefault('projects',{})\n"
+    "if not isinstance(pr,dict): raise SystemExit(1)\n"
+    "e=pr.setdefault(cwd,{})\n"
+    "if not isinstance(e,dict): raise SystemExit(1)\n"
+    "if e.get('hasTrustDialogAccepted') is True: raise SystemExit(0)\n"
+    "e['hasTrustDialogAccepted']=True; t.parent.mkdir(parents=True,exist_ok=True)\n"
+    "fd,tmp=tempfile.mkstemp(dir=t.parent,prefix='.claude.')\n"
+    "try:\n"
+    " with os.fdopen(fd,'w',encoding='utf-8') as f: f.write(json.dumps(d,indent=2,ensure_ascii=False)+'\\n')\n"
+    " Path(tmp).replace(t); print('changed')\n"
+    "except BaseException:\n"
+    " Path(tmp).unlink(missing_ok=True); raise\n"
+)
+
+_REMOTE_CODEX_TRUST = (
+    "import json,os,re,sys,tempfile\n"
+    "from pathlib import Path\n"
+    "cwd=str(Path(sys.argv[1]).expanduser().resolve())\n"
+    "cfg=os.environ.get('CODEX_HOME')\n"
+    "p=Path(cfg).expanduser()/'config.toml' if cfg else Path.home()/'.codex'/'config.toml'\n"
+    "if p.is_symlink() and not p.exists(): raise SystemExit(1)\n"
+    "t=p.resolve() if p.is_symlink() else p\n"
+    "if t.is_dir(): raise SystemExit(1)\n"
+    "old=t.read_text(encoding='utf-8') if t.exists() else ''\n"
+    "lines=old.splitlines()\n"
+    "hdr=f'[projects.{json.dumps(cwd)}]'\n"
+    "sec=re.compile(r'^\\s*\\['); key=re.compile(r'^\\s*trust_level\\s*=')\n"
+    "out,i,done=[],0,False\n"
+    "while i<len(lines):\n"
+    " if lines[i].strip()==hdr:\n"
+    "  out.append(lines[i]); i+=1; wrote=False\n"
+    "  while i<len(lines) and not sec.match(lines[i]):\n"
+    "   if key.match(lines[i]): out.append('trust_level = \"trusted\"'); wrote=True\n"
+    "   else: out.append(lines[i])\n"
+    "   i+=1\n"
+    "  if not wrote: out.append('trust_level = \"trusted\"')\n"
+    "  done=True; continue\n"
+    " out.append(lines[i]); i+=1\n"
+    "if not done:\n"
+    " if out and out[-1].strip(): out.append('')\n"
+    " out.extend([hdr,'trust_level = \"trusted\"'])\n"
+    "new='\\n'.join(out)+'\\n'\n"
+    "if new==old: raise SystemExit(0)\n"
+    "t.parent.mkdir(parents=True,exist_ok=True)\n"
+    "fd,tmp=tempfile.mkstemp(dir=t.parent,prefix='.codex.')\n"
+    "try:\n"
+    " with os.fdopen(fd,'w',encoding='utf-8') as f: f.write(new)\n"
+    " Path(tmp).replace(t); print('changed')\n"
+    "except BaseException:\n"
+    " Path(tmp).unlink(missing_ok=True); raise\n"
+)
+
+
+def preapprove_remote_trust(
+    host: OffloadHost | None,
+    kind: str,
+    cwd: Path | str,
+    *,
+    ssh: Runner | None = None,
+) -> bool:
+    """Best-effort SSH folder-trust pre-approval on a remote offload host."""
+    script = {"claude": _REMOTE_CLAUDE_TRUST, "codex": _REMOTE_CODEX_TRUST}.get(kind)
+    if host is None or script is None or not host.ssh_host:
+        return False
+    runner = make_runner("ssh", seconds=15.0) if ssh is None else ssh
+    cmd = f"python3 -c {shlex.quote(script)} {shlex.quote(str(cwd))}"
+    done = runner(("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host, cmd))
+    return done.returncode == 0 and done.stdout.strip() == "changed"

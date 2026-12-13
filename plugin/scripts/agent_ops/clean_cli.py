@@ -4,12 +4,20 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import TYPE_CHECKING
+import tomllib
+from pathlib import Path
+from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops import clean, cleanup, divisions
+from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Sequence
+
+    from agent_ops import clean_idle
+    from agent_ops.commands import CommandResult, Runner
+    from agent_ops.jsontypes import JsonObject
 
 
 def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
@@ -112,3 +120,65 @@ def cmd_clean_args(args: argparse.Namespace) -> int:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
     return _report_clean(opts, res)
+
+
+def _is_table(value: object) -> TypeGuard[dict[str, object]]:
+    return isinstance(value, dict)
+
+
+def _host_pair(item: object) -> tuple[str, str] | None:
+    if not _is_table(item) or item.get("enabled", True) is False:
+        return None
+    mach = item.get("herdr_machine")
+    if not isinstance(mach, str) or not mach.strip():
+        return None
+    name = item.get("name")
+    return (name.strip() if isinstance(name, str) else "", mach.strip())
+
+
+def enabled_offload_machines() -> tuple[tuple[str, str], ...]:
+    """Return enabled ``(host_name, herdr_machine)`` pairs from ``host.toml``."""
+    raw_cfg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    base = Path(raw_cfg) if raw_cfg else Path.home() / ".config"
+    try:
+        parsed: dict[str, object] = tomllib.loads(
+            (base / "agent-practice" / "host.toml").read_text(encoding="utf-8")
+        )
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return ()
+    raw = parsed.get("offload")
+    if not is_list(raw):
+        return ()
+    return tuple(pair for item in raw if (pair := _host_pair(item)) is not None)
+
+
+def bind_remote(herdr: Runner, machine: str) -> Runner:
+    """Return a Herdr runner bound to ``--machine <machine>``."""
+
+    def run(args: Sequence[str]) -> CommandResult:
+        return herdr(["--machine", machine, *args])
+
+    return run
+
+
+def pane_key(machine: str, pane_id: str) -> str:
+    """Namespace remote pane IDs as ``<herdr_machine>/<pane_id>``."""
+    return f"{machine}/{pane_id}" if machine else pane_id
+
+
+def idle_reason(
+    ctx: clean_idle.IdleContext,
+    row: JsonObject,
+    agent: JsonObject | None,
+    entry: clean_idle.IdleEntry,
+    cutoff: float,
+) -> str:
+    """Close reason for an idle pane (remote panes skip local filesystem checks)."""
+    from agent_ops import clean_idle
+
+    if not ctx.remote:
+        return clean_idle.idle_close_reason(ctx, row, agent, entry, cutoff)
+    if entry.since <= cutoff:
+        return "idle grace expired"
+    did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
+    return "dispatch ended" if did and did in ctx.brief_runs else ""

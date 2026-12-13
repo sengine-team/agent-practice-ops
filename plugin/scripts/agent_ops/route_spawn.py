@@ -8,17 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match, pane_tmp, wake
-from agent_ops.herdr_launch import (
-    DEFAULT_PERMISSIONS,
-    LaunchOptions,
-    PermSpec,
-    as_perm_spec,
-    close_superseded_panes,
-    label_pane,
-    list_oversee_panes,
-    prompt_agent,
-    prune_stale_oversee_panes,
-)
+from agent_ops import herdr_launch as _hl
 from agent_ops.herdr_panes import herdr_rows
 from agent_ops.herdr_verify import CODEX_STARTUP_BLOCKED, start_leader, where
 
@@ -26,6 +16,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from agent_ops.commands import Runner
+
+PermSpec = _hl.PermSpec
 
 
 @dataclass(frozen=True)
@@ -37,7 +29,7 @@ class RouteSpec:
     goal: str
     repo: Path
     kind: str
-    permissions: str | PermSpec = DEFAULT_PERMISSIONS
+    permissions: str | PermSpec = _hl.DEFAULT_PERMISSIONS
     extra_args: tuple[str, ...] = ()
     allow_host_fallback: bool = True
 
@@ -61,10 +53,9 @@ class RouteSpawnResult:
 
 def _find_workspace_id(herdr: Runner, wanted: tuple[str, ...]) -> str:
     for item in herdr_rows(herdr, ["workspace", "list"], "workspaces"):
-        if item.get("label") in wanted:
-            ws_id = item.get("workspace_id")
-            if isinstance(ws_id, str) and ws_id:
-                return ws_id
+        ws_id = item.get("workspace_id")
+        if item.get("label") in wanted and isinstance(ws_id, str) and ws_id:
+            return ws_id
     return ""
 
 
@@ -84,8 +75,7 @@ def _find_live_route(
     for item in herdr_rows(herdr, ["agent", "list"], "agents"):
         if item.get("workspace_id") != ws_id:
             continue
-        name = item.get("name")
-        pane = item.get("pane_id")
+        name, pane = item.get("name"), item.get("pane_id")
         if _is_route_agent(name, expected_name) and isinstance(pane, str) and pane:
             return str(name), pane
     return "", ""
@@ -118,7 +108,7 @@ def _open_route_pane(
     ]
     head = ["tab", "create", "--workspace", ws_id] if ws_id else ["workspace", "create"]
     cmd = [*head, "--cwd", target_cwd, "--label", label, *env_args]
-    old_panes = list_oversee_panes(herdr, ws_id) if ws_id else []
+    old_panes = _hl.list_oversee_panes(herdr, ws_id) if ws_id else []
     if ws_id:
         _ = herdr(["workspace", "rename", ws_id, label])
     made = herdr(cmd)
@@ -128,30 +118,22 @@ def _open_route_pane(
     root_pane = json.loads(made.stdout or "{}").get("result", {}).get("root_pane", {})
     new_pane = str(root_pane.get("pane_id", ""))
     pane_tmp.finalize(new_pane, tmpdir)
-    label_pane(herdr, made.stdout, new_pane, label, rename_tab=not ws_id)
+    _hl.label_pane(herdr, made.stdout, new_pane, label, rename_tab=not ws_id)
     if new_pane:
-        close_superseded_panes(herdr, old_panes, new_pane)
+        _hl.close_superseded_panes(herdr, old_panes, new_pane)
     return str(root_pane.get("workspace_id", ws_id)), new_pane, ""
 
 
 def _tag_route(
     herdr: Runner, spec: RouteSpec, div: divisions.Division, ws_id: str, pane: str
 ) -> None:
-    _ = herdr(
-        [
-            *("workspace", "report-metadata", "--source", "agent-ops"),
-            *("--token", "managed=agent-ops", "--token", f"division={div.name}"),
-            *("--token", f"project={spec.repo.name}", ws_id),
-        ]
-    )
-    _ = herdr(
-        [
-            *("pane", "report-metadata", "--source", "agent-ops"),
-            *("--title", f"{divisions.workspace_label(div)}: {spec.title}"),
-            *("--token", "managed=agent-ops", "--token", f"division={div.name}"),
-            *("--token", "mode=route", pane),
-        ]
-    )
+    src = ("--source", "agent-ops")
+    tokens = ("--token", "managed=agent-ops", "--token", f"division={div.name}")
+    project = ("--token", f"project={spec.repo.name}", ws_id)
+    _ = herdr(["workspace", "report-metadata", *src, *tokens, *project])
+    title = ("--title", f"{divisions.workspace_label(div)}: {spec.title}")
+    mode = ("--token", "mode=route", pane)
+    _ = herdr(["pane", "report-metadata", *src, *title, *tokens, *mode])
 
 
 def _reopener(
@@ -186,7 +168,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
     brief = _route_brief(spec, div)
     if live_name:
         if recipient == div.name:
-            prune_stale_oversee_panes(herdr, ws_id, live_pane)
+            _hl.prune_stale_oversee_panes(herdr, ws_id, live_pane)
         _tag_route(herdr, spec, div, ws_id, live_pane)
         queued = wake.wake_agent(
             live_name,
@@ -195,49 +177,38 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             opts=wake.WakeOptions(key=f"route:{spec.run_id}"),
         )
         return RouteSpawnResult(
-            name=live_name,
-            workspace=ws_id,
-            pane=live_pane,
-            brief=brief,
-            reused=True,
-            prompt_error=queued.error,
+            live_name, ws_id, live_pane, brief, reused=True, prompt_error=queued.error
         )
     ws_id, pane, open_err = _open_route_pane(herdr, div, ws_id)
     if open_err:
         return RouteSpawnResult(error=open_err)
     _tag_route(herdr, spec, div, ws_id, pane)
-    launched = start_leader(
-        herdr,
-        LaunchOptions(
-            name=expected_name,
-            kind=spec.kind,
-            pane=pane,
-            extra_args=spec.extra_args,
-            approve_trust=True,
-            use_default_agy_model=not spec.extra_args,
-            permissions=as_perm_spec(spec.permissions, default_role="route"),
-            allow_host_fallback=spec.allow_host_fallback,
-        ),
-        _reopener(herdr, spec, div, ws_id),
+    l_opts = _hl.LaunchOptions(
+        expected_name,
+        spec.kind,
+        pane,
+        spec.extra_args,
+        approve_trust=True,
+        use_default_agy_model=not spec.extra_args,
+        permissions=_hl.as_perm_spec(spec.permissions, default_role="route"),
+        allow_host_fallback=spec.allow_host_fallback,
     )
+    launched = start_leader(herdr, l_opts, _reopener(herdr, spec, div, ws_id))
     actual_name = launched.name or expected_name
     ws_id, pane = where(launched, ws_id, pane)
     if launched.error:
         if launched.error_code == CODEX_STARTUP_BLOCKED:
-            close_superseded_panes(herdr, [pane])
-        return RouteSpawnResult(
-            name=actual_name, workspace=ws_id, pane=pane, error=launched.error
-        )
-    prompt_err = (
-        "" if launched.waiting_on_prompt else prompt_agent(herdr, actual_name, brief)
-    )
+            _hl.close_superseded_panes(herdr, [pane])
+        return RouteSpawnResult(actual_name, ws_id, pane, error=launched.error)
+    wait = launched.waiting_on_prompt
+    prompt_err = "" if wait else _hl.prompt_agent(herdr, actual_name, brief)
     return RouteSpawnResult(
-        name=actual_name,
-        workspace=ws_id,
-        pane=pane,
-        brief=brief,
-        trust_approved=launched.trust_approved,
-        waiting_on_prompt=launched.waiting_on_prompt,
+        actual_name,
+        ws_id,
+        pane,
+        brief,
+        wait,
+        launched.trust_approved,
         prompt_error=prompt_err,
         fallback=launched.fallback,
         kind=launched.kind,

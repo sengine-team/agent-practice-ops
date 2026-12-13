@@ -42,74 +42,64 @@ def check_stale(
     *, escalate: bool = True, now: float | None = None, root: Path | None = None
 ) -> StaleCheck:
     moment = time.time() if now is None else now
-    retried = 0
-    escalated = 0
+    retried = escalated = 0
     findings: list[str] = []
-    errors: list[str] = []
+    errors = list(_scan_errors(root))
     receipts = list_receipts(root=root)
-    errors.extend(_scan_errors(root))
     for receipt in receipts:
         try:
-            current = receipt
-            retried_now = False
-            if escalate and current.state in {"pending", "held", "failed"}:
-                current, retried_now = _retry(current, now=moment, root=root)
+            cur, retried_now = receipt, False
+            if escalate and cur.state in {"pending", "held", "failed"}:
+                cur, retried_now = _retry(cur, now=moment, root=root)
                 retried += int(retried_now)
-            current = load_receipt(current.id, root=root) or current
-            if not stale(current, moment):
+            cur = load_receipt(cur.id, root=root) or cur
+            if not stale(cur, moment):
                 continue
-            findings.append(_finding(current))
-            if not escalate:
-                continue
-            current, step = _escalate(
-                current, now=moment, root=root, retried=retried_now
-            )
-            escalated += int(step)
+            findings.append(_finding(cur))
+            if escalate:
+                cur, step = _escalate(cur, now=moment, root=root, retried=retried_now)
+                escalated += int(step)
         except (OSError, UnicodeError, ValueError, TypeError, RuntimeError):
             errors.append(_finding(receipt))
     return StaleCheck(len(receipts), retried, escalated, tuple(findings), tuple(errors))
 
 
 def cli_check(*, json_out: bool) -> int:
-    result = check_stale()
-    leftover = tuple(_finding(i) for i in list_receipts() if stale(i, time.time()))
-    shown = (*leftover, *result.errors)
+    res = check_stale()
+    left = tuple(_finding(i) for i in list_receipts() if stale(i, time.time()))
+    shown = (*left, *res.errors)
     if json_out:
         payload = {
             "ok": not shown,
-            "checked": result.checked,
-            "retried": result.retried,
-            "escalated": result.escalated,
-            "findings": list(leftover),
-            "errors": list(result.errors),
+            "checked": res.checked,
+            "retried": res.retried,
+            "escalated": res.escalated,
+            "findings": list(left),
+            "errors": list(res.errors),
         }
         _out(json.dumps(payload, separators=(",", ":")))
-        return 0 if payload["ok"] else 1
+        return 0 if not shown else 1
     if shown:
         for line in shown:
             _err(line)
         return 1
-    _out(f"checked {result.checked} receipts; none stale")
+    _out(f"checked {res.checked} receipts; none stale")
     return 0
 
 
 def _retry(
-    receipt: MessageReceipt, *, now: float, root: Path | None
+    rec: MessageReceipt, *, now: float, root: Path | None
 ) -> tuple[MessageReceipt, bool]:
-    request = DeliveryRequest(
-        receipt.target, receipt.subject, receipt.body, kind=_kind(receipt.kind)
-    )
-    opts = SendOptions(
-        receipt.delivery_mode, receipt.timeout_minutes, receipt.id, now, root
-    )
-    _ = send(request, opts)
-    return load_receipt(receipt.id, root=root) or receipt, True
+    req = DeliveryRequest(rec.target, rec.subject, rec.body, kind=_kind(rec.kind))
+    opts = SendOptions(rec.delivery_mode, rec.timeout_minutes, rec.id, now, root)
+    _ = send(req, opts)
+    return load_receipt(rec.id, root=root) or rec, True
 
 
 def _escalate(
-    receipt: MessageReceipt, *, now: float, root: Path | None, retried: bool
+    rec: MessageReceipt, *, now: float, root: Path | None, retried: bool
 ) -> tuple[MessageReceipt, bool]:
-    live = load_receipt(receipt.id, root=root) or receipt
+    live = load_receipt(rec.id, root=root) or rec
     if live.state == "delivered":
         return live, False
     if live.escalation_state == "none" and not retried:
@@ -119,40 +109,36 @@ def _escalate(
         if locked.state == "delivered":
             return locked, False
         if locked.escalation_state == "none":
-            change = ReceiptUpdate(escalation_state="retried")
-            return update_receipt(locked, change, root=root), True
+            upd = ReceiptUpdate(escalation_state="retried")
+            return update_receipt(locked, upd, root=root), True
         return _advance(locked, root)
 
 
-def _advance(receipt: MessageReceipt, root: Path | None) -> tuple[MessageReceipt, bool]:
-    if receipt.escalation_state == "retried":
-        division = owner_division(receipt.target)
-        live = load_receipt(receipt.id, root=root) or receipt
+def _advance(rec: MessageReceipt, root: Path | None) -> tuple[MessageReceipt, bool]:
+    if rec.escalation_state == "retried":
+        div = owner_division(rec.target)
+        live = load_receipt(rec.id, root=root) or rec
         if live.state == "delivered":
             return live, False
         msg = BriefInput(
-            division,
-            "Stale message still undelivered",
-            _finding(live),
-            severity="blocker",
+            div, "Stale message still undelivered", _finding(live), severity="blocker"
         )
         brief = briefs.add_brief(msg, state_dir=root, reuse_open=True)
         detail = f"{live.detail}; leader brief {brief.id}".strip("; ")
-        change = ReceiptUpdate(
-            escalation_state="leader", division=division, detail=detail
-        )
-        return update_receipt(live, change, root=root), True
-    if receipt.escalation_state == "leader":
-        opts = WakeOptions(key=f"stale-message:{receipt.id}", state_dir=root)
+        upd = ReceiptUpdate(escalation_state="leader", division=div, detail=detail)
+        return update_receipt(live, upd, root=root), True
+    if rec.escalation_state == "leader":
+        opts = WakeOptions(key=f"stale-message:{rec.id}", state_dir=root)
         queued = wake.wake_agent(
-            "oversee", _finding(receipt), division="oversee", opts=opts
+            "oversee", _finding(rec), division="oversee", opts=opts
         )
         if queued.outcome != "queued":
-            return receipt, False
-        detail = f"{receipt.detail}; oversee {queued.detail or queued.outcome}"
-        change = ReceiptUpdate(escalation_state="owner", detail=detail)
-        return update_receipt(receipt, change, root=root), True
-    return receipt, False
+            return rec, False
+        detail = f"{rec.detail}; oversee {queued.detail or queued.outcome}"
+        return update_receipt(
+            rec, ReceiptUpdate(escalation_state="owner", detail=detail), root=root
+        ), True
+    return rec, False
 
 
 def _scan_errors(root: Path | None) -> tuple[str, ...]:
