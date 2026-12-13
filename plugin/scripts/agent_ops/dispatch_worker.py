@@ -33,6 +33,8 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.herdr_verify import VerifiedLaunch
 
+    PermFn = Callable[[str, int, str | None], herdr_launch.PermSpec]
+
 DispatchMode = Literal["build", "investigate", "review", "garden", "release"]
 DISPATCH_MODES: tuple[DispatchMode, ...] = get_args(DispatchMode)
 _NAME_MAX = 32
@@ -64,6 +66,8 @@ class DispatchOptions:
     profile: str = ""
     permissions_override: str = ""
     division: str = ""
+    workspace: str = ""
+    extra_env: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -177,7 +181,7 @@ def dispatch_worker(
 
 def options_from_args(
     args: argparse.Namespace,
-    perm_fn: Callable[[str, int, str | None], herdr_launch.PermSpec],
+    perm_fn: PermFn,
 ) -> DispatchOptions:
     """Build worker options from parsed arguments and the permission profile."""
     mode = parse_mode(str(getattr(args, "mode", "build")))

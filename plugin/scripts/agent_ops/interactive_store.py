@@ -57,9 +57,11 @@ def resolve_state_dir(state_dir: Path | None = None) -> Path:
     return base / "agent-ops"
 
 
-def handoff_path(slug: str, *, state_dir: Path | None = None) -> Path:
-    """Return ``<state_dir>/prompts/handoff-int-<slug>.md``."""
-    stem = f"handoff-int-{normalize_slug(slug)}.md"
+def handoff_path(
+    slug: str, *, state_dir: Path | None = None, kind: str = "int"
+) -> Path:
+    """Return ``<state_dir>/prompts/handoff-<kind>-<slug>.md``."""
+    stem = f"handoff-{kind}-{normalize_slug(slug)}.md"
     return resolve_state_dir(state_dir) / "prompts" / stem
 
 
@@ -127,7 +129,8 @@ def save_sessions_locked(
 def record_session(sess: InteractiveSession, *, state_dir: Path | None = None) -> None:
     """Upsert ``sess`` into ``interactive-sessions.json``."""
     old = load_sessions(state_dir)
-    kept = [r for r in old if r.pane_id != sess.pane_id and r.slug != sess.slug]
+    pid, lbl = sess.pane_id, sess.tab_label
+    kept = [r for r in old if r.pane_id != pid and r.tab_label != lbl]
     kept.append(sess)
     save_sessions_locked(kept, state_dir=state_dir)
 
