@@ -20,6 +20,7 @@ from agent_ops import (
     decisions_cli,
     desk_cli,
     dispatch_queue,
+    division_pause,
     division_status,
     events_view,
     fleet,
@@ -225,7 +226,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     _ = reset.add_argument("id", help="the run id")
     oversee.register_oversee_commands(sub, KINDS)
-    division_status.add_report_flags(register_commands(sub))
+    division_status.add_report_flags(division_pause.register(register_commands(sub)))
     clean_cli.configure_clean_parser(sub.add_parser("clean", help="clean worker panes"))
     handoffs_cli.configure_handoff_parser(sub.add_parser("handoff", help="handoffs"))
     pipeline_cli.register(sub, KINDS)
@@ -467,7 +468,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     "layout": lambda a, _m, _c: oversee.cmd_layout_args(a),
     "relabel": lambda a, _m, _c: oversee.cmd_relabel_args(a),
     "divisions": lambda a, _m, _c: (
-        division_status.cmd_divisions_report(a)
+        division_pause.cmd_args(a)
+        if a.pause_cmd
+        else division_status.cmd_divisions_report(a)
         if a.report
         else cmd_divisions(json_out=a.json_out)
     ),

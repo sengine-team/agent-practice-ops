@@ -257,7 +257,7 @@ reason = "Division configuration, prefix/remote repo resolution, hierarchy, dete
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.list_views", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.projects_root", "agent_ops.desk_hook"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -438,7 +438,7 @@ budget_lines = 760
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds"]
+may_import = ["agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.division_pause"]
 consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return"]
 
 [[module]]
@@ -525,7 +525,7 @@ budget_lines = 770
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004)."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.inbox_cutover", "agent_ops.handoff_cli_parser", "agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.list_views", "agent_ops.tools", "agent_ops.wake", "agent_ops.desk_hook"]
+may_import = ["agent_ops.inbox_cutover", "agent_ops.handoff_cli_parser", "agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.list_views", "agent_ops.tools", "agent_ops.wake", "agent_ops.desk_hook", "agent_ops.division_pause"]
 consumers = ["agent_ops.cli", "agent_ops.dirty_report", "agent_ops.leader_guard", "agent_ops.decisions", "agent_ops.list_views", "agent_ops.wake", "agent_ops.handoff_messages", "agent_ops.desks"]
 
 [[module]]
@@ -606,7 +606,7 @@ budget_lines = 1240
 reason = "Split worker spawning and T0 tick dispatch from landing/integration and test suites under decision b-20261211-2024-3768 (measured 1227)."
 owns = "Spawning parallel run workers into isolated worktrees and ticking eligible units, consult gates, and worker wakes."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.codex_launch", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.sprawl_approvals", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake", "agent_ops.worker_models"]
+may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.codex_launch", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.sprawl_approvals", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake", "agent_ops.worker_models", "agent_ops.division_pause"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -1052,11 +1052,12 @@ tests = ["plugin/tests/test_cli.py"]
 # raised from 1560 to 1570 on 2026-12-09 for start --handoff (standing build orders, h-20261209-2205-fc67)
 # raised from 1570 to 1573 for the agent-ops hold command (h-20261213-2210-732c), pending grant
 # d-20261213-2245-8366 asks practice:ovr for 3 line(s), 1573 -> 1576: registers agent-ops desks and its wake hook
-budget_lines = 1576
+# Remeasured after chat, desks and division pause under lead decision b-20261213-2323-00d1.
+budget_lines = 1584
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat"]
+may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause"]
 consumers = ["agent_ops.message"]
 
 [[module]]
@@ -1274,7 +1275,7 @@ budget_lines = 413
 reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). New for d-20261213-1705-9e39: Legion workers committed and filed briefs on Legion, but nothing tracked them on main, so no brief, branch, or clean receipt came back."
 owns = "Records of dispatches running on an offload host, relaying their worker briefs into this machine's brief store, and fetching a finished build branch back as a tracked dispatch worktree so the normal dispatch merge integrates it."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.tools"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.tools", "agent_ops.division_pause"]
 consumers = ["agent_ops.cli", "agent_ops.offload"]
 
 [[module]]
@@ -1488,7 +1489,7 @@ budget_lines = 1235
 reason = "RAM-based worker admission in front of dispatch, and the durable dispatch queue the tick drains (d-20261213-1413-4476); budget at its measured size, source plus tests, plus 15%."
 owns = "Admitting a new local worker only when MemAvailable minus its RAM still covers a small floor in every mode, with no CI reserve, never by worker count; otherwise asking for an offload host or queueing the request; draining the queue first in, first out with the original repo, mode, kind, name and division; start, failure and long-wait briefs; and the dispatch-queue list, cancel and drain commands; and the owner-set [priority] ranks by repository or division, aged one level per 30 minutes, that order the queue."
 capabilities = []
-may_import = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.offload", "agent_ops.tools"]
+may_import = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.offload", "agent_ops.tools", "agent_ops.division_pause"]
 consumers = ["agent_ops.cli", "agent_ops.oversee"]
 
 [[module]]
@@ -1524,3 +1525,15 @@ owns = "The one sleep policy for standing division desks: deciding when a desk i
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.desk_hook", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.message_pointer", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "agent_ops.division_pause"
+paths = ["plugin/scripts/agent_ops/division_pause.py"]
+tests = ["plugin/tests/test_division_pause.py"]
+# Owner-approved in b-20261213-2337-6533 (new module and its eight edges).
+budget_lines = 404
+reason = "Owner request 2026-12-13 to run the tick timer only for divisions that are on (d-20261213-2257-2936): one leaf store the tick paths read, kept out of the dispatch-queue admission code."
+owns = "The owner-set paused-division store and its agent-ops divisions pause, resume and paused commands, and resolving a run to its division so the tick, tick-schedule, handoff delivery, standing-order reminders, dispatch-queue drain, dispatch merge and offload return can skip paused divisions. Oversee is never paused."
+capabilities = []
+may_import = ["agent_ops.divisions"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.handoffs", "agent_ops.offload_return", "agent_ops.workers"]

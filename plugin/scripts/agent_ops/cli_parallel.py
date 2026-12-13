@@ -14,6 +14,7 @@ from agent_ops import (
     claims,
     config,
     dispatch,
+    division_pause,
     fleet,
     ledger,
     offload_return_collect,
@@ -788,10 +789,11 @@ def cmd_tick(
         if run is None or run.units_repo is None:
             err(f"Run {target_id} has no units repo.")
             return 1
-        out(dispatch.tick_summary(run, now, opts))
+        skip = division_pause.skip_line(run, target_id)
+        out(skip or dispatch.tick_summary(run, now, opts))
         return 0
     ticked = 0
-    for r in all_runs():
+    for r in division_pause.unpaused(all_runs()):
         if r.status == "running" and r.draining_since is None and r.units_repo:
             out(dispatch.tick_summary(r, now, opts))
             ticked += 1

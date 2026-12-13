@@ -181,6 +181,11 @@
       "agent_ops.cli -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.division_status : plugin/scripts/agent_ops/division_status.py": {
         "value": 1
       },
@@ -503,6 +508,11 @@
         "reason": "the gate and drain launch through dispatch_worker and rebuild permissions by mode (grant b-20261213-1505-2596)",
         "value": 1
       },
+      "agent_ops.dispatch_queue -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
+        "value": 1
+      },
       "agent_ops.dispatch_queue -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "expires": "2027-03-13",
         "reason": "the queue files briefs, reuses file_lock and atomic_write, and resolves a dispatch's division (grant b-20261213-1505-2596)",
@@ -538,6 +548,11 @@
         "reason": "the store decodes its JSON with jsontypes (grant b-20261213-1505-2596)",
         "value": 1
       },
+      "agent_ops.dispatch_worktree -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
+        "value": 1
+      },
       "agent_ops.dispatch_worktree -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "value": 1
       },
@@ -556,6 +571,16 @@
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "value": 1
+      },
+      "agent_ops.division_pause -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
+        "value": 1
+      },
+      "agent_ops.division_pause -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
         "value": 1
       },
       "agent_ops.division_status -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
@@ -758,6 +783,11 @@
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
@@ -1267,6 +1297,11 @@
         "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
         "value": 1
       },
+      "agent_ops.offload_return -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
+        "value": 1
+      },
       "agent_ops.offload_return -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1737-1fe9 on b-20261213-1736-d2f2 (limit-weakening digest 39b442320a40): the new agent_ops.offload_guard and agent_ops.offload_return modules import existing internal modules, no cycle (d-20261213-1705-9e39)",
@@ -1570,6 +1605,11 @@
         "value": 1
       },
       "agent_ops.workers -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
+        "value": 1
+      },
+      "agent_ops.workers -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner decision b-20261213-2337-6533 approved the division pause module and these edges per expert brief b-20261213-2336-467f.",
         "value": 1
       },
       "agent_ops.workers -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {

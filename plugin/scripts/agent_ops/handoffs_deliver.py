@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     desk_hook,
+    division_pause,
     divisions,
     handoff_reminders,
     handoffs,
@@ -118,6 +119,7 @@ def deliver_pending(
     obsolete = wake.obsolete_decision_receipts(folder.parent)
     delivered: list[handoffs.Handoff] = []
     failed: list[str] = []
+    held = division_pause.paused()
     for path in sorted(folder.glob("*.json")):
         with divisions.file_lock(path):
             items = handoffs.read_handoffs(path)
@@ -125,6 +127,7 @@ def deliver_pending(
                 h
                 for h in items
                 if (not division or h.division == division)
+                and h.division not in held
                 and _source_delivery_allowed(h)
                 and handoffs_orders.delivery_ready(h, moment, obsolete)
             ]
@@ -182,9 +185,11 @@ def remind_standing(
     """
     moment = time.time() if now is None else now
     due: dict[str, list[handoffs.Handoff]] = {}
+    held = division_pause.paused()
     for item in handoffs.list_handoffs(division):
         if (
             not item.inbox
+            and item.division not in held
             and _source_delivery_allowed(item)
             and handoffs_orders.needs_reminder(item, moment, load)
         ):

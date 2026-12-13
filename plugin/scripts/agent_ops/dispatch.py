@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     claims,
+    division_pause,
     herdr_launch,
     integrate,
     integration,
@@ -285,7 +286,7 @@ def schedule_ticks(now: float) -> CommandResult:
     _ = stale_lines(now, escalate=True)
     services = [
         f"agent-ops-tick-run@{run.id}.service"
-        for run in all_runs()
+        for run in division_pause.unpaused(all_runs())
         if run.status == "running"
         and run.draining_since is None
         and run.units_repo

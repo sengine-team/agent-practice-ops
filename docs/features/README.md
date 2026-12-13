@@ -36,6 +36,7 @@ and release, the
 | [Offload dispatch](offload-dispatch.md) | Estimate a dispatch workload, list portable offload hosts, sync warm clones, and send a worker to a named host, to `auto`, or by `default_machine`. | human, llm | cli |
 | [Dispatch admission queue](dispatch-admission-queue.md) | Launch a local worker only when RAM still covers the one-CI-run reserve, offload or queue the rest, and list or cancel queued dispatches. | human, llm | cli |
 | [Merge holds](merge-holds.md) | Hold a dispatch, run or unit merge for owner or lead review, release it, and stop merges that a live `~/.config` symlink would expose. | human, llm | cli |
+| [Division pause](division-pause.md) | Pause or resume a division so the tick leaves its runs, handoffs, reminders, queued dispatches and finished dispatches alone. | human, llm | cli |
 | [Worker run creation](worker-run-creation.md) | Declare a deadline and load a unit plan. | human, llm | cli |
 | [Protected verification inputs](protected-verification-inputs.md) | Require exact plan approval before modifying verification configs or hooks. | human, llm | cli, hook |
 | [Installer smoke](installer-smoke.md) | Replay unified `./install.sh` host selection, uninstall, and refusal cases in temporary host configurations. | human, llm | cli |

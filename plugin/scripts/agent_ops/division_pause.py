@@ -1,0 +1,147 @@
+"""Owner-paused divisions, which the tick and its timer jobs leave untouched."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
+
+from agent_ops import divisions, divisions_match
+
+if TYPE_CHECKING:
+    import argparse
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+
+STORE = "paused-divisions.json"
+
+
+class RunPlace(Protocol):
+    """The parts of a run record that name its repository."""
+
+    @property
+    def units_repo(self) -> str | None: ...
+    @property
+    def repos(self) -> Sequence[str]: ...
+
+
+def _store() -> Path:
+    return divisions.state_path() / STORE
+
+
+def _rows() -> dict[str, float]:
+    found: dict[str, float] = {}
+    for row in divisions.read_json_list(_store()):
+        name, since = row.get("division"), row.get("since")
+        if isinstance(name, str) and name:
+            found[name] = float(since) if isinstance(since, int | float) else 0.0
+    return found
+
+
+def paused() -> frozenset[str]:
+    """The paused division names; a missing or unreadable store pauses none."""
+    return frozenset(_rows())
+
+
+def run_division(
+    run: RunPlace, *, known: Mapping[str, divisions.Division] | None = None
+) -> str:
+    """The configured division a run's repository belongs to, or ``""``."""
+    repo = run.units_repo or next(iter(run.repos), "")
+    if not repo:
+        return ""
+    known = divisions.load_divisions() if known is None else known
+    found = divisions_match.resolve_division(Path(repo), known)
+    return "" if found.standalone else found.name
+
+
+def run_paused(run: RunPlace, held: frozenset[str] | None = None) -> bool:
+    """Whether ``run`` belongs to a paused division."""
+    names = paused() if held is None else held
+    return bool(names) and run_division(run) in names
+
+
+def unpaused[R: RunPlace](runs: Iterable[R]) -> list[R]:
+    """Drop the runs whose division is paused, reading the store once."""
+    held = paused()
+    if not held:
+        return list(runs)
+    known = divisions.load_divisions()
+    return [run for run in runs if run_division(run, known=known) not in held]
+
+
+def skip_line(run: RunPlace, run_id: str) -> str:
+    """Why a targeted tick leaves ``run`` alone, or ``""`` when it may tick."""
+    if not run_paused(run):
+        return ""
+    return f"Run {run_id}: division {run_division(run)} is paused; not ticked."
+
+
+def canonical(query: str) -> str:
+    """Resolve a division name or short label to its configured name."""
+    name = query.strip()
+    if name.casefold() == divisions.OVERSEE_DIVISION:
+        return divisions.OVERSEE_DIVISION
+    found = divisions.find_division(name, divisions.load_divisions())
+    return found.name if found is not None else name
+
+
+def change(names: Sequence[str], *, pause: bool, now: float) -> list[str]:
+    """Pause or resume each named division; return one line per name."""
+    known = divisions.load_divisions()
+    lines: list[str] = []
+    path = _store()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with divisions.file_lock(path):
+        rows = _rows()
+        for name in dict.fromkeys(canonical(n) for n in names if n.strip()):
+            lines.append(_apply(rows, name, pause=pause, now=now))
+            if name not in known and name != divisions.OVERSEE_DIVISION:
+                lines.append(f"  warning: {name} is not a configured division")
+        divisions.write_json_list(
+            path, [{"division": k, "since": v} for k, v in sorted(rows.items())]
+        )
+    return lines
+
+
+def _apply(rows: dict[str, float], name: str, *, pause: bool, now: float) -> str:
+    if name == divisions.OVERSEE_DIVISION:
+        return f"{name}: never paused; General Staff always runs."
+    if not pause:
+        was = rows.pop(name, None) is not None
+        return f"{name}: resumed." if was else f"{name}: was not paused."
+    if name in rows:
+        return f"{name}: already paused."
+    rows[name] = now
+    return f"{name}: paused."
+
+
+def register(cmd: argparse.ArgumentParser) -> argparse.ArgumentParser:
+    """Add ``pause``, ``resume`` and ``paused`` under ``agent-ops divisions``."""
+    sub = cmd.add_subparsers(dest="pause_cmd")
+    for verb, text in (("pause", "hold"), ("resume", "release")):
+        one = sub.add_parser(verb, help=f"{text} a division's tick work")
+        _ = one.add_argument("names", nargs="+", metavar="DIVISION")
+    listed = sub.add_parser("paused", help="list paused divisions")
+    _ = listed.add_argument("--json", action="store_true", dest="pause_json")
+    return cmd
+
+
+def cmd_args(args: argparse.Namespace, out: Callable[[str], None] = print) -> int:
+    """Run one ``divisions pause|resume|paused`` command."""
+    verb = str(getattr(args, "pause_cmd", ""))
+    if verb == "paused":
+        rows = _rows()
+        if getattr(args, "pause_json", False):
+            out(json.dumps({"paused": sorted(rows)}))
+            return 0
+        listed = [
+            f"{k} (since {time.strftime('%F %R', time.localtime(v))})"
+            for k, v in sorted(rows.items())
+        ]
+        out("Paused: " + ", ".join(listed) if listed else "No divisions are paused.")
+        return 0
+    names: list[str] = list(getattr(args, "names", []))
+    for line in change(names, pause=verb == "pause", now=time.time()):
+        out(line)
+    return 0

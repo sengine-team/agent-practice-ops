@@ -9,6 +9,7 @@ from agent_ops import dispatch_worktree_merge as _merge
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops import folder_trust as _trust
 from agent_ops.commands import Runner, make_runner
+from agent_ops.division_pause import paused as paused_divisions
 
 DispatchWorktree = _store.DispatchWorktree
 IntegrateOutcome = _store.IntegrateOutcome
@@ -30,7 +31,8 @@ def integrate_completed(
     state_dir: Path | None = None,
 ) -> list[IntegrateResult]:
     """Integrate all finished active build-dispatch worktrees."""
-    active = [rec for rec in load_worktrees(state_dir) if rec.status == "active"]
+    held, rows = paused_divisions(), load_worktrees(state_dir)
+    active = [r for r in rows if r.status == "active" and r.division not in held]
     if not active:
         return []
     statuses = _store.live_agent_statuses(

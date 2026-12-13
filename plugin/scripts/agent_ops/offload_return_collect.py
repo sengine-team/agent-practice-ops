@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import briefs
 from agent_ops.commands import make_runner
+from agent_ops.division_pause import paused as paused_divisions
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.offload_return import RemoteDispatch, load, remember
 from agent_ops.offload_return_git import PEER_SSH, return_branch
@@ -94,7 +95,9 @@ def collect(
     run_ssh = make_runner(PEER_SSH, seconds=30.0) if ssh is None else ssh
     moment = time.time() if now is None else now
     lines: list[str] = []
-    for rec in (r for r in load(state_dir) if r.status == "active"):
+    held = paused_divisions()
+    live = (r for r in load(state_dir) if r.status == "active")
+    for rec in (r for r in live if r.division not in held):
         new, line = _collect_one(rec, run_ssh, git, (state_dir, moment))
         if new != rec:
             remember(new, state_dir)

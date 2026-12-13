@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import briefs, dispatch_gate, dispatch_release, dispatch_worker, priority
 from agent_ops import dispatch_queue_store as store
+from agent_ops.division_pause import paused as paused_divisions
 from agent_ops.divisions import state_path
 
 if TYPE_CHECKING:
@@ -172,7 +173,8 @@ def drain(
     with _drain_lock() as locked:
         if not locked:
             return DrainResult(skipped_locked=True)
-        queue = store.entries(moment)
+        held = paused_divisions()
+        queue = tuple(e for e in store.entries(moment) if e.division not in held)
         _brief_long_waits(queue, moment)
         done: dict[str, list[str]] = {"started": [], "failed": []}
         for entry in queue:
