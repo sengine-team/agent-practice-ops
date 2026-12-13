@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -215,3 +215,23 @@ def division_target(
         ),
         pin_top=False,
     )
+
+
+def clear_lead(reply: str, kind: str, previous: str, margin: float) -> bool:
+    """True when a quota-select reply's ``kind`` clearly beats a leader's ``previous`` engine.
+
+    ``previous`` must be skipped (out of quota) or score at least ``margin`` below
+    ``kind``. An engine quota-select did not score has no score to beat, so it stays.
+    """
+    raw = (loads_object(reply) or JsonObject()).get("scores")
+    rows = [r for r in raw if isinstance(r, JsonObject)] if is_list(raw) else []
+    by_agent = {r.get("agent"): r for r in rows}
+    old, new = by_agent.get(previous), by_agent.get(kind)
+    if old is None or old.get("skipped") is not None:
+        return old is not None
+    return new is not None and _value(new) - _value(old) >= margin
+
+
+def _value(row: JsonObject) -> float:
+    value = row.get("value")
+    return float(value) if isinstance(value, (int, float)) else 0.0
