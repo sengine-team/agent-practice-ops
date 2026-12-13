@@ -36,10 +36,12 @@ class InteractiveSpec:
     slug: str
     sidecar_dir: Path | None = None
     workspace_prefix: str = ""
+    workspace: str = ""
+    extra_env: tuple[tuple[str, str], ...] = ()
 
     @property
     def workspace_label(self) -> str:
-        return f"{self.workspace_prefix or self.division_tag}:ovr"
+        return self.workspace or f"{self.workspace_prefix or self.division_tag}:ovr"
 
 
 def find_workspace_id(herdr: Runner, label: str, *fallbacks: str) -> str | None:
@@ -76,9 +78,9 @@ def open_interactive_pane(
 ) -> tuple[str, str, str]:
     """Open ``<short>:ovr-int-<slug>`` inside ``<short>:ovr``, creating it if needed."""
     ws_lbl, cwd = spec.workspace_label, str(spec.repo)
-    ws_id = find_workspace_id(
-        herdr, ws_lbl, f"{spec.division_tag}:ovr", f"ovr:{spec.division_tag}"
-    )
+    tag = spec.division_tag
+    alts = () if spec.workspace else (f"{tag}:ovr", f"ovr:{tag}")
+    ws_id = find_workspace_id(herdr, ws_lbl, *alts)
     seed_pane = ""
     if not ws_id:
         cmd = ["workspace", "create", "--cwd", cwd, "--label", ws_lbl, "--no-focus"]
@@ -91,7 +93,8 @@ def open_interactive_pane(
     slug = normalize_slug(spec.slug)
     lbl = interactive_tab_label(ws_lbl, slug)
     extra = (("AGENT_OPS_INTERACTIVE", "1"), ("AGENT_OPS_INTERACTIVE_SLUG", slug))
-    env_args = [t for k, v in (*env_pairs, *extra) for t in ("--env", f"{k}={v}")]
+    pairs = (*env_pairs, *extra, *spec.extra_env)
+    env_args = [t for k, v in pairs for t in ("--env", f"{k}={v}")]
     base = ["tab", "create", "--workspace", ws_id, "--cwd", cwd, "--label", lbl]
     tab = herdr([*base, "--no-focus", *env_args])
     if tab.returncode != 0:
@@ -112,7 +115,7 @@ def interactive_brief(
     """Render the worker prompt for an interactive session."""
     slug = normalize_slug(spec.slug)
     lbl = interactive_tab_label(spec.workspace_label, slug)
-    dest = handoff_path(slug, state_dir=state_dir)
+    dest = handoff_path(slug, state_dir=state_dir, kind=spec.workspace or "int")
     ro = spec.mode in ("investigate", "review")
     note = (
         " Read-only: do not edit files or run destructive commands."
@@ -145,7 +148,7 @@ def register_interactive(
     agent, ws, pid = target
     slug, now = normalize_slug(spec.slug), time.time()
     lbl = interactive_tab_label(spec.workspace_label, slug)
-    dest, r = str(handoff_path(slug)), str(spec.repo)
+    dest, r = str(handoff_path(slug, kind=spec.workspace or "int")), str(spec.repo)
     sess = InteractiveSession(
         slug, lbl, spec.division, ws, pid, agent, r, spec.mode, now, dest
     )
@@ -155,10 +158,11 @@ def register_interactive(
 
 
 def scan_unfinished_handoffs(state_dir: Path | None = None) -> list[str]:
-    """Return garden findings for non-empty ``prompts/handoff-int-*.md`` files."""
+    """Return garden findings for non-empty ``handoff-int-*`` and ``handoff-chat-*``."""
     folder = _store.resolve_state_dir(state_dir) / "prompts"
     findings: list[str] = []
-    for path in sorted(folder.glob("handoff-int-*.md")):
+    found = [*folder.glob("handoff-int-*.md"), *folder.glob("handoff-chat-*.md")]
+    for path in sorted(found):
         try:
             text = path.read_text(encoding="utf-8")
         except OSError:
@@ -166,7 +170,7 @@ def scan_unfinished_handoffs(state_dir: Path | None = None) -> list[str]:
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         if not lines:
             continue
-        slug = path.stem.removeprefix("handoff-int-")
+        slug = path.stem.removeprefix("handoff-int-").removeprefix("handoff-")
         first = lines[0].lstrip("#").strip()
         summary = f" — {first}" if first and len(first) <= 100 else ""
         findings.append(f"interactive: unfinished handoff {slug} ({path}){summary}")
