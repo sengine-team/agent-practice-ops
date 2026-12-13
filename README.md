@@ -48,7 +48,7 @@ When you are available during a run: **push goes through `route`, pull goes to s
 
 ## Verify a checkout
 
-Run `just ci` with Git, just, uv, Bash, shfmt, ShellCheck, jq, Agent Practice Docs, and Agent Practice Sprawl on PATH. Run `just test` for the plugin suite.
+Run `just ci` with Git, just, uv, Bash, shfmt, ShellCheck, jq, Agent Practice Docs, and Agent Practice Sprawl on PATH. Run `just test` for the plugin suite. On omarchy-main, `just ci-macos` runs the CI workflow's macOS job in the SimBox macOS guest; see `scripts/ci-macos.bash --help`.
 
 ## Install for one host
 
