@@ -25,12 +25,11 @@ DEFAULT_NUDGE_GRACE = "30m"
 _NUDGED_FILE = "clean-held.json"
 _FOOTER_LINES = 12
 _BACKGROUND_RE = re.compile(
-    r"\b\d+ (?:shells?|monitors?|local agents?"
-    r"|background (?:tasks?|terminals?|agents?|jobs?|shells?|processes))\b"
-    r"|\bshells? still running\b"
-    r"|\bwaiting for \d+ background\b"
-    r"|←\s*[1-9]\d* agents?\b",
-    re.IGNORECASE,
+    r"\b[1-9]\d* (?:shells?|monitors?|local agents?)"
+    r"(?=\s*(?:·|\||$|still running\b|running\b))"
+    r"|\b[1-9]\d* background (?:tasks?|terminals?|agents?|jobs?|shells?|processes)\b"
+    r"|\bwaiting for [1-9]\d* background\b",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 

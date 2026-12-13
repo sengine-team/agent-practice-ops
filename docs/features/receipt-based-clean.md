@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-11
-last_verified: 2026-12-11
+last_verified: 2026-12-13
 actors: [human, llm]
 surfaces: [cli, tui]
 ---
@@ -15,7 +15,7 @@ Keep dispatched worker panes open across transient Herdr `done` states until a d
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-11
+- **Last verified:** 2026-12-13
 - **Read when:** running `agent-ops clean` on `<short>:ao` worker panes or diagnosing why a worker pane stayed open or closed.
 - **Search terms:** agent-ops clean, completion receipt, transient done, --force, uncommitted worktree, live child process, clean_receipt.
 
@@ -43,7 +43,8 @@ Run `agent-ops clean` from an orchestrator or operator terminal. `--include-done
 
 ## Gotchas
 
-- Persistent MCP server helper processes (`mcp`, `docgraph-host`, `mcp-server`) are ignored when checking `herdr pane process-info` so idle `agy` panes with a valid completion receipt can still close.
+- Persistent MCP server helper processes launched directly or via known runtimes (`python`, `node`, `bun`, `deno`, `uv`, `npx`, `bwrap`, `bash`, `sh`, `env` without `-c`) matching MCP paths/binaries (`mcp`, `/mcp/`, `mcp.js`, `*-mcp`, `docgraph-host`, `mcp-server`, `modelcontextprotocol`) and defunct zombie child processes (empty `argv` and `cmdline`) are ignored when checking `herdr pane process-info` so done `agy`, `claude`, and `codex` panes with a valid completion receipt can still close. Inline `-c` commands, test files, and dev/test runners (`pytest`, `vitest`, `ruff`, `git`, `just`, etc.) are always treated as live child commands even when their arguments reference MCP paths.
+- Claude's idle `← N agents` footer switcher indicator and transcript prose such as `44 shell tests` are not treated as active background jobs; real background footer indicators (`1 shell`, `1 shell still running`, `1 monitor`, `2 background tasks`, `1 background terminal running`) still hold the pane.
 - `--force` never closes focused panes, interactive `int:*` tabs, or standing `oversee` / `<short>:ovr` desks.
 
 ## Verification

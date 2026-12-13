@@ -41,7 +41,25 @@ _TASKS_FOOTER = (
         (_IDLE_FOOTER, False),
         (_SHELL_FOOTER, True),
         (_TASKS_FOOTER, True),
-        ("  ⏵⏵ bypass permissions on · ← 1 agent\n", True),
+        ("  ⏵⏵ bypass permissions on · ← 1 agent\n", False),
+        ("  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 2 agents\n", False),
+        ("  ⏵⏵ bypass permissions on · 0 shells · ← 2 agents\n", False),
+        ("  0 shells still running\n\u276f\n", False),
+        ("  no shells still running\n\u276f\n", False),
+        (
+            "  • just test — passed (1216 pytest tests and all 44 shell tests).\n"
+            + "─" * 20
+            + "\n>\n"
+            + "─" * 20
+            + "\n? for shortcuts\n",
+            False,
+        ),
+        (
+            "  ✻ Sautéed for 59s · done 6:20 AM · 1 shell still running\n"
+            "\u276f\n"
+            "  ⏵⏵ bypass permissions on · 1 shell · ← 2 agents · ↓ to manage\n",
+            True,
+        ),
         ("\u276f\n  ⏵⏵ bypass permissions on · 1 monitor · ← 1 agent\n", True),
         ("\u203a \n  1 background terminal running · /ps to view\n", True),
         ("\u25cf Waiting for 1 background agent to finish\n\u276f\n", True),
