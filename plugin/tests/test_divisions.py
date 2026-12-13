@@ -44,6 +44,7 @@ parent = "books"
 repos = ["{tmp_path / "book-workbench"}"]
 [divisions.agent-practice]
 short = "ap"
+repo_prefixes = ["book-work"]
 """,
         encoding="utf-8",
     )
