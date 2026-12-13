@@ -25,6 +25,7 @@ from agent_ops import (
     gitrun,
     hook,
     ledger,
+    merge_holds,
     paths,
     sprawl_api,
     units,
@@ -254,6 +255,23 @@ def test_producer_merged_before_consumer(
     again = integrate(setup.repo, setup.run, [], now=NOW + 1)
     assert [(r.unit, r.outcome) for r in again] == [("d", "waiting")]
     assert git(setup.repo, "rev-parse", setup.integration) == tip
+
+
+def test_merge_hold_keeps_unit_and_dependents_waiting_until_released(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    branch = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    _ = work(setup, "c", {"src/reports/r.py": "reports v2\n"})
+    for unit in ("a", "c"):
+        finish(setup, unit)
+    hold = merge_holds.add_hold(merge_holds.new_hold(branch, "owner-review", "owner"))
+    held = integrate(setup.repo, setup.run, [], now=NOW)
+    assert [(r.unit, r.outcome) for r in held] == [("a", "waiting"), ("c", "waiting")]
+    assert (hold.id in held[0].reason, status_of(setup, "a")) == (True, "done")
+    assert not isinstance(merge_holds.release_hold(hold.id, {}), str)
+    merged = integrate(setup.repo, setup.run, [], now=NOW + 1)
+    assert [r.outcome for r in merged] == ["merged", "merged"]
 
 
 @pytest.mark.parametrize(

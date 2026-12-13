@@ -24,6 +24,7 @@ ignored, then removed after the checks), or nothing is done. For each unit:
 1. The diff of its branch since it left the integration branch may touch
    only its bound files or, for an unbound run, its modules and their tests.
    Integrator paths are reserved. Module scope requires a usable Sprawl map.
+   An open merge hold on the run or unit branch leaves the unit waiting.
 2. ``git merge --no-ff``. A conflict is aborted.
 3. The unit's approved check, then the repo-level checks, run in the
    worktree. On a failure the branch is reset to the commit before the merge.
@@ -45,7 +46,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import claims, ledger, modules, sprawl_approvals, units
+from agent_ops import claims, ledger, merge_hold_gate, modules, sprawl_approvals, units
 from agent_ops.commands import make_runner, merge_commit, merge_failure
 from agent_ops.integration import (
     IntegrationError,
@@ -463,6 +464,21 @@ def _failed(ctx: _Context, unit: Unit, reason: BlockReason, text: str) -> None:
     )
 
 
+def _refused(
+    ctx: _Context, unit: Unit, previous: str, commit: str
+) -> MergeResult | None:
+    """Block a unit that changes paths outside its scope; keep a held one waiting."""
+    outside = _outside(ctx, unit, commit)
+    if outside:
+        files = ctx.file_scopes[unit.id] if ctx.file_scopes is not None else None
+        scope = claims.scope_label(unit, files)
+        text = f"changes outside unit {unit.id} ({scope}): {', '.join(outside)}"
+        return _block(ctx, unit, "scope", text, paths=outside)
+    keys = (ctx.run_id, unit_branch(ctx.run_id, unit.id))
+    held = merge_hold_gate.refusal(keys, str(ctx.repo), (previous, commit), ctx.git)
+    return None if held is None else MergeResult(unit.id, "waiting", held.describe())
+
+
 def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
     branch = f"refs/heads/{unit_branch(ctx.run_id, unit.id)}"
     _guard(ctx, "merge")
@@ -472,12 +488,9 @@ def _merge_one(ctx: _Context, unit: Unit) -> MergeResult:
     commit = _commit_of(ctx, branch)
     if commit is None:
         return _block(ctx, unit, "branch", f"its branch {branch} does not exist")
-    outside = _outside(ctx, unit, commit)
-    if outside:
-        files = ctx.file_scopes[unit.id] if ctx.file_scopes is not None else None
-        scope = claims.scope_label(unit, files)
-        text = f"changes outside unit {unit.id} ({scope}): {', '.join(outside)}"
-        return _block(ctx, unit, "scope", text, paths=outside)
+    refused = _refused(ctx, unit, previous, commit)
+    if refused is not None:
+        return refused
     ledger.append(
         ctx.folder,
         MERGING,
@@ -652,7 +665,7 @@ def _merge_ready(
             results.append(result)
             if result.outcome == "merged":
                 merged.add(ident)
-            else:
+            elif result.outcome == "blocked":
                 stopped = not keep_going
     return results
 
