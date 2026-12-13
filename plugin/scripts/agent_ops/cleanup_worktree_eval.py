@@ -116,7 +116,6 @@ def _handle_clean(
                 branch=branch,
                 base=info.base,
                 division=_div_hint(kind, ident, ctx),
-                reason="unmerged",
                 status_text="",
                 loaded_divisions=ctx.divs,
             )
@@ -150,7 +149,6 @@ def _handle_dirty(
         repo=info.repo,
         base=info.base,
         division=_div_hint(kind, ident, ctx),
-        reason="dirty",
         status_text=status.stdout if status.returncode == 0 else None,
         loaded_divisions=ctx.divs,
     )

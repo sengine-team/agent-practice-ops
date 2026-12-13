@@ -23,8 +23,8 @@ Keep dispatched worker panes open across transient Herdr `done` states until a d
 
 | ID | Operator action | Actors | Surfaces |
 | --- | --- | --- | --- |
-| `feat.clean-require-receipt` | Require a manual `info` or `blocker` brief, clean worktree, and no live child or background task before closing a dispatched pane. | human, llm | cli, tui |
-| `feat.clean-force-override` | Bypass receipt and uncommitted-work holds with `--force` while keeping focused, interactive, and overseer panes protected. | human, llm | cli |
+| `feat.clean-require-receipt` | Require a manual `info` or `blocker` brief and no live child or background task before closing a dispatched pane; route dirty-cwd blocker briefs and deduped garden handoffs to the owning division lead (or `oversee` only when no division owns the repo) before closing dirty panes. | human, llm | cli, tui |
+| `feat.clean-force-override` | Bypass receipt holds with `--force` while still reporting dirty cwds to their owning division lead and keeping working, focused, interactive, and overseer panes protected. | human, llm | cli |
 
 ## How to get to it
 
@@ -33,19 +33,20 @@ Run `agent-ops clean` from an orchestrator or operator terminal. `--include-done
 ## Driving it
 
 1. Run `agent-ops clean --dry-run` to preview closable and skipped worker panes without modifying Herdr or session state.
-2. For any dispatched worker pane (tracked in `dispatch-worktrees.json`, `dispatches/*.json`, `tokens.dispatch`, or `.worktrees/dispatch-*`), `clean` checks three conditions before closing a `done` or `idle` pane:
+2. For any dispatched worker pane (tracked in `dispatch-worktrees.json`, `dispatches/*.json`, `tokens.dispatch`, or `.worktrees/dispatch-*`), `clean` checks two conditions before closing a `done` or `idle` pane:
    - No visible background-work footer and no live non-MCP child command in `herdr pane process-info`.
-   - For active build worktrees, a clean git worktree (`git status --porcelain --untracked-files=normal` is empty).
-   - A manual `info` or `blocker` completion brief filed for that dispatch (auto-stop notices and `decision` briefs do not count).
-3. Skipped panes are printed with explicit reasons (`missing completion receipt`, `uncommitted worktree changes`, `live background task or child process`, or `live run worktree`).
-4. The same command also previews bounded cleanup of aged state, dead-PID tmp entries, and merged dispatch worktrees. Pass `--apply` to delete those items. See [Preview and apply bounded Agent Ops cleanup](deterministic-cleanup.md).
-4. Pass `agent-ops clean --force` to close unfocused `done` or `idle` worker panes without waiting for a completion receipt or clean worktree.
+   - A manual `info` or `blocker` completion brief filed for that dispatch (auto-stop notices and `decision` briefs do not count). Unbriefed active dispatch worktrees with unsaved edits are still nudged once after `--nudge-grace` (default `30m`).
+3. `clean` closes idle or `done` worker panes even when their `cwd` (dispatch worktree, run worktree, or main checkout) has uncommitted changes. A checkout counts as dirty when `git status --porcelain --untracked-files=normal` lists anything, including untracked files, or when its status cannot be read. All inspection is read-only and passes `--no-optional-locks`. Before closing, `clean` sends the dirty local cwds through the same `agent_ops.dirty_report` module that cleanup uses for kept worktrees. It groups unique checkouts by owning division, using `oversee` only for repos with no division. For each division it files one `"Garden: dirty checkouts"` handoff (`--receipt clean-dirty-<division>-<cwd-hash>`) and one matching `blocker` brief with run ID `clean:dirty-panes`. Each line lists division, repo, checkout path, branch, status summary, diffstat, and unmerged commit count, so the division lead can dispatch a `--mode garden` worker to commit, integrate, or discard. `clean` never discards, stashes, resets, commits, or deletes files; the edits stay on disk. A checkout is reported once per sweep, however many panes point into it. It is skipped while any open dirty blocker, from panes or from cleanup, already lists it. Pane briefs are never resolved automatically. After the lead resolves the brief and completes the handoff, a later dirty pane queues a fresh handoff. If filing a report fails, every dirty pane in that sweep stays open. Remote offload panes are never reported, because their cwds are not on this host. Instead, before closing a remote pane whose cwd is a worktree (`/.worktrees/`, `/dispatch-`, or under the host's `workspace_root`), `clean` runs a read-only `git --no-optional-locks status --porcelain` over BatchMode SSH to the host's `ssh_host`. It holds the pane as `uncommitted worktree changes` when that worktree is dirty, when SSH fails, or when the host has no `ssh_host`. `--force` skips this hold. Remote panes in a live run's worktree are held too.
+4. Skipped panes are printed with explicit reasons (`missing completion receipt`, `live background task or child process`, or `live run worktree`).
+5. The same command also previews bounded cleanup of aged state, dead-PID tmp entries, and merged dispatch worktrees. Pass `--apply` to delete those items. See [Preview and apply bounded Agent Ops cleanup](deterministic-cleanup.md).
+6. Pass `agent-ops clean --force` to close unfocused `done` or `idle` worker panes without waiting for a completion receipt. Dirty cwds are still reported to their owning division lead (or `oversee` if unaffiliated) before closing.
 
 ## Gotchas
 
 - Persistent MCP server helper processes launched directly or via known runtimes (`python`, `node`, `bun`, `deno`, `uv`, `npx`, `bwrap`, `bash`, `sh`, `env` without `-c`) matching MCP paths/binaries (`mcp`, `/mcp/`, `mcp.js`, `*-mcp`, `docgraph-host`, `mcp-server`, `modelcontextprotocol`) and defunct zombie child processes (empty `argv` and `cmdline`) are ignored when checking `herdr pane process-info` so done `agy`, `claude`, and `codex` panes with a valid completion receipt can still close. Inline `-c` commands, test files, and dev/test runners (`pytest`, `vitest`, `ruff`, `git`, `just`, etc.) are always treated as live child commands even when their arguments reference MCP paths.
 - Claude's idle `← N agents` footer switcher indicator and transcript prose such as `44 shell tests` are not treated as active background jobs; real background footer indicators (`1 shell`, `1 shell still running`, `1 monitor`, `2 background tasks`, `1 background terminal running`) still hold the pane.
-- `--force` never closes focused panes, interactive `int:*` tabs, or standing `oversee` / `<short>:ovr` desks.
+- `clean` (including `--force`) never closes `working` panes, focused panes, interactive `int:*` tabs, or standing `oversee` / `<short>:ovr` desks.
+- `--dry-run` previews which panes would close and which dirty cwds would be reported without closing panes, filing briefs, or queueing handoffs.
 
 ## Verification
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    clean_dirty,
     clean_hold,
     clean_idle,
     clean_idle_store,
@@ -25,6 +26,7 @@ from agent_ops.commands import Runner, make_runner
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from agent_ops.clean_cli import OffloadMachine
     from agent_ops.jsontypes import JsonObject
 
 CleanOptions = clean_sweep.CleanOptions
@@ -46,6 +48,7 @@ class CleanResult:
     closure_lines: tuple[str, ...] = ()
     held_lines: tuple[str, ...] = ()
     cleanup: cleanup.CleanupResult | None = None
+    dirty_lines: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -66,15 +69,16 @@ def _build_pane_env(
     workspaces: tuple[dict[str, str], dict[str, str]],
     state_dir: Path,
     inputs: _SweepInputs,
-    machine: tuple[str, str, list[JsonObject]],
+    machine: tuple[str, str, str, str, list[JsonObject]],
 ) -> clean_sweep.PaneEnv:
     worker_ws, oversee_ws = workspaces
-    host_name, herdr_machine, a_rows = machine
+    host_name, herdr_machine, ssh_host, root, a_rows = machine
     idle_ctx = clean_idle.load_idle_context(state_dir, host_name)
+    nudged = clean_hold.load_nudged(state_dir)
     hold = clean_hold.HoldContext(
         herdr,
         inputs.git,
-        clean_hold.load_nudged(state_dir),
+        nudged,
         inputs.nudge,
         inputs.dry_run,
         state_dir,
@@ -87,6 +91,7 @@ def _build_pane_env(
         if herdr_machine
         else frozenset(s.pane_id for s in interactive_store.load_sessions(state_dir))
     )
+    tracked = clean_idle.load_idle_tracker(state_dir)
     return clean_sweep.PaneEnv(
         worker_ws,
         oversee_ws,
@@ -94,11 +99,12 @@ def _build_pane_env(
         _index_by(a_rows, "pane_id"),
         int_panes,
         idle_ctx,
-        clean_idle.load_idle_tracker(state_dir),
+        tracked,
         inputs.moment,
         inputs.idle,
         hold,
         herdr_machine,
+        (ssh_host, root),
     )
 
 
@@ -107,7 +113,7 @@ def _sweep_machine(
     opts: CleanOptions,
     state_dir: Path,
     inputs: _SweepInputs,
-    shared: tuple[clean_sweep.SweepAcc, set[str], tuple[str, str]],
+    shared: tuple[clean_sweep.SweepAcc, set[str], OffloadMachine],
 ) -> cleanup.HerdrSnapshot | None:
     from agent_ops import clean_cli
 
@@ -125,6 +131,7 @@ def _sweep_machine(
     sweep = clean_sweep.Sweep(env, opts, herdr, acc)
     for row in pane_rows:
         clean_sweep.evaluate_pane(row, sweep)
+    clean_dirty.close_pending(sweep, state_dir)
     if not remote[1]:
         stale = clean_sessions.stale_oversee_pane_ids(
             pane_rows,
@@ -153,23 +160,25 @@ def _clean_panes(
 
     acc = clean_sweep.SweepAcc()
     live: set[str] = set()
-    local = _sweep_machine(herdr, opts, state_dir, inputs, (acc, live, ("", "")))
+    local = _sweep_machine(
+        herdr, opts, state_dir, inputs, (acc, live, ("", "", "", ""))
+    )
     ran = local is not None
     skipped: list[str] = []
-    for host_name, herdr_machine in clean_cli.enabled_offload_machines():
+    for target in clean_cli.enabled_offload_machines():
         remote_ran = (
             _sweep_machine(
-                clean_cli.bind_remote(herdr, herdr_machine),
+                clean_cli.bind_remote(herdr, target[1]),
                 opts,
                 state_dir,
                 inputs,
-                (acc, live, (host_name, herdr_machine)),
+                (acc, live, target),
             )
             is not None
         )
         ran = ran or remote_ran
         if not remote_ran:
-            skipped.append(f"{herdr_machine}/")
+            skipped.append(f"{target[1]}/")
     if ran and not opts.dry_run and (opts.include_done or opts.include_idle):
         tracked = clean_idle.load_idle_tracker(state_dir)
         for key, entry in tracked.items():
@@ -217,20 +226,16 @@ def run_clean(
     herdr = make_runner("herdr") if runner is None else runner
     root = divisions.state_path() if state_dir is None else state_dir
     acc, snapshot = _clean_panes(herdr, cfg, root, inputs)
-    errors = [*acc.errors, *acc.hold.errors]
     swept = interactive.sweep_interactive_tabs(
         herdr, state_dir=root, dry_run=cfg.dry_run
     )
     closed = (*acc.closed, *swept.closed_panes)
-    errors.extend(swept.errors)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
     local_closed = tuple(p for p in closed if "/" not in p)
-    tmp_res = pane_tmp.clean_from_herdr(
-        herdr,
-        local_closed,
-        pane_tmp.TmpCleanOptions(state_dir=state_dir, dry_run=cfg.dry_run, now=moment),
+    tmp_opt = pane_tmp.TmpCleanOptions(
+        state_dir=state_dir, dry_run=cfg.dry_run, now=moment
     )
-    errors.extend(tmp_res.errors)
+    tmp_res = pane_tmp.clean_from_herdr(herdr, local_closed, tmp_opt)
     cleaned = cleanup.run_cleanup(
         cleanup.CleanupOptions(
             dry_run=cfg.dry_run,
@@ -246,7 +251,13 @@ def run_clean(
         )
     )
     stale_errors, stale_lines = _stale_report(root, moment, dry_run=cfg.dry_run)
-    errors.extend(stale_errors)
+    errors = [
+        *acc.errors,
+        *acc.hold.errors,
+        *swept.errors,
+        *tmp_res.errors,
+        *stale_errors,
+    ]
     verb = "would close" if cfg.dry_run else "closed"
     closure_lines = (
         *(f"{verb} {pane} ({reason})" for pane, reason in acc.closed.items()),
@@ -267,4 +278,5 @@ def run_clean(
         closure_lines,
         held_lines,
         cleaned,
+        tuple(acc.dirty_lines),
     )

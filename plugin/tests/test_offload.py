@@ -51,10 +51,32 @@ repo_root = "/srv/work/app"
 """
 
 
+def _inv(
+    repo: Path,
+    kind: str = "claude",
+    *,
+    machine: str = "desk-a",
+    interactive: bool = False,
+) -> dispatch_worker.DispatchOptions:
+    return dispatch_worker.DispatchOptions(
+        str(repo),
+        "Read logs",
+        "investigate",
+        kind,
+        interactive=interactive,
+        machine=machine,
+    )
+
+
+def _clone(src: Path, dst: Path) -> None:
+    _ = subprocess.run(
+        ["git", "clone", str(src), str(dst)], check=True, capture_output=True, text=True
+    )
+
+
 def _write_host(tmp_path: Path, body: str = _HOST_TOML) -> Path:
-    folder = tmp_path / "config" / "agent-practice"
-    folder.mkdir(parents=True)
-    path = folder / "host.toml"
+    path = tmp_path / "config" / "agent-practice" / "host.toml"
+    path.parent.mkdir(parents=True)
     _ = path.write_text(body, encoding="utf-8")
     return path
 
@@ -121,22 +143,22 @@ def _make_remote_repo(
 
 def test_parse_offload_defaults_and_schema(tmp_path: Path) -> None:
     by_name = {h.name: h for h in offload.load_hosts(_write_host(tmp_path))}
-    desk, small = by_name["desk-a"], by_name["small-ram"]
+    d, s = by_name["desk-a"], by_name["small-ram"]
     got = (
-        desk.enabled,
-        desk.ssh_host,
-        desk.herdr_machine,
-        desk.cpu_cores,
-        desk.ram_gb,
-        desk.has_gpu,
-        desk.gpu_vram_gb,
-        desk.max_cpu_pct,
-        desk.max_ram_pct,
-        desk.max_gpu_pct,
-        desk.max_concurrent_workers,
-        desk.repo_root,
+        d.enabled,
+        d.ssh_host,
+        d.herdr_machine,
+        d.cpu_cores,
+        d.ram_gb,
+        d.has_gpu,
+        d.gpu_vram_gb,
+        d.max_cpu_pct,
+        d.max_ram_pct,
+        d.max_gpu_pct,
+        d.max_concurrent_workers,
+        d.repo_root,
     )
-    want = (
+    assert got == (
         True,
         "desk-a.example",
         "desk-a-herdr",
@@ -150,8 +172,7 @@ def test_parse_offload_defaults_and_schema(tmp_path: Path) -> None:
         2,
         "/srv/work/app",
     )
-    assert got == want
-    assert desk.workload_classes == (
+    assert d.workload_classes == (
         "build",
         "ci",
         "fuzz",
@@ -161,11 +182,11 @@ def test_parse_offload_defaults_and_schema(tmp_path: Path) -> None:
         "garden",
     )
     assert (
-        small.enabled,
-        small.has_gpu,
-        small.max_concurrent_workers,
-        small.gpu_vram_gb,
-        small.max_gpu_pct,
+        s.enabled,
+        s.has_gpu,
+        s.max_concurrent_workers,
+        s.gpu_vram_gb,
+        s.max_gpu_pct,
     ) == (True, False, 2, None, None)
 
 
@@ -174,11 +195,13 @@ def test_missing_host_toml_loads_no_offload_hosts(
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    assert offload.load_hosts() == ()
-    assert offload.host_file() == tmp_path / "config" / "agent-practice" / "host.toml"
+    assert (offload.load_hosts(), offload.host_file()) == (
+        (),
+        tmp_path / "config" / "agent-practice" / "host.toml",
+    )
 
 
-def test_enable_disable_toggles_host_toml(
+def test_enable_disable_toggles_and_unknown_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = _write_host(tmp_path)
@@ -191,18 +214,11 @@ def test_enable_disable_toggles_host_toml(
     assert "[fast_tmp]" in path.read_text(encoding="utf-8")
     offload.set_enabled("desk-a", True, path)
     assert {h.name: h.enabled for h in offload.load_hosts(path)}["desk-a"] is True
-
-
-def test_enable_unknown_host_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = _write_host(tmp_path)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     with pytest.raises(ValueError, match="unknown offload host"):
         offload.set_enabled("missing-box", True, path)
 
 
-def test_workload_defaults_from_dispatch_mode() -> None:
+def test_workload_defaults_and_refusals(tmp_path: Path) -> None:
     expected = {
         "build": "build",
         "investigate": "investigate",
@@ -211,26 +227,16 @@ def test_workload_defaults_from_dispatch_mode() -> None:
         "release": "build",
     }
     assert {k: offload.workload_for_mode(k) for k in expected} == expected
-
-
-def test_small_ram_host_refuses_heavy_workloads(tmp_path: Path) -> None:
-    hosts = offload.load_hosts(_write_host(tmp_path))
-    small = next(host for host in hosts if host.name == "small-ram")
-    for workload in ("build", "ci", "fuzz", "gpu"):
-        reason = offload.refusal(small, workload)
-        assert reason
-        assert "small-ram" in reason
-        assert workload in reason
-    assert offload.refusal(small, "investigate") == ""
-
-
-def test_disabled_host_is_refused(tmp_path: Path) -> None:
     path = _write_host(tmp_path)
+    small = next(h for h in offload.load_hosts(path) if h.name == "small-ram")
+    for w in ("build", "ci", "fuzz", "gpu"):
+        reason = offload.refusal(small, w)
+        assert ("small-ram" in reason, w in reason) == (True, True)
+    assert offload.refusal(small, "investigate") == ""
     offload.set_enabled("desk-a", False, path)
-    desk = next(host for host in offload.load_hosts(path) if host.name == "desk-a")
-    reason = offload.refusal(desk, "build")
-    assert "disabled" in reason
-    assert "desk-a" in reason
+    desk = next(h for h in offload.load_hosts(path) if h.name == "desk-a")
+    disabled = offload.refusal(desk, "build")
+    assert ("disabled" in disabled, "desk-a" in disabled) == (True, True)
 
 
 def test_auto_selects_enabled_host_with_headroom(tmp_path: Path) -> None:
@@ -243,89 +249,85 @@ def test_auto_selects_enabled_host_with_headroom(tmp_path: Path) -> None:
 _DESK_B = (
     '\n[[offload]]\nname = "desk-b"\nenabled = true\nssh_host = "desk-b.example"\n'
     'herdr_machine = "desk-b-herdr"\nmax_cpu_pct = 95\nmax_ram_pct = 90\n'
-    'workload_classes = ["build"]\nmax_concurrent_workers = 2\n'
-    'repo_root = "/srv/work/app"\n'
+    'workload_classes = ["build"]\nmax_concurrent_workers = 2\nrepo_root = "/srv/work/app"\n'
 )
 
 
-def test_auto_skips_disabled_and_over_cap_hosts(tmp_path: Path) -> None:
+def test_auto_skips_disabled_over_cap_missing_root_and_prefers_headroom(
+    tmp_path: Path,
+) -> None:
     path = _write_host(tmp_path, _HOST_TOML + _DESK_B)
     offload.set_enabled("desk-a", False, path)
     hosts = offload.load_hosts(path)
-    p = {
+    probes = {
         "desk-a": _probe_ok(5.0, 5.0),
         "desk-b": _probe_ok(40.0, 30.0),
         "small-ram": _probe_ok(10.0, 10.0),
     }
-    assert offload.select_auto(hosts, "build", p).name == "desk-b"
-    p["desk-b"] = _probe_ok(96.0, 30.0)
-    with pytest.raises(ValueError, match="no eligible offload host"):
-        _ = offload.select_auto(hosts, "build", p)
-
-
-def test_auto_skips_hosts_without_repo_root(tmp_path: Path) -> None:
-    no_root = '[[offload]]\nname = "desk-a"\nssh_host = "desk-a.example"\nmax_cpu_pct = 95\nmax_ram_pct = 90\nworkload_classes = ["build"]\n'
-    hosts = offload.load_hosts(_write_host(tmp_path, no_root + _DESK_B))
-    probes = {"desk-a": _probe_ok(5.0, 5.0), "desk-b": _probe_ok(40.0, 30.0)}
     assert offload.select_auto(hosts, "build", probes).name == "desk-b"
-
-
-def test_auto_prefers_greater_headroom(tmp_path: Path) -> None:
-    hosts = offload.load_hosts(_write_host(tmp_path, _HOST_TOML + _DESK_B))
-    p = {
+    probes["desk-b"] = _probe_ok(96.0, 30.0)
+    with pytest.raises(ValueError, match="no eligible offload host"):
+        _ = offload.select_auto(hosts, "build", probes)
+    no_root = '[[offload]]\nname = "desk-a"\nssh_host = "desk-a.example"\nmax_cpu_pct = 95\nmax_ram_pct = 90\nworkload_classes = ["build"]\n'
+    h2 = offload.load_hosts(_write_host(tmp_path / "nr", no_root + _DESK_B))
+    assert (
+        offload.select_auto(
+            h2,
+            "build",
+            {"desk-a": _probe_ok(5.0, 5.0), "desk-b": _probe_ok(40.0, 30.0)},
+        ).name
+        == "desk-b"
+    )
+    h3 = offload.load_hosts(_write_host(tmp_path / "hr", _HOST_TOML + _DESK_B))
+    p3 = {
         "desk-a": _probe_ok(80.0, 40.0),
         "desk-b": _probe_ok(20.0, 20.0),
         "small-ram": _probe_ok(10.0, 10.0),
     }
-    assert offload.select_auto(hosts, "build", p).name == "desk-b"
+    assert offload.select_auto(h3, "build", p3).name == "desk-b"
 
 
-def test_probe_reads_cpu_and_ram_over_ssh(tmp_path: Path) -> None:
-    host, calls = offload.load_hosts(_write_host(tmp_path))[0], []
-    payload = json.dumps({"cpu_pct": 12.5, "ram_pct": 40.0, "workers": 1})
+def test_probe_reads_cpu_ram_and_herdr_prefix(tmp_path: Path) -> None:
+    host = offload.load_hosts(_write_host(tmp_path))[0]
+    calls: list[list[str]] = []
 
     def ssh(argv: Sequence[str]) -> CommandResult:
         calls.append(list(argv))
-        return CommandResult(0, payload + "\n", "")
+        return CommandResult(
+            0, json.dumps({"cpu_pct": 12.5, "ram_pct": 40.0, "workers": 1}) + "\n", ""
+        )
 
-    res = offload.probe_host(host, ssh)
-    assert (res.reachable, res.cpu_pct, res.ram_pct, res.workers) == (
+    r = offload.probe_host(host, ssh)
+    assert (r.reachable, r.cpu_pct, r.ram_pct, r.workers) == (True, 12.5, 40.0, 1)
+    assert (calls[0][0:4], "desk-a.example" in calls[0]) == (
+        ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"],
         True,
-        12.5,
-        40.0,
-        1,
     )
-    assert calls[0][:4] == ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]
-    assert "desk-a.example" in calls[0]
-    marked = offload.probe_host(
-        host, lambda _a: CommandResult(0, f"Welcome\n{payload}", "")
-    )
+    banner = "Welcome\n" + json.dumps({"cpu_pct": 12.5, "ram_pct": 40.0, "workers": 1})
+    marked = offload.probe_host(host, lambda _a: CommandResult(0, banner, ""))
     assert (marked.reachable, marked.cpu_pct) == (True, 12.5)
-
-
-def test_herdr_runner_prefixes_machine_when_configured(tmp_path: Path) -> None:
-    host = next(
-        h for h in offload.load_hosts(_write_host(tmp_path)) if h.name == "desk-a"
+    h_calls: list[list[str]] = []
+    _ = offload.bind_herdr(
+        host, lambda a: (h_calls.append(list(a)), CommandResult(0, "{}", ""))[1]
+    )(["workspace", "list"])
+    assert (h_calls, offload.launch_cwd(host, Path("/local/app"))) == (
+        [["--machine", "desk-a-herdr", "workspace", "list"]],
+        "/srv/work/app",
     )
-    calls: list[list[str]] = []
-    runner = offload.bind_herdr(
-        host, lambda argv: (calls.append(list(argv)), CommandResult(0, "{}", ""))[1]
-    )
-    _ = runner(["workspace", "list"])
-    assert calls == [["--machine", "desk-a-herdr", "workspace", "list"]]
-    assert offload.launch_cwd(host, Path("/local/app")) == "/srv/work/app"
 
 
-def test_cli_list_json_and_enable_disable(
+def test_cli_list_json_enable_disable_and_refusals(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _ = _write_host(tmp_path)
+    path = _write_host(tmp_path)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     assert cli.main(["offload", "list", "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert [r["name"] for r in payload["hosts"]] == ["desk-a", "small-ram"]
-    assert payload["hosts"][0]["enabled"] is True
+    assert ([r["name"] for r in payload["hosts"]], payload["hosts"][0]["enabled"]) == (
+        ["desk-a", "small-ram"],
+        True,
+    )
     assert payload["hosts"][1]["workload_classes"] == [
         "investigate",
         "review",
@@ -344,21 +346,16 @@ def test_cli_list_json_and_enable_disable(
     assert cli.main(["offload", "status", "--json"]) == 0
     row = json.loads(capsys.readouterr().out)["hosts"][0]
     assert (row["reachable"], row["cpu_pct"], row["ram_pct"]) == (True, 11.0, 22.0)
-
-
-def test_dispatch_named_machine_refuses_disabled_and_heavy_workload(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    path = _write_host(tmp_path)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setattr(dispatch_worker, "make_runner", lambda _name: _fake_herdr([]))
+    monkeypatch.setattr(dispatch_worker, "make_runner", lambda _n: _fake_herdr([]))
     offload.set_enabled("desk-a", False, path)
     base = ["dispatch", str(tmp_path), "Ship the change", "--kind", "claude"]
-    assert cli.main([*base, "--machine", "desk-a"]) == 1
-    assert "disabled" in capsys.readouterr().err
-    assert cli.main([*base, "--machine", "small-ram"]) == 1
+    assert (
+        cli.main([*base, "--machine", "desk-a"]),
+        "disabled" in capsys.readouterr().err,
+    ) == (1, True)
+    rc_s = cli.main([*base, "--machine", "small-ram"])
     err = capsys.readouterr().err
-    assert ("small-ram" in err, "build" in err) == (True, True)
+    assert (rc_s, "small-ram" in err, "build" in err) == (1, True, True)
 
 
 def test_dispatch_machine_constructs_remote_herdr_command(
@@ -366,41 +363,42 @@ def test_dispatch_machine_constructs_remote_herdr_command(
 ) -> None:
     recorded, herdr = _remote_setup(tmp_path, monkeypatch)
     monkeypatch.setattr(dispatch_worker, "make_runner", lambda _name: herdr)
-    opts = dispatch_worker.DispatchOptions(
-        str(tmp_path), "Read logs", "investigate", "claude", machine="desk-a"
+    result = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
+    assert not result.error
+    remote = [call for call in recorded if call[:2] == ["--machine", "desk-a-herdr"]]
+    cwd_calls = [call for call in remote if "--cwd" in call]
+    assert (bool(remote), bool(cwd_calls), "/srv/work/app" in cwd_calls[0]) == (
+        True,
+        True,
+        True,
     )
-    assert not dispatch_worker.dispatch_worker(opts, runner=herdr).error
-    remote = [c for c in recorded if c[:2] == ["--machine", "desk-a-herdr"]]
-    cwd_calls = [c for c in remote if "--cwd" in c]
-    assert (bool(remote), bool(cwd_calls)) == (True, True)
-    assert "/srv/work/app" in cwd_calls[0]
 
 
-def test_disable_does_not_rewrite_the_next_offload_host(tmp_path: Path) -> None:
-    body = (
+def test_toggle_edge_cases_and_crlf(tmp_path: Path) -> None:
+    p1 = _write_host(
+        tmp_path / "next",
         '[[offload]]\nname = "desk-a"\nssh_host = "desk-a.example"\nworkload_classes = ["build"]\nrepo_root = "/srv/work/app"\n\n'
-        '[[offload]]\nname = "small-ram"\nenabled = true\nssh_host = "small-ram.example"\nworkload_classes = ["investigate"]\nrepo_root = "/srv/work/app"\n'
+        '[[offload]]\nname = "small-ram"\nenabled = true\nssh_host = "small-ram.example"\nworkload_classes = ["investigate"]\nrepo_root = "/srv/work/app"\n',
     )
-    path = _write_host(tmp_path, body)
-    offload.set_enabled("desk-a", False, path)
-    assert {h.name: h.enabled for h in offload.load_hosts(path)} == {
+    offload.set_enabled("desk-a", False, p1)
+    assert {h.name: h.enabled for h in offload.load_hosts(p1)} == {
         "desk-a": False,
         "small-ram": True,
     }
-
-
-def test_toggle_matches_toml_name_forms_and_crlf(tmp_path: Path) -> None:
-    body = '[[offload]]\r\nname = \'desk-a\' # primary\r\nenabled = true\r\nssh_host = "desk-a.example"\r\nworkload_classes = ["build"]\r\nrepo_root = "/srv/work/app"\r\n'
-    path = _write_host(tmp_path, body)
-    offload.set_enabled("desk-a", False, path)
-    assert offload.load_hosts(path)[0].enabled is False
+    p2 = _write_host(
+        tmp_path / "crlf",
+        "[[offload]]\r\nname = 'desk-a' # primary\r\nenabled = true\r\n"
+        'ssh_host = "desk-a.example"\r\nworkload_classes = ["build"]\r\nrepo_root = "/srv/work/app"\r\n',
+    )
+    offload.set_enabled("desk-a", False, p2)
+    assert offload.load_hosts(p2)[0].enabled is False
 
 
 def _stub_probe_ssh(
     tmp_path: Path, script: str
 ) -> Callable[[Sequence[str]], CommandResult]:
     stub = tmp_path / "bin"
-    stub.mkdir()
+    stub.mkdir(parents=True, exist_ok=True)
     herdr = stub / "herdr"
     _ = herdr.write_text(script, encoding="utf-8")
     herdr.chmod(0o755)
@@ -419,19 +417,50 @@ def _stub_probe_ssh(
     return ssh
 
 
-def test_probe_counts_herdr_result_agents(tmp_path: Path) -> None:
+def test_probe_counts_herdr_result_agents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     host = offload.load_hosts(_write_host(tmp_path))[0]
-    script = '#!/bin/sh\nprintf \'%s\\n\' \'{"result":{"agents":[{"name":"ao-a"},{"name":"ao-b"}]}}\'\n'
-    res = offload.probe_host(host, _stub_probe_ssh(tmp_path, script))
-    assert (res.reachable, res.workers) == (True, 2)
-
-
-def test_probe_refuses_when_herdr_agent_list_fails(tmp_path: Path) -> None:
-    host = offload.load_hosts(_write_host(tmp_path))[0]
-    res = offload.probe_host(host, _stub_probe_ssh(tmp_path, "#!/bin/sh\nexit 1\n"))
-    assert res.reachable is True
-    assert offload.over_cap(host, res)
-    assert offload.host_view(host, res)["workers"] is None
+    mixed = json.dumps(
+        {
+            "result": {
+                "agents": [
+                    {"name": "ao-a", "agent_status": "working"},
+                    {"name": "ao-b", "agent_status": "WORKING"},
+                    {"name": "ao-idle", "agent_status": "idle"},
+                    {"name": "ao-done", "agent_status": "done"},
+                    {"name": "ao-exit", "agent_status": "exited"},
+                    {"name": "ao-missing"},
+                    {"name": "ovr-practice", "agent_status": "working"},
+                ]
+            }
+        }
+    )
+    res = offload.probe_host(
+        host, _stub_probe_ssh(tmp_path / "m", f"#!/bin/sh\nprintf '%s\\n' '{mixed}'\n")
+    )
+    assert (res.reachable, res.workers, bool(offload.over_cap(host, res))) == (
+        True,
+        2,
+        True,
+    )
+    idle = '{"result":{"agents":[{"name":"ao-1","agent_status":"idle"},{"name":"ao-2","agent_status":"done"}]}}'
+    i_res = offload.probe_host(
+        host, _stub_probe_ssh(tmp_path / "i", f"#!/bin/sh\nprintf '%s\\n' '{idle}'\n")
+    )
+    assert (i_res.reachable, i_res.workers, offload.over_cap(host, i_res)) == (
+        True,
+        0,
+        "",
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path / 'm' / 'bin'}:/usr/bin:/bin")
+    assert offload.probe_local().workers == 2
+    fail = offload.probe_host(
+        host, _stub_probe_ssh(tmp_path / "f", "#!/bin/sh\nexit 1\n")
+    )
+    assert fail.reachable is True
+    assert offload.over_cap(host, fail)
+    assert offload.host_view(host, fail)["workers"] is None
 
 
 def test_remote_launch_requires_repo_root(
@@ -465,15 +494,11 @@ workload_classes = ["investigate"]
 
 
 def test_dispatch_malformed_host_toml_is_a_cli_error(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    folder = tmp_path / "config" / "agent-practice"
-    folder.mkdir(parents=True)
-    _ = (folder / "host.toml").write_text('offload = "bad"\n', encoding="utf-8")
+    _ = _write_host(tmp_path, 'offload = "bad"\n')
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    argv = [
+    cmd = [
         "dispatch",
         str(tmp_path),
         "Read logs",
@@ -482,18 +507,11 @@ def test_dispatch_malformed_host_toml_is_a_cli_error(
         "--kind",
         "claude",
     ]
-    code, err = cli.main(argv), capsys.readouterr().err
-    assert (code != 0, "agent-ops:" in err, "Traceback" not in err) == (
-        True,
-        True,
-        True,
-    )
-
-
-def _rem(tmp_path: Path, kind: str = "claude") -> dispatch_worker.DispatchOptions:
-    return dispatch_worker.DispatchOptions(
-        str(tmp_path), "Read logs", "investigate", kind, machine="desk-a"
-    )
+    code = cli.main(cmd)
+    err = capsys.readouterr().err
+    assert code != 0
+    assert "agent-ops:" in err
+    assert "Traceback" not in err
 
 
 def test_remote_dispatch_keeps_local_herdr_lookups_unbound(
@@ -501,12 +519,14 @@ def test_remote_dispatch_keeps_local_herdr_lookups_unbound(
 ) -> None:
     recorded, herdr = _remote_setup(tmp_path, monkeypatch)
     monkeypatch.setattr("agent_ops.quota_select.pick_via_quota", lambda *_a, **_k: None)
-    env = {"HERDR_PANE_ID": "p-local", "PATH": "/usr/bin"}
-    assert not dispatch_worker.dispatch_worker(
-        _rem(tmp_path, ""), runner=herdr, environ=env
-    ).error
-    unbound = [c for c in recorded if c[:1] != ["--machine"]]
-    remote = [c for c in recorded if c[:2] == ["--machine", "desk-a-herdr"]]
+    result = dispatch_worker.dispatch_worker(
+        _inv(tmp_path, ""),
+        runner=herdr,
+        environ={"HERDR_PANE_ID": "p-local", "PATH": "/usr/bin"},
+    )
+    assert not result.error
+    unbound = [call for call in recorded if call[:1] != ["--machine"]]
+    remote = [call for call in recorded if call[:2] == ["--machine", "desk-a-herdr"]]
     assert (bool(unbound), bool(remote), any("--cwd" in c for c in remote)) == (
         True,
         True,
@@ -514,45 +534,52 @@ def test_remote_dispatch_keeps_local_herdr_lookups_unbound(
     )
 
 
-def test_remote_dispatch_sends_brief_body_not_local_prompt_path(
+def test_remote_dispatch_body_tmpdir_codex_sidecar_and_interactive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _, herdr = _remote_setup(tmp_path, monkeypatch)
-    res = dispatch_worker.dispatch_worker(_rem(tmp_path), runner=herdr)
-    assert (res.error, "Read logs" in res.brief, res.brief.startswith("Read ")) == (
+    from agent_ops.sidecars import Sidecar
+
+    recorded, herdr = _remote_setup(tmp_path, monkeypatch)
+    r = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
+    assert (r.error, "Read logs" in r.brief, r.brief.startswith("Read ")) == (
         "",
         True,
         False,
     )
-
-
-def test_remote_pane_does_not_export_local_tmpdir(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    recorded, herdr = _remote_setup(tmp_path, monkeypatch)
-    assert not dispatch_worker.dispatch_worker(_rem(tmp_path), runner=herdr).error
     assert [p for c in recorded for p in c if p.startswith("TMPDIR=")] == []
-
-
-def test_remote_codex_skips_local_hook_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _, herdr = _remote_setup(tmp_path, monkeypatch)
     monkeypatch.setattr(
         "agent_ops.codex_fallback.check_pane",
-        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("local hook check")),
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("local Codex hook check ran")
+        ),
     )
     assert not dispatch_worker.dispatch_worker(
-        _rem(tmp_path, "codex"), runner=herdr
+        _inv(tmp_path, "codex"), runner=herdr
     ).error
+    sidecar = Sidecar("desk", tmp_path, tmp_path / "sidecar")
+    monkeypatch.setattr("agent_ops.sidecars.resolve_sidecar", lambda *_a, **_k: sidecar)
+    r_sc = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
+    assert (r_sc.error, "Sidecar dir:" in r_sc.brief) == ("", False)
+    assert [p for c in recorded for p in c if p.startswith("AGENT_OPS_SIDECAR=")] == []
+    r_int = dispatch_worker.dispatch_worker(
+        _inv(tmp_path, interactive=True), runner=herdr
+    )
+    assert (
+        "interactive" in r_int.error,
+        "remote" in r_int.error,
+        "estimate" in r_int.policy_note,
+    ) == (True, True, True)
 
 
 def test_toggle_ends_block_at_commented_offload_header(tmp_path: Path) -> None:
-    body = (
-        '[[offload]] # first\nname = "desk-a"\nssh_host = "desk-a.example"\nworkload_classes = ["build"]\nrepo_root = "/srv/work/app"\n\n'
-        '[[offload]] # second\nname = "small-ram"\nenabled = true\nssh_host = "small-ram.example"\nworkload_classes = ["investigate"]\nrepo_root = "/srv/work/app"\n'
+    path = _write_host(
+        tmp_path,
+        '[[offload]] # first\nname = "desk-a"\nssh_host = "desk-a.example"\n'
+        'workload_classes = ["build"]\nrepo_root = "/srv/work/app"\n\n'
+        '[[offload]] # second\nname = "small-ram"\nenabled = true\n'
+        'ssh_host = "small-ram.example"\nworkload_classes = ["investigate"]\n'
+        'repo_root = "/srv/work/app"\n',
     )
-    path = _write_host(tmp_path, body)
     offload.set_enabled("desk-a", False, path)
     assert {h.name: h.enabled for h in offload.load_hosts(path)} == {
         "desk-a": False,
@@ -567,57 +594,25 @@ def test_remote_waiting_brief_does_not_use_local_inbox(
     waiting = dispatch_worker.start_agent_verified
 
     def start(*args: object, **kwargs: object) -> object:
-        got = waiting(*args, **kwargs)
-        return got.__class__(**{**got.__dict__, "waiting_on_prompt": True})
+        launched = waiting(*args, **kwargs)
+        return launched.__class__(**{**launched.__dict__, "waiting_on_prompt": True})
 
     monkeypatch.setattr(dispatch_worker, "start_agent_verified", start)
     monkeypatch.setattr(
         "agent_ops.wake.wake_agent",
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("local inbox")),
     )
-    res = dispatch_worker.dispatch_worker(_rem(tmp_path), runner=herdr)
-    assert ("local inbox" not in res.error, "Read logs" in res.brief) == (True, True)
-
-
-def test_remote_brief_omits_local_sidecar(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from agent_ops.sidecars import Sidecar
-
-    recorded, herdr = _remote_setup(tmp_path, monkeypatch)
-    sidecar = Sidecar("desk", tmp_path, tmp_path / "sidecar")
-    monkeypatch.setattr("agent_ops.sidecars.resolve_sidecar", lambda *_a, **_k: sidecar)
-    res = dispatch_worker.dispatch_worker(_rem(tmp_path), runner=herdr)
-    assert (res.error, "Sidecar dir:" not in res.brief) == ("", True)
-    assert [p for c in recorded for p in c if p.startswith("AGENT_OPS_SIDECAR=")] == []
-
-
-def test_remote_interactive_dispatch_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _, herdr = _remote_setup(tmp_path, monkeypatch)
-    opts = dispatch_worker.DispatchOptions(
-        str(tmp_path),
-        "Read logs",
-        "investigate",
-        "claude",
-        interactive=True,
-        machine="desk-a",
-    )
-    res = dispatch_worker.dispatch_worker(opts, runner=herdr)
-    assert (
-        "interactive" in res.error,
-        "remote" in res.error,
-        "estimate" in res.policy_note,
-    ) == (True, True, True)
+    r = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
+    assert ("local inbox" in r.error, "Read logs" in r.brief) == (False, True)
 
 
 def test_offload_sources_have_no_hardcoded_machine_names() -> None:
     root = Path(__file__).resolve().parents[1] / "scripts" / "agent_ops"
+    forbidden = ("legion", "basement", "omarchy-main")
     paths = [*root.glob("offload*.py"), *root.glob("dispatch*.py")]
     for path in paths:
         text = path.read_text(encoding="utf-8").lower()
-        for word in ("legion", "basement", "omarchy-main"):
+        for word in forbidden:
             assert word not in text, f"{path.name} contains {word}"
 
 
@@ -633,15 +628,22 @@ def test_waiting_cli_omits_inbox_for_host_named_local_desk(
         return got.__class__(**{**got.__dict__, "waiting_on_prompt": True})
 
     monkeypatch.setattr(dispatch_worker, "start_agent_verified", start)
-    herdr = _remote_herdr()
-    monkeypatch.setattr(dispatch_worker, "make_runner", lambda _n: herdr)
+    inner = _fake_herdr([])
+    monkeypatch.setattr(
+        dispatch_worker,
+        "make_runner",
+        lambda _n: (
+            lambda argv: inner(
+                list(argv)[2:] if list(argv)[:1] == ["--machine"] else list(argv)
+            )
+        ),
+    )
     cmd = ["dispatch", str(tmp_path), "Read logs", "--mode", "investigate"]
-    for i, name in enumerate(("local-desk", "local desk")):
-        folder = tmp_path / f"host-{i}"
+    for index, name in enumerate(("local-desk", "local desk")):
+        folder = tmp_path / f"host-{index}"
         folder.mkdir()
-        _ = _write_host(
-            folder, _HOST_TOML.replace('name = "desk-a"', f'name = "{name}"')
-        )
+        body = _HOST_TOML.replace('name = "desk-a"', f'name = "{name}"')
+        _ = _write_host(folder, body)
         monkeypatch.setenv("XDG_CONFIG_HOME", str(folder / "config"))
         assert cli.main([*cmd, "--machine", name, "--kind", "claude"]) == 0
         assert "dispatch inbox" not in capsys.readouterr().out
@@ -677,18 +679,16 @@ def test_remote_warm_clone_resolves_repo_root_subdir_over_ssh(
     bare, repo = _make_remote_repo(tmp_path, "my-proj")
     work, ws = tmp_path / "Work", tmp_path / "offload"
     work.mkdir()
-    _ = subprocess.run(
-        ["git", "clone", str(bare), str(work / "my-proj")],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    _clone(bare, work / "my-proj")
     other = init_repo(work)
     _ = git(
         other, "worktree", "add", "-b", "dispatch/other", str(ws / "dispatch-other")
     )
-    body = _auto_host_toml(work, ws, extra="workspace_max_gb = 10\n")
-    recorded, herdr = _remote_setup(tmp_path, monkeypatch, body)
+    recorded, herdr = _remote_setup(
+        tmp_path,
+        monkeypatch,
+        _auto_host_toml(work, ws, extra="workspace_max_gb = 10\n"),
+    )
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(offload, "probe_local", lambda: _probe_ok(85.0, 80.0))
     commands: list[str] = []
@@ -701,10 +701,14 @@ def test_remote_warm_clone_resolves_repo_root_subdir_over_ssh(
     )
     assert not result.error
     expected = ws / f"dispatch-{result.dispatch_id}"
-    assert expected.is_dir()
-    assert any(str(work / "my-proj") in cmd for cmd in commands)
-    assert any("fetch --prune" in cmd for cmd in commands)
-    assert all("git clone" not in cmd for cmd in commands)
+    assert (expected.is_dir(), any(str(work / "my-proj") in c for c in commands)) == (
+        True,
+        True,
+    )
+    assert (
+        any("fetch --prune" in c for c in commands),
+        all("git clone" not in c for c in commands),
+    ) == (True, True)
     assert any(
         c[:2] == ["--machine", "desk-a-herdr"] and str(expected) in c for c in recorded
     )
@@ -779,27 +783,70 @@ def test_uncloneable_repo_and_clone_error_fall_back_gracefully_to_local(
             assert len(commands) == 1
 
 
+def _stub_ssh_push_bin(tmp_path: Path) -> Path:
+    stub = tmp_path / "ssh-bin"
+    stub.mkdir(exist_ok=True)
+    ssh = stub / "ssh"
+    _ = ssh.write_text(
+        '#!/bin/sh\nwhile [ "$1" = "-o" ]; do shift 2; done\nshift\nexec sh -c "$*"\n',
+        encoding="utf-8",
+    )
+    ssh.chmod(0o755)
+    return stub
+
+
+def test_dispatch_ships_unpushed_commit_without_local_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bare, repo = _make_remote_repo(tmp_path, "ship-app")
+    work, ws = tmp_path / "Work", tmp_path / "offload"
+    work.mkdir()
+    _clone(bare, work / "ship-app")
+    _ = (repo / "local_only.txt").write_text("unpushed\n", encoding="utf-8")
+    _ = git(repo, "add", "local_only.txt")
+    _ = git(repo, "commit", "-m", "unpushed local commit")
+    unpushed = git(repo, "rev-parse", "HEAD")
+    recorded, herdr = _remote_setup(tmp_path, monkeypatch, _auto_host_toml(work, ws))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("PATH", f"{_stub_ssh_push_bin(tmp_path)}:/usr/bin:/bin")
+    monkeypatch.setattr(offload, "probe_local", lambda: _probe_ok(85.0, 80.0))
+    commands: list[str] = []
+    _wire_ssh(monkeypatch, commands)
+    res = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(str(repo), "Run tests", "build", "claude"),
+        runner=herdr,
+    )
+    assert (res.error, "offload fallback to local" in res.policy_note) == ("", False)
+    wt = ws / f"dispatch-{res.dispatch_id}"
+    assert git(wt, "rev-parse", "HEAD") == unpushed
+    assert (wt / "local_only.txt").read_text(encoding="utf-8") == "unpushed\n"
+    assert any(
+        c[:2] == ["--machine", "desk-a-herdr"] and str(wt) in c for c in recorded
+    )
+
+
 def test_cross_machine_distribution_routes_across_hosts_and_local(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bare, repo = _make_remote_repo(tmp_path, "shared-app")
-    work_a, ws_a = tmp_path / "work-a", tmp_path / "ws-a"
-    work_b, ws_b = tmp_path / "work-b", tmp_path / "ws-b"
-    work_a.mkdir()
-    _ = subprocess.run(
-        ["git", "clone", str(bare), str(work_a / "shared-app")],
-        check=True,
-        capture_output=True,
-        text=True,
+    work_a, ws_a, work_b, ws_b = (
+        tmp_path / "work-a",
+        tmp_path / "ws-a",
+        tmp_path / "work-b",
+        tmp_path / "ws-b",
     )
+    work_a.mkdir()
+    _clone(bare, work_a / "shared-app")
     extra = (
         '\n[[offload]]\nname = "desk-b"\nenabled = true\nssh_host = "desk-b.example"\n'
         'herdr_machine = "desk-b-herdr"\ncpu_cores = 16\nram_gb = 64\n'
-        'workload_classes = ["build", "investigate"]\n'
-        f'repo_root = "{work_b}"\nworkspace_root = "{ws_b}"\n'
+        f'workload_classes = ["build", "investigate"]\nrepo_root = "{work_b}"\nworkspace_root = "{ws_b}"\n'
     )
-    body = _auto_host_toml(work_a, ws_a, strategy="round_robin", extra=extra)
-    recorded, herdr = _remote_setup(tmp_path, monkeypatch, body)
+    recorded, herdr = _remote_setup(
+        tmp_path,
+        monkeypatch,
+        _auto_host_toml(work_a, ws_a, strategy="round_robin", extra=extra),
+    )
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(offload, "probe_local", lambda: _probe_ok(10.0, 10.0))
     commands: list[str] = []
@@ -813,12 +860,14 @@ def test_cross_machine_distribution_routes_across_hosts_and_local(
             runner=herdr,
         )
         assert not res.error
-        meta_file = (
+        meta = (
             tmp_path / "state" / "agent-ops" / "dispatches" / f"{res.dispatch_id}.json"
         )
-        machines.append(json.loads(meta_file.read_text(encoding="utf-8"))["machine"])
-    assert set(machines) == {"desk-a", "desk-b", "local"}
-    assert (work_b / "shared-app").is_dir()
+        machines.append(json.loads(meta.read_text(encoding="utf-8"))["machine"])
+    assert (set(machines), (work_b / "shared-app").is_dir()) == (
+        {"desk-a", "desk-b", "local"},
+        True,
+    )
     assert any(c[:2] == ["--machine", "desk-a-herdr"] for c in recorded)
     assert any(c[:2] == ["--machine", "desk-b-herdr"] for c in recorded)
 
@@ -846,7 +895,7 @@ def test_remote_claude_trust_prompt_approves_over_machine_and_delivers_brief(
             return CommandResult(0, "\u276f \n" if accepted else trust_screen, "")
         return base(args)
 
-    res = dispatch_worker.dispatch_worker(_rem(tmp_path), runner=herdr)
+    res = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
     m = ["--machine", "desk-a-herdr"]
     assert (res.error, res.waiting_on_prompt, res.trust_approved) == ("", False, True)
     assert [*m, "agent", "send-keys", res.agent, "enter"] in recorded
@@ -877,7 +926,7 @@ def test_remote_agy_first_run_consent_stops_with_blocker_and_never_accepts(
             return CommandResult(0, consent, "")
         return base(args)
 
-    res = dispatch_worker.dispatch_worker(_rem(tmp_path, "agy"), runner=herdr)
+    res = dispatch_worker.dispatch_worker(_inv(tmp_path, "agy"), runner=herdr)
     err = res.error.lower()
     assert ("consent" in err, "never auto-accepted" in err) == (True, True)
     assert ["--machine", "desk-a-herdr", "pane", "close", res.pane] in recorded

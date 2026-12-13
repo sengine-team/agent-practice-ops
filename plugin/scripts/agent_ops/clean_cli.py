@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops import clean, cleanup, divisions
+from agent_ops.commands import make_runner
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -26,43 +29,16 @@ def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
         "Clean worker panes and prune stale session records. Live interactive tabs "
         "stay open. Unfocused exited or stopped interactive tabs can be closed."
     )
-    _ = cmd.add_argument("--session-age", default="7d", help="prune old session files")
-    _ = cmd.add_argument(
-        "--include-done",
-        dest="include_done",
-        action="store_true",
-        default=True,
-        help="close unfocused done and stale idle worker panes (default)",
-    )
-    _ = cmd.add_argument(
-        "--keep-done",
-        dest="include_done",
-        action="store_false",
-        help="keep done and idle worker panes open",
-    )
-    _ = cmd.add_argument(
-        "--include-idle",
-        action="store_true",
-        help="close all unfocused idle worker panes",
-    )
-    _ = cmd.add_argument(
-        "--idle-grace",
-        default=clean.DEFAULT_IDLE_GRACE,
-        help="grace period before closing unfocused idle worker panes (default 10m)",
-    )
-    _ = cmd.add_argument(
-        "--nudge-grace",
-        default=clean.DEFAULT_NUDGE_GRACE,
-        help="idle time with uncommitted dispatch edits before queuing a worker reminder "
-        "once (default 30m)",
-    )
-    _ = cmd.add_argument("--dry-run", action="store_true", help="preview without edits")
+    add = cmd.add_argument
+    _ = add("--session-age", default="7d", help="prune old session files")
+    _ = add("--include-done", dest="include_done", action="store_true", default=True)
+    _ = add("--keep-done", dest="include_done", action="store_false")
+    _ = add("--include-idle", action="store_true", help="close idle worker panes")
+    _ = add("--idle-grace", default=clean.DEFAULT_IDLE_GRACE, help="idle grace (10m)")
+    _ = add("--nudge-grace", default=clean.DEFAULT_NUDGE_GRACE, help="nudge grace")
+    _ = add("--dry-run", action="store_true", help="preview without edits")
     cleanup.configure_flags(cmd)
-    _ = cmd.add_argument(
-        "--force",
-        action="store_true",
-        help="close done/idle worker panes without a completion receipt or clean worktree",
-    )
+    _ = add("--force", action="store_true", help="skip receipt holds")
 
 
 def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
@@ -75,10 +51,8 @@ def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
         f"{p_verb} {len(res.pruned_sessions)} session file(s), "
         f"{t_verb} {len(res.removed_tmpdirs)} tmpdir(s)\n"
     )
-    for line in res.closure_lines:
-        _ = sys.stdout.write(f"clean: {line}\n")
     skipped = res.held_lines or tuple(f"skipped {pane}" for pane in res.held_panes)
-    for line in skipped:
+    for line in (*res.closure_lines, *res.dirty_lines, *skipped):
         _ = sys.stdout.write(f"clean: {line}\n")
     for pane in res.nudged_panes:
         _ = sys.stdout.write(f"  queued a reminder to commit or file a brief: {pane}\n")
@@ -91,24 +65,15 @@ def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
 
 def cmd_clean_args(args: argparse.Namespace) -> int:
     """CLI entry point for ``agent-ops clean``."""
-    denied = divisions.require_orchestrator(os.environ)
-    if denied is not None:
+    if (denied := divisions.require_orchestrator(os.environ)) is not None:
         _ = sys.stderr.write(f"agent-ops: {denied}\n")
         return 1
-    grace = str(
-        getattr(args, "idle_grace", clean.DEFAULT_IDLE_GRACE)
-        or clean.DEFAULT_IDLE_GRACE
-    )
-    nudge = str(
-        getattr(args, "nudge_grace", clean.DEFAULT_NUDGE_GRACE)
-        or clean.DEFAULT_NUDGE_GRACE
-    )
     opts = clean.CleanOptions(
         session_age=str(getattr(args, "session_age", "7d") or "7d"),
         include_done=bool(getattr(args, "include_done", True)),
         include_idle=bool(getattr(args, "include_idle", False)),
-        idle_grace=grace,
-        nudge_grace=nudge,
+        idle_grace=str(getattr(args, "idle_grace", "") or clean.DEFAULT_IDLE_GRACE),
+        nudge_grace=str(getattr(args, "nudge_grace", "") or clean.DEFAULT_NUDGE_GRACE),
         dry_run=bool(getattr(args, "dry_run", False)),
         force=bool(getattr(args, "force", False)),
         apply=bool(getattr(args, "apply", False)),
@@ -126,18 +91,26 @@ def _is_table(value: object) -> TypeGuard[dict[str, object]]:
     return isinstance(value, dict)
 
 
-def _host_pair(item: object) -> tuple[str, str] | None:
+type OffloadMachine = tuple[str, str, str, str]
+_REMOTE_WT = re.compile(r"/\.worktrees/|/dispatch-")
+_GIT, _SSH = (
+    "git --no-optional-locks",
+    ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5"),
+)
+
+
+def _host_pair(item: object) -> OffloadMachine | None:
     if not _is_table(item) or item.get("enabled", True) is False:
         return None
-    mach = item.get("herdr_machine")
-    if not isinstance(mach, str) or not mach.strip():
-        return None
-    name = item.get("name")
-    return (name.strip() if isinstance(name, str) else "", mach.strip())
+    keys = ("name", "herdr_machine", "ssh_host", "workspace_root")
+    name, mach, ssh, root = (
+        v.strip() if isinstance(v := item.get(k), str) else "" for k in keys
+    )
+    return (name, mach, ssh, root) if mach else None
 
 
-def enabled_offload_machines() -> tuple[tuple[str, str], ...]:
-    """Return enabled ``(host_name, herdr_machine)`` pairs from ``host.toml``."""
+def enabled_offload_machines() -> tuple[OffloadMachine, ...]:
+    """Return enabled ``(name, herdr_machine, ssh_host, workspace_root)`` hosts."""
     raw_cfg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     base = Path(raw_cfg) if raw_cfg else Path.home() / ".config"
     try:
@@ -150,6 +123,18 @@ def enabled_offload_machines() -> tuple[tuple[str, str], ...]:
     if not is_list(raw):
         return ()
     return tuple(pair for item in raw if (pair := _host_pair(item)) is not None)
+
+
+def remote_dirty(ssh_host: str, root: str, cwds: Sequence[str]) -> bool:
+    """True when a remote worktree cwd is dirty or cannot be checked over SSH."""
+    base, run = f"{root.rstrip('/') or chr(0)}/", make_runner("ssh", seconds=15.0)
+    for wt in (c for c in cwds if _REMOTE_WT.search(c) or c.startswith(base)):
+        q = shlex.quote(wt)
+        cmd = f"if [ -d {q} ]; then {_GIT} -C {q} status --porcelain -unormal; fi"
+        done = run((*_SSH, ssh_host, cmd)) if ssh_host else None
+        if done is None or done.returncode != 0 or done.stdout.strip():
+            return True
+    return False
 
 
 def bind_remote(herdr: Runner, machine: str) -> Runner:

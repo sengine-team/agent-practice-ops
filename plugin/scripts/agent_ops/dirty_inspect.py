@@ -1,4 +1,4 @@
-"""Git inspection for dirty or unmerged worktrees and checkouts."""
+"""Read-only git inspection for dirty or unmerged worktrees and checkouts."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 type DivisionMap = Mapping[str, divisions.Division]
 load_divisions = divisions.load_divisions
+_OVERSEE = divisions.OVERSEE_DIVISION
 
 
 @dataclass(frozen=True)
@@ -29,7 +30,6 @@ class DirtyItem:
     status_summary: str
     diffstat: str
     unmerged_commits: int | None
-    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -40,31 +40,26 @@ class InspectHints:
     branch: str = ""
     base: str | None = None
     division: str = ""
-    reason: str = ""
     status_text: str | None = None
     loaded_divisions: DivisionMap | None = None
 
 
+def _out(git: Runner, path: Path, *args: str) -> str:
+    res = git(["-C", str(path), *args])
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
 def _resolve_repo_root(git: Runner, worktree: Path) -> Path:
-    common = git(["-C", str(worktree), "rev-parse", "--git-common-dir"])
-    raw = common.stdout.strip()
-    if common.returncode == 0 and raw:
-        path = Path(raw)
-        path = path if path.is_absolute() else (worktree / path).resolve()
+    if raw := _out(git, worktree, "rev-parse", "--git-common-dir"):
+        path = Path(raw) if Path(raw).is_absolute() else (worktree / raw).resolve()
         if path.name == ".git":
             return path.parent
-    top = git(["-C", str(worktree), "rev-parse", "--show-toplevel"])
-    return (
-        Path(top.stdout.strip())
-        if top.returncode == 0 and top.stdout.strip()
-        else worktree
-    )
+    return Path(_out(git, worktree, "rev-parse", "--show-toplevel") or worktree)
 
 
 def _read_branch(git: Runner, worktree: Path) -> str:
-    res = git(["-C", str(worktree), "rev-parse", "--abbrev-ref", "HEAD"])
-    name = res.stdout.strip() if res.returncode == 0 else ""
-    return "unknown" if not name else ("(detached)" if name == "HEAD" else name)
+    name = _out(git, worktree, "rev-parse", "--abbrev-ref", "HEAD") or "unknown"
+    return "(detached)" if name == "HEAD" else name
 
 
 def _read_diffstat(git: Runner, worktree: Path, porcelain: str) -> str:
@@ -90,42 +85,34 @@ def _count_unmerged(
 ) -> int | None:
     if not base or branch in {"", "(detached)", "unknown"}:
         return None
-    res = git(["-C", str(repo), "rev-list", "--count", f"{base}..{branch}"])
-    text = res.stdout.strip()
-    return int(text) if res.returncode == 0 and text.isdigit() else None
+    text = _out(git, repo, "rev-list", "--count", f"{base}..{branch}")
+    return int(text) if text.isdigit() else None
 
 
 def _resolve_division(repo: Path, hint: str, loaded: DivisionMap | None) -> str:
-    divs = divisions.load_divisions() if loaded is None else loaded
-    clean_hint = hint.strip()
-    if clean_hint:
-        if clean_hint.casefold() == divisions.OVERSEE_DIVISION:
-            return divisions.OVERSEE_DIVISION
-        found = divisions.find_division(clean_hint, divs)
-        if found is not None:
-            return found.name
+    divs, want = (
+        (divisions.load_divisions() if loaded is None else loaded),
+        hint.strip(),
+    )
+    if want.casefold() == _OVERSEE:
+        return _OVERSEE
+    if want and (found := divisions.find_division(want, divs)) is not None:
+        return found.name
     resolved = divisions_match.resolve_division(repo, divs)
-    return divisions.OVERSEE_DIVISION if resolved.standalone else resolved.name
+    return _OVERSEE if resolved.standalone else resolved.name
 
 
 def inspect_dirty_path(
     git: Runner, worktree: Path, hints: InspectHints | None = None
 ) -> DirtyItem:
     """Inspect one dirty or unmerged git worktree or checkout for reporting."""
-    cfg = InspectHints() if hints is None else hints
+    cfg, git = InspectHints() if hints is None else hints, dirty_format.read_only(git)
     repo = cfg.repo if cfg.repo is not None else _resolve_repo_root(git, worktree)
     branch = cfg.branch or _read_branch(git, worktree)
     porcelain = cfg.status_text
     if porcelain is None:
         res = git(["-C", str(worktree), "status", "--porcelain"])
-        porcelain = res.stdout if res.returncode == 0 else "?? <git-status-failed>"
-    base = _resolve_base(git, repo, cfg.base)
-    unmerged = _count_unmerged(git, repo, branch, base)
-    dirty = bool(porcelain.strip())
-    ahead = unmerged is not None and unmerged > 0
-    reason = cfg.reason or (
-        "dirty+unmerged" if dirty and ahead else "dirty" if dirty else "unmerged"
-    )
+        porcelain = res.stdout if res.returncode == 0 else dirty_format.STATUS_FAILED
     return DirtyItem(
         division=_resolve_division(repo, cfg.division, cfg.loaded_divisions),
         repo=repo.name or str(repo),
@@ -133,6 +120,7 @@ def inspect_dirty_path(
         branch=branch,
         status_summary=dirty_format.summarize_status(porcelain),
         diffstat=_read_diffstat(git, worktree, porcelain),
-        unmerged_commits=unmerged,
-        reason=reason,
+        unmerged_commits=_count_unmerged(
+            git, repo, branch, _resolve_base(git, repo, cfg.base)
+        ),
     )
