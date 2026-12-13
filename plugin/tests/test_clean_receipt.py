@@ -4,23 +4,22 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from agent_ops import (
-    briefs,
-    clean,
-    clean_cli,
-    clean_receipt,
-)
-from agent_ops.commands import CommandResult
-from test_clean_hold import git_run, make_worktree
+from _clean_helpers import FakeHerdr as _Herdr
+from _clean_helpers import configure_divisions
+from _clean_helpers import git as _git
+from _clean_helpers import init_repo as _init_repo
+from _clean_helpers import make_worktree as _worktree
+from _clean_helpers import pane as _pane
+from agent_ops import briefs, clean, clean_cli, clean_receipt, dirty_report, handoffs
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
     import pytest
+    from agent_ops.commands import CommandResult
 
 
 def _write_launch(
@@ -41,47 +40,10 @@ def _write_launch(
     _ = (folder / f"{did}.json").write_text(json.dumps(payload), "utf-8")
 
 
-@dataclass
-class _Herdr:
-    panes: list[dict[str, object]]
-    agents: list[dict[str, object]] = field(default_factory=list)
-    proc_info: dict[str, dict[str, object]] = field(default_factory=dict)
-    closed: list[str] = field(default_factory=list)
-
-    def __call__(self, args: Sequence[str]) -> CommandResult:
-        head = tuple(args[:2])
-        if head == ("pane", "close"):
-            self.closed.append(args[2])
-            return CommandResult(0, "{}", "")
-        if head == ("agent", "read"):
-            return CommandResult(0, "ready\n", "")
-        if head == ("pane", "process-info") and "--pane" in args:
-            pid = args[args.index("--pane") + 1]
-            info = self.proc_info.get(pid)
-            payload = {"result": {"process_info": info}} if info else {"result": {}}
-            return CommandResult(0, json.dumps(payload), "")
-        lists: dict[tuple[str, ...], dict[str, object]] = {
-            ("workspace", "list"): {
-                "workspaces": [{"workspace_id": "wAO", "label": "ap:ao"}]
-            },
-            ("pane", "list"): {"panes": self.panes},
-            ("agent", "list"): {"agents": self.agents},
-        }
-        return CommandResult(0, json.dumps({"result": lists.get(head, {})}), "")
-
-
-def _pane(
-    pid: str, *, status: str = "done", cwd: str = "", focused: bool = False
-) -> dict[str, object]:
-    row: dict[str, object] = {
-        "workspace_id": "wAO",
-        "pane_id": pid,
-        "agent_status": status,
-        "focused": focused,
-    }
-    if cwd:
-        row["cwd"] = cwd
-    return row
+def _proc(pid: int, name: str, argv: list[str] | None = None) -> dict[str, object]:
+    if argv is None:
+        return {"pid": pid, "name": name}
+    return {"pid": pid, "name": name, "argv": argv, "cmdline": " ".join(argv)}
 
 
 def test_clean_holds_non_worktree_dispatch_on_transient_done_until_manual_brief(
@@ -139,108 +101,33 @@ def test_clean_holds_active_worktree_with_only_decision_brief(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    wt = make_worktree(st_dir, root, "d-dec")
+    wt = _worktree(st_dir, root, "d-dec")
     _ = (wt / "README.md").write_text("committed\n", "utf-8")
-    _ = git_run(wt, "commit", "-q", "-am", "done")
+    _ = _git(wt, "commit", "-q", "-am", "done")
     _ = briefs.add_brief(
         briefs.BriefInput(
-            "agent-practice",
-            "Charter decision",
-            "Added module",
-            "decision",
-            run_id="d-dec",
+            "agent-practice", "Charter", "Added", "decision", run_id="d-dec"
         )
     )
     herdr = _Herdr(
         panes=[_pane("wAO:p-dec", status="done", cwd=str(wt))],
         agents=[{"pane_id": "wAO:p-dec", "name": "ao-d-dec"}],
     )
-
     held = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
     )
-    assert held.closed_panes == ()
-    assert held.held_lines == ("skipped wAO:p-dec (missing completion receipt)",)
-
+    assert (held.closed_panes, held.held_lines) == (
+        (),
+        ("skipped wAO:p-dec (missing completion receipt)",),
+    )
     _ = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice", "CI passed", "All green", "info", run_id="d-dec"
         )
     )
-    closed = clean.run_clean(
+    assert clean.run_clean(
         clean.CleanOptions(), now=1005.0, runner=herdr, state_dir=st_dir
-    )
-    assert closed.closed_panes == ("wAO:p-dec",)
-
-
-def test_clean_holds_pane_with_live_child_process_and_ignores_mcp_helpers(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    wt = make_worktree(st_dir, root, "d-proc")
-    _ = briefs.add_brief(
-        briefs.BriefInput(
-            "agent-practice", "CI passed", "Done", "info", run_id="d-proc"
-        )
-    )
-    mcp_only = {
-        "shell_pid": 100,
-        "foreground_process_group_id": 200,
-        "foreground_processes": [
-            {"pid": 200, "name": "agy", "argv": ["agy"], "cmdline": "agy"},
-            {
-                "pid": 201,
-                "name": "bash",
-                "argv": [
-                    "bash",
-                    "/home/ntw/.local/bin/docgraph-host",
-                    "agent-practice-docs",
-                    "mcp",
-                ],
-                "cmdline": "bash /home/ntw/.local/bin/docgraph-host agent-practice-docs mcp",
-            },
-            {
-                "pid": 202,
-                "name": "bwrap",
-                "argv": ["/usr/bin/bwrap", "agent-practice-docs", "mcp"],
-                "cmdline": "/usr/bin/bwrap agent-practice-docs mcp",
-            },
-        ],
-    }
-    with_pytest = {
-        **mcp_only,
-        "foreground_processes": [
-            *mcp_only["foreground_processes"],
-            {
-                "pid": 203,
-                "name": "pytest",
-                "argv": ["pytest", "-q"],
-                "cmdline": "pytest -q",
-            },
-        ],
-    }
-    herdr = _Herdr(
-        panes=[_pane("wAO:p-proc", status="done", cwd=str(wt))],
-        agents=[{"pane_id": "wAO:p-proc", "name": "ao-d-proc"}],
-        proc_info={"wAO:p-proc": with_pytest},
-    )
-
-    assert clean_receipt.pane_has_live_children(herdr, "wAO:p-proc") is True
-    held = clean.run_clean(
-        clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
-    )
-    assert held.closed_panes == ()
-    assert held.held_lines == (
-        "skipped wAO:p-proc (live background task or child process)",
-    )
-
-    herdr.proc_info["wAO:p-proc"] = mcp_only
-    assert clean_receipt.pane_has_live_children(herdr, "wAO:p-proc") is False
-    closed = clean.run_clean(
-        clean.CleanOptions(), now=1005.0, runner=herdr, state_dir=st_dir
-    )
-    assert closed.closed_panes == ("wAO:p-proc",)
+    ).closed_panes == ("wAO:p-dec",)
 
 
 def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(
@@ -248,9 +135,10 @@ def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    dirty = make_worktree(st_dir, root, "d-force")
+    configure_divisions(monkeypatch, tmp_path / "cfg", {"agent-practice": [root]})
+    dirty = _worktree(st_dir, root, "d-force")
     _ = (dirty / "README.md").write_text("unsaved\n", "utf-8")
-    focused_wt = make_worktree(st_dir, root, "d-focus")
+    focused_wt = _worktree(st_dir, root, "d-focus")
     herdr = _Herdr(
         panes=[
             _pane("wAO:p-force", status="done", cwd=str(dirty)),
@@ -266,13 +154,15 @@ def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
     )
     assert normal.closed_panes == ()
-    assert normal.held_lines == ("skipped wAO:p-force (uncommitted worktree changes)",)
+    assert normal.held_lines == ("skipped wAO:p-force (missing completion receipt)",)
 
     forced = clean.run_clean(
         clean.CleanOptions(force=True), now=1005.0, runner=herdr, state_dir=st_dir
     )
     assert forced.closed_panes == ("wAO:p-force",)
     assert forced.closure_lines == ("closed wAO:p-force (forced: agent status done)",)
+    assert (dirty / "README.md").read_text("utf-8") == "unsaved\n"
+    assert len(handoffs.read_handoffs(st_dir / "handoffs/agent-practice.json")) == 1
 
 
 def test_clean_cli_reports_skipped_reasons_and_accepts_force(
@@ -296,8 +186,9 @@ def test_clean_cli_reports_skipped_reasons_and_accepts_force(
         held_panes=("wAO:p1", "wAO:p2"),
         held_lines=(
             "skipped wAO:p1 (missing completion receipt)",
-            "skipped wAO:p2 (uncommitted worktree changes)",
+            "skipped wAO:p2 (live run worktree)",
         ),
+        dirty_lines=("reported 1 dirty cwd(s) to sys (b-1, h-1)",),
     )
     monkeypatch.setattr(clean, "run_clean", lambda _opts: fake_res)
     rc = clean_cli.cmd_clean_args(parser.parse_args(["--dry-run"]))
@@ -305,16 +196,7 @@ def test_clean_cli_reports_skipped_reasons_and_accepts_force(
     assert rc == 0
     assert "skipped 2 pane(s)" in out
     assert "clean: skipped wAO:p1 (missing completion receipt)" in out
-    assert "clean: skipped wAO:p2 (uncommitted worktree changes)" in out
-
-
-_PYTEST_ARGV = ["uv", "run", "--project", "..", "--locked", "pytest", "/cfg/mcp/run.py"]
-
-
-def _proc(pid: int, name: str, argv: list[str] | None = None) -> dict[str, object]:
-    if argv is None:
-        return {"pid": pid, "name": name}
-    return {"pid": pid, "name": name, "argv": argv, "cmdline": " ".join(argv)}
+    assert "clean: reported 1 dirty cwd(s) to sys (b-1, h-1)" in out
 
 
 def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
@@ -322,8 +204,8 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    wt_done = make_worktree(st_dir, root, "d-done-mcp")
-    wt_dirty = make_worktree(st_dir, root, "d-dirty-mcp")
+    wt_done = _worktree(st_dir, root, "d-done-mcp")
+    wt_dirty = _worktree(st_dir, root, "d-dirty-mcp")
     _ = (wt_dirty / "README.md").write_text("dirty\n", "utf-8")
     for did in ("d-done-mcp", "d-dirty-mcp"):
         _ = briefs.add_brief(
@@ -336,6 +218,8 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
         _proc(203, "node-MainThread", ["node", "/proj/browser-driver/dist/mcp.js"]),
         _proc(204, "uv", ["uv", "tool", "uvx", "--from", "git+https://x", "se-mcp"]),
         _proc(205, "python", ["/cache/bin/python", "/cache/bin/series-engine-mcp"]),
+        _proc(211, "bash", ["bash", "/home/u/.local/bin/docgraph-host", "d", "mcp"]),
+        _proc(212, "bwrap", ["/usr/bin/bwrap", "agent-practice-docs", "mcp"]),
     ]
 
     def info(*extra: dict[str, object]) -> dict[str, object]:
@@ -347,30 +231,34 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
 
     herdr = _Herdr(
         panes=[
-            _pane("wAO:p-done", status="done", cwd=str(wt_done)),
-            _pane("wAO:p-dirty", status="done", cwd=str(wt_dirty)),
-            _pane("wAO:p-focus", status="done", cwd=str(wt_done), focused=True),
-            _pane("wAO:p-int", status="done", cwd=str(wt_done))
-            | {"tab_label": "int:pair"},
-            _pane("wAO:p-ovr", status="done", cwd=str(wt_done)),
-            _pane("wAO:p-oversee", status="done", cwd=str(wt_done)),
-            _pane("wAO:p-pytest", status="done", cwd=str(wt_done)),
-            _pane("wAO:p-ruff", status="done", cwd=str(wt_done)),
+            _pane("wAO:p-done", cwd=str(wt_done)),
+            _pane("wAO:p-dirty", cwd=str(wt_dirty)),
+            _pane("wAO:p-focus", cwd=str(wt_done), focused=True),
+            _pane("wAO:p-int", cwd=str(wt_done), tab_label="int:pair"),
+            _pane("wAO:p-ovr", cwd=str(wt_done)),
+            _pane("wAO:p-oversee", cwd=str(wt_done)),
+            _pane("wAO:p-pytest", cwd=str(wt_done)),
+            _pane("wAO:p-ruff", cwd=str(wt_done)),
         ],
         agents=[
-            {"pane_id": "wAO:p-done", "name": "ao-d-done-mcp"},
-            {"pane_id": "wAO:p-dirty", "name": "ao-d-dirty-mcp"},
-            {"pane_id": "wAO:p-focus", "name": "ao-d-done-mcp"},
-            {"pane_id": "wAO:p-int", "name": "ao-d-done-mcp"},
-            {"pane_id": "wAO:p-ovr", "name": "ovr-ap"},
-            {"pane_id": "wAO:p-oversee", "name": "oversee"},
-            {"pane_id": "wAO:p-pytest", "name": "ao-d-done-mcp"},
-            {"pane_id": "wAO:p-ruff", "name": "ao-d-done-mcp"},
+            {"pane_id": p, "name": n}
+            for p, n in (
+                ("wAO:p-done", "ao-d-done-mcp"),
+                ("wAO:p-dirty", "ao-d-dirty-mcp"),
+                ("wAO:p-focus", "ao-d-done-mcp"),
+                ("wAO:p-int", "ao-d-done-mcp"),
+                ("wAO:p-ovr", "ovr-ap"),
+                ("wAO:p-oversee", "oversee"),
+                ("wAO:p-pytest", "ao-d-done-mcp"),
+                ("wAO:p-ruff", "ao-d-done-mcp"),
+            )
         ],
         proc_info={
             "wAO:p-done": info(),
             "wAO:p-dirty": info(),
-            "wAO:p-pytest": info(_proc(206, "uv", _PYTEST_ARGV)),
+            "wAO:p-pytest": info(
+                _proc(206, "uv", ["uv", "run", "--locked", "pytest", "/cfg/mcp/run.py"])
+            ),
             "wAO:p-ruff": info(
                 _proc(207, "bash", ["bash", "-c", "python3 /cfg/mcp/run.py"])
             ),
@@ -383,15 +271,128 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
         _proc(208, "python3", ["python3", "tests/test_mcp_server.py"]),
         _proc(209, "vitest", ["vitest", "run", "/proj/browser-driver/dist/mcp.js"]),
         _proc(210, "bash", ["bash", "-lc", "python3 /cfg/mcp/run.py"]),
+        _proc(213, "pytest", ["pytest", "-q"]),
     ):
         herdr.proc_info["wAO:p-check"] = info(extra)
         assert clean_receipt.pane_has_live_children(herdr, "wAO:p-check") is True
     res = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
     )
-    assert res.closed_panes == ("wAO:p-done",)
+    assert res.closed_panes == ("wAO:p-done", "wAO:p-dirty")
+    assert (wt_dirty / "README.md").read_text("utf-8") == "dirty\n"
     assert res.held_lines == (
-        "skipped wAO:p-dirty (uncommitted worktree changes)",
         "skipped wAO:p-pytest (live background task or child process)",
         "skipped wAO:p-ruff (live background task or child process)",
     )
+
+
+def test_clean_routes_dirty_reports_to_division_lead_and_oversee_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    st_dir = tmp_path / "state" / "agent-ops"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    auth, orders, clean_r, orphan = (
+        tmp_path / n for n in ("auth", "orders", "clean", "orphan")
+    )
+    for repo, fn, body in (
+        (auth, "auth.py", "dirty-auth\n"),
+        (orders, "order.py", "v1\n"),
+        (clean_r, "keep.py", "v1\n"),
+        (orphan, "solo.py", "dirty-orphan\n"),
+    ):
+        _init_repo(repo, fn)
+        _ = (repo / fn).write_text(body, "utf-8")
+    (auth / "sub").mkdir()
+    run_wt = orders / ".worktrees" / "run-r-end-build"
+    _ = _git(orders, "worktree", "add", "-q", "-b", "run/r-end-build", str(run_wt))
+    _ = (run_wt / "order.py").write_text("dirty-order\n", "utf-8")
+    _ = (clean_r / "untracked.txt").write_text("ignore\n", "utf-8")
+    (st_dir / "runs" / "r-end").mkdir(parents=True)
+    _ = (st_dir / "runs/r-end/run.json").write_text('{"status":"ended"}', "utf-8")
+    cfg = {"sys": [auth, clean_r], "hh-finance": [orders]}
+    configure_divisions(monkeypatch, tmp_path / "cfg", cfg)
+    seen_before_close: list[tuple[int, ...]] = []
+
+    class _OrderedHerdr(_Herdr):
+        def __call__(self, args: Sequence[str]) -> CommandResult:
+            if tuple(args[:2]) == ("pane", "close"):
+                seen_before_close.append(
+                    tuple(
+                        len(handoffs.read_handoffs(st_dir / f"handoffs/{d}.json"))
+                        for d in ("sys", "hh-finance", "oversee")
+                    )
+                )
+            return super().__call__(args)
+
+    ws_rows: list[dict[str, object]] = [
+        {"workspace_id": w, "label": lbl}
+        for w, lbl in (("wS", "sys:ao"), ("wF", "hh:ao"), ("wG", "ao"))
+    ]
+    herdr = _OrderedHerdr(
+        panes=[
+            _pane("wS:p1", cwd=auth),
+            _pane("wS:p2", cwd=auth / "sub", status="idle", idle_since=10.0),
+            _pane("wF:p-run", cwd=run_wt),
+            _pane("wS:p-clean", cwd=clean_r),
+            _pane("wG:p-orp", cwd=orphan),
+            _pane("wS:p-work", cwd=auth, status="working"),
+            _pane("wS:p-foc", cwd=auth, focused=True),
+            _pane("wS:p-int", cwd=auth, tab_label="int:chat"),
+            _pane("wS:p-ovr", cwd=auth),
+            _pane("wS:p-ov", cwd=auth),
+        ],
+        agents=[
+            {"pane_id": "wS:p-ovr", "name": "ovr-sys"},
+            {"pane_id": "wS:p-ov", "name": "oversee"},
+        ],
+        workspaces=ws_rows,
+    )
+    want = ("wS:p1", "wS:p2", "wF:p-run", "wS:p-clean", "wG:p-orp")
+    dry_opt, opt = clean.CleanOptions(dry_run=True), clean.CleanOptions()
+    dry = clean.run_clean(dry_opt, now=1000.0, runner=herdr, state_dir=st_dir)
+    assert (dry.closed_panes, len(dry.dirty_lines), herdr.closed) == (want, 4, [])
+    assert briefs.list_briefs(state_dir=st_dir) == []
+    res = clean.run_clean(opt, now=1005.0, runner=herdr, state_dir=st_dir)
+    assert (res.closed_panes, seen_before_close) == (want, [(1, 1, 1)] * 5)
+    assert (auth / "auth.py").read_text("utf-8") == "dirty-auth\n"
+    assert (run_wt / "order.py").read_text("utf-8") == "dirty-order\n"
+    assert (orphan / "solo.py").read_text("utf-8") == "dirty-orphan\n"
+    by_div = {b.division: b for b in briefs.list_briefs(state_dir=st_dir)}
+    assert set(by_div) == {"sys", "hh-finance", "oversee"}
+    assert {(b.severity, b.run_id) for b in by_div.values()} == {
+        ("blocker", "clean:dirty-panes")
+    }
+    s_sys, s_fin = by_div["sys"].summary, by_div["hh-finance"].summary
+    assert s_sys.count(f"| {auth.resolve()} |") == 1
+    assert f"| {clean_r.resolve()} |" in s_sys
+    assert all(k in s_sys for k in ("branch=main", "auth.py", "1 file changed"))
+    assert all(
+        k in s_fin
+        for k in ("] orders |", f"| {run_wt.resolve()} |", "branch=run/r-end-build")
+    )
+    assert f"| {orphan.resolve()} |" in by_div["oversee"].summary
+    sys_h = st_dir / "handoffs/sys.json"
+    (h_sys,) = handoffs.read_handoffs(sys_h)
+    cwds = [str(auth.resolve()), str(clean_r.resolve())]
+    want_id = dirty_report.dirty_receipt("sys", cwds)
+    assert (h_sys.title, h_sys.id) == (dirty_report.HANDOFF_TITLE, want_id)
+    assert "--mode garden" in h_sys.message
+    git = clean.make_runner("git")
+    item = dirty_report.inspect_dirty_path(git, auth.resolve())
+    for scope in ("panes", "worktrees"):
+        assert not dirty_report.report_dirty_items(
+            [item], scope=scope, state_dir=st_dir
+        )
+    assert len(handoffs.read_handoffs(sys_h)) == 1
+    herdr.panes = [_pane("wS:p3", cwd=auth)]
+    res3 = clean.run_clean(opt, now=1010.0, runner=herdr, state_dir=st_dir)
+    assert (res3.closed_panes, len(briefs.list_briefs("sys", state_dir=st_dir))) == (
+        ("wS:p3",),
+        1,
+    )
+    _ = briefs.resolve_brief(by_div["sys"].id, state_dir=st_dir)
+    _ = handoffs.mark_done(h_sys.id, now=1011.0)
+    _ = dirty_report.report_dirty_items(
+        [item], scope="panes", state_dir=st_dir, now=1012.0
+    )
+    assert sum(h.done is None for h in handoffs.read_handoffs(sys_h)) == 1

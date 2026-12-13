@@ -437,7 +437,7 @@ def test_shared_dirty_report_supports_pane_scope_on_main_checkout(
     reports = dirty_report.report_dirty_items([item], scope="panes", state_dir=state)
     assert len(reports) == 1
     assert reports[0].division == "oversee"
-    assert reports[0].receipt.startswith("clean-dirty-oversee-")
+    assert reports[0].handoff_id.startswith("clean-dirty-oversee-")
     stored = briefs.list_briefs("oversee", state_dir=state)
     assert len(stored) == 1
     assert stored[0].run_id == "clean:dirty-panes"

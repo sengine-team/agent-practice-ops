@@ -67,6 +67,12 @@
         "reason": "clean invokes the new bounded cleanup module for state tmp and worktrees",
         "value": 1
       },
+      "agent_ops.clean -> agent_ops.dirty_report : plugin/scripts/agent_ops/dirty_report.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr dispatch d-20261213-1255-4ace: clean reports dirty pane cwds through the one shared dirty_report module (edge anticipated by review b-20261213-1230-c91f, grant b-20261213-1231-e68c)",
+        "value": 1
+      },
       "agent_ops.clean -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
         "value": 1
       },
