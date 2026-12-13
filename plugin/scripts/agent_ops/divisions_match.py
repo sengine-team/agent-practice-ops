@@ -10,11 +10,10 @@ from agent_ops.divisions import Division
 from agent_ops.divisions_git import origin_url
 from agent_ops.divisions_hierarchy import child_divisions as child_divisions
 from agent_ops.divisions_hierarchy import descendant_names as descendant_names
+from agent_ops.projects_root import projects_root
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-_PROJECTS_ROOT = Path("/mnt/work/projects")
 
 
 def _best_prefix_match(
@@ -123,11 +122,12 @@ def division_repos(
     div: Division,
     divisions: Mapping[str, Division],
     *,
-    search_root: Path = _PROJECTS_ROOT,
+    search_root: Path | None = None,
 ) -> tuple[Path, ...]:
     """Return git repos matched by ``div`` (and its child divisions)."""
     scope = set(descendant_names(div.name, divisions))
     found = _explicit_scope_repos(scope, divisions)
+    search_root = projects_root() if search_root is None else search_root
     if not search_root.is_dir():
         return tuple(sorted(found))
     nested_trainer = search_root / "pdomain" / "pdomain-ocr-trainer-spa"

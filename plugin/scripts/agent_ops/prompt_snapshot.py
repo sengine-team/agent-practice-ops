@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import division_status, handoff_carry, prompts
+from agent_ops.projects_root import projects_root
 
 if TYPE_CHECKING:
     from agent_ops import divisions
     from agent_ops.commands import Runner
     from agent_ops.jsontypes import JsonObject
 
-_PROJECTS_ROOT = Path("/mnt/work/projects")
 _STALE_STATUSES = frozenset({"", "unknown", "exited", "stopped"})
 
 
@@ -23,7 +23,8 @@ def default_cwd(cwd: str | None, div: divisions.Division | None = None) -> str:
         return str(div.cwd)
     if div is not None and div.repos:
         return str(div.repos[0])
-    return str(_PROJECTS_ROOT) if _PROJECTS_ROOT.is_dir() else str(Path.cwd())
+    root = projects_root()
+    return str(root) if root.is_dir() else str(Path.cwd())
 
 
 def _pick_sleep_keep(

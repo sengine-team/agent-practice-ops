@@ -38,6 +38,7 @@ from agent_ops.garden_scan import (
     scan_ledgers,
     scan_repo,
 )
+from agent_ops.projects_root import projects_root
 from agent_ops.runs import atomic_write
 
 
@@ -56,7 +57,7 @@ class GardenDigest:
 
 def default_repos(now: float) -> tuple[Path, ...]:
     """Return ``agent-practice-*`` repos plus all repos with runs in the last 7d."""
-    base = Path("/mnt/work/projects")
+    base = projects_root()
     candidates = list(base.glob("agent-practice-*")) if base.is_dir() else []
     for run in recent_runs(now):
         candidates.extend(map(Path, run.repos))

@@ -23,6 +23,7 @@ from agent_ops.dispatch_offload import waiting_suffix as waiting_suffix
 from agent_ops.dispatch_release import add_release_flags as add_release_flags
 from agent_ops.herdr_verify import prompt_dispatch as prompt_dispatch
 from agent_ops.herdr_verify import start_agent_verified as start_agent_verified
+from agent_ops.projects_root import projects_root
 
 if TYPE_CHECKING:
     import argparse
@@ -33,7 +34,6 @@ if TYPE_CHECKING:
 
 DispatchMode = Literal["build", "investigate", "review", "garden", "release"]
 DISPATCH_MODES: tuple[DispatchMode, ...] = get_args(DispatchMode)
-_PROJECTS_ROOT = Path("/mnt/work/projects")
 _NAME_MAX = 32
 MODEL_HELP = (
     f"Set {worker_models.CODEX_MODELS_ENV} to a comma-separated list for Codex workers "
@@ -94,7 +94,7 @@ def parse_mode(text: str) -> DispatchMode:
 
 def resolve_repo(raw: str) -> Path:
     candidate = Path(raw).expanduser()
-    for path in (candidate, _PROJECTS_ROOT / raw):
+    for path in (candidate, projects_root() / raw):
         if path.is_dir():
             return path.resolve()
     raise ValueError(f"repository directory not found: {raw!r}")
