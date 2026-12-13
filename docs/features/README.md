@@ -19,7 +19,7 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 ## Coverage
 
-Coverage is partial. The table covers the twenty-two workflows below. For other commands, including claims
+Coverage is partial. The table covers the twenty-three workflows below. For other commands, including claims
 and release, the
 [command reference](../../plugin/README.md) lists the available operations. The
 [architecture notes](../architecture/README.md) explain suite integration, bounded leader context, and Ops non-goals.
@@ -45,6 +45,7 @@ and release, the
 | [Pre-brief audit](prebrief-audit.md) | Check Sprawl and test-audit before a completion brief. | human, llm | cli, hook |
 | [Suite integration](suite-integration.md) | Dispatch through Herdr and quota-select, then read Sprawl and Docs findings from garden. | human, llm | cli, hook |
 | [Folder-trust pre-approval](folder-trust-preapproval.md) | Write Claude and Codex workspace trust before a worker starts. | human, llm | cli |
+| [Plugin scoping](plugin-scoping.md) | Scope a local Claude or Codex worker to a coarse capability profile. | human, llm | cli |
 | [Bounded leader context](bounded-leader-context.md) | Read filtered leader lists and garden digests, and preview garden upkeep. | human, llm | cli |
 | [Deterministic cleanup](deterministic-cleanup.md) | Preview and apply bounded state, tmp, worktree, and optional host-session cleanup. | human, llm | cli |
 | [Agent Ops message](agent-ops-message.md) | Send a follow-up or wake without raw pane prompts, hold idle-only delivery, and escalate stale receipts. | human, llm | cli, hook |

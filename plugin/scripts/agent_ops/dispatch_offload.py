@@ -7,25 +7,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
-    dispatch_context,
-    dispatch_release,
+    dispatch_scope,
     dispatch_worktree,
-    herdr_launch,
-    interactive,
     offload,
     offload_local,
     offload_policy,
-    prompts,
+    plugin_scope,
 )
 from agent_ops.commands import make_runner
-from agent_ops.herdr_verify import where
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Mapping
 
     from agent_ops.commands import Runner
-    from agent_ops.dispatch_worker import DispatchOptions, DispatchResult
 
 
 def add_offload_flags(cmd: argparse.ArgumentParser) -> None:
@@ -50,6 +44,7 @@ def add_offload_flags(cmd: argparse.ArgumentParser) -> None:
         action="store_true",
         help="print the workload estimate and chosen machine without launching",
     )
+    plugin_scope.add_profile_flag(cmd)
 
 
 def place_launch(
@@ -215,84 +210,4 @@ def launch_note(note: str, repo: Path, mode: str, extra: tuple[str, bool, str]) 
     return f"{note}\n{summary}" if note else summary
 
 
-def start_and_brief(
-    opts: DispatchOptions,
-    ctx: dispatch_context.DispatchContext,
-    herdr: Runner,
-    result: DispatchResult,
-    start: tuple[
-        tuple[str, ...],
-        bool,
-        Path,
-        Mapping[str, str],
-        str,
-        interactive.InteractiveSpec | None,
-    ],
-) -> DispatchResult:
-    """Start the placed worker and send its brief."""
-    from agent_ops import dispatch_worker
-
-    extra, fallback, cwd, env, pick, int_spec = start
-    perms = herdr_launch.as_perm_spec(
-        opts.permissions, default_role=dispatch_release.perm_role(opts.mode)
-    )
-    l_opts = herdr_launch.LaunchOptions(
-        result.agent,
-        result.kind,
-        result.pane,
-        extra,
-        True,
-        True,
-        perms,
-        allow_host_fallback=fallback,
-    )
-    pre_trust = (
-        offload_local.preapprove_remote_trust(ctx.offload_host, result.kind, cwd)
-        if ctx.launch_cwd
-        else dispatch_worktree.preapprove_folder_trust(result.kind, cwd, environ=env)
-    )
-    launched = dispatch_worker.start_agent_verified(
-        herdr,
-        l_opts,
-        lambda _c: dispatch_context.open_pane(herdr, ctx),
-        (pick, "", not ctx.launch_cwd),
-    )
-    who, chosen = launched.name or result.agent, launched.kind
-    ws_id, pane = where(launched, result.workspace, result.pane)
-    result = replace(result, agent=who, workspace=ws_id, pane=pane, kind=chosen)
-    if launched.error:
-        herdr_launch.close_superseded_panes(herdr, [pane])
-        return replace(result, error=launched.error)
-    dispatch_context.record_launch(ctx, who, chosen, pane, launched.model)
-    body = dispatch_context.worker_brief(ctx, opts.task, chosen)
-    brief = (
-        body
-        if ctx.launch_cwd
-        else prompts.prompt_pointer(
-            prompts.write_prompt(f"dispatch-{ctx.dispatch_id}", body)
-        )
-    )
-    prompt_err = ""
-    if not (ctx.launch_cwd and launched.waiting_on_prompt):
-        prompt_err = (
-            dispatch_worker.prompt_dispatch(herdr, who, brief, chosen)
-            if ctx.launch_cwd
-            else dispatch_worker.dispatch_brief(
-                herdr, launched, who, brief, ctx.dispatch_id
-            )
-        )
-    if int_spec is not None:
-        _ = interactive.register_interactive(
-            herdr, int_spec, (who, ws_id, pane), opts.task
-        )
-    trusted = (pre_trust and chosen == l_opts.kind) or launched.trust_approved
-    return replace(
-        result,
-        waiting_on_prompt=launched.waiting_on_prompt and not prompt_err,
-        trust_approved=trusted,
-        brief=brief,
-        error=prompt_err,
-        fallback=launched.fallback,
-        model=launched.model,
-        dispatch_id=ctx.dispatch_id,
-    )
+start_and_brief = dispatch_scope.start_and_brief

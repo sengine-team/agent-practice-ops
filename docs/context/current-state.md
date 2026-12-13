@@ -19,6 +19,8 @@ last_verified: 2026-12-13
 
 Local dispatch pre-approves Claude and Codex folder trust for the launch directory.
 
+Local Claude and Codex dispatches scope plugins to a coarse capability profile. `--profile` overrides the profile derived from `--mode` and the repository fingerprint. `--profile full` leaves the installed catalog unchanged. Grok and Agy stay unscoped. Claude scoping includes live builtins. Codex scoping includes cache-only remotes. A Codex fallback re-scopes the host that actually starts. Catalog homes follow the launch environment merged with the process environment. Claude settings files honor `AGENT_OPS_STATE_DIR`. An unreadable catalog file, or a failed live Claude plugin list when that merge is required, fails the dispatch.
+
 Managed Herdr tabs and panes match their workspace label (`<workspace label>` when sole or primary, `<workspace label>-<suffix>` for additional tabs such as `books:ao-workshop-epubcheck` or `books:ovr-int-<slug>`). `agent-ops relabel` previews renames by default (`--apply` renames in place without closing panes), and `agent-ops oversee --focus` and `agent-ops layout` apply it.
 
 Division workspace prefixes stay within ten characters as a configuration convention.
