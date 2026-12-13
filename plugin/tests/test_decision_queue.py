@@ -492,6 +492,45 @@ def test_expired_monitor_decision_stays_with_owning_lead(
     assert not [item for item in handoffs.list_handoffs() if not item.inbox]
 
 
+MONITOR_CHECKS = "expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false"
+
+
+@pytest.mark.parametrize(
+    ("evidence", "basis"),
+    [
+        ("missing", ""),
+        ("", ""),
+        (MONITOR_CHECKS.replace("workload=0", "workload=1"), ""),
+        (MONITOR_CHECKS.replace("live-bindings=0", "live-bindings=2"), ""),
+        (MONITOR_CHECKS.replace("hold=false", "hold=true"), ""),
+        (MONITOR_CHECKS, "--basis=owner-record"),
+    ],
+)
+def test_expired_monitor_disposition_refuses_unsafe_evidence(
+    config: Path, host: Herdr, decision: DecisionCommand, evidence: str, basis: str
+) -> None:
+    host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
+    asked = briefs.add_brief(briefs.BriefInput("sys", "End overdue monitor", "r-1"))
+    _ = decision("tick")
+    if basis:
+        fields = ("expert=Lead", "source=Hold", "action=End", "consequence=Ledger")
+        grounds = (f"--{item}" for item in (*fields, "recommendation=Keep"))
+        _ = decision("qualify", asked.id, basis, *grounds, *OWNER_GATE_ARGS)
+
+    def local(text: str, *, status: int = 0) -> None:
+        brief = briefs.BriefInput("sys", "Lead check", f"{asked.id}\n{text}", "info")
+        key = "b-missing" if text == "missing" else briefs.add_brief(brief).id
+        _ = decision("local", asked.id, key, "--scope=expired-monitor", status=status)
+
+    local(evidence, status=1)
+    [row] = decision_records.list_decisions()
+    assert "local_disposition" not in row
+    assert asked.id in {brief.id for brief in briefs.list_briefs()}
+    local(MONITOR_CHECKS, status=1 if basis else 0)
+    _ = decision("tick")
+    assert (asked.id in {brief.id for brief in briefs.list_briefs()}) == bool(basis)
+
+
 def test_brief_decision_reuses_queue_across_desk_rotation(
     monkeypatch: pytest.MonkeyPatch, host: Herdr, decision: DecisionCommand
 ) -> None:
