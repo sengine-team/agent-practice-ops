@@ -255,9 +255,9 @@ Checking the table's integrity, for example with a signed commit, comes later as
 | New lines in `agent_ops.authority` | 335 | 386 | 51 | Phase 1 measured 316. The Q3 rows and injection guards add about 50 table lines and 20 source lines. practice:ovr granted the raise to 400 under the agent-practice Sprawl delegation (b-20261213-1754-d951). |
 | New lines in existing modules | 158 | 158 | 0 | Spread across decisions, divisions, list_views, dispatch and garden, as the next section shows. Approval-gate tests add about 120 more unless they move into `agent_ops.authority`. |
 
-Overseer approved over-budget items: practice-ovr: 2026-12-13: "Granted: agent_ops.authority budget 335 -> 400, limit-weakening digest 317b4d03e13c, approver practice:ovr."
+Overseer approved over-budget items: agent-practice: 2026-12-13: "Granted: agent_ops.authority budget 335 -> 400 for owner-approved authority rows"
 
-This is a delegated lead grant, not an owner approval. practice:ovr gave it in brief b-20261213-1754-d951 under the agent-practice Sprawl delegation (b-20261213-1711-6820), which covers plan-budget overages. The check reads it from `AGENT_PRACTICE_SPRAWL_APPROVAL_CONTEXT=plan-budget:docs/plans/2026-12-13-approval-authority-table.md=practice-ovr`. Sprawl ids may not contain a colon, so the approver id is written `practice-ovr`.
+This is a delegated lead grant, not an owner approval. practice:ovr gave it in lead decision b-20261213-1907-edef, on expert opinion b-20261213-1907-e217, under the agent-practice Sprawl delegation b-20261213-1704-8cf7, which covers plan-budget overages. The grant row is in `~/.local/state/agent-ops/sprawl-approvals.json`. Agent Ops verifies it and exports `AGENT_PRACTICE_SPRAWL_APPROVAL_CONTEXT=plan-budget:docs/plans/2026-12-13-approval-authority-table.md=agent-practice`, naming the division as the approver. The grant covers only the plan budget. The limit-weakening half, digest 317b4d03e13c, raises budget_lines from 335 to 400 and is outside the delegation, so it awaits owner ratification.
 
 ## Library search
 
