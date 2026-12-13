@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeGuard
 
-from agent_ops import divisions
+from agent_ops import authority, divisions
 from agent_ops.decision_briefs import open_briefs, source_is_current
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
@@ -126,5 +126,6 @@ def record_answer(
             return False
         row.update(answer=answer, answered=now, ruling_evidence=evidence)
         row["division_knowledge"] = knowledge
+        row["approval"] = authority.owner_receipt(row.get("provenance"), evidence, now)
         divisions.write_json_list(path, rows)
     return True

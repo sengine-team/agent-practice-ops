@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops.brief_records import is_heartbeat_brief
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     import argparse
@@ -232,3 +233,12 @@ def summary_footer(
     if total == 0:
         return f"No {label} ({detail} omitted; {hint})."
     return f"Showing {shown:,} of {total:,} {label} ({detail} omitted; {hint})"
+
+
+def approval_note(row: Mapping[str, object]) -> str:
+    """Name who approved a decision row, from its approval receipt."""
+    stamp = row.get("approval")
+    if not isinstance(stamp, JsonObject):
+        return ""
+    tier, by, ref = (str(stamp.get(key, "")) for key in ("tier", "by", "evidence"))
+    return f" (approved: {tier} {by}, {ref})"

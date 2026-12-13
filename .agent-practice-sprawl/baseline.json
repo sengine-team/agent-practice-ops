@@ -29,6 +29,11 @@
       "agent_ops.adhoc -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
+      "agent_ops.authority -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr pre-grant for dispatch d-20261213-1715-50d1 on the approval authority plan (docs/plans/2026-12-13-approval-authority-table.md, owner answers b-20261213-1704-8cf7): the new pure agent_ops.authority imports agent_ops.tools and is consumed by decisions and garden",
+        "value": 1
+      },
       "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
         "value": 1
       },
@@ -332,6 +337,11 @@
       "agent_ops.decision_observation -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
+      "agent_ops.decisions -> agent_ops.authority : plugin/scripts/agent_ops/authority.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr pre-grant for dispatch d-20261213-1715-50d1 on the approval authority plan (docs/plans/2026-12-13-approval-authority-table.md, owner answers b-20261213-1704-8cf7): the new pure agent_ops.authority imports agent_ops.tools and is consumed by decisions and garden",
+        "value": 1
+      },
       "agent_ops.decisions -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_dialog.py": {
         "value": 1
       },
@@ -604,6 +614,11 @@
         "value": 1
       },
       "agent_ops.garden -> agent_ops.adhoc : plugin/scripts/agent_ops/adhoc.py": {
+        "value": 1
+      },
+      "agent_ops.garden -> agent_ops.authority : plugin/scripts/agent_ops/authority.py": {
+        "expires": "2027-03-13",
+        "reason": "practice:ovr pre-grant for dispatch d-20261213-1715-50d1 on the approval authority plan (docs/plans/2026-12-13-approval-authority-table.md, owner answers b-20261213-1704-8cf7): the new pure agent_ops.authority imports agent_ops.tools and is consumed by decisions and garden",
         "value": 1
       },
       "agent_ops.garden -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {

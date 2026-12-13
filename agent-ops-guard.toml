@@ -1,4 +1,5 @@
 protected = [
     "plugin/hooks/codex/managed_block.toml",
     "plugin/hooks/grok/agent-ops-gate.json",
+    "plugin/config/approval-authority.toml",
 ]

@@ -8,7 +8,7 @@ from math import inf
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import runs, sprawl_approvals
+from agent_ops import authority, runs, sprawl_approvals
 from agent_ops.commands import CommandResult, make_runner
 from agent_ops.jsontypes import loads_object
 
@@ -28,12 +28,12 @@ _LEDGER_RECOVERY = frozenset(
 )
 _LIVE_STATUSES = frozenset({"running", "paused", "draining", "wrapping-up"})
 _RECENT_REPO_WINDOW_S = 7 * 86400.0
+_COMMON_DIR = ("rev-parse", "--path-format=absolute", "--git-common-dir")
 
 
 def default_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:
     """Invoke a subprocess command, passing repo-root flags for Sprawl and Docs."""
-    program = argv[0]
-    args = list(argv[1:])
+    program, *args = argv
     if cwd is not None and program == "agent-practice-sprawl":
         args = [*args, "--root", str(cwd)]
         return make_runner(
@@ -62,7 +62,9 @@ def scan_events(events_path: Path, cutoff: float) -> list[str]:
         if isinstance(ts, (int, float)) and float(ts) < cutoff:
             continue
         kind = obj.get("kind")
-        if isinstance(kind, str) and kind in _ALERT_KINDS:
+        if kind == authority.WOULD_REFUSE:
+            counts[f"{kind} [{obj.get('division')}] needs {obj.get('needed')}"] += 1
+        elif isinstance(kind, str) and kind in _ALERT_KINDS:
             counts[kind] += 1
     return [f"events: {kind} x{count}" for kind, count in counts.most_common()]
 
@@ -117,15 +119,7 @@ def scan_ledgers(now: float, cutoff: float) -> list[str]:
     for run in recent_runs(now):
         if not run.units_repo:
             continue
-        result = git(
-            [
-                "-C",
-                run.units_repo,
-                "rev-parse",
-                "--path-format=absolute",
-                "--git-common-dir",
-            ]
-        )
+        result = git(["-C", run.units_repo, *_COMMON_DIR])
         common = result.stdout.strip()
         if result.returncode != 0 or not common:
             continue

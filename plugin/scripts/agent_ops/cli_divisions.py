@@ -215,6 +215,10 @@ def cmd_brief_resolve(brief_id: str, now: float) -> int:
         _err(f"No brief {brief_id}.")
         return 1
     _out(f"Resolved {updated.id} [{updated.division}]: {updated.title}")
+    if updated.severity != "info":
+        _out(
+            "Next time use `agent-ops decisions close ID --class CLASS --evidence REF`."
+        )
     return 0
 
 
