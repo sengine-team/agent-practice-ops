@@ -8,8 +8,6 @@ from typing import TYPE_CHECKING
 from agent_ops.commands import make_runner
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from agent_ops.commands import CommandResult, Runner
     from agent_ops.offload_host import OffloadHost
 
@@ -41,9 +39,9 @@ def _take_leftover(
     repo, target, branch, dry_run = spec
     ident = branch.removeprefix("dispatch/")
     path = f"{host.workspace_root.rstrip('/')}/dispatch-{ident}"
-    if not _workspace_absent(host, ssh, path):
-        return False
-    if not _branch_merged(host, ssh, (repo, branch, target)):
+    if not _workspace_absent(host, ssh, path) or not _branch_merged(
+        host, ssh, (repo, branch, target)
+    ):
         return False
     if dry_run:
         return True
@@ -95,15 +93,9 @@ def integration_branch(host: OffloadHost, ssh: Runner | None) -> str:
 def ssh_run(host: OffloadHost, ssh: Runner | None, command: str) -> CommandResult:
     """Run one remote command on ``host.ssh_host``."""
     runner = make_runner("ssh", seconds=120.0) if ssh is None else ssh
-    args: Sequence[str] = (
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=5",
-        host.ssh_host,
-        command,
+    return runner(
+        ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host, command)
     )
-    return runner(args)
 
 
 def _why(stderr: str, fallback: str) -> str:

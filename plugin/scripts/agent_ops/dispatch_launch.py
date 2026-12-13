@@ -134,10 +134,9 @@ def _launch_placed(
     )
     name = dispatch_worker.worker_name(repo.name, opts.mode, opts.name)
     dispatch_id = divisions.make_id("d", time.time())
-    wt = dispatch_offload.local_worktree(
-        place.remote, opts.mode, repo, dispatch_id, (div.name, name)
+    place, herdr, wt, cwd, fallback_note = dispatch_offload.prepare_launch_target(
+        place, (herdr, local_herdr), repo, (dispatch_id, opts.mode), (div.name, name)
     )
-    cwd = dispatch_offload.placed_cwd(place, wt, repo, (dispatch_id, opts.mode))
     estimate = offload.estimate_workload(repo, opts.mode, opts.workload, gpu=opts.gpu)
     machine = dispatch_offload.summary_machine(place)
     int_spec = _interactive_spec(opts, cwd, div, (dispatch_id, repo), sidecar)
@@ -152,8 +151,14 @@ def _launch_placed(
         machine=machine,
     )
     ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)
+    override_note = worker_models.explicit_kind_override_note(opts.kind)
+    prefix = (
+        f"{override_note}\n{fallback_note}"
+        if override_note and fallback_note
+        else (override_note or fallback_note)
+    )
     note = dispatch_offload.launch_note(
-        worker_models.explicit_kind_override_note(opts.kind),
+        prefix,
         repo,
         opts.mode,
         (opts.workload, opts.gpu, machine),

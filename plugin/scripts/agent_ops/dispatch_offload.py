@@ -13,6 +13,7 @@ from agent_ops import (
     herdr_launch,
     interactive,
     offload,
+    offload_local,
     offload_policy,
     prompts,
 )
@@ -106,18 +107,63 @@ def placed_cwd(
     if not (place.remote and host is not None):
         return cwd
     root = host.workspace_root
-    if not root and mode in {"build", "release"} and host.repo_root:
-        root = f"{host.repo_root.rstrip('/')}/.worktrees"
-    if not root:
+    if not root and mode not in {"build", "release"}:
         if host.sync_on_dispatch or host.keep_warm_repos:
-            offload.prepare_warm(host)
+            return Path(_prepare_remote_repo(host, repo))
         return cwd
     head = make_runner("git")(["-C", str(repo), "rev-parse", "HEAD"])
     commit = head.stdout.strip()
     if head.returncode != 0 or not commit:
         raise ValueError("could not read dispatch HEAD")
-    placed = host if host.workspace_root == root else replace(host, workspace_root=root)
+    remote_repo = _prepare_remote_repo(host, repo)
+    if not root and mode in {"build", "release"}:
+        root = f"{remote_repo.rstrip('/')}/.worktrees"
+    placed = replace(
+        host,
+        repo_root=remote_repo,
+        workspace_root=root,
+        keep_warm_repos=False,
+        sync_on_dispatch=False,
+    )
     return Path(offload.prepare_workspace(placed, dispatch_id, commit))
+
+
+def prepare_launch_target(
+    place: offload.Placement,
+    runners: tuple[Runner, Runner],
+    repo: Path,
+    ids: tuple[str, str],
+    label: tuple[str, str],
+) -> tuple[
+    offload.Placement,
+    Runner,
+    dispatch_worktree.DispatchWorktree | None,
+    Path,
+    str,
+]:
+    """Prepare the launch worktree and cwd, falling back to local on remote failure."""
+    herdr, local_herdr = runners
+    dispatch_id, mode = ids
+    fallback_note = ""
+    if place.remote:
+        try:
+            cwd = placed_cwd(place, None, repo, ids)
+            return place, herdr, None, cwd, ""
+        except ValueError as exc:
+            host_name = place.host.name if place.host is not None else "remote"
+            fallback_note = f"offload fallback to local ({host_name}: {exc})"
+            place = offload.Placement(None, "", "", False)
+            herdr = local_herdr
+    wt = local_worktree(False, mode, repo, dispatch_id, label)
+    return place, herdr, wt, launch_cwd(place, wt, repo), fallback_note
+
+
+def _prepare_remote_repo(host: offload.OffloadHost, repo: Path) -> str:
+    return offload.prepare_warm(
+        host,
+        repo_name=offload_local.repo_name(repo),
+        clone_url=offload_local.clone_url(repo),
+    )
 
 
 def launch_machine(machine: str, interactive: bool) -> str:

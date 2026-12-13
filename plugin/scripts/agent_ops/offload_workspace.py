@@ -26,17 +26,14 @@ def prepare_workspace(
     """Create or reuse ``workspace_root/dispatch-<id>`` on ``dispatch/<id>``."""
     if not host.workspace_root:
         return host.repo_root
-    prepare_warm(host, ssh)
+    _ = prepare_warm(host, ssh)
     _enforce_quota(host, ssh, now)
     _ensure_commit(host, commit, ssh)
     path = f"{host.workspace_root.rstrip('/')}/dispatch-{dispatch_id}"
     branch = f"dispatch/{dispatch_id}"
-    repo, dest, name, rev = (
-        shlex.quote(part) for part in (host.repo_root, path, branch, commit)
-    )
+    repo, dest, name, rev = map(shlex.quote, (host.repo_root, path, branch, commit))
     command = (
-        f"mkdir -p {shlex.quote(host.workspace_root)} && "
-        f"if [ -d {dest} ]; then "
+        f"mkdir -p {shlex.quote(host.workspace_root)} && if [ -d {dest} ]; then "
         f'test "$(git -C {dest} rev-parse --abbrev-ref HEAD)" = {name} && '
         f'test "$(git -C {dest} rev-parse HEAD)" = {rev}; '
         f"else git -C {repo} worktree add -B {name} {dest} {rev}; fi"
@@ -62,18 +59,16 @@ def cleanup_workspaces(
     for path in _workspace_paths(placed, ssh):
         if not _eligible(placed, path, ssh, moment):
             continue
-        if dry_run:
-            removed.append(path)
-            continue
-        repo = shlex.quote(placed.repo_root)
-        branch = shlex.quote(_branch_name(path))
-        target = shlex.quote(integration_branch(placed, ssh))
-        command = (
-            f"git -C {repo} worktree remove {shlex.quote(path)} && "
-            f"git -C {repo} merge-base --is-ancestor {branch} {target} && "
-            f"git -C {repo} branch -D {branch}"
-        )
-        _ok(ssh_run(placed, ssh, command), f"could not remove workspace {path}")
+        if not dry_run:
+            repo = shlex.quote(placed.repo_root)
+            branch = shlex.quote(_branch_name(path))
+            target = shlex.quote(integration_branch(placed, ssh))
+            command = (
+                f"git -C {repo} worktree remove {shlex.quote(path)} && "
+                f"git -C {repo} merge-base --is-ancestor {branch} {target} && "
+                f"git -C {repo} branch -D {branch}"
+            )
+            _ok(ssh_run(placed, ssh, command), f"could not remove workspace {path}")
         removed.append(path)
     removed.extend(leftover_branches(placed, ssh, dry_run))
     return tuple(removed)
@@ -132,7 +127,11 @@ def _workspace_paths(host: OffloadHost, ssh: Runner | None) -> tuple[str, ...]:
 
 
 def _ready_workspace(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
-    quoted = shlex.quote(path)
+    quoted, repo = shlex.quote(path), shlex.quote(host.repo_root)
+    flag = "rev-parse --path-format=absolute --git-common-dir"
+    cmd = f'test "$(git -C {quoted} {flag})" = "$(git -C {repo} {flag})"'
+    if ssh_run(host, ssh, cmd).returncode != 0:
+        return False
     dirty = ssh_run(host, ssh, f"git -C {quoted} status --porcelain")
     if dirty.returncode != 0 or dirty.stdout.strip():
         return False
@@ -169,11 +168,9 @@ def _eligible(host: OffloadHost, path: str, ssh: Runner | None, now: float) -> b
 
 
 def _workspace_root(host: OffloadHost) -> str:
-    if host.workspace_root:
-        return host.workspace_root
-    if host.repo_root:
-        return f"{host.repo_root.rstrip('/')}/.worktrees"
-    return ""
+    return host.workspace_root or (
+        f"{host.repo_root.rstrip('/')}/.worktrees" if host.repo_root else ""
+    )
 
 
 def _ok(done: CommandResult, fallback: str) -> None:
@@ -183,15 +180,14 @@ def _ok(done: CommandResult, fallback: str) -> None:
 
 def _cwd_busy(host: OffloadHost, path: str, ssh: Runner | None) -> bool:
     script = (
-        "import sys\nfrom pathlib import Path\n"
-        "root = Path(sys.argv[1]).resolve()\n"
-        "proc = Path('/proc')\n"
-        "if not proc.is_dir():\n    raise SystemExit(0)\n"
-        "for entry in proc.iterdir():\n"
-        "    if not entry.name.isdigit():\n        continue\n"
-        "    try:\n        cwd = (entry / 'cwd').readlink().resolve()\n"
-        "    except OSError:\n        continue\n"
-        "    if cwd == root or root in cwd.parents:\n        raise SystemExit(0)\n"
+        "import sys; from pathlib import Path\n"
+        "root, proc = Path(sys.argv[1]).resolve(), Path('/proc')\n"
+        "if not proc.is_dir(): raise SystemExit(0)\n"
+        "for e in proc.iterdir():\n"
+        " if not e.name.isdigit(): continue\n"
+        " try: cwd = (e / 'cwd').readlink().resolve()\n"
+        " except OSError: continue\n"
+        " if cwd == root or root in cwd.parents: raise SystemExit(0)\n"
         "raise SystemExit(1)\n"
     )
     done = ssh_run(host, ssh, f"python3 -c {shlex.quote(script)} {shlex.quote(path)}")

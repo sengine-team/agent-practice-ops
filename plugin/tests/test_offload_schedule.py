@@ -74,12 +74,11 @@ def _herdr(
 
 
 def _stub_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(offload, "prepare_warm", lambda host, *_a, **_k: host.repo_root)
     monkeypatch.setattr(
         offload,
         "prepare_workspace",
-        lambda host, dispatch_id, commit, ssh=None, now=None: (
-            f"{host.workspace_root}/dispatch-{dispatch_id}"
-        ),
+        lambda host, did, *_a, **_k: f"{host.workspace_root}/dispatch-{did}",
     )
 
 
