@@ -111,8 +111,8 @@ jobs:
       - name: ShellCheck and shfmt
         if: runner.os == 'Linux'
         run: |
-          shfmt -d install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
-          shellcheck install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
+          shfmt -d install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash scripts/ci-macos.bash
+          shellcheck install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash scripts/ci-macos.bash
 
       - name: Pytest
         if: runner.os == 'Linux'

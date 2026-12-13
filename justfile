@@ -31,8 +31,8 @@ test *args:
 lint:
     uv run --locked ruff check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py
     uv run --locked ruff format --check plugin/scripts plugin/hooks plugin/tests tests/codex_rollout_smoke.py tests/oversee_wake_smoke.py
-    shfmt -d install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
-    shellcheck install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash
+    shfmt -d install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash scripts/ci-macos.bash
+    shellcheck install.sh scripts/install.bash plugin/hooks/grok/install_grok_hooks.sh tests/install-smoke.bash scripts/legion-workspace.bash tests/legion-workspace.bash scripts/ci-macos.bash
 
 typecheck:
     cd plugin && uv run --project .. --locked basedpyright scripts hooks
@@ -66,6 +66,10 @@ mutate-py *args:
 mutate *args: (mutate-py args)
 
 ci: lint typecheck test test-install test-legion-workspace docs agent-practice-sprawl
+
+[doc("Run ci.yml's macos-latest job in the SimBox macOS guest: Intel macOS, not arm64, and only while the owner is logged in. Leaves it running; pass --stop to shut it down.")]
+ci-macos *args:
+    scripts/ci-macos.bash "$@"
 
 # Inspection recipes. They only read: run state, Herdr panes, briefs and logs.
 

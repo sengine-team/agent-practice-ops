@@ -953,6 +953,14 @@ reason = "Separate garden integration fixtures from the runtime module. The budg
 owns = "Integration coverage of garden scans, alerts, and division digests."
 
 [[module]]
+name = "tests.ci-macos"
+paths = []
+tests = ["plugin/tests/test_ci_macos.py"]
+budget_lines = 100
+reason = "Cover scripts/ci-macos.bash, which lives outside plugin/ source (measured 87 plus 15%)."
+owns = "Regression coverage that ci-macos mirrors ci.yml's macOS steps and refuses steps it cannot reproduce."
+
+[[module]]
 name = "agent_ops.standing_desk"
 paths = ["plugin/scripts/agent_ops/standing_desk.py"]
 tests = ["plugin/tests/test_standing_desk.py"]
