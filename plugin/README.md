@@ -312,14 +312,22 @@ assigned to that division. To limit the remit to one plan path or module, keep
 and conditions when recording the lead's decision. The target matches by name.
 
 After verifying the delegation and the expert opinion for the exact decision, the
-overseer records the approval in `sprawl-approvals.json` in the Agent Ops state
-directory. Use the owner ruling's brief ID as the delegation reference. File the
-overseer's decision as a `decision` brief in the owning division and the expert
-opinion as an `info` brief. Give both briefs the same absolute repo path and put
-the exact scope, such as `plan-budget:docs/plans/parser.md`, on a line of its own
-in each summary. Resolve the decision brief once the lead's decision is
-recorded. Keep all three brief IDs in the approval record. Update the file as a
-JSON array.
+lead or General Staff records the approval in `sprawl-approvals.json` in the Agent
+Ops state directory. File the lead's decision as a `decision` brief in the owning
+division and the expert opinion as an `info` brief. Give both briefs the same
+absolute repo path and put the exact scope, such as `plan-budget:docs/plans/parser.md`,
+on a line of its own in each summary. Then run this from the primary checkout:
+
+```sh
+agent-ops decisions sprawl-grant --kind plan-budget --target docs/plans/parser.md \
+  --decision b-YYYYMMDD-HHMM-yyyy --expert b-YYYYMMDD-HHMM-zzzz
+```
+
+The command runs the same check as the export, picks the matching delegation, and
+appends one row to the JSON array. It refuses dispatched workers, worktrees, and
+any row the export would ignore, and it prints the Sprawl lines the grant exports.
+Resolve the decision brief once the grant is recorded. A recorded row looks like
+this:
 
 ```json
 [
@@ -337,7 +345,21 @@ JSON array.
 ```
 
 A `plan-budget` target uses the exact repo-relative plan path. A `redesign` target
-uses the exact module name. Agent Ops checks the owning division, repo, decision
+uses the exact module name. Two more kinds name only `[[module]]` entries that
+already exist in the primary checkout's `agent-practice-sprawl.toml`:
+
+- `limit-weakening` with target `module.<name>.budget_lines-><N>` lets a module's
+  budget rise to at most N. Agent Ops exports
+  `limit-weakening:module.<name>.budget_lines` while the primary checkout's budget is
+  below N and the checked checkout's budget is at most N.
+- `edge` with target `<from>-><to>` covers a new import between two modules. Agent
+  Ops exports `limit-weakening` lines for `module.<from>.may_import`,
+  `module.<to>.consumers`, and each `baseline:edges/<from> -> <to> : <file>` entry
+  for a file of `<to>`. A charter line is withheld when the primary checkout
+  already lists the name or the checked checkout adds any other name to that list.
+
+Each of these lines lapses once the change lands in the primary checkout. A
+digest, a new module and a third-party dependency stay with the owner. Agent Ops checks the owning division, repo, decision
 kind, and delegation reference before exporting the grant. It exports
 `AGENT_PRACTICE_SPRAWL_APPROVAL_CONTEXT` together with
 `AGENT_PRACTICE_SPRAWL_APPROVAL_ROOT`, the absolute resolved path to the checkout

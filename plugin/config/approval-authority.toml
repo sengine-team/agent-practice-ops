@@ -57,12 +57,18 @@ source = ["owner-preferences.md: do not ask the owner to confirm landed, checked
 id = "sprawl-within-remit"
 tier = "lead"
 status = "settled"
-summary = "Sprawl budget or redesign work inside the division's delegated remit."
-requires = ["a matching [[sprawl_delegations]] grant for the owning division in ~/.config/agent-ops/config.toml"]
+summary = "Sprawl plan budget, redesign, module budget_lines raise, or new internal import edge inside the division's delegated remit. A third-party dependency, a new module or a digest-only weakening stays owner tier."
+requires = [
+    "a matching [[sprawl_delegations]] grant for the owning division in ~/.config/agent-ops/config.toml",
+    "a lead decision brief and an expert info brief for the absolute repo, each with the exact scope line (plan-budget:<plan>, redesign:<module>, limit-weakening:module.<name>.budget_lines-><N> or edge:<from>-><to>)",
+    "an approve row in ~/.local/state/agent-ops/sprawl-approvals.json, written by the lead or General Staff with agent-ops decisions sprawl-grant",
+    "limit-weakening and edge name only [[module]] entries already in the repo's agent-practice-sprawl.toml",
+]
 source = [
     "knowledge/decisions 20261210 routine-sprawl-division-remit",
     "Q7 owner answer, brief b-20261213-1704-8cf7",
     "agent-practice [[sprawl_delegations]] grant, brief b-20261213-1711-6820",
+    "owner ratify-and-extend answer, brief b-20261213-2136-2d1b",
 ]
 
 [[class]]
@@ -161,9 +167,9 @@ source = ["Q3 owner answer, 2026-12-13, brief b-20261213-1719-4fe8"]
 id = "sprawl-beyond-remit"
 tier = "owner"
 status = "settled"
-summary = "Sprawl work outside the December 10 division remit."
+summary = "Sprawl work outside the division remit, such as a third-party dependency, a new module or a digest-only weakening."
 requires = []
-source = ["knowledge/decisions 20261210 routine-sprawl-division-remit"]
+source = ["knowledge/decisions 20261210 routine-sprawl-division-remit", "owner answer, brief b-20261213-2136-2d1b"]
 
 [[class]]
 id = "hook-trust-or-login"

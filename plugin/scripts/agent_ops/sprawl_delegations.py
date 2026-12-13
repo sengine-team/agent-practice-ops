@@ -11,10 +11,11 @@ from agent_ops.jsontypes import is_list
 if TYPE_CHECKING:
     from pathlib import Path
 
-_KINDS = frozenset({"plan-budget", "redesign"})
+KINDS = frozenset({"plan-budget", "redesign", "limit-weakening", "edge"})
 
 
-def _is_table(value: object) -> TypeGuard[dict[str, object]]:
+def is_table(value: object) -> TypeGuard[dict[str, object]]:
+    """Whether a decoded TOML value is a table."""
     return isinstance(value, dict)
 
 
@@ -38,7 +39,7 @@ def delegation_refs(repo: Path, division: str) -> set[tuple[str, str, str]]:
 
     refs: set[tuple[str, str, str]] = set()
     for item in entries:
-        if not _is_table(item) or item.get("division") != division:
+        if not is_table(item) or item.get("division") != division:
             continue
         if item.get("repo", str(repo)) != str(repo):
             continue
@@ -54,6 +55,6 @@ def delegation_refs(repo: Path, division: str) -> set[tuple[str, str, str]]:
             refs.update(
                 (kind, evidence, target)
                 for kind in kinds
-                if isinstance(kind, str) and kind in _KINDS
+                if isinstance(kind, str) and kind in KINDS
             )
     return refs

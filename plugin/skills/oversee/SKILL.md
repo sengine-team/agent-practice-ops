@@ -112,7 +112,16 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
 
    Keep routine Sprawl remediation with the owning division lead under verified standing remit. This can include charter, budget, import-rule, and generated-check changes after expert review. Check the actual producer, consumers, and effects. A draft saying “owner approval” is a claim to verify against the owner record and current remit. Ask the human only for express reservations, work beyond verified remit, or decisions from an independent session.
 
-   The owning lead records its routine disposition in an info brief with the expert, evidence, scope, and decision. For a Sprawl dialog already in the owner queue, include the absolute repo path in the info brief and put the decision ID and exact Sprawl scope on separate lines in its summary. General Staff verifies the disposition and matching scoped grant, runs `agent-ops decisions local ID BRIEF --scope SCOPE` while the dialog is current, then coordinates clearing the dialog. Record the lead's scoped grant under the existing standing delegation.
+   The owning lead records its routine disposition in an info brief with the expert, evidence, scope, and decision. For a Sprawl dialog already in the owner queue, include the absolute repo path in the info brief and put the decision ID and exact Sprawl scope on separate lines in its summary. General Staff verifies the disposition and matching scoped grant, runs `agent-ops decisions local ID BRIEF --scope SCOPE` while the dialog is current, then coordinates clearing the dialog.
+
+   The owning lead or General Staff records the lead's scoped grant under the standing delegation with `agent-ops decisions sprawl-grant --kind KIND --target TARGET --decision BRIEF --expert BRIEF` from the main checkout. Dispatched workers cannot run it. Do not write `sprawl-approvals.json` by hand. The command runs the same check as the export and refuses a row it would not export. The decision brief comes from the owning division and the expert opinion is an info brief. Both name the absolute repo and carry the scope line `KIND:TARGET` on its own line. The kinds are:
+
+   - `plan-budget:<plan path>` for a plan budget overage.
+   - `redesign:<module>` for a charter or import-rule change.
+   - `limit-weakening:module.<name>.budget_lines-><N>` for raising a module's budget to at most N lines.
+   - `edge:<from>-><to>` for a new import between two existing modules. Sprawl receives it as `limit-weakening` lines for `module.<from>.may_import`, `module.<to>.consumers` and each `baseline:edges/<from> -> <to> : <file>` entry.
+
+   Modules named by `limit-weakening` and `edge` must already be `[[module]]` entries in the repo's `agent-practice-sprawl.toml`. A third-party dependency, a new module and a digest-only weakening stay with the owner. Each exported line lapses once the main checkout holds the change. A budget line is withheld when the checkout goes past N, and a charter line is withheld when the checkout adds any other name to that list.
 
    Route expired Monitor cleanup to the owning lead through the normal handoff. The lead verifies
    the exact IDs, expired status, zero live bindings, zero workload and units, ledger-only effects,
