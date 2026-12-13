@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import handoff_messages, handoffs, inbox_cutover, wake_scan
+from agent_ops import handoff_messages, inbox_cutover, wake_scan
+from agent_ops import handoffs as handoffs
 
 STUCK_HANDOFF_SECONDS = wake_scan.STUCK_HANDOFF_SECONDS
 escalate_stale_messages = wake_scan.escalate_stale_messages

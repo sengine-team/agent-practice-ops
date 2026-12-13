@@ -1,10 +1,4 @@
-"""Keep dispatched worker panes open while they still have unsaved or running work.
-
-``agent-ops clean`` would otherwise close a ``done`` or ``idle`` worker pane that is
-only waiting on its own background shell or subagent, or that has edits it has not
-committed yet. A held pane stays open; after a grace period with unsaved edits the
-worker is prompted once to commit or file a brief.
-"""
+"""Keep active worker panes open while they have running work or lack a receipt."""
 
 from __future__ import annotations
 
@@ -47,12 +41,7 @@ class HoldContext:
 
 
 def shows_background_work(visible: str) -> bool:
-    """True when a pane's visible footer reports a running background task.
-
-    Claude shows ``1 shell``, ``1 monitor`` or ``2 background tasks``; Codex shows
-    ``1 background terminal running``. Only the last lines are checked, so text in
-    the transcript above the footer does not count.
-    """
+    """True when a pane's last visible footer lines report a running background task."""
     lines = [line for line in visible.splitlines() if line.strip()]
     return _BACKGROUND_RE.search("\n".join(lines[-_FOOTER_LINES:])) is not None
 
@@ -71,11 +60,9 @@ def has_unsaved_work(git: Runner, record: dispatch_worktree.DispatchWorktree) ->
 def nudge_message(record: dispatch_worktree.DispatchWorktree) -> str:
     """One-line prompt asking an idle worker to commit or file a brief."""
     return (
-        f"agent-ops clean: this pane has been idle with uncommitted changes in "
-        f"{record.worktree}. "
-        f"Commit and verify your work, then file a brief with `agent-ops brief add --division "
-        f"{record.division} --run {record.dispatch_id} --severity info --title "
-        f'"<short>" --summary "<gate result>"`. Use `blocker` if work is blocked.'
+        f"agent-ops clean: this pane has been idle with uncommitted changes in {record.worktree}. "
+        f"Commit and verify your work, then file a brief with `agent-ops brief add --division {record.division} "
+        f'--run {record.dispatch_id} --severity info --title "<short>" --summary "<gate result>"`. Use `blocker` if work is blocked.'
     )
 
 
@@ -83,19 +70,18 @@ def send_nudge(
     hold: HoldContext, pane_id: str, record: dispatch_worktree.DispatchWorktree
 ) -> str:
     """Queue one durable worker nudge; empty string on success, else the error."""
-    target = f"worker-{record.dispatch_id}"
-    result = wake.wake_agent(
-        target,
+    opts = wake.WakeOptions(key=f"clean:{record.dispatch_id}", state_dir=hold.state_dir)
+    res = wake.wake_agent(
+        f"worker-{record.dispatch_id}",
         nudge_message(record),
         division=f"dispatch:{record.dispatch_id}",
-        opts=wake.WakeOptions(
-            key=f"clean:{record.dispatch_id}", state_dir=hold.state_dir
-        ),
+        opts=opts,
     )
-    if result.outcome == "queued":
-        return ""
-    detail = result.detail or result.outcome
-    return f"{pane_id}: nudge failed: {detail}"
+    return (
+        ""
+        if res.outcome == "queued"
+        else f"{pane_id}: nudge failed: {res.detail or res.outcome}"
+    )
 
 
 @dataclass(frozen=True)
@@ -120,10 +106,10 @@ def _active_worktree_hold(
 ) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
     if _has_live_work(hold.herdr, pane_id):
         return "live background task or child process", None
-    if has_unsaved_work(hold.git, record):
-        return "uncommitted worktree changes", record
-    reason = "" if record.dispatch_id in hold.briefed else "missing completion receipt"
-    return reason, None
+    if record.dispatch_id not in hold.briefed:
+        unsaved = record if has_unsaved_work(hold.git, record) else None
+        return "missing completion receipt", unsaved
+    return "", None
 
 
 def _hold_reason(
@@ -150,11 +136,7 @@ def judge(
     since: float,
     dispatch_id: str = "",
 ) -> HoldVerdict:
-    """Decide whether a closable live worker pane stays open, prompting it once.
-
-    Dispatched worker panes require a manual completion brief, a clean worktree,
-    and no live background task or child command before ``clean`` may close them.
-    """
+    """Decide whether a live worker pane stays open; dirty briefed panes close."""
     reason, unsaved = _hold_reason(hold, record, pane_id, dispatch_id)
     if unsaved is None:
         return HoldVerdict(held=bool(reason), reason=reason)
@@ -194,31 +176,26 @@ class HoldTally:
             self.hold_pane(pane_id, verdict.reason or "held")
         return verdict.held
 
-    def save(
-        self, state_dir: Path, previous: Mapping[str, str], live: set[str]
-    ) -> None:
+    def save(self, state_dir: Path, prev: Mapping[str, str], live: set[str]) -> None:
         """Persist prompt records for panes that still exist, when they changed."""
-        kept = {pid: did for pid, did in previous.items() if pid in live}
-        merged = {**kept, **self.prompted_for}
-        if merged != previous:
+        merged = {**{p: d for p, d in prev.items() if p in live}, **self.prompted_for}
+        if merged != prev:
             save_nudged(state_dir, merged)
 
 
 def load_nudged(state_dir: Path) -> dict[str, str]:
     """Read ``{pane_id: dispatch_id}`` for workers already prompted once."""
+    f = interactive_store.str_field
     return {
-        pid: did
-        for row in divisions.read_json_list(state_dir / _NUDGED_FILE)
-        if (pid := interactive_store.str_field(row, "pane_id"))
-        and (did := interactive_store.str_field(row, "dispatch_id"))
+        p: d
+        for r in divisions.read_json_list(state_dir / _NUDGED_FILE)
+        if (p := f(r, "pane_id")) and (d := f(r, "dispatch_id"))
     }
 
 
 def save_nudged(state_dir: Path, nudged: Mapping[str, str]) -> None:
     """Atomically persist prompted worker panes under a file lock."""
     target = state_dir / _NUDGED_FILE
-    payload = [
-        {"pane_id": pid, "dispatch_id": did} for pid, did in sorted(nudged.items())
-    ]
+    payload = [{"pane_id": p, "dispatch_id": d} for p, d in sorted(nudged.items())]
     with divisions.file_lock(target):
         divisions.write_json_list(target, payload)

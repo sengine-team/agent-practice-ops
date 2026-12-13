@@ -99,12 +99,11 @@ def pane_has_live_children(herdr: Runner, pane_id: str) -> bool:
     procs = info.get("foreground_processes") if isinstance(info, JsonObject) else None
     if not isinstance(info, JsonObject) or not is_list(procs):
         return False
-    shell_pid = info.get("shell_pid")
-    pgid = info.get("foreground_process_group_id")
+    shell_pid, pgid = info.get("shell_pid"), info.get("foreground_process_group_id")
     return any(
-        _is_live_child_proc(proc, shell_pid, pgid)
-        for proc in procs
-        if isinstance(proc, JsonObject)
+        _is_live_child_proc(p, shell_pid, pgid)
+        for p in procs
+        if isinstance(p, JsonObject)
     )
 
 
@@ -134,7 +133,7 @@ def dispatch_id_for_pane(
     """Return the dispatch ID associated with a pane from launch records, cwd, or tokens."""
     pid = interactive_store.str_field(pane, "pane_id")
     who = (
-        interactive_store.str_field(agent, "name") if agent is not None else ""
+        interactive_store.str_field(agent, "name") if agent else ""
     ) or interactive_store.str_field(pane, "name")
     if direct := by_pane.get(pid, "") or by_agent.get(who, ""):
         return direct

@@ -56,20 +56,16 @@ def field(row: JsonObject | None, key: str) -> str:
 
 
 def _int_field(row: JsonObject | None, key: str) -> int | None:
-    if row is None:
-        return None
-    val = row.get(key)
+    val = row.get(key) if row is not None else None
     return None if isinstance(val, bool) or not isinstance(val, int) else val
 
 
 def _float_field(row: JsonObject | None, key: str) -> float | None:
-    if row is None:
-        return None
-    val = row.get(key)
+    val = row.get(key) if row is not None else None
     return (
-        None
-        if isinstance(val, bool) or not isinstance(val, (int, float))
-        else float(val)
+        float(val)
+        if isinstance(val, (int, float)) and not isinstance(val, bool)
+        else None
     )
 
 
@@ -113,17 +109,15 @@ def load_idle_context(state_dir: Path) -> IdleContext:
     ended, live = _run_state(state_dir)
     by_pane, by_agent = clean_receipt.load_dispatch_launches(state_dir)
     return IdleContext(
-        state_dir=state_dir,
-        ended_runs=ended,
-        by_agent={rec.agent: rec for rec in worktrees if rec.agent},
-        by_worktree={
-            rec.worktree.rstrip("/"): rec for rec in worktrees if rec.worktree
-        },
-        by_dispatch={rec.dispatch_id: rec for rec in worktrees if rec.dispatch_id},
-        brief_runs=clean_receipt.completion_brief_run_ids(state_dir),
-        live_runs=live,
-        dispatch_by_pane=by_pane,
-        dispatch_by_agent=by_agent,
+        state_dir,
+        ended,
+        {r.agent: r for r in worktrees if r.agent},
+        {r.worktree.rstrip("/"): r for r in worktrees if r.worktree},
+        {r.dispatch_id: r for r in worktrees if r.dispatch_id},
+        clean_receipt.completion_brief_run_ids(state_dir),
+        live,
+        by_pane,
+        by_agent,
     )
 
 
@@ -142,8 +136,8 @@ def save_idle_tracker(state_dir: Path, entries: Mapping[str, IdleEntry]) -> None
     """Atomically persist tracked idle worker panes under a file lock."""
     target = state_dir / _IDLE_TRACKER_FILE
     payload = [
-        {"pane_id": entry.pane_id, "since": entry.since, "seq": entry.seq}
-        for _, entry in sorted(entries.items())
+        {"pane_id": e.pane_id, "since": e.since, "seq": e.seq}
+        for _, e in sorted(entries.items())
     ]
     with divisions.file_lock(target):
         divisions.write_json_list(target, payload)
@@ -158,13 +152,11 @@ def idle_entry_for_pane(
 ) -> IdleEntry:
     """Resolve the effective idle start timestamp and sequence for an idle pane."""
     seq = _int_field(agent, "state_change_seq")
-    if seq is None:
-        seq = _int_field(pane, "state_change_seq")
+    seq = _int_field(pane, "state_change_seq") if seq is None else seq
     prev = tracked.get(pane_id)
     since = prev.since if prev is not None and prev.seq == seq else moment
     explicit = _float_field(pane, "idle_since")
-    if explicit is None:
-        explicit = _float_field(agent, "idle_since")
-    if explicit is not None:
-        since = min(since, explicit)
-    return IdleEntry(pane_id, since, seq)
+    explicit = _float_field(agent, "idle_since") if explicit is None else explicit
+    return IdleEntry(
+        pane_id, min(since, explicit) if explicit is not None else since, seq
+    )

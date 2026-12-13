@@ -3,29 +3,18 @@
 from __future__ import annotations
 
 import argparse
-import json
-import subprocess
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import (
-    briefs,
-    clean,
-    clean_cli,
-    clean_hold,
-    dispatch_worktree_store,
-    handoffs,
-)
-from agent_ops.commands import CommandResult
+from _clean_helpers import IDLE_FOOTER as _IDLE_FOOTER
+from _clean_helpers import FakeHerdr as _Herdr
+from _clean_helpers import git as _git
+from _clean_helpers import make_worktree as _worktree
+from agent_ops import briefs, clean, clean_cli, clean_hold, handoffs
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
 
-_IDLE_FOOTER = (
-    "\u276f\n" + "─" * 40 + "\n  ⏵⏵ bypass permissions on · esc to interrupt\n"
-)
 _SHELL_FOOTER = (
     "\u276f\n  ⏵⏵ bypass permissions on · 1 shell · esc to interrupt · ← 1 agent\n"
 )
@@ -71,83 +60,6 @@ def test_shows_background_work_reads_only_the_footer(visible: str, busy: bool) -
     assert clean_hold.shows_background_work(visible) is busy
 
 
-def _git(cwd: Path, *args: str) -> str:
-    done = subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-C",
-            str(cwd),
-            *args,
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return done.stdout.strip()
-
-
-def _worktree(st_dir: Path, root: Path, did: str, status: str = "active") -> Path:
-    wt = root / ".worktrees" / f"dispatch-{did}"
-    wt.mkdir(parents=True)
-    _ = _git(wt, "init", "-q")
-    _ = (wt / "README.md").write_text("base\n", "utf-8")
-    _ = _git(wt, "add", "README.md")
-    _ = _git(wt, "commit", "-q", "-m", "base")
-    base = _git(wt, "rev-parse", "HEAD")
-    rec = dispatch_worktree_store.DispatchWorktree(
-        did,
-        "agent-practice",
-        str(root),
-        str(wt),
-        f"dispatch/{did}",
-        base,
-        f"ao-{did}",
-        1000.0,
-        status,
-    )
-    dispatch_worktree_store.upsert_record(rec, st_dir)
-    return wt
-
-
-@dataclass
-class _Herdr:
-    panes: list[dict[str, object]]
-    agents: list[dict[str, object]]
-    visible: dict[str, str] = field(default_factory=dict)
-    prompts: list[tuple[str, str]] = field(default_factory=list)
-    fail_prompt: bool = False
-    closed: list[str] = field(default_factory=list)
-
-    def __call__(self, args: Sequence[str]) -> CommandResult:
-        head = tuple(args[:2])
-        if head == ("pane", "close"):
-            self.closed.append(args[2])
-            return CommandResult(0, "{}", "")
-        if head == ("agent", "read"):
-            return CommandResult(0, self.visible.get(args[2], _IDLE_FOOTER), "")
-        if head == ("agent", "prompt"):
-            if self.fail_prompt:
-                return CommandResult(1, "", "agent_not_found")
-            self.prompts.append((args[2], args[3]))
-            return CommandResult(0, "{}", "")
-        lists: dict[tuple[str, ...], dict[str, object]] = {
-            ("workspace", "list"): {
-                "workspaces": [{"workspace_id": "wAO", "label": "ap:ao"}]
-            },
-            ("pane", "list"): {"panes": self.panes},
-            ("agent", "list"): {"agents": self.agents},
-        }
-        return CommandResult(0, json.dumps({"result": lists.get(head, {})}), "")
-
-
 def _worker(pid: str, wt: Path, status: str, seq: int = 1) -> dict[str, object]:
     return {
         "workspace_id": "wAO",
@@ -174,22 +86,15 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     briefed = _worktree(st_dir, root, "d-briefed")
     _ = (briefed / "README.md").write_text("committed\n", "utf-8")
     _ = _git(briefed, "commit", "-q", "-am", "done")
-    _ = briefs.add_brief(
-        briefs.BriefInput(
-            "agent-practice", "Blocked", "Work remains", "blocker", run_id="d-briefed"
-        )
-    )
     dirty_briefed = _worktree(st_dir, root, "d-dirty-briefed")
     _ = (dirty_briefed / "README.md").write_text("uncommitted\n", "utf-8")
-    _ = briefs.add_brief(
-        briefs.BriefInput(
-            "agent-practice",
-            "Done",
-            "Premature brief",
-            "info",
-            run_id="d-dirty-briefed",
+    for title, summary, sev, rid in (
+        ("Blocked", "Work remains", "blocker", "d-briefed"),
+        ("Done", "Premature brief", "info", "d-dirty-briefed"),
+    ):
+        _ = briefs.add_brief(
+            briefs.BriefInput("agent-practice", title, summary, sev, run_id=rid)
         )
-    )
     merged = _worktree(st_dir, root, "d-merged", status="merged")
     _ = (merged / "README.md").write_text("edited\n", "utf-8")
     rows = (
@@ -207,11 +112,25 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     res = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
     )
-    assert res.closed_panes == ("p-merged", "p-briefed")
+    assert res.closed_panes == ("p-merged", "p-briefed", "p-dirty-briefed")
     assert (res.held_panes, res.nudged_panes, herdr.prompts) == (
-        ("p-dirty", "p-shell", "p-dirty-briefed"),
+        ("p-dirty", "p-shell"),
         (),
         [],
+    )
+    assert (dirty_briefed / "README.md").read_text("utf-8") == "uncommitted\n"
+    assert (merged / "README.md").read_text("utf-8") == "edited\n"
+    (dirty_brief,) = [
+        b
+        for b in briefs.list_briefs(state_dir=st_dir)
+        if b.title.startswith("Dirty worker panes closed")
+    ]
+    assert (dirty_brief.division, dirty_brief.severity) == ("agent-practice", "blocker")
+    assert str(dirty_briefed.resolve()) in dirty_brief.summary
+    (h,) = handoffs.read_handoffs(st_dir / "handoffs/agent-practice.json")
+    assert (h.title, h.id.startswith("clean-dirty-agent-practice-")) == (
+        "Garden: dirty checkouts",
+        True,
     )
 
 

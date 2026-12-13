@@ -262,6 +262,8 @@ name = "agent_ops.clean"
 paths = [
     "plugin/scripts/agent_ops/clean.py",
     "plugin/scripts/agent_ops/clean_cli.py",
+    "plugin/scripts/agent_ops/clean_dirty_git.py",
+    "plugin/scripts/agent_ops/dirty_report.py",
     "plugin/scripts/agent_ops/clean_hold.py",
     "plugin/scripts/agent_ops/clean_idle.py",
     "plugin/scripts/agent_ops/clean_idle_store.py",
@@ -308,7 +310,7 @@ owns = "Regression coverage for portable host.toml parsing and bounded determini
 [[module]]
 name = "tests.clean"
 paths = []
-tests = ["plugin/tests/test_clean.py", "plugin/tests/test_clean_hold.py", "plugin/tests/test_clean_receipt.py"]
+tests = ["plugin/tests/_clean_helpers.py", "plugin/tests/test_clean.py", "plugin/tests/test_clean_hold.py", "plugin/tests/test_clean_receipt.py"]
 budget_lines = 1221
 reason = "Account separately for worker pane cleanup, hold, and completion-receipt tests under decision b-20261211-2111-7066 (measured 1061 plus 15%)."
 owns = "Regression coverage for worker pane cleanup, idle tracking, completion receipts, live child checks, and --force."

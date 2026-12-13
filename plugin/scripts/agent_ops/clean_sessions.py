@@ -29,20 +29,15 @@ def classify_workspaces(
     oversee_ws: dict[str, str] = {}
     for row in rows:
         ws_id, lbl = _field(row, "workspace_id"), _field(row, "label")
-        if not ws_id:
-            continue
-        if divisions.is_worker_workspace(lbl):
+        if ws_id and divisions.is_worker_workspace(lbl):
             worker_ws[ws_id] = lbl
-        elif divisions.is_oversee_workspace(lbl):
+        elif ws_id and divisions.is_oversee_workspace(lbl):
             oversee_ws[ws_id] = lbl
     return worker_ws, oversee_ws
 
 
 def _is_int_row(
-    row: JsonObject,
-    pid: str,
-    tab_labels: Mapping[str, str],
-    interactive_panes: frozenset[str],
+    row: JsonObject, pid: str, tab_labels: Mapping[str, str], int_panes: frozenset[str]
 ) -> bool:
     pfx = interactive_store.INTERACTIVE_PREFIX
     lbls = (
@@ -50,7 +45,7 @@ def _is_int_row(
         _field(row, "tab_label"),
         _field(row, "label"),
     )
-    return pid in interactive_panes or any(lbl.startswith(pfx) for lbl in lbls)
+    return pid in int_panes or any(lbl.startswith(pfx) for lbl in lbls)
 
 
 def _keep_sleeping(
@@ -101,28 +96,22 @@ def stale_oversee_pane_ids(
     return out
 
 
+def _read_obj(path: Path) -> JsonObject | None:
+    try:
+        return loads_object(path.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+
+
 def _live_run_ids(state_dir: Path) -> set[str]:
     runs_dir = state_dir / "runs"
-    if not runs_dir.is_dir():
-        return set()
-    live: set[str] = set()
-    for path in runs_dir.glob("*/run.json"):
-        try:
-            raw = loads_object(path.read_text(encoding="utf-8"))
-        except OSError:
-            continue
-        rid = _field(raw, "id") if raw is not None else ""
-        if rid and raw is not None and raw.get("status") in LIVE_RUN_STATUSES:
-            live.add(rid)
-    return live
-
-
-def _session_run_id(path: Path) -> str:
-    try:
-        raw = loads_object(path.read_text(encoding="utf-8"))
-    except OSError:
-        return ""
-    return _field(raw, "run_id") if raw is not None else ""
+    return {
+        rid
+        for path in (runs_dir.glob("*/run.json") if runs_dir.is_dir() else ())
+        if (raw := _read_obj(path))
+        and (rid := _field(raw, "id"))
+        and raw.get("status") in LIVE_RUN_STATUSES
+    }
 
 
 def prune_sessions(state_dir: Path, cutoff: float, *, dry_run: bool) -> list[Path]:
@@ -138,10 +127,8 @@ def prune_sessions(state_dir: Path, cutoff: float, *, dry_run: bool) -> list[Pat
                 mtime = path.stat().st_mtime
             except OSError:
                 continue
-            if mtime >= cutoff:
-                continue
-            run_id = _session_run_id(path)
-            if run_id and run_id in live_runs:
+            raw = _read_obj(path) if mtime < cutoff else None
+            if mtime >= cutoff or (raw and _field(raw, "run_id") in live_runs):
                 continue
             if not dry_run:
                 path.unlink(missing_ok=True)

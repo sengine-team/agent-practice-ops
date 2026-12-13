@@ -56,6 +56,11 @@ class PaneEnv:
     hold: clean_hold.HoldContext
 
 
+type PendingClose = tuple[
+    JsonObject, JsonObject | None, str, clean_idle.IdleEntry | None
+]
+
+
 @dataclass
 class SweepAcc:
     """Panes closed, errors, idle entries and hold results gathered by a sweep."""
@@ -64,6 +69,8 @@ class SweepAcc:
     errors: list[str] = field(default_factory=list)
     next_tracked: dict[str, clean_idle.IdleEntry] = field(default_factory=dict)
     hold: clean_hold.HoldTally = field(default_factory=clean_hold.HoldTally)
+    pending: list[PendingClose] = field(default_factory=list)
+    dirty_lines: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -152,8 +159,17 @@ def _close_reason(opts: CleanOptions, status: str) -> str:
     return f"{prefix}agent status {status}"
 
 
+def close_pending(sweep: Sweep, blocked: frozenset[str] = frozenset()) -> None:
+    """Close queued worker panes unless dirty-pane reporting failed for them."""
+    for row, _agent, reason, entry in sweep.acc.pending:
+        pid = _field(row, "pane_id")
+        closed = pid not in blocked and attempt_close(sweep, pid, reason)
+        if not closed and entry is not None:
+            sweep.acc.next_tracked[pid] = entry
+
+
 def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
-    """Close, hold, or keep tracking one pane from ``herdr pane list``."""
+    """Queue a pane to close, hold it, or keep tracking it as idle."""
     env, opts, acc = sweep.env, sweep.opts, sweep.acc
     pid = _field(row, "pane_id")
     if not pid or _field(row, "workspace_id") not in env.worker_ws:
@@ -165,7 +181,7 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     status = raw.strip().lower()
     if status in _immediate_statuses(opts):
         if not _held(sweep, row, agent, status):
-            _ = attempt_close(sweep, pid, _close_reason(opts, status))
+            acc.pending.append((row, agent, _close_reason(opts, status), None))
         return
     bare = status in ("", "unknown") and agent is None
     if (status != "idle" and not bare) or not opts.include_done:
@@ -178,5 +194,7 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     )
     if reason and _held(sweep, row, agent, status):
         return
-    if not (reason and attempt_close(sweep, pid, reason)):
+    if reason:
+        acc.pending.append((row, agent, reason, entry))
+    else:
         acc.next_tracked[pid] = entry

@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     brief_list_view,
-    briefs,
     divisions,
-    divisions_match,
     list_format,
     sidecars,
 )
+from agent_ops import briefs as briefs
+from agent_ops import divisions_match as divisions_match
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
