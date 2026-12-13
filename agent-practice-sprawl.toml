@@ -827,7 +827,8 @@ paths = [
     "plugin/scripts/agent_ops/rotation_stop.py",
 ]
 tests = ["plugin/tests/test_rotation_guard.py"]
-budget_lines = 1597
+# raised 2026-12-13 for d-20261213-2208-6be5: rotation re-consults quota-select; a division leader switches engine only for a 0.15 score lead or an exhausted old engine (b-20261213-2206-3ee9); measured 1701
+budget_lines = 1705
 reason = "Separate leader startup and rotation from prompt storage and workspace layout."
 owns = "Rotating and relaunching standing leaders, naming their Herdr workspaces and agents, and scheduling rotation after a leader Stop."
 capabilities = ["subprocess", "network"]

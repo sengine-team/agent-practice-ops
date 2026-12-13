@@ -15,6 +15,7 @@ from agent_ops import (
     codex_fallback,
     divisions,
     handoffs,
+    herdr_verify,
     hook,
     leader_load,
     oversee,
@@ -30,7 +31,12 @@ from agent_ops import (
 from agent_ops.codex_hook_gate import HookCheck
 from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject
-from agent_ops.oversee_target import OverseeError, OverseeTarget, division_target
+from agent_ops.oversee_target import (
+    OverseeError,
+    OverseeTarget,
+    division_target,
+    general_target,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -355,6 +361,56 @@ def test_rotation_keeps_old_engine_and_archives_note_after_prompt() -> None:
     prompt_file = prompts.prompts_dir() / f"{target.agent_name}.md"
     assert "Open work: h-1" in prompt_file.read_text("utf-8")
     assert oversee_sessions.session_info(target.workspace_label)[0] is not None
+
+
+_SCORES = {"claude": 0.86, "codex": 0.72, "grok": 0.65}
+_CODEX_FIRST = {"codex": 0.9, "claude": 0.6}
+
+
+@pytest.mark.parametrize(
+    ("general", "previous", "configured", "scores", "hooks_ok", "want"),
+    [
+        (True, "codex", "", _SCORES, True, "claude"),
+        (False, "codex", "", _SCORES, True, "codex"),
+        (False, "grok", "", _SCORES, True, "claude"),
+        (False, "agy", "", _SCORES, True, "agy"),
+        (False, "codex", "grok", _SCORES, True, "grok"),
+        (False, "claude", "", _CODEX_FIRST, False, "claude"),
+        (False, "claude", "", _CODEX_FIRST, True, "codex"),
+    ],
+)
+def test_rotation_follows_quota_unless_a_kind_is_configured(
+    monkeypatch: pytest.MonkeyPatch,
+    general: bool,
+    previous: str,
+    configured: str,
+    scores: dict[str, float],
+    hooks_ok: bool,
+    want: str,
+) -> None:
+    asked: list[list[str]] = []
+    rows = [
+        {"agent": k, "value": v, "skipped": "no quota" if k == "grok" else None}
+        for k, v in scores.items()
+    ]
+    reply = json.dumps({"kind": next(iter(scores)), "scores": rows})
+
+    def quota(argv: Sequence[str]) -> CommandResult:
+        asked.append(list(argv))
+        return CommandResult(0, reply)
+
+    monkeypatch.setattr(oversee_herdr, "make_runner", lambda _bin: quota)
+    monkeypatch.setattr(
+        herdr_verify, "codex_ready", lambda k, _c: k != "codex" or hooks_ok
+    )
+    target = general_target() if general else _demo_target()
+    spec = replace(_relaunch_spec(target, previous), configured_kind=configured)
+    runner = _Launcher("> ")
+    with contextlib.suppress(OverseeError):
+        _ = oversee_herdr.relaunch_in_workspace(spec, runner)
+    start = next(c for c in runner.calls if c[:2] == ["agent", "start"])
+    assert start[start.index("--kind") + 1] == want
+    assert asked == ([] if configured else [["pick", "--task", "oversee"]])
 
 
 def test_folder_trust_then_hook_review_is_not_reported_ready() -> None:
