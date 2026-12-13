@@ -818,8 +818,9 @@ paths = [
     "plugin/scripts/agent_ops/handoff_carry.py",
     "plugin/scripts/agent_ops/oversee_sessions.py",
     "plugin/scripts/agent_ops/rotate_policy.py",
+    "plugin/scripts/agent_ops/rotate_engine.py",
 ]
-tests = []
+tests = ["plugin/tests/test_leader_guard.py"]
 # lowered 2026-12-09 by the 57 lines of herdr_verify.py, which moved to agent_ops.herdr_launch
 budget_lines = 643
 reason = "Keeps standing leaders from being lost on sleep or rotation (h-20261209-2215-2b67): idle time, held work, and verified startup."
@@ -840,7 +841,8 @@ paths = [
 ]
 tests = ["plugin/tests/test_rotation_guard.py"]
 # raised 2026-12-13 for d-20261213-2208-6be5: rotation re-consults quota-select; a division leader switches engine only for a 0.15 score lead or an exhausted old engine (b-20261213-2206-3ee9); measured 1701
-budget_lines = 1705
+# lowered 2026-12-13 for d-20261213-2258-ba4a: clear_lead and its tests and two leader_guard unit tests moved to agent_ops.leader_guard (b-20261213-2258-ab62); measured 1661
+budget_lines = 1661
 reason = "Separate leader startup and rotation from prompt storage and workspace layout."
 owns = "Rotating and relaunching standing leaders, naming their Herdr workspaces and agents, and scheduling rotation after a leader Stop."
 capabilities = ["subprocess", "network"]
