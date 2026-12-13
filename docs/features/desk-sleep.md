@@ -1,0 +1,133 @@
+---
+kind: feature
+status: draft
+date: 2026-12-13
+last_verified: 2026-12-13
+---
+
+# Desk sleep and wake
+
+An idle division desk (`<short>:ovr`) can end its agent process to free RAM and
+start again when work arrives for it. Its workspace stays open with a
+`<short>:ovr-sleeping` tab, so the Herdr layout does not move. The general
+`oversee` desk never sleeps.
+
+## Agent Index
+
+- **Kind:** feature
+- **Status:** draft
+- **Last verified:** 2026-12-13
+- **Read when:** checking which desks are asleep, sleeping an idle desk, or finding
+  out why a desk stayed awake or started again.
+- **Search terms:** desk sleep, desk wake, idle desk, free RAM, sleeping tab,
+  agent-ops desks, desk-sleep event, desk-wake event.
+
+## Sub-features
+
+| ID | Operator action | Actors | Surfaces |
+| --- | --- | --- | --- |
+| `feat.desk-status` | See which division desks are awake, sleeping or stopped. | human, llm | cli |
+| `feat.desk-sleep` | Sleep idle division desks after they write a handoff note. | human, llm | cli, systemd |
+| `feat.desk-wake` | Start a sleeping desk when a handoff, message or brief arrives for it. | llm | cli |
+
+## How to get to it
+
+Run `agent-ops desks`. It prints one line per division desk, then a count:
+
+```text
+ap:ovr   awake (idle, claude)
+sys:ovr  sleeping since 16:20, 812 MiB freed
+desks: 1 awake, 1 sleeping, 0 stopped; oversee never sleeps
+```
+
+A desk is sleeping when its workspace is open and its agent has ended. It is
+stopped when it has no workspace, and nothing starts it then.
+
+## Driving it
+
+1. Preview with `agent-ops desks sleep --dry-run`. Each desk reports
+   `would sleep`, or `kept ... awake` with every reason.
+2. Run `agent-ops desks sleep`, or name divisions: `agent-ops desks sleep sys books`.
+   Only an orchestrator session may run it.
+3. A desk sleeps only when every check below passes:
+   - Herdr reports it `idle` or `done`, unchanged for the configured minutes.
+   - It is not asking the owner a question: no active decision record for its
+     division, no decision record on its pane, and no question dialog on its screen.
+   - Its composer holds no typed, unsent input.
+   - Its `<short>:ao` workspace has no active worker, and it has no active run.
+   - Its workspace has no `int:` tab.
+   - It has no undelivered handoff and no unread inbox message.
+4. The desk also needs a handoff note written during its current session at
+   `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/prompts/handoff-<agent>.md`,
+   where `<agent>` is the desk's agent name, such as `ovr-ap`. Without one, the
+   command queues a request in the desk's inbox, types the inbox pointer when the
+   desk is idle, and waits up to `--wait` seconds (default 300). If the note does
+   not arrive, the desk stays awake.
+5. To sleep the desk, Agent Ops opens the sleeping tab and closes every other
+   pane in the workspace, plain shell tabs included. That ends the agent. It marks the sleep request done, so the next start
+   does not see it.
+6. Run `agent-ops desks wake DIVISION` to start a desk by hand. It also needs an
+   orchestrator session. For a desk with no workspace it prints `stopped` and
+   exits 1; start that desk with `agent-ops oversee DIVISION`.
+
+Work producers start a sleeping desk at once, with no wait for any timer:
+
+- `agent-ops handoff add` starts it after it queues the handoff.
+- `agent-ops handoff deliver` starts it before it queues the inbox notice.
+- `agent-ops message TARGET --kind wake` starts it before it queues the message.
+  Only `--kind wake` does. A default or `followup` message cannot find a
+  sleeping desk's pane, so it is held for retry and the desk stays asleep.
+- `agent-ops brief add` starts it for a `decision` or `blocker` brief, or for a
+  worker's finished brief (one with `--run`).
+
+The started desk reads `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/prompts/<agent>.md`, whose
+Startup Snapshot includes the prior handoff note and the pending handoffs.
+
+## Settings
+
+Set the idle time in `${XDG_CONFIG_HOME:-$HOME/.config}/agent-ops/config.toml`:
+
+```toml
+[desks]
+sleep_after_minutes = 20
+```
+
+The default is 20 minutes. `plugin/systemd/agent-ops-desk-sleep.timer` runs
+`agent-ops desks sleep` every 5 minutes. The installer neither links nor enables
+it. To turn it on, link `agent-ops-desk-sleep.service` and
+`agent-ops-desk-sleep.timer` from the installed snapshot's `plugin/systemd` into
+`~/.config/systemd/user`, then run
+`systemctl --user enable --now agent-ops-desk-sleep.timer`. After that,
+`./install.sh --systemd` keeps the links current.
+
+## Events
+
+Each sleep and wake goes to
+`${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/events.jsonl`:
+
+| Event | Fields |
+| --- | --- |
+| `desk-sleep` | `division`, `agent`, `host` (agent kind, such as `claude`), `rss_kib` (RAM freed), `idle_s` |
+| `desk-wake` | `division`, `agent`, `reason`, `action`, `latency_s`, `slept_s`, `rss_kib` |
+| `desk-sleep-skipped` | `division`, `reason` |
+| `desk-wake-failed` | `division`, `reason`, `error` |
+
+`rss_kib` sums resident memory over the desk pane's foreground process group.
+`desk-sleep-skipped` covers only a missing handoff note. Every other reason a desk
+stayed awake appears only in the command's output. For timer runs, read it with
+`journalctl --user -u agent-ops-desk-sleep`.
+
+## Gotchas
+
+- Only the question a desk is asking now blocks sleep. Decision briefs that wait
+  on the owner do not, or no desk would ever sleep.
+- Sleeping happens under the same leader lock that starting uses. If a handoff
+  or message arrives while the desk closes, the desk starts again at once.
+- The older 2-hour sleep in `agent-ops oversee --rotate` is unchanged and does
+  not use these checks.
+
+## Verification
+
+- `plugin/tests/test_desks.py` covers each blocking condition, the handoff
+  request and wait, closing with a fake Herdr and `/proc`, waking, wake on
+  `handoff deliver`, and the producer hooks. No live desk was slept.

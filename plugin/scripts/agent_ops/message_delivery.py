@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, wake
+from agent_ops import briefs, desk_hook, wake
 from agent_ops import message as _msg
 from agent_ops import message_receipts as _rcpt
 from agent_ops.commands import make_runner
@@ -123,6 +123,7 @@ def _retryable(req: DeliveryRequest, detail: str) -> MessageResult:
 def _route(req: DeliveryRequest, mode: DeliveryMode, held: bool) -> MessageResult:
     herdr = make_runner("herdr") if req.herdr is None else req.herdr
     if req.kind == "wake" or _oversee(req, herdr):
+        _ = desk_hook.wake(req.target if req.kind == "wake" else "", "message")
         return _msg.deliver(req)
     resolved = resolve_herdr_target(req.target, herdr)
     if mode == "force":
