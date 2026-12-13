@@ -187,7 +187,7 @@ def test_parse_offload_defaults_and_schema(tmp_path: Path) -> None:
         s.max_concurrent_workers,
         s.gpu_vram_gb,
         s.max_gpu_pct,
-    ) == (True, False, 2, None, None)
+    ) == (True, False, None, None, None)
 
 
 def test_missing_host_toml_loads_no_offload_hosts(
@@ -242,8 +242,9 @@ def test_workload_defaults_and_refusals(tmp_path: Path) -> None:
 def test_auto_selects_enabled_host_with_headroom(tmp_path: Path) -> None:
     hosts = offload.load_hosts(_write_host(tmp_path))
     probes = {"desk-a": _probe_ok(20.0, 25.0), "small-ram": _probe_ok(10.0, 20.0)}
-    assert offload.select_auto(hosts, "build", probes).name == "desk-a"
-    assert offload.select_auto(hosts, "investigate", probes).name == "desk-a"
+    assert offload.select_auto(hosts, "build", probes, persist=False).name == "desk-a"
+    pick = offload.select_auto(hosts, "investigate", probes, persist=False)
+    assert pick.name == "desk-a"
 
 
 _DESK_B = (
@@ -264,7 +265,7 @@ def test_auto_skips_disabled_over_cap_missing_root_and_prefers_headroom(
         "desk-b": _probe_ok(40.0, 30.0),
         "small-ram": _probe_ok(10.0, 10.0),
     }
-    assert offload.select_auto(hosts, "build", probes).name == "desk-b"
+    assert offload.select_auto(hosts, "build", probes, persist=False).name == "desk-b"
     probes["desk-b"] = _probe_ok(96.0, 30.0)
     with pytest.raises(ValueError, match="no eligible offload host"):
         _ = offload.select_auto(hosts, "build", probes)
@@ -275,6 +276,7 @@ def test_auto_skips_disabled_over_cap_missing_root_and_prefers_headroom(
             h2,
             "build",
             {"desk-a": _probe_ok(5.0, 5.0), "desk-b": _probe_ok(40.0, 30.0)},
+            persist=False,
         ).name
         == "desk-b"
     )
@@ -284,7 +286,7 @@ def test_auto_skips_disabled_over_cap_missing_root_and_prefers_headroom(
         "desk-b": _probe_ok(20.0, 20.0),
         "small-ram": _probe_ok(10.0, 10.0),
     }
-    assert offload.select_auto(h3, "build", p3).name == "desk-b"
+    assert offload.select_auto(h3, "build", p3, persist=False).name == "desk-b"
 
 
 def test_probe_reads_cpu_ram_and_herdr_prefix(tmp_path: Path) -> None:

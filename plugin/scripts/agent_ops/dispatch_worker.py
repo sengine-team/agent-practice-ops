@@ -23,6 +23,7 @@ from agent_ops.dispatch_offload import waiting_suffix as waiting_suffix
 from agent_ops.dispatch_release import add_release_flags as add_release_flags
 from agent_ops.herdr_verify import prompt_dispatch as prompt_dispatch
 from agent_ops.herdr_verify import start_agent_verified as start_agent_verified
+from agent_ops.offload import gpu_need
 from agent_ops.projects_root import projects_root
 
 if TYPE_CHECKING:
@@ -58,7 +59,7 @@ class DispatchOptions:
     effort: str = ""
     machine: str = ""
     workload: str = ""
-    gpu: bool = False
+    gpu: float = 0.0
     dry_run: bool = False
     profile: str = ""
     permissions_override: str = ""
@@ -198,7 +199,7 @@ def options_from_args(
         str(getattr(args, "effort", "") or ""),
         str(getattr(args, "machine", "")),
         str(getattr(args, "workload", "")),
-        bool(getattr(args, "gpu", False)),
+        gpu_need(getattr(args, "gpu", False), getattr(args, "gpu_gib", None)),
         bool(getattr(args, "dry_run", False)),
         str(getattr(args, "profile", "") or ""),
         override or "",

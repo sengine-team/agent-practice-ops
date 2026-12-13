@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_ops.host_spread import gpu_short, ram_short
+
 if TYPE_CHECKING:
     from agent_ops.offload_estimate import WorkloadEstimate
     from agent_ops.offload_host import OffloadHost
@@ -29,7 +31,7 @@ def unfit(host: OffloadHost, estimate: WorkloadEstimate | None) -> bool:
     """True when the host cannot take this estimate's RAM, CPU, or GPU needs."""
     if estimate is None:
         return False
-    if estimate.needs_gpu and not host.has_gpu:
+    if gpu_short(host, estimate.gpu_gib):
         return True
     if host.ram_gb is not None and host.ram_gb < estimate.est_ram_gb:
         return True
@@ -41,11 +43,8 @@ def unfit(host: OffloadHost, estimate: WorkloadEstimate | None) -> bool:
 def short_ram(
     host: OffloadHost, estimate: WorkloadEstimate | None, probe: ProbeResult
 ) -> bool:
-    """True when live free RAM is below the estimate."""
-    if estimate is None or host.ram_gb is None:
-        return False
-    free = host.ram_gb * (100.0 - probe.ram_pct) / 100.0
-    return free < estimate.est_ram_gb
+    """True when RAM free under the host's cap is below the estimate."""
+    return estimate is not None and ram_short(host, probe.ram_pct, estimate.est_ram_gb)
 
 
 def headroom(host: OffloadHost, probe: ProbeResult) -> float:
@@ -56,7 +55,7 @@ def headroom(host: OffloadHost, probe: ProbeResult) -> float:
 def over_cap(host: OffloadHost, probe: ProbeResult) -> str:
     """Return a cap refusal, or empty when the host still has room.
 
-    Worker count caps only offload hosts; the local host is admitted by RAM.
+    RAM admits workers; an optional ``max_concurrent_workers`` is only a ceiling.
     """
     caps = (
         ("CPU", probe.cpu_pct, host.max_cpu_pct),
@@ -69,7 +68,7 @@ def over_cap(host: OffloadHost, probe: ProbeResult) -> str:
                 f"offload host {host.name!r} is over its {label} cap "
                 f"({used:.0f}% >= {limit}%)"
             )
-    if host.local:
+    if host.local or host.max_concurrent_workers is None:
         return ""
     if not probe.workers_ok:
         return f"offload host {host.name!r} worker count is unknown"

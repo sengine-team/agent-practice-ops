@@ -9,7 +9,7 @@ surfaces: [cli]
 
 # Admit dispatches by RAM and queue the rest
 
-A new worker launches on this machine only when free RAM still covers the memory reserved for CI build slots. Otherwise dispatch tries an offload host, and if none has room it queues the request. The tick launches queued requests by owner priority, then in arrival order. Worker count never limits local launches.
+A new worker launches on this machine only when free RAM still covers the memory reserved for one heavy CI run. Otherwise dispatch tries an offload host, and if none has room it queues the request. The tick launches queued requests by owner priority, then in arrival order. Worker count never limits local launches.
 
 ## Agent Index
 
@@ -17,7 +17,7 @@ A new worker launches on this machine only when free RAM still covers the memory
 - **Status:** active
 - **Last verified:** 2026-12-13
 - **Read when:** a dispatch printed `queued`, a queued worker has not started, or you are tuning `[worker_admission]` or `[build_queue]` in host.toml.
-- **Search terms:** admission, dispatch queue, queued, priority, aging, MemAvailable, CI reserve, worker_ram_gib, reserve_gib, build_queue slots, dispatch-queue list, dispatch-queue cancel, --machine offload.
+- **Search terms:** admission, dispatch queue, queued, priority, aging, MemAvailable, CI reserve, worker_ram_gib, reserve_gib, reserve_ci_runs, ramp_launches, dispatch-queue list, dispatch-queue cancel, --machine offload.
 - **Relates to:** [Offload dispatch](offload-dispatch.md) and the [build queue design for wait-for-cpu](../feature-requests/2026-12-13-build-queue-for-wait-for-cpu.md).
 
 ## Sub-features
@@ -37,19 +37,20 @@ Settings live in `${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml`. E
 
 ```toml
 [worker_admission]
-worker_ram_gib = 1.5       # RAM one new worker is expected to use, its own tools included
-reserve_margin_gib = 4     # safety margin added to the CI reserve
-pending_window_s = 180     # how long a fresh local launch counts against RAM
-# reserve_gib = 37         # set to override the computed reserve; negative values are ignored
+worker_ram_gib = 0.5       # RAM one new worker is expected to use
+reserve_ci_runs = 1        # heavy CI runs the reserve keeps room for
+reserve_margin_gib = 5     # 4 GiB safety margin plus 1 GiB slack
+pending_window_s = 180     # how long a fresh launch counts against RAM and the ramp
+ramp_launches = 2          # most auto launches per host inside pending_window_s; 0 turns it off
+# reserve_gib = 16         # set to override the computed reserve; negative values are ignored
 
 [build_queue]
-slots = 3                  # CI build slots the reserve protects
-reserve_peak_gib = 11      # peak RAM of one CI run, per slot
+reserve_peak_gib = 11      # peak RAM of one CI run
 ```
 
-The reserve is `slots × reserve_peak_gib + reserve_margin_gib`, or `reserve_gib` when set. With the defaults it is 3 × 11 + 4 = 37 GiB. The 11 GiB per-slot peak covers the measured 10.90 GiB cgroup peak of series-engine `just test`.
+The reserve is `reserve_ci_runs × reserve_peak_gib + reserve_margin_gib`, or `reserve_gib` when set. With the defaults it is 1 × 11 + 5 = 16 GiB. The 11 GiB peak covers the measured 10.90 GiB cgroup peak of series-engine `just test`. One run is enough because the agent-practice-builds build queue makes each CI job wait until `MemAvailable` covers its own estimate, so a second CI run cannot start into memory a new worker took. `[build_queue] slots` no longer enters the reserve. The build queue reads `slots`, `default_peak_gib` and `margin_gib` for itself and never reads `reserve_peak_gib`.
 
-The 1.5 GiB worker default is deliberately above an idle worker. On 2026-12-13 on omarchy-main, the summed PSS of each agent's process tree, read from `/proc/<pid>/smaps_rollup`, was 0.19 to 0.42 GiB for eight Claude Code workers, mean 0.31 GiB, with at most 0.59 GiB RSS. Five Codex workers used 0.04 to 0.13 GiB. The extra headroom covers the tools a worker runs outside CI build slots, such as a type checker or a single test file, until the build queue gates them.
+The 0.5 GiB worker default follows a measurement on 2026-12-13 on omarchy-main. The summed PSS of each agent's process tree, read from `/proc/<pid>/smaps_rollup`, was 0.19 to 0.42 GiB for eight Claude Code workers, mean 0.31 GiB, with at most 0.59 GiB RSS. Five Codex workers used 0.04 to 0.13 GiB. Tools a worker runs, such as a type checker or a test file, go through the build queue.
 
 Priorities live in the Agent Ops config, `${XDG_CONFIG_HOME:-$HOME/.config}/agent-ops/config.toml`. Keys are repository directory names or division names. Values are `high`, `normal` or `low`, and anything else is ignored:
 
@@ -78,7 +79,7 @@ A queued entry keeps the original repository, task, mode, kind, name, division, 
 
 ## Gotchas
 
-The local host is no longer capped by `max_concurrent_workers`. That field still caps offload hosts. The local CPU cap still applies to `--machine auto`, so a fully loaded machine sends work to an offload host. Live free RAM below a workload's `est_ram_gb` no longer excludes the local host from `auto`; RAM admission decides that instead.
+No host is capped by worker count unless its `[[offload]]` entry sets `max_concurrent_workers` as a ceiling. The local CPU cap still applies to `--machine auto`, so a fully loaded machine sends work to an offload host. Live free RAM below a workload's `est_ram_gb` does not exclude the local host from `auto`; RAM admission decides that instead. How `auto` spreads admitted work across hosts is in [Offload dispatch](offload-dispatch.md).
 
 The reserve stays at its full size while CI jobs run, even though running jobs already lowered `MemAvailable`. Admission is therefore stricter while CI runs. The build queue design proposes subtracting running slots once that queue exists.
 
@@ -89,5 +90,6 @@ Host names `local`, `auto` and `offload` are reserved. The queue file is `${XDG_
 ## Verification
 
 - `plugin/tests/test_dispatch_queue.py` covers the reserve formula and override, admission with pending launches, the meminfo read, queue order and removal, and pending-launch expiry. It also covers the local host ignoring worker count, a short local dispatch queueing with its full request, a roomy dispatch launching and counting itself as pending, and new dispatches queueing behind older ones. Further cases are the bypass rules, `auto` retrying as `offload`, `offload` placement skipping this machine, `auto` queueing when no host fits or the CPU cap blocks this machine, `auto` failing when no host could ever take the workload, positions in drain order, a drained entry not being queued twice, and drain order. The last group covers the start, failure and long-wait briefs, an entry cancelled mid-drain, the launching mark set before each launch, a drain going past a waiting entry, an interrupted launch briefed once and never relaunched, a fresh launch skipped, cancel refusing a live launch, a corrupt store and an invalid row moved aside with a blocker, the local stamp reserved before launch and dropped on error or another host, a short `auto` dispatch offloading past waiting local work, a negative `reserve_gib` ignored, restored shell settings, `offload` as a reserved host name, and `dispatch-queue list` and `cancel`. Priority cases cover the `[priority]` lookup order, aging, a drain starting higher priority first, and a high-priority dispatch passing waiting low-priority work.
+- `plugin/tests/test_host_spread.py` covers the 16 GiB default reserve, `reserve_ci_runs`, `ramp_launches`, `[build_queue] slots` no longer changing the reserve, and the local RAM cap.
 - `plugin/tests/roomy_meminfo.py` gives every other test a large `MemAvailable`, so dispatch tests do not depend on the test machine's free RAM.
 - A live queued launch from the systemd tick is Unrun (external side effect).

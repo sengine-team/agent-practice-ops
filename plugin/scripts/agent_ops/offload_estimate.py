@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agent_ops.host_spread import gpu_need
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -22,6 +24,7 @@ class WorkloadEstimate:
     needs_gpu: bool
     est_ram_gb: int
     cpu_heavy: bool
+    gpu_gib: float = 0.0
 
     def as_dict(self) -> dict[str, object]:
         """JSON-ready estimate record."""
@@ -34,8 +37,8 @@ class WorkloadEstimate:
         heavy = "true" if self.cpu_heavy else "false"
         return (
             f"estimate workload_class={self.workload_class} needs_build={build} "
-            f"needs_gpu={gpu} est_ram_gb={self.est_ram_gb} cpu_heavy={heavy} "
-            f"machine={machine}"
+            f"needs_gpu={gpu} gpu_gib={self.gpu_gib:g} est_ram_gb={self.est_ram_gb} "
+            f"cpu_heavy={heavy} machine={machine}"
         )
 
 
@@ -44,13 +47,13 @@ def estimate_workload(
     mode: str,
     workload: str = "",
     *,
-    gpu: bool = False,
+    gpu: float = 0.0,
 ) -> WorkloadEstimate:
-    """Inspect the repo fingerprint and combine it with mode and flags."""
+    """Inspect the repo fingerprint and combine it with mode and the GPU GiB need."""
     kind, ram, heavy = _fingerprint(_repo_root(repo))
     light = mode in _LIGHT_MODES or kind == "docs"
     needs_build = (not light) and mode in _BUILD_MODES and kind != "docs"
-    needs_gpu = gpu or workload == "gpu"
+    needs_gpu = gpu > 0 or workload == "gpu"
     chosen = workload or ("gpu" if needs_gpu else _mode_class(mode))
     if chosen in _HEAVY_CLASSES:
         needs_build = True
@@ -63,6 +66,7 @@ def estimate_workload(
         needs_gpu,
         1 if light else ram,
         heavy and (needs_build or chosen in _HEAVY_CLASSES),
+        gpu_need(gpu or needs_gpu),
     )
 
 

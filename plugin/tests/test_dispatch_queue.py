@@ -32,9 +32,10 @@ _HOST = """\
 [worker_admission]
 worker_ram_gib = 2
 reserve_margin_gib = 3
+reserve_ci_runs = 2
 
 [build_queue]
-slots = 2
+slots = 3
 reserve_peak_gib = 5
 """
 
@@ -84,7 +85,7 @@ def _entry(entry_id: str, queued_at: float, **extra: str) -> store.QueuedDispatc
     )
 
 
-def test_limits_reserve_is_slots_times_peak_plus_margin(tmp_path: Path) -> None:
+def test_limits_reserve_is_ci_runs_times_peak_plus_margin(tmp_path: Path) -> None:
     path = tmp_path / "host.toml"
     _ = path.write_text(_HOST, encoding="utf-8")
     limits = admission.load_limits(path)
@@ -93,7 +94,7 @@ def test_limits_reserve_is_slots_times_peak_plus_margin(tmp_path: Path) -> None:
     _ = path.write_text("[worker_admission]\nreserve_gib = 7\n", encoding="utf-8")
     assert admission.load_limits(path).reserve_gib == 7
     _ = path.write_text("[worker_admission]\nreserve_gib = -5\n", encoding="utf-8")
-    assert admission.load_limits(path).reserve_gib == 3 * 11 + 4
+    assert admission.load_limits(path).reserve_gib == 1 * 11 + 5 == 16
     assert (
         admission.load_limits(tmp_path / "missing.toml") == admission.AdmissionLimits()
     )

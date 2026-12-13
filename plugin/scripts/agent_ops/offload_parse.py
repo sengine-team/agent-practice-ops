@@ -35,7 +35,7 @@ def parse_host(raw: object) -> OffloadHost:
         max_ram_pct=_int(table.get("max_ram_pct"), 100),
         max_gpu_pct=_opt_int(table.get("max_gpu_pct")),
         workload_classes=_str_list(table.get("workload_classes")),
-        max_concurrent_workers=_int(table.get("max_concurrent_workers"), 2),
+        max_concurrent_workers=_opt_int(table.get("max_concurrent_workers")),
         repo_root=_opt_str(table.get("repo_root")),
         workspace_root=_opt_str(table.get("workspace_root")),
         workspace_retention_hours=_int(table.get("workspace_retention_hours"), 24),
