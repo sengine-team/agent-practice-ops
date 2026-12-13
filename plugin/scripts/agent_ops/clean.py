@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -19,6 +20,7 @@ from agent_ops import (
     interactive,
     interactive_store,
     pane_tmp,
+    stop_defer,
     wake,
 )
 from agent_ops.commands import Runner, make_runner
@@ -251,6 +253,12 @@ def run_clean(
         )
     )
     stale_errors, stale_lines = _stale_report(root, moment, dry_run=cfg.dry_run)
+    held_stops = stop_defer.recheck(
+        herdr,
+        partial(clean_hold.has_live_work, herdr),
+        moment,
+        dry_run=cfg.dry_run,
+    )
     errors = [
         *acc.errors,
         *acc.hold.errors,
@@ -263,6 +271,7 @@ def run_clean(
         *(f"{verb} {pane} ({reason})" for pane, reason in acc.closed.items()),
         *(line for line in swept.lines if line.startswith(f"{verb} ")),
         *stale_lines,
+        *held_stops,
     )
     held_lines = tuple(
         f"skipped {pane} ({acc.hold.reasons.get(pane, 'held')})"
