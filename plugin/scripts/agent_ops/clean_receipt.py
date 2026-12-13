@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,22 @@ if TYPE_CHECKING:
 
 _HOST_PROCS = frozenset({"agy", "claude", "codex", "grok", "bash", "sh", "zsh", "fish"})
 _COMPLETION_SEVERITIES = frozenset({"info", "blocker"})
+_MCP_LAUNCHER_RE = re.compile(
+    r"(?:^|/)(?:python[\d.]*|node(?:js)?|bun|deno|uvx?|npx|bwrap|bash|sh|env)$"
+)
+_NON_MCP_RE = re.compile(
+    r"^-[a-z]*c$"
+    r"|(?:^|/)(?:basedpyright|cargo|git|jest|just|make|mypy|npm|pytest|ruff|shellcheck|unittest|vitest)$"
+    r"|(?:^|/)tests?/"
+    r"|(?:^|/)test_[^/]*$"
+    r"|[._-]test\.[^/]+$"
+)
+_MCP_TOKEN_RE = re.compile(
+    r"docgraph-host|mcp[-_]server|modelcontextprotocol"
+    r"|(?:^|/)mcp(?:\.[^/.]+)?$"
+    r"|(?:^|/)(?:[^/]+-mcp|mcp-[^/]+)(?:\.[^/.]+)?$"
+    r"|/mcp/"
+)
 
 
 def _read_json(path: Path) -> JsonObject | None:
@@ -39,8 +56,7 @@ def load_dispatch_launches(state_dir: Path) -> tuple[dict[str, str], dict[str, s
     by_agent: dict[str, str] = {}
     for path in sorted((state_dir / "dispatches").glob("*.json")):
         row = _read_json(path)
-        did = interactive_store.str_field(row, "dispatch_id") if row else ""
-        if not did or row is None:
+        if row is None or not (did := interactive_store.str_field(row, "dispatch_id")):
             continue
         if pane := interactive_store.str_field(row, "pane"):
             by_pane[pane] = did
@@ -49,8 +65,15 @@ def load_dispatch_launches(state_dir: Path) -> tuple[dict[str, str], dict[str, s
     return by_pane, by_agent
 
 
-def _is_mcp_helper(argv: list[str], cmdline: str) -> bool:
-    return "mcp" in argv or "docgraph-host" in cmdline or "mcp-server" in cmdline
+def _is_mcp_helper(tokens: list[str]) -> bool:
+    launcher = bool(
+        _MCP_LAUNCHER_RE.search(tokens[0]) or _MCP_TOKEN_RE.search(tokens[0])
+    )
+    return (
+        launcher
+        and not any(map(_NON_MCP_RE.search, tokens))
+        and any(map(_MCP_TOKEN_RE.search, tokens))
+    )
 
 
 def _is_live_child_proc(proc: JsonObject, shell_pid: object, pgid: object) -> bool:
@@ -63,7 +86,8 @@ def _is_live_child_proc(proc: JsonObject, shell_pid: object, pgid: object) -> bo
     argv = (
         [a.lower() for a in raw_argv if isinstance(a, str)] if is_list(raw_argv) else []
     )
-    return not _is_mcp_helper(argv, cmdline)
+    tokens = argv or cmdline.split()
+    return bool(tokens) and not _is_mcp_helper(tokens)
 
 
 def pane_has_live_children(herdr: Runner, pane_id: str) -> bool:

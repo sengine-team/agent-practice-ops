@@ -353,3 +353,103 @@ def test_clean_cli_reports_skipped_reasons_and_accepts_force(
     assert "skipped 2 pane(s)" in out
     assert "clean: skipped wAO:p1 (missing completion receipt)" in out
     assert "clean: skipped wAO:p2 (uncommitted worktree changes)" in out
+
+
+def _proc(pid: int, name: str, argv: list[str] | None = None) -> dict[str, object]:
+    if argv is None:
+        return {"pid": pid, "name": name}
+    return {"pid": pid, "name": name, "argv": argv, "cmdline": " ".join(argv)}
+
+
+def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    wt_done = _worktree(st_dir, root, "d-done-mcp")
+    wt_dirty = _worktree(st_dir, root, "d-dirty-mcp")
+    _ = (wt_dirty / "README.md").write_text("dirty\n", "utf-8")
+    for did in ("d-done-mcp", "d-dirty-mcp"):
+        _ = briefs.add_brief(
+            briefs.BriefInput("agent-practice", "CI passed", "Done", "info", run_id=did)
+        )
+    helpers = [
+        _proc(200, "claude", ["claude"]),
+        _proc(201, "omarchy-agent-a"),
+        _proc(202, "python3", ["python3", "/cfg/agent-knowledge/mcp/run.py"]),
+        _proc(203, "node-MainThread", ["node", "/proj/browser-driver/dist/mcp.js"]),
+        _proc(204, "uv", ["uv", "tool", "uvx", "--from", "git+https://x", "se-mcp"]),
+        _proc(205, "python", ["/cache/bin/python", "/cache/bin/series-engine-mcp"]),
+    ]
+
+    def info(*extra: dict[str, object]) -> dict[str, object]:
+        return {
+            "shell_pid": 100,
+            "foreground_process_group_id": 200,
+            "foreground_processes": [*helpers, *extra],
+        }
+
+    herdr = _Herdr(
+        panes=[
+            _pane("wAO:p-done", status="done", cwd=str(wt_done)),
+            _pane("wAO:p-dirty", status="done", cwd=str(wt_dirty)),
+            _pane("wAO:p-focus", status="done", cwd=str(wt_done), focused=True),
+            _pane("wAO:p-int", status="done", cwd=str(wt_done))
+            | {"tab_label": "int:pair"},
+            _pane("wAO:p-ovr", status="done", cwd=str(wt_done)),
+            _pane("wAO:p-oversee", status="done", cwd=str(wt_done)),
+            _pane("wAO:p-pytest", status="done", cwd=str(wt_done)),
+            _pane("wAO:p-ruff", status="done", cwd=str(wt_done)),
+        ],
+        agents=[
+            {"pane_id": "wAO:p-done", "name": "ao-d-done-mcp"},
+            {"pane_id": "wAO:p-dirty", "name": "ao-d-dirty-mcp"},
+            {"pane_id": "wAO:p-focus", "name": "ao-d-done-mcp"},
+            {"pane_id": "wAO:p-int", "name": "ao-d-done-mcp"},
+            {"pane_id": "wAO:p-ovr", "name": "ovr-ap"},
+            {"pane_id": "wAO:p-oversee", "name": "oversee"},
+            {"pane_id": "wAO:p-pytest", "name": "ao-d-done-mcp"},
+            {"pane_id": "wAO:p-ruff", "name": "ao-d-done-mcp"},
+        ],
+        proc_info={
+            "wAO:p-done": info(),
+            "wAO:p-dirty": info(),
+            "wAO:p-pytest": info(
+                _proc(
+                    206,
+                    "uv",
+                    [
+                        "uv",
+                        "run",
+                        "--project",
+                        "..",
+                        "--locked",
+                        "pytest",
+                        "/cfg/mcp/run.py",
+                    ],
+                )
+            ),
+            "wAO:p-ruff": info(
+                _proc(207, "bash", ["bash", "-c", "python3 /cfg/mcp/run.py"])
+            ),
+        },
+    )
+    assert clean_receipt.pane_has_live_children(herdr, "wAO:p-done") is False
+    assert clean_receipt.pane_has_live_children(herdr, "wAO:p-pytest") is True
+    assert clean_receipt.pane_has_live_children(herdr, "wAO:p-ruff") is True
+    for extra in (
+        _proc(208, "python3", ["python3", "tests/test_mcp_server.py"]),
+        _proc(209, "vitest", ["vitest", "run", "/proj/browser-driver/dist/mcp.js"]),
+        _proc(210, "bash", ["bash", "-lc", "python3 /cfg/mcp/run.py"]),
+    ):
+        herdr.proc_info["wAO:p-check"] = info(extra)
+        assert clean_receipt.pane_has_live_children(herdr, "wAO:p-check") is True
+    res = clean.run_clean(
+        clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
+    )
+    assert res.closed_panes == ("wAO:p-done",)
+    assert res.held_lines == (
+        "skipped wAO:p-dirty (uncommitted worktree changes)",
+        "skipped wAO:p-pytest (live background task or child process)",
+        "skipped wAO:p-ruff (live background task or child process)",
+    )
