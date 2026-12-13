@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match
@@ -41,8 +42,12 @@ def _dfs_division_tags(configured: Mapping[str, divisions.Division]) -> list[str
     return ordered
 
 
-def _worker_sort_key(item: tuple[int, WorkspaceRow]) -> tuple[int, int, int]:
+def _worker_sort_key(
+    by_activity: bool, item: tuple[int, WorkspaceRow]
+) -> tuple[int, int, int]:
     idx, row = item
+    if not by_activity:
+        return (0, 0, idx)
     rank = _ACTIVITY_RANK.get(row.status, 4)
     is_legacy = 0 if (row.label == "ao" or row.label.endswith(":ao")) else 1
     return (rank, is_legacy, idx)
@@ -65,6 +70,8 @@ def _label_aliases(configured: Mapping[str, divisions.Division]) -> dict[str, st
 def compute_order(
     workspaces: list[WorkspaceRow],
     configured: Mapping[str, divisions.Division],
+    *,
+    by_activity: bool = True,
 ) -> list[WorkspaceRow]:
     """Order General Staff, division desks and workers, home, and other workspaces."""
     top: list[WorkspaceRow] = []
@@ -103,5 +110,7 @@ def compute_order(
         tree.extend(row for _, row in scoped_ao.pop(f"{tag}:ao", ()))
 
     workers.extend(item for items in scoped_ao.values() for item in items)
-    workers_ordered = [row for _, row in sorted(workers, key=_worker_sort_key)]
+    workers_ordered = [
+        row for _, row in sorted(workers, key=partial(_worker_sort_key, by_activity))
+    ]
     return [*top, *general_workers, *tree, *home, *interactive, *workers_ordered]

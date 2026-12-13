@@ -548,7 +548,8 @@ def main(
         os.environ, enabled=not _must_keep_agent_binding(args)
     ):
         try:
-            return _COMMANDS.get(args.command, _events_command)(args, moment, cwd)
+            code = _COMMANDS.get(args.command, _events_command)(args, moment, cwd)
+            return oversee.settle_layout(args, code)
         except (OverrideError, WorkerPolicyError) as exc:
             _err(str(exc))
             return 1
