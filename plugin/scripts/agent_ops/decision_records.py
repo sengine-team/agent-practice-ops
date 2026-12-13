@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
 PROVENANCE_FIELDS = ("expert", "source", "action", "consequence", "recommendation")
 PROVENANCE_BASES = ("binding-rule", "reserved-action", "owner-record", "owner-choice")
+GATE_REVIEW_FIELDS = ("lead_review", "authority", "equivalent_route")
+GATE_DISPOSITIONS = ("authorized-route", "division-review", "owner-required")
 
 
 def has_provenance(value: object) -> TypeGuard[JsonObject]:
@@ -22,6 +24,23 @@ def has_provenance(value: object) -> TypeGuard[JsonObject]:
         and value.get("basis") in PROVENANCE_BASES
         and all(field(value, name).strip() for name in PROVENANCE_FIELDS)
     )
+
+
+def _has_gate_review(provenance: JsonObject) -> bool:
+    return provenance.get("disposition") in GATE_DISPOSITIONS and all(
+        field(provenance, name).strip() for name in GATE_REVIEW_FIELDS
+    )
+
+
+def gate_disposition(value: object) -> str:
+    """Return the gate disposition, sending unresolved legacy gates for review."""
+    if not has_provenance(value) or value.get("basis") == "owner-choice":
+        return ""
+    return field(value, "disposition") if _has_gate_review(value) else "division-review"
+
+
+def gate_needs_lead(provenance: object) -> bool:
+    return gate_disposition(provenance) in ("authorized-route", "division-review")
 
 
 def open_question(row: JsonObject | None) -> TypeGuard[JsonObject]:
@@ -34,10 +53,12 @@ def open_question(row: JsonObject | None) -> TypeGuard[JsonObject]:
 
 
 def eligible(row: JsonObject) -> bool:
+    provenance = row.get("provenance")
     return (
         open_question(row)
         and row.get("local_disposition") is None
-        and has_provenance(row.get("provenance"))
+        and has_provenance(provenance)
+        and not gate_needs_lead(provenance)
     )
 
 
@@ -50,24 +71,35 @@ def list_decisions() -> list[JsonObject]:
 
 
 def qualify(key: str, provenance: JsonObject) -> bool:
-    """Record the desk's verified basis for escalating this dialog revision."""
-    if not has_provenance(provenance):
+    """Record the desk's verified disposition for the current source."""
+    if not _valid_qualification(provenance):
         return False
+    needs_lead = gate_needs_lead(provenance)
     path = path_for_decisions()
     with divisions.file_lock(path):
         rows = list_decisions()
         row = next((item for item in rows if item.get("id") == key), None)
         if row is None and (row := open_briefs().get(key)) is not None:
             rows.append(row)
-        if not open_question(row) or row.get("local_disposition") is not None:
+        if (
+            not open_question(row)
+            or row.get("local_disposition") is not None
+            or not source_is_current(row)
+        ):
             return False
-        if not source_is_current(row):
-            return False
-        if row.get("active") is True and eligible(row):
+        if row.get("active") is True and eligible(row) and not needs_lead:
             return row.get("provenance") == provenance
         row["provenance"] = provenance
         divisions.write_json_list(path, rows)
     return True
+
+
+def _valid_qualification(provenance: JsonObject) -> bool:
+    if not has_provenance(provenance):
+        return False
+    if provenance.get("basis") == "owner-choice":
+        return provenance.keys().isdisjoint((*GATE_REVIEW_FIELDS, "disposition"))
+    return _has_gate_review(provenance)
 
 
 def record_answer(

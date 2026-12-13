@@ -18,6 +18,7 @@ from agent_ops.commands import make_runner
 from agent_ops.decision_dialog import field
 from agent_ops.decision_records import (
     eligible,
+    gate_needs_lead,
     list_decisions,
     path_for_decisions,
 )
@@ -38,7 +39,7 @@ _DESK_NOTE = (
 )
 _REVIEW_NOTE = (
     "Run `agent-ops decisions scan` to review open decision briefs. Verify each genuine "
-    "owner choice and its division evidence before qualifying it with "
+    "owner choice and any claimed gate's cited lead review before qualifying it with "
     "`agent-ops decisions qualify ID`. Use `agent-ops decisions next` for the active question."
 )
 
@@ -133,7 +134,11 @@ def tick(now: float) -> bool:
         pending = _select(rows)
         divisions.write_json_list(path, rows)
         candidate = (
-            pending if pending is not None else decision_briefs.review_candidate(rows)
+            pending
+            if pending is not None
+            else decision_briefs.review_candidate(
+                [row for row in rows if not gate_needs_lead(row.get("provenance"))]
+            )
         )
         if scan is not None and candidate is not None:
             _notify(candidate, scan.desk, run, review=pending is None)

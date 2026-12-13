@@ -60,6 +60,7 @@ class DispatchOptions:
     workload: str = ""
     gpu: bool = False
     dry_run: bool = False
+    profile: str = ""
 
 
 @dataclass(frozen=True)
@@ -195,4 +196,5 @@ def options_from_args(
         str(getattr(args, "workload", "")),
         bool(getattr(args, "gpu", False)),
         bool(getattr(args, "dry_run", False)),
+        str(getattr(args, "profile", "") or ""),
     )

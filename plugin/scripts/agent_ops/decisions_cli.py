@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from argparse import SUPPRESS
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
@@ -24,6 +25,11 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable
 
+_QUALIFICATION_MESSAGES = {
+    "authorized-route": "Recorded an authorized route for {key}. The tick returns it to the owning lead.",
+    "division-review": "Recorded {key} for continued review by the owning lead.",
+}
+
 
 def register(parser: argparse.ArgumentParser) -> None:
     commands = parser.add_subparsers(dest="decisions_command", required=True)
@@ -39,7 +45,7 @@ def register(parser: argparse.ArgumentParser) -> None:
     verify = commands.add_parser("verify", help="check the current dialog or brief")
     _ = verify.add_argument("id")
     qualify = commands.add_parser(
-        "qualify", help="record the verified owner decision basis"
+        "qualify", help="record the verified decision basis and approval gate review"
     )
     _ = qualify.add_argument("id")
     _ = qualify.add_argument(
@@ -47,6 +53,21 @@ def register(parser: argparse.ArgumentParser) -> None:
     )
     for name in decision_records.PROVENANCE_FIELDS:
         _ = qualify.add_argument(f"--{name}", required=True)
+    _ = qualify.add_argument(
+        "--disposition", choices=decision_records.GATE_DISPOSITIONS, default=SUPPRESS
+    )
+    for name, help_text in zip(
+        decision_records.GATE_REVIEW_FIELDS,
+        (
+            "citation for the owning lead's review",
+            "cited finding on existing authority",
+            "cited finding on routes preserving required evidence",
+        ),
+        strict=True,
+    ):
+        _ = qualify.add_argument(
+            f"--{name.replace('_', '-')}", help=help_text, default=SUPPRESS
+        )
     local = commands.add_parser("local", help="record a division's local disposition")
     _ = local.add_argument("id")
     _ = local.add_argument("brief", help="owning division's info brief")
@@ -65,7 +86,7 @@ def register(parser: argparse.ArgumentParser) -> None:
 def _desk_allowed() -> bool:
     if divisions.require_orchestrator(os.environ) is not None:
         return False
-    if os.environ.get("AGENT_OPS_DIVISION") or os.environ.get("AGENT_RUNS_DIVISION"):
+    if any(map(os.environ.get, ("AGENT_OPS_DIVISION", "AGENT_RUNS_DIVISION"))):
         return False
     workspace = os.environ.get("HERDR_WORKSPACE_ID")
     if not workspace:
@@ -101,14 +122,26 @@ def _verified_id(key: str, now: float) -> str | None:
 
 
 def _qualify(args: argparse.Namespace, decision_id: str | None) -> str:
-    provenance = JsonObject(basis=str(args.basis))
-    provenance.update(
+    names = {
+        "basis",
+        *decision_records.PROVENANCE_FIELDS,
+        *decision_records.GATE_REVIEW_FIELDS,
+        "disposition",
+    }
+    provenance = JsonObject(
         (name, str(getattr(args, name)).strip())
-        for name in decision_records.PROVENANCE_FIELDS
+        for name in sorted(names.intersection(vars(args)))
     )
     if decision_id and decision_records.qualify(decision_id, provenance):
-        return f"Qualified {args.id} for the owner queue."
-    msg = "Qualification requires the owner or General Staff, a current question or brief, and complete gate provenance."
+        return _QUALIFICATION_MESSAGES.get(
+            decision_records.gate_disposition(provenance),
+            "Qualified {key} for the owner queue.",
+        ).format(key=args.id)
+    msg = (
+        "Qualification requires the owner or General Staff, a current question or brief, "
+        "and complete provenance. For an approval gate, supply --lead-review, --authority, "
+        "--equivalent-route, and --disposition. Use these options only for approval gates."
+    )
     raise ValueError(msg)
 
 

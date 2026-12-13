@@ -1037,6 +1037,18 @@
         "reason": "Remote worktree create lives in the workspace module",
         "value": 1
       },
+      "agent_ops.offload -> agent_ops.plugin_scope : plugin/scripts/agent_ops/plugin_scope.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
+        "value": 1
+      },
+      "agent_ops.offload -> agent_ops.plugin_scope : plugin/scripts/agent_ops/plugin_scope_launch.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
+        "value": 1
+      },
       "agent_ops.offload -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
         "expires": "2027-03-12",
         "reason": "Remote briefs write the prompt body through the prompt helper",
@@ -1121,6 +1133,24 @@
         "value": 1
       },
       "agent_ops.pipeline -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "value": 1
+      },
+      "agent_ops.plugin_scope -> agent_ops.divisions_io : plugin/scripts/agent_ops/divisions_io.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
+        "value": 1
+      },
+      "agent_ops.plugin_scope -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
+        "value": 1
+      },
+      "agent_ops.plugin_scope -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-13",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.division_status : plugin/scripts/agent_ops/division_status.py": {

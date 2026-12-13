@@ -49,7 +49,7 @@ drive status "$run" --json | tee "$proof/status.json"
 jq -e --arg run "$run" '.id == $run and .status == "running" and .title == "Check fixture"' "$proof/status.json"
 ```
 
-Use the matching replay for subdirectory dispatch, offload list, scheduling, estimates, workspace cleanup, warm-clone sync, dispatch gates, agent-ops message routing, plan validation, protected verification inputs, Codex selection, Grok startup/delivery, standing-desk isolation, token/cache-efficiency telemetry, and unified installer checks.
+Use the matching replay for subdirectory dispatch, offload list, scheduling, estimates, workspace cleanup, warm-clone sync, dispatch gates, plugin scoping, agent-ops message routing, plan validation, protected verification inputs, Codex selection, Grok startup/delivery, standing-desk isolation, token/cache-efficiency telemetry, and unified installer checks.
 The dispatch tests use real Git and capture Herdr requests. They simulate host and quota responses.
 Strength and effort flags are forwarded to quota-select when `--kind` is omitted. An older quota-select that rejects the flags is retried without them. An explicit `--kind` or `--model` stays in place.
 The smoke test runs `./install.sh` (backed by `scripts/install.bash`) with disposable host commands.
@@ -80,6 +80,7 @@ just test -v \
   plugin/tests/test_token_usage.py::test_dispatch_completion_attributes_totals_on_clean_merge \
   plugin/tests/test_prebrief_audit.py \
   plugin/tests/test_folder_trust.py \
+  plugin/tests/test_plugin_scope.py \
   plugin/tests/test_offload.py \
   plugin/tests/test_offload_schedule.py \
   plugin/tests/test_offload_sync.py \
@@ -131,7 +132,7 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | standing-handoffs.md | `handoff*.py`, `inbox_cutover.py`, `cli.py`, `wake.py` |
 | worker-run-reconciliation.md | `run_completion.py`, `reconcile.py`, `landing_*.py`, `dispatch.py`, `summary*.py`, `fleet.py` |
 | subdirectory-dispatch.md | `dispatch_cli.py`, `dispatch_worker.py`, `dispatch_worktree*.py`, `divisions_match.py`, `dispatch_context.py` |
-| offload-dispatch.md | `offload.py`, `offload_cli.py`, `offload_parse.py`, `offload_probe.py`, `offload_select.py`, `offload_toggle.py`, `offload_policy.py`, `offload_estimate.py`, `offload_local.py`, `offload_host.py`, `offload_workspace.py`, `offload_cleanup.py`, `offload_sync.py`, `dispatch_offload.py`, `dispatch_launch.py`, `dispatch_cli.py`, `dispatch_worker.py` |
+| offload-dispatch.md | `offload.py`, `offload_cli.py`, `offload_parse.py`, `offload_probe.py`, `offload_select.py`, `offload_toggle.py`, `offload_policy.py`, `offload_estimate.py`, `offload_local.py`, `offload_host.py`, `offload_workspace.py`, `offload_cleanup.py`, `offload_sync.py`, `dispatch_offload.py`, `dispatch_scope.py`, `dispatch_launch.py`, `dispatch_cli.py`, `dispatch_worker.py` |
 | worker-run-creation.md | `cli.py`, `cli_parallel.py`, `declare.py`, `runs.py`, `units.py`, `units_*.py`, `route_spawn.py`, `dispatch.py` |
 | protected-verification-inputs.md | `config_guard.py`, `scope_gate*.py`, `hosts*.py`, `claims.py`, `units.py`, `unit_rows.py`, `plan_source.py`, `./agent-ops-guard.toml` |
 | installer-smoke.md | `./justfile`, `./tests/install-smoke.bash`, `./install.sh`, `./scripts/install.bash`, `codex_*.py`, `./plugin/hooks/grok/install_grok_hooks.sh`, `./plugin/systemd/*` |
@@ -144,6 +145,7 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | prebrief-audit.md | `prebrief_audit.py`, `prebrief_sources.py`, `prebrief_repo.py`, `prebrief_receipt.py`, `prebrief_discovery.py`, `cli.py`, `hook.py` |
 | suite-integration.md | `quota_select.py`, `dispatch_worker.py`, `dispatch_worktree.py`, `dispatch_context.py`, `division_identity.py`, `folder_trust.py`, `garden_scan.py`, `prebrief_audit.py`, `host_perms.py`, `isolation.py`, `isolation_sprawl.py`, `worker_models.py`, `codex_fallback.py` |
 | folder-trust-preapproval.md | `folder_trust.py`, `folder_trust_toml.py`, `dispatch_worker.py`, `dispatch_worktree.py` |
+| plugin-scoping.md | `plugin_scope.py`, `plugin_scope_catalog.py`, `plugin_scope_launch.py`, `dispatch_cli.py`, `dispatch_offload.py`, `dispatch_scope.py`, `dispatch_worker.py` |
 | bounded-leader-context.md | `list_format.py`, `brief_list_view.py`, `brief_records.py`, `decision_list_view.py`, `handoff_list_view.py`, `events_view.py`, `garden.py`, `garden_prune.py`, `handoff_carry.py` |
 | deterministic-cleanup.md | `cleanup.py`, `cleanup_events.py`, `cleanup_state.py`, `cleanup_tmp.py`, `cleanup_worktrees.py`, `cleanup_sessions.py`, `host_config.py`, `clean.py`, `clean_cli.py`, `garden.py`, `garden_report.py`, `./justfile`, `./plugin/systemd/agent-ops-cleanup.*`, `./scripts/install.bash` |
 | agent-ops-message.md | `message.py`, `message_cli.py`, `message_deliver.py`, `message_idle.py`, `message_walky.py`, `message_guard.py`, `message_shell.py`, `message_composer.py`, `message_receipts.py`, `message_receipt_parse.py`, `message_delivery.py`, `message_stale.py`, `cli.py`, `hook.py`, `wake.py`, `clean.py`, `dispatch.py` |

@@ -66,3 +66,54 @@ mutate-py *args:
 mutate *args: (mutate-py args)
 
 ci: lint typecheck test test-install test-legion-workspace docs agent-practice-sprawl
+
+# Inspection recipes. They only read: run state, Herdr panes, briefs and logs.
+
+[doc("Run this checkout's agent-ops CLI with any subcommand, such as: just ops units check")]
+ops *args:
+    @./plugin/scripts/agent-ops "$@"
+
+[doc("Show one run's status, or every live run, then every Herdr agent and its state.")]
+run-status *id:
+    @./plugin/scripts/agent-ops status "$@"
+    @echo "--- herdr agents ---"
+    @herdr agent list | jq -r '.result.agents[] | [.name, .agent, .agent_status, .pane_id, .cwd] | @tsv'
+
+[doc("Print Herdr's workspaces, their tabs and each tab's panes, with agent names and states.")]
+herdr-layout:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    jq -rn \
+        --argjson ws "$(herdr workspace list)" \
+        --argjson tabs "$(herdr tab list)" \
+        --argjson panes "$(herdr pane list)" \
+        --argjson agents "$(herdr agent list)" '
+        ($agents.result.agents | map({key: .pane_id, value: .name}) | from_entries) as $names
+        | $ws.result.workspaces[] as $w
+        | "\($w.number) \($w.label) [\($w.workspace_id)] \($w.agent_status)",
+          ($tabs.result.tabs[] | select(.workspace_id == $w.workspace_id) as $t
+           | "  \($t.label) [\($t.tab_id)] \($t.agent_status)",
+             ($panes.result.panes[] | select(.tab_id == $t.tab_id)
+              | "    \(.pane_id) \($names[.pane_id] // .agent // "shell") \(.agent_status // "-") \(.cwd)"))'
+
+[doc("List overseer sessions with their panes and start, nudge and activity times in local time.")]
+oversee-sessions:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    state="${AGENT_OPS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops}"
+    jq -r '
+        def t: if . then floor | strflocaltime("%m-%d %H:%M") else "-" end;
+        to_entries[]
+        | [.key, .value.pane_id, "started \(.value.started_at | t)",
+           "nudged \(.value.nudged_at | t)", "active \(.value.active_at | t)"]
+        | @tsv' "$state/oversee-sessions.json"
+
+[doc("List open division briefs; pass --division NAME, --all or --json.")]
+briefs *args:
+    @./plugin/scripts/agent-ops brief list "$@"
+
+[doc("Show recent logs of the agent-ops systemd user services; pass a since time such as 6h.")]
+service-logs since="2h":
+    @journalctl --user --no-pager --since "-$1" \
+        -u agent-ops-tick.service -u agent-garden.service \
+        -u agent-oversee-rotate.service -u agent-oversee-startup.service

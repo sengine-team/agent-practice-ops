@@ -95,6 +95,11 @@ def _prune(
     return StateCleanup(removed)
 
 
+def _dir_items(state_dir: Path, name: str) -> list[Path]:
+    folder = state_dir / name
+    return sorted(folder.iterdir()) if folder.is_dir() else []
+
+
 def prune_state(state_dir: Path, retention_days: float, *, apply: bool) -> StateCleanup:
     cutoff = time.time() - max(0.0, retention_days) * 86400.0
     keep_ids = _keep_ids(state_dir)
@@ -130,9 +135,7 @@ def prune_state(state_dir: Path, retention_days: float, *, apply: bool) -> State
             drop=lambda path: _drop(path, tree=True),
         ),
         _prune(
-            sorted((state_dir / "prompts").iterdir())
-            if (state_dir / "prompts").is_dir()
-            else [],
+            [*_dir_items(state_dir, "prompts"), *_dir_items(state_dir, "plugin-scope")],
             cutoff,
             apply=apply,
             keep=lambda path: (

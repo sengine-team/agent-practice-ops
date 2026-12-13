@@ -9,8 +9,6 @@ last_verified: 2026-12-02
 
 The `agent_runs` module in `sprawl.toml` is too big, and this record proposes splitting it. It covers all of agent-runs' Python under `scripts/**` and holds 8,491 source lines in 29 files. That is over the 4,000-line ceiling of decision 52. It passes only under the owner's ceiling sign-off, which expires on 2026-12-24 (decision 54). sprawl-audit gives it the verdict `split`, from `module-surface agent_runs::cli 20` on an emptied baseline.
 
-The owner has not decided. This record and [the agent_runs redesign plan](../plans/2026-11-25-agent-runs-redesign.md) are the charter change proposal. The plan holds the evidence, the file map, the charters and the steps.
-
 ## Considered options
 
 - Seven modules chartered by explicit file lists, with no file moved: `agent_runs.tools`, `agent_runs.base`, `agent_runs.rules`, `agent_runs.units`, `agent_runs.workers`, `agent_runs.hook` and `agent_runs.cli`, from 134 to 2,298 source lines each. Chosen.
@@ -31,8 +29,11 @@ Two things changed between the proposal and the approval, and the split follows 
 
 ## Consequences
 
-- No code moves, so no caller changes. The `agent-runs` command and the hook entry point stay where they are.
-- The new limits total 25,769 lines, 2,838 more than the old limit of 22,931, all visible in `sprawl.toml`.
+- The split changed charter ownership without moving code or changing callers.
+- The approved limits totaled 26,045 lines, 3,114 more than the old limit of 22,931.
 - The ceiling sign-off goes away with the old charter. Every new module is under 2,500 source lines.
-- The 47 dated exceptions stay until component 12's `may_import` charter key lands. A later plan then moves them into the charters and deletes the entries. No code step removes them, because each is an allowed import.
 - `agent_runs.tools` is a 134-line module. It exists so that no module of 5 or more files holds groups of files that do not import each other, which sprawl's cluster signal would score permanently.
+
+## Redesign plan retired
+
+The original plan at `docs/plans/2026-11-25-agent-runs-redesign.md` retired on 2026-12-09 after the approved split shipped. This record preserves the rationale and the changes from the proposal. The [module diagram](../diagrams/README.md#the-seven-modules-and-their-allowed-imports) shows the original split. The [Sprawl configuration](../../agent-practice-sprawl.toml) defines the current file ownership and allowed imports.
