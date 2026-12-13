@@ -10,7 +10,7 @@ import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
-from agent_ops import clean, cleanup, divisions
+from agent_ops import clean, cleanup, divisions, offload_guard
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import is_list
 
@@ -126,8 +126,13 @@ def enabled_offload_machines() -> tuple[OffloadMachine, ...]:
 
 
 def remote_dirty(ssh_host: str, root: str, cwds: Sequence[str]) -> bool:
-    """True when a remote worktree cwd is dirty or cannot be checked over SSH."""
-    base, run = f"{root.rstrip('/') or chr(0)}/", make_runner("ssh", seconds=15.0)
+    """True when a remote worktree is dirty or ``peer-ssh`` cannot check it.
+
+    ``peer-ssh`` rides this machine's existing master, so a host with no master
+    exits 255 at once, never asks for a security-key touch, and counts as dirty.
+    """
+    base = f"{root.rstrip('/') or chr(0)}/"
+    run = make_runner(offload_guard.PEER_SSH, seconds=15.0)
     for wt in (c for c in cwds if _REMOTE_WT.search(c) or c.startswith(base)):
         q = shlex.quote(wt)
         cmd = f"if [ -d {q} ]; then {_GIT} -C {q} status --porcelain -unormal; fi"
