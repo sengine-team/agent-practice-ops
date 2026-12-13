@@ -124,12 +124,21 @@ jobs:
 
       # macOS has fcntl and can run the suite. Skip Herdr launch, the /proc
       # pane-tmp scanner, and the systemd --user scan. Those need a Linux host.
+      # Also skip the offload tests that run an offload host's commands
+      # locally: the probe reads /proc/meminfo, the busy check scans /proc,
+      # and the workspace quota calls GNU du -sb.
       - name: Pytest without Linux host tests
         if: runner.os == 'macOS'
         run: |
           uv run --locked pytest \
             --ignore=plugin/tests/test_herdr_launch.py \
             --ignore=plugin/tests/test_pane_tmp.py \
+            --deselect=plugin/tests/test_offload.py::test_probe_counts_herdr_result_agents \
+            --deselect=plugin/tests/test_offload.py::test_remote_warm_clone_resolves_repo_root_subdir_over_ssh \
+            --deselect=plugin/tests/test_offload_schedule.py::test_remote_workspace_syncs_dispatch_branch \
+            --deselect=plugin/tests/test_offload_schedule.py::test_cleanup_removes_only_clean_merged_expired_workspaces \
+            --deselect=plugin/tests/test_offload_schedule.py::test_cleanup_deletes_merged_branch_when_head_diverged \
+            --deselect=plugin/tests/test_offload_schedule.py::test_cleanup_uses_default_worktrees_when_workspace_root_empty \
             -k "not test_scan_systemd_failed"
 
       # Windows cannot import fcntl or pwd. Run the modules that never import

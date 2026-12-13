@@ -118,8 +118,8 @@ def test_auto_includes_local_and_picks_least_loaded(tmp_path: Path) -> None:
     assert chosen.name == "desk-a"
     assert local.cpu_cores is not None
     assert local.cpu_cores >= 1
-    assert local.ram_gb is not None
-    assert local.ram_gb >= 1
+    on_linux = Path("/proc/meminfo").is_file()  # local RAM is read from /proc/meminfo
+    assert not on_linux or (local.ram_gb is not None and local.ram_gb >= 1)
 
 
 def test_least_loaded_tie_uses_persisted_round_robin(
