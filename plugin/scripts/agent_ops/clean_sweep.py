@@ -126,6 +126,7 @@ def attempt_close(sweep: Sweep, pane_id: str, reason: str) -> bool:
 
     acc = sweep.acc
     key = clean_cli.pane_key(sweep.env.machine, pane_id)
+    reason = acc.hold.close_reason(key, reason)
     if sweep.opts.dry_run:
         acc.closed[key] = reason
         return True

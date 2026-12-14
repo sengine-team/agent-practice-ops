@@ -69,7 +69,7 @@ def test_clean_holds_non_worktree_dispatch_on_transient_done_until_manual_brief(
     _ = briefs.auto_brief_on_stop(
         {"AGENT_OPS_DISPATCH_ID": "d-agy-1", "AGENT_OPS_DIVISION": "agent-practice"}
     )
-    _ = briefs.add_brief(
+    ask = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice",
             "Need decision",
@@ -92,6 +92,13 @@ def test_clean_holds_non_worktree_dispatch_on_transient_done_until_manual_brief(
     third = clean.run_clean(
         clean.CleanOptions(), now=1020.0, runner=herdr, state_dir=st_dir
     )
+    assert third.held_lines == (
+        f"skipped wAO:p-agy (waiting on lead: open brief {ask.id})",
+    )
+    _ = briefs.resolve_brief(ask.id)
+    third = clean.run_clean(
+        clean.CleanOptions(), now=1030.0, runner=herdr, state_dir=st_dir
+    )
     assert third.closed_panes == ("wAO:p-agy",)
     assert third.held_panes == ()
 
@@ -104,7 +111,7 @@ def test_clean_holds_active_worktree_with_only_decision_brief(
     wt = _worktree(st_dir, root, "d-dec")
     _ = (wt / "README.md").write_text("committed\n", "utf-8")
     _ = _git(wt, "commit", "-q", "-am", "done")
-    _ = briefs.add_brief(
+    ask = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice", "Charter", "Added", "decision", run_id="d-dec"
         )
@@ -127,6 +134,10 @@ def test_clean_holds_active_worktree_with_only_decision_brief(
     )
     assert clean.run_clean(
         clean.CleanOptions(), now=1005.0, runner=herdr, state_dir=st_dir
+    ).held_panes == ("wAO:p-dec",)
+    _ = briefs.resolve_brief(ask.id)
+    assert clean.run_clean(
+        clean.CleanOptions(), now=1006.0, runner=herdr, state_dir=st_dir
     ).closed_panes == ("wAO:p-dec",)
 
 
