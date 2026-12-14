@@ -168,8 +168,8 @@ def auto_layout(
 
 def settle_layout(args: object, code: int) -> int:
     """Run ``auto_layout`` after a command that may create or adopt a workspace."""
-    dry_run = bool(getattr(args, "dry_run", False))
-    if not dry_run and getattr(args, "command", "") in _AUTO_AFTER:
+    skip = any(getattr(args, n, False) for n in ("dry_run", "rotate", "handoff_pane"))
+    if not skip and getattr(args, "command", "") in _AUTO_AFTER:
         _ = auto_layout()
     return code
 

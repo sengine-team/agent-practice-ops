@@ -70,8 +70,6 @@ def test_stable_mode_keeps_worker_order_whatever_their_status() -> None:
 
 
 class _Herdr:
-    """Fake herdr that serves ``workspace list`` and records every call."""
-
     def __init__(self, rows: Sequence[WorkspaceRow]) -> None:
         self.rows: list[WorkspaceRow] = list(rows)
         self.calls: list[list[str]] = []
@@ -80,14 +78,12 @@ class _Herdr:
     def runner(self) -> Runner:
         def run(args: Sequence[str]) -> CommandResult:
             self.calls.append(list(args))
-            if list(args[:2]) == ["workspace", "list"]:
-                payload = [
-                    {"workspace_id": r.workspace_id, "label": r.label}
-                    for r in self.rows
-                ]
-                out = json.dumps({"result": {"workspaces": payload}})
-                return CommandResult(0, out, "")
-            return CommandResult(1, "", "unexpected herdr call")
+            if args[:2] != ["workspace", "list"]:
+                return CommandResult(1, "", "unexpected herdr call")
+            listed = [
+                {"workspace_id": w.workspace_id, "label": w.label} for w in self.rows
+            ]
+            return CommandResult(0, json.dumps({"result": {"workspaces": listed}}), "")
 
         return run
 
@@ -104,20 +100,16 @@ def _auto_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HERDR_SOCKET_PATH", "/tmp/herdr-test.sock")
 
 
-def _auto(fake: _Herdr) -> int:
-    return layout.auto_layout(fake.runner(), fake.move, _configured())
-
-
 @pytest.mark.usefixtures("_auto_on")
 def test_auto_layout_moves_only_workspaces_and_is_idempotent() -> None:
     fake = _Herdr(
         _rows("w1/oversee w2/omarchy:ovr w3/books:ovr w4/scratch w5/omarchy:ao")
     )
-    assert _auto(fake) == 2
+    assert layout.auto_layout(fake.runner(), fake.move, _configured()) == 2
     assert _labels(fake.rows) == "oversee scratch omarchy:ovr omarchy:ao books:ovr"
     assert fake.calls == [["workspace", "list"]]
     fake.calls.clear()
-    assert _auto(fake) == 0
+    assert layout.auto_layout(fake.runner(), fake.move, _configured()) == 0
     assert fake.calls == [["workspace", "list"]]
     assert len(fake.moves) == 2
 
@@ -125,14 +117,14 @@ def test_auto_layout_moves_only_workspaces_and_is_idempotent() -> None:
 @pytest.mark.usefixtures("_auto_on")
 def test_auto_layout_never_creates_home_or_relabels() -> None:
     fake = _Herdr(_rows("w1/books:ovr w2/oversee"))
-    _ = _auto(fake)
+    _ = layout.auto_layout(fake.runner(), fake.move, _configured())
     assert _labels(fake.rows) == "oversee books:ovr"
     assert all(c[:2] == ["workspace", "list"] for c in fake.calls)
 
 
 def test_auto_layout_is_off_under_pytest_by_default() -> None:
     fake = _Herdr(_rows("w1/books:ovr w2/oversee"))
-    assert _auto(fake) == 0
+    assert layout.auto_layout(fake.runner(), fake.move, _configured()) == 0
     assert fake.calls == []
 
 
@@ -152,8 +144,11 @@ def test_auto_layout_swallows_herdr_failures() -> None:
     [
         (["tick"], 1),
         (["clean"], 1),
+        (["oversee"], 1),
         (["tick", "--dry-run"], 0),
         (["clean", "--dry-run"], 0),
+        (["oversee", "--rotate"], 0),
+        (["oversee", "--handoff-pane", "w1:p1"], 0),
         (["status"], 0),
     ],
 )
