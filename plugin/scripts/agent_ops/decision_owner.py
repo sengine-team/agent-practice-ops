@@ -15,7 +15,7 @@ from agent_ops.runs import load_run
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-_DISPATCH_ID = re.compile(r"d-\d{8}-\d{4}-[0-9a-f]{4}")
+_DISPATCH_WORKTREE = re.compile(r"(?:^|/)dispatch-(d-\d{8}-\d{4}-[0-9a-f]{4})(?=/|$)")
 _RUN_ID = re.compile(r"r-\d{8}-\d{4}-[0-9a-f]{4}")
 
 
@@ -47,17 +47,18 @@ def metadata_owner(
 def _dispatch_owner(
     cwd: str, pane: str, config: Mapping[str, divisions.Division]
 ) -> str:
-    match = _DISPATCH_ID.search(cwd)
-    if match is None:
+    worktrees = _DISPATCH_WORKTREE.findall(cwd)
+    if not worktrees:
         return ""
-    path = divisions.state_path() / "dispatches" / f"{match[0]}.json"
+    dispatch_id = worktrees[-1]
+    path = divisions.state_path() / "dispatches" / f"{dispatch_id}.json"
     try:
         metadata = loads_object(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return ""
     except OSError as exc:
         logging.getLogger(__name__).warning(
-            "Cannot read dispatch %s: %s", match[0], exc
+            "Cannot read dispatch %s: %s", dispatch_id, exc
         )
         return ""
     if metadata is None or metadata.get("pane") != pane:
