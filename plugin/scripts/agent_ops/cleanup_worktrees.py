@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -11,12 +11,11 @@ from agent_ops import (
     cleanup_git,
     cleanup_worktree_eval,
     dirty_report,
-    dispatch_worktree,
     host_config,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
 
     from agent_ops.commands import Runner
 
@@ -68,17 +67,22 @@ def _reap_repo(
     if cfg.apply and info.has_prunable_managed:
         _ = ctx.git(["-C", str(repo), "worktree", "prune"])
     if cfg.prune_branches:
-        acc.branches_pruned.extend(
-            cleanup_branches.prune_leftover_branches(
-                info,
-                ctx.git,
-                cleanup_branches.BranchPruneScope(
-                    apply=cfg.apply,
-                    active_ids=cfg.active_ids,
-                    live_run_ids=cfg.live_run_ids,
-                    include_runs=cfg.include_runs,
-                ),
-            )
+        pruned = cleanup_branches.prune_leftover_branches(
+            info,
+            ctx.git,
+            cleanup_branches.BranchPruneScope(
+                apply=cfg.apply,
+                active_ids=cfg.active_ids,
+                live_run_ids=cfg.live_run_ids,
+                include_runs=cfg.include_runs,
+            ),
+        )
+        acc.branches_pruned.extend(pruned)
+        prefix = f"{repo.name}:{cleanup_git.DISPATCH_BRANCH}"
+        acc.reaped_dispatch_ids.extend(
+            branch.removeprefix(prefix)
+            for branch in pruned
+            if branch.startswith(prefix)
         )
     return True
 
@@ -150,17 +154,6 @@ def include_host_projects(state: Path, explicit_host: object) -> bool:
         return True
     live_state = (Path.home() / ".local/state/agent-ops").resolve()
     return state.resolve() == live_state
-
-
-def mark_reaped_records(
-    records: Sequence[dispatch_worktree.DispatchWorktree],
-    reaped_ids: frozenset[str],
-    state: Path,
-) -> None:
-    """Mark reaped active or conflict dispatch records as merged."""
-    for rec in records:
-        if rec.dispatch_id in reaped_ids and rec.status in {"active", "conflict"}:
-            dispatch_worktree.upsert_record(replace(rec, status="merged"), state)
 
 
 def reap_dispatch_worktrees(

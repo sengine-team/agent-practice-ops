@@ -3,30 +3,22 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import briefs, divisions
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
-WorktreeStatus = Literal["active", "merged", "conflict", "failed"]
+WorktreeStatus = Literal["active", "merged", "conflict", "failed", "reaped", "returned"]
 IntegrateOutcome = Literal[
     "merged", "conflict", "failed", "deferred", "pending", "missing"
 ]
 INTEGRATION_BLOCKER_PREFIX = "Dispatch integration deferred for "
-_GATE_PASS = re.compile(r"\A(?!.*gate: fail).*gate: pass", re.IGNORECASE | re.DOTALL)
-_NO_REPORT = briefs.Brief("", "", "", "", "decision", 0.0, resolved=0.0)
 _STORE_FILENAME = "dispatch-worktrees.json"
-_FINISHED: dict[str, WorktreeStatus] = {
-    "merged": "merged",
-    "conflict": "conflict",
-    "failed": "failed",
-}
 
 
 @dataclass(frozen=True)
@@ -91,31 +83,6 @@ def worker_reports(
     ]
 
 
-def gate_readiness(
-    rec: DispatchWorktree, state_dir: Path | None
-) -> IntegrateResult | None:
-    """Hold the merge until an ``info`` brief says ``gate: pass`` and no hold is open.
-
-    An open ``decision`` or ``blocker`` brief for the run sorts first and holds it.
-    """
-    reports = sorted(
-        (b for b in worker_reports(state_dir) if b.run_id == rec.dispatch_id),
-        key=lambda b: (
-            b.severity == "info" or b.resolved is not None,
-            b.severity == "decision",
-            b.division != rec.division,
-        ),
-    )
-    head = next(iter(reports), _NO_REPORT)
-    if head.severity == "info" and _GATE_PASS.search(f"{head.title}\n{head.summary}"):
-        return None
-    held = head.severity != "info" and head.resolved is None
-    why = f"open {head.severity} brief" if held else "no 'gate: pass' info brief"
-    return rec.result(
-        "pending", f"waiting for worker gate brief ({why})", brief_id=head.id
-    )
-
-
 def _store_path(state_dir: Path | None = None) -> Path:
     if state_dir is not None:
         return state_dir / _STORE_FILENAME
@@ -130,7 +97,11 @@ def _str_field(row: JsonObject, key: str) -> str:
 
 
 def _parse_status(raw: str) -> WorktreeStatus:
-    return _FINISHED.get(raw, "active")
+    match raw:
+        case "merged" | "conflict" | "failed" | "reaped" | "returned":
+            return raw
+        case _:
+            return "active"
 
 
 def _decode(row: JsonObject) -> DispatchWorktree | None:
@@ -168,14 +139,31 @@ def upsert_record(record: DispatchWorktree, state_dir: Path | None = None) -> No
     """Atomically upsert ``record`` in ``dispatch-worktrees.json``."""
     target = _store_path(state_dir)
     with divisions.file_lock(target):
-        existing = [
-            item
-            for row in divisions.read_json_list(target)
-            if (item := _decode(row)) is not None
-            and item.dispatch_id != record.dispatch_id
-        ]
-        existing.append(record)
-        divisions.write_json_list(target, [asdict(item) for item in existing])
+        fields = asdict(record)
+        kept: list[JsonObject] = []
+        for row in divisions.read_json_list(target):
+            if row.get("dispatch_id") == record.dispatch_id:
+                fields = {**row, **fields}
+            else:
+                kept.append(row)
+        divisions.write_json_list(target, [*kept, fields])
+
+
+def finish_records(
+    ids: str | frozenset[str], status: WorktreeStatus, state_dir: Path | None
+) -> None:
+    """Set the terminal status on existing active or conflicted rows."""
+    if not ids:
+        return
+    keys = frozenset({ids}) if isinstance(ids, str) else ids
+    divisions.patch_json_list(
+        _store_path(state_dir),
+        lambda row: (
+            _str_field(row, "dispatch_id") in keys
+            and row.get("status", "active") in ("active", "conflict")
+        ),
+        {"status": status},
+    )
 
 
 def live_agent_statuses(herdr_run: Runner) -> dict[str, str] | None:
@@ -183,13 +171,8 @@ def live_agent_statuses(herdr_run: Runner) -> dict[str, str] | None:
     res = herdr_run(["agent", "list"])
     if res.returncode != 0:
         return None
-    parsed = loads_object(res.stdout)
-    result = parsed.get("result") if parsed is not None else None
-    agents = result.get("agents") if isinstance(result, JsonObject) else None
-    if not is_list(agents):
-        return {}
-    statuses: dict[str, str] = {}
-    for row in agents:
-        if isinstance(row, JsonObject) and (who := _str_field(row, "name")):
-            statuses[who] = _str_field(row, "agent_status").lower()
-    return statuses
+    return {
+        who: raw.lower() if isinstance(raw := row.get("agent_status"), str) else ""
+        for row in divisions.live_agents(res)
+        if isinstance(who := row.get("name"), str) and who
+    }

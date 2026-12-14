@@ -17,6 +17,7 @@ from agent_ops.commands import (
 from agent_ops.dispatch_worktree_target import (
     check_checkout,
     defer_integration,
+    gate_readiness,
     integration_branch,
     merge_readiness,
 )
@@ -35,13 +36,6 @@ def _is_tracked_clean(path: Path, git_run: Runner) -> bool:
     return check.returncode == 0 and not check.stdout.strip()
 
 
-def _has_commits_ahead(worktree: Path, base_commit: str, git_run: Runner) -> bool:
-    result = git_run(
-        ["-C", str(worktree), "rev-list", "--max-count=1", f"{base_commit}..HEAD"]
-    )
-    return result.returncode == 0 and bool(result.stdout.strip())
-
-
 def _readiness_check(
     rec: DispatchWorktree, statuses: Mapping[str, str], git_run: Runner
 ) -> IntegrateResult | None:
@@ -52,7 +46,10 @@ def _readiness_check(
         return rec.result("missing", "worktree missing")
     if not _is_tracked_clean(wt, git_run):
         return rec.result("deferred", "dirty worktree")
-    if not _has_commits_ahead(wt, rec.base_commit, git_run):
+    ahead = git_run(
+        ["-C", str(wt), "rev-list", "--max-count=1", f"{rec.base_commit}..HEAD"]
+    )
+    if ahead.returncode != 0 or not ahead.stdout.strip():
         return rec.result("pending", "no commits ahead")
     return None
 
@@ -60,6 +57,7 @@ def _readiness_check(
 def _finalize_clean_merge(
     rec: DispatchWorktree, oid: str, git_run: Runner, state_dir: Path | None
 ) -> IntegrateResult:
+    _store.finish_records(rec.dispatch_id, "merged", state_dir)
     removed = git_run(["-C", rec.repo, "worktree", "remove", rec.worktree])
     if removed.returncode == 0:
         # Not `branch -d`: it checks HEAD, which may not be the integration branch.
@@ -71,7 +69,6 @@ def _finalize_clean_merge(
     _ = token_usage.attribute_dispatch(
         rec.dispatch_id, division=rec.division, repo=rec.repo, state_dir=state_dir
     )
-    _store.upsert_record(replace(rec, status="merged"), state_dir)
     return rec.result("merged")
 
 
@@ -197,7 +194,5 @@ def integrate_dispatch(
     if statuses is None:
         return rec.result("deferred", "herdr down")
     git_run = make_runner("git") if git is None else git
-    blocked = _readiness_check(rec, statuses, git_run) or _store.gate_readiness(
-        rec, state_dir
-    )
+    blocked = _readiness_check(rec, statuses, git_run) or gate_readiness(rec, state_dir)
     return blocked if blocked is not None else _integrate_ready(rec, git, state_dir)
