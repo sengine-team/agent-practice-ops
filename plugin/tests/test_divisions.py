@@ -19,7 +19,8 @@ if TYPE_CHECKING:
 
 def _init_git(repo: Path, remote_url: str = "") -> Path:
     git_dir = repo / ".git"
-    git_dir.mkdir(parents=True, exist_ok=True)
+    (git_dir / "objects").mkdir(parents=True, exist_ok=True)
+    (git_dir / "HEAD").write_text("ref: refs/heads/master\n", encoding="utf-8")
     cfg = "[core]\n\trepositoryformatversion = 0\n"
     if remote_url:
         cfg += f'[remote "origin"]\n\turl = {remote_url}\n'
@@ -106,6 +107,32 @@ def test_oxi_cli_routing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         "Review"
     ]
     assert [item.title for item in briefs.list_briefs("oxipng-pybind")] == ["Reviewed"]
+
+
+@pytest.mark.parametrize("mode", ["name", "worktree", "missing", "ambiguous"])
+def test_brief_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    repo = _init_git(tmp_path / "book-workbench")
+    gitdir = repo / ".git" / "worktrees" / "worker"
+    _init_git(tmp_path / "other" / repo.name)
+    gitdir.mkdir(parents=True)
+    (gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+    worker = tmp_path / "worker"
+    worker.mkdir()
+    (worker / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+    _ = _sample_divisions(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv(
+        "AGENT_OPS_PROJECTS_ROOT",
+        str(tmp_path / "other" if mode == "ambiguous" else tmp_path),
+    )
+    monkeypatch.chdir(worker)
+    raw = {"worktree": "../worker", "missing": "../missing"}.get(mode, repo.name)
+    args = (
+        "brief add --division books --title Reviewed --summary Verified --severity info"
+    )
+    assert cli.main([*shlex.split(args), "--repo", raw]) == 0
+    [stored] = briefs.list_briefs("books")
+    assert stored.repo == (str(repo) if mode in {"name", "worktree"} else raw)
 
 
 def test_short_labels_and_lookup_by_acronym(tmp_path: Path) -> None:
@@ -268,6 +295,20 @@ def _configure_practice_lead(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     )
 
 
+def _practice_herdr_replies(
+    worker: dict[str, str | bool], caller: str, desk: str, worker_workspace: str
+) -> dict[tuple[str, ...], object]:
+    lead = {"name": caller, "pane_id": "wL:p1", "workspace_id": "wL"}
+    replies: dict[tuple[str, ...], object] = {
+        ("agent", "list"): {"agents": [lead, worker]},
+        ("pane", "get", "wW:p2"): {"pane": worker},
+    }
+    for wid, label in (("wL", desk), ("wW", worker_workspace)):
+        workspace = {"workspace_id": wid, "label": label}
+        replies["workspace", "get", wid] = {"workspace": workspace}
+    return replies
+
+
 @pytest.mark.parametrize(
     ("caller_name", "desk", "worker_workspace", "record", "owned"),
     [
@@ -291,18 +332,12 @@ def test_lead_owns_pane(
     owned: bool,
 ) -> None:
     _configure_practice_lead(tmp_path, monkeypatch)
-    worker = {"name": "worker", "pane_id": "wW:p2", "workspace_id": "wW"}
-    caller = {"name": caller_name, "pane_id": "wL:p1", "workspace_id": "wL"}
-    replies = {
-        ("agent", "list"): {"agents": [caller, worker]},
-        ("pane", "get", "wW:p2"): {"pane": worker},
-        ("workspace", "get", "wL"): {
-            "workspace": {"workspace_id": "wL", "label": desk}
-        },
-        ("workspace", "get", "wW"): {
-            "workspace": {"workspace_id": "wW", "label": worker_workspace}
-        },
+    worker: dict[str, str | bool] = {
+        "name": "worker",
+        "pane_id": "wW:p2",
+        "workspace_id": "wW",
     }
+    replies = _practice_herdr_replies(worker, caller_name, desk, worker_workspace)
     if record:
         data = {
             "division": "agent-practice",
@@ -331,23 +366,15 @@ def test_message_retries_cross_space_send_to_owned_idle_worker(
         "agent_status": "idle",
         "interactive_ready": True,
     }
-    caller = {"name": "ovr-practice", "pane_id": "wL:p1", "workspace_id": "wL"}
     address = "local/wW:p2#worker"
     inventory = {
         "self": "local/wL:p1#self",
         "agents": [{"name": "worker", "address": address}],
     }
-    replies = {
-        ("agent", "list"): {"agents": [caller, worker]},
-        ("agent", "get", "worker"): {"agent": worker},
-        ("workspace", "get", "wL"): {
-            "workspace": {"workspace_id": "wL", "label": "practice:ovr"}
-        },
-        ("workspace", "get", "wW"): {
-            "workspace": {"workspace_id": "wW", "label": "practice:ao"}
-        },
-        ("pane", "get", "wW:p2"): {"pane": worker},
-    }
+    replies = _practice_herdr_replies(
+        worker, "ovr-practice", "practice:ovr", "practice:ao"
+    )
+    replies["agent", "get", "worker"] = {"agent": worker}
     events: list[tuple[str, ...]] = []
 
     def collie(args: Sequence[str]) -> CommandResult:
