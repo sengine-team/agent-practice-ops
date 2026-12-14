@@ -53,11 +53,19 @@ The read-only audit used `ready --repo <path> --json` for each checkout. It kept
 | Household | 8 | 8 |
 | Agent Practice | 7 | 1 |
 
-The scan covered 156 configured division repos. It queried 142 original or sidecar checkouts with a `docs/` directory.
+The scan covered 156 configured division repos. Of 142 original or sidecar checkouts queried, 139 returned usable results and three returned graph errors.
 
-Three checkouts initially failed on unclosed fences in eight pages. A scratch replay omitted those pages after verifying they had neither a work graph heading nor a request state. The replay found zero additional Proposed requests in those checkouts.
+`series-engine` returned six unclosed-fence errors. `mpfb-extended` and `mpfb-extended-pose-joint-repair` returned one each. Series Engine owns the first checkout, and Local Generation Services owns the other two. A scratch replay excluded the eight malformed pages after checking them for work graph headings and request states. It found zero additional proposals. The normal scan must still report all three checkouts as unavailable until their source graphs load successfully.
 
-Records without graph nodes remain outside the audit. Morning Brief entry `b-20261214-1037-e47b` links the private item list and errors for division triage.
+Records without graph nodes remain outside the audit. Morning Brief entry `b-20261214-1037-e47b` links the private evidence. Use the item IDs, titles, ages and divisions in `proposed-backlog-2026-12-14.tsv` and the original diagnostics in `audit-gaps.json` for the isolated replay.
+
+## Scan and route the measured backlog
+
+Keep the seven-calendar-day UTC threshold for the first rollout. It surfaced 139 of 173 requests in the snapshot and left 34 younger requests below the cutoff. Report a count and a link to the full list per division. The full output must hold all 139 aging rows in the replay, including all 125 from Series Engine. Keep the per-checkout errors visible alongside the counts and mark incomplete division coverage.
+
+Budget the recurring intake scan for at least 142 checkout queries. Use four workers and start with a 15-second timeout per checkout. At the audit size, that allows 36 waves and nine minutes of subprocess time if every call reaches its timeout. Measure actual time with the replay and verify the combined sweep fits the 25-minute service timeout on the 30-minute refresh schedule.
+
+Allow up to five open backfill decisions per owning division. With empty queues and all 139 rows still eligible, Series Engine, Household and `pdomain` can each file five. Agent Practice can file one. That leaves 123 visible in the digest for later batches. On each grooming pass, fill the free slots oldest first from the division's current eligible list. A rerun with a full batch leaves those decisions in place. A closed decision frees a slot for that division. The canonical Oversee queue retains the source division, and each division lead handles its own backfill. New filings keep the immediate routing rule.
 
 ## How a proposal reaches the owner
 
@@ -107,13 +115,13 @@ Use the existing division-file lock for lookup and insertion. Under that lock, c
 
 A title edit, two simultaneous callers, a crash after the write, or a later archive must all leave one owner question. Retain keyed records in the existing archive. Test a concurrent pair and an archive followed by a retry. Check that an ordinary worker result and an older unkeyed brief still work.
 
-Before backfill, account for existing linked owner decisions and briefs. Verify the source link before associating them with a key.
+Before backfill, account for existing linked owner decisions and briefs. Verify the source link before associating them with a key. Check the count of open backfill briefs for the source division under the same lock as key lookup and insertion. Test the first batch against the audit counts, a repeat while all five slots are occupied, and a refill after a decision closes.
 
 ### Garden and division health
 
 Use the existing division repo resolver, explicit repo scope, and sidecar handling. Include all configured division repos in the default backlog pass. This includes a repo with no recent run. Keep the existing scope of the unrelated Sprawl and Docs scans. Check each canonical checkout once and preserve its owning divisions. Include graph-backed issue paths, such as Book Workbench's `docs/issues/`.
 
-Use the installed Intake command with its existing dependencies and a bounded subprocess timeout. A checkout load failure produces an unavailable finding for its division. Other checkouts continue. Keep a bounded worker pool and verify the full pass fits the existing garden schedule. Batch only where errors remain attributable.
+Use the installed Intake command and its existing dependencies. When a checkout fails, report its name, owning division and CLI diagnostic in the full digest. Carry the unavailable checkout count into the division preview, even if that division also has readable results. Other checkouts continue. Batch only where errors remain attributable.
 
 Feed the CLI result through garden's per-repo scan and existing per-division digest. Give the summary a stable prefix and count. In full output, list ID, title, age, repository, and division in oldest-first order with a stable ID tie-break. Keep the routine digest bounded and point readers to the full output.
 
@@ -121,7 +129,7 @@ Escape line breaks and Markdown-sensitive data. Reuse the brief history to exclu
 
 Update `agent-ops divisions --report` to retain the backlog summary in the division preview. Do this when other findings fill its two slots. Read the garden digest and show its freshness. This command keeps its current fast path.
 
-Test missing and stale digest data, an inactive repo, a sidecar with duplicate paths, the six- and seven-day boundary, a Deferred request, and a failed CLI read. Check that repeated scans create zero briefs and that the full output keeps the affected rows.
+Test missing and stale digest data, an inactive repo, a sidecar with duplicate paths, the six- and seven-day boundary, and a Deferred request. Replay 139 successful checkout responses and the three named failures from the audit. Require all 139 aging rows, all three unavailable checkouts, and incomplete coverage for Series Engine and Local Generation Services. Check that repeated scans create zero briefs.
 
 ## Integration order and rollback
 
@@ -139,20 +147,20 @@ If rollout fails, revert or disable the consumers first. Keep keyed brief histor
 
 ## Grants and decisions
 
-The seven-day UTC threshold, immediate routing for newly filed items and bounded backfill are proposed defaults. Owner decisions on individual requests remain separate from approval of this plan.
+The seven-day UTC threshold, immediate routing for newly filed items and five open backfill decisions per division are proposed defaults. Owner decisions on individual requests remain separate from approval of this plan.
 
 The baseline comes from `agent-practice-sprawl measure --json`. Ops `18b9fd5` is the Ops Sprawl measurement revision, and Intake `2cd74c4` is the Intake Sprawl measurement revision. The companion limits below are planning assumptions. Verify landed caps and remeasure after both companion implementations. Estimates include tests as charged to their declared modules.
 
 | Repo and module | Measured | Current cap | Planned predecessor cap | Added estimate | Target cap |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Ops `agent_ops.garden` | 523 | 530 | 1040 | 115 | 1155 |
-| Ops `agent_ops.divisions` | 1416 | 1416 | 1470 | 140 | 1610 |
-| Ops `tests.garden` | 261 | 261 | 785 | 75 | 860 |
+| Ops `agent_ops.divisions` | 1416 | 1416 | 1470 | 160 | 1630 |
+| Ops `tests.garden` | 261 | 261 | 785 | 95 | 880 |
 | Ops `agent_ops.division_status` | 778 | 820 | 820 | 35 | 820 |
 | Intake `intake-cli` | 3352 | 3450 | 3450 | 85 | 3450 |
-| Intake `skills` | 230 | 244 | 244 | 25 | 269 |
+| Intake `skills` | 230 | 244 | 244 | 30 | 274 |
 
-Before a build run starts, record the plan budget grant for this path. If the fresh measurement confirms them, request exact limit changes to 1155 for `agent_ops.garden`, 1610 for `agent_ops.divisions`, 860 for `tests.garden`, and 269 for Intake's `skills`. Record and verify each `limit-weakening` receipt in its owning repo. Use the division lead and independent expert route where verified authority covers the scope. Escalate any scope outside that authority. Record grants at build admission.
+Before a build run starts, record the plan budget grant for this path. If the fresh measurement confirms them, request exact limit changes to 1155 for `agent_ops.garden`, 1630 for `agent_ops.divisions`, 880 for `tests.garden`, and 274 for Intake's `skills`. Record and verify each `limit-weakening` receipt in its owning repo. Use the division lead and independent expert route where verified authority covers the scope. Escalate any scope outside that authority. Record grants at build admission.
 
 ## Complexity budget
 
@@ -162,7 +170,7 @@ Before a build run starts, record the plan budget grant for this path. If the fr
 | New external services or daemons | 0 | 0 | 0 | Use the existing garden schedule and Oversee queue. |
 | New protocols or wire formats | 0 | 0 | 0 | Extend existing JSON output and brief fields. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | Use the CLI, subprocess runner and brief store. |
-| New lines, estimated | 500 | 475 | 0 | Includes source, tests and skill updates. |
+| New lines, estimated | 525 | 520 | 0 | Includes source, tests and skill updates. |
 
 ## Library search
 
