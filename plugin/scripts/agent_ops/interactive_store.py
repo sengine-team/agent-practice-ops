@@ -143,20 +143,3 @@ def herdr_rows(herdr: Runner, args: Sequence[str], key: str) -> list[JsonObject]
     result = parsed.get("result") if parsed is not None else None
     rows = result.get(key) if isinstance(result, JsonObject) else None
     return [r for r in rows if isinstance(r, JsonObject)] if is_list(rows) else []
-
-
-def is_reused_pane(pane: JsonObject, tab: str = "") -> bool:
-    lbls = (tab, str_field(pane, "tab_label") or str_field(pane, "label"))
-    return any(x and not is_interactive_label(x) for x in lbls)
-
-
-def is_protected_pane(
-    sess: InteractiveSession, pane: JsonObject, live: JsonObject | None, tab: str = ""
-) -> bool:
-    p_lbl = str_field(pane, "tab_label") or str_field(pane, "label")
-    lbls = [x for x in (tab, p_lbl) if x]
-    who = (sess.agent, str_field(pane, "name"), str_field(pane, "agent_name"))
-    who = (*who, str_field(live, "name")) if live else who
-    desk = any(n == "oversee" or n.startswith("ovr-") for n in who)
-    ok = bool(lbls) and is_interactive_label(sess.tab_label)
-    return not (ok and all(x == sess.tab_label for x in lbls)) or desk

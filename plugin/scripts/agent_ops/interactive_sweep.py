@@ -63,19 +63,37 @@ def _is_exited(pane: JsonObject, live: JsonObject | None) -> bool:
     return st in _EXITED or st == "unknown" or no_agent
 
 
+def _pane_labels(pane: JsonObject, tab: str) -> tuple[str, ...]:
+    p_lbl = _st.str_field(pane, "tab_label") or _st.str_field(pane, "label")
+    return tuple(filter(None, (tab, p_lbl)))
+
+
+def _is_protected(
+    run: _Run, sess: _st.InteractiveSession, labels: tuple[str, ...]
+) -> bool:
+    sf, pane = _st.str_field, run.panes[sess.pane_id]
+    live = run.agents.get(sess.pane_id)
+    who = (sess.agent, sf(pane, "name"), sf(pane, "agent_name"))
+    who = (*who, sf(live, "name")) if live else who
+    desk = any(n == "oversee" or n.startswith("ovr-") for n in who)
+    ok = _st.is_interactive_label(sess.tab_label)
+    return desk or not (ok and set(labels) == {sess.tab_label})
+
+
 def _sweep_one(run: _Run, sess: _st.InteractiveSession) -> None:
     pane = run.panes.get(sess.pane_id)
     tab_lbl = "" if pane is None else run.tabs.get(_st.str_field(pane, "tab_id"), "")
-    if pane is None or _st.is_reused_pane(pane, tab_lbl):
+    labels = () if pane is None else _pane_labels(pane, tab_lbl)
+    if pane is None or any(not _st.is_interactive_label(x) for x in labels):
         verb = "would prune" if run.dry_run else "pruned"
         why = "missing" if pane is None else "reused"
         run.lines.append(f"{verb} {why} {sess.tab_label}")
         run.changed = True
         return
-    live = run.agents.get(sess.pane_id)
-    if _st.is_protected_pane(sess, pane, live, tab_lbl):
+    if _is_protected(run, sess, labels):
         run.kept.append(sess)
         return
+    live = run.agents.get(sess.pane_id)
     if _is_exited(pane, live) and pane.get("focused") is not True:
         _close_tab(run, sess, "exited")
         return
