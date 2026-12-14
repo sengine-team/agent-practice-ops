@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _dispatch_helpers import fake_herdr, git, init_repo
+from _prebrief_helpers import receipt_verifier
 from agent_ops import (
     briefs,
     cli,
@@ -209,6 +210,76 @@ def test_unreadable_hold_store_refuses_every_merge(tmp_path: Path) -> None:
     assert cli.main(["hold", "list"]) == 1
     store.unlink()
     assert _tick().outcome == "merged"
+
+
+@pytest.mark.parametrize(
+    ("place", "repo_rel"),
+    [
+        (".config/omarchy/plugins/bar", "plugin/Bar.qml"),
+        (".config/systemd/user/app.service", "systemd/app.service"),
+        (".local/bin/my-tool", "bin/my-tool"),
+        (".claude/skills/my-skill", "skills/my-skill"),
+        (".agents/skills/my-skill", "skills/my-skill"),
+    ],
+)
+def test_widened_live_symlink_roots_hold_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str, repo_rel: str
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    did = _dispatch(tmp_path, {repo_rel: "updated\n"})
+    target = tmp_path / "repo" / repo_rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    link = home / place
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(target)
+    loop = home / ".local/bin/loop"
+    loop.parent.mkdir(parents=True, exist_ok=True)
+    loop.symlink_to(loop)
+    held = _tick()
+    assert held.outcome == "pending"
+    [hold] = merge_holds.load_holds()
+    assert (hold.key, hold.reason, hold.authority) == (did, "live-config", "owner")
+    assert hold.detail == f"{repo_rel} live through {link}"
+    _release(hold.id)
+    assert _tick().outcome == "merged"
+
+
+def test_symlinked_root_and_enforce_hold_composition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, real_skills = tmp_path / "home", tmp_path / "real-skills"
+    real_skills.mkdir(parents=True)
+    (home / ".config/systemd").mkdir(parents=True)
+    (home / ".config/systemd/user").symlink_to(real_skills)
+    monkeypatch.setenv("HOME", str(home))
+    cfg = tmp_path / "cfg/agent-ops/config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    _ = cfg.write_text('[receipts]\nmode = "enforce"\n', encoding="utf-8")
+    verifier = receipt_verifier(tmp_path, monkeypatch)
+    _ = verifier(0, "")
+    did = _dispatch(tmp_path, {"skills/s.md": "v2\n"}, "gate: pass\nhold: owner-review")
+    (tmp_path / "repo/skills").mkdir(parents=True, exist_ok=True)
+    (real_skills / "s").symlink_to(tmp_path / "repo/skills")
+    assert "owner-review" in _tick().detail
+    _release(merge_holds.load_holds()[0].id)
+    assert "live-config" in _tick().detail
+    _release(merge_holds.load_holds()[1].id)
+    _ = verifier(1, "echo missing: s")
+    refused = _tick()
+    assert (refused.outcome, refused.detail) == (
+        "pending",
+        "receipt-missing: missing: s",
+    )
+    assert len(merge_holds.load_holds()) == 2
+    bad = merge_hold_gate.refusal(
+        (did,),
+        str(tmp_path / "repo"),
+        ("a", "b"),
+        lambda _args: CommandResult(1, "", "bad base"),
+    )
+    assert bad is not None
+    assert bad.describe() == "receipt-missing: bad base"
 
 
 def test_add_is_idempotent_and_release_unknown_refused() -> None:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,7 +28,7 @@ from agent_ops import (
     offload_return_collect,
     offload_return_git,
 )
-from agent_ops.commands import CommandResult
+from agent_ops.commands import CommandResult, make_runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -38,12 +37,13 @@ if TYPE_CHECKING:
 
 DID = "d-20261213-1636-dd7b"
 HOST = "legion.example"
+GIT = make_runner("git")
+type RemoteBranch = tuple[Path, offload_return.RemoteDispatch, Runner, str]
 
 
 def _git(repo: Path, *args: str) -> str:
-    done = subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
-    )
+    done = GIT(("-C", str(repo), *args))
+    assert done.returncode == 0, done.stderr
     return done.stdout.strip()
 
 
@@ -63,18 +63,15 @@ def _env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, host_toml: str = "") -
     toml = '[divisions.agent-practice]\nshort = "ap"\nrepo_prefixes = ["agent-practice-"]\n'
     _ = (cfg / "agent-ops" / "config.toml").write_text(toml, encoding="utf-8")
     _ = (cfg / "agent-practice" / "host.toml").write_text(host_toml, encoding="utf-8")
-    return tmp_path / "st" / "agent-ops"
+    state = tmp_path / "st" / "agent-ops"
+    (state / "dispatches").mkdir(parents=True)
+    return state
 
 
-def _git_via(remote: dict[str, Path]) -> Runner:
-    """Run real git, mapping ``host:path`` fetch URLs to local paths."""
+def _git_via(work: Path) -> Runner:
 
     def run(argv: Sequence[str]) -> CommandResult:
-        args = [str(remote.get(a, a)) for a in argv]
-        done = subprocess.run(
-            ["git", *args], check=False, capture_output=True, text=True
-        )
-        return CommandResult(done.returncode, done.stdout, done.stderr)
+        return GIT([str(work) if a == f"{HOST}:{work}" else a for a in argv])
 
     return run
 
@@ -85,7 +82,7 @@ def _ssh_briefs(
     def run(argv: Sequence[str]) -> CommandResult:
         if calls is not None:
             calls.append(" ".join(argv))
-        return CommandResult(0, json.dumps(rows), "")
+        return CommandResult(0, "{}" if "receipts" in argv[1] else json.dumps(rows))
 
     return run
 
@@ -117,7 +114,6 @@ def _rec(
         "legion",
         HOST,
         str(remote_path),
-        "ao-sprawl-1",
         created_at=100.0,
     )
 
@@ -130,14 +126,10 @@ def _rec(
         ("Never push; commit on your branch.", "build", ""),
         ("Tag the release.", "release", "release mode"),
         ("Run pkexec-queued systemctl restart foo.", "build", "pkexec-queued"),
-        (
-            "Edit ~/.config/agent-practice/host.toml for basement.",
-            "build",
-            "host config",
-        ),
+        ("Edit ~/.config/agent-practice/host.toml.", "build", "host config"),
         ("Pick up handoff h-20261213-1654-6cba.", "build", "handoff"),
         (
-            "Copy /main/state/plans/sys/a.md into /main/projects/restic-sets.",
+            "Copy /main/state/plans/a.md into /main/projects/r.",
             "build",
             "/main/projects",
         ),
@@ -168,18 +160,16 @@ def test_offload_needs_a_live_master_from_this_machine(
 ) -> None:
     seen: list[list[str]] = []
 
-    def master(code: int, err: str) -> Runner:
-        def run(argv: Sequence[str]) -> CommandResult:
-            seen.append(list(argv))
-            return CommandResult(code, "", err)
+    def allowed(argv: Sequence[str]) -> CommandResult:
+        seen.append(list(argv))
+        return CommandResult(0)
 
-        return run
+    assert offload_guard.master_error("legion", "lx", allowed) == ""
+    assert seen == [["lx", "true"]]
 
-    assert offload_guard.master_error("legion", "lx", master(0, "")) == ""
-    assert seen[-1] == ["lx", "true"]
-    down = master(
-        255, "peer-ssh: no SSH master from omarchy-main to lx, so nothing was run."
-    )
+    def down(_argv: Sequence[str]) -> CommandResult:
+        return CommandResult(255, stderr="peer-ssh: no SSH master to lx")
+
     why = offload_guard.master_error("legion", "lx", down)
     assert "no live SSH master from this machine to offload host 'legion'" in why
     assert "peer-ssh: no SSH master" in why
@@ -207,12 +197,8 @@ def test_every_ssh_path_to_a_host_rides_peer_ssh(
     assert offload_host.ship_commit(host, "abc", Path("/repo")) == ""
     _ = offload_cleanup.ssh_run(host, None, "true")
     _ = offload_local.preapprove_remote_trust(host, "claude", "/w")
-    assert made == [
-        ("peer-ssh", None),
-        ("git", offload_host.GIT_SSH_ENV),
-        ("peer-ssh", None),
-        ("peer-ssh", None),
-    ]
+    peer = ("peer-ssh", None)
+    assert made == [peer, ("git", offload_host.GIT_SSH_ENV), peer, peer]
 
 
 @pytest.mark.master_gate
@@ -239,17 +225,12 @@ def test_relay_files_remote_briefs_once_and_clean_sees_completion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = _env(tmp_path, monkeypatch)
-    rec = _rec(
-        tmp_path / "agent-practice-sprawl",
-        tmp_path / "offload" / f"dispatch-{DID}",
-        "investigate",
-    )
+    rec = _rec(tmp_path / "agent-practice-sprawl", tmp_path / "offload", "investigate")
     stop = _remote_brief("b-20261213-1640-0000", "info", briefs.stop_summary(DID))
     rows = [stop, _remote_brief("b-20261213-1643-1109", "info")]
     calls: list[str] = []
     new, err = offload_return_collect.relay_briefs(rec, _ssh_briefs(rows, calls), state)
     assert err == ""
-    assert HOST in calls[0]
     assert calls[0].startswith(f"{HOST} python3 -c ")
     assert new.relayed == ("b-20261213-1640-0000", "b-20261213-1643-1109")
     filed = briefs.list_briefs(state_dir=state)
@@ -265,15 +246,15 @@ def test_unreachable_host_keeps_the_record_active(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = _env(tmp_path, monkeypatch)
-    rec = _rec(tmp_path / "repo", tmp_path / "remote")
-    offload_return.remember(rec, state)
+    offload_return.remember(_rec(tmp_path / "repo", tmp_path / "remote"), state)
+
+    error = f"ssh: connect to host {HOST}: timed out"
 
     def down(_argv: Sequence[str]) -> CommandResult:
-        return CommandResult(255, "", "ssh: connect to host legion.example: timed out")
+        return CommandResult(255, stderr=error)
 
-    lines = offload_return_collect.collect(state, ssh=down, now=200.0)
-    assert lines == [
-        f"legion unreachable for {DID}: ssh: connect to host legion.example: timed out"
+    assert offload_return_collect.collect(state, ssh=down, now=200.0) == [
+        f"legion unreachable for {DID}: {error}"
     ]
     assert offload_return.load(state)[0].status == "active"
     assert offload_return_collect.collect(
@@ -282,34 +263,85 @@ def test_unreachable_host_keeps_the_record_active(
     assert offload_return.load(state)[0].status == "closed"
 
 
-def _remote_branch(tmp_path: Path) -> tuple[Path, Path, str]:
+@pytest.fixture
+def remote_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RemoteBranch:
+    state = _env(tmp_path, monkeypatch)
     repo = tmp_path / "agent-practice-sprawl"
-    repo.mkdir()
-    _ = _git(repo, "init", "-b", "main")
+    _ = _git(tmp_path, "init", "-b", "main", str(repo))
     _ = _git(repo, "config", "user.name", "T")
     _ = _git(repo, "config", "user.email", "t@e")
     _ = _commit(repo, "app.txt", "initial")
     warm = tmp_path / "warm"
-    _ = subprocess.run(["git", "clone", "-q", str(repo), str(warm)], check=True)
+    _ = _git(tmp_path, "clone", "-q", str(repo), str(warm))
     work = tmp_path / "offload" / f"dispatch-{DID}"
     _ = _git(warm, "worktree", "add", "-q", "-b", f"dispatch/{DID}", str(work), "HEAD")
-    _ = _git(work, "config", "user.name", "T")
-    _ = _git(work, "config", "user.email", "t@e")
-    return repo, work, _commit(work, "smells.txt", "honor catalogue languages")
+    _ = _git(warm, "config", "user.name", "T")
+    _ = _git(warm, "config", "user.email", "t@e")
+    rec = _rec(repo, work)
+    offload_return.remember(rec, state)
+    tip = _commit(work, "smells.txt", "honor catalogue languages")
+    return state, rec, _git_via(work), tip
 
 
-def test_build_branch_returns_and_merges_like_a_local_worker(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_build_branch_returns_receipts_and_merges_like_a_local_worker(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    remote_branch: RemoteBranch,
 ) -> None:
-    state = _env(tmp_path, monkeypatch)
-    repo, work, tip = _remote_branch(tmp_path)
-    offload_return.remember(_rec(repo, work), state)
-    ssh = _ssh_briefs([_remote_brief("b-20261213-1643-1109", "info")])
-    git = _git_via({f"{HOST}:{work}": work})
-    lines = offload_return_collect.collect(state, ssh=ssh, git=git, now=150.0)
+    state, rec, git, tip = remote_branch
+    repo = Path(rec.repo)
+    receipt = Path("agent-practice", "receipts", repo.name, tip)
+    remote_state = tmp_path / "remote-st"
+    shot = Path("sandbox-install--bar", "0-shot", "bar.png")
+    payload = b"\x89PNG\r\n\x1a\nfake"
+    (remote_state / receipt / shot).parent.mkdir(parents=True)
+    _ = (remote_state / receipt / shot).write_bytes(payload)
+    manifest = Path("sandbox-install--bar.json")
+    _ = (remote_state / receipt / manifest).write_text(tip, encoding="utf-8")
+    (state.parent / receipt).mkdir(parents=True)
+    stale = state.parent / receipt / "stale.json"
+    stale.touch()
+
+    dump = make_runner("sh", env={"XDG_STATE_HOME": str(remote_state)})
+
+    def ssh(argv: Sequence[str]) -> CommandResult:
+        if "receipts" in argv[1]:
+            return dump(("-c", argv[1]))
+        return CommandResult(0, json.dumps(INFO))
+
+    for raw_out, expected in (
+        ("not-json", "unreadable receipt list"),
+        ('{"good.json":"YQ==","../escape.json":"YQ=="}', "unsafe receipt path"),
+        ('{".":"YQ=="}', "unsafe receipt path"),
+        (json.dumps({"bad\x00name": "YQ=="}), "unsafe receipt path"),
+    ):
+        unchanged, err = offload_return_git.return_branch(
+            rec, git, state, ssh=lambda _argv, body=raw_out: CommandResult(0, body)
+        )
+        assert unchanged == rec
+        assert expected in err
+    assert list((state.parent / receipt).iterdir()) == [stale]
+    assert not (stale.parent.parent / "escape.json").exists()
+    rename = Path.rename
+
+    def fail_install(path: Path, target: Path) -> Path:
+        if path.name.startswith(f".{tip}-"):
+            raise OSError("receipt rename failed")
+        return rename(path, target)
+
+    collect = offload_return_collect.collect
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "rename", fail_install)
+        (error,) = collect(state, ssh=ssh, git=git, now=150.0)
+        assert error.endswith("receipt rename failed")
+    assert stale.is_file()
+    lines = collect(state, ssh=ssh, git=git, now=150.0)
     assert lines == [
         f"Returned dispatch/{DID} ({tip[:7]}) from legion; integration merges it next."
     ]
+    assert not stale.exists()
+    assert (state.parent / receipt / shot).read_bytes() == payload
+    assert (state.parent / receipt / manifest).read_text("utf-8") == tip
     (tracked,) = dispatch_worktree.load_worktrees(state)
     assert (tracked.branch, tracked.status, Path(tracked.worktree).parent.name) == (
         f"dispatch/{DID}",
@@ -323,7 +355,7 @@ def test_build_branch_returns_and_merges_like_a_local_worker(
     assert result.outcome == "merged"
     assert (repo / "smells.txt").is_file()
     assert offload_return.load(state)[0].status == "returned"
-    assert offload_return_collect.collect(state, ssh=ssh, git=git, now=160.0) == []
+    assert collect(state, ssh=ssh, git=git, now=160.0) == []
 
 
 def test_blocked_or_readonly_remote_work_closes_without_a_fetch(
@@ -337,26 +369,21 @@ def test_blocked_or_readonly_remote_work_closes_without_a_fetch(
         return CommandResult(1, "", "unexpected")
 
     offload_return.remember(_rec(tmp_path, tmp_path / "w"), state)
-    blocked = _ssh_briefs(
-        [_remote_brief("b-20261213-1655-8f00", "blocker", "needs main")]
-    )
+    blocked = _ssh_briefs(BLOCKER)
     assert offload_return_collect.collect(state, ssh=blocked, git=git, now=150.0) == []
     assert offload_return.load(state)[0].detail == "worker filed blocker"
     assert fetches == []
 
 
 def test_unrelated_branch_files_a_blocker_and_merges_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    remote_branch: RemoteBranch,
 ) -> None:
-    state = _env(tmp_path, monkeypatch)
-    repo, work, _tip = _remote_branch(tmp_path)
+    state, rec, git, _ = remote_branch
+    work = Path(rec.remote_path)
     other = _git(work, "commit-tree", "-m", "orphan", _git(work, "write-tree"))
     _ = _git(work, "reset", "-q", "--hard", other)
-    offload_return.remember(_rec(repo, work), state)
-    ssh = _ssh_briefs([_remote_brief("b-20261213-1643-1109", "info")])
-    lines = offload_return_collect.collect(
-        state, ssh=ssh, git=_git_via({f"{HOST}:{work}": work}), now=150.0
-    )
+    ssh = _ssh_briefs(INFO)
+    lines = offload_return_collect.collect(state, ssh=ssh, git=git, now=150.0)
     assert "does not descend from its base" in lines[0]
     assert dispatch_worktree.load_worktrees(state) == []
     assert any(b.severity == "blocker" for b in briefs.list_briefs(state_dir=state))
@@ -397,25 +424,16 @@ def test_remote_launch_is_tracked_and_told_how_work_returns(
         f"/mnt/data/offload/dispatch-{DID}",
         "ao-worker",
     )
-    readonly = offload_return.remote_note(
-        offload_return.RemoteDispatch(
-            DID, "sys", "/r", "investigate", "basement", "bx", "/w"
-        ),
-        "",
-    )
+    readonly = offload_return.remote_note(replace(rec, mode="investigate"), "")
     assert "fetches" not in readonly
     assert "commit cleanly" not in readonly
-    local = dispatch_context.DispatchContext(
-        tmp_path, divisions.Division("x"), "build", "d-2", None
-    )
-    assert dispatch_scope.track_remote(local, "a") == ""
+    assert dispatch_scope.track_remote(replace(ctx, offload_host=None), "a") == ""
 
 
 def test_adopt_tracks_an_earlier_remote_dispatch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state = _env(tmp_path, monkeypatch)
-    (state / "dispatches").mkdir(parents=True)
     record = {
         "dispatch_id": DID,
         "division": "agent-practice",
@@ -433,10 +451,8 @@ def test_adopt_tracks_an_earlier_remote_dispatch(
     )
     assert rec.remote_path == f"/mnt/data/offload/dispatch-{DID}"
     warm = offload_return_adopt.adopt(DID, ("legion", HOST, "", "/home/u/Work"))
-    assert (
-        warm.remote_path
-        == f"/home/u/Work/agent-practice-sprawl/.worktrees/dispatch-{DID}"
-    )
+    warm_root = "/home/u/Work/agent-practice-sprawl/.worktrees"
+    assert warm.remote_path == f"{warm_root}/dispatch-{DID}"
     assert [r.dispatch_id for r in offload_return.load()] == [DID]
     with pytest.raises(ValueError, match="no dispatch record"):
         _ = offload_return_adopt.adopt(DID, ("basement", "bx", "", "/w"))
@@ -444,25 +460,19 @@ def test_adopt_tracks_an_earlier_remote_dispatch(
 
 @pytest.mark.parametrize("case", ["blocked", "no commits", "live", "saved", "conflict"])
 def test_manual_return_recovers_only_committed_work_from_a_blocked_dispatch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+    remote_branch: RemoteBranch, case: str
 ) -> None:
-    state = _env(tmp_path, monkeypatch)
-    repo, work, tip = _remote_branch(tmp_path)
+    state, rec, git, tip = remote_branch
+    repo, work = Path(rec.repo), Path(rec.remote_path)
     base = _git(repo, "rev-parse", "HEAD")
-    (state / "dispatches").mkdir(parents=True)
     _ = (state / "dispatches" / f"{DID}.json").write_text(
         json.dumps({"repo": str(repo), "machine": "legion", "mode": "build"}),
         encoding="utf-8",
     )
-    offload_return.remember(replace(_rec(repo, work), base_commit=base), state)
-    ssh = _ssh_briefs(
-        []
-        if case == "live"
-        else [_remote_brief("b-20261213-1655-8f00", "blocker", "needs main")]
-    )
+    offload_return.remember(replace(rec, base_commit=base), state)
+    ssh = _ssh_briefs([] if case == "live" else BLOCKER)
     if case == "no commits":
         _ = _git(work, "reset", "--hard", base)
-    git = _git_via({f"{HOST}:{work}": work})
     assert offload_return_collect.collect(state, ssh=ssh, git=git, now=150.0) == []
     if case != "live":
         assert offload_return.load(state)[0].status == "closed"
@@ -502,7 +512,6 @@ def test_recorded_remote_pane_resolves_there_before_a_local_twin(
 ) -> None:
     host = '[[offload]]\nname = "legion"\nenabled = false\nherdr_machine = "l-legion"\n'
     state = _env(tmp_path, monkeypatch, host)
-    (state / "dispatches").mkdir(parents=True)
     rec = {"dispatch_id": DID, "agent": "ao-remote", "pane": "w5:p1"}
     _ = (state / "dispatches" / f"{DID}.json").write_text(
         json.dumps(rec | {"machine": "legion"}), encoding="utf-8"
@@ -528,6 +537,7 @@ def test_recorded_remote_pane_resolves_there_before_a_local_twin(
 
 
 INFO = [_remote_brief("b-20261213-1643-1109", "info")]
+BLOCKER = [_remote_brief("b-20261213-1655-8f00", "blocker", "needs main")]
 
 
 @pytest.mark.parametrize(
@@ -546,24 +556,22 @@ def test_git_fetch_failure_is_an_error_never_no_commits(
     def git(argv: Sequence[str]) -> CommandResult:
         return CommandResult(*((255, "", stderr) if step in argv else (0, "", "")))
 
-    lines = offload_return_collect.collect(
+    (line,) = offload_return_collect.collect(
         state, ssh=_ssh_briefs(INFO), git=git, now=150.0
     )
-    assert len(lines) == 1
-    assert lines[0].startswith(f"{said} dispatch/{DID} ")
-    assert lines[0].endswith(stderr)
+    assert line.startswith(f"{said} dispatch/{DID} ")
+    assert line.endswith(stderr)
     assert offload_return.load(state)[0].status == "active"
     assert all(b.severity == "info" for b in briefs.list_briefs(state_dir=state))
 
 
 @pytest.mark.parametrize("base", ["none", "older", "tip"])
 def test_tip_already_in_head_returns_as_merged_whatever_base_was_recorded(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: str
+    remote_branch: RemoteBranch, base: str
 ) -> None:
-    state = _env(tmp_path, monkeypatch)
-    repo, work, tip = _remote_branch(tmp_path)
+    state, rec, git, tip = remote_branch
+    repo, work = Path(rec.repo), Path(rec.remote_path)
     older = _git(repo, "rev-parse", "HEAD")
-    rec = _rec(repo, work)
     if base == "tip":
         rec = replace(rec, base_commit=older)
         _ = _git(work, "reset", "-q", "--hard", older)
@@ -572,7 +580,6 @@ def test_tip_already_in_head_returns_as_merged_whatever_base_was_recorded(
         _ = _git(repo, "fetch", "-q", str(work), f"dispatch/{DID}")
         _ = _git(repo, "merge", "-q", "--no-ff", "-m", "merge", "FETCH_HEAD")
     offload_return.remember(rec, state)
-    git = _git_via({f"{HOST}:{work}": work})
     lines = offload_return_collect.collect(
         state, ssh=_ssh_briefs(INFO), git=git, now=150.0
     )

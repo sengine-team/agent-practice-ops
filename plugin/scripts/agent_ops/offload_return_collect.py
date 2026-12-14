@@ -144,9 +144,9 @@ def _collect_one(
     if report is not None and report.severity == "blocker":
         if not manual:
             return closed, ""
-        recovered, line = return_branch(closed, git, state_dir, blocked=True)
+        recovered, line = return_branch(closed, git, state_dir, blocked=True, ssh=ssh)
         return (
             recovered,
             f"Remote dispatch {rec.dispatch_id} reported a blocker ({report.id}): {report.title}. {line}",
         )
-    return return_branch(relayed, git, state_dir)
+    return return_branch(relayed, git, state_dir, ssh=ssh)

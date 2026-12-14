@@ -79,6 +79,14 @@ Overseer approved redesign of agent_ops.oversee: agent-practice: 2026-12-14: "Re
 
 The oversee redesign grant is recorded in lead brief `b-20261214-0454-ba38` and draws on expert brief `b-20261214-0454-7e6f`. The grant covers the sidebar layout recovery on dispatch `d-20261214-0443-465e` and was recorded on December 14 UTC.
 
+Overseer approved redesign of agent_ops.merge_holds: agent-practice: 2026-12-14: "By 2027-01-13, review the live-link walk and merge receipt checks within the existing module and consolidate repeated dispatch test setup. Keep the observe, enforce, and pinned-tip regressions."
+
+Overseer approved redesign of agent_ops.offload_return: agent-practice: 2026-12-14: "By 2027-01-13, review the receipt transfer and branch return together. Consolidate offload return test fixtures toward 470 lines while preserving the binary transfer, malformed receipt, and rollback cases. Keep the test cap at 522 until the redesign lands."
+
+Overseer approved redesign of agent_ops.tools: agent-practice: 2026-12-14: "By 2027-01-13, review the shared verifier and Git helpers with their existing callers. Keep the receipt mode and diagnostic handling shared and preserve the distinct pre-brief and merge bases."
+
+Lead grant `b-20261214-0807-c8ca` and expert review `b-20261214-0807-cf8a` cover these three redesigns, six measured O2 caps, and two file registrations within existing modules.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

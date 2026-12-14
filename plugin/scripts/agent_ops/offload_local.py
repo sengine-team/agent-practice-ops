@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.commands import PEER_SSH, make_runner
+from agent_ops.commands import PEER_SSH, git_common_dir, make_runner
 from agent_ops.offload_probe import PROBE_BODY, ProbeResult, parse_probe
 
 if TYPE_CHECKING:
@@ -85,13 +85,9 @@ def _has_gpu() -> bool:
 def repo_name(repo: Path) -> str:
     """Return the canonical root directory name of a local Git repository."""
     git = make_runner("git")
-    common = git(
-        ["-C", str(repo), "rev-parse", "--path-format=absolute", "--git-common-dir"]
-    )
-    if common.returncode == 0:
-        found = Path(common.stdout.strip())
-        if found.name == ".git" and found.parent.name:
-            return found.parent.name
+    common = git_common_dir(repo, git)
+    if common is not None and common.name == ".git" and common.parent.name:
+        return common.parent.name
     top = git(["-C", str(repo), "rev-parse", "--show-toplevel"])
     if top.returncode == 0 and top.stdout.strip():
         return Path(top.stdout.strip()).name

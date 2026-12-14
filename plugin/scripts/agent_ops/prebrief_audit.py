@@ -5,11 +5,10 @@ from __future__ import annotations
 import json
 import math
 import sys
-import tomllib
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from agent_ops.prebrief_receipt import (
     receipt_sprawl_passes,
@@ -30,14 +29,13 @@ from agent_ops.prebrief_sources import (
     Finding,
     SourceStatus,
     fail_finding,
-    json_object,
     run_sprawl,
     run_test_audit,
 )
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from agent_ops.prebrief_repo import CommandRunner
 
@@ -215,55 +213,13 @@ def add_parser(sub: _Subcommands) -> None:
     _ = check.add_argument("--json", dest="json_out", action="store_true")
 
 
-def _attr_text(args: object, name: str) -> str:
-    value: object = getattr(args, name, "")
-    return value if isinstance(value, str) else ""
-
-
-def cmd_args(args: object, cwd: str, config: Path) -> int:
-    """Run check-worker from the parsed agent-ops namespace."""
-    root_text = _attr_text(args, "root")
-    root = Path(cwd) / root_text
-    flag: object = getattr(args, "json_out", False)
-    return cmd_check_worker(root, config=config, json_out=flag is True)
-
-
-def _receipt_severity(config: Path) -> Literal["fail", "warn"]:
-    try:
-        settings: dict[str, object] = tomllib.loads(config.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
-        return "warn"
-    receipts = json_object(settings.get("receipts"))
-    return (
-        "fail" if receipts is not None and receipts.get("mode") == "enforce" else "warn"
-    )
-
-
-def _verify_install_receipt(
-    root: Path, config: Path, run: CommandRunner
-) -> Finding | None:
-    command = "verification-receipt"
-    sha = (git_stdout(root, ("rev-parse", "HEAD"), run) or "").strip()
-    base = merge_base(root, run, sha) if sha else None
-    if base is None:
-        detail = "could not resolve the worktree merge base"
-    else:
-        result = run(
-            (command, "verify", "--repo", str(root), "--sha", sha, "--base", base),
-            cwd=root,
-            timeout=CLI_SECONDS,
-        )
-        if result.returncode == 0:
-            return None
-        detail = "\n".join(
-            part.strip() for part in (result.stdout, result.stderr) if part.strip()
-        )
-        detail = detail or f"{command} exited {result.returncode}"
-    return Finding("receipts", _receipt_severity(config), command, detail)
-
-
-def cmd_check_worker(root: Path, *, config: Path, json_out: bool = False) -> int:
-    """Run the audit, save a Sprawl receipt, and return 0 on pass."""
+def cmd_args(
+    args: object, cwd: str, *, verify: Callable[[Path, str, str], str], enforce: bool
+) -> int:
+    """Run the audit and save a Sprawl receipt."""
+    root_arg: object = getattr(args, "root", "")
+    root = Path(cwd) / (root_arg if isinstance(root_arg, str) else "")
+    json_out = getattr(args, "json_out", False) is True
     if not root.is_dir():
         print(f"No directory {root}.", file=sys.stderr)
         return 2
@@ -272,11 +228,20 @@ def cmd_check_worker(root: Path, *, config: Path, json_out: bool = False) -> int
         print(f"Could not resolve the worktree for {root}.", file=sys.stderr)
         return 1
     report = audit(checkout, AuditOptions(save_receipt=True))
-    receipt = _verify_install_receipt(checkout, config, default_run)
-    if receipt is not None:
+    sha = (git_stdout(checkout, ("rev-parse", "HEAD"), default_run) or "").strip()
+    base = merge_base(checkout, default_run, sha) if sha else None
+    detail = (
+        "could not resolve the worktree merge base"
+        if base is None
+        else verify(checkout, sha, base)
+    )
+    if detail:
+        receipt = Finding(
+            "receipts", "fail" if enforce else "warn", "verification-receipt", detail
+        )
         report = replace(
             report,
-            passed=report.passed and receipt.severity != "fail",
+            passed=report.passed and not enforce,
             findings=(*report.findings, receipt),
         )
     text = (

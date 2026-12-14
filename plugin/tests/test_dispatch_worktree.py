@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, cli_parallel, dispatch_worker, dispatch_worktree, garden
+from _prebrief_helpers import receipt_verifier
+from agent_ops import (
+    briefs,
+    cli_parallel,
+    dispatch_worker,
+    dispatch_worktree,
+    garden,
+    merge_holds,
+)
 from agent_ops.commands import CommandResult, make_runner
 
 if TYPE_CHECKING:
@@ -565,3 +574,64 @@ def test_dirty_main_files_one_blocker_per_dispatch_and_reconciles_landed_tip(
     assert Path(unmerged.worktree).exists()
     still_open = briefs.list_briefs("agent-practice", state_dir=state)
     assert {b.run_id for b in still_open if b.severity == "blocker"} == {"d-two"}
+
+
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+def test_tick_dispatches_verifies_tip_receipt_without_storing_hold(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    if mode == "enforce":
+        with (tmp_path / "cfg/agent-ops/config.toml").open("a", encoding="utf-8") as fh:
+            _ = fh.write('\n[receipts]\nmode = "enforce"\n')
+    repo = tmp_path / "agent-practice-rcpt"
+    _init_repo(repo, "master")
+    base = _git(repo, "rev-parse", "HEAD")
+    rec = dispatch_worktree.prepare_build_worktree(
+        repo, "d-rcpt", "agent-practice", "ao-rcpt", state_dir=state
+    )
+    assert rec is not None
+    _commit_file(Path(rec.worktree), "feature.txt", "v1\n", "worker commit")
+    tip = _git(Path(rec.worktree), "rev-parse", "HEAD")
+    _commit_file(repo, "other.txt", "adv\n", "master moved")
+    _ = _file_result(repo, rec.dispatch_id)
+    verifier = receipt_verifier(tmp_path, monkeypatch)
+    log = verifier(1, "echo missing: sandbox-install receipt")
+    (first,) = dispatch_worktree.integrate_completed(
+        herdr=_herdr_stub([]), state_dir=state
+    )
+    assert (
+        log.read_text("utf-8").splitlines()[-1]
+        == f"verify --repo {repo} --sha {tip} --base {base}"
+    )
+    assert merge_holds.load_holds(state) == []
+    if mode == "observe":
+        assert first.outcome == "merged"
+        assert (
+            "warning: receipt-missing: missing: sandbox-install receipt"
+            in capsys.readouterr().err
+        )
+        return
+    assert (first.outcome, first.brief_id, first.detail) == (
+        "pending",
+        "receipt-missing",
+        "receipt-missing: missing: sandbox-install receipt",
+    )
+    monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [first])
+    assert cli_parallel.cmd_tick_dispatches() == 0
+    assert (
+        "receipt-missing: missing: sandbox-install receipt" in capsys.readouterr().out
+    )
+    _ = verifier(
+        0,
+        f"git -C {shlex.quote(rec.worktree)} commit --allow-empty -m unverified >/dev/null",
+    )
+    (second,) = dispatch_worktree.integrate_completed(
+        herdr=_herdr_stub([]), state_dir=state
+    )
+    assert second.outcome == "merged"
+    assert _git(repo, "rev-parse", "master^2") == tip
+    assert merge_holds.load_holds(state) == []
