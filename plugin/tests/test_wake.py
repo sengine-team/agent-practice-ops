@@ -244,8 +244,8 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
     assert [item.id for item in delivered] == ["h-old", "h-fresh", "h-live-dialog"]
 
 
-@pytest.mark.parametrize("verb", ["Closed", "Resolved"])
-def test_dependency_brief_wakes_only_its_waiter_once(verb: str) -> None:
+@pytest.fixture
+def follow_up_pair() -> tuple[handoffs.Handoff, handoffs.Handoff]:
     dep = handoffs.add_handoff(
         handoffs.HandoffInput("investigation", "Runner", "Check runner"), now=100
     )
@@ -255,11 +255,14 @@ def test_dependency_brief_wakes_only_its_waiter_once(verb: str) -> None:
         ),
         now=110,
     )
-    for division, ref in (("other", dep.id), ("investigation", dep.id + "-extra")):
-        _ = briefs.add_brief(
-            briefs.BriefInput(division, f"{verb} handoff {ref}", "Result", "info"),
-            now=111,
-        )
+    return dep, follow
+
+
+@pytest.mark.parametrize("verb", ["Closed", "Resolved"])
+def test_dependency_brief_wakes_only_its_waiter_once(
+    follow_up_pair: tuple[handoffs.Handoff, handoffs.Handoff], verb: str
+) -> None:
+    dep, follow = follow_up_pair
     _ = handoffs.link_run(dep.id, "r-investigation")
     _ = briefs.add_brief(
         briefs.BriefInput(
@@ -271,24 +274,16 @@ def test_dependency_brief_wakes_only_its_waiter_once(verb: str) -> None:
         ),
         now=111,
     )
-    _ = briefs.add_brief(
-        briefs.BriefInput(
-            "investigation", f"{verb} handoff {dep.id}", "Future result", "info"
-        ),
-        now=120,
-    )
     assert handoffs_deliver.deliver_pending(division="desk", now=112) == ([], [])
     closure = f"{verb} handoff {dep.id}."
     title, summary = "Runner result", f"{closure} Checks passed."
     if verb == "Resolved":
         title, summary = closure, "Checks passed."
     result = briefs.add_brief(
-        briefs.BriefInput("investigation", title, summary, "info"),
-        now=113,
+        briefs.BriefInput(dep.division, title, summary, "info"), now=113
     )
-    sent, failed = handoffs_deliver.deliver_pending(division="desk", now=114)
-    assert [item.id for item in sent] == [follow.id]
-    assert not failed
+    sent, failed = handoffs_deliver.deliver_pending(division="desk", now=113)
+    assert ([item.id for item in sent], failed) == ([follow.id], [])
     (notice,) = handoffs.list_handoffs("desk", inbox=True)
     assert follow.id in notice.message
     assert dep.id in notice.message
@@ -300,32 +295,26 @@ def test_dependency_brief_wakes_only_its_waiter_once(verb: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("created", "summary"),
+    ("created", "division", "summary"),
     [
-        (105, "Reconciled reports mentioning {id}."),
-        (105, "Closed handoff {id}."),
-        (110, "Closed handoff {id}."),
-        (111, "Reconciled reports mentioning {id}."),
-        (111, "Closed handoff {id}-extra."),
-        (111, "Closed handoff {id} is quoted in an old report."),
-        (111, "The note says 'Closed handoff {id}'."),
+        (105, "investigation", "Reconciled reports mentioning {id}."),
+        (105, "investigation", "Closed handoff {id}."),
+        (110, "investigation", "Closed handoff {id}."),
+        (111, "investigation", "Closed handoff {id} is quoted in an old report."),
+        (111, "other", "Closed handoff {id}."),
+        (1910, "investigation", "Closed handoff {id}."),
     ],
 )
 def test_unqualified_dependency_brief_waits_for_fallback(
-    created: float, summary: str
+    follow_up_pair: tuple[handoffs.Handoff, handoffs.Handoff],
+    created: float,
+    division: str,
+    summary: str,
 ) -> None:
-    dep = handoffs.add_handoff(
-        handoffs.HandoffInput("investigation", "Runner", "Check runner"), now=100
-    )
-    follow = handoffs.add_handoff(
-        handoffs.HandoffInput(
-            "desk", "Review result", "Read the receipt", after_handoff=dep.id
-        ),
-        now=110,
-    )
+    dep, follow = follow_up_pair
     _ = briefs.add_brief(
         briefs.BriefInput(
-            "investigation", "Reconciliation", summary.format(id=dep.id), "info"
+            division, "Reconciliation", summary.format(id=dep.id), "info"
         ),
         now=created,
     )

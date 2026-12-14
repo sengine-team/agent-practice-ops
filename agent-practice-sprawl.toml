@@ -552,8 +552,8 @@ paths = [
     "plugin/scripts/agent_ops/handoff_reminders.py",
 ]
 tests = []
-budget_lines = 771
-reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004). Raised 770 -> 771 measured after merging the division pause and the route-handoff fix (h-20261213-2243-4c38)."
+budget_lines = 774
+reason = "Deterministic file-backed handoff queue and once-only T0 delivery (ADR 0004). Lead decision b-20261214-0818-6e10 granted the measured cap for explicit dependency closure and timing checks."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.inbox_cutover", "agent_ops.handoff_cli_parser", "agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.list_views", "agent_ops.tools", "agent_ops.wake", "agent_ops.desk_hook", "agent_ops.division_pause"]

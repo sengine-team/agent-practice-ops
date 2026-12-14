@@ -37,6 +37,8 @@ Lead brief `b-20261214-0454-ba38` applies that cli condition to the settle_layou
 
 Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-13: "By 2027-01-13, move delivery notice formatting and dependency-brief lookup from handoffs_deliver.py into handoffs_orders.py. Move standing-order list formatting into the existing agent_ops.list_views module, which measures 802 of 915 lines. Bring handoffs to 770 nonblank lines or fewer and verify paused divisions, standing-order reminders, and acknowledgment of completed routes by ID. Keep the existing module boundaries and route any proposed new module or expanded capability to the owner. Allow no further handoffs budget raise before the redesign lands."
 
+Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-14: "Lead decision b-20261214-0818-6e10 grants 774 measured lines for dependency closure and timing checks. The existing handoffs redesign is due 2027-01-13. Keep the 770-line target and verify follow-up delivery alongside the existing cases."
+
 Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-12-13: "By 2027-01-13, move folder_trust_toml.py from agent_ops.dispatch_worktree into the existing agent_ops.codex_trust module, keeping the Claude/Codex dispatch entry point and its atomic write path in place; return the dispatch_worktree cap to 760; consolidate fork and checkout regression setup in test_dispatch_worktree.py, preserve the cases, and tighten the test cap to the measured result. No further dispatch_worktree raise before the redesign lands."
 
 Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-14: "By 2027-01-13, move Herdr dialog revision and workspace verification into agent_ops.decision_observation and authority output formatting into agent_ops.list_views. Consolidate repeated decision row and source lookups and restore the decisions cap to 970 nonblank lines or fewer. Verify stale-dialog and inventory refusals, caller authority, local dispositions, and owner answer receipts. Keep every receiving module within its existing cap. Use existing modules and allow no further decisions budget raise before the redesign lands."
@@ -87,7 +89,7 @@ The oversee redesign grant is recorded in lead brief `b-20261214-0454-ba38` and 
 | `agent_ops.message` | The measured closed-worker increase approved on 2026-12-14 | A split plan for receipts and stale escalation. Route any proposed new module to the owner. |
 | `tests.message-receipts` | Keep the closed-worker regressions in the existing test file | Specify where receipt tests belong in the split plan. |
 | `agent_ops.cli` | Only measured lead grants | The cli redesign in [the cli redesign waiver](2026-12-13-cli-redesign-waiver.md) |
-| `agent_ops.handoffs` | No budget raise | Notice formatting and dependency-brief lookup move to `handoffs_orders.py`, standing-order list formatting moves to `agent_ops.list_views`, and handoffs is back to 770 lines or fewer |
+| `agent_ops.handoffs` | The measured 774-line cap approved on 2026-12-14 | Notice formatting and dependency-brief lookup move to `handoffs_orders.py`, standing-order list formatting moves to `agent_ops.list_views`, and handoffs is back to 770 lines or fewer |
 | `agent_ops.clean` | Only measured lead grants | The clean module is split, for example moving waiting-worker holds and expiry reporting out of the main reap path, so it measures 1271 budget lines or fewer; otherwise a brief records why it cannot |
 
 ## Complexity budget
