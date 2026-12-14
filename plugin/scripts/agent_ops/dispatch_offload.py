@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     import argparse
 
     from agent_ops.commands import Runner
+    from agent_ops.dispatch_worker import DispatchOptions, DispatchResult
 
 
 def add_offload_flags(cmd: argparse.ArgumentParser) -> None:
@@ -198,11 +199,19 @@ def dry_run_result(
     return summary, place.error
 
 
-def launch_note(note: str, repo: Path, mode: str, extra: tuple[str, float, str]) -> str:
-    """Append the workload estimate to the dispatch policy note."""
-    workload, gpu, machine = extra
-    summary = offload.estimate_workload(repo, mode, workload, gpu=gpu).summary(machine)
-    return f"{note}\n{summary}" if note else summary
+def placement_result(
+    repo: Path, opts: DispatchOptions, error: str, summary: str = ""
+) -> DispatchResult:
+    """Report placement when no worker was launched."""
+    from agent_ops.dispatch_worker import DispatchResult
+
+    return replace(
+        DispatchResult("", repo, "", "", "", opts.mode, ""),
+        brief=summary,
+        error=error,
+        policy_note=summary,
+        dry_run=opts.dry_run and not error,
+    )
 
 
 start_and_brief = dispatch_scope.start_and_brief

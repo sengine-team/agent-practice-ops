@@ -627,6 +627,11 @@
       "agent_ops.dispatch -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
         "value": 1
       },
+      "agent_ops.dispatch -> agent_ops.merge_holds : plugin/scripts/agent_ops/merge_holds.py": {
+        "expires": "2027-03-12",
+        "reason": "lead grant b-20261214-0137-a7db (expert b-20261214-0142-76c2): dispatch saves the lead hold before starting the worker",
+        "value": 1
+      },
       "agent_ops.dispatch -> agent_ops.offload : plugin/scripts/agent_ops/dispatch_offload.py": {
         "expires": "2027-03-12",
         "reason": "Dispatch places remote launches through the offload adapter",
@@ -1280,6 +1285,11 @@
         "value": 1
       },
       "agent_ops.list_views -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "value": 1
+      },
+      "agent_ops.merge_holds -> agent_ops.authority : plugin/scripts/agent_ops/authority.py": {
+        "expires": "2027-03-12",
+        "reason": "lead grant b-20261214-0137-4d3b (expert b-20261214-0142-f39e): release attribution uses the shared caller identity",
         "value": 1
       },
       "agent_ops.merge_holds -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {

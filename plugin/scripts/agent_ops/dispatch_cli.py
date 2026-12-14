@@ -42,11 +42,8 @@ def configure_dispatch_parser(
     )
     _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)
     _ = cmd.add_argument("--interactive", action="store_true", help="int:<slug> tab")
-    _ = cmd.add_argument(
-        "--hold", metavar="REASON", help="hold the merge for lead review"
-    )
     dispatch_worker.add_offload_flags(cmd)
-    dispatch_worker.add_release_flags(cmd)
+    dispatch_gate.add_flags(cmd)
 
 
 def cmd_dispatch_args(
@@ -54,10 +51,6 @@ def cmd_dispatch_args(
     perm_fn: Callable[[str, int, str | None], herdr_launch.PermSpec],
 ) -> int:
     """Parse and dispatch one worker request."""
-    hold: object = getattr(args, "hold", None)
-    if isinstance(hold, str) and not hold.strip():
-        _ = sys.stderr.write("agent-ops: --hold requires a nonempty reason\n")
-        return 2
     return cmd_dispatch(dispatch_worker.options_from_args(args, perm_fn))
 
 
@@ -66,11 +59,6 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
     denied = divisions.require_orchestrator(os.environ)
     if denied is not None:
         _ = sys.stderr.write(f"agent-ops: {denied}\n")
-        return 1
-    if opts.hold_reason and opts.mode not in {"build", "release"}:
-        _ = sys.stderr.write(
-            "agent-ops: --hold requires build or offloaded release mode\n"
-        )
         return 1
     if opts.mode == "investigate" and dispatch_worker.FILE_OUTPUT.search(opts.task):
         _ = sys.stderr.write(
