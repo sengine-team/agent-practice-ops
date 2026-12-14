@@ -33,6 +33,10 @@ Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-14: "
 
 The decisions redesign grant is recorded in lead brief `b-20261214-0136-0e06` and draws on expert brief `b-20261214-0136-6a3f`.
 
+Overseer approved redesign of agent_ops.divisions: agent-practice: 2026-12-13: "By 2027-01-13, share the Herdr fakes in the two ownership tests through one helper. Keep all eight ownership cases and the refusal, --outside retry, and delivered receipt sequence. Bring divisions to 1,400 nonblank lines or fewer. Allow no further divisions budget increase before the redesign lands. Route any new module to the owner."
+
+The divisions redesign grant is recorded in lead brief `b-20261214-0317-b9b1` and draws on expert brief `b-20261214-0317-6cdf`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
