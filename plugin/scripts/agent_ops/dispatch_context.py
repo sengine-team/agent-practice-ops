@@ -120,7 +120,7 @@ def open_pane(herdr: Runner, ctx: DispatchContext) -> tuple[str, str, str]:
             ctx.offload_host.repo_root if ctx.offload_host else ""
         ),
         *(pane_tmp.env_pairs(tmpdir) if tmpdir is not None else ()),
-        *(() if ctx.launch_cwd else sprawl_approvals.env_pairs(ctx.repo, Path(cwd))),
+        *sprawl_approvals.env_pairs(ctx.repo, Path(cwd), remote=bool(ctx.launch_cwd)),
     ]
     if ctx.sidecar is not None and not ctx.launch_cwd:
         env_pairs.append(("AGENT_OPS_SIDECAR", str(ctx.sidecar.dir)))

@@ -123,9 +123,13 @@ def has_grant(repo: Path, scope: str, division: str) -> bool:
     return f"{scope}={division}" in _grants(repo.resolve())
 
 
-def env_pairs(repo: Path, checkout: Path) -> tuple[tuple[str, str], ...]:
-    """Export grants from the verified decision store for this managed checkout."""
-    main, tree = repo.resolve(), checkout.resolve()
+def env_pairs(
+    repo: Path, checkout: Path, *, remote: bool = False
+) -> tuple[tuple[str, str], ...]:
+    """Evaluate grants locally and bind them to the worker's checkout."""
+    main = repo.resolve()
+    # Offload starts from the source checkout. Its destination exists on the other host.
+    tree = main if remote else checkout.resolve()
     lines = {
         line for grant in _grants(main) for line in sprawl_lines(grant, main, tree)
     }
@@ -133,7 +137,7 @@ def env_pairs(repo: Path, checkout: Path) -> tuple[tuple[str, str], ...]:
         return ()
     return (
         (CONTEXT_ENV, "\n".join(sorted(lines))),
-        (ROOT_ENV, str(tree)),
+        (ROOT_ENV, str(checkout if remote else tree)),
     )
 
 

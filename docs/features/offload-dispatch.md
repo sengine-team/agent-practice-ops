@@ -97,6 +97,8 @@ Warm-clone dirty checks ignore `.worktrees` and the configured `workspace_root`,
 
 Local subdirectory dispatch still uses a worktree of the containing repository. See [Dispatch from a repository subdirectory](subdirectory-dispatch.md).
 
+Offloaded workers receive the dispatching host's verified Sprawl grants for the selected repository. Agent Ops applies the same lapse rules as for local workers and binds the exported grants to the remote checkout path.
+
 ## Verification
 
 - A disposable CLI fixture listed two hosts, disabled and re-enabled `desk-a`, and refused an unknown name.
