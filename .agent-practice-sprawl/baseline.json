@@ -249,6 +249,11 @@
       "agent_ops.cli -> agent_ops.herdr_launch : plugin/scripts/agent_ops/route_spawn.py": {
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.host_clean : plugin/scripts/agent_ops/host_clean_cli.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.landing : plugin/scripts/agent_ops/integrate.py": {
         "value": 1
       },
@@ -1127,6 +1132,46 @@
         "value": 1
       },
       "agent_ops.hook -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
+        "value": 1
+      },
+      "agent_ops.host_clean -> agent_ops.cleanup : plugin/scripts/agent_ops/cleanup_branches.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
+        "value": 1
+      },
+      "agent_ops.host_clean -> agent_ops.cleanup : plugin/scripts/agent_ops/cleanup_git.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
+        "value": 1
+      },
+      "agent_ops.host_clean -> agent_ops.cleanup : plugin/scripts/agent_ops/cleanup_tmp.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
+        "value": 1
+      },
+      "agent_ops.host_clean -> agent_ops.cleanup : plugin/scripts/agent_ops/host_config.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
+        "value": 1
+      },
+      "agent_ops.host_clean -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
+        "value": 1
+      },
+      "agent_ops.host_clean -> agent_ops.interactive : plugin/scripts/agent_ops/interactive_store.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
+        "value": 1
+      },
+      "agent_ops.host_clean -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
+        "value": 1
+      },
+      "agent_ops.host_clean -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "expires": "2027-03-13",
+        "reason": "Owner answer b-20261214-0220-db16 on b-20261214-0015-60d0: chartered host-clean module edges and weakening digest dd00d8bb90a6.",
         "value": 1
       },
       "agent_ops.hosts -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {

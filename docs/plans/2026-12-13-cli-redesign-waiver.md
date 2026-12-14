@@ -6,7 +6,7 @@ last_verified: 2026-12-13
 ---
 # Redesign waiver for agent_ops.cli
 
-The owner waived the Sprawl redesign check for `agent_ops.cli` on 2026-12-13, when they granted its budget raise from 1570 to 1573 lines. The cli budget stays at 1573 until the redesign below lands.
+The owner waived the Sprawl redesign check for `agent_ops.cli` on 2026-12-13, when they granted its budget raise from 1570 to 1573 lines. Each further raise requires a measured lead grant in merge order until the redesign lands.
 
 ## Why Sprawl asks for a redesign
 
@@ -20,13 +20,19 @@ Owner approved redesign of agent_ops.cli: 2026-12-13: "Approved: new module agen
 
 ## Redesign target
 
-The target date for the cli redesign is 2027-01-13. This date comes from practice:ovr's plan, not from the owner. Until then, each further cli raise needs a measured practice:ovr lead decision under delegation b-20261213-2136-2d1b, in merge order: chat to 1576 (b-20261213-2323-00d1), desks to 1579 (b-20261213-2349 lead decision on b-20261213-2348-93e0), then division pause re-measured. The 1573 cap was plan-author text, not part of the owner answer.
+The lead set 2027-01-13 as the redesign target. Delegation b-20261213-2136-2d1b covers measured practice:ovr lead grants in merge order. The chat grant raised the budget to 1576 (b-20261213-2323-00d1), followed by desks to 1579 (b-20261213-2349-abf7 on b-20261213-2348-93e0). The division pause and host cleanup require their own measurements.
+
+Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-13: "Only measured lead grants until the 2027-01-13 redesign."
 
 ## Complexity budget
 
+Owner approval b-20261214-0220-db16 answers b-20261214-0015-60d0 for the host cleanup port. It covers weakening digest `dd00d8bb90a6` and the edges from `agent_ops.cli` to `agent_ops.host_clean` and from `agent_ops.host_clean` to `agent_ops.cleanup`, `agent_ops.divisions`, `agent_ops.interactive`, and `agent_ops.tools`.
+
+Owner approved over-budget items: 2026-12-13: "(Recommended) Approve new module agent_ops.host_clean (487 lines), tests.host-clean (220 lines), 5 edges, and weakening digest"
+
 | Item | Budget | Planned | Over by | Reason |
 |---|---|---|---|---|
-| New modules or packages | 0 | 0 | 0 | |
+| New modules or packages | 0 | 2 | 2 | Separate host cleanup code and tests within the owner-approved budgets. |
 | New external services or daemons | 0 | 0 | 0 | |
 | New protocols or wire formats | 0 | 0 | 0 | |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | |

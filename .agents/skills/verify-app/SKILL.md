@@ -87,6 +87,7 @@ just test -v \
   plugin/tests/test_offload_default.py \
   plugin/tests/test_bounded_lists_and_garden_prune.py \
   plugin/tests/test_cleanup.py \
+  plugin/tests/test_host_clean.py \
   plugin/tests/test_message.py \
   plugin/tests/test_message_receipts.py \
   2>&1 | tee "$proof/replays.txt"
@@ -148,4 +149,5 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | plugin-scoping.md | `plugin_scope.py`, `plugin_scope_catalog.py`, `plugin_scope_launch.py`, `dispatch_cli.py`, `dispatch_offload.py`, `dispatch_scope.py`, `dispatch_worker.py` |
 | bounded-leader-context.md | `list_format.py`, `brief_list_view.py`, `brief_records.py`, `decision_list_view.py`, `handoff_list_view.py`, `events_view.py`, `garden.py`, `garden_prune.py`, `handoff_carry.py` |
 | deterministic-cleanup.md | `cleanup.py`, `cleanup_events.py`, `cleanup_state.py`, `cleanup_tmp.py`, `cleanup_worktrees.py`, `cleanup_sessions.py`, `host_config.py`, `clean.py`, `clean_cli.py`, `garden.py`, `garden_report.py`, `./justfile`, `./plugin/systemd/agent-ops-cleanup.*`, `./scripts/install.bash` |
+| host-clean.md | `host_clean.py`, `host_clean_cli.py`, `cli.py` |
 | agent-ops-message.md | `message.py`, `message_cli.py`, `message_deliver.py`, `message_idle.py`, `message_walky.py`, `message_guard.py`, `message_shell.py`, `message_composer.py`, `message_receipts.py`, `message_receipt_parse.py`, `message_delivery.py`, `message_stale.py`, `cli.py`, `hook.py`, `wake.py`, `clean.py`, `dispatch.py` |

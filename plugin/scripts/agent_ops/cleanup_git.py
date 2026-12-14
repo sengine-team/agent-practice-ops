@@ -1,11 +1,13 @@
-"""Git porcelain inspection, `/proc` cwd scan, and guarded branch deletion."""
+"""Git porcelain inspection and guarded branch deletion."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops.cleanup_tmp import path_busy as path_busy
+from agent_ops.cleanup_tmp import proc_cwds as proc_cwds
 from agent_ops.dispatch_worktree_target import integration_branch
 
 if TYPE_CHECKING:
@@ -41,6 +43,7 @@ class RepoInfo:
     worktrees: Mapping[Path, WtMeta]
     checked_out: frozenset[str]
     has_prunable_managed: bool
+    extra_bases: tuple[str, ...] = ()
 
 
 def branch_name(git: Runner, worktree: Path) -> str:
@@ -53,45 +56,29 @@ def _head_oid(git: Runner, repo: Path, branch: str) -> str:
     return res.stdout.strip() if res.returncode == 0 else ""
 
 
-def is_merged(git: Runner, repo: Path, branch: str, base: str) -> bool:
-    return (
+def _is_ancestor(
+    git: Runner, repo: Path, revision: str, bases: tuple[str, ...]
+) -> bool:
+    return any(
         git(
             [
                 "-C",
                 str(repo),
                 "merge-base",
                 "--is-ancestor",
-                f"refs/heads/{branch}",
-                f"refs/heads/{base}",
+                revision,
+                base if base.startswith("refs/remotes/") else f"refs/heads/{base}",
             ]
         ).returncode
         == 0
+        for base in bases
     )
 
 
-def proc_cwds() -> tuple[Path, ...] | None:
-    proc = Path("/proc")
-    if not proc.is_dir():
-        return None
-    found: set[Path] = set()
-    for entry in proc.iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            found.add((entry / "cwd").readlink().resolve())
-        except OSError:
-            continue
-    return tuple(found)
-
-
-def path_busy(worktree: Path, busy_cwds: tuple[Path, ...] | None) -> bool:
-    if busy_cwds is None:
-        return True
-    try:
-        target = worktree.resolve()
-    except OSError:
-        return True
-    return any(candidate.is_relative_to(target) for candidate in busy_cwds)
+def is_merged(
+    git: Runner, repo: Path, branch: str, base: str, *extra_bases: str
+) -> bool:
+    return _is_ancestor(git, repo, f"refs/heads/{branch}", (base, *extra_bases))
 
 
 def _is_managed_name(name: str, *, include_runs: bool) -> bool:
@@ -147,26 +134,23 @@ def repo_info(git: Runner, repo: Path, *, include_runs: bool) -> RepoInfo | None
 
 
 def delete_merged_branch(git: Runner, info: RepoInfo, branch: str) -> bool:
-    protected = {info.base, info.current_branch}
+    protected = {info.base, info.current_branch, *info.extra_bases, *info.checked_out}
     if not info.base or branch in protected:
         return False
     oid = _head_oid(git, info.repo, branch)
     if not oid:
         return False
-    merged = git(
-        [
-            "-C",
-            str(info.repo),
-            "merge-base",
-            "--is-ancestor",
-            oid,
-            f"refs/heads/{info.base}",
-        ]
-    )
-    if merged.returncode != 0:
+    if not _is_ancestor(git, info.repo, oid, (info.base, *info.extra_bases)):
         return False
     if git(["-C", str(info.repo), "branch", "-d", branch]).returncode == 0:
         return True
+    # Git may have refused because another worktree checked out the branch.
+    listed = git(["-C", str(info.repo), "worktree", "list", "--porcelain"])
+    if (
+        listed.returncode != 0
+        or f"branch refs/heads/{branch}" in listed.stdout.splitlines()
+    ):
+        return False
     return (
         git(
             ["-C", str(info.repo), "update-ref", "-d", f"refs/heads/{branch}", oid]
@@ -179,4 +163,8 @@ def remove_worktree_and_branch(
     git: Runner, info: RepoInfo, worktree: Path, branch: str
 ) -> bool:
     removed = git(["-C", str(info.repo), "worktree", "remove", str(worktree)])
-    return removed.returncode == 0 and delete_merged_branch(git, info, branch)
+    if removed.returncode != 0:
+        return False
+    return delete_merged_branch(
+        git, replace(info, checked_out=info.checked_out - {branch}), branch
+    )
