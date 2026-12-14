@@ -39,9 +39,9 @@ def _brief(
     )
     recovery = (
         "Let the current turn and background work finish. Verify the installed hook "
-        "trust first. Save any unsent drafts, then exit in the same directory and run "
-        "`codex --no-daemon resume SESSION_ID`. Confirm the transcript, queued work and "
-        "hooks after resume. Use agent-ops codex-hook-incidents --resume-pane PANE to check readiness."
+        "trust first. Save any unsent drafts, then use "
+        "`agent-ops codex-hook-incidents --resume-pane PANE` to check readiness and get "
+        "the resume command before exiting. Confirm the transcript, queued work and hooks after resume."
     )
     _ = briefs.add_brief(
         briefs.BriefInput(

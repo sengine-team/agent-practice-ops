@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import briefs, codex_hook_incidents
-from agent_ops.codex_hook_evidence import read_events, resume_command
+from agent_ops.codex_hook_evidence import read_events
+from agent_ops.codex_hook_incidents import resume_command
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -15,6 +16,8 @@ if TYPE_CHECKING:
 WORKER = "8c36d3d5-31cf-4ce7-9f38-4b219f21d5d8"
 SESSION = "8c36d3d5-31cf-4ce7-9f38-4b219f21d5d7"
 ERROR = "• Hook failed\n  └ plugin contents changed; hook approval required\n"
+PLACEHOLDER = "Ask Codex to do anything"
+RESTING = f"\u203a {PLACEHOLDER}\n\nGPT-6.2-Sol medium · /some project\n← for agents · ? for shortcuts"
 
 
 class Herdr:
@@ -23,6 +26,7 @@ class Herdr:
         self.pid = 123
         self.available = True
         self.status = "working"
+        self.argv = ["codex", "--no-daemon"]
         self.unreadable = ""
         self.reads: list[str] = []
 
@@ -63,9 +67,7 @@ class Herdr:
                 data = {
                     "process_info": {
                         "foreground_process_group_id": self.pid,
-                        "foreground_processes": [
-                            {"name": "codex", "argv": ["codex", "--no-daemon"]}
-                        ],
+                        "foreground_processes": [{"name": "codex", "argv": self.argv}],
                     }
                 }
             case _:
@@ -94,7 +96,7 @@ def test_reports_exact_new_errors_once_per_process_and_generation(
     assert SESSION in first.summary
     assert "Plugin unknown" in first.summary
     assert "generation a" in first.summary
-    assert "codex --no-daemon resume" in first.summary
+    assert "codex-hook-incidents --resume-pane PANE" in first.summary
     assert tick("a") == [first]
     assert tick("b") == [first]
 
@@ -112,9 +114,7 @@ def test_reports_exact_new_errors_once_per_process_and_generation(
     assert len(tick("b")) == 3
 
 
-def test_resolved_brief_stays_deduplicated_when_error_scrolls_away(
-    tmp_path: Path,
-) -> None:
+def test_resolved_incident_stays_deduplicated_after_scroll(tmp_path: Path) -> None:
     herdr = Herdr()
     herdr.screen += ERROR
     assert codex_hook_incidents.scan(
@@ -171,17 +171,44 @@ def test_resume_requires_idle_empty_composer() -> None:
     with pytest.raises(ValueError, match="no idle Codex"):
         resume_command(herdr, "w1:p1")
     herdr.status = "idle"
-    herdr.screen = "\u2500\n\u203a unsent draft\n\u2500"
-    with pytest.raises(ValueError, match="draft"):
+    for draft in ("unsent draft", "\ncontinuation of the draft"):
+        herdr.screen = f"\u2500\n\u203a {draft}\n\u2500"
+        with pytest.raises(ValueError, match="draft"):
+            resume_command(herdr, "w1:p1")
+    herdr.argv += ["--yolo", "-m", "gpt-6.2-sol", "resume", "--all", WORKER]
+    herdr.argv += ["-c", 'model_reasoning_effort="medium"', "--", "--worktree"]
+    for screen in (f"─\n\u203a {PLACEHOLDER}\n─", "─\noutput\n─\n\u203a\n─"):
+        herdr.screen = screen
+        assert (
+            resume_command(herdr, "w1:p1")
+            == f"cd -- '/some project' && codex --no-daemon --yolo -m gpt-6.2-sol "
+            f"-c 'model_reasoning_effort=\"medium\"' resume {SESSION}"
+        )
+
+
+def test_resume_dividerless_composer() -> None:
+    herdr = Herdr()
+    herdr.status = "done"
+    for screen in (
+        RESTING.replace(PLACEHOLDER, "unsent draft"),
+        "─\n\u203a\n─\n" + RESTING.replace(PLACEHOLDER, "unsent draft"),
+        RESTING.replace("\n\n", "\ncontinued draft\n\n"),
+        "• 1 background terminal running\n" + RESTING,
+        "• Queued follow-up inputs\n" + RESTING,
+        RESTING.replace("← for agents · ? for shortcuts", "unrecognized footer"),
+        RESTING.replace("GPT-6.2-Sol medium · /some project", "unrecognized status"),
+    ):
+        herdr.screen = screen
+        with pytest.raises(ValueError, match="draft, active work or an unrecognized"):
+            resume_command(herdr, "w1:p1")
+    herdr.argv += ["-", "--model=gpt-6.2-sol"]
+    for warning in ("", "    ⚠ 1 warning · f2 to view"):
+        herdr.screen = RESTING + warning
+        command = resume_command(herdr, "w1:p1")
+        assert command.endswith(f"--model=gpt-6.2-sol resume {SESSION}")
+    herdr.argv.append("--worktree")
+    with pytest.raises(ValueError, match="unsupported option"):
         resume_command(herdr, "w1:p1")
-    herdr.screen = "\u2500\n\u203a\ncontinuation of the draft\n\u2500"
-    with pytest.raises(ValueError, match="draft"):
-        resume_command(herdr, "w1:p1")
-    herdr.screen = "\u2500\n\u203a Ask Codex to do anything\n\u2500"
-    assert (
-        resume_command(herdr, "w1:p1")
-        == f"cd -- '/some project' && codex --no-daemon resume {SESSION}"
-    )
 
 
 def test_scan_ignores_old_process_errors_in_resumed_pane(tmp_path: Path) -> None:
