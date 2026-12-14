@@ -32,13 +32,13 @@ from agent_ops import (
     oversee,
     paths,
     pipeline_cli,
-    prebrief_audit,
     standing_desk,
     summary_format,
     token_usage,
     units,
 )
 from agent_ops import message_cli as msg
+from agent_ops import prebrief_audit as prebrief
 from agent_ops.cli_divisions import cmd_divisions, dispatch_brief, register_commands
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
@@ -253,7 +253,7 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_parser("usage", help="show token and cache-efficiency telemetry")
     )
     codex_trust_cli.register(sub)
-    prebrief_audit.add_parser(sub)
+    prebrief.add_parser(sub)
     return parser
 
 
@@ -494,7 +494,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
-    "check-worker": lambda a, _m, c: prebrief_audit.cmd_args(a, _here(c)),
+    "check-worker": lambda a, _, c: prebrief.cmd_args(a, _here(c), paths.config_file()),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {

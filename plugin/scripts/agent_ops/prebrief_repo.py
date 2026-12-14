@@ -108,6 +108,14 @@ def _base_ref(root: Path, run: CommandRunner) -> str | None:
     return None
 
 
+def merge_base(root: Path, run: CommandRunner, sha: str) -> str | None:
+    ref = _base_ref(root, run)
+    if ref is None:
+        return None
+    output = git_stdout(root, ("merge-base", ref, sha), run)
+    return (output or "").strip() or None
+
+
 def changed_files(root: Path, run: CommandRunner) -> tuple[str, ...] | None:
     """Repo-relative files changed on the branch or in the worktree.
 

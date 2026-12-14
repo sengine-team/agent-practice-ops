@@ -13,7 +13,7 @@ from _prebrief_helpers import (
     _git_path,
     _init_repo,
     _repo,
-    _sprawl_stub,
+    _tool_stub,
 )
 from agent_ops import cli, hook
 from agent_ops.briefs import briefs_dir
@@ -42,7 +42,7 @@ def test_sprawl_fail_finding_fails(
     (repo / "agent-practice-sprawl.toml").write_text(
         "[growth]\nmode = 'enforce'\n", encoding="utf-8"
     )
-    _sprawl_stub(tmp_path / "bin", _fail_json(), 1)
+    _tool_stub(tmp_path / "bin", _fail_json(), 1)
     report = audit(repo)
     assert not report.passed
     assert report.sprawl == "fail"
@@ -67,7 +67,7 @@ def test_sprawl_warnings_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             ]
         }
     )
-    _sprawl_stub(tmp_path / "bin", payload, 0)
+    _tool_stub(tmp_path / "bin", payload, 0)
     report = audit(repo)
     assert report.passed
     assert report.sprawl == "pass"
@@ -153,7 +153,7 @@ def test_sibling_builds_script_is_used(
 def test_stop_requires_opt_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     repo = _repo(tmp_path, monkeypatch)
     (repo / "agent-practice-sprawl.toml").write_text("[growth]\n", encoding="utf-8")
-    _sprawl_stub(tmp_path / "bin", _fail_json(), 1)
+    _tool_stub(tmp_path / "bin", _fail_json(), 1)
     assert stop_reason(str(repo), {}) == ""
 
 
@@ -168,7 +168,7 @@ def test_stop_blocks_when_opted_in(
 ) -> None:
     repo = _repo(tmp_path, monkeypatch)
     (repo / "agent-practice-sprawl.toml").write_text("[growth]\n", encoding="utf-8")
-    _sprawl_stub(tmp_path / "bin", _fail_json(), 1)
+    _tool_stub(tmp_path / "bin", _fail_json(), 1)
     reason = stop_reason(str(repo), {"AGENT_OPS_PREBRIEF_AUDIT": "1"})
     assert "agent_ops.cli" in reason
     assert "agent-ops check-worker" in reason
@@ -180,7 +180,7 @@ def test_only_untracked_marker_opts_in(
 ) -> None:
     repo = _repo(tmp_path, monkeypatch)
     (repo / "agent-practice-sprawl.toml").write_text("[growth]\n", encoding="utf-8")
-    _sprawl_stub(tmp_path / "bin", _fail_json(), 1)
+    _tool_stub(tmp_path / "bin", _fail_json(), 1)
     marker = repo / ".claude" / "agent-ops-prebrief-audit.local"
     marker.parent.mkdir()
     marker.write_text("\n", encoding="utf-8")
@@ -195,7 +195,7 @@ def test_receipt_skips_a_second_sprawl_run(
 ) -> None:
     repo = _repo(tmp_path, monkeypatch)
     (repo / "agent-practice-sprawl.toml").write_text("[growth]\n", encoding="utf-8")
-    _sprawl_stub(tmp_path / "bin", json.dumps({"findings": []}), 0)
+    _tool_stub(tmp_path / "bin", json.dumps({"findings": []}), 0)
     assert audit(repo, AuditOptions(save_receipt=True)).passed
 
     def fail_if_sprawl(
@@ -207,9 +207,9 @@ def test_receipt_skips_a_second_sprawl_run(
 
     opted_in = {"AGENT_OPS_PREBRIEF_AUDIT": "1"}
     assert stop_reason(str(repo), opted_in, run=fail_if_sprawl) == ""
-    _sprawl_stub(tmp_path / "bin", _fail_json(), 1)
+    _tool_stub(tmp_path / "bin", _fail_json(), 1)
     assert "over budget" in stop_reason(str(repo), opted_in, run=fail_if_sprawl)
-    _sprawl_stub(tmp_path / "bin", json.dumps({"findings": []}), 0)
+    _tool_stub(tmp_path / "bin", json.dumps({"findings": []}), 0)
     (repo / "agent-practice-sprawl.toml").write_text("changed")
     assert "over budget" in stop_reason(str(repo), opted_in, run=fail_if_sprawl)
 
@@ -219,7 +219,7 @@ def test_check_worker_json_exit_code(
 ) -> None:
     repo = _repo(tmp_path, monkeypatch)
     (repo / "agent-practice-sprawl.toml").write_text("[growth]\n", encoding="utf-8")
-    _sprawl_stub(tmp_path / "bin", _fail_json(), 1)
+    _tool_stub(tmp_path / "bin", _fail_json(), 1)
     nested = repo / "nested"
     nested.mkdir()
     code = cli.main(["check-worker", "--root", str(nested), "--json"], cwd=str(repo))
@@ -228,6 +228,51 @@ def test_check_worker_json_exit_code(
     assert payload["passed"] is False
     assert payload["sprawl"] == "fail"
     assert payload["findings"][0]["identity"] == "agent_ops.cli"
+    assert payload["findings"][-1]["severity"] == "warn"
+    assert "verification-receipt" in payload["findings"][-1]["detail"]
+
+
+@pytest.mark.parametrize(
+    ("mode", "verify_exit", "expected"), [("", 0, 0), ("", 1, 0), ("enforce", 1, 1)]
+)
+def test_check_worker_receipts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+    verify_exit: int,
+    expected: int,
+) -> None:
+    repo = _repo(tmp_path, monkeypatch)
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "branch", "worker")
+    _git(repo, "commit", "--allow-empty", "-m", "integration advanced")
+    _git(repo, "switch", "worker")
+    _git(repo, "commit", "--allow-empty", "-m", "worker change")
+    tip = _git(repo, "rev-parse", "HEAD")
+    repo_path = str(repo.resolve())
+    config = tmp_path / "config" / "agent-ops" / "config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        f"[receipts]\nmode = {mode!r}\n" if mode else "[receipts]\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config.parent.parent))
+    _tool_stub(
+        tmp_path / "bin",
+        "missing: feature.md",
+        verify_exit,
+        command="verification-receipt",
+        args=["verify", "--repo", repo_path, "--sha", tip, "--base", base],
+    )
+    assert cli.main(["check-worker"], cwd=str(repo)) == expected
+    output = capsys.readouterr().out
+    if verify_exit:
+        severity = "fail" if expected else "warn"
+        assert (
+            f"{severity} receipts verification-receipt: missing: feature.md" in output
+        )
+    else:
+        assert "verification-receipt" not in output
 
 
 def test_stop_hook_blocks_before_the_auto_brief(
