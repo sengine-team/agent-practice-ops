@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from agent_ops.token_usage_report import GroupSummary, UsageReport
 
 _THRESHOLD_ENV = "AGENT_OPS_CACHE_HIT_THRESHOLD"
+_MAX_RUN_ROWS = 15
 
 
 def _float_in_unit_interval(raw: object) -> float | None:
@@ -83,7 +84,13 @@ def _fmt_rate(rate: float) -> str:
     return f"{rate * 100.0:.1f}%"
 
 
-def _md_group_table(title: str, groups: Mapping[str, GroupSummary]) -> list[str]:
+def _md_group_table(
+    title: str,
+    groups: Mapping[str, GroupSummary],
+    *,
+    limit: int | None = None,
+    window: str = "",
+) -> list[str]:
     if not groups:
         return []
     lines = [
@@ -92,7 +99,13 @@ def _md_group_table(title: str, groups: Mapping[str, GroupSummary]) -> list[str]
         "| Group | Sessions | Turns | Total Input | Cache Read | Cache Write | Uncached | Output | Reasoning | Hit Rate |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for name, summary in groups.items():
+    items = list(groups.items())
+    omitted = 0
+    if limit is not None and len(items) > limit:
+        items.sort(key=lambda pair: (-pair[1].buckets.total_input, pair[0]))
+        omitted = len(items) - limit
+        items = items[:limit]
+    for name, summary in items:
         b = summary.buckets
         lines.append(
             f"| `{name}` | {summary.sessions} | {summary.turns} | "
@@ -101,6 +114,8 @@ def _md_group_table(title: str, groups: Mapping[str, GroupSummary]) -> list[str]
             f"{_fmt_rate(b.cache_hit_rate)} |"
         )
     lines.append("")
+    if omitted:
+        lines.extend([f"{omitted} more; run agent-ops usage --since {window}", ""])
     return lines
 
 
@@ -127,14 +142,14 @@ def render_markdown_section(report: UsageReport) -> str:
         lines.extend(["### Low-cache-hit outliers", ""])
         lines.extend(f"- {item.finding_line()}" for item in report.outliers)
         lines.append("")
-    for heading, groups in (
-        ("By division", report.by_division),
-        ("By repo", report.by_repo),
-        ("By run/dispatch", report.by_run),
-        ("By host", report.by_host),
-        ("By model", report.by_model),
+    for heading, groups, limit in (
+        ("By division", report.by_division, None),
+        ("By repo", report.by_repo, None),
+        ("By run/dispatch", report.by_run, _MAX_RUN_ROWS),
+        ("By host", report.by_host, None),
+        ("By model", report.by_model, None),
     ):
-        lines.extend(_md_group_table(heading, groups))
+        lines.extend(_md_group_table(heading, groups, limit=limit, window=report.since))
     return "\n".join(lines)
 
 

@@ -446,3 +446,54 @@ def test_route_transcript_pointer_and_invalid_cli_args(
     assert "invalid --since" in capsys.readouterr().err
     assert cli.main(["usage", "--min-cache-hit-rate", "1.5"]) == 2
     assert "between 0.0 and 1.0" in capsys.readouterr().err
+
+
+def _run_record(idx: int, total_input: int) -> token_usage.SessionRecord:
+    uncached = total_input // 5
+    return token_usage.SessionRecord(
+        f"sk-{idx:02d}",
+        "claude",
+        "claude-opus-5-5",
+        f"/tmp/t-{idx:02d}.jsonl",
+        "alpha",
+        "repo-a",
+        f"d-{idx:02d}",
+        "",
+        "build",
+        f"s-{idx:02d}",
+        5000.0,
+        2,
+        2,
+        token_usage.TokenBuckets(uncached, total_input - uncached, output=100),
+    )
+
+
+def test_render_markdown_caps_by_run_table_and_keeps_human_summary_full() -> None:
+    policy = token_usage.UsagePolicy()
+    records = [_run_record(i, (i + 1) * 1000) for i in range(18)]
+    report = token_usage.build_report(records, since="24h", policy=policy)
+    md = token_usage.render_markdown_section(report)
+    run_block = md.split("### By run/dispatch\n", 1)[1].split("### By host\n", 1)[0]
+    run_rows = [line for line in run_block.splitlines() if line.startswith("| `d-")]
+    assert len(run_rows) == 15
+    assert run_rows[0].startswith("| `d-17` |")
+    assert run_rows[-1].startswith("| `d-03` |")
+    assert "`d-00`" not in run_block
+    assert "`d-02`" not in run_block
+    assert "3 more; run agent-ops usage --since 24h" in run_block
+
+    human = token_usage.render_human_summary(report)
+    assert "  d-00:" in human
+    assert "  d-17:" in human
+
+    small_md = token_usage.render_markdown_section(
+        token_usage.build_report(records[:15], since="24h", policy=policy)
+    )
+    small_block = small_md.split("### By run/dispatch\n", 1)[1].split(
+        "### By host\n", 1
+    )[0]
+    assert (
+        len([line for line in small_block.splitlines() if line.startswith("| `d-")])
+        == 15
+    )
+    assert "more; run agent-ops usage" not in small_block
