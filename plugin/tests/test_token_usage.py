@@ -446,3 +446,64 @@ def test_route_transcript_pointer_and_invalid_cli_args(
     assert "invalid --since" in capsys.readouterr().err
     assert cli.main(["usage", "--min-cache-hit-rate", "1.5"]) == 2
     assert "between 0.0 and 1.0" in capsys.readouterr().err
+
+
+def test_parse_modern_grok_agent_host_usage_json_and_redirect(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    sid = "83773824-6087-4a20-abb3-d73785a2b0f6"
+    host_dir = tmp_path / ".grok" / "agent-host"
+    usage = host_dir / "sessions" / sid / "usage.json"
+    usage.parent.mkdir(parents=True)
+    raw = json.loads((FIXTURES / "grok_usage.json").read_text(encoding="utf-8"))
+    _ = usage.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+    tpath = host_dir / "projects" / "w" / "agent-transcripts" / sid / f"{sid}.jsonl"
+    sub = tpath.parent / "subagents" / "sub-1" / "sub-1.jsonl"
+    for p in (tpath, sub):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        _ = p.write_text('{"role":"user","message":{"content":[]}}\n', encoding="utf-8")
+    for p in (
+        token_usage.parse_transcript(usage),
+        token_usage.parse_transcript(tpath, host="claude"),
+    ):
+        c = p.cumulative
+        assert (p.host, p.model, p.turn_count, p.model_calls) == (
+            "grok",
+            "grok-4.7",
+            2,
+            5,
+        )
+        assert (c.total_input, c.cache_read, c.output, c.reasoning) == (
+            40000,
+            32000,
+            700,
+            200,
+        )
+    assert token_usage.parse_transcript(sub, host="claude").turn_count == 0
+    summary = tmp_path / "summary.json"
+    sraw = '{"sessionId":"s2","updatedAt":"2026-12-14T18:00:00Z","session":{"primaryModelId":"grok-4.7","inputTokens":5000,"cachedReadTokens":3000,"outputTokens":100,"modelCalls":2},"turns":[]}\n'
+    _ = summary.write_text(sraw, encoding="utf-8")
+    fb = token_usage.parse_transcript(summary)
+    assert (fb.host, fb.model, fb.turn_count, fb.cumulative.total_input) == (
+        "grok",
+        "grok-4.7",
+        1,
+        5000,
+    )
+    cap = token_usage.HookCapture(
+        "claude",
+        "SessionStart",
+        {"AGENT_OPS_DIVISION": "oversee"},
+        {"transcript_path": str(tpath)},
+        session_id=sid,
+        now=1_800_000_000.0,
+    )
+    _ = token_usage.record_hook_transcript(cap)
+    args = ["usage", "--since", "all", "--host", "grok", "--json"]
+    assert cli.main(args, now=1_800_000_010.0) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["by_host"]["grok"]["total_input"] == 40000
+    assert out["by_model"]["grok-4.7"]["turns"] == 2

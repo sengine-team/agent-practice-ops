@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, loads_object
 from agent_ops.token_usage_claude_agy import parse_agy_objects, parse_claude_objects
-from agent_ops.token_usage_codex_grok import parse_codex_objects, parse_grok_objects
+from agent_ops.token_usage_codec import is_grok_usage_doc, resolve_grok_transcript
+from agent_ops.token_usage_codex_grok import (
+    parse_codex_objects,
+    parse_grok_objects,
+)
 from agent_ops.token_usage_types import (
     ParsedTranscript,
     TokenBuckets,
@@ -49,17 +53,19 @@ def _host_from_path(path: Path | None) -> str:
 
 def _host_for_object(obj: JsonObject) -> str:
     kind = obj.get("type")
-    if kind in ("token_usage_record", "session_meta", "turn_context"):
-        return "codex"
-    if kind == "event_msg" and isinstance(obj.get("payload"), JsonObject):
-        return "codex"
-    if isinstance(obj.get("params"), JsonObject) and obj.get("method"):
-        return "grok"
-    if kind == "assistant" and isinstance(obj.get("message"), JsonObject):
-        return "claude"
-    if "step_index" in obj and ("input_tokens" in obj or "cache_read_tokens" in obj):
-        return "agy"
-    return ""
+    rules = (
+        ("codex", kind in ("token_usage_record", "session_meta", "turn_context")),
+        ("codex", kind == "event_msg" and isinstance(obj.get("payload"), JsonObject)),
+        ("grok", is_grok_usage_doc(obj)),
+        ("grok", isinstance(obj.get("params"), JsonObject) and bool(obj.get("method"))),
+        ("claude", kind == "assistant" and isinstance(obj.get("message"), JsonObject)),
+        (
+            "agy",
+            "step_index" in obj
+            and ("input_tokens" in obj or "cache_read_tokens" in obj),
+        ),
+    )
+    return next((name for name, matched in rules if matched), "")
 
 
 def detect_host(path: Path | None, objects: Sequence[JsonObject]) -> str:
@@ -70,11 +76,23 @@ def detect_host(path: Path | None, objects: Sequence[JsonObject]) -> str:
     return _host_from_path(path) or "unknown"
 
 
+def _decode_objects(lines: Iterable[str]) -> list[JsonObject]:
+    raw = list(lines)
+    first = next((line for line in raw if line.strip()), "")
+    if (
+        first
+        and loads_object(first) is None
+        and (whole := loads_object("\n".join(raw))) is not None
+    ):
+        return [whole]
+    return [obj for line in raw if (obj := loads_object(line)) is not None]
+
+
 def parse_lines(
     lines: Iterable[str], *, host: str = "", transcript_path: str = ""
 ) -> ParsedTranscript:
-    """Parse per-turn and cumulative token usage from transcript JSONL lines."""
-    objects = [obj for line in lines if (obj := loads_object(line)) is not None]
+    """Parse per-turn and cumulative token usage from transcript JSONL or JSON lines."""
+    objects = _decode_objects(lines)
     path_obj = Path(transcript_path) if transcript_path else None
     resolved_host = host.strip().lower() or detect_host(path_obj, objects)
     parsers = {
@@ -98,21 +116,19 @@ def parse_lines(
     )
 
 
-def _resolve_transcript_file(path: Path, host: str) -> Path:
-    if (
-        (host == "grok" or "/.grok/" in str(path))
-        and path.name == "events.jsonl"
-        and (path.parent / "updates.jsonl").is_file()
-    ):
-        return path.parent / "updates.jsonl"
+def resolve_transcript_file(path: Path, host: str = "") -> Path:
+    """Resolve host transcript aliases to the file containing token usage."""
+    if host == "grok" or "/.grok/" in str(path):
+        return resolve_grok_transcript(path)
     return path
 
 
 def parse_transcript(path: Path, *, host: str = "") -> ParsedTranscript:
     """Read and parse token usage from a host transcript file on disk."""
-    target = _resolve_transcript_file(path, host)
-    resolved_host = host.strip().lower()
-    fallback_host = resolved_host or _host_from_path(target) or "unknown"
+    target = resolve_transcript_file(path, host)
+    path_host = _host_from_path(target)
+    resolved_host = "grok" if path_host == "grok" else host.strip().lower()
+    fallback_host = resolved_host or path_host or "unknown"
     try:
         text = target.read_text(encoding="utf-8", errors="replace")
     except OSError:

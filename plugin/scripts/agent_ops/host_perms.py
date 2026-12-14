@@ -13,6 +13,18 @@ PERMISSION_LEVELS: tuple[str, ...] = ("prompt", "accept-edits", "auto", "bypass"
 DEFAULT_PERMISSIONS = "bypass"
 
 _READ_ONLY_ROLES = frozenset({"oversee", "consult", "research", "review"})
+_OPERATOR_ROLES = frozenset({"oversee", "route"})
+
+
+def operator_args(
+    kind: str, permissions: str | PermSpec, extra_args: Sequence[str] = ()
+) -> list[str]:
+    """Host-specific non-permission CLI flags for standing operator roles."""
+    if kind != "grok" or as_perm_spec(permissions).role not in _OPERATOR_ROLES:
+        return []
+    return [f for f in ("--no-memory", "--no-subagents") if f not in extra_args]
+
+
 _EXPLICIT_PERM_FLAGS = frozenset(
     {
         "--dangerously-skip-permissions",

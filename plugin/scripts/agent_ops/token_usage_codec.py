@@ -85,6 +85,26 @@ def read_json_obj(path: Path) -> JsonObject | None:
         return None
 
 
+def is_grok_usage_doc(obj: JsonObject) -> bool:
+    """True when ``obj`` is a modern Grok ``agent-host/sessions/*/usage.json`` payload."""
+    return isinstance(obj.get("sessionId"), str) and (
+        is_list(obj.get("turns")) or isinstance(obj.get("session"), JsonObject)
+    )
+
+
+def resolve_grok_transcript(path: Path) -> Path:
+    """Resolve a Grok session or transcript path to ``usage.json`` or ``updates.jsonl``."""
+    if path.name == "usage.json":
+        return path
+    agent_host = next((p for p in path.parents if p.name == "agent-host"), None)
+    candidates = [path.parent / "usage.json"]
+    if agent_host is not None and path.stem:
+        candidates.append(agent_host / "sessions" / path.stem / "usage.json")
+    if path.name == "events.jsonl":
+        candidates.append(path.parent / "updates.jsonl")
+    return next((c for c in candidates if c.is_file()), path)
+
+
 def decode_binding(raw: JsonObject) -> TranscriptBinding | None:
     """Decode a persisted ``TranscriptBinding`` object."""
     tp = str_field(raw, "transcript_path")

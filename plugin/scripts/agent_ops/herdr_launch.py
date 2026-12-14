@@ -105,6 +105,7 @@ def host_args(
         prefix.append("--no-daemon")
     elif kind == "agy" and use_default_agy_model and "--model" not in extra_args:
         prefix.extend(["--model", DEFAULT_AGY_MODEL])
+    prefix.extend(_perms.operator_args(kind, permissions, extra_args))
     prefix.extend(_perms.permission_args(kind, permissions, extra_args))
     return [*prefix, *extra_args]
 

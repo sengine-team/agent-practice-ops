@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 PROFILES: tuple[str, ...] = (
+    "oversee",
     "investigate",
     "release",
     "python-build",
@@ -32,6 +33,7 @@ _BUILD = (
 )
 _SHELL = frozenset({"writing-bash", "writing-posix-shell"})
 _KEEP: dict[str, frozenset[str]] = {
+    "oversee": _CORE,
     "investigate": _BUILD,
     "release": _CORE | _SUITE | frozenset({"release-and-deploy", "git-cleanup"}),
     "python-build": _BUILD | _SHELL | frozenset({"writing-python"}),
@@ -65,6 +67,8 @@ def select_profile(mode: str, repo: Path, override: str = "") -> str:
         if override not in PROFILES:
             raise ValueError(f"invalid profile {override!r}")
         return override
+    if mode in {"oversee", "route"}:
+        return "oversee"
     if mode in {"investigate", "review"}:
         return "investigate"
     if mode == "garden":

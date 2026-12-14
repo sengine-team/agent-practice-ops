@@ -376,3 +376,56 @@ def test_override_lookup_failure_stops_start_before_opening_a_pane(
     with pytest.raises(quota_select.OverrideError, match="override state unreadable"):
         _ = oversee.ensure_oversee(runner=_fake_runner({}, calls))
     assert calls == [["workspace", "list"], ["agent", "list"]]
+
+
+def test_operator_scoping_grok_flags_and_default_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import projects_root, prompt_snapshot
+
+    work, repo = tmp_path / "projects", tmp_path / "projects" / "demo"
+    chome, xhome = tmp_path / "claude", tmp_path / "codex"
+    for d in (repo, chome, xhome):
+        d.mkdir(parents=True)
+    monkeypatch.setenv(projects_root.PROJECTS_ROOT_ENV, str(work))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(chome))
+    monkeypatch.setenv("CODEX_HOME", str(xhome))
+    cats = {"agent-ops@l": True, "agent-knowledge@l": True, "writing-python@l": True}
+    _ = (chome / "settings.json").write_text(json.dumps({"enabledPlugins": cats}))
+    _ = (xhome / "config.toml").write_text(
+        '[plugins."agent-ops@l"]\nenabled = true\n[plugins."outlook@l"]\nenabled = true\n'
+    )
+    divs = divisions.parse_divisions({"ap": {"short": "ap", "repos": [str(repo)]}})
+    assert prompt_snapshot.default_cwd(None, divs["ap"]) == str(work)
+    rp = {"workspace_id": "w1", "pane_id": "w1:p1"}
+    rep = {
+        ("workspace", "list"): _res(workspaces=[]),
+        ("agent", "list"): _res(agents=[]),
+        ("workspace", "create"): _res(root_pane=rp),
+    }
+
+    def start(kind: str, division: str | None = None) -> tuple[list[str], list[str]]:
+        calls: list[list[str]] = []
+        opts = oversee.OverseeOptions(division=division, kind=kind)
+        _ = oversee.ensure_oversee(
+            opts,
+            environ={"HERDR_SOCKET_PATH": "/tmp/h"},
+            runner=_fake_runner(rep, calls),
+            move_fn=lambda _w, _s: None,
+            configured=divs,
+        )
+        return (
+            next(c for c in calls if c[:2] == ["workspace", "create"]),
+            next(c for c in calls if c[:2] == ["agent", "start"]),
+        )
+
+    ws_ap, c_cmd = start("claude", "ap")
+    assert ws_ap[ws_ap.index("--cwd") + 1] == str(work)
+    got_c = json.loads(Path(c_cmd[c_cmd.index("--settings") + 1]).read_text())
+    assert got_c["enabledPlugins"] == {**cats, "writing-python@l": False}
+    _, x_cmd = start("codex")
+    assert "plugins.outlook@l.enabled=false" in x_cmd
+    assert "plugins.agent-ops@l.enabled=false" not in x_cmd
+    _, g_cmd = start("grok", "ap")
+    assert {"--no-memory", "--no-subagents"} <= set(g_cmd)
+    assert g_cmd.count("--no-memory") == 1

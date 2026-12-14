@@ -15,37 +15,18 @@ from agent_ops import (
     prompts,
 )
 from agent_ops.herdr_verify import where
-from agent_ops.plugin_scope_launch import CatalogError, ScopeLaunch, scope_launch_args
+from agent_ops.plugin_scope_launch import CatalogError, ScopeLaunch, scoped_herdr
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
     from pathlib import Path
 
-    from agent_ops.commands import CommandResult, Runner
+    from agent_ops.commands import Runner
     from agent_ops.dispatch_worker import DispatchOptions, DispatchResult
     from agent_ops.herdr_verify import VerifiedLaunch
 
     type _Spec = interactive.InteractiveSpec | None
     type _Start = tuple[tuple[str, ...], bool, Path, Mapping[str, str], str, _Spec]
-
-
-def _scoped_herdr(herdr: Runner, scope: ScopeLaunch) -> Runner:
-    def run(argv: Sequence[str]) -> CommandResult:
-        args = list(argv)
-        if args[:2] != ["agent", "start"] or "--kind" not in args:
-            return herdr(args)
-        kind = args[args.index("--kind") + 1]
-        split = args.index("--") if "--" in args else len(args)
-        try:
-            req = replace(scope, kind=kind, extra=tuple(args[split + 1 :]))
-            extra = scope_launch_args(req)
-        except CatalogError:
-            if "--pane" in args:
-                _ = herdr(["pane", "close", args[args.index("--pane") + 1]])
-            raise
-        return herdr([*args[:split], "--", *extra] if extra else args[:split])
-
-    return run
 
 
 def _sync_remote(
@@ -105,7 +86,7 @@ def start_and_brief(
     )
     try:
         launched = dispatch_worker.start_agent_verified(
-            _scoped_herdr(herdr, scope),
+            scoped_herdr(herdr, scope),
             l_opts,
             lambda _c: dc.open_pane(herdr, ctx),
             (pick, "", not ctx.launch_cwd),
