@@ -16,7 +16,8 @@ loose = ["plugin/hooks/common/hook.py"]
 [guardrails]
 max_expiry_days = 90
 # Owner approved max_accepted 20 -> 25 (decision b-20261214-0523-fb52, owner ruling b-20261214-0919-81d3).
-max_accepted = 25
+# practice:ovr raised 25 -> 26 for the granted leader_lifecycle -> plugin_scope edge (decision b-20261214-2105-f66b, closed b-20261214-2105-3fd2, brief b-20261214-2105-55d5, under b-20261214-0919-81d3).
+max_accepted = 26
 
 [sections.boundary]
 severity = "fail"

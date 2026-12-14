@@ -1342,6 +1342,12 @@
       "agent_ops.leader_lifecycle -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
         "value": 1
       },
+      "agent_ops.leader_lifecycle -> agent_ops.plugin_scope : plugin/scripts/agent_ops/plugin_scope_launch.py": {
+        "accepted": "2026-12-14",
+        "expires": "2027-03-13",
+        "reason": "practice:ovr grant b-20261214-1957-ca74 (expert b-20261214-1957-13f7) and cap raise b-20261214-2105-3fd2 under b-20261214-0919-81d3: oversee_herdr.py imports plugin_scope_launch so operator leaders launch with scoped plugins (312c57f)",
+        "value": 1
+      },
       "agent_ops.leader_lifecycle -> agent_ops.prompts : plugin/scripts/agent_ops/prompt_snapshot.py": {
         "value": 1
       },
