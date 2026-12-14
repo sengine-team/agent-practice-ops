@@ -68,6 +68,7 @@ class DispatchOptions:
     division: str = ""
     workspace: str = ""
     extra_env: tuple[tuple[str, str], ...] = ()
+    hold_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -207,4 +208,5 @@ def options_from_args(
         bool(getattr(args, "dry_run", False)),
         str(getattr(args, "profile", "") or ""),
         override or "",
+        hold_reason=str(getattr(args, "hold", None) or "").strip(),
     )

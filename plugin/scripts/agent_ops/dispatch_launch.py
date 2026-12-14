@@ -15,7 +15,9 @@ from agent_ops import (
     dispatch_release,
     divisions,
     divisions_match,
+    herdr_launch,
     interactive,
+    merge_holds,
     offload,
     quota_select,
     sidecars,
@@ -143,6 +145,11 @@ def _launch_placed(
     place, herdr, wt, cwd, fallback_note = dispatch_offload.prepare_launch_target(
         place, (herdr, local_herdr), repo, (dispatch_id, opts.mode), (div.name, name)
     )
+    returns_branch = wt is not None or (
+        place.remote and opts.mode in {"build", "release"}
+    )
+    if opts.hold_reason and not returns_branch:
+        return _fail(repo, opts.mode, "--hold requires a dispatch worktree")
     estimate = offload.estimate_workload(repo, opts.mode, opts.workload, gpu=opts.gpu)
     machine = dispatch_offload.summary_machine(place)
     int_spec = _interactive_spec(opts, cwd, div, (dispatch_id, repo), sidecar)
@@ -184,6 +191,24 @@ def _launch_placed(
     if open_err:
         return replace(result, error=open_err)
     start: _Start = (extra, fallback, cwd, env, pick, int_spec)
+    return _start_worker(opts, ctx, herdr, result, start)
+
+
+def _start_worker(
+    opts: DispatchOptions,
+    ctx: dispatch_context.DispatchContext,
+    herdr: Runner,
+    result: DispatchResult,
+    start: _Start,
+) -> DispatchResult:
+    if opts.hold_reason:
+        try:
+            hold = merge_holds.new_hold(ctx.dispatch_id, opts.hold_reason, "lead")
+            receipt = merge_holds.add_hold(hold).describe()
+        except (OSError, merge_holds.HoldStoreError) as exc:
+            herdr_launch.close_superseded_panes(herdr, [result.pane])
+            return replace(result, error=f"Could not store dispatch merge hold: {exc}")
+        result = replace(result, policy_note=f"{receipt}\n{result.policy_note}")
     return dispatch_offload.start_and_brief(opts, ctx, herdr, result, start)
 
 

@@ -186,6 +186,7 @@ def _hold(
         reason=reason,
         env={key: env[key] for key in ENV_KEPT if key in env},
         priority=rank,
+        hold_reason=opts.hold_reason,
     )
     position = store.enqueue(entry)
     note = f"queued {entry.id} at position {position}: {reason}"
