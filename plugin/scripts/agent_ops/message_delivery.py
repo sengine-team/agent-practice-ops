@@ -5,12 +5,12 @@ from typing import TYPE_CHECKING
 
 from agent_ops import desk_hook, wake
 from agent_ops import message as _msg
+from agent_ops import message_composer as composer
 from agent_ops import message_pointer as pointer
 from agent_ops import message_receipts as _rcpt
 from agent_ops.commands import make_runner
 from agent_ops.herdr_launch import prompt_agent
-from agent_ops.message_composer import owner_division
-from agent_ops.message_idle import deliver_idle, resolve_herdr_target
+from agent_ops.message_idle import deliver_idle, resolve_herdr_target, resolve_on_runner
 
 if TYPE_CHECKING:
     import argparse
@@ -77,17 +77,19 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
             res = _msg.ok_result(
                 req, "receipt", "sent", cur.detail or "already delivered"
             )
-        elif cur.state == "expired":
+        elif not _rcpt.undelivered(cur):
             res = _msg.failure(
-                req.target, req.kind, _msg.FailureSpec(cur.detail, status="expired")
+                req.target,
+                req.kind,
+                _msg.FailureSpec(cur.detail, status=cur.status or cur.state),
             )
         else:
-            div = owner_division(req.target)
+            div = composer.owner_division(req.target)
             if div != cur.division:
                 cur = _rcpt.update_receipt(
                     cur, _rcpt.ReceiptUpdate(division=div), root=opts.root
                 )
-            res = _route(req, mode, cur.state == "held", opts.direct_idle)
+            res = _route(req, mode, cur, opts)
             st = _store_result(cur, res, root=opts.root)
         return TrackedResult(
             res,
@@ -108,36 +110,52 @@ def _retryable(req: DeliveryRequest, detail: str) -> MessageResult:
 
 
 def _route(
-    req: DeliveryRequest, mode: DeliveryMode, held: bool, direct_idle: bool
+    req: DeliveryRequest, mode: DeliveryMode, receipt: MessageReceipt, opts: SendOptions
 ) -> MessageResult:
     herdr = make_runner("herdr") if req.herdr is None else req.herdr
-    if req.kind == "wake" or _oversee(req, herdr):
+    if req.kind == "wake" or _msg.is_oversee_target(
+        req.target.strip(), herdr, _msg.walky_inventory(req.collie)
+    ):
         _ = desk_hook.wake(req.target if req.kind == "wake" else "", "message")
         return _msg.deliver(req)
-    resolved = resolve_herdr_target(req.target, herdr)
+    resolved = _resolve_worker(req, herdr, opts.root)
+    if isinstance(resolved, _msg.MessageResult):
+        return resolved
     if mode == "force":
-        return _force_prompt(req, resolved, held)
+        return _force_prompt(req, resolved, receipt.state == "held")
     if resolved is None:
         return _retryable(
             req, f"{req.target} pane could not be resolved; held until it is idle"
         )
     agent, target_herdr, machine = resolved
     hold = pointer.idle_hold(req.target, agent, target_herdr)
-    if not hold and direct_idle and agent.get("interactive_ready") is not True:
+    if not hold and opts.direct_idle and agent.get("interactive_ready") is not True:
         hold = f"{req.target} is not interactive-ready"
     if hold:
         return _retryable(req, hold)
     return (
         deliver_idle(req, target_herdr, resolved)
-        if machine or direct_idle
+        if machine or opts.direct_idle
         else _msg.deliver(req)
     )
 
 
-def _oversee(req: DeliveryRequest, herdr: Runner) -> bool:
-    return _msg.is_oversee_target(
-        req.target.strip(), herdr, _msg.walky_inventory(req.collie)
-    )
+def _resolve_worker(
+    req: DeliveryRequest, herdr: Runner, root: Path | None
+) -> tuple[JsonObject, Runner, str] | MessageResult | None:
+    dispatch = composer.dispatch_target(req.target.strip(), herdr, root)
+    if dispatch is False:
+        return _retryable(req, "recorded dispatch host could not be resolved")
+    if dispatch is None:
+        return resolve_herdr_target(req.target, herdr)
+    row, runner, machine = dispatch
+    pane = _msg.text_field(row.get("pane"))
+    if composer.pane_absent(runner, pane):
+        if dispatch_id := _msg.text_field(row.get("dispatch_id")):
+            return composer.target_gone(req, row, dispatch_id, root)
+        return _retryable(req, "missing dispatch ID for absent worker pane")
+    agent = resolve_on_runner(pane, runner)
+    return (agent, runner, machine) if agent is not None else None
 
 
 def _force_prompt(
@@ -171,9 +189,9 @@ def _store_result(
     if rec.state == "delivered":
         return rec
     state = "delivered" if res.ok else "held" if res.retryable else "failed"
-    return _rcpt.update_receipt(
-        rec, _rcpt.ReceiptUpdate(state=state, detail=res.detail), root=root
-    )
+    status = res.status if res.status == "target-gone" else ""
+    update = _rcpt.ReceiptUpdate(state=state, detail=res.detail, status=status)
+    return _rcpt.update_receipt(rec, update, root=root)
 
 
 def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerResult]:

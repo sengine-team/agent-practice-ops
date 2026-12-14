@@ -23,6 +23,12 @@ Overseer approved redesign of agent_ops.dispatch: agent-practice: 2026-12-13: "N
 
 Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-13: "No further message raise before 2027-01-13; split plan for receipts and stale escalation by 2027-01-13; a new module goes to the owner."
 
+Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-14: "Caps = measured need"
+
+Overseer approved redesign of tests.message-receipts: agent-practice: 2026-12-14: "keep the regression tests inside plugin/tests/test_message_receipts.py"
+
+Lead grant `b-20261214-0704-b6ae` and expert review `b-20261214-0704-9429` cover both limits. The closed-worker fix uses 1512 production lines and 398 test lines. The receipts split plan due 2027-01-13 covers terminal receipts, stale escalation, and the placement of their regression tests.
+
 Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-13: "Only measured lead grants until the 2027-01-13 redesign."
 
 Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-14: "cli redesign condition allows measured lead grants to 2027-01-13."
@@ -72,7 +78,8 @@ The oversee redesign grant is recorded in lead brief `b-20261214-0454-ba38` and 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
 |---|---|---|
 | `agent_ops.dispatch` | No budget raise | Release grant validation moves from `dispatch_release.py` into `agent_ops.release` |
-| `agent_ops.message` | No budget raise | A split plan for receipts and stale escalation; any new module it proposes goes to the owner |
+| `agent_ops.message` | The measured closed-worker increase approved on 2026-12-14 | A split plan for receipts and stale escalation. Route any proposed new module to the owner. |
+| `tests.message-receipts` | Keep the closed-worker regressions in the existing test file | Specify where receipt tests belong in the split plan. |
 | `agent_ops.cli` | Only measured lead grants | The cli redesign in [the cli redesign waiver](2026-12-13-cli-redesign-waiver.md) |
 | `agent_ops.handoffs` | No budget raise | Notice formatting and dependency-brief lookup move to `handoffs_orders.py`, standing-order list formatting moves to `agent_ops.list_views`, and handoffs is back to 770 lines or fewer |
 | `agent_ops.clean` | Only measured lead grants | The clean module is split, for example moving waiting-worker holds and expiry reporting out of the main reap path, so it measures 1271 budget lines or fewer; otherwise a brief records why it cannot |

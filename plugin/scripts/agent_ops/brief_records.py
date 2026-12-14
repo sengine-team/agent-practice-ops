@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -85,6 +85,15 @@ def filter_briefs(
         for item in items
         if status in ("all", item.status)
         and (not severities or item.severity in severities)
+    ]
+
+
+def resolve_heartbeats(items: list[Brief], result: Brief) -> list[Brief]:
+    return [
+        replace(b, resolved=result.created)
+        if b.run_id == result.run_id and not b.is_worker_result and b.resolved is None
+        else b
+        for b in items
     ]
 
 

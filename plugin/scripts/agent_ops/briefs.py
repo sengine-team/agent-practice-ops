@@ -10,7 +10,7 @@ from agent_ops.brief_records import SEVERITIES as SEVERITIES
 from agent_ops.brief_records import Brief as Brief
 from agent_ops.brief_records import BriefInput as BriefInput
 from agent_ops.brief_records import Severity as Severity
-from agent_ops.brief_records import brief_from_json, stop_summary
+from agent_ops.brief_records import brief_from_json, resolve_heartbeats, stop_summary
 from agent_ops.brief_records import parse_severity as parse_severity
 from agent_ops.divisions import (
     Division,
@@ -29,7 +29,7 @@ from agent_ops.sidecars import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
 
@@ -53,8 +53,9 @@ def add_brief(
     now: float | None = None,
     state_dir: Path | None = None,
     reuse_open: bool = False,
+    merge_open: Callable[[Brief, Brief], Brief | None] | None = None,
 ) -> Brief:
-    """File a brief, optionally reusing an identical open brief under the store lock."""
+    """File a brief, optionally reusing it or appending to its open thread."""
     moment = time.time() if now is None else now
     created = Brief(
         id=make_id("b", moment),
@@ -69,18 +70,15 @@ def add_brief(
     target = _division_file(item.division, state_dir)
     with file_lock(target):
         existing = _read_briefs(target)
-        for brief in existing if reuse_open else ():
+        for brief in existing if reuse_open or merge_open else ():
             if brief == replace(created, id=brief.id, created=brief.created):
                 return brief
+            if merge_open and (merged := merge_open(brief, created)) is not None:
+                existing.remove(brief)
+                created = merged
+                break
         if created.is_worker_result:
-            existing = [
-                replace(brief, resolved=moment)
-                if brief.run_id == created.run_id
-                and not brief.is_worker_result
-                and brief.resolved is None
-                else brief
-                for brief in existing
-            ]
+            existing = resolve_heartbeats(existing, created)
         write_json_list(target, [b.to_dict() for b in (*existing, created)])
     return created
 
@@ -96,9 +94,7 @@ def list_briefs(
     """Return briefs across all divisions or one division (including children)."""
     folder = briefs_dir(state_dir)
     allowed = (
-        set(descendant_names(division, divisions or {}))
-        if division is not None
-        else None
+        None if division is None else set(descendant_names(division, divisions or {}))
     )
     paths = sorted(folder.glob("*.json"))
     if include_archived:

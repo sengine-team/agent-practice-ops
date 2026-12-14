@@ -23,6 +23,7 @@ def from_raw(raw: dict[str, object] | None) -> MessageReceipt | None:
         *(raw.get(k) for k in _KEYS),
         raw.get("division", "oversee"),
         raw.get("detail", ""),
+        raw.get("status", ""),
     ]
     if not all(isinstance(v, str) for v in texts):
         return None
@@ -42,9 +43,9 @@ def from_raw(raw: dict[str, object] | None) -> MessageReceipt | None:
         or esc not in _rcpt.ESCALATION_STATES
     ):
         return None
-    a, b, c, d, e, f, g = (str(v) for v in texts)
+    a, b, c, d, e, f, g, status = (str(v) for v in texts)
     return _rcpt.MessageReceipt(
-        a, b, c, d, e, float(created), mode, state, timeout, esc, f, g
+        a, b, c, d, e, float(created), mode, state, timeout, esc, f, g, status
     )
 
 
