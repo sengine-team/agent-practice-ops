@@ -143,13 +143,3 @@ def herdr_rows(herdr: Runner, args: Sequence[str], key: str) -> list[JsonObject]
     result = parsed.get("result") if parsed is not None else None
     rows = result.get(key) if isinstance(result, JsonObject) else None
     return [r for r in rows if isinstance(r, JsonObject)] if is_list(rows) else []
-
-
-def is_protected_pane(
-    sess: InteractiveSession, pane: JsonObject, live: JsonObject | None
-) -> bool:
-    lbl = str_field(pane, "tab_label") or str_field(pane, "label")
-    who = str_field(live, "name") if live else ""
-    bad = bool(lbl) and not is_interactive_label(lbl)
-    not_int = not is_interactive_label(sess.tab_label)
-    return not_int or bad or who == "oversee" or who.startswith("ovr-")
