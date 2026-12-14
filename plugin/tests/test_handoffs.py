@@ -37,10 +37,12 @@ if TYPE_CHECKING:
     ("recorded", "expected"),
     [("bede-title", "standard-ebooks"), ("oversee", "oversee")],
 )
+@pytest.mark.parametrize("prefix", ["", "release", "dispatch"])
 def test_question_review_uses_current_repo_owner_for_standalone_dispatch(
-    tmp_path: Path, recorded: str, expected: str
+    tmp_path: Path, recorded: str, expected: str, prefix: str
 ) -> None:
-    repo = tmp_path / "se-books" / "bede-title"
+    scratch_name = f"{prefix}-d-20261214-0125-4f65" if prefix else "scratch"
+    repo = tmp_path / scratch_name / "se-books" / "bede-title"
     dispatch = divisions.state_path() / "dispatches" / "d-20261211-0107-4a0e.json"
     dispatch.parent.mkdir(parents=True)
     dispatch.write_text(
