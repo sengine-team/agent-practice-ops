@@ -36,7 +36,7 @@ The read-only audit for part 3 reported in brief b-20261214-0944-d885. practice:
 - Item 8: revert rate and responsiveness beside token volume.
 - Doc fixes A, B and C.
 
-Items 6 and 7 and the other audit points this plan does not take are in a separate plan, the garden follow-ups plan, `docs/plans/2026-12-14-garden-followups.md`, with its own worker. Item 2, dead-tmp cleanup, was first left to the follow-ups of dispatch d-20261214-0921-e8bf. The addendum below brings it back as a unit that runs after that dispatch merges.
+Items 6 and 7 and the other audit points this plan does not take are in a separate plan, the garden follow-ups plan, `docs/plans/2026-12-14-garden-followups.md`, with its own worker. Item 2, dead-tmp cleanup, was first left to the follow-ups of dispatch d-20261214-0921-e8bf. The addendum below brings it back as a unit. That dispatch has since merged, as 401cdd8.
 
 Evidence addendum h-20261214-0945-1eda added the second read-only audit, brief b-20261214-0944-2548 from General Staff. Five of its points were not yet covered:
 
@@ -157,6 +157,8 @@ Brief b-20261214-0944-2548 was rechecked on omarchy-main at about 05:10 EST.
   - `cleanup.py`, `cleanup_tmp.py` and `plugin/tests/test_cleanup.py`.
   - `dispatch_worktree.py` and `plugin/tests/test_dispatch_worktree.py`.
   - `agent-practice-sprawl.toml`.
+
+  That dispatch merged into master as 401cdd8. The unit `tmp-pane-dirs` closes the gap it left; see that unit.
 - **Old provider copies pile up.** `~/.local/share/agent-practices/host-providers/agent-practice-ops` holds 75 commit snapshots and 22 agy bundles, 590 MB in all. Nothing reports which ones no host still uses.
 - **No outer loop runs.** No timer, tick or script starts garden-guardrails or prune-agent-prose. The 108 `--mode garden` dispatches the audit counted over 5 days are dirty-checkout cleanups.
 
@@ -173,34 +175,33 @@ Sizes come from `agent-practice-sprawl measure --json` at commit 85e4871. Each u
 | `agent_ops.handoffs` | 770 / 774 | `desk-pointer` | about 3 | 774, no raise |
 | `tests.handoffs` | 607 / 610 | `desk-pointer` | about 13 | 620, granted |
 | `agent_ops.interactive` | 550 / 550 | `sweep-exited-tabs` | about 12 source and 30 test | 595, granted |
-| `agent_ops.dispatch_worktree` | 779 / 780 | `folder-trust-move`, `conflict-window` | about -60, then about 14 | 760, tightened by the move |
-| `agent_ops.codex_trust` | 876 / 1171 | `folder-trust-move` | about 60 | fits, no raise |
-| `tests.dispatch_worktree` | 577 / 577 | `conflict-window` | about 30 | 610, granted |
+| `agent_ops.dispatch_worktree` | 746 / 760 | `conflict-window` | about 14 | 760, no raise |
+| `tests.dispatch_worktree` | 576 / 577 | `conflict-window` | about 30 | 610, granted |
 | `agent_ops.chat` | 413 / 420 | `chat-from-brief` | about 30 source and 70 test | 520, granted |
 | `agent_ops.oversee` | 1102 / 1102 | `chat-layout-pin` | about 4, offset by about 4 saved | 1102, no raise |
 | `tests.relabel` | 578 / 579 | `chat-layout-pin` | about 12 | 590, granted |
 | `agent_ops.workers` | 1271 / 1271 | `spawn-wait-event` | about 6 | 1277, granted |
 | `tests.spawn` | 943 / 945 | `spawn-wait-event` | about 20 | 965, granted |
-| `tests.cleanup` | 379 / 379 | `cleanup-reasons`, `tmp-pane-dirs` | about 20, then what fits | 400, granted; re-measured after d-20261214-0921-e8bf |
-| `agent_ops.cleanup` | 1301 / 1357 | `cleanup-reasons`, `tmp-pane-dirs` | about 10 and 20 | fits today; re-measured after d-20261214-0921-e8bf |
+| `tests.cleanup` | 490 / 496 | `cleanup-reasons`, `tmp-pane-dirs` | about 20, then none left | 510, granted |
+| `agent_ops.cleanup` | 1529 / 1529 | `cleanup-reasons`, `tmp-pane-dirs` | about 10 and 20 | 1559, granted |
 | `agent_ops.list_views` | 809 / 915 | `digest-order` | about 15 | fits, no raise |
 | `tests.context_filtering` | 629 / 635 | `digest-order` | about 25 | 660, not yet granted |
 | `agent_ops.token_usage` | 1859 / 1950 | `token-table-trim` | about 8 | fits, no raise |
 | `tests.token_usage` | 431 / 496 | `token-table-trim` | about 15 | fits, no raise |
 
-All sizes were re-measured at commit 1d75b83, which includes f5529e7. An earlier draft measured `agent_ops.handoffs` and `tests.handoffs` before f5529e7 and reported 774 / 774 and 610 / 610.
+All sizes were re-measured at commit 1d75b83, which includes f5529e7, and again at master 18b9fd5, after d-20261214-0921-e8bf merged. Only the `dispatch_worktree` and `cleanup` rows changed. An earlier draft measured `agent_ops.handoffs` and `tests.handoffs` before f5529e7 and reported 774 / 774 and 610 / 610.
 
-The caps marked granted are the ones lead decision b-20261214-1023-3e7f recorded, on expert review b-20261214-1022-93cc. Each unit must fit them. `garden-detectors`, `guardrail-pass` and `outcome-metrics` were trimmed by 10, 5 and 5 source lines, and `garden-detectors` and `guardrail-pass` by 5 test lines each, to fit 880 and 660. The two tightest units are:
+The caps marked granted are the ones lead decision b-20261214-1023-3e7f recorded, on expert review b-20261214-1022-93cc. The `agent_ops.cleanup` and `tests.cleanup` caps come from lead decision b-20261214-1035-2142, on expert review b-20261214-1034-0a17. Each unit must fit them. `garden-detectors`, `guardrail-pass` and `outcome-metrics` were trimmed by 10, 5 and 5 source lines, and `garden-detectors` and `guardrail-pass` by 5 test lines each, to fit 880 and 660. The tightest units are:
 
 - `desk-pointer`, which has 4 source lines left in `agent_ops.handoffs` and 13 test lines in `tests.handoffs`.
 - `chat-layout-pin`, which must save in `_label_aliases` what the pin adds to `compute_order`.
+- `cleanup-reasons` and `tmp-pane-dirs`, which together fill `agent_ops.cleanup` to exactly 1559. `cleanup-reasons` takes all 20 free test lines under 510, so `tmp-pane-dirs` has no test room unless `cleanup-reasons` comes in under its estimate.
 
-No unit adds a module or a third-party dependency. One unit, `folder-trust-move`, needs a new import edge, listed under the grants and decisions. The new files join existing modules:
+No unit adds a module, a third-party dependency or an import edge. The new files join existing modules:
 
 - `plugin/scripts/agent_ops/garden_comms.py` and `plugin/scripts/agent_ops/garden_providers.py` join `agent_ops.garden`.
 - `plugin/scripts/agent_ops/garden_escalate.py`, `garden_guardrails.py` and `garden_outcomes.py` join `agent_ops.garden`.
 - `plugin/tests/test_garden_escalate.py`, `test_garden_guardrails.py` and `test_garden_outcomes.py` join `tests.garden`.
-- `plugin/scripts/agent_ops/codex_folder_trust.py`, the renamed `folder_trust_toml.py`, joins `agent_ops.codex_trust`.
 
 `agent_ops.garden` grows from 523 to about 873 lines, about 67%. That is the largest cost in this plan. The new code stays within the module's charter, which is auditing state into digests, and it adds no import edge. `garden_outcomes.py` reads handoff JSON rows through `divisions.read_json_list`, as `garden_prune_handoffs.py` does, rather than importing `agent_ops.handoffs`. Each signal keeps its own file, so a later split into a separate module can move them unchanged.
 
@@ -210,8 +211,7 @@ Docs, Bash files under `scripts/` and `tests/`, the systemd units and `SKILL.md`
 
 | id | title | modules | depends_on | skeleton | check |
 | --- | --- | --- | --- | --- | --- |
-| folder-trust-move | Move folder_trust_toml.py into agent_ops.codex_trust as codex_folder_trust.py | agent_ops.dispatch_worktree, agent_ops.codex_trust, unassigned | - | no | `just test plugin/tests/test_folder_trust.py plugin/tests/test_dispatch_worktree.py` |
-| conflict-window | Collapse worktree conflict findings older than 72 hours into one line | agent_ops.dispatch_worktree, tests.dispatch_worktree | folder-trust-move | no | `just test plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py` |
+| conflict-window | Collapse worktree conflict findings older than 72 hours into one line | agent_ops.dispatch_worktree, tests.dispatch_worktree | - | no | `just test plugin/tests/test_dispatch_worktree.py plugin/tests/test_garden.py` |
 | garden-detectors | Report comms failures, Herdr pane drops, provider parity and skill-size drift | agent_ops.garden, tests.garden, unassigned | - | no | `just test plugin/tests/test_garden.py plugin/tests/test_skill_size.py` |
 | garden-escalation | Add the 2-hour agent-practice escalation pass and its timer | agent_ops.garden, tests.garden, unassigned | - | no | `just test plugin/tests/test_garden_escalate.py` |
 | desk-pointer | Resolve inbox pointers and acks to the ovr-short desk and log refused acks | agent_ops.message, tests.message-pointer, agent_ops.handoffs, tests.handoffs | - | yes | `just test plugin/tests/test_message_pointer.py plugin/tests/test_handoffs.py` |
@@ -224,7 +224,7 @@ Docs, Bash files under `scripts/` and `tests/`, the systemd units and `SKILL.md`
 | spawn-wait-event | Log the not-claimed-yet spawn wait as tick-spawn-pending | agent_ops.workers, tests.spawn | - | no | `just test plugin/tests/test_spawn.py` |
 | cleanup-reasons | Print cleanup refusal reasons in the garden digest | agent_ops.cleanup, tests.cleanup | - | no | `just test plugin/tests/test_cleanup.py` |
 | digest-order | Sort digest system findings by severity and name the full-list command | agent_ops.list_views, tests.context_filtering | - | no | `just test plugin/tests/test_bounded_lists_and_garden_prune.py` |
-| tmp-pane-dirs | Remove dead panes' registered tmp folders after d-20261214-0921-e8bf merges | agent_ops.cleanup, tests.cleanup | cleanup-reasons | no | `just test plugin/tests/test_cleanup.py` |
+| tmp-pane-dirs | Keep unregistered pane-shaped tmp slots and stop the unguarded dead-PID sweep | agent_ops.cleanup, tests.cleanup | cleanup-reasons | no | `just test plugin/tests/test_cleanup.py` |
 | docs-fixes | Add garden and chat feature pages and fix the chat, index and cleanup timer docs | unassigned | chat-from-brief, guardrail-pass, outcome-metrics, digest-order | no | `just docs` |
 
 ## Integrator paths
@@ -237,38 +237,24 @@ Docs, Bash files under `scripts/` and `tests/`, the systemd units and `SKILL.md`
 
 ## How the units run together
 
-Eleven of the sixteen units have no dependency. Five wait for other units:
+Eleven of the fifteen units have no dependency. Four wait for other units:
 
-- `conflict-window` waits for `folder-trust-move`, because it must fit the 760 cap that the move leaves.
 - `guardrail-pass` waits for `garden-escalation`, because it edits `garden_escalate.py`.
 - `outcome-metrics` waits for `garden-detectors`, because it edits `garden.py`.
 - `tmp-pane-dirs` waits for `cleanup-reasons`, because both edit `test_cleanup.py`.
 - `docs-fixes` waits for `chat-from-brief`, `guardrail-pass`, `outcome-metrics` and `digest-order`, because the garden and chat pages document what those units ship.
 
-### Three units wait for dispatch d-20261214-0921-e8bf
+### Dispatch d-20261214-0921-e8bf has merged
 
-Dispatch d-20261214-0921-e8bf is still open, and its branch edits files that three units here own:
-
-- `conflict-window` owns `dispatch_worktree.py` and its tests.
-- `cleanup-reasons` owns `cleanup.py` and `test_cleanup.py`.
-- `tmp-pane-dirs` owns `cleanup_tmp.py`.
-
-`folder-trust-move` touches neither branch's files, so it can run at once.
-
-A unit table cannot depend on a dispatch outside the run. So right after `units init`, practice:ovr marks `conflict-window` and `cleanup-reasons` blocked with `agent-ops units block <id> --reason "waits for d-20261214-0921-e8bf"`. `tmp-pane-dirs` already waits behind `cleanup-reasons`. After that branch merges, the lead runs `agent-ops units unblock` for both.
-
-The integrator then re-measures `agent_ops.cleanup`, `tests.cleanup`, `agent_ops.dispatch_worktree` and `tests.dispatch_worktree`, because that branch changes their sizes and the Sprawl config. That branch adds about 60 lines to `dispatch_worktree_merge.py` and `dispatch_worktree.py`, which may use up the room the move frees under 760. Any cap that no longer fits goes back to the lead before those units start. `tmp-pane-dirs` gets whatever `tests.cleanup` has left under 400 after `cleanup-reasons`. If that is not enough, it goes back to the lead too.
-
-If d-20261214-0921-e8bf is abandoned, the lead unblocks the units on master as it stands. The skeleton is `desk-pointer`, because it proves the most visible fix end to end and waits for nothing. Each unit check runs only its own tests, so a unit passes before the Sprawl raises land.
+Dispatch d-20261214-0921-e8bf merged into master as 401cdd8. It put `folder_trust_toml.py` in `agent_ops.codex_trust`, under edge grant b-20261214-0445-9993, and set `agent_ops.dispatch_worktree` to 760. So no unit waits for it, and the folder-trust move an earlier draft planned is done. Every unit starts from master 18b9fd5 or later, with no `units block` step. The skeleton is `desk-pointer`, because it proves the most visible fix end to end and waits for nothing. Each unit check runs only its own tests, so a unit passes before the Sprawl raises land.
 
 The integrator owns `agent-practice-sprawl.toml`. Right after `units init`, and before the first tick spawns workers, it commits the granted raises and new paths to the integration branch. Each raise carries its grant's brief ID in a comment, in the style of the existing comments. The new paths are:
 
 - `plugin/scripts/agent_ops/garden_comms.py`, `garden_providers.py`, `garden_escalate.py`, `garden_guardrails.py` and `garden_outcomes.py`, added to `agent_ops.garden`.
 - `plugin/tests/test_garden_escalate.py`, `test_garden_guardrails.py` and `test_garden_outcomes.py`, added to `tests.garden`.
-- For `folder-trust-move`: remove `folder_trust_toml.py` from `agent_ops.dispatch_worktree`, add `codex_folder_trust.py` to `agent_ops.codex_trust`, tighten `agent_ops.dispatch_worktree` to 760, and record the new edge once it is granted.
-- No new file for `tmp-pane-dirs` is listed here, because the files it edits depend on what d-20261214-0921-e8bf merges. If it adds one, the integrator adds it to `agent_ops.cleanup` when it re-measures.
+- `tmp-pane-dirs` edits files already in `agent_ops.cleanup`: `cleanup.py`, `cleanup_tmp.py`, `cleanup_tmp_host.py` and `cleanup_tmp_evidence.py`. It adds no path.
 
-Sprawl accepts a module path that does not exist yet, with a warning. This was checked on this branch: adding two such paths left the failure count unchanged. The four garden units and `folder-trust-move` also list `unassigned`, so they can write their new files even if a worker starts before that commit. After all units merge, the integrator runs `just ci` once on the integration branch.
+Sprawl accepts a module path that does not exist yet, with a warning. This was checked on this branch: adding two such paths left the failure count unchanged. The four garden units also list `unassigned`, so they can write their new files even if a worker starts before that commit. After all units merge, the integrator runs `just ci` once on the integration branch.
 
 ## Work and acceptance checks by unit
 
@@ -333,19 +319,9 @@ Test five cases:
 
 `test_chat.py` must stay green, because chat tabs use the same sweep.
 
-### folder-trust-move
-
-This carries out the redesign of `agent_ops.dispatch_worktree` approved on 2026-12-13 in `docs/plans/2026-12-13-dispatch-message-cli-redesign-grants.md`. It moves `folder_trust_toml.py` into the existing `agent_ops.codex_trust` module and returns the `dispatch_worktree` cap to 760. Own `folder_trust_toml.py` and `folder_trust.py`.
-
-Rename `folder_trust_toml.py` to `codex_folder_trust.py` with `git mv`. That matches the `codex_` file names of `agent_ops.codex_trust`. Then change the one import in `folder_trust.py`. Change no function.
-
-The Claude and Codex dispatch entry points stay in `folder_trust.py` in `agent_ops.dispatch_worktree`, and so does its atomic write through `divisions.atomic_write`. The moved file imports only `agent_ops.jsontypes`, which `agent_ops.codex_trust` may already import, so `codex_trust` gains no dependency. `folder_trust.py` now imports from `agent_ops.codex_trust`, so the move needs one new edge, `agent_ops.dispatch_worktree->agent_ops.codex_trust`. There is no cycle, because `codex_trust` imports only `agent_ops.tools`.
-
-The integrator's Sprawl commit reassigns the file, tightens the cap and records the edge. The unit passes when the folder trust and dispatch worktree tests pass unchanged and `just agent-practice-sprawl` shows no boundary failure. If the lead would rather keep the file name, the unit shrinks to that Sprawl commit alone.
-
 ### conflict-window
 
-Own `dispatch_worktree.py` and `plugin/tests/test_dispatch_worktree.py`. This is also audit item 3's window fix, at `dispatch_worktree.py:147-158`. It runs after `folder-trust-move` and must fit the 760 cap that leaves.
+Own `dispatch_worktree.py` and `plugin/tests/test_dispatch_worktree.py`. This is also audit item 3's window fix, at `dispatch_worktree.py:147-158`. It depends on no unit. It must fit `agent_ops.dispatch_worktree` 760, which has 14 lines free at 746, and `tests.dispatch_worktree` 610, which has 34 free at 576.
 
 Give `scan_conflicts` a keyword-only `now` that defaults to the current time, so `garden.py` needs no change. Conflict records created within the last 72 hours keep one line each. Older ones collapse into one line:
 
@@ -434,7 +410,7 @@ Add `SpawnPending(SpawnError)` and raise it for the not-claimed-yet wait at `spa
 
 This is audit item 5. Own `cleanup.py` and `plugin/tests/test_cleanup.py`.
 
-In `append_markdown`, after the summary line, group `worktrees_refused` by the reason after `: ` and list the five largest groups with counts, such as `refused: 120 active, 40 dirty, 12 locked`. Entries with no `: `, such as `store unreadable`, count as their own reason. Leave `summary_line` and the JSON shape unchanged. Test the grouping, the top-five cut and an empty list.
+In `append_markdown`, after the summary line, group `worktrees_refused` by the reason after `: ` and list the five largest groups with counts, such as `refused: 120 active, 40 dirty, 12 locked`. Entries with no `: `, such as `store unreadable`, count as their own reason. Leave `summary_line` and the JSON shape unchanged. Test the grouping, the top-five cut and an empty list. Budget: about 10 source lines in `agent_ops.cleanup` and about 20 test lines in `tests.cleanup`. Use fewer test lines if you can, because every line saved is the only test room `tmp-pane-dirs` gets.
 
 ### digest-order
 
@@ -450,18 +426,23 @@ A finding that matches no prefix goes in band 2. Change the omitted line to `- .
 
 ### tmp-pane-dirs
 
-This is audit item 2 and the oversee audit's tmp point. Start it only after d-20261214-0921-e8bf merges and the lead unblocks `cleanup-reasons`. Own `cleanup_tmp.py` and any helper that d-20261214-0921-e8bf added beside it, plus `plugin/tests/test_cleanup.py`.
+This is audit item 2 and the oversee audit's tmp point. It runs after `cleanup-reasons`, because both edit `test_cleanup.py`. Own `cleanup_tmp.py`, `cleanup_tmp_host.py` and `cleanup_tmp_evidence.py`, plus `run_cleanup` in `cleanup.py` and `plugin/tests/test_cleanup.py`.
 
-First run `agent-ops clean --dry-run --apply` against the live `/tmp/agent-ops` and record what it would remove. If the merged code already removes the registered folders of dead panes from `pane-tmpdirs.json`, and the `mkdtemp` folders nested inside them, add only the tests that pin that and stop. Otherwise, close the gap. A folder may go only if its pane is in `pane-tmpdirs.json` and no live Herdr pane has that ID.
+Dispatch d-20261214-0921-e8bf already guards most of this. `agent-ops host-clean` reads `pane-tmpdirs.json`, keeps the slots of live registered panes and removes the slots of dead registered panes once the guard passes. Close exactly the two gaps it left:
 
-The deletion must pass the four checks of the dead-pane carve-out in owner decision b-20261214-0919-81d3:
+1. **An unregistered pane-shaped slot is still removed.** `cleanup_tmp_evidence.is_pane_slot` treats any 8-character `SLOT_NAME` folder that is not all digits as a pane slot, registered or not. If it is old and unbound, `pane_guard` lets it go. Only a slot listed in `pane-tmpdirs.json` whose pane is not live may be removed. An unregistered slot stays.
+2. **The legacy dead-PID sweep still runs unguarded.** `run_cleanup` calls `cleanup_tmp.clean_dead_tmp` at `cleanup.py:211`, and `cleanup_tmp_host.clean_host_tmp` calls it again at line 46. That sweep removes any folder whose PID is dead, without the checks below. Route both calls through the guarded path, or put the same guard in front of `clean_dead_tmp`.
+
+Before changing code, run `agent-ops clean --dry-run --apply` against the live `/tmp/agent-ops` and record what it would remove.
+
+Every deletion must pass the four checks of the dead-pane carve-out in owner decision b-20261214-0919-81d3:
 
 - No open handle, cwd or mmap inside the folder.
 - No live PID that names the path or uses it as `TMPDIR`.
 - No bound socket.
 - A newest `ctime` at least 60 minutes old.
 
-Test a registered dead pane, a live pane, a nested `mkdtemp` folder, a recent folder and an unregistered random name, which stays.
+Budget: about 20 source lines in `agent_ops.cleanup`, which brings it to the granted 1559. Tests must fit what `tests.cleanup` has left under 510 after `cleanup-reasons`. At the estimates, nothing is left. The cases to pin are an unregistered random-named slot, which stays; a registered dead pane's slot, which goes; and a dead-PID folder that the legacy sweep used to remove without the guard. If they do not fit, the unit goes back to practice:ovr before it writes tests, rather than trimming other tests to make room.
 
 ### docs-fixes
 
@@ -504,7 +485,7 @@ To undo it, run `systemctl --user disable --now agent-garden-escalate.timer` and
 
 ## Grants and decisions
 
-Lead decision b-20261214-1023-3e7f, on expert review b-20261214-1022-93cc, recorded 20 Sprawl grants for this plan. The caps it granted are:
+Lead decision b-20261214-1023-3e7f, on expert review b-20261214-1022-93cc, recorded 20 Sprawl grants for this plan. Lead decision b-20261214-1035-2142, on expert review b-20261214-1034-0a17, replaced its cleanup caps. The caps now granted are:
 
 - `agent_ops.garden` 880 and `tests.garden` 660.
 - `agent_ops.message` 1522 and `tests.message-pointer` 280.
@@ -514,14 +495,16 @@ Lead decision b-20261214-1023-3e7f, on expert review b-20261214-1022-93cc, recor
 - `agent_ops.chat` 520.
 - `tests.relabel` 590.
 - `agent_ops.workers` 1277 and `tests.spawn` 965.
-- `tests.cleanup` 400.
+- `agent_ops.cleanup` 1559 and `tests.cleanup` 510, from b-20261214-1035-2142. These replace the earlier `tests.cleanup` 400, which is below the measured 490.
 
 The same decision gives `agent_ops.handoffs`, `agent_ops.oversee` and `agent_ops.dispatch_worktree` no raise. The integrator writes these caps exactly.
 
-Two things are still needed before the units that use them start:
+No new import edge is needed. The folder-trust move ran in d-20261214-0921-e8bf, under edge grant b-20261214-0445-9993.
 
-1. **The edge `agent_ops.dispatch_worktree->agent_ops.codex_trust`, for `folder-trust-move`.** It is an internal edge, so practice:ovr can grant it with an expert opinion.
-2. **`tests.context_filtering` from 635 to 660, for `digest-order`.** This came with evidence addendum h-20261214-0945-1eda, after the grant list was drawn up. Without it, `digest-order` has 6 test lines, which is too few to pin the three bands and the new omitted line. The lead can grant it or hold `digest-order`.
+Two things are still open before the units that need them start:
+
+1. **`tests.context_filtering` from 635 to 660, for `digest-order`.** This came with evidence addendum h-20261214-0945-1eda, after the grant list was drawn up. Without it, `digest-order` has 6 test lines, which is too few to pin the three bands and the new omitted line. The lead can grant it or hold `digest-order`.
+2. **Test room for `tmp-pane-dirs`.** At the estimates, `tests.cleanup` is full at 510 once `cleanup-reasons` lands. The unit goes back to the lead before writing tests if it has no room left.
 
 Nothing here is owner tier. There is no new module, no third-party dependency and no destructive delete outside a carve-out:
 
@@ -547,6 +530,10 @@ Overseer approved redesign of tests.relabel: agent-practice: 2026-12-14: "Tighte
 
 Overseer approved redesign of agent_ops.workers: agent-practice: 2026-12-14: "Tighten the cap to the measured result after the garden-comms-chat run merges. No further raise before 2027-01-13 without a split review."
 
+Overseer approved redesign of agent_ops.cleanup: agent-practice: 2026-12-14: "Tighten the cap to the measured result after the garden-comms-chat run merges. No further raise before 2027-01-13 without a split review."
+
+Overseer approved redesign of tests.cleanup: agent-practice: 2026-12-14: "Tighten the cap to the measured result after the garden-comms-chat run merges. No further raise before 2027-01-13 without a split review."
+
 ## Lead answers
 
 practice:ovr answered the plan's three questions:
@@ -563,7 +550,7 @@ practice:ovr answered the plan's three questions:
 | New external services or daemons | 0 | 0 | 0 | The new systemd user timer starts a one-shot `agent-ops garden` command, like the existing garden timers; no process stays running. |
 | New protocols or wire formats | 0 | 0 | 0 | `escalation-<division>.json` is local state that only the garden escalation and guardrail files read. The `tick-spawn-pending` event follows the existing event format. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | |
-| New lines, estimated | 1500 | 1385 | 0 | About 475 source and 685 test lines across fifteen code units, as the module table shows, plus about 225 lines of docs. The move in `folder-trust-move` adds no lines. |
+| New lines, estimated | 1500 | 1385 | 0 | About 475 source and 685 test lines across fourteen code units, as the module table shows, plus about 225 lines of docs. |
 
 ## Library search
 
