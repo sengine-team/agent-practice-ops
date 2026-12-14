@@ -15,6 +15,8 @@ loose = ["plugin/hooks/common/hook.py"]
 
 [guardrails]
 max_expiry_days = 90
+# Owner approved max_accepted 20 -> 25 (decision b-20261214-0523-fb52, owner ruling b-20261214-0919-81d3).
+max_accepted = 25
 
 [sections.boundary]
 severity = "fail"
@@ -346,25 +348,28 @@ paths = [
     "plugin/scripts/agent_ops/cleanup_sessions.py",
     "plugin/scripts/agent_ops/cleanup_state.py",
     "plugin/scripts/agent_ops/cleanup_tmp.py",
+    "plugin/scripts/agent_ops/cleanup_tmp_evidence.py",
+    "plugin/scripts/agent_ops/cleanup_tmp_git.py",
+    "plugin/scripts/agent_ops/cleanup_tmp_host.py",
     "plugin/scripts/agent_ops/cleanup_worktree_eval.py",
     "plugin/scripts/agent_ops/cleanup_worktrees.py",
     "plugin/scripts/agent_ops/host_config.py",
 ]
 tests = []
-budget_lines = 1357
-reason = "practice:ovr grant per review b-20261213-1230-c91f"
-owns = "Reading optional host.toml settings and previewing or applying bounded cleanup of Agent Ops state, dead-PID temp files, guarded dispatch/run worktree reaping, leftover merged branch pruning, and optional host-session logs."
+budget_lines = 1529
+reason = "Guarded host tmp cleanup per lead grants b-20261214-0424-09d0 and b-20261214-0430-f3e2. Split tmp policy out of cleanup or record why not by 2027-01-13."
+owns = "Reading optional host.toml settings, collecting evidence and orchestrating preview and bounded removal of recognized Agent Ops pane, dispatch, monitor and CI temp paths guarded by age, process and socket liveness, and Git source reachability. Owns legacy dead-PID temp cleanup, bounded state cleanup, guarded dispatch and run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools", "agent_ops.merge_holds"]
+may_import = ["agent_ops.base", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.pane_tmp"]
 consumers = ["agent_ops.clean", "agent_ops.garden", "agent_ops.host_clean"]
 
 [[module]]
 name = "tests.cleanup"
 paths = []
 tests = ["plugin/tests/test_cleanup.py"]
-budget_lines = 379
+budget_lines = 496
 reason = "Regression coverage for host.toml parsing, dry-run cleanup, dead-PID tmp removal, worktree refusal, and state pruning (measured 329 plus 15%)."
-owns = "Regression coverage for portable host.toml parsing and bounded deterministic cleanup."
+owns = "Regression coverage for portable host.toml parsing and bounded deterministic cleanup, including fixture coverage of temporary path recognition and removal holds."
 
 [[module]]
 name = "tests.cleanup-worktrees"
@@ -465,13 +470,12 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_worktree_store.py",
     "plugin/scripts/agent_ops/dispatch_worktree_target.py",
     "plugin/scripts/agent_ops/folder_trust.py",
-    "plugin/scripts/agent_ops/folder_trust_toml.py",
 ]
-budget_lines = 780
+budget_lines = 760
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden. Lead decision b-20261214-0045-e36d grants 780 for fork integration branches, with a redesign due by 2027-01-13."
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.division_pause"]
+may_import = ["agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.division_pause"]
 consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return"]
 
 [[module]]
@@ -589,15 +593,17 @@ paths = [
     "plugin/scripts/agent_ops/pane_tmp_clean.py",
     "plugin/scripts/agent_ops/pane_tmp_guard.py",
     "plugin/scripts/agent_ops/pane_tmp_locks.py",
+    "plugin/scripts/agent_ops/pane_tmp_quota.py",
+    "plugin/scripts/agent_ops/pane_tmp_stale.py",
 ]
 tests = ["plugin/tests/test_pane_tmp.py"]
 # raised from 700 to 900 for the stale lock-file fix (d-20261209-2218-56a8): pane_tmp_locks.py and its two tests, measured 819
-budget_lines = 900
-reason = "Per-pane /tmp isolation and deterministic cleanup via agent-quota tmp-guard (b-20261209-1936-bfc9)."
-owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags, tracking pane_id->tmpdir atomically, and cleaning closed or orphaned pane tmpdirs via agent-quota tmp-guard, after clearing unheld lock files from closed panes' tmpdirs no process uses."
+budget_lines = 997
+reason = "Shared temp holds per lead grant b-20261214-0430-f3e2. Review whether pane_tmp should split the reader and policy from pane allocation, or record why not, by 2027-01-13."
+owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags, tracking pane_id->tmpdir atomically, and cleaning closed or orphaned pane tmpdirs via agent-quota tmp-guard after clearing unheld lock files. Collects shared Linux process path evidence with completeness and applies removal holds for recognized Agent Ops temp paths."
 capabilities = []
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.dispatch", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers"]
+consumers = ["agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.dispatch", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers", "agent_ops.cleanup"]
 
 [[module]]
 name = "agent_ops.herdr_launch"
@@ -750,11 +756,12 @@ paths = [
     "plugin/scripts/agent_ops/release_tags.py",
     "plugin/scripts/agent_ops/release_auth.py",
     "plugin/scripts/agent_ops/release_mode.py",
+    "plugin/scripts/agent_ops/dispatch_release.py",
 ]
 tests = ["plugin/tests/test_release_guard.py"]
-budget_lines = 582
+budget_lines = 695
 reason = "New for dispatch --mode release (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%."
-owns = "Reading shell commands for release, publish and tag-writing steps, telling read-only tag queries from tag writes, and allowing a release worker only the tags and pushes its dispatcher granted."
+owns = "Reading shell commands for release, publish and tag-writing steps, telling read-only tag queries from tag writes, validating and carrying scoped tag and push grants, and enforcing those grants."
 capabilities = []
 may_import = ["agent_ops.tools", "agent_ops.projects_root"]
 consumers = ["agent_ops.dispatch", "agent_ops.hook", "agent_ops.isolation"]
@@ -764,13 +771,12 @@ name = "agent_ops.dispatch"
 paths = [
     "plugin/scripts/agent_ops/dispatch_worker.py",
     "plugin/scripts/agent_ops/dispatch_context.py",
-    "plugin/scripts/agent_ops/dispatch_release.py",
     "plugin/scripts/agent_ops/dispatch_launch.py",
 ]
 tests = []
 budget_lines = 664
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%. Raised 659 -> 664 measured for the division pause under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
-owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and validating a release worker's tag and push grants."
+owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and preventing overlapping build and garden tasks."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake", "agent_ops.projects_root", "agent_ops.merge_holds"]
 consumers = ["agent_ops.dispatch_queue", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.chat"]
@@ -838,7 +844,11 @@ consumers = ["agent_ops.leader_lifecycle", "agent_ops.cli", "agent_ops.codex_lau
 
 [[module]]
 name = "agent_ops.prompts"
-paths = ["plugin/scripts/agent_ops/prompts.py", "plugin/scripts/agent_ops/prompt_snapshot.py"]
+paths = [
+    "plugin/scripts/agent_ops/prompts.py",
+    "plugin/scripts/agent_ops/prompt_snapshot.py",
+    "plugin/scripts/agent_ops/prompt_refs.py",
+]
 tests = ["plugin/tests/test_prompts.py"]
 budget_lines = 600
 reason = "File-backed prompt persistence, quota-aware overseer model selection, and handoff note readiness."
@@ -1065,14 +1075,14 @@ consumers = ["agent_ops.leader_lifecycle", "agent_ops.dispatch", "agent_ops.herd
 
 [[module]]
 name = "agent_ops.codex_trust"
-paths = ["plugin/scripts/agent_ops/codex_bundle.py", "plugin/scripts/agent_ops/codex_bundle_files.py", "plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py", "plugin/scripts/agent_ops/codex_plugin_tree.py", "plugin/scripts/agent_ops/codex_local_plugins.py", "plugin/scripts/agent_ops/codex_hook_gate.py"]
+paths = ["plugin/scripts/agent_ops/codex_bundle.py", "plugin/scripts/agent_ops/codex_bundle_files.py", "plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py", "plugin/scripts/agent_ops/codex_plugin_tree.py", "plugin/scripts/agent_ops/codex_local_plugins.py", "plugin/scripts/agent_ops/codex_hook_gate.py", "plugin/scripts/agent_ops/folder_trust_toml.py"]
 tests = []
 budget_lines = 1171
 reason = "Build the hook runtime from committed files and activate it with source-verified trust."
-owns = "Publishing immutable Agent Ops Codex bundles, verifying installed hook trees, and selecting and approving source-verified Codex hooks."
+owns = "Publishing immutable Agent Ops Codex bundles, verifying installed hook trees, selecting and approving source-verified Codex hooks, and editing the workspace trust TOML."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.codex_launch"]
+consumers = ["agent_ops.dispatch_worktree", "agent_ops.cli", "agent_ops.codex_launch"]
 
 [[module]]
 name = "tests.codex_trust"
@@ -1536,7 +1546,7 @@ paths = [
     "plugin/scripts/agent_ops/priority.py",
 ]
 tests = ["plugin/tests/test_dispatch_queue.py", "plugin/tests/roomy_meminfo.py"]
-budget_lines = 1235
+budget_lines = 1259
 reason = "RAM-based worker admission in front of dispatch, and the durable dispatch queue the tick drains (d-20261213-1413-4476); budget at its measured size, source plus tests, plus 15%."
 owns = "Admitting a new local worker only when MemAvailable minus its RAM still covers a small floor in every mode, with no CI reserve, never by worker count; otherwise asking for an offload host or queueing the request; draining the queue first in, first out with the original repo, mode, kind, name and division; start, failure and long-wait briefs; and the dispatch-queue list, cancel and drain commands; and the owner-set [priority] ranks by repository or division, aged one level per 30 minutes, that order the queue."
 capabilities = []

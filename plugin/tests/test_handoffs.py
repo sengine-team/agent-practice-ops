@@ -81,10 +81,18 @@ def test_question_review_uses_current_repo_owner_for_standalone_dispatch(
         ("oversee", "pd:ovr", "w1:p2", "", False, 1),
         ("oversee", "oversee", "w1:p2", "", False, 0),
         ("oversee", "oversee", "", "", False, 1),
+        ("agent:public:ovr", "public:ovr", "w1:p2", "", False, 0),
+        ("public:ovr", "public:ovr", "w1:p2", "", False, 0),
+        ("agent:ovr-pd", "public:ovr", "w1:p2", "", False, 0),
+        ("agent:ovr:pd", "public:ovr", "w1:p2", "", False, 0),
+        ("agent:public:ovr", "other:ovr", "w1:p2", "", False, 1),
+        ("agent:public:ovr", "public:ovr", "w1:p3", "", False, 1),
+        ("agent:ovr-pd", "public:ovr", "w1:p2", "", True, 1),
+        ("agent:direct:ovr", "direct:ovr", "w1:p2", "", False, 0),
     ],
 )
-def test_decision_handoff_uses_live_leader_when_division_env_is_missing(
-    tmp_path: Path,
+def test_handoff_uses_live_leader_when_division_env_is_missing(
+    standing_env: Path,
     monkeypatch: pytest.MonkeyPatch,
     division: str,
     workspace_label: str,
@@ -93,59 +101,49 @@ def test_decision_handoff_uses_live_leader_when_division_env_is_missing(
     worker: bool,
     expected: int,
 ) -> None:
-    cfg = tmp_path / "config" / "agent-ops"
-    cfg.mkdir(parents=True)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg.parent))
-    _ = (cfg / "config.toml").write_text('[divisions.public-domain]\nshort = "pd"\n')
+    _ = divisions.config_path().write_text(
+        '[divisions.public-domain]\nshort = "pd"\nworkspace_prefix = "public"\n'
+        '[divisions.other]\nshort = "ovr-pd"\n'
+    )
     monkeypatch.setenv("HERDR_ENV", "1")
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "w1")
     monkeypatch.setenv("HERDR_TAB_ID", "w1:t2")
     monkeypatch.setenv("HERDR_PANE_ID", caller_pane)
     monkeypatch.setenv("AGENT_OPS_DIVISION", caller_division)
-    if worker:
-        monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "worker")
+    monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "worker" if worker else "")
 
-    leader_name = "oversee" if workspace_label == "oversee" else "ovr-pd"
+    desk = {
+        "workspace_id": "w1",
+        "tab_id": "w1:t2",
+        "pane_id": "w1:p2",
+        "name": "ovr-pd",
+    }
+    if workspace_label in {"oversee", "direct:ovr"}:
+        desk["name"] = workspace_label
 
     def herdr(args: Sequence[str]) -> CommandResult:
         if list(args) == ["agent", "list"]:
-            result = {
-                "agents": [
-                    {
-                        "workspace_id": "w1",
-                        "tab_id": "w1:t2",
-                        "pane_id": "w1:p2",
-                        "name": leader_name,
-                    }
-                ]
-            }
+            result = {"agents": [desk]}
         else:
             assert list(args) == ["workspace", "get", "w1"]
             result = {"workspace": {"workspace_id": "w1", "label": workspace_label}}
         return CommandResult(0, json.dumps({"result": result}))
 
     monkeypatch.setattr(handoff_identity, "make_runner", lambda *_a, **_kw: herdr)
-    item = handoffs.add_handoff(
-        handoffs.HandoffInput(division, "Decision recovery", "Verify the recovery"),
-        receipt="h-b-resume-proof",
-    )
+    inbox = ":" in division
+    notice = handoffs.HandoffInput(division, "Decision recovery", "Test", inbox=inbox)
+    item = handoffs.add_handoff(notice, receipt="h-b-resume-proof")
 
-    assert cli.main(["handoff", "done", item.id]) == expected
+    assert cli.main(["handoff", "ack" if inbox else "done", item.id]) == expected
     updated = handoffs.find_handoff(item.id)
     assert updated is not None
-    assert (updated.done is not None) == (expected == 0)
+    receipt = updated.delivered if inbox else updated.done
+    assert (receipt is not None) == (expected == 0)
 
 
 def test_handoff_queue_deliver_once_and_done(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    standing_env: Path, recorder: _WakeRecorder
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))  # type: ignore[attr-defined]
-    cfg_dir = tmp_path / "config" / "agent-ops"
-    cfg_dir.mkdir(parents=True)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # type: ignore[attr-defined]
-    _ = (cfg_dir / "config.toml").write_text(
-        '[divisions.pdomain]\nshort = "pd"\n', encoding="utf-8"
-    )
     queued = handoffs.add_handoff(
         handoffs.HandoffInput(
             division="pd",
@@ -156,7 +154,6 @@ def test_handoff_queue_deliver_once_and_done(
         now=1000.0,
     )
     assert queued.division == "pdomain"
-    recorder = _WakeRecorder(monkeypatch)
     first_batch, failed = handoffs_deliver.deliver_pending(now=1010.0)
     assert failed == []
     assert [h.id for h in first_batch] == [queued.id]

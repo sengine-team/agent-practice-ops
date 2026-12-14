@@ -155,9 +155,8 @@ def sync_remote_prompt(
 ) -> str:
     """Copy ``path`` to the same path on ``ssh_host`` (mode 600) and verify it."""
     if not ssh_host:
-        return (
-            f"Offload host {host_name or 'remote'!r} has no ssh_host for prompt copy."
-        )
+        who = host_name or "remote"
+        return f"Offload host {who!r} has no ssh_host for prompt copy."
     try:
         raw = path.read_bytes()
     except OSError as exc:
@@ -169,9 +168,7 @@ def sync_remote_prompt(
     lines = done.stdout.strip().splitlines()
     if done.returncode == 0 and lines and lines[-1] == f"ok {digest} 600":
         return ""
-    if done.returncode != 0:
-        detail = (done.stderr or done.stdout).strip() or f"exit {done.returncode}"
-    else:
-        reply = lines[-1] if lines else "empty"
-        detail = f"verification failed (reply: {reply!r})"
+    reply = lines[-1] if lines else "empty"
+    err = (done.stderr or done.stdout).strip() or f"exit {done.returncode}"
+    detail = err if done.returncode else f"verification failed (reply: {reply!r})"
     return f"Could not copy and verify prompt {path} on offload host {host_name!r}: {detail}"

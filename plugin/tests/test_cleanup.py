@@ -7,16 +7,22 @@ import subprocess
 import threading
 import time
 from contextlib import chdir
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     cleanup,
     cleanup_events,
+    cleanup_live,
     cleanup_sessions,
     cleanup_tmp,
+    cleanup_tmp_evidence,
+    cleanup_tmp_host,
     cleanup_worktrees,
     cli,
     host_config,
+    pane_tmp,
+    pane_tmp_locks,
     paths,
     runs,
 )
@@ -58,14 +64,14 @@ def _git(repo: Path, *args: str) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def _init_repo(repo: Path) -> None:
-    repo.mkdir()
+def _init_repo(repo: Path, text: str = "base\n") -> None:
+    repo.mkdir(parents=True)
     _git(repo, "init", "-q")
     _git(repo, "config", "user.name", "Test")
     _git(repo, "config", "user.email", "test@example.invalid")
-    (repo / "README").write_text("base\n", encoding="utf-8")
+    (repo / "README").write_text(text, encoding="utf-8")
     _git(repo, "add", "README")
-    _git(repo, "commit", "-qm", "base")
+    _git(repo, "commit", "-qm", text.strip())
 
 
 def _land(repo: Path, name: str) -> Path:
@@ -101,34 +107,25 @@ def test_host_toml_defaults_overrides_and_invalid(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setenv("TMPDIR", str(tmp_path / "fast"))
     cfg = host_config.load_host_config()
-    assert cfg.state_retention_days == 21.0
-    assert cfg.host_session_retention_days == 30.0
-    assert cfg.host_sessions is False
-    assert cfg.fast_tmp == tmp_path / "fast"
-    assert cfg.projects == ()
+    fast = tmp_path / "fast"
+    assert cfg == host_config.HostConfig(fast_tmp=fast, tmp_root=cfg.tmp_root)
     expected = tmp_path / "config" / "agent-practice" / "host.toml"
     assert host_config.host_config_path() == expected
-    path = expected
-    path.parent.mkdir(parents=True)
-    path.write_text("cleanup = [\n", encoding="utf-8")
+    expected.parent.mkdir(parents=True)
+    expected.write_text("cleanup = [\n", encoding="utf-8")
     bad = host_config.load_host_config()
-    assert bad.state_retention_days == 21.0
-    assert bad.fast_tmp == tmp_path / "fast"
-    repo = tmp_path / "demo-repo"
+    assert (bad.state_retention_days, bad.fast_tmp) == (21.0, fast)
+    repo, scr = tmp_path / "demo-repo", tmp_path / "scratch"
     repo.mkdir()
-    path.write_text(
+    expected.write_text(
         "[cleanup]\nstate_retention_days = 14\n"
         "host_session_retention_days = 28\nhost_sessions = true\n"
-        f'[paths]\nfast_tmp = "{tmp_path / "scratch"}"\nprojects = ["{repo}"]\n',
+        f'[paths]\nfast_tmp = "{scr}"\nprojects = ["{repo}"]\n',
         encoding="utf-8",
     )
     over = host_config.load_host_config()
-    assert over.state_retention_days == 14.0
-    assert over.host_session_retention_days == 28.0
-    assert over.host_sessions is True
-    assert over.fast_tmp == tmp_path / "scratch"
-    assert over.tmp_root == tmp_path / "scratch" / "agent-ops"
-    assert over.projects == (repo,)
+    want = host_config.HostConfig(14.0, 28.0, True, scr, scr / "agent-ops", (repo,))
+    assert over == want
 
 
 def test_state_prune_dry_run_apply_and_keeps_live(
@@ -137,53 +134,46 @@ def test_state_prune_dry_run_apply_and_keeps_live(
     root = _state(tmp_path, monkeypatch)
     events = root / "events.jsonl"
     old = time.time() - 40 * 86400.0
-    events.write_text(
-        json.dumps({"ts": old, "kind": "old"})
-        + "\n"
-        + json.dumps({"ts": time.time(), "kind": "new"})
-        + "\n",
-        encoding="utf-8",
+    rows = (
+        json.dumps({"ts": old, "kind": "old"}),
+        json.dumps({"ts": time.time(), "kind": "new"}),
     )
+    events.write_text("\n".join(rows) + "\n", encoding="utf-8")
     prompt = _aged(root / "prompts" / "old.md", "old prompt\n")
     preview = cleanup.run_cleanup(
         cleanup.CleanupOptions(dry_run=True, apply=False, state_dir=root)
     )
-    assert preview.dry_run is True
-    assert preview.state_removed >= 1
-    assert events.read_text(encoding="utf-8").count("\n") == 2
-    assert prompt.exists()
+    assert (preview.dry_run, preview.state_removed >= 1) == (True, True)
+    assert (events.read_text("utf-8").count("\n"), prompt.exists()) == (2, True)
     dispatch = _aged(root / "dispatches" / "d-old.json", "{}\n")
-    run_dir = root / "runs" / "r-old"
-    run_dir.mkdir(parents=True)
-    (run_dir / "run.json").write_text(
-        json.dumps({"id": "r-old", "status": "done"}), encoding="utf-8"
-    )
-    _age(run_dir)
-    live = root / "runs" / "r-live"
-    live.mkdir()
-    (live / "run.json").write_text(
-        json.dumps({"id": "r-live", "status": "running"}), encoding="utf-8"
-    )
-    _age(live)
-    missing = root / "runs" / "r-unknown"
-    missing.mkdir()
-    _age(missing)
+    runs_d = root / "runs"
+    run_dir, live, missing = runs_d / "r-old", runs_d / "r-live", runs_d / "r-unknown"
+    for folder, body in (
+        (run_dir, '{"id":"r-old","status":"done"}'),
+        (live, '{"id":"r-live","status":"running"}'),
+        (missing, ""),
+    ):
+        folder.mkdir(parents=True)
+        if body:
+            (folder / "run.json").write_text(body, encoding="utf-8")
+        _age(folder)
     garden = _aged(root / "garden" / "2020-01-01.md", "old digest\n")
     latest = _aged(root / "garden" / "latest.md", "keep\n")
     applied = cleanup.run_cleanup(
         cleanup.CleanupOptions(dry_run=False, apply=True, state_dir=root)
     )
     kept = events.read_text(encoding="utf-8")
-    assert applied.dry_run is False
-    assert "old" not in kept
-    assert "new" in kept
-    assert not dispatch.exists()
-    assert not run_dir.exists()
-    assert live.exists()
-    assert missing.exists()
-    assert not prompt.exists()
-    assert not garden.exists()
-    assert latest.exists()
+    assert (applied.dry_run, "old" in kept, "new" in kept) == (False, False, True)
+    checks = (dispatch, run_dir, live, missing, prompt, garden, latest)
+    assert [p.exists() for p in checks] == [
+        False,
+        False,
+        True,
+        True,
+        False,
+        False,
+        True,
+    ]
 
 
 def test_dead_pid_tmp_removed_live_and_huge_kept(tmp_path: Path) -> None:
@@ -203,14 +193,150 @@ def test_dead_pid_tmp_removed_live_and_huge_kept(tmp_path: Path) -> None:
     huge = root / f"{10**20}.lock"
     huge.write_text("1", encoding="utf-8")
     preview = cleanup_tmp.clean_dead_tmp(root, dry_run=True)
-    assert dead_dir.exists()
-    assert preview.removed
+    assert (dead_dir.exists(), bool(preview.removed)) == (True, True)
     cleanup_tmp.clean_dead_tmp(root, dry_run=False)
-    assert not dead_dir.exists()
-    assert not top_lock.exists()
-    assert not (root / f"{dead}.sock").exists()
-    assert live_lock.exists()
-    assert huge.exists()
+    got = [
+        p.exists() for p in (dead_dir, top_lock, root / f"{dead}.sock", live_lock, huge)
+    ]
+    assert got == [False, False, False, True, True]
+
+
+def test_host_tmp_cli_holds_panes_until_opted_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _orch(monkeypatch)
+    state, fast = _state(tmp_path, monkeypatch), tmp_path / "fast"
+    root = fast / "agent-ops"
+    pane = root / "ab1d2f3h"
+    session = pane / f"agent-codex-{_dead_pid()}"
+    session.mkdir(parents=True)
+    lock = session / "ledger.lock"
+    _ = lock.touch()
+    orphan = root / "d-20261214-0424-77e2-abc123"
+    orphan.mkdir()
+    live_flat, closed_flat, unref_flat = (
+        root / "4atl4ib0",
+        root / "13oqkbrl",
+        root / "2x34dd_c",
+    )
+    for slot in (live_flat, closed_flat, unref_flat):
+        slot.mkdir()
+        _ = (slot / "scratch.txt").write_text("x\n", encoding="utf-8")
+    pane_tmp.register("w:p", pane, state_dir=state)
+    pane_tmp.register("w1:live", live_flat, state_dir=state)
+    pane_tmp.register("w1:dead", closed_flat, state_dir=state)
+    opts = pane_tmp.TmpCleanOptions(state, root, now=time.time() + 7200)
+    held = pane_tmp.clean_pane_tmpdirs({"w1:live"}, opts)
+    assert set(held.retained) == {pane, orphan, closed_flat, unref_flat}
+    assert lock.exists()
+    reg = pane_tmp.load_registry(state_dir=state)
+    assert reg == {
+        "w:p": str(pane),
+        "w1:live": str(live_flat),
+        "w1:dead": str(closed_flat),
+    }
+    config = tmp_path / "host.toml"
+    base = f'[fast_tmp]\npath = "{fast}"\n'
+    _ = config.write_text(base, encoding="utf-8")
+    monkeypatch.setenv("AGENT_OPS_TMP_ROOT", str(root))
+    scratch = tmp_path / "clean-scratch"
+    _ = scratch.write_text('#!/bin/sh\ntest "$1" = --dry-run\n', encoding="utf-8")
+    scratch.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    args = ["host-clean", "--config", str(config), "--apply", "--json", "--no-fetch"]
+    assert cli.main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    want_held = {str(p) for p in (pane, orphan, live_flat, closed_flat, unref_flat)}
+    assert (report["tmp"], set(report["tmp_retained"])) == ([], want_held)
+    _ = config.write_text(
+        base + "[cleanup]\nremove_pane_tmp = true\n", encoding="utf-8"
+    )
+    future = SimpleNamespace(time=lambda: time.time() + 7200)
+    monkeypatch.setattr(cleanup_tmp, "time", future)
+    live_h = cleanup_live.LiveHerdr((), frozenset({"w1:live"}), frozenset())
+    monkeypatch.setattr(cleanup_live, "live_herdr", lambda *_: live_h)
+    monkeypatch.setattr(pane_tmp_locks, "scan_processes", lambda **_: None)
+    assert cli.main(args) == 0
+    assert (lock.exists(), orphan.is_dir()) == (True, True)
+    monkeypatch.setattr(cleanup_tmp_evidence, "unreferenced", lambda _: True)
+    assert cli.main(args) == 0
+    state_after = [
+        p.exists() for p in (pane, orphan, closed_flat, unref_flat, live_flat)
+    ]
+    assert state_after == [False, False, False, False, True]
+
+
+def test_tmp_guard_keeps_recent_changes_and_untrusted_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, fast = tmp_path / "source", tmp_path / "fast"
+    _init_repo(source)
+    _git(source, "branch", "-M", "master")
+    fast.mkdir()
+    clone = fast / "aop.abcd12"
+    _git(fast, "clone", "--quiet", "--no-hardlinks", str(source), str(clone))
+    monkeypatch.setattr(cleanup_tmp_evidence, "unreferenced", lambda _: True)
+    host = host_config.HostConfig(
+        fast_tmp=fast, tmp_root=fast / "agent-ops", projects=(source,)
+    )
+    assert cleanup_tmp_host.clean_host_tmp(host, dry_run=False).retained == (clone,)
+    future = SimpleNamespace(time=lambda: time.time() + 7200)
+    monkeypatch.setattr(cleanup_tmp_host, "time", future)
+    assert cleanup_tmp_host.clean_host_tmp(host, dry_run=True).removed == (clone,)
+    _ = (clone / "README").write_text("uncommitted\n", encoding="utf-8")
+    assert cleanup_tmp_host.clean_host_tmp(host, dry_run=False).retained == (clone,)
+    _git(clone, "restore", "README")
+    scratch = fast / "aop.scrat1"
+    fixture = scratch / "pytest-0" / "repo"
+    _init_repo(fixture, "fixture\n")
+    _ = (fixture / "dirty.txt").write_text("untracked\n", encoding="utf-8")
+    _git(fixture, "worktree", "add", "-b", "wt", str(scratch / "pytest-0" / "wt"))
+    unpushed, stripped = fast / "aop.unpus1", fast / "aop.strip1"
+    for dst, drop_remote in ((unpushed, False), (stripped, True)):
+        _git(fast, "clone", "--quiet", "--no-hardlinks", str(source), str(dst))
+        if drop_remote:
+            _git(dst, "remote", "remove", "origin")
+        _ = (dst / "README").write_text("local work\n", encoding="utf-8")
+        _git(dst, "-c", "user.name=T", "-c", "user.email=t@e", "commit", "-qam", "loc")
+    res = cleanup_tmp_host.clean_host_tmp(host, dry_run=False)
+    assert (set(res.removed), set(res.retained)) == (
+        {clone, scratch},
+        {unpushed, stripped},
+    )
+    assert [p.exists() for p in (scratch, unpushed, stripped)] == [False, True, True]
+    _git(fast, "clone", "--quiet", "--no-hardlinks", str(source), str(clone))
+    _git(source, "update-ref", "-d", "refs/heads/master")
+    assert clone in cleanup_tmp_host.clean_host_tmp(host, dry_run=False).retained
+
+
+def test_strict_tmp_process_evidence(tmp_path: Path) -> None:
+    pid = tmp_path / "1"
+    (pid / "fd").mkdir(parents=True)
+    for name in ("cwd", "root", "exe", "fd/1"):
+        (pid / name).symlink_to(tmp_path / name.replace("/", "-"))
+    for name, value in (
+        ("environ", b"TMPDIR=/td\0TMP=/tt\0TEMP=/te\0AGENT_OPS_TMPDIR=/ta\0"),
+        ("cmdline", b"prog\0--data=/arg/file\0"),
+        ("maps", b"1-2 r--p 0 00:00 1 /mapped/file\n"),
+    ):
+        _ = (pid / name).write_bytes(value)
+    used = pane_tmp_locks.scan_processes(tmp_path, strict=True)
+    assert used is not None
+    assert all(used.uses(tmp_path / s) for s in ("cwd", "root", "exe", "fd-1"))
+    want = {"/td", "/tt", "/te", "/ta", "/arg/file", "/mapped/file"}
+    assert {str(p) for p in used.paths} >= want
+    (pid / "maps").unlink()
+    assert pane_tmp_locks.scan_processes(tmp_path, strict=True) is None
+    assert pane_tmp_locks.scan_processes(tmp_path) is not None
+
+
+def test_bound_relative_socket_holds_candidate(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate"
+    candidate.mkdir()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock, chdir(candidate):
+        sock.bind("live.sock")
+        assert not cleanup_tmp_evidence._sockets_clear(candidate)
+    assert cleanup_tmp_evidence._sockets_clear(candidate)
 
 
 def test_worktrees_refuse_dirty_unmerged_active_and_reap_merged(
@@ -218,77 +344,69 @@ def test_worktrees_refuse_dirty_unmerged_active_and_reap_merged(
 ) -> None:
     repo = tmp_path / "repo"
     _init_repo(repo)
-    dirty = repo / ".worktrees" / "dispatch-d-dirty"
-    unmerged = repo / ".worktrees" / "dispatch-d-open"
+    dirty, unmerged = (
+        repo / ".worktrees" / "dispatch-d-dirty",
+        repo / ".worktrees" / "dispatch-d-open",
+    )
     _git(repo, "worktree", "add", "-b", "dispatch/d-dirty", str(dirty))
     _git(repo, "worktree", "add", "-b", "dispatch/d-open", str(unmerged))
     (dirty / "README").write_text("dirty\n", encoding="utf-8")
     (unmerged / "extra").write_text("ahead\n", encoding="utf-8")
     _git(unmerged, "add", "extra")
     _git(unmerged, "commit", "-qm", "unmerged")
-    git = make_runner("git")
-    preview = cleanup_worktrees.reap_dispatch_worktrees(
-        (repo,), apply=False, active_ids=frozenset(), git=git
-    )
-    refused = cleanup_worktrees.reap_dispatch_worktrees(
-        (repo,), apply=True, active_ids=frozenset(), git=git
-    )
-    assert dirty.exists()
-    assert unmerged.exists()
+    git, reap = make_runner("git"), cleanup_worktrees.reap_dispatch_worktrees
+    preview = reap((repo,), apply=False, active_ids=frozenset(), git=git)
+    refused = reap((repo,), apply=True, active_ids=frozenset(), git=git)
+    assert (dirty.exists(), unmerged.exists()) == (True, True)
     assert "d-dirty: dirty" in preview.refused
-    assert "d-dirty: dirty" in refused.refused
-    assert "d-open: unmerged" in refused.refused
+    assert {"d-dirty: dirty", "d-open: unmerged"} <= set(refused.refused)
     live = _land(repo, "d-live")
-    held = cleanup_worktrees.reap_dispatch_worktrees(
-        (repo,), apply=True, active_ids=frozenset({"d-live"}), git=git
-    )
-    assert live.exists()
-    assert held.reaped == ()
+    held = reap((repo,), apply=True, active_ids=frozenset({"d-live"}), git=git)
+    assert (live.exists(), held.reaped) == (True, ())
     _git(repo, "branch", "side")
     merged = _land(repo, "d-merged")
     _git(repo, "checkout", "-q", "side")
-    dry = cleanup_worktrees.reap_dispatch_worktrees(
-        (repo,), apply=False, active_ids=frozenset(), git=git
-    )
-    assert merged.exists()
-    assert dry.reaped
-    applied = cleanup_worktrees.reap_dispatch_worktrees(
-        (repo,), apply=True, active_ids=frozenset(), git=git
-    )
+    dry = reap((repo,), apply=False, active_ids=frozenset(), git=git)
+    assert (merged.exists(), bool(dry.reaped)) == (True, True)
+    applied = reap((repo,), apply=True, active_ids=frozenset(), git=git)
     branches = git(["-C", str(repo), "branch", "--list", "dispatch/d-merged"])
-    assert not merged.exists()
-    assert branches.stdout.strip() == ""
-    assert applied.reaped
+    assert (merged.exists(), branches.stdout.strip(), bool(applied.reaped)) == (
+        False,
+        "",
+        True,
+    )
 
 
 def test_host_sessions_dry_run_apply_and_keep_project_json(tmp_path: Path) -> None:
     home = tmp_path / "home"
-    old = home / ".claude" / "projects" / "old.jsonl"
-    recent = home / ".claude" / "projects" / "recent.jsonl"
-    aged_json = home / ".claude" / "projects" / "keep.json"
+    proj = home / ".claude" / "projects"
+    old, recent, aged_json = (
+        proj / "old.jsonl",
+        proj / "recent.jsonl",
+        proj / "keep.json",
+    )
     aged_log = home / ".claude" / "logs" / "old.log"
-    for path, text in (
-        (old, "old\n"),
-        (recent, "recent\n"),
-        (aged_json, "{}"),
-        (aged_log, "old\n"),
+    for path, text, aged in (
+        (old, "old\n", True),
+        (recent, "recent\n", False),
+        (aged_json, "{}", True),
+        (aged_log, "old\n", True),
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    _age(old)
-    _age(aged_json)
-    _age(aged_log)
+        if aged:
+            _age(path)
     preview = cleanup_sessions.clean_host_sessions(
         retention_days=30.0, apply=False, home=home
     )
-    assert old.exists()
-    assert recent.exists()
-    assert preview.removed
+    assert (old.exists(), recent.exists(), bool(preview.removed)) == (True, True, True)
     cleanup_sessions.clean_host_sessions(retention_days=30.0, apply=True, home=home)
-    assert not old.exists()
-    assert recent.exists()
-    assert aged_json.exists()
-    assert not aged_log.exists()
+    assert [p.exists() for p in (old, recent, aged_json, aged_log)] == [
+        False,
+        True,
+        True,
+        False,
+    ]
 
 
 def test_cli_cleanup_preview_apply_and_dry_run_wins(
@@ -297,26 +415,34 @@ def test_cli_cleanup_preview_apply_and_dry_run_wins(
     _orch(monkeypatch)
     root = _state(tmp_path, monkeypatch)
     prompt = _aged(root / "prompts" / "old.md", "old prompt\n")
-    assert cli.main(["garden", "--json", "--repos", str(tmp_path)]) == 0
-    assert json.loads(capsys.readouterr().out)["cleanup"]["dry_run"] is True
-    assert prompt.exists()
+    g_base = ["garden", "--json", "--repos", str(tmp_path)]
+    assert cli.main(g_base) == 0
+    assert (
+        json.loads(capsys.readouterr().out)["cleanup"]["dry_run"],
+        prompt.exists(),
+    ) == (True, True)
     assert cli.main(["clean", "--keep-done"]) == 0
     assert "cleanup (dry-run)" in capsys.readouterr().out
-    garden_args = ["garden", "--apply", "--dry-run", "--json", "--repos", str(tmp_path)]
-    assert cli.main(garden_args) == 0
+    assert cli.main(["garden", "--apply", "--dry-run", *g_base[1:]]) == 0
     assert json.loads(capsys.readouterr().out)["cleanup"]["dry_run"] is True
     assert cli.main(["clean", "--keep-done", "--apply", "--dry-run"]) == 0
-    assert "cleanup (dry-run)" in capsys.readouterr().out
-    assert prompt.exists()
-    assert cli.main(["garden", "--apply", "--json", "--repos", str(tmp_path)]) == 0
-    assert json.loads(capsys.readouterr().out)["cleanup"]["dry_run"] is False
-    assert not prompt.exists()
+    assert ("cleanup (dry-run)" in capsys.readouterr().out, prompt.exists()) == (
+        True,
+        True,
+    )
+    assert cli.main(["garden", "--apply", *g_base[1:]]) == 0
+    assert (
+        json.loads(capsys.readouterr().out)["cleanup"]["dry_run"],
+        prompt.exists(),
+    ) == (False, False)
     prompt = _aged(root / "prompts" / "old.md", "old prompt\n")
     assert cli.main(["clean", "--keep-done", "--apply"]) == 0
     applied = capsys.readouterr().out
-    assert "cleanup:" in applied
-    assert "cleanup (dry-run)" not in applied
-    assert not prompt.exists()
+    assert ("cleanup:" in applied, "cleanup (dry-run)" in applied, prompt.exists()) == (
+        True,
+        False,
+        False,
+    )
 
 
 def test_host_toml_enables_host_sessions_on_garden_apply(
@@ -341,16 +467,16 @@ def test_default_tmp_root_ignores_pane_tmpdir(
     monkeypatch.setenv("TMPDIR", str(pane_tmp))
     monkeypatch.setenv("AGENT_OPS_TMP_ROOT", str(shared))
     dead = _dead_pid()
-    shared.mkdir()
-    lock = shared / f"{dead}.lock"
-    lock.write_text(str(dead), encoding="utf-8")
-    pane_lock = pane_tmp / "agent-ops" / f"{dead}.lock"
-    pane_lock.parent.mkdir(parents=True)
-    pane_lock.write_text(str(dead), encoding="utf-8")
-    result = cleanup.run_cleanup(cleanup.CleanupOptions(dry_run=False, apply=True))
-    assert result.tmp_removed >= 1
-    assert not lock.exists()
-    assert pane_lock.exists()
+    lock, pane_lock = shared / f"{dead}.lock", pane_tmp / "agent-ops" / f"{dead}.lock"
+    for p in (lock, pane_lock):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(str(dead), encoding="utf-8")
+    res = cleanup.run_cleanup(cleanup.CleanupOptions(dry_run=False, apply=True))
+    assert (res.tmp_removed >= 1, lock.exists(), pane_lock.exists()) == (
+        True,
+        False,
+        True,
+    )
 
 
 def test_active_dispatch_handoff_and_unreadable_store_are_kept(
@@ -359,21 +485,22 @@ def test_active_dispatch_handoff_and_unreadable_store_are_kept(
     root = _state(tmp_path, monkeypatch)
     dispatch = _aged(root / "dispatches" / "d-live.json", '{"dispatch_id":"d-live"}\n')
     note = _aged(root / "prompts" / "handoff-ovr-sm.md", "keep\n")
-    store = {
+    row = {
         "dispatch_id": "d-live",
         "repo": str(tmp_path),
         "worktree": str(tmp_path / "wt"),
+    }
+    store = {
+        **row,
         "branch": "dispatch/d-live",
         "base_commit": "abc",
         "created_at": 1.0,
         "status": "active",
     }
     (root / "dispatch-worktrees.json").write_text(json.dumps([store]), encoding="utf-8")
-    cleanup.run_cleanup(
-        cleanup.CleanupOptions(dry_run=False, apply=True, state_dir=root)
-    )
-    assert dispatch.exists()
-    assert note.exists()
+    opt = cleanup.CleanupOptions(dry_run=False, apply=True, state_dir=root)
+    cleanup.run_cleanup(opt)
+    assert (dispatch.exists(), note.exists()) == (True, True)
     (root / "dispatch-worktrees.json").write_bytes(b"\xff")
     repo = tmp_path / "repo"
     _init_repo(repo)
@@ -383,11 +510,8 @@ def test_active_dispatch_handoff_and_unreadable_store_are_kept(
     config.write_text(f'[paths]\nprojects = ["{repo}"]\n', encoding="utf-8")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     assert cli.main(["garden", "--json", "--repos", str(tmp_path)]) == 0
-    result = cleanup.run_cleanup(
-        cleanup.CleanupOptions(dry_run=False, apply=True, state_dir=root)
-    )
-    assert tree.exists()
-    assert "d-merged" not in result.worktrees_reaped
+    result = cleanup.run_cleanup(opt)
+    assert (tree.exists(), "d-merged" in result.worktrees_reaped) == (True, False)
 
 
 def test_garden_apply_refuses_worker_sessions(
@@ -396,10 +520,8 @@ def test_garden_apply_refuses_worker_sessions(
     monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "d-worker")
     prompt = _aged(_state(tmp_path, monkeypatch) / "prompts" / "old.md", "old\n")
     assert cli.main(["garden", "--apply", "--json", "--repos", str(tmp_path)]) == 1
-    assert (
-        "worker sessions cannot run orchestration commands" in capsys.readouterr().err
-    )
-    assert prompt.exists()
+    msg = "worker sessions cannot run orchestration commands"
+    assert (msg in capsys.readouterr().err, prompt.exists()) == (True, True)
 
 
 def test_events_prune_keeps_concurrent_appends(
@@ -408,10 +530,8 @@ def test_events_prune_keeps_concurrent_appends(
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     path = paths.events_file()
     path.parent.mkdir(parents=True)
-    path.write_text(
-        json.dumps({"ts": time.time() - 40 * 86400.0, "kind": "old"}) + "\n",
-        encoding="utf-8",
-    )
+    old_row = json.dumps({"ts": time.time() - 40 * 86400.0, "kind": "old"}) + "\n"
+    path.write_text(old_row, encoding="utf-8")
 
     def append() -> None:
         for index in range(40):
@@ -422,5 +542,4 @@ def test_events_prune_keeps_concurrent_appends(
     cleanup_events.prune_events(path, time.time() - 86400.0, apply=True)
     worker.join()
     text = path.read_text(encoding="utf-8")
-    assert text.count('"kind": "tick"') == 40
-    assert "old" not in text
+    assert (text.count('"kind": "tick"'), "old" in text) == (40, False)

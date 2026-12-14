@@ -24,6 +24,7 @@ class HostConfig:
     fast_tmp: Path = Path()
     tmp_root: Path = Path()
     projects: tuple[Path, ...] = ()
+    remove_pane_tmp: bool = False
 
 
 def _account_home() -> Path:
@@ -95,9 +96,11 @@ def load_host_config(path: Path | None = None) -> HostConfig:
         return defaults
     cleanup = parsed.get("cleanup")
     paths = parsed.get("paths")
+    fast_tmp = parsed.get("fast_tmp")
     cleanup_tbl = cleanup if _is_table(cleanup) else {}
     paths_tbl = paths if _is_table(paths) else {}
-    fast = _path(paths_tbl.get("fast_tmp"))
+    configured_fast = _path(fast_tmp.get("path")) if _is_table(fast_tmp) else None
+    fast = configured_fast or _path(paths_tbl.get("fast_tmp"))
     projects_raw = paths_tbl.get("projects")
     found: list[Path] = []
     if is_list(projects_raw):
@@ -112,7 +115,8 @@ def load_host_config(path: Path | None = None) -> HostConfig:
             defaults.host_session_retention_days,
         ),
         host_sessions=host_flag if isinstance(host_flag, bool) else False,
-        fast_tmp=fast if fast is not None else defaults.fast_tmp,
+        fast_tmp=fast or defaults.fast_tmp,
         tmp_root=(fast / "agent-ops") if fast is not None else defaults.tmp_root,
         projects=tuple(found),
+        remove_pane_tmp=cleanup_tbl.get("remove_pane_tmp") is True,
     )

@@ -32,7 +32,8 @@ from agent_ops.division_identity import (
 from agent_ops.division_identity import workspace_label as workspace_label
 from agent_ops.division_identity import workspace_tab_label as workspace_tab_label
 from agent_ops.division_panes import dispatch_records as dispatch_records
-from agent_ops.division_panes import division_has_pane, pane_agent_name
+from agent_ops.division_panes import division_has_pane
+from agent_ops.division_panes import pane_agent_name as pane_agent_name
 from agent_ops.divisions_io import OVERSEE_DIVISION as OVERSEE_DIVISION
 from agent_ops.divisions_io import atomic_write as atomic_write
 from agent_ops.divisions_io import file_lock as file_lock
@@ -41,24 +42,19 @@ from agent_ops.divisions_io import live_agents as live_agents
 from agent_ops.divisions_io import live_workspace_label as live_workspace_label
 from agent_ops.divisions_io import make_id as make_id
 from agent_ops.divisions_io import oversee_desk as oversee_desk
+from agent_ops.divisions_io import patch_json_list as patch_json_list
 from agent_ops.divisions_io import read_divisions_config
 from agent_ops.divisions_io import read_json_lines as read_json_lines
 from agent_ops.divisions_io import read_json_list as read_json_list
 from agent_ops.divisions_io import write_json_list as write_json_list
 from agent_ops.jsontypes import is_list
 from agent_ops.sidecars import require_orchestrator as require_orchestrator
+from agent_ops.sidecars import xdg_path as xdg_path
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from agent_ops.commands import Runner
-
-
-def xdg_path(env_var: str, fallback: tuple[str, ...]) -> Path:
-    """Resolve an XDG config or state directory for ``agent-ops``."""
-    raw = os.environ.get(env_var)
-    base = Path(raw) if raw else Path.home().joinpath(*fallback)
-    return base / "agent-ops"
 
 
 def config_path() -> Path:
@@ -85,19 +81,17 @@ def _opt_str(raw: object) -> str:
 
 def _parse_one(name: str, entry: Mapping[str, object]) -> Division:
     cwd_raw = _opt_str(entry.get("cwd"))
-    parent_raw = _opt_str(entry.get("parent"))
-    kind_raw = _opt_str(entry.get("kind"))
     return Division(
         name=name,
         short=_opt_str(entry.get("short")),
         description=_opt_str(entry.get("description")),
-        parent=parent_raw or None,
+        parent=_opt_str(entry.get("parent")) or None,
         cwd=Path(cwd_raw).expanduser() if cwd_raw else None,
         repos=_path_tuple(entry.get("repos")),
         repo_prefixes=_str_tuple(entry.get("repo_prefixes")),
         repo_globs=_str_tuple(entry.get("repo_globs")),
         remote_prefixes=_str_tuple(entry.get("remote_prefixes")),
-        kind=kind_raw or None,
+        kind=_opt_str(entry.get("kind")) or None,
         remotes=_str_tuple(entry.get("remotes")),
         workspace_prefix=_opt_str(entry.get("workspace_prefix")),
     )
@@ -127,13 +121,12 @@ def load_divisions(target: Path | None = None) -> dict[str, Division]:
 def find_division(query: str, divisions: Mapping[str, Division]) -> Division | None:
     """Resolve a division by exact name or short acronym (case-insensitive)."""
     needle = query.strip()
-    if not needle:
+    if not (lowered := needle.lower()):
         return None
-    if needle in divisions:
-        return divisions[needle]
-    lowered = needle.lower()
+    if exact := divisions.get(needle):
+        return exact
     for div in divisions.values():
-        if div.name.lower() == lowered or (div.short and div.short.lower() == lowered):
+        if lowered in (div.name.lower(), div.short.lower()):
             return div
     return next(
         (div for div in divisions.values() if div.workspace_prefix.lower() == lowered),
@@ -143,10 +136,22 @@ def find_division(query: str, divisions: Mapping[str, Division]) -> Division | N
 
 def agent_target_name(target: str) -> str:
     """Expand a division workspace label or strip the Herdr name prefix."""
-    tag = desk_tag(target)
-    if tag and not any(char in tag for char in ":/\\"):
+    if (tag := desk_tag(target)) and not any(char in tag for char in ":/\\"):
         return agent_name(find_division(tag, load_divisions()) or tag)
     return target.removeprefix("herdr:")
+
+
+def find_desk(
+    target: str, configured: Mapping[str, Division], *, agent_only: bool = False
+) -> Division | None:
+    """Match a division name, tag, workspace label or desk agent name."""
+    name = desk_tag(target.strip()) or target.strip()
+    if name.partition("-")[0] == OVERSEE_DIVISION:
+        return None
+    div = None if agent_only else find_division(name, configured)
+    return div or next(
+        (div for div in configured.values() if agent_name(div) == name), None
+    )
 
 
 def lead_owns_pane(pane: str, herdr: Runner) -> bool:

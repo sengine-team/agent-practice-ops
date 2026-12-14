@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from agent_ops import dispatch_context as dc
 from agent_ops import (
-    dispatch_release,
     dispatch_worktree,
     herdr_launch,
     interactive,
@@ -95,7 +94,7 @@ def start_and_brief(
         return replace(result, error=copy_err, dispatch_id=ctx.dispatch_id)
     s_args = (result.kind, extra, opts.mode, ctx.repo, opts.profile, ctx.dispatch_id)
     scope = ScopeLaunch(*s_args, bool(ctx.launch_cwd), env)
-    role = dispatch_release.perm_role(opts.mode)
+    role = dispatch_worker.perm_role(opts.mode)
     perms = herdr_launch.as_perm_spec(opts.permissions, default_role=role)
     base = (result.agent, result.kind, result.pane, extra, True, True, perms)
     l_opts = herdr_launch.LaunchOptions(*base, allow_host_fallback=fallback)

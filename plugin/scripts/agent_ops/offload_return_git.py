@@ -16,7 +16,6 @@ if TYPE_CHECKING:
     from agent_ops.offload_return import RemoteDispatch
 
 PEER_SSH = "peer-ssh"
-"""Rides this machine's existing SSH master to the host; it never logs in."""
 GIT_SSH_ENV = {"GIT_SSH_COMMAND": PEER_SSH, "GIT_SSH_VARIANT": "ssh"}
 """Fetch over this machine's master to the host; the host never connects back."""
 
@@ -34,11 +33,7 @@ def return_branch(
     blocked: bool = False,
     ssh: Runner | None = None,
 ) -> tuple[RemoteDispatch, str]:
-    """Fetch ``dispatch/<id>`` and track it for integration or save it for inspection.
-
-    A blocked return saves a local branch for manual review. Other build returns
-    go through the normal gate brief, clean-tree, and conflict checks.
-    """
+    """Fetch a branch for integration or save it for manual review."""
     run = make_runner("git", seconds=120.0, env=GIT_SSH_ENV) if git is None else git
     tip, base, err = _fetch(rec, run)
     if err:
@@ -48,14 +43,17 @@ def return_branch(
     # With no recorded base, base is merge-base(tip, HEAD): the tip itself once merged.
     merged = tip != rec.base_commit and _in_head(rec.repo, tip, run)
     if merged or tip == base:
-        why = "already merged" if merged else "no commits"
+        status, why = (
+            ("merged", "already merged") if merged else ("returned", "no commits")
+        )
+        dispatch_worktree.finish_records(rec.dispatch_id, status, state_dir)
         done = replace(rec, status="returned", base_commit=base, detail=why)
         said = f"is {why} at {tip[:7]}" if merged else "returned no commits"
         return done, f"Remote dispatch {rec.dispatch_id} on {rec.host} {said}."
     if ssh is not None and (copy_err := copy_receipts(rec, tip, run, ssh)):
         return rec, copy_err
     if blocked:
-        return _save_blocked(rec, run, tip, base)
+        return _save_blocked(rec, run, tip, base, state_dir)
     return _track_worktree(rec, run, tip, base, state_dir=state_dir)
 
 
@@ -94,7 +92,7 @@ def _track_worktree(
 
 
 def _save_blocked(
-    rec: RemoteDispatch, run: Runner, tip: str, base: str
+    rec: RemoteDispatch, run: Runner, tip: str, base: str, state_dir: Path | None
 ) -> tuple[RemoteDispatch, str]:
     branch = f"offload/{rec.dispatch_id}"
     ref = f"refs/heads/{branch}"
@@ -105,6 +103,7 @@ def _save_blocked(
         if existing.returncode != 0 or existing.stdout.strip() != tip:
             why = _last(saved, "git update-ref failed")
             return rec, f"Could not save {branch}: {why}"
+    dispatch_worktree.finish_records(rec.dispatch_id, "returned", state_dir)
     done = replace(rec, status="returned", base_commit=base, detail=tip)
     return done, f"Returned {branch} ({tip[:7]}) from {rec.host} for manual review."
 

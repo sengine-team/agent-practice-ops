@@ -166,6 +166,7 @@ def test_short_ram_queues_local_dispatch_with_its_request(
 ) -> None:
     _ = _host(tmp_path, monkeypatch)
     _meminfo(tmp_path, monkeypatch, 14.0)
+    monkeypatch.setattr(dispatch_worker, "duplicate_error", lambda _opts, _repo: "")
     calls: list[list[str]] = []
     opts = dispatch_worker.DispatchOptions(
         str(tmp_path),
@@ -176,6 +177,7 @@ def test_short_ram_queues_local_dispatch_with_its_request(
         machine="local",
         permissions_override="yolo",
         hold_reason="review before merge",
+        supersedes="d-old",
     )
     result = dispatch_gate.dispatch(opts, runner=fake_herdr(calls))
     assert result.queued
@@ -189,6 +191,7 @@ def test_short_ram_queues_local_dispatch_with_its_request(
     assert entry.division == result.division
     assert entry.permissions == "yolo"
     assert dispatch_queue.options_for(entry, _perm).hold_reason == opts.hold_reason
+    assert entry.supersedes == dispatch_queue.options_for(entry, _perm).supersedes
 
 
 def test_roomy_ram_launches_and_counts_the_pending_worker(
@@ -306,6 +309,21 @@ def test_options_for_restores_the_original_request() -> None:
     assert opts.model == "gpt-x"
     assert isinstance(opts.permissions, herdr_launch.PermSpec)
     assert opts.permissions.level == "yolo"
+
+
+def test_duplicate_preflight_refuses_before_admission(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = _host(tmp_path, monkeypatch)
+    _meminfo(tmp_path, monkeypatch, 2.0)
+    monkeypatch.setattr(
+        dispatch_worker, "duplicate_error", lambda _opts, _repo: "d-old overlaps"
+    )
+    result = dispatch_gate.dispatch(_logs(tmp_path, "local"))
+    assert result.error == "d-old overlaps"
+    assert not result.queued
+    assert not store.entries()
+    assert store.pending_launches(time.time(), 600.0) == 0
 
 
 def _result(opts: DispatchOptions, **extra: str) -> DispatchResult:

@@ -3,14 +3,10 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
 
 from agent_ops import divisions
 from agent_ops.commands import make_runner
 from agent_ops.runs import calling_sessions
-
-if TYPE_CHECKING:
-    from agent_ops.jsontypes import JsonObject
 
 
 def owns_handoff(division: str) -> bool:
@@ -20,7 +16,7 @@ def owns_handoff(division: str) -> bool:
         return os.environ.get("AGENT_OPS_DISPATCH_ID") == recipient
     if kind == "session" and recipient:
         return recipient in calling_sessions(os.environ)
-    if kind == "agent" and recipient:
+    if (kind == "agent" and recipient) or divisions.desk_tag(division):
         return is_live_leader(division)
     if divisions.require_orchestrator(os.environ) is not None:
         return False
@@ -32,15 +28,6 @@ def owns_handoff(division: str) -> bool:
     return caller == division if caller else is_live_leader(division)
 
 
-def _registered(name: str, workspace: str, pane: str, agents: list[JsonObject]) -> bool:
-    return any(
-        row.get("name") == name
-        and row.get("pane_id") == pane
-        and row.get("workspace_id") == workspace
-        for row in agents
-    )
-
-
 def is_live_leader(division: str) -> bool:
     """Match the caller's pane to the receiving division's active Herdr leader."""
     workspace = os.environ.get("HERDR_WORKSPACE_ID")
@@ -49,25 +36,31 @@ def is_live_leader(division: str) -> bool:
         return False
     herdr = make_runner("herdr", seconds=5.0)
     agents = divisions.live_agents(herdr)
-    if division.startswith("agent:"):
-        return _registered(division.removeprefix("agent:"), workspace, pane, agents)
     if division == divisions.OVERSEE_DIVISION:
         desk = divisions.oversee_desk(herdr, agents)
         tab = os.environ.get("HERDR_TAB_ID")
-        return (
-            desk is not None
-            and desk.workspace == workspace
-            and desk.pane == pane
-            and desk.tab == tab
+        return desk is not None and (desk.workspace, desk.pane, desk.tab) == (
+            workspace,
+            pane,
+            tab,
         )
-    div = divisions.load_divisions().get(division)
-    if div is None:
-        return False
-    if not _registered(divisions.agent_name(div), workspace, pane, agents):
-        return False
-    return divisions.live_workspace_label(
-        herdr, workspace
-    ) in divisions.leader_workspace_labels(div)
+    configured = divisions.load_divisions()
+    target = division.removeprefix("agent:")
+    tag = divisions.desk_tag(target)
+    name = divisions.pane_agent_name(agents, pane, workspace) or None
+    if tag or target != division:
+        div = divisions.find_desk(target, configured, agent_only=not tag)
+        if div is None:
+            return target != division and name == target
+    else:
+        div = configured.get(division)
+    return (
+        div is not None
+        and divisions.require_orchestrator(os.environ) is None
+        and name == divisions.agent_name(div)
+        and divisions.live_workspace_label(herdr, workspace)
+        in divisions.leader_workspace_labels(div)
+    )
 
 
 def canonical_division(query: str) -> str:

@@ -91,6 +91,12 @@ Overseer approved redesign of agent_ops.tools: agent-practice: 2026-12-14: "By 2
 
 Lead grant `b-20261214-0807-c8ca` and expert review `b-20261214-0807-cf8a` cover these three redesigns, six measured O2 caps, and two file registrations within existing modules.
 
+Overseer approved redesign of agent_ops.cleanup: agent-practice: 2026-12-14: "Redesign due 2027-01-13: split tmp policy out of agent_ops.cleanup or record why not."
+
+Overseer approved redesign of agent_ops.pane_tmp: agent-practice: 2026-12-14: "Redesign due 2027-01-13: review whether pane_tmp should split reader/policy from pane allocation, or record why not."
+
+Lead briefs `b-20261214-0424-09d0` and `b-20261214-0430-f3e2` record the cleanup and pane temporary directory approvals. Expert briefs `b-20261214-0422-e51d` and `b-20261214-0429-134e` support them.
+
 Overseer approved redesign of agent_ops.sprawl_approvals: agent-practice: 2026-12-14: "By 2027-01-13, review splitting the delegation-kind checks from the export checks and tighten the cap to the measured result. No further sprawl_approvals raise before then."
 
 Lead decision `b-20261214-1025-9485` and expert review `b-20261214-1024-f72a` cover the measured 1527 cap for owner rulings `b-20261214-0919-81d3` and `b-20261214-0922-11b5`.

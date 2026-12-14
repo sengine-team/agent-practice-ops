@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, merge_hold_gate, token_usage
+from agent_ops import briefs, divisions, merge_hold_gate, token_usage
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.commands import (
     Runner,
@@ -17,12 +18,14 @@ from agent_ops.commands import (
 from agent_ops.dispatch_worktree_target import (
     check_checkout,
     defer_integration,
+    gate_readiness,
     integration_branch,
     merge_readiness,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from contextlib import AbstractContextManager
 
     from agent_ops.commands import MergeFailure
     from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
@@ -30,16 +33,32 @@ if TYPE_CHECKING:
 _FINISHED_STATUSES = frozenset({"done", "idle", "exited", "stopped"})
 
 
+def dispatch_lock(
+    repo: Path, state_dir: Path | None = None
+) -> AbstractContextManager[None]:
+    """Serialize dispatch launch and landing decisions for one repository."""
+    state = divisions.state_path() if state_dir is None else state_dir
+    key = hashlib.sha256(str(repo.resolve()).encode()).hexdigest()
+    return divisions.file_lock(state / "locks" / f"dispatch-{key}")
+
+
+def merge_hold_refusal(
+    rec: DispatchWorktree,
+    target: str,
+    git: Runner,
+    state_dir: Path | None,
+    *,
+    tip: str = "",
+) -> merge_hold_gate.Hold | None:
+    """Return the open hold for the final merge of ``rec`` into ``target``."""
+    keys = (rec.dispatch_id, rec.branch)
+    diff = (f"refs/heads/{target}", tip or f"refs/heads/{rec.branch}")
+    return merge_hold_gate.refusal(keys, rec.repo, diff, git, state_dir=state_dir)
+
+
 def _is_tracked_clean(path: Path, git_run: Runner) -> bool:
     check = git_run(["-C", str(path), "status", "--porcelain", "--untracked-files=no"])
     return check.returncode == 0 and not check.stdout.strip()
-
-
-def _has_commits_ahead(worktree: Path, base_commit: str, git_run: Runner) -> bool:
-    result = git_run(
-        ["-C", str(worktree), "rev-list", "--max-count=1", f"{base_commit}..HEAD"]
-    )
-    return result.returncode == 0 and bool(result.stdout.strip())
 
 
 def _readiness_check(
@@ -52,7 +71,10 @@ def _readiness_check(
         return rec.result("missing", "worktree missing")
     if not _is_tracked_clean(wt, git_run):
         return rec.result("deferred", "dirty worktree")
-    if not _has_commits_ahead(wt, rec.base_commit, git_run):
+    ahead = git_run(
+        ["-C", str(wt), "rev-list", "--max-count=1", f"{rec.base_commit}..HEAD"]
+    )
+    if ahead.returncode != 0 or not ahead.stdout.strip():
         return rec.result("pending", "no commits ahead")
     return None
 
@@ -60,6 +82,7 @@ def _readiness_check(
 def _finalize_clean_merge(
     rec: DispatchWorktree, oid: str, git_run: Runner, state_dir: Path | None
 ) -> IntegrateResult:
+    _store.finish_records(rec.dispatch_id, "merged", state_dir)
     removed = git_run(["-C", rec.repo, "worktree", "remove", rec.worktree])
     if removed.returncode == 0:
         # Not `branch -d`: it checks HEAD, which may not be the integration branch.
@@ -71,7 +94,6 @@ def _finalize_clean_merge(
     _ = token_usage.attribute_dispatch(
         rec.dispatch_id, division=rec.division, repo=rec.repo, state_dir=state_dir
     )
-    _store.upsert_record(replace(rec, status="merged"), state_dir)
     return rec.result("merged")
 
 
@@ -162,14 +184,10 @@ def _integrate_on_target(
     state_dir: Path | None,
 ) -> IntegrateResult:
     git_run = make_runner("git") if git is None else git
-    target_ref = f"refs/heads/{target}"
     blocked = merge_readiness(rec, target, git_run, state_dir)
     if blocked is not None:
         return blocked
-    keys, diff = (rec.dispatch_id, rec.branch), (target_ref, oid)
-    if held := merge_hold_gate.refusal(
-        keys, rec.repo, diff, git_run, state_dir=state_dir
-    ):
+    if held := merge_hold_refusal(rec, target, git_run, state_dir, tip=oid):
         return rec.result("pending", held.describe(), brief_id=held.id)
     merged, hooks = merge_commit(rec.repo, oid, git=git)
     if merged.returncode == 0:
@@ -187,17 +205,18 @@ def integrate_dispatch(
     agent_statuses: Mapping[str, str] | None = None,
 ) -> IntegrateResult:
     """Merge a finished build worktree or report why integration was blocked."""
-    statuses = (
-        agent_statuses
-        if agent_statuses is not None
-        else _store.live_agent_statuses(
-            make_runner("herdr") if herdr is None else herdr
+    with dispatch_lock(Path(rec.repo), state_dir):
+        statuses = (
+            agent_statuses
+            if agent_statuses is not None
+            else _store.live_agent_statuses(
+                make_runner("herdr") if herdr is None else herdr
+            )
         )
-    )
-    if statuses is None:
-        return rec.result("deferred", "herdr down")
-    git_run = make_runner("git") if git is None else git
-    blocked = _readiness_check(rec, statuses, git_run) or _store.gate_readiness(
-        rec, state_dir
-    )
-    return blocked if blocked is not None else _integrate_ready(rec, git, state_dir)
+        if statuses is None:
+            return rec.result("deferred", "herdr down")
+        git_run = make_runner("git") if git is None else git
+        blocked = _readiness_check(rec, statuses, git_run) or gate_readiness(
+            rec, state_dir
+        )
+        return blocked if blocked is not None else _integrate_ready(rec, git, state_dir)

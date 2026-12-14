@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import offload_host
+from agent_ops import offload_host, offload_return
 from agent_ops.host_spread import gpu_need as gpu_need
 from agent_ops.jsontypes import is_list
 from agent_ops.offload_estimate import WorkloadEstimate as WorkloadEstimate
@@ -43,6 +43,12 @@ if TYPE_CHECKING:
     from agent_ops.commands import CommandResult, Runner
 
 OffloadHost = offload_host.OffloadHost
+
+
+def return_statuses(repo: Path) -> dict[str, str]:
+    rows = offload_return.load()
+    return {r.dispatch_id: r.status for r in rows if Path(r.repo).resolve() == repo}
+
 
 _MODE_WORKLOAD = {
     "build": "build",

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING
 
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -18,6 +19,9 @@ _SCAN_SECONDS = 30
 _WORKERS = 12
 _LINES = "120"
 _REASON = "└ plugin contents changed; hook approval required"
+
+_PLACEHOLDER = "\u203a Ask Codex to do anything"
+_SHORTCUTS = re.compile(r"← for agents · \? for shortcuts(?:\s+⚠ .+ · f2 to view)?")
 
 
 def occurrences(screen: str) -> list[str]:
@@ -40,6 +44,41 @@ def process_info(run: Runner, pane: str) -> JsonObject:
     result = data.get("result") if data is not None else None
     info = result.get("process_info") if isinstance(result, JsonObject) else None
     return info if isinstance(info, JsonObject) else JsonObject()
+
+
+def embedded_argv(info: JsonObject) -> list[str]:
+    """Read the recorded arguments of the foreground embedded Codex process."""
+    processes = info.get("foreground_processes")
+    if is_list(processes):
+        for proc in processes:
+            if (
+                isinstance(proc, JsonObject)
+                and proc.get("name") == "codex"
+                and is_list(argv := proc.get("argv"))
+                and "--no-daemon" in argv
+                and all(isinstance(arg, str) for arg in argv)
+            ):
+                return [arg for arg in argv if isinstance(arg, str)]
+    return []
+
+
+def empty_composer(screen: str) -> bool:
+    """Recognize empty composers in the current and older Codex layouts."""
+    lines = [line.strip() for line in screen.splitlines() if line.strip()]
+    if (
+        len(lines) >= 3
+        and lines[-3] == _PLACEHOLDER
+        and " · " in lines[-2]
+        and _SHORTCUTS.fullmatch(lines[-1])
+    ):
+        return True
+    dividers = [index for index, line in enumerate(lines) if set(line) == {"─"}]
+    if len(dividers) < 2:
+        return False
+    composer = lines[dividers[-2] + 1 : dividers[-1]]
+    return composer in (["\u203a"], [_PLACEHOLDER]) and not any(
+        line.startswith("\u203a") for line in lines[dividers[-1] + 1 :]
+    )
 
 
 @dataclass(frozen=True)

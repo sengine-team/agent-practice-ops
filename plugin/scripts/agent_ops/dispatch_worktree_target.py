@@ -1,4 +1,4 @@
-"""Resolve the repository's integration branch for build dispatches."""
+"""Resolve the integration branch and check whether a dispatch can land."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs
-from agent_ops.dispatch_worktree_store import INTEGRATION_BLOCKER_PREFIX
+from agent_ops.dispatch_worktree_store import INTEGRATION_BLOCKER_PREFIX, worker_reports
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -18,6 +18,33 @@ CONFIG_KEY = "agent-ops.integrationBranch"
 _BRANCH_DECLARATION = re.compile(
     r"\bintegration branch(?: is |:\s*(?:\*\*\s*)?)`([^`\s]+)`", re.IGNORECASE
 )
+_GATE_PASS = re.compile(r"\A(?!.*gate: fail).*gate: pass", re.IGNORECASE | re.DOTALL)
+_NO_REPORT = briefs.Brief("", "", "", "", "decision", 0.0, resolved=0.0)
+
+
+def gate_readiness(
+    rec: DispatchWorktree, state_dir: Path | None
+) -> IntegrateResult | None:
+    """Hold the merge until an ``info`` brief says ``gate: pass`` and no hold is open.
+
+    An open ``decision`` or ``blocker`` brief for the run sorts first and holds it.
+    """
+    head = min(
+        (b for b in worker_reports(state_dir) if b.run_id == rec.dispatch_id),
+        key=lambda b: (
+            b.severity == "info" or b.resolved is not None,
+            b.severity == "decision",
+            b.division != rec.division,
+        ),
+        default=_NO_REPORT,
+    )
+    if head.severity == "info" and _GATE_PASS.search(f"{head.title}\n{head.summary}"):
+        return None
+    held = head.severity != "info" and head.resolved is None
+    why = f"open {head.severity} brief" if held else "no 'gate: pass' info brief"
+    return rec.result(
+        "pending", f"waiting for worker gate brief ({why})", brief_id=head.id
+    )
 
 
 def _profile_base(source: str) -> str:

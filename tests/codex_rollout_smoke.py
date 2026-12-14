@@ -506,8 +506,11 @@ def main() -> None:
     herdr = shutil.which("herdr")
     if herdr is None or not args.codex.is_file():
         parser.error("Install Herdr and point --codex at the native Codex executable.")
+    scratch = Path("/mnt/build-scratch")
     with (
-        TemporaryDirectory(prefix="ao-smoke.", dir="/tmp") as folder,
+        TemporaryDirectory(
+            prefix="ao-smoke.", dir=scratch if scratch.is_dir() else None
+        ) as folder,
         ThreadingHTTPServer(("127.0.0.1", 0), Model) as model,
     ):
         thread = threading.Thread(target=model.serve_forever, daemon=True)

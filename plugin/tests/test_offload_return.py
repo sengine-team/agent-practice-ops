@@ -572,13 +572,13 @@ def test_tip_already_in_head_returns_as_merged_whatever_base_was_recorded(
     state, rec, git, tip = remote_branch
     repo, work = Path(rec.repo), Path(rec.remote_path)
     older = _git(repo, "rev-parse", "HEAD")
+    rec = replace(rec, base_commit="" if base == "none" else older)
     if base == "tip":
-        rec = replace(rec, base_commit=older)
         _ = _git(work, "reset", "-q", "--hard", older)
     else:
-        rec = replace(rec, base_commit=older if base == "older" else "")
         _ = _git(repo, "fetch", "-q", str(work), f"dispatch/{DID}")
         _ = _git(repo, "merge", "-q", "--no-ff", "-m", "merge", "FETCH_HEAD")
+    assert dispatch_worktree.for_mode("build", repo, DID, rec.division, rec.agent)
     offload_return.remember(rec, state)
     lines = offload_return_collect.collect(
         state, ssh=_ssh_briefs(INFO), git=git, now=150.0
@@ -586,4 +586,6 @@ def test_tip_already_in_head_returns_as_merged_whatever_base_was_recorded(
     said = "returned no commits" if base == "tip" else f"is already merged at {tip[:7]}"
     assert lines == [f"Remote dispatch {DID} on legion {said}."]
     assert offload_return.load(state)[0].status == "returned"
-    assert dispatch_worktree.load_worktrees(state) == []
+    assert dispatch_worktree.load_worktrees(state)[0].status == (
+        "returned" if base == "tip" else "merged"
+    )

@@ -110,7 +110,8 @@ def test_stale_active_dispatch_reaped_while_live_pane_agent_and_grace_kept(
     state.mkdir()
     repo = tmp_path / "demo"
     base = _init_repo(repo)
-    stale_zero = _add_worktree(repo, "dispatch-d-stale0", "dispatch/d-stale0")
+    stale_zero = repo / ".worktrees" / "dispatch-d-stale0"
+    _git(repo, "branch", "dispatch/d-stale0")
     stale_merged = _add_worktree(
         repo,
         "dispatch-d-stale1",
@@ -148,15 +149,14 @@ def test_stale_active_dispatch_reaped_while_live_pane_agent_and_grace_kept(
             now=now,
         )
     )
-    assert set(res.worktrees_reaped) == {"d-stale0", "d-stale1"}
-    assert not stale_zero.exists()
+    assert res.worktrees_reaped == ("d-stale1",)
     assert not stale_merged.exists()
     assert live_pane.exists()
     assert live_agent.exists()
     assert fresh.exists()
     by_id = {r.dispatch_id: r for r in dispatch_worktree.load_worktrees(state)}
-    assert by_id["d-stale0"].status == "merged"
-    assert by_id["d-stale1"].status == "merged"
+    assert by_id["d-stale0"].status == "reaped"
+    assert by_id["d-stale1"].status == "reaped"
     assert by_id["d-pane"].status == "active"
 
     # When Herdr is unreachable, fail safe and keep active dispatch records.
@@ -564,6 +564,6 @@ def test_nested_run_branch_pruning_unregistered_dir_and_herdr_agent_fail_safe(
         == ""
     )
     by_id = {r.dispatch_id: r for r in dispatch_worktree.load_worktrees(state)}
-    assert by_id["d-conf"].status == "merged"
-    assert by_id["d-act"].status == "merged"
+    assert by_id["d-conf"].status == "reaped"
+    assert by_id["d-act"].status == "reaped"
     assert briefs.list_briefs("oversee", state_dir=state) == []

@@ -42,6 +42,11 @@ From an operator terminal, run `agent-ops garden` or `agent-ops clean`. From thi
 
 ## Gotchas
 
+Successful cleanup records `reaped` for an active or conflicted dispatch when
+it removes its worktree or prunes its merged leftover branch. Integration records `merged`. A remote
+return that saves work for manual review or returns with no commits records
+`returned` if a local dispatch record exists.
+
 `--dry-run` keeps all cleanup in preview (no deletions, handoffs, or dirty-worktree briefs) even when `--apply` is also passed. Live PIDs, live Herdr panes, live runs, freshly launched dispatches, locked or detached worktrees, and unknown tmp names stay. Dirty or unmerged worktrees are never stashed, reset, committed, or deleted by `clean`; per sweep they are grouped by owning division (with `oversee` used only for repos without a division) and reported via one deduped `"Garden: dirty checkouts"` handoff (`--receipt clean-dirty-<division>-<cwd-hash>`) plus a matching division `blocker` brief listing division, repo, worktree path, branch, status summary, diffstat, and unmerged commit count so the division lead can dispatch a `--mode garden` worker. An unreadable `dispatch-worktrees.json` refuses reap, and when Herdr is unreachable worktree reaping fails closed without deleting worktrees, pruning branches, or modifying open dirty briefs. Clean, unmerged `status=active` build dispatches awaiting `tick-dispatches` integration are kept without filing dirty reports. `agent-ops clean` remains an orchestrator command, so a dispatched worker cannot run it. Garden dry-run stays available to workers. Missing or invalid `host.toml` keeps portable defaults: 21-day state retention, 30-day host-session retention, and fast tmp from `TMPDIR`, then `XDG_RUNTIME_DIR`, then the OS temp directory. Dead-PID cleanup uses `AGENT_OPS_TMP_ROOT` when set, otherwise `/tmp/agent-ops` for the default state directory, otherwise `state/pane-tmp`. A `paths.fast_tmp` value in `host.toml` still wins as `fast_tmp/agent-ops`.
 
 Cleanup keeps managed worktrees covered by an open dispatch or branch merge hold and skips their dirty-checkout reports. If the hold store is unreadable, the worktree sweep stops before reaping or updating reports.
