@@ -41,6 +41,7 @@ from agent_ops.divisions_io import live_agents as live_agents
 from agent_ops.divisions_io import live_workspace_label as live_workspace_label
 from agent_ops.divisions_io import make_id as make_id
 from agent_ops.divisions_io import oversee_desk as oversee_desk
+from agent_ops.divisions_io import patch_json_list as patch_json_list
 from agent_ops.divisions_io import read_divisions_config
 from agent_ops.divisions_io import read_json_lines as read_json_lines
 from agent_ops.divisions_io import read_json_list as read_json_list

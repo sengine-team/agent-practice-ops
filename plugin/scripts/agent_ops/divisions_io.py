@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
 
-    from agent_ops.commands import Runner
+    from agent_ops.commands import CommandResult, Runner
 
 OVERSEE_DIVISION = "oversee"
 
@@ -87,6 +87,19 @@ def write_json_list(path: Path, items: Sequence[Mapping[str, object]]) -> None:
     atomic_write(path, json.dumps(list(items), indent=2) + "\n")
 
 
+def patch_json_list(
+    path: Path, matches: Callable[[JsonObject], bool], fields: Mapping[str, object]
+) -> None:
+    """Change fields on matching rows under the file's write lock."""
+    with file_lock(path):
+        rows = read_json_list(path)
+        selected = list(filter(matches, rows))
+        for row in selected:
+            row.update(fields)
+        if selected:
+            write_json_list(path, rows)
+
+
 def read_json_lines(path: Path) -> Generator[JsonObject]:
     """Yield JSON objects from an append-only archive."""
     try:
@@ -105,8 +118,8 @@ def is_oversee_workspace(label: str) -> bool:
     )
 
 
-def live_agents(herdr: Runner) -> list[JsonObject]:
-    reply = herdr(["agent", "list"])
+def live_agents(herdr: Runner | CommandResult) -> list[JsonObject]:
+    reply = herdr(["agent", "list"]) if callable(herdr) else herdr
     data = loads_object(reply.stdout) if reply.returncode == 0 else None
     result = data.get("result") if data is not None else None
     rows = result.get("agents") if isinstance(result, JsonObject) else None

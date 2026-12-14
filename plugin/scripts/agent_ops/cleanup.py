@@ -214,8 +214,8 @@ def _reap_worktrees_pass(
         _repos(host, records, include_host_projects=include_host), git, scope
     )
     if apply_wt:
-        cleanup_worktrees.mark_reaped_records(
-            records, frozenset(trees.reaped_dispatch_ids), state
+        dispatch_worktree.finish_records(
+            frozenset(trees.reaped_dispatch_ids), "reaped", state
         )
     reports = cleanup_worktrees.report_dirty_worktrees(
         trees, state_dir=state, dry_run=not apply_wt, now=moment

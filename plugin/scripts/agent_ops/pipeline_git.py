@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -157,6 +157,7 @@ def _ff_merge(repo: str, target: str, commit: str, git: Runner) -> str:
 def _finalize_worktree(
     rec: DispatchWorktree, git: Runner, state_dir: Path | None
 ) -> None:
+    dispatch_worktree_store.finish_records(rec.dispatch_id, "merged", state_dir)
     removed = git(["-C", rec.repo, "worktree", "remove", rec.worktree])
     if removed.returncode == 0:
         _ = git(["-C", rec.repo, "branch", "-d", rec.branch])
@@ -166,7 +167,6 @@ def _finalize_worktree(
             and dispatch_worktree_store.is_integration_blocker(brief)
         ):
             _ = briefs.resolve_brief(brief.id, state_dir=state_dir)
-    dispatch_worktree_store.upsert_record(replace(rec, status="merged"), state_dir)
 
 
 def fast_forward_land(

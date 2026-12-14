@@ -20,6 +20,7 @@ load_worktrees = _store.load_worktrees
 preapprove_folder_trust = _trust.preapprove_folder_trust
 upsert_record = _store.upsert_record
 worker_reports = _store.worker_reports
+finish_records = _store.finish_records
 
 _WORKTREES_DIR = ".worktrees"
 
@@ -51,10 +52,7 @@ def _ensure_excluded(repo: Path, git_run: Runner) -> None:
     raw = done.stdout.strip()
     if done.returncode != 0 or not raw:
         return
-    common = Path(raw)
-    if not common.is_absolute():
-        common = (repo / common).resolve()
-    exclude_path = common / "info" / "exclude"
+    exclude_path = (repo / raw).resolve() / "info" / "exclude"
     text = exclude_path.read_text(encoding="utf-8") if exclude_path.is_file() else ""
     listed = {line.strip().lstrip("/").rstrip("/") for line in text.splitlines()}
     if _WORKTREES_DIR in listed:
@@ -137,13 +135,11 @@ def build_note(wt: DispatchWorktree | None) -> str:
         return f"{_CPU_WAIT} Verify changes with `just check` (or repo tests) before finishing."
     return (
         f" Work in isolated worktree {wt.worktree} on branch `{wt.branch}`.{_CPU_WAIT}"
-        " Verify changes with `just ci` (or repo tests if no `ci` recipe)"
-        f" and commit cleanly on `{wt.branch}` (do NOT merge into the integration branch yourself;"
-        " deterministic integration will merge and remove the worktree)."
+        " Run `just ci` (or repo tests if absent) and commit cleanly on this branch."
+        " Deterministic integration merges into the integration branch and removes the worktree."
         " File any `decision` briefs before the final `info` gate brief."
-        " After the gate passes and the final commit is ready, file a manual `info` brief"
-        " whose title starts with `gate: pass`; only that brief lets the merge run, and"
-        " an open `decision` or `blocker` brief for the run holds it."
+        " When checks pass and the commit is ready, file a manual `info` brief titled `gate: pass ...`."
+        " An open `decision` or `blocker` brief holds integration."
         " If verification fails, file a `blocker` brief titled `gate: fail ...`."
     )
 
