@@ -69,7 +69,7 @@ Allow up to five open backfill decisions per owning division. With empty queues 
 
 ## How a proposal reaches the owner
 
-1. Intake returns the request ID, title, location, request state, and filing date through `ready --json`. Add date extraction to its existing graph loader. Use the explicit creation date first, then the existing dated filename. Missing, invalid, or future dates produce an unknown-age finding. Edits and checkout timestamps do not change age.
+1. Intake returns the request ID, title, location, and request state through `ready --json`, with a filing date when available. Add date extraction to its existing graph loader. Use the explicit creation date first, then the existing dated filename. Missing, invalid, or future dates produce an unknown-age finding. Edits and checkout timestamps do not change age.
 2. Garden compares the filing date with the scan's UTC date. Include requests aged seven days or more, and report unknown ages separately. Keep open Proposed requests visible while awaiting a reply. Exclude Deferred, Rejected, and Accepted requests. Also exclude requests with a recorded owner disposition when the source update is still pending. Blocked implementation tasks do not change a request's eligibility.
 3. After filing or grooming a proposal, Intake queues a decision for Oversee. The brief contains the request ID, owning division, repository, source location, title, age when known, and the options **Accept for build**, **Investigate**, and **Reject-Defer**. Filing and grooming can route a new request immediately. For existing work, begin with a bounded, oldest-first review by division. The full audit remains available as briefs enter the queue in batches.
 4. The division lead records the owner's answer on the source request. The lead closes the linked brief through the authorized decision flow. Acceptance changes the request to Accepted. A build still needs normal authorization. Investigate records a read-only next step. Reject-Defer records the specific choice and any revisit condition. An open brief stays answerable. A closed brief preserves the answer. An owner-initiated revisit uses the existing record.
@@ -78,12 +78,12 @@ Allow up to five open backfill decisions per owning division. With empty queues 
 
 Ops units use this repo's Sprawl charter.
 
-Before starting `ops-garden`, pin the `intake-ready` revision and verify its JSON fixture. Intake owns this prerequisite, so it sits outside the Ops unit table. Garden activation also requires the installed Intake copy to return that contract.
+Pin the `intake-ready` revision and its `ready --json` fixture before starting `ops-garden`. Include one response with a filing date and one without it. Intake owns this prerequisite. Garden treats the filing date as optional and reports unknown age when the field is absent.
 
 | id | title | modules | depends_on | skeleton | check |
 | --- | --- | --- | --- | --- | --- |
-| ops-keyed-brief | File one decision per request in the Oversee queue | agent_ops.divisions | - | yes | `just test plugin/tests/test_divisions.py` |
-| ops-garden | Scan eligible repos and publish a grouped backlog finding | agent_ops.garden, agent_ops.divisions, tests.garden | ops-keyed-brief | no | `just test plugin/tests/test_garden.py` |
+| ops-keyed-brief | File one decision per request in the Oversee queue | agent_ops.divisions, agent_ops.list_views | - | yes | `just test plugin/tests/test_divisions.py` |
+| ops-garden | Scan eligible repos and publish a grouped backlog finding | agent_ops.garden, tests.garden | ops-keyed-brief | no | `just test plugin/tests/test_garden.py` |
 | ops-health | Show the backlog in division health using the garden digest | agent_ops.division_status | ops-garden | no | `just test plugin/tests/test_division_status.py` |
 
 ## Intake units
@@ -97,7 +97,7 @@ Launch these units from the Intake repo under its Sprawl charter. Compile the In
 
 ### Intake readiness and routing
 
-Keep the current JSON buckets and add the filing-date field to request rows. Test dated scaffolds, older filename-only requests, undated requests, and the existing Proposed and Deferred classification.
+Keep the current JSON buckets and add an optional filing-date field to request rows. Test dated scaffolds, older filename-only requests, undated requests, and the existing Proposed and Deferred classification.
 
 Use request rows only. A proposal with several tasks still gets one brief. Keep the original graph ID, including its original namespace, across title edits, moves, and worktrees.
 
@@ -111,6 +111,8 @@ Add an optional keyed filing mode to `agent-ops brief add`. Use `intake-proposed
 
 Store keyed decisions in the canonical Agent Practice queue. Oversee reads them through `brief list --for-oversee`. Persist an optional source-division field distinct from the queue division. Keep it in the archive and expose it in Oversee and division health. Garden resolves the current owner from the scanned repo.
 
+Allow about four to six lines in `agent_ops.list_views`. Show `source_division` in `brief_list_view.py` at the current rendering around lines 66–69. Update the subject key in `list_format.py` around lines 44–48 so distinct keyed briefs with the same title both appear. Keep title-based deduplication for unkeyed briefs. The existing JSON serialization carries the field. Keep the list regressions in `plugin/tests/test_divisions.py`.
+
 Use the existing division-file lock for lookup and insertion. Under that lock, check live, resolved, and archived rows before adding a key. Preserve the key on resolution and archive. Return the existing brief ID on retry. Wake the receiving desk only on insertion.
 
 A title edit, two simultaneous callers, a crash after the write, or a later archive must all leave one owner question. Retain keyed records in the existing archive. Test a concurrent pair and an archive followed by a retry. Check that an ordinary worker result and an older unkeyed brief still work.
@@ -119,7 +121,7 @@ Before backfill, account for existing linked owner decisions and briefs. Verify 
 
 ### Garden and division health
 
-Use the existing division repo resolver, explicit repo scope, and sidecar handling. Include all configured division repos in the default backlog pass. This includes a repo with no recent run. Keep the existing scope of the unrelated Sprawl and Docs scans. Check each canonical checkout once and preserve its owning divisions. Include graph-backed issue paths, such as Book Workbench's `docs/issues/`.
+Reuse `garden_report.scan_grouped` from `garden.py` through its existing divisions import. Budget zero lines in `garden_report.py`. Use the existing division repo resolver, explicit repo scope, and sidecar handling. Include all configured division repos in the default backlog pass. This includes a repo with no recent run. Keep the existing scope of the unrelated Sprawl and Docs scans. Check each canonical checkout once and preserve its owning divisions. Include graph-backed issue paths, such as Book Workbench's `docs/issues/`.
 
 Use the installed Intake command and its existing dependencies. When a checkout fails, report its name, owning division and CLI diagnostic in the full digest. Carry the unavailable checkout count into the division preview, even if that division also has readable results. Other checkouts continue. Batch only where errors remain attributable.
 
@@ -129,15 +131,15 @@ Escape line breaks and Markdown-sensitive data. Reuse the brief history to exclu
 
 Update `agent-ops divisions --report` to retain the backlog summary in the division preview. Do this when other findings fill its two slots. Read the garden digest and show its freshness. This command keeps its current fast path.
 
-Test missing and stale digest data, an inactive repo, a sidecar with duplicate paths, the six- and seven-day boundary, and a Deferred request. Replay 139 successful checkout responses and the three named failures from the audit. Require all 139 aging rows, all three unavailable checkouts, and incomplete coverage for Series Engine and Local Generation Services. Check that repeated scans create zero briefs.
+Test missing and stale digest data, an inactive repo, a sidecar with duplicate paths, the six- and seven-day boundary, a response without the optional filing date, and a Deferred request. Parameterize the existing garden fixtures to replay 139 successful checkout responses and the three named failures from the audit. Require all 139 aging rows, all three unavailable checkouts, and incomplete coverage for Series Engine and Local Generation Services. Check that repeated scans create zero briefs.
 
 ## Integration order and rollback
 
 The comms and chat plan owns edits to `garden.py`, `garden_scan.py`, and `test_garden.py`. Its escalation also reads general findings. Planning commit `2583e1a` already puts the follow-ups plan in this dispatch base. Its proposed implementation changes the garden, division brief, and test modules again.
 
-Land the companion garden and escalation work before the follow-up repeat-budget and grant-filtering work.
+Wait for garden-comms-chat run `r-20261214-0554-53ec` and garden-followups to land before starting `ops-garden` or work in `agent_ops.divisions`, `agent_ops.garden`, or `tests.garden`. Complete the corresponding split reviews first. For divisions, also wait for the `test_divisions.py` redesign in brief `b-20261214-0317-b9b1` to land. For list views, wait for the companion `digest-order` and `granted-briefs` changes.
 
-Rebase these Ops units after those changes. Keep backlog rows out of repeated infrastructure escalation and guardrail dispatch.
+Rebase on the landed work. At unit start, measure the landed size and remaining headroom, then size the unit's patch. If it exceeds the remaining headroom, request only the measured residual with the matching `redesign:<module>` scope before proceeding. Keep backlog rows out of repeated infrastructure escalation and guardrail dispatch.
 
 The Intake data-unit can proceed in its own repo. Verify its installed copy in an isolated prefix. Verify that copy and the keyed Ops command together before enabling the Intake routing instructions or the garden consumer. Run `just ci` in each repo.
 
@@ -149,18 +151,21 @@ If rollout fails, revert or disable the consumers first. Keep keyed brief histor
 
 The seven-day UTC threshold, immediate routing for newly filed items and five open backfill decisions per division are proposed defaults. Owner decisions on individual requests remain separate from approval of this plan.
 
-The baseline comes from `agent-practice-sprawl measure --json`. Ops `18b9fd5` is the Ops Sprawl measurement revision, and Intake `2cd74c4` is the Intake Sprawl measurement revision. The companion limits below are planning assumptions. Verify landed caps and remeasure after both companion implementations. Estimates include tests as charged to their declared modules.
+Expert brief `b-20261214-1100-f28b` accepts a 500-line plan budget and zero new modules, import edges, or wire formats. Record the plan budget grant before starting the run.
 
-| Repo and module | Measured | Current cap | Planned predecessor cap | Added estimate | Target cap |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Ops `agent_ops.garden` | 523 | 530 | 1040 | 115 | 1155 |
-| Ops `agent_ops.divisions` | 1416 | 1416 | 1470 | 160 | 1630 |
-| Ops `tests.garden` | 261 | 261 | 785 | 95 | 880 |
-| Ops `agent_ops.division_status` | 778 | 820 | 820 | 35 | 820 |
-| Intake `intake-cli` | 3352 | 3450 | 3450 | 85 | 3450 |
-| Intake `skills` | 230 | 244 | 244 | 30 | 274 |
+The baseline comes from `agent-practice-sprawl measure --json` at Ops `18b9fd5` and Intake `2cd74c4`. The estimates include tests in their declared modules. The audit replay extends existing garden fixtures and the list regressions stay in the divisions test file.
 
-Before a build run starts, record the plan budget grant for this path. If the fresh measurement confirms them, request exact limit changes to 1155 for `agent_ops.garden`, 1630 for `agent_ops.divisions`, 880 for `tests.garden`, and 274 for Intake's `skills`. Record and verify each `limit-weakening` receipt in its owning repo. Use the division lead and independent expert route where verified authority covers the scope. Escalate any scope outside that authority. Record grants at build admission.
+| Repo and module | Baseline lines | Baseline cap | Added estimate | Grant at unit start |
+| --- | ---: | ---: | ---: | --- |
+| Ops `agent_ops.garden` | 523 | 530 | 115 | Measure residual after predecessors and split review. Use `redesign:agent_ops.garden`. |
+| Ops `agent_ops.divisions` | 1416 | 1416 | 150 | Measure residual after predecessors and split review. Use `redesign:agent_ops.divisions`. |
+| Ops `tests.garden` | 261 | 261 | 80 | Measure residual after predecessors and split review. Use `redesign:tests.garden`. |
+| Ops `agent_ops.list_views` | 809 | 915 | 6 | Fits the cap. |
+| Ops `agent_ops.division_status` | 778 | 820 | 35 | Fits the cap. |
+| Intake `intake-cli` | 3352 | 3450 | 85 | Fits the cap. |
+| Intake `skills` | 230 | 244 | 25 | Request a cap of at most 255 in the Intake repo. |
+
+Record and verify each required `limit-weakening` receipt in its owning repo. Use the division lead and independent expert route where verified authority covers the scope. Escalate any scope outside that authority.
 
 ## Complexity budget
 
@@ -170,7 +175,7 @@ Before a build run starts, record the plan budget grant for this path. If the fr
 | New external services or daemons | 0 | 0 | 0 | Use the existing garden schedule and Oversee queue. |
 | New protocols or wire formats | 0 | 0 | 0 | Extend existing JSON output and brief fields. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | Use the CLI, subprocess runner and brief store. |
-| New lines, estimated | 525 | 520 | 0 | Includes source, tests and skill updates. |
+| New lines, estimated | 500 | 496 | 0 | Includes source, tests and skill updates. |
 
 ## Library search
 
