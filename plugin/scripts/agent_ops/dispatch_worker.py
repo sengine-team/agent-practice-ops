@@ -68,6 +68,7 @@ class DispatchOptions:
     division: str = ""
     workspace: str = ""
     extra_env: tuple[tuple[str, str], ...] = ()
+    hold_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -185,7 +186,6 @@ def options_from_args(
 ) -> DispatchOptions:
     """Build worker options from parsed arguments and the permission profile."""
     mode = parse_mode(str(getattr(args, "mode", "build")))
-    role = dispatch_release.perm_role(mode)
     override_raw: object = getattr(args, "permissions", None)
     override = override_raw if isinstance(override_raw, str) else None
     model: object = getattr(args, "model", None)
@@ -195,7 +195,7 @@ def options_from_args(
         mode,
         str(getattr(args, "kind", None) or ""),
         str(getattr(args, "name", "")),
-        perm_fn(role, 1, override),
+        perm_fn(dispatch_release.perm_role(mode), 1, override),
         bool(getattr(args, "interactive", False)),
         dispatch_release.flags_from_args(args),
         model if isinstance(model, str) else None,
@@ -207,4 +207,5 @@ def options_from_args(
         bool(getattr(args, "dry_run", False)),
         str(getattr(args, "profile", "") or ""),
         override or "",
+        hold_reason=str(getattr(args, "hold", None) or "").strip(),
     )

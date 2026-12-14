@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import os
 import time
 from dataclasses import dataclass, replace
@@ -23,6 +24,23 @@ if TYPE_CHECKING:
 ENV_KEPT = ("AGENT_OPS_CODEX_MODELS",)
 MEMINFO = Path("/proc/meminfo")
 NO_HOST = "no eligible offload host"
+
+
+def _hold_reason(raw: str) -> str:
+    if reason := raw.strip():
+        return reason
+    raise argparse.ArgumentTypeError("provide a nonempty hold reason")
+
+
+def add_flags(cmd: argparse.ArgumentParser) -> None:
+    """Register dispatch options that affect admission."""
+    dispatch_worker.add_release_flags(cmd)
+    _ = cmd.add_argument(
+        "--hold",
+        type=_hold_reason,
+        metavar="REASON",
+        help="hold the merge for lead review",
+    )
 
 
 @dataclass(frozen=True)
@@ -94,6 +112,17 @@ def dispatch(
     cannot start comes back with ``queued`` set and is not queued again.
     """
     repo = dispatch_worker.resolve_repo(opts.repo)
+    if opts.hold_reason and opts.mode not in {"build", "release"}:
+        return dispatch_worker.DispatchResult(
+            "",
+            repo,
+            "",
+            "",
+            "",
+            opts.mode,
+            opts.kind,
+            error="--hold requires build or offloaded release mode",
+        )
     job = (opts.task, opts.mode, repo)
     machine = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)[0]
     if _bypass(opts, machine):
@@ -186,6 +215,7 @@ def _hold(
         reason=reason,
         env={key: env[key] for key in ENV_KEPT if key in env},
         priority=rank,
+        hold_reason=opts.hold_reason,
     )
     position = store.enqueue(entry)
     note = f"queued {entry.id} at position {position}: {reason}"

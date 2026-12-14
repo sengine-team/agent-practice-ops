@@ -4,11 +4,22 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
-from _dispatch_helpers import git, init_repo
-from agent_ops import briefs, cli, dispatch_worktree, merge_hold_gate, merge_holds
+from _dispatch_helpers import fake_herdr, git, init_repo
+from agent_ops import (
+    briefs,
+    cli,
+    dispatch_worker,
+    dispatch_worktree,
+    merge_hold_gate,
+    merge_holds,
+)
 from agent_ops.commands import CommandResult
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 @pytest.fixture(autouse=True)
@@ -117,6 +128,64 @@ def test_live_config_symlink_holds_merge_until_released(tmp_path: Path) -> None:
     assert hold.detail == f"plugin/Bar.qml live through {link}"
     _release(hold.id)
     assert _tick().outcome == "merged"
+
+
+def test_release_records_lead_desk_without_session_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = tmp_path / "cfg/agent-ops/config.toml"
+    cfg.parent.mkdir(parents=True)
+    _ = cfg.write_text('[divisions.agent-practice]\nshort = "practice"\n')
+    monkeypatch.setenv("AGENT_RUNS_MODE", "route")
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "agent-practice")
+    hold = merge_holds.add_hold(merge_holds.new_hold("d-test", "review", "lead"))
+    assert cli.main(["hold", "release", hold.id]) == 0
+    assert cli.main(["hold", "list", "--all"]) == 0
+    assert "released by lead practice:ovr" in capsys.readouterr().out
+    assert merge_holds.load_holds()[0].released_by == "lead practice:ovr"
+
+
+@pytest.mark.parametrize(
+    ("mode", "corrupt"), [("build", False), ("build", True), ("review", False)]
+)
+def test_dispatch_hold_exists_before_worker_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, corrupt: bool
+) -> None:
+    repo = init_repo(tmp_path)
+    if corrupt:
+        store = merge_holds.store_path()
+        store.parent.mkdir(parents=True, exist_ok=True)
+        _ = store.write_text("{not json")
+    calls: list[list[str]] = []
+    launch = fake_herdr(calls)
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        if list(args[:2]) == ["agent", "start"]:
+            [hold] = merge_holds.load_holds()
+            [worktree] = dispatch_worktree.load_worktrees()
+            assert (hold.reason, hold.authority, hold.released) == (
+                "review",
+                "lead",
+                None,
+            )
+            assert hold.key == worktree.dispatch_id
+        return launch(args)
+
+    monkeypatch.setattr(dispatch_worker, "make_runner", lambda _name: herdr)
+    rc = cli.main(
+        [
+            "dispatch",
+            str(repo),
+            "Fix it",
+            "--machine=local",
+            "--kind=agy",
+            "--hold=review",
+            f"--mode={mode}",
+        ]
+    )
+    refused = corrupt or mode == "review"
+    assert rc == int(refused)
+    assert any(c[:2] == ["agent", "start"] for c in calls) is not refused
 
 
 def test_merge_ignores_paths_no_live_symlink_exposes(tmp_path: Path) -> None:

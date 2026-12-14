@@ -6,9 +6,9 @@ terminal, outside any agent session) or ``lead`` (any orchestrator session,
 never a worker). Releasing records who released it and when; a released hold
 stays in ``merge-holds.json`` so the same request never opens again.
 
-Holds come from three places, all deterministic:
+Holds come from these commands and checks:
 
-- ``agent-ops hold add``.
+- ``agent-ops hold add`` or ``agent-ops dispatch --hold``.
 - A ``hold: <reason>`` line in a worker brief for the key, parsed when
   integration next looks at it. ``hold: owner-review`` needs the owner.
 - A diff that touches a repo path that a live symlink under the config home
@@ -24,7 +24,7 @@ import time
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import divisions
+from agent_ops import authority, divisions
 from agent_ops.runs import ENV_RUN_ID, SESSION_ENVS, calling_sessions
 from agent_ops.sidecars import require_orchestrator
 
@@ -41,6 +41,8 @@ OWNER_ONLY_ENVS = (
     ENV_RUN_ID,
     "AGENT_RUNS_UNIT",
     "AGENT_OPS_DISPATCH_ID",
+    "AGENT_RUNS_MODE",
+    "AGENT_OPS_MODE",
 )
 _STORE = "merge-holds.json"
 
@@ -174,10 +176,31 @@ def release_hold(
         refused = release_refusal(found, environ)
         if refused is not None:
             return refused
-        sessions = calling_sessions(environ)
-        who = f"session {sessions[0]}" if sessions else "owner"
-        done = replace(found, released=time.time(), released_by=who, release_note=note)
+        done = replace(
+            found,
+            released=time.time(),
+            released_by=_releaser(environ),
+            release_note=note,
+        )
         divisions.write_json_list(
             path, [asdict(done if h.id == ident else h) for h in holds]
         )
     return done
+
+
+def _releaser(environ: Mapping[str, str]) -> str:
+    tier, name = authority.caller(
+        environ, desk=environ.get("AGENT_RUNS_MODE") == "route"
+    )
+    if tier == "lead":
+        return f"lead {divisions.workspace_label(divisions.load_divisions().get(name, name))}"
+    if tier == "staff":
+        return f"staff {name}"
+    sessions = calling_sessions(environ)
+    if sessions:
+        return f"session {sessions[0]}"
+    return (
+        tier
+        if any(environ.get(key, "").strip() for key in OWNER_ONLY_ENVS)
+        else "owner"
+    )

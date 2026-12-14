@@ -175,6 +175,7 @@ def test_short_ram_queues_local_dispatch_with_its_request(
         name="parser",
         machine="local",
         permissions_override="yolo",
+        hold_reason="review before merge",
     )
     result = dispatch_gate.dispatch(opts, runner=fake_herdr(calls))
     assert result.queued
@@ -187,6 +188,7 @@ def test_short_ram_queues_local_dispatch_with_its_request(
     assert (entry.mode, entry.kind, entry.name) == ("build", "claude", "parser")
     assert entry.division == result.division
     assert entry.permissions == "yolo"
+    assert dispatch_queue.options_for(entry, _perm).hold_reason == opts.hold_reason
 
 
 def test_roomy_ram_launches_and_counts_the_pending_worker(

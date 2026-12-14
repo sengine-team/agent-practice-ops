@@ -79,6 +79,7 @@ def options_for(entry: store.QueuedDispatch, perm_fn: PermFn) -> DispatchOptions
         profile=entry.profile,
         permissions_override=entry.permissions,
         division=entry.division,
+        hold_reason=entry.hold_reason,
     )
 
 

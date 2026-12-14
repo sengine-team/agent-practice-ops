@@ -736,7 +736,7 @@ budget_lines = 664
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%. Raised 659 -> 664 measured for the division pause under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and validating a release worker's tag and push grants."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake", "agent_ops.projects_root"]
+may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake", "agent_ops.projects_root", "agent_ops.merge_holds"]
 consumers = ["agent_ops.dispatch_queue", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.chat"]
 
 [[module]]
@@ -1117,7 +1117,7 @@ reason = "Phase 1 (observe only) of the approval authority plan: the table, its 
 owns = "Loading the approval authority table and answering which tier may approve an action class, what an approval receipt holds, and why enforce mode would refuse a qualification or close."
 capabilities = []
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.decisions", "agent_ops.garden"]
+consumers = ["agent_ops.decisions", "agent_ops.garden", "agent_ops.merge_holds"]
 
 [[module]]
 name = "tests.decision-workflow"
@@ -1498,12 +1498,13 @@ name = "agent_ops.merge_holds"
 paths = ["plugin/scripts/agent_ops/merge_holds.py", "plugin/scripts/agent_ops/merge_hold_gate.py", "plugin/scripts/agent_ops/merge_holds_cli.py"]
 tests = ["plugin/tests/test_merge_holds.py"]
 # measured 461 source plus tests, plus 15%
-budget_lines = 530
+# Raised to the measured 544 in lead grant b-20261214-0141-51fb.
+budget_lines = 544
 reason = "Handoff h-20261213-2210-732c: structured merge holds so owner review and live-config changes cannot be merged by deterministic integration on prose alone."
 owns = "The merge hold store and its agent-ops hold command, parsing hold lines from worker briefs, and refusing dispatch and unit merges past an open hold or a diff a live config symlink exposes."
 capabilities = []
-may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.sidecars", "agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing"]
+may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.authority"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch"]
 
 [[module]]
 name = "agent_ops.desk_hook"

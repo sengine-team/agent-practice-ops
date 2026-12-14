@@ -31,8 +31,9 @@ surfaces: [cli]
 ## How to get to it
 
 - `agent-ops hold add KEY --reason TEXT [--authority owner|lead]` stores a hold. KEY is a dispatch id such as `d-20261213-2218-f950`, a run id, or a branch name such as `dispatch/d-…` or `run/<id>/<unit>`. The authority defaults to `owner`.
+- `agent-ops dispatch REPO TASK --hold REASON` stores a lead-authority hold on the new dispatch ID before the worker starts. Use it for build dispatches and offloaded release dispatches that return a branch. A queued dispatch carries the reason until launch. If Agent Ops cannot save the hold, the worker does not start.
 - `agent-ops hold list [--all] [--json]` shows open holds, or every hold with `--all`.
-- `agent-ops hold release ID [--note TEXT]` records the release. An `owner` hold is released only from a plain terminal: the command refuses while `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `AGENT_RUNS_RUN_ID`, `AGENT_RUNS_UNIT` or `AGENT_OPS_DISPATCH_ID` is set. A `lead` hold is released by any orchestrator session and refused for dispatched workers. The release records `owner` or `session <id>` as who released it.
+- `agent-ops hold release ID [--note TEXT]` records the release. Release an `owner` hold from a plain terminal. A dispatched worker cannot release a `lead` hold. The release records the caller, for example `lead practice:ovr`, `staff oversee`, `session <id>`, or `owner`.
 
 The store is `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/merge-holds.json`. Released holds stay in it.
 
@@ -54,4 +55,5 @@ The owner check reads environment variables. It stops an honest agent session, n
 
 - `plugin/tests/test_merge_holds.py` covers brief parsing, a brief hold refusing a merge until the owner releases it from a plain terminal, a CLI hold by branch released by a lead and refused for a worker, a `live-config` hold from a symlinked plugin folder, a diff no symlink exposes merging, an unreadable store refusing, and idempotent adds.
 - `plugin/tests/test_integrate.py::test_merge_hold_keeps_unit_and_dependents_waiting_until_released` covers `integrate`.
+- `plugin/tests/test_merge_holds.py` checks that dispatch saves its hold before starting the worker and that the release names the lead's desk. `plugin/tests/test_dispatch_queue.py` checks that the hold reason survives queueing.
 - A live hold on an owner-reviewed dispatch through the systemd tick is Unrun (external side effect).

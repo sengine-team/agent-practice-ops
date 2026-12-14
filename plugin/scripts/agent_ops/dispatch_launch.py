@@ -15,7 +15,9 @@ from agent_ops import (
     dispatch_release,
     divisions,
     divisions_match,
+    herdr_launch,
     interactive,
+    merge_holds,
     offload,
     quota_select,
     sidecars,
@@ -24,9 +26,8 @@ from agent_ops import (
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
-    from agent_ops.dispatch_worker import DispatchMode, DispatchOptions, DispatchResult
+    from agent_ops.dispatch_worker import DispatchOptions, DispatchResult
     from agent_ops.offload import Placement
-    from agent_ops.sidecars import Sidecar
 
 _Start = tuple[
     tuple[str, ...],
@@ -52,54 +53,28 @@ def run(
     job = (opts.task, opts.mode, repo)
     chosen = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
     if opts.dry_run:
-        summary, error = dispatch_offload.dry_run_result(
-            chosen, opts.workload, opts.mode, repo, (opts.gpu, opts.interactive)
-        )
-        return _fail(repo, opts.mode, error, summary, dry_run=not error)
+        summary, error = dispatch_offload.dry_run_result(chosen, opts, repo)
+        return dispatch_offload.placement_result(repo, opts, error, summary)
     herdr_runner = dispatch_worker.make_runner("herdr") if runner is None else runner
     place, herdr, place_err = dispatch_offload.place_launch(
         chosen[0], opts.workload, opts.mode, (repo, opts.gpu), herdr_runner
     )
-    chosen = dispatch_offload.summary_machine(place)
-    summary = offload.estimate_workload(
-        repo, opts.mode, opts.workload, gpu=opts.gpu
-    ).summary(chosen)
-    if place_err:
-        return _fail(repo, opts.mode, place_err, summary)
     if opts.interactive and place.remote:
-        return _fail(
+        place_err = (
+            place_err or "interactive dispatch cannot launch on a remote offload host"
+        )
+    if place_err:
+        estimate = offload.estimate_workload(
+            repo, opts.mode, opts.workload, gpu=opts.gpu
+        )
+        return dispatch_offload.placement_result(
             repo,
-            opts.mode,
-            "interactive dispatch cannot launch on a remote offload host",
-            summary,
+            opts,
+            place_err,
+            estimate.summary(dispatch_offload.summary_machine(place)),
         )
     return _launch_placed(
         opts, repo, place, herdr, (quota_runner, environ, herdr_runner)
-    )
-
-
-def _fail(
-    repo: Path,
-    mode: DispatchMode,
-    error: str,
-    summary: str = "",
-    *,
-    dry_run: bool = False,
-) -> DispatchResult:
-    from agent_ops import dispatch_worker
-
-    return dispatch_worker.DispatchResult(
-        "",
-        repo,
-        "",
-        "",
-        "",
-        mode,
-        "",
-        brief=summary,
-        error=error,
-        policy_note=summary,
-        dry_run=dry_run,
     )
 
 
@@ -143,13 +118,40 @@ def _launch_placed(
     place, herdr, wt, cwd, fallback_note = dispatch_offload.prepare_launch_target(
         place, (herdr, local_herdr), repo, (dispatch_id, opts.mode), (div.name, name)
     )
+    returns_branch = wt is not None or (
+        place.remote and opts.mode in {"build", "release"}
+    )
+    if opts.hold_reason and not returns_branch:
+        return dispatch_offload.placement_result(
+            repo, opts, "--hold requires a dispatch worktree"
+        )
     estimate = offload.estimate_workload(repo, opts.mode, opts.workload, gpu=opts.gpu)
     machine = dispatch_offload.summary_machine(place)
-    int_spec = _interactive_spec(opts, cwd, div, (dispatch_id, repo), sidecar)
-    ctx = replace(
-        dispatch_context.DispatchContext(
-            repo, div, opts.mode, dispatch_id, sidecar, int_spec, wt, release
-        ),
+    int_spec = (
+        interactive.InteractiveSpec(
+            cwd,
+            div.name,
+            div.tag,
+            opts.mode,
+            dispatch_id,
+            opts.name or repo.name,
+            sidecar.dir if sidecar else None,
+            workspace_prefix=div.workspace_prefix,
+            workspace=opts.workspace,
+            extra_env=opts.extra_env,
+        )
+        if opts.interactive
+        else None
+    )
+    ctx = dispatch_context.DispatchContext(
+        repo,
+        div,
+        opts.mode,
+        dispatch_id,
+        sidecar,
+        int_spec,
+        wt,
+        release,
         name=opts.name,
         task=opts.task,
         launch_cwd=str(cwd) if place.remote else "",
@@ -158,17 +160,15 @@ def _launch_placed(
         offload_host=place.host if place.remote else None,
     )
     ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)
-    override_note = worker_models.explicit_kind_override_note(opts.kind)
-    prefix = (
-        f"{override_note}\n{fallback_note}"
-        if override_note and fallback_note
-        else (override_note or fallback_note)
-    )
-    note = dispatch_offload.launch_note(
-        prefix,
-        repo,
-        opts.mode,
-        (opts.workload, opts.gpu, machine),
+    note = "\n".join(
+        filter(
+            None,
+            (
+                worker_models.explicit_kind_override_note(opts.kind),
+                fallback_note,
+                estimate.summary(machine),
+            ),
+        )
     )
     result = dispatch_worker.DispatchResult(
         name,
@@ -184,28 +184,22 @@ def _launch_placed(
     if open_err:
         return replace(result, error=open_err)
     start: _Start = (extra, fallback, cwd, env, pick, int_spec)
-    return dispatch_offload.start_and_brief(opts, ctx, herdr, result, start)
+    return _start_worker(opts, ctx, herdr, result, start)
 
 
-def _interactive_spec(
+def _start_worker(
     opts: DispatchOptions,
-    cwd: Path,
-    div: divisions.Division,
-    ids: tuple[str, Path],
-    sidecar: Sidecar | None,
-) -> interactive.InteractiveSpec | None:
-    if not opts.interactive:
-        return None
-    dispatch_id, repo = ids
-    return interactive.InteractiveSpec(
-        cwd,
-        div.name,
-        div.tag,
-        opts.mode,
-        dispatch_id,
-        opts.name or repo.name,
-        sidecar.dir if sidecar else None,
-        workspace_prefix=div.workspace_prefix,
-        workspace=opts.workspace,
-        extra_env=opts.extra_env,
-    )
+    ctx: dispatch_context.DispatchContext,
+    herdr: Runner,
+    result: DispatchResult,
+    start: _Start,
+) -> DispatchResult:
+    if opts.hold_reason:
+        try:
+            hold = merge_holds.new_hold(ctx.dispatch_id, opts.hold_reason, "lead")
+            receipt = merge_holds.add_hold(hold).describe()
+        except (OSError, merge_holds.HoldStoreError) as exc:
+            herdr_launch.close_superseded_panes(herdr, [result.pane])
+            return replace(result, error=f"Could not store dispatch merge hold: {exc}")
+        result = replace(result, policy_note=f"{receipt}\n{result.policy_note}")
+    return dispatch_offload.start_and_brief(opts, ctx, herdr, result, start)

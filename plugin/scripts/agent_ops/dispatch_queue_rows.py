@@ -42,6 +42,7 @@ class QueuedDispatch:
     launching_pid: int = 0
     launching_at: float = 0.0
     stale_briefed: bool = False
+    hold_reason: str = ""
 
     def stale(self, now: float) -> bool:
         """A launch mark whose process is gone or that outlived ``STALE_LAUNCH_S``."""

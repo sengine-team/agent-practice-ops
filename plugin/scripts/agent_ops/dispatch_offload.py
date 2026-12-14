@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     import argparse
 
     from agent_ops.commands import Runner
+    from agent_ops.dispatch_worker import DispatchOptions, DispatchResult
 
 
 def add_offload_flags(cmd: argparse.ArgumentParser) -> None:
@@ -180,29 +181,37 @@ def waiting_suffix(note: str) -> str:
 
 
 def dry_run_result(
-    chosen: tuple[str, str],
-    workload: str,
-    mode: str,
-    repo: Path,
-    flags: tuple[float, bool],
+    chosen: tuple[str, str], opts: DispatchOptions, repo: Path
 ) -> tuple[str, str]:
     """Return ``(summary, error)`` for a dry-run of ``launch_machine``'s ``chosen``."""
-    (machine, why), (gpu, interactive) = chosen, flags
-    estimate = offload.estimate_workload(repo, mode, workload, gpu=gpu)
-    place = offload.placement(machine, workload, mode, (repo, True, gpu), persist=False)
+    machine, why = chosen
+    estimate = offload.estimate_workload(repo, opts.mode, opts.workload, gpu=opts.gpu)
+    place = offload.placement(
+        machine, opts.workload, opts.mode, (repo, True, opts.gpu), persist=False
+    )
     summary = estimate.summary(summary_machine(place))
     if why:
         summary = f"{summary}\nkept local: {why}"
-    if interactive and place.remote:
+    if opts.interactive and place.remote:
         return summary, "interactive dispatch cannot launch on a remote offload host"
+    if opts.hold_reason and opts.mode == "release" and not place.remote:
+        return summary, place.error or "--hold requires a dispatch worktree"
     return summary, place.error
 
 
-def launch_note(note: str, repo: Path, mode: str, extra: tuple[str, float, str]) -> str:
-    """Append the workload estimate to the dispatch policy note."""
-    workload, gpu, machine = extra
-    summary = offload.estimate_workload(repo, mode, workload, gpu=gpu).summary(machine)
-    return f"{note}\n{summary}" if note else summary
+def placement_result(
+    repo: Path, opts: DispatchOptions, error: str, summary: str = ""
+) -> DispatchResult:
+    """Report placement when no worker was launched."""
+    from agent_ops.dispatch_worker import DispatchResult
+
+    return replace(
+        DispatchResult("", repo, "", "", "", opts.mode, ""),
+        brief=summary,
+        error=error,
+        policy_note=summary,
+        dry_run=opts.dry_run and not error,
+    )
 
 
 start_and_brief = dispatch_scope.start_and_brief

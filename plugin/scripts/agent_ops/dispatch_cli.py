@@ -43,7 +43,7 @@ def configure_dispatch_parser(
     _ = cmd.add_argument("--permissions", choices=herdr_launch.PERMISSION_LEVELS)
     _ = cmd.add_argument("--interactive", action="store_true", help="int:<slug> tab")
     dispatch_worker.add_offload_flags(cmd)
-    dispatch_worker.add_release_flags(cmd)
+    dispatch_gate.add_flags(cmd)
 
 
 def cmd_dispatch_args(
