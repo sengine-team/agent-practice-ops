@@ -81,7 +81,7 @@ def verify_follow_up(
     ).split()[1]
     status = smoke.run(cli, "divisions", "--report", "--refresh")
     assert f"wake on a brief for {dependency}" in status
-    assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
+    assert "Inbox newly queued: 0 notice(s)." in smoke.run(*delivery)
     smoke.run(
         cli,
         "brief",
@@ -96,9 +96,9 @@ def verify_follow_up(
         f"Completed investigation for {dependency}",
     )
     report_state(smoke, pane, session, "working")
-    assert "Delivered 1 handoff(s)." in smoke.run(*delivery)
+    assert "Inbox newly queued: 1 notice(s)." in smoke.run(*delivery)
     report_state(smoke, pane, session)
-    assert "Delivered 0 handoff(s)." in smoke.run(*delivery)
+    assert "Inbox newly queued: 0 notice(s)." in smoke.run(*delivery)
     receipt = smoke.run(
         cli, "handoff", "list", "--division", "series-engine", "--inbox", "--json"
     )
@@ -146,7 +146,7 @@ def verify(smoke: Smoke, cli: Path) -> None:
                 encoding="utf-8",
             )
         expected = 1 if mode == "legacy" else 0
-        assert f"Delivered {expected} handoff(s)." in smoke.run(
+        assert f"Inbox newly queued: {expected} notice(s)." in smoke.run(
             cli, "handoff", "deliver", "--division", "oversee"
         )
         rows = json.loads(
@@ -170,7 +170,7 @@ def verify(smoke: Smoke, cli: Path) -> None:
     for _ in range(2):
         queued = smoke.run("python3", "-c", WRITER, cli.parent, WAKE_ID, MARKER)
         assert queued.strip() == WAKE_ID
-        assert "Delivered 0 handoff(s)." in smoke.run(
+        assert "Inbox newly queued: 0 notice(s)." in smoke.run(
             cli, "handoff", "deliver", "--division", "oversee"
         )
     unacked = (cli, "handoff", "list", "--division", "oversee", "--inbox", "--json")

@@ -51,15 +51,6 @@ def stalled(item: Handoff) -> bool:
     return item.standing and item.done is None and item.reminders >= MAX_REMINDERS
 
 
-def handoff_state(item: Handoff) -> str:
-    parts = [item.division, item.status]
-    if item.standing:
-        overdue = ", stalled" if stalled(item) else ""
-        runs = ", ".join(item.runs) if item.runs else "no runs"
-        parts.append(f"standing {item.run_length}: {runs}{overdue}")
-    return " | ".join(parts)
-
-
 def delivery_ready(item: Handoff, moment: float, obsolete: set[str]) -> bool:
     """Check whether a queued handoff can wake its receiving desk."""
     if (item.done, item.delivered) != (None, None) or item.id in obsolete:

@@ -6,7 +6,8 @@ import time
 from typing import TYPE_CHECKING
 
 from agent_ops import desk_hook, divisions, inbox_cutover
-from agent_ops.handoff_identity import canonical_division
+from agent_ops.handoff_identity import canonical_division as canonical_division
+from agent_ops.handoff_journal import MigrationError as MigrationError
 from agent_ops.handoff_journal import read_queue
 from agent_ops.handoff_migration import Migration, mode
 from agent_ops.handoff_records import DuplicateHandoffError as DuplicateHandoffError
@@ -28,6 +29,11 @@ from agent_ops.handoff_store import update_handoff as update_handoff
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+def oversee_inbox_fenced() -> bool:
+    """Return whether the cutover or unfinished migration holds Oversee delivery."""
+    return inbox_cutover.fenced(inbox_cutover.OVERSEE)
 
 
 def read_handoffs(path: Path) -> list[Handoff]:

@@ -47,6 +47,15 @@ def _select_handoffs(
     return sorted(items, key=lambda h: h.created, reverse=True), omitted_retired
 
 
+def _handoff_state(item: handoffs.Handoff) -> str:
+    parts = [item.division, item.status]
+    if item.standing:
+        overdue = ", stalled" if handoffs_orders.stalled(item) else ""
+        runs = ", ".join(item.runs) if item.runs else "no runs"
+        parts.append(f"standing {item.run_length}: {runs}{overdue}")
+    return " | ".join(parts)
+
+
 def _handoff_label(status: str | None, *, show_all: bool) -> str:
     if status:
         return f"{status} handoffs"
@@ -67,7 +76,7 @@ def _render_handoff_text(
         footer = list_format.summary_footer(0, 0, label, omitted_notes=notes)
         return footer or ("No matching handoffs." if status else "No pending handoffs.")
     lines = [
-        f"{h.id} [{handoffs_orders.handoff_state(h)}] {h.title} — "
+        f"{h.id} [{_handoff_state(h)}] {h.title} — "
         f"{list_format.preview_text(h.message, full=view.full)}"
         for h in shown
     ]

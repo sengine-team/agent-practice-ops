@@ -131,10 +131,10 @@ def _cmd_done(args: argparse.Namespace, moment: float) -> int:
 def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
     div = canonical_division(str(args.division)) or None
     sent, failed = handoffs_deliver.deliver_pending(division=div, now=moment)
-    _out(f"Delivered {len(sent)} handoff(s).")
+    reminded, remind_failed = handoffs_deliver.remind_standing(division=div, now=moment)
+    _out(f"Inbox newly queued: {len(sent) + len(reminded)} notice(s).")
     for item in sent:
         _out(f"  {item.id} -> {item.division}: {item.title}")
-    reminded, remind_failed = handoffs_deliver.remind_standing(division=div, now=moment)
     for item in reminded:
         _out(f"  reminded {item.division} of standing order {item.id}: {item.title}")
     for div_name in failed:
@@ -184,7 +184,7 @@ def link_standing_order(handoff_id: str, run_id: str) -> int:
     return 0
 
 
-def dispatch_handoff(args: argparse.Namespace, moment: float) -> int:
+def run(args: argparse.Namespace, moment: float) -> int:
     """Dispatch an ``agent-ops handoff`` subcommand."""
     handlers: dict[str, Callable[[argparse.Namespace, float], int]] = {
         "add": _cmd_add,

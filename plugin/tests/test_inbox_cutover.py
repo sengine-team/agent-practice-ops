@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Never
+from unittest.mock import Mock
 
 import pytest
 from agent_ops import (
@@ -14,6 +15,8 @@ from agent_ops import (
     garden_host,
     handoffs,
     inbox_cutover,
+    message_delivery,
+    message_stale,
     wake,
 )
 from agent_ops.declare import parse_short
@@ -62,6 +65,32 @@ def test_oversee_wakes_are_fenced(mode: str) -> None:
     result = wake.wake_agent("oversee-1234", "automatic pointer")
     assert result.outcome == ("queued" if mode == "inbox" else "deferred")
     assert bool(handoffs.list_handoffs("oversee", inbox=True)) == (mode == "inbox")
+
+
+def test_notify_error_stops_held_message_retry(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notify = Mock(side_effect=OSError("pointer store unavailable"))
+    retry = Mock()
+    monkeypatch.setattr(message_delivery, "flush_pointers", notify)
+    monkeypatch.setattr(message_stale, "deliver_held", retry)
+    assert cli.main(["handoff", "deliver", "--division", "oversee"]) == 1
+    assert "agent-ops: pointer store unavailable" in capsys.readouterr().err
+    notify.assert_called_once_with("oversee")
+    retry.assert_not_called()
+
+
+def test_held_message_retry_oserror_is_reported(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notify = Mock(return_value=[])
+    retry = Mock(side_effect=OSError("receipt store unavailable"))
+    monkeypatch.setattr(message_delivery, "flush_pointers", notify)
+    monkeypatch.setattr(message_stale, "deliver_held", retry)
+    assert cli.main(["handoff", "deliver", "--division", "oversee"]) == 1
+    assert "agent-ops: receipt store unavailable" in capsys.readouterr().err
+    notify.assert_called_once_with("oversee")
+    retry.assert_called_once()
 
 
 @pytest.mark.parametrize("after_destination_write", [False, True])
