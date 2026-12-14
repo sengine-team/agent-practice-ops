@@ -137,6 +137,24 @@ def test_grant_flags_need_release_mode(
         _ = dispatch_worker.dispatch_worker(opts, runner=_herdr_stub([]))
 
 
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_local_release_cannot_hold_a_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    repo = _release_repo(tmp_path, monkeypatch)
+    opts = dispatch_worker.DispatchOptions(
+        str(repo),
+        "Release",
+        mode="release",
+        machine="local",
+        dry_run=dry_run,
+        release=dispatch_release.ReleaseFlags(("v1@HEAD",)),
+        hold_reason="review",
+    )
+    result = dispatch_worker.dispatch_worker(opts, runner=_herdr_stub([]))
+    assert result.error == "--hold requires a dispatch worktree"
+
+
 def test_cli_parses_release_flags(monkeypatch: pytest.MonkeyPatch) -> None:
     parser = argparse.ArgumentParser()
     dispatch_cli.configure_dispatch_parser(parser, ("claude",))

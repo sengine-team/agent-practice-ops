@@ -53,9 +53,7 @@ def run(
     job = (opts.task, opts.mode, repo)
     chosen = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
     if opts.dry_run:
-        summary, error = dispatch_offload.dry_run_result(
-            chosen, opts.workload, opts.mode, repo, (opts.gpu, opts.interactive)
-        )
+        summary, error = dispatch_offload.dry_run_result(chosen, opts, repo)
         return dispatch_offload.placement_result(repo, opts, error, summary)
     herdr_runner = dispatch_worker.make_runner("herdr") if runner is None else runner
     place, herdr, place_err = dispatch_offload.place_launch(
