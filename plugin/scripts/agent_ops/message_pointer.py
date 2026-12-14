@@ -62,6 +62,30 @@ def draft_in_composer(screen: str) -> bool:
     return " ".join(parts).strip().lower() not in _EMPTY_PROMPTS
 
 
+_CLAUDE_QUEUE = "Queued · ctrl+enter"
+
+
+def claude_queued(screen: str, payload: str = "") -> bool:
+    """Locate the visible queued entry, matching its text when supplied."""
+    lines = _clean_lines(screen)
+    index = _composer_index(lines)
+    if index < 0 or lines[index][:1] not in ("\u276f", "❭"):
+        return False
+    queued, marker, _ = "\n".join(lines[index:]).partition("\n" + _CLAUDE_QUEUE)
+    typed = "".join(queued[1:].split())
+    return bool(marker) and (not payload or typed == "".join(payload.split()))
+
+
+def force_observed(screen: Output, payload: str, *, retry: bool = False) -> bool:
+    if screen.returncode != 0:
+        return False
+    if claude_queued(screen.stdout):
+        return claude_queued(screen.stdout, payload)
+    return (
+        composer_known(screen.stdout) if retry else not draft_in_composer(screen.stdout)
+    )
+
+
 def agent_text(agent: Mapping[str, object], key: str) -> str:
     value = agent.get(key)
     return value.strip() if isinstance(value, str) else ""

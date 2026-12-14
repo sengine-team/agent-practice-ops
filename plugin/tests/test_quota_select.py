@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
+from _dispatch_helpers import fake_herdr as _dispatch_herdr
 from agent_ops import (
     dispatch_batch,
     dispatch_worker,
@@ -178,10 +179,9 @@ def test_prompts_dispatch_and_spawn_wire_opt_in_quota_and_fallback(
     assert start_cmd[start_cmd.index("-m") + 1] == "gpt-6.2-sol"
     assert "model_reasoning_effort=medium" in start_cmd
 
-    fb_calls: list[list[str]] = []
     fb_res = dispatch_worker.dispatch_worker(
         dispatch_worker.DispatchOptions(str(repo), "Audit flags", mode="investigate"),
-        runner=_fake_herdr([], fb_calls),
+        runner=_dispatch_herdr([]),
         environ={"CLAUDE_CODE_SESSION_ID": "s-ovr"},
     )
     assert fb_res.error == ""

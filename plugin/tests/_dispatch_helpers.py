@@ -38,6 +38,11 @@ def git_runner(argv: Sequence[str]) -> CommandResult:
     return CommandResult(done.returncode, done.stdout, done.stderr)
 
 
+def claude_screen(prompt: str) -> CommandResult:
+    turn = f"\u276f {prompt}\n" if prompt else ""
+    return CommandResult(0, f"{turn}──────\n\u276f\n──────", "")
+
+
 def fake_herdr(calls: list[list[str]], *, holder_status: str = "") -> Runner:
     holder = {"agent_session": {"value": "worker"}, "agent_status": holder_status}
     responses: dict[str, dict[str, object]] = {
@@ -79,6 +84,11 @@ def fake_herdr(calls: list[list[str]], *, holder_status: str = "") -> Runner:
             history = next(
                 (c[3] for c in reversed(calls) if c[:2] == ["agent", "prompt"]), ""
             )
+            start = next(
+                (c for c in reversed(calls) if c[:2] == ["agent", "start"]), []
+            )
+            if "grok" not in start:
+                return claude_screen(history)
             return CommandResult(0, f"{history}\n╭───╮\n│ \u276f │\n╰───╯", "")
         payload = responses.get(" ".join(args[:2]), {})
         return CommandResult(0, json.dumps({"id": "cli:x", "result": payload}), "")

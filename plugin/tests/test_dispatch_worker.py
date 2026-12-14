@@ -414,9 +414,9 @@ def _claude_composer_screen(prompt: str, *, pending: bool) -> str:
     return f"\u276f {wrapped}\n{border}\n\u276f \n{border}"
 
 
-@pytest.mark.parametrize("pending_reads", [0, 1, 2])
+@pytest.mark.parametrize("delivery", ["sent", "pending", "dropped", "working", "lost"])
 def test_claude_dispatch_checks_composer_after_folder_trust(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pending_reads: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delivery: str
 ) -> None:
     monkeypatch.setattr(herdr_prompt.time, "sleep", lambda _seconds: None)
     calls: list[list[str]] = []
@@ -424,7 +424,10 @@ def test_claude_dispatch_checks_composer_after_folder_trust(
     prompt = ""
     reads = 0
     startup = iter(
-        ("Quick safety check\n\u276f 1. Yes, I trust this folder", "\u276f ")
+        (
+            "Quick safety check\n\u276f 1. Yes, I trust this folder",
+            "──────\n\u276f\n──────",
+        )
     )
 
     def herdr(args: Sequence[str]) -> CommandResult:
@@ -437,10 +440,22 @@ def test_claude_dispatch_checks_composer_after_folder_trust(
                 prompt = args[3]
             case ("agent", "read"):
                 if not prompt:
-                    return CommandResult(0, next(startup), "")
+                    return CommandResult(0, next(startup, "──────\n\u276f\n──────"), "")
                 reads += 1
-                text = _claude_composer_screen(prompt, pending=reads <= pending_reads)
+                if (
+                    delivery == "lost"
+                    or (delivery == "dropped" and reads <= 5)
+                    or delivery == "working"
+                ):
+                    return CommandResult(0, "──────\n\u276f\n──────", "")
+                text = _claude_composer_screen(
+                    prompt, pending=delivery == "pending" and reads <= 5
+                )
                 return CommandResult(0, text, "")
+            case ("agent", "get") if delivery == "working":
+                return CommandResult(
+                    0, '{"result":{"agent":{"agent_status":"working"}}}', ""
+                )
         return result
 
     opts = dispatch_worker.DispatchOptions(
@@ -452,9 +467,11 @@ def test_claude_dispatch_checks_composer_after_folder_trust(
         args for args in calls[sent_at + 1 :] if args[:2] == ["agent", "send-keys"]
     ]
     assert result.trust_approved
-    assert reads == 1
-    assert retries == []
-    assert ("still in" in result.error) == bool(pending_reads)
+    assert len(retries) == (delivery == "pending")
+    assert sum(c[:2] == ["agent", "prompt"] for c in calls) == 1 + (
+        delivery in {"dropped", "lost"}
+    )
+    assert bool(result.error) == (delivery == "lost")
 
 
 @pytest.mark.parametrize(

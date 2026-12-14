@@ -39,6 +39,8 @@ From the target repository, run `agent-ops start 30m "Check fixture"`. The first
 
 An invalid units table makes start exit with an error before creating the run or linking a handoff. Correct the plan before retrying.
 
+If a worker starts but its brief fails to submit, tick checks the recorded pane before opening another worker. It resumes the brief in place when the pane is idle, the composer is visibly empty, and no startup dialog is present. A live pane with unclear screen evidence stays held.
+
 ## Verification
 
 The disposable start, plan validation and tick replays passed. A valid plan supplied a worker unit. A plan missing its units table returned exit code 2 and left the run list empty.

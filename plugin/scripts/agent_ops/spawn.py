@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 import shlex
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -35,6 +36,7 @@ from agent_ops import (
     wake,
     worker_models,
 )
+from agent_ops.dispatch_lock import tick_lock
 from agent_ops.integration import (
     IntegrationError,
     ensure_integration,
@@ -417,8 +419,8 @@ def spawn(
     prompt_error = (
         ""
         if waiting
-        else herdr_launch.prompt_agent(
-            herdr, name, brief(run_id, row, worktree, branch)
+        else herdr_verify.prompt_dispatch(
+            herdr, name, brief(run_id, row, worktree, branch), kind
         )
     )
     folder = units.units_dir(repo, run_id)
@@ -605,44 +607,63 @@ class ResumeResult:
 
 
 def resume(
-    repo: Path, run_id: str, unit: str, herdr: Runner, *, now: float | None = None
+    target: tuple[Path, str, str],
+    herdr: Runner,
+    *,
+    now: float | None = None,
+    verify: bool = False,
 ) -> ResumeResult:
-    """Send the unit's brief to the agent its latest ``spawn`` entry names.
-
-    Makes no worktree, branch, tab or agent. Raises ``SpawnError`` when the
-    unit has no spawn entry or the agent is not live in herdr.
-    """
+    """Resume the recorded pane, directly only while tick holds the run lock."""
+    repo, run_id, unit = target
     moment = time.time() if now is None else now
     folder = units.units_dir(repo, run_id)
     if folder is None:
         raise _no_spawn_entry(run_id, unit)
-    fields = _spawn_fields(folder, run_id, unit)
-    name = fields.get("agent", "")
-    worktree = fields.get("worktree", "")
-    branch = fields.get("branch", "")
-    pane = fields.get("pane", "")
-    if not (name and worktree and branch):
-        raise SpawnError(
-            f"The spawn entry for unit {unit} is missing its agent or paths."
+    with nullcontext(True) if verify else tick_lock(folder) as locked:
+        if not locked:
+            raise SpawnError(f"Run {run_id} has a tick in progress. Try resume again.")
+        fields = _spawn_fields(folder, run_id, unit)
+        name = fields.get("agent", "")
+        worktree = fields.get("worktree", "")
+        branch = fields.get("branch", "")
+        pane = fields.get("pane", "")
+        if not (name and worktree and branch):
+            raise SpawnError(
+                f"The spawn entry for unit {unit} is missing its agent or paths."
+            )
+        latest = latest_spawn(folder, unit)
+        if latest is not None and latest.fields.get("prompted") is True:
+            raise SpawnError(
+                f"The brief for unit {unit} was already sent to agent {name}."
+            )
+        _refuse_taken_unit(repo, run_id, unit, moment)
+        agent = _check_agent_pane(herdr, name, pane)
+        text = brief(run_id, _approved_unit(run_id, unit), Path(worktree), branch)
+        if verify:
+            kind = _field(agent, "agent") or fields.get("agent_kind", "")
+            if (
+                agent.get("agent_status") != "idle"
+                or agent.get("focused") is True
+                or herdr_verify.startup_screen_blocked(herdr, name, kind)
+            ):
+                return ResumeResult(unit, name, pane, "Worker is not ready to resume")
+            prompt_error = herdr_verify.prompt_dispatch(
+                herdr, name, text, kind, recover=True
+            )
+        else:
+            prompt_error = wake.wake_agent(
+                name, text, opts=wake.WakeOptions(key=f"resume:{run_id}:{unit}:{pane}")
+            ).error
+        ledger.append(
+            folder,
+            "spawn-resumed",
+            moment,
+            unit=unit,
+            agent=name,
+            pane=pane,
+            prompted=not prompt_error,
         )
-    _refuse_sent_brief(folder, unit, name)
-    _refuse_taken_unit(repo, run_id, unit, moment)
-    _check_agent_pane(herdr, name, pane)
-    text = brief(run_id, _approved_unit(run_id, unit), Path(worktree), branch)
-    queued = wake.wake_agent(
-        name, text, opts=wake.WakeOptions(key=f"resume:{run_id}:{unit}:{pane}")
-    )
-    prompt_error = queued.error
-    ledger.append(
-        folder,
-        "spawn-resumed",
-        moment,
-        unit=unit,
-        agent=name,
-        pane=pane,
-        prompted=not prompt_error,
-    )
-    return ResumeResult(unit, name, pane, prompt_error)
+        return ResumeResult(unit, name, pane, prompt_error)
 
 
 def _no_spawn_entry(run_id: str, unit: str) -> SpawnError:
@@ -652,51 +673,48 @@ def _no_spawn_entry(run_id: str, unit: str) -> SpawnError:
 
 
 def _spawn_fields(folder: Path, run_id: str, unit: str) -> dict[str, str]:
-    """The text fields of the unit's latest ``spawn`` ledger entry."""
-    spawned = [
-        entry
-        for entry in ledger.read(folder)
-        if entry.kind == "spawn" and entry.fields.get("unit") == unit
-    ]
-    if not spawned:
+    spawned = latest_spawn(folder, unit, origins_only=True)
+    if spawned is None:
         raise _no_spawn_entry(run_id, unit)
-    return {k: v for k, v in spawned[-1].fields.items() if isinstance(v, str)}
+    return {k: v for k, v in spawned.fields.items() if isinstance(v, str)}
 
 
-def _refuse_sent_brief(folder: Path, unit: str, name: str) -> None:
-    """Raise when the unit's latest spawn or resume already sent the brief."""
-    latest = max(
-        (
-            entry
-            for entry in ledger.read(folder)
-            if entry.kind in ("spawn", "spawn-resumed")
-            and entry.fields.get("unit") == unit
-        ),
-        key=lambda entry: entry.time,
-    )
-    if latest.fields.get("prompted") is True:
-        raise SpawnError(
-            f"The brief for unit {unit} was already sent to agent {name}. "
-            "Nothing was sent again."
-        )
+def latest_spawn(
+    folder: Path, unit: str, *, origins_only: bool = False
+) -> ledger.Entry | None:
+    """Latest spawn or resume by ledger order."""
+    kinds = ("spawn",) if origins_only else ("spawn", "spawn-resumed")
+    for entry in reversed(ledger.read(folder)):
+        if entry.kind in kinds and entry.fields.get("unit") == unit:
+            return entry
+    return None
 
 
-def _check_agent_pane(herdr: Runner, name: str, pane: str) -> None:
-    """Raise unless agent ``name`` is live in herdr, in the recorded pane."""
+class MissingWorker(SpawnError):
+    """Herdr confirmed that the recorded agent is gone."""
+
+
+def _check_agent_pane(herdr: Runner, name: str, pane: str) -> JsonObject:
     live = herdr(["agent", "get", name])
     if live.returncode != 0:
-        raise SpawnError(
+        error = (
+            MissingWorker
+            if herdr_launch.error_code(live) == "agent_not_found"
+            else SpawnError
+        )
+        raise error(
             f"Agent {name} is not live in herdr. Nothing was sent; "
             "the owner decides whether to start the unit again."
         )
     found = _result(live, "herdr agent get").get("agent")
-    if not pane or _field(found, "pane_id") != pane:
+    if not isinstance(found, JsonObject) or not pane or found.get("pane_id") != pane:
         raise SpawnError(
             f"Agent {name} is not in pane {pane or '(none recorded)'}: it may "
             "belong to another run. Nothing was sent."
         )
     if worker_models.codex_workers_only() and _field(found, "agent") != "codex":
         raise SpawnError(f"Agent {name} is not Codex. Worker brief held.")
+    return found
 
 
 def describe_resume(result: ResumeResult) -> Sequence[str]:

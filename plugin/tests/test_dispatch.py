@@ -30,6 +30,7 @@ from agent_ops import (
     dispatch,
     dispatch_batch,
     dispatch_wake,
+    herdr_prompt,
     hook,
     integration,
     ledger,
@@ -900,8 +901,11 @@ def test_tick_consult_ruling_unlocks_and_stale_ruling_reblocks(
     assert stale.consult_needed == ("u1", "u2")
 
 
+@pytest.mark.parametrize(
+    "blocked", ["", "old idle", "Hooks need review", "\u276f draft", "unreadable"]
+)
 def test_tick_respects_policy_max_workers_and_skips_integrate_for_readonly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: str
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     repo = _init_repo(tmp_path)
@@ -937,6 +941,30 @@ def test_tick_respects_policy_max_workers_and_skips_integrate_for_readonly(
     assert res.integrated == ()
     assert res.spawned == ("b1",)
     assert not any("merge" in call for call in git_calls)
+
+    monkeypatch.setattr(herdr_prompt.time, "sleep", lambda _: None)
+    folder = units.units_dir(repo, run_id)
+    assert folder is not None
+    fields = dict(ledger.read(folder)[-1].fields, prompted=False)
+    ledger.append(folder, "spawn", 121, **fields)
+    row = {"pane_id": fields["pane"], "agent": "claude", "agent_status": "idle"}
+    del herdr_calls[:]
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        if args[:2] == ["agent", "get"]:
+            return CommandResult(0, json.dumps({"result": {"agent": row}}), "")
+        if args[:2] == ["agent", "read"] and blocked not in {"", "old idle"}:
+            return CommandResult(0, blocked, "")
+        return runner(args)
+
+    runner = _fake_herdr(herdr_calls)
+    opts = dispatch.TickOptions(herdr=herdr, git=spy_git)
+    expected = ("b1",) if blocked in {"", "old idle"} else ()
+    now = 1400 if blocked else 122
+    assert dispatch.tick(repo, run_id, now, opts).spawned == expected
+    assert not dispatch.tick(repo, run_id, now + 1, opts).spawned
+    assert sum(call[:2] == ["agent", "prompt"] for call in herdr_calls) == len(expected)
+    assert not any(call[:2] == ["agent", "start"] for call in herdr_calls)
 
 
 def test_periodic_tick_queues_each_live_run_and_dispatch_merges(
