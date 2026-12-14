@@ -26,6 +26,8 @@ Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-13: "Only m
 
 Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-13: "By 2027-01-13, move delivery notice formatting and dependency-brief lookup from handoffs_deliver.py into handoffs_orders.py. Move standing-order list formatting into the existing agent_ops.list_views module, which measures 802 of 915 lines. Bring handoffs to 770 nonblank lines or fewer and verify paused divisions, standing-order reminders, and acknowledgment of completed routes by ID. Keep the existing module boundaries and route any proposed new module or expanded capability to the owner. Allow no further handoffs budget raise before the redesign lands."
 
+Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-12-13: "By 2027-01-13, move folder_trust_toml.py from agent_ops.dispatch_worktree into the existing agent_ops.codex_trust module, keeping the Claude/Codex dispatch entry point and its atomic write path in place; return the dispatch_worktree cap to 760; consolidate fork and checkout regression setup in test_dispatch_worktree.py, preserve the cases, and tighten the test cap to the measured result. No further dispatch_worktree raise before the redesign lands."
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
