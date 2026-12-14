@@ -89,18 +89,19 @@ def _queue_handoff(
 
 def _open_state(
     tag: str, full: bool, state_dir: Path | None
-) -> tuple[set[str], dict[str, list[briefs.Brief]]]:
-    """Paths other open dirty blockers cover, and this full scope's own briefs."""
+) -> tuple[set[str], dict[str, list[briefs.Brief]], set[str]]:
+    """Paths other open dirty blockers cover, this full scope's own open briefs,
+    and item lines of dirty blockers closed with evidence."""
     covered: set[str] = set()
     mine: dict[str, list[briefs.Brief]] = {}
-    for b in briefs.list_briefs(state_dir=state_dir):
-        if b.severity != "blocker" or not b.run_id.startswith(_TAG):
-            continue
+    every = briefs.list_briefs(include_resolved=True, state_dir=state_dir)
+    dirty = [b for b in every if b.severity == "blocker" and b.run_id.startswith(_TAG)]
+    for b in (b for b in dirty if b.resolved is None):
         if full and b.run_id == tag:
             mine.setdefault(b.division, []).append(b)
         else:
             covered.update(m.group(1) for m in _PATH_RE.finditer(b.summary))
-    return covered, mine
+    return covered, mine, dirty_format.closed_lines(dirty, every)
 
 
 def report_dirty_items(
@@ -116,14 +117,19 @@ def report_dirty_items(
     ``worktrees`` re-inspects every kept worktree, so it replaces and resolves its
     own briefs. ``panes`` sees only what it closes now: it resolves nothing and
     skips paths any open dirty blocker lists. Neither repeats the other's paths.
+    Both skip an item whose exact line a resolved report listed when another brief
+    cites that report's id as the evidence for closing it.
     """
     if dry_run:
         return ()
     tag, full, store = f"{_TAG}{scope}", scope == "worktrees", (state_dir, now)
-    covered, mine = _open_state(tag, full, state_dir)
+    covered, mine, closed = _open_state(tag, full, state_dir)
     grouped: dict[str, list[DirtyItem]] = {}
     for item in items:
-        if item.worktree not in covered:
+        if (
+            item.worktree not in covered
+            and dirty_format.format_item(item) not in closed
+        ):
             div = item.division.strip() or divisions.OVERSEE_DIVISION
             grouped.setdefault(div, []).append(item)
     for brief in (b for d, bs in mine.items() if d not in grouped for b in bs):

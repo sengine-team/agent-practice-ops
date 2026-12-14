@@ -44,9 +44,10 @@ class SweepAcc:
     reaped_dispatch_ids: list[str] = field(default_factory=list)
 
 
-def _matches_live_run(name: str, live_run_ids: frozenset[str]) -> bool:
-    suffix = name.removeprefix(cleanup_git.RUN_PREFIX)
-    return any(suffix == rid or suffix.startswith(f"{rid}-") for rid in live_run_ids)
+def _matches_live_run(names: tuple[str, ...], live_run_ids: frozenset[str]) -> bool:
+    """True when a ``run-<id>-...`` folder or ``run/<id>/...`` branch is live."""
+    prefixes = tuple(f"{cleanup_git.RUN_PREFIX}{rid}-" for rid in live_run_ids)
+    return any(f"{n.replace('/', '-')}-".startswith(prefixes) for n in names)
 
 
 def _classify(name: str, *, include_runs: bool) -> tuple[Kind, str, str] | None:
@@ -61,12 +62,10 @@ def _classify(name: str, *, include_runs: bool) -> tuple[Kind, str, str] | None:
     return None
 
 
-def _is_active(kind: Kind, ident: str, worktree: Path, ctx: EvalContext) -> bool:
-    dispatch_active = kind == "dispatch" and ident in ctx.active_ids
-    run_active = kind == "run" and _matches_live_run(worktree.name, ctx.live_run_ids)
-    return (
-        dispatch_active or run_active or cleanup_git.path_busy(worktree, ctx.busy_cwds)
-    )
+def _is_active(ident: str, worktree: Path, branch: str, ctx: EvalContext) -> bool:
+    names = (worktree.name, branch)
+    busy = cleanup_git.path_busy(worktree, ctx.busy_cwds)
+    return busy or ident in ctx.active_ids or _matches_live_run(names, ctx.live_run_ids)
 
 
 def _branch_refusal(
@@ -171,7 +170,7 @@ def evaluate_worktree(
         return
     kind, ident, _prefix = spec
     meta = info.worktrees.get(worktree.resolve())
-    if _is_active(kind, ident, worktree, ctx):
+    if _is_active(ident, worktree, "" if meta is None else meta.branch, ctx):
         acc.refused.append(f"{ident}: active")
     elif meta is None:
         acc.refused.append(f"{ident}: not a git worktree")
