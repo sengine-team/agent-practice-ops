@@ -16,6 +16,7 @@ from agent_ops import (
     divisions,
     garden_comms,
     garden_host,
+    garden_outcomes,
     garden_providers,
     garden_prune,
     garden_report,
@@ -135,13 +136,14 @@ def run_garden(
     repo_found, by_div = garden_report.scan_grouped(
         target_repos, loaded, lambda r: scan_repo(r, exec_fn)
     )
+    allowed = garden_report.division_scope(target_div, loaded)
     upkeep = garden_prune.run_for_garden(
         paths.state_dir(),
         now=moment,
         policy=garden_prune.PrunePolicy(
             retention_days=cfg.retention_days, dry_run=cfg.dry_run
         ),
-        allowed_divisions=garden_report.division_scope(target_div, loaded),
+        allowed_divisions=allowed,
         by_div=by_div,
     )
     cleaned = cleanup.run_for_pass(
@@ -185,15 +187,17 @@ def run_garden(
         else paths.state_dir() / "garden" / f"{day}.md"
     )
     report_path = cfg.output or default_out
-    markdown = upkeep.append_markdown(
-        token_usage.append_markdown(
-            garden_report.render_markdown(
-                day, cfg.since, open_briefs, system_findings, loaded
-            ),
-            usage_report,
-        )
+    md = token_usage.append_markdown(
+        garden_report.render_markdown(
+            day, cfg.since, open_briefs, system_findings, loaded
+        ),
+        usage_report,
     )
-    markdown = cleanup.append_markdown(markdown, cleaned)
+    outcome_scope = garden_outcomes.OutcomeScope(
+        target_repos, paths.state_dir(), cutoff, moment, allowed
+    )
+    md = garden_outcomes.append_markdown(md, outcome_scope, exec_fn)
+    markdown = cleanup.append_markdown(upkeep.append_markdown(md), cleaned)
     if not cfg.dry_run:
         _persist_digests(
             cfg,
