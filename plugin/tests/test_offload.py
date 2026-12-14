@@ -933,6 +933,54 @@ def test_remote_claude_trust_prompt_approves_over_machine_and_delivers_brief(
     assert "Read logs" in prompt[5]
 
 
+@pytest.mark.parametrize(
+    "footer",
+    ["Grok Build  2.0.21 [unified]", "Grok Build  1.0.100 [alpha]"],
+)
+def test_remote_grok_live_trust_prompt_approves_and_delivers_brief(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, footer: str
+) -> None:
+    recorded, base = _remote_setup(tmp_path, monkeypatch)
+    monkeypatch.setattr("agent_ops.grok_screen.time.sleep", lambda _s: None)
+    monkeypatch.setattr("agent_ops.grok_prompt.time.sleep", lambda _s: None)
+    trust_screen = (
+        "Do you trust the contents of this directory?\n"
+        "/home/ntw/Work/agent-practice-ops\n\n"
+        "Grok Build may run or modify contents in this directory,\n"
+        "posing security risks.\n\n"
+        "Yes, proceed                 y\n"
+        "No, quit                     n\n\n"
+        f"{footer}\n"
+    )
+    composer = "╭─────────────╮\n│ \u276f           │\n╰── Grok 4.7 ─╯"
+    accepted = False
+
+    def herdr(argv: Sequence[str]) -> CommandResult:
+        nonlocal accepted
+        args = list(argv)
+        sub = args[2:] if args[:2] == ["--machine", "desk-a-herdr"] else args
+        if sub[:2] == ["agent", "send-keys"]:
+            recorded.append(args)
+            accepted = True
+            return CommandResult(0, "{}", "")
+        if sub[:2] == ["agent", "read"]:
+            recorded.append(args)
+            prompted = next(
+                (c[5] for c in reversed(recorded) if c[2:4] == ["agent", "prompt"]),
+                "",
+            )
+            screen = f"{prompted}\n{composer}" if prompted else composer
+            return CommandResult(0, screen if accepted else trust_screen, "")
+        return base(args)
+
+    res = dispatch_worker.dispatch_worker(_inv(tmp_path, "grok"), runner=herdr)
+    m = ["--machine", "desk-a-herdr"]
+    assert (res.error, res.waiting_on_prompt, res.trust_approved) == ("", False, True)
+    assert [*m, "agent", "send-keys", res.agent, "y", "enter"] in recorded
+    prompt = next(c for c in recorded if c[:4] == [*m, "agent", "prompt"])
+    assert "Read logs" in prompt[5]
+
+
 @pytest.mark.parametrize("start_ready", [False, True])
 def test_remote_agy_first_run_consent_stops_with_blocker_and_never_accepts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, start_ready: bool

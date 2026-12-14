@@ -127,6 +127,11 @@ class FakeHerdr:
         (CODEX_TRUST, "codex", True),
         (CODEX_FOLDER_TRUST, "codex", True),
         ("Trust this folder to continue", "grok", True),
+        (
+            "Do you trust the contents of this directory?\nYes, proceed y\nNo, quit n\nGrok Build starting\n",
+            "grok",
+            False,
+        ),
         (HOOKS_PROMPT, "agy", False),
         (CODEX_HOOK_REVIEW, "codex", False),
         (CODEX_HOOK, "codex", False),

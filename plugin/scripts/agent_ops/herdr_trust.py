@@ -111,7 +111,8 @@ _GROK_LEGACY = re.compile(
 
 _DIALOG_END = re.compile(
     r"(?i)[\s│─╰╯]*(?:(?:n[ \t]+)?no,? (?:quit|exit|cancel|decline)(?:[ \t]+n)?[\s│─╰╯]*)?"
-    r"(?:enter or y to trust\s*·\s*n or esc to quit[\s│─╰╯]*)?\Z"
+    r"(?:enter or y to trust\s*·\s*n or esc to quit[\s│─╰╯]*)?"
+    r"(?:grok build\s+\d+(?:\.\d+)+(?:\s+\[[^\]]+\])?[\s│─╰╯]*)?\Z"
 )
 
 
