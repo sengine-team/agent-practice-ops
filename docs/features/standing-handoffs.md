@@ -59,8 +59,9 @@ inbox into the division leader's desk. It types only when Herdr reports the desk
 `idle` or `done`, `interactive_ready`, and not focused, and the visible composer is
 empty. A busy or drafting desk keeps the pointer owed. A later `handoff deliver`,
 from the tick timer or by hand, types it once the desk is idle, or drops it once
-every notice is acknowledged. The command prints `typed inbox pointer into NAME` or
-`inbox pointer held for NAME`. `oversee` never gets a pointer.
+every notice is acknowledged. The command reports newly queued notices, eligible
+unread notices and how many panes received a pointer. It also names each pane
+that received a pointer or is still holding one.
 
 ## Follow up after a blocker
 
@@ -106,6 +107,14 @@ mode = "hold"
 
 With the selector absent and the migration finished, the delivery tick queues
 notices for eligible legacy handoffs in the durable inbox. A malformed selector or an unfinished journal keeps Oversee wakes held.
+
+General Staff inbox pointers default to off. To enable them, set
+`inbox_pointer = true` under `[oversee]` in
+`${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml`.
+Each delivery pass can send one pointer for the eligible unread inbox notices
+when at least one has yet to be notified. It uses the same pane checks as
+division pointers. The cutover selector must be absent and the migration journal
+must be clear.
 
 ## Verification
 

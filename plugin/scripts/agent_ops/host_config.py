@@ -24,6 +24,7 @@ class HostConfig:
     fast_tmp: Path = Path()
     tmp_root: Path = Path()
     projects: tuple[Path, ...] = ()
+    oversee_inbox_pointer: bool = False
 
 
 def _account_home() -> Path:
@@ -95,6 +96,7 @@ def load_host_config(path: Path | None = None) -> HostConfig:
         return defaults
     cleanup = parsed.get("cleanup")
     paths = parsed.get("paths")
+    oversee = parsed.get("oversee")
     cleanup_tbl = cleanup if _is_table(cleanup) else {}
     paths_tbl = paths if _is_table(paths) else {}
     fast = _path(paths_tbl.get("fast_tmp"))
@@ -115,4 +117,6 @@ def load_host_config(path: Path | None = None) -> HostConfig:
         fast_tmp=fast if fast is not None else defaults.fast_tmp,
         tmp_root=(fast / "agent-ops") if fast is not None else defaults.tmp_root,
         projects=tuple(found),
+        oversee_inbox_pointer=_is_table(oversee)
+        and oversee.get("inbox_pointer") is True,
     )

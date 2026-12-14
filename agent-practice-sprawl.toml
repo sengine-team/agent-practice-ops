@@ -1353,6 +1353,7 @@ paths = [
     "plugin/scripts/agent_ops/message_shell.py",
     "plugin/scripts/agent_ops/message_composer.py",
     "plugin/scripts/agent_ops/message_delivery.py",
+    "plugin/scripts/agent_ops/message_oversee_pointer.py",
     "plugin/scripts/agent_ops/message_receipt_parse.py",
     "plugin/scripts/agent_ops/message_receipts.py",
     "plugin/scripts/agent_ops/message_stale.py",

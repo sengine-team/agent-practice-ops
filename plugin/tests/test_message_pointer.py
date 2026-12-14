@@ -8,7 +8,8 @@ import stat
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import cli, handoffs
+from agent_ops import cli, divisions, handoffs, inbox_cutover
+from agent_ops.host_config import host_config_path
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -30,6 +31,8 @@ elif args[:2] == ["agent", "get"]:
     print(json.dumps({"result": {"agent": desk}}))
 elif args[:2] == ["agent", "read"]:
     sys.stdout.write(screen)
+elif args[:2] == ["workspace", "get"]:
+    print(json.dumps({"result": {"workspace": {"workspace_id": "wTT", "label": "oversee"}}}))
 elif args[:2] != ["agent", "prompt"]:
     raise SystemExit(1)
 """
@@ -50,20 +53,30 @@ class Desk:
         self.set()
 
     def set(
-        self, status: str = "idle", *, focused: bool = False, screen: str = EMPTY
+        self,
+        status: str = "idle",
+        *,
+        focused: bool = False,
+        screen: str = EMPTY,
+        name: str = "ovr-sys",
+        ready: bool = True,
     ) -> None:
         desk = {
-            "name": "ovr-sys",
+            "name": name,
             "pane_id": "wTT:p1",
+            "workspace_id": "wTT",
+            "tab_id": "t1",
             "agent_status": status,
             "focused": focused,
-            "interactive_ready": status in {"idle", "done"},
+            "interactive_ready": ready and status in {"idle", "done"},
             "screen": screen,
         }
         _ = (self.root / "desk.json").write_text(json.dumps(desk), encoding="utf-8")
 
     def prompts(self) -> list[list[str]]:
         log = self.root / "calls.jsonl"
+        if not log.exists():
+            return []
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         return [c for c in calls if c[:2] == ["agent", "prompt"]]
 
@@ -77,8 +90,10 @@ def desk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Desk:
     return Desk(tmp_path, monkeypatch)
 
 
-def _deliver(capsys: pytest.CaptureFixture[str]) -> str:
-    assert cli.main(["handoff", "deliver", "--division", "sys"]) == 0
+def _deliver(capsys: pytest.CaptureFixture[str], division: str = "sys") -> str:
+    assert (
+        cli.main(["handoff", "deliver", "--skip-messages", "--division", division]) == 0
+    )
     return capsys.readouterr().out
 
 
@@ -91,13 +106,15 @@ def test_handoff_deliver_types_one_pointer_into_idle_empty_desk(
 ) -> None:
     _queue("Check the mount")
     out = _deliver(capsys)
-    assert "Delivered 1 handoff(s)." in out
+    assert "Inbox newly queued: 1 notice(s)." in out
+    assert "Inbox queued: 1 eligible unread notice(s)." in out
+    assert "Pane notified: 1 pointer(s)." in out
     assert "typed inbox pointer into ovr-sys" in out
     [prompt] = desk.prompts()
     assert prompt[:3] == ["agent", "prompt", "ovr-sys"]
     assert "agent-ops handoff list --division sysadmin --inbox" in prompt[3]
     assert "\n" not in prompt[3]
-    assert "Delivered 0 handoff(s)." in _deliver(capsys)
+    assert "Inbox newly queued: 0 notice(s)." in _deliver(capsys)
     assert len(desk.prompts()) == 1
 
 
@@ -177,3 +194,91 @@ def test_message_wake_types_pointer_only_into_idle_empty_desk(
     assert "typed inbox pointer into ovr-sys" in typed["detail"]
     [prompt] = desk.prompts()
     assert "agent-ops handoff list --division agent:ovr-sys --inbox" in prompt[3]
+
+
+def _oversee_opt_in(value: str) -> None:
+    cfg = host_config_path()
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    _ = cfg.write_text(f"[oversee]\ninbox_pointer = {value}\n")
+
+
+def _oversee_notice(title: str, *, after: str = "") -> handoffs.Handoff:
+    return handoffs.add_handoff(
+        handoffs.HandoffInput(
+            "oversee", title, "Inbox body", inbox=True, after_handoff=after
+        )
+    )
+
+
+@pytest.mark.parametrize("value", [None, "false", '"true"'])
+def test_oversee_pointer_requires_explicit_true(
+    desk: Desk, capsys: pytest.CaptureFixture[str], value: str | None
+) -> None:
+    if value is not None:
+        _oversee_opt_in(value)
+    desk.set(name="oversee")
+    _ = _oversee_notice("Existing inbox item")
+    out = _deliver(capsys, "oversee")
+    assert "Inbox newly queued: 0 notice(s)." in out
+    assert "Inbox queued: 1 eligible unread notice(s)." in out
+    assert "Pane notified: 0 pointer(s)." in out
+    assert desk.prompts() == []
+
+
+@pytest.mark.parametrize(
+    ("status", "focused", "screen", "ready"),
+    [
+        ("working", False, EMPTY, True),
+        ("idle", True, EMPTY, True),
+        ("idle", False, DRAFT, True),
+        ("idle", False, EMPTY, False),
+    ],
+)
+def test_oversee_pointer_waits_for_the_shared_gate(
+    desk: Desk,
+    capsys: pytest.CaptureFixture[str],
+    status: str,
+    focused: bool,
+    screen: str,
+    ready: bool,
+) -> None:
+    _oversee_opt_in("true")
+    desk.set(status, name="oversee", focused=focused, screen=screen, ready=ready)
+    first = _oversee_notice("First")
+    _ = _oversee_notice("Second")
+    _ = _oversee_notice("Waiting on a dependency", after="missing")
+    assert "Inbox queued: 0 eligible unread notice(s)." in _deliver(capsys, "sys")
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
+    assert desk.prompts() == []
+    desk.set("done", name="oversee")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "oversee")
+    [prompt] = desk.prompts()
+    assert "2 unread inbox notice(s) for `oversee`" in prompt[3]
+    assert "Inbox body" not in prompt[3]
+    assert handoffs.acknowledge(first, now=5) is not None
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
+    assert desk.prompts() == [prompt]
+    _ = _oversee_notice("New work")
+    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
+    assert "Pane notified: 1 pointer(s)." in capsys.readouterr().out
+    assert len(desk.prompts()) == 2
+
+
+@pytest.mark.parametrize("mode", ["hold", "inbox", "invalid", "journal"])
+def test_oversee_pointer_respects_cutover_fences(
+    desk: Desk, capsys: pytest.CaptureFixture[str], mode: str
+) -> None:
+    _oversee_opt_in("true")
+    desk.set(name="oversee")
+    item = _oversee_notice("Existing inbox item")
+    if mode == "journal":
+        moving = {**item.to_dict(), "id": "migration-test"}
+        divisions.write_json_list(
+            handoffs.handoffs_dir() / inbox_cutover.JOURNAL, [moving]
+        )
+    else:
+        _ = divisions.config_path().write_text(
+            f'[inbox_cutover]\ndivision = "oversee"\nmode = "{mode}"\n'
+        )
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
+    assert desk.prompts() == []

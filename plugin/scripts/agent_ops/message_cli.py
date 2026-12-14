@@ -6,10 +6,20 @@ import time
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import briefs, message_delivery, message_pointer, message_stale
+from agent_ops import (
+    handoffs,
+    handoffs_orders,
+    inbox_cutover,
+    message_delivery,
+    message_oversee_pointer,
+    message_pointer,
+    message_stale,
+)
 from agent_ops import message_receipts as receipts
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
+from agent_ops.handoff_identity import canonical_division
+from agent_ops.handoff_migration import MigrationError
 from agent_ops.message import DeliveryRequest, MessageKind, MessageResult
 
 if TYPE_CHECKING:
@@ -127,16 +137,24 @@ def _emit_result(res: MessageResult) -> int:
 
 def handoff(run: Callable[..., int], args: argparse.Namespace, moment: float) -> int:
     code = run(args, moment)
-    if getattr(args, "handoff_command", "") == "deliver":
-        division = str(args.division).strip()
-        if division and (
-            match := briefs.find_division(division, briefs.load_divisions())
-        ):
-            division = match.name
-        for result in message_delivery.flush_pointers(division):
+    if getattr(args, "handoff_command", "") != "deliver":
+        return code
+    try:
+        division = canonical_division(str(args.division))
+        unread = handoffs_orders.pending_inbox(
+            handoffs.list_handoffs(division, inbox=True), moment
+        )
+        _out(f"Inbox queued: {len(unread)} eligible unread notice(s).")
+        results = message_delivery.flush_pointers(division)
+        if not division or division == inbox_cutover.OVERSEE:
+            results += message_oversee_pointer.flush(moment)
+        _out(f"Pane notified: {sum(result.typed for result in results)} pointer(s).")
+        for result in results:
             _out(f"  {message_pointer.summary(result)}")
         if args.skip_messages:
             return code
         messages = message_stale.deliver_held(division, moment)
         return code or messages
-    return code
+    except (MigrationError, OSError) as exc:
+        _err(str(exc))
+        return 1
