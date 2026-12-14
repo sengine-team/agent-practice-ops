@@ -356,7 +356,8 @@ paths = [
     "plugin/scripts/agent_ops/host_config.py",
 ]
 tests = []
-budget_lines = 1529
+# Lead decision b-20261214-1035-2142 (expert b-20261214-1034-0a17) grants 1559 for garden-comms-chat Neon units.
+budget_lines = 1559
 reason = "Guarded host tmp cleanup per lead grants b-20261214-0424-09d0 and b-20261214-0430-f3e2. Split tmp policy out of cleanup or record why not by 2027-01-13."
 owns = "Reading optional host.toml settings, collecting evidence and orchestrating preview and bounded removal of recognized Agent Ops pane, dispatch, monitor and CI temp paths guarded by age, process and socket liveness, and Git source reachability. Owns legacy dead-PID temp cleanup, bounded state cleanup, guarded dispatch and run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]
@@ -367,7 +368,8 @@ consumers = ["agent_ops.clean", "agent_ops.garden", "agent_ops.host_clean"]
 name = "tests.cleanup"
 paths = []
 tests = ["plugin/tests/test_cleanup.py"]
-budget_lines = 496
+# Lead decision b-20261214-1035-2142 (expert b-20261214-1034-0a17) grants 510 for garden-comms-chat Neon units.
+budget_lines = 510
 reason = "Regression coverage for host.toml parsing, dry-run cleanup, dead-PID tmp removal, worktree refusal, and state pruning (measured 329 plus 15%)."
 owns = "Regression coverage for portable host.toml parsing and bounded deterministic cleanup, including fixture coverage of temporary path recognition and removal holds."
 
@@ -439,7 +441,8 @@ name = "agent_ops.chat"
 paths = ["plugin/scripts/agent_ops/chat.py", "plugin/scripts/agent_ops/chat_cli.py"]
 tests = ["plugin/tests/test_chat.py"]
 # owner approved b-20261213-2231-2772 (applied b-20261213-2243-2707), expert b-20261213-2239-86b4; phase 1 of docs/plans/2026-12-13-chat-workspace.md
-budget_lines = 420
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 520 for garden-comms-chat Neon units.
+budget_lines = 520
 reason = "Owner chats keyed by subject in one chat workspace, so ad hoc conversations stop landing on the oversee and <short>:ovr desks. Budget is the planned 365 lines, source plus tests, plus 15%."
 owns = "Chat subjects: their names, the repos and division each is bound to, whether a live chat-int-<subject> tab exists, and opening or reusing that tab through the dispatch launch."
 capabilities = ["subprocess"]
@@ -455,7 +458,8 @@ paths = [
     "plugin/scripts/agent_ops/interactive_sweep.py",
 ]
 tests = ["plugin/tests/test_interactive.py"]
-budget_lines = 550
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 595 for garden-comms-chat Neon units.
+budget_lines = 595
 reason = "Interactive dispatch tabs (int:<slug> inside <short>:ovr), owner ping helpers, 2h idle handoff/sleep/clean lifecycle, and garden surfacing of unfinished interactive handoffs."
 owns = "Interactive dispatch tabs (int:<slug> inside <short>:ovr), owner ping helpers, 2h idle handoff/sleep/clean lifecycle, and garden surfacing of unfinished interactive handoffs."
 capabilities = ["subprocess"]
@@ -483,7 +487,8 @@ name = "tests.dispatch_worktree"
 paths = []
 tests = ["plugin/tests/test_dispatch_worktree.py"]
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
-budget_lines = 577
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 610 for garden-comms-chat Neon units.
+budget_lines = 610
 reason = "Account for the Git integration tests that exercise dispatch, CLI, brief storage, and garden together. Lead decision b-20261214-0045-e36d grants 515 for the fork integration regressions."
 owns = "Real Git worktree fixtures for dispatch creation, integration, and escalation across the CLI and garden."
 
@@ -643,7 +648,8 @@ consumers = ["agent_ops.cli", "agent_ops.hook", "agent_ops.workers"]
 name = "agent_ops.workers"
 paths = ["plugin/scripts/agent_ops/spawn.py", "plugin/scripts/agent_ops/dispatch.py", "plugin/scripts/agent_ops/dispatch_batch.py", "plugin/scripts/agent_ops/dispatch_hosts.py", "plugin/scripts/agent_ops/dispatch_wake.py"]
 tests = []
-budget_lines = 1271
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 1277 for garden-comms-chat Neon units.
+budget_lines = 1277
 reason = "Split worker spawning and T0 tick dispatch from landing/integration and test suites under decision b-20261211-2024-3768 (measured 1227)."
 owns = "Spawning parallel run workers into isolated worktrees and ticking eligible units, consult gates, and worker wakes."
 capabilities = ["subprocess"]
@@ -654,7 +660,8 @@ consumers = ["agent_ops.cli"]
 name = "tests.spawn"
 paths = []
 tests = ["plugin/tests/test_spawn.py"]
-budget_lines = 945
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 965 for garden-comms-chat Neon units.
+budget_lines = 965
 reason = "Account separately for worker spawn tests under decision b-20261211-2024-3768 (measured 935)."
 owns = "Regression coverage for parallel run worker worktree creation, workspace selection, and startup briefs."
 
@@ -948,7 +955,8 @@ paths = [
     "plugin/scripts/agent_ops/garden_outcomes.py",
 ]
 # raised from 480 to 530 under decision b-20261212-0450-4231 (approved by ap:ovr) for deterministic garden upkeep wiring
-budget_lines = 530
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 880 for garden-comms-chat Neon units.
+budget_lines = 880
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
@@ -1037,7 +1045,8 @@ tests = [
     "plugin/tests/test_garden_guardrails.py",
     "plugin/tests/test_garden_outcomes.py",
 ]
-budget_lines = 261
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 660 for garden-comms-chat Neon units.
+budget_lines = 660
 reason = "Separate garden integration fixtures from the runtime module and cover shipped skill checks here under lead decision b-20261214-0024-4d28. The two test files measure 261 nonblank lines."
 owns = "Integration coverage of garden scans, alerts, and division digests, plus shipped skill byte limits and relative links."
 
@@ -1505,7 +1514,8 @@ paths = []
 tests = ["plugin/tests/test_relabel.py", "plugin/tests/test_layout_auto.py"]
 # raised from 520 to 579 for plugin/tests/test_layout_auto.py, lead grant b-20261214-0454-ba38
 # measured 579 after chat settle and worker-session skip coverage
-budget_lines = 579
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 590 for garden-comms-chat Neon units.
+budget_lines = 590
 reason = "Regression coverage for workspace-matching Herdr tab/pane labels, relabel dry-run/apply, oversee --focus, and layout."
 owns = "Unit and CLI tests for Herdr tab/pane naming across desks, workers, interactive tabs, run units, offload tabs, and relabel."
 capabilities = []
