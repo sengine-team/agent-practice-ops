@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import claims, cli, handoffs, ledger, units, wake
+from agent_ops import claims, cli, dispatch_batch, handoffs, ledger, paths, units, wake
 from agent_ops.commands import CommandResult, make_runner
 from agent_ops.declare import parse_short
 from agent_ops.integration import (
@@ -24,6 +24,7 @@ from agent_ops.integration import (
 from agent_ops.runs import create_run
 from agent_ops.spawn import (
     SpawnError,
+    SpawnPending,
     agent_name,
     command_path,
     describe,
@@ -579,8 +580,31 @@ def test_a_second_spawn_of_the_same_unit_is_refused(
     setup = make_run(tmp_path, monkeypatch)
     herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
     _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
-    with pytest.raises(SpawnError, match="has not claimed it yet"):
+    with pytest.raises(SpawnPending, match="has not claimed it yet") as caught:
         _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW + 60)
+    assert isinstance(caught.value, SpawnError)
+
+
+def test_batch_spawn_logs_pending_separately_from_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    herdr = FakeHerdr(panes=[("w2", str(setup.repo))])
+    _ = spawn(setup.repo, setup.run, "a", "claude", herdr, GIT, now=NOW)
+    loaded = units.load_units(setup.repo, setup.run)
+    assert loaded is not None
+    bs, bad = dispatch_batch.BatchSpawn, FakeHerdr(fail="workspace list")
+    reqs = [
+        bs(setup.repo, setup.run, [u], 1, NOW + 60, False, None, h, GIT)
+        for u, h in ((loaded.units[0], herdr), (loaded.units[1], bad))
+    ]
+    assert [dispatch_batch.spawn_ready(req) for req in reqs] == [(), ()]
+    events = [json.loads(ln) for ln in paths.events_file().read_text().splitlines()]
+    assert [
+        (e["kind"], e.get("unit"))
+        for e in events
+        if e["kind"].startswith("tick-spawn-")
+    ] == [("tick-spawn-pending", "a"), ("tick-spawn-failed", "b")]
 
 
 def test_the_claim_holder_may_respawn_into_its_worktree(
