@@ -38,7 +38,7 @@ def from_raw(raw: dict[str, object] | None) -> MessageReceipt | None:
     )
     if (
         mode not in _rcpt.DELIVERY_MODES
-        or state not in _rcpt.RECEIPT_STATES
+        or state not in ("pending", "held", "delivered", "failed", "expired")
         or esc not in _rcpt.ESCALATION_STATES
     ):
         return None
