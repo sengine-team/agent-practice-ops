@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from agent_ops import host_perms, isolation, permissions
 from agent_ops import release_auth as rg
 from agent_ops.isolation import PreToolCall
@@ -27,16 +26,13 @@ _SESSION_ENVS = {
 }
 
 
-def _reason(env: dict[str, str], command: str, cwd: str = _REPO) -> str:
-    return isolation.pre_tool_reason(
-        env, PreToolCall(cwd=cwd, is_shell=True, command=command)
-    )
+def _reason(env: dict[str, str], cmd: str, cwd: str = _REPO) -> str:
+    call = PreToolCall(cwd=cwd, is_shell=True, command=cmd)
+    return isolation.pre_tool_reason(env, call)
 
 
-@pytest.mark.parametrize("session", sorted(_SESSION_ENVS))
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_read_only_tag_queries_pass_every_session() -> None:
+    for cmd in (
         "git tag --contains 1b2d1d3",
         "git tag -l 'v0.*'",
         "git tag --list",
@@ -48,16 +44,13 @@ def _reason(env: dict[str, str], command: str, cwd: str = _REPO) -> str:
         "git describe --tags --abbrev=0",
         "git for-each-ref refs/tags --format='%(refname)'",
         "git log --oneline --grep tag",
-    ],
-)
-def test_read_only_tag_queries_pass_every_session(session: str, command: str) -> None:
-    assert _reason(_SESSION_ENVS[session], command) == ""
+    ):
+        assert all(_reason(env, cmd) == "" for env in _SESSION_ENVS.values())
 
 
-@pytest.mark.parametrize("session", ["general", "leader", "build", "investigate"])
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_tag_writes_stay_blocked_outside_release_mode() -> None:
+    non_release = [v for k, v in _SESSION_ENVS.items() if k != "release"]
+    for cmd in (
         f"git tag -a v0.1.5 {_SHA} -m v0.1.5",
         "git tag v0.1.5",
         "git tag -d v0.1.5",
@@ -67,17 +60,12 @@ def test_read_only_tag_queries_pass_every_session(session: str, command: str) ->
         "git tag v1 $(git rev-parse HEAD)",
         "echo ok && git tag v1",
         "git tag 'unbalanced",
-    ],
-)
-def test_tag_writes_stay_blocked_outside_release_mode(
-    session: str, command: str
-) -> None:
-    assert "tag-writing" in _reason(_SESSION_ENVS[session], command)
+    ):
+        assert all("tag-writing" in _reason(env, cmd) for env in non_release)
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
+def test_release_worker_runs_granted_tag_and_push() -> None:
+    for cmd in (
         f"git tag -a v0.1.5 {_SHA} -m 'Release v0.1.5'",
         "git tag -a v0.1.5 0123456 -m v0.1.5",
         "git tag -am 'Release; notes' v0.1.5 0123456789AB",
@@ -86,15 +74,12 @@ def test_tag_writes_stay_blocked_outside_release_mode(
         "git push origin refs/tags/v0.1.5",
         f"git tag -a v0.1.5 {_SHA} -m v0.1.5 && git push origin refs/tags/v0.1.5",
         "git status && git log -1",
-    ],
-)
-def test_release_worker_runs_granted_tag_and_push(command: str) -> None:
-    assert _reason(_RELEASE_ENV, command) == ""
+    ):
+        assert _reason(_RELEASE_ENV, cmd) == ""
 
 
-@pytest.mark.parametrize(
-    ("command", "expect"),
-    [
+def test_release_worker_blocks_everything_else() -> None:
+    for cmd, expect in (
         ("git tag -a v0.1.6 0123456 -m x", "granted tags"),
         ("git tag -a v0.1.5 1111111 -m x", "granted tags"),
         ("git tag -a v0.1.5 012345 -m x", "granted tags"),
@@ -119,22 +104,40 @@ def test_release_worker_runs_granted_tag_and_push(command: str) -> None:
         ("git --git-dir=/tmp/x push origin refs/tags/v0.1.5", "only inside"),
         ("gh release create v0.1.5", "release"),
         ("uv publish", "publish"),
-        ("sudo true", "sudo"),
         ("pkexec true && git push origin refs/tags/v0.1.5", "sudo"),
         ("git status; sudo -v", "sudo"),
         ("GIT_DIR=/tmp/x git push origin master", "sudo"),
         ("command git push origin refs/tags/v0.1.5", "sudo"),
         ("env A=1 git tag -a v0.1.5 0123456 -m x", "sudo"),
-    ],
-)
-def test_release_worker_blocks_everything_else(command: str, expect: str) -> None:
-    assert expect in _reason(_RELEASE_ENV, command)
+    ):
+        assert expect in _reason(_RELEASE_ENV, cmd)
+
+
+def test_pkexec_queued_allowed_while_pkexec_and_sudo_blocked() -> None:
+    for cmd in (
+        "pkexec-queued true",
+        "/home/ntw/.local/bin/pkexec-queued true",
+        "~/.local/bin/pkexec-queued true",
+        "echo ok && pkexec-queued true; pkexec-queued true | cat",
+        "pkexec-queued 'unbalanced",
+        "/home/ntw/.local/bin/pkexec-queued 'unbalanced",
+    ):
+        assert all(_reason(env, cmd) == "" for env in _SESSION_ENVS.values())
+    for cmd in (
+        "sudo true",
+        "pkexec true",
+        "/usr/bin/pkexec true",
+        "echo ok && pkexec true",
+        "echo ok; /usr/bin/pkexec true | cat",
+        "pkexec 'unbalanced",
+        "/usr/bin/pkexec 'unbalanced",
+    ):
+        assert all("sudo" in _reason(env, cmd) for env in _SESSION_ENVS.values())
 
 
 def test_release_grants_only_apply_inside_the_assigned_repo() -> None:
-    assert "only inside" in _reason(
-        _RELEASE_ENV, "git push origin refs/tags/v0.1.5", cwd="/mnt/work/projects/other"
-    )
+    cmd = "git push origin refs/tags/v0.1.5"
+    assert "only inside" in _reason(_RELEASE_ENV, cmd, cwd="/mnt/work/projects/other")
 
 
 def test_release_mode_without_grants_or_in_other_modes_grants_nothing() -> None:
@@ -149,8 +152,7 @@ def test_release_mode_without_grants_or_in_other_modes_grants_nothing() -> None:
 
 
 def test_grants_round_trip_through_env() -> None:
-    env = {rg.RELEASE_AUTH_ENV: _GRANTS.to_env()}
-    assert rg.grants_from_env(env) == _GRANTS
+    assert rg.grants_from_env({rg.RELEASE_AUTH_ENV: _GRANTS.to_env()}) == _GRANTS
     assert rg.grants_from_env({}) == rg.ReleaseGrants()
 
 

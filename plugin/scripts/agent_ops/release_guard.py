@@ -22,12 +22,12 @@ _RELEASE_RE = re.compile(
     r"(?:^|[;&|({\n])\s*(?:(?:if|then|elif|else|while|until|do|!|command|exec|time|builtin|env)\s+)*"
     r"(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:/\S*/)?git\b[^\n;&|)}]*(?:\bpush\b[^\n;&|)}]*(?:--force(?:-with-lease)?|-f\b|--tags\b)|\btag\b)"
     r"|gh\s+release\b|(?:npm|pnpm|yarn|cargo|uv)\s+publish\b|twine\s+upload\b|gem\s+push\b"
-    r"|(?:/\S*/)?(?:sudo|pkexec)\b"
+    r"|(?:/\S*/)?(?:sudo|pkexec)(?:\s|$|[;&|)}])"
     r"|rm\s+(?:-[^\n;&|)}]*[rR][^\n;&|)}]*f|-[^\n;&|)}]*f[^\n;&|)}]*[rR])\s+(?:/(?:\s|$|[;&|)}])|~(?:/|\s|$|[;&|)}])))"
 )
 _PUSH_DENY_FLAGS = frozenset({"-f", "--force", "--force-with-lease", "--tags"})
 _SEG_DENY_RE = re.compile(
-    r"^(?:(?:sudo|pkexec)\b|(?:gh release|(?:npm|pnpm|yarn|cargo|uv) publish|twine upload|gem push)$)"
+    r"^(?:(?:sudo|pkexec)(?:\s|$)|(?:gh release|(?:npm|pnpm|yarn|cargo|uv) publish|twine upload|gem push)$)"
 )
 RAW_PUSH_RE = re.compile(r"(?:^|[;&|\n])\s*git\b[^\n;&|]*\bpush\b")
 _SEPARATORS = frozenset({";", "&&", "||", "|", "&", "|&", ";;"})
