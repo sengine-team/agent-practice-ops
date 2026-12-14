@@ -5,15 +5,29 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING
 
-from agent_ops import claims, cli, hook, ledger, mode_gate, runs, unit_rows, units
+import pytest
+from _decision_helpers import OWNER_GATE_ARGS, Herdr
+from agent_ops import (
+    claims,
+    cli,
+    decision_records,
+    decisions_cli,
+    divisions,
+    hook,
+    ledger,
+    mode_gate,
+    runs,
+    unit_rows,
+    units,
+)
+from agent_ops.commands import TIMED_OUT, CommandResult, Runner
 from agent_ops.decide import Decision
 from agent_ops.declare import Run
 from agent_ops.hosts import HookInput
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -494,3 +508,39 @@ def test_env_mode_auto_binds_once(
     sess2 = runs.load_session("sess-hijack")
     assert sess2 is not None
     assert sess2.mode == ""
+
+
+@pytest.mark.parametrize(
+    ("workspace", "available", "message"),
+    [
+        ("demo:ovr", True, "needs the label 'oversee' or 'oversee-runs'"),
+        ("oversee", False, "Herdr workspace lookup timed out (0.75 s limit)."),
+        ("", True, "is no longer current"),
+        ("", False, "Herdr inventory unavailable"),
+    ],
+)
+def test_desk_and_dialog_refusals(
+    workspace: str,
+    available: bool,
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    host = Herdr()
+    if workspace:
+        monkeypatch.setenv("HERDR_WORKSPACE_ID", workspace)
+        monkeypatch.setenv("AGENT_RUNS_MODE", "route")
+    divisions.write_json_list(
+        decision_records.path_for_decisions(), [JsonObject(id="q-demo", pane="wA:p1")]
+    )
+
+    def runner(program: str, *, seconds: float) -> Runner:
+        assert (program, seconds) == ("herdr", 0.75)
+        return host.run if available else lambda _: CommandResult(TIMED_OUT)
+
+    monkeypatch.setattr(decisions_cli, "make_runner", runner)
+    args = ["--basis=binding-rule", *OWNER_GATE_ARGS]
+    args += [f"--{name}=checked" for name in decision_records.PROVENANCE_FIELDS]
+    for command, options in (("qualify", args), ("answer", ["Reply"])):
+        assert cli.main(["decisions", command, "q-demo", *options], now=100) == 1
+        assert message in capsys.readouterr().err

@@ -12,14 +12,14 @@ from agent_ops import (
     decision_authority,
     decision_briefs,
     decision_list_view,
+    decision_local,
     decision_queue,
     decision_records,
     decision_scan,
     divisions,
     sprawl_grant,
 )
-from agent_ops.commands import make_runner
-from agent_ops.decision_dialog import field
+from agent_ops.commands import TIMED_OUT, make_runner
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -92,46 +92,53 @@ def register(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _desk_allowed() -> bool:
-    if divisions.require_orchestrator(os.environ) is not None:
-        return False
-    if any(map(os.environ.get, ("AGENT_OPS_DIVISION", "AGENT_RUNS_DIVISION"))):
-        return False
+def _desk_refusal() -> str:
+    if reason := divisions.require_orchestrator(os.environ):
+        return reason
+    names = ("AGENT_OPS_DIVISION", "AGENT_RUNS_DIVISION")
+    if name := next((name for name in names if os.environ.get(name)), ""):
+        return f"General Staff desk required. {name} is set."
     workspace = os.environ.get("HERDR_WORKSPACE_ID")
-    if not workspace:
-        return not os.environ.get("AGENT_RUNS_MODE")
+    if workspace:
+        return _workspace_refusal(workspace)
+    return (
+        "General Staff desk required. AGENT_RUNS_MODE is set without HERDR_WORKSPACE_ID."
+        if os.environ.get("AGENT_RUNS_MODE")
+        else ""
+    )
+
+
+def _workspace_refusal(workspace: str) -> str:
     run = make_runner("herdr", seconds=0.75)
-    rows = decision_scan.rows_for(run, "workspace") or []
-    return any(
+    result = run(["workspace", "list"])
+    if result.returncode == TIMED_OUT:
+        return "Herdr workspace lookup timed out (0.75 s limit)."
+    rows = decision_scan.rows_from_result(result, "workspace")
+    if rows is None:
+        return "Herdr workspace lookup failed."
+    if any(
         row.get("workspace_id") == workspace
         and row.get("label") in ("oversee", "oversee-runs")
         for row in rows
-    )
+    ):
+        return ""
+    return f"Herdr workspace {workspace!r} needs the label 'oversee' or 'oversee-runs'."
 
 
-def _verified_id(key: str, now: float) -> str | None:
+def _verified_id(key: str, now: float, *, explain: bool) -> str | None:
     if key.startswith("b-"):
         return key if key in decision_briefs.open_briefs() else None
-    rows = decision_records.list_decisions()
-    row = next(
-        (row for row in rows if key in (row.get("id"), row.get("revision_id"))), None
-    )
-    if row is None:
-        return None
-    scan = decision_scan.collect(
+    return decision_briefs.verified_dialog_id(
+        key,
+        decision_records.list_decisions(),
         make_runner("herdr", seconds=0.75),
-        divisions.load_divisions(),
-        now=now,
-        only=field(row, "pane"),
+        now,
+        explain=explain,
     )
-    revision = field(row, "revision_id") or key
-    if scan is not None and any(dialog.id == revision for dialog in scan.dialogs):
-        return field(row, "id")
-    return None
 
 
 def _qualify(
-    args: argparse.Namespace, decision_id: str | None, log: decision_authority.EventLog
+    args: argparse.Namespace, decision_id: str, log: decision_authority.EventLog
 ) -> str:
     names = {
         "basis",
@@ -144,49 +151,47 @@ def _qualify(
         for name in sorted(names.intersection(vars(args)))
     )
     grant = decision_authority.classify(args, provenance)
-    if decision_id and decision_records.qualify(decision_id, provenance):
-        return _QUALIFICATION_MESSAGES.get(
-            decision_records.gate_disposition(provenance),
-            "Qualified {key} for the owner queue.",
-        ).format(key=args.id) + decision_authority.qualify_note(
-            log, decision_id, grant, provenance
-        )
-    msg = (
-        "Qualification requires the owner or General Staff, a current question or brief, "
-        "and complete provenance. For an approval gate, supply --lead-review, --authority, "
-        "--equivalent-route, and --disposition. Use these options only for approval gates."
+    if refusal := decision_records.qualify_refusal(decision_id, provenance):
+        raise ValueError(refusal)
+    return _QUALIFICATION_MESSAGES.get(
+        decision_records.gate_disposition(provenance),
+        "Qualified {key} for the owner queue.",
+    ).format(key=args.id) + decision_authority.qualify_note(
+        log, decision_id, grant, provenance
     )
-    raise ValueError(msg)
 
 
 def _decision_action(
     command: str, args: argparse.Namespace, now: float, log: decision_authority.EventLog
 ) -> str:
     if command in ("authority", "close"):
-        return decision_authority.run(command, args, (now, log, _desk_allowed))
+        return decision_authority.run(
+            command, args, (now, log, lambda: not _desk_refusal())
+        )
     key = str(args.id)
-    decision_id = (
-        _verified_id(key, now) if command == "verify" or _desk_allowed() else None
-    )
     if command == "verify":
-        if decision_id:
-            return f"Verified {args.id}."
-        msg = f"Cannot verify the current decision source for {args.id}."
-        raise ValueError(msg)
+        if not _verified_id(key, now, explain=False):
+            raise ValueError(f"Cannot verify the current decision source for {key}.")
+        return f"Verified {key}."
+    desk_refusal = _desk_refusal()
+    if command == "local":
+        decision_id = None if desk_refusal else _verified_id(key, now, explain=False)
+        return decision_authority.local(args, decision_id, now, log)
+    if desk_refusal:
+        raise ValueError(desk_refusal)
+    if not (decision_id := _verified_id(key, now, explain=True)):
+        raise ValueError(decision_briefs.source_refusal(key))
     if command == "qualify":
         return _qualify(args, decision_id, log)
-    if command == "local":
-        return decision_authority.local(args, decision_id, now, log)
-    if decision_id and decision_records.record_answer(
+    if refusal := decision_local.answer_refusal(
         decision_id,
         str(args.answer),
         evidence=str(args.evidence).strip(),
         knowledge=str(args.knowledge).strip(),
         now=now,
     ):
-        return f"Recorded owner answer for {key}."
-    msg = "Answer requires the owner or General Staff, a verified decision revision, and a reply."
-    raise ValueError(msg)
+        raise ValueError(refusal)
+    return f"Recorded owner answer for {key}."
 
 
 def _dispatch(
