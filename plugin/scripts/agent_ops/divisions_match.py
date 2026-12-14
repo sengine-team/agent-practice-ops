@@ -6,7 +6,7 @@ import fnmatch
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.divisions import Division
+from agent_ops.divisions import Division, desk_tag
 from agent_ops.divisions_git import origin_url
 from agent_ops.divisions_hierarchy import child_divisions as child_divisions
 from agent_ops.divisions_hierarchy import descendant_names as descendant_names
@@ -14,6 +14,8 @@ from agent_ops.projects_root import projects_root
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+division_tag_from_label = desk_tag
 
 
 def _best_prefix_match(
@@ -95,15 +97,6 @@ def resolve_division(repo: Path, divisions: Mapping[str, Division]) -> Division:
         repos=(resolved,),
         standalone=True,
     )
-
-
-def division_tag_from_label(label: str) -> str:
-    """Return ``<short>`` for ``<short>:ovr`` or legacy ``ovr:<short>``, else empty."""
-    if label.endswith(":ovr") and len(label) > 4:
-        return label[:-4]
-    if label.startswith("ovr:") and len(label) > 4:
-        return label[4:]
-    return ""
 
 
 def _explicit_scope_repos(
