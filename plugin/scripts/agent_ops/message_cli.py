@@ -13,7 +13,7 @@ from agent_ops.cli_io import out as _out
 from agent_ops.message import DeliveryRequest, MessageKind, MessageResult
 
 if TYPE_CHECKING:
-    import argparse
+    from argparse import ArgumentParser, Namespace
     from collections.abc import Callable, Sequence
 
 
@@ -29,7 +29,7 @@ class MessageArgs(Protocol):
 _KINDS: tuple[MessageKind, ...] = ("auto", "followup", "wake")
 
 
-def configure_parser(cmd: argparse.ArgumentParser) -> None:
+def configure_parser(cmd: ArgumentParser) -> None:
     _ = cmd.add_argument("target", help="oversee, worker, peer, pane id, or address")
     _ = cmd.add_argument("words", nargs="*", help="optional body words")
     _ = cmd.add_argument("--subject", default="", help="4 to 6 words, max 48 chars")
@@ -125,17 +125,20 @@ def _emit_result(res: MessageResult) -> int:
     return res.exit_code
 
 
+type Notify = Callable[[str, float], tuple[str, int]]
+
+
 def handoff(
-    run: Callable[..., int],
-    args: argparse.Namespace,
-    moment: float,
-    notify: Callable[[str, float], tuple[str, int]],
+    run: Callable[..., int], args: Namespace, now: float, notify: Notify
 ) -> int:
-    code = run(args, moment)
-    if getattr(args, "handoff_command", "") == "deliver":
-        division, status = notify(str(args.division), moment)
-        if args.skip_messages:
-            return code or status
-        messages = message_stale.deliver_held(division, moment)
-        return code or status or messages
-    return code
+    code = run(args, now)
+    if getattr(args, "handoff_command", "") != "deliver":
+        return code
+    try:
+        division, status = notify(str(args.division), now)
+        if status or args.skip_messages:
+            return status or code
+        return message_stale.deliver_held(division, now) or code
+    except OSError as exc:
+        _err(str(exc))
+        return 1
