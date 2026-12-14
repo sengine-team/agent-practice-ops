@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     briefs,
+    dispatch_worktree,
     dispatch_worktree_store,
     dispatch_worktree_target,
 )
@@ -176,29 +177,29 @@ def fast_forward_land(
 ) -> LandResult:
     """Fast-forward merge ``opts.commit`` into ``opts.target_branch`` and optionally push."""
     git_run = make_runner("git") if git is None else git
-    if not _worktree_clean(git_run, rec.worktree):
-        return LandResult(
-            False, detail=f"Build worktree {rec.worktree} became dirty before landing."
-        )
-    if _branch_head(git_run, rec.repo, rec.branch) != opts.commit:
-        return LandResult(
-            False,
-            detail=f"Branch `{rec.branch}` moved from reviewed commit {opts.commit[:12]}.",
-        )
-    err = _check_primary_checkout(rec.repo, opts.target_branch, git_run) or _ff_merge(
-        rec.repo, opts.target_branch, opts.commit, git_run
-    )
-    if err:
-        return LandResult(False, detail=err)
-    _finalize_worktree(rec, git_run, opts.state_dir)
-    if not opts.push:
-        return LandResult(True, pushed=False)
-    pushed = git_run(["-C", rec.repo, "push", opts.remote, opts.target_branch])
-    if pushed.returncode != 0:
-        detail = pushed.stderr.strip() or pushed.stdout.strip() or "git push failed"
-        return LandResult(
-            False,
-            pushed=False,
-            detail=f"Merged {opts.commit[:12]} into `{opts.target_branch}`, but push failed: {detail}",
-        )
-    return LandResult(True, pushed=True)
+    detail = ""
+    with dispatch_worktree.dispatch_lock(Path(rec.repo), opts.state_dir):
+        if not _worktree_clean(git_run, rec.worktree):
+            detail = f"Build worktree {rec.worktree} became dirty before landing."
+        elif _branch_head(git_run, rec.repo, rec.branch) != opts.commit:
+            detail = (
+                f"Branch `{rec.branch}` moved from reviewed commit {opts.commit[:12]}."
+            )
+        elif checkout := _check_primary_checkout(rec.repo, opts.target_branch, git_run):
+            detail = checkout
+        elif held := dispatch_worktree.merge_hold_refusal(
+            rec, opts.target_branch, git_run, opts.state_dir
+        ):
+            detail = held.describe()
+        elif not (
+            detail := _ff_merge(rec.repo, opts.target_branch, opts.commit, git_run)
+        ):
+            _finalize_worktree(rec, git_run, opts.state_dir)
+    pushed = False
+    if not detail and opts.push:
+        result = git_run(["-C", rec.repo, "push", opts.remote, opts.target_branch])
+        pushed = result.returncode == 0
+        if not pushed:
+            why = result.stderr.strip() or result.stdout.strip() or "git push failed"
+            detail = f"Merged {opts.commit[:12]} into `{opts.target_branch}`, but push failed: {why}"
+    return LandResult(not detail, pushed=pushed, detail=detail)

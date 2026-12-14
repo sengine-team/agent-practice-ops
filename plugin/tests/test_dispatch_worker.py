@@ -18,10 +18,13 @@ from agent_ops import (
     codex_fallback,
     dispatch_cli,
     dispatch_worker,
+    dispatch_worktree,
     handoffs,
     herdr_prompt,
     herdr_verify,
+    merge_holds,
     paths,
+    prompts,
     worker_models,
 )
 from agent_ops.codex_hook_gate import HookCheck
@@ -29,6 +32,13 @@ from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+
+def _record_dispatch(repo: Path, ident: str, task: str) -> None:
+    folder = paths.state_dir() / "dispatches"
+    folder.mkdir(parents=True)
+    row = {"repo": str(repo), "mode": "build", "machine": "local", "task": task}
+    _ = (folder / f"{ident}.json").write_text(json.dumps(row), encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -114,6 +124,49 @@ def test_dispatch_routes_general_staff_workers(
     assert not any(
         call[:2] in (["pane", "close"], ["workspace", "rename"]) for call in calls
     )
+
+
+def test_supersession_refuses_duplicates_and_holds_only_started_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, task, old = _init_repo(tmp_path), "Fix b-20261214-0400-abcd", "d-old"
+    _record_dispatch(repo, old, task)
+    assert dispatch_worktree.prepare_build_worktree(repo, old, "", "old-worker")
+    refuse = dispatch_worker.duplicate_error(
+        dispatch_worker.DispatchOptions(str(repo), task), repo
+    )
+    assert f"Overlapping dispatch: {old}" in refuse
+    with monkeypatch.context() as start:
+        start.setattr(
+            dispatch_worker,
+            "start_agent_verified",
+            lambda *_args: herdr_verify.VerifiedLaunch(
+                ready=False, error="agent start failed"
+            ),
+        )
+        failed = dispatch_worker.dispatch_worker(
+            dispatch_worker.DispatchOptions(
+                str(repo), task, mode="garden", supersedes=old
+            ),
+            runner=_fake_herdr([]),
+        )
+    assert failed.error == "agent start failed"
+    assert merge_holds.load_holds() == []
+    _ = dispatch_worker.dispatch_worker(
+        dispatch_worker.DispatchOptions(str(repo), task, supersedes=old),
+        runner=_fake_herdr([]),
+    )
+    assert [hold.key for hold in merge_holds.load_holds()] == [old]
+
+
+def test_legacy_prompt_bounds_a_commit_abbreviation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    body = "Dispatched `x`. Task: abc1234. Work in isolated worktree x."
+    _ = prompts.write_prompt("dispatch-d-old", body)
+    assert prompts.dispatch_task("d-old", None) == "abc1234"
 
 
 @pytest.mark.parametrize(

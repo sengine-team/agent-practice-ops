@@ -25,6 +25,7 @@ from agent_ops.codex_plugin_tree import (
     shipped_hooks,
     tree_digest,
 )
+from agent_ops.folder_trust_toml import update_codex_toml
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -36,6 +37,7 @@ ROOT_TOKEN = "${CLAUDE_PLUGIN_ROOT}"
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
 TRUSTED = ("trusted", "managed")
 AGENT_OPS = ShippedPlugin(PLUGIN_ID, PLUGIN_ROOT, HOOKS_FILE)
+__all__ = ("update_codex_toml",)
 
 
 class AppServer(Protocol):

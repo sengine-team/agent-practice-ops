@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -13,16 +14,20 @@ from agent_ops import (
     dispatch_context,
     dispatch_offload,
     dispatch_release,
+    dispatch_worktree,
     divisions,
     divisions_match,
     herdr_launch,
     interactive,
     merge_holds,
     offload,
+    prompts,
     quota_select,
     sidecars,
     worker_models,
 )
+from agent_ops.commands import make_runner as make_runner
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -39,6 +44,55 @@ _Start = tuple[
 ]
 
 
+_GUARDED = {"build", "garden"}
+
+
+def repo_root(repo: Path, git: Runner) -> Path:
+    top = git(["-C", str(repo), "rev-parse", "--show-toplevel"])
+    return Path(top.stdout.strip()).resolve() if top.returncode == 0 else repo
+
+
+def overlap(opts: DispatchOptions, repo: Path, git: Runner) -> str:
+    wanted = prompts.task_references(opts.task, repo, git)
+    if not wanted and not opts.supersedes:
+        return ""
+    from agent_ops import dispatch_worker
+
+    launches = dispatch_worker.launches(repo, git)
+    remote = offload.return_statuses(repo)
+    worktrees = {
+        w.dispatch_id: w
+        for w in dispatch_worktree.load_worktrees()
+        if w.repo == str(repo)
+    }
+    done = {
+        b.run_id
+        for b in dispatch_worktree.worker_reports(None)
+        if b.severity in {"info", "blocker"}
+    }
+    matches: list[str] = []
+    for ident in sorted(launches.keys() | remote.keys() | worktrees.keys()):
+        row, worktree = launches.get(ident, JsonObject()), worktrees.get(ident)
+        if dispatch_context.finished(row, worktree, ident in done):
+            continue
+        task = prompts.dispatch_task(ident, row.get("task"))
+        uncertain = (
+            f"Cannot verify dispatch {ident}; task or launch evidence is incomplete"
+        )
+        if task is None:
+            return uncertain
+        if wanted.isdisjoint(prompts.task_references(task, repo, git)):
+            continue
+        local = (row.get("machine"), row.get("mode")) == ("local", "garden")
+        active = any((worktree, local, remote.get(ident) == "active"))
+        if not all((active, row.get("agent_kind") != "")):
+            return uncertain
+        matches.append(ident)
+    if matches == ([opts.supersedes] if opts.supersedes else []):
+        return ""
+    return f"Overlapping dispatch: {', '.join(matches) or 'none'}; --supersedes must name the sole overlap"
+
+
 def run(
     opts: DispatchOptions,
     *,
@@ -53,6 +107,8 @@ def run(
     job = (opts.task, opts.mode, repo)
     chosen = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
     if opts.dry_run:
+        if refusal := dispatch_worker.duplicate_error(opts, repo):
+            return dispatch_offload.placement_result(repo, opts, refusal)
         summary, error = dispatch_offload.dry_run_result(chosen, opts, repo)
         return dispatch_offload.placement_result(repo, opts, error, summary)
     herdr_runner = dispatch_worker.make_runner("herdr") if runner is None else runner
@@ -74,9 +130,20 @@ def run(
             estimate.summary(dispatch_offload.summary_machine(place)),
         )
     place = replace(place, keep_local_reason=chosen[1])
-    return _launch_placed(
-        opts, repo, place, herdr, (quota_runner, environ, herdr_runner)
-    )
+    git = make_runner("git")
+    guard_repo = repo_root(repo, git) if opts.mode in _GUARDED else None
+    lock = dispatch_worktree.dispatch_lock(guard_repo) if guard_repo else nullcontext()
+    with lock:
+        error = (
+            overlap(opts, guard_repo, git)
+            if guard_repo
+            else dispatch_worker.duplicate_error(opts, repo)
+        )
+        if error:
+            return dispatch_offload.placement_result(repo, opts, error)
+        return _launch_placed(
+            opts, repo, place, herdr, (quota_runner, environ, herdr_runner)
+        )
 
 
 def _launch_placed(
@@ -119,10 +186,9 @@ def _launch_placed(
     place, herdr, wt, cwd, fallback_note = dispatch_offload.prepare_launch_target(
         place, (herdr, local_herdr), repo, (dispatch_id, opts.mode), (div.name, name)
     )
-    returns_branch = wt is not None or (
-        place.remote and opts.mode in {"build", "release"}
-    )
-    if opts.hold_reason and not returns_branch:
+    if opts.hold_reason and not (
+        wt or (place.remote and opts.mode in {"build", "release"})
+    ):
         return dispatch_offload.placement_result(
             repo, opts, "--hold requires a dispatch worktree"
         )
@@ -160,7 +226,9 @@ def _launch_placed(
         machine=machine,
         keep_local_reason=place.keep_local_reason,
         offload_host=place.host if place.remote else None,
+        supersedes=opts.supersedes,
     )
+    dispatch_context.record_launch(ctx, "", "", "", None)
     ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)
     notes = (
         worker_models.explicit_kind_override_note(opts.kind),
@@ -180,6 +248,7 @@ def _launch_placed(
         machine=machine,
     )
     if open_err:
+        dispatch_context.record_launch(ctx, "", "failed", "", None)
         return replace(result, error=open_err)
     start: _Start = (extra, fallback, cwd, env, pick, int_spec)
     return _start_worker(opts, ctx, herdr, result, start)
@@ -192,12 +261,20 @@ def _start_worker(
     result: DispatchResult,
     start: _Start,
 ) -> DispatchResult:
-    if opts.hold_reason:
-        try:
+    try:
+        if opts.hold_reason:
             hold = merge_holds.new_hold(ctx.dispatch_id, opts.hold_reason, "lead")
             receipt = merge_holds.add_hold(hold).describe()
-        except (OSError, merge_holds.HoldStoreError) as exc:
-            herdr_launch.close_superseded_panes(herdr, [result.pane])
-            return replace(result, error=f"Could not store dispatch merge hold: {exc}")
-        result = replace(result, policy_note=f"{receipt}\n{result.policy_note}")
-    return dispatch_offload.start_and_brief(opts, ctx, herdr, result, start)
+            result = replace(result, policy_note=f"{receipt}\n{result.policy_note}")
+        started = dispatch_offload.start_and_brief(opts, ctx, herdr, result, start)
+    except (OSError, merge_holds.HoldStoreError) as exc:
+        pre_prompt = isinstance(exc, dispatch_context.SupersessionError)
+        pane = exc.pane if pre_prompt else result.pane
+        herdr_launch.close_superseded_panes(herdr, [pane])
+        error = f"{ctx.dispatch_id}: {exc}"
+        started = replace(
+            result, dispatch_id="" if pre_prompt else ctx.dispatch_id, error=error
+        )
+    if all((started.error, not started.dispatch_id)):
+        dispatch_context.record_launch(ctx, "", "failed", "", None)
+    return started

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -26,6 +27,15 @@ if TYPE_CHECKING:
     from agent_ops.jsontypes import JsonObject
 
     type StdinRunner = Callable[[Sequence[str], bytes], CommandResult]
+
+_REFERENCE = re.compile(
+    r"(?<![\w-])(?:b-\d{8}-\d{4}-[0-9a-f]{4}|[0-9a-f]{4,64})(?![\w-])", re.I
+)
+_LEGACY_END = re.compile(
+    r"\. (?=Work in isolated worktree |Before running heavy build, |Sidecar dir: |"
+    r"Release worker: follow the release-and-deploy skill\.|When done or blocked, |"
+    r"Whenever you need owner input, |Run checks in the foreground )"
+)
 
 _STALE_STATUSES = frozenset({"", "unknown", "exited", "stopped"})
 
@@ -175,3 +185,42 @@ def sync_remote_prompt(
         reply = lines[-1] if lines else "empty"
         detail = f"verification failed (reply: {reply!r})"
     return f"Could not copy and verify prompt {path} on offload host {host_name!r}: {detail}"
+
+
+def dispatch_task(ident: str, task: object) -> str | None:
+    """Read the raw task, falling back to the task segment of a legacy dispatch prompt."""
+    if isinstance(task, str):
+        return task
+    from agent_ops import prompts
+
+    try:
+        prompt = (prompts.prompts_dir() / f"dispatch-{ident}.md").read_text(
+            encoding="utf-8"
+        )
+    except (OSError, UnicodeError):
+        return None
+    header, sep, body = prompt.partition(". Task: ")
+    if (
+        sep
+        and header.startswith(("Dispatched `", "You are an interactive `"))
+        and (end := _LEGACY_END.search(body))
+    ):
+        return body[: end.start()]
+    return None
+
+
+def task_references(task: str, repo: Path, git: Runner) -> set[str]:
+    """Resolve object abbreviations in the repo while retaining explicit full IDs."""
+    refs: set[str] = set()
+    for token in set(_REFERENCE.findall(task.lower())):
+        if token.startswith("b-"):
+            refs.add(token)
+            continue
+        found = git(
+            ["-C", str(repo), "rev-parse", "--verify", "--quiet", f"{token}^{{commit}}"]
+        )
+        if found.returncode == 0 and found.stdout.startswith(token):
+            refs.add(found.stdout.strip())
+        elif len(token) in {40, 64}:
+            refs.add(token)
+    return refs

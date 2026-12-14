@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import stat
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,8 @@ from agent_ops import (
     briefs,
     cli,
     dispatch_worker,
+    dispatch_worktree,
+    merge_holds,
     offload,
     offload_guard,
     offload_return,
@@ -847,6 +850,55 @@ def _stub_ssh_push_bin(tmp_path: Path) -> Path:
     )
     ssh.chmod(0o755)
     return stub
+
+
+def test_returned_offload_stays_open_until_local_worktree_merges(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, ident, task = init_repo(tmp_path), "d-returned", "Fix b-20261214-0400-abcd"
+    folder = tmp_path / "state" / "agent-ops" / "dispatches"
+    folder.mkdir(parents=True)
+    _ = (folder / f"{ident}.json").write_text(
+        json.dumps(
+            {"repo": str(repo), "mode": "build", "machine": "desk-a", "task": task}
+        ),
+        encoding="utf-8",
+    )
+    tree = dispatch_worktree.prepare_build_worktree(repo, ident, "", "remote-worker")
+    assert tree is not None
+    offload_return.remember(
+        offload_return.RemoteDispatch(
+            ident, "", str(repo), "build", "desk-a", "ssh", "path", status="returned"
+        )
+    )
+    opts = dispatch_worker.DispatchOptions(str(repo), task)
+    assert f"Overlapping dispatch: {ident}" in dispatch_worker.duplicate_error(
+        opts, repo
+    )
+
+    def refuse_hold(*_args: object) -> None:
+        raise merge_holds.HoldStoreError("cannot store replacement hold")
+
+    calls: list[list[str]] = []
+    with monkeypatch.context() as holds:
+        holds.setattr(merge_holds, "add_hold", refuse_hold)
+        attempt = dispatch_worker.dispatch_worker(
+            replace(opts, machine="local", supersedes=ident), runner=_fake_herdr(calls)
+        )
+    assert "cannot store replacement hold" in attempt.error
+    assert any(call[:2] == ["pane", "close"] for call in calls)
+    assert not any(call[:2] == ["agent", "prompt"] for call in calls)
+    dispatch_worktree.upsert_record(replace(tree, status="merged"))
+    assert dispatch_worker.duplicate_error(opts, repo) == ""
+    offload_return.remember(
+        offload_return.RemoteDispatch(
+            "d-missing", "", str(repo), "build", "desk-a", "ssh", "path"
+        )
+    )
+    assert "Cannot verify dispatch d-missing" in dispatch_worker.duplicate_error(
+        opts, repo
+    )
 
 
 def test_dispatch_ships_unpushed_commit_without_local_fallback(

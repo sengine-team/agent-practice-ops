@@ -15,6 +15,7 @@ from agent_ops import (
     divisions,
     herdr_launch,
     interactive,
+    merge_holds,
     pane_tmp,
     projects_root,
     sprawl_approvals,
@@ -23,6 +24,7 @@ from agent_ops import (
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worker import DispatchMode
+    from agent_ops.jsontypes import JsonObject
     from agent_ops.offload import OffloadHost
     from agent_ops.sidecars import Sidecar
 
@@ -52,6 +54,13 @@ class DispatchContext:
     machine: str = ""
     offload_host: OffloadHost | None = None
     keep_local_reason: str = ""
+    supersedes: str = ""
+
+
+class SupersessionError(OSError):
+    def __init__(self, pane: str, detail: str) -> None:
+        super().__init__(detail)
+        self.pane: str = pane
 
 
 def worker_tab_label(
@@ -184,6 +193,7 @@ def record_launch(
         "division": ctx.div.name,
         "repo": str(ctx.repo),
         "mode": ctx.mode,
+        "task": ctx.task,
         "agent": agent,
         "agent_kind": kind,
         "model": model,
@@ -192,4 +202,23 @@ def record_launch(
         "keep_local_reason": ctx.keep_local_reason,
         "estimate": ctx.estimate or {},
     }
-    divisions.atomic_write(path, f"{json.dumps(data)}\n")
+    try:
+        divisions.atomic_write(path, f"{json.dumps(data)}\n")
+        if pane and (old := ctx.supersedes):
+            reason = f"superseded by {ctx.dispatch_id}"
+            hold = merge_holds.new_hold(old, reason, "lead", source=ctx.dispatch_id)
+            _ = merge_holds.add_hold(hold)
+    except (OSError, merge_holds.HoldStoreError) as exc:
+        raise SupersessionError(pane, str(exc)) from exc
+
+
+def finished(
+    row: JsonObject, worktree: dispatch_worktree.DispatchWorktree | None, reported: bool
+) -> bool:
+    if row.get("agent_kind") == "failed":
+        return True
+    if worktree is not None:
+        return worktree.status == "merged"
+    return row.get("mode") in ("review", "investigate") or (
+        reported and row.get("mode") == "garden"
+    )

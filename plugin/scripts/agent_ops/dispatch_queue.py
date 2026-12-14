@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import briefs, dispatch_gate, dispatch_release, dispatch_worker, priority
+from agent_ops import briefs, dispatch_gate, dispatch_worker, priority
 from agent_ops import dispatch_queue_store as store
 from agent_ops.division_pause import paused as paused_divisions
 from agent_ops.divisions import state_path
@@ -69,7 +69,7 @@ def options_for(entry: store.QueuedDispatch, perm_fn: PermFn) -> DispatchOptions
         mode=mode,
         kind=entry.kind,
         name=entry.name,
-        permissions=perm_fn(dispatch_release.perm_role(mode), 1, override),
+        permissions=perm_fn(dispatch_worker.perm_role(mode), 1, override),
         model=entry.model or None,
         strength=entry.strength,
         effort=entry.effort,
@@ -80,6 +80,7 @@ def options_for(entry: store.QueuedDispatch, perm_fn: PermFn) -> DispatchOptions
         permissions_override=entry.permissions,
         division=entry.division,
         hold_reason=entry.hold_reason,
+        supersedes=entry.supersedes,
     )
 
 

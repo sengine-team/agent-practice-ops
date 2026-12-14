@@ -10,7 +10,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, handoff_carry, oversee_sessions, quota_select
+from agent_ops.prompt_snapshot import dispatch_task as dispatch_task
 from agent_ops.prompt_snapshot import sync_remote_prompt as sync_remote_prompt
+from agent_ops.prompt_snapshot import task_references as task_references
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

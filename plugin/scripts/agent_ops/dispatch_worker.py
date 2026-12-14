@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
 from agent_ops import (
+    dispatch_launch,
     dispatch_release,
     divisions,
     herdr_launch,
@@ -21,8 +22,10 @@ from agent_ops.dispatch_context import FILE_OUTPUT as FILE_OUTPUT
 from agent_ops.dispatch_offload import add_offload_flags as add_offload_flags
 from agent_ops.dispatch_offload import waiting_suffix as waiting_suffix
 from agent_ops.dispatch_release import add_release_flags as add_release_flags
+from agent_ops.dispatch_release import perm_role as perm_role
 from agent_ops.herdr_verify import prompt_dispatch as prompt_dispatch
 from agent_ops.herdr_verify import start_agent_verified as start_agent_verified
+from agent_ops.jsontypes import JsonObject, loads_object
 from agent_ops.offload import gpu_need
 from agent_ops.projects_root import projects_root
 
@@ -69,6 +72,7 @@ class DispatchOptions:
     workspace: str = ""
     extra_env: tuple[tuple[str, str], ...] = ()
     hold_reason: str = ""
+    supersedes: str = ""
 
 
 @dataclass(frozen=True)
@@ -208,4 +212,29 @@ def options_from_args(
         str(getattr(args, "profile", "") or ""),
         override or "",
         hold_reason=str(getattr(args, "hold", None) or "").strip(),
+        supersedes=str(getattr(args, "supersedes", None) or "").strip(),
     )
+
+
+def launches(repo: Path, git: Runner) -> dict[str, JsonObject]:
+    rows: dict[str, JsonObject] = {}
+    for path in (divisions.state_path() / "dispatches").glob("d-*.json"):
+        try:
+            row = loads_object(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError):
+            row = None
+        stored = row.get("repo") if row else None
+        if not isinstance(stored, str) or (
+            (path_repo := Path(stored).resolve()).is_relative_to(repo)
+            and dispatch_launch.repo_root(path_repo, git) == repo
+        ):
+            rows[path.stem] = row or JsonObject()
+    return rows
+
+
+def duplicate_error(opts: DispatchOptions, repo: Path) -> str:
+    """Check a task before queueing or launching it."""
+    if opts.mode not in ("build", "garden"):
+        return "--supersedes requires build or garden mode" if opts.supersedes else ""
+    git = dispatch_launch.make_runner("git")
+    return dispatch_launch.overlap(opts, dispatch_launch.repo_root(repo, git), git)

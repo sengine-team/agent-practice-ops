@@ -98,6 +98,17 @@ def _file_result(
     )
 
 
+def _feature_worktree(
+    repo: Path, state: Path, dispatch_id: str, agent: str
+) -> dispatch_worktree.DispatchWorktree:
+    rec = dispatch_worktree.prepare_build_worktree(
+        repo, dispatch_id, "agent-practice", agent, state_dir=state
+    )
+    assert rec is not None
+    _commit_file(Path(rec.worktree), "feature.txt", "feature\n", "add feature")
+    return rec
+
+
 def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -344,12 +355,8 @@ def test_merge_waits_for_integration_branch(
     _ = _git(repo, "switch", "-c", "dev")
     if dev_history == "diverged":
         _commit_file(repo, "dev.txt", "dev only\n", "dev-only change")
-    rec = dispatch_worktree.prepare_build_worktree(
-        repo, "d-target", "agent-practice", "ao-target", state_dir=state
-    )
-    assert rec is not None
+    rec = _feature_worktree(repo, state, "d-target", "ao-target")
     wt = Path(rec.worktree)
-    _commit_file(wt, "feature.txt", "feature\n", "add feature")
     if dev_history == "stale declaration":
         _ = _git(repo, "merge", "--ff-only", rec.branch)
         _commit_file(
@@ -406,11 +413,7 @@ def _fork_repo(
     _init_repo(repo, "master")
     _ = _git(repo, "switch", "-c", "local/integration")
     _commit_file(repo, "local.txt", "fork only\n", "fork-only change")
-    rec = dispatch_worktree.prepare_build_worktree(
-        repo, "d-fork", "agent-practice", "ao-fork", state_dir=state
-    )
-    assert rec is not None
-    _commit_file(Path(rec.worktree), "feature.txt", "feature\n", "add feature")
+    rec = _feature_worktree(repo, state, "d-fork", "ao-fork")
     if landed:
         _ = _git(repo, "merge", "--ff-only", rec.branch)
         _ = _git(repo, "switch", "master")
