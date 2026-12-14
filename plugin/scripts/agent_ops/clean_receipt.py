@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 _HOST_PROCS = frozenset({"agy", "claude", "codex", "grok", "bash", "sh", "zsh", "fish"})
 _COMPLETION_SEVERITIES = frozenset({"info", "blocker"})
+_WAITING_SEVERITIES = frozenset({"blocker", "decision"})
 _MCP_LAUNCHER_RE = re.compile(
     r"(?:^|/)(?:python[\d.]*|node(?:js)?|bun|deno|uvx?|npx|bwrap|bash|sh|env)$"
 )
@@ -42,6 +43,15 @@ def completion_brief_run_ids(state_dir: Path) -> frozenset[str]:
         for brief in dispatch_worktree.worker_reports(state_dir)
         if brief.severity in _COMPLETION_SEVERITIES
     )
+
+
+def waiting_briefs(state_dir: Path) -> dict[str, str]:
+    """Map dispatch IDs to their newest open ``blocker`` or ``decision`` brief."""
+    return {
+        brief.run_id: brief.id
+        for brief in reversed(dispatch_worktree.worker_reports(state_dir))
+        if brief.severity in _WAITING_SEVERITIES and brief.resolved is None
+    }
 
 
 load_dispatch_launches = cleanup.load_dispatch_launches

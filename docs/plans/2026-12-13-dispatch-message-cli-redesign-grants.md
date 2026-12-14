@@ -45,6 +45,10 @@ Divisions rose from 1,200 to 1,210 nonblank lines on 2026-12-10. It rose to 1,41
 
 By 2027-01-13, move the duplicated Herdr worker, caller, and reply fakes from `test_lead_owns_pane` and `test_message_retries_cross_space_send_to_owned_idle_worker` into one shared helper in `test_divisions.py`. Keep all eight ownership cases. Preserve the refusal, retry with `--outside`, and delivered receipt sequence. Bring divisions to 1,400 nonblank lines or fewer. Allow no further divisions budget increase before 2027-01-13 or before the redesign lands. Route any new module to the owner.
 
+Overseer approved redesign of agent_ops.clean: agent-practice: 2026-12-14: "By 2027-01-13, split the clean module, for example by moving waiting-worker holds and expiry reporting out of the main reap path, so agent_ops.clean measures at or under 1271 budget lines, or file a brief recording why it cannot."
+
+The clean raise to 1364 keeps worker panes open while they wait on the lead or a merge (bug b-20261214-0351-55e1). Lead decision `b-20261214-0416-6cb1` grants it on expert brief `b-20261214-0422-8a61`, and lead briefs `b-20261214-0424-0269` and the practice:ovr rerun request of 2026-12-14 set the condition.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
@@ -53,6 +57,7 @@ By 2027-01-13, move the duplicated Herdr worker, caller, and reply fakes from `t
 | `agent_ops.message` | No budget raise | A split plan for receipts and stale escalation; any new module it proposes goes to the owner |
 | `agent_ops.cli` | Only measured lead grants | The cli redesign in [the cli redesign waiver](2026-12-13-cli-redesign-waiver.md) |
 | `agent_ops.handoffs` | No budget raise | Notice formatting and dependency-brief lookup move to `handoffs_orders.py`, standing-order list formatting moves to `agent_ops.list_views`, and handoffs is back to 770 lines or fewer |
+| `agent_ops.clean` | Only measured lead grants | The clean module is split, for example moving waiting-worker holds and expiry reporting out of the main reap path, so it measures 1271 budget lines or fewer; otherwise a brief records why it cannot |
 
 ## Complexity budget
 
