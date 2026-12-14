@@ -1,12 +1,10 @@
-"""Sidebar order rule and the automatic, order-only layout pass."""
-
 from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import divisions, layout
+from agent_ops import cli, divisions, layout
 from agent_ops.commands import CommandResult
 from agent_ops.layout import WorkspaceRow, compute_order
 
@@ -15,16 +13,17 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import Runner
 
+_SETTLE = (
+    "tick=1 clean=1 oversee=1 chat|notes=1 tick|worker=0 status=0 tick|--dry-run=0"
+    " clean|--dry-run=0 oversee|--rotate=0 oversee|--handoff-pane|w1:p1=0"
+)
+
 
 def _configured() -> dict[str, divisions.Division]:
-    return divisions.parse_divisions(
-        {
-            "omarchy": {"short": "omarchy"},
-            "books": {"short": "books"},
-            "public-domain": {"short": "pd", "parent": "books"},
-            "agent-practice": {"short": "ap"},
-        }
-    )
+    raw = {"omarchy": {"short": "omarchy"}, "books": {"short": "books"}}
+    raw["public-domain"] = {"short": "pd", "parent": "books"}
+    raw["agent-practice"] = {"short": "ap"}
+    return divisions.parse_divisions(raw)
 
 
 def _rows(raw: str) -> list[WorkspaceRow]:
@@ -57,41 +56,39 @@ def test_unmanaged_workspaces_sit_below_oversee_in_relative_order() -> None:
     rows = _rows(
         "w1/zeta w2/books:ovr w3/~ w4/oversee:ao w5/alpha w6/oversee w7/books:ao w8/mid"
     )
-    ordered = compute_order(rows, _configured())
-    assert _labels(ordered) == "oversee oversee:ao zeta ~ alpha mid books:ovr books:ao"
+    assert _labels(compute_order(rows, _configured())) == (
+        "oversee oversee:ao zeta ~ alpha mid books:ovr books:ao"
+    )
 
 
 def test_stable_mode_keeps_worker_order_whatever_their_status() -> None:
     rows = _rows("w1/oversee/idle w2/ao/done w3/agent-runs:x/idle w4/misc:ao/working")
-    by_status = compute_order(rows, _configured())
+    got = _labels(compute_order(rows, _configured()))
+    assert got == "oversee misc:ao agent-runs:x ao"
     stable = compute_order(rows, _configured(), by_activity=False)
-    assert _labels(by_status) == "oversee misc:ao agent-runs:x ao"
     assert _labels(stable) == "oversee ao agent-runs:x misc:ao"
 
 
 class _Herdr:
     def __init__(self, rows: Sequence[WorkspaceRow]) -> None:
-        self.rows: list[WorkspaceRow] = list(rows)
-        self.calls: list[list[str]] = []
-        self.moves: list[tuple[str, int]] = []
+        self.rows, self.calls, self.moves = list(rows), [], []
 
     def runner(self) -> Runner:
         def run(args: Sequence[str]) -> CommandResult:
             self.calls.append(list(args))
             if args[:2] != ["workspace", "list"]:
                 return CommandResult(1, "", "unexpected herdr call")
-            listed = [
+            out = [
                 {"workspace_id": w.workspace_id, "label": w.label} for w in self.rows
             ]
-            return CommandResult(0, json.dumps({"result": {"workspaces": listed}}), "")
+            return CommandResult(0, json.dumps({"result": {"workspaces": out}}), "")
 
         return run
 
     def move(self, ws_id: str, index: int, _sock: str) -> None:
         self.moves.append((ws_id, index))
-        row = next(r for r in self.rows if r.workspace_id == ws_id)
-        self.rows.remove(row)
-        self.rows.insert(index, row)
+        i = next(n for n, r in enumerate(self.rows) if r.workspace_id == ws_id)
+        self.rows.insert(index, self.rows.pop(i))
 
 
 @pytest.fixture
@@ -102,9 +99,8 @@ def _auto_on(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.usefixtures("_auto_on")
 def test_auto_layout_moves_only_workspaces_and_is_idempotent() -> None:
-    fake = _Herdr(
-        _rows("w1/oversee w2/omarchy:ovr w3/books:ovr w4/scratch w5/omarchy:ao")
-    )
+    rows = _rows("w1/oversee w2/omarchy:ovr w3/books:ovr w4/scratch w5/omarchy:ao")
+    fake = _Herdr(rows)
     assert layout.auto_layout(fake.runner(), fake.move, _configured()) == 2
     assert _labels(fake.rows) == "oversee scratch omarchy:ovr omarchy:ao books:ovr"
     assert fake.calls == [["workspace", "list"]]
@@ -139,26 +135,16 @@ def test_auto_layout_swallows_herdr_failures() -> None:
     assert layout.auto_layout(broken, boom, _configured()) == 0
 
 
-@pytest.mark.parametrize(
-    ("argv", "expected"),
-    [
-        (["tick"], 1),
-        (["clean"], 1),
-        (["oversee"], 1),
-        (["tick", "--dry-run"], 0),
-        (["clean", "--dry-run"], 0),
-        (["oversee", "--rotate"], 0),
-        (["oversee", "--handoff-pane", "w1:p1"], 0),
-        (["status"], 0),
-    ],
-)
+@pytest.mark.parametrize("case", _SETTLE.split())
 def test_cli_settles_layout_after_creating_commands(
-    monkeypatch: pytest.MonkeyPatch, argv: list[str], expected: int
+    monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
-    from agent_ops import cli
-
+    spec, _, expected = case.rpartition("=")
+    argv = spec.removesuffix("|worker").split("|")
+    if spec.endswith("|worker"):
+        monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "d-w")
     calls: list[None] = []
     monkeypatch.setattr(layout, "auto_layout", lambda: calls.append(None) or 0)
     monkeypatch.setitem(cli._COMMANDS, argv[0], lambda *_a: 7)
     assert cli.main(argv) == 7
-    assert len(calls) == expected
+    assert len(calls) == int(expected)

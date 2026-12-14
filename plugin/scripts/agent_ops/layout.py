@@ -11,12 +11,8 @@ from typing import TYPE_CHECKING
 from agent_ops import divisions, herdr_launch, relabel
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list
-from agent_ops.layout_order import (
-    WorkspaceRow as WorkspaceRow,
-)
-from agent_ops.layout_order import (
-    compute_order as compute_order,
-)
+from agent_ops.layout_order import WorkspaceRow as WorkspaceRow
+from agent_ops.layout_order import compute_order as compute_order
 from agent_ops.oversee_target import (
     OverseeError,
     find_socket,
@@ -145,7 +141,7 @@ def apply_layout(
 _AUTO = LayoutOptions(ensure_home=False, relabel=False, by_activity=False)
 _AUTO_AFTER = frozenset(
     ["oversee", "dispatch", "dispatch-queue", "tick", "tick-dispatches", "clean"]
-)
+) | {"chat"}
 
 
 def auto_layout(
@@ -169,7 +165,9 @@ def auto_layout(
 def settle_layout(args: object, code: int) -> int:
     """Run ``auto_layout`` after a command that may create or adopt a workspace."""
     skip = any(getattr(args, n, False) for n in ("dry_run", "rotate", "handoff_pane"))
-    if not skip and getattr(args, "command", "") in _AUTO_AFTER:
+    named = getattr(args, "command", "") in _AUTO_AFTER
+    allowed = divisions.require_orchestrator(os.environ) is None
+    if not skip and named and allowed:
         _ = auto_layout()
     return code
 
