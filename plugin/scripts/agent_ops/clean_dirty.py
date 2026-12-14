@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -30,16 +31,15 @@ def is_protected_pane(
         _field(row, "name"),
         _field(row, "agent_name"),
     )
-    ws, gen = (
-        env.worker_ws.get(_field(row, "workspace_id")),
-        divisions.GENERAL_WORKER_LABEL,
-    )
+    ws = env.worker_ws.get(_field(row, "workspace_id"))
+    gen = divisions.GENERAL_WORKER_LABEL
     pfxs = (divisions.GENERAL_WORKER_TAB_PREFIX, f"{gen}-")
     managed = any(x == gen or x.startswith(pfxs) for x in lbls) or any(
         n.startswith("ao-") for n in who
     )
     always = (
-        (ws == gen and not managed)
+        (not env.machine and pid == os.environ.get("HERDR_PANE_ID", ""))
+        or (ws == gen and not managed)
         or pid in env.interactive_panes
         or any(divisions.is_interactive_label(x) for x in lbls)
     )
