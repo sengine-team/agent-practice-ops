@@ -896,7 +896,8 @@ budget_lines = 1661
 reason = "Separate leader startup and rotation from prompt storage and workspace layout."
 owns = "Rotating and relaunching standing leaders, naming their Herdr workspaces and agents, and scheduling rotation after a leader Stop."
 capabilities = ["subprocess", "network"]
-may_import = ["agent_ops.inbox_cutover", "agent_ops.codex_launch", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.leader_guard", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.tools", "agent_ops.wake"]
+# practice:ovr grant b-20261214-1957-ca74 (expert b-20261214-1957-13f7): oversee_herdr.py imports plugin_scope_launch for operator plugin scoping (312c57f)
+may_import = ["agent_ops.inbox_cutover", "agent_ops.codex_launch", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.leader_guard", "agent_ops.pane_tmp", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.hook", "agent_ops.oversee", "agent_ops.desks"]
 
 [[module]]
@@ -1307,7 +1308,7 @@ reason = "Plugin scoping for local Claude and Codex dispatches, kept apart from 
 owns = "Choosing a dispatch's coarse capability profile, reading the installed Claude and Codex plugin catalogs, and building launch flags that keep only that profile's plugins."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions_io", "agent_ops.tools"]
-consumers = ["agent_ops.offload"]
+consumers = ["agent_ops.leader_lifecycle", "agent_ops.offload"]
 
 
 [[module]]
