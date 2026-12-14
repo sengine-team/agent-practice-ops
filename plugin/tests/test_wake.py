@@ -6,13 +6,12 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import briefs, divisions, handoffs, handoffs_deliver, wake
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
-
-    import pytest
 
 
 def test_wake_queues_one_deduplicated_inbox_record(
@@ -245,7 +244,8 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
     assert [item.id for item in delivered] == ["h-old", "h-fresh", "h-live-dialog"]
 
 
-def test_dependency_brief_wakes_only_its_waiter_once() -> None:
+@pytest.mark.parametrize("verb", ["Closed", "Resolved"])
+def test_dependency_brief_wakes_only_its_waiter_once(verb: str) -> None:
     dep = handoffs.add_handoff(
         handoffs.HandoffInput("investigation", "Runner", "Check runner"), now=100
     )
@@ -257,13 +257,33 @@ def test_dependency_brief_wakes_only_its_waiter_once() -> None:
     )
     for division, ref in (("other", dep.id), ("investigation", dep.id + "-extra")):
         _ = briefs.add_brief(
-            briefs.BriefInput(division, "Result", ref, "info"), now=111
+            briefs.BriefInput(division, f"{verb} handoff {ref}", "Result", "info"),
+            now=111,
         )
-    assert handoffs_deliver.deliver_pending(division="desk", now=112) == ([], [])
-    result = briefs.add_brief(
+    _ = handoffs.link_run(dep.id, "r-investigation")
+    _ = briefs.add_brief(
         briefs.BriefInput(
-            "investigation", "Runner result", f"For {dep.id}, checks passed.", "info"
+            "investigation",
+            "Runner update",
+            "Still checking.",
+            "info",
+            run_id="r-investigation",
         ),
+        now=111,
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "investigation", f"{verb} handoff {dep.id}", "Future result", "info"
+        ),
+        now=120,
+    )
+    assert handoffs_deliver.deliver_pending(division="desk", now=112) == ([], [])
+    closure = f"{verb} handoff {dep.id}."
+    title, summary = "Runner result", f"{closure} Checks passed."
+    if verb == "Resolved":
+        title, summary = closure, "Checks passed."
+    result = briefs.add_brief(
+        briefs.BriefInput("investigation", title, summary, "info"),
         now=113,
     )
     sent, failed = handoffs_deliver.deliver_pending(division="desk", now=114)
@@ -277,3 +297,42 @@ def test_dependency_brief_wakes_only_its_waiter_once() -> None:
     _ = handoffs.mark_done(dep.id, now=115)
     assert handoffs_deliver.deliver_pending(division="desk", now=2000) == ([], [])
     assert handoffs.list_handoffs("desk", inbox=True) == [notice]
+
+
+@pytest.mark.parametrize(
+    ("created", "summary"),
+    [
+        (105, "Reconciled reports mentioning {id}."),
+        (105, "Closed handoff {id}."),
+        (110, "Closed handoff {id}."),
+        (111, "Reconciled reports mentioning {id}."),
+        (111, "Closed handoff {id}-extra."),
+        (111, "Closed handoff {id} is quoted in an old report."),
+        (111, "The note says 'Closed handoff {id}'."),
+    ],
+)
+def test_unqualified_dependency_brief_waits_for_fallback(
+    created: float, summary: str
+) -> None:
+    dep = handoffs.add_handoff(
+        handoffs.HandoffInput("investigation", "Runner", "Check runner"), now=100
+    )
+    follow = handoffs.add_handoff(
+        handoffs.HandoffInput(
+            "desk", "Review result", "Read the receipt", after_handoff=dep.id
+        ),
+        now=110,
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "investigation", "Reconciliation", summary.format(id=dep.id), "info"
+        ),
+        now=created,
+    )
+    assert handoffs_deliver.deliver_pending(division="desk", now=112) == ([], [])
+    assert handoffs.find_handoff(follow.id) == follow
+    assert handoffs_deliver.deliver_pending(division="desk", now=1909) == ([], [])
+    sent, failed = handoffs_deliver.deliver_pending(division="desk", now=1910)
+    assert ([item.id for item in sent], failed) == ([follow.id], [])
+    (notice,) = handoffs.list_handoffs("desk", inbox=True)
+    assert "Dependency brief" not in notice.message

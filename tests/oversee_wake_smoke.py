@@ -80,7 +80,7 @@ def verify_follow_up(
         dependency,
     ).split()[1]
     status = smoke.run(cli, "divisions", "--report", "--refresh")
-    assert f"wake on a brief for {dependency}" in status
+    assert f"wake on closure of {dependency} or after 30m" in status
     assert "Inbox newly queued: 0 notice(s)." in smoke.run(*delivery)
     smoke.run(
         cli,
@@ -93,7 +93,7 @@ def verify_follow_up(
         "--title",
         "Runner investigation result",
         "--summary",
-        f"Completed investigation for {dependency}",
+        f"Closed handoff {dependency}. Completed the runner investigation.",
     )
     report_state(smoke, pane, session, "working")
     assert "Inbox newly queued: 1 notice(s)." in smoke.run(*delivery)
