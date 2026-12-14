@@ -1541,17 +1541,18 @@ reason = "Leaf hook for d-20261213-2149-7260 (measured 20, plus 15%): handoffs, 
 owns = "The registered function that starts a sleeping division desk; with none registered, waking does nothing."
 capabilities = []
 may_import = []
-consumers = ["agent_ops.desks", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.message"]
+consumers = ["agent_ops.desks", "agent_ops.division_pause", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.message"]
 
 [[module]]
 name = "agent_ops.desks"
 paths = ["plugin/scripts/agent_ops/desk_idle.py", "plugin/scripts/agent_ops/desk_sleep.py", "plugin/scripts/agent_ops/desk_close.py", "plugin/scripts/agent_ops/desk_wake.py", "plugin/scripts/agent_ops/desk_cli.py", "plugin/scripts/agent_ops/desk_handoffs.py"]
 tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
-budget_lines = 1100
+# Lead grant b-20261214-0355-cd83, expert b-20261214-0353-7b6a: paused desk sleep and handoff retry.
+budget_lines = 1154
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.desk_hook", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.message_pointer", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.base", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.desk_hook", "agent_ops.division_pause", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.message_pointer", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -1563,5 +1564,5 @@ budget_lines = 404
 reason = "Owner request 2026-12-13 to run the tick timer only for divisions that are on (d-20261213-2257-2936): one leaf store the tick paths read, kept out of the dispatch-queue admission code."
 owns = "The owner-set paused-division store and its agent-ops divisions pause, resume and paused commands, and resolving a run to its division so the tick, tick-schedule, handoff delivery, standing-order reminders, dispatch-queue drain, dispatch merge and offload return can skip paused divisions. Oversee is never paused."
 capabilities = []
-may_import = ["agent_ops.divisions"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.handoffs", "agent_ops.offload_return", "agent_ops.workers"]
+may_import = ["agent_ops.desk_hook", "agent_ops.divisions"]
+consumers = ["agent_ops.cli", "agent_ops.desks", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.handoffs", "agent_ops.offload_return", "agent_ops.workers"]
