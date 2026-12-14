@@ -37,6 +37,10 @@ Overseer approved redesign of tests.offload-return: agent-practice: 2026-12-13: 
 
 Lead brief `b-20261214-0325-8977` records the grant and cites expert brief `b-20261214-0324-676e`.
 
+Overseer approved redesign of agent_ops.clean: agent-practice: 2026-12-14: "By 2027-01-13 bring agent_ops.clean to 1271 budget lines or fewer, or record why not."
+
+The clean raise to 1364 keeps worker panes open while they wait on the lead or a merge (bug b-20261214-0351-55e1). Lead decision `b-20261214-0416-6cb1` grants it on expert brief `b-20261214-0422-8a61`, and lead brief `b-20261214-0424-0269` sets the condition.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
@@ -45,6 +49,7 @@ Lead brief `b-20261214-0325-8977` records the grant and cites expert brief `b-20
 | `agent_ops.message` | No budget raise | A split plan for receipts and stale escalation; any new module it proposes goes to the owner |
 | `agent_ops.cli` | Only measured lead grants | The cli redesign in [the cli redesign waiver](2026-12-13-cli-redesign-waiver.md) |
 | `agent_ops.handoffs` | No budget raise | Notice formatting and dependency-brief lookup move to `handoffs_orders.py`, standing-order list formatting moves to `agent_ops.list_views`, and handoffs is back to 770 lines or fewer |
+| `agent_ops.clean` | Only measured lead grants | `agent_ops.clean` is back to 1271 budget lines or fewer, or a recorded reason why not |
 
 ## Complexity budget
 
