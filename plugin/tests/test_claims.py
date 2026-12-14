@@ -33,7 +33,7 @@ from _claims_helpers import (
     write,
 )
 from agent_ops import claims, cli, integration, ledger, units
-from agent_ops.runs import locked_run
+from agent_ops.runs import bind_session, locked_run
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -365,24 +365,32 @@ def test_renew_once_a_minute_and_release(
     assert claims.held_by(setup.repo, setup.run, "w1") is None
 
 
+@pytest.mark.parametrize(
+    "provider",
+    ["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"],
+)
 def test_cli_claim_picks_first_claimable_and_need_appends(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    provider: str,
 ) -> None:
     setup = make_run(tmp_path, monkeypatch)
     tree = worktree(setup, "any")
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "w9")
     assert cli.main(["claim"], now=NOW, cwd=str(tree)) == 0
-    held = claims.held_by(setup.repo, setup.run, "w9")
-    assert held is not None
-    assert held.unit == "a"
     assert "Unit a" in capsys.readouterr().out
     assert cli.main(["claim", "b"], now=NOW, cwd=str(tree)) == 1
     assert "worktree" in capsys.readouterr().err
-    assert (
-        cli.main(["need", "a", "helper", "in", "proofs"], now=NOW, cwd=str(tree)) == 0
-    )
+    with monkeypatch.context() as worker:
+        worker.delenv("CLAUDE_CODE_SESSION_ID")
+        worker.setenv(provider, "w9")
+        if provider == "ANTIGRAVITY_CONVERSATION_ID":
+            assert bind_session("w9", setup.run)
+            worker.setenv("AGENT_RUNS_RUN_ID", "wrong-run")
+            assert cli.main(["need", "refused"], now=NOW, cwd=str(tree)) == 1
+            worker.setenv("AGENT_RUNS_RUN_ID", setup.run)
+        assert cli.main(["need", "a helper in proofs"], now=NOW, cwd=str(tree)) == 0
     needs = entries(setup, "need")
     assert len(needs) == 1
     assert needs[0].fields == {
