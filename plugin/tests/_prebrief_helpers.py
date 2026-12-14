@@ -14,8 +14,11 @@ if TYPE_CHECKING:
     import pytest
 
 
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+def _git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    )
+    return result.stdout.strip()
 
 
 def _init_repo(repo: Path) -> None:
@@ -35,12 +38,20 @@ def _git_path(bin_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", str(bin_dir))
 
 
-def _sprawl_stub(bin_dir: Path, payload: str, code: int) -> None:
-    script = bin_dir / "agent-practice-sprawl"
+def _tool_stub(
+    bin_dir: Path,
+    payload: str,
+    code: int,
+    *,
+    command: str = "agent-practice-sprawl",
+    args: list[str] | None = None,
+) -> None:
+    script = bin_dir / command
     script.write_text(
         f"#!{sys.executable}\n"
         "import sys\n"
-        f"sys.stdout.write({json.dumps(payload)})\n"
+        + (f"assert sys.argv[1:] == {args!r}\n" if args is not None else "")
+        + f"sys.stdout.write({json.dumps(payload)})\n"
         "sys.stdout.write('\\n')\n"
         f"raise SystemExit({code})\n",
         encoding="utf-8",

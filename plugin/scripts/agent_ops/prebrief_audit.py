@@ -1,14 +1,15 @@
-"""Run Sprawl and test-audit before a build worker files a completion brief."""
+"""Audit Sprawl, tests, and install receipts before worker completion."""
 
 from __future__ import annotations
 
 import json
 import math
 import sys
+import tomllib
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from agent_ops.prebrief_receipt import (
     receipt_sprawl_passes,
@@ -21,12 +22,15 @@ from agent_ops.prebrief_repo import (
     default_run,
     filesystem_root,
     git_root,
+    git_stdout,
     marker_tracked,
+    merge_base,
 )
 from agent_ops.prebrief_sources import (
     Finding,
     SourceStatus,
     fail_finding,
+    json_object,
     run_sprawl,
     run_test_audit,
 )
@@ -157,9 +161,8 @@ def format_text(report: Report) -> str:
         f"changed files: {len(report.changed_files)}",
     ]
     lines.extend(
-        f"fail {item.source} {item.identity}: {item.detail}"
+        f"{item.severity} {item.source} {item.identity}: {item.detail}"
         for item in report.findings
-        if item.severity == "fail"
     )
     return "\n".join(lines)
 
@@ -206,7 +209,7 @@ def stop_reason(
 def add_parser(sub: _Subcommands) -> None:
     """Register ``check-worker`` on the agent-ops command line."""
     check = sub.add_parser(
-        "check-worker", help="audit Sprawl and tests before a completion brief"
+        "check-worker", help="audit Sprawl, tests, and install receipts"
     )
     _ = check.add_argument("--root", default="", help="worktree to audit")
     _ = check.add_argument("--json", dest="json_out", action="store_true")
@@ -217,15 +220,49 @@ def _attr_text(args: object, name: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def cmd_args(args: object, cwd: str) -> int:
+def cmd_args(args: object, cwd: str, config: Path) -> int:
     """Run check-worker from the parsed agent-ops namespace."""
     root_text = _attr_text(args, "root")
     root = Path(cwd) / root_text
     flag: object = getattr(args, "json_out", False)
-    return cmd_check_worker(root, json_out=flag is True)
+    return cmd_check_worker(root, config=config, json_out=flag is True)
 
 
-def cmd_check_worker(root: Path, *, json_out: bool = False) -> int:
+def _receipt_severity(config: Path) -> Literal["fail", "warn"]:
+    try:
+        settings: dict[str, object] = tomllib.loads(config.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return "warn"
+    receipts = json_object(settings.get("receipts"))
+    return (
+        "fail" if receipts is not None and receipts.get("mode") == "enforce" else "warn"
+    )
+
+
+def _verify_install_receipt(
+    root: Path, config: Path, run: CommandRunner
+) -> Finding | None:
+    command = "verification-receipt"
+    sha = (git_stdout(root, ("rev-parse", "HEAD"), run) or "").strip()
+    base = merge_base(root, run, sha) if sha else None
+    if base is None:
+        detail = "could not resolve the worktree merge base"
+    else:
+        result = run(
+            (command, "verify", "--repo", str(root), "--sha", sha, "--base", base),
+            cwd=root,
+            timeout=CLI_SECONDS,
+        )
+        if result.returncode == 0:
+            return None
+        detail = "\n".join(
+            part.strip() for part in (result.stdout, result.stderr) if part.strip()
+        )
+        detail = detail or f"{command} exited {result.returncode}"
+    return Finding("receipts", _receipt_severity(config), command, detail)
+
+
+def cmd_check_worker(root: Path, *, config: Path, json_out: bool = False) -> int:
     """Run the audit, save a Sprawl receipt, and return 0 on pass."""
     if not root.is_dir():
         print(f"No directory {root}.", file=sys.stderr)
@@ -235,6 +272,13 @@ def cmd_check_worker(root: Path, *, json_out: bool = False) -> int:
         print(f"Could not resolve the worktree for {root}.", file=sys.stderr)
         return 1
     report = audit(checkout, AuditOptions(save_receipt=True))
+    receipt = _verify_install_receipt(checkout, config, default_run)
+    if receipt is not None:
+        report = replace(
+            report,
+            passed=report.passed and receipt.severity != "fail",
+            findings=(*report.findings, receipt),
+        )
     text = (
         json.dumps(report_payload(report), indent=2)
         if json_out
