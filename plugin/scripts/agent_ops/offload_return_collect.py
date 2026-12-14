@@ -75,13 +75,18 @@ def _relayed(rec: RemoteDispatch, item: briefs.Brief) -> briefs.BriefInput:
     )
 
 
-def _completion(rec: RemoteDispatch, state_dir: Path | None) -> str:
-    reports = [
-        b
-        for b in briefs.list_briefs(include_resolved=True, state_dir=state_dir)
-        if b.run_id == rec.dispatch_id and b.is_worker_result
-    ]
-    return next((b.severity for b in reports if b.severity != "decision"), "")
+def _completion(rec: RemoteDispatch, state_dir: Path | None) -> briefs.Brief | None:
+    reports = briefs.list_briefs(include_resolved=True, state_dir=state_dir)
+    return next(
+        (
+            b
+            for b in reports
+            if b.run_id == rec.dispatch_id
+            and b.is_worker_result
+            and b.severity != "decision"
+        ),
+        None,
+    )
 
 
 def collect(
@@ -90,15 +95,24 @@ def collect(
     ssh: Runner | None = None,
     git: Runner | None = None,
     now: float | None = None,
+    dispatch_id: str = "",
 ) -> list[str]:
-    """Relay briefs and return finished branches for every active remote dispatch."""
+    """Collect active dispatches, or explicitly return one dispatch including blockers."""
     run_ssh = make_runner(PEER_SSH, seconds=30.0) if ssh is None else ssh
     moment = time.time() if now is None else now
     lines: list[str] = []
     held = paused_divisions()
-    live = (r for r in load(state_dir) if r.status == "active")
-    for rec in (r for r in live if r.division not in held):
-        new, line = _collect_one(rec, run_ssh, git, (state_dir, moment))
+    rows = load(state_dir)
+    candidates = (
+        (r for r in rows if r.dispatch_id == dispatch_id and r.status != "returned")
+        if dispatch_id
+        else (r for r in rows if r.status == "active")
+    )
+    for rec in (r for r in candidates if r.division not in held):
+        args = (rec, run_ssh, git, (state_dir, moment))
+        new, line = (
+            _collect_one(*args, manual=True) if dispatch_id else _collect_one(*args)
+        )
         if new != rec:
             remember(new, state_dir)
         if line:
@@ -111,16 +125,28 @@ def _collect_one(
     ssh: Runner,
     git: Runner | None,
     where: tuple[Path | None, float],
+    *,
+    manual: bool = False,
 ) -> tuple[RemoteDispatch, str]:
     state_dir, moment = where
     relayed, err = relay_briefs(rec, ssh, state_dir)
-    done = _completion(relayed, state_dir)
-    if moment - rec.created_at > MAX_AGE_S and done != "info":
+    report = _completion(relayed, state_dir)
+    done = report.severity if report else ""
+    if not manual and moment - rec.created_at > MAX_AGE_S and done != "info":
         return replace(relayed, status="closed", detail="expired"), (
             f"Remote dispatch {rec.dispatch_id} on {rec.host} expired unreturned."
         )
     if err or not done:
         return relayed, err
-    if done == "blocker" or relayed.mode not in {"build", "release"}:
-        return replace(relayed, status="closed", detail=f"worker filed {done}"), ""
+    closed = replace(relayed, status="closed", detail=f"worker filed {done}")
+    if relayed.mode not in {"build", "release"}:
+        return closed, ""
+    if report is not None and report.severity == "blocker":
+        if not manual:
+            return closed, ""
+        recovered, line = return_branch(closed, git, state_dir, blocked=True)
+        return (
+            recovered,
+            f"Remote dispatch {rec.dispatch_id} reported a blocker ({report.id}): {report.title}. {line}",
+        )
     return return_branch(relayed, git, state_dir)

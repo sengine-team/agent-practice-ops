@@ -444,6 +444,61 @@ def test_adopt_tracks_an_earlier_remote_dispatch(
         _ = offload_return_adopt.adopt(DID, ("basement", "bx", "", "/w"))
 
 
+@pytest.mark.parametrize("case", ["blocked", "no commits", "live", "saved", "conflict"])
+def test_manual_return_recovers_only_committed_work_from_a_blocked_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    state = _env(tmp_path, monkeypatch)
+    repo, work, tip = _remote_branch(tmp_path)
+    base = _git(repo, "rev-parse", "HEAD")
+    (state / "dispatches").mkdir(parents=True)
+    _ = (state / "dispatches" / f"{DID}.json").write_text(
+        json.dumps({"repo": str(repo), "machine": "legion", "mode": "build"}),
+        encoding="utf-8",
+    )
+    offload_return.remember(replace(_rec(repo, work), base_commit=base), state)
+    ssh = _ssh_briefs(
+        []
+        if case == "live"
+        else [_remote_brief("b-20261213-1655-8f00", "blocker", "needs main")]
+    )
+    if case == "no commits":
+        _ = _git(work, "reset", "--hard", base)
+    git = _git_via({f"{HOST}:{work}": work})
+    assert offload_return_collect.collect(state, ssh=ssh, git=git, now=150.0) == []
+    if case != "live":
+        assert offload_return.load(state)[0].status == "closed"
+        (blocker,) = briefs.list_briefs(state_dir=state)
+        _ = briefs.resolve_brief(blocker.id, state_dir=state)
+
+    branch = f"offload/{DID}"
+    ref = f"refs/heads/{branch}"
+    if case in {"saved", "conflict"}:
+        _ = _git(
+            repo, "fetch", "-q", str(work), f"{tip if case == 'saved' else base}:{ref}"
+        )
+    hosts = [("legion", HOST, str(work.parent), "")]
+    (line,) = offload_return_adopt.adopt_and_collect(DID, hosts, ssh=ssh, git=git)
+    if case == "live":
+        assert "nothing to return yet" in line
+        assert not (repo / ".git" / "FETCH_HEAD").exists()
+    else:
+        assert "blocker" in line
+        assert {
+            "no commits": "returned no commits",
+            "conflict": f"Could not save {branch}",
+        }.get(case, f"Returned {branch} ({tip[:7]})") in line
+    expected = {"blocked": tip, "saved": tip, "conflict": base}.get(case, "")
+    assert _git(repo, "for-each-ref", "--format=%(objectname)", ref) == expected
+    assert _git(repo, "rev-parse", "HEAD") == base
+    assert dispatch_worktree.load_worktrees(state) == []
+    if case in {"blocked", "saved"}:
+        (again,) = offload_return_adopt.adopt_and_collect(DID, hosts, ssh=ssh, git=git)
+        assert f"already returned ({tip})" in again
+    if case == "conflict":
+        assert offload_return.load(state)[0].status == "closed"
+
+
 def test_recorded_remote_pane_resolves_there_before_a_local_twin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

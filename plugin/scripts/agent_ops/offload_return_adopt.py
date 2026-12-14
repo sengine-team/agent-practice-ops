@@ -89,5 +89,5 @@ def adopt_and_collect(
     if host is None:
         raise ValueError(f"{dispatch_id} did not run on a configured offload host")
     _ = adopt(dispatch_id, host)
-    lines = collect(ssh=ssh, git=git)
+    lines = collect(ssh=ssh, git=git, dispatch_id=dispatch_id)
     return lines or [f"tracking {dispatch_id}; nothing to return yet"]

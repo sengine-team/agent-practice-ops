@@ -26,12 +26,16 @@ def _last(done: CommandResult, fallback: str) -> str:
 
 
 def return_branch(
-    rec: RemoteDispatch, git: Runner | None, state_dir: Path | None
+    rec: RemoteDispatch,
+    git: Runner | None,
+    state_dir: Path | None,
+    *,
+    blocked: bool = False,
 ) -> tuple[RemoteDispatch, str]:
-    """Fetch ``dispatch/<id>`` from the offload host and track it as a build worktree.
+    """Fetch ``dispatch/<id>`` and track it for integration or save it for inspection.
 
-    The next ``integrate_completed`` pass then merges it exactly like a local
-    worker's branch, behind the same gate brief, clean-tree, and conflict checks.
+    A blocked return saves a local branch for manual review. Other build returns
+    go through the normal gate brief, clean-tree, and conflict checks.
     """
     run = make_runner("git", seconds=120.0, env=GIT_SSH_ENV) if git is None else git
     tip, base, err = _fetch(rec, run)
@@ -46,6 +50,14 @@ def return_branch(
         done = replace(rec, status="returned", base_commit=base, detail=why)
         said = f"is {why} at {tip[:7]}" if merged else "returned no commits"
         return done, f"Remote dispatch {rec.dispatch_id} on {rec.host} {said}."
+    if blocked:
+        return _save_blocked(rec, run, tip, base)
+    return _track_worktree(rec, run, tip, base, state_dir=state_dir)
+
+
+def _track_worktree(
+    rec: RemoteDispatch, run: Runner, tip: str, base: str, *, state_dir: Path | None
+) -> tuple[RemoteDispatch, str]:
     branch = f"dispatch/{rec.dispatch_id}"
     path = Path(rec.repo) / ".worktrees" / f"dispatch-{rec.dispatch_id}"
     added = (
@@ -75,6 +87,22 @@ def return_branch(
         done,
         f"Returned {branch} ({tip[:7]}) from {rec.host}; integration merges it next.",
     )
+
+
+def _save_blocked(
+    rec: RemoteDispatch, run: Runner, tip: str, base: str
+) -> tuple[RemoteDispatch, str]:
+    branch = f"offload/{rec.dispatch_id}"
+    ref = f"refs/heads/{branch}"
+    saved = run(["-C", rec.repo, "update-ref", ref, tip, ""])
+    if saved.returncode != 0:
+        # A previous attempt may have saved the ref before recording the return.
+        existing = run(["-C", rec.repo, "rev-parse", "--verify", ref])
+        if existing.returncode != 0 or existing.stdout.strip() != tip:
+            why = _last(saved, "git update-ref failed")
+            return rec, f"Could not save {branch}: {why}"
+    done = replace(rec, status="returned", base_commit=base, detail=tip)
+    return done, f"Returned {branch} ({tip[:7]}) from {rec.host} for manual review."
 
 
 def _fetch(rec: RemoteDispatch, run: Runner) -> tuple[str, str, str]:
