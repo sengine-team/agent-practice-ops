@@ -45,19 +45,7 @@ def slept_record(agent: str) -> JsonObject:
     return JsonObject() if found is None else found
 
 
-def resolve(
-    target: str, configured: Mapping[str, divisions.Division]
-) -> divisions.Division | None:
-    """Match a division name, tag, workspace label or desk agent name; never oversee."""
-    name = divisions.desk_tag(target.strip()) or target.strip()
-    if not name or name == "oversee" or name.startswith("oversee-"):
-        return None
-    found = divisions.find_division(name, configured)
-    if found is not None:
-        return found
-    return next(
-        (d for d in configured.values() if divisions.agent_name(d) == name), None
-    )
+resolve = divisions.find_desk
 
 
 def _number(record: JsonObject, key: str) -> float:
