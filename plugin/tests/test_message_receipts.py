@@ -34,6 +34,8 @@ if args[:2] == ["agent", "list"]:
     sys.stdout.write((log / "agents.json").read_text(encoding="utf-8")); raise SystemExit(0)
 if args[:2] == ["agent", "get"]:
     sys.stdout.write((log / "agent.json").read_text(encoding="utf-8")); raise SystemExit(0)
+if args == ["--machine", "remote", "pane", "list"] and os.environ.get("FAKE_PANE_LIST") == "ok":
+    print('{"result":{"panes":[]}}'); raise SystemExit(0)
 if args[:2] == ["agent", "prompt"]:
     raise SystemExit(0)
 if args[:2] == ["agent", "read"]:
@@ -267,15 +269,58 @@ def test_force_oversee_still_uses_inbox_not_pty(
     assert handoffs.list_handoffs("oversee", inbox=True)
 
 
+@pytest.mark.parametrize("inventory", ["ok", "unavailable", "ambiguous", "partial"])
+def test_closed_remote_dispatch_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inventory: str
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("FAKE_PANE_LIST", inventory.replace("partial", "ok"))
+    config = message_receipts.host_file()
+    config.parent.mkdir(parents=True)
+    _ = config.write_text('[[offload]]\nname = "remote"\nherdr_machine = "remote"\n')
+    idle = worker(status="idle", ready=True)
+    logdir = install_herdr(
+        tmp_path, monkeypatch, idle, screen="\u276f \n────────────", read_ok=True
+    )
+    folder = tmp_path / "agent-ops" / "dispatches"
+    folder.mkdir(parents=True)
+    record = {
+        "dispatch_id": "" if inventory == "partial" else "d-20261214-0419-abcd",
+        "agent": WORKER,
+        "pane": PANE,
+        "division": "agent-practice",
+        "machine": "remote",
+    }
+    _ = (folder / "d-1.json").write_text(json.dumps(record))
+    if inventory == "ambiguous":
+        record["dispatch_id"] = "d-2"
+        _ = (folder / "d-2.json").write_text(json.dumps(record))
+    result = send(DeliveryRequest(PANE, SUBJECT, BODY), SendOptions(now=10))
+    assert not prompted(logdir)
+    if inventory != "ok":
+        assert result.receipt_state == "held"
+        assert not briefs.list_briefs("agent-practice")
+        return
+    assert (result.receipt_state, result.result.status) == ("failed", "target-gone")
+    assert record["dispatch_id"] in result.result.detail
+    again = send(DeliveryRequest(PANE, SUBJECT, "second message"), SendOptions(now=11))
+    assert again.result.brief_id == result.result.brief_id
+    scan = check_stale(now=3600)
+    assert (scan.retried, scan.escalated, scan.findings) == (0, 0, ())
+    (notice,) = briefs.list_briefs("agent-practice")
+    assert BODY in notice.summary
+    assert "second message" in notice.summary
+    assert not notice.is_worker_result
+
+
 def test_check_stale_retries_then_escalates_once_per_threshold(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     _ = install_herdr(tmp_path, monkeypatch, worker(status="working", ready=False))
-    held = send(
-        DeliveryRequest(WORKER, SUBJECT, BODY),
-        SendOptions(timeout_minutes=1, now=100.0),
-    )
+    req = DeliveryRequest(WORKER, SUBJECT, BODY)
+    held = send(req, SendOptions(timeout_minutes=1, now=100.0))
     pending = message_receipts.load_receipt(held.receipt_id)
     assert pending is not None
     _ = message_receipts.update_receipt(
@@ -287,25 +332,17 @@ def test_check_stale_retries_then_escalates_once_per_threshold(
     record = {"agent": WORKER, "pane": PANE, "division": "agent-practice"}
     _ = (folder / "d-1.json").write_text(json.dumps(old), encoding="utf-8")
     _ = (folder / "d-2.json").write_text(json.dumps(record), encoding="utf-8")
-    first = check_stale(now=100.0)
-    assert first.retried == 1
-    assert check_stale(now=161.0).escalated == 1
-    after = message_receipts.load_receipt(held.receipt_id)
-    assert after is not None
-    assert after.escalation_state == "retried"
-    assert after.division == "agent-practice"
-    assert check_stale(now=161.0).escalated == 1
-    leader = message_receipts.load_receipt(held.receipt_id)
-    assert leader is not None
-    assert leader.escalation_state == "leader"
+    assert check_stale(now=100.0).retried == 1
+    for step in ("retried", "leader", "owner"):
+        assert check_stale(now=161.0).escalated == 1
+        receipt = message_receipts.load_receipt(held.receipt_id)
+        assert receipt is not None
+        assert receipt.escalation_state == step
+        assert receipt.division == "agent-practice"
     assert owner_division(f"ap:ao/{PANE}#live") == "agent-practice"
     assert any(
         item.severity == "blocker" for item in briefs.list_briefs("agent-practice")
     )
-    assert check_stale(now=161.0).escalated == 1
-    done = message_receipts.load_receipt(held.receipt_id)
-    assert done is not None
-    assert done.escalation_state == "owner"
     assert handoffs.list_handoffs("oversee", inbox=True)
     assert check_stale(now=161.0).escalated == 0
     assert wake.scan_stuck_handoffs(tmp_path / "state" / "agent-ops", now=161.0)

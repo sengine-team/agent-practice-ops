@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-12
-last_verified: 2026-12-13
+last_verified: 2026-12-14
 actors: [human, llm]
 surfaces: [cli, hook]
 ---
@@ -15,7 +15,7 @@ Use `agent-ops message` to reach a worker, a peer, or `oversee` without typing i
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-13
+- **Last verified:** 2026-12-14
 - **Read when:** sending a follow-up or wake, refusing WalkyTalky to `oversee`, or checking why a raw `herdr agent prompt` was denied.
 - **Search terms:** agent-ops message, WalkyTalky, oversee, wake, inbox receipt, inbox pointer, herdr agent prompt, PreToolUse, idle-only, force, check-stale, delivery receipt.
 
@@ -48,6 +48,8 @@ The body may also come from remaining words or stdin. Pass `--kind auto|followup
 3. Message `oversee`, or any oversee alias or pane, with `--kind auto` or `--kind followup`. The command refuses WalkyTalky, files an info brief, and queues an inbox receipt. `--kind wake` queues the inbox receipt only.
 4. Pass `--kind wake` for a completion or handoff wake. The command writes a durable inbox receipt with a stable wake ID. Acknowledgment is separate from completion. It then types one short inbox pointer into the desk when Herdr reports it `idle` or `done`, `interactive_ready`, and not focused, and its visible composer is empty. The pointer names `agent-ops handoff list --division agent:NAME --inbox`. It never types into a working, drafting, focused, blocked, or unknown pane, or into a composer that holds text or cannot be read. A held pointer stays owed, and the next `agent-ops handoff deliver` retries it. The JSON `detail` says whether the pointer was typed or held. General Staff can receive a pointer on a later handoff delivery pass when the [Oversee opt-in](standing-handoffs.md#oversee-inbox-pilot) is enabled.
 5. The default `--delivery idle-only` holds a worker or peer follow-up while the pane is not idle, is focused, has a nonempty composer, cannot be read, shows no composer, or cannot be resolved. It resolves pane ids from WalkyTalky addresses such as `herdr:w1:p2` and `member/w1:p2`. It never interrupts a running turn or draft. `--delivery force` is the explicit interrupt path. It Herdr-prompts the worker pane even when Collie is on `PATH`. It still refuses WalkyTalky and PTY prompts to `oversee` and its pane. It records a durable receipt. It keeps the receipt held when the composer stays nonempty, cannot be read, or cannot be identified. A held force retry waits until it can identify the composer. A Claude queue footer counts as delivery when the queued text matches the receipt. A held retry leaves an unrelated queued entry in place.
+
+   When Herdr confirms that a recorded dispatch pane is gone, the follow-up fails with `target-gone`. The result names the dispatch to continue. Agent Ops keeps the messages together in one open info brief for that dispatch. Stale checks skip terminal `target-gone` receipts.
 6. Every send writes `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/messages/<id>.json` with `created_at`, `delivery_mode`, `state` (`pending`, `held`, `delivered`, `failed`, or `expired`), `timeout_minutes`, and `escalation_state`. The timeout defaults to 10 minutes, or to `[message] timeout_minutes` in the local host file. A missing or unreadable host file keeps 10. A retry that reloads a delivered receipt does not send the message again, a later failure cannot overwrite `delivered`, and a later write keeps the later `escalation_state`.
 7. Run `agent-ops handoff deliver` to process held idle-only messages on demand. Before the receipt's timeout, it prompts the resolved Herdr pane when it is idle, interactive-ready, and has an empty composer. At the timeout, it marks the receipt expired without sending. The command prints the receipt ID for each delivery or expiry. Use `--division NAME` to limit processing to receipts assigned to that division.
 8. `agent-ops message check-stale` retries pending, held, or failed receipts, then escalates a still-undelivered message once per threshold: retry, then a division-leader blocker brief, then an `oversee` inbox receipt. The command exits 0 when a retry delivers every stale receipt and the scan records no errors. `--json` keeps leftover stale receipts in `findings` and scan failures, including unreadable receipt files, in `errors`. `agent-ops clean`, `agent-ops garden`, and `agent-ops tick` run the same check. Garden, clean, and tick dry-run report stale receipts and scan errors, and they do not retry or escalate. An all-runs `agent-ops tick` or `tick-schedule` pass escalates once. The timer runs `handoff deliver --skip-messages` so its handoff step leaves receipt processing to the stale check. A targeted `agent-ops tick RUN` reports stale receipts and does not escalate. A tick with no running runs still reports those stale receipts and scan errors. Escalation reloads the receipt under the send lock and skips a receipt that is already `delivered` or `expired` before it files a leader brief or an `oversee` wake.

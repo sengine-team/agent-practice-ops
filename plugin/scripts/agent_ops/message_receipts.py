@@ -37,6 +37,7 @@ class ReceiptUpdate:
     escalation_state: EscalationState | None = None
     detail: str | None = None
     division: str | None = None
+    status: str | None = None
 
 
 DEFAULT_TIMEOUT_MINUTES = 10
@@ -58,6 +59,7 @@ class MessageReceipt:
     escalation_state: EscalationState
     division: str = "oversee"
     detail: str = ""
+    status: str = ""
 
 
 def _xdg_path(env_var: str, fallback_dir: str, *parts: str) -> Path:
@@ -198,12 +200,16 @@ def update_receipt(
         escalation_state=chg.escalation_state or rec.escalation_state,
         detail=rec.detail if chg.detail is None else chg.detail,
         division=chg.division or rec.division,
+        status=rec.status if chg.status is None else chg.status,
     )
     return save_receipt(upd, root=root)
 
 
 def undelivered(receipt: MessageReceipt) -> bool:
-    return receipt.state in {"pending", "held", "failed"}
+    return (
+        receipt.state in {"pending", "held", "failed"}
+        and receipt.status != "target-gone"
+    )
 
 
 def stale(rec: MessageReceipt, now: float) -> bool:

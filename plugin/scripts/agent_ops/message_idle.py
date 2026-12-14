@@ -49,7 +49,7 @@ def deliver_idle(
     return _msg.ok_result(req, "idle-prompt", "sent", f"prompted idle pane {name}")
 
 
-def _resolve_on_runner(target: str, herdr: Runner) -> JsonObject | None:
+def resolve_on_runner(target: str, herdr: Runner) -> JsonObject | None:
     rows = herdr_rows(herdr, ["agent", "list"], "agents")
     pane = target.split("/", 1)[-1].split("#", 1)[0].strip() if "/" in target else ""
     keys = {target, pane, target.removeprefix("herdr:")} - {""}
@@ -78,7 +78,7 @@ def resolve_herdr_target(
     first = _recorded_machine(target) if _PANE_ID.fullmatch(target.strip()) else ""
     if first and (found := _on_machine(target, herdr, first)) is not None:
         return found
-    if (local := _resolve_on_runner(target, herdr)) is not None:
+    if (local := resolve_on_runner(target, herdr)) is not None:
         return local, herdr, ""
     machines = _parse.offload_herdr_machines()
     prefix, sep, rest = target.partition("/")
@@ -111,7 +111,7 @@ def _on_machine(
     target: str, herdr: Runner, machine: str
 ) -> tuple[JsonObject, Runner, str] | None:
     bound = _parse.bind_machine(herdr, machine)
-    agent = _resolve_on_runner(target, bound)
+    agent = resolve_on_runner(target, bound)
     return None if agent is None else (agent, bound, machine)
 
 

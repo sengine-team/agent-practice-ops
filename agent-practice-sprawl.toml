@@ -1396,8 +1396,8 @@ paths = [
     "plugin/scripts/agent_ops/message_stale.py",
 ]
 tests = []
-# d-20261213-2149-7260 asks practice:ovr for 1 line(s), 1420 -> 1421: agent-ops message --kind wake starts a sleeping desk
-budget_lines = 1421
+# Lead grant b-20261214-0704-b6ae covers the measured closed-worker routing and durable receipts.
+budget_lines = 1512
 reason = "Keep wake address resolution and the bounded PreToolUse inventory lookup inside the message module after review."
 owns = "Routing follow-ups, wakes, and oversee notices through WalkyTalky, idle-gated prompts, briefs, and durable inbox receipts, plus the PreToolUse deny for raw Herdr prompts and oversee WalkyTalky."
 capabilities = ["subprocess"]
@@ -1436,7 +1436,8 @@ consumers = []
 name = "tests.message-receipts"
 paths = []
 tests = ["plugin/tests/test_message_receipts.py"]
-budget_lines = 363
+# Lead grant b-20261214-0704-b6ae covers the closed-worker delivery regressions.
+budget_lines = 398
 reason = "Cover delivery modes, durable receipts, and stale-message escalation separately from tests.message."
 owns = "Regression coverage for idle-only and force delivery, receipt persistence, and check-stale escalation."
 capabilities = []
