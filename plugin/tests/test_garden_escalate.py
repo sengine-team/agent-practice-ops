@@ -1,0 +1,106 @@
+"""Tests for ``agent-ops garden --escalate`` consecutive-pass escalation."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from typing import TYPE_CHECKING
+
+from agent_ops import briefs, garden, garden_cli, garden_escalate, paths
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
+
+
+def test_escalation_climb_drop_back_and_dedupe() -> None:
+    div, ev = "agent-practice", "events: tick-spawn-failed"
+    unit = "systemd: failed user unit foo.service (repo: /r)"
+    brief_row = "brief [agent-practice | decision] Open: msg (b-1)"
+    stale_row = "stale brief [agent-practice | decision] Old (b-2, 4d old)"
+
+    e1 = garden_escalate.escalate(
+        div, [f"{ev} x2", unit, brief_row, stale_row], now=1000.0
+    )
+    assert [(e.key, e.passes) for e in e1] == [(ev, 1), (unit, 1)]
+    assert briefs.list_briefs(div) == []
+
+    e2 = garden_escalate.escalate(div, [f"{ev} x21", unit, stale_row], now=8200.0)
+    assert [(e.key, e.passes) for e in e2] == [(ev, 2), (unit, 2)]
+    after_p2 = briefs.list_briefs(div)
+    assert [
+        (b.severity, briefs.find_info_brief(b.id, div) is not None) for b in after_p2
+    ] == [("info", True)]
+    assert f"{ev} x21" in after_p2[0].summary
+    assert unit in after_p2[0].summary
+
+    e2_rerun = garden_escalate.escalate(div, [f"{ev} x21", unit], now=8500.0)
+    assert [(e.key, e.passes) for e in e2_rerun] == [(ev, 2), (unit, 2)]
+    assert len(briefs.list_briefs(div)) == 1
+
+    e3 = garden_escalate.escalate(div, [f"{ev} x30"], now=15400.0)
+    assert [(e.key, e.passes) for e in e3] == [(ev, 3)]
+    decisions = [b for b in briefs.list_briefs(div) if b.severity == "decision"]
+    assert len(decisions) == 1
+    assert ev in decisions[0].title
+    assert "garden-guardrails" in decisions[0].summary
+    saved = json.loads(garden_escalate.escalate_path(div).read_text("utf-8"))
+    assert list(saved["findings"]) == [ev]
+
+    e4 = garden_escalate.escalate(div, [f"{ev} x40", unit], now=22600.0)
+    assert [(e.key, e.passes) for e in e4] == [(ev, 4), (unit, 1)]
+    assert [b.severity for b in briefs.list_briefs(div)].count("decision") == 1
+    assert [b.severity for b in briefs.list_briefs(div)].count("info") == 1
+
+    e5 = garden_escalate.escalate(div, [unit], now=29800.0)
+    assert [(e.key, e.passes) for e in e5] == [(unit, 2)]
+    assert [b.severity for b in briefs.list_briefs(div)].count("info") == 2
+
+
+def test_escalation_dry_run_files_nothing() -> None:
+    div, ev = "agent-practice", "events: hook-error"
+    state_file = garden_escalate.escalate_path(div)
+
+    preview = garden_escalate.escalate(div, [f"{ev} x3"], now=1000.0, dry_run=True)
+    assert [(e.key, e.passes) for e in preview] == [(ev, 1)]
+    assert (state_file.exists(), briefs.list_briefs(div)) == (False, [])
+
+    _ = garden_escalate.escalate(div, [f"{ev} x3"], now=1000.0)
+    before = state_file.read_text("utf-8")
+    p2_dry = garden_escalate.escalate(div, [f"{ev} x9"], now=8200.0, dry_run=True)
+    assert [(e.key, e.passes) for e in p2_dry] == [(ev, 2)]
+    assert (state_file.read_text("utf-8"), briefs.list_briefs(div)) == (before, [])
+
+
+def test_garden_cli_escalate_writes_escalate_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    cfg = tmp_path / "cfg" / "agent-ops" / "config.toml"
+    cfg.parent.mkdir(parents=True)
+    _ = cfg.write_text('[divisions.agent-practice]\nshort = "ap"\n', encoding="utf-8")
+    paths.events_file().parent.mkdir(parents=True, exist_ok=True)
+    row = json.dumps({"ts": time.time() - 60, "kind": "tick-spawn-failed"})
+    _ = paths.events_file().write_text(row + "\n", encoding="utf-8")
+    monkeypatch.setattr(garden, "default_repos", lambda _now: ())
+    monkeypatch.setattr(garden, "scan_systemd_failed", lambda _run: [])
+    monkeypatch.setenv("AGENT_OPS_NIGHTLY_REVIEW_DIR", str(tmp_path / "none"))
+
+    parser = argparse.ArgumentParser()
+    garden_cli.configure_parser(parser)
+    dry_args = parser.parse_args(["--since", "2h", "--escalate", "ap", "--dry-run"])
+    assert garden_cli.cmd_garden_args(dry_args) == 0
+    digest = paths.state_dir() / "garden" / "escalate-agent-practice.md"
+    latest = paths.state_dir() / "garden" / "latest.md"
+    assert (digest.exists(), latest.exists()) == (False, False)
+
+    live_args = parser.parse_args(["--since", "2h", "--escalate", "ap"])
+    assert garden_cli.cmd_garden_args(live_args) == 0
+    assert (digest.is_file(), latest.exists()) == (True, False)
+    assert "tick-spawn-failed x1" in digest.read_text("utf-8")
+    saved = json.loads(
+        garden_escalate.escalate_path("agent-practice").read_text("utf-8")
+    )
+    assert "events: tick-spawn-failed" in saved["findings"]

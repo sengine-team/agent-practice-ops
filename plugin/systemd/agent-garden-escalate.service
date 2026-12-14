@@ -1,0 +1,8 @@
+[Unit]
+Description=Run Agent Practice Ops garden escalation pass
+
+[Service]
+Type=oneshot
+TimeoutStartSec=25min
+ExecStart=%h/.local/bin/agent-ops garden --since 2h --escalate agent-practice
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
