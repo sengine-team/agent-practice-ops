@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Literal
 from agent_ops import message_walky as walky
 from agent_ops.commands import make_runner
 from agent_ops.herdr_panes import herdr_rows
+from agent_ops.message_walky import is_oversee_name as is_oversee_name
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -63,13 +64,6 @@ class FollowupJob:
     request: DeliveryRequest
     herdr: Runner
     walky_rows: Sequence[JsonObject]
-
-
-@dataclass(frozen=True)
-class WalkyJob:
-    request: DeliveryRequest
-    rows: Sequence[JsonObject]
-    herdr: Runner
 
 
 def walky_inventory(collie: Runner | None) -> list[JsonObject]:
@@ -171,8 +165,3 @@ def is_oversee_target(
             for row in walky_rows
         )
     )
-
-
-def is_oversee_name(name: str) -> bool:
-    lowered = name.strip().lower()
-    return lowered == "oversee" or lowered.startswith("oversee-")
