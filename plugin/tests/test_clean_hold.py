@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from typing import TYPE_CHECKING
 
 import pytest
@@ -113,15 +114,10 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
         agents=[_agent(pid) for pid, _ in rows],
         visible={"p-shell": _SHELL_FOOTER},
     )
-    res = clean.run_clean(
-        clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
-    )
+    res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
     assert res.closed_panes == ("p-merged", "p-dirty-briefed")
-    assert (res.held_panes, res.nudged_panes, herdr.prompts) == (
-        ("p-dirty", "p-shell", "p-briefed"),
-        (),
-        [],
-    )
+    want_held = ("p-dirty", "p-shell", "p-briefed")
+    assert (res.held_panes, res.nudged_panes, herdr.prompts) == (want_held, (), [])
     assert (dirty_briefed / "README.md").read_text("utf-8") == "uncommitted\n"
     assert (merged / "README.md").read_text("utf-8") == "edited\n"
     found = briefs.list_briefs(state_dir=st_dir)
@@ -222,23 +218,19 @@ def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
     _ = _git(wt, "commit", "-q", "-am", "work")
     herdr = _Herdr(panes=[_worker("p-running", wt, "done")], agents=[])
     if legacy_notice:
+        msg = (
+            "Worker d-running stopped without filing a manual brief; inspect its pane."
+        )
+        title = "Dispatched worker stopped (d-running)"
         _ = briefs.add_brief(
-            briefs.BriefInput(
-                "agent-practice",
-                "Dispatched worker stopped (d-running)",
-                "Worker d-running stopped without filing a manual brief; "
-                "inspect its pane or git status if action is needed.",
-                "info",
-                run_id="d-running",
-            )
+            briefs.BriefInput("agent-practice", title, msg, "info", run_id="d-running")
         )
     else:
-        notice = briefs.auto_brief_on_stop(
-            {
-                "AGENT_OPS_DISPATCH_ID": "d-running",
-                "AGENT_OPS_DIVISION": "agent-practice",
-            }
-        )
+        env = {
+            "AGENT_OPS_DISPATCH_ID": "d-running",
+            "AGENT_OPS_DIVISION": "agent-practice",
+        }
+        notice = briefs.auto_brief_on_stop(env)
         assert notice is not None
         assert "ended a turn" in notice.title
     res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
@@ -347,7 +339,47 @@ def test_clean_keeps_active_workers_after_the_wait_clears(
     _ = merge_holds.add_hold(hold, state_dir=st_dir)
     res = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
     assert (res.closed_panes, res.held_panes) == (
-        (),
-        ("p-d-gate-fail", "p-d-conflict", "p-d-gate-pass"),
+        ("p-d-gate-fail",),
+        ("p-d-conflict", "p-d-gate-pass"),
     )
     assert all("held past" not in line for line in res.closure_lines)
+
+
+def test_clean_unblocks_deleted_and_zero_commit_active_panes_with_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
+    wt_del = _real_dispatch(st_dir, root, "d-del", "active")
+    wt_stale = _real_dispatch(st_dir, root, "d-stale", "merged")
+    wt_zero = _real_dispatch(st_dir, root, "d-zero", "active")
+    _ = _git(root, "merge", "-q", "--no-edit", "dispatch/d-zero")
+    _ = (wt_zero / "dirty.txt").write_text("unsaved\n", "utf-8")
+    b = briefs.BriefInput("agent-practice", "Done", "ok", "info", run_id="d-zero")
+    _ = briefs.add_brief(b, state_dir=st_dir)
+    shutil.rmtree(wt_del)
+    proc = {"pid": 3, "name": "pytest", "argv": ["pytest"]}
+    child = {
+        "shell_pid": 1,
+        "foreground_process_group_id": 2,
+        "foreground_processes": [proc],
+    }
+    specs = (("p-del", wt_del), ("p-stale", wt_stale), ("p-zero", wt_zero))
+    herdr = _Herdr(
+        panes=[_worker(p, w, "done") for p, w in specs], proc_info={"p-del": child}
+    )
+    first = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
+    assert first.closed_panes == ()
+    assert first.held_lines == (
+        "skipped p-del (live background task or child process)",
+        "skipped p-stale (waiting on merge: unmerged commits on dispatch/d-stale)",
+        "skipped p-zero (active dispatch)",
+    )
+    herdr.proc_info.clear()
+    second = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
+    assert second.closed_panes == ()
+    assert "unmerged commits on dispatch/d-del" in second.held_lines[0]
+    _ = _git(root, "merge", "-q", "--no-edit", "dispatch/d-del")
+    (wt_zero / "dirty.txt").unlink()
+    third = clean.run_clean(now=1002.0, runner=herdr, state_dir=st_dir)
+    assert (third.closed_panes, third.held_panes) == (("p-del", "p-zero"), ("p-stale",))

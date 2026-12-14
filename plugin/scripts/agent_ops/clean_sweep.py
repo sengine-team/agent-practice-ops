@@ -5,12 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from agent_ops import (
-    clean_hold,
-    clean_idle,
-    clean_idle_store,
-    divisions,
-)
+from agent_ops import clean_hold, clean_idle, clean_idle_store, clean_wait, divisions
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -137,7 +132,8 @@ def _receipt_held(
         sweep.acc.hold.hold_pane(key, "live run worktree")
         return True
     record, did = binding
-    if not env.idle_ctx.remote and clean_idle.has_deleted_worktree(row, agent, record):
+    gone = not (record or env.idle_ctx.remote)
+    if gone and clean_idle.has_deleted_worktree(row, agent, None):
         return False
     if agent is None and record is None and not did:
         return False
@@ -162,15 +158,15 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
         return False
     pid, ctx = _field(row, "pane_id"), sweep.env.idle_ctx
     key = clean_cli.pane_key(sweep.env.machine, pid)
+    if clean_hold.has_live_work(sweep.herdr, pid):
+        sweep.acc.hold.hold_pane(key, "live background task or child process")
+        return True
     did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
     record = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
-    if status not in _CLOSEABLE_STATUSES:
-        if clean_hold.pane_shows_background_work(sweep.herdr, pid):
-            sweep.acc.hold.hold_pane(key, "live background task or child process")
-            return True
-        if _receipt_held(sweep, row, agent, (record, did)):
-            return True
-    if record and record.status == "active":
+    live = status not in _CLOSEABLE_STATUSES
+    if live and _receipt_held(sweep, row, agent, (record, did)):
+        return True
+    if clean_wait.active_dispatch_held(sweep.env.hold, record, remote=ctx.remote):
         sweep.acc.hold.hold_pane(key, "active dispatch")
         return True
     return False

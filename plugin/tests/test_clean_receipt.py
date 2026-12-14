@@ -22,22 +22,16 @@ if TYPE_CHECKING:
     from agent_ops.commands import CommandResult
 
 
-def _write_launch(
-    st_dir: Path, did: str, pane: str, agent: str, mode: str = "investigate"
-) -> None:
+def _write_launch(st_dir: Path, did: str, pane: str, agent: str) -> None:
     folder = st_dir / "dispatches"
     folder.mkdir(parents=True, exist_ok=True)
-    payload = {
+    row = {
         "dispatch_id": did,
         "division": "agent-practice",
-        "repo": "/tmp/repo",
-        "mode": mode,
         "agent": agent,
-        "agent_kind": "agy",
-        "model": "gemini-4-neon-high",
         "pane": pane,
     }
-    _ = (folder / f"{did}.json").write_text(json.dumps(payload), "utf-8")
+    _ = (folder / f"{did}.json").write_text(json.dumps(row), "utf-8")
 
 
 def _proc(pid: int, name: str, argv: list[str] | None = None) -> dict[str, object]:
@@ -75,9 +69,7 @@ def test_clean_holds_offloaded_worker_on_its_host_until_manual_brief(
     wt.mkdir(parents=True)
     herdr = _Herdr(panes=[_pane("wAO:p-agy", status="done", cwd=wt)])
 
-    first = clean.run_clean(
-        clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
-    )
+    first = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
     assert first.closed_panes == ()
     assert first.held_panes == ("wAO:p-agy",)
     assert first.held_lines == ("skipped wAO:p-agy (missing completion receipt)",)
@@ -87,36 +79,44 @@ def test_clean_holds_offloaded_worker_on_its_host_until_manual_brief(
     )
     ask = briefs.add_brief(
         briefs.BriefInput(
-            "agent-practice",
-            "Need decision",
-            "Choice A or B",
-            "decision",
-            run_id=did,
+            "agent-practice", "Need decision", "A or B", "decision", run_id=did
         )
     )
-    second = clean.run_clean(
-        clean.CleanOptions(), now=1010.0, runner=herdr, state_dir=st_dir
+    second = clean.run_clean(now=1010.0, runner=herdr, state_dir=st_dir)
+    assert (second.closed_panes, second.held_lines) == (
+        (),
+        (f"skipped wAO:p-agy (waiting on lead: open brief {ask.id})",),
     )
-    assert second.closed_panes == ()
-    assert second.held_panes == ("wAO:p-agy",)
 
-    _ = briefs.add_brief(
-        briefs.BriefInput(
-            "agent-practice", "Investigation done", "Summary", "info", run_id=did
-        )
-    )
-    third = clean.run_clean(
-        clean.CleanOptions(), now=1020.0, runner=herdr, state_dir=st_dir
-    )
-    assert third.held_lines == (
-        f"skipped wAO:p-agy (waiting on lead: open brief {ask.id})",
-    )
     _ = briefs.resolve_brief(ask.id)
-    third = clean.run_clean(
-        clean.CleanOptions(), now=1030.0, runner=herdr, state_dir=st_dir
+    third = clean.run_clean(now=1030.0, runner=herdr, state_dir=st_dir)
+    assert (third.closed_panes, third.held_panes) == (("wAO:p-agy",), ())
+
+
+def test_clean_counts_archived_resolved_brief_as_completion_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    st_dir, did = tmp_path / "agent-ops", "d-20261214-0700-abcd"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    _write_launch(st_dir, did, "wAO:p-arch", "ao-arch")
+    arch = st_dir / "archive" / "briefs"
+    arch.mkdir(parents=True)
+    b = briefs.Brief(
+        "b-a1",
+        "agent-practice",
+        "Done",
+        "ok",
+        "decision",
+        100.0,
+        run_id=did,
+        resolved=200.0,
     )
-    assert third.closed_panes == ("wAO:p-agy",)
-    assert third.held_panes == ()
+    _ = (arch / "agent-practice.jsonl").write_text(
+        json.dumps(b.to_dict()) + "\n", "utf-8"
+    )
+    herdr = _Herdr(panes=[_pane("wAO:p-arch", status="done")])
+    res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
+    assert (res.closed_panes, res.held_panes) == (("wAO:p-arch",), ())
 
 
 def test_clean_holds_active_worktree_with_only_decision_brief(
@@ -134,21 +134,11 @@ def test_clean_holds_active_worktree_with_only_decision_brief(
         )
     )
     herdr = _Herdr(panes=[_pane("wAO:p-dec", status="done")])
-    held = clean.run_clean(
-        clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
-    )
+    held = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
     assert (held.closed_panes, held.held_lines) == (
         (),
-        ("skipped wAO:p-dec (missing completion receipt)",),
+        (f"skipped wAO:p-dec (waiting on lead: open brief {ask.id})",),
     )
-    _ = briefs.add_brief(
-        briefs.BriefInput(
-            "agent-practice", "CI passed", "All green", "info", run_id="d-dec"
-        )
-    )
-    assert clean.run_clean(
-        clean.CleanOptions(), now=1005.0, runner=herdr, state_dir=st_dir
-    ).held_panes == ("wAO:p-dec",)
     _ = briefs.resolve_brief(ask.id)
     herdr.panes[0]["agent_status"] = "stopped"
     assert clean.run_clean(
@@ -176,9 +166,7 @@ def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(
         ],
     )
 
-    normal = clean.run_clean(
-        clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
-    )
+    normal = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
     assert normal.closed_panes == ()
     assert normal.held_lines == ("skipped wAO:p-force (missing completion receipt)",)
 

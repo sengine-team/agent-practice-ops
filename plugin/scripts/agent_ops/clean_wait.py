@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, merge_holds
+from agent_ops import briefs, clean_receipt, merge_holds
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
-    from agent_ops import dispatch_worktree
     from agent_ops.clean_hold import HoldContext
+    from agent_ops.dispatch_worktree import DispatchWorktree
 
 WAIT_EXPIRY = "24h"
 WAITING = "waiting on "
@@ -28,23 +28,35 @@ def load_never_merge(state_dir: Path) -> frozenset[str]:
     )
 
 
-def waiting_reason(
-    hold: HoldContext, record: dispatch_worktree.DispatchWorktree | None, did: str
-) -> str:
-    """Why a briefed dispatch still needs its pane, or empty when nothing waits.
+def _merge_base_rc(hold: HoldContext, record: DispatchWorktree) -> int:
+    ref = f"refs/heads/{record.branch}"
+    cmd = ["-C", record.repo, "merge-base", "--is-ancestor", ref, "HEAD"]
+    return hold.git(cmd).returncode
 
-    An open ``blocker`` or ``decision`` brief waits on the lead. Branch commits
-    that the main checkout's HEAD lacks wait on a merge, unless a merge hold
-    says never merge.
-    """
+
+def waiting_reason(hold: HoldContext, record: DispatchWorktree | None, did: str) -> str:
+    """Why a briefed dispatch still needs its pane, or empty when nothing waits."""
     if brief := hold.waiting.get(did):
         return f"{WAITING}lead: open brief {brief}"
     if record is None or {did, record.branch} & hold.never_merge:
         return ""
-    ref = f"refs/heads/{record.branch}"
-    found = hold.git(["-C", record.repo, "merge-base", "--is-ancestor", ref, "HEAD"])
-    unmerged = found.returncode == 1
+    unmerged = _merge_base_rc(hold, record) == 1
     return f"{WAITING}merge: unmerged commits on {record.branch}" if unmerged else ""
+
+
+def active_dispatch_held(
+    hold: HoldContext, record: DispatchWorktree | None, *, remote: bool
+) -> bool:
+    """True when an ``active`` build dispatch must keep its pane open."""
+    if record is None or record.status != "active":
+        return False
+    if remote or waiting_reason(hold, record, record.dispatch_id):
+        return True
+    if not Path(record.worktree).is_dir():
+        return False
+    dirty = clean_receipt.worktree_is_dirty(hold.git, record.worktree)
+    unbriefed = record.dispatch_id not in hold.briefed
+    return unbriefed or dirty or _merge_base_rc(hold, record) != 0
 
 
 def report_expired(

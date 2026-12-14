@@ -38,7 +38,7 @@ def pane_cwds(pane: JsonObject, agent: JsonObject | None) -> tuple[str, ...]:
 
 
 def _worktree_entry(raw_path: str) -> str:
-    parts = Path(raw_path).parts
+    parts = Path(raw_path.removesuffix(" (deleted)")).parts
     try:
         return parts[parts.index(_WORKTREES_DIR) + 1]
     except (ValueError, IndexError):

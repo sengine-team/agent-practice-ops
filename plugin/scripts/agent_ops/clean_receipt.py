@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
 _HOST_PROCS = frozenset({"agy", "claude", "codex", "grok", "bash", "sh", "zsh", "fish"})
-_COMPLETION_SEVERITIES = frozenset({"info", "blocker"})
+_COMPLETION_SEVERITIES = frozenset({"info", "blocker", "decision"})
 _WAITING_SEVERITIES = frozenset({"blocker", "decision"})
 _MCP_LAUNCHER_RE = re.compile(
     r"(?:^|/)(?:python[\d.]*|node(?:js)?|bun|deno|uvx?|npx|bwrap|bash|sh|env)$"
@@ -40,7 +40,7 @@ _WT_DID_RE = re.compile(
 
 
 def completion_brief_run_ids(state_dir: Path) -> frozenset[str]:
-    """Return dispatch IDs with a manual completion brief (``info`` or ``blocker``)."""
+    """Return dispatch IDs with a manual completion brief (info, blocker, decision)."""
     return frozenset(
         brief.run_id
         for brief in dispatch_worktree.worker_reports(state_dir)
@@ -111,7 +111,7 @@ def worktree_is_dirty(git: Runner, worktree: str) -> bool:
 
 
 def _worktree_dispatch_id(raw_path: str) -> str:
-    hit = _WT_DID_RE.search(raw_path)
+    hit = _WT_DID_RE.search(raw_path.removesuffix(" (deleted)"))
     return hit.group(1) if hit else ""
 
 

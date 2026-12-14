@@ -65,11 +65,8 @@ def send_nudge(
         division=f"dispatch:{record.dispatch_id}",
         opts=opts,
     )
-    return (
-        ""
-        if res.outcome == "queued"
-        else f"{pane_id}: nudge failed: {res.detail or res.outcome}"
-    )
+    msg = f"{pane_id}: nudge failed: {res.detail or res.outcome}"
+    return "" if res.outcome == "queued" else msg
 
 
 @dataclass(frozen=True)
@@ -86,9 +83,8 @@ class HoldVerdict:
 
 def has_live_work(herdr: Runner, pane_id: str) -> bool:
     """True when the pane's footer shows background work or it has a live child."""
-    return pane_shows_background_work(
-        herdr, pane_id
-    ) or clean_receipt.pane_has_live_children(herdr, pane_id)
+    bg = pane_shows_background_work(herdr, pane_id)
+    return bg or clean_receipt.pane_has_live_children(herdr, pane_id)
 
 
 def _hold_reason(
@@ -98,14 +94,13 @@ def _hold_reason(
     dispatch_id: str = "",
 ) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
     """Return ``(reason, record)``; ``record`` is set only for unsaved dispatch work."""
-    if record and (record.status == "merged" or not Path(record.worktree).is_dir()):
-        return "", None
     if clean_receipt.pane_has_live_children(hold.herdr, pane_id):
         return "live background task or child process", None
     did = record.dispatch_id if record else dispatch_id
     if not did:
         return "", None
-    if did in hold.briefed or (record and record.status != "active"):
+    gone = record is not None and not Path(record.worktree).is_dir()
+    if did in hold.briefed or (record and (record.status != "active" or gone)):
         return clean_wait.waiting_reason(hold, record, did), None
     dirty = record and clean_receipt.worktree_is_dirty(hold.git, record.worktree)
     return "missing completion receipt", record if dirty else None
@@ -118,16 +113,12 @@ def judge(
     since: float,
     dispatch_id: str = "",
 ) -> HoldVerdict:
-    """Decide whether a live worker pane stays open; dirty briefed panes close.
-
-    A pane waiting on the lead or a merge closes once ``since`` passes the limit.
-    """
+    """Decide whether a live worker pane stays open or closes past wait expiry."""
     reason, unsaved = _hold_reason(hold, record, pane_id, dispatch_id)
     if reason.startswith(clean_wait.WAITING) and since <= hold.wait_cutoff:
         note = f"{reason}; held past the {clean_wait.WAIT_EXPIRY} limit"
-        return HoldVerdict(
-            False, reason, expired=(note, record.division if record else "")
-        )
+        exp = (note, record.division if record else "")
+        return HoldVerdict(False, reason, expired=exp)
     if unsaved is None:
         return HoldVerdict(held=bool(reason), reason=reason)
     did = unsaved.dispatch_id

@@ -77,7 +77,7 @@ def worker_reports(
     return [
         brief
         for brief in briefs.list_briefs(
-            division, include_resolved=True, state_dir=state_dir
+            division, include_resolved=True, include_archived=True, state_dir=state_dir
         )
         if brief.is_worker_result and not is_integration_blocker(brief)
     ]
