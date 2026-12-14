@@ -1427,6 +1427,17 @@ may_import = []
 consumers = []
 
 [[module]]
+name = "tests.skill_size"
+paths = []
+tests = ["plugin/tests/test_skill_size.py"]
+budget_lines = 40
+reason = "agy plugin validate --strict rejects a SKILL.md over 24,000 bytes, which kept the agy host on old agent-ops d553fef; this guard fails CI first."
+owns = "Regression coverage for shipped SKILL.md byte size against the agy strict limit and for relative links from skills."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
 name = "tests.plugin_scope"
 paths = []
 tests = ["plugin/tests/test_plugin_scope.py"]
