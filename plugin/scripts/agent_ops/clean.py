@@ -14,6 +14,7 @@ from agent_ops import (
     clean_idle_store,
     clean_sessions,
     clean_sweep,
+    clean_wait,
     cleanup,
     divisions,
     garden_report,
@@ -58,6 +59,7 @@ class _SweepInputs:
     moment: float
     idle: float
     nudge: float
+    wait: float
     git: Runner
     dry_run: bool
 
@@ -85,6 +87,9 @@ def _build_pane_env(
         inputs.dry_run,
         state_dir,
         idle_ctx.brief_runs,
+        idle_ctx.waiting,
+        clean_wait.load_never_merge(state_dir),
+        inputs.wait,
     )
     t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or []
     tabs = {tid: _field(r, "label") for tid, r in _index_by(t_rows, "tab_id").items()}
@@ -222,12 +227,14 @@ def run_clean(
         moment,
         garden_report.cutoff_time(cfg.idle_grace, moment),
         garden_report.cutoff_time(cfg.nudge_grace, moment),
+        garden_report.cutoff_time(clean_wait.WAIT_EXPIRY, moment),
         make_runner("git") if git_runner is None else git_runner,
         cfg.dry_run,
     )
     herdr = make_runner("herdr") if runner is None else runner
     root = divisions.state_path() if state_dir is None else state_dir
     acc, snapshot = _clean_panes(herdr, cfg, root, inputs)
+    clean_wait.report_expired(root, acc.closed, acc.hold.expired, dry_run=cfg.dry_run)
     swept = interactive.sweep_interactive_tabs(
         herdr, state_dir=root, dry_run=cfg.dry_run
     )

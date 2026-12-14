@@ -8,10 +8,19 @@ from typing import TYPE_CHECKING
 import pytest
 from _clean_helpers import IDLE_FOOTER as _IDLE_FOOTER
 from _clean_helpers import FakeHerdr as _Herdr
-from _clean_helpers import configure_divisions, pane
+from _clean_helpers import configure_divisions, init_repo, pane
 from _clean_helpers import git as _git
 from _clean_helpers import make_worktree as _worktree
-from agent_ops import briefs, clean, clean_cli, clean_hold, dirty_report, handoffs
+from agent_ops import (
+    briefs,
+    clean,
+    clean_cli,
+    clean_hold,
+    dirty_report,
+    dispatch_worktree_store,
+    handoffs,
+    merge_holds,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -107,9 +116,9 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     res = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
     )
-    assert res.closed_panes == ("p-merged", "p-briefed", "p-dirty-briefed")
+    assert res.closed_panes == ("p-merged", "p-dirty-briefed")
     assert (res.held_panes, res.nudged_panes, herdr.prompts) == (
-        ("p-dirty", "p-shell"),
+        ("p-dirty", "p-shell", "p-briefed"),
         (),
         [],
     )
@@ -257,3 +266,88 @@ def test_clean_holds_live_run_worktree_until_run_ends(tmp_path: Path) -> None:
     assert herdr.closed == []
     _ = run.write_text('{"status":"ended"}')
     assert clean.run_clean(runner=herdr, state_dir=state).closed_panes == ("p-build",)
+
+
+def _real_dispatch(
+    st_dir: Path, root: Path, did: str, status: dispatch_worktree_store.WorktreeStatus
+) -> Path:
+    if not root.exists():
+        init_repo(root, "README.md", "master")
+    wt, branch = root / ".worktrees" / f"dispatch-{did}", f"dispatch/{did}"
+    base = _git(root, "rev-parse", "HEAD")
+    _ = _git(root, "worktree", "add", "-q", "-b", branch, str(wt))
+    _ = (wt / f"{did}.txt").write_text("work\n", "utf-8")
+    _ = (_git(wt, "add", "."), _git(wt, "commit", "-q", "-m", did))
+    fields = (did, "agent-practice", str(root), str(wt), branch, base, f"ao-{did}")
+    rec = dispatch_worktree_store.DispatchWorktree(*fields, 1.0, status)
+    dispatch_worktree_store.upsert_record(rec, st_dir)
+    return wt
+
+
+_WAITS: tuple[
+    tuple[str, dispatch_worktree_store.WorktreeStatus, briefs.Severity, str], ...
+] = (
+    ("d-gate-fail", "active", "blocker", "gate: fail pending Sprawl grants"),
+    ("d-conflict", "conflict", "blocker", "Merge conflict in dispatch d-conflict"),
+    ("d-gate-pass", "active", "info", "gate: pass"),
+)
+
+
+def _waiting_fleet(tmp_path: Path) -> tuple[Path, Path, _Herdr]:
+    st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
+    for did, status, sev, title in _WAITS:
+        wt = _real_dispatch(st_dir, root, did, status)
+        _ = briefs.add_brief(
+            briefs.BriefInput("agent-practice", title, title, sev, run_id=did),
+            state_dir=st_dir,
+        )
+        assert _git(wt, "status", "--porcelain") == ""
+    worktrees = root / ".worktrees"
+    rows = [_worker(f"p-{d}", worktrees / f"dispatch-{d}", "done") for d, *_ in _WAITS]
+    return st_dir, root, _Herdr(panes=rows, agents=[])
+
+
+def test_clean_keeps_workers_waiting_on_the_lead_then_reports_the_expiry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    st_dir, _root, herdr = _waiting_fleet(tmp_path)
+    res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
+    assert (res.closed_panes, herdr.closed) == ((), [])
+    ids = {b.run_id: b.id for b in briefs.list_briefs(state_dir=st_dir)}
+    assert res.held_lines == (
+        f"skipped p-d-gate-fail (waiting on lead: open brief {ids['d-gate-fail']})",
+        f"skipped p-d-conflict (waiting on lead: open brief {ids['d-conflict']})",
+        "skipped p-d-gate-pass (waiting on merge: unmerged commits on dispatch/d-gate-pass)",
+    )
+    res = clean.run_clean(now=1000.0 + 86400, runner=herdr, state_dir=st_dir)
+    assert herdr.closed == [f"p-{d}" for d, *_ in _WAITS]
+    assert all("held past the 24h limit" in line for line in res.closure_lines)
+    prefix = "clean: closed waiting worker pane "
+    reports = [b for b in briefs.list_briefs(state_dir=st_dir) if prefix in b.title]
+    assert sorted(b.title.removeprefix(prefix) for b in reports) == sorted(herdr.closed)
+    assert {(b.division, b.severity, b.run_id) for b in reports} == {
+        ("agent-practice", "info", "")
+    }
+
+
+def test_clean_closes_waiting_workers_once_the_wait_clears(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    st_dir, root, herdr = _waiting_fleet(tmp_path)
+    ids = {b.run_id: b.id for b in briefs.list_briefs(state_dir=st_dir)}
+    _ = briefs.resolve_brief(ids["d-gate-fail"], state_dir=st_dir)
+    res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
+    assert res.held_panes == tuple(f"p-{d}" for d, *_ in _WAITS)
+    assert "waiting on merge: unmerged commits" in res.held_lines[0]
+
+    _ = _git(root, "merge", "-q", "--no-edit", "dispatch/d-gate-fail")
+    hold = merge_holds.new_hold("d-gate-pass", "variant dropped; never merge", "lead")
+    _ = merge_holds.add_hold(hold, state_dir=st_dir)
+    res = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
+    assert (res.closed_panes, res.held_panes) == (
+        ("p-d-gate-fail", "p-d-gate-pass"),
+        ("p-d-conflict",),
+    )
+    assert all("held past" not in line for line in res.closure_lines)

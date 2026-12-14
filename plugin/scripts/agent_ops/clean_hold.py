@@ -6,7 +6,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_receipt, divisions, interactive_store, stop_defer, wake
+from agent_ops import (
+    clean_receipt,
+    clean_wait,
+    divisions,
+    interactive_store,
+    stop_defer,
+    wake,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -29,6 +36,9 @@ class HoldContext:
     dry_run: bool
     state_dir: Path
     briefed: frozenset[str] = frozenset()
+    waiting: Mapping[str, str] = field(default_factory=dict[str, str])
+    never_merge: frozenset[str] = frozenset()
+    wait_cutoff: float = float("-inf")
 
 
 shows_background_work = stop_defer.shows_background_work
@@ -71,6 +81,7 @@ class HoldVerdict:
     prompted_for: str = ""
     prompted_now: bool = False
     error: str = ""
+    expired: tuple[str, str] = ("", "")
 
 
 def has_live_work(herdr: Runner, pane_id: str) -> bool:
@@ -87,13 +98,15 @@ def _hold_reason(
     dispatch_id: str = "",
 ) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
     """Return ``(reason, record)``; ``record`` is set only for unsaved dispatch work."""
-    if record and (record.status != "active" or not Path(record.worktree).is_dir()):
+    if record and (record.status == "merged" or not Path(record.worktree).is_dir()):
         return "", None
     if has_live_work(hold.herdr, pane_id):
         return "live background task or child process", None
     did = record.dispatch_id if record else dispatch_id
-    if not did or did in hold.briefed:
+    if not did:
         return "", None
+    if did in hold.briefed or (record and record.status != "active"):
+        return clean_wait.waiting_reason(hold, record, did), None
     dirty = record and clean_receipt.worktree_is_dirty(hold.git, record.worktree)
     return "missing completion receipt", record if dirty else None
 
@@ -105,8 +118,16 @@ def judge(
     since: float,
     dispatch_id: str = "",
 ) -> HoldVerdict:
-    """Decide whether a live worker pane stays open; dirty briefed panes close."""
+    """Decide whether a live worker pane stays open; dirty briefed panes close.
+
+    A pane waiting on the lead or a merge closes once ``since`` passes the limit.
+    """
     reason, unsaved = _hold_reason(hold, record, pane_id, dispatch_id)
+    if reason.startswith(clean_wait.WAITING) and since <= hold.wait_cutoff:
+        note = f"{reason}; held past the {clean_wait.WAIT_EXPIRY} limit"
+        return HoldVerdict(
+            False, reason, expired=(note, record.division if record else "")
+        )
     if unsaved is None:
         return HoldVerdict(held=bool(reason), reason=reason)
     did = unsaved.dispatch_id
@@ -127,6 +148,7 @@ class HoldTally:
     prompted: list[str] = field(default_factory=list)
     prompted_for: dict[str, str] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
+    expired: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     def hold_pane(self, pane_id: str, reason: str) -> None:
         """Record a pane skipped without running dispatch-nudge logic."""
@@ -141,9 +163,16 @@ class HoldTally:
             self.prompted_for[pane_id] = verdict.prompted_for
         if verdict.prompted_now:
             self.prompted.append(pane_id)
+        if verdict.expired[0]:
+            self.expired[pane_id] = verdict.expired
         if verdict.held:
             self.hold_pane(pane_id, verdict.reason or "held")
         return verdict.held
+
+    def close_reason(self, pane_id: str, reason: str) -> str:
+        """Add the expiry note to ``reason`` when a waiting pane is closing."""
+        note = self.expired.get(pane_id, ("", ""))[0]
+        return f"{reason}; {note}" if note else reason
 
     def save(self, state_dir: Path, prev: Mapping[str, str], live: set[str]) -> None:
         """Persist prompt records for panes that still exist, when they changed."""
