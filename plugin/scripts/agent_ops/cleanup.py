@@ -132,7 +132,9 @@ def run_for_pass(
 
 
 def append_markdown(markdown: str, result: CleanupResult) -> str:
-    return f"{markdown.rstrip()}\n\n## Cleanup\n\n{result.summary_line()}\n"
+    reasons = cleanup_worktrees.refused_reasons_line(result.worktrees_refused)
+    suffix = f"\n{reasons}" if reasons else ""
+    return f"{markdown.rstrip()}\n\n## Cleanup\n\n{result.summary_line()}{suffix}\n"
 
 
 def configure_flags(cmd: object) -> None:

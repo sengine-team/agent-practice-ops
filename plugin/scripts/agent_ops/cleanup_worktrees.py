@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -15,7 +16,7 @@ from agent_ops import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from agent_ops.commands import Runner
 
@@ -170,3 +171,12 @@ def reap_dispatch_worktrees(
         git,
         ReapScope(apply=apply, active_ids=active_ids, cwd=cwd, include_runs=False),
     )
+
+
+def refused_reasons_line(refused: Sequence[str]) -> str:
+    """Format the top five worktree refusal reasons with counts."""
+    if not refused:
+        return ""
+    counts = Counter(entry.split(": ", 1)[-1] for entry in refused)
+    top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
+    return "refused: " + ", ".join(f"{count} {reason}" for reason, count in top)
