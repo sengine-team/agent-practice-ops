@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import os
 import sys
+from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import brief_list_view, briefs, desk_hook, divisions, divisions_match
 from agent_ops.brief_records import filter_briefs
 from agent_ops.briefs import list_briefs as list_briefs
 from agent_ops.commands import make_runner
+from agent_ops.divisions_git import brief_repo
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -159,15 +161,7 @@ def cmd_brief_add(item: briefs.BriefInput, now: float) -> int:
     matched = divisions.find_division(division, loaded)
     canonical = matched.name if matched is not None else division
     created = briefs.add_brief(
-        briefs.BriefInput(
-            division=canonical,
-            title=item.title,
-            summary=item.summary,
-            severity=item.severity,
-            repo=item.repo,
-            run_id=item.run_id,
-        ),
-        now=now,
+        replace(item, division=canonical, repo=brief_repo(item.repo, loaded)), now=now
     )
     if created.severity != "info" or created.is_worker_result:
         _ = desk_hook.wake(created.division, f"brief {created.id}")
