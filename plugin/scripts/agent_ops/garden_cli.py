@@ -70,14 +70,12 @@ def cmd_garden(
         return 0
     action = "previewed for" if opts.dry_run else "written to"
     note = " (notified oversee)" if res.notified else ""
-    msg = f"garden: {len(res.findings)} finding(s) {action} {res.report_path}{note}\n"
-    _ = sys.stdout.write(msg)
+    out = [f"garden: {len(res.findings)} finding(s) {action} {res.report_path}{note}\n"]
     if res.upkeep is not None and res.upkeep.has_activity:
-        _ = sys.stdout.write(f"  {res.upkeep.summary_line()}\n")
+        out.append(f"  {res.upkeep.summary_line()}\n")
     if res.cleanup is not None:
-        _ = sys.stdout.write(f"  {res.cleanup.summary_line()}\n")
+        out.append(f"  {res.cleanup.summary_line()}\n")
     if line := token_usage.garden_summary_line(res.usage):
-        _ = sys.stdout.write(f"  {line}")
-    for item in res.findings:
-        _ = sys.stdout.write(f"  - {item}\n")
+        out.append(f"  {line}")
+    _ = sys.stdout.writelines([*out, *(f"  - {item}\n" for item in res.findings)])
     return 0

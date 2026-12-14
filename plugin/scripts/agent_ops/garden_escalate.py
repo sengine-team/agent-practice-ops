@@ -45,12 +45,11 @@ def _advance(rows: Sequence[str], prev: Obj, now: float, same: bool) -> list[Ent
     seen: dict[str, Entry] = {}
     for line in rows:
         k = "" if line.startswith(_SKIP) else " ".join(_COUNT_RE.sub("", line).split())
-        if not k or k in seen:
-            continue
-        p, f = (old := _obj(prev.get(k))).get("passes"), old.get("first_seen")
-        n = p if type(p) is int else 0
-        t0 = float(f) if isinstance(f, int | float) and not isinstance(f, bool) else now
-        seen[k] = Entry(k, line, n if same and n else n + 1, t0)
+        if k and k not in seen:
+            p, f = (old := _obj(prev.get(k))).get("passes"), old.get("first_seen")
+            n = p if type(p) is int else 0
+            t0 = float(f) if type(f) is int or isinstance(f, float) else now
+            seen[k] = Entry(k, line, n if same and n else n + 1, t0)
     return list(seen.values())
 
 
@@ -63,8 +62,7 @@ def file_level3_brief(div: str, item: Entry, now: float) -> str | None:
 
 
 def run_level3(div: str, rows: list[Entry], st: Obj, now: float, run: ExecFn) -> None:
-    _ = st, run
-    _ = [file_level3_brief(div, item, now) for item in rows]
+    _ = (st, run, [file_level3_brief(div, item, now) for item in rows])
 
 
 def _l2(div: str, key: str, rows: list[Entry], prev: object, now: float) -> str | None:
@@ -85,16 +83,14 @@ def escalate(
     if not (div := resolve_div(division)):
         return []
     t, target = time.time() if now is None else now, escalate_path(div)
-    key = f"garden-escalate:{div}:{int(t // 7200)}"
     raw = target.read_text("utf-8") if target.is_file() else ""
-    st = _obj(jsontypes.loads_object(raw))
-    same = st.get("pass_key") == key
-    entries = _advance(findings, _obj(st.get("findings")), t, same)
+    st, k = _obj(jsontypes.loads_object(raw)), f"garden-escalate:{div}:{int(t // 7200)}"
+    entries = _advance(findings, _obj(st.get("findings")), t, st.get("pass_key") == k)
     if not dry_run:
-        l2 = [e for e in entries if e.passes == 2]
-        st["info_id"] = _l2(div, key, l2, st.get("info_id") if same else None, t)
+        prev_id = st.get("info_id") if st.get("pass_key") == k else None
+        st["info_id"] = _l2(div, k, [e for e in entries if e.passes == 2], prev_id, t)
         if l3 := [e for e in entries if e.passes >= 3]:
             run_level3(div, l3, st, t, exec_fn or garden_scan.default_exec)
-        st["pass_key"], st["findings"] = key, {e.key: e._asdict() for e in entries}
+        st["pass_key"], st["findings"] = k, {e.key: e._asdict() for e in entries}
         runs.atomic_write(target, json.dumps(st, indent=2) + "\n")
     return entries
