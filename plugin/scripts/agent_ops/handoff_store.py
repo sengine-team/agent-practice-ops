@@ -67,6 +67,20 @@ def find_handoff(handoff_id: str) -> Handoff | None:
     return found[1] if found is not None else None
 
 
+def require_open_order(handoff_id: str) -> None:
+    """Raise ValueError unless an empty id or an open handoff is named."""
+    hid = handoff_id.strip()
+    if not hid:
+        return
+    item = find_handoff(hid)
+    if item is None:
+        msg = f"No handoff {hid}."
+        raise ValueError(msg)
+    if item.done is not None:
+        msg = f"Handoff {hid} is done; queue a new one to keep building."
+        raise ValueError(msg)
+
+
 def duplicate_ids() -> set[str]:
     """Find IDs claimed by multiple historical queue records."""
     counts: dict[str, int] = {}

@@ -21,6 +21,8 @@ Sprawl reports `redesign-due` when a module's `budget_lines` is raised twice wit
 
 Overseer approved redesign of agent_ops.dispatch: agent-practice: 2026-12-13: "No further dispatch raise before 2027-01-13; move release grant validation (dispatch_release.py) into agent_ops.release by 2027-01-13."
 
+Overseer approved redesign of agent_ops.dispatch: agent-practice: 2026-12-14: "Lead decision b-20261214-1907-51c7 grants 857 measured lines for dispatch_overlap.py and dispatch_stale.py from commit 2fac138, based on expert brief b-20261214-1907-8e12 and delegation b-20261214-0919-81d3. Review splitting overlap and stale checks by 2027-01-13."
+
 Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-13: "No further message raise before 2027-01-13; split plan for receipts and stale escalation by 2027-01-13; a new module goes to the owner."
 
 Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-14: "Caps = measured need"

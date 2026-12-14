@@ -89,6 +89,8 @@ def test_question_review_uses_current_repo_owner_for_standalone_dispatch(
         ("agent:public:ovr", "public:ovr", "w1:p3", "", False, 1),
         ("agent:ovr-pd", "public:ovr", "w1:p2", "", True, 1),
         ("agent:direct:ovr", "direct:ovr", "w1:p2", "", False, 0),
+        ("agent:public-domain", "public:ovr", "w1:p2", "", False, 0),
+        ("agent:public-domain", "other:ovr", "w1:p2", "", False, 1),
     ],
 )
 def test_handoff_uses_live_leader_when_division_env_is_missing(
@@ -139,6 +141,13 @@ def test_handoff_uses_live_leader_when_division_env_is_missing(
     assert updated is not None
     receipt = updated.delivered if inbox else updated.done
     assert (receipt is not None) == (expected == 0)
+    if inbox and expected:
+        events = standing_env / "events.jsonl"
+        assert events.is_file()
+        logged = events.read_text()
+        assert "handoff-ack-refused" in logged
+        assert item.id in logged
+        assert division in logged
 
 
 def test_handoff_queue_deliver_once_and_done(

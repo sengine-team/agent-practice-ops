@@ -9,18 +9,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
-from _dispatch_helpers import (
-    fake_herdr as _fake_herdr,
-)
-from _dispatch_helpers import (
-    git as _git,
-)
-from _dispatch_helpers import (
-    git_runner as _git_runner,
-)
-from _dispatch_helpers import (
-    init_repo as _init_repo,
-)
+from _dispatch_helpers import fake_herdr, git, git_runner, init_repo
 from agent_ops import (
     claims,
     cli,
@@ -56,12 +45,12 @@ if TYPE_CHECKING:
 
 def _make_run(repo: Path, run_id: str) -> Run:
     run = Run(
-        id=run_id,
-        goal="backlog run",
-        hours=4.0,
-        deadline=5000.0,
-        created=100.0,
-        max_agents=50,
+        run_id,
+        "backlog run",
+        4.0,
+        5000.0,
+        100.0,
+        50,
         report=str(repo / "report.md"),
         units_repo=str(repo),
         notify=["true"],
@@ -70,122 +59,114 @@ def _make_run(repo: Path, run_id: str) -> Run:
     return run
 
 
+def _plan(
+    repo: Path,
+    rows: Sequence[str],
+    *,
+    run_id: str = "",
+    cols: str = "",
+    policy: str = "",
+    now: float = 100.0,
+    commit: bool = False,
+) -> Path:
+    head = f"id | title | modules | depends_on | skeleton | check{cols}"
+    sep = " | ".join(["---"] * len(head.split("|")))
+    pol = f"## Run policy\n\n{policy}\n\n" if policy else ""
+    body = f"# Plan\n\n{pol}## Units\n\n| {head} |\n| {sep} |\n"
+    plan = repo / "plan.md"
+    plan.write_text(body + "".join(f"| {r} |\n" for r in rows))
+    if commit:
+        git(repo, "add", "plan.md")
+        git(repo, "commit", "-m", "add plan")
+    if run_id:
+        _ = units.init_units(plan, run_id, now=now)
+    return plan
+
+
 def test_config_parses_tiers_and_skips_invalid(tmp_path: Path) -> None:
-    cfg_file = tmp_path / "config.toml"
-    cfg_file.write_text(
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(
         "[tiers]\n"
         'T1 = ["claude:--model haiku", "agy:--model gemini-4-hydrogen-high"]\n'
         'T2-build = ["claude:--model opus", "grok"]\n'
-        'T3 = ["codex:--model gpt-6.2-astra"]\n'
-        'T9 = ["claude"]\n'
+        'T3 = ["codex:--model gpt-6.2-astra"]\nT9 = ["claude"]\n'
     )
-    loaded = config.load_config(cfg_file)
-    assert loaded.tiers["T1"] == (
+    loaded = config.load_config(cfg).tiers
+    assert loaded["T1"] == (
         TierTarget("claude", ("--model", "haiku")),
         TierTarget("agy", ("--model", "gemini-4-hydrogen-high")),
     )
-    assert loaded.tiers["T2-build"] == (
+    assert loaded["T2-build"] == (
         TierTarget("claude", ("--model", "opus")),
         TierTarget("grok", ()),
     )
-    assert loaded.tiers["T3"] == (TierTarget("codex", ("--model", "gpt-6.2-astra")),)
+    assert loaded["T3"] == (TierTarget("codex", ("--model", "gpt-6.2-astra")),)
 
 
-def test_spawn_enforces_consult_gate_and_forwards_extra_args(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    repo = _init_repo(tmp_path)
-    run_id = "r-20261206-0200-aaaa"
-    _ = _make_run(repo, run_id)
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | tier | irreversibility |\n"
-        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-        "| risky | Risky | unassigned | - | yes | `true` | T3 | 3 |\n"
-    )
-    _ = units.init_units(plan, run_id, now=100.0)
+def test_spawn_enforces_consult_gate_and_forwards_extra_args(tmp_path: Path) -> None:
+    repo, rid = init_repo(tmp_path), "r-20261206-0200-aaaa"
+    _ = _make_run(repo, rid)
+    row = ("risky | Risky | unassigned | - | yes | `true` | T3 | 3",)
+    _ = _plan(repo, row, run_id=rid, cols=" | tier | irreversibility")
     calls: list[list[str]] = []
     with pytest.raises(spawn.SpawnError, match="consult approval"):
         _ = spawn.spawn(
-            repo, run_id, "risky", "codex", _fake_herdr(calls), _git_runner, now=110.0
+            repo, rid, "risky", "codex", fake_herdr(calls), git_runner, now=110.0
         )
-
     assert units.record_consult(
-        repo, run_id, units.ConsultRuling("risky", "approve", "ce", 120.0)
+        repo, rid, units.ConsultRuling("risky", "approve", "ce", 120.0)
     )
     _ = spawn.spawn(
         repo,
-        run_id,
+        rid,
         "risky",
         "codex",
-        _fake_herdr(calls),
-        _git_runner,
+        fake_herdr(calls),
+        git_runner,
         now=130.0,
         extra_args=("--model", "gpt-6.2-astra"),
     )
-    start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
-    assert start_cmd[-2:] == ["--model", "gpt-6.2-astra"]
-    assert "--yolo" in start_cmd
+    start = next(c for c in calls if c[:2] == ["agent", "start"])
+    assert (start[-2:], "--yolo" in start) == (["--model", "gpt-6.2-astra"], True)
 
 
-def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    repo = _init_repo(tmp_path)
-    run_id = "r-20261206-0201-bbbb"
-    _ = _make_run(repo, run_id)
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Run policy\n\n- max_workers: 1\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | tier | irreversibility |\n"
-        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-        "| skel | Skel | unassigned | - | yes | `true` | T2-build | 1 |\n"
-        "| hard | Hard | unassigned | - | yes | `true` | T3 | 3 |\n"
+def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(tmp_path: Path) -> None:
+    repo, rid = init_repo(tmp_path), "r-20261206-0201-bbbb"
+    _ = _make_run(repo, rid)
+    rows = (
+        "skel | Skel | unassigned | - | yes | `true` | T2-build | 1",
+        "hard | Hard | unassigned | - | yes | `true` | T3 | 3",
     )
-    _ = units.init_units(plan, run_id, now=100.0)
-
-    # Dry-run reports what would spawn without calling herdr.
+    _ = _plan(
+        repo,
+        rows,
+        run_id=rid,
+        cols=" | tier | irreversibility",
+        policy="- max_workers: 1",
+    )
     calls: list[list[str]] = []
     tiers = {"T2-build": (TierTarget("claude", ("--model", "opus")),)}
-    dry = dispatch.tick(
-        repo,
-        run_id,
-        110.0,
-        dispatch.TickOptions(
-            dry_run=True, tiers=tiers, herdr=_fake_herdr(calls), git=_git_runner
-        ),
+    opts = dispatch.TickOptions(
+        dry_run=True, tiers=tiers, herdr=fake_herdr(calls), git=git_runner
     )
-    assert dry.spawned == ("skel",)
-    assert dry.consult_needed == ("hard",)
-    assert calls == []
+    dry = dispatch.tick(repo, rid, 110.0, opts)
+    assert (dry.spawned, dry.consult_needed, calls) == (("skel",), ("hard",), [])
 
-    # Locked tick skips immediately without blocking.
-    folder = units.units_dir(repo, run_id)
+    folder = units.units_dir(repo, rid)
     assert folder is not None
     fd = os.open(folder / dispatch.TICK_LOCK, os.O_RDWR | os.O_CREAT, 0o644)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        skipped = dispatch.tick(repo, run_id, 115.0)
-        assert skipped.skipped_locked
+        assert dispatch.tick(repo, rid, 115.0).skipped_locked
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
 
-    # Live tick spawns skel with tier model args and flags hard as consult_needed.
-    live = dispatch.tick(
-        repo,
-        run_id,
-        120.0,
-        dispatch.TickOptions(tiers=tiers, herdr=_fake_herdr(calls), git=_git_runner),
-    )
-    assert live.spawned == ("skel",)
-    assert live.consult_needed == ("hard",)
-    start_cmd = next(c for c in calls if c[:2] == ["agent", "start"])
-    assert start_cmd[8:10] == ["--dangerously-skip-permissions", "--disallowedTools"]
-    assert start_cmd[-2:] == ["--model", "opus"]
+    live = dispatch.tick(repo, rid, 120.0, replace(opts, dry_run=False))
+    assert (live.spawned, live.consult_needed) == (("skel",), ("hard",))
+    start = next(c for c in calls if c[:2] == ["agent", "start"])
+    assert start[8:10] == ["--dangerously-skip-permissions", "--disallowedTools"]
+    assert start[-2:] == ["--model", "opus"]
 
 
 @pytest.mark.parametrize(
@@ -200,51 +181,41 @@ def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(
 def test_tick_refills_expired_claim_only_after_holder_finishes(
     tmp_path: Path, dry_run: bool, holder_status: str, unblocked: bool
 ) -> None:
-    repo = _init_repo(tmp_path)
-    run_id = "r-20261206-0201-bbbb"
-    _ = _make_run(repo, run_id)
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check |\n"
-        "| --- | --- | --- | --- | --- | --- |\n"
-        "| skel | Skel | unassigned | - | yes | `true` |\n"
-    )
-    _ = units.init_units(plan, run_id, now=100.0)
-    worktree = spawn.unit_worktree(repo, run_id, "skel")
-    branch = spawn.unit_branch(run_id, "skel")
-    _git(repo, "worktree", "add", "-b", branch, str(worktree))
-    base = _git(repo, "rev-parse", "HEAD")
-    first = claims.claim(
-        repo, run_id, "skel", "worker", str(worktree), branch, 200.0, base=base
-    )
+    repo, rid = init_repo(tmp_path), "r-20261206-0201-bbbb"
+    _ = _make_run(repo, rid)
+    _ = _plan(repo, ("skel | Skel | unassigned | - | yes | `true`",), run_id=rid)
+    wt = spawn.unit_worktree(repo, rid, "skel")
+    br = spawn.unit_branch(rid, "skel")
+    git(repo, "worktree", "add", "-b", br, str(wt))
+    base = git(repo, "rev-parse", "HEAD")
+    first = claims.claim(repo, rid, "skel", "worker", str(wt), br, 200.0, base=base)
     assert isinstance(first, claims.Claim)
     if unblocked:
-        assert units.set_status(repo, run_id, "skel", "blocked")
-        assert units.unblock(repo, run_id, "skel", "worker", 1300.0) == "blocked"
-    renewed = claims.claim(
-        repo, run_id, "skel", "worker", str(worktree), branch, 1301.0, base=base
-    )
-    assert isinstance(renewed, claims.Claim)
-    assert renewed.renewed == 1301.0
+        assert units.set_status(repo, rid, "skel", "blocked")
+        assert units.unblock(repo, rid, "skel", "worker", 1300.0) == "blocked"
+    ren = claims.claim(repo, rid, "skel", "worker", str(wt), br, 1301.0, base=base)
+    assert isinstance(ren, claims.Claim)
+    assert ren.renewed == 1301.0
 
-    stored = units.load_units(repo, run_id)
+    stored = units.load_units(repo, rid)
     assert stored is not None
     assert stored.units[0].status == ("todo" if unblocked else "claimed")
     calls: list[list[str]] = []
     opts = dispatch.TickOptions(
         dry_run=dry_run,
-        herdr=_fake_herdr(calls, holder_status=holder_status),
-        git=_git_runner,
+        herdr=fake_herdr(calls, holder_status=holder_status),
+        git=git_runner,
     )
-    assert dispatch.tick(repo, run_id, 1301.0 + renewed.ttl_s, opts).spawned == ()
+    assert dispatch.tick(repo, rid, 1301.0 + ren.ttl_s, opts).spawned == ()
     assert calls == []
-    expected = ("skel",) if holder_status == "done" else ()
-    assert dispatch.tick(repo, run_id, 1302.0 + renewed.ttl_s, opts).spawned == expected
-    started = any(args[:2] == ["agent", "start"] for args in calls)
-    assert started == (bool(expected) and not dry_run)
-    assert units.load_units(repo, run_id) == stored
-    assert claims.held_by(repo, run_id, "worker") == renewed
+    exp = ("skel",) if holder_status == "done" else ()
+    assert dispatch.tick(repo, rid, 1302.0 + ren.ttl_s, opts).spawned == exp
+    started = any(a[:2] == ["agent", "start"] for a in calls)
+    assert started == (bool(exp) and not dry_run)
+    assert (units.load_units(repo, rid), claims.held_by(repo, rid, "worker")) == (
+        stored,
+        ren,
+    )
 
 
 def _setup_override(monkeypatch: pytest.MonkeyPatch, override: str | None) -> None:
@@ -257,7 +228,7 @@ def _setup_override(monkeypatch: pytest.MonkeyPatch, override: str | None) -> No
         monkeypatch.setattr(worker_models, "_check_codex_worker_quota", lambda: None)
     elif override:
         monkeypatch.setattr(
-            quota_select, "active_override", lambda _role: ("codex", ("-m", override))
+            quota_select, "active_override", lambda _r: ("codex", ("-m", override))
         )
         monkeypatch.setenv("AGENT_OPS_CODEX_MODELS", "gpt-6.1-sol")
 
@@ -295,182 +266,138 @@ def test_tick_keeps_kind_from_start(
 ) -> None:
     from agent_ops import quota_select
 
-    repo = _init_repo(tmp_path)
+    repo = init_repo(tmp_path)
     _setup_override(monkeypatch, override)
     if blocked:
         monkeypatch.setattr(
             codex_fallback,
             "check_pane",
-            lambda *_args: (HookCheck(untrusted=("project-hook",)), repo),
+            lambda *_a: (HookCheck(untrusted=("project-hook",)), repo),
         )
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | tier |\n"
-        "| --- | --- | --- | --- | --- | --- | --- |\n"
-        "| skel | Skel | unassigned | - | yes | `true` | T2-build |\n"
+    plan = _plan(
+        repo,
+        ("skel | Skel | unassigned | - | yes | `true` | T2-build",),
+        cols=" | tier",
     )
-    assert (
-        cli.main(
-            [
-                "start",
-                "4h",
-                *(["--kind", kind] if kind else []),
-                "--plan",
-                str(plan),
-                *(["--model", model] if model else []),
-            ],
-            now=100.0,
-            cwd=str(repo),
-        )
-        == 0
-    )
+    argv = ["start", "4h", "--plan", str(plan)]
+    if kind:
+        argv += ["--kind", kind]
+    if model:
+        argv += ["--model", model]
+    assert cli.main(argv, now=100.0, cwd=str(repo)) == 0
     (run,) = runs.all_runs()
     calls: list[list[str]] = []
-    quota_calls: list[list[str]] = []
+    qcalls: list[list[str]] = []
 
     def quota(args: Sequence[str]) -> CommandResult:
-        quota_calls.append(list(args))
+        qcalls.append(list(args))
         return CommandResult(0, '{"kind":"codex"}', "")
 
-    fallback_model = "sonnet" if configured_tier and kind == "claude" else None
     tier = (
         TierTarget("codex", ("--model=gpt-6.2-sol",)),
         TierTarget("claude", ("--model", "sonnet")),
     )
     opts = dispatch.TickOptions(
         tiers={"T2-build": tier} if configured_tier else None,
-        herdr=_fake_herdr(calls),
-        git=_git_runner,
+        herdr=fake_herdr(calls),
+        git=git_runner,
         quota_runner=quota,
     )
     spawned = dispatch.tick(repo, run.id, 200.0, opts).spawned
     if blocked:
         assert not spawned
-        assert not any(args[:2] == ["agent", "start"] for args in calls)
+        assert not any(a[:2] == ["agent", "start"] for a in calls)
         assert ["pane", "close", "w1:p1"] in calls
         assert "Codex hooks need review" in paths.events_file().read_text()
         return
     assert spawned == ("skel",)
-    start = next(args for args in calls if args[:2] == ["agent", "start"])
-    effective_kind = kind or ("codex" if override else "claude")
-    assert start[3:5] == ["--kind", effective_kind]
-    assert quota_calls == []
-    defaults = {
+    start = next(a for a in calls if a[:2] == ["agent", "start"])
+    eff = kind or ("codex" if override else "claude")
+    assert (start[3:5], qcalls) == (["--kind", eff], [])
+    fb = "sonnet" if configured_tier and kind == "claude" else None
+    exp = model or {
         "codex": "gpt-6.2-sol",
         "agy": quota_select.WORKER_AGY_MODEL,
-        "claude": fallback_model,
-    }
-    expected = model or defaults.get(effective_kind)
-    flag = "-m" if effective_kind == "codex" else "--model"
-    if expected:
-        assert start[-2:] == [flag, expected]
-        assert not any(arg.startswith("--model=") for arg in start)
+        "claude": fb,
+    }.get(eff)
+    flag = "-m" if eff == "codex" else "--model"
+    if exp:
+        assert start[-2:] == [flag, exp]
+        assert not any(a.startswith("--model=") for a in start)
     folder = units.units_dir(repo, run.id)
     assert folder is not None
-    (entry,) = [entry for entry in ledger.read(folder) if entry.kind == "spawn"]
-    assert entry.fields["model"] == expected
-    assert run.worker_model == model
+    (entry,) = [e for e in ledger.read(folder) if e.kind == "spawn"]
+    assert (entry.fields["model"], run.worker_model) == (exp, model)
     _ = capsys.readouterr()
     assert cli.main(["status", run.id, "--json"], now=200.0) == 0
-    status = json.loads(capsys.readouterr().out)
-    assert status["worker_model"] == model
-    assert status["worker_models"] == ({"skel": expected} if expected else {})
+    st = json.loads(capsys.readouterr().out)
+    assert st["worker_model"] == model
+    assert st["worker_models"] == ({"skel": exp} if exp else {})
     assert cli.main(["status", run.id], now=200.0) == 0
-    if expected:
-        assert expected in capsys.readouterr().out
+    if exp:
+        assert exp in capsys.readouterr().out
 
 
 def test_tick_book_workbench_liveness_idle_queues_one_durable_wake(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    repo = _init_repo(tmp_path)
-    run_id = "r-20261206-0202-cccc"
-    _ = _make_run(repo, run_id)
-    issues = repo / "docs" / "issues"
-    issues.mkdir(parents=True)
-    (issues / "01-proposed.md").write_text("Request state: Proposed\n")
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Run policy\n\n- backlog_paths: docs/issues\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check |\n"
-        "| --- | --- | --- | --- | --- | --- |\n"
-        "| skel | Skel | unassigned | - | yes | `true` |\n"
+    repo, rid = init_repo(tmp_path), "r-20261206-0202-cccc"
+    _ = _make_run(repo, rid)
+    (repo / "docs" / "issues").mkdir(parents=True)
+    (repo / "docs" / "issues" / "01-proposed.md").write_text(
+        "Request state: Proposed\n"
     )
-    _ = units.init_units(plan, run_id, now=100.0)
-    units.record_done(run_id, "skel", ["true"], 110.0)
-    _ = units.set_status(repo, run_id, "skel", "done")
-    folder = units.units_dir(repo, run_id)
+    _ = _plan(
+        repo,
+        ("skel | Skel | unassigned | - | yes | `true`",),
+        run_id=rid,
+        policy="- backlog_paths: docs/issues",
+    )
+    units.record_done(rid, "skel", ["true"], 110.0)
+    _ = units.set_status(repo, rid, "skel", "done")
+    folder = units.units_dir(repo, rid)
     assert folder is not None
-    # Mark skel merged so 0 active workers, 0 ready units, open Proposed backlog remains.
-    head = _git(repo, "rev-parse", "HEAD")
-    _ = integration.ensure_integration(repo, run_id, _git_runner)
-    ledger.append(folder, ledger.MERGED, 115.0, unit="skel", commit=head)
+    _ = integration.ensure_integration(repo, rid, git_runner)
+    ledger.append(
+        folder, ledger.MERGED, 115.0, unit="skel", commit=git(repo, "rev-parse", "HEAD")
+    )
 
-    def fail_runner(_argv: Sequence[str]) -> CommandResult:
+    def fail_r(_a: Sequence[str]) -> CommandResult:
         return CommandResult(1, "", "offline")
 
     ok_calls: list[list[str]] = []
 
-    def ok_notify(argv: Sequence[str]) -> CommandResult:
+    def ok_n(argv: Sequence[str]) -> CommandResult:
         ok_calls.append(list(argv))
         return CommandResult(0, "ok", "")
 
-    # The durable queue accepts the wake without invoking external transports.
-    first = dispatch.tick(
-        repo,
-        run_id,
-        120.0,
-        dispatch.TickOptions(
-            wake=True, git=_git_runner, collie=fail_runner, notify=fail_runner
-        ),
+    wf = folder / dispatch.WAKE_FILE
+    opts = dispatch.TickOptions(wake=True, git=git_runner, collie=fail_r, notify=fail_r)
+    first = dispatch.tick(repo, rid, 120.0, opts)
+    assert (first.liveness_idle, first.wake_delivered, wf.is_file()) == (
+        True,
+        True,
+        True,
     )
-    assert first.liveness_idle
-    assert first.wake_delivered
-    assert (folder / dispatch.WAKE_FILE).is_file()
-
-    # The receipt suppresses a repeat queue entry.
-    second = dispatch.tick(
-        repo,
-        run_id,
-        130.0,
-        dispatch.TickOptions(
-            wake=True, git=_git_runner, collie=fail_runner, notify=ok_notify
-        ),
-    )
-    assert second.liveness_idle
-    assert not second.wake_delivered
-    assert not ok_calls
-    assert (folder / dispatch.WAKE_FILE).is_file()
-
-    # CLI dry-run tick exits 0 cleanly.
-    assert cli.main(["tick", run_id, "--dry-run"], now=150.0) == 0
+    second = dispatch.tick(repo, rid, 130.0, replace(opts, notify=ok_n))
+    assert (second.liveness_idle, second.wake_delivered, ok_calls) == (True, False, [])
+    assert wf.is_file()
+    assert cli.main(["tick", rid, "--dry-run"], now=150.0) == 0
 
 
 def test_backlog_fingerprint_paths_and_cmd(tmp_path: Path) -> None:
-    repo = _init_repo(tmp_path)
-    assert dispatch.backlog_fingerprint(repo, None) == ""
-    empty_pol = run_policy.RunPolicy(backlog_paths=("missing",))
-    assert dispatch.backlog_fingerprint(repo, empty_pol) == ""
-
-    note = repo / "backlog.md"
-    note.write_text("item 1\n")
-    fp_file = dispatch.backlog_fingerprint(
-        repo, run_policy.RunPolicy(backlog_paths=("backlog.md",))
+    repo, fp, pol = (
+        init_repo(tmp_path),
+        dispatch.backlog_fingerprint,
+        run_policy.RunPolicy,
     )
-    assert len(fp_file) == 16
-
-    cmd_ok = run_policy.RunPolicy(backlog_cmd=("echo", "open-1"))
-    fp_cmd = dispatch.backlog_fingerprint(repo, cmd_ok)
-    assert len(fp_cmd) == 16
-    assert fp_cmd != fp_file
-
-    cmd_blank = run_policy.RunPolicy(backlog_cmd=("echo", "   "))
-    assert dispatch.backlog_fingerprint(repo, cmd_blank) == ""
-
-    cmd_fail = run_policy.RunPolicy(backlog_cmd=("false",))
-    assert dispatch.backlog_fingerprint(repo, cmd_fail) == ""
+    assert (fp(repo, None), fp(repo, pol(backlog_paths=("missing",)))) == ("", "")
+    (repo / "backlog.md").write_text("item 1\n")
+    fp_file = fp(repo, pol(backlog_paths=("backlog.md",)))
+    fp_cmd = fp(repo, pol(backlog_cmd=("echo", "open-1")))
+    assert (len(fp_file), len(fp_cmd), fp_cmd != fp_file) == (16, 16, True)
+    assert fp(repo, pol(backlog_cmd=("echo", "   "))) == ""
+    assert fp(repo, pol(backlog_cmd=("false",))) == ""
 
 
 @pytest.mark.parametrize(
@@ -479,56 +406,49 @@ def test_backlog_fingerprint_paths_and_cmd(tmp_path: Path) -> None:
 def test_tick_consult_respects_cutover_queue_delivery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, expected_delivery: bool
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     cfg = paths.config_file()
     cfg.parent.mkdir(parents=True)
     cfg.write_text(f'[inbox_cutover]\ndivision = "oversee"\nmode = "{mode}"\n')
-    repo = _init_repo(tmp_path)
+    repo = init_repo(tmp_path)
     run = _make_run(repo, "r-20261206-0303-dddd")
     folder = tmp_path / "folder"
     folder.mkdir()
     receipt = folder / dispatch.WAKE_FILE
     receipt.write_text(json.dumps({"fingerprint": "previous", "time": 150.0}))
     before = receipt.read_bytes()
-    herdr_calls: list[list[str]] = []
-    notify_calls: list[list[str]] = []
-    agents = [
-        {"name": "oversee", "agent_status": "idle", "focused": True},
-    ]
+    hcalls: list[list[str]] = []
+    ncalls: list[list[str]] = []
+    agents = [{"name": "oversee", "agent_status": "idle", "focused": True}]
 
     def herdr(args: Sequence[str]) -> CommandResult:
-        herdr_calls.append(list(args))
+        hcalls.append(list(args))
         return CommandResult(0, json.dumps({"result": {"agents": agents}}), "")
 
-    for allow_wake in (False, True):
-        idle, delivered, _ = dispatch_wake.evaluate_wake(
-            dispatch_wake.WakeRequest(
-                repo=repo,
-                run=run,
-                folder=folder,
-                now=205.0,
-                active_writable=0,
-                spawned=(),
-                ready_count=0,
-                consult_needed=("u1",),
-                policy=None,
-                wake=allow_wake,
-                dry_run=False,
-                herdr=herdr,
-                notify=lambda args: (
-                    notify_calls.append(list(args)) or CommandResult(0, "", "")
-                ),
-            )
+    def notify(args: Sequence[str]) -> CommandResult:
+        ncalls.append(list(args))
+        return CommandResult(0, "", "")
+
+    for allow in (False, True):
+        req = dispatch_wake.WakeRequest(
+            repo,
+            run,
+            folder,
+            205.0,
+            0,
+            (),
+            0,
+            ("u1",),
+            None,
+            allow,
+            False,
+            herdr=herdr,
+            notify=notify,
         )
-        assert idle
-        assert delivered is (allow_wake and expected_delivery)
-        assert not notify_calls
-        if delivered:
-            assert receipt.read_bytes() != before
-        else:
-            assert receipt.read_bytes() == before
-    assert not herdr_calls
+        idle, dlv, _ = dispatch_wake.evaluate_wake(req)
+        assert (idle, dlv, ncalls) == (True, allow and expected_delivery, [])
+        assert (receipt.read_bytes() != before) is dlv
+    assert not hcalls
     assert '"liveness-idle"' in paths.events_file().read_text()
 
 
@@ -547,206 +467,137 @@ def test_resolve_grok_tier_args(
     assert dispatch_batch.resolve_target("T1", tiers) == ("grok", expected)
 
 
-def test_resolve_target_slots_readonly_exempt_and_spawn_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    tiers = {
-        "T1": (TierTarget("bogus", ("--x",)), TierTarget("codex", ("--m", "a"))),
-    }
-    assert dispatch_batch.resolve_target("T1", tiers) == ("codex", ("--m", "a"))
-    assert dispatch_batch.resolve_target("T3", tiers) == ("claude", ())
-    assert dispatch_batch.resolve_target("T2-build", None) == ("claude", ())
-
-    repo = _init_repo(tmp_path)
-    run_id = "r-20261206-0404-eeee"
-    _ = _make_run(repo, run_id)
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | mode | tier |\n"
-        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-        "| b1 | B1 | unassigned | - | no | `true` | build | T2-build |\n"
-        "| b2 | B2 | unassigned | - | no | `true` | build | T2-build |\n"
-        "| b3 | B3 | unassigned | - | no | `true` | build | T2-build |\n"
-        "| r1 | R1 | unassigned | - | no | `true` | research | T1 |\n"
+def test_resolve_target_slots_readonly_exempt_and_spawn_error(tmp_path: Path) -> None:
+    rt = dispatch_batch.resolve_target
+    tiers = {"T1": (TierTarget("bogus", ("--x",)), TierTarget("codex", ("--m", "a")))}
+    assert (rt("T1", tiers), rt("T3", tiers), rt("T2-build", None)) == (
+        ("codex", ("--m", "a")),
+        ("claude", ()),
+        ("claude", ()),
     )
-    _ = units.init_units(plan, run_id, now=100.0)
-    folder = units.units_dir(repo, run_id)
+    repo, rid = init_repo(tmp_path), "r-20261206-0404-eeee"
+    _ = _make_run(repo, rid)
+    rows = (
+        "b1 | B1 | unassigned | - | no | `true` | build | T2-build",
+        "b2 | B2 | unassigned | - | no | `true` | build | T2-build",
+        "b3 | B3 | unassigned | - | no | `true` | build | T2-build",
+        "r1 | R1 | unassigned | - | no | `true` | research | T1",
+    )
+    _ = _plan(repo, rows, run_id=rid, cols=" | mode | tier")
+    folder, loaded = units.units_dir(repo, rid), units.load_units(repo, rid)
     assert folder is not None
-    loaded = units.load_units(repo, run_id)
     assert loaded is not None
 
-    # Live writable claim + recent writable spawn (at exact 180s boundary) count;
-    # expired spawn (181s old) and read-only spawn do NOT count.
+    base = git(repo, "rev-parse", "HEAD")
     _ = claims.claim(
         repo,
-        run_id,
+        rid,
         "b1",
         "sess-1",
         str(repo / ".wt"),
-        f"run/{run_id}/u/b1",
+        f"run/{rid}/u/b1",
         now=200.0,
-        base=_git(repo, "rev-parse", "HEAD"),
+        base=base,
     )
-    ledger.append(folder, "spawn", 120.0, unit="b2")  # now=300 -> 180s <= window
-    ledger.append(folder, "spawn", 119.0, unit="b3")  # now=300 -> 181s > window
-    ledger.append(folder, "spawn", 290.0, unit="r1")  # read-only -> exempt
-    active = claims.live_units(repo, run_id, 300.0)
+    ledger.append(folder, "spawn", 120.0, unit="b2")
+    ledger.append(folder, "spawn", 119.0, unit="b3")
+    ledger.append(folder, "spawn", 290.0, unit="r1")
+    active = claims.live_units(repo, rid, 300.0)
     assert dispatch_batch.active_writable_count(folder, 300.0, loaded, active) == 2
 
-    # spawn_ready with slots=0 skips writable b2/b3 but still spawns read-only r1.
-    dry = dispatch_batch.spawn_ready(
-        dispatch_batch.BatchSpawn(
-            repo=repo,
-            run_id=run_id,
-            ready=loaded.units,
-            slots=0,
-            now=300.0,
-            dry_run=True,
-            tiers=None,
-            herdr=None,
-            git=_git_runner,
-        )
-    )
-    assert dry == ("r1",)
+    bs = dispatch_batch.BatchSpawn
+    assert dispatch_batch.spawn_ready(
+        bs(repo, rid, loaded.units, 0, 300.0, True, None, None, git_runner)
+    ) == ("r1",)
 
-    # SpawnError is caught, logged as tick-spawn-failed, and does not raise.
-    def broken_herdr(_argv: Sequence[str]) -> CommandResult:
+    def broken(_a: Sequence[str]) -> CommandResult:
         return CommandResult(1, "", "herdr down")
 
     failed = dispatch_batch.spawn_ready(
-        dispatch_batch.BatchSpawn(
-            repo=repo,
-            run_id=run_id,
-            ready=[loaded.units[1]],
-            slots=1,
-            now=300.0,
-            dry_run=False,
-            tiers=None,
-            herdr=broken_herdr,
-            git=_git_runner,
-        )
+        bs(repo, rid, [loaded.units[1]], 1, 300.0, False, None, broken, git_runner)
     )
-    assert failed == ()
-    log_text = paths.events_file().read_text()
-    assert '"tick-spawn-failed"' in log_text
+    assert (failed, '"tick-spawn-failed"' in paths.events_file().read_text()) == (
+        (),
+        True,
+    )
 
 
 def test_tick_guards_for_inactive_draining_deadline_and_unapproved(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    repo = _init_repo(tmp_path)
-    # Unknown run
-    assert dispatch.tick(repo, "r-missing", 100.0) == dispatch.TickResult()
-
-    run_id = "r-20261206-0505-ffff"
-    run = _make_run(repo, run_id)
-    # Unapproved plan (no units.json)
-    assert dispatch.tick(repo, run_id, 200.0) == dispatch.TickResult()
-
-    # Exact deadline boundary now == run.deadline
-    assert dispatch.tick(repo, run_id, run.deadline) == dispatch.TickResult()
-
-    # Draining run
-    with runs.locked_run(run_id) as locked:
+    repo, empty, rid = (
+        init_repo(tmp_path),
+        dispatch.TickResult(),
+        "r-20261206-0505-ffff",
+    )
+    assert dispatch.tick(repo, "r-missing", 100.0) == empty
+    run = _make_run(repo, rid)
+    assert (
+        dispatch.tick(repo, rid, 200.0),
+        dispatch.tick(repo, rid, run.deadline),
+    ) == (empty, empty)
+    with runs.locked_run(rid) as locked:
         assert locked is not None
         locked.draining_since = 250.0
-    assert dispatch.tick(repo, run_id, 260.0) == dispatch.TickResult()
-
-    # Stopped run
-    with runs.locked_run(run_id) as locked:
+    assert dispatch.tick(repo, rid, 260.0) == empty
+    with runs.locked_run(rid) as locked:
         assert locked is not None
-        locked.draining_since = None
-        locked.status = "stopped"
-    assert dispatch.tick(repo, run_id, 260.0) == dispatch.TickResult()
+        locked.draining_since, locked.status = None, "stopped"
+    assert dispatch.tick(repo, rid, 260.0) == empty
 
 
 def test_tick_integrates_done_unit_and_spawns_unlocked_dependent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    repo = _init_repo(tmp_path)
-    run_id = "r-20261206-0606-1111"
-    _ = _make_run(repo, run_id)
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Run policy\n\n- max_workers: 1\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check |\n"
-        "| --- | --- | --- | --- | --- | --- |\n"
-        "| u1 | First | unassigned | - | yes | `true` |\n"
-        "| u2 | Second | unassigned | u1 | no | `true` |\n"
+    repo, rid = init_repo(tmp_path), "r-20261206-0606-1111"
+    _ = _make_run(repo, rid)
+    rows = (
+        "u1 | First | unassigned | - | yes | `true`",
+        "u2 | Second | unassigned | u1 | no | `true`",
     )
-    _git(repo, "add", "plan.md")
-    _git(repo, "commit", "-m", "add plan")
-    _ = units.init_units(plan, run_id, now=100.0)
-    _ = integration.ensure_integration(repo, run_id, _git_runner)
+    _ = _plan(repo, rows, run_id=rid, policy="- max_workers: 1", commit=True)
+    _ = integration.ensure_integration(repo, rid, git_runner)
 
-    # Commit a change on u1's branch and mark u1 done.
-    ubranch = integration.unit_branch(run_id, "u1")
+    ubr = integration.unit_branch(rid, "u1")
     assert isinstance(
-        claims.claim(
-            repo, run_id, "u1", "s1", str(repo / "u1"), ubranch, 105.0, base="main"
-        ),
+        claims.claim(repo, rid, "u1", "s1", str(repo / "u1"), ubr, 105.0, base="main"),
         claims.Claim,
     )
-    _git(repo, "checkout", "-b", ubranch, integration.integration_branch(run_id))
+    git(repo, "checkout", "-b", ubr, integration.integration_branch(rid))
     (repo / "u1.txt").write_text("done\n")
-    _git(repo, "add", "u1.txt")
-    _git(repo, "commit", "-m", "u1 work")
-    _git(repo, "checkout", "main")
-    units.record_done(run_id, "u1", ["true"], 110.0)
-    _ = units.set_status(repo, run_id, "u1", "done")
+    git(repo, "add", "u1.txt")
+    git(repo, "commit", "-m", "u1 work")
+    git(repo, "checkout", "main")
+    units.record_done(rid, "u1", ["true"], 110.0)
+    _ = units.set_status(repo, rid, "u1", "done")
 
-    herdr_calls: list[list[str]] = []
-    # dry_run does NOT integrate u1.
-    dry = dispatch.tick(
-        repo,
-        run_id,
-        120.0,
-        dispatch.TickOptions(
-            dry_run=True, git=_git_runner, herdr=_fake_herdr(herdr_calls)
-        ),
+    hcalls: list[list[str]] = []
+    opts = dispatch.TickOptions(dry_run=True, git=git_runner, herdr=fake_herdr(hcalls))
+    dry = dispatch.tick(repo, rid, 120.0, opts)
+    assert (dry.integrated, dry.spawned) == ((), ())
+    real = dispatch.tick(repo, rid, 130.0, replace(opts, dry_run=False))
+    assert (real.integrated, real.spawned, claims.holder_of(repo, rid, "u1")) == (
+        ("u1",),
+        ("u2",),
+        "s1",
     )
-    assert dry.integrated == ()
-    assert dry.spawned == ()
-
-    # Real tick integrates u1 and spawns u2 in the same pass!
-    real = dispatch.tick(
-        repo,
-        run_id,
-        130.0,
-        dispatch.TickOptions(git=_git_runner, herdr=_fake_herdr(herdr_calls)),
-    )
-    assert real.integrated == ("u1",)
-    assert real.spawned == ("u2",)
-    assert claims.holder_of(repo, run_id, "u1") == "s1"
     assert isinstance(
-        claims.claim(
-            repo, run_id, "u2", "s2", str(repo / "u2"), "u2", 131.0, base="main"
-        ),
+        claims.claim(repo, rid, "u2", "s2", str(repo / "u2"), "u2", 131.0, base="main"),
         claims.Claim,
     )
 
 
-@pytest.mark.parametrize(
-    "policy", ["", "## Run policy\n\n- backlog_paths: backlog\n\n"]
-)
-def test_tick_closes_only_finished_finite_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: str
-) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    repo = _init_repo(tmp_path)
+@pytest.mark.parametrize("policy", ["", "- backlog_paths: backlog"])
+def test_tick_closes_only_finished_finite_runs(tmp_path: Path, policy: str) -> None:
+    repo = init_repo(tmp_path)
     run = _make_run(repo, "r-finished")
-    plan = repo / "plan.md"
-    plan.write_text(
-        f"# Plan\n\n{policy}## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | mode |\n"
-        "| --- | --- | --- | --- | --- | --- | --- |\n"
-        "| r1 | Review | unassigned | - | no | `true` | review |\n"
+    _ = _plan(
+        repo,
+        ("r1 | Review | unassigned | - | no | `true` | review",),
+        run_id=run.id,
+        cols=" | mode",
+        policy=policy,
     )
-    _ = units.init_units(plan, run.id, now=100.0)
     assert isinstance(
         claims.claim(repo, run.id, "r1", "s1", str(repo), "main", 105.0, base="main"),
         claims.Claim,
@@ -764,38 +615,27 @@ def test_tick_closes_only_finished_finite_runs(
         repo, run.id, 130.0, dispatch.TickOptions(dry_run=True)
     ).closed == (not policy)
     assert runs.load_run(run.id) == run
-    res = dispatch.tick(repo, run.id, 140.0)
-    assert res.closed == (not policy)
+    assert dispatch.tick(repo, run.id, 140.0).closed == (not policy)
     saved = runs.load_run(run.id)
     assert saved is not None
     assert saved.status == ("running" if policy else "ended")
 
 
 @pytest.fixture
-def writable_completion(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[Path, Run, str, claims.Claim]:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    repo = _init_repo(tmp_path)
+def writable_completion(tmp_path: Path) -> tuple[Path, Run, str, claims.Claim]:
+    repo = init_repo(tmp_path)
     run = _make_run(repo, "r-awaiting-land")
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check |\n"
-        "| --- | --- | --- | --- | --- | --- |\n"
-        "| u1 | Build | unassigned | - | yes | `true` |\n"
-    )
-    _ = units.init_units(plan, run.id, now=100.0)
-    branch = integration.ensure_integration(repo, run.id, _git_runner).branch
+    _ = _plan(repo, ("u1 | Build | unassigned | - | yes | `true`",), run_id=run.id)
+    branch = integration.ensure_integration(repo, run.id, git_runner).branch
     tree = tmp_path / "worker"
-    _git(repo, "worktree", "add", "-b", "worker", str(tree))
+    git(repo, "worktree", "add", "-b", "worker", str(tree))
     held = claims.claim(
         repo, run.id, "u1", "s1", str(tree), "worker", 105.0, base="main"
     )
     assert isinstance(held, claims.Claim)
-    _git(repo, "checkout", branch)
-    _git(repo, "commit", "--allow-empty", "-m", "work integrated")
-    _git(repo, "checkout", "main")
+    git(repo, "checkout", branch)
+    git(repo, "commit", "--allow-empty", "-m", "work integrated")
+    git(repo, "checkout", "main")
     units.record_done(run.id, "u1", ["true"], 110.0)
     _ = units.set_status(repo, run.id, "u1", "done")
     return repo, run, branch, held
@@ -812,25 +652,31 @@ def test_tick_waits_for_writable_work_to_land(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     repo, run, branch, held = writable_completion
-    _record_merge(repo, run, _git(repo, "rev-parse", branch))
+    _record_merge(repo, run, git(repo, "rev-parse", branch))
     assert not dispatch.tick(repo, run.id, 120.0).closed
     assert cli.main(["status", run.id], now=120.0) == 0
     assert "Status: complete, awaiting landing\n" in capsys.readouterr().out
     assert cli.main(["list"], now=120.0) == 0
     assert "complete, awaiting landing" in capsys.readouterr().out
-    assert cli.main(["status", run.id, "--json"], now=120.0) == 0
-    status = json.loads(capsys.readouterr().out)
-    assert status["status"] == "complete, awaiting landing"
-    assert status["progress"]["merged"] == 1
-    assert status["progress"]["todo"] == 0
+
+    def jstatus(now: float) -> dict[str, object]:
+        assert cli.main(["status", run.id, "--json"], now=now) == 0
+        return json.loads(capsys.readouterr().out)
+
+    st = jstatus(120.0)
+    prog = st["progress"]
+    assert isinstance(prog, dict)
+    assert (st["status"], prog["merged"], prog["todo"]) == (
+        "complete, awaiting landing",
+        1,
+        0,
+    )
     assert runs.load_run(run.id) == run
-    _git(repo, "merge", "--no-ff", branch, "-m", "land build")
-    assert cli.main(["status", run.id, "--json"], now=125.0) == 0
-    assert json.loads(capsys.readouterr().out)["status"] == "complete"
+    git(repo, "merge", "--no-ff", branch, "-m", "land build")
+    assert jstatus(125.0)["status"] == "complete"
     assert dispatch.tick(repo, run.id, 130.0).closed
     assert claims.held_by(repo, run.id, held.holder) == held
-    assert cli.main(["status", run.id, "--json"], now=131.0) == 0
-    assert json.loads(capsys.readouterr().out)["status"] == "ended"
+    assert jstatus(131.0)["status"] == "ended"
 
 
 @pytest.mark.parametrize("merged", [False, True])
@@ -838,24 +684,21 @@ def test_live_claim_renewal_requires_unmerged_unit(
     writable_completion: tuple[Path, Run, str, claims.Claim], merged: bool
 ) -> None:
     repo, run, branch, held = writable_completion
-    _record_merge(repo, run, _git(repo, "rev-parse", branch) if merged else "missing")
+    _record_merge(repo, run, git(repo, "rev-parse", branch) if merged else "missing")
     now = held.renewed + claims.RENEW_SECONDS
+    payload = {
+        "session_id": held.holder,
+        "cwd": held.worktree,
+        "tool_name": "Read",
+        "tool_input": {"file_path": f"{held.worktree}/README.md"},
+    }
     _ = hook.handle(
-        "claude",
-        "PreToolUse",
-        {
-            "session_id": held.holder,
-            "cwd": held.worktree,
-            "tool_name": "Read",
-            "tool_input": {"file_path": f"{held.worktree}/README.md"},
-        },
-        environ={"AGENT_RUNS_RUN_ID": run.id},
-        now=now,
+        "claude", "PreToolUse", payload, environ={"AGENT_RUNS_RUN_ID": run.id}, now=now
     )
-    expected = held if merged else replace(held, renewed=now)
-    assert claims.held_by(repo, run.id, held.holder) == expected
+    exp = held if merged else replace(held, renewed=now)
+    assert claims.held_by(repo, run.id, held.holder) == exp
     assert claims.renew(repo, run.id, held.unit, held.holder, now + 1) == (not merged)
-    repeated = claims.claim(
+    rep = claims.claim(
         repo,
         run.id,
         held.unit,
@@ -865,55 +708,33 @@ def test_live_claim_renewal_requires_unmerged_unit(
         now + 2,
         base=held.base,
     )
-    assert repeated == ("done" if merged else replace(held, renewed=now + 2))
+    assert rep == ("done" if merged else replace(held, renewed=now + 2))
     if merged:
         assert not claims.renew(repo, run.id, held.unit, held.holder, now + held.ttl_s)
 
 
-def test_tick_consult_ruling_unlocks_and_stale_ruling_reblocks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    repo = _init_repo(tmp_path)
-    run_id = "r-20261206-0707-2222"
-    _ = _make_run(repo, run_id)
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Run policy\n\n- allow_proposed_up_to_rev: 2\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | tier | irreversibility |\n"
-        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-        "| u1 | Hard | unassigned | - | no | `true` | T3 | 3 |\n"
-    )
-    _ = units.init_units(plan, run_id, now=100.0)
-    state = units.plan_state(repo, run_id)
-    assert state.approval is not None
-    # Record consult approval for current plan_sha -> u1 becomes spawnable.
+def test_tick_consult_ruling_unlocks_and_stale_ruling_reblocks(tmp_path: Path) -> None:
+    repo, rid = init_repo(tmp_path), "r-20261206-0707-2222"
+    _ = _make_run(repo, rid)
+    rows = ("u1 | Hard | unassigned | - | no | `true` | T3 | 3",)
+    cols, pol = " | tier | irreversibility", "- allow_proposed_up_to_rev: 2"
+    _ = _plan(repo, rows, run_id=rid, cols=cols, policy=pol)
+    assert units.plan_state(repo, rid).approval is not None
     units.record_consult(
+        repo, rid, units.ConsultRuling("u1", "approve", "sess-consult", 110.0)
+    )
+    ok = dispatch.tick(repo, rid, 120.0, dispatch.TickOptions(dry_run=True))
+    assert (ok.spawned, ok.consult_needed) == (("u1",), ())
+    _ = _plan(
         repo,
-        run_id,
-        units.ConsultRuling(
-            unit_id="u1",
-            verdict="approve",
-            by="sess-consult",
-            now=110.0,
-        ),
+        (*rows, "u2 | Safe | unassigned | - | no | `true` | T1 | 1"),
+        run_id=rid,
+        cols=cols,
+        policy=pol,
+        now=130.0,
     )
-    ok = dispatch.tick(repo, run_id, 120.0, dispatch.TickOptions(dry_run=True))
-    assert ok.spawned == ("u1",)
-    assert ok.consult_needed == ()
-
-    # Additive plan change gets a new plan_sha -> prior consult ruling for u1 is stale!
-    plan.write_text(
-        "# Plan\n\n## Run policy\n\n- allow_proposed_up_to_rev: 2\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | tier | irreversibility |\n"
-        "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
-        "| u1 | Hard | unassigned | - | no | `true` | T3 | 3 |\n"
-        "| u2 | Safe | unassigned | - | no | `true` | T1 | 1 |\n"
-    )
-    _ = units.init_units(plan, run_id, now=130.0)
-    stale = dispatch.tick(repo, run_id, 140.0, dispatch.TickOptions(dry_run=True))
-    assert stale.spawned == ()
-    assert stale.consult_needed == ("u1", "u2")
+    stale = dispatch.tick(repo, rid, 140.0, dispatch.TickOptions(dry_run=True))
+    assert (stale.spawned, stale.consult_needed) == ((), ("u1", "u2"))
 
 
 @pytest.mark.parametrize(
@@ -922,48 +743,38 @@ def test_tick_consult_ruling_unlocks_and_stale_ruling_reblocks(
 def test_tick_respects_policy_max_workers_and_skips_integrate_for_readonly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, blocked: str
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    repo = _init_repo(tmp_path)
-    run_id = "r-20261206-0808-3333"
-    _ = _make_run(repo, run_id)
-    plan = repo / "plan.md"
-    plan.write_text(
-        "# Plan\n\n## Run policy\n\n- max_workers: 1\n\n## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check | mode |\n"
-        "| --- | --- | --- | --- | --- | --- | --- |\n"
-        "| r1 | Res | unassigned | - | no | `true` | research |\n"
-        "| b1 | B1 | unassigned | - | no | `true` | build |\n"
-        "| b2 | B2 | unassigned | - | no | `true` | build |\n"
+    repo, rid = init_repo(tmp_path), "r-20261206-0808-3333"
+    _ = _make_run(repo, rid)
+    rows = (
+        "r1 | Res | unassigned | - | no | `true` | research",
+        "b1 | B1 | unassigned | - | no | `true` | build",
+        "b2 | B2 | unassigned | - | no | `true` | build",
     )
-    _ = units.init_units(plan, run_id, now=100.0)
-    units.record_done(run_id, "r1", ["true"], 110.0)
-    _ = units.set_status(repo, run_id, "r1", "done")
+    _ = _plan(repo, rows, run_id=rid, cols=" | mode", policy="- max_workers: 1")
+    units.record_done(rid, "r1", ["true"], 110.0)
+    _ = units.set_status(repo, rid, "r1", "done")
 
-    git_calls: list[list[str]] = []
+    gcalls: list[list[str]] = []
 
     def spy_git(argv: Sequence[str]) -> CommandResult:
-        git_calls.append(list(argv))
-        return _git_runner(argv)
+        gcalls.append(list(argv))
+        return git_runner(argv)
 
-    herdr_calls: list[list[str]] = []
+    hcalls: list[list[str]] = []
     res = dispatch.tick(
-        repo,
-        run_id,
-        120.0,
-        dispatch.TickOptions(git=spy_git, herdr=_fake_herdr(herdr_calls)),
+        repo, rid, 120.0, dispatch.TickOptions(git=spy_git, herdr=fake_herdr(hcalls))
     )
-    # Only 1 writable unit spawns (policy.max_workers: 1), and read-only r1 does not integrate.
-    assert res.integrated == ()
-    assert res.spawned == ("b1",)
-    assert not any("merge" in call for call in git_calls)
+    assert (res.integrated, res.spawned) == ((), ("b1",))
+    assert not any("merge" in call for call in gcalls)
 
     monkeypatch.setattr(herdr_prompt.time, "sleep", lambda _: None)
-    folder = units.units_dir(repo, run_id)
+    folder = units.units_dir(repo, rid)
     assert folder is not None
     fields = dict(ledger.read(folder)[-1].fields, prompted=False)
     ledger.append(folder, "spawn", 121, **fields)
     row = {"pane_id": fields["pane"], "agent": "claude", "agent_status": "idle"}
-    del herdr_calls[:]
+    del hcalls[:]
+    runner = fake_herdr(hcalls)
 
     def herdr(args: Sequence[str]) -> CommandResult:
         if args[:2] == ["agent", "get"]:
@@ -972,51 +783,41 @@ def test_tick_respects_policy_max_workers_and_skips_integrate_for_readonly(
             return CommandResult(0, blocked, "")
         return runner(args)
 
-    runner = _fake_herdr(herdr_calls)
     opts = dispatch.TickOptions(herdr=herdr, git=spy_git)
-    expected = ("b1",) if blocked in {"", "old idle"} else ()
+    exp = ("b1",) if blocked in {"", "old idle"} else ()
     now = 1400 if blocked else 122
-    assert dispatch.tick(repo, run_id, now, opts).spawned == expected
-    assert not dispatch.tick(repo, run_id, now + 1, opts).spawned
-    assert sum(call[:2] == ["agent", "prompt"] for call in herdr_calls) == len(expected)
-    assert not any(call[:2] == ["agent", "start"] for call in herdr_calls)
+    assert dispatch.tick(repo, rid, now, opts).spawned == exp
+    assert not dispatch.tick(repo, rid, now + 1, opts).spawned
+    assert sum(c[:2] == ["agent", "prompt"] for c in hcalls) == len(exp)
+    assert not any(c[:2] == ["agent", "start"] for c in hcalls)
 
 
 def test_periodic_tick_queues_each_live_run_and_dispatch_merges(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = Run("r-slow", "work", 1.0, 200.0, 0.0, 1, units_repo=str(tmp_path))
-    monkeypatch.setattr(
-        dispatch,
-        "all_runs",
-        lambda: [
-            run,
-            replace(run, id="r-fast"),
-            replace(run, id="r-expired", deadline=100.0),
-            replace(run, id="r-draining", draining_since=90.0),
-            replace(run, id="r-paused", status="paused"),
-            replace(run, id="r-no-units", units_repo=None),
-        ],
-    )
+    live = [
+        run,
+        replace(run, id="r-fast"),
+        replace(run, id="r-expired", deadline=100.0),
+        replace(run, id="r-draining", draining_since=90.0),
+        replace(run, id="r-paused", status="paused"),
+        replace(run, id="r-no-units", units_repo=None),
+    ]
+    monkeypatch.setattr(dispatch, "all_runs", lambda: live)
 
-    def fail_inline(*_args: object) -> None:
+    def fail_inline(*_a: object) -> None:
         raise AssertionError("scheduled tick ran a job inline")
 
     calls: list[list[str]] = []
 
-    def systemctl(args: Sequence[str]) -> CommandResult:
-        calls.append(list(args))
-        return CommandResult(0)
-
     def runner(program: str, *, seconds: float) -> Runner:
-        assert program == "systemctl"
-        assert seconds < 120
-        return systemctl
+        assert (program, seconds < 120) == ("systemctl", True)
+        return lambda a: calls.append(list(a)) or CommandResult(0)
 
     monkeypatch.setattr(dispatch, "tick", fail_inline)
     monkeypatch.setattr(cli_parallel, "integrate_completed", fail_inline)
     monkeypatch.setattr(dispatch, "make_runner", runner)
-
     assert cli.main(["tick-schedule"], now=100.0) == 0
     assert calls == [
         [
@@ -1026,14 +827,14 @@ def test_periodic_tick_queues_each_live_run_and_dispatch_merges(
             "agent-ops-tick-run@r-slow.service",
             "agent-ops-tick-run@r-fast.service",
             "agent-ops-tick-dispatches.service",
-        ],
+        ]
     ]
 
 
 def test_periodic_dispatch_merges_skip_run_ticks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fail_inline(*_args: object) -> None:
+    def fail_inline(*_a: object) -> None:
         raise AssertionError("dispatch worktree merge ran a tick")
 
     merges: list[bool] = []
@@ -1041,8 +842,7 @@ def test_periodic_dispatch_merges_skip_run_ticks(
     monkeypatch.setattr(
         cli_parallel, "integrate_completed", lambda: merges.append(True) or []
     )
-    assert cli.main(["tick-dispatches"], now=100.0) == 0
-    assert merges == [True]
+    assert (cli.main(["tick-dispatches"], now=100.0), merges) == (0, [True])
 
 
 def test_manual_tick_integrates_dispatches_unless_dry_run(
@@ -1053,10 +853,8 @@ def test_manual_tick_integrates_dispatches_unless_dry_run(
     monkeypatch.setattr(
         cli_parallel, "integrate_completed", lambda: merges.append(True) or []
     )
-    assert cli_parallel.cmd_tick("", True, False, {}, 100.0) == 0
-    assert merges == []
-    assert cli_parallel.cmd_tick("", False, False, {}, 100.0) == 0
-    assert merges == [True]
+    assert (cli_parallel.cmd_tick("", True, False, {}, 100.0), merges) == (0, [])
+    assert (cli_parallel.cmd_tick("", False, False, {}, 100.0), merges) == (0, [True])
 
 
 def test_unit_host_and_worker_pin_honor_explicit_kind(
@@ -1064,71 +862,58 @@ def test_unit_host_and_worker_pin_honor_explicit_kind(
 ) -> None:
     from agent_ops import quota_select, unit_rows
 
-    def fail_codex_pin() -> bool:
+    def fail_pin() -> bool:
         raise worker_models.WorkerPolicyError("codex pin checked")
 
-    def fail_override(_role: str) -> tuple[dispatch_batch.Kind, tuple[str, ...]] | None:
+    def fail_ovr(_r: str) -> tuple[dispatch_batch.Kind, tuple[str, ...]] | None:
         raise quota_select.OverrideError("override checked")
 
-    monkeypatch.setattr(worker_models, "codex_workers_only", fail_codex_pin)
-    monkeypatch.setattr(quota_select, "active_override", fail_override)
+    monkeypatch.setattr(worker_models, "codex_workers_only", fail_pin)
+    monkeypatch.setattr(quota_select, "active_override", fail_ovr)
     row = unit_rows.Unit("u1", "Unit", ("m",), (), False, "true")
     req = dispatch_batch.BatchSpawn(
-        tmp_path, "r-1", (row,), 1, 100.0, False, None, None, _git_runner
+        tmp_path, "r-1", (row,), 1, 100.0, False, None, None, git_runner
     )
-    herdr = _fake_herdr([])
+    uh, wp, herdr = dispatch_hosts.unit_host, dispatch_batch._worker_pin, fake_herdr([])
     run = Run("r-1", "goal", 1.0, 200.0, 100.0, 1, worker_kind="agy")
+    agy_def = ("agy", ("--model", quota_select.WORKER_AGY_MODEL), True)
+    unp = replace(run, worker_kind=None)
+    cust = replace(run, worker_model="gemini-4-hydrogen-high")
 
-    assert dispatch_batch._worker_pin(replace(req, worker_kind="agy"), row) is None
-    assert dispatch_hosts.unit_host(run, None, "build", {}, herdr) == (
-        "agy",
-        ("--model", quota_select.WORKER_AGY_MODEL),
-        True,
-    )
-    custom = replace(run, worker_model="gemini-4-hydrogen-high")
-    assert dispatch_hosts.unit_host(custom, None, "build", {}, herdr) == (
+    assert wp(replace(req, worker_kind="agy"), row) is None
+    assert uh(run, None, "build", {}, herdr) == agy_def
+    assert uh(cust, None, "build", {}, herdr) == (
         "agy",
         ("--model", "gemini-4-hydrogen-high"),
         False,
     )
-    unpinned = replace(run, worker_kind=None)
-    assert dispatch_hosts.unit_host(unpinned, "agy", "build", {}, herdr) == (
-        "agy",
-        ("--model", quota_select.WORKER_AGY_MODEL),
-        True,
-    )
-    assert dispatch_hosts.unit_host(unpinned, "bogus", "build", {}, herdr) is None
+    assert uh(unp, "agy", "build", {}, herdr) == agy_def
+    assert uh(unp, "bogus", "build", {}, herdr) is None
 
     monkeypatch.setattr(worker_models, "codex_workers_only", lambda: False)
-    codex_run = replace(run, worker_kind="codex", worker_model="gpt-6.1-sol")
-    assert dispatch_batch._worker_pin(replace(req, worker_kind="codex"), row) is None
-    assert dispatch_hosts.unit_host(codex_run, None, "build", {}, herdr) == (
+    c_run = replace(run, worker_kind="codex", worker_model="gpt-6.1-sol")
+    med = ("-c", "model_reasoning_effort=medium")
+    assert wp(replace(req, worker_kind="codex"), row) is None
+    assert uh(c_run, None, "build", {}, herdr) == (
         "codex",
-        ("-c", "model_reasoning_effort=medium", "-m", "gpt-6.1-sol"),
+        (*med, "-m", "gpt-6.1-sol"),
         False,
     )
     monkeypatch.setattr(
-        quota_select, "active_override", lambda _role: ("codex", ("-m", "gpt-6.2-sol"))
+        quota_select, "active_override", lambda _r: ("codex", ("-m", "gpt-6.2-sol"))
     )
-    assert dispatch_batch._worker_pin(req, row) == ("codex", ("-m", "gpt-6.2-sol"))
-    assert dispatch_hosts.unit_host(unpinned, None, "build", {}, herdr) == (
-        "codex",
-        ("-m", "gpt-6.2-sol"),
-        False,
-    )
+    assert wp(req, row) == ("codex", ("-m", "gpt-6.2-sol"))
+    assert uh(unp, None, "build", {}, herdr) == ("codex", ("-m", "gpt-6.2-sol"), False)
     monkeypatch.setattr(worker_models, "codex_workers_only", lambda: True)
-    assert dispatch_batch._worker_pin(req, row) == (
+    assert wp(req, row) == ("codex", (*med, "-m", "gpt-6.2-sol"))
+    assert uh(unp, None, "build", {}, herdr) == (
         "codex",
-        ("-c", "model_reasoning_effort=medium", "-m", "gpt-6.2-sol"),
-    )
-    assert dispatch_hosts.unit_host(unpinned, None, "build", {}, herdr) == (
-        "codex",
-        ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium"),
+        ("-m", "gpt-6.2-sol", *med),
         False,
     )
-    assert dispatch_hosts.unit_host(codex_run, None, "build", {}, herdr) == (
+    assert uh(c_run, None, "build", {}, herdr) == (
         "codex",
-        ("-m", "gpt-6.1-sol", "-c", "model_reasoning_effort=medium"),
+        ("-m", "gpt-6.1-sol", *med),
         False,
     )
 
@@ -1136,20 +921,20 @@ def test_unit_host_and_worker_pin_honor_explicit_kind(
 def test_resume_and_recover_honor_explicit_non_codex_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def fail_codex_pin() -> bool:
+    def fail_pin() -> bool:
         raise worker_models.WorkerPolicyError("codex pin unreadable")
 
-    def herdr(_args: Sequence[str]) -> CommandResult:
-        return CommandResult(0, payload, "")
-
-    def fail_resume(*_args: object, **_kwargs: object) -> spawn.ResumeResult:
+    def fail_res(*_a: object, **_k: object) -> spawn.ResumeResult:
         raise worker_models.WorkerPolicyError("quota exhausted")
 
     runs.create_run(Run("r-agy", "goal", 1.0, 200.0, 100.0, 1, worker_kind="agy"))
     runs.create_run(Run("r-auto", "goal", 1.0, 200.0, 100.0, 1))
     payload = json.dumps({"result": {"agent": {"pane_id": "w1:p1", "agent": "agy"}}})
 
-    monkeypatch.setattr(worker_models, "codex_workers_only", fail_codex_pin)
+    def herdr(_args: Sequence[str]) -> CommandResult:
+        return CommandResult(0, payload, "")
+
+    monkeypatch.setattr(worker_models, "codex_workers_only", fail_pin)
     assert spawn._check_agent_pane(herdr, "w-agy", "w1:p1", "r-agy")["agent"] == "agy"
     with pytest.raises(worker_models.WorkerPolicyError, match="unreadable"):
         _ = spawn._check_agent_pane(herdr, "w-agy", "w1:p1", "r-auto")
@@ -1162,8 +947,8 @@ def test_resume_and_recover_honor_explicit_non_codex_kind(
     entry = ledger.Entry(10.0, "spawn", {"prompted": False})
     monkeypatch.setattr(dispatch_batch, "latest_spawn", lambda *_a: entry)
     monkeypatch.setattr(dispatch_batch.units, "units_dir", lambda *_a: tmp_path)
-    monkeypatch.setattr(dispatch_batch, "resume", fail_resume)
+    monkeypatch.setattr(dispatch_batch, "resume", fail_res)
     req = dispatch_batch.BatchSpawn(
-        tmp_path, "r-auto", (), 1, 50.0, False, None, None, _git_runner
+        tmp_path, "r-auto", (), 1, 50.0, False, None, None, git_runner
     )
     assert dispatch_batch._recover(req, "u1", herdr) == (False, False)

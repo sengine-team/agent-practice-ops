@@ -45,6 +45,10 @@ def claude_screen(prompt: str) -> CommandResult:
 
 def fake_herdr(calls: list[list[str]], *, holder_status: str = "") -> Runner:
     holder = {"agent_session": {"value": "worker"}, "agent_status": holder_status}
+
+    def _pane(pid: str) -> dict[str, object]:
+        return {"pane_id": pid, "workspace_id": "w1", "focused": False}
+
     responses: dict[str, dict[str, object]] = {
         "agent list": {
             "type": "agent_list",
@@ -56,20 +60,12 @@ def fake_herdr(calls: list[list[str]], *, holder_status: str = "") -> Runner:
             "type": "workspace_created",
             "workspace": {"workspace_id": "w1", "label": "x"},
             "tab": {"tab_id": "w1:t1", "workspace_id": "w1"},
-            "root_pane": {
-                "pane_id": "w1:p1",
-                "workspace_id": "w1",
-                "focused": False,
-            },
+            "root_pane": _pane("w1:p1"),
         },
         "tab create": {
             "type": "tab_created",
             "tab": {"tab_id": "w1:t2", "workspace_id": "w1"},
-            "root_pane": {
-                "pane_id": "w1:p2",
-                "workspace_id": "w1",
-                "focused": False,
-            },
+            "root_pane": _pane("w1:p2"),
         },
         "agent start": {"type": "agent_started"},
         "agent prompt": {"type": "agent_prompted"},
@@ -81,15 +77,15 @@ def fake_herdr(calls: list[list[str]], *, holder_status: str = "") -> Runner:
         if args == ["agent", "list"] and holder_status == "unavailable":
             return CommandResult(1, "", "Herdr unavailable")
         if args[:2] == ["agent", "read"]:
-            history = next(
+            hist = next(
                 (c[3] for c in reversed(calls) if c[:2] == ["agent", "prompt"]), ""
             )
             start = next(
                 (c for c in reversed(calls) if c[:2] == ["agent", "start"]), []
             )
             if "grok" not in start:
-                return claude_screen(history)
-            return CommandResult(0, f"{history}\n╭───╮\n│ \u276f │\n╰───╯", "")
+                return claude_screen(hist)
+            return CommandResult(0, f"{hist}\n╭───╮\n│ \u276f │\n╰───╯", "")
         payload = responses.get(" ".join(args[:2]), {})
         return CommandResult(0, json.dumps({"id": "cli:x", "result": payload}), "")
 

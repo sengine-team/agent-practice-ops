@@ -50,6 +50,7 @@ def is_live_leader(division: str) -> bool:
     name = divisions.pane_agent_name(agents, pane, workspace) or None
     if tag or target != division:
         div = divisions.find_desk(target, configured, agent_only=not tag)
+        div = div or divisions.find_desk(target, configured)
         if div is None:
             return target != division and name == target
     else:

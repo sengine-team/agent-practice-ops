@@ -22,6 +22,7 @@ from agent_ops.handoff_cli_parser import (
 from agent_ops.handoff_identity import canonical_division, owns_handoff
 from agent_ops.handoff_migration import MigrationError, migrate_oversee
 from agent_ops.handoff_records import DuplicateHandoffError
+from agent_ops.handoff_store import require_open_order as require_open_order
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
@@ -97,6 +98,8 @@ def _receivable(hid: str, *, ack: bool) -> handoffs.Handoff | None:
         _err("Only the receiving agent can acknowledge this handoff.")
     else:
         return item
+    if ack and item is not None:
+        log_event("handoff-ack-refused", handoff=hid, queue=item.division)
     return None
 
 
@@ -151,20 +154,6 @@ def _cmd_list(args: argparse.Namespace, moment: float) -> int:
     if stdout_text:
         _out(stdout_text)
     return code
-
-
-def require_open_order(handoff_id: str) -> None:
-    """Raise ValueError unless an empty id or an open handoff is named."""
-    hid = handoff_id.strip()
-    if not hid:
-        return
-    item = handoffs.find_handoff(hid)
-    if item is None:
-        msg = f"No handoff {hid}."
-        raise ValueError(msg)
-    if item.done is not None:
-        msg = f"Handoff {hid} is done; queue a new one to keep building."
-        raise ValueError(msg)
 
 
 def link_standing_order(handoff_id: str, run_id: str) -> int:
