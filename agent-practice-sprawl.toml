@@ -1272,7 +1272,7 @@ paths = [
     "plugin/scripts/agent_ops/offload_return_git.py",
 ]
 tests = []
-# Raised from 413 to the measured size for manual recovery of blocked dispatches (lead grant b-20261214-0316-7deb).
+# raised from 413 to 456 for bug b-20261214-0211-be8a, lead grant on b-20261214-0312-b97e
 budget_lines = 456
 reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). New for d-20261213-1705-9e39: Legion workers committed and filed briefs on Legion, but nothing tracked them on main, so no brief, branch, or clean receipt came back."
 owns = "Records of dispatches running on an offload host, relaying their worker briefs into this machine's brief store, and fetching a finished build branch back as a tracked dispatch worktree so the normal dispatch merge integrates it."
@@ -1292,7 +1292,7 @@ owns = "Regression coverage that a dispatch naming something only this machine h
 name = "tests.offload-return"
 paths = []
 tests = ["plugin/tests/test_offload_return.py", "plugin/tests/offload_master_up.py"]
-# Raised from 470 to the measured size for real Git recovery tests (lead grant b-20261214-0316-7deb).
+# raised from 470 to 522 for bug b-20261214-0211-be8a, lead grant on b-20261214-0312-b97e
 budget_lines = 522
 reason = "Cover main-only routing, the peer-ssh master check, brief relay, branch return and merge, and remote pane resolution apart from the offload suites, which sit at their budgets. Raised 424 -> 470 measured under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "Regression coverage for keeping main-only dispatches local, refusing an offload host this machine holds no SSH master to, relaying remote briefs once, returning and merging a remote branch, and resolving a recorded remote pane before a local twin."
