@@ -5,18 +5,18 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from agent_ops import dispatch_context as dc
 from agent_ops import (
-    dispatch_context,
     dispatch_release,
     dispatch_worktree,
     herdr_launch,
     interactive,
     offload_local,
     offload_return,
-    plugin_scope_launch,
     prompts,
 )
 from agent_ops.herdr_verify import where
+from agent_ops.plugin_scope_launch import CatalogError, ScopeLaunch, scope_launch_args
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -24,9 +24,13 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import CommandResult, Runner
     from agent_ops.dispatch_worker import DispatchOptions, DispatchResult
+    from agent_ops.herdr_verify import VerifiedLaunch
+
+    type _Spec = interactive.InteractiveSpec | None
+    type _Start = tuple[tuple[str, ...], bool, Path, Mapping[str, str], str, _Spec]
 
 
-def _scoped_herdr(herdr: Runner, scope: plugin_scope_launch.ScopeLaunch) -> Runner:
+def _scoped_herdr(herdr: Runner, scope: ScopeLaunch) -> Runner:
     def run(argv: Sequence[str]) -> CommandResult:
         args = list(argv)
         if args[:2] != ["agent", "start"] or "--kind" not in args:
@@ -34,10 +38,9 @@ def _scoped_herdr(herdr: Runner, scope: plugin_scope_launch.ScopeLaunch) -> Runn
         kind = args[args.index("--kind") + 1]
         split = args.index("--") if "--" in args else len(args)
         try:
-            extra = plugin_scope_launch.scope_launch_args(
-                replace(scope, kind=kind, extra=tuple(args[split + 1 :]))
-            )
-        except plugin_scope_launch.CatalogError:
+            req = replace(scope, kind=kind, extra=tuple(args[split + 1 :]))
+            extra = scope_launch_args(req)
+        except CatalogError:
             if "--pane" in args:
                 _ = herdr(["pane", "close", args[args.index("--pane") + 1]])
             raise
@@ -46,47 +49,56 @@ def _scoped_herdr(herdr: Runner, scope: plugin_scope_launch.ScopeLaunch) -> Runn
     return run
 
 
+def _sync_remote(
+    opts: DispatchOptions, ctx: dc.DispatchContext, res: DispatchResult
+) -> tuple[Path, str]:
+    note = track_remote(ctx, res.agent, save=False)
+    body = dc.worker_brief(ctx, opts.task, res.kind) + note
+    saved = prompts.write_prompt(f"dispatch-{ctx.dispatch_id}", body)
+    host = ctx.offload_host
+    name, ssh = (host.name, host.ssh_host) if host else ("", "")
+    if err := prompts.sync_remote_prompt(name, ssh, saved):
+        did = ctx.dispatch_id
+        offload_return.record_prompt_blocker(ctx.div.name, ctx.repo.name, did, err)
+    return saved, err
+
+
+def _deliver_brief(
+    herdr: Runner,
+    ctx: dc.DispatchContext,
+    launched: VerifiedLaunch,
+    to: tuple[str, str],
+) -> str:
+    from agent_ops import dispatch_worker as dw
+
+    if ctx.launch_cwd and launched.waiting_on_prompt:
+        return ""
+    if ctx.launch_cwd:
+        return dw.prompt_dispatch(herdr, *to, launched.kind)
+    return dw.dispatch_brief(herdr, launched, *to, ctx.dispatch_id)
+
+
 def start_and_brief(
     opts: DispatchOptions,
-    ctx: dispatch_context.DispatchContext,
+    ctx: dc.DispatchContext,
     herdr: Runner,
     result: DispatchResult,
-    start: tuple[
-        tuple[str, ...],
-        bool,
-        Path,
-        Mapping[str, str],
-        str,
-        interactive.InteractiveSpec | None,
-    ],
+    start: _Start,
 ) -> DispatchResult:
     """Start the placed worker under its plugin scope and send its brief."""
     from agent_ops import dispatch_worker
 
     extra, fallback, cwd, env, pick, int_spec = start
-    scope = plugin_scope_launch.ScopeLaunch(
-        kind=result.kind,
-        extra=extra,
-        mode=opts.mode,
-        repo=ctx.repo,
-        profile=opts.profile,
-        dispatch_id=ctx.dispatch_id,
-        remote=bool(ctx.launch_cwd),
-        environ=env,
-    )
-    perms = herdr_launch.as_perm_spec(
-        opts.permissions, default_role=dispatch_release.perm_role(opts.mode)
-    )
-    l_opts = herdr_launch.LaunchOptions(
-        result.agent,
-        result.kind,
-        result.pane,
-        extra,
-        True,
-        True,
-        perms,
-        allow_host_fallback=fallback,
-    )
+    saved, copy_err = _sync_remote(opts, ctx, result) if ctx.launch_cwd else (None, "")
+    if copy_err:
+        herdr_launch.close_superseded_panes(herdr, [result.pane])
+        return replace(result, error=copy_err, dispatch_id=ctx.dispatch_id)
+    s_args = (result.kind, extra, opts.mode, ctx.repo, opts.profile, ctx.dispatch_id)
+    scope = ScopeLaunch(*s_args, bool(ctx.launch_cwd), env)
+    role = dispatch_release.perm_role(opts.mode)
+    perms = herdr_launch.as_perm_spec(opts.permissions, default_role=role)
+    base = (result.agent, result.kind, result.pane, extra, True, True, perms)
+    l_opts = herdr_launch.LaunchOptions(*base, allow_host_fallback=fallback)
     pre_trust = (
         offload_local.preapprove_remote_trust(ctx.offload_host, result.kind, cwd)
         if ctx.launch_cwd
@@ -96,10 +108,10 @@ def start_and_brief(
         launched = dispatch_worker.start_agent_verified(
             _scoped_herdr(herdr, scope),
             l_opts,
-            lambda _c: dispatch_context.open_pane(herdr, ctx),
+            lambda _c: dc.open_pane(herdr, ctx),
             (pick, "", not ctx.launch_cwd),
         )
-    except plugin_scope_launch.CatalogError as exc:
+    except CatalogError as exc:
         herdr_launch.close_superseded_panes(herdr, [result.pane])
         return replace(result, error=str(exc))
     who, chosen = launched.name or result.agent, launched.kind
@@ -108,25 +120,18 @@ def start_and_brief(
     if launched.error:
         herdr_launch.close_superseded_panes(herdr, [pane])
         return replace(result, error=launched.error)
-    dispatch_context.record_launch(ctx, who, chosen, pane, launched.model)
-    body = dispatch_context.worker_brief(ctx, opts.task, chosen) + track_remote(
-        ctx, who
-    )
-    saved = prompts.write_prompt(f"dispatch-{ctx.dispatch_id}", body)
-    brief = body if ctx.launch_cwd else prompts.prompt_pointer(saved)
-    prompt_err = ""
-    if not (ctx.launch_cwd and launched.waiting_on_prompt):
-        prompt_err = (
-            dispatch_worker.prompt_dispatch(herdr, who, brief, chosen)
-            if ctx.launch_cwd
-            else dispatch_worker.dispatch_brief(
-                herdr, launched, who, brief, ctx.dispatch_id
-            )
-        )
+    dc.record_launch(ctx, who, chosen, pane, launched.model)
+    if ctx.launch_cwd:
+        _ = track_remote(ctx, who)
+    else:
+        body = dc.worker_brief(ctx, opts.task, chosen)
+        saved = prompts.write_prompt(f"dispatch-{ctx.dispatch_id}", body)
+    assert saved is not None
+    brief = prompts.prompt_pointer(saved)
+    prompt_err = _deliver_brief(herdr, ctx, launched, (who, brief))
     if int_spec is not None:
-        _ = interactive.register_interactive(
-            herdr, int_spec, (who, ws_id, pane), opts.task
-        )
+        reg = interactive.register_interactive
+        _ = reg(herdr, int_spec, (who, ws_id, pane), opts.task)
     trusted = (pre_trust and chosen == l_opts.kind) or launched.trust_approved
     return replace(
         result,
@@ -140,11 +145,11 @@ def start_and_brief(
     )
 
 
-def track_remote(ctx: dispatch_context.DispatchContext, agent: str) -> str:
+def track_remote(ctx: dc.DispatchContext, agent: str, *, save: bool = True) -> str:
     """Track a remote launch here so its briefs and branch come back; return its note."""
     host = ctx.offload_host
     if host is None or not ctx.launch_cwd:
         return ""
     ids = (ctx.dispatch_id, ctx.div.name, str(ctx.repo), ctx.mode)
-    where = (host.name, host.ssh_host, ctx.launch_cwd, agent)
-    return offload_return.track_launch(ids, where, ctx.task)
+    loc = (host.name, host.ssh_host, ctx.launch_cwd, agent)
+    return offload_return.track_launch(ids, loc, ctx.task, save=save)

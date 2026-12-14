@@ -2,16 +2,30 @@
 
 from __future__ import annotations
 
+import hashlib
+import shlex
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import division_status, handoff_carry, prompts
+from agent_ops import division_status, handoff_carry
+from agent_ops.commands import (
+    COMMAND_TIMEOUT,
+    NOT_FOUND,
+    PEER_SSH,
+    TIMED_OUT,
+    CommandResult,
+)
 from agent_ops.projects_root import projects_root
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
     from agent_ops import divisions
     from agent_ops.commands import Runner
     from agent_ops.jsontypes import JsonObject
+
+    type StdinRunner = Callable[[Sequence[str], bytes], CommandResult]
 
 _STALE_STATUSES = frozenset({"", "unknown", "exited", "stopped"})
 
@@ -69,6 +83,8 @@ def render_oversee_prompt(
     state_dir: Path | None = None,
     runner: Runner | None = None,
 ) -> str:
+    from agent_ops import prompts
+
     root = prompts.state_root(state_dir)
     h_path = prompts.handoff_path(agent_name, state_dir=state_dir)
     handoff_note = handoff_carry.prior_handoff_note(h_path)
@@ -90,3 +106,72 @@ def render_oversee_prompt(
         f"- Garden digest: {garden_note}\n{status_line}"
     )
     return base_brief.rstrip() + snapshot
+
+
+_REMOTE_PROMPT_SCRIPT = (
+    "import hashlib,os,stat,sys,tempfile\n"
+    "from pathlib import Path\n"
+    "p=Path(sys.argv[1]); data=sys.stdin.buffer.read()\n"
+    "if p.is_symlink() or p.is_dir(): raise SystemExit(2)\n"
+    "p.parent.mkdir(parents=True,exist_ok=True)\n"
+    "fd,tmp=tempfile.mkstemp(dir=p.parent,prefix=f'.{p.name}.')\n"
+    "try:\n"
+    " os.fchmod(fd,0o600)\n"
+    " with os.fdopen(fd,'wb') as f: f.write(data)\n"
+    " os.replace(tmp,p)\n"
+    "except BaseException:\n"
+    " Path(tmp).unlink(missing_ok=True); raise\n"
+    "st=os.lstat(p)\n"
+    "if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode)!=0o600: raise SystemExit(3)\n"
+    "got=p.read_bytes()\n"
+    "if got!=data: raise SystemExit(4)\n"
+    "print('ok',hashlib.sha256(got).hexdigest(),f'{stat.S_IMODE(st.st_mode):o}')\n"
+)
+
+
+def _run_peer_ssh(args: Sequence[str], data: bytes) -> CommandResult:
+    timeout = min(30.0, COMMAND_TIMEOUT.get())
+    try:
+        done = subprocess.run(
+            [PEER_SSH, *args],
+            input=data,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError:
+        return CommandResult(NOT_FOUND, "", f"{PEER_SSH}: not found on PATH")
+    except subprocess.TimeoutExpired:
+        return CommandResult(TIMED_OUT, "", f"{PEER_SSH}: no answer in {timeout}s")
+    except OSError as exc:
+        return CommandResult(NOT_FOUND, "", f"{PEER_SSH}: {exc}")
+    out = done.stdout.decode("utf-8", errors="replace")
+    err = done.stderr.decode("utf-8", errors="replace")
+    return CommandResult(done.returncode, out, err)
+
+
+def sync_remote_prompt(
+    host_name: str, ssh_host: str, path: Path, *, ssh: StdinRunner | None = None
+) -> str:
+    """Copy ``path`` to the same path on ``ssh_host`` (mode 600) and verify it."""
+    if not ssh_host:
+        return (
+            f"Offload host {host_name or 'remote'!r} has no ssh_host for prompt copy."
+        )
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        return f"Could not read local prompt {path}: {exc}"
+    digest = hashlib.sha256(raw).hexdigest()
+    runner = _run_peer_ssh if ssh is None else ssh
+    cmd = f"python3 -c {shlex.quote(_REMOTE_PROMPT_SCRIPT)} {shlex.quote(str(path))}"
+    done = runner(("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", ssh_host, cmd), raw)
+    lines = done.stdout.strip().splitlines()
+    if done.returncode == 0 and lines and lines[-1] == f"ok {digest} 600":
+        return ""
+    if done.returncode != 0:
+        detail = (done.stderr or done.stdout).strip() or f"exit {done.returncode}"
+    else:
+        reply = lines[-1] if lines else "empty"
+        detail = f"verification failed (reply: {reply!r})"
+    return f"Could not copy and verify prompt {path} on offload host {host_name!r}: {detail}"

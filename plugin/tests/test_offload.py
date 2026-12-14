@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import stat
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -10,7 +11,16 @@ from typing import TYPE_CHECKING
 import pytest
 from _dispatch_helpers import claude_screen, git, init_repo
 from _dispatch_helpers import fake_herdr as _fake_herdr
-from agent_ops import cli, dispatch_worker, offload, offload_guard
+from agent_ops import (
+    briefs,
+    cli,
+    dispatch_worker,
+    offload,
+    offload_guard,
+    offload_return,
+    prompt_snapshot,
+    prompts,
+)
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -570,10 +580,15 @@ def test_remote_dispatch_body_tmpdir_codex_sidecar_and_interactive(
 
     recorded, herdr = _remote_setup(tmp_path, monkeypatch)
     r = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
-    assert (r.error, "Read logs" in r.brief, r.brief.startswith("Read ")) == (
+    saved = prompts.prompts_dir() / f"dispatch-{r.dispatch_id}.md"
+    assert (
+        r.error,
+        r.brief == prompts.prompt_pointer(saved),
+        "Read logs" in saved.read_text("utf-8"),
+    ) == (
         "",
         True,
-        False,
+        True,
     )
     assert [p for c in recorded for p in c if p.startswith("TMPDIR=")] == []
     monkeypatch.setattr(
@@ -588,7 +603,10 @@ def test_remote_dispatch_body_tmpdir_codex_sidecar_and_interactive(
     sidecar = Sidecar("desk", tmp_path, tmp_path / "sidecar")
     monkeypatch.setattr("agent_ops.sidecars.resolve_sidecar", lambda *_a, **_k: sidecar)
     r_sc = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
-    assert (r_sc.error, "Sidecar dir:" in r_sc.brief) == ("", False)
+    sc_body = (prompts.prompts_dir() / f"dispatch-{r_sc.dispatch_id}.md").read_text(
+        "utf-8"
+    )
+    assert (r_sc.error, "Sidecar dir:" in sc_body) == ("", False)
     assert [p for c in recorded for p in c if p.startswith("AGENT_OPS_SIDECAR=")] == []
     r_int = dispatch_worker.dispatch_worker(
         _inv(tmp_path, interactive=True), runner=herdr
@@ -632,7 +650,16 @@ def test_remote_waiting_brief_does_not_use_local_inbox(
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("local inbox")),
     )
     r = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
-    assert ("local inbox" in r.error, "Read logs" in r.brief) == (False, True)
+    saved = prompts.prompts_dir() / f"dispatch-{r.dispatch_id}.md"
+    assert (
+        "local inbox" in r.error,
+        r.brief == prompts.prompt_pointer(saved),
+        "Read logs" in saved.read_text("utf-8"),
+    ) == (
+        False,
+        True,
+        True,
+    )
 
 
 def test_offload_sources_have_no_hardcoded_machine_names() -> None:
@@ -936,7 +963,9 @@ def test_remote_claude_trust_prompt_approves_over_machine_and_delivers_brief(
     assert [*m, "agent", "send-keys", res.agent, "enter"] in recorded
     assert any(c[:4] == [*m, "agent", "wait"] for c in recorded)
     prompt = next(c for c in recorded if c[:4] == [*m, "agent", "prompt"])
-    assert "Read logs" in prompt[5]
+    saved = prompts.prompts_dir() / f"dispatch-{res.dispatch_id}.md"
+    assert prompt[5] == prompts.prompt_pointer(saved)
+    assert "Read logs" in saved.read_text("utf-8")
 
 
 @pytest.mark.parametrize("start_ready", [False, True])
@@ -968,3 +997,68 @@ def test_remote_agy_first_run_consent_stops_with_blocker_and_never_accepts(
     assert not any(
         c[2:4] in (["agent", "send-keys"], ["agent", "prompt"]) for c in recorded
     )
+
+
+@pytest.mark.remote_prompt
+def test_remote_dispatch_copies_prompt_before_start_and_blocks_if_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded, base = _remote_setup(tmp_path, monkeypatch)
+    local_state = prompts.state_root()
+    remote_state = tmp_path / "remote-state"
+    order: list[str] = []
+
+    def herdr(argv: Sequence[str]) -> CommandResult:
+        args = list(argv)
+        if args[2:4] == ["agent", "start"]:
+            order.append("start")
+        return base(args)
+
+    def copy_ssh(argv: Sequence[str], data: bytes) -> CommandResult:
+        order.append("copy")
+        cmd = argv[-1].replace(str(local_state), str(remote_state))
+        done = subprocess.run(
+            cmd, shell=True, input=data, check=False, capture_output=True
+        )
+        return CommandResult(
+            done.returncode,
+            done.stdout.decode("utf-8", errors="replace"),
+            done.stderr.decode("utf-8", errors="replace"),
+        )
+
+    monkeypatch.setattr(prompt_snapshot, "_run_peer_ssh", copy_ssh)
+    assert not (remote_state / "prompts").exists()
+    ok = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
+    local_file = local_state / "prompts" / f"dispatch-{ok.dispatch_id}.md"
+    remote_file = remote_state / "prompts" / f"dispatch-{ok.dispatch_id}.md"
+    assert (ok.error, ok.brief == prompts.prompt_pointer(local_file), order) == (
+        "",
+        True,
+        ["copy", "start"],
+    )
+    assert remote_file.read_text("utf-8") == local_file.read_text("utf-8")
+    assert "Read logs" in remote_file.read_text("utf-8")
+    assert stat.S_IMODE(remote_file.lstat().st_mode) == 0o600
+
+    for mode, fake_ssh in (
+        ("copy_fail", lambda _a, _d: CommandResult(1, "", "permission denied")),
+        ("missing_remote", lambda _a, _d: CommandResult(0, "", "")),
+    ):
+        recorded.clear()
+        monkeypatch.setattr(prompt_snapshot, "_run_peer_ssh", fake_ssh)
+        bad = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
+        assert bad.error, mode
+        assert ["--machine", "desk-a-herdr", "pane", "close", bad.pane] in recorded
+        assert not any(
+            c[2:4] in (["agent", "start"], ["agent", "prompt"]) for c in recorded
+        )
+        assert all(r.dispatch_id != bad.dispatch_id for r in offload_return.load())
+        blockers = [b for b in briefs.list_briefs() if b.run_id == bad.dispatch_id]
+        assert len(blockers) == 1
+        assert (
+            blockers[0].severity,
+            "Worker was not started" in blockers[0].summary,
+        ) == (
+            "blocker",
+            True,
+        )

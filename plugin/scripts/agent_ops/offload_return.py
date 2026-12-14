@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 _STORE = "offload-returns.json"
 _BRIEF_ID = re.compile(r"\bb-\d{8}-\d{4}-[0-9a-f]{4}\b")
+type _Quad = tuple[str, str, str, str]
 
 
 @dataclass(frozen=True)
@@ -45,9 +46,9 @@ def _decode(row: JsonObject) -> RemoteDispatch | None:
     texts = [row.get(k) for k in (*keys, "remote_path", "agent", "base_commit")]
     texts += [row.get("status", "active"), row.get("detail", "")]
     created, relayed = row.get("created_at", 0.0), row.get("relayed", [])
-    if not all(isinstance(t, str) for t in texts) or not is_list(relayed):
-        return None
     if isinstance(created, bool) or not isinstance(created, int | float):
+        return None
+    if not is_list(relayed) or not all(isinstance(t, str) for t in texts):
         return None
     did, div, repo, mode, host, ssh, path, agent, base, status, detail = map(str, texts)
     ids = tuple(i for i in relayed if isinstance(i, str))
@@ -88,11 +89,8 @@ def remote_note(rec: RemoteDispatch, task: str) -> str:
         if build
         else ""
     )
-    back = (
-        f" and, after your `info` gate brief, fetches `{branch}` and merges it"
-        if build
-        else ""
-    )
+    back = f" and, after your `info` gate brief, fetches `{branch}` and merges it"
+    back = back if build else ""
     return (
         f" This worker runs on offload host {rec.host} in {rec.remote_path}, not on the"
         f" dispatching machine.{steps} Do not push and do not SSH back. Report only"
@@ -110,25 +108,26 @@ def _quoted_briefs(task: str) -> str:
     wanted = dict.fromkeys(_BRIEF_ID.findall(task))
     if not wanted:
         return ""
-    found = {
-        b.id: b for b in briefs.list_briefs(include_resolved=True) if b.id in wanted
-    }
+    all_b = briefs.list_briefs(include_resolved=True)
+    found = {b.id: b for b in all_b if b.id in wanted}
     quoted = [
-        f" {bid} [{b.severity}] {b.title}: {b.summary[:1500]}"
-        for bid in wanted
-        if (b := found.get(bid)) is not None
+        f" {k} [{b.severity}] {b.title}: {b.summary[:1500]}"
+        for k in wanted
+        if (b := found.get(k))
     ]
     return " Briefs the task names, copied here:" + ";".join(quoted) if quoted else ""
 
 
-def track_launch(
-    ids: tuple[str, str, str, str], where: tuple[str, str, str, str], task: str
-) -> str:
-    """Track a remote launch so its work returns, and return the worker's note.
+def record_prompt_blocker(division: str, repo: str, did: str, err: str) -> None:
+    """File a blocker brief when copying a remote dispatch prompt fails."""
+    title = f"Offload prompt copy failed for {did}"
+    body = f"{err} Worker was not started."
+    _ = briefs.add_brief(briefs.BriefInput(division, title, body, "blocker", repo, did))
 
-    ``ids`` is ``(dispatch_id, division, repo, mode)`` and ``where`` is
-    ``(host, ssh_host, remote_path, agent)``.
-    """
+
+def track_launch(ids: _Quad, where: _Quad, task: str, *, save: bool = True) -> str:
+    """Track a remote launch so its work returns, and return the worker's note."""
     rec = RemoteDispatch(*ids, *where, created_at=time.time())
-    remember(rec)
+    if save:
+        remember(rec)
     return remote_note(rec, task)

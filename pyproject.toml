@@ -21,7 +21,10 @@ default-groups = ["dev"]
 pythonpath = ["."]
 testpaths = ["plugin/tests"]
 addopts = ["-p", "plugin.tests.roomy_meminfo", "-p", "plugin.tests.no_proc_host", "-p", "plugin.tests.offload_master_up", "-p", "plugin.tests.desk_waker"]
-markers = ["master_gate: run the real peer-ssh master check for offload hosts"]
+markers = [
+    "master_gate: run the real peer-ssh master check for offload hosts",
+    "remote_prompt: run the real peer-ssh remote prompt copy and verify check",
+]
 timeout = 120
 
 [tool.ruff]
