@@ -37,6 +37,14 @@ Overseer approved redesign of tests.offload-return: agent-practice: 2026-12-13: 
 
 Lead brief `b-20261214-0325-8977` records the grant and cites expert brief `b-20261214-0324-676e`.
 
+Overseer approved redesign of agent_ops.divisions: agent-practice: 2026-12-13: "Only measured lead grants until the 2027-01-13 redesign."
+
+The divisions redesign grant is recorded in lead brief `b-20261214-0317-b9b1`. It draws on expert brief `b-20261214-0317-6cdf` for request `b-20261214-0313-551e`.
+
+Divisions rose from 1,200 to 1,210 nonblank lines on 2026-12-10. It rose to 1,416 on 2026-12-13 for lead-to-worker messaging and the ownership regression test. Grant `b-20261214-0306-f48f` covers bug `b-20261214-0211-be8a`.
+
+By 2027-01-13, move the duplicated Herdr worker, caller, and reply fakes from `test_lead_owns_pane` and `test_message_retries_cross_space_send_to_owned_idle_worker` into one shared helper in `test_divisions.py`. Keep all eight ownership cases. Preserve the refusal, retry with `--outside`, and delivered receipt sequence. Bring divisions to 1,400 nonblank lines or fewer. Allow no further divisions budget increase before 2027-01-13 or before the redesign lands. Route any new module to the owner.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

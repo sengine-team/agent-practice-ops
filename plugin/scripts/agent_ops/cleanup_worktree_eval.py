@@ -30,6 +30,7 @@ class EvalContext:
     busy_cwds: tuple[Path, ...] | None
     divs: DivisionMap
     pending_integration_ids: frozenset[str] = frozenset()
+    held_keys: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -176,5 +177,9 @@ def evaluate_worktree(
         acc.refused.append(f"{ident}: not a git worktree")
     elif meta.locked:
         acc.refused.append(f"{ident}: locked")
+    elif meta.branch in ctx.held_keys or (
+        kind == "dispatch" and ident in ctx.held_keys
+    ):
+        acc.refused.append(f"{ident}: merge hold")
     elif not _handle_dirty(info, worktree, spec, ctx, acc):
         _handle_clean(info, worktree, spec, ctx, acc)

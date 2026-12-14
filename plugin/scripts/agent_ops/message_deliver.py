@@ -6,6 +6,7 @@ from agent_ops import briefs, message, message_idle, wake
 from agent_ops import message_walky as walky
 from agent_ops.brief_records import BriefInput
 from agent_ops.commands import make_runner
+from agent_ops.message_composer import send_followup
 from agent_ops.message_delivery import flush_pointers
 from agent_ops.message_pointer import summary
 from agent_ops.wake import WakeOptions
@@ -68,7 +69,7 @@ def deliver_oversee(
 
 def deliver_followup(job: message.FollowupJob) -> MessageResult:
     if job.request.collie is not None or walky.collie_available():
-        return _deliver_walky(message.WalkyJob(job.request, job.walky_rows, job.herdr))
+        return _deliver_walky(job)
     return message_idle.deliver_idle(job.request, job.herdr)
 
 
@@ -95,9 +96,9 @@ def walky_matches(
     ]
 
 
-def _deliver_walky(job: message.WalkyJob) -> MessageResult:
+def _deliver_walky(job: message.FollowupJob) -> MessageResult:
     req = job.request
-    matches = walky_matches(req.target, job.rows, job.herdr)
+    matches = walky_matches(req.target, job.walky_rows, job.herdr)
     if len(matches) != 1:
         reason = (
             "ambiguous WalkyTalky target" if matches else "no WalkyTalky target matched"
@@ -109,7 +110,7 @@ def _deliver_walky(job: message.WalkyJob) -> MessageResult:
         return _err(
             req, message.FailureSpec(f"WalkyTalky target {req.target!r} has no address")
         )
-    sent = walky.send_walky(addr, req.subject, req.body)
+    sent = send_followup(job, addr)
     if sent.returncode != 0:
         detail = (sent.stderr or sent.stdout).strip() or "collie walky send failed"
         if "run this inside a pane" in detail:
