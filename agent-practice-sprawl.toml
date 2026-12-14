@@ -1076,7 +1076,8 @@ tests = ["plugin/tests/test_cli.py"]
 # raised from 1570 to 1573 for the agent-ops hold command (h-20261213-2210-732c), pending grant
 # d-20261213-2245-8366 asks practice:ovr for 3 line(s), 1573 -> 1576: registers agent-ops desks and its wake hook
 # Remeasured after chat, desks and division pause under lead decision b-20261213-2323-00d1.
-budget_lines = 1584
+# raised from 1584 to 1587 for host cleanup (h-20261214-0220-c1ab), lead grant b-20261214-0232-57ba
+budget_lines = 1587
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
