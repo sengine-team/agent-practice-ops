@@ -4,10 +4,7 @@ import os
 import re
 import stat
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from pathlib import Path
 
 _PID_NAME = re.compile(r"^(\d+)(?:\.(?:lock|sock|pid))?$")
 
@@ -82,3 +79,28 @@ def clean_dead_tmp(root: Path, *, dry_run: bool) -> TmpCleanup:
         except OSError:
             removed.pop()
     return TmpCleanup(tuple(removed))
+
+
+def proc_cwds() -> tuple[Path, ...] | None:
+    proc = Path("/proc")
+    if not proc.is_dir():
+        return None
+    found: set[Path] = set()
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            found.add((entry / "cwd").readlink().resolve())
+        except OSError:
+            continue
+    return tuple(found)
+
+
+def path_busy(worktree: Path, busy_cwds: tuple[Path, ...] | None) -> bool:
+    if busy_cwds is None:
+        return True
+    try:
+        target = worktree.resolve()
+    except OSError:
+        return True
+    return any(candidate.is_relative_to(target) for candidate in busy_cwds)

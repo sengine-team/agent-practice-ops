@@ -52,6 +52,7 @@ and release, the
 | [Plugin scoping](plugin-scoping.md) | Scope a local Claude or Codex worker to a coarse capability profile. | human, llm | cli |
 | [Bounded leader context](bounded-leader-context.md) | Read filtered leader lists and garden digests, and preview garden upkeep. | human, llm | cli |
 | [Deterministic cleanup](deterministic-cleanup.md) | Preview and apply bounded state, tmp, worktree, and optional host-session cleanup. | human, llm | cli |
+| [Host clean](host-clean.md) | Clean one host from that host: its merged offload workspaces, warm-clone branches, dead panes, tmp, and scratch. | human, llm | cli |
 | [Agent Ops message](agent-ops-message.md) | Send a follow-up or wake without raw pane prompts, hold idle-only delivery, and escalate stale receipts. | human, llm | cli, hook |
 
 Run the [verification skill](../../.agents/skills/verify-app/SKILL.md) for isolated commands and the feature-to-source map.

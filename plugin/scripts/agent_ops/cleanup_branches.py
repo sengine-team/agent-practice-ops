@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_git
+from agent_ops import cleanup_git, cleanup_live, cleanup_state
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -19,6 +19,23 @@ class BranchPruneScope:
     active_ids: frozenset[str] = frozenset()
     live_run_ids: frozenset[str] = frozenset()
     include_runs: bool = True
+
+
+def host_dispatch_scope(herdr: Runner, *, apply: bool) -> BranchPruneScope | None:
+    """Protect tracked and live dispatches during per-host branch pruning."""
+    state = cleanup_state.cleanup_state_dir()
+    tracked = cleanup_state.protected_dispatch_ids(state)
+    if tracked is None:
+        return None
+    live = cleanup_live.live_herdr(herdr, frozenset())
+    active_ids = set(tracked)
+    if live is not None:
+        by_pane, by_agent = cleanup_live.load_dispatch_launches(state)
+        active_ids.update(by_pane[pane] for pane in live.pane_ids & by_pane.keys())
+        active_ids.update(by_agent[agent] for agent in live.agents & by_agent.keys())
+    return BranchPruneScope(
+        apply=apply, active_ids=frozenset(active_ids), include_runs=False
+    )
 
 
 def _branch_matches_live_run(branch: str, live_run_ids: frozenset[str]) -> bool:
@@ -42,11 +59,15 @@ def _should_prune(
         not scope.include_runs or _branch_matches_live_run(branch, scope.live_run_ids)
     ):
         return False
-    return cleanup_git.is_merged(git, info.repo, branch, info.base)
+    return cleanup_git.is_merged(git, info.repo, branch, info.base, *info.extra_bases)
 
 
 def prune_leftover_branches(
-    info: cleanup_git.RepoInfo, git: Runner, scope: BranchPruneScope
+    info: cleanup_git.RepoInfo,
+    git: Runner,
+    scope: BranchPruneScope,
+    *,
+    errors: list[str] | None = None,
 ) -> tuple[str, ...]:
     """Delete merged leftover ``dispatch/*`` and ``run/*`` branches without worktrees."""
     if info.base is None:
@@ -56,6 +77,8 @@ def prune_leftover_branches(
         ["-C", str(info.repo), "for-each-ref", "--format=%(refname:short)", *refs]
     )
     if listed.returncode != 0:
+        if errors is not None:
+            errors.append(f"{info.repo}: could not list managed branches")
         return ()
     pruned: list[str] = []
     for raw in listed.stdout.splitlines():
@@ -64,4 +87,6 @@ def prune_leftover_branches(
             continue
         if not scope.apply or cleanup_git.delete_merged_branch(git, info, branch):
             pruned.append(f"{info.repo.name}:{branch}")
+        elif errors is not None:
+            errors.append(f"{info.repo}: could not delete {branch}")
     return tuple(pruned)
