@@ -33,6 +33,10 @@ Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-14: "
 
 The decisions redesign grant is recorded in lead brief `b-20261214-0136-0e06` and draws on expert brief `b-20261214-0136-6a3f`.
 
+Overseer approved redesign of tests.offload-return: agent-practice: 2026-12-13: "By 2027-01-13, bring tests.offload-return back to 470 nonblank lines or fewer. Build the dispatch record, remember call and _git_via setup inside _remote_branch, so the real-Git recovery tests share one setup. Move the two main-only routing tests to tests.offload-keep-local only if that suite stays within its 270 cap. Keep every case: the five manual-return cases, the three tip-in-head bases and both fetch failures. Tighten the cap to the measured result. Allow no further offload-return raise before then, and send any new test module or shared conftest fixture to the owner."
+
+Lead brief `b-20261214-0325-8977` records the grant and cites expert brief `b-20261214-0324-676e`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
