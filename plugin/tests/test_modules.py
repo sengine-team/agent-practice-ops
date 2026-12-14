@@ -36,29 +36,17 @@ def test_no_sprawl_toml_every_path_unassigned(tmp_path: Path) -> None:
     assert found.module_of("README.md") == "unassigned"
 
 
-def test_sprawl_toml_maps_paths_and_test_globs(tmp_path: Path) -> None:
-    _ = (tmp_path / "agent-practice-sprawl.toml").write_text(GROWTH)
+@pytest.mark.parametrize(
+    "filename", ["agent-practice-sprawl.toml", "sprawl.toml", "growth.toml"]
+)
+def test_sprawl_toml_maps_paths_and_test_globs(tmp_path: Path, filename: str) -> None:
+    """Decision 42: current and legacy config filenames map modules and test globs."""
+    _ = (tmp_path / filename).write_text(GROWTH)
     found = modules.load_modules(tmp_path)
     assert found.state == "sprawl-toml"
     assert found.module_of("src/proofs/a.py") == "proofs"
     assert found.module_of("src/core/a.py") == "unassigned"
     assert found.test_globs == ("checks/**",)
-
-
-def test_current_sprawl_toml_maps_paths_and_test_globs(tmp_path: Path) -> None:
-    _ = (tmp_path / "sprawl.toml").write_text(GROWTH)
-    found = modules.load_modules(tmp_path)
-    assert found.state == "sprawl-toml"
-    assert found.module_of("src/proofs/a.py") == "proofs"
-    assert found.test_globs == ("checks/**",)
-
-
-def test_old_growth_toml_still_maps_paths(tmp_path: Path) -> None:
-    """Decision 42: a repo not yet renamed keeps its modules."""
-    _ = (tmp_path / "growth.toml").write_text(GROWTH)
-    found = modules.load_modules(tmp_path)
-    assert found.state == "sprawl-toml"
-    assert found.module_of("src/proofs/a.py") == "proofs"
 
 
 def test_bad_sprawl_toml_is_unavailable(tmp_path: Path) -> None:
@@ -72,8 +60,7 @@ def test_bad_sprawl_toml_is_unavailable(tmp_path: Path) -> None:
 def test_unreadable_agent_practice_sprawl_toml_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "agent-practice-sprawl.toml"
-    _ = path.write_text(GROWTH)
+    _ = (tmp_path / "agent-practice-sprawl.toml").write_text(GROWTH)
     monkeypatch.setattr(sprawl_api, "load_config", lambda _root, _path: "unreadable")
     found = modules.load_modules(tmp_path)
     assert found.state == "unavailable"
