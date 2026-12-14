@@ -11,12 +11,8 @@ from typing import TYPE_CHECKING
 from agent_ops import divisions, herdr_launch, relabel
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list
-from agent_ops.layout_order import (
-    WorkspaceRow as WorkspaceRow,
-)
-from agent_ops.layout_order import (
-    compute_order as compute_order,
-)
+from agent_ops.layout_order import WorkspaceRow as WorkspaceRow
+from agent_ops.layout_order import compute_order as compute_order
 from agent_ops.oversee_target import (
     OverseeError,
     find_socket,
@@ -36,6 +32,8 @@ class LayoutOptions:
 
     ensure_home: bool = True
     dry_run: bool = False
+    relabel: bool = True
+    by_activity: bool = True
 
 
 @dataclass(frozen=True)
@@ -128,14 +126,50 @@ def apply_layout(
         )
         home_created = True
         current = _list_workspaces(run_cmd)
-    target = compute_order(current, loaded)
-    relabeled = relabel.run_relabel(run_cmd, apply=not cfg.dry_run)
+    target = compute_order(current, loaded, by_activity=cfg.by_activity)
+    relabeled = relabel.RelabelResult()
+    if cfg.relabel:
+        relabeled = relabel.run_relabel(run_cmd, apply=not cfg.dry_run)
     same = [r.workspace_id for r in current] == [r.workspace_id for r in target]
     if cfg.dry_run or same:
         return LayoutResult(tuple(r.label for r in target), 0, home_created, relabeled)
     sock = find_socket(os.environ, run_cmd)
     moves = _apply_moves(current, target, sock, move_fn)
     return LayoutResult(tuple(r.label for r in target), moves, home_created, relabeled)
+
+
+_AUTO = LayoutOptions(ensure_home=False, relabel=False, by_activity=False)
+_AUTO_AFTER = frozenset(
+    ["oversee", "dispatch", "dispatch-queue", "tick", "tick-dispatches", "clean"]
+) | {"chat"}
+
+
+def auto_layout(
+    runner: Runner | None = None,
+    move_fn: Callable[[str, int, str], None] = move_workspace,
+    configured: Mapping[str, divisions.Division] | None = None,
+) -> int:
+    """Reorder workspaces only: no relabel, no ``~``, no focus; never raises."""
+    if os.environ.get("AGENT_OPS_NO_AUTO_LAYOUT", "").strip():
+        return 0
+    try:
+        with divisions.file_lock(divisions.state_path() / "locks" / "layout"):
+            res = apply_layout(
+                _AUTO, runner=runner, move_fn=move_fn, configured=configured
+            )
+            return res.moves
+    except (OverseeError, OSError, ValueError):
+        return 0
+
+
+def settle_layout(args: object, code: int) -> int:
+    """Run ``auto_layout`` after a command that may create or adopt a workspace."""
+    skip = any(getattr(args, n, False) for n in ("dry_run", "rotate", "handoff_pane"))
+    named = getattr(args, "command", "") in _AUTO_AFTER
+    allowed = divisions.require_orchestrator(os.environ) is None
+    if not skip and named and allowed:
+        _ = auto_layout()
+    return code
 
 
 def cmd_layout_args(args: argparse.Namespace) -> int:

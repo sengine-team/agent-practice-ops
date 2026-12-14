@@ -23,6 +23,7 @@ from agent_ops.dispatch_cli import configure_dispatch_parser
 from agent_ops.dispatch_worker import resolve_repo
 from agent_ops.layout import cmd_layout_args as cmd_layout_args
 from agent_ops.layout import configure_layout_parser
+from agent_ops.layout import settle_layout as settle_layout
 from agent_ops.oversee_herdr import (
     LaunchTarget,
     create_or_reopen,

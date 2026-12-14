@@ -25,6 +25,10 @@ Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-13: "No
 
 Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-13: "Only measured lead grants until the 2027-01-13 redesign."
 
+Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-14: "cli redesign condition allows measured lead grants to 2027-01-13."
+
+Lead brief `b-20261214-0454-ba38` applies that cli condition to the settle_layout raise on December 14 UTC.
+
 Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-13: "By 2027-01-13, move delivery notice formatting and dependency-brief lookup from handoffs_deliver.py into handoffs_orders.py. Move standing-order list formatting into the existing agent_ops.list_views module, which measures 802 of 915 lines. Bring handoffs to 770 nonblank lines or fewer and verify paused divisions, standing-order reminders, and acknowledgment of completed routes by ID. Keep the existing module boundaries and route any proposed new module or expanded capability to the owner. Allow no further handoffs budget raise before the redesign lands."
 
 Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-12-13: "By 2027-01-13, move folder_trust_toml.py from agent_ops.dispatch_worktree into the existing agent_ops.codex_trust module, keeping the Claude/Codex dispatch entry point and its atomic write path in place; return the dispatch_worktree cap to 760; consolidate fork and checkout regression setup in test_dispatch_worktree.py, preserve the cases, and tighten the test cap to the measured result. No further dispatch_worktree raise before the redesign lands."
@@ -58,6 +62,10 @@ The clean raise to 1364 keeps worker panes open while they wait on the lead or a
 Overseer approved redesign of agent_ops.codex_launch: agent-practice: 2026-12-14: "Redesign check due 2027-01-13: confirm codex_launch returns under 655 or record why not."
 
 Lead brief `b-20261214-0434-85f3` records the approval on December 14 UTC and cites expert brief `b-20261214-0433-d01c`. The existing launch verifier owns initial dispatch and spawn prompt submission under the existing module and import boundaries.
+
+Overseer approved redesign of agent_ops.oversee: agent-practice: 2026-12-14: "Review an oversee layout split by 2027-01-13. Allow no further oversee budget raise before then."
+
+The oversee redesign grant is recorded in lead brief `b-20261214-0454-ba38` and draws on expert brief `b-20261214-0454-7e6f`. The grant covers the sidebar layout recovery on dispatch `d-20261214-0443-465e` and was recorded on December 14 UTC.
 
 ## What each condition asks for
 

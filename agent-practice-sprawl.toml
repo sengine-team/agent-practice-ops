@@ -892,7 +892,9 @@ paths = [
 tests = ["plugin/tests/test_oversee.py"]
 # lowered from 1350 when dispatch_worker.py (289 lines) moved to agent_ops.dispatch (d-20261210-0152-b6e8)
 # d-20261213-2149-7260 asks practice:ovr for 6 line(s), 1061 -> 1067: relabel keeps a sleeping desk tab label
-budget_lines = 1067
+# raised from 1067 to 1104 for sidebar layout recovery, lead grant b-20261214-0454-ba38
+# measured 1102 after compacting layout.py for the worker skip and chat settle
+budget_lines = 1102
 reason = "Dedicated general staff (oversee) and division leader (<short>:ovr) Herdr workspace manager."
 owns = "Starting, restarting, and moving general oversee (top) and standing division leader workspaces."
 capabilities = ["subprocess", "network"]
@@ -1083,7 +1085,8 @@ tests = ["plugin/tests/test_cli.py"]
 # d-20261213-2245-8366 asks practice:ovr for 3 line(s), 1573 -> 1576: registers agent-ops desks and its wake hook
 # Remeasured after chat, desks and division pause under lead decision b-20261213-2323-00d1.
 # raised from 1584 to 1587 for host cleanup (h-20261214-0220-c1ab), lead grant b-20261214-0232-57ba
-budget_lines = 1587
+# raised from 1587 to 1588 for settle_layout, lead grant b-20261214-0454-ba38
+budget_lines = 1588
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
@@ -1454,8 +1457,10 @@ consumers = []
 [[module]]
 name = "tests.relabel"
 paths = []
-tests = ["plugin/tests/test_relabel.py"]
-budget_lines = 520
+tests = ["plugin/tests/test_relabel.py", "plugin/tests/test_layout_auto.py"]
+# raised from 520 to 579 for plugin/tests/test_layout_auto.py, lead grant b-20261214-0454-ba38
+# measured 579 after chat settle and worker-session skip coverage
+budget_lines = 579
 reason = "Regression coverage for workspace-matching Herdr tab/pane labels, relabel dry-run/apply, oversee --focus, and layout."
 owns = "Unit and CLI tests for Herdr tab/pane naming across desks, workers, interactive tabs, run units, offload tabs, and relabel."
 capabilities = []

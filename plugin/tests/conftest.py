@@ -36,7 +36,7 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
             f"#!/bin/sh\n{body}echo '{name} blocked in pytest' >&2\nexit 127\n"
         )
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
-    os.environ["AGENT_RUNS_NO_TICK"] = "1"
+    os.environ["AGENT_RUNS_NO_TICK"] = os.environ["AGENT_OPS_NO_AUTO_LAYOUT"] = "1"
     for key in ("XDG_STATE_HOME", "XDG_CONFIG_HOME", "AGENT_OPS_TMP_ROOT"):
         os.environ[key] = str(tmp_path_factory.mktemp(key.lower()))
     os.environ["PATH"] = f"{stub_dir}{os.pathsep}{os.environ.get('PATH', '')}"
