@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -22,7 +22,6 @@ from agent_ops import (
     interactive_store,
     pane_tmp,
     stop_defer,
-    wake,
 )
 from agent_ops.commands import Runner, make_runner
 
@@ -62,55 +61,49 @@ class _SweepInputs:
     wait: float
     git: Runner
     dry_run: bool
-
-
-def _index_by(rows: list[JsonObject], key: str) -> dict[str, JsonObject]:
-    return {val: row for row in rows if (val := _field(row, key))}
+    root: Path
+    state_dir: Path | None
 
 
 def _build_pane_env(
     herdr: Runner,
     workspaces: tuple[dict[str, str], dict[str, str]],
-    state_dir: Path,
-    inputs: _SweepInputs,
+    i: _SweepInputs,
     machine: tuple[str, str, str, str, list[JsonObject]],
 ) -> clean_sweep.PaneEnv:
     worker_ws, oversee_ws = workspaces
-    host_name, herdr_machine, ssh_host, root, a_rows = machine
-    idle_ctx = clean_idle.load_idle_context(state_dir, host_name)
-    nudged = clean_hold.load_nudged(state_dir)
+    host_name, mach, ssh_host, root, a_rows = machine
+    sd = i.root
+    ic = clean_idle.load_idle_context(sd, host_name)
+    nm, nudged = clean_wait.load_never_merge(sd), clean_hold.load_nudged(sd)
     hold = clean_hold.HoldContext(
         herdr,
-        inputs.git,
+        i.git,
         nudged,
-        inputs.nudge,
-        inputs.dry_run,
-        state_dir,
-        idle_ctx.brief_runs,
-        idle_ctx.waiting,
-        clean_wait.load_never_merge(state_dir),
-        inputs.wait,
+        i.nudge,
+        i.dry_run,
+        sd,
+        ic.brief_runs,
+        ic.waiting,
+        nm,
+        i.wait,
     )
     t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs") or []
-    tabs = {tid: _field(r, "label") for tid, r in _index_by(t_rows, "tab_id").items()}
-    int_panes: frozenset[str] = (
-        frozenset()
-        if herdr_machine
-        else frozenset(s.pane_id for s in interactive_store.load_sessions(state_dir))
-    )
-    tracked = clean_idle.load_idle_tracker(state_dir)
+    tabs = {tid: _field(r, "label") for r in t_rows if (tid := _field(r, "tab_id"))}
+    agents = {pid: r for r in a_rows if (pid := _field(r, "pane_id"))}
+    s_ids = () if mach else (s.pane_id for s in interactive_store.load_sessions(sd))
     return clean_sweep.PaneEnv(
         worker_ws,
         oversee_ws,
         tabs,
-        _index_by(a_rows, "pane_id"),
-        int_panes,
-        idle_ctx,
-        tracked,
-        inputs.moment,
-        inputs.idle,
+        agents,
+        frozenset(s_ids),
+        ic,
+        clean_idle.load_idle_tracker(sd),
+        i.moment,
+        i.idle,
         hold,
-        herdr_machine,
+        mach,
         (ssh_host, root),
     )
 
@@ -118,7 +111,6 @@ def _build_pane_env(
 def _sweep_machine(
     herdr: Runner,
     opts: CleanOptions,
-    state_dir: Path,
     inputs: _SweepInputs,
     shared: tuple[clean_sweep.SweepAcc, set[str], OffloadMachine],
 ) -> cleanup.HerdrSnapshot | None:
@@ -126,20 +118,20 @@ def _sweep_machine(
 
     acc, live, remote = shared
     workspaces = clean_sessions.classify_workspaces(herdr)
-    if workspaces is None:
-        return None
-    pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
-    if pane_rows is None:
+    pane_rows = (
+        interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
+        if workspaces is not None
+        else None
+    )
+    if workspaces is None or pane_rows is None:
         return None
     agent_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents")
-    env = _build_pane_env(
-        herdr, workspaces, state_dir, inputs, (*remote, agent_rows or [])
-    )
+    env = _build_pane_env(herdr, workspaces, inputs, (*remote, agent_rows or []))
     sweep = clean_sweep.Sweep(env, opts, herdr, acc)
     for row in pane_rows:
         clean_sweep.evaluate_pane(row, sweep)
-    clean_dirty.close_pending(sweep, state_dir)
-    if not remote[1]:
+    clean_dirty.close_pending(sweep, inputs.root)
+    if not remote[1] and not opts.shutdown_all:
         stale = clean_sessions.stale_oversee_pane_ids(
             pane_rows,
             env.oversee_ws,
@@ -158,57 +150,60 @@ def _sweep_machine(
 
 
 def _clean_panes(
-    herdr: Runner,
-    opts: CleanOptions,
-    state_dir: Path,
-    inputs: _SweepInputs,
+    herdr: Runner, opts: CleanOptions, inputs: _SweepInputs
 ) -> tuple[clean_sweep.SweepAcc, cleanup.HerdrSnapshot]:
     from agent_ops import clean_cli
 
-    acc = clean_sweep.SweepAcc()
-    live: set[str] = set()
-    local = _sweep_machine(
-        herdr, opts, state_dir, inputs, (acc, live, ("", "", "", ""))
-    )
-    ran = local is not None
-    skipped: list[str] = []
+    acc, live, sd = clean_sweep.SweepAcc(), set[str](), inputs.root
+    local = _sweep_machine(herdr, opts, inputs, (acc, live, ("", "", "", "")))
+    ran, skipped = local is not None, list[str]()
     for target in clean_cli.enabled_offload_machines():
-        remote_ran = (
-            _sweep_machine(
-                clean_cli.bind_remote(herdr, target[1]),
-                opts,
-                state_dir,
-                inputs,
-                (acc, live, target),
-            )
-            is not None
-        )
-        ran = ran or remote_ran
-        if not remote_ran:
+        r_herdr = clean_cli.bind_remote(herdr, target[1])
+        ok = _sweep_machine(r_herdr, opts, inputs, (acc, live, target)) is not None
+        ran |= ok
+        if not ok:
             skipped.append(f"{target[1]}/")
     if ran and not opts.dry_run and (opts.include_done or opts.include_idle):
-        tracked = clean_idle.load_idle_tracker(state_dir)
+        tracked = clean_idle.load_idle_tracker(sd)
         for key, entry in tracked.items():
             if any(key.startswith(pfx) for pfx in skipped):
                 acc.next_tracked.setdefault(key, entry)
                 live.add(key)
         if acc.next_tracked != tracked:
-            clean_idle.save_idle_tracker(state_dir, acc.next_tracked)
-        acc.hold.save(state_dir, clean_hold.load_nudged(state_dir), live)
+            clean_idle.save_idle_tracker(sd, acc.next_tracked)
+        acc.hold.save(sd, clean_hold.load_nudged(sd), live)
     return acc, local or cleanup.HerdrSnapshot(None, None)
 
 
-def _stale_report(
-    root: Path, moment: float, *, dry_run: bool
-) -> tuple[list[str], tuple[str, ...]]:
-    found = wake.stale_message_findings(root, now=moment)
-    if not dry_run:
-        wake.escalate_stale_messages(escalate=True, now=moment)
-    errors = [line for _division, line in found if "unreadable receipt" in line]
-    stale = tuple(
-        line for _division, line in found if line.startswith("message: stale")
+def _clean_disk(
+    cfg: CleanOptions,
+    herdr: Runner,
+    i: _SweepInputs,
+    snap: cleanup.HerdrSnapshot,
+    closed: tuple[str, ...],
+) -> tuple[tuple[Path, ...], tuple[Path, ...], tuple[str, ...], cleanup.CleanupResult]:
+    cutoff = garden_report.cutoff_time(cfg.session_age, i.moment)
+    pruned = tuple(clean_sessions.prune_sessions(i.root, cutoff, dry_run=cfg.dry_run))
+    loc = tuple(p for p in closed if "/" not in p)
+    guard = cleanup.cleanup_tmp.pane_guard(i.root, now=i.moment)
+    t_opt = pane_tmp.TmpCleanOptions(
+        i.state_dir, dry_run=cfg.dry_run, now=i.moment, guard=guard
     )
-    return errors, stale
+    t_res = pane_tmp.clean_from_herdr(herdr, loc, t_opt)
+    c_opt = cleanup.CleanupOptions(
+        cfg.dry_run,
+        cfg.apply,
+        not cfg.dry_run,
+        cfg.host_sessions,
+        i.root,
+        None,
+        i.git,
+        herdr,
+        snap,
+        frozenset(loc),
+        i.moment,
+    )
+    return pruned, t_res.removed, t_res.errors, cleanup.run_cleanup(c_opt)
 
 
 def run_clean(
@@ -221,76 +216,61 @@ def run_clean(
 ) -> CleanResult:
     """Close finished or stale idle worker panes, hold busy ones, and prune sessions."""
     cfg = CleanOptions() if opts is None else opts
-    moment = time.time() if now is None else now
-    cutoff = garden_report.cutoff_time(cfg.session_age, moment)
+    if cfg.shutdown_all and not cfg.apply:
+        cfg = replace(cfg, dry_run=True)
+    m = time.time() if now is None else now
+    root = divisions.state_path() if state_dir is None else state_dir
+    cut = garden_report.cutoff_time
+    git = make_runner("git") if git_runner is None else git_runner
     inputs = _SweepInputs(
-        moment,
-        garden_report.cutoff_time(cfg.idle_grace, moment),
-        garden_report.cutoff_time(cfg.nudge_grace, moment),
-        garden_report.cutoff_time(clean_wait.WAIT_EXPIRY, moment),
-        make_runner("git") if git_runner is None else git_runner,
+        m,
+        cut(cfg.idle_grace, m),
+        cut(cfg.nudge_grace, m),
+        cut(clean_wait.WAIT_EXPIRY, m),
+        git,
         cfg.dry_run,
+        root,
+        state_dir,
     )
     herdr = make_runner("herdr") if runner is None else runner
-    root = divisions.state_path() if state_dir is None else state_dir
-    acc, snapshot = _clean_panes(herdr, cfg, root, inputs)
+    acc, snap = _clean_panes(herdr, cfg, inputs)
     clean_wait.report_expired(root, acc.closed, acc.hold.expired, dry_run=cfg.dry_run)
     swept = interactive.sweep_interactive_tabs(
         herdr, state_dir=root, dry_run=cfg.dry_run
     )
     closed = (*acc.closed, *swept.closed_panes)
-    pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
-    local_closed = tuple(p for p in closed if "/" not in p)
-    guard = cleanup.cleanup_tmp.pane_guard(root, now=moment)
-    tmp_opt = pane_tmp.TmpCleanOptions(
-        state_dir=state_dir, dry_run=cfg.dry_run, now=moment, guard=guard
-    )
-    tmp_res = pane_tmp.clean_from_herdr(herdr, local_closed, tmp_opt)
-    cleaned = cleanup.run_cleanup(
-        cleanup.CleanupOptions(
-            dry_run=cfg.dry_run,
-            apply=cfg.apply,
-            apply_worktrees=not cfg.dry_run,
-            host_sessions=cfg.host_sessions,
-            state_dir=root,
-            git=inputs.git,
-            herdr=herdr,
-            herdr_snapshot=snapshot,
-            closed_panes=frozenset(local_closed),
-            now=moment,
+    if cfg.shutdown_all:
+        pruned, rm_tmp, tmp_e, cleaned = (), (), (), None
+        h_lines, h_e = clean_wait.handoff_oversee(
+            root, m, acc.closed, dry_run=cfg.dry_run
         )
+    else:
+        h_lines, h_e = (), ()
+        pruned, rm_tmp, tmp_e, cleaned = _clean_disk(cfg, herdr, inputs, snap, closed)
+    s_e, s_lines = clean_wait.stale_report(root, m, dry_run=cfg.dry_run)
+    stops = stop_defer.recheck(
+        herdr, partial(clean_hold.has_live_work, herdr), m, dry_run=cfg.dry_run
     )
-    stale_errors, stale_lines = _stale_report(root, moment, dry_run=cfg.dry_run)
-    held_stops = stop_defer.recheck(
-        herdr, partial(clean_hold.has_live_work, herdr), moment, dry_run=cfg.dry_run
-    )
-    errors = [
-        *acc.errors,
-        *acc.hold.errors,
-        *swept.errors,
-        *tmp_res.errors,
-        *stale_errors,
-    ]
+    h = acc.hold
+    errors = (*acc.errors, *h.errors, *swept.errors, *tmp_e, *h_e, *s_e)
     verb = "would close" if cfg.dry_run else "closed"
-    closure_lines = (
-        *(f"{verb} {pane} ({reason})" for pane, reason in acc.closed.items()),
-        *(line for line in swept.lines if line.startswith(f"{verb} ")),
-        *stale_lines,
-        *held_stops,
+    c_lines = (
+        *(f"{verb} {p} ({r})" for p, r in acc.closed.items()),
+        *(x for x in swept.lines if x.startswith(f"{verb} ")),
+        *h_lines,
+        *s_lines,
+        *stops,
     )
-    held_lines = tuple(
-        f"skipped {pane} ({acc.hold.reasons.get(pane, 'held')})"
-        for pane in acc.hold.held
-    )
+    h_out = tuple(f"skipped {p} ({h.reasons.get(p, 'held')})" for p in h.held)
     return CleanResult(
         closed,
-        tuple(pruned),
-        tuple(errors),
-        tmp_res.removed,
-        tuple(acc.hold.held),
-        tuple(acc.hold.prompted),
-        closure_lines,
-        held_lines,
+        pruned,
+        errors,
+        rm_tmp,
+        tuple(h.held),
+        tuple(h.prompted),
+        c_lines,
+        h_out,
         cleaned,
         tuple(acc.dirty_lines),
     )

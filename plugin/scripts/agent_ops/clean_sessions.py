@@ -18,15 +18,12 @@ _STALE_SHELL_STATUSES = frozenset({"", "unknown", "exited", "stopped"})
 _field = interactive_store.str_field
 
 
-def classify_workspaces(
-    herdr: Runner,
-) -> tuple[dict[str, str], dict[str, str]] | None:
+def classify_workspaces(herdr: Runner) -> tuple[dict[str, str], dict[str, str]] | None:
     """Partition Herdr workspace labels by worker and standing desk IDs."""
     rows = interactive_store.herdr_rows(herdr, ["workspace", "list"], "workspaces")
     if rows is None:
         return None
-    worker_ws: dict[str, str] = {}
-    oversee_ws: dict[str, str] = {}
+    worker_ws, oversee_ws = dict[str, str](), dict[str, str]()
     for row in rows:
         ws_id, lbl = _field(row, "workspace_id"), _field(row, "label")
         if ws_id and divisions.is_worker_workspace(lbl):
@@ -37,10 +34,10 @@ def classify_workspaces(
 
 
 def _is_int_row(
-    row: JsonObject, pid: str, tab_labels: Mapping[str, str], int_panes: frozenset[str]
+    row: JsonObject, pid: str, tabs: Mapping[str, str], int_panes: frozenset[str]
 ) -> bool:
     lbls = (
-        tab_labels.get(_field(row, "tab_id"), ""),
+        tabs.get(_field(row, "tab_id"), ""),
         _field(row, "tab_label"),
         _field(row, "label"),
     )
@@ -50,52 +47,46 @@ def _is_int_row(
 def _keep_sleeping(
     rows: list[tuple[JsonObject, str]], tab_labels: Mapping[str, str], ws_label: str
 ) -> str:
-    for row, pid in rows:
-        if row.get("focused") is True:
-            return pid
-    for row, pid in rows:
-        if tab_labels.get(_field(row, "tab_id"), "") == ws_label:
-            return pid
-    return rows[-1][1]
+    focused = next((pid for row, pid in rows if row.get("focused") is True), "")
+    labeled = next(
+        (pid for row, pid in rows if tab_labels.get(_field(row, "tab_id")) == ws_label),
+        "",
+    )
+    return focused or labeled or rows[-1][1]
 
 
 def stale_oversee_pane_ids(
     pane_rows: list[JsonObject],
     oversee_ws: Mapping[str, str],
-    tab_labels: Mapping[str, str],
-    agents_by_pane: Mapping[str, JsonObject],
-    interactive_panes: frozenset[str],
+    tabs: Mapping[str, str],
+    agents: Mapping[str, JsonObject],
+    int_panes: frozenset[str],
 ) -> list[str]:
     """Return unfocused agent-less stale/bare-shell pane IDs inside oversee workspaces."""
     by_ws: dict[str, list[tuple[JsonObject, str]]] = {}
     for row in pane_rows:
         ws_id, pid = _field(row, "workspace_id"), _field(row, "pane_id")
-        if (
-            ws_id in oversee_ws
-            and pid
-            and not _is_int_row(row, pid, tab_labels, interactive_panes)
-        ):
+        if ws_id in oversee_ws and pid and not _is_int_row(row, pid, tabs, int_panes):
             by_ws.setdefault(ws_id, []).append((row, pid))
     out: list[str] = []
     for ws_id, rows in by_ws.items():
         if len(rows) <= 1:
             continue
-        has_live = any(pid in agents_by_pane for _, pid in rows)
-        keep_id = (
-            "" if has_live else _keep_sleeping(rows, tab_labels, oversee_ws[ws_id])
-        )
+        has_live = any(pid in agents for _, pid in rows)
+        keep_id = "" if has_live else _keep_sleeping(rows, tabs, oversee_ws[ws_id])
         out.extend(
             pid
-            for row, pid in rows
+            for r, pid in rows
             if pid != keep_id
-            and pid not in agents_by_pane
-            and row.get("focused") is not True
-            and _field(row, "agent_status").strip().lower() in _STALE_SHELL_STATUSES
+            and pid not in agents
+            and r.get("focused") is not True
+            and _field(r, "agent_status").strip().lower() in _STALE_SHELL_STATUSES
         )
     return out
 
 
-def _read_obj(path: Path) -> JsonObject | None:
+def read_obj(path: Path) -> JsonObject | None:
+    """Read a JSON object from ``path``, or ``None`` if unreadable."""
     try:
         return loads_object(path.read_text(encoding="utf-8"))
     except OSError:
@@ -103,11 +94,12 @@ def _read_obj(path: Path) -> JsonObject | None:
 
 
 def _live_run_ids(state_dir: Path) -> set[str]:
-    runs_dir = state_dir / "runs"
+    runs = state_dir / "runs"
+    paths = runs.glob("*/run.json") if runs.is_dir() else ()
     return {
         rid
-        for path in (runs_dir.glob("*/run.json") if runs_dir.is_dir() else ())
-        if (raw := _read_obj(path))
+        for p in paths
+        if (raw := read_obj(p))
         and (rid := _field(raw, "id"))
         and raw.get("status") in LIVE_RUN_STATUSES
     }
@@ -115,8 +107,7 @@ def _live_run_ids(state_dir: Path) -> set[str]:
 
 def prune_sessions(state_dir: Path, cutoff: float, *, dry_run: bool) -> list[Path]:
     """Delete session JSON files older than ``cutoff`` that belong to no live run."""
-    sessions_dir = state_dir / "sessions"
-    if not sessions_dir.is_dir():
+    if not (sessions_dir := state_dir / "sessions").is_dir():
         return []
     live_runs = _live_run_ids(state_dir)
     pruned: list[Path] = []
@@ -126,7 +117,7 @@ def prune_sessions(state_dir: Path, cutoff: float, *, dry_run: bool) -> list[Pat
                 mtime = path.stat().st_mtime
             except OSError:
                 continue
-            raw = _read_obj(path) if mtime < cutoff else None
+            raw = read_obj(path) if mtime < cutoff else None
             if mtime >= cutoff or (raw and _field(raw, "run_id") in live_runs):
                 continue
             if not dry_run:

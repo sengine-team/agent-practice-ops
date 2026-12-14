@@ -477,14 +477,14 @@ _COMMANDS: Mapping[str, _Handler] = {
         else cmd_divisions(json_out=a.json_out)
     ),
     "brief": lambda a, m, _c: dispatch_brief(a, m),
-    "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(a),
+    "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(
+        a, restart_oversee=lambda: oversee.cmd_oversee(oversee.OverseeOptions())
+    ),
     "host-clean": lambda a, _m, _c: host_clean_cli.cmd_args(a),
     "handoff": lambda a, m, _: msg.handoff(handoffs_cli.run, a, m, desk_cli.notify),
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
-    "decisions": lambda a, m, _c: decisions_cli.run_command(
-        a, m, _out, _err, log_event
-    ),
+    "decisions": lambda a, m, _: decisions_cli.run_command(a, m, _out, _err, log_event),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
     "offload": lambda a, _m, _c: offload_cli.cmd_args(a),
     "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, perm_spec),

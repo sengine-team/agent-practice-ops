@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_idle, clean_idle_store, clean_sweep, dirty_report
+from agent_ops import clean_idle, clean_idle_store, clean_sweep, dirty_report, divisions
 
 if TYPE_CHECKING:
     from agent_ops.dirty_report import DivisionMap
@@ -14,6 +14,39 @@ if TYPE_CHECKING:
 
 _field = clean_idle_store.field
 type _Found = dict[str, tuple[dirty_report.DirtyItem, list[str]]]
+
+
+def is_protected_pane(
+    row: JsonObject, pid: str, env: clean_sweep.PaneEnv, *, shutdown_all: bool = False
+) -> bool:
+    """Whether a pane belongs to an operator interactive tab or standing desk."""
+    lbls = (
+        env.tab_labels.get(_field(row, "tab_id"), ""),
+        _field(row, "tab_label"),
+        _field(row, "label"),
+    )
+    who = (
+        _field(env.agents_by_pane.get(pid), "name"),
+        _field(row, "name"),
+        _field(row, "agent_name"),
+    )
+    ws, gen = (
+        env.worker_ws.get(_field(row, "workspace_id")),
+        divisions.GENERAL_WORKER_LABEL,
+    )
+    pfxs = (divisions.GENERAL_WORKER_TAB_PREFIX, f"{gen}-")
+    managed = any(x == gen or x.startswith(pfxs) for x in lbls) or any(
+        n.startswith("ao-") for n in who
+    )
+    always = (
+        (ws == gen and not managed)
+        or pid in env.interactive_panes
+        or any(divisions.is_interactive_label(x) for x in lbls)
+    )
+    desk = row.get("focused") is True or any(
+        n == "oversee" or n.startswith("ovr-") for n in who
+    )
+    return always or (not shutdown_all and desk)
 
 
 def _hints(
@@ -41,8 +74,7 @@ def _inspect(
     for cwd in dict.fromkeys(cwds):
         if (probe := dirty_report.probe_dirty(git, cwd)) is None:
             continue
-        key = str(probe[0])
-        if key not in found:
+        if (key := str(probe[0])) not in found:
             hints = _hints(rec, *probe, loaded)
             found[key] = (dirty_report.inspect_dirty_path(git, probe[0], hints), [])
         if (pid := _field(row, "pane_id")) not in found[key][1]:
@@ -57,13 +89,12 @@ def _report(sweep: clean_sweep.Sweep, state_dir: Path) -> frozenset[str]:
     items, lines = [item for item, _ in found.values()], sweep.acc.dirty_lines
     if sweep.opts.dry_run or not items:
         lines.extend(
-            f"would report dirty cwd {x.worktree} -> {x.division} "
-            f"(panes: {', '.join(pids)}, branch: {x.branch})"
-            for x, pids in found.values()
+            f"would report dirty cwd {x.worktree} -> {x.division} (panes: {', '.join(ps)}, branch: {x.branch})"
+            for x, ps in found.values()
         )
         return frozenset()
     try:
-        reports = dirty_report.report_dirty_items(
+        reps = dirty_report.report_dirty_items(
             items, scope="panes", state_dir=state_dir, now=sweep.env.moment
         )
     except (ValueError, OSError) as exc:
@@ -71,7 +102,7 @@ def _report(sweep: clean_sweep.Sweep, state_dir: Path) -> frozenset[str]:
         return frozenset(p for _, pids in found.values() for p in pids)
     lines.extend(
         f"reported {r.count} dirty cwd(s) to {r.division} ({r.brief_id}, {r.handoff_id})"
-        for r in reports
+        for r in reps
     )
     return frozenset()
 
@@ -95,10 +126,7 @@ def attempt_close(sweep: clean_sweep.Sweep, pane_id: str, reason: str) -> bool:
 
 
 def close_pending(sweep: clean_sweep.Sweep, state_dir: Path) -> None:
-    """Report dirty local cwds of queued panes, then close the panes not blocked.
-
-    Remote cwds are not on this host (``_held`` checks them over SSH instead).
-    """
+    """Report dirty local cwds of queued panes, then close panes not blocked."""
     from agent_ops import clean_cli
 
     blocked = frozenset[str]() if sweep.env.machine else _report(sweep, state_dir)

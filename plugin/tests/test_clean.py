@@ -8,13 +8,13 @@ import os
 from typing import TYPE_CHECKING
 
 from _clean_helpers import FakeHerdr as _FakeHerdr
-from _clean_helpers import pane
+from _clean_helpers import make_worktree, pane
 from agent_ops import (
     briefs,
     clean,
     clean_cli,
     clean_idle,
-    dispatch_worktree_store,
+    handoffs,
     interactive_store,
     message_stale,
 )
@@ -28,16 +28,9 @@ if TYPE_CHECKING:
 
 
 def _base_workspaces() -> list[dict[str, object]]:
-    pairs = (
-        ("wAO", "ap:ao"),
-        ("wGEN", "ao"),
-        ("wLEG", "agent-runs:se-llm"),
-        ("wOV", "oversee"),
-        ("wDIV", "pd:ovr"),
-        ("wLDIV", "ovr:ap"),
-        ("wUSR", "se-llm"),
-    )
-    return [{"workspace_id": wid, "label": lbl} for wid, lbl in pairs]
+    wids = ["wAO", "wGEN", "wLEG", "wOV", "wDIV", "wLDIV", "wUSR"]
+    lbls = ["ap:ao", "ao", "agent-runs:se-llm", "oversee", "pd:ovr", "ovr:ap", "se-llm"]
+    return [{"workspace_id": w, "label": x} for w, x in zip(wids, lbls, strict=True)]
 
 
 def _pane(pid: str, status: str = "idle", **extra: object) -> dict[str, object]:
@@ -68,20 +61,19 @@ def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
     old_t = now - 10 * 86400
     for f in (old_stale, old_live):
         os.utime(f, (old_t, old_t))
-
     p_rows = (
-        ("wAO", "wAO:p1", "done", False),
-        ("wAO", "wAO:p2", "working", False),
-        ("wAO", "wAO:p3", "done", True),
-        ("wLEG", "wLEG:p1", "done", False),
-        ("wOV", "wOV:p1", "done", False),
-        ("wDIV", "wDIV:p1", "done", False),
-        ("wLDIV", "wLDIV:p1", "done", False),
-        ("wUSR", "wUSR:p1", "done", False),
+        ("wAO:p1", "done", False),
+        ("wAO:p2", "working", False),
+        ("wAO:p3", "done", True),
+        ("wLEG:p1", "done", False),
+        ("wOV:p1", "done", False),
+        ("wDIV:p1", "done", False),
+        ("wLDIV:p1", "done", False),
+        ("wUSR:p1", "done", False),
     )
     herdr = _FakeHerdr(
         workspaces=_base_workspaces(),
-        panes=[_pane(p, s, focused=f) for _, p, s, f in p_rows],
+        panes=[_pane(p, s, focused=f) for p, s, f in p_rows],
     )
     k_opt = clean.CleanOptions(session_age="7d", include_done=False, dry_run=True)
     assert (
@@ -124,24 +116,9 @@ def test_clean_closes_idle_worker_with_deleted_worktree_immediately(
     tmp_path: Path,
 ) -> None:
     st_dir, repo = tmp_path / "state", tmp_path / "repo"
-    live_wt = repo / ".worktrees/dispatch-d-live"
-    live_wt.mkdir(parents=True)
-    gone_d, gone_r = (
-        repo / ".worktrees/dispatch-d-gone",
-        repo / ".worktrees/run-r-1-unit",
-    )
-    rec = dispatch_worktree_store.DispatchWorktree(
-        "d-live",
-        "agent-practice",
-        str(repo),
-        str(live_wt),
-        "dispatch/d-live",
-        "abc",
-        "ao-live",
-        1000.0,
-        "active",
-    )
-    dispatch_worktree_store.upsert_record(rec, st_dir)
+    live_wt = make_worktree(st_dir, repo, "d-live")
+    gone_d = repo / ".worktrees/dispatch-d-gone"
+    gone_r = repo / ".worktrees/run-r-1-unit"
     herdr = _FakeHerdr(
         workspaces=_base_workspaces(),
         panes=[
@@ -161,21 +138,16 @@ def test_clean_closes_idle_worker_with_deleted_worktree_immediately(
 def test_clean_closes_idle_worker_for_ended_run_or_dispatch_immediately(
     tmp_path: Path,
 ) -> None:
-    state_dir = tmp_path / "state"
-    repo = tmp_path / "repo"
-    merged_wt = repo / ".worktrees" / "dispatch-d-merged"
-    conflict_wt = repo / ".worktrees" / "dispatch-d-conflict"
-    ended_run_wt = repo / ".worktrees" / "run-r-ended-alpha"
-    live_run_wt = repo / ".worktrees" / "run-r-live-beta"
-    for folder in (merged_wt, conflict_wt, ended_run_wt, live_run_wt):
+    state_dir, repo = tmp_path / "state", tmp_path / "repo"
+    _ = make_worktree(state_dir, repo, "d-merged", "merged")
+    conflict_wt = make_worktree(state_dir, repo, "d-conflict", "conflict")
+    ended_run_wt = repo / ".worktrees/run-r-ended-alpha"
+    live_run_wt = repo / ".worktrees/run-r-live-beta"
+    for folder in (ended_run_wt, live_run_wt):
         folder.mkdir(parents=True)
-
     for rid, status in (("r-ended", "ended"), ("r-live", "running")):
-        rdir = state_dir / "runs" / rid
-        rdir.mkdir(parents=True)
-        _ = (rdir / "run.json").write_text(
-            f'{{"id":"{rid}","status":"{status}"}}', "utf-8"
-        )
+        (rdir := state_dir / "runs" / rid).mkdir(parents=True)
+        _ = (rdir / "run.json").write_text(f'{{"id":"{rid}","status":"{status}"}}')
     for rel, body in (
         ("sessions/sess-ended.json", '{"run_id":"r-ended"}'),
         (
@@ -184,27 +156,8 @@ def test_clean_closes_idle_worker_for_ended_run_or_dispatch_immediately(
             '"title":"Done","summary":"Gate passed","severity":"info","created":1000}]',
         ),
     ):
-        p = state_dir / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
+        (p := state_dir / rel).parent.mkdir(parents=True, exist_ok=True)
         _ = p.write_text(body, "utf-8")
-    dwt = dispatch_worktree_store.DispatchWorktree
-    for did, wt, who, st in (
-        ("d-merged", merged_wt, "ao-merged-worker", "merged"),
-        ("d-conflict", conflict_wt, "ao-conflict-worker", "conflict"),
-    ):
-        rec = dwt(
-            did,
-            "agent-practice",
-            str(repo),
-            str(wt),
-            f"dispatch/{did}",
-            "abc",
-            who,
-            1000.0,
-            st,
-        )
-        dispatch_worktree_store.upsert_record(rec, state_dir)
-
     r_str = str(repo)
     herdr = _FakeHerdr(
         workspaces=_base_workspaces(),
@@ -214,33 +167,21 @@ def test_clean_closes_idle_worker_for_ended_run_or_dispatch_immediately(
             _pane("wAO:p-ended-wt", cwd=str(ended_run_wt)),
             _pane("wAO:p-ended-tok", cwd=r_str, tokens={"run": "r-ended"}),
             _pane(
-                "wGEN:p-ended-sess",
-                cwd=r_str,
-                agent_session={"value": "sess-ended"},
+                "wGEN:p-ended-sess", cwd=r_str, agent_session={"value": "sess-ended"}
             ),
-            _pane(
-                "wGEN:p-brief-done",
-                cwd=r_str,
-                tokens={"dispatch": "d-brief-done"},
-            ),
+            _pane("wGEN:p-brief-done", cwd=r_str, tokens={"dispatch": "d-brief-done"}),
             _pane("wAO:p-live-run", cwd=str(live_run_wt)),
         ],
         agents=[
-            {"pane_id": "wAO:p-merged", "name": "ao-merged-worker"},
-            {"pane_id": "wAO:p-conflict", "name": "ao-conflict-worker"},
+            {"pane_id": "wAO:p-merged", "name": "ao-d-merged"},
+            {"pane_id": "wAO:p-conflict", "name": "ao-d-conflict"},
         ],
     )
     res = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=state_dir
     )
-    assert res.closed_panes == (
-        "wAO:p-merged",
-        "wAO:p-conflict",
-        "wAO:p-ended-wt",
-        "wAO:p-ended-tok",
-        "wGEN:p-ended-sess",
-        "wGEN:p-brief-done",
-    )
+    want = "wAO:p-merged wAO:p-conflict wAO:p-ended-wt wAO:p-ended-tok wGEN:p-ended-sess wGEN:p-brief-done"
+    assert res.closed_panes == tuple(want.split())
 
 
 def test_clean_idle_grace_period_tracking_resets_and_dry_run(tmp_path: Path) -> None:
@@ -262,43 +203,37 @@ def test_clean_idle_grace_period_tracking_resets_and_dry_run(tmp_path: Path) -> 
 
     opts = clean.CleanOptions(include_done=True, idle_grace="10m")
 
+    def tracked() -> set[str]:
+        return set(clean_idle.load_idle_tracker(state_dir))
+
     dry = run(
         clean.CleanOptions(include_done=True, idle_grace="10m", dry_run=True), 1000.0
     )
     assert (dry.closed_panes, (state_dir / "clean-idle.json").exists()) == ((), False)
-
-    assert run(opts, 1000.0).closed_panes == ()
-    assert set(clean_idle.load_idle_tracker(state_dir)) == {
-        "wGEN:p-stale",
-        "wAO:p-active",
-    }
-
+    assert (run(opts, 1000.0).closed_panes, tracked()) == (
+        (),
+        {"wGEN:p-stale", "wAO:p-active"},
+    )
     agents[1]["state_change_seq"] = 22
     assert run(opts, 1500.0).closed_panes == ()
-
     herdr.fail_pane_list = True
-    assert run(opts, 1550.0).closed_panes == ()
-    assert set(clean_idle.load_idle_tracker(state_dir)) == {
-        "wGEN:p-stale",
-        "wAO:p-active",
-    }
+    assert (run(opts, 1550.0).closed_panes, tracked()) == (
+        (),
+        {"wGEN:p-stale", "wAO:p-active"},
+    )
     herdr.fail_pane_list = False
-
     herdr.fail_close.add("wGEN:p-stale")
     failed = run(opts, 1600.0)
     assert (failed.closed_panes, len(failed.skipped_errors)) == ((), 1)
-    assert "wGEN:p-stale" in clean_idle.load_idle_tracker(state_dir)
+    assert "wGEN:p-stale" in tracked()
     herdr.fail_close.clear()
-
     res = run(opts, 1605.0)
     assert res.closed_panes == ("wGEN:p-stale",)
     assert res.closure_lines == ("closed wGEN:p-stale (idle grace expired)",)
-    assert set(clean_idle.load_idle_tracker(state_dir)) == {"wAO:p-active"}
-
+    assert tracked() == {"wAO:p-active"}
     panes.pop(0)
     agents.pop(0)
-    assert run(opts, 2100.0).closed_panes == ("wAO:p-active",)
-    assert clean_idle.load_idle_tracker(state_dir) == {}
+    assert (run(opts, 2100.0).closed_panes, tracked()) == (("wAO:p-active",), set())
 
 
 def test_clean_never_touches_interactive_tabs_or_overseer_workspaces(
@@ -320,29 +255,21 @@ def test_clean_never_touches_interactive_tabs_or_overseer_workspaces(
         hp,
     )
     interactive_store.record_session(sess, state_dir=st_dir)
-    gone_wt = str(repo / ".worktrees/dispatch-d-gone")
-    ag_specs = (
-        ("wAO:p-ovr-agent", "ovr-ap"),
-        ("wAO:p-oversee-agent", "oversee"),
-        ("wDIV:p-ovr", "ovr-pd"),
-        ("wOV:p-top", "oversee"),
-    )
+    gw = str(repo / ".worktrees/dispatch-d-gone")
+    ag_p = ["wAO:p-ovr-agent", "wAO:p-oversee-agent", "wDIV:p-ovr", "wOV:p-top"]
+    ag_n = ["ovr-ap", "oversee", "ovr-pd", "oversee"]
+    p_ids = [*ag_p, "wAO:p-int-tracked", "wUSR:p-usr"]
     herdr = _FakeHerdr(
         workspaces=_base_workspaces(),
         tabs=[
             {"tab_id": "wAO:t-int", "label": "int:design-chat"},
             {"tab_id": "wDIV:t-int", "label": "int:div-chat"},
         ],
-        agents=[{"pane_id": p, "name": n} for p, n in ag_specs],
+        agents=[{"pane_id": p, "name": n} for p, n in zip(ag_p, ag_n, strict=True)],
         panes=[
-            _pane("wOV:p-top", cwd=gone_wt),
-            _pane("wDIV:p-ovr", cwd=gone_wt),
-            _pane("wDIV:p-int", cwd=gone_wt, tab_id="wDIV:t-int"),
-            _pane("wAO:p-int-tab", cwd=gone_wt, tab_id="wAO:t-int"),
-            _pane("wAO:p-int-tracked", cwd=gone_wt),
-            _pane("wAO:p-ovr-agent", cwd=gone_wt),
-            _pane("wAO:p-oversee-agent", cwd=gone_wt),
-            _pane("wUSR:p-usr", cwd=gone_wt),
+            *(_pane(p, cwd=gw) for p in p_ids),
+            _pane("wDIV:p-int", cwd=gw, tab_id="wDIV:t-int"),
+            _pane("wAO:p-int-tab", cwd=gw, tab_id="wAO:t-int"),
         ],
     )
     for opts in (
@@ -393,25 +320,25 @@ def test_clean_prunes_stale_duplicate_and_bare_shell_oversee_tabs(
         ("wLDIV:t2", "ovr:ap"),
     )
     p_specs = (
-        ("wDIV", "wDIV:p1", "unknown", False, "wDIV:t1"),
-        ("wDIV", "wDIV:p2", "idle", False, "wDIV:t2"),
-        ("wDIV", "wDIV:p3", "unknown", False, "wDIV:t3"),
-        ("wDIV", "wDIV:p4", "unknown", False, "wDIV:t4"),
-        ("wDIV", "wDIV:p5", "unknown", True, ""),
-        ("wLDIV", "wLDIV:p1", "unknown", False, "wLDIV:t1"),
-        ("wLDIV", "wLDIV:p2", "unknown", False, "wLDIV:t2"),
-        ("wOV", "wOV:p1", "unknown", False, ""),
+        ("wDIV:p1", "unknown", False, "wDIV:t1"),
+        ("wDIV:p2", "idle", False, "wDIV:t2"),
+        ("wDIV:p3", "unknown", False, "wDIV:t3"),
+        ("wDIV:p4", "unknown", False, "wDIV:t4"),
+        ("wDIV:p5", "unknown", True, ""),
+        ("wLDIV:p1", "unknown", False, "wLDIV:t1"),
+        ("wLDIV:p2", "unknown", False, "wLDIV:t2"),
+        ("wOV:p1", "unknown", False, ""),
     )
-    panes = [_pane(p, s, focused=f, tab_id=t) for _, p, s, f, t in p_specs]
     herdr = _FakeHerdr(
         workspaces=_base_workspaces(),
         tabs=[{"tab_id": t, "label": lbl} for t, lbl in t_specs],
         agents=[{"pane_id": "wDIV:p2", "name": "ovr-pd"}],
-        panes=panes,
+        panes=[_pane(p, s, focused=f, tab_id=t) for p, s, f, t in p_specs],
     )
     want = ("wDIV:p1", "wDIV:p3", "wLDIV:p1")
-    dry_opt = clean.CleanOptions(dry_run=True)
-    dry = clean.run_clean(dry_opt, now=1000.0, runner=herdr, state_dir=st_dir)
+    dry = clean.run_clean(
+        clean.CleanOptions(dry_run=True), now=1000.0, runner=herdr, state_dir=st_dir
+    )
     assert (dry.closed_panes, herdr.closed_cmds) == (want, [])
     real = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
@@ -422,21 +349,18 @@ def test_clean_prunes_stale_duplicate_and_bare_shell_oversee_tabs(
 
 
 def test_clean_reports_stale_messages_without_failing(
-    tmp_path: Path, monkeypatch: object
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))  # type: ignore[attr-defined]
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
     from agent_ops import message_receipts
 
     _ = message_stale.check_stale
     state_dir = tmp_path / "state"
     state_dir.mkdir()
-    held = message_receipts.open_receipt(
-        message_receipts.NewReceipt(
-            "worker-1", "four word subject here", "body text", "auto", "idle-only", 1
-        ),
-        now=10.0,
-        root=state_dir,
+    nr = message_receipts.NewReceipt(
+        "worker-1", "four word subject here", "body text", "auto", "idle-only", 1
     )
+    held = message_receipts.open_receipt(nr, now=10.0, root=state_dir)
     _ = message_receipts.update_receipt(
         held, message_receipts.ReceiptUpdate(state="held"), root=state_dir
     )
@@ -448,14 +372,17 @@ def test_clean_reports_stale_messages_without_failing(
     assert res.skipped_errors == ()
 
 
-def test_cmd_clean_args_rejects_bad_idle_grace(monkeypatch: object) -> None:
-    for var in (
-        "AGENT_RUNS_UNIT",
-        "AGENT_OPS_DISPATCH_ID",
-        "AGENT_OPS_MODE",
-        "AGENT_RUNS_MODE",
-    ):
-        monkeypatch.delenv(var, raising=False)  # type: ignore[attr-defined]
+_ORCH_ENV = [
+    "AGENT_RUNS_UNIT",
+    "AGENT_OPS_DISPATCH_ID",
+    "AGENT_OPS_MODE",
+    "AGENT_RUNS_MODE",
+]
+
+
+def test_cmd_clean_args_rejects_bad_idle_grace(monkeypatch: pytest.MonkeyPatch) -> None:
+    for v in _ORCH_ENV:
+        monkeypatch.delenv(v, raising=False)
     parser = argparse.ArgumentParser()
     clean_cli.configure_clean_parser(parser)
     assert clean_cli.cmd_clean_args(parser.parse_args(["--idle-grace", "bogus"])) == 2
@@ -505,15 +432,17 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
         ],
         panes=[
             _pane(
-                f"w3:{pid}",
-                "done" if pid == "p2" else "idle",
-                cwd=f"/mnt/data/offload/{wt}",
+                "w3:p2",
+                "done",
+                cwd="/mnt/data/offload/dispatch-d-rem-hold",
                 idle_since=100.0,
-            )
-            for pid, wt in (
-                ("p2", "dispatch-d-rem-hold"),
-                ("p3", "dispatch-d-rem-done"),
-            )
+            ),
+            _pane(
+                "w3:p3",
+                "idle",
+                cwd="/mnt/data/offload/dispatch-d-rem-done",
+                idle_since=100.0,
+            ),
         ],
     )
     queried: list[list[str]] = []
@@ -525,8 +454,7 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
             return remote_h(cmd[2:])
         if cmd[:2] == ["--machine", "down-herdr"]:
             return CommandResult(1, "", "ssh unreachable")
-        if cmd[:2] == ["--machine", "off-herdr"]:
-            raise AssertionError("disabled offload host must not be queried")
+        assert cmd[:2] != ["--machine", "off-herdr"]
         return local_h(cmd)
 
     def ssh(args: Sequence[str]) -> CommandResult:
@@ -534,7 +462,7 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
         out = " M f\n" if "dirty" in args[-1] else ""
         return CommandResult(255 if args[-2] == "down" else 0, out, "")
 
-    only_peer_ssh = {"peer-ssh": ssh}  # plain ssh can ask for a key touch
+    only_peer_ssh = {"peer-ssh": ssh}
     monkeypatch.setattr(clean_cli, "make_runner", lambda p, **_k: only_peer_ssh[p])
     res = clean.run_clean(
         clean.CleanOptions(idle_grace="10m"),
@@ -548,8 +476,13 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
     )
     r, hs = "/m/off", ("a", "down", "", "x", "a")
     cs = (f"{r}/w",) * 3 + ("/home/u", "/r/.worktrees/dirty")
-    got = [clean_cli.remote_dirty(h, r, [c]) for h, c in zip(hs, cs, strict=True)]
-    assert got == [False, True, True, False, True]
+    assert [clean_cli.remote_dirty(h, r, [c]) for h, c in zip(hs, cs, strict=True)] == [
+        False,
+        True,
+        True,
+        False,
+        True,
+    ]
     assert res.held_panes == ("desk-a-herdr/w3:p2",)
     assert res.held_lines == (
         "skipped desk-a-herdr/w3:p2 (missing completion receipt)",
@@ -558,3 +491,72 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
     assert ["--machine", "desk-a-herdr", "pane", "close", "w3:p3"] in queried
     assert ["--machine", "desk-a-herdr", "pane", "close", "w3:p2"] not in queried
     assert clean_idle.load_idle_tracker(st_dir).get("down-herdr/w9:p1") == entry
+
+
+def test_clean_shutdown_all_preview_apply_and_oversee_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for v in _ORCH_ENV:
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    st_dir, repo = tmp_path / "state" / "agent-ops", tmp_path / "repo"
+    wt = make_worktree(st_dir, repo, "d-open")
+    _ = briefs.add_brief(
+        briefs.BriefInput("ap", "Wait", "open", "blocker", run_id="d-open")
+    )
+    sess_f = st_dir / "sessions" / "old.json"
+    sess_f.parent.mkdir(parents=True, exist_ok=True)
+    _ = sess_f.write_text('{"run_id":"r-old"}', "utf-8")
+    os.utime(sess_f, (10.0, 10.0))
+    ag_p = ["wAO:p-open", "wDIV:p-lead", "wOV:p-top"]
+    ag_n = ["ao-d-open", "ovr-pd", "oversee"]
+    herdr = _FakeHerdr(
+        workspaces=_base_workspaces(),
+        tabs=[{"tab_id": "wDIV:t-int", "label": "int:chat"}],
+        agents=[{"pane_id": p, "name": n} for p, n in zip(ag_p, ag_n, strict=True)],
+        panes=[
+            _pane("wAO:p-work", "working"),
+            _pane("wAO:p-idle", "idle"),
+            _pane("wAO:p-done", "done", focused=True),
+            _pane("wAO:p-open", "done", cwd=str(wt)),
+            _pane("wDIV:p-lead", "working", focused=True),
+            _pane("wOV:p-top", "idle", focused=True),
+            _pane("wDIV:p-int", "working", tab_id="wDIV:t-int"),
+            _pane("wUSR:p-usr", "done"),
+        ],
+    )
+    restarts, real_mk = list[str](), clean.make_runner
+    monkeypatch.setattr(
+        clean, "make_runner", lambda p: herdr if p == "herdr" else real_mk(p)
+    )
+    parser = argparse.ArgumentParser()
+    clean_cli.configure_clean_parser(parser)
+
+    def run_cli(argv: list[str], tag: str) -> str:
+        def _restart() -> int:
+            restarts.append(tag)
+            return 0
+
+        assert not clean_cli.cmd_clean_args(
+            parser.parse_args(argv), restart_oversee=_restart
+        )
+        return capsys.readouterr().out
+
+    prev_out = run_cli(["--shutdown-all"], "preview")
+    assert "would restart fresh oversee waiting on owner instructions" in prev_out
+    prev_ok = (herdr.closed_cmds, restarts, wt.exists(), sess_f.exists())
+    assert prev_ok == ([], [], True, True)
+    assert handoffs.list_handoffs("oversee", inbox=True) == []
+    apply_out = run_cli(["--shutdown-all", "--apply"], "apply")
+    want = ["wAO:p-work", "wAO:p-idle", "wAO:p-done", *ag_p]
+    assert herdr.closed == want
+    assert all(p not in herdr.closed for p in ("wDIV:p-int", "wUSR:p-usr"))
+    assert (wt.exists(), sess_f.exists(), restarts) == (True, True, ["apply"])
+    assert "restarted fresh oversee waiting on owner instructions" in apply_out
+    inbox = handoffs.list_handoffs("oversee", inbox=True)
+    assert len(inbox) == 1
+    assert "Wait on the owner's instructions" in inbox[0].message
+    assert all(p in inbox[0].message for p in want)
+    _ = run_cli(["--force"], "force")
+    assert restarts == ["apply"]

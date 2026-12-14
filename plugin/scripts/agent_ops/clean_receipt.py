@@ -41,19 +41,17 @@ _WT_DID_RE = re.compile(
 
 def completion_brief_run_ids(state_dir: Path) -> frozenset[str]:
     """Return dispatch IDs with a manual completion brief (info, blocker, decision)."""
-    return frozenset(
-        brief.run_id
-        for brief in dispatch_worktree.worker_reports(state_dir)
-        if brief.severity in _COMPLETION_SEVERITIES
-    )
+    reps = dispatch_worktree.worker_reports(state_dir)
+    return frozenset(b.run_id for b in reps if b.severity in _COMPLETION_SEVERITIES)
 
 
 def waiting_briefs(state_dir: Path) -> dict[str, str]:
     """Map dispatch IDs to their newest open ``blocker`` or ``decision`` brief."""
+    reps = reversed(dispatch_worktree.worker_reports(state_dir))
     return {
-        brief.run_id: brief.id
-        for brief in reversed(dispatch_worktree.worker_reports(state_dir))
-        if brief.severity in _WAITING_SEVERITIES and brief.resolved is None
+        b.run_id: b.id
+        for b in reps
+        if b.severity in _WAITING_SEVERITIES and b.resolved is None
     }
 
 
@@ -61,27 +59,21 @@ load_dispatch_launches = cleanup.load_dispatch_launches
 
 
 def _is_mcp_helper(tokens: list[str]) -> bool:
-    launcher = bool(
-        _MCP_LAUNCHER_RE.search(tokens[0]) or _MCP_TOKEN_RE.search(tokens[0])
-    )
+    ok = bool(_MCP_LAUNCHER_RE.search(tokens[0]) or _MCP_TOKEN_RE.search(tokens[0]))
     return (
-        launcher
+        ok
         and not any(map(_NON_MCP_RE.search, tokens))
         and any(map(_MCP_TOKEN_RE.search, tokens))
     )
 
 
 def _is_live_child_proc(proc: JsonObject, shell_pid: object, pgid: object) -> bool:
-    pid = proc.get("pid")
-    name = interactive_store.str_field(proc, "name").lower()
+    pid, name = proc.get("pid"), interactive_store.str_field(proc, "name").lower()
     if pid == shell_pid or (pid == pgid and name in _HOST_PROCS):
         return False
-    cmdline = interactive_store.str_field(proc, "cmdline").lower()
-    raw_argv = proc.get("argv")
-    argv = (
-        [a.lower() for a in raw_argv if isinstance(a, str)] if is_list(raw_argv) else []
-    )
-    tokens = argv or cmdline.split()
+    raw = proc.get("argv")
+    argv = [a.lower() for a in raw if isinstance(a, str)] if is_list(raw) else []
+    tokens = argv or interactive_store.str_field(proc, "cmdline").lower().split()
     return bool(tokens) and not _is_mcp_helper(tokens)
 
 
@@ -94,11 +86,9 @@ def pane_has_live_children(herdr: Runner, pane_id: str) -> bool:
     procs = info.get("foreground_processes") if isinstance(info, JsonObject) else None
     if not isinstance(info, JsonObject) or not is_list(procs):
         return False
-    shell_pid, pgid = info.get("shell_pid"), info.get("foreground_process_group_id")
+    spid, pgid = info.get("shell_pid"), info.get("foreground_process_group_id")
     return any(
-        _is_live_child_proc(p, shell_pid, pgid)
-        for p in procs
-        if isinstance(p, JsonObject)
+        _is_live_child_proc(p, spid, pgid) for p in procs if isinstance(p, JsonObject)
     )
 
 
@@ -129,7 +119,5 @@ def dispatch_id_for_pane(
     tokens = pane.get("tokens")
     if isinstance(tokens, JsonObject) and (tok := sf(tokens, "dispatch")):
         return tok
-    cwds = (
-        sf(row, k) for row in (pane, agent) if row for k in ("cwd", "foreground_cwd")
-    )
+    cwds = (sf(r, k) for r in (pane, agent) if r for k in ("cwd", "foreground_cwd"))
     return next((did for c in cwds if (did := _worktree_dispatch_id(c))), "")

@@ -21,8 +21,7 @@ if TYPE_CHECKING:
     from agent_ops import dispatch_worktree
     from agent_ops.commands import Runner
 
-DEFAULT_NUDGE_GRACE = "30m"
-_NUDGED_FILE = "clean-held.json"
+DEFAULT_NUDGE_GRACE, _NUDGED_FILE = "30m", "clean-held.json"
 
 
 @dataclass(frozen=True)
@@ -58,15 +57,16 @@ def send_nudge(
     hold: HoldContext, pane_id: str, record: dispatch_worktree.DispatchWorktree
 ) -> str:
     """Queue one durable worker nudge; empty string on success, else the error."""
-    opts = wake.WakeOptions(key=f"clean:{record.dispatch_id}", state_dir=hold.state_dir)
+    did = record.dispatch_id
+    opts = wake.WakeOptions(key=f"clean:{did}", state_dir=hold.state_dir)
     res = wake.wake_agent(
-        f"worker-{record.dispatch_id}",
-        nudge_message(record),
-        division=f"dispatch:{record.dispatch_id}",
-        opts=opts,
+        f"worker-{did}", nudge_message(record), division=f"dispatch:{did}", opts=opts
     )
-    msg = f"{pane_id}: nudge failed: {res.detail or res.outcome}"
-    return "" if res.outcome == "queued" else msg
+    return (
+        ""
+        if res.outcome == "queued"
+        else f"{pane_id}: nudge failed: {res.detail or res.outcome}"
+    )
 
 
 @dataclass(frozen=True)
@@ -87,46 +87,41 @@ def has_live_work(herdr: Runner, pane_id: str) -> bool:
     return bg or clean_receipt.pane_has_live_children(herdr, pane_id)
 
 
+type _DWT = dispatch_worktree.DispatchWorktree
+
+
 def _hold_reason(
-    hold: HoldContext,
-    record: dispatch_worktree.DispatchWorktree | None,
-    pane_id: str,
-    dispatch_id: str = "",
-) -> tuple[str, dispatch_worktree.DispatchWorktree | None]:
+    hold: HoldContext, rec: _DWT | None, pane_id: str, dispatch_id: str = ""
+) -> tuple[str, _DWT | None]:
     """Return ``(reason, record)``; ``record`` is set only for unsaved dispatch work."""
     if clean_receipt.pane_has_live_children(hold.herdr, pane_id):
         return "live background task or child process", None
-    did = record.dispatch_id if record else dispatch_id
+    did = rec.dispatch_id if rec else dispatch_id
     if not did:
         return "", None
-    gone = record is not None and not Path(record.worktree).is_dir()
-    if did in hold.briefed or (record and (record.status != "active" or gone)):
-        return clean_wait.waiting_reason(hold, record, did), None
-    dirty = record and clean_receipt.worktree_is_dirty(hold.git, record.worktree)
-    return "missing completion receipt", record if dirty else None
+    gone = rec is not None and not Path(rec.worktree).is_dir()
+    if did in hold.briefed or (rec and (rec.status != "active" or gone)):
+        return clean_wait.waiting_reason(hold, rec, did), None
+    dirty = rec and clean_receipt.worktree_is_dirty(hold.git, rec.worktree)
+    return "missing completion receipt", rec if dirty else None
 
 
 def judge(
-    hold: HoldContext,
-    record: dispatch_worktree.DispatchWorktree | None,
-    pane_id: str,
-    since: float,
-    dispatch_id: str = "",
+    hold: HoldContext, rec: _DWT | None, pid: str, since: float, did_arg: str = ""
 ) -> HoldVerdict:
     """Decide whether a live worker pane stays open or closes past wait expiry."""
-    reason, unsaved = _hold_reason(hold, record, pane_id, dispatch_id)
+    reason, unsaved = _hold_reason(hold, rec, pid, did_arg)
     if reason.startswith(clean_wait.WAITING) and since <= hold.wait_cutoff:
         note = f"{reason}; held past the {clean_wait.WAIT_EXPIRY} limit"
-        exp = (note, record.division if record else "")
-        return HoldVerdict(False, reason, expired=exp)
+        return HoldVerdict(False, reason, expired=(note, rec.division if rec else ""))
     if unsaved is None:
         return HoldVerdict(held=bool(reason), reason=reason)
     did = unsaved.dispatch_id
-    if hold.nudged.get(pane_id) == did:
+    if hold.nudged.get(pid) == did:
         return HoldVerdict(held=True, reason=reason, prompted_for=did)
     if since > hold.nudge_cutoff or hold.dry_run:
         return HoldVerdict(held=True, reason=reason)
-    err = send_nudge(hold, pane_id, unsaved)
+    err = send_nudge(hold, pid, unsaved)
     return HoldVerdict(True, reason, "" if err else did, not err, err)
 
 
@@ -175,16 +170,15 @@ class HoldTally:
 def load_nudged(state_dir: Path) -> dict[str, str]:
     """Read ``{pane_id: dispatch_id}`` for workers already prompted once."""
     f = interactive_store.str_field
-    return {
-        p: d
-        for r in divisions.read_json_list(state_dir / _NUDGED_FILE)
-        if (p := f(r, "pane_id")) and (d := f(r, "dispatch_id"))
-    }
+    rows = divisions.read_json_list(state_dir / _NUDGED_FILE)
+    return {p: d for r in rows if (p := f(r, "pane_id")) and (d := f(r, "dispatch_id"))}
 
 
 def save_nudged(state_dir: Path, nudged: Mapping[str, str]) -> None:
     """Atomically persist prompted worker panes under a file lock."""
     target = state_dir / _NUDGED_FILE
-    payload = [{"pane_id": p, "dispatch_id": d} for p, d in sorted(nudged.items())]
     with divisions.file_lock(target):
-        divisions.write_json_list(target, payload)
+        divisions.write_json_list(
+            target,
+            [{"pane_id": p, "dispatch_id": d} for p, d in sorted(nudged.items())],
+        )

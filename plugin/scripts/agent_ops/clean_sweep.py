@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_hold, clean_idle, clean_idle_store, clean_wait, divisions
+from agent_ops import clean_hold, clean_idle, clean_idle_store, clean_wait
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -15,8 +15,7 @@ if TYPE_CHECKING:
     from agent_ops.jsontypes import JsonObject
 
 _CLOSEABLE_STATUSES = frozenset({"exited", "stopped"})
-DEFAULT_IDLE_GRACE = "10m"
-DEFAULT_NUDGE_GRACE = clean_hold.DEFAULT_NUDGE_GRACE
+DEFAULT_IDLE_GRACE, DEFAULT_NUDGE_GRACE = "10m", clean_hold.DEFAULT_NUDGE_GRACE
 _field = clean_idle_store.field
 
 
@@ -33,6 +32,7 @@ class CleanOptions:
     force: bool = False
     apply: bool = False
     host_sessions: bool = False
+    shutdown_all: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,41 +80,9 @@ class Sweep:
     acc: SweepAcc
 
 
-def _is_protected_pane(row: JsonObject, pane_id: str, env: PaneEnv) -> bool:
-    """Whether the pane belongs to an operator or a standing desk."""
-    lbls = (
-        env.tab_labels.get(_field(row, "tab_id"), ""),
-        _field(row, "tab_label"),
-        _field(row, "label"),
-    )
-    who = (
-        _field(env.agents_by_pane.get(pane_id), "name"),
-        _field(row, "name"),
-        _field(row, "agent_name"),
-    )
-    workspace = env.worker_ws.get(_field(row, "workspace_id"))
-    general_lbl = divisions.GENERAL_WORKER_LABEL
-    general_prefixes = (divisions.GENERAL_WORKER_TAB_PREFIX, f"{general_lbl}-")
-    managed_general = any(
-        lbl == general_lbl or lbl.startswith(general_prefixes) for lbl in lbls
-    ) or any(n.startswith("ao-") for n in who)
-    unmanaged = workspace == general_lbl and not managed_general
-    return (
-        row.get("focused") is True
-        or unmanaged
-        or pane_id in env.interactive_panes
-        or any(divisions.is_interactive_label(lbl) for lbl in lbls)
-        or any(n == "oversee" or n.startswith("ovr-") for n in who)
-    )
-
-
 def _immediate_statuses(opts: CleanOptions) -> frozenset[str]:
-    allowed = set(_CLOSEABLE_STATUSES)
-    if opts.include_done:
-        allowed.add("done")
-    if opts.include_idle:
-        allowed.add("idle")
-    return frozenset(allowed)
+    done = {"done"} if opts.include_done else set[str]()
+    return _CLOSEABLE_STATUSES | done | ({"idle"} if opts.include_idle else set[str]())
 
 
 def _receipt_held(
@@ -162,51 +130,60 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
         sweep.acc.hold.hold_pane(key, "live background task or child process")
         return True
     did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
-    record = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
-    live = status not in _CLOSEABLE_STATUSES
-    if live and _receipt_held(sweep, row, agent, (record, did)):
+    rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
+    if status not in _CLOSEABLE_STATUSES and _receipt_held(
+        sweep, row, agent, (rec, did)
+    ):
         return True
-    if clean_wait.active_dispatch_held(sweep.env.hold, record, remote=ctx.remote):
+    if clean_wait.active_dispatch_held(sweep.env.hold, rec, remote=ctx.remote):
         sweep.acc.hold.hold_pane(key, "active dispatch")
         return True
     return False
 
 
 def _evaluate_idle(
-    row: JsonObject, agent: JsonObject | None, status: str, pid: str, sweep: Sweep
+    row: JsonObject, ag: JsonObject | None, status: str, pid: str, sweep: Sweep
 ) -> None:
     from agent_ops import clean_cli
 
     env = sweep.env
     key = clean_cli.pane_key(env.machine, pid)
-    entry = clean_idle.idle_entry_for_pane(
-        key, row, agent, env.tracked_idle, env.moment
-    )
-    reason = clean_cli.idle_reason(env.idle_ctx, row, agent, entry, env.idle_cutoff)
-    if reason and _held(sweep, row, agent, status):
-        return
+    entry = clean_idle.idle_entry_for_pane(key, row, ag, env.tracked_idle, env.moment)
+    reason = clean_cli.idle_reason(env.idle_ctx, row, ag, entry, env.idle_cutoff)
     if reason:
-        sweep.acc.pending.append((row, agent, reason, entry))
+        if not _held(sweep, row, ag, status):
+            sweep.acc.pending.append((row, ag, reason, entry))
     else:
         sweep.acc.next_tracked[key] = entry
 
 
 def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     """Queue a pane to close, hold it, or keep tracking it as idle."""
+    from agent_ops import clean_dirty
+
     env, opts, acc = sweep.env, sweep.opts, sweep.acc
-    pid = _field(row, "pane_id")
-    if not pid or _field(row, "workspace_id") not in env.worker_ws:
+    pid, ws_id = _field(row, "pane_id"), _field(row, "workspace_id")
+    ws = (
+        env.worker_ws.keys() | env.oversee_ws.keys()
+        if opts.shutdown_all
+        else env.worker_ws
+    )
+    if (
+        not pid
+        or ws_id not in ws
+        or clean_dirty.is_protected_pane(row, pid, env, shutdown_all=opts.shutdown_all)
+    ):
         return
-    if _is_protected_pane(row, pid, env):
-        return
-    agent = env.agents_by_pane.get(pid)
-    raw = _field(row, "agent_status") or _field(agent, "agent_status")
-    status = raw.strip().lower()
-    if status in _immediate_statuses(opts):
-        if not _held(sweep, row, agent, status):
-            prefix = "forced: " if opts.force else ""
-            acc.pending.append((row, agent, f"{prefix}agent status {status}", None))
-        return
-    bare = status in ("", "unknown") and agent is None
-    if (status == "idle" or bare) and opts.include_done:
-        _evaluate_idle(row, agent, status, pid, sweep)
+    ag = env.agents_by_pane.get(pid)
+    status = (_field(row, "agent_status") or _field(ag, "agent_status")).strip().lower()
+    if opts.shutdown_all:
+        lbl = {"": "none"}.get(status, status)
+        acc.pending.append((row, ag, f"shutdown-all: agent status {lbl}", None))
+    elif status in _immediate_statuses(opts):
+        if not _held(sweep, row, ag, status):
+            pfx = "forced: " if opts.force else ""
+            acc.pending.append((row, ag, f"{pfx}agent status {status}", None))
+    elif (
+        status == "idle" or (status in ("", "unknown") and ag is None)
+    ) and opts.include_done:
+        _evaluate_idle(row, ag, status, pid, sweep)

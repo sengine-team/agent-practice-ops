@@ -14,7 +14,7 @@ from agent_ops import (
     divisions,
     interactive_store,
 )
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -31,10 +31,6 @@ class IdleEntry:
     seq: int | None = None
 
 
-def _empty_map() -> dict[str, str]:
-    return {}
-
-
 @dataclass(frozen=True)
 class IdleContext:
     """Snapshot of ended runs, dispatch worktrees, and filed briefs for one sweep."""
@@ -46,10 +42,10 @@ class IdleContext:
     by_dispatch: Mapping[str, dispatch_worktree.DispatchWorktree]
     brief_runs: frozenset[str]
     live_runs: frozenset[str]
-    dispatch_by_pane: Mapping[str, str] = dc_field(default_factory=_empty_map)
-    dispatch_by_agent: Mapping[str, str] = dc_field(default_factory=_empty_map)
+    dispatch_by_pane: Mapping[str, str] = dc_field(default_factory=dict[str, str])
+    dispatch_by_agent: Mapping[str, str] = dc_field(default_factory=dict[str, str])
     remote: bool = False
-    waiting: Mapping[str, str] = dc_field(default_factory=_empty_map)
+    waiting: Mapping[str, str] = dc_field(default_factory=dict[str, str])
 
 
 def field(row: JsonObject | None, key: str) -> str:
@@ -63,19 +59,8 @@ def _int_field(row: JsonObject | None, key: str) -> int | None:
 
 
 def _float_field(row: JsonObject | None, key: str) -> float | None:
-    val = row.get(key) if row is not None else None
-    return (
-        float(val)
-        if isinstance(val, (int, float)) and not isinstance(val, bool)
-        else None
-    )
-
-
-def _read_object(path: Path) -> JsonObject | None:
-    try:
-        return loads_object(path.read_text(encoding="utf-8"))
-    except OSError:
-        return None
+    v = row.get(key) if row is not None else None
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 def session_run_ended(
@@ -87,7 +72,7 @@ def session_run_ended(
         sid = field(sess, "value") if isinstance(sess, JsonObject) else ""
         if sid and Path(sid).name == sid:
             path = ctx.state_dir / "sessions" / f"{sid}.json"
-            if field(_read_object(path), "run_id") in ctx.ended_runs:
+            if field(clean_sessions.read_obj(path), "run_id") in ctx.ended_runs:
                 return True
     return False
 
@@ -96,12 +81,12 @@ def _run_state(state_dir: Path) -> tuple[frozenset[str], frozenset[str]]:
     ended: set[str] = set()
     live: set[str] = set()
     for path in (state_dir / "runs").glob("*/run.json"):
-        row = _read_object(path)
-        if row is None:
+        if (row := clean_sessions.read_obj(path)) is None:
             continue
         rid = field(row, "id") or path.parent.name
-        runs = live if row.get("status") in clean_sessions.LIVE_RUN_STATUSES else ended
-        runs.add(rid)
+        (live if row.get("status") in clean_sessions.LIVE_RUN_STATUSES else ended).add(
+            rid
+        )
     return frozenset(ended), frozenset(live)
 
 
@@ -128,40 +113,38 @@ def load_idle_context(state_dir: Path, machine: str = "") -> IdleContext:
 
 def load_idle_tracker(state_dir: Path) -> dict[str, IdleEntry]:
     """Read tracked idle worker panes from ``<state_dir>/clean-idle.json``."""
-    found: dict[str, IdleEntry] = {}
-    for row in divisions.read_json_list(state_dir / _IDLE_TRACKER_FILE):
-        pane_id = interactive_store.str_field(row, "pane_id")
-        since = _float_field(row, "since")
-        if pane_id and since is not None:
-            found[pane_id] = IdleEntry(pane_id, since, _int_field(row, "seq"))
-    return found
+    rows = divisions.read_json_list(state_dir / _IDLE_TRACKER_FILE)
+    return {
+        pid: IdleEntry(pid, since, _int_field(r, "seq"))
+        for r in rows
+        if (pid := interactive_store.str_field(r, "pane_id"))
+        and (since := _float_field(r, "since")) is not None
+    }
 
 
 def save_idle_tracker(state_dir: Path, entries: Mapping[str, IdleEntry]) -> None:
     """Atomically persist tracked idle worker panes under a file lock."""
     target = state_dir / _IDLE_TRACKER_FILE
-    payload = [
+    rows = [
         {"pane_id": e.pane_id, "since": e.since, "seq": e.seq}
         for _, e in sorted(entries.items())
     ]
     with divisions.file_lock(target):
-        divisions.write_json_list(target, payload)
+        divisions.write_json_list(target, rows)
 
 
 def idle_entry_for_pane(
-    pane_id: str,
+    pid: str,
     pane: JsonObject,
-    agent: JsonObject | None,
+    ag: JsonObject | None,
     tracked: Mapping[str, IdleEntry],
     moment: float,
 ) -> IdleEntry:
     """Resolve the effective idle start timestamp and sequence for an idle pane."""
-    seq = _int_field(agent, "state_change_seq")
+    seq = _int_field(ag, "state_change_seq")
     seq = _int_field(pane, "state_change_seq") if seq is None else seq
-    prev = tracked.get(pane_id)
+    prev = tracked.get(pid)
     since = prev.since if prev is not None and prev.seq == seq else moment
-    explicit = _float_field(pane, "idle_since")
-    explicit = _float_field(agent, "idle_since") if explicit is None else explicit
-    return IdleEntry(
-        pane_id, min(since, explicit) if explicit is not None else since, seq
-    )
+    exp = _float_field(pane, "idle_since")
+    exp = _float_field(ag, "idle_since") if exp is None else exp
+    return IdleEntry(pid, min(since, exp) if exp is not None else since, seq)
