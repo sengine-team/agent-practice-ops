@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Literal
 
+from agent_ops import divisions, wake
 from agent_ops import message_walky as walky
 from agent_ops.commands import make_runner
 from agent_ops.herdr_panes import herdr_rows
@@ -165,3 +166,14 @@ def is_oversee_target(
             for row in walky_rows
         )
     )
+
+
+def owed_pointer_desks() -> dict[str, str]:
+    resolved = wake.pointer_queues()
+    configured = divisions.load_divisions() if resolved else {}
+    for queue, target in tuple(resolved.items()):
+        div = divisions.find_desk(target, configured, agent_only=True)
+        div = div or divisions.find_desk(target, configured)
+        div = div or divisions.find_desk(queue.removeprefix("agent:"), configured)
+        resolved[queue] = divisions.agent_name(div) if div is not None else target
+    return resolved

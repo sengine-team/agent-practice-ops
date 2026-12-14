@@ -571,7 +571,8 @@ name = "tests.handoffs"
 paths = []
 tests = ["plugin/tests/test_handoffs.py"]
 # b-20261211-1426-8fc7 approved Oversee inbox and duplicate receipt regressions.
-budget_lines = 610
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) raises tests.handoffs for desk-pointer regressions.
+budget_lines = 620
 reason = "Budget CLI and delivery integration coverage separately from handoff runtime code."
 owns = "Regression coverage for handoff identity, delivery, and standing build orders."
 
@@ -776,7 +777,8 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_stale.py",
 ]
 tests = []
-budget_lines = 664
+# Lead decision b-20261214-1907-51c7 (expert b-20261214-1907-8e12) grants measured 857 lines after 2fac138.
+budget_lines = 857
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%. Raised 659 -> 664 measured for the division pause under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and preventing overlapping build and garden tasks."
 capabilities = ["subprocess"]
@@ -933,7 +935,18 @@ consumers = ["agent_ops.garden", "agent_ops.hook"]
 
 [[module]]
 name = "agent_ops.garden"
-paths = ["plugin/scripts/agent_ops/garden.py", "plugin/scripts/agent_ops/garden_cli.py", "plugin/scripts/agent_ops/garden_scan.py", "plugin/scripts/agent_ops/garden_host.py"]
+paths = [
+    "plugin/scripts/agent_ops/garden.py",
+    "plugin/scripts/agent_ops/garden_cli.py",
+    "plugin/scripts/agent_ops/garden_scan.py",
+    "plugin/scripts/agent_ops/garden_host.py",
+    # Lead decisions b-20261214-1023-3e7f / b-20261214-1035-2142 register garden-comms-chat paths.
+    "plugin/scripts/agent_ops/garden_comms.py",
+    "plugin/scripts/agent_ops/garden_providers.py",
+    "plugin/scripts/agent_ops/garden_escalate.py",
+    "plugin/scripts/agent_ops/garden_guardrails.py",
+    "plugin/scripts/agent_ops/garden_outcomes.py",
+]
 # raised from 480 to 530 under decision b-20261212-0450-4231 (approved by ap:ovr) for deterministic garden upkeep wiring
 budget_lines = 530
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
@@ -1016,7 +1029,14 @@ owns = "Multi-host transcript fixtures and regression coverage for token parsing
 [[module]]
 name = "tests.garden"
 paths = []
-tests = ["plugin/tests/test_garden.py", "plugin/tests/test_skill_size.py"]
+tests = [
+    "plugin/tests/test_garden.py",
+    "plugin/tests/test_skill_size.py",
+    # Lead decisions b-20261214-1023-3e7f / b-20261214-1035-2142 register garden-comms-chat test paths.
+    "plugin/tests/test_garden_escalate.py",
+    "plugin/tests/test_garden_guardrails.py",
+    "plugin/tests/test_garden_outcomes.py",
+]
 budget_lines = 261
 reason = "Separate garden integration fixtures from the runtime module and cover shipped skill checks here under lead decision b-20261214-0024-4d28. The two test files measure 261 nonblank lines."
 owns = "Integration coverage of garden scans, alerts, and division digests, plus shipped skill byte limits and relative links."
@@ -1419,7 +1439,8 @@ paths = [
 ]
 tests = []
 # Lead grant b-20261214-0704-b6ae covers the measured closed-worker routing and durable receipts.
-budget_lines = 1512
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) raises agent_ops.message for desk-pointer.
+budget_lines = 1522
 reason = "Keep wake address resolution and the bounded PreToolUse inventory lookup inside the message module after review."
 owns = "Routing follow-ups, wakes, and oversee notices through WalkyTalky, idle-gated prompts, briefs, and durable inbox receipts, plus the PreToolUse deny for raw Herdr prompts and oversee WalkyTalky."
 capabilities = ["subprocess"]
@@ -1439,7 +1460,8 @@ name = "tests.message-pointer"
 paths = []
 tests = ["plugin/tests/test_message_pointer.py"]
 # practice:ovr grant b-20261213-1504-f1b2 on request b-20261213-1504-84fc: new module; measured 136 plus 15%
-budget_lines = 246
+# Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) raises tests.message-pointer for desk-pointer.
+budget_lines = 280
 reason = "Cover idle-desk inbox pointers and the Oversee opt-in. Scoped decision b-20261214-0151-3a5f and expert review b-20261214-0153-2163 measured 246 lines."
 owns = "Regression coverage for typing one inbox pointer into an idle, empty-composer desk after handoff delivery and message wakes."
 

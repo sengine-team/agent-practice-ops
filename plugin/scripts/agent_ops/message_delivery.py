@@ -197,6 +197,6 @@ def _store_result(
 def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerResult]:
     """Type owed inbox pointers into idle, empty desks; ``only`` names one queue."""
     runner = make_runner("herdr") if herdr is None else herdr
-    marks = (wake.pointer_queues, wake.unread_notices, wake.pointer_mark)
+    marks = (_msg.owed_pointer_desks, wake.unread_notices, wake.pointer_mark)
     desks = pointer.Desks(*marks, resolve_herdr_target, prompt_agent, runner)
     return pointer.flush(desks, only)

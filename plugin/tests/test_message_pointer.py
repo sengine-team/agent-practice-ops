@@ -176,6 +176,38 @@ def test_ack_of_a_delivered_route_handoff_clears_its_notice(
     assert desk.prompts() == []
 
 
+_DIVISION_DESKS = (
+    ("local-generation-services", "local-gen", "ovr-local-gen"),
+    ("omarchy", "omarchy", "ovr-omarchy"),
+    ("pdomain", "pdomain", "ovr-pdomain"),
+    ("retvrn-to-civ", "globe-civ", "ovr-globe-civ"),
+    ("series-engine", "series-eng", "ovr-series-eng"),
+)
+
+
+@pytest.mark.parametrize(("division", "short", "desk_name"), _DIVISION_DESKS)
+def test_division_pointer_mark_types_once_into_the_ovr_short_desk(
+    desk: Desk,
+    capsys: pytest.CaptureFixture[str],
+    division: str,
+    short: str,
+    desk_name: str,
+) -> None:
+    _append_config(f'\n[divisions.{division}]\nshort = "{short}"\n')
+    queue = f"agent:{division}"
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput(queue, "Inbox", "Check the desk", inbox=True)
+    )
+    _ = wake.pointer_mark(queue).write_text(division, encoding="utf-8")
+    desk.set(name=desk_name)
+    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
+    assert f"typed inbox pointer into {desk_name}" in capsys.readouterr().out
+    [prompt] = desk.prompts()
+    assert prompt[:3] == ["agent", "prompt", desk_name]
+    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
+    assert len(desk.prompts()) == 1
+
+
 @pytest.mark.parametrize("target", ["wTT:p1", "sys:ovr", "ovr-sys", "ovr:sys"])
 def test_wake_and_owed_pointer_resolve_the_same_desk(
     desk: Desk, capsys: pytest.CaptureFixture[str], target: str

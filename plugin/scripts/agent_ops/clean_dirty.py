@@ -17,6 +17,12 @@ _field = clean_idle_store.field
 type _Found = dict[str, tuple[dirty_report.DirtyItem, list[str]]]
 
 
+def _has_prefix(
+    vals: tuple[str, ...], pfxs: tuple[str, ...], exact: str | None = None
+) -> bool:
+    return exact in vals or any(v.startswith(pfxs) for v in vals)
+
+
 def is_protected_pane(
     row: JsonObject, pid: str, env: clean_sweep.PaneEnv, *, shutdown_all: bool = False
 ) -> bool:
@@ -31,35 +37,30 @@ def is_protected_pane(
         _field(row, "name"),
         _field(row, "agent_name"),
     )
-    ws = env.worker_ws.get(_field(row, "workspace_id"))
     gen = divisions.GENERAL_WORKER_LABEL
     pfxs = (divisions.GENERAL_WORKER_TAB_PREFIX, f"{gen}-")
-    managed = any(x == gen or x.startswith(pfxs) for x in lbls) or any(
-        n.startswith("ao-") for n in who
-    )
+    managed = _has_prefix(lbls, pfxs, gen) or _has_prefix(who, ("ao-",))
     always = (
         (not env.machine and pid == os.environ.get("HERDR_PANE_ID", ""))
-        or (ws == gen and not managed)
+        or (env.worker_ws.get(_field(row, "workspace_id")) == gen and not managed)
         or pid in env.interactive_panes
-        or any(divisions.is_interactive_label(x) for x in lbls)
+        or any(map(divisions.is_interactive_label, lbls))
     )
-    desk = row.get("focused") is True or any(
-        n == "oversee" or n.startswith("ovr-") for n in who
-    )
+    desk = row.get("focused") is True or _has_prefix(who, ("ovr-",), "oversee")
     return always or (not shutdown_all and desk)
 
 
 def _hints(
     rec: DispatchWorktree | None, top: Path, porcelain: str, loaded: DivisionMap
 ) -> dirty_report.InspectHints:
-    wt = Path(rec.worktree).resolve() if rec and rec.worktree else None
-    own = rec if rec and wt and top.is_relative_to(wt) else None
-    return dirty_report.InspectHints(
-        repo=Path(own.repo) if own and own.repo else None,
-        division=own.division if own else "",
-        status_text=porcelain,
-        loaded_divisions=loaded,
-    )
+    if rec and rec.worktree and top.is_relative_to(Path(rec.worktree).resolve()):
+        return dirty_report.InspectHints(
+            repo=Path(rec.repo) if rec.repo else None,
+            division=rec.division,
+            status_text=porcelain,
+            loaded_divisions=loaded,
+        )
+    return dirty_report.InspectHints(status_text=porcelain, loaded_divisions=loaded)
 
 
 def _inspect(
