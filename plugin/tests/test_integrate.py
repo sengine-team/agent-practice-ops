@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from _prebrief_helpers import receipt_verifier
 from agent_ops import (
     briefs,
     claims,
@@ -1264,3 +1265,49 @@ def test_integration_bases_on_checked_out_master(
     assert [r.outcome for r in results] == ["merged"]
     assert git(setup.repo, "rev-parse", "refs/heads/master") == master_sha
     assert git(setup.repo, "branch", "--list", "main") == ""
+
+
+@pytest.mark.parametrize("mode", ["observe", "enforce"])
+def test_integrate_verifies_unit_tip_receipt_without_storing_hold(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mode: str,
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    branch = work(setup, "a", {"src/core/a.py": "core v2\n"})
+    base, tip = (
+        git(setup.repo, "rev-parse", setup.integration),
+        git(setup.repo, "rev-parse", branch),
+    )
+    _ = work(setup, "c", {"src/reports/r.py": "reports v2\n"})
+    for unit in ("a", "c"):
+        finish(setup, unit)
+    cfg = tmp_path / "xdg-cfg/agent-ops/config.toml"
+    cfg.parent.mkdir(parents=True)
+    _ = cfg.write_text(f'[receipts]\nmode = "{mode}"\n', encoding="utf-8")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg.parent.parent))
+    verifier = receipt_verifier(tmp_path, monkeypatch)
+    log = verifier(1, "echo missing: core receipt")
+    first = integrate(setup.repo, setup.run, [], now=NOW)
+    assert f"verify --repo {setup.repo} --sha {tip} --base {base}" in log.read_text(
+        "utf-8"
+    )
+    assert merge_holds.load_holds() == []
+    if mode == "observe":
+        assert [r.outcome for r in first] == ["merged", "merged"]
+        assert (
+            "warning: receipt-missing: missing: core receipt" in capsys.readouterr().err
+        )
+        return
+    assert [(r.unit, r.outcome) for r in first] == [("a", "waiting"), ("c", "waiting")]
+    assert (first[0].reason, status_of(setup, "a")) == (
+        "receipt-missing: missing: core receipt",
+        "done",
+    )
+    _ = verifier(0, "")
+    assert [r.outcome for r in integrate(setup.repo, setup.run, [], now=NOW + 1)] == [
+        "merged",
+        "merged",
+    ]
+    assert merge_holds.load_holds() == []

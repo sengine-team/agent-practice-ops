@@ -69,6 +69,8 @@ class Hold:
     def describe(self) -> str:
         """Say what holds the merge and how to release it."""
         what = f"{self.reason}: {self.detail}" if self.detail else self.reason
+        if self.source == "receipt":
+            return what
         if self.source == "store":
             return f"merge holds {what}"
         return (

@@ -11,12 +11,11 @@ touches a path they expose. A released ``live-config`` hold covers later diffs.
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions
+from agent_ops import briefs
 from agent_ops.merge_holds import (
     Authority,
     Hold,
@@ -25,6 +24,7 @@ from agent_ops.merge_holds import (
     load_holds,
     new_hold,
 )
+from agent_ops.merge_live_checks import live_config_targets, live_roots, receipt_refusal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -55,33 +55,6 @@ def sync_brief_holds(key: str, state_dir: Path | None = None) -> None:
             _ = add_hold(hold, state_dir=state_dir)
 
 
-def _repo_relative(target: Path, repo: os.stat_result) -> str | None:
-    """``target`` relative to the repo if it lies inside it, matched by inode."""
-    for parent in (target, *target.parents):
-        if not parent.exists():
-            continue
-        found = parent.stat()
-        if (found.st_dev, found.st_ino) == (repo.st_dev, repo.st_ino):
-            return target.relative_to(parent).as_posix()
-    return None
-
-
-def live_config_targets(repo: Path, config_dir: Path) -> dict[str, str]:
-    """Map each repo path a symlink under ``config_dir`` points into to that link."""
-    if not repo.is_dir() or not config_dir.is_dir():
-        return {}
-    identity = repo.stat()
-    found: dict[str, str] = {}
-    for folder, dirs, files in os.walk(config_dir):
-        for name in (*dirs, *files):
-            link = Path(folder, name)
-            target = link.resolve() if link.is_symlink() else None
-            rel = None if target is None else _repo_relative(target, identity)
-            if rel is not None:
-                found.setdefault(rel, str(link))
-    return found
-
-
 def live_paths(changed: Iterable[str], targets: Mapping[str, str]) -> list[str]:
     """The changed paths that a live config symlink exposes."""
     return sorted(
@@ -103,8 +76,7 @@ def _changed(repo: str, diff: tuple[str, str], git: Runner) -> list[str] | None:
 def _live_hold(
     keys: Sequence[str], repo: str, diff: tuple[str, str], git: Runner
 ) -> Hold | None:
-    config = divisions.xdg_path("XDG_CONFIG_HOME", (".config",)).parent
-    targets = live_config_targets(Path(repo), config)
+    targets = live_config_targets(Path(repo), live_roots())
     changed = _changed(repo, diff, git) if targets else []
     touched = sorted(targets) if changed is None else live_paths(changed, targets)
     if not touched:
@@ -124,13 +96,7 @@ def refusal(
     *,
     state_dir: Path | None = None,
 ) -> Hold | None:
-    """The open hold that refuses merging ``diff`` (base, tip) for ``keys``, or None.
-
-    Parses worker briefs for each key first. Without an open hold, a diff
-    touching a live config symlink target opens a ``live-config`` hold,
-    unless one was already released for these keys. A diff Git cannot list
-    counts as touching every target. An unreadable store refuses.
-    """
+    """The open hold or derived receipt refusal for merging ``diff`` (base, tip)."""
     try:
         for key in keys:
             sync_brief_holds(key, state_dir)
@@ -140,7 +106,7 @@ def refusal(
             "store", ", ".join(keys), "unreadable", "owner", 0.0, "store", str(exc)
         )
     held = next((h for h in holds if h.released is None), None)
-    if held is not None or any(h.reason == LIVE_CONFIG for h in holds):
-        return held
-    live = _live_hold(keys, repo, diff, git)
-    return None if live is None else add_hold(live, state_dir=state_dir)
+    if held is None and not any(h.reason == LIVE_CONFIG for h in holds):
+        live = _live_hold(keys, repo, diff, git)
+        held = None if live is None else add_hold(live, state_dir=state_dir)
+    return held or receipt_refusal(keys[0], repo, diff, git)

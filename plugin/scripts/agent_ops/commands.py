@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tomllib
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops.git_merge_diagnostics import MergeFailure as MergeFailure
 from agent_ops.git_merge_diagnostics import failed_hooks
@@ -47,6 +48,7 @@ def make_runner(
     *,
     seconds: float = COMMAND_SECONDS,
     env: Mapping[str, str] | None = None,
+    cwd: Path | None = None,
     inherit_env: bool = True,
 ) -> Runner:
     """A ``Runner`` for ``program``, found on ``PATH`` at each call."""
@@ -60,13 +62,14 @@ def make_runner(
                 text=True,
                 timeout=timeout,
                 check=False,
+                cwd=cwd,
                 env={**os.environ, **env} if inherit_env and env is not None else env,
             )
         except FileNotFoundError:
             return CommandResult(NOT_FOUND, "", f"{program}: not found on PATH")
         except subprocess.TimeoutExpired:
             return CommandResult(TIMED_OUT, "", f"{program}: no answer in {timeout}s")
-        except OSError as exc:
+        except (OSError, UnicodeError) as exc:
             return CommandResult(NOT_FOUND, "", f"{program}: {exc}")
         return CommandResult(done.returncode, done.stdout, done.stderr)
 
@@ -86,3 +89,42 @@ def merge_commit(
             return result, ()
         with trace.open(encoding="utf-8", errors="replace") as events:
             return result, failed_hooks(events)
+
+
+VERIFICATION_RECEIPT = "verification-receipt"
+
+
+def _is_table(value: object) -> TypeGuard[dict[str, object]]:
+    return isinstance(value, dict)
+
+
+def receipts_enforced(config: Path) -> bool:
+    """Only the explicit enforce mode blocks on receipt failures."""
+    try:
+        settings: dict[str, object] = tomllib.loads(config.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return False
+    receipts = settings.get("receipts")
+    return _is_table(receipts) and receipts.get("mode") == "enforce"
+
+
+def verify_receipt(root: Path, sha: str, base: str) -> str:
+    """Verify the pinned tip and base, returning the diagnostic on failure."""
+    result = make_runner(VERIFICATION_RECEIPT, cwd=root)(
+        ("verify", "--repo", str(root.absolute()), "--sha", sha, "--base", base)
+    )
+    if result.returncode == 0:
+        return ""
+    output = "\n".join(
+        part.strip() for part in (result.stdout, result.stderr) if part.strip()
+    )
+    return output or f"{VERIFICATION_RECEIPT} exited {result.returncode}"
+
+
+def git_common_dir(repo: Path, git: Runner) -> Path | None:
+    """Look up the absolute Git directory shared by the repository's worktrees."""
+    result = git(
+        ["-C", str(repo), "rev-parse", "--path-format=absolute", "--git-common-dir"]
+    )
+    path = result.stdout.strip()
+    return Path(path) if result.returncode == 0 and path else None

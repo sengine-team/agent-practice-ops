@@ -162,16 +162,16 @@ def _integrate_on_target(
     state_dir: Path | None,
 ) -> IntegrateResult:
     git_run = make_runner("git") if git is None else git
-    target_ref, branch_ref = f"refs/heads/{target}", f"refs/heads/{rec.branch}"
+    target_ref = f"refs/heads/{target}"
     blocked = merge_readiness(rec, target, git_run, state_dir)
     if blocked is not None:
         return blocked
-    keys, diff = (rec.dispatch_id, rec.branch), (target_ref, branch_ref)
+    keys, diff = (rec.dispatch_id, rec.branch), (target_ref, oid)
     if held := merge_hold_gate.refusal(
         keys, rec.repo, diff, git_run, state_dir=state_dir
     ):
         return rec.result("pending", held.describe(), brief_id=held.id)
-    merged, hooks = merge_commit(rec.repo, branch_ref, git=git)
+    merged, hooks = merge_commit(rec.repo, oid, git=git)
     if merged.returncode == 0:
         return _finalize_clean_merge(rec, oid, git_run, state_dir)
     failure = merge_failure(git_run, rec.repo, merged, hooks)

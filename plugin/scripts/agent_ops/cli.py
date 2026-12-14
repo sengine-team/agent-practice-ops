@@ -66,7 +66,7 @@ from agent_ops.cli_parallel import (
     cmd_units_unblock,
     perm_spec,
 )
-from agent_ops.commands import make_runner
+from agent_ops.commands import make_runner, receipts_enforced, verify_receipt
 from agent_ops.decide import owner_prompt
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
 from agent_ops.quota_select import OverrideError, SelectContext, select_host
@@ -494,7 +494,12 @@ _COMMANDS: Mapping[str, _Handler] = {
     "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
-    "check-worker": lambda a, _, c: prebrief.cmd_args(a, _here(c), paths.config_file()),
+    "check-worker": lambda a, _, c: prebrief.cmd_args(
+        a,
+        _here(c),
+        verify=verify_receipt,
+        enforce=receipts_enforced(paths.config_file()),
+    ),
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {

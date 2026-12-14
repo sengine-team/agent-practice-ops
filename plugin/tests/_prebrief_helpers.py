@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
+import shlex
 import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     import pytest
@@ -75,3 +78,23 @@ def _fail_json() -> str:
         "severity": "fail",
     }
     return json.dumps({"findings": [row]})
+
+
+def receipt_verifier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[int, str], Path]:
+    """Put a fake receipt verifier on PATH and log each invocation."""
+    bin_dir = tmp_path / "verify-bin"
+    bin_dir.mkdir()
+    log, script = tmp_path / "verify.log", bin_dir / "verification-receipt"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+
+    def install(code: int, body: str) -> Path:
+        _ = script.write_text(
+            f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> {shlex.quote(str(log))}\n{body}\nexit {code}\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+        return log
+
+    return install

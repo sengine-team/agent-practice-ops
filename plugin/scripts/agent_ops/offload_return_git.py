@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import briefs, dispatch_worktree
 from agent_ops.commands import make_runner
+from agent_ops.offload_return_receipts import copy_receipts
 
 if TYPE_CHECKING:
     from agent_ops.commands import CommandResult, Runner
@@ -31,6 +32,7 @@ def return_branch(
     state_dir: Path | None,
     *,
     blocked: bool = False,
+    ssh: Runner | None = None,
 ) -> tuple[RemoteDispatch, str]:
     """Fetch ``dispatch/<id>`` and track it for integration or save it for inspection.
 
@@ -50,6 +52,8 @@ def return_branch(
         done = replace(rec, status="returned", base_commit=base, detail=why)
         said = f"is {why} at {tip[:7]}" if merged else "returned no commits"
         return done, f"Remote dispatch {rec.dispatch_id} on {rec.host} {said}."
+    if ssh is not None and (copy_err := copy_receipts(rec, tip, run, ssh)):
+        return rec, copy_err
     if blocked:
         return _save_blocked(rec, run, tip, base)
     return _track_worktree(rec, run, tip, base, state_dir=state_dir)

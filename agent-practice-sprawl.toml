@@ -102,7 +102,8 @@ paths = ["plugin/scripts/agent_ops/jsontypes.py", "plugin/scripts/agent_ops/comm
 tests = []
 # split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 134, plus 15%, rounded up
 # raised 155 -> 157 by practice:ovr lead decision b-20261213-2155-7ee7 (expert opinion b-20261213-2155-4a5e) so commands.py holds the one PEER_SSH constant
-budget_lines = 157
+# O2 measured raise under lead grant b-20261214-0807-c8ca.
+budget_lines = 189
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
@@ -476,7 +477,8 @@ consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops
 name = "tests.dispatch_worktree"
 paths = []
 tests = ["plugin/tests/test_dispatch_worktree.py"]
-budget_lines = 515
+# O2 measured raise under lead grant b-20261214-0807-c8ca.
+budget_lines = 577
 reason = "Account for the Git integration tests that exercise dispatch, CLI, brief storage, and garden together. Lead decision b-20261214-0045-e36d grants 515 for the fork integration regressions."
 owns = "Real Git worktree fixtures for dispatch creation, integration, and escalation across the CLI and garden."
 
@@ -668,7 +670,8 @@ owns = "Regression tests for external unit reconciliation."
 name = "tests.integrate"
 paths = []
 tests = ["plugin/tests/test_integrate.py"]
-budget_lines = 1117
+# O2 measured raise under lead grant b-20261214-0807-c8ca.
+budget_lines = 1155
 reason = "Account separately for the integration suite that exercises real Git, the CLI, and hooks. The budget adds 15% to 971 nonblank lines."
 owns = "Integration queue regression tests for merge gates, scope checks, and recovery."
 
@@ -1088,7 +1091,8 @@ tests = ["plugin/tests/test_cli.py"]
 # Remeasured after chat, desks and division pause under lead decision b-20261213-2323-00d1.
 # raised from 1584 to 1587 for host cleanup (h-20261214-0220-c1ab), lead grant b-20261214-0232-57ba
 # raised from 1587 to 1588 for settle_layout, lead grant b-20261214-0454-ba38
-budget_lines = 1588
+# O2 measured raise under lead grant b-20261214-0807-c8ca.
+budget_lines = 1593
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
@@ -1306,10 +1310,12 @@ paths = [
     "plugin/scripts/agent_ops/offload_return_adopt.py",
     "plugin/scripts/agent_ops/offload_return_collect.py",
     "plugin/scripts/agent_ops/offload_return_git.py",
+    "plugin/scripts/agent_ops/offload_return_receipts.py",
 ]
 tests = []
 # raised from 413 to 456 for bug b-20261214-0211-be8a, lead grant on b-20261214-0312-b97e
-budget_lines = 456
+# O2 measured raise under lead grant b-20261214-0807-c8ca.
+budget_lines = 554
 reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). New for d-20261213-1705-9e39: Legion workers committed and filed briefs on Legion, but nothing tracked them on main, so no brief, branch, or clean receipt came back."
 owns = "Records of dispatches running on an offload host, relaying their worker briefs into this machine's brief store, and fetching a finished build branch back as a tracked dispatch worktree so the normal dispatch merge integrates it."
 capabilities = ["subprocess"]
@@ -1537,11 +1543,12 @@ consumers = ["agent_ops.cli", "agent_ops.oversee"]
 
 [[module]]
 name = "agent_ops.merge_holds"
-paths = ["plugin/scripts/agent_ops/merge_holds.py", "plugin/scripts/agent_ops/merge_hold_gate.py", "plugin/scripts/agent_ops/merge_holds_cli.py"]
+paths = ["plugin/scripts/agent_ops/merge_holds.py", "plugin/scripts/agent_ops/merge_hold_gate.py", "plugin/scripts/agent_ops/merge_holds_cli.py", "plugin/scripts/agent_ops/merge_live_checks.py"]
 tests = ["plugin/tests/test_merge_holds.py"]
 # measured 461 source plus tests, plus 15%
 # Raised to the measured 544 in lead grant b-20261214-0141-51fb.
-budget_lines = 544
+# O2 measured raise under lead grant b-20261214-0807-c8ca.
+budget_lines = 670
 reason = "Handoff h-20261213-2210-732c: structured merge holds so owner review and live-config changes cannot be merged by deterministic integration on prose alone."
 owns = "The merge hold store and its agent-ops hold command, parsing hold lines from worker briefs, and refusing dispatch and unit merges past an open hold or a diff a live config symlink exposes."
 capabilities = []
