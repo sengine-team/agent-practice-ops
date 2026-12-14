@@ -243,6 +243,7 @@ consumers = ["agent_ops.divisions", "agent_ops.plugin_scope", "agent_ops.standin
 name = "agent_ops.divisions"
 paths = [
     "plugin/scripts/agent_ops/divisions.py",
+    "plugin/scripts/agent_ops/division_panes.py",
     "plugin/scripts/agent_ops/divisions_git.py",
     "plugin/scripts/agent_ops/divisions_hierarchy.py",
     "plugin/scripts/agent_ops/divisions_match.py",

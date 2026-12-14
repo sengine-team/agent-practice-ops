@@ -93,6 +93,8 @@ def install_fakes(
         "    raise SystemExit(0)\n"
         "if args[:2] == ['walky', 'send']:\n"
         "    err = os.environ.get('FAKE_SEND_ERR', '')\n"
+        "    if '--outside' in args and err == 'not sent: outside your space':\n"
+        "        raise SystemExit(0)\n"
         "    if err:\n"
         "        sys.stderr.write(err)\n"
         "        raise SystemExit(int(os.environ.get('FAKE_SEND_CODE', '3')))\n"
@@ -204,12 +206,12 @@ def assert_json_shape(payload: Mapping[str, object]) -> None:
         assert isinstance(payload[field], str)
 
 
-def worker_who() -> dict[str, object]:
+def worker_who(address: str = WORKER_ADDRESS) -> dict[str, object]:
     return {
         "agents": [
             {
                 "name": WORKER_NAME,
-                "address": WORKER_ADDRESS,
+                "address": address,
                 "pane_id": WORKER_PANE,
                 "space": {"key": "ap:ao", "label": "ap:ao"},
             }
@@ -299,48 +301,46 @@ def test_oversee_auto_refuses_walkytalky_and_files_brief_and_inbox(
     )
 
 
-@pytest.mark.parametrize("target", [WORKER_NAME, WORKER_PANE, WORKER_ADDRESS])
+@pytest.mark.parametrize("status", ["idle", "done"])
+@pytest.mark.parametrize(
+    "target", [WORKER_NAME, WORKER_PANE, WORKER_ADDRESS, f"local/{WORKER_PANE}#token"]
+)
 def test_walkytalky_resolves_name_pane_and_address(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     target: str,
+    status: str,
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    logdir = install_fakes(
-        tmp_path,
-        monkeypatch,
-        who=worker_who(),
-        agents=[worker_agent(status="idle", ready=True)],
-    )
-    code, out, _err = run_cli(
-        capsys,
-        "message",
-        target,
-        "--subject",
-        SUBJECT,
-        "--body",
-        BODY,
-        "--json",
-    )
+    outside = target.startswith("local/")
+    address = target if outside else WORKER_ADDRESS
+    who = worker_who(address)
+    if outside:
+        who["self"] = "local/wL:p1#self"
+        monkeypatch.setenv("HERDR_PANE_ID", "wL:p1")
+        monkeypatch.setenv("FAKE_SEND_ERR", "not sent: outside your space")
+        monkeypatch.setattr(
+            "agent_ops.divisions.lead_owns_pane",
+            lambda pane, _herdr: pane == WORKER_PANE,
+        )
+    worker = worker_agent(status=status, ready=True)
+    logdir = install_fakes(tmp_path, monkeypatch, who=who, agents=[worker])
+    code, out, _ = run_cli(capsys, *_msg_args(target))
     payload = parse_json(out)
     assert_json_shape(payload)
     assert code == 0
     assert payload["ok"] is True
-    assert payload["route"] == "walky"
-    assert payload["status"] == "sent"
-    assert payload["address"] == WORKER_ADDRESS
-    sends = [
-        call
-        for call in logged(logdir, "collie")
-        if isinstance(call.get("argv"), list) and call["argv"][:2] == ["walky", "send"]
-    ]
-    assert len(sends) == 1
-    argv = sends[0]["argv"]
-    assert isinstance(argv, list)
-    assert argv[:4] == ["walky", "send", WORKER_ADDRESS, "--subject"]
-    assert SUBJECT in argv
-    assert sends[0]["stdin"] == BODY or str(sends[0]["stdin"]).rstrip("\n") == BODY
+    assert (payload["route"], payload["status"], payload["address"]) == (
+        "walky",
+        "sent",
+        address,
+    )
+    expected = ["walky", "send", address, "--subject", SUBJECT]
+    sends = _has(logdir, "collie", ["walky", "send"])
+    assert [call["argv"] for call in sends] == (
+        [expected, [*expected, "--outside"]] if outside else [expected]
+    )
+    assert all(str(call["stdin"]).rstrip("\n") == BODY for call in sends)
 
 
 def test_no_collie_working_pane_is_retryable_and_idle_pane_is_prompted(
@@ -645,11 +645,7 @@ def test_live_collie_targets_match_pane_from_address(
     assert payload["ok"] is True
     assert payload["route"] == "walky"
     assert payload["address"] == live_address
-    sends = [
-        call
-        for call in logged(logdir, "collie")
-        if isinstance(call.get("argv"), list) and call["argv"][:2] == ["walky", "send"]
-    ]
+    sends = _has(logdir, "collie", ["walky", "send"])
     assert len(sends) == 1
     argv = sends[0]["argv"]
     assert isinstance(argv, list)
@@ -685,11 +681,7 @@ def test_herdr_name_resolves_to_collie_pane_when_who_name_differs(
     assert payload["ok"] is True
     assert payload["route"] == "walky"
     assert payload["address"] == live_address
-    sends = [
-        call
-        for call in logged(logdir, "collie")
-        if isinstance(call.get("argv"), list) and call["argv"][:2] == ["walky", "send"]
-    ]
+    sends = _has(logdir, "collie", ["walky", "send"])
     assert len(sends) == 1
     argv = sends[0]["argv"]
     assert isinstance(argv, list)
@@ -752,9 +744,14 @@ def test_collie_send_refusals_fallback_or_fail(
     monkeypatch.setenv("FAKE_SEND_ERR", "not sent: outside your space")
     other = tmp_path / "out"
     other.mkdir()
-    logdir = install_fakes(
-        other, monkeypatch, who=worker_who(), agents=[idle], agent=idle
+    who = worker_who(f"peer/{WORKER_PANE}#token")
+    who["self"] = "local/wL:p1#self"
+    monkeypatch.setenv("HERDR_PANE_ID", "wL:p1")
+    monkeypatch.setattr(
+        "agent_ops.divisions.lead_owns_pane",
+        lambda *_: pytest.fail("remote pane reached local ownership check"),
     )
+    logdir = install_fakes(other, monkeypatch, who=who, agents=[idle], agent=idle)
     code, out, _ = run_cli(capsys, *MSG)
     p = parse_json(out)
     assert (code, p["ok"], "outside your space" in str(p["detail"])) == (1, False, True)

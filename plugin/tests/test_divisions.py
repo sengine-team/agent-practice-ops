@@ -8,8 +8,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import briefs, cli, divisions, divisions_match, handoffs
+from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -253,3 +255,60 @@ def test_handoff_list_filters(capsys: pytest.CaptureFixture[str]) -> None:
         assert cli.main(["handoff", "list", "--status", status, "--json"]) == 0
         rows = json.loads(capsys.readouterr().out)["handoffs"]
         assert [row["id"] for row in rows] == [item.id for item in expected]
+
+
+@pytest.mark.parametrize(
+    ("caller_name", "desk", "worker_workspace", "record", "owned"),
+    [
+        ("ovr-practice", "practice:ovr", "practice:ao", {}, True),
+        ("ovr-practice", "practice:ovr", "foreign:ao", {"machine": "local"}, True),
+        ("ovr-practice", "practice:ovr", "foreign:ao", {}, False),
+        ("ovr-practice", "practice:ovr", "foreign:ao", {"machine": "peer"}, False),
+        ("ovr-practice", "practice:ovr", "foreign:ao", {"agent": "old-worker"}, False),
+        ("ovr-practice", "practice:ovr", "foreign:ao", {"division": "foreign"}, False),
+        ("ovr-practice", "foreign:ovr", "practice:ao", {}, False),
+        ("worker-caller", "practice:ovr", "practice:ao", {}, False),
+    ],
+)
+def test_lead_owns_pane(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caller_name: str,
+    desk: str,
+    worker_workspace: str,
+    record: dict[str, str],
+    owned: bool,
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "wL")
+    monkeypatch.setenv("HERDR_PANE_ID", "wL:p1")
+    divisions.atomic_write(
+        divisions.config_path(), '[divisions.agent-practice]\nshort = "practice"\n'
+    )
+    worker = {"name": "worker", "pane_id": "wW:p2", "workspace_id": "wW"}
+    caller = {"name": caller_name, "pane_id": "wL:p1", "workspace_id": "wL"}
+    replies = {
+        ("agent", "list"): {"agents": [caller, worker]},
+        ("pane", "get", "wW:p2"): {"pane": worker},
+        ("workspace", "get", "wL"): {
+            "workspace": {"workspace_id": "wL", "label": desk}
+        },
+        ("workspace", "get", "wW"): {
+            "workspace": {"workspace_id": "wW", "label": worker_workspace}
+        },
+    }
+    if record:
+        data = {
+            "division": "agent-practice",
+            "pane": "wW:p2",
+            "agent": "worker",
+            **record,
+        }
+        divisions.atomic_write(
+            divisions.state_path() / "dispatches/d-worker.json", json.dumps(data)
+        )
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        return CommandResult(0, json.dumps({"result": replies[tuple(args)]}))
+
+    assert divisions.lead_owns_pane("wW:p2", herdr) is owned

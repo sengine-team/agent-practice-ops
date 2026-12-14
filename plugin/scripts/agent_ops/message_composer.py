@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import os
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs
-from agent_ops.jsontypes import loads_object
+from agent_ops import briefs, divisions
+from agent_ops import message_walky as walky
 from agent_ops.message import text_field
 from agent_ops.message_walky import pane_from_address
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from agent_ops.commands import CommandResult
+    from agent_ops.message import FollowupJob
 
 
 def owner_division(target: str) -> str:
@@ -30,28 +32,27 @@ def _named_division(target: str) -> str:
 
 
 def _dispatch_field(target: str, field: str) -> str:
-    folder = briefs.state_path() / "dispatches"
-    if not folder.is_dir():
-        return ""
-    pane = pane_from_address(target)
-    return next(
-        (
-            v
-            for p in sorted(folder.glob("*.json"), reverse=True)
-            if (v := _record_field(p, target, pane, field))
-        ),
-        "",
-    )
+    keys = {target, pane_from_address(target)} - {""}
+    for row in divisions.dispatch_records(divisions.state_path() / "dispatches"):
+        names = {text_field(row.get("agent")), text_field(row.get("pane"))}
+        if keys & names and (value := text_field(row.get(field))):
+            return value
+    return ""
 
 
-def _record_field(path: Path, target: str, pane: str, field: str) -> str:
-    try:
-        raw = loads_object(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError):
-        return ""
-    if raw is None:
-        return ""
-    names = {text_field(raw.get("agent")), text_field(raw.get("pane"))}
-    value = text_field(raw.get(field))
-    matched = target in names or (bool(pane) and pane in names)
-    return value if value and matched else ""
+def send_followup(job: FollowupJob, address: str) -> CommandResult:
+    req = job.request
+    sent = walky.send_walky(address, req.subject, req.body)
+    if sent.returncode != 0 and "not sent: outside your space" in (
+        sent.stderr or sent.stdout
+    ):
+        member, _, _ = address.partition("/")
+        own = walky.who_self(req.collie or walky.collie_runner())
+        if (
+            member
+            and own.startswith(f"{member}/")
+            and pane_from_address(own) == os.environ.get("HERDR_PANE_ID")
+            and divisions.lead_owns_pane(pane_from_address(address), job.herdr)
+        ):
+            return walky.send_walky(address, req.subject, req.body, outside=True)
+    return sent
