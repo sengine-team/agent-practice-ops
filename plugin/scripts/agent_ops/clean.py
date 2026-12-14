@@ -241,11 +241,9 @@ def run_clean(
     closed = (*acc.closed, *swept.closed_panes)
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
     local_closed = tuple(p for p in closed if "/" not in p)
+    guard = cleanup.cleanup_tmp.pane_guard(root, now=moment)
     tmp_opt = pane_tmp.TmpCleanOptions(
-        state_dir=state_dir,
-        dry_run=cfg.dry_run,
-        now=moment,
-        guard=cleanup.cleanup_tmp.pane_guard(root, now=moment),
+        state_dir=state_dir, dry_run=cfg.dry_run, now=moment, guard=guard
     )
     tmp_res = pane_tmp.clean_from_herdr(herdr, local_closed, tmp_opt)
     cleaned = cleanup.run_cleanup(
@@ -264,10 +262,7 @@ def run_clean(
     )
     stale_errors, stale_lines = _stale_report(root, moment, dry_run=cfg.dry_run)
     held_stops = stop_defer.recheck(
-        herdr,
-        partial(clean_hold.has_live_work, herdr),
-        moment,
-        dry_run=cfg.dry_run,
+        herdr, partial(clean_hold.has_live_work, herdr), moment, dry_run=cfg.dry_run
     )
     errors = [
         *acc.errors,

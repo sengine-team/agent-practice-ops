@@ -60,17 +60,8 @@ def test_dispatch_routes_general_staff_workers(
 ) -> None:
     from agent_ops import divisions
 
-    monkeypatch.setattr(
-        divisions,
-        "load_divisions",
-        lambda: {
-            "agent-practice": divisions.Division(
-                "agent-practice",
-                short="ap",
-                repos=(tmp_path,),
-            )
-        },
-    )
+    div = divisions.Division("agent-practice", short="ap", repos=(tmp_path,))
+    monkeypatch.setattr(divisions, "load_divisions", lambda: {"agent-practice": div})
     calls: list[list[str]] = []
     launch = _fake_herdr(calls)
     labels = ["oversee", "ap:ovr", "ap:ao", "unrelated"]
@@ -79,26 +70,13 @@ def test_dispatch_routes_general_staff_workers(
 
     def herdr(args: Sequence[str]) -> CommandResult:
         if list(args) == ["workspace", "list"]:
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "result": {
-                            "workspaces": [
-                                {"workspace_id": label, "label": label}
-                                for label in labels
-                            ]
-                        }
-                    }
-                ),
-            )
+            ws = [{"workspace_id": label, "label": label} for label in labels]
+            return CommandResult(0, json.dumps({"result": {"workspaces": ws}}))
         return launch(args)
 
+    parsed_mode = dispatch_worker.parse_mode(mode)
     opts = dispatch_worker.DispatchOptions(
-        str(tmp_path),
-        "Review the decision queue",
-        dispatch_worker.parse_mode(mode),
-        "claude",
+        str(tmp_path), "Review the decision queue", parsed_mode, "claude"
     )
     env = {"AGENT_RUNS_MODE": "route", "HERDR_WORKSPACE_ID": caller}
     if caller != "oversee":
@@ -111,19 +89,12 @@ def test_dispatch_routes_general_staff_workers(
     result = dispatch_worker.dispatch_worker(opts, runner=herdr, environ=env)
     assert not result.error
     assert result.division == ("oversee" if caller == "oversee" else "agent-practice")
-    opened = [
-        call
-        for call in calls
-        if call[:2] in (["workspace", "create"], ["tab", "create"])
-    ]
-    assert len(opened) == 1
+    create_cmds = (["workspace", "create"], ["tab", "create"])
+    opened = [call for call in calls if call[:2] in create_cmds]
     action = "tab" if expected in labels else "workspace"
-    assert opened[0][:2] == [action, "create"]
-    assert expected in opened[0]
-    assert "--no-focus" in opened[0]
-    assert not any(
-        call[:2] in (["pane", "close"], ["workspace", "rename"]) for call in calls
-    )
+    assert (len(opened), opened[0][:2]) == (1, [action, "create"])
+    assert {expected, "--no-focus"} <= set(opened[0])
+    assert not any(c[:2] in (["pane", "close"], ["workspace", "rename"]) for c in calls)
 
 
 def test_supersession_refuses_duplicates_and_holds_only_started_replacement(
@@ -196,39 +167,20 @@ def test_dispatch_retries_only_busy_shells_within_startup_window(
     def herdr(args: Sequence[str]) -> CommandResult:
         result = run(args)
         if list(args[:2]) == ["workspace", "list"]:
-            return CommandResult(
-                0,
-                json.dumps(
-                    {
-                        "result": {
-                            "workspaces": [{"workspace_id": "w1", "label": "repo:ao"}]
-                        }
-                    }
-                ),
-            )
+            ws = [{"workspace_id": "w1", "label": "repo:ao"}]
+            return CommandResult(0, json.dumps({"result": {"workspaces": ws}}))
         if list(args[:2]) != ["agent", "start"]:
             return result
         attempts.append(elapsed)
         if ready_at is not None and elapsed >= ready_at:
             return result
-        busy = "agent target pane w1:p2 is not an available shell"
         if code == "agent_pane_busy":
-            return CommandResult(
-                1,
-                json.dumps({"error": {"code": code, "message": busy}}),
-                "Herdr diagnostic",
-            )
+            msg = "agent target pane w1:p2 is not an available shell"
+            err = json.dumps({"error": {"code": code, "message": msg}})
+            return CommandResult(1, err, "Herdr diagnostic")
+        msg = "agent_pane_busy is mentioned here"
         return CommandResult(
-            1,
-            "",
-            json.dumps(
-                {
-                    "error": {
-                        "code": code,
-                        "message": "agent_pane_busy is mentioned here",
-                    }
-                }
-            ),
+            1, "", json.dumps({"error": {"code": code, "message": msg}})
         )
 
     opts = dispatch_worker.DispatchOptions(
@@ -375,30 +327,14 @@ def test_dispatch_cli_sets_model_and_records_launch(
     monkeypatch.setattr(
         dispatch_worker, "make_runner", lambda _name: _fake_herdr(calls)
     )
-    assert (
-        cli.main(
-            [
-                "dispatch",
-                str(tmp_path),
-                "Read logs",
-                "--mode",
-                "investigate",
-                "--kind",
-                kind,
-                "--model",
-                "chosen-model",
-            ],
-        )
-        == 0
-    )
+    argv = ["dispatch", str(tmp_path), "Read logs", "--mode", "investigate"]
+    assert cli.main([*argv, "--kind", kind, "--model", "chosen-model"]) == 0
     start = next(args for args in calls if args[:2] == ["agent", "start"])
-    assert start[-2:] == [flag, "chosen-model"]
-    assert start[3:5] == ["--kind", kind]
+    assert (start[-2:], start[3:5]) == ([flag, "chosen-model"], ["--kind", kind])
     assert "chosen-model" in capsys.readouterr().out
     (record,) = (paths.state_dir() / "dispatches").glob("*.json")
     event = json.loads(record.read_text())
-    assert event["model"] == "chosen-model"
-    assert event["agent_kind"] == kind
+    assert (event["model"], event["agent_kind"]) == ("chosen-model", kind)
 
 
 @pytest.mark.parametrize("override", [None, "gpt-6.2-sol"])
@@ -415,26 +351,13 @@ def test_start_route_uses_override_or_saved_codex_model(
             quota_select, "active_override", lambda _role: ("codex", ("-m", override))
         )
 
-    assert (
-        cli.main(
-            [
-                "start",
-                "4h",
-                "--spawn-route",
-                "--kind",
-                "codex",
-                "--model",
-                "gpt-6.1-sol",
-            ],
-            now=100.0,
-            cwd=str(repo),
-        )
-        == 0
-    )
-
+    argv = ["start", "4h", "--spawn-route", "--kind", "codex", "--model", "gpt-6.1-sol"]
+    assert cli.main(argv, now=100.0, cwd=str(repo)) == 0
     start = next(args for args in calls if args[:2] == ["agent", "start"])
-    assert start[3:5] == ["--kind", "codex"]
-    assert start[-2:] == ["-m", override or "gpt-6.1-sol"]
+    assert (start[3:5], start[-2:]) == (
+        ["--kind", "codex"],
+        ["-m", override or "gpt-6.1-sol"],
+    )
 
 
 def test_start_route_override_cleans_up_a_blocked_pane(

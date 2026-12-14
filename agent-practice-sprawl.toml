@@ -355,7 +355,7 @@ paths = [
     "plugin/scripts/agent_ops/host_config.py",
 ]
 tests = []
-budget_lines = 1509
+budget_lines = 1504
 reason = "Guarded host tmp cleanup per lead grants b-20261214-0424-09d0 and b-20261214-0430-f3e2. Split tmp policy out of cleanup or record why not by 2027-01-13."
 owns = "Reading optional host.toml settings, collecting evidence and orchestrating preview and bounded removal of recognized Agent Ops pane, dispatch, monitor and CI temp paths guarded by age, process and socket liveness, and Git source reachability. Owns legacy dead-PID temp cleanup, bounded state cleanup, guarded dispatch and run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]
@@ -842,7 +842,11 @@ consumers = ["agent_ops.leader_lifecycle", "agent_ops.cli", "agent_ops.codex_lau
 
 [[module]]
 name = "agent_ops.prompts"
-paths = ["plugin/scripts/agent_ops/prompts.py", "plugin/scripts/agent_ops/prompt_snapshot.py"]
+paths = [
+    "plugin/scripts/agent_ops/prompts.py",
+    "plugin/scripts/agent_ops/prompt_snapshot.py",
+    "plugin/scripts/agent_ops/prompt_refs.py",
+]
 tests = ["plugin/tests/test_prompts.py"]
 budget_lines = 600
 reason = "File-backed prompt persistence, quota-aware overseer model selection, and handoff note readiness."

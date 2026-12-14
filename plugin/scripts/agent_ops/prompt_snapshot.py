@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -27,15 +26,6 @@ if TYPE_CHECKING:
     from agent_ops.jsontypes import JsonObject
 
     type StdinRunner = Callable[[Sequence[str], bytes], CommandResult]
-
-_REFERENCE = re.compile(
-    r"(?<![\w-])(?:b-\d{8}-\d{4}-[0-9a-f]{4}|[0-9a-f]{4,64})(?![\w-])", re.I
-)
-_LEGACY_END = re.compile(
-    r"\. (?=Work in isolated worktree |Before running heavy build, |Sidecar dir: |"
-    r"Release worker: follow the release-and-deploy skill\.|When done or blocked, |"
-    r"Whenever you need owner input, |Run checks in the foreground )"
-)
 
 _STALE_STATUSES = frozenset({"", "unknown", "exited", "stopped"})
 
@@ -165,9 +155,8 @@ def sync_remote_prompt(
 ) -> str:
     """Copy ``path`` to the same path on ``ssh_host`` (mode 600) and verify it."""
     if not ssh_host:
-        return (
-            f"Offload host {host_name or 'remote'!r} has no ssh_host for prompt copy."
-        )
+        who = host_name or "remote"
+        return f"Offload host {who!r} has no ssh_host for prompt copy."
     try:
         raw = path.read_bytes()
     except OSError as exc:
@@ -179,48 +168,7 @@ def sync_remote_prompt(
     lines = done.stdout.strip().splitlines()
     if done.returncode == 0 and lines and lines[-1] == f"ok {digest} 600":
         return ""
-    if done.returncode != 0:
-        detail = (done.stderr or done.stdout).strip() or f"exit {done.returncode}"
-    else:
-        reply = lines[-1] if lines else "empty"
-        detail = f"verification failed (reply: {reply!r})"
+    reply = lines[-1] if lines else "empty"
+    err = (done.stderr or done.stdout).strip() or f"exit {done.returncode}"
+    detail = err if done.returncode else f"verification failed (reply: {reply!r})"
     return f"Could not copy and verify prompt {path} on offload host {host_name!r}: {detail}"
-
-
-def dispatch_task(ident: str, task: object) -> str | None:
-    """Read the raw task, falling back to the task segment of a legacy dispatch prompt."""
-    if isinstance(task, str):
-        return task
-    from agent_ops import prompts
-
-    try:
-        prompt = (prompts.prompts_dir() / f"dispatch-{ident}.md").read_text(
-            encoding="utf-8"
-        )
-    except (OSError, UnicodeError):
-        return None
-    header, sep, body = prompt.partition(". Task: ")
-    if (
-        sep
-        and header.startswith(("Dispatched `", "You are an interactive `"))
-        and (end := _LEGACY_END.search(body))
-    ):
-        return body[: end.start()]
-    return None
-
-
-def task_references(task: str, repo: Path, git: Runner) -> set[str]:
-    """Resolve object abbreviations in the repo while retaining explicit full IDs."""
-    refs: set[str] = set()
-    for token in set(_REFERENCE.findall(task.lower())):
-        if token.startswith("b-"):
-            refs.add(token)
-            continue
-        found = git(
-            ["-C", str(repo), "rev-parse", "--verify", "--quiet", f"{token}^{{commit}}"]
-        )
-        if found.returncode == 0 and found.stdout.startswith(token):
-            refs.add(found.stdout.strip())
-        elif len(token) in {40, 64}:
-            refs.add(token)
-    return refs

@@ -99,13 +99,13 @@ def _file_result(
 
 
 def _feature_worktree(
-    repo: Path, state: Path, dispatch_id: str, agent: str
+    repo: Path, state: Path, dispatch_id: str, agent: str, filename: str = "feature.txt"
 ) -> dispatch_worktree.DispatchWorktree:
     rec = dispatch_worktree.prepare_build_worktree(
         repo, dispatch_id, "agent-practice", agent, state_dir=state
     )
     assert rec is not None
-    _commit_file(Path(rec.worktree), "feature.txt", "feature\n", "add feature")
+    _commit_file(Path(rec.worktree), filename, "feature\n", "add feature")
     return rec
 
 
@@ -531,11 +531,9 @@ def test_dirty_main_files_one_blocker_per_dispatch_and_reconciles_landed_tip(
     _init_repo(repo)
     records = []
     for worker in ("one", "two"):
-        rec = dispatch_worktree.prepare_build_worktree(
-            repo, f"d-{worker}", "agent-practice", f"ao-{worker}", state_dir=state
+        rec = _feature_worktree(
+            repo, state, f"d-{worker}", f"ao-{worker}", f"{worker}.txt"
         )
-        assert rec is not None
-        _commit_file(Path(rec.worktree), f"{worker}.txt", "work\n", "worker edit")
         _file_result(repo, rec.dispatch_id)
         records.append(rec)
     _ = (repo / "app.txt").write_text("local edit\n", encoding="utf-8")

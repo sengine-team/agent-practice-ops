@@ -123,12 +123,8 @@ def run(
         estimate = offload.estimate_workload(
             repo, opts.mode, opts.workload, gpu=opts.gpu
         )
-        return dispatch_offload.placement_result(
-            repo,
-            opts,
-            place_err,
-            estimate.summary(dispatch_offload.summary_machine(place)),
-        )
+        summary = estimate.summary(dispatch_offload.summary_machine(place))
+        return dispatch_offload.placement_result(repo, opts, place_err, summary)
     place = replace(place, keep_local_reason=chosen[1])
     git = make_runner("git")
     guard_repo = repo_root(repo, git) if opts.mode in _GUARDED else None
@@ -186,9 +182,8 @@ def _launch_placed(
     place, herdr, wt, cwd, fallback_note = dispatch_offload.prepare_launch_target(
         place, (herdr, local_herdr), repo, (dispatch_id, opts.mode), (div.name, name)
     )
-    if opts.hold_reason and not (
-        wt or (place.remote and opts.mode in {"build", "release"})
-    ):
+    remote_wt = place.remote and opts.mode in {"build", "release"}
+    if opts.hold_reason and not (wt or remote_wt):
         return dispatch_offload.placement_result(
             repo, opts, "--hold requires a dispatch worktree"
         )
