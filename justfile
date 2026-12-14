@@ -65,7 +65,18 @@ mutate-py *args:
 [doc("Run mutation testing (standalone; kept out of ci).")]
 mutate *args: (mutate-py args)
 
-ci: lint typecheck test test-install test-legion-workspace docs agent-practice-sprawl
+ci:
+    @if [ ! -d /mnt/build-scratch ]; then exec just ci-checks; fi; \
+    TMPDIR=$(mktemp -d /mnt/build-scratch/ao-ci.XXXXXXXX); \
+    export TMPDIR; \
+    trap 'rm -rf "$TMPDIR"' EXIT; \
+    trap 'exit 129' HUP; \
+    trap 'exit 130' INT; \
+    trap 'exit 143' TERM; \
+    just ci-checks
+
+[private]
+ci-checks: lint typecheck test test-install test-legion-workspace docs agent-practice-sprawl
 
 [doc("Run ci.yml's macos-latest job in the SimBox macOS guest: Intel macOS, not arm64, and only while the owner is logged in. Leaves it running; pass --stop to shut it down.")]
 ci-macos *args:

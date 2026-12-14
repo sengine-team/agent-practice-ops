@@ -58,17 +58,15 @@ def _ws_runner(
 
 def test_write_prompt_and_pick_oversee_host(tmp_path: Path) -> None:
     path = prompts.write_prompt("ap:ovr / test", "Line 1\nLine 2  ", state_dir=tmp_path)
-    assert path == tmp_path / "prompts" / "ap-ovr-test.md"
-    assert path.read_text("utf-8") == "Line 1\nLine 2\n"
+    want_path = tmp_path / "prompts" / "ap-ovr-test.md"
+    assert (path, path.read_text("utf-8")) == (want_path, "Line 1\nLine 2\n")
     assert prompts.prompt_pointer(path) == f"Read {path} and follow it."
     p = prompts.pick_oversee_host
     assert p("oversee", "agy") == ("agy", ("--model", prompts.OVERSEE_AGY_MODEL))
     assert p("route", "agy") == ("agy", ("--model", prompts.DIVISION_AGY_MODEL))
-
-    def q(_a: object) -> CommandResult:
-        return CommandResult(0, '{"kind": "grok", "model": "grok-4"}', "")
-
-    assert p("route", None, quota_runner=q) == ("grok", ("--model", "grok-4"))
+    body = '{"kind": "grok", "model": "grok-4"}'
+    got = p("route", None, quota_runner=lambda _a: CommandResult(0, body, ""))
+    assert got == ("grok", ("--model", "grok-4"))
 
 
 def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) -> None:
@@ -76,25 +74,17 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
     rotate.record_session_start("ap:ovr", "wH2:p1", now=1000.0, state_dir=tmp_path)
     age, nudged = rotate.session_info("ap:ovr", now=4600.0, state_dir=tmp_path)
     assert (age, nudged) == (3600.0, False)
-    two_h = rotate_policy.IDLE_ROTATE_SECONDS
+    t = rotate_policy.IDLE_ROTATE_SECONDS
     cases = (
         (s("idle", age, nudged), False, "skip"),
-        (s("idle", two_h, False, idle_s=two_h), False, "rotate"),
-        (s("idle", two_h, False, is_division=True, idle_s=two_h), False, "sleep"),
-        (s("idle", two_h, False, True, 0, True, idle_s=two_h), False, "rotate"),
-        (
-            s("idle", two_h, False, is_division=True, idle_s=two_h, busy=True),
-            False,
-            "nudge",
-        ),
-        (
-            s("idle", two_h, True, is_division=True, idle_s=two_h, busy=True),
-            False,
-            "hold",
-        ),
-        (s("idle", 60.0, False, True, idle_s=two_h, busy=True), False, "skip"),
-        (s("idle", two_h, True, True, busy=True), False, "rotate"),
-        (s("idle", two_h, False, True, busy=True), False, "skip"),
+        (s("idle", t, False, idle_s=t), False, "rotate"),
+        (s("idle", t, False, is_division=True, idle_s=t), False, "sleep"),
+        (s("idle", t, False, True, 0, True, idle_s=t), False, "rotate"),
+        (s("idle", t, False, False, 0, True, idle_s=t, busy=True), False, "nudge"),
+        (s("idle", t, True, False, 0, True, idle_s=t, busy=True), False, "hold"),
+        (s("idle", 60.0, False, True, idle_s=t, busy=True), False, "skip"),
+        (s("idle", t, True, True, busy=True), False, "rotate"),
+        (s("idle", t, False, True, busy=True), False, "skip"),
         (s("idle", 60.0, False, True, busy=True), True, "rotate"),
         (s("idle", 60.0, False, busy=True), True, "hold"),
         (s("working", 7200.0, False), False, "skip"),
@@ -116,15 +106,8 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
 def test_context_nudged_leader_rotates_with_handoff_before_two_hours(
     status: str,
 ) -> None:
-    state = rotate_policy.RotationState(
-        status=status,
-        age_s=600,
-        nudged=True,
-        handoff_ready=True,
-        context_tokens=rotate_policy.CONTEXT_NUDGE_TOKENS,
-        busy=True,
-    )
-
+    toks = rotate_policy.CONTEXT_NUDGE_TOKENS
+    state = rotate_policy.RotationState(status, 600, True, True, toks, busy=True)
     assert rotate_policy.rotation_action(state) == "rotate"
 
 
@@ -142,10 +125,10 @@ def test_parse_latest_context_tokens_and_xdg_state_root(
     monkeypatch.delenv("AGENT_OPS_STATE_DIR", raising=False)
     _ = tfile.write_text('{"totalTokens":175000}\n', "utf-8")
     env = {"AGENT_RUNS_MODE": "route", "XDG_STATE_HOME": str(xdg)}
-    payload = {"transcript_path": str(tfile)}
-    context_usage.note_route_transcript("agy", "Stop", env, payload)
-    assert prompts.state_root() == xdg / "agent-ops"
-    assert context_usage.read_context_tokens("oversee") == 175000
+    note = context_usage.note_route_transcript
+    note("agy", "Stop", env, {"transcript_path": str(tfile)})
+    got_state = (prompts.state_root(), context_usage.read_context_tokens("oversee"))
+    assert got_state == (xdg / "agent-ops", 175000)
     monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "ov"))
     assert prompts.state_root() == tmp_path / "ov"
 
@@ -182,18 +165,18 @@ def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
     run_idle = _ws_runner("idle", "wH2:p7/wH2:t7/idle/0/ap:ovr")
     rr = rotate.run_rotation
 
-    def rel(
-        _d: object, _w: object, _k: object, _requested_kind: str
-    ) -> tuple[str, str]:
+    def rel(_d: object, _w: object, _k: object, _req: str) -> tuple[str, str]:
         _ = prompts.archive_handoff("ovr-ap")
         rotate.record_session_start("ap:ovr", "wH2:p8")
         return ("agy", "wH2:p8")
 
-    assert rr(run_idle, divs, "ap", force=False, relaunch=rel) == [
-        "rotated ap:ovr -> agy (wH2:p8)"
-    ]
+    got1 = rr(run_idle, divs, "ap", force=False, relaunch=rel)
     arch = list((hp.parent / "archive").glob("handoff-ovr-ap-*.md"))
-    assert (hp.exists(), len(arch)) == (False, 1)
+    assert (got1, hp.exists(), len(arch)) == (
+        ["rotated ap:ovr -> agy (wH2:p8)"],
+        False,
+        1,
+    )
     assert rr(run_idle, divs, "ap", force=False, relaunch=rel) == [
         "skipped ap:ovr (idle)"
     ]
@@ -205,8 +188,8 @@ def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
     )
     assert out == ["skipped ap:ovr (working; pruned 2 stale)"]
     assert all(["pane", "close", p] in calls for p in ("wH2:p6", "wH2:p5"))
-    assert all(
-        ["pane", "close", p] not in calls for p in ("wH2:p7", "wH2:p8", "wH2:p9")
+    assert not any(
+        ["pane", "close", p] in calls for p in ("wH2:p7", "wH2:p8", "wH2:p9")
     )
 
 
@@ -235,8 +218,7 @@ def test_pick_retries_when_quota_select_rejects_strength(stderr: str) -> None:
     )
     assert calls[0][-4:] == ["--strength", "frontier", "--effort", "xhigh"]
     assert calls[1] == ["pick", "--task", "build"]
-    assert picked is not None
-    assert picked[0] == "grok"
+    assert (picked or ("",))[0] == "grok"
 
 
 def test_pick_keeps_strength_when_the_failure_is_not_an_unknown_flag() -> None:
@@ -246,8 +228,10 @@ def test_pick_keeps_strength_when_the_failure_is_not_an_unknown_flag() -> None:
         calls.append(list(argv))
         return CommandResult(3, "", "nobody qualified")
 
-    picked = quota_select.pick_via_quota("build", quota_runner=run, hints=("fast", ""))
-    assert picked is None
+    assert (
+        quota_select.pick_via_quota("build", quota_runner=run, hints=("fast", ""))
+        is None
+    )
     assert calls == [["pick", "--task", "build", "--strength", "fast"]]
 
 
@@ -270,10 +254,9 @@ def _fake_remote_ssh(
         done = subprocess.run(
             cmd, shell=True, input=data, check=False, capture_output=True
         )
+        out = done.stdout.decode("utf-8", errors="replace")
         return CommandResult(
-            done.returncode,
-            done.stdout.decode("utf-8", errors="replace"),
-            done.stderr.decode("utf-8", errors="replace"),
+            done.returncode, out, done.stderr.decode("utf-8", errors="replace")
         )
 
     return run
@@ -293,13 +276,8 @@ def test_sync_remote_prompt_creates_dir_mode_600_and_verifies(
     remote_file = remote_root / "prompts" / "dispatch-d-1.md"
     assert remote_file.read_text("utf-8") == body
     assert stat.S_IMODE(remote_file.lstat().st_mode) == 0o600
-    assert calls[0][:5] == [
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=5",
-        "desk-a.example",
-    ]
+    args = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "desk-a.example"]
+    assert calls[0][:5] == args
     assert "Task with" not in " ".join(calls[0])
     seen: list[tuple[list[str], object]] = []
     real_run = subprocess.run
@@ -315,8 +293,7 @@ def test_sync_remote_prompt_creates_dir_mode_600_and_verifies(
 
     monkeypatch.setattr(prompt_snapshot.subprocess, "run", fake_run)
     assert prompts.sync_remote_prompt("desk-a", "desk-a.example", saved) == ""
-    assert seen[0][0][0] == PEER_SSH
-    assert seen[0][1] == body.encode("utf-8")
+    assert (seen[0][0][0], seen[0][1]) == (PEER_SSH, body.encode("utf-8"))
 
 
 @pytest.mark.remote_prompt
@@ -325,25 +302,17 @@ def test_sync_remote_prompt_rejects_failures_missing_file_and_symlinks(
 ) -> None:
     local_root, remote_root = tmp_path / "local", tmp_path / "remote"
     saved = prompts.write_prompt("dispatch-d-2", "Body", state_dir=local_root)
-    assert "no ssh_host" in prompts.sync_remote_prompt("desk-a", "", saved)
+    sync = prompts.sync_remote_prompt
+    assert "no ssh_host" in sync("desk-a", "", saved)
 
-    def fail_ssh(_a: Sequence[str], _d: bytes) -> CommandResult:
+    def fail(_a: Sequence[str], _d: bytes) -> CommandResult:
         return CommandResult(255, "", "peer-ssh: no master")
 
-    def noop_ssh(_a: Sequence[str], _d: bytes) -> CommandResult:
-        return CommandResult(0, "", "")
-
-    assert "peer-ssh: no master" in prompts.sync_remote_prompt(
-        "desk-a", "desk-a.example", saved, ssh=fail_ssh
-    )
-    assert "verification failed" in prompts.sync_remote_prompt(
-        "desk-a", "desk-a.example", saved, ssh=noop_ssh
+    assert "peer-ssh: no master" in sync("desk-a", "desk-a.example", saved, ssh=fail)
+    assert "verification failed" in sync(
+        "desk-a", "desk-a.example", saved, ssh=lambda _a, _d: CommandResult(0, "", "")
     )
     (remote_root / "prompts").mkdir(parents=True)
     (remote_root / "prompts" / "dispatch-d-2.md").symlink_to(tmp_path / "elsewhere")
-    assert prompts.sync_remote_prompt(
-        "desk-a",
-        "desk-a.example",
-        saved,
-        ssh=_fake_remote_ssh(local_root, remote_root, []),
-    )
+    ssh = _fake_remote_ssh(local_root, remote_root, [])
+    assert sync("desk-a", "desk-a.example", saved, ssh=ssh)

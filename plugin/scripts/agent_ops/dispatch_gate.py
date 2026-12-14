@@ -41,6 +41,7 @@ def add_flags(cmd: argparse.ArgumentParser) -> None:
         metavar="REASON",
         help="hold the merge for lead review",
     )
+    _ = cmd.add_argument("--supersedes", metavar="DISPATCH_ID", help="replace overlap")
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,10 @@ def dispatch(
     cannot start comes back with ``queued`` set and is not queued again.
     """
     repo = dispatch_worker.resolve_repo(opts.repo)
+    if error := dispatch_worker.duplicate_error(opts, repo):
+        return dispatch_worker.DispatchResult(
+            "", repo, "", "", "", opts.mode, opts.kind, error=error
+        )
     if opts.hold_reason and opts.mode not in {"build", "release"}:
         return dispatch_worker.DispatchResult(
             "",
@@ -216,6 +221,7 @@ def _hold(
         env={key: env[key] for key in ENV_KEPT if key in env},
         priority=rank,
         hold_reason=opts.hold_reason,
+        supersedes=opts.supersedes,
     )
     position = store.enqueue(entry)
     note = f"queued {entry.id} at position {position}: {reason}"

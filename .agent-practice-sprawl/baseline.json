@@ -186,6 +186,18 @@
         "reason": "practice:ovr grant b-20261214-0342-ee0c for bug b-20261214-0306-6ba0 (experts b-20261214-0336-ba4d, b-20261214-0344-00ba): cleanup reads the merge hold store once per sweep through load_holds to skip worktrees under an open hold",
         "value": 1
       },
+      "agent_ops.cleanup -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp_guard.py": {
+        "accepted": "2026-12-14",
+        "expires": "2027-03-13",
+        "reason": "Guarded host tmp cleanup shares pane_tmp_guard path checks under lead grant b-20261214-0428-7500 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
+        "value": 1
+      },
+      "agent_ops.cleanup -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp_locks.py": {
+        "accepted": "2026-12-14",
+        "expires": "2027-03-13",
+        "reason": "Guarded host tmp cleanup shares pane_tmp_locks procfs reader under lead grant b-20261214-0428-7500 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
+        "value": 1
+      },
       "agent_ops.cleanup -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "expires": "2027-03-12",
         "reason": "cleanup runs git through the shared command runner",
@@ -682,6 +694,12 @@
       "agent_ops.dispatch -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
         "value": 1
       },
+      "agent_ops.dispatch -> agent_ops.release : plugin/scripts/agent_ops/dispatch_release.py": {
+        "accepted": "2026-12-14",
+        "expires": "2027-03-13",
+        "reason": "Dispatch calls release grant validation after dispatch_release move to agent_ops.release under lead grant b-20261214-0513-20a3 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
+        "value": 1
+      },
       "agent_ops.dispatch -> agent_ops.release : plugin/scripts/agent_ops/release_auth.py": {
         "value": 1
       },
@@ -751,6 +769,12 @@
       "agent_ops.dispatch_queue -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "expires": "2027-03-13",
         "reason": "the store decodes its JSON with jsontypes (grant b-20261213-1505-2596)",
+        "value": 1
+      },
+      "agent_ops.dispatch_worktree -> agent_ops.codex_trust : plugin/scripts/agent_ops/codex_hook_trust.py": {
+        "accepted": "2026-12-14",
+        "expires": "2027-03-13",
+        "reason": "Dispatch folder trust reads Codex trust helper after folder_trust_toml move under lead grant b-20261214-0445-9993 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
@@ -1728,6 +1752,12 @@
         "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
+        "value": 1
+      },
+      "agent_ops.release -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-14",
+        "expires": "2027-03-13",
+        "reason": "Release grant validation calls shared git runner after dispatch_release move under lead grant b-20261214-0513-20a3 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
         "value": 1
       },
       "agent_ops.release -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {

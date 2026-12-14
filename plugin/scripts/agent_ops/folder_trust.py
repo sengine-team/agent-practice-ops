@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions
-from agent_ops.folder_trust_toml import update_codex_toml
+from agent_ops.codex_hook_trust import update_codex_toml
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:

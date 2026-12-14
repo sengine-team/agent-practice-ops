@@ -57,13 +57,11 @@ class CleanupResult:
     def summary_line(self) -> str:
         tag = "cleanup (dry-run)" if self.dry_run else "cleanup"
         wt_note = " (applied)" if self.dry_run and self.worktrees_applied else ""
+        wt = f"{len(self.worktrees_reaped)} reaped / {len(self.worktrees_refused)} refused{wt_note}"
         parts = [
             f"state {self.state_removed} removed",
             f"tmp {self.tmp_removed} removed",
-            (
-                f"worktrees {len(self.worktrees_reaped)} reaped / "
-                f"{len(self.worktrees_refused)} refused{wt_note}"
-            ),
+            f"worktrees {wt}",
             f"host sessions {self.host_sessions_removed} removed",
         ]
         if self.branches_pruned:
@@ -93,11 +91,8 @@ def _resolved(
     cfg = CleanupOptions() if opts is None else opts
     host = host_config.load_host_config() if cfg.host is None else cfg.host
     apply_all = cfg.apply and not cfg.dry_run
-    apply_wt = (
-        apply_all
-        if cfg.apply_worktrees is None
-        else (cfg.apply_worktrees and not cfg.dry_run)
-    )
+    wt_flag = cfg.apply_worktrees
+    apply_wt = apply_all if wt_flag is None else (wt_flag and not cfg.dry_run)
     return cfg, host, apply_all, apply_wt
 
 
@@ -130,15 +125,10 @@ def run_for_pass(
     git: Runner | None = None,
 ) -> CleanupResult:
     do_apply = apply and not dry_run
-    return run_cleanup(
-        CleanupOptions(
-            dry_run=not do_apply,
-            apply=do_apply,
-            host_sessions=host_sessions,
-            state_dir=state_dir,
-            git=git,
-        )
+    opts = CleanupOptions(
+        not do_apply, do_apply, None, host_sessions, state_dir, git=git
     )
+    return run_cleanup(opts)
 
 
 def append_markdown(markdown: str, result: CleanupResult) -> str:
@@ -171,43 +161,30 @@ def _reap_worktrees_pass(
     git: Runner,
     apply_wt: bool,
 ) -> tuple[cleanup_worktrees.WorktreeCleanup, tuple[str, ...], tuple[str, ...]]:
+    wt_cls = cleanup_worktrees.WorktreeCleanup
     if not _store_ok(state / "dispatch-worktrees.json"):
-        return cleanup_worktrees.WorktreeCleanup(refused=("store unreadable",)), (), ()
+        return wt_cls(refused=("store unreadable",)), (), ()
     live = _resolve_live_herdr(cfg)
     if live is None:
-        return (
-            cleanup_worktrees.WorktreeCleanup(
-                refused=("herdr unavailable",), incomplete=True
-            ),
-            (),
-            (),
-        )
+        return wt_cls(refused=("herdr unavailable",), incomplete=True), (), ()
     try:
         held_keys = frozenset(
             hold.key for hold in merge_holds.load_holds(state) if hold.released is None
         )
     except (merge_holds.HoldStoreError, OSError, UnicodeError):
-        return (
-            cleanup_worktrees.WorktreeCleanup(
-                refused=("merge hold store unreadable",), incomplete=True
-            ),
-            (),
-            (),
-        )
+        return wt_cls(refused=("merge hold store unreadable",), incomplete=True), (), ()
     records = dispatch_worktree.load_worktrees(state)
     moment = time.time() if cfg.now is None else cfg.now
     include_host = cleanup_worktrees.include_host_projects(state, cfg.host)
+    divs = {r.dispatch_id: r.division for r in records if r.division}
+    pending = frozenset(r.dispatch_id for r in records if r.status == "active")
     scope = cleanup_worktrees.ReapScope(
         apply=apply_wt,
         active_ids=cleanup_live.active_dispatch_ids(records, state, live, moment),
         live_run_ids=cleanup_live.live_run_ids(state),
         live_cwds=live.cwds,
-        divisions_by_dispatch={
-            r.dispatch_id: r.division for r in records if r.division
-        },
-        pending_integration_ids=frozenset(
-            r.dispatch_id for r in records if r.status == "active"
-        ),
+        divisions_by_dispatch=divs,
+        pending_integration_ids=pending,
         held_keys=held_keys,
     )
     trees = cleanup_worktrees.reap_worktrees(
@@ -220,11 +197,8 @@ def _reap_worktrees_pass(
     reports = cleanup_worktrees.report_dirty_worktrees(
         trees, state_dir=state, dry_run=not apply_wt, now=moment
     )
-    return (
-        trees,
-        tuple(r.brief_id for r in reports),
-        tuple(r.handoff_id for r in reports),
-    )
+    bids = tuple(r.brief_id for r in reports)
+    return trees, bids, tuple(r.handoff_id for r in reports)
 
 
 def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
@@ -248,14 +222,14 @@ def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
         else cleanup_sessions.SessionCleanup()
     )
     return CleanupResult(
-        dry_run=not apply_all,
-        state_removed=state_res.removed,
-        tmp_removed=len(tmp_res.removed),
-        worktrees_reaped=trees.reaped,
-        worktrees_refused=trees.refused,
-        host_sessions_removed=len(sessions.removed),
-        branches_pruned=trees.branches_pruned,
-        dirty_brief_ids=brief_ids,
-        dirty_handoff_ids=handoff_ids,
-        worktrees_applied=apply_wt,
+        not apply_all,
+        state_res.removed,
+        len(tmp_res.removed),
+        trees.reaped,
+        trees.refused,
+        len(sessions.removed),
+        trees.branches_pruned,
+        brief_ids,
+        handoff_ids,
+        apply_wt,
     )

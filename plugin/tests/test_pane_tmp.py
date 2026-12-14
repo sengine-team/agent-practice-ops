@@ -128,7 +128,10 @@ def test_clean_private_state_skips_shared_orphans(
     assert private.parent == private_root
 
     result = pane_tmp.clean_pane_tmpdirs(
-        set(), pane_tmp.TmpCleanOptions(state_dir=state_arg, orphan_grace_s=0)
+        set(),
+        pane_tmp.TmpCleanOptions(
+            state_dir=state_arg, orphan_grace_s=0, guard=lambda _: True
+        ),
     )
     assert foreign.is_dir()
     assert result.removed == (private,)
@@ -173,6 +176,7 @@ def test_clean_via_tmp_guard_removes_closed_and_orphans_retains_refused(
         now=fresh_orphan.stat().st_mtime + 10.0,
         orphan_grace_s=60.0,
         quota_runner=fake_quota,
+        guard=lambda _: True,
     )
     res = pane_tmp.clean_pane_tmpdirs({"w1:p1"}, opts)
     assert seen_argv[0][:2] == ["tmp-guard", "apply"]
@@ -232,7 +236,9 @@ def test_clean_dry_run_parses_guard_log_without_mutations(tmp_path: Path) -> Non
 
     res = pane_tmp.clean_pane_tmpdirs(
         set(),
-        pane_tmp.TmpCleanOptions(state, root, dry_run=True, quota_runner=fake_quota),
+        pane_tmp.TmpCleanOptions(
+            state, root, dry_run=True, quota_runner=fake_quota, guard=lambda _: True
+        ),
     )
     assert res.removed == (d_ok,)
     assert res.retained == (d_ref,)
@@ -255,7 +261,10 @@ def test_clean_rmdir_fallback_when_agent_quota_missing(tmp_path: Path) -> None:
         return CommandResult(NOT_FOUND, "", "agent-quota: not found")
 
     res = pane_tmp.clean_pane_tmpdirs(
-        set(), pane_tmp.TmpCleanOptions(state, root, quota_runner=missing)
+        set(),
+        pane_tmp.TmpCleanOptions(
+            state, root, quota_runner=missing, guard=lambda _: True
+        ),
     )
     assert res.removed == (empty_dir,)
     assert res.retained == (busy_dir,)
@@ -306,7 +315,11 @@ def test_clean_releases_stale_ledger_locks_so_closed_pane_dirs_go(
     pane_tmp.register("w1:p1", live_dir, state_dir=state)
     pane_tmp.register("w1:p2", closed_dir, state_dir=state)
     opts = pane_tmp.TmpCleanOptions(
-        state, root, quota_runner=_lock_refusing_guard, proc_root=proc
+        state,
+        root,
+        quota_runner=_lock_refusing_guard,
+        proc_root=proc,
+        guard=lambda _: True,
     )
     res = pane_tmp.clean_pane_tmpdirs({"w1:p1"}, opts)
     assert res.removed == (closed_dir,)
@@ -331,7 +344,11 @@ def test_clean_keeps_locks_while_a_process_still_uses_the_tmpdir(
     res = pane_tmp.clean_pane_tmpdirs(
         set(),
         pane_tmp.TmpCleanOptions(
-            state, root, quota_runner=_lock_refusing_guard, proc_root=proc
+            state,
+            root,
+            quota_runner=_lock_refusing_guard,
+            proc_root=proc,
+            guard=lambda _: True,
         ),
     )
     assert res.removed == ()
@@ -412,8 +429,9 @@ def test_wiring_dispatch_and_clean(
     )
     c_res = clean.run_clean(clean.CleanOptions(), runner=c_herdr)
     assert c_res.closed_panes == ("wD:p1",)
-    assert c_res.removed_tmpdirs == (Path(env["TMPDIR"]),)
-    assert not Path(env["TMPDIR"]).exists()
+    assert c_res.removed_tmpdirs == ()
+    assert Path(env["TMPDIR"]).is_dir()
+    assert pane_tmp.load_registry(state_dir=state)["wD:p1"] == env["TMPDIR"]
 
 
 def test_wiring_oversee_route_and_spawn_failure(
