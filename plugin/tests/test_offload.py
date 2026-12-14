@@ -119,6 +119,52 @@ def _remote_setup(
     return recorded, _remote_herdr(recorded)
 
 
+def _assert_saved_prompt(dispatch_id: str, pointer: str) -> None:
+    saved = prompts.prompts_dir() / f"dispatch-{dispatch_id}.md"
+    assert pointer == prompts.prompt_pointer(saved)
+    assert "Read logs" in saved.read_text("utf-8")
+
+
+def _patch_waiting_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = dispatch_worker.start_agent_verified
+
+    def start(*args: object, **kwargs: object) -> object:
+        got = started(*args, **kwargs)
+        return got.__class__(**{**got.__dict__, "waiting_on_prompt": True})
+
+    monkeypatch.setattr(dispatch_worker, "start_agent_verified", start)
+
+
+def _trust_herdr(
+    recorded: list[list[str]],
+    base: Callable[[Sequence[str]], CommandResult],
+    trust_screen: str,
+    after_accept: Callable[[str], CommandResult],
+) -> Callable[[Sequence[str]], CommandResult]:
+    accepted = False
+
+    def herdr(argv: Sequence[str]) -> CommandResult:
+        nonlocal accepted
+        args = list(argv)
+        sub = args[2:] if args[:2] == ["--machine", "desk-a-herdr"] else args
+        if sub[:2] == ["agent", "send-keys"]:
+            recorded.append(args)
+            accepted = True
+            return CommandResult(0, "{}", "")
+        if sub[:2] == ["agent", "read"]:
+            recorded.append(args)
+            if not accepted:
+                return CommandResult(0, trust_screen, "")
+            prompted = next(
+                (c[5] for c in reversed(recorded) if c[2:4] == ["agent", "prompt"]),
+                "",
+            )
+            return after_accept(prompted)
+        return base(args)
+
+    return herdr
+
+
 def _local_ssh(
     commands: list[str], *, fail_clone: bool = False, fail_ssh: bool = False
 ) -> Callable[[offload.OffloadHost, object, str], CommandResult]:
@@ -154,42 +200,31 @@ def _make_remote_repo(
 def test_parse_offload_defaults_and_schema(tmp_path: Path) -> None:
     by_name = {h.name: h for h in offload.load_hosts(_write_host(tmp_path))}
     d, s = by_name["desk-a"], by_name["small-ram"]
-    got = (
-        d.enabled,
-        d.ssh_host,
-        d.herdr_machine,
-        d.cpu_cores,
-        d.ram_gb,
-        d.has_gpu,
-        d.gpu_vram_gb,
-        d.max_cpu_pct,
-        d.max_ram_pct,
-        d.max_gpu_pct,
-        d.max_concurrent_workers,
-        d.repo_root,
-    )
-    assert got == (
-        True,
-        "desk-a.example",
-        "desk-a-herdr",
-        16,
-        64,
-        True,
-        16,
-        95,
-        90,
-        80,
-        2,
-        "/srv/work/app",
-    )
-    assert d.workload_classes == (
-        "build",
-        "ci",
-        "fuzz",
-        "gpu",
-        "investigate",
-        "review",
-        "garden",
+    assert d == offload.OffloadHost(
+        name="desk-a",
+        ssh_host="desk-a.example",
+        enabled=True,
+        herdr_machine="desk-a-herdr",
+        cpu_cores=16,
+        ram_gb=64,
+        has_gpu=True,
+        gpu_vram_gb=16,
+        max_cpu_pct=95,
+        max_ram_pct=90,
+        max_gpu_pct=80,
+        workload_classes=(
+            "build",
+            "ci",
+            "fuzz",
+            "gpu",
+            "investigate",
+            "review",
+            "garden",
+        ),
+        max_concurrent_workers=2,
+        repo_root="/srv/work/app",
+        keep_warm_repos=False,
+        sync_on_dispatch=False,
     )
     assert (
         s.enabled,
@@ -580,16 +615,8 @@ def test_remote_dispatch_body_tmpdir_codex_sidecar_and_interactive(
 
     recorded, herdr = _remote_setup(tmp_path, monkeypatch)
     r = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
-    saved = prompts.prompts_dir() / f"dispatch-{r.dispatch_id}.md"
-    assert (
-        r.error,
-        r.brief == prompts.prompt_pointer(saved),
-        "Read logs" in saved.read_text("utf-8"),
-    ) == (
-        "",
-        True,
-        True,
-    )
+    assert r.error == ""
+    _assert_saved_prompt(r.dispatch_id, r.brief)
     assert [p for c in recorded for p in c if p.startswith("TMPDIR=")] == []
     monkeypatch.setattr(
         "agent_ops.codex_fallback.check_pane",
@@ -638,28 +665,14 @@ def test_remote_waiting_brief_does_not_use_local_inbox(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, herdr = _remote_setup(tmp_path, monkeypatch)
-    waiting = dispatch_worker.start_agent_verified
-
-    def start(*args: object, **kwargs: object) -> object:
-        launched = waiting(*args, **kwargs)
-        return launched.__class__(**{**launched.__dict__, "waiting_on_prompt": True})
-
-    monkeypatch.setattr(dispatch_worker, "start_agent_verified", start)
+    _patch_waiting_start(monkeypatch)
     monkeypatch.setattr(
         "agent_ops.wake.wake_agent",
         lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("local inbox")),
     )
     r = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
-    saved = prompts.prompts_dir() / f"dispatch-{r.dispatch_id}.md"
-    assert (
-        "local inbox" in r.error,
-        r.brief == prompts.prompt_pointer(saved),
-        "Read logs" in saved.read_text("utf-8"),
-    ) == (
-        False,
-        True,
-        True,
-    )
+    assert "local inbox" not in r.error
+    _assert_saved_prompt(r.dispatch_id, r.brief)
 
 
 def test_offload_sources_have_no_hardcoded_machine_names() -> None:
@@ -677,23 +690,8 @@ def test_waiting_cli_omits_inbox_for_host_named_local_desk(
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(offload, "probe_host", lambda *_a: _probe_ok(10.0, 10.0))
-    started = dispatch_worker.start_agent_verified
-
-    def start(*args: object, **kwargs: object) -> object:
-        got = started(*args, **kwargs)
-        return got.__class__(**{**got.__dict__, "waiting_on_prompt": True})
-
-    monkeypatch.setattr(dispatch_worker, "start_agent_verified", start)
-    inner = _fake_herdr([])
-    monkeypatch.setattr(
-        dispatch_worker,
-        "make_runner",
-        lambda _n: (
-            lambda argv: inner(
-                list(argv)[2:] if list(argv)[:1] == ["--machine"] else list(argv)
-            )
-        ),
-    )
+    _patch_waiting_start(monkeypatch)
+    monkeypatch.setattr(dispatch_worker, "make_runner", lambda _n: _remote_herdr())
     cmd = ["dispatch", str(tmp_path), "Read logs", "--mode", "investigate"]
     for index, name in enumerate(("local-desk", "local desk")):
         folder = tmp_path / f"host-{index}"
@@ -937,35 +935,14 @@ def test_remote_claude_trust_prompt_approves_over_machine_and_delivers_brief(
         "Quick safety check: is this a project you created or one you trust?\n"
         "\u276f 1. Yes, I trust this folder\n  2. No, exit\n"
     )
-    accepted = False
-
-    def herdr(argv: Sequence[str]) -> CommandResult:
-        nonlocal accepted
-        args = list(argv)
-        sub = args[2:] if args[:2] == ["--machine", "desk-a-herdr"] else args
-        if sub[:2] == ["agent", "send-keys"]:
-            recorded.append(args)
-            accepted = True
-            return CommandResult(0, "{}", "")
-        if sub[:2] == ["agent", "read"]:
-            recorded.append(args)
-            if not accepted:
-                return CommandResult(0, trust_screen, "")
-            prompt = next(
-                (call[5] for call in recorded if call[2:4] == ["agent", "prompt"]), ""
-            )
-            return claude_screen(prompt)
-        return base(args)
-
+    herdr = _trust_herdr(recorded, base, trust_screen, claude_screen)
     res = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)
     m = ["--machine", "desk-a-herdr"]
     assert (res.error, res.waiting_on_prompt, res.trust_approved) == ("", False, True)
     assert [*m, "agent", "send-keys", res.agent, "enter"] in recorded
     assert any(c[:4] == [*m, "agent", "wait"] for c in recorded)
     prompt = next(c for c in recorded if c[:4] == [*m, "agent", "prompt"])
-    saved = prompts.prompts_dir() / f"dispatch-{res.dispatch_id}.md"
-    assert prompt[5] == prompts.prompt_pointer(saved)
-    assert "Read logs" in saved.read_text("utf-8")
+    _assert_saved_prompt(res.dispatch_id, prompt[5])
 
 
 @pytest.mark.parametrize(
@@ -988,32 +965,18 @@ def test_remote_grok_live_trust_prompt_approves_and_delivers_brief(
         f"{footer}\n"
     )
     composer = "╭─────────────╮\n│ \u276f           │\n╰── Grok 4.7 ─╯"
-    accepted = False
-
-    def herdr(argv: Sequence[str]) -> CommandResult:
-        nonlocal accepted
-        args = list(argv)
-        sub = args[2:] if args[:2] == ["--machine", "desk-a-herdr"] else args
-        if sub[:2] == ["agent", "send-keys"]:
-            recorded.append(args)
-            accepted = True
-            return CommandResult(0, "{}", "")
-        if sub[:2] == ["agent", "read"]:
-            recorded.append(args)
-            prompted = next(
-                (c[5] for c in reversed(recorded) if c[2:4] == ["agent", "prompt"]),
-                "",
-            )
-            screen = f"{prompted}\n{composer}" if prompted else composer
-            return CommandResult(0, screen if accepted else trust_screen, "")
-        return base(args)
-
+    herdr = _trust_herdr(
+        recorded,
+        base,
+        trust_screen,
+        lambda p: CommandResult(0, f"{p}\n{composer}" if p else composer, ""),
+    )
     res = dispatch_worker.dispatch_worker(_inv(tmp_path, "grok"), runner=herdr)
     m = ["--machine", "desk-a-herdr"]
     assert (res.error, res.waiting_on_prompt, res.trust_approved) == ("", False, True)
     assert [*m, "agent", "send-keys", res.agent, "y", "enter"] in recorded
     prompt = next(c for c in recorded if c[:4] == [*m, "agent", "prompt"])
-    assert "Read logs" in prompt[5]
+    _assert_saved_prompt(res.dispatch_id, prompt[5])
 
 
 @pytest.mark.parametrize("start_ready", [False, True])
