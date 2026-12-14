@@ -45,11 +45,12 @@ def _advance(rows: Sequence[str], prev: Obj, now: float, same: bool) -> list[Ent
     seen: dict[str, Entry] = {}
     for line in rows:
         k = "" if line.startswith(_SKIP) else " ".join(_COUNT_RE.sub("", line).split())
-        if k and k not in seen:
-            p, f = (old := _obj(prev.get(k))).get("passes"), old.get("first_seen")
-            n = p if type(p) is int else 0
-            t0 = float(f) if type(f) is int or isinstance(f, float) else now
-            seen[k] = Entry(k, line, n if same and n else n + 1, t0)
+        if not k or k in seen:
+            continue
+        p, f = (old := _obj(prev.get(k))).get("passes"), old.get("first_seen")
+        n = p if type(p) is int else 0
+        t0 = float(f) if type(f) is int or isinstance(f, float) else now
+        seen[k] = Entry(k, line, n if same and n else n + 1, t0)
     return list(seen.values())
 
 
