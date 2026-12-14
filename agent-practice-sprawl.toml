@@ -349,7 +349,7 @@ budget_lines = 1357
 reason = "practice:ovr grant per review b-20261213-1230-c91f"
 owns = "Reading optional host.toml settings and previewing or applying bounded cleanup of Agent Ops state, dead-PID temp files, guarded dispatch/run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools"]
+may_import = ["agent_ops.base", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools", "agent_ops.merge_holds"]
 consumers = ["agent_ops.clean", "agent_ops.garden", "agent_ops.host_clean"]
 
 [[module]]
@@ -1530,7 +1530,7 @@ reason = "Handoff h-20261213-2210-732c: structured merge holds so owner review a
 owns = "The merge hold store and its agent-ops hold command, parsing hold lines from worker briefs, and refusing dispatch and unit merges past an open hold or a diff a live config symlink exposes."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.authority"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup"]
 
 [[module]]
 name = "agent_ops.desk_hook"

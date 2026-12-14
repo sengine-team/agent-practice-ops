@@ -404,19 +404,18 @@ def test_open_merge_hold_skips_worktree_reports_until_released(
         herdr=_fake_herdr(),
     )
     assert cleanup.run_cleanup(opts).dirty_brief_ids
-    hold = merge_holds.add_hold(
-        merge_holds.new_hold(hold_key, "lead review", "lead"), state_dir=state
-    )
-    for _ in range(2):
-        result = cleanup.run_cleanup(opts)
-        assert result.dirty_brief_ids == ()
-        assert result.dirty_handoff_ids == ()
-        assert worktree.exists()
-    assert briefs.list_briefs(state_dir=state) == []
-
-    released = merge_holds.release_hold(hold.id, {}, state_dir=state)
-    assert isinstance(released, merge_holds.Hold)
+    peer = _add_worktree(repo, "dispatch-d-peer", "dispatch/d-peer", commit_file="p")
+    hold = merge_holds.new_hold(hold_key, "lead review", "lead")
+    merge_holds.add_hold(hold, state_dir=state)
     assert cleanup.run_cleanup(opts).dirty_brief_ids
+    [held_brief] = briefs.list_briefs(state_dir=state)
+    assert str(peer) in held_brief.summary
+    assert str(worktree) not in held_brief.summary
+
+    merge_holds.release_hold(hold.id, {}, state_dir=state)
+    assert cleanup.run_cleanup(opts).dirty_brief_ids
+    [open_brief] = briefs.list_briefs(state_dir=state)
+    assert str(worktree) in open_brief.summary
 
 
 def test_clean_pass_reaps_worktrees_without_apply_and_keeps_state_preview(
