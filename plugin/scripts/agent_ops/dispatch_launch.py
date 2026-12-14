@@ -81,7 +81,11 @@ def live_agents(
 
 
 def _check_overlap(
-    opts: DispatchOptions, repo: Path, git: Runner, herdr: Runner, stale: list[str]
+    opts: DispatchOptions,
+    repo: Path,
+    git: Runner,
+    herdr: Runner | None,
+    stale: list[str],
 ) -> str:
     from agent_ops import dispatch_worker
 
@@ -103,15 +107,15 @@ def run(
     repo = dispatch_worker.resolve_repo(opts.repo)
     job = (opts.task, opts.mode, repo)
     chosen = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
-    herdr_runner = dispatch_worker.make_runner("herdr") if runner is None else runner
     git = make_runner("git")
     stale: list[str] = []
     if opts.dry_run:
-        if refusal := _check_overlap(opts, repo, git, herdr_runner, stale):
+        if refusal := _check_overlap(opts, repo, git, runner, stale):
             return dispatch_offload.placement_result(repo, opts, refusal)
         summary, error = dispatch_offload.dry_run_result(chosen, opts, repo)
         note = "\n".join(filter(None, (*stale, summary)))
         return dispatch_offload.placement_result(repo, opts, error, note)
+    herdr_runner = dispatch_worker.make_runner("herdr") if runner is None else runner
     place, herdr, place_err = dispatch_offload.place_launch(
         chosen[0], opts.workload, opts.mode, (repo, opts.gpu), herdr_runner
     )
