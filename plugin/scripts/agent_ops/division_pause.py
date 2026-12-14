@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import divisions, divisions_match
+from agent_ops import desk_hook, divisions, divisions_match
 
 if TYPE_CHECKING:
     import argparse
@@ -94,6 +94,7 @@ def change(names: Sequence[str], *, pause: bool, now: float) -> list[str]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with divisions.file_lock(path):
         rows = _rows()
+        previously_paused = set(rows)
         for name in dict.fromkeys(canonical(n) for n in names if n.strip()):
             lines.append(_apply(rows, name, pause=pause, now=now))
             if name not in known and name != divisions.OVERSEE_DIVISION:
@@ -101,6 +102,10 @@ def change(names: Sequence[str], *, pause: bool, now: float) -> list[str]:
         divisions.write_json_list(
             path, [{"division": k, "since": v} for k, v in sorted(rows.items())]
         )
+    for name in sorted(previously_paused - rows.keys()):
+        wake = desk_hook.wake(name, "division resumed")
+        if wake.startswith("failed:"):
+            lines.append(f"  {name} desk wake {wake}")
     return lines
 
 

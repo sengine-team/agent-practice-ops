@@ -54,21 +54,23 @@ stopped when it has no workspace, and nothing starts it then.
    - It is not asking the owner a question: no active decision record for its
      division, no decision record on its pane, and no question dialog on its screen.
    - Its composer holds no typed, unsent input.
-   - Its `<short>:ao` workspace has no active worker, and it has no active run.
+   - If the division is unpaused, it has no active worker in its `<short>:ao`
+     workspace and no active run.
    - Its workspace has no `int:` tab.
    - It has no undelivered handoff and no unread inbox message.
 4. The desk also needs a handoff note written during its current session at
    `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/prompts/handoff-<agent>.md`,
    where `<agent>` is the desk's agent name, such as `ovr-ap`. Without one, the
    command queues a request in the desk's inbox, types the inbox pointer when the
-   desk is idle, and waits up to `--wait` seconds (default 300). If the note does
-   not arrive, the desk stays awake.
+   desk is idle, and waits up to `--wait` seconds (default 300). The desk stays
+   awake if Agent Ops cannot send the pointer or the note never arrives.
 5. To sleep the desk, Agent Ops opens the sleeping tab and closes every other
    pane in the workspace, plain shell tabs included. That ends the agent. It marks the sleep request done, so the next start
    does not see it.
 6. Run `agent-ops desks wake DIVISION` to start a desk by hand. It also needs an
    orchestrator session. For a desk with no workspace it prints `stopped` and
    exits 1; start that desk with `agent-ops oversee DIVISION`.
+   `agent-ops divisions resume DIVISION` also wakes the desk when it lifts a pause.
 
 Work producers start a sleeping desk at once, with no wait for any timer:
 
@@ -116,8 +118,8 @@ Each sleep and wake goes to
 
 `rss_kib` sums resident memory over the processes Herdr lists in the desk pane's
 foreground.
-`desk-sleep-skipped` covers only a missing handoff note. Every other reason a desk
-stayed awake appears only in the command's output. For timer runs, read it with
+`desk-sleep-skipped` records a handoff request refusal or a missing note after
+the wait. Other reasons appear in the command's output. For timer runs, read it with
 `journalctl --user -u agent-ops-desk-sleep`.
 
 ## Gotchas

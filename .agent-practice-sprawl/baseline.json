@@ -473,6 +473,11 @@
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
+      "agent_ops.desks -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
+        "expires": "2027-03-13",
+        "reason": "Desk sleep reads the owner pause before counting division work, per lead grant b-20261214-0355-cd83 and expert b-20261214-0353-7b6a.",
+        "value": 1
+      },
       "agent_ops.desks -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "expires": "2027-03-13",
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
@@ -761,6 +766,11 @@
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "value": 1
+      },
+      "agent_ops.division_pause -> agent_ops.desk_hook : plugin/scripts/agent_ops/desk_hook.py": {
+        "expires": "2027-03-13",
+        "reason": "A committed division resume starts its sleeping desk through the existing wake hook, per lead grant b-20261214-0355-cd83 and expert b-20261214-0353-7b6a.",
         "value": 1
       },
       "agent_ops.division_pause -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {

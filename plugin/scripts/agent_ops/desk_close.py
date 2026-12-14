@@ -12,10 +12,11 @@ from agent_ops import (
     divisions,
     handoffs,
     message_delivery,
+    oversee_sessions,
     prompt_snapshot,
     prompts,
-    rotate,
     rotate_herdr,
+    wake,
 )
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.runs import log_event
@@ -72,19 +73,34 @@ def handoff_ready(div: divisions.Division, leader: Leader) -> bool:
     )
 
 
-def request_handoff(div: divisions.Division, leader: Leader) -> str:
-    """Queue the handoff request in the desk's inbox; return why its pointer waits."""
+def request_handoff(div: divisions.Division, leader: Leader, runner: Runner) -> str:
+    """Queue and notify the live desk through Agent Ops; return any refusal."""
     agent = divisions.agent_name(div)
     body = (
         f"{desk_idle.SLEEP_REQUEST_MARK} {leader.label} is idle and will sleep to free RAM. "
         "Agent Ops starts it again when new work arrives. "
         + prompts.handoff_nudge_text(agent, reason="Idle desk sleep")
     )
-    sent = rotate.ask_for_note(leader, body, "desk-sleep", pointer=True)
-    if sent.outcome != "queued":
-        return sent.detail or sent.outcome
-    held = [r for r in message_delivery.flush_pointers(div.name) if not r.typed]
-    return held[0].detail if held else ""
+    started = oversee_sessions.session_started_at(leader.label, pane_id=leader.pane_id)
+    prior = next(
+        (
+            item
+            for item in reversed(handoffs.list_handoffs(div.name, include_done=True))
+            if item.created >= (started or 0.0) and desk_idle.is_sleep_request(item)
+        ),
+        None,
+    )
+    if prior is None or prior.delivered is not None:
+        retry = "" if prior is None else f":{prior.id}"
+        key = f"desk-sleep:{leader.label}:{leader.pane_id}:{started}{retry}"
+        sent = wake.wake_agent(
+            leader.name, body, division=div.name, opts=wake.WakeOptions(key)
+        )
+        if sent.error:
+            return sent.error
+    _ = wake.pointer_mark(div.name).write_text(leader.name, encoding="utf-8")
+    pointers = message_delivery.flush_pointers(div.name, herdr=runner)
+    return next((r.detail for r in pointers if not r.typed), "")
 
 
 def close_desk(
@@ -109,7 +125,7 @@ def close_desk(
         rss_kib=rss,
         idle_s=round(closing.idle_s, 1),
     )
-    for item in handoffs.list_handoffs(div.name, inbox=True):
+    for item in handoffs.list_handoffs(div.name):
         if desk_idle.is_sleep_request(item):
             _ = handoffs.mark_done(item.id, now=moment)
     return f"slept {leader.label} ({rss // 1024} MiB freed)"
