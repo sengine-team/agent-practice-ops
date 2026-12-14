@@ -1094,7 +1094,6 @@ paths = [
     "plugin/scripts/agent_ops/decision_recovery.py",
     "plugin/scripts/agent_ops/decision_routes.py",
     "plugin/scripts/agent_ops/decision_queue.py",
-    "plugin/scripts/agent_ops/decision_qualification.py",
     "plugin/scripts/agent_ops/decision_records.py",
     "plugin/scripts/agent_ops/decisions_cli.py",
 ]

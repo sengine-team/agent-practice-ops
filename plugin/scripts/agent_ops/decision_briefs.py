@@ -39,8 +39,16 @@ def source_is_current(row: JsonObject) -> bool:
     return row.get("source") != "brief" or field(row, "id") in open_briefs()
 
 
+def current_source_refusal(row: JsonObject) -> str:
+    return (
+        ""
+        if source_is_current(row)
+        else "The source brief is no longer open at decision severity."
+    )
+
+
 def verified_dialog_id(
-    key: str, rows: Sequence[JsonObject], run: Runner, now: float
+    key: str, rows: Sequence[JsonObject], run: Runner, now: float, *, explain: bool
 ) -> str | None:
     row = next(
         (row for row in rows if key in (row.get("id"), row.get("revision_id"))), None
@@ -51,14 +59,19 @@ def verified_dialog_id(
         run, divisions.load_divisions(), now=now, only=field(row, "pane")
     )
     revision = field(row, "revision_id") or key
-    if scan is not None and any(dialog.id == revision for dialog in scan.dialogs):
+    if scan is None:
+        if explain:
+            msg = f"Herdr inventory unavailable while verifying dialog revision {key}."
+            raise ValueError(msg)
+        return None
+    if any(dialog.id == revision for dialog in scan.dialogs):
         return field(row, "id")
     return None
 
 
 def source_refusal(key: str) -> str:
     if not key.startswith("b-"):
-        return f"Dialog revision {key} is no longer current or is unknown."
+        return f"Dialog revision {key} is no longer current."
     if any(
         item.id == key and item.severity == "blocker" for item in briefs.list_briefs()
     ):

@@ -92,16 +92,11 @@ def register(parser: argparse.ArgumentParser) -> None:
 
 
 def _desk_refusal() -> str:
-    reason = divisions.require_orchestrator(os.environ)
-    names = (
-        ("AGENT_OPS_DISPATCH_ID", "AGENT_RUNS_UNIT")
-        if reason
-        else ("AGENT_OPS_DIVISION", "AGENT_RUNS_DIVISION")
-    )
+    if reason := divisions.require_orchestrator(os.environ):
+        return reason
+    names = ("AGENT_OPS_DIVISION", "AGENT_RUNS_DIVISION")
     if name := next((name for name in names if os.environ.get(name)), ""):
         return f"General Staff desk required. {name} is set."
-    if reason:
-        return f"General Staff desk required. Caller {reason}."
     workspace = os.environ.get("HERDR_WORKSPACE_ID")
     if workspace:
         return _workspace_refusal(workspace)
@@ -129,11 +124,15 @@ def _workspace_refusal(workspace: str) -> str:
     return f"Herdr workspace {workspace!r} needs the label 'oversee' or 'oversee-runs'."
 
 
-def _verified_id(key: str, now: float) -> str | None:
+def _verified_id(key: str, now: float, *, explain: bool) -> str | None:
     if key.startswith("b-"):
         return key if key in decision_briefs.open_briefs() else None
     return decision_briefs.verified_dialog_id(
-        key, decision_records.list_decisions(), make_runner("herdr", seconds=0.75), now
+        key,
+        decision_records.list_decisions(),
+        make_runner("herdr", seconds=0.75),
+        now,
+        explain=explain,
     )
 
 
@@ -151,7 +150,8 @@ def _qualify(
         for name in sorted(names.intersection(vars(args)))
     )
     grant = decision_authority.classify(args, provenance)
-    decision_records.qualify_or_refuse(decision_id, provenance)
+    if refusal := decision_records.qualify_refusal(decision_id, provenance):
+        raise ValueError(refusal)
     return _QUALIFICATION_MESSAGES.get(
         decision_records.gate_disposition(provenance),
         "Qualified {key} for the owner queue.",
@@ -172,7 +172,7 @@ def _decision_action(
     desk_refusal = "" if command == "verify" else _desk_refusal()
     if desk_refusal and explain:
         raise ValueError(desk_refusal)
-    decision_id = None if desk_refusal else _verified_id(key, now)
+    decision_id = None if desk_refusal else _verified_id(key, now, explain=explain)
     if command == "local":
         return decision_authority.local(args, decision_id, now, log)
     if not decision_id:
@@ -186,13 +186,14 @@ def _decision_action(
         return f"Verified {args.id}."
     if command == "qualify":
         return _qualify(args, decision_id, log)
-    decision_records.record_answer_or_refuse(
+    if refusal := decision_records.answer_refusal(
         decision_id,
         str(args.answer),
         evidence=str(args.evidence).strip(),
         knowledge=str(args.knowledge).strip(),
         now=now,
-    )
+    ):
+        raise ValueError(refusal)
     return f"Recorded owner answer for {key}."
 
 
