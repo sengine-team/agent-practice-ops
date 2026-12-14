@@ -1386,6 +1386,11 @@
       "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "value": 1
       },
+      "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "expires": "2027-03-14",
+        "reason": "lead grant b-20261214-0306-f48f (expert b-20261214-0308-3da9): lead-to-worker messaging ownership check, bug b-20261214-0211-be8a",
+        "value": 1
+      },
       "agent_ops.message -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
         "value": 1
       },
