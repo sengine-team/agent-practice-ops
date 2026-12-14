@@ -420,7 +420,8 @@ name = "agent_ops.wake"
 paths = ["plugin/scripts/agent_ops/wake.py", "plugin/scripts/agent_ops/wake_scan.py"]
 tests = ["plugin/tests/test_wake.py"]
 # practice:ovr grant b-20261213-1504-f1b2 on request b-20261213-1504-84fc: idle-desk inbox pointer fix, measured size
-budget_lines = 517
+# Lead decision b-20261214-0825-54b8 grants the measured wake regression scope.
+budget_lines = 562
 reason = "Durable inbox delivery and stuck-handoff scanning."
 owns = "Durable inbox delivery and stuck-handoff scanning behind a thin transport interface."
 capabilities = ["subprocess"]
