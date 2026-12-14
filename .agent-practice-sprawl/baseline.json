@@ -116,6 +116,11 @@
       "agent_ops.clean -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree.py": {
         "value": 1
       },
+      "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "expires": "2027-03-14",
+        "reason": "practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0415-4b85): clean keeps worker panes open while they wait on an open lead brief or an unmerged branch, reading never-merge holds and reporting a 24h expiry by brief (bug b-20261214-0351-55e1)",
+        "value": 1
+      },
       "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
         "value": 1
       },
@@ -126,6 +131,11 @@
         "value": 1
       },
       "agent_ops.clean -> agent_ops.interactive : plugin/scripts/agent_ops/interactive_store.py": {
+        "value": 1
+      },
+      "agent_ops.clean -> agent_ops.merge_holds : plugin/scripts/agent_ops/merge_holds.py": {
+        "expires": "2027-03-14",
+        "reason": "practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0415-4b85): clean keeps worker panes open while they wait on an open lead brief or an unmerged branch, reading never-merge holds and reporting a 24h expiry by brief (bug b-20261214-0351-55e1)",
         "value": 1
       },
       "agent_ops.clean -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp.py": {
