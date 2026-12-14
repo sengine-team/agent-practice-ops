@@ -2,7 +2,7 @@
 kind: reference
 status: active
 created: 2026-11-23
-last_verified: 2026-12-12
+last_verified: 2026-12-14
 ---
 
 # Pause agent runs that stop making progress
@@ -321,7 +321,7 @@ division. The evidence must identify the owner ruling that grants that remit.
 [[sprawl_delegations]]
 repo = "/work/example"
 division = "example-division"
-kinds = ["plan-budget", "redesign"]
+kinds = ["plan-budget", "redesign", "limit-weakening", "edge", "new-module", "capability", "accepted-cap", "external-dep"]
 evidence = "b-YYYYMMDD-HHMM-xxxx"
 ```
 
@@ -364,21 +364,42 @@ this:
 ```
 
 A `plan-budget` target uses the exact repo-relative plan path. A `redesign` target
-uses the exact module name. Two more kinds name only `[[module]]` entries that
-already exist in the primary checkout's `agent-practice-sprawl.toml`:
+uses the exact module name. Six more kinds govern structural config, guardrail,
+and dependency changes against the primary checkout's `agent-practice-sprawl.toml`:
 
-- `limit-weakening` with target `module.<name>.budget_lines-><N>` lets a module's
-  budget rise to at most N. Agent Ops exports
+- `limit-weakening` with target `module.<name>.budget_lines-><N>` lets an existing
+  module's budget rise to at most N. Agent Ops exports
   `limit-weakening:module.<name>.budget_lines` while the primary checkout's budget is
   below N and the checked checkout's budget is at most N.
-- `edge` with target `<from>-><to>` covers a new import between two modules. Agent
-  Ops exports `limit-weakening` lines for `module.<from>.may_import`,
+- `edge` with target `<from>-><to>` covers a new import between two existing modules.
+  Agent Ops exports `limit-weakening` lines for `module.<from>.may_import`,
   `module.<to>.consumers`, and each `baseline:edges/<from> -> <to> : <file>` entry
   for a file of `<to>`. A charter line is withheld when the primary checkout
   already lists the name or the checked checkout adds any other name to that list.
+- `new-module` with target `<parent>-><child>` covers a structural split of an
+  existing `>2,500`-line module or charter with zero new code and zero new
+  dependencies. Agent Ops exports `limit-weakening:module.<child>.budget_lines` and
+  `limit-weakening:module.<parent>.split` while `<child>` is absent from the primary
+  checkout and the checked checkout adds no new files, code edits, or external deps.
+- `capability` with target `<module>-><cap>` lets an existing module's charter
+  declare a Sprawl capability that matches existing code. Agent Ops exports
+  `limit-weakening:module.<module>.capabilities` only when the checked checkout adds
+  no other capability and leaves the module's files unchanged.
+- `accepted-cap` with target `guardrails.max_accepted-><N>` lets
+  `[guardrails] max_accepted` rise to at most N only when every newly added accepted
+  edge in `.agent-practice-sprawl/baseline.json` carries an expiry `<= 90` days and
+  no non-edge accepted entry is added. Other guardrail raises stay owner tier.
+- `external-dep` with target `<module>-><package>` lets an existing module's
+  `external` list add a third-party dependency when the independent expert info
+  brief also includes the exact attestation line
+  `external-dep beats-custom=true license=compatible health=ok spend=0`. Agent Ops
+  exports `limit-weakening:module.<module>.external` only when the checked checkout
+  adds no other external dependency.
 
-Each of these lines lapses once the change lands in the primary checkout. A
-digest, a new module and a third-party dependency stay with the owner. Agent Ops checks the owning division, repo, decision
+Each of these lines lapses once the change lands in the primary checkout. An
+unreviewed digest-only weakening, a paid or unvetted/incompatible-license
+dependency, a non-structural new module, or another guardrail/hard-limit raise
+stays with the owner. Agent Ops checks the owning division, repo, decision
 kind, and delegation reference before exporting the grant. It exports
 `AGENT_PRACTICE_SPRAWL_APPROVAL_CONTEXT` together with
 `AGENT_PRACTICE_SPRAWL_APPROVAL_ROOT`, the absolute resolved path to the checkout
@@ -386,8 +407,9 @@ that runs the check. Use a Sprawl version that honors the checkout binding.
 Launch a new worker to pick up a changed delegation or approval.
 
 The owner remains the approval authority in independent sessions. Spending,
-production releases, destructive actions, and external communications each require
-separate owner approval.
+production releases, destructive actions (except carved-out lead dispositions such
+as `expired-monitor-cleanup` and `host-clean-dead-tmp`), and external communications
+each require separate owner approval.
 
 ## State layout
 

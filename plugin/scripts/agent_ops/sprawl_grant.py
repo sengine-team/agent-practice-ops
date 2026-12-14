@@ -27,7 +27,10 @@ def register(sub: _Subcommands) -> None:
     _ = grant.add_argument(
         "--target",
         required=True,
-        help="plan path, module, module.<name>.budget_lines-><N>, or <from>-><to>",
+        help=(
+            "plan path, module, module.<name>.budget_lines-><N>, <from>-><to>, "
+            "<parent>-><child>, <module>-><cap|pkg>, or guardrails.max_accepted-><N>"
+        ),
     )
     _ = grant.add_argument("--decision", required=True, metavar="BRIEF")
     _ = grant.add_argument("--expert", required=True, metavar="BRIEF")
@@ -52,6 +55,10 @@ def grant(kind: str, target: str, briefs: tuple[str, str], repo: Path) -> str:
     ):
         return _refuse(f"{repo} is not the main checkout of a division repository")
     ev = sprawl_approvals.evidence_for(repo, division.name)
+    if kind == "new-module" and target.partition("->")[2] in ev.charters:
+        return _refuse(
+            f"{target.partition('->')[2]} already exists in agent-practice-sprawl.toml"
+        )
     delegation = next(
         (
             ref

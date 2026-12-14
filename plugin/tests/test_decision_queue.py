@@ -435,37 +435,24 @@ def test_expired_monitor_decision_stays_with_owning_lead(
         _ = decision("qualify", pending.id, *grounds)
     _ = decision("tick")
     active = json.loads(decision("next"))
-    if owner == "sys":
-        assert active["id"] == pending.id
-    else:
-        assert active is None
+    assert active["id"] == pending.id if owner == "sys" else active is None
+
+    def add_info(
+        div: str, title: str, body: str, path: str = str(repo)
+    ) -> briefs.Brief:
+        return briefs.add_brief(briefs.BriefInput(div, title, body, "info", path))
+
     checks = "expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false"
     summary = f"{pending.id}\n{checks}\n{run_ids}\n{reference}"
-    evidence = briefs.add_brief(
-        briefs.BriefInput(
-            owner, "Lead's verified monitor disposition", summary, "info", str(repo)
-        )
-    )
-    wrong = briefs.add_brief(
-        briefs.BriefInput(
-            "other", "Other division's evidence", summary, "info", str(repo)
-        )
-    )
+    evidence = add_info(owner, "Lead's verified monitor disposition", summary)
+    wrong = add_info("other", "Other division's evidence", summary)
     _ = decision("local", pending.id, wrong.id, "--scope=expired-monitor", status=1)
     _ = decision("local", held.id, evidence.id, "--scope=expired-monitor", status=1)
-    for bad_checks in (
+    for bad in (
         checks.replace(" units=0", ""),
         checks.replace("hold=false", "hold=true"),
     ):
-        refused = briefs.add_brief(
-            briefs.BriefInput(
-                owner,
-                "Incomplete or held",
-                summary.replace(checks, bad_checks),
-                "info",
-                str(repo),
-            )
-        )
+        refused = add_info(owner, "Bad", summary.replace(checks, bad))
         _ = decision(
             "local", pending.id, refused.id, "--scope=expired-monitor", status=1
         )
@@ -473,11 +460,7 @@ def test_expired_monitor_decision_stays_with_owning_lead(
     _ = decision("local", pending.id, evidence.id, "--scope=expired-monitor")
     _ = decision("qualify", pending.id, *grounds, status=1)
     _ = decision("qualify", held.id, "--basis=owner-record", *grounds[1:])
-    hold_evidence = briefs.add_brief(
-        briefs.BriefInput(
-            source, "Conflicting evidence", f"{held.id}\n{checks}", "info"
-        )
-    )
+    hold_evidence = add_info(source, "Conflicting evidence", f"{held.id}\n{checks}", "")
     _ = decision(
         "local", held.id, hold_evidence.id, "--scope=expired-monitor", status=1
     )
@@ -494,41 +477,59 @@ def test_expired_monitor_decision_stays_with_owning_lead(
     assert not [item for item in handoffs.list_handoffs() if not item.inbox]
 
 
-MONITOR_CHECKS = "expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false"
+CARVE_CHECKS = {
+    "expired-monitor": (
+        "expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false",
+        (
+            "missing",
+            "",
+            "workload=0->workload=1",
+            "live-bindings=0->live-bindings=2",
+            "hold=false->hold=true",
+        ),
+    ),
+    "dead-tmp-clean": (
+        "dead-tmp-clean path=/tmp/agent-ops open-handles=0 live-pid-ref=0 bound-sockets=0 min-ctime-min>=60",
+        (
+            "missing",
+            "open-handles=0->open-handles=1",
+            "live-pid-ref=0->live-pid-ref=1",
+            "bound-sockets=0->bound-sockets=1",
+            "min-ctime-min>=60->min-ctime-min>=30",
+            "path=/tmp/agent-ops->path=/tmp/other",
+        ),
+    ),
+}
 
 
-@pytest.mark.parametrize(
-    ("evidence", "basis"),
-    [
-        ("missing", ""),
-        ("", ""),
-        (MONITOR_CHECKS.replace("workload=0", "workload=1"), ""),
-        (MONITOR_CHECKS.replace("live-bindings=0", "live-bindings=2"), ""),
-        (MONITOR_CHECKS.replace("hold=false", "hold=true"), ""),
-        (MONITOR_CHECKS, "--basis=owner-record"),
-    ],
-)
-def test_expired_monitor_disposition_refuses_unsafe_evidence(
-    config: Path, host: Herdr, decision: DecisionCommand, evidence: str, basis: str
+@pytest.mark.parametrize("scope", sorted(CARVE_CHECKS))
+@pytest.mark.parametrize("basis", ["", "--basis=owner-record"])
+def test_carve_out_disposition_refuses_unsafe_evidence(
+    config: Path, host: Herdr, decision: DecisionCommand, scope: str, basis: str
 ) -> None:
     host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
-    asked = briefs.add_brief(briefs.BriefInput("sys", "End overdue monitor", "r-1"))
+    asked = briefs.add_brief(briefs.BriefInput("sys", "Carve-out item", "r-1"))
     _ = decision("tick")
     if basis:
         fields = ("expert=Lead", "source=Hold", "action=End", "consequence=Ledger")
-        grounds = (f"--{item}" for item in (*fields, "recommendation=Keep"))
-        _ = decision("qualify", asked.id, basis, *grounds, *OWNER_GATE_ARGS)
+        _ = decision(
+            "qualify",
+            asked.id,
+            basis,
+            *(f"--{f}" for f in (*fields, "recommendation=Keep")),
+            *OWNER_GATE_ARGS,
+        )
+    valid, edits = CARVE_CHECKS[scope]
 
     def local(text: str, *, status: int = 0) -> None:
-        brief = briefs.BriefInput("sys", "Lead check", f"{asked.id}\n{text}", "info")
+        brief = briefs.BriefInput("sys", "Check", f"{asked.id}\n{text}", "info")
         key = "b-missing" if text == "missing" else briefs.add_brief(brief).id
-        _ = decision("local", asked.id, key, "--scope=expired-monitor", status=status)
+        _ = decision("local", asked.id, key, f"--scope={scope}", status=status)
 
-    local(evidence, status=1)
-    [row] = decision_records.list_decisions()
-    assert "local_disposition" not in row
-    assert asked.id in {brief.id for brief in briefs.list_briefs()}
-    local(MONITOR_CHECKS, status=1 if basis else 0)
+    for edit in edits if not basis else ():
+        local(valid.replace(*edit.split("->")) if "->" in edit else edit, status=1)
+        assert "local_disposition" not in decision_records.list_decisions()[0]
+    local(valid, status=1 if basis else 0)
     _ = decision("tick")
     assert (asked.id in {brief.id for brief in briefs.list_briefs()}) == bool(basis)
 

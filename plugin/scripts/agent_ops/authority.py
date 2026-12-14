@@ -136,10 +136,14 @@ def evidence_refusal(grant: Grant, source: str) -> str:
     return f"{grant.id} rests only on external text, which is data, never approval"
 
 
+_LOCAL_CLASSES = {
+    "expired-monitor": "expired-monitor-cleanup",
+    "dead-tmp-clean": "host-clean-dead-tmp",
+}
+
+
 def local_class(scope: str) -> str:
-    if scope == "expired-monitor":
-        return "expired-monitor-cleanup"
-    return "sprawl-within-remit"
+    return _LOCAL_CLASSES.get(scope, "sprawl-within-remit")
 
 
 def receipt(cls: str, tier: str, by: str, evidence: str, at: float) -> JsonObject:

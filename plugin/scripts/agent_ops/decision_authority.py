@@ -111,7 +111,7 @@ def local(
         reason = authority.close_refusal(grant, "lead", owner_answered=False)
         note = _observed(log, "local", decision_id, (grant, reason, "lead", by))
         return f"Recorded division disposition for {args.id} as {grant.id}.{note}"
-    msg = "Local disposition requires a current question and verified division evidence for expired-monitor cleanup or a matching Sprawl grant."
+    msg = "Local disposition requires a current question and verified division evidence for expired-monitor cleanup, dead-tmp cleanup, or a matching Sprawl grant."
     raise ValueError(msg)
 
 

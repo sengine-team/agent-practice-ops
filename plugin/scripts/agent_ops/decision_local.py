@@ -6,37 +6,31 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import authority, briefs, decision_briefs, divisions, sprawl_approvals
+from agent_ops import decision_records as dr
 from agent_ops.decision_dialog import field
-from agent_ops.decision_records import (
-    answer_gate_refusal,
-    has_provenance,
-    list_decisions,
-    open_question,
-    path_for_decisions,
-    question_refusal,
-)
 from agent_ops.divisions_match import match_local_division
 
 if TYPE_CHECKING:
     from agent_ops.jsontypes import JsonObject
 
-_MONITOR_CHECKS = "expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false"
+_CARVE_OUT_CHECKS = {
+    "expired-monitor": "expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false",
+    "dead-tmp-clean": "dead-tmp-clean path=/tmp/agent-ops open-handles=0 live-pid-ref=0 bound-sockets=0 min-ctime-min>=60",
+}
 
 
 def _verified(row: JsonObject, evidence: str, scope: str) -> bool:
     provenance = row.get("provenance")
-    basis = field(provenance, "basis") if has_provenance(provenance) else ""
-    monitor = scope == decision_briefs.EXPIRED_MONITOR_SCOPE
+    basis = field(provenance, "basis") if dr.has_provenance(provenance) else ""
+    carve_out = _CARVE_OUT_CHECKS.get(scope)
     owner = field(row, "division")
-    brief = briefs.find_info_brief(evidence, None if monitor else owner)
+    brief = briefs.find_info_brief(evidence, None if carve_out else owner)
     if brief is None or brief.division == "oversee":
         return False
-    if not {field(row, "id"), _MONITOR_CHECKS if monitor else scope}.issubset(
-        brief.summary.splitlines()
-    ):
+    if not {field(row, "id"), carve_out or scope}.issubset(brief.summary.splitlines()):
         return False
     repo = Path(brief.repo)
-    if monitor:
+    if carve_out is not None:
         if (
             repo.is_absolute()
             and field(row, "repo") in (str(repo), repo.name)
@@ -59,11 +53,11 @@ def record_local(
     key: str, evidence: str, scope: str, approval: JsonObject | None = None
 ) -> bool:
     """Record an owning lead's disposition without entering an owner answer."""
-    path = path_for_decisions()
+    path = dr.path_for_decisions()
     with divisions.file_lock(path):
-        rows = list_decisions()
+        rows = dr.list_decisions()
         row = next((item for item in rows if item.get("id") == key), None)
-        if not open_question(row) or not decision_briefs.source_is_current(row):
+        if not dr.open_question(row) or not decision_briefs.source_is_current(row):
             return False
         if row.get("local_disposition") is not None:
             return row["local_disposition"] == {"brief": evidence, "scope": scope}
@@ -82,9 +76,9 @@ def answer_refusal(
     """Record an owner reply or prior ruling and report any refusal."""
     if not answer.strip():
         return "The owner reply is blank."
-    path = path_for_decisions()
+    path = dr.path_for_decisions()
     with divisions.file_lock(path):
-        rows = list_decisions()
+        rows = dr.list_decisions()
         row = next((item for item in rows if item.get("id") == key), None)
         if row is None or row.get("kind") != "question":
             return "The decision record is not a question."
@@ -98,8 +92,8 @@ def answer_refusal(
             )
         provenance = row.get("provenance")
         if (
-            refusal := question_refusal(row)
-            or answer_gate_refusal(provenance)
+            refusal := dr.question_refusal(row)
+            or dr.answer_gate_refusal(provenance)
             or decision_briefs.current_source_refusal(row)
         ):
             return refusal

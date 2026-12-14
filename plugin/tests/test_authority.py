@@ -28,9 +28,9 @@ if TYPE_CHECKING:
 
 LEAD = (
     "routine-integration reversible-work acknowledge-landed-work sprawl-within-remit "
-    "expired-monitor-cleanup outage-report push-ff-no-ci push-starts-ci "
-    "dependency-or-check-change folder-trust host-config-edit bug-fix-reproduced "
-    "enhancement-small-in-charter outside-pr-merge"
+    "expired-monitor-cleanup host-clean-dead-tmp outage-report push-ff-no-ci "
+    "push-starts-ci dependency-or-check-change folder-trust host-config-edit "
+    "bug-fix-reproduced enhancement-small-in-charter outside-pr-merge"
 )
 OWNER = (
     "sprawl-beyond-remit hook-trust-or-login plan-change-outside-run-policy release-tag "
@@ -120,8 +120,11 @@ def test_owner_settled_rows_carry_their_conditions(decision: DecisionCommand) ->
     ci = decision("authority", "push-starts-ci")
     for needle in ("local Windows VM", "local Mac simulator", "public CI is needed"):
         assert needle in ci
-    assert "expert reviewer" in decision("authority", "dependency-or-check-change")
-    assert "b-20261213-1711-6820" in decision("authority", "sprawl-within-remit")
+    assert "b-20261214-0922-11b5" in decision("authority", "dependency-or-check-change")
+    sprawl = decision("authority", "sprawl-within-remit")
+    assert all(r in sprawl for r in ("1711-6820", "0919-81d3", "0922-11b5"))
+    assert "min-ctime-min>=60" in decision("authority", "host-clean-dead-tmp")
+    assert "host-clean-dead-tmp" in decision("authority", "destructive-delete")
     assert "Any new paid charge" in decision("authority", "spend")
     assert "must be filled before enforce" in decision(
         "authority", "hook-trust-or-login"
@@ -276,13 +279,17 @@ def test_local_records_default_class_receipt(
 ) -> None:
     fake_host(monkeypatch).panes = {}
     monkeypatch.setattr(decision_local, "_verified", lambda *_a: True)
-    monitor, budget = _brief("End expired monitor"), _brief("Pay for a run")
+    monitor, dead_tmp, budget = _brief("Monitor"), _brief("Tmp"), _brief("Pay")
     evidence = _brief("Lead evidence", "info")
     _ = decision("tick")
-    out = decision("local", monitor.id, evidence.id, "--scope=expired-monitor")
-    assert "as expired-monitor-cleanup." in out
-    expected = _receipt("expired-monitor-cleanup", "lead", "ap", evidence.id)
-    assert _approval(monitor.id) == expected
+    for item, scope, cls in (
+        (monitor, "expired-monitor", "expired-monitor-cleanup"),
+        (dead_tmp, "dead-tmp-clean", "host-clean-dead-tmp"),
+    ):
+        assert f"as {cls}." in decision(
+            "local", item.id, evidence.id, f"--scope={scope}"
+        )
+        assert _approval(item.id) == _receipt(cls, "lead", "ap", evidence.id)
     assert not _refusals()
     _ = decision("local", budget.id, evidence.id, "--scope=x", "--class=spend")
     assert [event["needed"] for event in _refusals()] == ["owner"]

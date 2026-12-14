@@ -9,7 +9,13 @@ from typing import TYPE_CHECKING
 from agent_ops import briefs, divisions, divisions_match
 from agent_ops.sprawl_delegations import delegation_refs
 from agent_ops.sprawl_exports import charters, sprawl_lines
-from agent_ops.sprawl_scopes import ID, target_problem
+from agent_ops.sprawl_repo import Charters, module_size
+from agent_ops.sprawl_scopes import (
+    EXTERNAL_DEP_CHECKS,
+    ID,
+    MIN_SPLIT_LINES,
+    target_problem,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -27,7 +33,7 @@ class Evidence:
     division: str
     delegated: frozenset[tuple[str, str, str]]
     briefs: Mapping[str, briefs.Brief]
-    modules: frozenset[str]
+    charters: Charters
 
 
 def _text(row: Mapping[str, object], key: str) -> str:
@@ -46,7 +52,7 @@ def evidence_for(repo: Path, division: str) -> Evidence:
         division,
         frozenset(delegation_refs(repo, division)),
         found,
-        frozenset(charters(repo)),
+        charters(repo),
     )
 
 
@@ -61,21 +67,46 @@ def _supports(
     )
 
 
+def _split_problem(kind: str, target: str, ev: Evidence) -> str:
+    if kind != "new-module":
+        return ""
+    parent, _, child = target.partition("->")
+    if parent not in ev.charters or child in ev.charters:
+        return ""
+    if module_size(ev.repo, ev.charters[parent]) > MIN_SPLIT_LINES:
+        return ""
+    return (
+        f"{parent} is not over {MIN_SPLIT_LINES} lines; "
+        f"structural splits require >{MIN_SPLIT_LINES} lines"
+    )
+
+
+def _expert_supports(
+    brief: briefs.Brief | None, repo: Path, kind: str, scope: str
+) -> bool:
+    if not _supports(brief, repo, scope, "info"):
+        return False
+    return kind != "external-dep" or (
+        brief is not None and EXTERNAL_DEP_CHECKS in brief.summary.splitlines()
+    )
+
+
 def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
     """Why one sprawl-approvals.json row grants nothing, or "" when it is verified."""
     kind, target = _text(row, "kind"), _text(row, "target")
     delegation, scope = _text(row, "delegation"), f"{kind}:{target}"
     decision = ev.briefs.get(_text(row, "decision"))
     remit = {(kind, delegation, ""), (kind, delegation, target)} & ev.delegated
+    scope_err = target_problem(kind, target, ev.charters) or _split_problem(
+        kind, target, ev
+    )
+    expert_hint = f" and {EXTERNAL_DEP_CHECKS}" if kind == "external-dep" else ""
     checks = (
         (row.get("overseer") == ev.division, f"overseer is not {ev.division}"),
         (row.get("verdict") == "approve", "verdict is not approve"),
         (bool(remit), f"{scope} is outside the {ev.division} [[sprawl_delegations]]"),
         (delegation in ev.briefs, f"delegation {delegation!r} is not a recorded brief"),
-        (
-            not target_problem(kind, target, ev.modules),
-            target_problem(kind, target, ev.modules),
-        ),
+        (not scope_err, scope_err),
         (
             decision is not None
             and decision.division == ev.division
@@ -83,10 +114,10 @@ def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
             f"decision must be a {ev.division} decision brief for {ev.repo} with the line {scope}",
         ),
         (
-            _supports(
-                ev.briefs.get(_text(row, "expert_opinion")), ev.repo, scope, "info"
+            _expert_supports(
+                ev.briefs.get(_text(row, "expert_opinion")), ev.repo, kind, scope
             ),
-            f"expert opinion must be an info brief for {ev.repo} with the line {scope}",
+            f"expert opinion must be an info brief for {ev.repo} with the line {scope}{expert_hint}",
         ),
     )
     return next((message for ok, message in checks if not ok), "")

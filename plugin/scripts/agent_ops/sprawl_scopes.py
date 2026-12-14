@@ -2,54 +2,168 @@
 
 from __future__ import annotations
 
+import datetime
 import re
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Mapping
 
 ID = re.compile(r"[A-Za-z0-9_.-]+")
+_PKG = re.compile(r"(?:@[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+")
 BUDGET = re.compile(r"module\.([A-Za-z0-9_.-]+)\.budget_lines->([1-9][0-9]{0,5})")
-_EDGE_ENDS = 2
-_OWNER_TIER = "new modules and third-party dependencies stay with the owner"
+ACCEPTED_CAP = re.compile(r"guardrails\.max_accepted->([1-9][0-9]{0,5})")
+CAPABILITIES = frozenset(
+    {
+        "subprocess",
+        "network",
+        "database",
+        "ui",
+        "llm",
+        "crypto",
+        "system-bus",
+        "browser",
+    }
+)
+MIN_SPLIT_LINES = 2500
+MAX_ACCEPTED_EXPIRY_DAYS = 90
+EXTERNAL_DEP_CHECKS = (
+    "external-dep beats-custom=true license=compatible health=ok spend=0"
+)
+_ISO_LEN = 10
+_PAIR_LEN = 2
+_RESERVED_MODULES = frozenset({"tests", "unassigned"})
+_OWNER_TIER = "new modules and unvetted third-party dependencies stay with the owner"
 
 
 def _plan_path(target: str) -> bool:
-    if not target or not target.isprintable() or "=" in target or "\\" in target:
-        return False
     path = PurePosixPath(target)
+    safe_text = (
+        bool(target) and target.isprintable() and not ({"=", "\\"} & set(target))
+    )
+    safe_path = (
+        not path.is_absolute() and ".." not in path.parts and path.suffix == ".md"
+    )
+    return safe_text and safe_path and path.as_posix() == target
+
+
+def _pair(target: str, *, allow_pkg: bool = False) -> tuple[str, str] | None:
+    parts = target.split("->")
+    right = _PKG if allow_pkg else ID
+    if (
+        len(parts) != _PAIR_LEN
+        or ID.fullmatch(parts[0]) is None
+        or right.fullmatch(parts[1]) is None
+    ):
+        return None
+    return parts[0], parts[1]
+
+
+def _missing(names: tuple[str, ...], modules: Collection[str]) -> str:
+    absent = ", ".join(name for name in names if name not in modules)
     return (
-        not path.is_absolute()
-        and ".." not in path.parts
-        and path.suffix == ".md"
-        and path.as_posix() == target
+        f"{absent} is not a [[module]] in agent-practice-sprawl.toml; {_OWNER_TIER}"
+        if absent
+        else ""
     )
 
 
-def _module_names(kind: str, target: str) -> tuple[str, ...] | None:
-    if kind == "limit-weakening":
-        match = BUDGET.fullmatch(target)
-        return None if match is None else (match[1],)
-    names = tuple(target.split("->"))
-    distinct = len(names) == len(set(names)) == _EDGE_ENDS
-    return names if distinct and all(ID.fullmatch(n) for n in names) else None
+def _edge_or_split_problem(kind: str, target: str, modules: Collection[str]) -> str:
+    pair = _pair(target, allow_pkg=kind == "external-dep")
+    if pair is None or pair[0] == pair[1]:
+        shapes = {
+            "edge": "<from>-><to>",
+            "new-module": "<parent>-><child>",
+            "external-dep": "<module>-><package>",
+        }
+        return f"{kind}:{target} is not {shapes[kind]}; {_OWNER_TIER}"
+    if kind in {"new-module", "external-dep"} and pair[1] in _RESERVED_MODULES:
+        return f"{kind}:{target} cannot target reserved module {pair[1]!r}"
+    if kind == "external-dep" and pair[1] in modules:
+        return f"{kind}:{target} names an existing module; use edge instead"
+    required = pair if kind == "edge" else (pair[0],)
+    return _missing(required, modules)
+
+
+def _simple_problem(kind: str, target: str, _modules: Collection[str]) -> str:
+    valid = _plan_path(target) if kind == "plan-budget" else ID.fullmatch(target)
+    return "" if valid else f"{kind} target {target!r} is malformed"
+
+
+def _accepted_cap_problem(_kind: str, target: str, _modules: Collection[str]) -> str:
+    if ACCEPTED_CAP.fullmatch(target) is not None:
+        return ""
+    return (
+        f"accepted-cap:{target} is not guardrails.max_accepted-><N>; "
+        "other guardrails and digests stay with the owner"
+    )
+
+
+def _budget_problem(_kind: str, target: str, modules: Collection[str]) -> str:
+    match = BUDGET.fullmatch(target)
+    if match is None:
+        return (
+            f"limit-weakening:{target} is not module.<name>.budget_lines-><N>; "
+            "digests and other limits stay with the owner"
+        )
+    return _missing((match[1],), modules)
+
+
+def _capability_problem(_kind: str, target: str, modules: Collection[str]) -> str:
+    pair = _pair(target)
+    if pair is None or pair[1] not in CAPABILITIES:
+        return (
+            f"capability:{target} is not <module>-><capability>; "
+            "unknown capabilities and third-party dependencies stay with the owner"
+        )
+    return _missing((pair[0],), modules)
+
+
+_CHECKERS = {
+    "plan-budget": _simple_problem,
+    "redesign": _simple_problem,
+    "accepted-cap": _accepted_cap_problem,
+    "limit-weakening": _budget_problem,
+    "edge": _edge_or_split_problem,
+    "new-module": _edge_or_split_problem,
+    "external-dep": _edge_or_split_problem,
+    "capability": _capability_problem,
+}
 
 
 def target_problem(kind: str, target: str, modules: Collection[str]) -> str:
     """Why ``kind:target`` is not a delegable Sprawl scope, or "" when it is."""
-    if kind in {"plan-budget", "redesign"}:
-        valid = _plan_path(target) if kind == "plan-budget" else ID.fullmatch(target)
-        return "" if valid else f"{kind} target {target!r} is malformed"
-    names = _module_names(kind, target) if kind in {"limit-weakening", "edge"} else None
-    if names is None:
-        return (
-            f"{kind}:{target} is not module.<name>.budget_lines-><N> or <from>-><to>; "
-            "digests and other limits stay with the owner"
-        )
-    missing = ", ".join(n for n in names if n not in modules)
+    checker = _CHECKERS.get(kind)
+    if checker is None:
+        return f"{kind}:{target} is not a delegable Sprawl scope; {_OWNER_TIER}"
+    return checker(kind, target, modules)
+
+
+def opt_int(value: object) -> int | None:
+    """Return an integer that is not a bool, else None."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _parse_iso(value: object) -> datetime.date | None:
+    if not isinstance(value, str) or len(value) != _ISO_LEN:
+        return None
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def valid_edge_expiry(entry: Mapping[str, object], today: datetime.date) -> bool:
+    """Whether an accepted baseline edge carries a valid expiry within 90 days."""
+    expiry = _parse_iso(entry.get("expires"))
+    if expiry is None or not 0 <= (expiry - today).days <= MAX_ACCEPTED_EXPIRY_DAYS:
+        return False
+    accepted_raw = entry.get("accepted")
+    if not isinstance(accepted_raw, str):
+        return True
+    accepted = _parse_iso(accepted_raw)
     return (
-        f"{missing} is not a [[module]] in agent-practice-sprawl.toml; {_OWNER_TIER}"
-        if missing
-        else ""
+        accepted is not None
+        and 0 <= (expiry - accepted).days <= MAX_ACCEPTED_EXPIRY_DAYS
     )

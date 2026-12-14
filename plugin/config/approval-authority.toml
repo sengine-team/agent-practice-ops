@@ -57,18 +57,20 @@ source = ["owner-preferences.md: do not ask the owner to confirm landed, checked
 id = "sprawl-within-remit"
 tier = "lead"
 status = "settled"
-summary = "Sprawl plan budget, redesign, module budget_lines raise, or new internal import edge inside the division's delegated remit. A third-party dependency, a new module or a digest-only weakening stays owner tier."
+summary = "Sprawl plan budget, redesign, module budget_lines raise, new internal import edge, structural >2,500-line new-module split (zero new code or deps), charter capability matching existing code, bounded guardrails.max_accepted raise (every added accepted edge carries expiry <= 90 days), or expert-vetted zero-spend third-party dependency inside the division's delegated remit. Paid charges, unvetted/incompatible-license deps, other guardrails/hard-limit raises, and unreviewed digest-only weakenings stay owner tier."
 requires = [
     "a matching [[sprawl_delegations]] grant for the owning division in ~/.config/agent-ops/config.toml",
-    "a lead decision brief and an expert info brief for the absolute repo, each with the exact scope line (plan-budget:<plan>, redesign:<module>, limit-weakening:module.<name>.budget_lines-><N> or edge:<from>-><to>)",
+    "a lead decision brief and an expert info brief for the absolute repo, each with the exact scope line (plan-budget:<plan>, redesign:<module>, limit-weakening:module.<name>.budget_lines-><N>, edge:<from>-><to>, new-module:<parent>-><child>, capability:<module>-><cap>, accepted-cap:guardrails.max_accepted-><N>, or external-dep:<module>-><pkg>)",
     "an approve row in ~/.local/state/agent-ops/sprawl-approvals.json, written by the lead or General Staff with agent-ops decisions sprawl-grant",
-    "limit-weakening and edge name only [[module]] entries already in the repo's agent-practice-sprawl.toml",
+    "limit-weakening, edge, capability, external-dep <module>, and new-module <parent> name only [[module]] entries already in the repo's agent-practice-sprawl.toml; new-module splits >2,500-line modules with zero new code and zero new deps; capability matches existing code; accepted-cap requires every added accepted edge to carry an expiry <= 90 days; external-dep requires expert attestation external-dep beats-custom=true license=compatible health=ok spend=0",
 ]
 source = [
     "knowledge/decisions 20261210 routine-sprawl-division-remit",
     "Q7 owner answer, brief b-20261213-1704-8cf7",
     "agent-practice [[sprawl_delegations]] grant, brief b-20261213-1711-6820",
     "owner ratify-and-extend answer, brief b-20261213-2136-2d1b",
+    "owner 'delegate all 3' ruling, 2026-12-14, brief b-20261214-0919-81d3",
+    "owner third-party dependency addendum, 2026-12-14, brief b-20261214-0922-11b5",
 ]
 
 [[class]]
@@ -78,6 +80,14 @@ status = "settled"
 summary = "End a monitor run whose lease has expired."
 requires = ["info brief attesting expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false"]
 source = ["knowledge/decisions 20261211 expired-monitor cleanup"]
+
+[[class]]
+id = "host-clean-dead-tmp"
+tier = "lead"
+status = "settled"
+summary = "Remove verified dead-PID /tmp/agent-ops directories on this host."
+requires = ["info brief attesting dead-tmp-clean path=/tmp/agent-ops open-handles=0 live-pid-ref=0 bound-sockets=0 min-ctime-min>=60"]
+source = ["owner 'delegate all 3' ruling, 2026-12-14, brief b-20261214-0919-81d3"]
 
 [[class]]
 id = "outage-report"
@@ -111,11 +121,15 @@ source = ["Q1 owner answer, 2026-12-13, brief b-20261213-1704-8cf7"]
 id = "dependency-or-check-change"
 tier = "lead"
 status = "settled"
-summary = "Change a dependency, guarantee, permission or check."
-requires = ["a recorded review by the division's staff or expert reviewer"]
+summary = "Change a dependency, guarantee, permission or check, including adding a zero-spend third-party dependency when an independent expert confirms adopting it beats writing and maintaining custom code."
+requires = [
+    "a recorded review by the division's staff or expert reviewer",
+    "for a third-party dependency: expert verification of beats-custom=true, license=compatible, health=ok, and spend=0",
+]
 source = [
     "oversee skill, decision queue",
     "Q4 owner answer, 2026-12-13, brief b-20261213-1704-8cf7",
+    "owner third-party dependency addendum, 2026-12-14, brief b-20261214-0922-11b5",
 ]
 
 [[class]]
@@ -167,9 +181,14 @@ source = ["Q3 owner answer, 2026-12-13, brief b-20261213-1719-4fe8"]
 id = "sprawl-beyond-remit"
 tier = "owner"
 status = "settled"
-summary = "Sprawl work outside the division remit, such as a third-party dependency, a new module or a digest-only weakening."
+summary = "Sprawl work outside the division remit, such as a paid or unvetted/incompatible-license third-party dependency, an unreviewed digest-only weakening, a non-structural new module or <=2,500-line split, a capability adding new code, or a guardrails/hard-limit raise outside bounded <=90d max_accepted."
 requires = []
-source = ["knowledge/decisions 20261210 routine-sprawl-division-remit", "owner answer, brief b-20261213-2136-2d1b"]
+source = [
+    "knowledge/decisions 20261210 routine-sprawl-division-remit",
+    "owner answer, brief b-20261213-2136-2d1b",
+    "owner 'delegate all 3' ruling, 2026-12-14, brief b-20261214-0919-81d3",
+    "owner third-party dependency addendum, 2026-12-14, brief b-20261214-0922-11b5",
+]
 
 [[class]]
 id = "hook-trust-or-login"
@@ -208,9 +227,12 @@ source = ["Q2 owner answer, 2026-12-13, brief b-20261213-1704-8cf7"]
 id = "destructive-delete"
 tier = "owner"
 status = "settled"
-summary = "Destructive actions, except rows that carve them out, such as expired-monitor-cleanup."
+summary = "Destructive actions, except rows that carve them out, such as expired-monitor-cleanup and host-clean-dead-tmp."
 requires = []
-source = ["leader prompt paragraph 1 (agent_ops.prompts)"]
+source = [
+    "leader prompt paragraph 1 (agent_ops.prompts)",
+    "owner 'delegate all 3' ruling, 2026-12-14, brief b-20261214-0919-81d3",
+]
 
 [[class]]
 id = "external-communication"

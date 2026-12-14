@@ -74,7 +74,7 @@ def register(parser: argparse.ArgumentParser) -> None:
     local = commands.add_parser("local", help="record a division's local disposition")
     _ = local.add_argument("id")
     _ = local.add_argument("brief", help="owning division's info brief")
-    _ = local.add_argument("--scope", required=True, help="Sprawl or expired-monitor")
+    _ = local.add_argument("--scope", required=True, help="Sprawl or carve-out")
     _ = local.add_argument("--class", dest="class_id", default="", metavar="ID")
     decision_authority.register(
         commands.add_parser("close", help="close a decision or blocker brief"),
