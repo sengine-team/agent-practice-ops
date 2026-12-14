@@ -278,7 +278,8 @@ paths = [
 tests = []
 # lowered 2026-12-11 from 1740 to 1271 under decision b-20261211-2111-7066 when clean tests moved to tests.clean (measured 1105 plus 15%)
 # raised 1271 -> 1364, the measured size, by practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0422-8a61) so clean keeps panes waiting on the lead or a merge (bug b-20261214-0351-55e1)
-budget_lines = 1364
+# Lead grant b-20261214-0734-21fe (expert b-20261214-0728-e3ae) covers the measured footer and dispatch holds.
+budget_lines = 1391
 reason = "Deterministic worker pane cleaner with completion-receipt verification, live child checks, and --force; tests moved to tests.clean under decision b-20261211-2111-7066."
 owns = "Closing eligible worker panes with deterministic completion receipts and reporting skipped reasons, holding live run worktrees, unreported or active dispatch panes, and panes waiting on an open lead brief or an unmerged branch (closing those after 24h with a brief) unless forced, reporting dirty pane cwds through agent_ops.dirty_report before closing, prompting idle workers with uncommitted edits once, and pruning stale session files."
 capabilities = ["subprocess"]
@@ -381,7 +382,8 @@ name = "tests.clean"
 paths = []
 tests = ["plugin/tests/_clean_helpers.py", "plugin/tests/test_clean.py", "plugin/tests/test_clean_hold.py", "plugin/tests/test_clean_receipt.py"]
 # raised 1221 -> 1314, the measured size, by practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0422-8a61) for the real-Git waiting-worker regressions
-budget_lines = 1314
+# Lead grant b-20261214-0728-89e4 (expert b-20261214-0728-e3ae) for active-worker regressions.
+budget_lines = 1350
 reason = "Account separately for worker pane cleanup, hold, and completion-receipt tests under decision b-20261211-2111-7066 (measured 1061 plus 15%)."
 owns = "Regression coverage for worker pane cleanup, idle tracking, completion receipts, live child checks, and --force."
 

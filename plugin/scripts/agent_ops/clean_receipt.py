@@ -33,7 +33,10 @@ _MCP_TOKEN_RE = re.compile(
     r"|(?:^|/)(?:[^/]+-mcp|mcp-[^/]+)(?:\.[^/.]+)?$"
     r"|/mcp/"
 )
-_WT_DID_RE = re.compile(r"(?:^|[/\\])\.worktrees[/\\]dispatch-([^/\\]+)")
+_WT_DID_RE = re.compile(
+    r"(?:^|[/\\])(?:\.worktrees[/\\]dispatch-"
+    r"|dispatch-(?=d-\d{8}-\d{4}-[0-9a-f]{4}(?:[/\\]|$)))([^/\\]+)"
+)
 
 
 def completion_brief_run_ids(state_dir: Path) -> frozenset[str]:

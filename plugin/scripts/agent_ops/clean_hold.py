@@ -100,7 +100,7 @@ def _hold_reason(
     """Return ``(reason, record)``; ``record`` is set only for unsaved dispatch work."""
     if record and (record.status == "merged" or not Path(record.worktree).is_dir()):
         return "", None
-    if has_live_work(hold.herdr, pane_id):
+    if clean_receipt.pane_has_live_children(hold.herdr, pane_id):
         return "live background task or child process", None
     did = record.dispatch_id if record else dispatch_id
     if not did:

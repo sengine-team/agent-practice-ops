@@ -487,8 +487,8 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
     ):
         row = common | {"dispatch_id": did, "agent": ag, "pane": pid, "machine": mach}
         _ = (dispatches / f"{did}.json").write_text(json.dumps(row), encoding="utf-8")
-    for title, did in (("Local done", "d-loc"), ("Remote done", "d-rem-done")):
-        _ = briefs.add_brief(briefs.BriefInput("sys", title, "ok", "info", run_id=did))
+    for did in ("d-loc", "d-rem-done"):
+        _ = briefs.add_brief(briefs.BriefInput("sys", "Done", "ok", "info", run_id=did))
     entry = clean_idle.IdleEntry("down-herdr/w9:p1", 500.0)
     clean_idle.save_idle_tracker(st_dir, {"down-herdr/w9:p1": entry})
 
@@ -504,7 +504,12 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
             {"pane_id": "w3:p3", "name": "ao-remote-done"},
         ],
         panes=[
-            _pane(f"w3:{pid}", cwd=f"/mnt/data/offload/{wt}", idle_since=100.0)
+            _pane(
+                f"w3:{pid}",
+                "done" if pid == "p2" else "idle",
+                cwd=f"/mnt/data/offload/{wt}",
+                idle_since=100.0,
+            )
             for pid, wt in (
                 ("p2", "dispatch-d-rem-hold"),
                 ("p3", "dispatch-d-rem-done"),

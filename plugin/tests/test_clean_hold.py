@@ -90,7 +90,7 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     briefed = _worktree(st_dir, root, "d-briefed")
     _ = (briefed / "README.md").write_text("committed\n", "utf-8")
     _ = _git(briefed, "commit", "-q", "-am", "done")
-    dirty_briefed = _worktree(st_dir, root, "d-dirty-briefed")
+    dirty_briefed = _worktree(st_dir, root, "d-dirty-briefed", status="failed")
     _ = (dirty_briefed / "README.md").write_text("uncommitted\n", "utf-8")
     for title, summary, sev, rid in (
         ("Blocked", "Work remains", "blocker", "d-briefed"),
@@ -111,7 +111,7 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     herdr = _Herdr(
         panes=[_worker(pid, wt, "done") for pid, wt in rows],
         agents=[_agent(pid) for pid, _ in rows],
-        visible={"p-shell": _SHELL_FOOTER, "p-merged": _SHELL_FOOTER},
+        visible={"p-shell": _SHELL_FOOTER},
     )
     res = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
@@ -183,7 +183,7 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
             "agent-practice", "Gate passed", "Done", "info", run_id="d-slow"
         )
     )
-    assert sweep(1000.0 + 92 * 60).closed_panes == ("p-slow",)
+    assert sweep(1000.0 + 92 * 60).held_lines == ("skipped p-slow (active dispatch)",)
     herdr.panes.clear()
     _ = sweep(1000.0 + 93 * 60)
     assert clean_hold.load_nudged(st_dir) == {}
@@ -250,7 +250,7 @@ def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
         )
     )
     res = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
-    assert res.closed_panes == ("p-running",)
+    assert res.held_lines == ("skipped p-running (active dispatch)",)
 
 
 def test_clean_holds_live_run_worktree_until_run_ends(tmp_path: Path) -> None:
@@ -321,7 +321,7 @@ def test_clean_keeps_workers_waiting_on_the_lead_then_reports_the_expiry(
         "skipped p-d-gate-pass (waiting on merge: unmerged commits on dispatch/d-gate-pass)",
     )
     res = clean.run_clean(now=1000.0 + 86400, runner=herdr, state_dir=st_dir)
-    assert herdr.closed == [f"p-{d}" for d, *_ in _WAITS]
+    assert herdr.closed == ["p-d-conflict"]
     assert all("held past the 24h limit" in line for line in res.closure_lines)
     prefix = "clean: closed waiting worker pane "
     reports = [b for b in briefs.list_briefs(state_dir=st_dir) if prefix in b.title]
@@ -331,7 +331,7 @@ def test_clean_keeps_workers_waiting_on_the_lead_then_reports_the_expiry(
     }
 
 
-def test_clean_closes_waiting_workers_once_the_wait_clears(
+def test_clean_keeps_active_workers_after_the_wait_clears(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
@@ -347,7 +347,7 @@ def test_clean_closes_waiting_workers_once_the_wait_clears(
     _ = merge_holds.add_hold(hold, state_dir=st_dir)
     res = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
     assert (res.closed_panes, res.held_panes) == (
-        ("p-d-gate-fail", "p-d-gate-pass"),
-        ("p-d-conflict",),
+        (),
+        ("p-d-gate-fail", "p-d-conflict", "p-d-gate-pass"),
     )
     assert all("held past" not in line for line in res.closure_lines)

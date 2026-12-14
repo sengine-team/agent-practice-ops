@@ -76,6 +76,24 @@ def _report(sweep: clean_sweep.Sweep, state_dir: Path) -> frozenset[str]:
     return frozenset()
 
 
+def attempt_close(sweep: clean_sweep.Sweep, pane_id: str, reason: str) -> bool:
+    """Close a pane and record the result and reason in the sweep."""
+    from agent_ops import clean_cli
+
+    acc = sweep.acc
+    key = clean_cli.pane_key(sweep.env.machine, pane_id)
+    reason = acc.hold.close_reason(key, reason)
+    if sweep.opts.dry_run:
+        acc.closed[key] = reason
+        return True
+    res = sweep.herdr(["pane", "close", pane_id])
+    if res.returncode == 0:
+        acc.closed[key] = reason
+        return True
+    acc.errors.append(f"{key}: {res.stderr.strip() or res.returncode}")
+    return False
+
+
 def close_pending(sweep: clean_sweep.Sweep, state_dir: Path) -> None:
     """Report dirty local cwds of queued panes, then close the panes not blocked.
 
@@ -86,7 +104,7 @@ def close_pending(sweep: clean_sweep.Sweep, state_dir: Path) -> None:
     blocked = frozenset[str]() if sweep.env.machine else _report(sweep, state_dir)
     for row, _agent, reason, entry in sweep.acc.pending:
         pid = _field(row, "pane_id")
-        closed = pid not in blocked and clean_sweep.attempt_close(sweep, pid, reason)
+        closed = pid not in blocked and attempt_close(sweep, pid, reason)
         if not closed and entry is not None:
             sweep.acc.next_tracked[clean_cli.pane_key(sweep.env.machine, pid)] = entry
     sweep.acc.pending.clear()

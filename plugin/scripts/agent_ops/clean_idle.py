@@ -75,11 +75,13 @@ def _match_worktree(
 
 
 def dispatch_record_for_pane(
-    ctx: IdleContext, pane: JsonObject, agent: JsonObject | None
+    ctx: IdleContext, pane: JsonObject, agent: JsonObject | None, *, launch_id: str = ""
 ) -> dispatch_worktree.DispatchWorktree | None:
     """Return the dispatch worktree record a worker pane belongs to, if any."""
     who = _field(agent, "name") or _field(pane, "name")
-    return _match_worktree(ctx, pane, who, pane_cwds(pane, agent))
+    return _match_worktree(
+        ctx, pane, who, pane_cwds(pane, agent)
+    ) or ctx.by_dispatch.get(launch_id)
 
 
 def dispatch_id_for_pane(

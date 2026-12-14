@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from agent_ops.commands import Runner
+    from agent_ops.dispatch_worktree import DispatchWorktree
     from agent_ops.jsontypes import JsonObject
 
 _CLOSEABLE_STATUSES = frozenset({"exited", "stopped"})
@@ -85,6 +86,7 @@ class Sweep:
 
 
 def _is_protected_pane(row: JsonObject, pane_id: str, env: PaneEnv) -> bool:
+    """Whether the pane belongs to an operator or a standing desk."""
     lbls = (
         env.tab_labels.get(_field(row, "tab_id"), ""),
         _field(row, "tab_label"),
@@ -120,38 +122,23 @@ def _immediate_statuses(opts: CleanOptions) -> frozenset[str]:
     return frozenset(allowed)
 
 
-def attempt_close(sweep: Sweep, pane_id: str, reason: str) -> bool:
-    """Close a pane and record the result and reason in the sweep."""
+def _receipt_held(
+    sweep: Sweep,
+    row: JsonObject,
+    agent: JsonObject | None,
+    binding: tuple[DispatchWorktree | None, str],
+) -> bool:
+    """Apply the live-run and completion-receipt holds."""
     from agent_ops import clean_cli
 
-    acc = sweep.acc
-    key = clean_cli.pane_key(sweep.env.machine, pane_id)
-    reason = acc.hold.close_reason(key, reason)
-    if sweep.opts.dry_run:
-        acc.closed[key] = reason
-        return True
-    res = sweep.herdr(["pane", "close", pane_id])
-    if res.returncode == 0:
-        acc.closed[key] = reason
-        return True
-    acc.errors.append(f"{key}: {res.stderr.strip() or res.returncode}")
-    return False
-
-
-def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) -> bool:
-    from agent_ops import clean_cli
-
-    if sweep.opts.force or status in _CLOSEABLE_STATUSES:
-        return False
     pid, env = _field(row, "pane_id"), sweep.env
     key = clean_cli.pane_key(env.machine, pid)
     if clean_idle.in_live_run_worktree(env.idle_ctx, row, agent):
         sweep.acc.hold.hold_pane(key, "live run worktree")
         return True
-    record = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
+    record, did = binding
     if not env.idle_ctx.remote and clean_idle.has_deleted_worktree(row, agent, record):
         return False
-    did = clean_idle.dispatch_id_for_pane(env.idle_ctx, row, agent)
     if agent is None and record is None and not did:
         return False
     cwds = clean_idle.pane_cwds(row, agent)
@@ -167,9 +154,26 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
     return verdict.held
 
 
-def _close_reason(opts: CleanOptions, status: str) -> str:
-    prefix = "forced: " if opts.force else ""
-    return f"{prefix}agent status {status}"
+def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) -> bool:
+    """Whether a candidate worker pane still needs to stay open."""
+    from agent_ops import clean_cli
+
+    if sweep.opts.force:
+        return False
+    pid, ctx = _field(row, "pane_id"), sweep.env.idle_ctx
+    key = clean_cli.pane_key(sweep.env.machine, pid)
+    did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
+    record = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
+    if status not in _CLOSEABLE_STATUSES:
+        if clean_hold.pane_shows_background_work(sweep.herdr, pid):
+            sweep.acc.hold.hold_pane(key, "live background task or child process")
+            return True
+        if _receipt_held(sweep, row, agent, (record, did)):
+            return True
+    if record and record.status == "active":
+        sweep.acc.hold.hold_pane(key, "active dispatch")
+        return True
+    return False
 
 
 def _evaluate_idle(
@@ -204,7 +208,8 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     status = raw.strip().lower()
     if status in _immediate_statuses(opts):
         if not _held(sweep, row, agent, status):
-            acc.pending.append((row, agent, _close_reason(opts, status), None))
+            prefix = "forced: " if opts.force else ""
+            acc.pending.append((row, agent, f"{prefix}agent status {status}", None))
         return
     bare = status in ("", "unknown") and agent is None
     if (status == "idle" or bare) and opts.include_done:

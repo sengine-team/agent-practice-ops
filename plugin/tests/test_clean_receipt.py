@@ -46,18 +46,34 @@ def _proc(pid: int, name: str, argv: list[str] | None = None) -> dict[str, objec
     return {"pid": pid, "name": name, "argv": argv, "cmdline": " ".join(argv)}
 
 
-def test_clean_holds_non_worktree_dispatch_on_transient_done_until_manual_brief(
+def test_clean_holds_done_agy_until_background_footer_clears(tmp_path: Path) -> None:
+    pid = "wAO:p-agy"
+    herdr = _Herdr(
+        panes=[_pane(pid, status="done", agent="agy")],
+        visible={pid: "  1 task(s) · /tasks\n"},
+    )
+    opts = clean.CleanOptions(include_done=True)
+    held = clean.run_clean(opts, runner=herdr, state_dir=tmp_path)
+    assert herdr.closed == []
+    assert held.held_lines == (
+        f"skipped {pid} (live background task or child process)",
+    )
+
+    herdr.visible[pid] = "  0 task(s) · /tasks\n"
+    assert clean.run_clean(opts, runner=herdr, state_dir=tmp_path).closed_panes == (
+        pid,
+    )
+
+
+def test_clean_holds_offloaded_worker_on_its_host_until_manual_brief(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     st_dir = tmp_path / "agent-ops"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    _write_launch(
-        st_dir, "d-agy-1", "wAO:p-agy", "ao-investigate-1", mode="investigate"
-    )
-    herdr = _Herdr(
-        panes=[_pane("wAO:p-agy", status="done")],
-        agents=[{"pane_id": "wAO:p-agy", "name": "ao-investigate-1"}],
-    )
+    did = "d-20261214-0650-7cfd"
+    wt = tmp_path / "offload" / f"dispatch-{did}"
+    wt.mkdir(parents=True)
+    herdr = _Herdr(panes=[_pane("wAO:p-agy", status="done", cwd=wt)])
 
     first = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
@@ -67,7 +83,7 @@ def test_clean_holds_non_worktree_dispatch_on_transient_done_until_manual_brief(
     assert first.held_lines == ("skipped wAO:p-agy (missing completion receipt)",)
 
     _ = briefs.auto_brief_on_stop(
-        {"AGENT_OPS_DISPATCH_ID": "d-agy-1", "AGENT_OPS_DIVISION": "agent-practice"}
+        {"AGENT_OPS_DISPATCH_ID": did, "AGENT_OPS_DIVISION": "agent-practice"}
     )
     ask = briefs.add_brief(
         briefs.BriefInput(
@@ -75,7 +91,7 @@ def test_clean_holds_non_worktree_dispatch_on_transient_done_until_manual_brief(
             "Need decision",
             "Choice A or B",
             "decision",
-            run_id="d-agy-1",
+            run_id=did,
         )
     )
     second = clean.run_clean(
@@ -86,7 +102,7 @@ def test_clean_holds_non_worktree_dispatch_on_transient_done_until_manual_brief(
 
     _ = briefs.add_brief(
         briefs.BriefInput(
-            "agent-practice", "Investigation done", "Summary", "info", run_id="d-agy-1"
+            "agent-practice", "Investigation done", "Summary", "info", run_id=did
         )
     )
     third = clean.run_clean(
@@ -111,15 +127,13 @@ def test_clean_holds_active_worktree_with_only_decision_brief(
     wt = _worktree(st_dir, root, "d-dec")
     _ = (wt / "README.md").write_text("committed\n", "utf-8")
     _ = _git(wt, "commit", "-q", "-am", "done")
+    _write_launch(st_dir, "d-dec", "wAO:p-dec", "ao-d-dec")
     ask = briefs.add_brief(
         briefs.BriefInput(
             "agent-practice", "Charter", "Added", "decision", run_id="d-dec"
         )
     )
-    herdr = _Herdr(
-        panes=[_pane("wAO:p-dec", status="done", cwd=str(wt))],
-        agents=[{"pane_id": "wAO:p-dec", "name": "ao-d-dec"}],
-    )
+    herdr = _Herdr(panes=[_pane("wAO:p-dec", status="done")])
     held = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
     )
@@ -136,9 +150,10 @@ def test_clean_holds_active_worktree_with_only_decision_brief(
         clean.CleanOptions(), now=1005.0, runner=herdr, state_dir=st_dir
     ).held_panes == ("wAO:p-dec",)
     _ = briefs.resolve_brief(ask.id)
+    herdr.panes[0]["agent_status"] = "stopped"
     assert clean.run_clean(
         clean.CleanOptions(), now=1006.0, runner=herdr, state_dir=st_dir
-    ).closed_panes == ("wAO:p-dec",)
+    ).held_lines == ("skipped wAO:p-dec (active dispatch)",)
 
 
 def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(
@@ -215,8 +230,8 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    wt_done = _worktree(st_dir, root, "d-done-mcp")
-    wt_dirty = _worktree(st_dir, root, "d-dirty-mcp")
+    wt_done = _worktree(st_dir, root, "d-done-mcp", status="failed")
+    wt_dirty = _worktree(st_dir, root, "d-dirty-mcp", status="failed")
     _ = (wt_dirty / "README.md").write_text("dirty\n", "utf-8")
     for did in ("d-done-mcp", "d-dirty-mcp"):
         _ = briefs.add_brief(
