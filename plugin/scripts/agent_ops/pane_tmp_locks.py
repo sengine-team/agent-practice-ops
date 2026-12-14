@@ -1,23 +1,14 @@
-"""Clear unheld flock files from closed panes' tmpdirs so tmp-guard can judge them.
-
-``agent-quota tmp-guard`` refuses any tree holding a file named ``*.lock``. Hooks such as the
-writing-* touch ledgers leave ``ledger.lock`` flock files in every pane's ``TMPDIR``, so a closed
-pane's tmpdir would be refused forever. A flock file means nothing once no process has it open,
-so this removes those files when no process still uses the tmpdir at all.
-"""
+"""Snapshot process path evidence for temporary directory cleanup."""
 
 from __future__ import annotations
 
 import os
-import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops.pane_tmp_guard import lstat_or_none
-
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterator
 
 PROC_ROOT = Path("/proc")
 TMP_ENV_KEYS = (b"TMPDIR", b"AGENT_QUOTA_TMP_PARENT", b"AGENT_OPS_TMPDIR")
@@ -28,81 +19,96 @@ class ProcUse:
     """Paths processes use: cwds, open files, and tmpdir environment values."""
 
     paths: set[Path] = field(default_factory=set)
+    argv: set[bytes] = field(default_factory=set)
 
     def uses(self, root: Path) -> bool:
         """Return whether any process path is ``root`` or lies under it."""
         real = Path(os.path.realpath(root))
-        return any(p == real or p.is_relative_to(real) for p in self.paths)
+        return any(p.is_relative_to(real) for p in self.paths) or any(
+            os.fsencode(real) in arg for arg in self.argv
+        )
 
 
-def _readlink(path: Path) -> Path | None:
+def _readlink(path: Path, *, strict: bool) -> Path | None:
     try:
         return path.readlink()
-    except OSError:
+    except OSError as exc:
+        if strict and not (
+            isinstance(exc, FileNotFoundError) and path.parent.name == "fd"
+        ):
+            raise
         return None
 
 
-def _env_paths(pid_dir: Path) -> list[Path]:
+def _read(path: Path, *, strict: bool) -> bytes:
     try:
-        raw = (pid_dir / "environ").read_bytes()
+        return path.read_bytes()
     except OSError:
-        return []
-    found: list[Path] = []
-    for item in raw.split(b"\0"):
-        key, sep, value = item.partition(b"=")
-        if sep and key in TMP_ENV_KEYS and value.startswith(b"/"):
-            found.append(Path(os.fsdecode(value)))
-    return found
+        if strict:
+            raise
+        return b""
 
 
-def _fd_paths(pid_dir: Path) -> list[Path]:
+def _process_paths(pid_dir: Path, use: ProcUse, *, strict: bool) -> Iterator[Path]:
+    if (cwd := _readlink(pid_dir / "cwd", strict=strict)) is not None:
+        yield cwd
     try:
-        fds = list((pid_dir / "fd").iterdir())
+        for fd in (pid_dir / "fd").iterdir():
+            if (target := _readlink(fd, strict=strict)) is not None:
+                yield target
     except OSError:
-        return []
-    return [t for t in (_readlink(fd) for fd in fds) if t is not None]
+        if strict:
+            raise
+    yield from _environment(pid_dir, cwd, strict=strict)
+    if strict and cwd is not None:
+        argv = (pid_dir / "cmdline").read_bytes().split(b"\0")
+        use.argv.update(argv)
+        yield from _strict_paths(pid_dir, cwd, argv)
 
 
-def scan_processes(proc_root: Path = PROC_ROOT) -> ProcUse | None:
-    """Snapshot every process's cwd, open files, and tmpdir env, or None if /proc is unreadable."""
+def _environment(pid_dir: Path, cwd: Path | None, *, strict: bool) -> Iterator[Path]:
+    keys = (*TMP_ENV_KEYS, b"TMP", b"TEMP") if strict else TMP_ENV_KEYS
+    for item in _read(pid_dir / "environ", strict=strict).split(b"\0"):
+        key, _, value = item.partition(b"=")
+        if key in keys and value:
+            path = Path(os.fsdecode(value))
+            if path.is_absolute() or (strict and cwd is not None):
+                yield cwd / path if cwd is not None else path
+
+
+def _strict_paths(pid_dir: Path, cwd: Path, argv: list[bytes]) -> Iterator[Path]:
+    for name in ("root", "exe"):
+        yield pid_dir.joinpath(name).readlink()
+    for arg in argv:
+        if arg:
+            value = arg.split(b"=", 1)[-1] if arg.startswith(b"-") else arg
+            yield cwd / os.fsdecode(value)
+    for row in (pid_dir / "maps").read_bytes().splitlines():
+        fields = row.split(maxsplit=5)
+        if len(fields) == 6 and fields[5].startswith(b"/"):
+            yield Path(os.fsdecode(fields[5].replace(b"\\012", b"\n")))
+
+
+def scan_processes(
+    proc_root: Path = PROC_ROOT, *, strict: bool = False
+) -> ProcUse | None:
+    """Return None when required process evidence is unreadable."""
     try:
         pid_dirs = [d for d in proc_root.iterdir() if d.name.isdigit()]
     except OSError:
         return None
     use = ProcUse()
     for pid_dir in pid_dirs:
-        cwd = _readlink(pid_dir / "cwd")
-        if cwd is not None:
-            use.paths.add(cwd)
-        use.paths.update(_fd_paths(pid_dir))
-        use.paths.update(_env_paths(pid_dir))
+        try:
+            paths = _process_paths(pid_dir, use, strict=strict)
+            if strict:
+                paths = (
+                    Path(os.path.realpath(str(p).removesuffix(" (deleted)")))
+                    for p in paths
+                    if p.is_absolute()
+                )
+            use.paths.update(paths)
+        except OSError as exc:
+            if not isinstance(exc, FileNotFoundError) or pid_dir.exists():
+                return None
     return use
-
-
-def _lock_files(root: Path) -> list[Path]:
-    found: list[Path] = []
-    for dirpath, _dirs, files in os.walk(root, followlinks=False):
-        for name in files:
-            path = Path(dirpath) / name
-            st = lstat_or_none(path) if name.endswith(".lock") else None
-            if st is not None and stat.S_ISREG(st.st_mode):
-                found.append(path)
-    return found
-
-
-def release_stale_locks(
-    dirs: Iterable[Path], proc_root: Path = PROC_ROOT
-) -> tuple[Path, ...]:
-    """Unlink ``*.lock`` files in ``dirs`` no process uses; return the files removed."""
-    targets = [d for d in dirs if d.is_dir() and not d.is_symlink()]
-    use = scan_processes(proc_root) if targets else None
-    if use is None:
-        return ()
-    removed: list[Path] = []
-    for root in targets:
-        if use.uses(root):
-            continue
-        for lock in _lock_files(root):
-            lock.unlink(missing_ok=True)
-            removed.append(lock)
-    return tuple(removed)

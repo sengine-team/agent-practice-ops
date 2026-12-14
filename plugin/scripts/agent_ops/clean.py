@@ -242,7 +242,10 @@ def run_clean(
     pruned = clean_sessions.prune_sessions(root, cutoff, dry_run=cfg.dry_run)
     local_closed = tuple(p for p in closed if "/" not in p)
     tmp_opt = pane_tmp.TmpCleanOptions(
-        state_dir=state_dir, dry_run=cfg.dry_run, now=moment
+        state_dir=state_dir,
+        dry_run=cfg.dry_run,
+        now=moment,
+        guard=cleanup.cleanup_tmp.pane_guard(root, now=moment),
     )
     tmp_res = pane_tmp.clean_from_herdr(herdr, local_closed, tmp_opt)
     cleaned = cleanup.run_cleanup(

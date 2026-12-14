@@ -7,16 +7,22 @@ import subprocess
 import threading
 import time
 from contextlib import chdir
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     cleanup,
     cleanup_events,
+    cleanup_live,
     cleanup_sessions,
     cleanup_tmp,
+    cleanup_tmp_evidence,
+    cleanup_tmp_host,
     cleanup_worktrees,
     cli,
     host_config,
+    pane_tmp,
+    pane_tmp_locks,
     paths,
     runs,
 )
@@ -211,6 +217,125 @@ def test_dead_pid_tmp_removed_live_and_huge_kept(tmp_path: Path) -> None:
     assert not (root / f"{dead}.sock").exists()
     assert live_lock.exists()
     assert huge.exists()
+
+
+def test_host_tmp_cli_holds_panes_until_opted_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _orch(monkeypatch)
+    state = _state(tmp_path, monkeypatch)
+    fast = tmp_path / "fast"
+    pane = fast / "agent-ops" / "ab1d2f3h"
+    session = pane / f"agent-codex-{_dead_pid()}"
+    session.mkdir(parents=True)
+    lock = session / "ledger.lock"
+    _ = lock.touch()
+    orphan = pane.parent / "d-20261214-0424-77e2-abc123"
+    orphan.mkdir()
+    pane_tmp.register("w:p", pane, state_dir=state)
+    held = pane_tmp.clean_pane_tmpdirs(
+        set(), pane_tmp.TmpCleanOptions(state, pane.parent, now=time.time() + 7200)
+    )
+    assert set(held.retained) == {pane, orphan}
+    assert lock.exists()
+    assert pane_tmp.load_registry(state_dir=state) == {"w:p": str(pane)}
+    config = tmp_path / "host.toml"
+    base = f'[fast_tmp]\npath = "{fast}"\n'
+    _ = config.write_text(base, encoding="utf-8")
+    monkeypatch.setenv("AGENT_OPS_TMP_ROOT", str(pane.parent))
+    scratch = tmp_path / "clean-scratch"
+    _ = scratch.write_text('#!/bin/sh\ntest "$1" = --dry-run\n', encoding="utf-8")
+    scratch.chmod(0o700)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    args = ["host-clean", "--config", str(config), "--apply", "--json", "--no-fetch"]
+    assert cli.main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["tmp"] == []
+    assert set(report["tmp_retained"]) == {
+        str(pane),
+        str(orphan),
+    }
+    _ = config.write_text(
+        base + "[cleanup]\nremove_pane_tmp = true\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        cleanup_tmp, "time", SimpleNamespace(time=lambda: time.time() + 7200)
+    )
+    monkeypatch.setattr(
+        cleanup_live,
+        "live_herdr",
+        lambda *_: cleanup_live.LiveHerdr((), frozenset(), frozenset()),
+    )
+    monkeypatch.setattr(pane_tmp_locks, "scan_processes", lambda **_: None)
+    assert cli.main(args) == 0
+    assert lock.exists()
+    assert orphan.is_dir()
+    monkeypatch.setattr(cleanup_tmp_evidence, "unreferenced", lambda _: True)
+    assert cli.main(args) == 0
+    assert not pane.exists()
+    assert not orphan.exists()
+
+
+def test_tmp_guard_keeps_recent_changes_and_untrusted_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, fast = tmp_path / "source", tmp_path / "fast"
+    _init_repo(source)
+    _git(source, "branch", "-M", "master")
+    fast.mkdir()
+    clone = fast / "aop.abcd12"
+    _git(fast, "clone", "--quiet", "--no-hardlinks", str(source), str(clone))
+    monkeypatch.setattr(cleanup_tmp_evidence, "unreferenced", lambda _: True)
+    host = host_config.HostConfig(
+        fast_tmp=fast, tmp_root=fast / "agent-ops", projects=(source,)
+    )
+    assert cleanup_tmp_host.clean_host_tmp(host, dry_run=False).retained == (clone,)
+    monkeypatch.setattr(
+        cleanup_tmp_host, "time", SimpleNamespace(time=lambda: time.time() + 7200)
+    )
+    assert cleanup_tmp_host.clean_host_tmp(host, dry_run=True).removed == (clone,)
+    path = clone / "README"
+    _ = path.write_text("uncommitted\n", encoding="utf-8")
+    assert cleanup_tmp_host.clean_host_tmp(host, dry_run=False).retained == (clone,)
+    _git(clone, "restore", "README")
+    _git(source, "update-ref", "-d", "refs/heads/master")
+    assert cleanup_tmp_host.clean_host_tmp(host, dry_run=False).retained == (clone,)
+
+
+def test_strict_tmp_process_evidence(tmp_path: Path) -> None:
+    pid = tmp_path / "1"
+    (pid / "fd").mkdir(parents=True)
+    for name in ("cwd", "root", "exe", "fd/1"):
+        (pid / name).symlink_to(tmp_path / name.replace("/", "-"))
+    for name, value in (
+        ("environ", b"TMPDIR=/td\0TMP=/tt\0TEMP=/te\0AGENT_OPS_TMPDIR=/ta\0"),
+        ("cmdline", b"prog\0--data=/arg/file\0"),
+        ("maps", b"1-2 r--p 0 00:00 1 /mapped/file\n"),
+    ):
+        _ = (pid / name).write_bytes(value)
+    used = pane_tmp_locks.scan_processes(tmp_path, strict=True)
+    assert used is not None
+    assert all(used.uses(tmp_path / s) for s in ("cwd", "root", "exe", "fd-1"))
+    assert {str(p) for p in used.paths} >= {
+        "/td",
+        "/tt",
+        "/te",
+        "/ta",
+        "/arg/file",
+        "/mapped/file",
+    }
+    (pid / "maps").unlink()
+    assert pane_tmp_locks.scan_processes(tmp_path, strict=True) is None
+    assert pane_tmp_locks.scan_processes(tmp_path) is not None
+
+
+def test_bound_relative_socket_holds_candidate(tmp_path: Path) -> None:
+    candidate = tmp_path / "candidate"
+    candidate.mkdir()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock, chdir(candidate):
+        sock.bind("live.sock")
+        assert not cleanup_tmp_evidence._sockets_clear(candidate)
+    assert cleanup_tmp_evidence._sockets_clear(candidate)
 
 
 def test_worktrees_refuse_dirty_unmerged_active_and_reap_merged(

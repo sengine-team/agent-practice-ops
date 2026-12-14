@@ -20,6 +20,7 @@ default-groups = ["dev"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["plugin/tests"]
+tmp_path_retention_policy = "none"
 addopts = ["-p", "plugin.tests.roomy_meminfo", "-p", "plugin.tests.no_proc_host", "-p", "plugin.tests.offload_master_up", "-p", "plugin.tests.desk_waker"]
 markers = [
     "master_gate: run the real peer-ssh master check for offload hosts",

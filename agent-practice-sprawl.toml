@@ -346,25 +346,27 @@ paths = [
     "plugin/scripts/agent_ops/cleanup_sessions.py",
     "plugin/scripts/agent_ops/cleanup_state.py",
     "plugin/scripts/agent_ops/cleanup_tmp.py",
+    "plugin/scripts/agent_ops/cleanup_tmp_evidence.py",
+    "plugin/scripts/agent_ops/cleanup_tmp_host.py",
     "plugin/scripts/agent_ops/cleanup_worktree_eval.py",
     "plugin/scripts/agent_ops/cleanup_worktrees.py",
     "plugin/scripts/agent_ops/host_config.py",
 ]
 tests = []
-budget_lines = 1357
-reason = "practice:ovr grant per review b-20261213-1230-c91f"
-owns = "Reading optional host.toml settings and previewing or applying bounded cleanup of Agent Ops state, dead-PID temp files, guarded dispatch/run worktree reaping, leftover merged branch pruning, and optional host-session logs."
+budget_lines = 1509
+reason = "Guarded host tmp cleanup per lead grants b-20261214-0424-09d0 and b-20261214-0430-f3e2. Split tmp policy out of cleanup or record why not by 2027-01-13."
+owns = "Reading optional host.toml settings, collecting evidence and orchestrating preview and bounded removal of recognized Agent Ops pane, dispatch, monitor and CI temp paths guarded by age, process and socket liveness, and Git source reachability. Owns legacy dead-PID temp cleanup, bounded state cleanup, guarded dispatch and run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools", "agent_ops.merge_holds"]
+may_import = ["agent_ops.base", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.pane_tmp"]
 consumers = ["agent_ops.clean", "agent_ops.garden", "agent_ops.host_clean"]
 
 [[module]]
 name = "tests.cleanup"
 paths = []
 tests = ["plugin/tests/test_cleanup.py"]
-budget_lines = 379
+budget_lines = 496
 reason = "Regression coverage for host.toml parsing, dry-run cleanup, dead-PID tmp removal, worktree refusal, and state pruning (measured 329 plus 15%)."
-owns = "Regression coverage for portable host.toml parsing and bounded deterministic cleanup."
+owns = "Regression coverage for portable host.toml parsing and bounded deterministic cleanup, including fixture coverage of temporary path recognition and removal holds."
 
 [[module]]
 name = "tests.cleanup-worktrees"
@@ -589,15 +591,17 @@ paths = [
     "plugin/scripts/agent_ops/pane_tmp_clean.py",
     "plugin/scripts/agent_ops/pane_tmp_guard.py",
     "plugin/scripts/agent_ops/pane_tmp_locks.py",
+    "plugin/scripts/agent_ops/pane_tmp_quota.py",
+    "plugin/scripts/agent_ops/pane_tmp_stale.py",
 ]
 tests = ["plugin/tests/test_pane_tmp.py"]
 # raised from 700 to 900 for the stale lock-file fix (d-20261209-2218-56a8): pane_tmp_locks.py and its two tests, measured 819
-budget_lines = 900
-reason = "Per-pane /tmp isolation and deterministic cleanup via agent-quota tmp-guard (b-20261209-1936-bfc9)."
-owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags, tracking pane_id->tmpdir atomically, and cleaning closed or orphaned pane tmpdirs via agent-quota tmp-guard, after clearing unheld lock files from closed panes' tmpdirs no process uses."
+budget_lines = 997
+reason = "Shared temp holds per lead grant b-20261214-0430-f3e2. Review whether pane_tmp should split the reader and policy from pane allocation, or record why not, by 2027-01-13."
+owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags, tracking pane_id->tmpdir atomically, and cleaning closed or orphaned pane tmpdirs via agent-quota tmp-guard after clearing unheld lock files. Collects shared Linux process path evidence with completeness and applies removal holds for recognized Agent Ops temp paths."
 capabilities = []
 may_import = ["agent_ops.tools"]
-consumers = ["agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.dispatch", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers"]
+consumers = ["agent_ops.leader_lifecycle", "agent_ops.clean", "agent_ops.dispatch", "agent_ops.herdr_launch", "agent_ops.oversee", "agent_ops.workers", "agent_ops.cleanup"]
 
 [[module]]
 name = "agent_ops.herdr_launch"

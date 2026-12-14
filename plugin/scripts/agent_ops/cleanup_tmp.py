@@ -2,16 +2,32 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import stat
+import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from agent_ops import pane_tmp_guard
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from agent_ops.host_config import HostConfig
 
 _PID_NAME = re.compile(r"^(\d+)(?:\.(?:lock|sock|pid))?$")
+MONITOR_NAME = re.compile(r"(?:\.brmon\.|\.seb-mon-)([1-9][0-9]*)")
+_SLOT = re.compile(r"[a-z0-9_]{8}")
+SESSION_NAME = re.compile(r"agent-(?:claude|codex|grok|agy)-([1-9][0-9]*)")
+LAUNCH_NAME = re.compile(r"([dr]-[0-9]{8}-[0-9]{4}-[0-9a-f]{4})-[a-zA-Z0-9_]{4,12}")
 
 
 @dataclass(frozen=True)
 class TmpCleanup:
     removed: tuple[Path, ...] = ()
+    retained: tuple[Path, ...] = ()
+    errors: tuple[str, ...] = ()
 
 
 def pid_alive(pid: int) -> bool:
@@ -40,34 +56,29 @@ def owning_pid(path: Path) -> int | None:
         text = path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):
         return None
-    return int(text) if text.isdigit() else None
+    return int(text) if text.isascii() and text.isdigit() else None
 
 
-def _remove_tree(path: Path) -> None:
-    if path.is_symlink() or not path.exists():
+def remove_tree(path: Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        if not shutil.rmtree.avoids_symlink_attacks:
+            msg = "safe directory removal is unavailable"
+            raise OSError(msg)
+        shutil.rmtree(path)
+    else:
         path.unlink(missing_ok=True)
-        return
-    if path.is_dir():
-        for child in sorted(path.iterdir(), reverse=True):
-            _remove_tree(child)
-        path.rmdir()
-        return
-    path.unlink(missing_ok=True)
 
 
 def clean_dead_tmp(root: Path, *, dry_run: bool) -> TmpCleanup:
-    try:
-        st = root.lstat()
-    except OSError:
-        return TmpCleanup()
-    if not stat.S_ISDIR(st.st_mode) or root.is_symlink():
-        return TmpCleanup()
     removed: list[Path] = []
-    try:
-        entries = sorted(root.iterdir())
-    except OSError:
-        return TmpCleanup()
-    for entry in entries:
+    for entry in entries(root):
+        if (
+            MONITOR_NAME.fullmatch(entry.name)
+            or LAUNCH_NAME.fullmatch(entry.name)
+            or entry.is_symlink()
+            or pane_name(entry)
+        ):
+            continue
         pid = owning_pid(entry)
         if pid is None or pid_alive(pid):
             continue
@@ -75,10 +86,56 @@ def clean_dead_tmp(root: Path, *, dry_run: bool) -> TmpCleanup:
         if dry_run:
             continue
         try:
-            _remove_tree(entry)
+            remove_tree(entry)
         except OSError:
             removed.pop()
     return TmpCleanup(tuple(removed))
+
+
+def entries(root: Path) -> list[Path]:
+    try:
+        return sorted(root.iterdir()) if root.resolve() == root else []
+    except (OSError, RuntimeError):
+        return []
+
+
+def pane_name(path: Path) -> bool:
+    return _SLOT.fullmatch(path.name) is not None and any(
+        SESSION_NAME.fullmatch(child.name) for child in entries(path)
+    )
+
+
+def pane_guard(
+    state: Path, *, config: HostConfig | None = None, now: float | None = None
+) -> Callable[[Path], bool]:
+    from agent_ops import cleanup_tmp_evidence
+    from agent_ops.host_config import load_host_config
+
+    host = load_host_config() if config is None else config
+    git = cleanup_tmp_evidence.git_runner()
+
+    def eligible(path: Path) -> bool:
+        return (
+            host.remove_pane_tmp
+            and (pane_name(path) or LAUNCH_NAME.fullmatch(path.name) is not None)
+            and pane_tmp_guard.tmp_eligible(
+                path,
+                now=time.time() if now is None else now,
+                evidence=lambda p: (
+                    cleanup_tmp_evidence.no_live_binding(p, state)
+                    and cleanup_tmp_evidence.unreferenced(p)
+                ),
+                git_safe=lambda p: cleanup_tmp_evidence.git_safe(p, host.projects, git),
+            )
+        )
+
+    return eligible
+
+
+def clean_host_tmp(host: HostConfig, *, dry_run: bool) -> TmpCleanup:
+    from agent_ops import cleanup_tmp_host
+
+    return cleanup_tmp_host.clean_host_tmp(host, dry_run=dry_run)
 
 
 def proc_cwds() -> tuple[Path, ...] | None:

@@ -9,11 +9,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
-from agent_ops.pane_tmp_guard import TmpCleanResult, apply_tmp_guard, lstat_or_none
-from agent_ops.pane_tmp_locks import PROC_ROOT, release_stale_locks
+from agent_ops.pane_tmp_guard import TmpCleanResult, lstat_or_none
+from agent_ops.pane_tmp_locks import PROC_ROOT
+from agent_ops.pane_tmp_quota import apply_tmp_guard
+from agent_ops.pane_tmp_stale import release_stale_locks
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Callable, Collection, Mapping
 
     from agent_ops.commands import Runner
 
@@ -31,6 +33,7 @@ class TmpCleanOptions:
     orphan_grace_s: float = ORPHAN_GRACE_SECONDS
     quota_runner: Runner | None = None
     proc_root: Path = PROC_ROOT
+    guard: Callable[[Path], bool] | None = None
 
 
 def _collect_orphans(
@@ -95,17 +98,7 @@ def clean_pane_tmpdirs(
     candidates, closed_map, stale_panes = _plan_candidates(
         pane_tmp.read_registry(reg_file), set(live_panes), root, cfg, moment
     )
-    if not cfg.dry_run:
-        _ = release_stale_locks(
-            (closed_map[p] for p in closed_map if p not in stale_panes), cfg.proc_root
-        )
-    result = (
-        apply_tmp_guard(
-            state, candidates, dry_run=cfg.dry_run, quota_runner=cfg.quota_runner
-        )
-        if candidates
-        else TmpCleanResult()
-    )
+    result = _apply_candidates(state, root, candidates, set(closed_map.values()), cfg)
     if not cfg.dry_run:
         removed_set = set(result.removed)
         drop = stale_panes | {
@@ -113,6 +106,31 @@ def clean_pane_tmpdirs(
         }
         pane_tmp.prune_registry(reg_file, drop)
     return result
+
+
+def _apply_candidates(
+    state: Path,
+    root: Path,
+    candidates: Mapping[Path, str],
+    registered: set[Path],
+    cfg: TmpCleanOptions,
+) -> TmpCleanResult:
+    removed: list[Path] = []
+    retained: list[Path] = []
+    errors: list[str] = []
+    for path, note in candidates.items():
+        if path.parent != root or cfg.guard is None or not cfg.guard(path):
+            retained.append(path)
+            continue
+        if not cfg.dry_run and path in registered:
+            release_stale_locks(path, cfg.proc_root)
+        step = apply_tmp_guard(
+            state, {path: note}, dry_run=cfg.dry_run, quota_runner=cfg.quota_runner
+        )
+        removed.extend(step.removed)
+        retained.extend(step.retained)
+        errors.extend(step.errors)
+    return TmpCleanResult(tuple(removed), tuple(retained), tuple(errors))
 
 
 def live_pane_ids(herdr: Runner) -> set[str] | None:

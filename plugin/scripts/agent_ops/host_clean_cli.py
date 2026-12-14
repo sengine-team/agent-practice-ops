@@ -55,9 +55,10 @@ def _scratch(
     exe = shutil.which("clean-scratch")
     if exe is None:
         return ["clean-scratch: not installed, skipped"], []
-    flag = "--apply" if apply else "--dry-run"
-    done = make_runner(exe, seconds=600.0)([flag, "--config", str(config)])
+    done = make_runner(exe, seconds=600.0)(["--dry-run", "--config", str(config)])
     lines = [f"clean-scratch: {ln}" for ln in done.stdout.splitlines() if ln.strip()]
+    if apply:
+        lines.insert(0, "clean-scratch: preview only to preserve guarded temp paths")
     if done.returncode != 0:
         return lines, [f"clean-scratch exited {done.returncode}: {done.stderr.strip()}"]
     return lines, []
@@ -76,21 +77,28 @@ def cmd_args(args: argparse.Namespace) -> int:
     cfg = host_clean.load_config(config)
     runners = host_clean.default_runners(fetch=not getattr(args, "no_fetch", False))
     rep = host_clean.run_host_clean(cfg, runners, dry_run=not apply)
-    tmp_root = host_config.load_host_config(config).tmp_root
-    tmp = cleanup_tmp.clean_dead_tmp(tmp_root, dry_run=not apply)
+    tmp = cleanup_tmp.clean_host_tmp(
+        host_config.load_host_config(config), dry_run=not apply
+    )
     scratch, scratch_errors = (
         ([], [])
         if getattr(args, "no_scratch", False)
         else _scratch(apply, config, cfg.workspace_roots)
     )
-    rep.errors.extend(scratch_errors)
+    rep.errors.extend((*tmp.errors, *scratch_errors))
     if not cfg.workspace_roots and cfg.warm_root is None:
         rep.notes.append(f"no [host_clean] table in {config}: workspaces skipped")
     tmp_lines = [str(p) for p in tmp.removed]
     if getattr(args, "json_out", False):
-        body = {**vars(rep), "tmp": tmp_lines, "scratch": scratch}
+        body = {
+            **vars(rep),
+            "tmp": tmp_lines,
+            "tmp_retained": [str(p) for p in tmp.retained],
+            "scratch": scratch,
+        }
         _ = sys.stdout.write(json.dumps(body, indent=2) + "\n")
     else:
+        rep.kept.extend(f"tmp {p}" for p in tmp.retained)
         _write_text(rep, tmp_lines, scratch)
     for err in rep.errors:
         _ = sys.stderr.write(f"agent-ops host-clean: failed: {err}\n")
