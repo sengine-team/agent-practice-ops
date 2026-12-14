@@ -1547,7 +1547,7 @@ consumers = ["agent_ops.desks", "agent_ops.division_pause", "agent_ops.divisions
 name = "agent_ops.desks"
 paths = ["plugin/scripts/agent_ops/desk_idle.py", "plugin/scripts/agent_ops/desk_sleep.py", "plugin/scripts/agent_ops/desk_close.py", "plugin/scripts/agent_ops/desk_wake.py", "plugin/scripts/agent_ops/desk_cli.py", "plugin/scripts/agent_ops/desk_handoffs.py"]
 tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
-# Lead grant b-20261214-0355-cd83, expert b-20261214-0353-7b6a: paused desk sleep and handoff retry.
+# raised from 1100 to 1154 for paused desk sleep fix, lead grant b-20261214-0355-cd83
 budget_lines = 1154
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
