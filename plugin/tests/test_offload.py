@@ -219,8 +219,8 @@ def test_parse_offload_defaults_and_schema(tmp_path: Path) -> None:
         classes,
         2,
         "/srv/work/app",
-        False,
-        False,
+        keep_warm_repos=False,
+        sync_on_dispatch=False,
     )
     assert d == want
     got = (s.enabled, s.has_gpu, s.max_concurrent_workers, s.gpu_vram_gb, s.max_gpu_pct)

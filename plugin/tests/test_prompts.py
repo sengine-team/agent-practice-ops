@@ -74,17 +74,17 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
     rotate.record_session_start("ap:ovr", "wH2:p1", now=1000.0, state_dir=tmp_path)
     age, nudged = rotate.session_info("ap:ovr", now=4600.0, state_dir=tmp_path)
     assert (age, nudged) == (3600.0, False)
-    two_h = rotate_policy.IDLE_ROTATE_SECONDS
+    t = rotate_policy.IDLE_ROTATE_SECONDS
     cases = (
         (s("idle", age, nudged), False, "skip"),
-        (s("idle", two_h, False, idle_s=two_h), False, "rotate"),
-        (s("idle", two_h, False, is_division=True, idle_s=two_h), False, "sleep"),
-        (s("idle", two_h, False, True, 0, True, idle_s=two_h), False, "rotate"),
-        (s("idle", two_h, False, True, idle_s=two_h, busy=True), False, "nudge"),
-        (s("idle", two_h, True, True, idle_s=two_h, busy=True), False, "hold"),
-        (s("idle", 60.0, False, True, idle_s=two_h, busy=True), False, "skip"),
-        (s("idle", two_h, True, True, busy=True), False, "rotate"),
-        (s("idle", two_h, False, True, busy=True), False, "skip"),
+        (s("idle", t, False, idle_s=t), False, "rotate"),
+        (s("idle", t, False, is_division=True, idle_s=t), False, "sleep"),
+        (s("idle", t, False, True, 0, True, idle_s=t), False, "rotate"),
+        (s("idle", t, False, False, 0, True, idle_s=t, busy=True), False, "nudge"),
+        (s("idle", t, True, False, 0, True, idle_s=t, busy=True), False, "hold"),
+        (s("idle", 60.0, False, True, idle_s=t, busy=True), False, "skip"),
+        (s("idle", t, True, True, busy=True), False, "rotate"),
+        (s("idle", t, False, True, busy=True), False, "skip"),
         (s("idle", 60.0, False, True, busy=True), True, "rotate"),
         (s("idle", 60.0, False, busy=True), True, "hold"),
         (s("working", 7200.0, False), False, "skip"),
@@ -107,7 +107,7 @@ def test_context_nudged_leader_rotates_with_handoff_before_two_hours(
     status: str,
 ) -> None:
     toks = rotate_policy.CONTEXT_NUDGE_TOKENS
-    state = rotate_policy.RotationState(status, 600, True, False, toks, True, busy=True)
+    state = rotate_policy.RotationState(status, 600, True, True, toks, busy=True)
     assert rotate_policy.rotation_action(state) == "rotate"
 
 
