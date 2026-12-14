@@ -140,6 +140,154 @@ def test_legacy_prompt_bounds_a_commit_abbreviation(
     assert prompts.dispatch_task("d-old", None) == "abc1234"
 
 
+def test_stale_incomplete_record_skips_when_agent_absent_on_machine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    from agent_ops import offload
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, ident = _init_repo(tmp_path), "d-20261213-1632-2b39"
+    folder = paths.state_dir() / "dispatches"
+    folder.mkdir(parents=True)
+    row = {"repo": str(repo), "mode": "build", "machine": "legion", "agent": "ao-push"}
+    _ = (folder / f"{ident}.json").write_text(json.dumps(row), encoding="utf-8")
+    row2 = {**row, "task": "Fix b-20261214-1040-1a5d", "agent_kind": "claude"}
+    _ = (folder / "d-dead-2.json").write_text(json.dumps(row2), encoding="utf-8")
+    host = offload.OffloadHost("legion", "legion-ssh", herdr_machine="l-legion")
+    monkeypatch.setattr(offload, "load_hosts", lambda *_a, **_k: (host,))
+    agents: list[dict[str, str]] = []
+    rc, base = [0], _fake_herdr([])
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        if list(args) == ["--machine", "l-legion", "agent", "list"]:
+            return CommandResult(rc[0], json.dumps({"result": {"agents": agents}}), "")
+        return base(args)
+
+    opts = dispatch_worker.DispatchOptions(str(repo), row2["task"], machine="local")
+    dry = dispatch_worker.dispatch_worker(replace(opts, dry_run=True), runner=herdr)
+    assert (dry.error, all(k in dry.policy_note for k in (ident, "d-dead-2"))) == (
+        "",
+        True,
+    )
+    wt = dispatch_worktree.prepare_build_worktree(repo, ident, "", "push")
+    assert wt is not None
+    for step in ("wt", "rm_wt", "live", "err"):
+        if step == "rm_wt":
+            shutil.rmtree(wt.worktree)
+        agents[:], rc[0] = (
+            ([{"name": "ao-push"}] if step == "live" else []),
+            int(step == "err"),
+        )
+        res = dispatch_worker.dispatch_worker(replace(opts, dry_run=True), runner=herdr)
+        assert (
+            (not res.error)
+            if step == "rm_wt"
+            else (f"Cannot verify dispatch {ident}" in res.error)
+        )
+    agents[:], rc[0] = [], 0
+    live = dispatch_worker.dispatch_worker(opts, runner=herdr)
+    assert (live.error, ident in live.policy_note) == ("", True)
+
+
+def test_finished_dispatch_with_landed_leftover_worktree_is_inactive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from _dispatch_helpers import git
+    from agent_ops import briefs, dispatch_context, offload_return
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    repo, ident = _init_repo(tmp_path), "d-20261213-2342-f5a9"
+    task = "Fix b-20261213-2344-b470"
+    folder = paths.state_dir() / "dispatches"
+    folder.mkdir(parents=True)
+    row = {
+        "repo": str(repo),
+        "mode": "build",
+        "machine": "local",
+        "agent": "ao-dev",
+        "agent_kind": "codex",
+        "task": task,
+    }
+    _ = (folder / f"{ident}.json").write_text(json.dumps(row), encoding="utf-8")
+    wt = dispatch_worktree.prepare_build_worktree(repo, ident, "omarchy", "ao-dev")
+    assert wt is not None
+    _ = briefs.add_brief(
+        briefs.BriefInput("omarchy", "landed", "done", "info", str(repo), ident)
+    )
+    opts = dispatch_worker.DispatchOptions(
+        str(repo), task, machine="local", dry_run=True
+    )
+    ok = dispatch_worker.dispatch_worker(opts, runner=_fake_herdr([]))
+    assert (ok.error, ident in ok.policy_note) == ("", True)
+    # Live agent or unreachable Herdr on landed leftover worktree still overlaps
+    live_h = _fake_herdr([])
+
+    def live_runner(args: Sequence[str]) -> CommandResult:
+        if list(args) == ["agent", "list"]:
+            return CommandResult(
+                0, json.dumps({"result": {"agents": [{"name": "ao-dev"}]}}), ""
+            )
+        return live_h(args)
+
+    assert (
+        f"Overlapping dispatch: {ident}"
+        in dispatch_worker.dispatch_worker(opts, runner=live_runner).error
+    )
+    assert (
+        f"Overlapping dispatch: {ident}"
+        in dispatch_worker.dispatch_worker(
+            opts, runner=_fake_herdr([], holder_status="unavailable")
+        ).error
+    )
+    # Dirty and clean unmerged leftover worktrees still overlap
+    wt_dir = Path(wt.worktree)
+    _ = (wt_dir / "unmerged.txt").write_text("x\n", encoding="utf-8")
+    assert (
+        f"Overlapping dispatch: {ident}"
+        in dispatch_worker.dispatch_worker(opts, runner=_fake_herdr([])).error
+    )
+    _ = git(wt_dir, "add", "unmerged.txt")
+    _ = git(wt_dir, "commit", "-m", "unmerged")
+    assert (
+        f"Overlapping dispatch: {ident}"
+        in dispatch_worker.dispatch_worker(opts, runner=_fake_herdr([])).error
+    )
+    # Missing machine or active remote offload fails closed; finished() handles reaped & local vs remote release
+    _ = (folder / "d-nomach.json").write_text(
+        json.dumps({"repo": str(repo), "mode": "build", "agent": "ao-x"}),
+        encoding="utf-8",
+    )
+    assert (
+        "Cannot verify dispatch d-nomach"
+        in dispatch_worker.dispatch_worker(opts, runner=_fake_herdr([])).error
+    )
+    (folder / "d-nomach.json").unlink()
+    _ = (folder / "d-rem.json").write_text(
+        json.dumps(
+            {"repo": str(repo), "mode": "build", "machine": "local", "agent": "ao-r"}
+        ),
+        encoding="utf-8",
+    )
+    offload_return.remember(
+        offload_return.RemoteDispatch(
+            "d-rem", "", str(repo), "build", "legion", "ssh", "p"
+        )
+    )
+    assert (
+        "Cannot verify dispatch d-rem"
+        in dispatch_worker.dispatch_worker(opts, runner=_fake_herdr([])).error
+    )
+    assert dispatch_context.finished({}, replace(wt, status="reaped"), False)
+    assert dispatch_context.finished(
+        {"mode": "release", "machine": "local"}, None, True
+    )
+    assert not dispatch_context.finished(
+        {"mode": "release", "machine": "legion"}, None, True
+    )
+
+
 @pytest.mark.parametrize(
     ("code", "ready_at"),
     [

@@ -17,6 +17,7 @@ IntegrateResult = _store.IntegrateResult
 WorktreeStatus = _store.WorktreeStatus
 dispatch_lock = _merge.dispatch_lock
 integrate_dispatch = _merge.integrate_dispatch
+integration_branch = _merge.integration_branch
 load_worktrees = _store.load_worktrees
 merge_hold_refusal = _merge.merge_hold_refusal
 preapprove_folder_trust = _trust.preapprove_folder_trust

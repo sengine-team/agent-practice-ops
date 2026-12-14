@@ -772,6 +772,8 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_worker.py",
     "plugin/scripts/agent_ops/dispatch_context.py",
     "plugin/scripts/agent_ops/dispatch_launch.py",
+    "plugin/scripts/agent_ops/dispatch_overlap.py",
+    "plugin/scripts/agent_ops/dispatch_stale.py",
 ]
 tests = []
 budget_lines = 664

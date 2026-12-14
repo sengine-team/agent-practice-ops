@@ -20,11 +20,11 @@ from agent_ops import (
     projects_root,
     sprawl_approvals,
 )
+from agent_ops.dispatch_stale import finished as finished
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worker import DispatchMode
-    from agent_ops.jsontypes import JsonObject
     from agent_ops.offload import OffloadHost
     from agent_ops.sidecars import Sidecar
 
@@ -210,15 +210,3 @@ def record_launch(
             _ = merge_holds.add_hold(hold)
     except (OSError, merge_holds.HoldStoreError) as exc:
         raise SupersessionError(pane, str(exc)) from exc
-
-
-def finished(
-    row: JsonObject, worktree: dispatch_worktree.DispatchWorktree | None, reported: bool
-) -> bool:
-    if row.get("agent_kind") == "failed":
-        return True
-    if worktree is not None:
-        return worktree.status == "merged"
-    return row.get("mode") in ("review", "investigate") or (
-        reported and row.get("mode") == "garden"
-    )

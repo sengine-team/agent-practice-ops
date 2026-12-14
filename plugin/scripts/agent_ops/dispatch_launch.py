@@ -21,13 +21,14 @@ from agent_ops import (
     interactive,
     merge_holds,
     offload,
-    prompts,
     quota_select,
     sidecars,
     worker_models,
 )
 from agent_ops.commands import make_runner as make_runner
-from agent_ops.jsontypes import JsonObject
+from agent_ops.dispatch_overlap import overlap as overlap
+from agent_ops.dispatch_overlap import repo_root as repo_root
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -47,50 +48,46 @@ _Start = tuple[
 _GUARDED = {"build", "garden"}
 
 
-def repo_root(repo: Path, git: Runner) -> Path:
-    top = git(["-C", str(repo), "rev-parse", "--show-toplevel"])
-    return Path(top.stdout.strip()).resolve() if top.returncode == 0 else repo
+def _herdr_argv(machine: str) -> list[str]:
+    if machine == "local":
+        return ["agent", "list"]
+    for host in offload.load_hosts():
+        if host.herdr_machine and machine in {host.name, host.herdr_machine}:
+            return ["--machine", host.herdr_machine, "agent", "list"]
+    return []
 
 
-def overlap(opts: DispatchOptions, repo: Path, git: Runner) -> str:
-    wanted = prompts.task_references(opts.task, repo, git)
-    if not wanted and not opts.supersedes:
-        return ""
+def live_agents(
+    machine: str, herdr: Runner, cache: dict[str, set[str] | None]
+) -> set[str] | None:
+    """Return live Herdr agent names on ``machine``, or None if unreachable."""
+    if machine in cache:
+        return cache[machine]
+    argv = _herdr_argv(machine)
+    res = herdr(argv) if argv else None
+    parsed = loads_object(res.stdout) if res and res.returncode == 0 else None
+    result = parsed.get("result") if parsed else None
+    rows = result.get("agents") if isinstance(result, JsonObject) else None
+    if not is_list(rows):
+        cache[machine] = None
+        return None
+    names = {
+        n
+        for r in rows
+        if isinstance(r, JsonObject) and isinstance(n := r.get("name"), str)
+    }
+    cache[machine] = names
+    return names
+
+
+def _check_overlap(
+    opts: DispatchOptions, repo: Path, git: Runner, herdr: Runner, stale: list[str]
+) -> str:
     from agent_ops import dispatch_worker
 
-    launches = dispatch_worker.launches(repo, git)
-    remote = offload.return_statuses(repo)
-    worktrees = {
-        w.dispatch_id: w
-        for w in dispatch_worktree.load_worktrees()
-        if w.repo == str(repo)
-    }
-    done = {
-        b.run_id
-        for b in dispatch_worktree.worker_reports(None)
-        if b.severity in {"info", "blocker"}
-    }
-    matches: list[str] = []
-    for ident in sorted(launches.keys() | remote.keys() | worktrees.keys()):
-        row, worktree = launches.get(ident, JsonObject()), worktrees.get(ident)
-        if dispatch_context.finished(row, worktree, ident in done):
-            continue
-        task = prompts.dispatch_task(ident, row.get("task"))
-        uncertain = (
-            f"Cannot verify dispatch {ident}; task or launch evidence is incomplete"
-        )
-        if task is None:
-            return uncertain
-        if wanted.isdisjoint(prompts.task_references(task, repo, git)):
-            continue
-        local = (row.get("machine"), row.get("mode")) == ("local", "garden")
-        active = any((worktree, local, remote.get(ident) == "active"))
-        if not all((active, row.get("agent_kind") != "")):
-            return uncertain
-        matches.append(ident)
-    if matches == ([opts.supersedes] if opts.supersedes else []):
-        return ""
-    return f"Overlapping dispatch: {', '.join(matches) or 'none'}; --supersedes must name the sole overlap"
+    if opts.mode in _GUARDED:
+        return overlap(opts, repo_root(repo, git), git, herdr, stale)
+    return dispatch_worker.duplicate_error(opts, repo)
 
 
 def run(
@@ -106,12 +103,15 @@ def run(
     repo = dispatch_worker.resolve_repo(opts.repo)
     job = (opts.task, opts.mode, repo)
     chosen = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
+    herdr_runner = dispatch_worker.make_runner("herdr") if runner is None else runner
+    git = make_runner("git")
+    stale: list[str] = []
     if opts.dry_run:
-        if refusal := dispatch_worker.duplicate_error(opts, repo):
+        if refusal := _check_overlap(opts, repo, git, herdr_runner, stale):
             return dispatch_offload.placement_result(repo, opts, refusal)
         summary, error = dispatch_offload.dry_run_result(chosen, opts, repo)
-        return dispatch_offload.placement_result(repo, opts, error, summary)
-    herdr_runner = dispatch_worker.make_runner("herdr") if runner is None else runner
+        note = "\n".join(filter(None, (*stale, summary)))
+        return dispatch_offload.placement_result(repo, opts, error, note)
     place, herdr, place_err = dispatch_offload.place_launch(
         chosen[0], opts.workload, opts.mode, (repo, opts.gpu), herdr_runner
     )
@@ -120,26 +120,17 @@ def run(
             place_err or "interactive dispatch cannot launch on a remote offload host"
         )
     if place_err:
-        estimate = offload.estimate_workload(
-            repo, opts.mode, opts.workload, gpu=opts.gpu
-        )
-        summary = estimate.summary(dispatch_offload.summary_machine(place))
+        est = offload.estimate_workload(repo, opts.mode, opts.workload, gpu=opts.gpu)
+        summary = est.summary(dispatch_offload.summary_machine(place))
         return dispatch_offload.placement_result(repo, opts, place_err, summary)
     place = replace(place, keep_local_reason=chosen[1])
-    git = make_runner("git")
     guard_repo = repo_root(repo, git) if opts.mode in _GUARDED else None
     lock = dispatch_worktree.dispatch_lock(guard_repo) if guard_repo else nullcontext()
     with lock:
-        error = (
-            overlap(opts, guard_repo, git)
-            if guard_repo
-            else dispatch_worker.duplicate_error(opts, repo)
-        )
-        if error:
+        if error := _check_overlap(opts, repo, git, herdr_runner, stale):
             return dispatch_offload.placement_result(repo, opts, error)
-        return _launch_placed(
-            opts, repo, place, herdr, (quota_runner, environ, herdr_runner)
-        )
+        extras = (quota_runner, environ, herdr_runner, tuple(stale))
+        return _launch_placed(opts, repo, place, herdr, extras)
 
 
 def _launch_placed(
@@ -147,11 +138,11 @@ def _launch_placed(
     repo: Path,
     place: Placement,
     herdr: Runner,
-    extras: tuple[Runner | None, Mapping[str, str] | None, Runner],
+    extras: tuple[Runner | None, Mapping[str, str] | None, Runner, tuple[str, ...]],
 ) -> DispatchResult:
     from agent_ops import dispatch_worker
 
-    quota_runner, environ, local_herdr = extras
+    quota_runner, environ, local_herdr, stale = extras
     known = divisions.load_divisions()
     owner = divisions_match.resolve_division(repo, known)
     env = os.environ if environ is None else environ
@@ -163,41 +154,42 @@ def _launch_placed(
     release = dispatch_release.grants_for(opts.mode, repo, opts.release)
     sidecar = sidecars.resolve_sidecar(repo)
     pick = "build" if release else opts.mode
-    chosen, extra, fallback = dispatch_worker.worker_host(
-        opts,
-        quota_select.SelectContext(
-            pick,
-            pick,
-            opts.kind,
-            not opts.kind,
-            environ=env,
-            herdr=local_herdr,
-            quota_runner=quota_runner,
-            strength=opts.strength,
-            effort=opts.effort,
-        ),
+    sel = quota_select.SelectContext(
+        pick,
+        pick,
+        opts.kind,
+        not opts.kind,
+        environ=env,
+        herdr=local_herdr,
+        quota_runner=quota_runner,
+        strength=opts.strength,
+        effort=opts.effort,
     )
+    chosen, extra, fallback = dispatch_worker.worker_host(opts, sel)
     name = dispatch_worker.worker_name(repo.name, opts.mode, opts.name)
-    dispatch_id = divisions.make_id("d", time.time())
-    place, herdr, wt, cwd, fallback_note = dispatch_offload.prepare_launch_target(
-        place, (herdr, local_herdr), repo, (dispatch_id, opts.mode), (div.name, name)
+    did = divisions.make_id("d", time.time())
+    place, herdr, wt, cwd, fb_note = dispatch_offload.prepare_launch_target(
+        place, (herdr, local_herdr), repo, (did, opts.mode), (div.name, name)
     )
     remote_wt = place.remote and opts.mode in {"build", "release"}
     if opts.hold_reason and not (wt or remote_wt):
         return dispatch_offload.placement_result(
             repo, opts, "--hold requires a dispatch worktree"
         )
-    estimate = offload.estimate_workload(repo, opts.mode, opts.workload, gpu=opts.gpu)
-    machine = dispatch_offload.summary_machine(place)
-    int_spec = (
+    est = offload.estimate_workload(repo, opts.mode, opts.workload, gpu=opts.gpu)
+    machine, sdir = (
+        dispatch_offload.summary_machine(place),
+        sidecar.dir if sidecar else None,
+    )
+    spec = (
         interactive.InteractiveSpec(
             cwd,
             div.name,
             div.tag,
             opts.mode,
-            dispatch_id,
+            did,
             opts.name or repo.name,
-            sidecar.dir if sidecar else None,
+            sdir,
             workspace_prefix=div.workspace_prefix,
             workspace=opts.workspace,
             extra_env=opts.extra_env,
@@ -205,32 +197,36 @@ def _launch_placed(
         if opts.interactive
         else None
     )
+    lcwd = str(cwd) if place.remote else ""
+    ohost = place.host if place.remote else None
     ctx = dispatch_context.DispatchContext(
         repo,
         div,
         opts.mode,
-        dispatch_id,
+        did,
         sidecar,
-        int_spec,
+        spec,
         wt,
         release,
-        name=opts.name,
-        task=opts.task,
-        launch_cwd=str(cwd) if place.remote else "",
-        estimate=estimate.as_dict(),
-        machine=machine,
-        keep_local_reason=place.keep_local_reason,
-        offload_host=place.host if place.remote else None,
-        supersedes=opts.supersedes,
+        opts.name,
+        opts.task,
+        lcwd,
+        est.as_dict(),
+        machine,
+        ohost,
+        place.keep_local_reason,
+        opts.supersedes,
     )
     dispatch_context.record_launch(ctx, "", "", "", None)
     ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)
     notes = (
+        *stale,
         worker_models.explicit_kind_override_note(opts.kind),
-        fallback_note,
+        fb_note,
         place.keep_local_note(),
-        estimate.summary(machine),
+        est.summary(machine),
     )
+    note_str = "\n".join(filter(None, notes))
     result = dispatch_worker.DispatchResult(
         name,
         repo,
@@ -239,14 +235,15 @@ def _launch_placed(
         pane,
         opts.mode,
         chosen,
-        policy_note="\n".join(filter(None, notes)),
+        policy_note=note_str,
         machine=machine,
     )
     if open_err:
         dispatch_context.record_launch(ctx, "", "failed", "", None)
         return replace(result, error=open_err)
-    start: _Start = (extra, fallback, cwd, env, pick, int_spec)
-    return _start_worker(opts, ctx, herdr, result, start)
+    return _start_worker(
+        opts, ctx, herdr, result, (extra, fallback, cwd, env, pick, spec)
+    )
 
 
 def _start_worker(
