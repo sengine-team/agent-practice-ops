@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
 
+CONFIG_KEY = "agent-ops.integrationBranch"
 _BRANCH_DECLARATION = re.compile(
     r"\bintegration branch(?: is |:\s*(?:\*\*\s*)?)`([^`\s]+)`", re.IGNORECASE
 )
@@ -53,8 +54,24 @@ def _declared_branches(repo: str, ref: str, git: Runner) -> set[str]:
     return {match[1] for match in _BRANCH_DECLARATION.finditer(agents.stdout)}
 
 
+def _configured_branch(repo: str, git: Runner) -> str | None:
+    """Read the uncommitted local declaration, for forks whose `master` tracks upstream."""
+    found = git(["-C", repo, "config", "--local", "--get", CONFIG_KEY])
+    branch = found.stdout.strip()
+    if found.returncode == 1:
+        return None
+    ref = git(["-C", repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}"])
+    if found.returncode or not branch or ref.returncode:
+        raise ValueError(
+            f"Set git config `{CONFIG_KEY}` to a local branch, not `{branch}`."
+        )
+    return branch
+
+
 def integration_branch(repo: str, git: Runner) -> str:
-    """Look for declarations on established branches before consulting HEAD."""
+    """Prefer local git config, then declarations on established branches, then HEAD."""
+    if (configured := _configured_branch(repo, git)) is not None:
+        return configured
     defaults = _conventional_branches(repo, git)
     branches = {
         target
@@ -68,7 +85,8 @@ def integration_branch(repo: str, git: Runner) -> str:
     if len(branches) != 1:
         raise ValueError(
             "Commit a single integration branch declaration in `agent-verify.toml` "
-            "or `AGENTS.md` on the local `main` or `master` branch if present."
+            "or `AGENTS.md` on the local `main` or `master` branch if present, "
+            f"or set it with `git config {CONFIG_KEY} <branch>`."
         )
     return branches.pop()
 

@@ -162,6 +162,24 @@ that path to select the division's `<short>:ao` workspace and creates the worktr
 containing Git checkout. The worker starts at the new worktree root, where it can run the
 repository gate. Use paths relative to that root in the task brief.
 
+## Set the integration branch for build dispatches
+
+`agent-ops tick-dispatches` merges a finished build into one integration branch. It picks
+that branch in this order:
+
+1. The repository's local git config key `agent-ops.integrationBranch`. It is never committed,
+   so a fork can set it without adding a commit to a `master` that tracks upstream:
+   `git -C <repo> config agent-ops.integrationBranch local/integration`.
+   The branch must exist locally.
+2. A committed declaration on the local `main` or `master` branch: `base` in
+   `agent-verify.toml`, or "The integration branch is `<name>`." in `AGENTS.md`.
+3. The local `main` or `master` branch, or a declaration on `HEAD` when neither exists.
+
+A dispatch branch that is already in the integration branch counts as merged, whichever
+branch the primary checkout is on. Its worktree and branch are removed, and no "Dispatch
+integration deferred" blocker is filed. Any other merge still needs the primary checkout to
+be clean and on the integration branch.
+
 ## No hook ever sets failClosed
 
 The hook allows every call it cannot judge. A crash exits 0 and logs `hook-error`. The Grok hook
