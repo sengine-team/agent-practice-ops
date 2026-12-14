@@ -4,11 +4,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, chat, chat_cli, division_identity, divisions, stop_held
+from agent_ops import (
+    briefs,
+    chat,
+    chat_cli,
+    cli_parallel,
+    division_identity,
+    divisions,
+    garden_host,
+    message,
+    message_delivery,
+    stop_held,
+    wake,
+)
 from agent_ops import interactive as ia
 from agent_ops import interactive_labels as labels
 from agent_ops import stop_defer as sd
@@ -159,12 +172,17 @@ def test_reopen_reuses_live_agent_and_relaunches_exited(env: Path) -> None:
 def test_refusals_launch_nothing(env: Path, tmp_path: Path) -> None:
     calls: Calls = []
     rep = {**_desk(), ("agent", "list"): CommandResult(1, "", "no server")}
-    assert _chat(["plans"], rep, calls) == 1
+    assert _chat(["plans"], rep, calls) == _chat([], _desk(), calls) == 1
+    assert _chat(["--from-brief", "b-missing"], _desk(), calls) == 1
+    run = _stub(_desk(), calls)
+    bad = chat_cli.options_from_args(argparse.Namespace(mode="garden"), perm_spec)
+    assert chat.open_chat(
+        chat.Subject("x", "x"), bad, run, state_dir=env
+    ).error.startswith("chat mode")
     opts = chat_cli.options_from_args(argparse.Namespace(mode="build"), perm_spec)
     for repos in ((), (str(tmp_path / "a"), str(tmp_path / "b"))):
-        row = chat.Subject("x", "x", repos)
-        got = chat.open_chat(row, opts, _stub(_desk(), calls), state_dir=env)
-        assert got.error.startswith("chat mode must be")
+        got = chat.open_chat(chat.Subject("x", "x", repos), opts, run, state_dir=env)
+        assert "one --repo" in got.error
     assert _has(calls, "tab", "create") is _has(calls, "workspace", "create") is None
 
 
@@ -221,3 +239,65 @@ def test_chat_end_of_turn_files_no_notice(env: Path, tmp_path: Path) -> None:
     assert briefs.list_briefs("ap") == []
     assert sd.on_stop({"transcript_path": str(path)}, base, 1.0, herdr) is None
     assert [h.dispatch_id for h in stop_held.load(stop_held.hold_path())] == ["d-c"]
+
+
+def test_from_brief_and_build_mode(env: Path, tmp_path: Path) -> None:
+    bi = briefs.BriefInput("agent-practice", "Audit Followup", "Check timer units.")
+    item = briefs.add_brief(bi, state_dir=env)
+    calls: Calls = []
+    assert _chat(["--from-brief", item.id, "--no-focus"], _desk(), calls) == 0
+    r = chat.load_subjects(env)[0]
+    want = ("audit-followup", "Audit Followup", "agent-practice")
+    assert (r.subject, r.title, r.division) == want
+    assert "Check timer units." in _prompt(calls)
+    assert _chat(["custom", "--from-brief", item.id, "--no-focus"], _desk(), []) == 0
+    assert {s.subject for s in chat.load_subjects(env)} == {"audit-followup", "custom"}
+    repo = tmp_path / "agent-practice-build"
+    repo.mkdir()
+    init = "git init -b master"
+    commit = "git -c user.name=T -c user.email=t@x commit --allow-empty -m i"
+    for line in (init, commit):
+        subprocess.run(line.split(), cwd=repo, check=True, capture_output=True)
+    bcalls: Calls = []
+    argv = ["fix-bug", "--repo", str(repo), "--mode", "build", "--no-focus"]
+    assert _chat(argv, _desk(), bcalls) == 0
+    tab = _has(bcalls, "tab", "create") or []
+    assert "chat-int-fix-bug" in tab
+    assert tab[tab.index("--cwd") + 1] != str(repo)
+
+
+def test_owner_chat_isolated_from_oversee_desks_and_ticks(env: Path) -> None:
+    assert _chat(["side-topic", "--no-focus"], _desk(), []) == 0
+    agent = chat.load_subjects(env)[0].agent
+    rows = [
+        {"name": n, "pane_id": p, "agent_status": "idle", "interactive_ready": True}
+        for n, p in ((agent, "wC:p2"), ("ovr-ap", "wA:p1"), ("oversee", "wO:p1"))
+    ]
+    w = wake.WakeOptions(pointer=True)
+    res = wake.wake_agent("oversee", "ping", opts=w)
+    assert (res.outcome, wake.pointer_mark("oversee").exists()) == ("queued", False)
+    gcalls: list[list[str]] = []
+    assert garden_host.notify_oversee(
+        "digest", lambda a, _: (gcalls.append(list(a)), CommandResult(0, ""))[1]
+    )
+    assert gcalls == []
+    _ = wake.pointer_mark("oversee").write_text("oversee", encoding="utf-8")
+    dw = wake.wake_agent("ovr-ap", "w", division="agent-practice", opts=w)
+    assert dw.outcome == "queued"
+    rd = CommandResult(0, "> \n")
+    r_chat = {("agent", "list"): _ok({"agents": rows[:1]}), ("agent", "read"): rd}
+    r_all = {("agent", "list"): _ok({"agents": rows}), ("agent", "read"): rd}
+    fl = message_delivery.flush_pointers
+    c1: Calls = []
+    assert not message.is_oversee_target(agent, _stub(r_chat, c1), [])
+    assert not any(r.typed for r in fl(herdr=_stub(r_chat, c1)))
+    assert _has(c1, "agent", "prompt") is None
+    c2: Calls = []
+    typed = fl(herdr=_stub(r_all, c2))
+    assert {r.agent for r in typed if r.typed} == {"oversee", "ovr-ap"}
+    assert all(c[2] != agent for c in c2 if c[:2] == ["agent", "prompt"])
+    known = divisions.load_divisions()
+    assert not any(divisions.find_desk(k, known) for k in (agent, "chat", "chat-int-x"))
+    assert cli_parallel.cmd_tick("", False, False, {}, 1e9) == 0
+    assert cli_parallel.cmd_tick_dispatches() == 0
+    assert [s.subject for s in chat.load_subjects(env)] == ["side-topic"]
