@@ -1,0 +1,9 @@
+[Unit]
+Description=Run Agent Practice Ops garden escalation pass every 2 hours
+
+[Timer]
+OnStartupSec=20min
+OnUnitActiveSec=2h
+
+[Install]
+WantedBy=timers.target

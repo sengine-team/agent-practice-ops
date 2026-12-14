@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 _SPRAWL_FAIL_RE = re.compile(r"(\d+)\s+fail,\s+(\d+)\s+warn")
 _ALERT_KINDS = frozenset(
     {"tick-spawn-failed", "hook-error", "config-error", "merge-interrupted"}
-)
+) | {"handoff-ack-refused"}
 _LEDGER_KINDS = frozenset({"stall", "blocked", "merge-failed", "collision"})
 _LEDGER_RECOVERY = frozenset(
     {"claim", "takeover", "release", "progress", "unblock", "merged"}

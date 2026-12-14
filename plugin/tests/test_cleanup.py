@@ -543,3 +543,20 @@ def test_events_prune_keeps_concurrent_appends(
     worker.join()
     text = path.read_text(encoding="utf-8")
     assert (text.count('"kind": "tick"'), "old" in text) == (40, False)
+
+
+def test_append_markdown_groups_top_five_refusal_reasons() -> None:
+    empty, head = cleanup.CleanupResult(dry_run=True), "# D\n\n## Cleanup\n\n"
+    assert cleanup.append_markdown("# D\n", empty) == f"{head}{empty.summary_line()}\n"
+    items = (("unmerged", 3), ("locked", 4), ("dirty", 5), ("active", 6))
+    refused = (
+        "x: merge hold",
+        *("store unreadable",) * 2,
+        *(f"{r}{i}: {r}" for r, n in items for i in range(n)),
+    )
+    res = cleanup.CleanupResult(dry_run=True, worktrees_refused=refused)
+    want = "refused: 6 active, 5 dirty, 4 locked, 3 unmerged, 2 store unreadable"
+    out = cleanup.append_markdown("# D\n", res)
+    assert out == f"{head}{res.summary_line()}\n{want}\n"
+    assert res.to_dict()["worktrees_refused"] == list(refused)
+    assert "refused:" not in res.summary_line()

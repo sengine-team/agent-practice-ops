@@ -64,6 +64,10 @@ class SpawnError(RuntimeError):
     """The worker could not be started; the message says what exists now."""
 
 
+class SpawnPending(SpawnError):
+    """A worker was already spawned for the unit and has not claimed it yet."""
+
+
 @dataclass(frozen=True)
 class SpawnResult:
     """What ``spawn`` set up."""
@@ -490,7 +494,7 @@ def _plan_worktree(
         raise SpawnError(reason)
     pending = _pending_spawn(repo, run_id, unit, now)
     if pending is not None:
-        raise SpawnError(
+        raise SpawnPending(
             f"A worker was spawned for unit {unit} {round(now - pending)} s "
             "ago and has not claimed it yet. Wait for it to start; after "
             f"{claims.TTL_S} s with no claim, spawn again."

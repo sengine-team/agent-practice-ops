@@ -25,51 +25,40 @@ if TYPE_CHECKING:
 FIXTURES = Path(__file__).parent / "transcript_fixtures"
 
 
+def _buckets(
+    b: token_usage.TokenBuckets,
+) -> tuple[int, int, int | None, int, int, int | None]:
+    return (
+        b.total_input,
+        b.cache_read,
+        b.cache_write,
+        b.uncached_input,
+        b.output,
+        b.reasoning,
+    )
+
+
 def test_parse_claude_transcript_dedupes_streaming_chunks() -> None:
-    parsed = token_usage.parse_transcript(FIXTURES / "claude_session.jsonl")
-    assert parsed.host == "claude"
-    assert parsed.model == "claude-opus-5-5"
-    assert parsed.turn_count == 3
-    assert parsed.turns[0].buckets.output == 120
-    assert parsed.turns[0].buckets.reasoning == 30
-    cum = parsed.cumulative
-    assert cum.uncached_input == 800
-    assert cum.cache_read == 22200
-    assert cum.cache_write == 11500
-    assert cum.total_input == 34500
-    assert cum.output == 550
-    assert cum.reasoning == 100
-    assert cum.cache_hit_rate == pytest.approx(22200 / 34500)
+    p = token_usage.parse_transcript(FIXTURES / "claude_session.jsonl")
+    assert (p.host, p.model, p.turn_count) == ("claude", "claude-opus-5-5", 3)
+    b0 = p.turns[0].buckets
+    assert (b0.output, b0.reasoning) == (120, 30)
+    assert _buckets(p.cumulative) == (34500, 22200, 11500, 800, 550, 100)
+    assert p.cumulative.cache_hit_rate == pytest.approx(22200 / 34500)
 
 
 def test_parse_codex_transcript_prefers_token_usage_record_over_paired_events() -> None:
-    parsed = token_usage.parse_transcript(FIXTURES / "codex_session.jsonl")
-    assert parsed.host == "codex"
-    assert parsed.model == "gpt-6.2-astra"
-    assert parsed.turn_count == 3
-    assert parsed.turns[1].buckets.output == 150
-    cum = parsed.cumulative
-    assert cum.total_input == 36000
-    assert cum.cache_read == 29500
-    assert cum.cache_write == 0
-    assert cum.uncached_input == 6500
-    assert cum.output == 450
-    assert cum.reasoning == 120
-    assert cum.cache_hit_rate == pytest.approx(29500 / 36000)
+    p = token_usage.parse_transcript(FIXTURES / "codex_session.jsonl")
+    assert (p.host, p.model, p.turn_count) == ("codex", "gpt-6.2-astra", 3)
+    assert p.turns[1].buckets.output == 150
+    assert _buckets(p.cumulative) == (36000, 29500, 0, 6500, 450, 120)
+    assert p.cumulative.cache_hit_rate == pytest.approx(29500 / 36000)
 
 
 def test_parse_codex_legacy_event_msg_fallback_dedupes_repeated_snapshots() -> None:
-    parsed = token_usage.parse_transcript(FIXTURES / "codex_legacy_events.jsonl")
-    assert parsed.host == "codex"
-    assert parsed.model == "gpt-5.6-terra"
-    assert parsed.turn_count == 2
-    cum = parsed.cumulative
-    assert cum.total_input == 18000
-    assert cum.cache_read == 9500
-    assert cum.cache_write is None
-    assert cum.uncached_input == 8500
-    assert cum.output == 200
-    assert cum.reasoning == 40
+    p = token_usage.parse_transcript(FIXTURES / "codex_legacy_events.jsonl")
+    assert (p.host, p.model, p.turn_count) == ("codex", "gpt-5.6-terra", 2)
+    assert _buckets(p.cumulative) == (18000, 9500, None, 8500, 200, 40)
 
 
 def test_parse_grok_updates_and_events_redirect(tmp_path: Path) -> None:
@@ -79,36 +68,27 @@ def test_parse_grok_updates_and_events_redirect(tmp_path: Path) -> None:
     updates.write_text((FIXTURES / "grok_updates.jsonl").read_text(encoding="utf-8"))
     events = grok_dir / "events.jsonl"
     events.write_text('{"type":"turn_started","model_id":"grok-4.7"}\n')
-
-    parsed = token_usage.parse_transcript(events, host="grok")
-    assert parsed.host == "grok"
-    assert parsed.model == "grok-4.7-build"
-    assert parsed.turn_count == 2
-    assert parsed.model_calls == 5
-    cum = parsed.cumulative
-    assert cum.total_input == 50000
-    assert cum.cache_read == 19000
-    assert cum.cache_write == 0
-    assert cum.uncached_input == 31000
-    assert cum.output == 650
-    assert cum.reasoning == 250
-    assert cum.cache_hit_rate == pytest.approx(0.38)
+    p = token_usage.parse_transcript(events, host="grok")
+    assert (p.host, p.model, p.turn_count, p.model_calls) == (
+        "grok",
+        "grok-4.7-build",
+        2,
+        5,
+    )
+    assert _buckets(p.cumulative) == (50000, 19000, 0, 31000, 650, 250)
+    assert p.cumulative.cache_hit_rate == pytest.approx(0.38)
 
 
 def test_parse_agy_transcript_includes_checkpoint_and_keeps_optional_none() -> None:
-    parsed = token_usage.parse_transcript(FIXTURES / "agy_transcript.jsonl")
-    assert parsed.host == "agy"
-    assert parsed.model == "gemini-4-neon-high"
-    assert parsed.turn_count == 4
-    assert parsed.turns[3].model == "gemini-4-neon-high"
-    cum = parsed.cumulative
-    assert cum.uncached_input == 14000
-    assert cum.cache_read == 35500
-    assert cum.cache_write is None
-    assert cum.total_input == 49500
-    assert cum.output == 1070
-    assert cum.reasoning is None
-    assert cum.cache_hit_rate == pytest.approx(35500 / 49500)
+    p = token_usage.parse_transcript(FIXTURES / "agy_transcript.jsonl")
+    assert (p.host, p.model, p.turn_count, p.turns[3].model) == (
+        "agy",
+        "gemini-4-neon-high",
+        4,
+        "gemini-4-neon-high",
+    )
+    assert _buckets(p.cumulative) == (49500, 35500, None, 14000, 1070, None)
+    assert p.cumulative.cache_hit_rate == pytest.approx(35500 / 49500)
 
 
 def test_policy_reads_config_toml_and_env_override(tmp_path: Path) -> None:
@@ -192,12 +172,8 @@ def test_dispatch_completion_attributes_totals_on_clean_merge(
     repo = tmp_path / "demo-repo"
     assert git(["init", "-q", "-b", "master", str(repo)]).returncode == 0
     assert git(["-C", str(repo), "config", "user.name", "Test"]).returncode == 0
-    assert (
-        git(
-            ["-C", str(repo), "config", "user.email", "test@example.invalid"]
-        ).returncode
-        == 0
-    )
+    email_args = ["-C", str(repo), "config", "user.email", "test@example.invalid"]
+    assert git(email_args).returncode == 0
     (repo / "a.txt").write_text("base\n")
     assert git(["-C", str(repo), "add", "a.txt"]).returncode == 0
     assert git(["-C", str(repo), "commit", "-qm", "init"]).returncode == 0
@@ -208,22 +184,8 @@ def test_dispatch_completion_attributes_totals_on_clean_merge(
     assert wt is not None
     (Path(wt.worktree) / "a.txt").write_text("updated\n")
     assert git(["-C", wt.worktree, "add", "a.txt"]).returncode == 0
-    assert (
-        git(
-            [
-                "-C",
-                wt.worktree,
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=test@example.invalid",
-                "commit",
-                "-qm",
-                "work",
-            ]
-        ).returncode
-        == 0
-    )
+    c_args = ["-C", wt.worktree, "-c", "user.name=Test", "-c", "user.email=t@e.invalid"]
+    assert git([*c_args, "commit", "-qm", "work"]).returncode == 0
     _ = briefs.add_brief(
         briefs.BriefInput(
             division="agent-practice",
@@ -388,35 +350,14 @@ def test_usage_and_garden_cli_json_and_human_outputs_with_division_digests(
 
     monkeypatch.setattr(garden, "default_exec", fake_exec)
     monkeypatch.setattr(garden, "default_repos", lambda _now: (repo_a, repo_b))
-    assert (
-        cli.main(
-            [
-                "garden",
-                "--since",
-                "24h",
-                "--json",
-            ],
-            now=5100.0,
-        )
-        == 0
-    )
+    assert cli.main(["garden", "--since", "24h", "--json"], now=5100.0) == 0
     garden_json = json.loads(capsys.readouterr().out)
     assert garden_json["usage"]["totals"]["sessions"] == 2
     assert len(garden_json["usage"]["outliers"]) == 1
     assert any("cache-efficiency:" in f for f in garden_json["findings"])
 
     assert (
-        cli.main(
-            [
-                "garden",
-                "--since",
-                "24h",
-                "--repos",
-                str(repo_b),
-            ],
-            now=5100.0,
-        )
-        == 0
+        cli.main(["garden", "--since", "24h", "--repos", str(repo_b)], now=5100.0) == 0
     )
     garden_human = capsys.readouterr().out
     assert "usage: 1 session(s)" in garden_human
@@ -505,5 +446,57 @@ def test_parse_modern_grok_agent_host_usage_json_and_redirect(
     args = ["usage", "--since", "all", "--host", "grok", "--json"]
     assert cli.main(args, now=1_800_000_010.0) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["by_host"]["grok"]["total_input"] == 40000
-    assert out["by_model"]["grok-4.7"]["turns"] == 2
+    assert (
+        out["by_host"]["grok"]["total_input"],
+        out["by_model"]["grok-4.7"]["turns"],
+    ) == (
+        40000,
+        2,
+    )
+
+
+def _run_record(idx: int, total_input: int) -> token_usage.SessionRecord:
+    uncached = total_input // 5
+    buckets = token_usage.TokenBuckets(uncached, total_input - uncached, output=100)
+    return token_usage.SessionRecord(
+        f"sk-{idx:02d}",
+        "claude",
+        "claude-opus-5-5",
+        f"/tmp/t-{idx:02d}.jsonl",
+        "alpha",
+        "repo-a",
+        f"d-{idx:02d}",
+        "",
+        "build",
+        f"s-{idx:02d}",
+        5000.0,
+        2,
+        2,
+        buckets,
+    )
+
+
+def test_render_markdown_caps_by_run_table_and_keeps_human_summary_full() -> None:
+    policy = token_usage.UsagePolicy()
+    records = [_run_record(i, (i + 1) * 1000) for i in range(18)]
+    report = token_usage.build_report(records, since="24h", policy=policy)
+    md = token_usage.render_markdown_section(report)
+    run_block = md.split("### By run/dispatch\n", 1)[1].split("### By host\n", 1)[0]
+    run_rows = [line for line in run_block.splitlines() if line.startswith("| `d-")]
+    assert len(run_rows) == 15
+    assert run_rows[0].startswith("| `d-17` |")
+    assert run_rows[-1].startswith("| `d-03` |")
+    assert "`d-00`" not in run_block
+    assert "`d-02`" not in run_block
+    assert "3 more; run agent-ops usage --since 24h" in run_block
+    human = token_usage.render_human_summary(report)
+    assert "  d-00:" in human
+    assert "  d-17:" in human
+    small_report = token_usage.build_report(records[:15], since="24h", policy=policy)
+    small_md = token_usage.render_markdown_section(small_report)
+    small_block = small_md.split("### By run/dispatch\n", 1)[1].split(
+        "### By host\n", 1
+    )[0]
+    small_rows = [line for line in small_block.splitlines() if line.startswith("| `d-")]
+    assert len(small_rows) == 15
+    assert "more; run agent-ops usage" not in small_block

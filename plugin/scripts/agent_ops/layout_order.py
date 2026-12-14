@@ -54,17 +54,13 @@ def _worker_sort_key(
 
 
 def _label_aliases(configured: Mapping[str, divisions.Division]) -> dict[str, str]:
-    return {
-        label: stable
-        for div in configured.values()
-        for label, stable in (
-            (div.display_prefix, div.tag),
-            (
-                divisions.worker_workspace_label(div),
-                divisions.worker_workspace_label(div.tag),
-            ),
+    out: dict[str, str] = {}
+    for div in configured.values():
+        out[div.display_prefix] = div.tag
+        out[divisions.worker_workspace_label(div)] = divisions.worker_workspace_label(
+            div.tag
         )
-    }
+    return out
 
 
 def compute_order(
@@ -110,4 +106,5 @@ def compute_order(
     workers_ordered = [
         row for _, row in sorted(workers, key=partial(_worker_sort_key, by_activity))
     ]
+    interactive.sort(key=lambda r: r.label != "chat")
     return [*top, *general_workers, *interactive, *tree, *workers_ordered]

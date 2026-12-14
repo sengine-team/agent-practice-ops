@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from agent_ops.commands import Runner
-    from agent_ops.dispatch_worker import PermFn
+    from agent_ops.dispatch_worker import DispatchOptions, PermFn
 
 
 def new_subject(
@@ -56,13 +56,49 @@ class _SubParsers(Protocol):
 def register(commands: _SubParsers) -> None:
     """Register ``agent-ops chat``."""
     cmd = commands.add_parser("chat", help="open an owner chat tab, or list chats")
-    _ = cmd.add_argument("subject", help="what the chat is about, or 'list'")
+    _ = cmd.add_argument(
+        "subject", nargs="?", default="", help="what the chat is about, or 'list'"
+    )
+    _ = cmd.add_argument(
+        "--from-brief", default="", dest="from_brief", help="seed from a brief ID"
+    )
     _ = cmd.add_argument("--repo", action="append", default=[], dest="repos")
     _ = cmd.add_argument("--division", default="", help="bind to this division")
     _ = cmd.add_argument("--mode", choices=chat.MODES, default="investigate")
     _ = cmd.add_argument("--kind", default="", help="agent host, such as claude")
     _ = cmd.add_argument("--task", default="", help="extra text for the first prompt")
     _ = cmd.add_argument("--no-focus", action="store_true", help="keep focus")
+
+
+def _find_brief(brief_id: str) -> tuple[str, str, str] | None:
+    files = sorted((divisions.state_path() / "briefs").glob("*.json"))
+    rows = (r for p in files for r in divisions.read_json_list(p))
+    hit = next((r for r in rows if r.get("id") == brief_id), None)
+    if hit is None:
+        return None
+    t, s, d = (str(hit.get(k) or "").strip() for k in ("title", "summary", "division"))
+    return t, s, d
+
+
+def _prepare(
+    args: argparse.Namespace, perm_fn: PermFn
+) -> tuple[chat.Subject, DispatchOptions] | str:
+    raw, bid = str(args.subject or "").strip(), str(args.from_brief or "").strip()
+    found = _find_brief(bid) if bid else ("", "", "")
+    if found is None:
+        return f"brief not found: {bid}"
+    subject = raw or found[0]
+    if not subject:
+        return "pass SUBJECT or --from-brief"
+    try:
+        repos = [resolve_repo(r) for r in args.repos]
+    except ValueError as exc:
+        return str(exc)
+    known = divisions.load_divisions()
+    div = chat.bind_division(repos, str(args.division) or found[2], known)
+    opts = options_from_args(args, perm_fn)
+    task = "\n".join(filter(None, (found[1], opts.task.strip())))
+    return new_subject(subject, repos, div), replace(opts, task=task)
 
 
 def cmd_args(
@@ -72,22 +108,15 @@ def cmd_args(
 ) -> int:
     """Run ``agent-ops chat`` and return its exit status."""
     run = herdr or make_runner("herdr")
-    raw = str(args.subject)
-    if raw == "list":
+    if str(args.subject or "").strip() == "list" and not args.from_brief:
         lines = list_lines(run)
         print("\n".join(lines) if lines else "no chat subjects")
         return 0
-    raw_repos: list[str] = args.repos
-    try:
-        repos = [resolve_repo(r) for r in raw_repos]
-    except ValueError as exc:
-        print(f"chat: {exc}", file=sys.stderr)
+    prep = _prepare(args, perm_fn)
+    if isinstance(prep, str):
+        print(f"chat: {prep}", file=sys.stderr)
         return 1
-    known = divisions.load_divisions()
-    div = chat.bind_division(repos, str(args.division), known)
-    row = new_subject(raw, repos, div)
-    chat.save_subject(row)
-    got = chat.open_chat(row, options_from_args(args, perm_fn), run)
+    got = chat.open_chat(*prep, run)
     if got.row is None or got.error:
         print(f"chat: {got.error}", file=sys.stderr)
         return 1

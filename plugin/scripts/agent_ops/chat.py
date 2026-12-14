@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 WORKSPACE = "chat"
 ENV_SUBJECT = "AGENT_OPS_CHAT_SUBJECT"
-MODES = ("investigate", "review")
+MODES = ("investigate", "review", "build")
 _DEAD = frozenset({"exited", "stopped"})
 
 
@@ -159,6 +159,8 @@ def open_chat(
     """Reuse the subject's live tab, or launch a new interactive agent in ``chat``."""
     if opts.mode not in MODES:
         return Opened(None, error=f"chat mode must be one of {', '.join(MODES)}")
+    if opts.mode == "build" and len(row.repos) != 1:
+        return Opened(None, error="chat build mode requires exactly one --repo")
     live = live_panes(herdr)
     if live is None:
         return Opened(None, error="Herdr could not list agents; not opening a chat")

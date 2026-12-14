@@ -6,14 +6,13 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import herdr_launch, ledger, quota_select, units, worker_models
+from agent_ops import herdr_launch, ledger, quota_select, spawn, units, worker_models
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_hosts import resolve_target as resolve_target
 from agent_ops.dispatch_hosts import route_host as route_host
 from agent_ops.dispatch_hosts import unit_host as unit_host
 from agent_ops.runs import log_event
 from agent_ops.spawn import Kind, MissingWorker, SpawnError, latest_spawn, resume
-from agent_ops.spawn import spawn as spawn_unit
 from agent_ops.tiers import DEFAULT_MODE, Mode, Tier, TierTarget, is_read_only_mode
 
 if TYPE_CHECKING:
@@ -92,7 +91,7 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
             extra = worker_models.launch_args(
                 kind, extra, req.worker_model, req.environ
             )
-        _ = spawn_unit(
+        _ = spawn.spawn(
             req.repo,
             req.run_id,
             row.id,
@@ -114,7 +113,8 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
         quota_select.OverrideError,
         worker_models.WorkerPolicyError,
     ) as exc:
-        log_event("tick-spawn-failed", run=req.run_id, unit=row.id, error=str(exc))
+        tag = "pending" if isinstance(exc, spawn.SpawnPending) else "failed"
+        log_event(f"tick-spawn-{tag}", run=req.run_id, unit=row.id, error=str(exc))
         logging.getLogger(__name__).warning(
             "Tick %s unit %s: %s", req.run_id, row.id, exc
         )

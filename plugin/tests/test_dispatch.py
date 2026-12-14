@@ -516,7 +516,7 @@ def test_resolve_target_slots_readonly_exempt_and_spawn_error(tmp_path: Path) ->
     failed = dispatch_batch.spawn_ready(
         bs(repo, rid, [loaded.units[1]], 1, 300.0, False, None, broken, git_runner)
     )
-    assert (failed, '"tick-spawn-failed"' in paths.events_file().read_text()) == (
+    assert (failed, '"tick-spawn-pending"' in paths.events_file().read_text()) == (
         (),
         True,
     )

@@ -61,6 +61,19 @@ def test_unmanaged_workspaces_sit_below_oversee_in_relative_order() -> None:
     )
 
 
+def test_chat_workspace_pins_first_among_interactive_workspaces() -> None:
+    rows = _rows(
+        "w1/zeta w2/books:ovr w3/~ w4/oversee:ao w5/chat w6/oversee w7/alpha w8/ap:ovr"
+    )
+    assert _labels(compute_order(rows, _configured())) == (
+        "oversee oversee:ao chat zeta ~ alpha books:ovr ap:ovr"
+    )
+    only_chat = _rows("w1/books:ovr w2/oversee:ao w3/chat w4/oversee")
+    assert _labels(compute_order(only_chat, _configured())) == (
+        "oversee oversee:ao chat books:ovr"
+    )
+
+
 def test_stable_mode_keeps_worker_order_whatever_their_status() -> None:
     rows = _rows("w1/oversee/idle w2/ao/done w3/agent-runs:x/idle w4/misc:ao/working")
     got = _labels(compute_order(rows, _configured()))
