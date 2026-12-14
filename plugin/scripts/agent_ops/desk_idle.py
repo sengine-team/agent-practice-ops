@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     decision_dialog,
     decision_records,
+    division_pause,
     divisions,
     handoffs,
     handoffs_orders,
@@ -166,13 +167,14 @@ def observe(
     question = _open_question(div, leader.pane_id, decision_records.list_decisions())
     dialog, draft = _screen(herdr.runner, leader)
     pending, unread = pending_work(div, moment)
+    paused = div.name in division_pause.paused()
     return DeskView(
         status=leader.status,
         idle_s=idle_s,
         question=question or dialog,
         draft=draft,
-        workers=load.dispatches,
-        runs=load.runs,
+        workers=() if paused else load.dispatches,
+        runs=() if paused else load.runs,
         int_tabs=_int_tabs(herdr.runner, leader.ws_id),
         handoffs=pending,
         inbox=unread,

@@ -96,10 +96,16 @@ def _first_look(div: divisions.Division, run: _Pass) -> bool:
     if ready:
         run.lines.append(_finish(div, run, requested=False))
         return False
-    held = desk_close.request_handoff(div, leader)
-    run.lines.append(
-        f"asked {label} for a handoff note" + (f" ({held})" if held else "")
-    )
+    try:
+        held = desk_close.request_handoff(div, leader, run.herdr.runner)
+    except (OSError, ValueError) as exc:
+        held = str(exc)
+    if held:
+        reason = f"handoff request held: {held}"
+        log_event("desk-sleep-skipped", division=div.name, reason=reason)
+        run.lines.append(f"kept {label} awake ({reason})")
+        return False
+    run.lines.append(f"asked {label} for a handoff note")
     return True
 
 
