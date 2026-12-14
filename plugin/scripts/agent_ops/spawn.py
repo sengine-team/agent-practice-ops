@@ -31,6 +31,7 @@ from agent_ops import (
     herdr_verify,
     ledger,
     pane_tmp,
+    runs,
     sprawl_approvals,
     units,
     wake,
@@ -637,7 +638,7 @@ def resume(
                 f"The brief for unit {unit} was already sent to agent {name}."
             )
         _refuse_taken_unit(repo, run_id, unit, moment)
-        agent = _check_agent_pane(herdr, name, pane)
+        agent = _check_agent_pane(herdr, name, pane, run_id)
         text = brief(run_id, _approved_unit(run_id, unit), Path(worktree), branch)
         if verify:
             kind = _field(agent, "agent") or fields.get("agent_kind", "")
@@ -694,7 +695,7 @@ class MissingWorker(SpawnError):
     """Herdr confirmed that the recorded agent is gone."""
 
 
-def _check_agent_pane(herdr: Runner, name: str, pane: str) -> JsonObject:
+def _check_agent_pane(herdr: Runner, name: str, pane: str, run_id: str) -> JsonObject:
     live = herdr(["agent", "get", name])
     if live.returncode != 0:
         error = (
@@ -712,7 +713,9 @@ def _check_agent_pane(herdr: Runner, name: str, pane: str) -> JsonObject:
             f"Agent {name} is not in pane {pane or '(none recorded)'}: it may "
             "belong to another run. Nothing was sent."
         )
-    if worker_models.codex_workers_only() and _field(found, "agent") != "codex":
+    saved = runs.load_run(run_id)
+    kind = saved.worker_kind if saved else None
+    if _field(found, "agent") != "codex" and worker_models.codex_pin_applies(kind):
         raise SpawnError(f"Agent {name} is not Codex. Worker brief held.")
     return found
 

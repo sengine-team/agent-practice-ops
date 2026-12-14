@@ -125,12 +125,10 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
 def _worker_pin(
     req: BatchSpawn, row: units.Unit
 ) -> tuple[Kind, tuple[str, ...]] | None:
-    if not worker_models.codex_workers_only():
-        return quota_select.active_override(row.mode)
-    args = next(
-        (t.cli_args for t in (req.tiers or {}).get(row.tier, ()) if t.kind == "codex"),
-        (),
-    )
+    if not worker_models.codex_pin_applies(req.worker_kind):
+        return None if req.worker_kind else quota_select.active_override(row.mode)
+    tier = (req.tiers or {}).get(row.tier, ())
+    args = next((t.cli_args for t in tier if t.kind == "codex"), ())
     model = req.worker_model if req.worker_kind == "codex" else None
     model = model or worker_models.cli_model("codex", args)
     extra = args or quota_select.model_args_for("codex")
@@ -150,7 +148,7 @@ def _recover(req: BatchSpawn, unit: str, herdr: Runner) -> tuple[bool, bool] | N
         result = resume((req.repo, req.run_id, unit), herdr, now=req.now, verify=True)
     except MissingWorker:
         return None
-    except SpawnError as exc:
+    except (SpawnError, worker_models.WorkerPolicyError) as exc:
         logging.getLogger(__name__).warning(
             "Tick %s unit %s: %s", req.run_id, unit, exc
         )

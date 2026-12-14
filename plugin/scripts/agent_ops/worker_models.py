@@ -30,6 +30,10 @@ def codex_workers_only() -> bool:
     return True
 
 
+def codex_pin_applies(kind: str | None) -> bool:
+    return kind in (None, "", "codex") and codex_workers_only()
+
+
 def worker_codex_pin_active() -> bool:
     """Return whether the temporary Codex worker pin is still active."""
     source = divisions.state_path() / "worker-codex-until"

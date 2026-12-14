@@ -29,6 +29,7 @@ from agent_ops import (
     config,
     dispatch,
     dispatch_batch,
+    dispatch_hosts,
     dispatch_wake,
     herdr_prompt,
     hook,
@@ -246,6 +247,21 @@ def test_tick_refills_expired_claim_only_after_holder_finishes(
     assert claims.held_by(repo, run_id, "worker") == renewed
 
 
+def _setup_override(monkeypatch: pytest.MonkeyPatch, override: str | None) -> None:
+    from agent_ops import quota_select
+
+    if override == "worker-cutoff":
+        state = paths.state_dir()
+        state.mkdir(parents=True)
+        (state / "worker-codex-until").write_text("2099-01-01T00:00:00+00:00")
+        monkeypatch.setattr(worker_models, "_check_codex_worker_quota", lambda: None)
+    elif override:
+        monkeypatch.setattr(
+            quota_select, "active_override", lambda _role: ("codex", ("-m", override))
+        )
+        monkeypatch.setenv("AGENT_OPS_CODEX_MODELS", "gpt-6.1-sol")
+
+
 @pytest.mark.parametrize(
     ("kind", "configured_tier", "blocked", "model", "override"),
     [
@@ -256,15 +272,21 @@ def test_tick_refills_expired_claim_only_after_holder_finishes(
         ("claude", True, False, "haiku", None),
         ("codex", True, False, "gpt-6.1-sol", None),
         ("claude", True, False, "haiku", "gpt-6.2-sol"),
-        ("agy", True, True, None, "gpt-6.2-sol"),
-        ("agy", True, True, None, "worker-cutoff"),
+        ("agy", True, False, None, "gpt-6.2-sol"),
+        ("agy", True, False, None, "worker-cutoff"),
         ("claude", True, False, "haiku", "worker-cutoff"),
+        ("codex", True, False, "gpt-6.1-sol", "gpt-6.2-sol"),
+        ("codex", True, False, "gpt-6.1-sol", "worker-cutoff"),
+        (None, True, True, None, "gpt-6.2-sol"),
+        (None, True, True, None, "worker-cutoff"),
+        (None, True, False, None, "gpt-6.2-sol"),
+        (None, True, False, None, "worker-cutoff"),
     ],
 )
 def test_tick_keeps_kind_from_start(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    kind: str,
+    kind: str | None,
     configured_tier: bool,
     blocked: bool,
     model: str | None,
@@ -274,17 +296,7 @@ def test_tick_keeps_kind_from_start(
     from agent_ops import quota_select
 
     repo = _init_repo(tmp_path)
-    if override == "worker-cutoff":
-        state = paths.state_dir()
-        state.mkdir(parents=True)
-        (state / "worker-codex-until").write_text("2099-01-01T00:00:00+00:00")
-        monkeypatch.setattr(worker_models, "_check_codex_worker_quota", lambda: None)
-        override = "gpt-6.2-sol"
-    elif override:
-        monkeypatch.setattr(
-            quota_select, "active_override", lambda _role: ("codex", ("-m", override))
-        )
-        monkeypatch.setenv("AGENT_OPS_CODEX_MODELS", "gpt-6.1-sol")
+    _setup_override(monkeypatch, override)
     if blocked:
         monkeypatch.setattr(
             codex_fallback,
@@ -303,8 +315,7 @@ def test_tick_keeps_kind_from_start(
             [
                 "start",
                 "4h",
-                "--kind",
-                kind,
+                *(["--kind", kind] if kind else []),
                 "--plan",
                 str(plan),
                 *(["--model", model] if model else []),
@@ -342,11 +353,15 @@ def test_tick_keeps_kind_from_start(
         return
     assert spawned == ("skel",)
     start = next(args for args in calls if args[:2] == ["agent", "start"])
-    effective_kind = "codex" if override else kind
+    effective_kind = kind or ("codex" if override else "claude")
     assert start[3:5] == ["--kind", effective_kind]
     assert quota_calls == []
-    default_model = "gpt-6.2-sol" if kind == "codex" else fallback_model
-    expected = override or model or default_model
+    defaults = {
+        "codex": "gpt-6.2-sol",
+        "agy": quota_select.WORKER_AGY_MODEL,
+        "claude": fallback_model,
+    }
+    expected = model or defaults.get(effective_kind)
     flag = "-m" if effective_kind == "codex" else "--model"
     if expected:
         assert start[-2:] == [flag, expected]
@@ -1042,3 +1057,113 @@ def test_manual_tick_integrates_dispatches_unless_dry_run(
     assert merges == []
     assert cli_parallel.cmd_tick("", False, False, {}, 100.0) == 0
     assert merges == [True]
+
+
+def test_unit_host_and_worker_pin_honor_explicit_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import quota_select, unit_rows
+
+    def fail_codex_pin() -> bool:
+        raise worker_models.WorkerPolicyError("codex pin checked")
+
+    def fail_override(_role: str) -> tuple[dispatch_batch.Kind, tuple[str, ...]] | None:
+        raise quota_select.OverrideError("override checked")
+
+    monkeypatch.setattr(worker_models, "codex_workers_only", fail_codex_pin)
+    monkeypatch.setattr(quota_select, "active_override", fail_override)
+    row = unit_rows.Unit("u1", "Unit", ("m",), (), False, "true")
+    req = dispatch_batch.BatchSpawn(
+        tmp_path, "r-1", (row,), 1, 100.0, False, None, None, _git_runner
+    )
+    herdr = _fake_herdr([])
+    run = Run("r-1", "goal", 1.0, 200.0, 100.0, 1, worker_kind="agy")
+
+    assert dispatch_batch._worker_pin(replace(req, worker_kind="agy"), row) is None
+    assert dispatch_hosts.unit_host(run, None, "build", {}, herdr) == (
+        "agy",
+        ("--model", quota_select.WORKER_AGY_MODEL),
+        True,
+    )
+    custom = replace(run, worker_model="gemini-4-hydrogen-high")
+    assert dispatch_hosts.unit_host(custom, None, "build", {}, herdr) == (
+        "agy",
+        ("--model", "gemini-4-hydrogen-high"),
+        False,
+    )
+    unpinned = replace(run, worker_kind=None)
+    assert dispatch_hosts.unit_host(unpinned, "agy", "build", {}, herdr) == (
+        "agy",
+        ("--model", quota_select.WORKER_AGY_MODEL),
+        True,
+    )
+    assert dispatch_hosts.unit_host(unpinned, "bogus", "build", {}, herdr) is None
+
+    monkeypatch.setattr(worker_models, "codex_workers_only", lambda: False)
+    codex_run = replace(run, worker_kind="codex", worker_model="gpt-6.1-sol")
+    assert dispatch_batch._worker_pin(replace(req, worker_kind="codex"), row) is None
+    assert dispatch_hosts.unit_host(codex_run, None, "build", {}, herdr) == (
+        "codex",
+        ("-c", "model_reasoning_effort=medium", "-m", "gpt-6.1-sol"),
+        False,
+    )
+    monkeypatch.setattr(
+        quota_select, "active_override", lambda _role: ("codex", ("-m", "gpt-6.2-sol"))
+    )
+    assert dispatch_batch._worker_pin(req, row) == ("codex", ("-m", "gpt-6.2-sol"))
+    assert dispatch_hosts.unit_host(unpinned, None, "build", {}, herdr) == (
+        "codex",
+        ("-m", "gpt-6.2-sol"),
+        False,
+    )
+    monkeypatch.setattr(worker_models, "codex_workers_only", lambda: True)
+    assert dispatch_batch._worker_pin(req, row) == (
+        "codex",
+        ("-c", "model_reasoning_effort=medium", "-m", "gpt-6.2-sol"),
+    )
+    assert dispatch_hosts.unit_host(unpinned, None, "build", {}, herdr) == (
+        "codex",
+        ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium"),
+        False,
+    )
+    assert dispatch_hosts.unit_host(codex_run, None, "build", {}, herdr) == (
+        "codex",
+        ("-m", "gpt-6.1-sol", "-c", "model_reasoning_effort=medium"),
+        False,
+    )
+
+
+def test_resume_and_recover_honor_explicit_non_codex_kind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_codex_pin() -> bool:
+        raise worker_models.WorkerPolicyError("codex pin unreadable")
+
+    def herdr(_args: Sequence[str]) -> CommandResult:
+        return CommandResult(0, payload, "")
+
+    def fail_resume(*_args: object, **_kwargs: object) -> spawn.ResumeResult:
+        raise worker_models.WorkerPolicyError("quota exhausted")
+
+    runs.create_run(Run("r-agy", "goal", 1.0, 200.0, 100.0, 1, worker_kind="agy"))
+    runs.create_run(Run("r-auto", "goal", 1.0, 200.0, 100.0, 1))
+    payload = json.dumps({"result": {"agent": {"pane_id": "w1:p1", "agent": "agy"}}})
+
+    monkeypatch.setattr(worker_models, "codex_workers_only", fail_codex_pin)
+    assert spawn._check_agent_pane(herdr, "w-agy", "w1:p1", "r-agy")["agent"] == "agy"
+    with pytest.raises(worker_models.WorkerPolicyError, match="unreadable"):
+        _ = spawn._check_agent_pane(herdr, "w-agy", "w1:p1", "r-auto")
+
+    monkeypatch.setattr(worker_models, "codex_workers_only", lambda: True)
+    assert spawn._check_agent_pane(herdr, "w-agy", "w1:p1", "r-agy")["agent"] == "agy"
+    with pytest.raises(spawn.SpawnError, match="not Codex"):
+        _ = spawn._check_agent_pane(herdr, "w-agy", "w1:p1", "r-auto")
+
+    entry = ledger.Entry(10.0, "spawn", {"prompted": False})
+    monkeypatch.setattr(dispatch_batch, "latest_spawn", lambda *_a: entry)
+    monkeypatch.setattr(dispatch_batch.units, "units_dir", lambda *_a: tmp_path)
+    monkeypatch.setattr(dispatch_batch, "resume", fail_resume)
+    req = dispatch_batch.BatchSpawn(
+        tmp_path, "r-auto", (), 1, 50.0, False, None, None, _git_runner
+    )
+    assert dispatch_batch._recover(req, "u1", herdr) == (False, False)
