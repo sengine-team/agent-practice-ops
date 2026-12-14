@@ -110,11 +110,11 @@ notices for eligible legacy handoffs in the durable inbox. A malformed selector 
 
 General Staff inbox pointers default to off. To enable them, set
 `inbox_pointer = true` under `[oversee]` in
-`${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml`.
+`${XDG_CONFIG_HOME:-$HOME/.config}/agent-ops/config.toml`.
 Each delivery pass can send one pointer for the eligible unread inbox notices
 when at least one has yet to be notified. It uses the same pane checks as
-division pointers. The cutover selector must be absent and the migration journal
-must be clear.
+division pointers. The `[inbox_cutover]` selector must be absent and the migration
+journal must be clear.
 
 ## Verification
 

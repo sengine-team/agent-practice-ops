@@ -111,6 +111,7 @@ class Config:
     reread_min_lines: int = 1500
     reread_count: int = 4
     desk_sleep_minutes: int = 20
+    oversee_inbox_pointer: bool = False
 
     def mode(self, rule: Rule) -> Mode:
         if rule in ALWAYS_OBSERVED:
@@ -226,6 +227,7 @@ def load_config(path: Path | None = None) -> Config:
         undeclared_idle_minutes=_positive(undeclared, "idle_minutes", 120),
         undeclared_max_agents=_positive(undeclared, "max_agents", 400),
         desk_sleep_minutes=_positive(_table(raw, "desks"), "sleep_after_minutes", 20),
+        oversee_inbox_pointer=_table(raw, "oversee").get("inbox_pointer") is True,
     )
 
 

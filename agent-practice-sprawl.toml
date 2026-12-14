@@ -1353,7 +1353,6 @@ paths = [
     "plugin/scripts/agent_ops/message_shell.py",
     "plugin/scripts/agent_ops/message_composer.py",
     "plugin/scripts/agent_ops/message_delivery.py",
-    "plugin/scripts/agent_ops/message_oversee_pointer.py",
     "plugin/scripts/agent_ops/message_receipt_parse.py",
     "plugin/scripts/agent_ops/message_receipts.py",
     "plugin/scripts/agent_ops/message_stale.py",
@@ -1458,7 +1457,7 @@ paths = ["plugin/scripts/agent_ops/message_pointer.py"]
 tests = []
 budget_lines = 137
 reason = "Leaf split out of agent_ops.message for the idle-desk wake fix (d-20261213-1452-5013) instead of a redesign approval, per practice:ovr ruling b-20261213-1513-2825; budget at its measured 119 lines plus 15%. Coverage lives in tests.message-pointer and tests.message."
-owns = "The idle-desk typing gate and owed inbox pointers: reading a desk's visible composer, holding while the desk is busy, focused, drafting or unreadable, and typing one short inbox pointer into an idle, empty desk after a wake. Its caller supplies the pointer marks, Herdr lookup and prompt sender. Oversee stays excluded."
+owns = "The idle-desk typing gate and owed inbox pointers: reading a desk's visible composer, holding while the desk is busy, focused, drafting or unreadable, and typing one short inbox pointer into an idle, empty desk after a wake. Its caller supplies the pointer marks, Herdr lookup and prompt sender. Ordinary wakes exclude Oversee. The desk adapter uses the gate for Oversee only when its inbox pointer setting is enabled and the cutover fence is clear."
 capabilities = []
 may_import = []
 # practice:ovr ruling b-20261213-1513-2825: accepted edge agent_ops.message -> agent_ops.message_pointer
@@ -1518,11 +1517,11 @@ consumers = ["agent_ops.desks", "agent_ops.divisions", "agent_ops.handoffs", "ag
 
 [[module]]
 name = "agent_ops.desks"
-paths = ["plugin/scripts/agent_ops/desk_idle.py", "plugin/scripts/agent_ops/desk_sleep.py", "plugin/scripts/agent_ops/desk_close.py", "plugin/scripts/agent_ops/desk_wake.py", "plugin/scripts/agent_ops/desk_cli.py"]
+paths = ["plugin/scripts/agent_ops/desk_idle.py", "plugin/scripts/agent_ops/desk_sleep.py", "plugin/scripts/agent_ops/desk_close.py", "plugin/scripts/agent_ops/desk_wake.py", "plugin/scripts/agent_ops/desk_cli.py", "plugin/scripts/agent_ops/desk_handoffs.py"]
 tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
 budget_lines = 1100
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
-owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It reads the idle threshold, [desks] sleep_after_minutes, from the agent-ops config file through config.py in agent_ops.rules; that is a settings read, not a stop rule. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
+owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.desk_hook", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.message_pointer", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]

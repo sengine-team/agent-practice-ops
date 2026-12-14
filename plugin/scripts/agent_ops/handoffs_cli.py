@@ -184,7 +184,7 @@ def link_standing_order(handoff_id: str, run_id: str) -> int:
     return 0
 
 
-def dispatch_handoff(args: argparse.Namespace, moment: float) -> int:
+def run(args: argparse.Namespace, moment: float) -> int:
     """Dispatch an ``agent-ops handoff`` subcommand."""
     handlers: dict[str, Callable[[argparse.Namespace, float], int]] = {
         "add": _cmd_add,

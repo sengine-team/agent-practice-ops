@@ -1,35 +1,54 @@
-"""Deliver optional Oversee inbox pointers through the shared desk gate."""
+"""Report queued handoffs and notify eligible desks."""
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    config,
     divisions,
     handoffs,
     handoffs_orders,
-    inbox_cutover,
-    message_idle,
+    message_delivery,
     message_pointer,
     wake,
 )
 from agent_ops.commands import Runner, make_runner
 from agent_ops.herdr_launch import prompt_agent
-from agent_ops.host_config import load_host_config
+from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_ops.jsontypes import JsonObject
+
+def notify(query: str, moment: float) -> tuple[str, int]:
+    """Report unread notices and flush pointers after the handoff pass."""
+    division = handoffs.canonical_division(query)
+    try:
+        unread = handoffs_orders.pending_inbox(
+            handoffs.list_handoffs(division, inbox=True), moment
+        )
+        print(f"Inbox queued: {len(unread)} eligible unread notice(s).")
+        results = message_delivery.flush_pointers(division)
+        if not division or division == divisions.OVERSEE_DIVISION:
+            results += _flush_oversee(moment)
+        print(f"Pane notified: {sum(result.typed for result in results)} pointer(s).")
+        for result in results:
+            print(f"  {message_pointer.summary(result)}")
+    except (handoffs.MigrationError, OSError) as exc:
+        print(f"agent-ops: {exc}", file=sys.stderr)
+        return division, 1
+    return division, 0
 
 
-def flush(moment: float) -> list[message_pointer.PointerResult]:
+def _flush_oversee(moment: float) -> list[message_pointer.PointerResult]:
     """Notify the singleton once when a delivery pass finds newly eligible notices."""
-    queue = inbox_cutover.OVERSEE
+    queue = divisions.OVERSEE_DIVISION
     if not _oversee_pointer_enabled():
         return []
     mark = wake.pointer_mark(queue).with_suffix(".oversee-owed")
-    with divisions.file_lock(mark):
+    with divisions.file_lock(handoffs.handoffs_dir() / "queues"):
         if not _oversee_pointer_enabled():
             return []
         unread = handoffs_orders.pending_inbox(
@@ -39,8 +58,9 @@ def flush(moment: float) -> list[message_pointer.PointerResult]:
 
 
 def _oversee_pointer_enabled() -> bool:
-    return load_host_config().oversee_inbox_pointer and not inbox_cutover.fenced(
-        inbox_cutover.OVERSEE
+    return (
+        config.load_config().oversee_inbox_pointer
+        and not handoffs.oversee_inbox_fenced()
     )
 
 
@@ -63,7 +83,7 @@ def _notify_oversee(
         mark=lambda _: mark,
         resolve=_resolve_oversee,
         prompt=_prompt_oversee,
-        herdr=make_runner("herdr"),
+        herdr=make_runner("herdr", seconds=5.0),
     )
     results = message_pointer.flush(desks, queue)
     if any(result.typed for result in results):
@@ -83,7 +103,15 @@ def _resolve_oversee(
     desk = divisions.oversee_desk(herdr, divisions.live_agents(herdr))
     if desk is None:
         return None
-    resolved = message_idle.resolve_herdr_target(inbox_cutover.OVERSEE, herdr)
-    if resolved is None or resolved[0].get("pane_id") != desk.pane or resolved[2]:
+    reply = herdr(["agent", "get", desk.pane])
+    data = loads_object(reply.stdout) if reply.returncode == 0 else None
+    result = data.get("result") if data is not None else None
+    agent = result.get("agent") if isinstance(result, JsonObject) else None
+    if not isinstance(agent, JsonObject) or agent.get("pane_id") != desk.pane:
         return None
-    return resolved
+    if (
+        agent.get("name") != divisions.OVERSEE_DIVISION
+        or agent.get("workspace_id") != desk.workspace
+    ):
+        return None
+    return agent, herdr, ""

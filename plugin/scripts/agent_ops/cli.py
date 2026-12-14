@@ -27,7 +27,6 @@ from agent_ops import (
     garden,
     handoffs_cli,
     merge_holds_cli,
-    message_cli,
     offload_cli,
     oversee,
     paths,
@@ -38,6 +37,7 @@ from agent_ops import (
     token_usage,
     units,
 )
+from agent_ops import message_cli as msg
 from agent_ops.cli_divisions import cmd_divisions, dispatch_brief, register_commands
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
@@ -244,7 +244,7 @@ def _parser() -> argparse.ArgumentParser:
     merge_holds_cli.register(sub)
     desk_cli.register(sub, perm_spec)
     chat_cli.register(sub)
-    message_cli.configure_parser(
+    msg.configure_parser(
         sub.add_parser("message", help="send a follow-up, wake, or oversee notice")
     )
     token_usage.configure_usage_parser(
@@ -476,7 +476,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "brief": lambda a, m, _c: dispatch_brief(a, m),
     "clean": lambda a, _m, _c: clean_cli.cmd_clean_args(a),
-    "handoff": lambda a, m, _: message_cli.handoff(handoffs_cli.dispatch_handoff, a, m),
+    "handoff": lambda a, m, _: msg.handoff(handoffs_cli.run, a, m, desk_cli.notify),
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
     "decisions": lambda a, m, _c: decisions_cli.run_command(
@@ -487,7 +487,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, perm_spec),
     "hold": lambda a, _m, _c: merge_holds_cli.cmd_args(a),
     "chat": lambda a, _m, _c: chat_cli.cmd_args(a, perm_spec),
-    "message": lambda a, _m, _c: message_cli.cmd_message(a),
+    "message": lambda a, _m, _c: msg.cmd_message(a),
     "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),

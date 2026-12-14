@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import cli, divisions, handoffs, inbox_cutover
-from agent_ops.host_config import host_config_path
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -197,9 +196,12 @@ def test_message_wake_types_pointer_only_into_idle_empty_desk(
 
 
 def _oversee_opt_in(value: str) -> None:
-    cfg = host_config_path()
-    cfg.parent.mkdir(parents=True, exist_ok=True)
-    _ = cfg.write_text(f"[oversee]\ninbox_pointer = {value}\n")
+    _append_config(f"\n[oversee]\ninbox_pointer = {value}\n")
+
+
+def _append_config(text: str) -> None:
+    with divisions.config_path().open("a", encoding="utf-8") as config:
+        _ = config.write(text)
 
 
 def _oversee_notice(title: str, *, after: str = "") -> handoffs.Handoff:
@@ -277,8 +279,6 @@ def test_oversee_pointer_respects_cutover_fences(
             handoffs.handoffs_dir() / inbox_cutover.JOURNAL, [moving]
         )
     else:
-        _ = divisions.config_path().write_text(
-            f'[inbox_cutover]\ndivision = "oversee"\nmode = "{mode}"\n'
-        )
+        _append_config(f'\n[inbox_cutover]\ndivision = "oversee"\nmode = "{mode}"\n')
     assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
     assert desk.prompts() == []
