@@ -130,27 +130,17 @@ def test_clean_preserves_old_live_interactive_build(
     sess = _sess("ready", "wO:p2", 100.0, handoff)
     interactive.record_session(sess, state_dir=tmp_path)
     calls: list[list[str]] = []
-    replies = {
-        ("workspace", "list"): _ok(
-            {"workspaces": [{"workspace_id": "wO", "label": "ap:ovr"}]}
-        ),
+    ws = [{"workspace_id": "wO", "label": "ap:ovr"}]
+    rep = {
+        ("workspace", "list"): _ok({"workspaces": ws}),
         ("pane", "list"): _ok({"panes": [_pane(sess.pane_id, sess.tab_label, status)]}),
         ("agent", "list"): _ok({"agents": []}),
     }
-
-    result = clean.run_clean(
-        now=10_000.0, runner=_stub(replies, calls), state_dir=tmp_path
-    )
-
-    assert result.closed_panes == ()
-    assert all(
-        call[:2] not in (["pane", "close"], ["agent", "prompt"]) for call in calls
-    )
+    res = clean.run_clean(now=10_000.0, runner=_stub(rep, calls), state_dir=tmp_path)
+    assert res.closed_panes == ()
+    assert all(c[:2] not in (["pane", "close"], ["agent", "prompt"]) for c in calls)
     assert interactive.load_sessions(tmp_path) == [sess]
-    if has_handoff:
-        assert handoff.read_text(encoding="utf-8") == body
-    else:
-        assert not handoff.exists()
+    assert handoff.read_text("utf-8") == body if has_handoff else not handoff.exists()
 
 
 def test_clean_and_garden_interactive(
@@ -162,13 +152,13 @@ def test_clean_and_garden_interactive(
     h_done.parent.mkdir(parents=True, exist_ok=True)
     _ = h_done.write_text("# Need OAuth sign-off\nDetails\n", encoding="utf-8")
     _ = interactive.handoff_path("empty", state_dir=st).write_text(" \n", "utf-8")
-    interactive.record_session(_sess("done-tab", "wPD:p2", 100.0, h_done), state_dir=st)
-    for slug, pane_id in (
+    for slug, pid in (
+        ("done-tab", "wPD:p2"),
         ("stopped", "wPD:p3"),
         ("focused", "wPD:p4"),
         ("missing", "wPD:p5"),
     ):
-        interactive.record_session(_sess(slug, pane_id, 100.0, h_done), state_dir=st)
+        interactive.record_session(_sess(slug, pid, 100.0, h_done), state_dir=st)
     p = [
         _pane("wPD:p1", "pd:ovr", "exited"),
         _pane("wPD:p2", "int:done-tab", "exited"),
@@ -177,24 +167,17 @@ def test_clean_and_garden_interactive(
     ]
     ws = _ok({"workspaces": [{"workspace_id": "wPD", "label": "pd:ovr"}]})
     calls: list[list[str]] = []
-    rep = {
-        ("workspace", "list"): ws,
-        ("pane", "list"): _ok({"panes": p}),
-        ("agent", "list"): _ok({"agents": []}),
-    }
+    rep = {("workspace", "list"): ws, ("pane", "list"): _ok({"panes": p})}
+    rep[("agent", "list")] = _ok({"agents": []})
     run = _stub(rep, calls)
-    dry = clean.run_clean(
-        clean.CleanOptions(dry_run=True), now=500.0, runner=run, state_dir=st
-    )
+    dry_o = clean.CleanOptions(dry_run=True)
+    dry = clean.run_clean(dry_o, now=500.0, runner=run, state_dir=st)
     assert dry.closed_panes == ("wPD:p2", "wPD:p3")
     assert not any(c[:2] == ["pane", "close"] for c in calls)
     assert len(interactive.load_sessions(st)) == 4
     real = clean.run_clean(clean.CleanOptions(), now=500.0, runner=run, state_dir=st)
     assert real.closed_panes == ("wPD:p2", "wPD:p3")
-    assert [c for c in calls if c[:2] == ["pane", "close"]] == [
-        ["pane", "close", "wPD:p2"],
-        ["pane", "close", "wPD:p3"],
-    ]
+    assert [c[2] for c in calls if c[:2] == ["pane", "close"]] == ["wPD:p2", "wPD:p3"]
     assert h_done.is_file()
     assert [sess.slug for sess in interactive.load_sessions(st)] == ["focused"]
     found = interactive.scan_unfinished_handoffs(st)
@@ -210,3 +193,48 @@ def test_clean_and_garden_interactive(
         g_opts, now=2000.0, events_path=no, nightly_dir=no, exec_fn=fake_exec
     )
     assert any("interactive: unfinished handoff done-tab" in f for f in digest.findings)
+
+
+def test_sweep_exited_agentless_unknown_and_reused_tabs(tmp_path: Path) -> None:
+    specs = (
+        ("gone", "int:gone", "wO:p2", "", False, "", ""),
+        ("unk", "int:unk", "wO:p3", "unknown", False, "", ""),
+        ("foc", "int:foc", "wO:p4", "unknown", True, "", ""),
+        ("reused", "int:reused", "wO:p5", "unknown", False, "notes", ""),
+        ("tabren", "int:tabren", "wO:p8", "", False, "", ""),
+        ("plans", "chat-int-plans", "wC:p2", "idle", False, "", ""),
+        ("live", "int:live", "wO:p6", "unknown", False, "", ""),
+        ("desk", "int:desk", "wO:p7", "exited", False, "", ""),
+        ("agent", "int:agent", "wO:p9", "", False, "", "claude"),
+        ("other", "int:other", "wO:p10", "unknown", False, "int:new", ""),
+    )
+    panes: list[dict[str, object]] = []
+    sess_cls, sweep = interactive.InteractiveSession, interactive.sweep_interactive_tabs
+    for slug, lbl, pid, st, foc, live_lbl, ag in specs:
+        s = sess_cls(slug, lbl, "ap", "wO", pid, f"ao-{slug}", "/r", "review", 1.0, "")
+        interactive.record_session(s, state_dir=tmp_path)
+        row = _pane(pid, live_lbl or lbl, st, foc) | {"tab_id": f"t-{slug}"}
+        if not st:
+            del row["agent_status"]
+        panes.append(row | ({"agent": ag} if ag else {}))
+    ags = [
+        {"pane_id": "wC:p2", "name": "ao-plans", "agent_status": "idle"},
+        {"pane_id": "wO:p6", "name": "ao-live", "agent_status": "idle"},
+        {"pane_id": "wO:p7", "name": "ovr-ap", "agent_status": "exited"},
+    ]
+    rep = {("pane", "list"): _ok({"panes": panes})}
+    rep[("agent", "list")] = _ok({"agents": ags})
+    rep[("tab", "list")] = _ok({"tabs": [{"tab_id": "t-tabren", "label": "shell"}]})
+    fail = {**rep, ("agent", "list"): CommandResult(1, "", "down")}
+    assert sweep(_stub(fail, []), state_dir=tmp_path).closed_panes == ()
+    calls: list[list[str]] = []
+    dry = sweep(_stub(rep, calls), state_dir=tmp_path, dry_run=True)
+    assert dry.closed_panes == ("wO:p2", "wO:p3")
+    assert "would prune reused int:reused" in dry.lines
+    assert len(interactive.load_sessions(tmp_path)) == len(specs)
+    res = sweep(_stub(rep, calls), state_dir=tmp_path)
+    assert res.closed_panes == ("wO:p2", "wO:p3")
+    assert [c[2] for c in calls if c[:2] == ["pane", "close"]] == ["wO:p2", "wO:p3"]
+    kept = [s.slug for s in interactive.load_sessions(tmp_path)]
+    assert kept == ["foc", "plans", "live", "desk", "agent", "other"]
+    assert {"pruned reused int:reused", "pruned reused int:tabren"} <= set(res.lines)

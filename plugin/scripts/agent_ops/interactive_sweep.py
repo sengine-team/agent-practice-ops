@@ -30,6 +30,7 @@ class _Run:
     herdr: Runner
     panes: dict[str, JsonObject]
     agents: dict[str, JsonObject]
+    tabs: dict[str, str]
     dry_run: bool
     kept: list[_st.InteractiveSession] = field(default_factory=list)
     closed: list[str] = field(default_factory=list)
@@ -54,20 +55,28 @@ def _close_tab(run: _Run, sess: _st.InteractiveSession, reason: str) -> None:
     run.lines.append(f"{verb} {reason} {lbl} ({pid})")
 
 
+def _is_exited(pane: JsonObject, live: JsonObject | None) -> bool:
+    st = _st.str_field(pane, "agent_status").strip().lower()
+    if live is not None:
+        return (_st.str_field(live, "agent_status").strip().lower() or st) in _EXITED
+    no_agent = not st and not _st.str_field(pane, "agent").strip()
+    return st in _EXITED or st == "unknown" or no_agent
+
+
 def _sweep_one(run: _Run, sess: _st.InteractiveSession) -> None:
     pane = run.panes.get(sess.pane_id)
-    if pane is None:
-        run.lines.append(f"pruned missing {sess.tab_label}")
+    tab_lbl = "" if pane is None else run.tabs.get(_st.str_field(pane, "tab_id"), "")
+    if pane is None or _st.is_reused_pane(pane, tab_lbl):
+        verb = "would prune" if run.dry_run else "pruned"
+        why = "missing" if pane is None else "reused"
+        run.lines.append(f"{verb} {why} {sess.tab_label}")
         run.changed = True
         return
     live = run.agents.get(sess.pane_id)
-    if _st.is_protected_pane(sess, pane, live):
+    if _st.is_protected_pane(sess, pane, live, tab_lbl):
         run.kept.append(sess)
         return
-    foc = pane.get("focused") is True
-    live_st = _st.str_field(live, "agent_status") if live else ""
-    st = (_st.str_field(pane, "agent_status") or live_st).strip().lower()
-    if st in _EXITED and not foc:
+    if _is_exited(pane, live) and pane.get("focused") is not True:
         _close_tab(run, sess, "exited")
         return
     run.kept.append(sess)
@@ -79,17 +88,21 @@ def sweep_interactive_tabs(
     state_dir: Path | None = None,
     dry_run: bool = False,
 ) -> SweepResult:
-    """Close unfocused exited or stopped tabs and prune missing pane records."""
+    """Close unfocused exited tabs and prune missing or reused pane records."""
     tracked = _st.load_sessions(state_dir)
     if not tracked:
         return SweepResult()
-    p_rows = _st.herdr_rows(herdr, ["pane", "list"], "panes")
-    if p_rows is None:
+    if (
+        (p_rows := _st.herdr_rows(herdr, ["pane", "list"], "panes")) is None
+        or (a_rows := _st.herdr_rows(herdr, ["agent", "list"], "agents")) is None
+        or (t_rows := _st.herdr_rows(herdr, ["tab", "list"], "tabs")) is None
+    ):
         return SweepResult()
-    a_rows = _st.herdr_rows(herdr, ["agent", "list"], "agents") or []
-    panes = {pid: r for r in p_rows if (pid := _st.str_field(r, "pane_id"))}
-    agents = {pid: r for r in a_rows if (pid := _st.str_field(r, "pane_id"))}
-    run = _Run(herdr, panes, agents, dry_run)
+    sf = _st.str_field
+    panes = {pid: r for r in p_rows if (pid := sf(r, "pane_id"))}
+    agents = {pid: r for r in a_rows if (pid := sf(r, "pane_id"))}
+    tabs = {tid: sf(r, "label") for r in t_rows if (tid := sf(r, "tab_id"))}
+    run = _Run(herdr, panes, agents, tabs, dry_run)
     for sess in tracked:
         _sweep_one(run, sess)
     if run.changed and not dry_run:
