@@ -503,14 +503,9 @@ def test_recorded_remote_pane_resolves_there_before_a_local_twin(
     host = '[[offload]]\nname = "legion"\nenabled = false\nherdr_machine = "l-legion"\n'
     state = _env(tmp_path, monkeypatch, host)
     (state / "dispatches").mkdir(parents=True)
-    rec = {
-        "dispatch_id": DID,
-        "agent": "ao-remote",
-        "pane": "w5:p1",
-        "machine": "legion",
-    }
+    rec = {"dispatch_id": DID, "agent": "ao-remote", "pane": "w5:p1"}
     _ = (state / "dispatches" / f"{DID}.json").write_text(
-        json.dumps(rec), encoding="utf-8"
+        json.dumps(rec | {"machine": "legion"}), encoding="utf-8"
     )
     rows = {
         "": [{"name": "local-twin", "pane_id": "w5:p1", "agent_status": "idle"}],

@@ -43,17 +43,10 @@ def _create_home(
     lbl = cmd[cmd.index("--label") + 1]
     workspaces.append({"workspace_id": "wHOME", "label": lbl})
     tabs.append({"tab_id": "wHOME:t1", "workspace_id": "wHOME", "label": "ntw"})
-    panes.append({"pane_id": "wHOME:p1", "workspace_id": "wHOME", "tab_id": "wHOME:t1"})
-    return _ok(
-        {
-            "tab": {"tab_id": "wHOME:t1", "workspace_id": "wHOME"},
-            "root_pane": {
-                "workspace_id": "wHOME",
-                "pane_id": "wHOME:p1",
-                "tab_id": "wHOME:t1",
-            },
-        }
-    )
+    root = {"workspace_id": "wHOME", "pane_id": "wHOME:p1", "tab_id": "wHOME:t1"}
+    panes.append(root)
+    tab = {"tab_id": "wHOME:t1", "workspace_id": "wHOME"}
+    return _ok({"tab": tab, "root_pane": root})
 
 
 def _rename_row(
@@ -399,7 +392,9 @@ def test_relabel_dry_run_apply_idempotency_and_guards(
     assert "worker sessions cannot run" in capsys.readouterr().err
 
 
-def test_oversee_focus_layout_and_protection_guards(tmp_path: Path) -> None:
+def test_oversee_focus_layout_and_protection_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     workspaces: list[dict[str, object]] = [
         {"workspace_id": "wOV", "label": "oversee"},
         {"workspace_id": "wBO", "label": "books:ovr"},
@@ -448,13 +443,17 @@ def test_oversee_focus_layout_and_protection_guards(tmp_path: Path) -> None:
     assert ["tab", "rename", "wBO:t1", "books:ovr"] in calls
     assert ["workspace", "focus", "wOV"] in calls
 
+    socket_path = str(tmp_path / "herdr.sock")
+    monkeypatch.setenv("HERDR_SOCKET_PATH", socket_path)
+    moves: list[tuple[str, int, str]] = []
     lay = layout.apply_layout(
         layout.LayoutOptions(ensure_home=True),
         runner=runner,
-        move_fn=lambda *_a: None,
+        move_fn=lambda ws, index, sock: moves.append((ws, index, sock)),
         configured={},
     )
-    assert (lay.home_created, lay.relabel.applied) == (True, True)
+    assert (lay.home_created, lay.relabel.applied, lay.moves) == (True, True, 1)
+    assert moves == [("wHOME", 1, socket_path)]
     assert ["tab", "rename", "wHOME:t1", "~"] in calls
     assert ["pane", "rename", "wHOME:p1", "~"] in calls
 

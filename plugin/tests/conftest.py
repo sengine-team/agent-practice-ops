@@ -20,11 +20,11 @@ def _block_live_host_tools(tmp_path_factory: pytest.TempPathFactory) -> None:
     """Keep pytest and mutmut isolated from the launching Agent Ops session."""
     from agent_ops.runs import SESSION_ENVS
 
-    host = "HERDR_ENV HERDR_WORKSPACE_ID HERDR_PANE_ID CLAUDECODE CODEX_SANDBOX"
-    host += " ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID GROK_SESSION_ID GROK_CLI"
+    host = "CLAUDECODE CODEX_SANDBOX ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID"
+    host += " GROK_SESSION_ID GROK_CLI"
     bindings = (*SESSION_ENVS, *host.split())
     for name in tuple(os.environ):
-        if name in bindings or name.startswith(("AGENT_OPS_", "AGENT_RUNS_")):
+        if name in bindings or name.startswith(("AGENT_OPS_", "AGENT_RUNS_", "HERDR_")):
             del os.environ[name]
     stub_dir = tmp_path_factory.mktemp("blocked-bin")
     for name in (*_TOOLS, "ssh", "peer-ssh"):
