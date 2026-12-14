@@ -29,6 +29,8 @@ Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-13: "B
 
 Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-12-13: "By 2027-01-13, move folder_trust_toml.py from agent_ops.dispatch_worktree into the existing agent_ops.codex_trust module, keeping the Claude/Codex dispatch entry point and its atomic write path in place; return the dispatch_worktree cap to 760; consolidate fork and checkout regression setup in test_dispatch_worktree.py, preserve the cases, and tighten the test cap to the measured result. No further dispatch_worktree raise before the redesign lands."
 
+Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-14: "By 2027-01-13, move Herdr dialog revision and workspace verification into agent_ops.decision_observation and authority output formatting into agent_ops.list_views. Consolidate repeated decision row and source lookups and restore the decisions cap to 970 nonblank lines or fewer. Verify stale-dialog and inventory refusals, caller authority, local dispositions, and owner answer receipts. Keep every receiving module within its existing cap. Use existing modules and allow no further decisions budget raise before the redesign lands."
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
