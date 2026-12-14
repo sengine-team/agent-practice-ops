@@ -636,3 +636,40 @@ def test_tick_dispatches_verifies_tip_receipt_without_storing_hold(
     assert second.outcome == "merged"
     assert _git(repo, "rev-parse", "master^2") == tip
     assert merge_holds.load_holds(state) == []
+
+
+def test_scan_conflicts_collapses_records_older_than_72h(tmp_path: Path) -> None:
+    state, now = tmp_path / "state", 1_000_000.0
+    cutoff = now - 72 * 3600
+    assert dispatch_worktree.scan_conflicts(state, now=now) == []
+
+    def add(
+        did: str,
+        repo: str,
+        ts: float,
+        status: dispatch_worktree.WorktreeStatus = "conflict",
+    ) -> None:
+        wt, br = f"{repo}/.worktrees/{did}", f"dispatch/{did}"
+        rec = dispatch_worktree.DispatchWorktree(
+            did, "ap", repo, wt, br, "abc", "ao-1", ts, status, ("app.txt",)
+        )
+        dispatch_worktree.upsert_record(rec, state)
+
+    add("d-merged", "/r/old", cutoff - 10_000, "merged")
+    assert dispatch_worktree.scan_conflicts(state, now=now) == []
+
+    add("d-old-edge", "/r/alpha", cutoff - 1)
+    add("d-oldest", "/r/beta", cutoff - 5000)
+    add("d-old-same", "/r/alpha", cutoff - 100)
+    summary = "dispatch-worktree: 3 conflict record(s) older than 3d in 2 repo(s), oldest d-oldest; see agent-ops cleanup"
+    assert dispatch_worktree.scan_conflicts(state, now=now) == [summary]
+
+    add("d-cutoff", "/r/alpha", cutoff)
+    add("d-recent", "/r/gamma", now - 60)
+    before = dispatch_worktree.load_worktrees(state)
+    assert dispatch_worktree.scan_conflicts(state, now=now) == [
+        "dispatch-worktree: conflict in alpha (dispatch/d-cutoff: app.txt)",
+        "dispatch-worktree: conflict in gamma (dispatch/d-recent: app.txt)",
+        summary,
+    ]
+    assert dispatch_worktree.load_worktrees(state) == before

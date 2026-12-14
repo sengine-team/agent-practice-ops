@@ -147,15 +147,25 @@ def build_note(wt: DispatchWorktree | None) -> str:
     )
 
 
-def scan_conflicts(state_dir: Path | None = None) -> list[str]:
+_CONFLICT_WINDOW_S = 72 * 3600
+
+
+def scan_conflicts(
+    state_dir: Path | None = None, *, now: float | None = None
+) -> list[str]:
     """Return garden findings for unresolved build-dispatch merge conflicts."""
-    findings: list[str] = []
-    for rec in load_worktrees(state_dir):
-        if rec.status != "conflict":
-            continue
-        repo_name = Path(rec.repo).name or rec.repo
-        files = ", ".join(rec.conflict_files) if rec.conflict_files else "unknown"
+    cutoff = (time.time() if now is None else now) - _CONFLICT_WINDOW_S
+    conflicts = [r for r in load_worktrees(state_dir) if r.status == "conflict"]
+    older = [r for r in conflicts if r.created_at < cutoff]
+    findings = [
+        f"dispatch-worktree: conflict in {Path(r.repo).name or r.repo} ({r.branch}: {', '.join(r.conflict_files) or 'unknown'})"
+        for r in conflicts
+        if r.created_at >= cutoff
+    ]
+    if older:
+        oldest = min(older, key=lambda r: (r.created_at, r.dispatch_id)).dispatch_id
+        repos = len({r.repo for r in older})
         findings.append(
-            f"dispatch-worktree: conflict in {repo_name} ({rec.branch}: {files})"
+            f"dispatch-worktree: {len(older)} conflict record(s) older than 3d in {repos} repo(s), oldest {oldest}; see agent-ops cleanup"
         )
     return findings
