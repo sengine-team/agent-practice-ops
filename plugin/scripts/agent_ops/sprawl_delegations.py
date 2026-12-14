@@ -7,9 +7,8 @@ import json
 import tomllib
 from typing import TYPE_CHECKING, TypeGuard
 
-from agent_ops import divisions
+from agent_ops import divisions, sprawl_scopes
 from agent_ops.jsontypes import is_list
-from agent_ops.sprawl_scopes import opt_int, valid_edge_expiry
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -29,7 +28,6 @@ KINDS = frozenset(
     }
 )
 _DEFAULT_MAX_ACCEPTED = 20
-_MAX_EXPIRY_DAYS = 90
 
 
 def is_table(value: object) -> TypeGuard[dict[str, object]]:
@@ -53,9 +51,10 @@ def max_accepted(root: Path) -> int | None:
     raw = None if loaded is None else loaded.get("guardrails", {})
     if not is_table(raw):
         return None
-    expiry = opt_int(raw.get("max_expiry_days", _MAX_EXPIRY_DAYS))
-    value = opt_int(raw.get("max_accepted", _DEFAULT_MAX_ACCEPTED))
-    return value if expiry is not None and expiry <= _MAX_EXPIRY_DAYS else None
+    limit = sprawl_scopes.MAX_ACCEPTED_EXPIRY_DAYS
+    expiry = sprawl_scopes.opt_int(raw.get("max_expiry_days", limit))
+    value = sprawl_scopes.opt_int(raw.get("max_accepted", _DEFAULT_MAX_ACCEPTED))
+    return value if expiry is not None and expiry <= limit else None
 
 
 def baseline_sections(root: Path) -> BaselineSections | None:
@@ -89,7 +88,7 @@ def added_edges_bounded(main: Path, tree: Path) -> bool:
         return False
     today = datetime.datetime.now().astimezone().date()
     return all(
-        sec == "edges" and valid_edge_expiry(entry, today)
+        sec == "edges" and sprawl_scopes.valid_edge_expiry(entry, today)
         for sec, entries in tree_sec.items()
         if sec != "exceptions"
         for ident, entry in entries.items()

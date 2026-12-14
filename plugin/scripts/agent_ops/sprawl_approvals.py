@@ -57,14 +57,16 @@ def evidence_for(repo: Path, division: str) -> Evidence:
 
 
 def _supports(
-    brief: briefs.Brief | None, repo: Path, scope: str, severity: briefs.Severity
+    brief: briefs.Brief | None,
+    repo: Path,
+    scope: str,
+    kind: briefs.Severity,
+    extra: str = "",
 ) -> bool:
-    return (
-        brief is not None
-        and brief.severity == severity
-        and brief.repo == str(repo)
-        and scope in brief.summary.splitlines()
-    )
+    if brief is None or brief.severity != kind or brief.repo != str(repo):
+        return False
+    lines = brief.summary.splitlines()
+    return scope in lines and (not extra or extra in lines)
 
 
 def _split_problem(kind: str, target: str, ev: Evidence) -> str:
@@ -81,16 +83,6 @@ def _split_problem(kind: str, target: str, ev: Evidence) -> str:
     )
 
 
-def _expert_supports(
-    brief: briefs.Brief | None, repo: Path, kind: str, scope: str
-) -> bool:
-    if not _supports(brief, repo, scope, "info"):
-        return False
-    return kind != "external-dep" or (
-        brief is not None and EXTERNAL_DEP_CHECKS in brief.summary.splitlines()
-    )
-
-
 def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
     """Why one sprawl-approvals.json row grants nothing, or "" when it is verified."""
     kind, target = _text(row, "kind"), _text(row, "target")
@@ -100,7 +92,8 @@ def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
     scope_err = target_problem(kind, target, ev.charters) or _split_problem(
         kind, target, ev
     )
-    expert_hint = f" and {EXTERNAL_DEP_CHECKS}" if kind == "external-dep" else ""
+    extra = EXTERNAL_DEP_CHECKS if kind == "external-dep" else ""
+    expert_hint = f" and {extra}" if extra else ""
     checks = (
         (row.get("overseer") == ev.division, f"overseer is not {ev.division}"),
         (row.get("verdict") == "approve", "verdict is not approve"),
@@ -114,8 +107,12 @@ def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
             f"decision must be a {ev.division} decision brief for {ev.repo} with the line {scope}",
         ),
         (
-            _expert_supports(
-                ev.briefs.get(_text(row, "expert_opinion")), ev.repo, kind, scope
+            _supports(
+                ev.briefs.get(_text(row, "expert_opinion")),
+                ev.repo,
+                scope,
+                "info",
+                extra,
             ),
             f"expert opinion must be an info brief for {ev.repo} with the line {scope}{expert_hint}",
         ),

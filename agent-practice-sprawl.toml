@@ -735,8 +735,9 @@ name = "agent_ops.sprawl_approvals"
 paths = ["plugin/scripts/agent_ops/sprawl_approvals.py", "plugin/scripts/agent_ops/sprawl_delegations.py", "plugin/scripts/agent_ops/sprawl_scopes.py", "plugin/scripts/agent_ops/sprawl_exports.py", "plugin/scripts/agent_ops/sprawl_repo.py", "plugin/scripts/agent_ops/sprawl_grant.py"]
 tests = ["plugin/tests/test_sprawl_approvals.py", "plugin/tests/test_sprawl_grant.py"]
 # raised from 397 to 980 under owner brief b-20261213-2136-2d1b: limit-weakening and edge kinds plus the decisions sprawl-grant command; measured 849 plus 15%, within the agent_ops.rules reallocation
-budget_lines = 980
-reason = "Scoped grant lookup, environment handoff, and tests for b-20261210-1942-acb5, extended by owner brief b-20261213-2136-2d1b with module budget and internal edge grants and the agent-ops decisions sprawl-grant command."
+# raised from 980 to 1527 under lead decision b-20261214-1025-9485 (expert b-20261214-1024-f72a) for owner rulings b-20261214-0919-81d3 and b-20261214-0922-11b5
+budget_lines = 1527
+reason = "Scoped grant lookup, environment handoff, and tests for b-20261210-1942-acb5, extended by owner briefs b-20261213-2136-2d1b, b-20261214-0919-81d3, and b-20261214-0922-11b5 (lead grant b-20261214-1025-9485, expert b-20261214-1024-f72a)."
 owns = "Matching verified Sprawl approval records to the owning division and its delegated repo scope, validating and recording lead grants, and binding the resulting context to the checked checkout."
 capabilities = []
 may_import = ["agent_ops.divisions", "agent_ops.tools"]

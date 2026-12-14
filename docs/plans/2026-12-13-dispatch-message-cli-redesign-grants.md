@@ -2,7 +2,7 @@
 kind: plan
 status: active
 date: 2026-12-13
-last_verified: 2026-12-13
+last_verified: 2026-12-14
 ---
 # Redesign conditions for agent_ops.dispatch, agent_ops.message, agent_ops.cli and agent_ops.handoffs
 
@@ -90,6 +90,10 @@ Overseer approved redesign of agent_ops.offload_return: agent-practice: 2026-12-
 Overseer approved redesign of agent_ops.tools: agent-practice: 2026-12-14: "By 2027-01-13, review the shared verifier and Git helpers with their existing callers. Keep the receipt mode and diagnostic handling shared and preserve the distinct pre-brief and merge bases."
 
 Lead grant `b-20261214-0807-c8ca` and expert review `b-20261214-0807-cf8a` cover these three redesigns, six measured O2 caps, and two file registrations within existing modules.
+
+Overseer approved redesign of agent_ops.sprawl_approvals: agent-practice: 2026-12-14: "By 2027-01-13, review splitting the delegation-kind checks from the export checks and tighten the cap to the measured result. No further sprawl_approvals raise before then."
+
+Lead decision `b-20261214-1025-9485` and expert review `b-20261214-1024-f72a` cover the measured 1527 cap for owner rulings `b-20261214-0919-81d3` and `b-20261214-0922-11b5`.
 
 ## What each condition asks for
 
