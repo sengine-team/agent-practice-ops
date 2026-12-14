@@ -37,7 +37,10 @@ def _text(row: Mapping[str, object], key: str) -> str:
 
 def evidence_for(repo: Path, division: str) -> Evidence:
     """Load what a grant row for ``division`` in ``repo`` must match."""
-    found = {brief.id: brief for brief in briefs.list_briefs(include_resolved=True)}
+    found = {
+        brief.id: brief
+        for brief in briefs.list_briefs(include_resolved=True, include_archived=True)
+    }
     return Evidence(
         repo,
         division,

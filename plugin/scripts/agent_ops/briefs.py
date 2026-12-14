@@ -16,6 +16,7 @@ from agent_ops.divisions import (
     Division,
     file_lock,
     make_id,
+    read_json_lines,
     read_json_list,
     state_path,
     write_json_list,
@@ -42,7 +43,8 @@ def _division_file(division: str, state_dir: Path | None = None) -> Path:
 
 
 def _read_briefs(path: Path) -> list[Brief]:
-    return [item for raw in read_json_list(path) if (item := brief_from_json(raw))]
+    rows = read_json_lines(path) if path.suffix == ".jsonl" else read_json_list(path)
+    return [item for raw in rows if (item := brief_from_json(raw))]
 
 
 def add_brief(
@@ -87,30 +89,28 @@ def list_briefs(
     division: str | None = None,
     *,
     include_resolved: bool = False,
+    include_archived: bool = False,
     divisions: Mapping[str, Division] | None = None,
     state_dir: Path | None = None,
 ) -> list[Brief]:
     """Return briefs across all divisions or one division (including children)."""
     folder = briefs_dir(state_dir)
-    if not folder.is_dir():
-        return []
-    allowed: set[str] | None = None
-    if division is not None:
-        allowed = (
-            set(descendant_names(division, divisions))
-            if divisions is not None
-            else {division}
-        )
-    found: list[Brief] = []
-    for path in sorted(folder.glob("*.json")):
-        for brief in _read_briefs(path):
-            if allowed is not None and brief.division not in allowed:
-                continue
-            if not include_resolved and brief.resolved is not None:
-                continue
-            found.append(brief)
-    found.sort(key=lambda b: b.created, reverse=True)
-    return found
+    allowed = (
+        set(descendant_names(division, divisions or {}))
+        if division is not None
+        else None
+    )
+    paths = sorted(folder.glob("*.json"))
+    if include_archived:
+        paths.extend(sorted((folder.parent / "archive" / "briefs").glob("*.jsonl")))
+    found = [
+        brief
+        for path in paths
+        for brief in _read_briefs(path)
+        if (allowed is None or brief.division in allowed)
+        and (include_resolved or brief.resolved is None)
+    ]
+    return sorted(found, key=lambda b: b.created, reverse=True)
 
 
 def find_info_brief(key: str, division: str | None) -> Brief | None:

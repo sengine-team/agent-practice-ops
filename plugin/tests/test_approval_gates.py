@@ -13,7 +13,15 @@ from _decision_helpers import (
     decision_command,
     fake_host,
 )
-from agent_ops import briefs, decision_records, divisions, handoffs
+from agent_ops import (
+    authority,
+    briefs,
+    decision_records,
+    divisions,
+    garden_prune,
+    handoffs,
+)
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -214,3 +222,40 @@ def test_claimed_gate_disposition(
     assert json.loads(decision("next")) is None
     revised = next(row for row in decision_records.list_decisions() if row["id"] != key)
     assert revised.get("provenance") is None
+
+
+@pytest.mark.parametrize("owner_class", [None, "spend", "sprawl-beyond-remit"])
+@pytest.mark.parametrize("source", ["live", "archived", "archived-id", "lead"])
+def test_cited_owner_answer_needs_a_matching_record(
+    decision: DecisionCommand,
+    monkeypatch: pytest.MonkeyPatch,
+    owner_class: str | None,
+    source: str,
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "ap")
+    monkeypatch.setenv("AGENT_RUNS_MODE", "route")
+    evidence = briefs.add_brief(
+        briefs.BriefInput("general", "Ruling", "Approve", "info")
+    )
+    target = briefs.add_brief(briefs.BriefInput("ap", "Parser redesign", "Approve"))
+    if owner_class is not None:
+        tier = "lead" if source == "lead" else "owner"
+        answered = JsonObject(
+            id="d-owner",
+            kind="question",
+            answer="Approve the parser redesign",
+            answered=10,
+            ruling_evidence=evidence.id,
+            approval=authority.receipt(owner_class, tier, tier, evidence.id, 10),
+        )
+        divisions.write_json_list(decision_records.path_for_decisions(), [answered])
+    if source.startswith("archived"):
+        _ = garden_prune.run_upkeep(divisions.state_path(), now=10**10)
+        assert not decision_records.list_decisions()
+    reference = "d-owner" if source == "archived-id" else evidence.id
+    out = decision(
+        "close", target.id, "--class=sprawl-beyond-remit", f"--evidence={reference}"
+    )
+    assert "approved: lead ap" in out
+    approved = owner_class == "sprawl-beyond-remit" and source != "lead"
+    assert ("enforce would refuse" in out) is not approved

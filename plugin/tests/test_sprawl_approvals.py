@@ -13,6 +13,7 @@ from agent_ops import (
     decision_records,
     dispatch_context,
     divisions,
+    garden_prune,
     garden_scan,
     sprawl_approvals,
 )
@@ -111,6 +112,25 @@ def test_exports_exact_grants_for_assigned_checkout(
         sprawl_approvals.ROOT_ENV: str(tree),
     }
     assert not sprawl_approvals.env_pairs(tmp_path / "other", tree)
+
+
+def test_grant_still_exports_after_evidence_is_archived(
+    approvals: tuple[Path, Callable[..., None]],
+) -> None:
+    repo, _ = approvals
+    for brief in briefs.list_briefs():
+        _ = briefs.resolve_brief(brief.id)
+    assert (
+        garden_prune.run_upkeep(divisions.state_path(), now=10**10).briefs_archived == 5
+    )
+    assert not briefs.list_briefs(include_resolved=True)
+    assert sprawl_approvals.has_grant(repo, "redesign:parser", "public-domain")
+    assert (
+        "redesign:parser=public-domain"
+        in dict(sprawl_approvals.env_pairs(repo, repo))[
+            sprawl_approvals.CONTEXT_ENV
+        ].splitlines()
+    )
 
 
 @pytest.mark.parametrize(

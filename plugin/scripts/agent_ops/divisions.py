@@ -57,6 +57,7 @@ from agent_ops.divisions_io import (
     oversee_desk as oversee_desk,
 )
 from agent_ops.divisions_io import read_divisions_config
+from agent_ops.divisions_io import read_json_lines as read_json_lines
 from agent_ops.divisions_io import (
     read_json_list as read_json_list,
 )

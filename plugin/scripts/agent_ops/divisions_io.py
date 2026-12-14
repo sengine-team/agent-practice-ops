@@ -87,6 +87,15 @@ def write_json_list(path: Path, items: Sequence[Mapping[str, object]]) -> None:
     atomic_write(path, json.dumps(list(items), indent=2) + "\n")
 
 
+def read_json_lines(path: Path) -> Generator[JsonObject]:
+    """Yield JSON objects from an append-only archive."""
+    try:
+        with path.open(encoding="utf-8") as handle:
+            yield from filter(None, map(loads_object, handle))
+    except (OSError, UnicodeError):
+        return
+
+
 def is_oversee_workspace(label: str) -> bool:
     """True for ``oversee``, ``<short>:ovr``, and legacy ``oversee-runs`` / ``ovr:*``."""
     return (
