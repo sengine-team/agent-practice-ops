@@ -24,6 +24,8 @@ Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-13: "No
 
 Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-13: "Only measured lead grants until the 2027-01-13 redesign."
 
+Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-13: "By 2027-01-13, move delivery notice formatting and dependency-brief lookup from handoffs_deliver.py into handoffs_orders.py. Move standing-order list formatting into the existing agent_ops.list_views module, which measures 802 of 915 lines. Bring handoffs to 770 nonblank lines or fewer and verify paused divisions, standing-order reminders, and acknowledgment of completed routes by ID. Keep the existing module boundaries and route any proposed new module or expanded capability to the owner. Allow no further handoffs budget raise before the redesign lands."
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
