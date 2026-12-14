@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from agent_ops import divisions
 from agent_ops import message as _msg
 from agent_ops import message_receipt_parse as _parse
 from agent_ops.herdr_launch import prompt_agent
@@ -43,8 +44,7 @@ def deliver_idle(
         return _fail(req, f"{name} is {state}; refusing PTY prompt")
     if status not in READY_PROMPT_STATES or agent.get("interactive_ready") is not True:
         return _fail(req, f"{name} is not idle and interactive-ready")
-    err = prompt_agent(target_herdr, name, f"{req.subject}\n\n{req.body}")
-    if err:
+    if err := prompt_agent(target_herdr, name, f"{req.subject}\n\n{req.body}"):
         return _fail(req, err)
     return _msg.ok_result(req, "idle-prompt", "sent", f"prompted idle pane {name}")
 
@@ -52,7 +52,7 @@ def deliver_idle(
 def resolve_on_runner(target: str, herdr: Runner) -> JsonObject | None:
     rows = herdr_rows(herdr, ["agent", "list"], "agents")
     pane = target.split("/", 1)[-1].split("#", 1)[0].strip() if "/" in target else ""
-    keys = {target, pane, target.removeprefix("herdr:")} - {""}
+    keys = {target, pane, divisions.agent_target_name(target)} - {""}
     matches = [
         r
         for r in rows

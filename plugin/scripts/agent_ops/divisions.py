@@ -12,6 +12,7 @@ from agent_ops.division_identity import (
 )
 from agent_ops.division_identity import Division as Division
 from agent_ops.division_identity import agent_name as agent_name
+from agent_ops.division_identity import desk_tag as desk_tag
 from agent_ops.division_identity import (
     interactive_slug_from_label as interactive_slug_from_label,
 )
@@ -138,6 +139,14 @@ def find_division(query: str, divisions: Mapping[str, Division]) -> Division | N
         (div for div in divisions.values() if div.workspace_prefix.lower() == lowered),
         None,
     )
+
+
+def agent_target_name(target: str) -> str:
+    """Expand a division workspace label or strip the Herdr name prefix."""
+    tag = desk_tag(target)
+    if tag and not any(char in tag for char in ":/\\"):
+        return agent_name(find_division(tag, load_divisions()) or tag)
+    return target.removeprefix("herdr:")
 
 
 def lead_owns_pane(pane: str, herdr: Runner) -> bool:

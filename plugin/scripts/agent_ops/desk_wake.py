@@ -49,7 +49,7 @@ def resolve(
     target: str, configured: Mapping[str, divisions.Division]
 ) -> divisions.Division | None:
     """Match a division name, tag, workspace label or desk agent name; never oversee."""
-    name = target.strip().removesuffix(":ovr")
+    name = divisions.desk_tag(target.strip()) or target.strip()
     if not name or name == "oversee" or name.startswith("oversee-"):
         return None
     found = divisions.find_division(name, configured)

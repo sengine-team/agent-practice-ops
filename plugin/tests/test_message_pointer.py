@@ -8,7 +8,7 @@ import stat
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import cli, divisions, handoffs, inbox_cutover
+from agent_ops import cli, divisions, handoffs, inbox_cutover, wake
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -153,8 +153,7 @@ def test_acknowledged_inbox_drops_the_pointer_without_typing(
     for item in handoffs.list_handoffs("sysadmin", inbox=True):
         assert handoffs.acknowledge(item, now=5.0) is not None
     desk.set()
-    out = _deliver(capsys)
-    assert "inbox pointer" not in out
+    assert "inbox pointer" not in _deliver(capsys)
     assert desk.prompts() == []
 
 
@@ -177,20 +176,21 @@ def test_ack_of_a_delivered_route_handoff_clears_its_notice(
     assert desk.prompts() == []
 
 
-def test_message_wake_types_pointer_only_into_idle_empty_desk(
-    desk: Desk, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("target", ["wTT:p1", "sys:ovr", "ovr-sys", "ovr:sys"])
+def test_wake_and_owed_pointer_resolve_the_same_desk(
+    desk: Desk, capsys: pytest.CaptureFixture[str], target: str
 ) -> None:
-    args = ["message", "wTT:p1", "--kind", "wake", "--json", "--subject"]
+    args = ["message", target, "--kind", "wake", "--json", "--subject"]
     desk.set(screen=DRAFT)
     assert cli.main([*args, "check the sys inbox", "--body", "first"]) == 0
     held = json.loads(capsys.readouterr().out)
     assert (held["route"], held["status"]) == ("inbox", "queued")
     assert "pointer held" in held["detail"]
     assert desk.prompts() == []
+    _ = wake.pointer_mark("agent:ovr-sys").write_text(target, encoding="utf-8")
     desk.set()
-    assert cli.main([*args, "check the sys inbox now", "--body", "second"]) == 0
-    typed = json.loads(capsys.readouterr().out)
-    assert "typed inbox pointer into ovr-sys" in typed["detail"]
+    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
+    assert "typed inbox pointer into ovr-sys" in capsys.readouterr().out
     [prompt] = desk.prompts()
     assert "agent-ops handoff list --division agent:ovr-sys --inbox" in prompt[3]
 

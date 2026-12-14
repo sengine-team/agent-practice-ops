@@ -56,15 +56,18 @@ def workspace_label(division: Division | str | None) -> str:
 
 def leader_workspace_labels(division: Division) -> tuple[str, ...]:
     """Accept the current, pre-rename and legacy labels in that order."""
-    return tuple(
-        dict.fromkeys(
-            (
-                workspace_label(division),
-                workspace_label(division.tag),
-                f"ovr:{division.tag}",
-            )
-        )
-    )
+    current = workspace_label(division)
+    legacy = f"ovr:{division.tag}"
+    return tuple(dict.fromkeys((current, workspace_label(division.tag), legacy)))
+
+
+def desk_tag(label: str) -> str:
+    """Return ``<short>`` for ``<short>:ovr`` or legacy ``ovr:<short>``, else empty."""
+    if label.endswith(":ovr") and len(label) > 4:
+        return label[:-4]
+    if label.startswith("ovr:") and len(label) > 4:
+        return label[4:]
+    return ""
 
 
 GENERAL_WORKER_LABEL = "oversee:ao"

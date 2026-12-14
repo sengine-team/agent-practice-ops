@@ -390,8 +390,8 @@ def test_oversee_never_resolves_as_a_desk(divs: dict[str, divisions.Division]) -
     for name in ("oversee", "oversee:ovr", "oversee-runs"):
         assert desk_wake.resolve(name, divs) is None
     assert desk_wake.wake_division("oversee", "test", runner=FakeHerdr()) == "skipped"
-    assert desk_wake.resolve("ovr-ap", divs) == divs["agent-practice"]
-    assert desk_wake.resolve("ap:ovr", divs) == divs["agent-practice"]
+    for name in ("ovr-ap", "ap:ovr", "ovr:ap"):
+        assert desk_wake.resolve(name, divs) == divs["agent-practice"]
 
 
 # Waking a desk.
