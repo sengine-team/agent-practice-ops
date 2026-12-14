@@ -32,6 +32,8 @@ from agent_ops.division_identity import (
 )
 from agent_ops.division_identity import workspace_label as workspace_label
 from agent_ops.division_identity import workspace_tab_label as workspace_tab_label
+from agent_ops.division_panes import dispatch_records as dispatch_records
+from agent_ops.division_panes import division_has_pane, pane_agent_name
 from agent_ops.divisions_io import (
     OVERSEE_DIVISION as OVERSEE_DIVISION,
 )
@@ -71,6 +73,8 @@ from agent_ops.sidecars import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from agent_ops.commands import Runner
 
 
 def xdg_path(env_var: str, fallback: tuple[str, ...]) -> Path:
@@ -157,4 +161,26 @@ def find_division(query: str, divisions: Mapping[str, Division]) -> Division | N
     return next(
         (div for div in divisions.values() if div.workspace_prefix.lower() == lowered),
         None,
+    )
+
+
+def lead_owns_pane(pane: str, herdr: Runner) -> bool:
+    """Check whether the calling division lead owns a local Herdr pane."""
+    caller = os.environ.get("HERDR_PANE_ID", "")
+    workspace = os.environ.get("HERDR_WORKSPACE_ID", "")
+    if not (pane and caller and workspace):
+        return False
+    agents = live_agents(herdr)
+    caller_name = pane_agent_name(agents, caller, workspace)
+    label = live_workspace_label(herdr, workspace)
+    division = next(
+        (
+            div
+            for div in load_divisions().values()
+            if caller_name == agent_name(div) and label in leader_workspace_labels(div)
+        ),
+        None,
+    )
+    return division is not None and division_has_pane(
+        division, pane, agents, herdr, state_path() / "dispatches"
     )

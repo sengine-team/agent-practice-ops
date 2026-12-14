@@ -14,7 +14,7 @@ from agent_ops.commands import (
     CommandResult,
     make_runner,
 )
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -31,10 +31,17 @@ def collie_runner() -> Runner:
 
 
 def who_rows(collie: Runner) -> list[JsonObject]:
+    return _rows_from_payload(_who(collie))
+
+
+def _who(collie: Runner) -> object:
     reply = collie(["walky", "who", "--all", "--json"])
     if reply.returncode != 0:
-        return []
-    return _rows_from_payload(reply.stdout)
+        return None
+    try:
+        return json.loads(reply.stdout, object_pairs_hook=JsonObject)
+    except ValueError:
+        return None
 
 
 def match_rows(rows: Sequence[JsonObject], target: str) -> list[JsonObject]:
@@ -54,7 +61,7 @@ def match_rows(rows: Sequence[JsonObject], target: str) -> list[JsonObject]:
 
 def walky_is_oversee(row: JsonObject) -> bool:
     name = _text(row.get("name"))
-    if _is_oversee_name(name):
+    if is_oversee_name(name):
         return True
     space = row.get("space")
     if isinstance(space, JsonObject):
@@ -65,8 +72,17 @@ def walky_is_oversee(row: JsonObject) -> bool:
     return _text(space) == "oversee"
 
 
-def send_walky(address: str, subject: str, body: str) -> CommandResult:
+def who_self(collie: Runner) -> str:
+    payload = _who(collie)
+    return _text(payload.get("self")) if isinstance(payload, JsonObject) else ""
+
+
+def send_walky(
+    address: str, subject: str, body: str, *, outside: bool = False
+) -> CommandResult:
     args = ["walky", "send", address, "--subject", subject]
+    if outside:
+        args.append("--outside")
     return _run_with_stdin("collie", args, body)
 
 
@@ -78,25 +94,15 @@ def row_name(row: JsonObject) -> str:
     return _text(row.get("name"))
 
 
-def _rows_from_payload(text: str) -> list[JsonObject]:
-    raw: object
-    try:
-        raw = json.loads(text, object_pairs_hook=JsonObject)
-    except ValueError:
-        raw = loads_object(text)
+def _rows_from_payload(raw: object) -> list[JsonObject]:
     if is_list(raw):
         return [row for row in raw if isinstance(row, JsonObject)]
-    if not isinstance(raw, JsonObject):
-        return []
-    for key in ("agents", "peers", "sessions", "targets", "rows"):
-        if is_list(val := raw.get(key)):
-            return [row for row in val if isinstance(row, JsonObject)]
-    res = raw.get("result")
-    return (
-        _rows_from_payload(json.dumps(res))
-        if isinstance(res, JsonObject) or is_list(res)
-        else []
-    )
+    if isinstance(raw, JsonObject):
+        for key in ("agents", "peers", "sessions", "targets", "rows"):
+            if is_list(val := raw.get(key)):
+                return _rows_from_payload(val)
+        return _rows_from_payload(raw.get("result"))
+    return []
 
 
 def pane_from_address(address: str) -> str:
@@ -119,7 +125,7 @@ def _row_key(row: JsonObject) -> str:
     return row_address(row) or row_name(row) or _text(row.get("pane_id"))
 
 
-def _is_oversee_name(name: str) -> bool:
+def is_oversee_name(name: str) -> bool:
     low = name.strip().lower()
     return low == "oversee" or low.startswith("oversee-")
 
