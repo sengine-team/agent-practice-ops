@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf '%s\n' 'Usage: ./install.sh [--host auto|all|claude|codex|grok|agy|none|CSV] [--revision REV] [--systemd] [--cleanup-timer] [--dry-run] [--uninstall] [--skip-cli] [--cli-only]' '       ./install.sh HOST [REVISION] | systemd (deprecated)'
+	printf '%s\n' 'Usage: ./install.sh [--host auto|all|claude|codex|grok|agy|none|CSV] [--revision REV] [--systemd] [--cleanup-timer] [--garden-escalate-timer] [--dry-run] [--uninstall] [--skip-cli] [--cli-only]' '       ./install.sh HOST [REVISION] | systemd (deprecated)'
 }
 
 die() {
@@ -61,10 +61,10 @@ refresh_systemd() {
 	printf 'Refreshed %s Agent Ops systemd links for commit %s.\n' "${#links[@]}" "${snapshot##*/}"
 }
 
-cleanup_snapshot() {
-	local installed snapshot
+timer_snapshot() {
+	local label=$1 installed snapshot
 	[[ -L $command_link && -x $command_link ]] ||
-		die "Install Agent Ops before linking cleanup units. Check $command_link."
+		die "Install Agent Ops before linking $label units. Check $command_link."
 	installed=$(readlink -- "$command_link")
 	snapshot=${installed%/plugin/scripts/agent-ops}
 	if [[ $installed != "$snapshot/plugin/scripts/agent-ops" || -L $snapshot ]] ||
@@ -74,18 +74,19 @@ cleanup_snapshot() {
 	printf '%s\n' "$snapshot"
 }
 
-link_cleanup_timer() {
+link_timer_units() {
+	local label=$1 service=$2 timer=$3
 	local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 	local snapshot unit target
-	snapshot=$(cleanup_snapshot)
+	snapshot=$(timer_snapshot "$label")
 	mkdir -p -- "$units"
-	for unit in agent-ops-cleanup.service agent-ops-cleanup.timer; do
+	for unit in "$service" "$timer"; do
 		target="$snapshot/plugin/systemd/$unit"
 		[[ -f $target && ! -L $target ]] || die "Missing unit $target."
 		ln -sfnT -- "$target" "$units/$unit"
 	done
 	systemctl --user daemon-reload
-	printf 'Linked Agent Ops cleanup units for commit %s. Enable the timer separately.\n' "${snapshot##*/}"
+	printf 'Linked Agent Ops %s units for commit %s. Enable the timer separately.\n' "$label" "${snapshot##*/}"
 }
 
 resolve_unit_link() {
@@ -97,7 +98,7 @@ resolve_unit_link() {
 	printf '%s\n' "$previous"
 }
 
-managed_cleanup_unit() {
+managed_timer_unit() {
 	local target=$1 unit=$2 snapshot
 	[[ ${target##*/} == "$unit" ]] || return 1
 	snapshot=${target%/plugin/systemd/"$unit"}
@@ -105,29 +106,30 @@ managed_cleanup_unit() {
 	managed_snapshot "$snapshot"
 }
 
-unlink_cleanup_timer() {
+unlink_timer_units() {
+	local label=$1 service=$2 timer=$3
 	local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 	local unit link previous wants local_timer
-	local_timer="$units/agent-ops-cleanup.timer"
-	wants="$units/timers.target.wants/agent-ops-cleanup.timer"
+	local_timer="$units/$timer"
+	wants="$units/timers.target.wants/$timer"
 	if [[ -L $wants ]]; then
 		previous=$(resolve_unit_link "$wants")
 		if [[ $previous == "$local_timer" && -L $local_timer ]] &&
-			managed_cleanup_unit "$(resolve_unit_link "$local_timer")" agent-ops-cleanup.timer; then
+			managed_timer_unit "$(resolve_unit_link "$local_timer")" "$timer"; then
 			rm -- "$wants"
-		elif managed_cleanup_unit "$previous" agent-ops-cleanup.timer; then
+		elif managed_timer_unit "$previous" "$timer"; then
 			rm -- "$wants"
 		fi
 	fi
-	for unit in agent-ops-cleanup.service agent-ops-cleanup.timer; do
+	for unit in "$service" "$timer"; do
 		link="$units/$unit"
 		[[ -L $link ]] || continue
 		previous=$(resolve_unit_link "$link")
-		managed_cleanup_unit "$previous" "$unit" || continue
+		managed_timer_unit "$previous" "$unit" || continue
 		rm -- "$link"
 	done
 	systemctl --user daemon-reload
-	printf 'Unlinked Agent Ops cleanup units.\n'
+	printf 'Unlinked Agent Ops %s units.\n' "$label"
 }
 
 verify_snapshot() {
@@ -159,6 +161,7 @@ remove=0
 cli=1
 systemd=0
 cleanup_timer=0
+garden_escalate_timer=0
 while (($#)); do
 	case $1 in
 	-h | --help)
@@ -170,6 +173,7 @@ while (($#)); do
 	--skip-cli) cli=0 ;;
 	--systemd | systemd) systemd=1 ;;
 	--cleanup-timer) cleanup_timer=1 ;;
+	--garden-escalate-timer) garden_escalate_timer=1 ;;
 	--cli-only) requests+=(none) ;;
 	--host)
 		[[ ${2-} && $2 != ,* && $2 != *, && $2 != *,,* ]] || bad_args
@@ -196,7 +200,7 @@ done
 if ((systemd && remove)); then bad_args; fi
 refresh_only=0
 if ((${#requests[@]} == 0)); then
-	if ((systemd || cleanup_timer)) && [[ $rev == HEAD ]]; then refresh_only=1; else requests+=(auto); fi
+	if ((systemd || cleanup_timer || garden_escalate_timer)) && [[ $rev == HEAD ]]; then refresh_only=1; else requests+=(auto); fi
 fi
 for request in "${requests[@]}"; do
 	case $request in
@@ -216,7 +220,7 @@ for host in "${known[@]}"; do
 	esac
 	hosts+=("$host")
 done
-if ((systemd || cleanup_timer)); then command -v systemctl >/dev/null || die 'Missing systemctl.'; fi
+if ((systemd || cleanup_timer || garden_escalate_timer)); then command -v systemctl >/dev/null || die 'Missing systemctl.'; fi
 
 providers=$(realpath -m -- "${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops")
 bin_dir="${AGENT_RUNS_BIN_DIR:-$HOME/.local/bin}"
@@ -229,12 +233,22 @@ if ((refresh_only)); then
 		elif ((cleanup_timer)); then
 			echo 'Would link Agent Ops cleanup units without enabling the timer.'
 		fi
+		if ((garden_escalate_timer && remove)); then
+			echo 'Would unlink Agent Ops garden escalation units.'
+		elif ((garden_escalate_timer)); then
+			echo 'Would link Agent Ops garden escalation units without enabling the timer.'
+		fi
 	else
 		if ((systemd)); then refresh_systemd; fi
 		if ((cleanup_timer && remove)); then
-			unlink_cleanup_timer
+			unlink_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
 		elif ((cleanup_timer)); then
-			link_cleanup_timer
+			link_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
+		fi
+		if ((garden_escalate_timer && remove)); then
+			unlink_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
+		elif ((garden_escalate_timer)); then
+			link_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
 		fi
 	fi
 	exit 0
@@ -368,6 +382,11 @@ if ((dry)); then
 	elif ((cleanup_timer)); then
 		echo 'Would link Agent Ops cleanup units without enabling the timer.'
 	fi
+	if ((garden_escalate_timer && remove)); then
+		echo 'Would unlink Agent Ops garden escalation units.'
+	elif ((garden_escalate_timer)); then
+		echo 'Would link Agent Ops garden escalation units without enabling the timer.'
+	fi
 	exit 0
 fi
 mkdir -p -- "$providers"
@@ -394,7 +413,10 @@ if ((! remove)); then
 fi
 for host in "${hosts[@]}"; do "${host}_host"; done
 if ((cleanup_timer && remove)); then
-	unlink_cleanup_timer
+	unlink_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
+fi
+if ((garden_escalate_timer && remove)); then
+	unlink_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
 fi
 if ((cli)); then
 	if ((remove)); then
@@ -404,12 +426,13 @@ if ((cli)); then
 		ln -sfnT -- "$target" "$command_link"
 	fi
 fi
-if ((systemd || cleanup_timer)); then
+if ((systemd || (! remove && (cleanup_timer || garden_escalate_timer)))); then
 	flock -u "$install_lock"
 	if ((systemd)); then refresh_systemd; fi
-	if ((cleanup_timer && remove)); then
-		unlink_cleanup_timer
-	elif ((cleanup_timer)); then
-		link_cleanup_timer
+	if ((cleanup_timer)); then
+		link_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
+	fi
+	if ((garden_escalate_timer)); then
+		link_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
 	fi
 fi

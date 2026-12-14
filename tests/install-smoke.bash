@@ -358,6 +358,29 @@ ln -sfnT -- ../agent-ops-cleanup.timer "$units/timers.target.wants/agent-ops-cle
 ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.service" "$units/agent-ops-cleanup.service"
 ln -sfnT -- "$installed/plugin/systemd/agent-ops-cleanup.timer" "$units/agent-ops-cleanup.timer"
 
+escalate_preview=$("$root/install.sh" --garden-escalate-timer --dry-run)
+grep -Fq 'Would link Agent Ops garden escalation units without enabling the timer.' <<<"$escalate_preview"
+[[ ! -e "$units/agent-garden-escalate.timer" ]]
+"$root/install.sh" --garden-escalate-timer
+[[ $(readlink "$units/agent-garden-escalate.service") == "$snapshot/plugin/systemd/agent-garden-escalate.service" ]]
+[[ $(readlink "$units/agent-garden-escalate.timer") == "$snapshot/plugin/systemd/agent-garden-escalate.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-garden-escalate.timer" ]]
+grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 2h --escalate agent-practice' "$root/plugin/systemd/agent-garden-escalate.service"
+grep -Fxq 'OnStartupSec=20min' "$root/plugin/systemd/agent-garden-escalate.timer"
+grep -Fxq 'OnUnitActiveSec=2h' "$root/plugin/systemd/agent-garden-escalate.timer"
+ln -sfnT -- ../agent-garden-escalate.timer "$units/timers.target.wants/agent-garden-escalate.timer"
+ln -sfnT -- "$installed/plugin/systemd/agent-garden-escalate.service" "$units/agent-garden-escalate.service"
+ln -sfnT -- "$installed/plugin/systemd/agent-garden-escalate.timer" "$units/agent-garden-escalate.timer"
+"$root/install.sh" --systemd
+[[ $(readlink "$units/agent-garden-escalate.service") == "$snapshot/plugin/systemd/agent-garden-escalate.service" ]]
+[[ $(readlink "$units/agent-garden-escalate.timer") == "$snapshot/plugin/systemd/agent-garden-escalate.timer" ]]
+"$root/install.sh" --uninstall --garden-escalate-timer
+[[ ! -e "$units/agent-garden-escalate.service" ]]
+[[ ! -e "$units/agent-garden-escalate.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-garden-escalate.timer" ]]
+"$root/install.sh" --garden-escalate-timer
+ln -sfnT -- ../agent-garden-escalate.timer "$units/timers.target.wants/agent-garden-escalate.timer"
+
 export XDG_STATE_HOME="$scratch/state"
 export AGENT_OPS_TMP_ROOT="$scratch/pane-tmp"
 export AOPS_HERDR_STATE="$scratch/herdr.json"
@@ -479,8 +502,11 @@ refresh="$root/plugin/systemd/agent-garden-refresh.service"
 refresh_timer="$root/plugin/systemd/agent-garden-refresh.timer"
 grep -Fxq 'OnUnitActiveSec=30min' "$refresh_timer"
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 24h' "$refresh"
-"$root/install.sh" --host none --uninstall --cleanup-timer
+"$root/install.sh" --host none --uninstall --cleanup-timer --garden-escalate-timer
 [[ ! -e "$units/agent-ops-cleanup.service" ]]
 [[ ! -e "$units/agent-ops-cleanup.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-ops-cleanup.timer" ]]
+[[ ! -e "$units/agent-garden-escalate.service" ]]
+[[ ! -e "$units/agent-garden-escalate.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-garden-escalate.timer" ]]
 [[ ! -L "$command_link" ]]
