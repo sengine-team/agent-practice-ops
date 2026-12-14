@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import stat
+import subprocess
 import time
 from typing import TYPE_CHECKING
 
@@ -15,7 +17,7 @@ from agent_ops import (
     rotate,
     rotate_policy,
 )
-from agent_ops.commands import CommandResult
+from agent_ops.commands import PEER_SSH, CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -257,3 +259,91 @@ def test_pinned_kind_skips_quota_pick() -> None:
         "build", explicit_kind="grok", strength="frontier", quota_runner=bomb
     )
     assert quota_select.select_host(ctx)[0] == "grok"
+
+
+def _fake_remote_ssh(
+    local_root: Path, remote_root: Path, calls: list[list[str]]
+) -> prompt_snapshot.StdinRunner:
+    def run(argv: Sequence[str], data: bytes) -> CommandResult:
+        calls.append(list(argv))
+        cmd = argv[-1].replace(str(local_root), str(remote_root))
+        done = subprocess.run(
+            cmd, shell=True, input=data, check=False, capture_output=True
+        )
+        return CommandResult(
+            done.returncode,
+            done.stdout.decode("utf-8", errors="replace"),
+            done.stderr.decode("utf-8", errors="replace"),
+        )
+
+    return run
+
+
+@pytest.mark.remote_prompt
+def test_sync_remote_prompt_creates_dir_mode_600_and_verifies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local_root, remote_root = tmp_path / "local", tmp_path / "remote"
+    body = "Task with 'quotes', `ticks`, and unicode \u2014 done.\n"
+    saved = prompts.write_prompt("dispatch-d-1", body, state_dir=local_root)
+    calls: list[list[str]] = []
+    ssh = _fake_remote_ssh(local_root, remote_root, calls)
+    assert not (remote_root / "prompts").exists()
+    assert prompts.sync_remote_prompt("desk-a", "desk-a.example", saved, ssh=ssh) == ""
+    remote_file = remote_root / "prompts" / "dispatch-d-1.md"
+    assert remote_file.read_text("utf-8") == body
+    assert stat.S_IMODE(remote_file.lstat().st_mode) == 0o600
+    assert calls[0][:5] == [
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=5",
+        "desk-a.example",
+    ]
+    assert "Task with" not in " ".join(calls[0])
+    seen: list[tuple[list[str], object]] = []
+    real_run = subprocess.run
+
+    def fake_run(
+        argv: Sequence[str], **kw: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        seen.append((list(argv), kw.get("input")))
+        cmd = argv[-1].replace(str(local_root), str(remote_root))
+        data = kw.get("input")
+        assert isinstance(data, bytes)
+        return real_run(cmd, shell=True, input=data, check=False, capture_output=True)
+
+    monkeypatch.setattr(prompt_snapshot.subprocess, "run", fake_run)
+    assert prompts.sync_remote_prompt("desk-a", "desk-a.example", saved) == ""
+    assert seen[0][0][0] == PEER_SSH
+    assert seen[0][1] == body.encode("utf-8")
+
+
+@pytest.mark.remote_prompt
+def test_sync_remote_prompt_rejects_failures_missing_file_and_symlinks(
+    tmp_path: Path,
+) -> None:
+    local_root, remote_root = tmp_path / "local", tmp_path / "remote"
+    saved = prompts.write_prompt("dispatch-d-2", "Body", state_dir=local_root)
+    assert "no ssh_host" in prompts.sync_remote_prompt("desk-a", "", saved)
+
+    def fail_ssh(_a: Sequence[str], _d: bytes) -> CommandResult:
+        return CommandResult(255, "", "peer-ssh: no master")
+
+    def noop_ssh(_a: Sequence[str], _d: bytes) -> CommandResult:
+        return CommandResult(0, "", "")
+
+    assert "peer-ssh: no master" in prompts.sync_remote_prompt(
+        "desk-a", "desk-a.example", saved, ssh=fail_ssh
+    )
+    assert "verification failed" in prompts.sync_remote_prompt(
+        "desk-a", "desk-a.example", saved, ssh=noop_ssh
+    )
+    (remote_root / "prompts").mkdir(parents=True)
+    (remote_root / "prompts" / "dispatch-d-2.md").symlink_to(tmp_path / "elsewhere")
+    assert prompts.sync_remote_prompt(
+        "desk-a",
+        "desk-a.example",
+        saved,
+        ssh=_fake_remote_ssh(local_root, remote_root, []),
+    )
