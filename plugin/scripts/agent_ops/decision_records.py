@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeGuard
 
-from agent_ops import authority, divisions
+from agent_ops import divisions
 from agent_ops.decision_briefs import current_source_refusal, open_briefs
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
@@ -20,14 +20,10 @@ GATE_DISPOSITIONS = ("authorized-route", "division-review", "owner-required")
 
 
 def _missing_field(provenance: JsonObject, names: tuple[str, ...]) -> str:
-    return next(
-        (
-            name.replace("_", "-")
-            for name in names
-            if not field(provenance, name).strip()
-        ),
-        "",
-    )
+    for name in names:
+        if not field(provenance, name).strip():
+            return name.replace("_", "-")
+    return ""
 
 
 def has_provenance(value: object) -> TypeGuard[JsonObject]:
@@ -64,45 +60,36 @@ def _qualification_refusal(provenance: JsonObject) -> str:
     )
     if missing := _missing_field(provenance, required):
         return f"Qualification requires a nonblank --{missing}."
-    if owner_choice:
-        return (
-            ""
-            if provenance.keys().isdisjoint((*GATE_REVIEW_FIELDS, "disposition"))
-            else "--basis owner-choice cannot use approval gate fields."
-        )
-    return (
-        ""
-        if provenance.get("disposition") in GATE_DISPOSITIONS
-        else "Approval gate qualification requires a valid --disposition."
-    )
+    if owner_choice and not provenance.keys().isdisjoint(
+        (*GATE_REVIEW_FIELDS, "disposition")
+    ):
+        return "--basis owner-choice cannot use approval gate fields."
+    if not owner_choice and provenance.get("disposition") not in GATE_DISPOSITIONS:
+        return "Approval gate qualification requires a valid --disposition."
+    return ""
 
 
 def open_question(row: JsonObject | None) -> TypeGuard[JsonObject]:
-    return row is not None and not _question_refusal(row)
+    return row is not None and not question_refusal(row, check_local=False)
 
 
 def eligible(row: JsonObject) -> bool:
-    return not (_mutation_refusal(row) or _answer_gate(row.get("provenance")))
+    return not (question_refusal(row) or answer_gate_refusal(row.get("provenance")))
 
 
-def _question_refusal(row: JsonObject) -> str:
+def question_refusal(row: JsonObject, *, check_local: bool = True) -> str:
     if row.get("kind") != "question":
         return "The decision record is not a question."
     if row.get("answer") is not None:
         return "The question is already answered."
     if row.get("cleared") is not None:
         return "The question is already cleared."
+    if check_local and row.get("local_disposition") is not None:
+        return "The question is already locally disposed."
     return ""
 
 
-def _mutation_refusal(row: JsonObject) -> str:
-    local = "The question is already locally disposed."
-    return _question_refusal(row) or (
-        local if row.get("local_disposition") is not None else ""
-    )
-
-
-def _answer_gate(provenance: object) -> str:
+def answer_gate_refusal(provenance: object) -> str:
     if not has_provenance(provenance):
         return "The question is not qualified. Run `agent-ops decisions qualify` first."
     disposition = gate_disposition(provenance)
@@ -137,63 +124,16 @@ def qualify_refusal(key: str, provenance: JsonObject) -> str:
             if row is None:
                 return "The question no longer has a decision record."
             rows.append(row)
-        if refusal := _mutation_refusal(row) or current_source_refusal(row):
+        if refusal := question_refusal(row) or current_source_refusal(row):
             return refusal
         if (
             row.get("active") is True
             and eligible(row)
             and not gate_needs_lead(provenance)
         ):
-            return (
-                ""
-                if row.get("provenance") == provenance
-                else "The active question already has different provenance."
-            )
+            if row.get("provenance") != provenance:
+                return "The active question already has different provenance."
+            return ""
         row["provenance"] = provenance
-        divisions.write_json_list(path, rows)
-    return ""
-
-
-def record_answer(
-    key: str, answer: str, *, evidence: str = "", knowledge: str = "", now: float
-) -> bool:
-    """Record one owner reply, or an exact prior ruling with its evidence."""
-    return not answer_refusal(
-        key, answer, evidence=evidence, knowledge=knowledge, now=now
-    )
-
-
-def answer_refusal(
-    key: str, answer: str, *, evidence: str = "", knowledge: str = "", now: float
-) -> str:
-    """Record an owner reply or prior ruling and report any refusal."""
-    if not answer.strip():
-        return "The owner reply is blank."
-    path = path_for_decisions()
-    with divisions.file_lock(path):
-        rows = list_decisions()
-        row = next((item for item in rows if item.get("id") == key), None)
-        if row is None or row.get("kind") != "question":
-            return "The decision record is not a question."
-        if row.get("answer") is not None:
-            same = row.get("answer") == answer and (
-                not knowledge or row.get("division_knowledge") == knowledge
-            )
-            return (
-                ""
-                if same
-                else "The question already has an answer with different text or knowledge reference."
-            )
-        if (
-            refusal := _mutation_refusal(row)
-            or _answer_gate(row.get("provenance"))
-            or current_source_refusal(row)
-        ):
-            return refusal
-        if row.get("active") is not True and not evidence.strip():
-            return "The question is not active. Supply --evidence for an exact prior owner ruling."
-        row.update(answer=answer, answered=now, ruling_evidence=evidence)
-        row["division_knowledge"] = knowledge
-        row["approval"] = authority.owner_receipt(row.get("provenance"), evidence, now)
         divisions.write_json_list(path, rows)
     return ""

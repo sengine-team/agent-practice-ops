@@ -40,11 +40,9 @@ def source_is_current(row: JsonObject) -> bool:
 
 
 def current_source_refusal(row: JsonObject) -> str:
-    return (
-        ""
-        if source_is_current(row)
-        else "The source brief is no longer open at decision severity."
-    )
+    if not source_is_current(row):
+        return "The source brief is no longer open at decision severity."
+    return ""
 
 
 def verified_dialog_id(
@@ -59,12 +57,10 @@ def verified_dialog_id(
         run, divisions.load_divisions(), now=now, only=field(row, "pane")
     )
     revision = field(row, "revision_id") or key
-    if scan is None:
-        if explain:
-            msg = f"Herdr inventory unavailable while verifying dialog revision {key}."
-            raise ValueError(msg)
-        return None
-    if any(dialog.id == revision for dialog in scan.dialogs):
+    if scan is None and explain:
+        msg = f"Herdr inventory unavailable while verifying dialog revision {key}."
+        raise ValueError(msg)
+    if scan is not None and any(dialog.id == revision for dialog in scan.dialogs):
         return field(row, "id")
     return None
 

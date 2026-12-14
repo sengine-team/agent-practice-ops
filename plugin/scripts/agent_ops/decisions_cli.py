@@ -12,6 +12,7 @@ from agent_ops import (
     decision_authority,
     decision_briefs,
     decision_list_view,
+    decision_local,
     decision_queue,
     decision_records,
     decision_scan,
@@ -168,25 +169,22 @@ def _decision_action(
             command, args, (now, log, lambda: not _desk_refusal())
         )
     key = str(args.id)
-    explain = command in ("qualify", "answer")
-    desk_refusal = "" if command == "verify" else _desk_refusal()
-    if desk_refusal and explain:
-        raise ValueError(desk_refusal)
-    decision_id = None if desk_refusal else _verified_id(key, now, explain=explain)
-    if command == "local":
-        return decision_authority.local(args, decision_id, now, log)
-    if not decision_id:
-        msg = (
-            decision_briefs.source_refusal(key)
-            if explain
-            else f"Cannot verify the current decision source for {key}."
-        )
-        raise ValueError(msg)
     if command == "verify":
-        return f"Verified {args.id}."
+        if _verified_id(key, now, explain=False):
+            return f"Verified {key}."
+        msg = f"Cannot verify the current decision source for {key}."
+        raise ValueError(msg)
+    desk_refusal = _desk_refusal()
+    if command == "local":
+        decision_id = None if desk_refusal else _verified_id(key, now, explain=False)
+        return decision_authority.local(args, decision_id, now, log)
+    if desk_refusal:
+        raise ValueError(desk_refusal)
+    if not (decision_id := _verified_id(key, now, explain=True)):
+        raise ValueError(decision_briefs.source_refusal(key))
     if command == "qualify":
         return _qualify(args, decision_id, log)
-    if refusal := decision_records.answer_refusal(
+    if refusal := decision_local.answer_refusal(
         decision_id,
         str(args.answer),
         evidence=str(args.evidence).strip(),
