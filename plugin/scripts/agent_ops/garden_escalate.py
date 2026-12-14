@@ -7,7 +7,15 @@ import re
 import time
 from typing import TYPE_CHECKING, NamedTuple
 
-from agent_ops import briefs, divisions, garden_scan, jsontypes, paths, runs
+from agent_ops import (
+    briefs,
+    divisions,
+    garden_guardrails,
+    garden_scan,
+    jsontypes,
+    paths,
+    runs,
+)
 from agent_ops.jsontypes import JsonObject as Obj
 
 if TYPE_CHECKING:
@@ -63,7 +71,10 @@ def file_level3_brief(div: str, item: Entry, now: float) -> str | None:
 
 
 def run_level3(div: str, rows: list[Entry], st: Obj, now: float, run: ExecFn) -> None:
-    _ = (st, run, [file_level3_brief(div, item, now) for item in rows])
+    _ = [
+        file_level3_brief(div, item, now)
+        for item in garden_guardrails.dispatch_level3(div, rows, st, now, run)
+    ]
 
 
 def _l2(div: str, key: str, rows: list[Entry], prev: object, now: float) -> str | None:
