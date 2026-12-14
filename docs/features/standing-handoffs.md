@@ -72,11 +72,15 @@ as the dependency, and name the existing blocker or decision in the action.
 agent-ops handoff add DIVISION "Review the runner receipt" "Check the receipt and update the existing blocker." --after INVESTIGATION_ID
 ```
 
-A brief from the investigation's division triggers the next delivery tick when
-it cites the exact dependency ID or reports on a run linked to the investigation. Closing the dependency or reaching
-the 30-minute fallback also makes the follow-up eligible. Use `agent-ops divisions --report --refresh` to see
-the queued action and dependency. Use `agent-ops handoff list --division DIVISION`
-to read the action. Closing the follow-up cancels its wake.
+The next delivery tick wakes the follow-up when the dependency is marked done,
+its division files a closure brief after the follow-up was queued, or 30 minutes
+have passed since queuing. To file a closure brief, use `Closed handoff ID` or
+`Resolved handoff ID` as the title or as the first sentence of the summary.
+Replace `ID` with the exact dependency handoff ID.
+
+Use `agent-ops divisions --report --refresh` to see the queued action and
+dependency. Use `agent-ops handoff list --division DIVISION` to read the action.
+Closing the follow-up cancels its wake.
 
 ## Oversee inbox pilot
 

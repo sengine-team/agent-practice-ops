@@ -64,18 +64,24 @@ def delivery_ready(item: Handoff, moment: float, obsolete: set[str]) -> bool:
     if dependency is None:
         return False
     return (
-        dependency.done is not None or dependency_brief(dependency, moment) is not None
+        dependency.done is not None
+        or dependency_brief(item, dependency, moment) is not None
     )
 
 
-def dependency_brief(dependency: Handoff, moment: float) -> briefs.Brief | None:
-    """Find a result from the dependency owner that identifies this investigation."""
-    reference = re.compile(rf"(?<![\w-]){re.escape(dependency.id)}(?![\w-])")
+def dependency_brief(
+    item: Handoff, dependency: Handoff, moment: float
+) -> briefs.Brief | None:
+    """Find a newer brief from the owner that declares the dependency closed."""
+    if dependency.done is not None or moment - item.created >= REMIND_AFTER_S:
+        return None
+    closure = re.compile(
+        rf"(?:closed|resolved) handoff {re.escape(dependency.id)}(?:\.(?:\s|$)|$)",
+        re.IGNORECASE,
+    )
     for brief in briefs.list_briefs(dependency.division, include_resolved=True):
-        if not dependency.created <= brief.created <= moment:
-            continue
-        if brief.run_id in dependency.runs or reference.search(
-            f"{brief.title} {brief.summary}"
+        if item.created < brief.created <= moment and (
+            closure.match(brief.title) or closure.match(brief.summary)
         ):
             return brief
     return None

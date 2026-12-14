@@ -66,7 +66,7 @@ def _handoff_line(item: handoffs.Handoff, moment: float) -> str:
         dependency = handoffs.find_handoff(item.after_handoff)
         if (
             dependency is not None
-            and (brief := handoffs_orders.dependency_brief(dependency, moment))
+            and (brief := handoffs_orders.dependency_brief(item, dependency, moment))
             is not None
         ):
             line += f" Dependency brief {brief.id} triggered this follow-up."

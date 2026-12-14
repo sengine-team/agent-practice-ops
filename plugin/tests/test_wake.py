@@ -6,13 +6,12 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import briefs, divisions, handoffs, handoffs_deliver, wake
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from pathlib import Path
-
-    import pytest
 
 
 def test_wake_queues_one_deduplicated_inbox_record(
@@ -245,7 +244,8 @@ def test_scan_and_delivery_skip_obsolete_decision_handoffs(
     assert [item.id for item in delivered] == ["h-old", "h-fresh", "h-live-dialog"]
 
 
-def test_dependency_brief_wakes_only_its_waiter_once() -> None:
+@pytest.fixture
+def follow_up_pair() -> tuple[handoffs.Handoff, handoffs.Handoff]:
     dep = handoffs.add_handoff(
         handoffs.HandoffInput("investigation", "Runner", "Check runner"), now=100
     )
@@ -255,20 +255,35 @@ def test_dependency_brief_wakes_only_its_waiter_once() -> None:
         ),
         now=110,
     )
-    for division, ref in (("other", dep.id), ("investigation", dep.id + "-extra")):
-        _ = briefs.add_brief(
-            briefs.BriefInput(division, "Result", ref, "info"), now=111
-        )
-    assert handoffs_deliver.deliver_pending(division="desk", now=112) == ([], [])
-    result = briefs.add_brief(
+    return dep, follow
+
+
+@pytest.mark.parametrize("verb", ["Closed", "Resolved"])
+def test_dependency_brief_wakes_only_its_waiter_once(
+    follow_up_pair: tuple[handoffs.Handoff, handoffs.Handoff], verb: str
+) -> None:
+    dep, follow = follow_up_pair
+    _ = handoffs.link_run(dep.id, "r-investigation")
+    _ = briefs.add_brief(
         briefs.BriefInput(
-            "investigation", "Runner result", f"For {dep.id}, checks passed.", "info"
+            "investigation",
+            "Runner update",
+            "Still checking.",
+            "info",
+            run_id="r-investigation",
         ),
-        now=113,
+        now=111,
     )
-    sent, failed = handoffs_deliver.deliver_pending(division="desk", now=114)
-    assert [item.id for item in sent] == [follow.id]
-    assert not failed
+    assert handoffs_deliver.deliver_pending(division="desk", now=112) == ([], [])
+    closure = f"{verb} handoff {dep.id}."
+    title, summary = "Runner result", f"{closure} Checks passed."
+    if verb == "Resolved":
+        title, summary = closure, "Checks passed."
+    result = briefs.add_brief(
+        briefs.BriefInput(dep.division, title, summary, "info"), now=113
+    )
+    sent, failed = handoffs_deliver.deliver_pending(division="desk", now=113)
+    assert ([item.id for item in sent], failed) == ([follow.id], [])
     (notice,) = handoffs.list_handoffs("desk", inbox=True)
     assert follow.id in notice.message
     assert dep.id in notice.message
@@ -277,3 +292,36 @@ def test_dependency_brief_wakes_only_its_waiter_once() -> None:
     _ = handoffs.mark_done(dep.id, now=115)
     assert handoffs_deliver.deliver_pending(division="desk", now=2000) == ([], [])
     assert handoffs.list_handoffs("desk", inbox=True) == [notice]
+
+
+@pytest.mark.parametrize(
+    ("created", "division", "summary"),
+    [
+        (105, "investigation", "Reconciled reports mentioning {id}."),
+        (105, "investigation", "Closed handoff {id}."),
+        (110, "investigation", "Closed handoff {id}."),
+        (111, "investigation", "Closed handoff {id} is quoted in an old report."),
+        (111, "other", "Closed handoff {id}."),
+        (1910, "investigation", "Closed handoff {id}."),
+    ],
+)
+def test_unqualified_dependency_brief_waits_for_fallback(
+    follow_up_pair: tuple[handoffs.Handoff, handoffs.Handoff],
+    created: float,
+    division: str,
+    summary: str,
+) -> None:
+    dep, follow = follow_up_pair
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            division, "Reconciliation", summary.format(id=dep.id), "info"
+        ),
+        now=created,
+    )
+    assert handoffs_deliver.deliver_pending(division="desk", now=112) == ([], [])
+    assert handoffs.find_handoff(follow.id) == follow
+    assert handoffs_deliver.deliver_pending(division="desk", now=1909) == ([], [])
+    sent, failed = handoffs_deliver.deliver_pending(division="desk", now=1910)
+    assert ([item.id for item in sent], failed) == ([follow.id], [])
+    (notice,) = handoffs.list_handoffs("desk", inbox=True)
+    assert "Dependency brief" not in notice.message
