@@ -31,6 +31,8 @@ Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-
 
 Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-14: "By 2027-01-13, move Herdr dialog revision and workspace verification into agent_ops.decision_observation and authority output formatting into agent_ops.list_views. Consolidate repeated decision row and source lookups and restore the decisions cap to 970 nonblank lines or fewer. Verify stale-dialog and inventory refusals, caller authority, local dispositions, and owner answer receipts. Keep every receiving module within its existing cap. Use existing modules and allow no further decisions budget raise before the redesign lands."
 
+The decisions redesign grant is recorded in lead brief `b-20261214-0136-0e06` and draws on expert brief `b-20261214-0136-6a3f`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
