@@ -34,7 +34,7 @@ from agent_ops.config_guard import config_guard_for as config_guard_for
 from agent_ops.gitrun import run_git
 from agent_ops.integration import integration_branch, merged_units, unit_worktree
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
-from agent_ops.modules import is_test_for
+from agent_ops.modules import TESTS_MODULE, UNASSIGNED, is_test_for
 from agent_ops.runs import DIR_MODE, FILE_MODE, atomic_write, file_lock, log_event
 from agent_ops.tiers import DEFAULT_MODE, Mode, is_read_only_mode
 from agent_ops.unit_rows import is_repo_file
@@ -760,8 +760,18 @@ def in_scope(
     found = scope.module_of(path)
     if found in unit.modules:
         return True
+    return found in (UNASSIGNED, TESTS_MODULE) and _test_in_scope(
+        path, unit, scope, found
+    )
+
+
+def _test_in_scope(path: str, unit: Unit, scope: ModuleMap, path_module: str) -> bool:
+    posix = PurePosixPath(path)
+    for rule in scope.rules:
+        if any(posix.full_match(glob) for glob in rule.tests):
+            return rule.name in unit.modules
     return any(
-        is_test_for(path, module, path_module=found, test_globs=scope.test_globs)
+        is_test_for(path, module, path_module=path_module, test_globs=scope.test_globs)
         for module in unit.modules
     )
 
