@@ -49,6 +49,7 @@ class IdleContext:
     dispatch_by_pane: Mapping[str, str] = dc_field(default_factory=_empty_map)
     dispatch_by_agent: Mapping[str, str] = dc_field(default_factory=_empty_map)
     remote: bool = False
+    waiting: Mapping[str, str] = dc_field(default_factory=_empty_map)
 
 
 def field(row: JsonObject | None, key: str) -> str:
@@ -121,6 +122,7 @@ def load_idle_context(state_dir: Path, machine: str = "") -> IdleContext:
         by_pane,
         by_agent,
         remote=bool(machine),
+        waiting=clean_receipt.waiting_briefs(state_dir),
     )
 
 
