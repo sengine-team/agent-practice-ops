@@ -150,7 +150,8 @@ def worker_host(
     opts: DispatchOptions, ctx: quota_select.SelectContext
 ) -> tuple[str, tuple[str, ...], bool]:
     if (not opts.kind or opts.kind == "codex") and worker_models.codex_workers_only():
-        return "codex", quota_select.model_args_for("codex", opts.model), False
+        args = quota_select.model_args_for("codex", opts.model, opts.effort)
+        return "codex", args, False
     if not opts.kind and (pinned := quota_select.active_override(ctx.role)):
         return (*pinned, False)
     kind, extra = quota_select.select_host(ctx)

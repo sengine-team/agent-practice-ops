@@ -558,3 +558,31 @@ def test_workspace_prefix_surfaces_match_live_label(tmp_path: Path) -> None:
         )
         assert found is not None
         assert found.ws_label == live
+
+
+@pytest.mark.parametrize(
+    ("pinned", "effort", "expected"),
+    [
+        (True, "high", "model_reasoning_effort=high"),
+        (True, "", "model_reasoning_effort=medium"),
+        (False, "high", "model_reasoning_effort=high"),
+        (False, "", "model_reasoning_effort=medium"),
+    ],
+)
+def test_worker_host_preserves_explicit_codex_effort(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pinned: bool,
+    effort: str,
+    expected: str,
+) -> None:
+    from agent_ops import quota_select
+
+    monkeypatch.setattr(worker_models, "codex_workers_only", lambda: pinned)
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path), "Check effort", kind="codex", effort=effort
+    )
+    ctx = quota_select.SelectContext("build", explicit_kind="codex", effort=effort)
+    kind, flags, _fallback = dispatch_worker.worker_host(opts, ctx)
+    assert kind == "codex"
+    assert ("-c", expected) == (flags[flags.index("-c")], flags[flags.index("-c") + 1])

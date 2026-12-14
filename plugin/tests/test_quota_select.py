@@ -7,12 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _dispatch_helpers import fake_herdr as _dispatch_herdr
-from agent_ops import (
-    dispatch_batch,
-    dispatch_worker,
-    prompts,
-    quota_select,
-)
+from agent_ops import dispatch_batch, dispatch_worker, prompts, quota_select
 from agent_ops.commands import CommandResult
 from agent_ops.tiers import TierTarget
 
@@ -102,6 +97,11 @@ def test_select_host_prefers_explicit_then_quota_then_overseer_engine(
     assert quota_select.select_host(
         quota_select.SelectContext("build", "build", "codex", quota_runner=bomb)
     ) == ("codex", _CODEX_SOL_MED)
+    assert quota_select.select_host(
+        quota_select.SelectContext(
+            "build", "build", "codex", quota_runner=bomb, effort="high"
+        )
+    ) == ("codex", _CODEX_SOL_HIGH)
     assert called == []
 
     assert quota_select.select_host(

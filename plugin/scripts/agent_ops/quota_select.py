@@ -130,7 +130,7 @@ def select_host(ctx: SelectContext) -> tuple[Kind, tuple[str, ...]]:
     """Choose host kind and model flags via explicit kind, quota-select, or overseer engine."""
     explicit = parse_kind(ctx.explicit_kind)
     if explicit is not None:
-        return explicit, model_args_for(explicit, role=ctx.role)
+        return explicit, model_args_for(explicit, effort=ctx.effort, role=ctx.role)
     if ctx.use_quota:
         hints = (ctx.strength, ctx.effort)
         picked = pick_via_quota(
