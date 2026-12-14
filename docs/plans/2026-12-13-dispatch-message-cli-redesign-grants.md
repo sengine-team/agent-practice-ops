@@ -1,0 +1,47 @@
+---
+kind: plan
+status: active
+date: 2026-12-13
+last_verified: 2026-12-13
+---
+# Redesign conditions for agent_ops.dispatch, agent_ops.message and agent_ops.cli
+
+The agent-practice overseer approved the Sprawl redesign check for three modules on 2026-12-13, each with conditions that fall due on 2027-01-13. The grants are lead decision b-20261214-0009-87a9, on expert opinion b-20261214-0008-d5ef, under delegation b-20261213-1704-8cf7. Each is recorded as a `redesign` row in `~/.local/state/agent-ops/sprawl-approvals.json`.
+
+## Why Sprawl asks for a redesign
+
+Sprawl reports `redesign-due` when a module's `budget_lines` is raised twice within 30 days. After merging the division pause, the route-handoff fix and the chat and desk work, three modules reached that point:
+
+- `agent_ops.dispatch` rose from 659 to 664 lines, measured, for the division pause.
+- `agent_ops.message` was raised on 2026-12-12 and again on 2026-12-13.
+- `agent_ops.cli` rose for chat, desks and the division pause, each by a measured lead grant.
+
+## Overseer approvals
+
+Overseer approved redesign of agent_ops.dispatch: agent-practice: 2026-12-13: "No further dispatch raise before 2027-01-13; move release grant validation (dispatch_release.py) into agent_ops.release by 2027-01-13."
+
+Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-13: "No further message raise before 2027-01-13; split plan for receipts and stale escalation by 2027-01-13; a new module goes to the owner."
+
+Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-13: "Only measured lead grants until the 2027-01-13 redesign."
+
+## What each condition asks for
+
+| Module | Until 2027-01-13 | Due by 2027-01-13 |
+|---|---|---|
+| `agent_ops.dispatch` | No budget raise | Release grant validation moves from `dispatch_release.py` into `agent_ops.release` |
+| `agent_ops.message` | No budget raise | A split plan for receipts and stale escalation; any new module it proposes goes to the owner |
+| `agent_ops.cli` | Only measured lead grants | The cli redesign in [the cli redesign waiver](2026-12-13-cli-redesign-waiver.md) |
+
+## Complexity budget
+
+| Item | Budget | Planned | Over by | Reason |
+|---|---|---|---|---|
+| New modules or packages | 0 | 0 | 0 | |
+| New external services or daemons | 0 | 0 | 0 | |
+| New protocols or wire formats | 0 | 0 | 0 | |
+| New abstraction layers or wrappers around a framework | 0 | 0 | 0 | |
+| New lines, estimated | 0 | 0 | 0 | |
+
+## Library search
+
+not needed: this plan records approvals and changes no code

@@ -521,8 +521,8 @@ paths = [
     "plugin/scripts/agent_ops/handoff_reminders.py",
 ]
 tests = []
-budget_lines = 770
-reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004)."
+budget_lines = 771
+reason = "Deterministic file-backed handoff queue and once-only T0 delivery from general oversee to division leaders (ADR 0004). Raised 770 -> 771 measured after merging the division pause and the route-handoff fix (h-20261213-2243-4c38)."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.inbox_cutover", "agent_ops.handoff_cli_parser", "agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.list_views", "agent_ops.tools", "agent_ops.wake", "agent_ops.desk_hook", "agent_ops.division_pause"]
@@ -732,8 +732,8 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_launch.py",
 ]
 tests = []
-budget_lines = 659
-reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%."
+budget_lines = 664
+reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%. Raised 659 -> 664 measured for the division pause under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and validating a release worker's tag and push grants."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake", "agent_ops.projects_root"]
@@ -1290,8 +1290,8 @@ owns = "Regression coverage that a dispatch naming something only this machine h
 name = "tests.offload-return"
 paths = []
 tests = ["plugin/tests/test_offload_return.py", "plugin/tests/offload_master_up.py"]
-budget_lines = 424
-reason = "Cover main-only routing, the peer-ssh master check, brief relay, branch return and merge, and remote pane resolution apart from the offload suites, which sit at their budgets."
+budget_lines = 470
+reason = "Cover main-only routing, the peer-ssh master check, brief relay, branch return and merge, and remote pane resolution apart from the offload suites, which sit at their budgets. Raised 424 -> 470 measured under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "Regression coverage for keeping main-only dispatches local, refusing an offload host this machine holds no SSH master to, relaying remote briefs once, returning and merging a remote branch, and resolving a recorded remote pane before a local twin."
 capabilities = []
 may_import = []

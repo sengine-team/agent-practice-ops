@@ -144,8 +144,6 @@ def deliver_pending(
                 and _source_delivery_allowed(h)
                 and handoffs_orders.delivery_ready(h, moment, obsolete)
             ]
-        if not pending:
-            continue
         for item in pending:
             _record_delivery_result(item, _deliver_one(item, moment), delivered, failed)
     return delivered, failed

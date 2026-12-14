@@ -34,6 +34,41 @@
         "reason": "practice:ovr pre-grant for dispatch d-20261213-1715-50d1 on the approval authority plan (docs/plans/2026-12-13-approval-authority-table.md, owner answers b-20261213-1704-8cf7): the new pure agent_ops.authority imports agent_ops.tools and is consumed by decisions and garden",
         "value": 1
       },
+      "agent_ops.chat -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_worker.py": {
+        "expires": "2027-03-13",
+        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
+        "value": 1
+      },
+      "agent_ops.chat -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "expires": "2027-03-13",
+        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
+        "value": 1
+      },
+      "agent_ops.chat -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
+        "expires": "2027-03-13",
+        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
+        "value": 1
+      },
+      "agent_ops.chat -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
+        "expires": "2027-03-13",
+        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
+        "value": 1
+      },
+      "agent_ops.chat -> agent_ops.interactive : plugin/scripts/agent_ops/interactive_store.py": {
+        "expires": "2027-03-13",
+        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
+        "value": 1
+      },
+      "agent_ops.chat -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "expires": "2027-03-13",
+        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
+        "value": 1
+      },
+      "agent_ops.chat -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "expires": "2027-03-13",
+        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
+        "value": 1
+      },
       "agent_ops.claims -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
         "value": 1
       },
@@ -158,6 +193,11 @@
       "agent_ops.cli -> agent_ops.base : plugin/scripts/agent_ops/tiers.py": {
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.chat : plugin/scripts/agent_ops/chat_cli.py": {
+        "expires": "2027-03-13",
+        "reason": "lead grant b-20261214-0009-87a9 (agent-practice overseer, delegation b-20261213-2136-2d1b, expert b-20261214-0008-d5ef, recorded in sprawl-approvals.json): agent_ops.chat edges for owner chats keyed by subject",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.claims : plugin/scripts/agent_ops/claims.py": {
         "value": 1
       },
@@ -171,6 +211,11 @@
         "value": 1
       },
       "agent_ops.cli -> agent_ops.decisions : plugin/scripts/agent_ops/decisions_cli.py": {
+        "value": 1
+      },
+      "agent_ops.cli -> agent_ops.desks : plugin/scripts/agent_ops/desk_cli.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
       "agent_ops.cli -> agent_ops.dispatch_queue : plugin/scripts/agent_ops/dispatch_queue.py": {
@@ -398,6 +443,136 @@
       "agent_ops.decisions -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
         "value": 1
       },
+      "agent_ops.desks -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_dialog.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.decisions : plugin/scripts/agent_ops/decision_records.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.desk_hook : plugin/scripts/agent_ops/desk_hook.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs_orders.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_panes.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.leader_guard : plugin/scripts/agent_ops/leader_load.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.leader_guard : plugin/scripts/agent_ops/oversee_sessions.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.leader_guard : plugin/scripts/agent_ops/rotate_policy.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/oversee_target.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotate.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotate_herdr.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.leader_lifecycle : plugin/scripts/agent_ops/rotation_stop.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.message : plugin/scripts/agent_ops/message_delivery.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.message_pointer : plugin/scripts/agent_ops/message_pointer.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.oversee : plugin/scripts/agent_ops/oversee.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.prompts : plugin/scripts/agent_ops/prompt_snapshot.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.prompts : plugin/scripts/agent_ops/prompts.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.quota_select : plugin/scripts/agent_ops/quota_select.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.rules : plugin/scripts/agent_ops/config.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
+      "agent_ops.desks -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
       "agent_ops.dirty_report -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_target.py": {
         "accepted": "2026-12-13",
         "expires": "2027-03-13",
@@ -598,6 +773,11 @@
       "agent_ops.division_status -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
+      "agent_ops.divisions -> agent_ops.desk_hook : plugin/scripts/agent_ops/desk_hook.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
+        "value": 1
+      },
       "agent_ops.divisions -> agent_ops.division_identity : plugin/scripts/agent_ops/division_identity.py": {
         "value": 1
       },
@@ -783,6 +963,11 @@
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "value": 1
+      },
+      "agent_ops.handoffs -> agent_ops.desk_hook : plugin/scripts/agent_ops/desk_hook.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
       "agent_ops.handoffs -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
@@ -1128,6 +1313,11 @@
         "value": 1
       },
       "agent_ops.message -> agent_ops.cli : plugin/scripts/agent_ops/cli_io.py": {
+        "value": 1
+      },
+      "agent_ops.message -> agent_ops.desk_hook : plugin/scripts/agent_ops/desk_hook.py": {
+        "expires": "2027-03-13",
+        "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
       "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
