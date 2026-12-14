@@ -253,7 +253,8 @@ paths = [
     "plugin/scripts/agent_ops/cli_divisions.py",
 ]
 tests = ["plugin/tests/test_divisions.py"]
-budget_lines = 1210
+# Measured with the idle delivery regression under lead grant b-20261214-0306-f48f.
+budget_lines = 1416
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
