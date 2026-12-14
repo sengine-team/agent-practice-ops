@@ -434,8 +434,8 @@ paths = [
     "plugin/scripts/agent_ops/folder_trust.py",
     "plugin/scripts/agent_ops/folder_trust_toml.py",
 ]
-budget_lines = 760
-reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
+budget_lines = 780
+reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden. Lead decision b-20261214-0045-e36d grants 780 for fork integration branches, with a redesign due by 2027-01-13."
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.division_pause"]
@@ -445,8 +445,8 @@ consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops
 name = "tests.dispatch_worktree"
 paths = []
 tests = ["plugin/tests/test_dispatch_worktree.py"]
-budget_lines = 450
-reason = "Account for the Git integration tests that exercise dispatch, CLI, brief storage, and garden together."
+budget_lines = 515
+reason = "Account for the Git integration tests that exercise dispatch, CLI, brief storage, and garden together. Lead decision b-20261214-0045-e36d grants 515 for the fork integration regressions."
 owns = "Real Git worktree fixtures for dispatch creation, integration, and escalation across the CLI and garden."
 
 [[module]]
@@ -966,10 +966,10 @@ owns = "Multi-host transcript fixtures and regression coverage for token parsing
 [[module]]
 name = "tests.garden"
 paths = []
-tests = ["plugin/tests/test_garden.py"]
-budget_lines = 230
-reason = "Separate garden integration fixtures from the runtime module. The budget allows headroom above the measured tests."
-owns = "Integration coverage of garden scans, alerts, and division digests."
+tests = ["plugin/tests/test_garden.py", "plugin/tests/test_skill_size.py"]
+budget_lines = 261
+reason = "Separate garden integration fixtures from the runtime module and cover shipped skill checks here under lead decision b-20261214-0024-4d28. The two test files measure 261 nonblank lines."
+owns = "Integration coverage of garden scans, alerts, and division digests, plus shipped skill byte limits and relative links."
 
 [[module]]
 name = "tests.ci-macos"
@@ -1255,9 +1255,9 @@ consumers = ["agent_ops.offload"]
 name = "agent_ops.offload_guard"
 paths = ["plugin/scripts/agent_ops/offload_guard.py"]
 tests = []
-budget_lines = 97
-reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). Split from agent_ops.offload for d-20261213-1705-9e39, which sits at its budget: Legion workers got tasks that needed main (push, main checkout paths, main briefs and plans) and needed an SSH master back to main that did not exist."
-owns = "Deciding whether a dispatch may leave this machine: main-only task text (push, release mode, pkexec/sudo, host config, handoff IDs, dispatch IDs and branches, .worktrees paths, this machine's projects and state roots as named and resolved, branches no remote carries) and the peer-ssh check that this machine holds a live SSH master to an offload host."
+budget_lines = 170
+reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). Split from agent_ops.offload for d-20261213-1705-9e39, which sits at its budget: Legion workers got tasks that needed main (push, main checkout paths, main briefs and plans) and needed an SSH master back to main that did not exist. Lead decision b-20261214-0045-7c02 raises the cap from 97 to 170 for garden and host-local routing, h-20261213-2233-0d91 (measured 147 plus 15%)."
+owns = "Deciding whether a dispatch may leave this machine: garden mode stays local unless --machine names the host it cleans; main-only task text (push, release mode, pkexec/sudo, host config, handoff IDs, this machine's projects and state roots as named and resolved) and host-local task text (dispatch IDs, dispatch/* and run/* branches and worktree names, .worktrees paths, host-local absolute paths, live runtime or GUI checks, host installs, branches no remote carries); and the peer-ssh check that this machine holds a live SSH master to an offload host."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.projects_root", "agent_ops.tools"]
 consumers = ["agent_ops.offload"]
@@ -1281,10 +1281,10 @@ consumers = ["agent_ops.cli", "agent_ops.offload"]
 [[module]]
 name = "tests.offload-keep-local"
 paths = []
-tests = ["plugin/tests/test_offload_keep_local.py"]
-budget_lines = 110
-reason = "Cover main-only task text that names dispatch branches, .worktrees paths, resolved roots and branches no remote carries, apart from tests.offload-return, which sits near its budget (measured 96 plus 15%)."
-owns = "Regression coverage that a dispatch naming something only this machine has stays local for every mode, including the omarchy-narnia-theme garden task that went to basement."
+tests = ["plugin/tests/test_offload_keep_local.py", "plugin/tests/test_offload_garden_local.py"]
+budget_lines = 270
+reason = "Cover main-only task text that names dispatch branches, .worktrees paths, resolved roots and branches no remote carries, apart from tests.offload-return, which sits near its budget (measured 96 plus 15%). Lead decision b-20261214-0045-7c02 raises the cap from 110 to 270 for the garden and host-local routing tests of h-20261213-2233-0d91 (measured 234 plus 15%)."
+owns = "Regression coverage that a dispatch naming something only this machine has stays local for every mode, including the omarchy-narnia-theme garden task that went to basement; that a garden stays local unless --machine names the host it cleans; and that dry-run prints why a dispatch stayed local."
 
 [[module]]
 name = "tests.offload-return"

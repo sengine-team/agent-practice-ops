@@ -104,10 +104,10 @@ def test_omitted_machine_uses_auto_and_explicit_local_stays_local(
 ) -> None:
     _ = _write_host(tmp_path, _ENABLED)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    assert dispatch_offload.launch_machine("", False) == "auto"
-    assert dispatch_offload.launch_machine("local", False) == "local"
-    assert dispatch_offload.launch_machine("", True) == "local"
-    assert dispatch_offload.launch_machine("auto", True) == "local"
+    assert dispatch_offload.launch_machine("", False)[0] == "auto"
+    assert dispatch_offload.launch_machine("local", False)[0] == "local"
+    assert dispatch_offload.launch_machine("", True)[0] == "local"
+    assert dispatch_offload.launch_machine("auto", True)[0] == "local"
 
 
 def test_dispatch_dry_run_omitted_machine_selects_auto(

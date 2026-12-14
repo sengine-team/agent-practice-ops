@@ -156,12 +156,12 @@ def test_main_only_task_stays_local_for_any_requested_host(
     _ = _env(tmp_path, monkeypatch, host)
     push = ("Push master to origin.", "build", None)
     for asked in ("", "auto", "offload", "legion"):
-        assert dispatch_offload.launch_machine(asked, False, push) == "local"
+        assert dispatch_offload.launch_machine(asked, False, push)[0] == "local"
     plain = ("Fix lint.", "build", None)
-    assert dispatch_offload.launch_machine("", False, plain) == "auto"
-    assert dispatch_offload.launch_machine("legion", False, plain) == "legion"
+    assert dispatch_offload.launch_machine("", False, plain)[0] == "auto"
+    assert dispatch_offload.launch_machine("legion", False, plain)[0] == "legion"
     named = (f"Copy {offload_guard.state_roots()[1]}/plans/a.md here.", "garden", None)
-    assert dispatch_offload.launch_machine("legion", False, named) == "local"
+    assert dispatch_offload.launch_machine("legion", False, named)[0] == "local"
 
 
 @pytest.mark.master_gate

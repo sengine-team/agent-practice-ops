@@ -95,7 +95,7 @@ def dispatch(
     """
     repo = dispatch_worker.resolve_repo(opts.repo)
     job = (opts.task, opts.mode, repo)
-    machine = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
+    machine = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)[0]
     if _bypass(opts, machine):
         return dispatch_worker.dispatch_worker(opts, runner=runner, environ=environ)
     env = os.environ if environ is None else environ
