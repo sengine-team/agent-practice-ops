@@ -1,22 +1,13 @@
-"""Read structured Codex hook failures and prepare a same-pane resume command."""
+"""Read structured Codex hook failures and their transcript identities."""
 
 from __future__ import annotations
 
-import re
-import shlex
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from agent_ops.codex_hook_screen import process_info
 from agent_ops.decision_dialog import field
-from agent_ops.decision_scan import rows_for
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
-if TYPE_CHECKING:
-    from agent_ops.commands import Runner
-
 REASON = "plugin contents changed; hook approval required"
-_SESSION = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _LOG_TAIL = 1024 * 1024
 
 
@@ -88,57 +79,3 @@ def read_events(path: Path) -> dict[str, list[JsonObject]]:
                 )
                 events.setdefault(session, []).append(event)
     return events
-
-
-def _embedded(info: JsonObject) -> bool:
-    processes = info.get("foreground_processes")
-    return is_list(processes) and any(
-        isinstance(proc, JsonObject)
-        and proc.get("name") == "codex"
-        and is_list(argv := proc.get("argv"))
-        and "--no-daemon" in argv
-        for proc in processes
-    )
-
-
-def _empty_composer(screen: str) -> bool:
-    lines = [line.strip() for line in screen.splitlines() if line.strip()]
-    dividers = [index for index, line in enumerate(lines) if line.strip("\u2500") == ""]
-    if len(dividers) < 2:
-        return False
-    composer = lines[dividers[-2] + 1 : dividers[-1]]
-    return len(composer) == 1 and composer[0] in (
-        "\u203a",
-        "\u203a Ask Codex to do anything",
-    )
-
-
-def resume_command(run: Runner, pane: str) -> str:
-    """Prepare a resume command only for a resting pane with an empty composer."""
-    row = next(
-        (item for item in rows_for(run, "agent") or [] if item.get("pane_id") == pane),
-        JsonObject(),
-    )
-    session, cwd = session_id(row), field(row, "cwd")
-    if row.get("agent") != "codex" or row.get("agent_status") not in ("idle", "done"):
-        raise ValueError(f"{pane} has no idle Codex session")
-    if not _SESSION.fullmatch(session) or not Path(cwd).is_absolute():
-        raise ValueError(f"{pane} has no saved Codex transcript and working directory")
-    if not _embedded(process_info(run, pane)):
-        raise ValueError(
-            f"{pane} has no foreground Codex process started with --no-daemon"
-        )
-    screen = run(["pane", "read", pane, "--source", "visible", "--lines", "35"])
-    if (
-        screen.returncode
-        or not _empty_composer(screen.stdout)
-        or re.search(
-            r"esc to interrupt|background terminal|queued messages?",
-            screen.stdout,
-            re.IGNORECASE,
-        )
-    ):
-        raise ValueError(
-            f"{pane} has a draft, active work or an unrecognized Codex screen"
-        )
-    return f"cd -- {shlex.quote(cwd)} && codex --no-daemon resume {session}"
