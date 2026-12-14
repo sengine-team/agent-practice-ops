@@ -1379,8 +1379,8 @@ name = "tests.message-pointer"
 paths = []
 tests = ["plugin/tests/test_message_pointer.py"]
 # practice:ovr grant b-20261213-1504-f1b2 on request b-20261213-1504-84fc: new module; measured 136 plus 15%
-budget_lines = 156
-reason = "Cover idle-desk inbox pointers apart from the message routing suite, which sits near its budget."
+budget_lines = 246
+reason = "Cover idle-desk inbox pointers and the Oversee opt-in. Scoped decision b-20261214-0151-3a5f and expert review b-20261214-0153-2163 measured 246 lines."
 owns = "Regression coverage for typing one inbox pointer into an idle, empty-composer desk after handoff delivery and message wakes."
 
 [[module]]
