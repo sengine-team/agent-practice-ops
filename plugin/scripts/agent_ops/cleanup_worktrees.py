@@ -46,6 +46,7 @@ class ReapScope:
     pending_integration_ids: frozenset[str] = frozenset()
     include_runs: bool = True
     prune_branches: bool = True
+    held_keys: frozenset[str] = frozenset()
 
 
 def _reap_repo(
@@ -104,6 +105,7 @@ def reap_worktrees(
         busy,
         dirty_report.load_divisions(),
         cfg.pending_integration_ids,
+        cfg.held_keys,
     )
     acc = cleanup_worktree_eval.SweepAcc()
     incomplete = busy is None

@@ -6,6 +6,7 @@ import json
 import shutil
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import (
     briefs,
     clean,
@@ -16,14 +17,13 @@ from agent_ops import (
     dispatch_worktree_store,
     handoffs,
     host_config,
+    merge_holds,
 )
 from agent_ops.commands import CommandResult, Runner, make_runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
-
-    import pytest
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -380,6 +380,43 @@ def test_dirty_and_unmerged_worktrees_route_to_owning_division_and_oversee_fallb
     assert set(third.worktrees_reaped) == {"d-dirty", "d-ahead"}
     assert briefs.list_briefs("alpha", state_dir=state) == []
     assert len(briefs.list_briefs("oversee", state_dir=state)) == 1
+
+
+@pytest.mark.parametrize(
+    ("hold_key", "dirty"), [("dispatch/d-held", False), ("d-held", True)]
+)
+def test_open_merge_hold_skips_worktree_reports_until_released(
+    tmp_path: Path, hold_key: str, *, dirty: bool
+) -> None:
+    repo = tmp_path / "repo"
+    state = tmp_path / "state"
+    _init_repo(repo)
+    worktree = _add_worktree(
+        repo, "dispatch-d-held", "dispatch/d-held", commit_file="held.txt"
+    )
+    if dirty:
+        (worktree / "README.md").write_text("edited\n", encoding="utf-8")
+    opts = cleanup.CleanupOptions(
+        dry_run=False,
+        apply_worktrees=True,
+        state_dir=state,
+        host=host_config.HostConfig(projects=(repo,)),
+        herdr=_fake_herdr(),
+    )
+    assert cleanup.run_cleanup(opts).dirty_brief_ids
+    hold = merge_holds.add_hold(
+        merge_holds.new_hold(hold_key, "lead review", "lead"), state_dir=state
+    )
+    for _ in range(2):
+        result = cleanup.run_cleanup(opts)
+        assert result.dirty_brief_ids == ()
+        assert result.dirty_handoff_ids == ()
+        assert worktree.exists()
+    assert briefs.list_briefs(state_dir=state) == []
+
+    released = merge_holds.release_hold(hold.id, {}, state_dir=state)
+    assert isinstance(released, merge_holds.Hold)
+    assert cleanup.run_cleanup(opts).dirty_brief_ids
 
 
 def test_clean_pass_reaps_worktrees_without_apply_and_keeps_state_preview(
