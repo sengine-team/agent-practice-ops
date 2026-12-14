@@ -23,13 +23,12 @@ def unit_host(
     herdr: Runner,
 ) -> tuple[Kind, tuple[str, ...], bool] | None:
     """Resolve a new unit launch from its one-off kind, override, or run settings."""
-    if worker_models.codex_workers_only():
+    requested = kind or run.worker_kind
+    if worker_models.codex_pin_applies(requested):
         return _codex_run_host(run)
-    if not kind and (pinned := quota_select.active_override(role)):
+    if not requested and (pinned := quota_select.active_override(role)):
         return (*pinned, False)
-    picked = quota_select.resolve_spawn_host(
-        kind or run.worker_kind, role, environ, herdr
-    )
+    picked = quota_select.resolve_spawn_host(requested, role, environ, herdr)
     if picked is None:
         return None
     chosen, extra = picked
