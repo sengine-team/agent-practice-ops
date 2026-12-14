@@ -16,6 +16,7 @@ from agent_ops import (
     plugin_scope,
 )
 from agent_ops.commands import make_runner
+from agent_ops.offload_parse import resolve_named_host
 
 if TYPE_CHECKING:
     import argparse
@@ -29,7 +30,7 @@ def add_offload_flags(cmd: argparse.ArgumentParser) -> None:
     _ = cmd.add_argument(
         "--machine",
         default="",
-        help="offload host name, auto, offload (auto without this machine), or "
+        help="offload host name or SSH alias, auto, offload (auto without this machine), or "
         "local; omit to use default_machine",
     )
     _ = cmd.add_argument(
@@ -156,12 +157,18 @@ def _prepare_remote_repo(host: offload.OffloadHost, repo: Path) -> str:
 def launch_machine(
     machine: str, interactive: bool, job: offload_guard.Job = ("", "", None)
 ) -> tuple[str, str]:
-    """Return ``(machine, why)``; ``why`` names what kept a ``(task, mode, repo)`` here."""
+    """Return the machine and keep-local reason, or refuse an invalid named host."""
+    named = machine not in {"", "local", *offload_policy.AUTO_MACHINES}
+    if named:
+        _ = resolve_named_host(machine, offload.load_hosts())
     chosen = machine or offload_policy.default_machine(offload.host_file())
+    if why := offload_guard.local_reason(chosen, job):
+        if named:
+            raise ValueError(f"cannot dispatch to {machine!r}: {why}")
+        return "local", why
     if interactive and chosen == "auto":
         return "local", ""
-    why = offload_guard.local_reason(machine, chosen, job)
-    return ("local", why) if why else (chosen, "")
+    return chosen, ""
 
 
 def summary_machine(place: offload.Placement) -> str:

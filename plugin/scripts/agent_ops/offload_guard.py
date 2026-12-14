@@ -57,7 +57,6 @@ _MAIN_CHECKS = (
     (_HOST_CONFIG, "touches host config ({})"),
     (_HANDOFF_ID, "reads handoff {}, kept on this machine"),
 )
-"""Checks no host but this one can satisfy, even for that host's own cleanup."""
 _HOST_CHECKS = (
     (_DISPATCH, "names {}, a dispatch whose branch and worktree live only here"),
     (_WORKTREES, "names a {} checkout, which exists only here"),
@@ -66,26 +65,18 @@ _HOST_CHECKS = (
     (_LIVE, "needs a live check ({}) on this machine"),
     (_INSTALL, "installs on this machine ({})"),
 )
-"""Checks about whichever host holds the checkout, skipped for a host's own garden."""
-GARDEN_REASON = (
-    "garden mode cleans the checkouts of the machine it runs on; "
-    "pass --machine HOST to clean that host's own"
-)
+GARDEN_REASON = "garden mode cleans local checkouts"
 
 
 def main_only_reason(
     task: str,
     mode: str,
     roots: tuple[str, ...] | None = None,
-    *,
-    own_host: bool = False,
 ) -> str:
     """Name why ``task`` must run on this machine, or return empty when it may leave.
 
     ``roots`` are this machine's checkout and state roots; omitted, they are the
-    projects root and the Agent Ops state directory. ``own_host`` marks a garden
-    the owner sent to a named host to clean that host, so its checkouts,
-    branches, paths, live checks and installs are that host's own.
+    projects root and the Agent Ops state directory.
     """
     if mode == "release":
         return "release mode pushes from this machine"
@@ -101,7 +92,7 @@ def main_only_reason(
             )
             for r in named
         ),
-        *(() if own_host else _HOST_CHECKS),
+        *_HOST_CHECKS,
     )
     hit = next(((m, why) for rx, why in checks if (m := rx.search(text))), None)
     return "" if hit is None else f"the task {hit[1].format(hit[0].group(0))}"
@@ -119,25 +110,21 @@ def local_branch_reason(task: str, repo: Path, git: Runner | None = None) -> str
     return f"the task names branch {hit}, which no remote carries" if hit else ""
 
 
-def local_reason(asked: str, machine: str, job: Job) -> str:
-    """Name why ``job`` must stay here instead of ``machine``, chosen for ``--machine asked``.
-
-    A garden leaves only for a host the owner named in ``asked``, to clean that host.
-    """
+def local_reason(machine: str, job: Job) -> str:
+    """Name why ``job`` must stay here instead of ``machine``."""
     task, mode, repo = job
-    own_host = mode == "garden" and asked not in {"", "auto", "local", "offload"}
     if machine == "local":
         return ""
-    if mode == "garden" and not own_host:
+    if mode == "garden":
         return GARDEN_REASON
-    if why := main_only_reason(task, mode, own_host=own_host):
+    if why := main_only_reason(task, mode):
         return why
-    return local_branch_reason(task, repo) if repo and not own_host else ""
+    return local_branch_reason(task, repo) if repo else ""
 
 
 def keep_local(machine: str, task: str, mode: str, repo: Path | None = None) -> str:
     """Place a main-only task on ``local``, whatever host the owner named."""
-    return "local" if local_reason(machine, machine, (task, mode, repo)) else machine
+    return "local" if local_reason(machine, (task, mode, repo)) else machine
 
 
 def master_error(name: str, ssh_host: str, ssh: Runner | None = None) -> str:

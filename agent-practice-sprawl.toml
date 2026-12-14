@@ -1214,7 +1214,8 @@ paths = [
 ]
 tests = []
 # practice:ovr granted d-20261213-1705-9e39 25 lines in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2): wiring main-only routing, remote launch tracking and offload return; measured 1421
-budget_lines = 1425
+# Raised to 1446 for early named-host validation and SSH aliases, per lead grant b-20261214-0440-37b4.
+budget_lines = 1446
 reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom probe, workload estimates, scheduling policy, and auto-selection for dispatch --machine."
 owns = "Loading portable offload hosts from local host.toml, toggling enabled, probing CPU/RAM headroom, estimating dispatch workload, scheduling auto placement, and launching the placed worker brief with its plugin scope."
 capabilities = ["subprocess"]
@@ -1285,7 +1286,7 @@ paths = ["plugin/scripts/agent_ops/offload_guard.py"]
 tests = []
 budget_lines = 170
 reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). Split from agent_ops.offload for d-20261213-1705-9e39, which sits at its budget: Legion workers got tasks that needed main (push, main checkout paths, main briefs and plans) and needed an SSH master back to main that did not exist. Lead decision b-20261214-0045-7c02 raises the cap from 97 to 170 for garden and host-local routing, h-20261213-2233-0d91 (measured 147 plus 15%)."
-owns = "Deciding whether a dispatch may leave this machine: garden mode stays local unless --machine names the host it cleans; main-only task text (push, release mode, pkexec/sudo, host config, handoff IDs, this machine's projects and state roots as named and resolved) and host-local task text (dispatch IDs, dispatch/* and run/* branches and worktree names, .worktrees paths, host-local absolute paths, live runtime or GUI checks, host installs, branches no remote carries); and the peer-ssh check that this machine holds a live SSH master to an offload host."
+owns = "Deciding whether a dispatch may leave this machine. Garden dispatches run locally, and named remote requests for garden are refused. The guard checks for main-only task text (push, release mode, pkexec/sudo, host config, handoff IDs, this machine's projects and state roots as named and resolved) and host-local task text (dispatch IDs, dispatch/* and run/* branches and worktree names, .worktrees paths, host-local absolute paths, live runtime or GUI checks, host installs, branches no remote carries). It also checks that this machine holds a live SSH master to an offload host."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.projects_root", "agent_ops.tools"]
 consumers = ["agent_ops.offload"]
@@ -1311,9 +1312,10 @@ consumers = ["agent_ops.cli", "agent_ops.offload"]
 name = "tests.offload-keep-local"
 paths = []
 tests = ["plugin/tests/test_offload_keep_local.py", "plugin/tests/test_offload_garden_local.py"]
-budget_lines = 270
+# Raised to 336 for CLI placement regressions, per lead grant b-20261214-0440-37b4.
+budget_lines = 336
 reason = "Cover main-only task text that names dispatch branches, .worktrees paths, resolved roots and branches no remote carries, apart from tests.offload-return, which sits near its budget (measured 96 plus 15%). Lead decision b-20261214-0045-7c02 raises the cap from 110 to 270 for the garden and host-local routing tests of h-20261213-2233-0d91 (measured 234 plus 15%)."
-owns = "Regression coverage that a dispatch naming something only this machine has stays local for every mode, including the omarchy-narnia-theme garden task that went to basement; that a garden stays local unless --machine names the host it cleans; and that dry-run prints why a dispatch stayed local."
+owns = "Regression coverage for dispatches naming local work, including the omarchy-narnia-theme garden task. Garden dispatches run locally, and named remote requests for garden are refused. The tests cover host names and aliases and check the keep-local reason in dry-run output, live output and the dispatch record."
 
 [[module]]
 name = "tests.offload-return"

@@ -73,8 +73,9 @@ def test_narnia_garden_task_naming_a_dispatch_branch_stays_local(
     job = (NARNIA_GARDEN_TASK, mode, None)
     for asked in ("", "auto", "offload"):
         assert dispatch_offload.launch_machine(asked, False, job)[0] == "local"
-    own_cleanup = "basement" if mode == "garden" else "local"
-    assert dispatch_offload.launch_machine("basement", False, job)[0] == own_cleanup
+    refused = offload_guard.GARDEN_REASON if mode == "garden" else "dispatch/"
+    with pytest.raises(ValueError, match=refused):
+        _ = dispatch_offload.launch_machine("basement", False, job)
 
 
 @pytest.mark.parametrize(
@@ -109,10 +110,9 @@ def test_branch_no_remote_carries_keeps_the_task_local(tmp_path: Path) -> None:
     task = "Rebase fix/narnia-colors onto main and delete it."
     assert "fix/narnia-colors" in offload_guard.local_branch_reason(task, repo)
     assert offload_guard.keep_local("basement", task, "build", repo) == "local"
-    assert offload_guard.keep_local("basement", task, "garden", repo) == "basement"
+    assert offload_guard.keep_local("basement", task, "garden", repo) == "local"
     shared = "Rebase shared/topic onto main."
     assert offload_guard.local_branch_reason(shared, repo) == ""
-    assert offload_guard.keep_local("basement", shared, "garden", repo) == "basement"
     assert (
         offload_guard.keep_local("basement", "Fix lint on main.", "build", repo)
         == "basement"

@@ -149,19 +149,17 @@ def test_main_only_tasks_are_named(task: str, mode: str, expect: str) -> None:
     assert (expect in why) if expect else why == ""
 
 
-def test_main_only_task_stays_local_for_any_requested_host(
+def test_main_only_task_stays_local_under_auto_placement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host = '[offload_policy]\ndefault_machine = "auto"\n\n[[offload]]\nname = "legion"\nssh_host = "x"\n'
     _ = _env(tmp_path, monkeypatch, host)
     push = ("Push master to origin.", "build", None)
-    for asked in ("", "auto", "offload", "legion"):
+    for asked in ("", "auto", "offload"):
         assert dispatch_offload.launch_machine(asked, False, push)[0] == "local"
     plain = ("Fix lint.", "build", None)
     assert dispatch_offload.launch_machine("", False, plain)[0] == "auto"
     assert dispatch_offload.launch_machine("legion", False, plain)[0] == "legion"
-    named = (f"Copy {offload_guard.state_roots()[1]}/plans/a.md here.", "garden", None)
-    assert dispatch_offload.launch_machine("legion", False, named)[0] == "local"
 
 
 @pytest.mark.master_gate

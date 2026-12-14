@@ -45,6 +45,12 @@ Divisions rose from 1,200 to 1,210 nonblank lines on 2026-12-10. It rose to 1,41
 
 By 2027-01-13, move the duplicated Herdr worker, caller, and reply fakes from `test_lead_owns_pane` and `test_message_retries_cross_space_send_to_owned_idle_worker` into one shared helper in `test_divisions.py`. Keep all eight ownership cases. Preserve the refusal, retry with `--outside`, and delivered receipt sequence. Bring divisions to 1,400 nonblank lines or fewer. Allow no further divisions budget increase before 2027-01-13 or before the redesign lands. Route any new module to the owner.
 
+Overseer approved redesign of agent_ops.offload: agent-practice: 2026-12-13: "Resolve named hosts once across validation and placement. Target 1425 lines by 2027-01-13, or report the measured shortfall."
+
+Overseer approved redesign of tests.offload-keep-local: agent-practice: 2026-12-13: "Share CLI setup and keep all cases. Target 270 lines by 2027-01-13, or report the measured shortfall."
+
+Lead brief `b-20261214-0440-37b4` records both grants and cites expert brief `b-20261214-0440-72a2`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

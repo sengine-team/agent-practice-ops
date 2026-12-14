@@ -73,6 +73,7 @@ def run(
             place_err,
             estimate.summary(dispatch_offload.summary_machine(place)),
         )
+    place = replace(place, keep_local_reason=chosen[1])
     return _launch_placed(
         opts, repo, place, herdr, (quota_runner, environ, herdr_runner)
     )
@@ -157,18 +158,15 @@ def _launch_placed(
         launch_cwd=str(cwd) if place.remote else "",
         estimate=estimate.as_dict(),
         machine=machine,
+        keep_local_reason=place.keep_local_reason,
         offload_host=place.host if place.remote else None,
     )
     ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)
-    note = "\n".join(
-        filter(
-            None,
-            (
-                worker_models.explicit_kind_override_note(opts.kind),
-                fallback_note,
-                estimate.summary(machine),
-            ),
-        )
+    notes = (
+        worker_models.explicit_kind_override_note(opts.kind),
+        fallback_note,
+        place.keep_local_note(),
+        estimate.summary(machine),
     )
     result = dispatch_worker.DispatchResult(
         name,
@@ -178,7 +176,7 @@ def _launch_placed(
         pane,
         opts.mode,
         chosen,
-        policy_note=note,
+        policy_note="\n".join(filter(None, notes)),
         machine=machine,
     )
     if open_err:

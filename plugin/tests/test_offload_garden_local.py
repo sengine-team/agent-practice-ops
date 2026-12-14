@@ -2,11 +2,20 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
-from _dispatch_helpers import init_repo
-from agent_ops import cli, dispatch_offload, dispatch_worker, offload, offload_guard
+from _dispatch_helpers import fake_herdr, init_repo
+from agent_ops import (
+    admission,
+    cli,
+    dispatch_offload,
+    dispatch_worker,
+    divisions,
+    offload,
+    offload_guard,
+)
 from test_offload_keep_local import _env
 
 if TYPE_CHECKING:
@@ -19,7 +28,7 @@ default_machine = "auto"
 [[offload]]
 name = "legion"
 enabled = true
-ssh_host = "legion.example"
+ssh_host = "omarchy-legion-laptop"
 herdr_machine = "legion-herdr"
 cpu_cores = 16
 ram_gb = 64
@@ -43,13 +52,14 @@ def hosts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("hosts")
-def test_garden_stays_local_unless_a_host_is_named() -> None:
+def test_garden_stays_local_and_refuses_a_named_remote_host() -> None:
     job = ("Prune merged branches.", "garden", None)
     for asked in ("", "auto", "offload"):
         machine, why = dispatch_offload.launch_machine(asked, False, job)
         assert (machine, why) == ("local", offload_guard.GARDEN_REASON)
     assert dispatch_offload.launch_machine("local", False, job) == ("local", "")
-    assert dispatch_offload.launch_machine("legion", False, job) == ("legion", "")
+    with pytest.raises(ValueError, match=offload_guard.GARDEN_REASON):
+        _ = dispatch_offload.launch_machine("legion", False, job)
     build = ("Prune merged branches.", "build", None)
     assert dispatch_offload.launch_machine("", False, build) == ("auto", "")
 
@@ -96,23 +106,6 @@ def test_portable_tasks_may_leave(task: str) -> None:
     assert offload_guard.main_only_reason(task, "build", ROOTS) == ""
 
 
-def test_named_host_garden_cleans_that_hosts_own_checkouts() -> None:
-    own = (
-        "Remove /home/ntw/Work/app/.worktrees/dispatch-d-20261213-2224-abbc "
-        "and run/r-20261213-1608-3815/* there."
-    )
-    assert offload_guard.main_only_reason(own, "garden", ROOTS, own_host=True) == ""
-    assert offload_guard.keep_local("legion", own, "garden") == "legion"
-    for main_only in (
-        "Prune .worktrees, then push master.",
-        "Read handoff h-20261213-2233-0d91 and prune .worktrees.",
-        "Copy /main/state/plans/a.md, then prune .worktrees.",
-        "Prune .worktrees and restart it with pkexec.",
-    ):
-        why = offload_guard.main_only_reason(main_only, "garden", ROOTS, own_host=True)
-        assert why, main_only
-
-
 def _dry_run_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     repo = init_repo(tmp_path)
     _ = (repo / "pyproject.toml").write_text(
@@ -144,11 +137,128 @@ def test_dry_run_prints_why_the_dispatch_stays_local(
     out = capsys.readouterr().out
     assert "machine=local" in out
     assert f"kept local: {offload_guard.GARDEN_REASON}" in out
-    assert cli.main([*base, "--mode", "garden", "--machine", "legion"]) == 0
-    out = capsys.readouterr().out
-    assert "machine=legion" in out
-    assert "kept local" not in out
     shot = ["dispatch", str(repo), "Take a screenshot of the bar.", "--dry-run"]
     assert cli.main([*shot, "--mode", "investigate"]) == 0
     out = capsys.readouterr().out
     assert "kept local: the task needs a live check (screenshot)" in out
+
+
+@pytest.mark.usefixtures("hosts")
+def test_ssh_alias_resolves_to_the_configured_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _dry_run_env(tmp_path, monkeypatch)
+    assert (
+        cli.main(
+            [
+                "dispatch",
+                str(repo),
+                "Inspect logs",
+                "--mode",
+                "investigate",
+                "--machine",
+                "omarchy-legion-laptop",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    assert "machine=legion" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("hosts")
+@pytest.mark.parametrize("flags", [[], ["--dry-run"]])
+@pytest.mark.parametrize(
+    ("machine", "mode", "task", "reason"),
+    [
+        (
+            "legoin",
+            "investigate",
+            "Read handoff h-20261214-0402-fbcb.",
+            "unknown offload host",
+        ),
+        (
+            "legion",
+            "investigate",
+            "Read handoff h-20261214-0402-fbcb.",
+            "reads handoff",
+        ),
+        (
+            "omarchy-legion-laptop",
+            "investigate",
+            "Read handoff h-20261214-0402-fbcb.",
+            "reads handoff",
+        ),
+        ("legion", "garden", "Prune merged branches.", offload_guard.GARDEN_REASON),
+        (
+            "legion",
+            "build",
+            "Clean the stale .worktrees directory.",
+            "names a .worktrees checkout",
+        ),
+    ],
+)
+def test_guarded_named_dispatch_refuses_without_launching(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    machine: str,
+    mode: str,
+    task: str,
+    reason: str,
+) -> None:
+    repo = _dry_run_env(tmp_path, monkeypatch)
+    assert (
+        cli.main(
+            ["dispatch", str(repo), task, "--mode", mode, "--machine", machine, *flags]
+        )
+        != 0
+    )
+    err = capsys.readouterr().err
+    assert reason in err
+    if machine == "legoin":
+        assert "legion (omarchy-legion-laptop)" in err
+        assert "reads handoff" not in err
+    assert not list((divisions.state_path() / "dispatches").glob("*.json"))
+
+
+@pytest.mark.usefixtures("hosts")
+@pytest.mark.parametrize("flags", [[], ["--machine", "auto"]])
+def test_auto_dispatch_prints_and_records_the_handoff_guard(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+) -> None:
+    repo = init_repo(tmp_path)
+    calls: list[list[str]] = []
+    herdr = fake_herdr(calls)
+    monkeypatch.setattr(dispatch_worker, "make_runner", lambda _name: herdr)
+    monkeypatch.setattr(admission, "mem_available_gib", lambda _path: 64.0)
+    task = "Read handoff h-20261214-0402-fbcb."
+    assert (
+        cli.main(
+            [
+                "dispatch",
+                str(repo),
+                task,
+                "--mode",
+                "investigate",
+                "--kind",
+                "claude",
+                *flags,
+            ]
+        )
+        == 0
+    )
+    why = "the task reads handoff h-20261214-0402-fbcb, kept on this machine"
+    out = capsys.readouterr().out
+    assert f"kept local: {why}" in out
+    assert "machine=local" in out
+    assert any(call[:2] == ["agent", "start"] for call in calls)
+    assert all(call[:1] != ["--machine"] for call in calls)
+    (record,) = (divisions.state_path() / "dispatches").glob("*.json")
+    data = json.loads(record.read_text(encoding="utf-8"))
+    assert data["machine"] == "local"
+    assert data["keep_local_reason"] == why

@@ -242,6 +242,7 @@ def test_dispatch_and_offload_use_workspace_and_slug_labels(
         keep_warm_repos=False,
         sync_on_dispatch=False,
     )
+    monkeypatch.setattr(offload, "load_hosts", lambda: (host,))
     monkeypatch.setattr(
         offload,
         "placement",

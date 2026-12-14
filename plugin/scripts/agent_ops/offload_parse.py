@@ -7,9 +7,24 @@ from typing import TYPE_CHECKING, TypeGuard
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from agent_ops.offload_host import OffloadHost
+
+
+def resolve_named_host(machine: str, hosts: Sequence[OffloadHost]) -> OffloadHost:
+    """Resolve a configured name or a unique SSH host alias."""
+    for host in hosts:
+        if host.name == machine:
+            return host
+    aliases = [host for host in hosts if host.ssh_host == machine]
+    if len(aliases) == 1:
+        return aliases[0]
+    known = ", ".join(f"{host.name} ({host.ssh_host})" for host in hosts)
+    problem = "ambiguous offload alias" if aliases else "unknown offload host"
+    raise ValueError(
+        f"{problem} {machine!r}. Known hosts and SSH aliases: {known or 'none'}"
+    )
 
 
 def parse_host(raw: object) -> OffloadHost:

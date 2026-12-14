@@ -20,7 +20,7 @@ from agent_ops.offload_fit import unfit as unfit
 from agent_ops.offload_local import local_host as local_host
 from agent_ops.offload_local import meminfo_kib as meminfo_kib
 from agent_ops.offload_local import probe_local as probe_local
-from agent_ops.offload_parse import parse_host
+from agent_ops.offload_parse import parse_host, resolve_named_host
 from agent_ops.offload_policy import AUTO_MACHINES, auto_candidates
 from agent_ops.offload_policy import OFFLOAD_ONLY as OFFLOAD_ONLY
 from agent_ops.offload_policy import OffloadPolicy as OffloadPolicy
@@ -61,6 +61,11 @@ class Placement:
     cwd: str
     error: str
     remote: bool
+    keep_local_reason: str = ""
+
+    def keep_local_note(self) -> str:
+        """Format the guard reason for dispatch output."""
+        return f"kept local: {self.keep_local_reason}" if self.keep_local_reason else ""
 
     def bind(self, runner: Runner) -> Runner:
         """Prefix Herdr calls with ``--machine`` when the host names one."""
@@ -134,13 +139,13 @@ def placement(
     work = estimate.workload_class
     if machine in {"", "local"}:
         return Placement(None, "", "", False)
-    hosts = load_hosts()
     if machine in AUTO_MACHINES:
-        candidates = auto_candidates(machine, local_host(repo), hosts)
+        candidates = auto_candidates(machine, local_host(repo), load_hosts())
         return _place_auto(candidates, work, repo, (probe, persist), estimate)
-    host = next((item for item in hosts if item.name == machine), None)
-    if host is None:
-        return Placement(None, "", f"unknown offload host {machine!r}", False)
+    try:
+        host = resolve_named_host(machine, load_hosts())
+    except ValueError as exc:
+        return Placement(None, "", str(exc), False)
     reason = refusal(host, work)
     if reason:
         return Placement(host, "", reason, True)
