@@ -86,6 +86,18 @@ def _units_run(environ: Mapping[str, str], run_id: str | None = None) -> Run | N
     return run
 
 
+def _run_with_units(
+    environ: Mapping[str, str], run_id: str | None = None
+) -> tuple[Run, Path] | None:
+    run = _units_run(environ, run_id)
+    if run is None:
+        return None
+    if run.units_repo is None:
+        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
+        return None
+    return run, Path(run.units_repo)
+
+
 def cmd_units_init(plan: str, cwd: str, environ: Mapping[str, str]) -> int:
     run = _units_run(environ)
     if run is None:
@@ -131,13 +143,11 @@ def _announce_plan(repo: Path, found: units.Units, environ: Mapping[str, str]) -
 
 
 def cmd_units_check(environ: Mapping[str, str]) -> int:
-    run = _units_run(environ)
-    if run is None:
+    found = _run_with_units(environ)
+    if found is None:
         return 1
-    if run.units_repo is None:
-        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
-        return 1
-    lines = units.units_check(Path(run.units_repo), run.id)
+    run, repo = found
+    lines = units.units_check(repo, run.id)
     for line in lines:
         out(line)
     if not lines:
@@ -146,13 +156,10 @@ def cmd_units_check(environ: Mapping[str, str]) -> int:
 
 
 def cmd_units_restore(environ: Mapping[str, str], now: float) -> int:
-    run = _units_run(environ)
-    if run is None:
+    found = _run_with_units(environ)
+    if found is None:
         return 1
-    if run.units_repo is None:
-        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
-        return 1
-    repo = Path(run.units_repo)
+    run, repo = found
     restored = units.restore_units(repo, run.id, claims.live_units(repo, run.id, now))
     if restored is None:
         err(
@@ -195,13 +202,10 @@ def cmd_units_done(
     """Run a unit's approved check in ``cwd``; on exit 0 record it and mark
     the unit done. Refused before approval, while the plan is held, and
     outside the session's live claim on the unit."""
-    run = _units_run(environ)
-    if run is None:
+    found = _run_with_units(environ)
+    if found is None:
         return 1
-    if run.units_repo is None:
-        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
-        return 1
-    repo = Path(run.units_repo)
+    run, repo = found
     state = units.plan_state(repo, run.id)
     if state.held or state.approval is None:
         err(f"Run {run.id}: {state.held or 'the plan is not approved.'}")
@@ -259,17 +263,15 @@ def cmd_units_block(
     unit_id: str, reason: str, environ: Mapping[str, str], now: float
 ) -> int:
     """Mark a unit blocked with a reason in the ledger."""
-    run = _units_run(environ)
-    if run is None:
+    found = _run_with_units(environ)
+    if found is None:
         return 1
-    if run.units_repo is None:
-        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
-        return 1
+    run, repo = found
     sessions = calling_sessions(environ)
     by = sessions[0] if sessions else ""
     is_consult = bool(by) and run.mode_sessions.get("consult") == by
     before = units.block_unit(
-        Path(run.units_repo),
+        repo,
         run.id,
         units.BlockRequest(unit_id, reason, by, now, consult=is_consult),
     )
@@ -288,12 +290,10 @@ def cmd_consult_record(
     now: float,
 ) -> int:
     """Record a consult ruling bound to the approved plan_sha."""
-    run = _units_run(environ)
-    if run is None:
+    found = _run_with_units(environ)
+    if found is None:
         return 1
-    if run.units_repo is None:
-        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
-        return 1
+    run, repo = found
     sessions = calling_sessions(environ)
     by = sessions[0] if sessions else ""
     bound = run.mode_sessions.get("consult")
@@ -307,7 +307,7 @@ def cmd_consult_record(
         err(f"Only {who} or the owner may record a consult ruling.")
         return 1
     ok = units.record_consult(
-        Path(run.units_repo),
+        repo,
         run.id,
         units.ConsultRuling(unit_id, verdict, by, now, note=note),
     )
@@ -322,15 +322,12 @@ def cmd_consult_record(
 
 def cmd_units_unblock(unit_id: str, environ: Mapping[str, str], now: float) -> int:
     """Put a blocked unit back to todo, so it can be claimed and merged again."""
-    run = _units_run(environ)
-    if run is None:
+    found = _run_with_units(environ)
+    if found is None:
         return 1
-    if run.units_repo is None:
-        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
-        return 1
+    run, repo = found
     sessions = calling_sessions(environ)
     by = sessions[0] if sessions else ""
-    repo = Path(run.units_repo)
     try:
         units.check_unblock_allowed(
             repo, run.id, unit_id, by, _consult_unblockers(run, environ)
@@ -356,24 +353,35 @@ def cmd_units_unblock(unit_id: str, environ: Mapping[str, str], now: float) -> i
 # -------------------------------------------------------------------- claims
 
 
-def _worker(environ: Mapping[str, str]) -> tuple[Run, Path, str] | None:
-    """The run with units, its repo and the calling session; None after
-    saying why there is none."""
-    run = _units_run(environ)
-    if run is None:
-        return None
-    if run.units_repo is None:
-        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
-        return None
+def _worker(
+    environ: Mapping[str, str], *, allow_antigravity: bool = False
+) -> tuple[Run, Path, str] | None:
     sessions = calling_sessions(environ)
-    if not sessions:
-        err(
-            "Cannot tell which session is calling: neither "
-            f"{' nor '.join(SESSION_ENVS)} is set. The hook claims the unit "
-            "named by AGENT_RUNS_UNIT on the session's first call instead."
-        )
+    conversation = (
+        environ.get("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+        if allow_antigravity and not sessions
+        else ""
+    )
+    binding = load_session(conversation) if conversation else None
+    found = _run_with_units(environ, binding.run_id if binding is not None else None)
+    if found is None:
         return None
-    return run, Path(run.units_repo), sessions[0]
+    run, repo = found
+    if sessions:
+        return run, repo, sessions[0]
+    if (
+        binding is not None
+        and binding.run_id == run.id
+        and conversation in run.sessions
+        and environ.get(ENV_RUN_ID, "").strip() in ("", run.id)
+    ):
+        return run, repo, conversation
+    err(
+        "Antigravity conversation is not bound to the calling run."
+        if conversation
+        else "Cannot tell which session is calling. Run this from the managed session."
+    )
+    return None
 
 
 def cmd_claim(
@@ -444,7 +452,7 @@ def cmd_release(environ: Mapping[str, str], now: float) -> int:
 
 
 def cmd_need(words: Sequence[str], environ: Mapping[str, str], now: float) -> int:
-    found = _worker(environ)
+    found = _worker(environ, allow_antigravity=True)
     if found is None:
         return 1
     run, repo, session = found
@@ -493,16 +501,13 @@ def cmd_spawn(
     *,
     permissions: str | None = None,
 ) -> int:
-    run = _units_run(environ)
-    if run is None:
+    found = _run_with_units(environ)
+    if found is None:
         return 1
-    if run.units_repo is None:
-        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
-        return 1
+    run, repo = found
     if run.status == "draining":
         err(f"Run {run.id} is draining. No new workers are started.")
         return 1
-    repo = Path(run.units_repo)
     _ = units.recover_initial_approval(repo, run.id, now)
     if resumed:
         try:
@@ -564,13 +569,10 @@ def cmd_integrate(
     base_ref: str | None = None,
 ) -> int:
     """Merge done units, then record the calling session as integrator."""
-    run = _units_run(environ)
-    if run is None:
+    found = _run_with_units(environ)
+    if found is None:
         return 1
-    if run.units_repo is None:
-        err(f"Run {run.id} has no units. Run agent-ops units init <plan.md>.")
-        return 1
-    repo = Path(run.units_repo)
+    run, repo = found
     repo_checks, bad = _repo_checks(checks)
     if bad is not None:
         return bad
