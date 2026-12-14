@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 SUBJECT = "four word subject here"
 BODY = "please continue the assigned worker task"
+QUEUED = f"\u276f {SUBJECT}\n\n{BODY}\n  Queued · ctrl+enter to send now"
 WORKER = "worker-1"
 PANE = "w1:p2"
 HERDR = """#!/usr/bin/env python3
@@ -204,7 +205,15 @@ def test_force_prompts_working_pane_even_with_collie(
 
 
 @pytest.mark.parametrize(
-    "screen", [f"\u276f {SUBJECT}\n\n{BODY}", "\u276f leftover draft", "no composer"]
+    "screen",
+    [
+        f"\u276f {SUBJECT}\n\n{BODY}",
+        "\u276f leftover draft",
+        "no composer",
+        QUEUED,
+        QUEUED.replace(BODY, "other"),
+        f"{QUEUED}\n──────\n\u276f ",
+    ],
 )
 def test_force_holds_when_composer_stays_nonempty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, screen: str
@@ -213,16 +222,26 @@ def test_force_holds_when_composer_stays_nonempty(
     busy = worker(status="working", ready=False)
     logdir = install_herdr(tmp_path, monkeypatch, busy, screen=screen, read_ok=True)
     result = send(DeliveryRequest(WORKER, SUBJECT, BODY), SendOptions(delivery="force"))
+    if screen == QUEUED or screen.endswith("\n\u276f "):
+        assert result.receipt_state == "delivered"
+        assert prompted(logdir)
+        return
     assert result.result.retryable is True
     assert result.receipt_state == "held"
     before = sum(call[:2] == ["agent", "prompt"] for call in logged(logdir))
+    if "Queued" in screen:
+        _ = (logdir / "screen.txt").write_text(QUEUED)
     again = send(
         DeliveryRequest(WORKER, SUBJECT, BODY),
         SendOptions("force", receipt_id=result.receipt_id),
     )
     after = sum(call[:2] == ["agent", "prompt"] for call in logged(logdir))
-    assert again.receipt_state == "held"
-    assert after == before if screen == "no composer" else after == before + 1
+    assert again.receipt_state == ("delivered" if "Queued" in screen else "held")
+    assert (
+        after == before
+        if screen == "no composer" or "Queued" in screen
+        else after == before + 1
+    )
 
 
 @pytest.mark.parametrize("target", ["oversee", "wOV:p1"])

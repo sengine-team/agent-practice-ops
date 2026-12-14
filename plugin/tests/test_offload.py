@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from _dispatch_helpers import claude_screen, git, init_repo
 from _dispatch_helpers import fake_herdr as _fake_herdr
-from _dispatch_helpers import git, init_repo
-from agent_ops import cli, dispatch_worker, offload
+from agent_ops import cli, dispatch_worker, offload, offload_guard
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -904,6 +904,7 @@ def test_cross_machine_distribution_routes_across_hosts_and_local(
 def test_remote_claude_trust_prompt_approves_over_machine_and_delivers_brief(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(offload_guard, "master_error", lambda *_a: "")
     recorded, base = _remote_setup(tmp_path, monkeypatch)
     trust_screen = (
         "Quick safety check: is this a project you created or one you trust?\n"
@@ -921,7 +922,12 @@ def test_remote_claude_trust_prompt_approves_over_machine_and_delivers_brief(
             return CommandResult(0, "{}", "")
         if sub[:2] == ["agent", "read"]:
             recorded.append(args)
-            return CommandResult(0, "\u276f \n" if accepted else trust_screen, "")
+            if not accepted:
+                return CommandResult(0, trust_screen, "")
+            prompt = next(
+                (call[5] for call in recorded if call[2:4] == ["agent", "prompt"]), ""
+            )
+            return claude_screen(prompt)
         return base(args)
 
     res = dispatch_worker.dispatch_worker(_inv(tmp_path), runner=herdr)

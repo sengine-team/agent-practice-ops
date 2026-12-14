@@ -506,7 +506,7 @@ def cmd_spawn(
     _ = units.recover_initial_approval(repo, run.id, now)
     if resumed:
         try:
-            sent = resume(repo, run.id, unit, make_runner("herdr"), now=now)
+            sent = resume((repo, run.id, unit), make_runner("herdr"), now=now)
         except SpawnError as exc:
             err(str(exc))
             return 1

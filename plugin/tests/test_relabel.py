@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from _dispatch_helpers import claude_screen
 from agent_ops import (
     clean,
     cli,
@@ -14,6 +15,7 @@ from agent_ops import (
     interactive_store,
     layout,
     offload,
+    offload_guard,
     oversee,
     relabel,
     rotate_herdr,
@@ -182,6 +184,17 @@ def test_dispatch_and_offload_use_workspace_and_slug_labels(
             calls.append(cmd)
             off = 2 if cmd[:1] == ["--machine"] else 0
             head = tuple(cmd[off : off + 2])
+            if head == ("agent", "read"):
+                return claude_screen(
+                    next(
+                        (
+                            c[off + 3]
+                            for c in calls
+                            if c[off : off + 2] == ["agent", "prompt"]
+                        ),
+                        "",
+                    )
+                )
             if head == ("workspace", "list"):
                 return _ok({"workspaces": existing})
             if head == ("workspace", "create"):
@@ -248,6 +261,7 @@ def test_dispatch_and_offload_use_workspace_and_slug_labels(
         "placement",
         lambda *_a, **_k: offload.Placement(host, "/remote/repo", "", True),
     )
+    monkeypatch.setattr(offload_guard, "master_error", lambda *_a: "")
     remote, remote_calls = _run_dispatch(
         [{"workspace_id": "wB", "label": "books:ao"}], machine="legion"
     )

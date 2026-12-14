@@ -55,6 +55,10 @@ Overseer approved redesign of agent_ops.clean: agent-practice: 2026-12-14: "By 2
 
 The clean raise to 1364 keeps worker panes open while they wait on the lead or a merge (bug b-20261214-0351-55e1). Lead decision `b-20261214-0416-6cb1` grants it on expert brief `b-20261214-0422-8a61`, and lead briefs `b-20261214-0424-0269` and the practice:ovr rerun request of 2026-12-14 set the condition.
 
+Overseer approved redesign of agent_ops.codex_launch: agent-practice: 2026-12-14: "Redesign check due 2027-01-13: confirm codex_launch returns under 655 or record why not."
+
+Lead brief `b-20261214-0434-85f3` records the approval on December 14 UTC and cites expert brief `b-20261214-0433-d01c`. The existing launch verifier owns initial dispatch and spawn prompt submission under the existing module and import boundaries.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

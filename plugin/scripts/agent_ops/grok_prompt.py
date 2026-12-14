@@ -18,8 +18,9 @@ def _receipt(screen: str, expected: str) -> str:
         return "unknown"
     if found.text == expected:
         return "pending"
-    if expected in "".join(found.history.split()) or re.search(
-        r"(?m)^\s*[\u2801-\u28ff].*\[stop\]\s*$", found.history
+    if not found.text and (
+        expected in "".join(found.history.split())
+        or re.search(r"(?m)^\s*[\u2801-\u28ff].*\[stop\]\s*$", found.history)
     ):
         return "submitted"
     return "unknown"
@@ -37,17 +38,24 @@ def _observe(herdr: Runner, name: str, expected: str, before: str) -> str:
     return "unchanged" if unchanged else "unknown"
 
 
-def send(herdr: Runner, name: str, text: str) -> str:
+def send(herdr: Runner, name: str, text: str, *, recover: bool = False) -> str:
     """Send into an empty composer and retry once if the screen confirms a miss."""
-    before = grok_screen.ready_screen(herdr, name)
-    if not before:
+    before = (
+        grok_screen.read_visible_pane(herdr, name)
+        if recover
+        else grok_screen.ready_screen(herdr, name)
+    )
+    box = grok_screen.composer(before)
+    if box is None or not box.ready:
         return f"Grok agent {name}'s composer is not ready."
+    expected = "".join(text.split())
+    if recover and _receipt(before, expected) == "submitted":
+        return ""
     prompt = ["agent", "prompt", name, text]
     sent = herdr(prompt)
     if sent.returncode:
         detail = (sent.stderr or sent.stdout).strip()
         return f"herdr agent prompt failed ({sent.returncode}): {detail}"
-    expected = "".join(text.split())
     state = _observe(herdr, name, expected, before)
     if state in {"pending", "unchanged"}:
         retry = ["agent", "send-keys", name, "enter"] if state == "pending" else prompt

@@ -151,16 +151,17 @@ def _force_prompt(
         )
     agent, herdr, _machine = resolved
     name = _msg.text_field(agent.get("name")) or req.target
-    seen = herdr(["agent", "read", name, "--source", "visible"]) if held else None
-    if held and (
-        seen is None or seen.returncode != 0 or not pointer.composer_known(seen.stdout)
-    ):
+    payload = f"{req.subject}\n\n{req.body}"
+    read = ["agent", "read", name, "--source", "visible"]
+    seen = herdr(read) if held else None
+    if seen is not None and not pointer.force_observed(seen, payload, retry=True):
         return _retryable(req, "composer unread")
-    if error := prompt_agent(herdr, name, f"{req.subject}\n\n{req.body}"):
-        return _msg.failure(req.target, req.kind, _msg.FailureSpec(error))
-    screen = herdr(["agent", "read", name, "--source", "visible"])
-    if screen.returncode != 0 or pointer.draft_in_composer(screen.stdout):
-        return _retryable(req, f"{name} still shows the unsent prompt")
+    if seen is None or not pointer.claude_queued(seen.stdout, payload):
+        if error := prompt_agent(herdr, name, payload):
+            return _msg.failure(req.target, req.kind, _msg.FailureSpec(error))
+        screen = herdr(read)
+        if not pointer.force_observed(screen, payload):
+            return _retryable(req, f"{name} still shows the unsent prompt")
     return _msg.ok_result(req, "force-prompt", "sent", f"force-prompted pane {name}")
 
 

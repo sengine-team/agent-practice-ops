@@ -12,7 +12,7 @@ from agent_ops.dispatch_hosts import resolve_target as resolve_target
 from agent_ops.dispatch_hosts import route_host as route_host
 from agent_ops.dispatch_hosts import unit_host as unit_host
 from agent_ops.runs import log_event
-from agent_ops.spawn import Kind, SpawnError
+from agent_ops.spawn import Kind, MissingWorker, SpawnError, latest_spawn, resume
 from agent_ops.spawn import spawn as spawn_unit
 from agent_ops.tiers import DEFAULT_MODE, Mode, Tier, TierTarget, is_read_only_mode
 
@@ -59,7 +59,7 @@ def active_writable_count(
     for entry in ledger.read(folder):
         uid = entry.fields.get("unit")
         if (
-            entry.kind == "spawn"
+            entry.kind in ("spawn", "spawn-resumed")
             and isinstance(uid, str)
             and statuses.get(uid) == "todo"
             and now - entry.time <= PENDING_SPAWN_WINDOW_S
@@ -139,6 +139,25 @@ def _worker_pin(
     )
 
 
+def _recover(req: BatchSpawn, unit: str, herdr: Runner) -> tuple[bool, bool] | None:
+    """For a held pane, return whether prompted and whether it still needs a slot."""
+    folder = units.units_dir(req.repo, req.run_id)
+    latest = latest_spawn(folder, unit) if folder is not None else None
+    if latest is None or latest.fields.get("prompted") is not False:
+        return None
+    needs_slot = req.now - latest.time > PENDING_SPAWN_WINDOW_S
+    try:
+        result = resume((req.repo, req.run_id, unit), herdr, now=req.now, verify=True)
+    except MissingWorker:
+        return None
+    except SpawnError as exc:
+        logging.getLogger(__name__).warning(
+            "Tick %s unit %s: %s", req.run_id, unit, exc
+        )
+        return False, needs_slot
+    return not result.prompt_error, needs_slot
+
+
 def spawn_ready(req: BatchSpawn) -> tuple[str, ...]:
     """Spawn ready units up to ``req.slots`` writable workers (read-only exempt)."""
     herdr = req.herdr or make_runner("herdr")
@@ -146,9 +165,14 @@ def spawn_ready(req: BatchSpawn) -> tuple[str, ...]:
     remaining = req.slots
     for row in req.ready:
         writable = not is_read_only_mode(row.mode)
-        if writable and remaining <= 0:
-            continue
-        if req.dry_run or _spawn_one(req, row, herdr):
+        recovered = None if req.dry_run else _recover(req, row.id, herdr)
+        if recovered is not None:
+            prompted, needs_slot = recovered
+            remaining -= int(writable and needs_slot)
+            spawned.extend((row.id,) if prompted else ())
+        elif (not writable or remaining > 0) and (
+            req.dry_run or _spawn_one(req, row, herdr)
+        ):
             remaining -= int(writable)
             spawned.append(row.id)
     return tuple(spawned)

@@ -15,7 +15,7 @@ _COMPOSER = "╭─────────────╮\n│ \u276f          
 
 
 @pytest.mark.parametrize(
-    "delivery", ["submitted", "stuck", "dropped", "retry", "unreadable"]
+    "delivery", ["submitted", "stuck", "dropped", "retry", "unreadable", "unrelated"]
 )
 def test_grok_waits_for_composer_and_checks_submission(
     monkeypatch: pytest.MonkeyPatch, delivery: str
@@ -47,10 +47,12 @@ def test_grok_waits_for_composer_and_checks_submission(
             and delivery != "dropped"
         ):
             screen = f"{text}\n{ready}"
+            if delivery == "unrelated":
+                screen = screen.replace("\u276f", "\u276f different draft")
         return CommandResult(0, screen, "")
 
     error = herdr_prompt.prompt_dispatch(runner, "worker", text, "grok")
-    assert bool(error) == (delivery in {"dropped", "unreadable"})
+    assert bool(error) == (delivery in {"dropped", "unreadable", "unrelated"})
     assert calls.count(["agent", "prompt", "worker", text]) == (
         2 if delivery in {"dropped", "retry"} else 1
     )
