@@ -37,7 +37,8 @@ def tmp_eligible(
             ):
                 return False
             if entry.name == ".git" and (
-                not stat.S_ISDIR(st.st_mode) or not git_safe(entry.parent)
+                stat.S_IFMT(st.st_mode) not in {stat.S_IFDIR, stat.S_IFREG}
+                or not git_safe(entry.parent)
             ):
                 return False
             if stat.S_ISDIR(st.st_mode):
@@ -45,9 +46,7 @@ def tmp_eligible(
             checked[entry] = st.st_ctime_ns
         if not _mounts_clear(path) or not evidence(path):
             return False
-        return all(
-            entry.lstat().st_ctime_ns == stamp for entry, stamp in checked.items()
-        )
+        return all(p.lstat().st_ctime_ns == ns for p, ns in checked.items())
     except (OSError, RuntimeError, ValueError, IndexError):
         return False
 

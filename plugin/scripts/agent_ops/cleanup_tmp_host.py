@@ -27,12 +27,13 @@ _CI = re.compile(
 
 def clean_host_tmp(host: HostConfig, *, dry_run: bool) -> TmpCleanup:
     git = cleanup_tmp_evidence.git_runner()
-    pane_ok = cleanup_tmp.pane_guard(cleanup_state.cleanup_state_dir(), config=host)
+    state = cleanup_state.cleanup_state_dir()
+    pane_ok = cleanup_tmp.pane_guard(state, config=host)
     roots = {host.tmp_root, host.fast_tmp / "agent-ops"}
     removed: list[Path] = []
     retained: list[Path] = []
     errors: list[str] = []
-    for path, eligible in _host_candidates(host, roots, pane_ok, git):
+    for path, eligible in _host_candidates(host, state, roots, pane_ok, git):
         if not eligible:
             retained.append(path)
             continue
@@ -47,26 +48,28 @@ def clean_host_tmp(host: HostConfig, *, dry_run: bool) -> TmpCleanup:
 
 
 def _host_candidates(
-    host: HostConfig, roots: set[Path], pane_ok: Callable[[Path], bool], git: Runner
+    host: HostConfig,
+    state: Path,
+    roots: set[Path],
+    pane_ok: Callable[[Path], bool],
+    git: Runner,
 ) -> Iterator[tuple[Path, bool]]:
-    for path in sorted(
-        {p for root in (*roots, host.fast_tmp) for p in cleanup_tmp.entries(root)}
-    ):
+    paths = sorted({p for r in (*roots, host.fast_tmp) for p in cleanup_tmp.entries(r)})
+    for path in paths:
         monitor = cleanup_tmp.MONITOR_NAME.fullmatch(path.name)
-        if path.parent in roots and (
-            cleanup_tmp.pane_name(path) or cleanup_tmp.LAUNCH_NAME.fullmatch(path.name)
-        ):
+        is_pane = cleanup_tmp.pane_name(
+            path, state
+        ) or cleanup_tmp.LAUNCH_NAME.fullmatch(path.name)
+        if path.parent in roots and is_pane:
             yield path, pane_ok(path)
         elif monitor or (path.parent == host.fast_tmp and _CI.fullmatch(path.name)):
-            yield (
+            dead_mon = not monitor or not cleanup_tmp.pid_alive(int(monitor[1]))
+            ok = dead_mon and pane_tmp_guard.tmp_eligible(
                 path,
-                (not monitor or not cleanup_tmp.pid_alive(int(monitor[1])))
-                and pane_tmp_guard.tmp_eligible(
-                    path,
-                    now=time.time(),
-                    evidence=cleanup_tmp_evidence.unreferenced,
-                    git_safe=lambda p: cleanup_tmp_evidence.git_safe(
-                        p, host.projects, git
-                    ),
+                now=time.time(),
+                evidence=cleanup_tmp_evidence.unreferenced,
+                git_safe=lambda p, r=path: cleanup_tmp_evidence.git_safe(
+                    p, host.projects, git, root=r
                 ),
             )
+            yield path, ok

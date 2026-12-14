@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 _PID_NAME = re.compile(r"^(\d+)(?:\.(?:lock|sock|pid))?$")
 MONITOR_NAME = re.compile(r"(?:\.brmon\.|\.seb-mon-)([1-9][0-9]*)")
-_SLOT = re.compile(r"[a-z0-9_]{8}")
+SLOT_NAME = re.compile(r"[a-z0-9_]{8}")
 SESSION_NAME = re.compile(r"agent-(?:claude|codex|grok|agy)-([1-9][0-9]*)")
 LAUNCH_NAME = re.compile(r"([dr]-[0-9]{8}-[0-9]{4}-[0-9a-f]{4})-[a-zA-Z0-9_]{4,12}")
 
@@ -43,16 +43,12 @@ def pid_alive(pid: int) -> bool:
 
 
 def owning_pid(path: Path) -> int | None:
-    match = _PID_NAME.fullmatch(path.name)
-    if match is not None:
+    if (match := _PID_NAME.fullmatch(path.name)) is not None:
         return int(match.group(1))
     try:
         st = path.lstat()
-    except OSError:
-        return None
-    if not stat.S_ISREG(st.st_mode) or st.st_size > 32:
-        return None
-    try:
+        if not stat.S_ISREG(st.st_mode) or st.st_size > 32:
+            return None
         text = path.read_text(encoding="utf-8").strip()
     except (OSError, UnicodeError):
         return None
@@ -72,15 +68,13 @@ def remove_tree(path: Path) -> None:
 def clean_dead_tmp(root: Path, *, dry_run: bool) -> TmpCleanup:
     removed: list[Path] = []
     for entry in entries(root):
-        if (
+        skip = (
             MONITOR_NAME.fullmatch(entry.name)
             or LAUNCH_NAME.fullmatch(entry.name)
             or entry.is_symlink()
             or pane_name(entry)
-        ):
-            continue
-        pid = owning_pid(entry)
-        if pid is None or pid_alive(pid):
+        )
+        if skip or (pid := owning_pid(entry)) is None or pid_alive(pid):
             continue
         removed.append(entry)
         if dry_run:
@@ -99,10 +93,10 @@ def entries(root: Path) -> list[Path]:
         return []
 
 
-def pane_name(path: Path) -> bool:
-    return _SLOT.fullmatch(path.name) is not None and any(
-        SESSION_NAME.fullmatch(child.name) for child in entries(path)
-    )
+def pane_name(path: Path, state: Path | None = None) -> bool:
+    from agent_ops import cleanup_tmp_evidence
+
+    return cleanup_tmp_evidence.is_pane_slot(path, state)
 
 
 def pane_guard(
@@ -115,18 +109,21 @@ def pane_guard(
     git = cleanup_tmp_evidence.git_runner()
 
     def eligible(path: Path) -> bool:
-        return (
-            host.remove_pane_tmp
-            and (pane_name(path) or LAUNCH_NAME.fullmatch(path.name) is not None)
-            and pane_tmp_guard.tmp_eligible(
-                path,
-                now=time.time() if now is None else now,
-                evidence=lambda p: (
-                    cleanup_tmp_evidence.no_live_binding(p, state)
-                    and cleanup_tmp_evidence.unreferenced(p)
-                ),
-                git_safe=lambda p: cleanup_tmp_evidence.git_safe(p, host.projects, git),
-            )
+        if not host.remove_pane_tmp:
+            return False
+        if not (pane_name(path, state) or LAUNCH_NAME.fullmatch(path.name)):
+            return False
+        ts = time.time() if now is None else now
+        return pane_tmp_guard.tmp_eligible(
+            path,
+            now=ts,
+            evidence=lambda p: (
+                cleanup_tmp_evidence.no_live_binding(p, state)
+                and cleanup_tmp_evidence.unreferenced(p)
+            ),
+            git_safe=lambda p: cleanup_tmp_evidence.git_safe(
+                p, host.projects, git, root=path
+            ),
         )
 
     return eligible

@@ -349,13 +349,14 @@ paths = [
     "plugin/scripts/agent_ops/cleanup_state.py",
     "plugin/scripts/agent_ops/cleanup_tmp.py",
     "plugin/scripts/agent_ops/cleanup_tmp_evidence.py",
+    "plugin/scripts/agent_ops/cleanup_tmp_git.py",
     "plugin/scripts/agent_ops/cleanup_tmp_host.py",
     "plugin/scripts/agent_ops/cleanup_worktree_eval.py",
     "plugin/scripts/agent_ops/cleanup_worktrees.py",
     "plugin/scripts/agent_ops/host_config.py",
 ]
 tests = []
-budget_lines = 1504
+budget_lines = 1529
 reason = "Guarded host tmp cleanup per lead grants b-20261214-0424-09d0 and b-20261214-0430-f3e2. Split tmp policy out of cleanup or record why not by 2027-01-13."
 owns = "Reading optional host.toml settings, collecting evidence and orchestrating preview and bounded removal of recognized Agent Ops pane, dispatch, monitor and CI temp paths guarded by age, process and socket liveness, and Git source reachability. Owns legacy dead-PID temp cleanup, bounded state cleanup, guarded dispatch and run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]

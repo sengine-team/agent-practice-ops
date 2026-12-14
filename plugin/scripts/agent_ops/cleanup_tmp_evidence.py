@@ -2,53 +2,25 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_live, cleanup_state, cleanup_tmp, pane_tmp_locks
+from agent_ops import cleanup_live, cleanup_state, cleanup_tmp, cleanup_tmp_git
+from agent_ops import pane_tmp_locks as _locks
 from agent_ops.commands import make_runner
 from agent_ops.jsontypes import loads_object
 
-if TYPE_CHECKING:
-    from agent_ops.commands import Runner
-
-
-def git_safe(path: Path, sources: tuple[Path, ...], git: Runner) -> bool:
-    argv = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(path)]
-    top = git([*argv, "rev-parse", "--show-toplevel"])
-    if top.returncode or top.stdout.rstrip("\n") != str(path):
-        return False
-    status = git([*argv, "status", "--porcelain", "--untracked-files=all", "--ignored"])
-    if status.returncode or status.stdout:
-        return False
-    head = git([*argv, "rev-parse", "--verify", "HEAD^{commit}"])
-    return head.returncode == 0 and any(
-        git(
-            ["-C", str(source), "merge-base", "--is-ancestor", head.stdout.strip(), ref]
-        ).returncode
-        == 0
-        for source in sources
-        if not source.resolve().is_relative_to(path)
-        for ref in (
-            "refs/heads/master",
-            "refs/remotes/origin/master",
-            "refs/heads/main",
-        )
-    )
+git_runner = cleanup_tmp_git.git_runner
+git_safe = cleanup_tmp_git.git_safe
 
 
 def unreferenced(path: Path) -> bool:
-    processes = pane_tmp_locks.scan_processes(strict=True)
+    processes = _locks.scan_processes(strict=True)
     return processes is not None and not processes.uses(path) and _sockets_clear(path)
 
 
 def _sockets_clear(path: Path) -> bool:
-    rows = (
-        Path("/proc/net/unix")
-        .read_text(encoding="utf-8", errors="surrogateescape")
-        .splitlines()
-    )
+    raw = Path("/proc/net/unix").read_text("utf-8", errors="surrogateescape")
+    rows = raw.splitlines()
     if not rows or not rows[0].startswith("Num "):
         return False
     relative: set[str] = set()
@@ -90,23 +62,33 @@ def no_live_binding(path: Path, state: Path) -> bool:
     )
 
 
-def _registered_live(path: Path, state: Path, pane_ids: frozenset[str]) -> bool:
-    try:
-        registry = loads_object(
-            (state / "pane-tmpdirs.json").read_text(encoding="utf-8")
-        )
-    except FileNotFoundError:
+def is_pane_slot(path: Path, state: Path | None) -> bool:
+    bad = cleanup_tmp.SLOT_NAME.fullmatch(path.name) is None or path.is_symlink()
+    if bad or not path.is_dir():
         return False
-    return registry is None or any(
-        not isinstance(raw, str) or Path(raw).resolve().is_relative_to(path)
-        for key, raw in registry.items()
-        if key in pane_ids
+    if not path.name.isdigit() or any(
+        cleanup_tmp.SESSION_NAME.fullmatch(c.name) for c in cleanup_tmp.entries(path)
+    ):
+        return True
+    if state is None:
+        return False
+    try:
+        reg = loads_object((state / "pane-tmpdirs.json").read_text(encoding="utf-8"))
+    except OSError:
+        return False
+    target = path.resolve()
+    return reg is not None and any(
+        isinstance(raw, str) and Path(raw).resolve() == target for raw in reg.values()
     )
 
 
-def git_runner() -> Runner:
-    return make_runner(
-        "git",
-        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
-        inherit_env=False,
+def _registered_live(path: Path, state: Path, pane_ids: frozenset[str]) -> bool:
+    try:
+        reg = loads_object((state / "pane-tmpdirs.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False
+    return reg is None or any(
+        not isinstance(raw, str) or Path(raw).resolve().is_relative_to(path)
+        for key, raw in reg.items()
+        if key in pane_ids
     )
