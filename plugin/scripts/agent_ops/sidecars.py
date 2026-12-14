@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-def _xdg(env_var: str, fallback: tuple[str, ...]) -> Path:
+def xdg_path(env_var: str, fallback: tuple[str, ...]) -> Path:
     raw = os.environ.get(env_var)
     return (Path(raw) if raw else Path.home().joinpath(*fallback)) / "agent-ops"
 
@@ -50,7 +50,7 @@ def parse_sidecars(raw: object) -> dict[str, Sidecar]:
         sidecar_dir = (
             Path(dir_raw).expanduser()
             if dir_raw
-            else _xdg("XDG_STATE_HOME", (".local", "state")) / "sidecars" / name
+            else xdg_path("XDG_STATE_HOME", (".local", "state")) / "sidecars" / name
         )
         found[name] = Sidecar(name, Path(repo_raw).expanduser(), sidecar_dir)
     return found
@@ -59,7 +59,7 @@ def parse_sidecars(raw: object) -> dict[str, Sidecar]:
 def load_sidecars(target: Path | None = None) -> dict[str, Sidecar]:
     """Load configured sidecars from ``config.toml``."""
     source = (
-        _xdg("XDG_CONFIG_HOME", (".config",)) / "config.toml"
+        xdg_path("XDG_CONFIG_HOME", (".config",)) / "config.toml"
         if target is None
         else target
     )

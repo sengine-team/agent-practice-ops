@@ -41,15 +41,11 @@ def division_has_pane(
 
 
 def pane_agent_name(agents: Sequence[JsonObject], pane: str, workspace: str) -> str:
-    name = next(
-        (
-            row.get("name")
-            for row in agents
-            if row.get("pane_id") == pane and row.get("workspace_id") == workspace
-        ),
-        None,
-    )
-    return name.strip() if isinstance(name, str) else ""
+    for row in agents:
+        if row.get("pane_id") == pane and row.get("workspace_id") == workspace:
+            name = row.get("name")
+            return name.strip() if isinstance(name, str) else ""
+    return ""
 
 
 def dispatch_records(folder: Path) -> Iterator[JsonObject]:
