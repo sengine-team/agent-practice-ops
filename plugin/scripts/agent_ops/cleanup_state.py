@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops import paths
 from agent_ops.cleanup_events import StateCleanup, prune_events
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
-    from pathlib import Path
 
 _LIVE = frozenset({"running", "paused", "draining", "wrapping-up"})
 _KEEP_WT = frozenset({"active", "conflict"})
@@ -33,7 +35,15 @@ def run_is_live(folder: Path) -> bool:
     return not isinstance(status, str) or status in _LIVE
 
 
-def _keep_ids(state_dir: Path) -> frozenset[str] | None:
+def cleanup_state_dir(explicit: Path | None = None) -> Path:
+    override = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return explicit if explicit is not None else paths.state_dir()
+
+
+def protected_dispatch_ids(state_dir: Path) -> frozenset[str] | None:
+    """Return active and conflicted dispatch IDs, or None for unreadable state."""
     path = state_dir / "dispatch-worktrees.json"
     if not path.is_file():
         return frozenset()
@@ -102,7 +112,7 @@ def _dir_items(state_dir: Path, name: str) -> list[Path]:
 
 def prune_state(state_dir: Path, retention_days: float, *, apply: bool) -> StateCleanup:
     cutoff = time.time() - max(0.0, retention_days) * 86400.0
-    keep_ids = _keep_ids(state_dir)
+    keep_ids = protected_dispatch_ids(state_dir)
     garden = state_dir / "garden"
     garden_files = (
         sorted([*garden.glob("*.md"), *garden.glob("divisions/*.md")])

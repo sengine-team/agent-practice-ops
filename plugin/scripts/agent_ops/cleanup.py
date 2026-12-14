@@ -15,7 +15,6 @@ from agent_ops import (
     cleanup_worktrees,
     dispatch_worktree,
     host_config,
-    paths,
 )
 from agent_ops.commands import Runner, make_runner
 
@@ -85,13 +84,6 @@ class CleanupResult:
             "dirty_handoff_ids": list(self.dirty_handoff_ids),
             "host_sessions_removed": self.host_sessions_removed,
         }
-
-
-def _state_dir(explicit: Path | None) -> Path:
-    override = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
-    if override:
-        return Path(override).expanduser()
-    return explicit if explicit is not None else paths.state_dir()
 
 
 def _resolved(
@@ -223,7 +215,7 @@ def _reap_worktrees_pass(
 
 def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
     cfg, host, apply_all, apply_wt = _resolved(opts)
-    state = _state_dir(cfg.state_dir)
+    state = cleanup_state.cleanup_state_dir(cfg.state_dir)
     git = make_runner("git") if cfg.git is None else cfg.git
     state_res = cleanup_state.prune_state(
         state, host.state_retention_days, apply=apply_all
