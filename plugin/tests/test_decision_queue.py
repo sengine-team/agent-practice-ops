@@ -21,9 +21,11 @@ from agent_ops import (
     decision_queue,
     decision_records,
     divisions,
+    garden_prune_handoffs,
     handoffs,
     handoffs_deliver,
 )
+from agent_ops.garden_prune import PrunePolicy
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -580,8 +582,25 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
     with monkeypatch.context() as lead:
         lead.setenv("AGENT_RUNS_DIVISION", "demo")
         assert cli.main(["handoff", "done", receipt.id], now=103) == 0
-    _ = decision("tick", now=104)
+    state, policy = divisions.state_path(), PrunePolicy()
+    for now in (104, 105):
+        _ = garden_prune_handoffs.prune_handoffs(state, now, policy, None)
+        _ = decision("tick", now=now)
+    assert handoffs.find_handoff(receipt.id) is None
     assert chosen.id not in {brief.id for brief in briefs.list_briefs()}
     rows = json.loads(decision("list", "--all", "--json"))
     row = next(r for r in rows if r["id"] == chosen.id)
     assert (row["acknowledged"], row["cleared"]) == (103, 104)
+
+
+def test_archived_review_receipts_are_never_requeued(
+    config: Path, host: Herdr, decision: DecisionCommand
+) -> None:
+    del host
+    _ = config.write_text('[divisions.demo]\nshort = "demo"\n')
+    for now in (100, 9e5):
+        _ = garden_prune_handoffs.prune_handoffs(
+            divisions.state_path(), now, PrunePolicy(), None
+        )
+        _ = decision("tick", now=now)
+    assert not [h.id for h in handoffs.list_handoffs() if h.id.endswith("-review")]

@@ -85,34 +85,46 @@ def _cmd_migrate(args: argparse.Namespace, _moment: float) -> int:
     return 0
 
 
-def _cmd_finish(args: argparse.Namespace, moment: float) -> int:
-    ack = args.handoff_command == "ack"
-    hid = str(args.id)
+def _receivable(hid: str, *, ack: bool) -> handoffs.Handoff | None:
     item = handoffs.find_handoff(hid)
-    if item is None or (ack and not item.inbox):
+    if item is None:
         _err(f"No handoff {hid}.")
-        return 1
-    if (item.inbox or hid.startswith(("h-q-", "h-b-"))) and not owns_handoff(
+    elif ack and not item.inbox and item.delivered is None:
+        _err(f"Handoff {hid} has not been delivered yet; nothing to acknowledge.")
+    elif (item.inbox or ack or hid.startswith(("h-q-", "h-b-"))) and not owns_handoff(
         item.division
     ):
         _err("Only the receiving agent can acknowledge this handoff.")
+    else:
+        return item
+    return None
+
+
+def _cmd_ack(args: argparse.Namespace, moment: float) -> int:
+    hid = str(args.id)
+    item = _receivable(hid, ack=True)
+    if item is None:
         return 1
-    if ack and not handoffs_orders.inbox_ready(item, moment):
+    if not handoffs_orders.inbox_ready(item, moment):
         _err(f"Handoff {hid} is obsolete or awaiting its dependency.")
         return 1
-    updated = (
-        handoffs.acknowledge(item, now=moment)
-        if ack
-        else handoffs.mark_done(hid, now=moment)
-    )
+    receipt = handoffs_deliver.acknowledge_receipt(item, now=moment)
+    if receipt is None:
+        _err(f"No handoff {hid}.")
+        return 1
+    _out(json.dumps(receipt.to_dict()))
+    return 0
+
+
+def _cmd_done(args: argparse.Namespace, moment: float) -> int:
+    hid = str(args.id)
+    if _receivable(hid, ack=False) is None:
+        return 1
+    updated = handoffs.mark_done(hid, now=moment)
     if updated is None:
         _err(f"No handoff {hid}.")
         return 1
-    _out(
-        json.dumps(updated.to_dict())
-        if ack
-        else f"Completed {updated.id} [{updated.division}]: {updated.title}"
-    )
+    _out(f"Completed {updated.id} [{updated.division}]: {updated.title}")
     return 0
 
 
@@ -177,8 +189,8 @@ def dispatch_handoff(args: argparse.Namespace, moment: float) -> int:
     handlers: dict[str, Callable[[argparse.Namespace, float], int]] = {
         "add": _cmd_add,
         "migrate-oversee": _cmd_migrate,
-        "done": _cmd_finish,
-        "ack": _cmd_finish,
+        "done": _cmd_done,
+        "ack": _cmd_ack,
         "deliver": _cmd_deliver,
         "list": _cmd_list,
     }

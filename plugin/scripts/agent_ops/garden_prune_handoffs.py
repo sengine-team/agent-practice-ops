@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -26,6 +27,7 @@ class _HandoffPruneContext:
     allowed: frozenset[str] | None
     obsolete: set[str]
     deps: set[str]
+    awaited: set[str]
     moving_ids: set[str]
 
 
@@ -47,8 +49,21 @@ def _open_handoff_dependencies(files: Sequence[Path]) -> set[str]:
     return deps
 
 
+def _awaited_receipts(state_dir: Path) -> set[str]:
+    """Route and review receipts whose decision row has yet to record them as done."""
+    return {
+        value
+        for row in divisions.read_json_list(state_dir / "decisions.json")
+        for key, value in row.items()
+        if isinstance(value, str)
+        and (key == "route_receipt" or re.fullmatch(r"review[\w-]*_receipt", key))
+        and row.get("acknowledged" if key == "route_receipt" else "review_acknowledged")
+        is None
+    }
+
+
 def _should_archive_handoff(item: Handoff, ctx: _HandoffPruneContext) -> bool:
-    if item.id in ctx.deps:
+    if item.id in ctx.deps or (item.done is not None and item.id in ctx.awaited):
         return False
     if item.done is not None or item.id in ctx.obsolete:
         return True
@@ -113,6 +128,7 @@ def prune_handoffs(
             allowed,
             obsolete,
             _open_handoff_dependencies(files),
+            _awaited_receipts(state_dir),
             moving_ids,
         )
         for path in files:

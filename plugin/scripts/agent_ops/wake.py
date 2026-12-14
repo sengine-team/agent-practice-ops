@@ -78,7 +78,7 @@ def _safe_recipient(recipient: str) -> bool:
     )
 
 
-def _receipt(recipient: str, body: str, key: str) -> str:
+def receipt_id(recipient: str, body: str, key: str) -> str:
     """Return a repeatable cross-queue-safe ID for one message intent."""
     identity = key.strip() or body.strip()
     digest = sha256(f"{recipient}\n{identity}".encode()).hexdigest()
@@ -139,7 +139,7 @@ def _queue_message(
 ) -> WakeResult:
     if not _safe_recipient(recipient):
         return WakeResult("failed", target, detail="unsafe inbox recipient")
-    receipt = _receipt(recipient, body, options.key)
+    receipt = receipt_id(recipient, body, options.key)
     message = handoffs.HandoffInput(
         division=recipient,
         title=f"Message for {target}",

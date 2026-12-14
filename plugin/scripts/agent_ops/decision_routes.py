@@ -54,12 +54,12 @@ def route_dialog(
     if not answer and kind == "question":
         _review_question(row, receipts, now)
         return
-    if not answer and row.get("cleared") is not None and not row.get("route_receipt"):
-        return
-    item = receipts.get(field(row, "route_receipt"))
-    if item is None:
+    receipt = field(row, "route_receipt")
+    item = receipts.get(receipt)
+    if item is None and not receipt and (answer or row.get("cleared") is None):
         item = _queue_dialog(row, kind, owner, answer, now)
-    row.update(delivered=item.delivered, acknowledged=item.done)
+    if item is not None:
+        row.update(delivered=item.delivered, acknowledged=item.done)
     if answer:
         row["active"] = False
 
@@ -84,8 +84,9 @@ def _review_question(
         or (row.get("source") == "brief" and purpose == "review")
     ):
         return
-    item = receipts.get(field(row, f"{purpose}_receipt"))
-    if item is None:
+    receipt = field(row, f"{purpose}_receipt")
+    item = receipts.get(receipt)
+    if item is None and not receipt:
         item = route(
             row,
             field(row, "division"),
@@ -104,7 +105,8 @@ def _review_question(
             ),
             now=now,
         )
-    row.update(review_delivered=item.delivered, review_acknowledged=item.done)
+    if item is not None:
+        row.update(review_delivered=item.delivered, review_acknowledged=item.done)
 
 
 def _queue_dialog(
