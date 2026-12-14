@@ -7,8 +7,10 @@ import shlex
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, cli, divisions, divisions_match, handoffs
+from agent_ops import briefs, cli, divisions, divisions_match, handoffs, message_walky
 from agent_ops.commands import CommandResult
+from agent_ops.message import DeliveryRequest
+from agent_ops.message_delivery import send
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -257,6 +259,15 @@ def test_handoff_list_filters(capsys: pytest.CaptureFixture[str]) -> None:
         assert [row["id"] for row in rows] == [item.id for item in expected]
 
 
+def _configure_practice_lead(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "wL")
+    monkeypatch.setenv("HERDR_PANE_ID", "wL:p1")
+    divisions.atomic_write(
+        divisions.config_path(), '[divisions.agent-practice]\nshort = "practice"\n'
+    )
+
+
 @pytest.mark.parametrize(
     ("caller_name", "desk", "worker_workspace", "record", "owned"),
     [
@@ -279,12 +290,7 @@ def test_lead_owns_pane(
     record: dict[str, str],
     owned: bool,
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("HERDR_WORKSPACE_ID", "wL")
-    monkeypatch.setenv("HERDR_PANE_ID", "wL:p1")
-    divisions.atomic_write(
-        divisions.config_path(), '[divisions.agent-practice]\nshort = "practice"\n'
-    )
+    _configure_practice_lead(tmp_path, monkeypatch)
     worker = {"name": "worker", "pane_id": "wW:p2", "workspace_id": "wW"}
     caller = {"name": caller_name, "pane_id": "wL:p1", "workspace_id": "wL"}
     replies = {
@@ -312,3 +318,72 @@ def test_lead_owns_pane(
         return CommandResult(0, json.dumps({"result": replies[tuple(args)]}))
 
     assert divisions.lead_owns_pane("wW:p2", herdr) is owned
+
+
+def test_message_retries_cross_space_send_to_owned_idle_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _configure_practice_lead(tmp_path, monkeypatch)
+    worker = {
+        "name": "worker",
+        "pane_id": "wW:p2",
+        "workspace_id": "wW",
+        "agent_status": "idle",
+        "interactive_ready": True,
+    }
+    caller = {"name": "ovr-practice", "pane_id": "wL:p1", "workspace_id": "wL"}
+    address = "local/wW:p2#worker"
+    inventory = {
+        "self": "local/wL:p1#self",
+        "agents": [{"name": "worker", "address": address}],
+    }
+    replies = {
+        ("agent", "list"): {"agents": [caller, worker]},
+        ("agent", "get", "worker"): {"agent": worker},
+        ("workspace", "get", "wL"): {
+            "workspace": {"workspace_id": "wL", "label": "practice:ovr"}
+        },
+        ("workspace", "get", "wW"): {
+            "workspace": {"workspace_id": "wW", "label": "practice:ao"}
+        },
+        ("pane", "get", "wW:p2"): {"pane": worker},
+    }
+    events: list[tuple[str, ...]] = []
+
+    def collie(args: Sequence[str]) -> CommandResult:
+        assert tuple(args) == ("walky", "who", "--all", "--json")
+        return CommandResult(0, json.dumps(inventory))
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        command = tuple(args)
+        if command == ("agent", "read", "worker", "--source", "visible"):
+            return CommandResult(0, "\u276f \n")
+        if command[0] in {"pane", "workspace"}:
+            events.append(command)
+        return CommandResult(0, json.dumps({"result": replies[command]}))
+
+    def send_walky(
+        target: str, subject: str, body: str, *, outside: bool = False
+    ) -> CommandResult:
+        assert (target, subject, body) == (address, "Continue work", "Please continue.")
+        events.append(("send", "--outside") if outside else ("send",))
+        return (
+            CommandResult(0)
+            if outside
+            else CommandResult(3, stderr="not sent: outside your space")
+        )
+
+    monkeypatch.setattr(message_walky, "send_walky", send_walky)
+    result = send(
+        DeliveryRequest(
+            "worker", "Continue work", "Please continue.", collie=collie, herdr=herdr
+        )
+    )
+    assert (result.receipt_state, result.result.route) == ("delivered", "walky")
+    assert events == [
+        ("send",),
+        ("workspace", "get", "wL"),
+        ("pane", "get", "wW:p2"),
+        ("workspace", "get", "wW"),
+        ("send", "--outside"),
+    ]
