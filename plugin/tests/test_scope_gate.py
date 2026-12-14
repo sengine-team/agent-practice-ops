@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _claims_helpers import (
+    GROWTH,
     NOW,
     SCOPE_B,
     Setup,
@@ -76,6 +77,16 @@ def test_write_outside_modules_denied_tests_allowed(
         },
     )
     assert reason(patch) == SCOPE_B
+
+
+def test_write_registered_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    growth = GROWTH.replace(
+        '["src/proofs/**"]', '[]\ntests = ["tests/case.py", "tests/other.py"]'
+    ).replace('name = "core"', 'name = "core"\ntests = ["tests/other.py"]')
+    setup = make_run(tmp_path, monkeypatch, growth=growth)
+    tree = worktree(setup, "b")
+    assert write(setup, tree, "w1", tree / "tests/case.py", at=NOW, unit="b") == ""
+    assert reason(write(setup, tree, "w1", tree / "tests/other.py", at=NOW)) == SCOPE_B
 
 
 def test_integrator_paths_only_integrator(

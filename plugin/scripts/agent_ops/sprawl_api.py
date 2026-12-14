@@ -17,10 +17,11 @@ LOAD_TIMEOUT_SECONDS = 5.0
 
 @dataclass(frozen=True)
 class SprawlModule:
-    """The name and paths of one Sprawl module."""
+    """The source and test patterns of one Sprawl module."""
 
     name: str
     paths: tuple[str, ...]
+    tests: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ print(
         {
             "tests": config.tests,
             "modules": [
-                {"name": module.name, "paths": module.paths}
+                {"name": module.name, "paths": module.paths, "tests": module.tests}
                 for module in config.modules
             ],
         }
@@ -110,10 +111,10 @@ def _module(value: object) -> SprawlModule | None:
     if not _string_object(value):
         return None
     name = value.get("name")
-    paths = _strings(value.get("paths"))
-    if not isinstance(name, str) or paths is None:
+    paths, tests = _strings(value.get("paths")), _strings(value.get("tests"))
+    if not isinstance(name, str) or paths is None or tests is None:
         return None
-    return SprawlModule(name=name, paths=paths)
+    return SprawlModule(name=name, paths=paths, tests=tests)
 
 
 def _decode(output: str) -> SprawlConfig | str:
