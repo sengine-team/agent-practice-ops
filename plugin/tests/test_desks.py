@@ -18,6 +18,7 @@ from agent_ops import (
     desk_idle,
     desk_sleep,
     desk_wake,
+    division_pause,
     divisions,
     handoffs,
     handoffs_deliver,
@@ -25,6 +26,7 @@ from agent_ops import (
     oversee_sessions,
     prompts,
     relabel_match,
+    runs,
 )
 from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject
@@ -49,6 +51,7 @@ class FakeHerdr:
     calls: list[list[str]] = field(default_factory=list[list[str]])
     workspace: bool = True
     on_create: Callable[[], object] | None = None
+    prompt_error: str = ""
 
     def _data(self, args: Sequence[str]) -> object:
         agents: list[JsonObject] = list(self.workers)
@@ -61,6 +64,7 @@ class FakeHerdr:
                     state_change_seq=5,
                     workspace_id="wH2",
                     pane_id="wH2:p7",
+                    interactive_ready=True,
                 )
             )
         workspaces = [{"workspace_id": "wA1", "label": "ap:ao"}]
@@ -93,6 +97,8 @@ class FakeHerdr:
             _ = self.on_create()
         if list(args[:2]) == ["agent", "read"]:
             return CommandResult(0, self.screen)
+        if list(args[:2]) == ["agent", "prompt"] and self.prompt_error:
+            return CommandResult(1, "", self.prompt_error)
         return CommandResult(0, json.dumps({"result": self._data(args)}))
 
     def closed(self) -> list[str]:
@@ -100,8 +106,12 @@ class FakeHerdr:
 
 
 @pytest.fixture
-def divs(monkeypatch: pytest.MonkeyPatch) -> dict[str, divisions.Division]:
-    loaded = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
+def divs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> dict[str, divisions.Division]:
+    loaded = divisions.parse_divisions(
+        {"agent-practice": {"short": "ap", "repos": [str(tmp_path)]}}
+    )
     monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
     return loaded
 
@@ -269,13 +279,17 @@ def test_busy_desk_is_not_slept(divs: dict[str, divisions.Division]) -> None:
 
 
 def test_desk_without_note_is_asked_then_sleeps_when_it_writes_one(
-    divs: dict[str, divisions.Division],
+    divs: dict[str, divisions.Division], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", "wA1")
     _idle_for(30 * MIN)
     herdr = FakeHerdr()
     clock = [time.time()]
 
     def pause(seconds: float) -> None:
+        [prompt] = [c for c in herdr.calls if c[:2] == ["agent", "prompt"]]
+        assert prompt[2] == "ovr-ap"
+        assert "--division agent-practice --inbox" in prompt[3]
         clock[0] += seconds
         _write_handoff()
 
@@ -289,21 +303,74 @@ def test_desk_without_note_is_asked_then_sleeps_when_it_writes_one(
     assert request.done is not None
 
 
-def test_desk_that_never_writes_a_note_stays_awake(
-    divs: dict[str, divisions.Division],
+@pytest.mark.parametrize("error", ["", "target refused the prompt"])
+def test_desk_without_a_note_stays_awake(
+    divs: dict[str, divisions.Division], error: str
 ) -> None:
     _idle_for(30 * MIN)
-    herdr = FakeHerdr()
-    clock = [time.time()]
+    herdr = FakeHerdr(prompt_error=error)
+    start = time.time()
+    clock = [start]
 
     def pause(seconds: float) -> None:
         clock[0] += seconds
 
     opts = _opts(wait_s=30.0, clock=lambda: clock[0], pause=pause)
     lines = desk_sleep.sleep_desks([divs["agent-practice"]], herdr, divs, opts)
-    assert lines[1] == "kept ap:ovr awake (no handoff note after 30s)"
+    [event] = _events("desk-sleep-skipped")
+    if error:
+        reason = f"handoff request held: herdr agent prompt failed (1): {error}"
+        assert lines == [f"kept ap:ovr awake ({reason})"]
+        assert event["reason"] == reason
+        assert clock[0] == start
+    else:
+        assert lines[1] == "kept ap:ovr awake (no handoff note after 30s)"
+        assert event["reason"] == "no handoff note"
+        [request] = handoffs.list_handoffs("agent-practice", inbox=True)
+        assert handoffs_deliver.acknowledge_receipt(request, now=clock[0]) is not None
+        herdr.calls.clear()
+        assert (
+            desk_sleep.sleep_desks([divs["agent-practice"]], herdr, divs, opts) == lines
+        )
+        assert any(c[:3] == ["agent", "prompt", "ovr-ap"] for c in herdr.calls)
+        received, retried = handoffs.list_handoffs("agent-practice", include_done=True)
+        assert (received.id, received.delivered) == (request.id, start + 30)
+        assert retried.delivered is None
     assert herdr.closed() == []
-    assert _events("desk-sleep-skipped")
+
+
+def test_paused_run_allows_desk_sleep_and_resume_wakes_it(
+    divs: dict[str, divisions.Division], tmp_path: Path
+) -> None:
+    _idle_for(30 * MIN)
+    _write_handoff()
+    now = time.time()
+    runs.create_run(
+        runs.Run("r-desk", "Open work", now, now + 3600, 0.0, 1, repos=(str(tmp_path),))
+    )
+    targets = [divs["agent-practice"]]
+    worker = JsonObject(name="ao-w", agent_status="working", workspace_id="wA1")
+    herdr = FakeHerdr(workers=[worker])
+    assert desk_sleep.sleep_desks(targets, herdr, divs, _opts()) == [
+        "kept ap:ovr awake (1 active worker(s); 1 active run(s))"
+    ]
+    _ = division_pause.change(["ap"], pause=True, now=now)
+    assert desk_sleep.sleep_desks(targets, herdr, divs, _opts(proc=tmp_path)) == [
+        "slept ap:ovr (0 MiB freed)"
+    ]
+    assert herdr.closed() == ["wH2:p7"]
+    ensure = FakeEnsure()
+    desk_hook.register(
+        lambda target, reason: desk_wake.wake_division(
+            target, reason, runner=FakeHerdr(leader=None), start=(ensure, None)
+        )
+    )
+    assert division_pause.change(["ap"], pause=False, now=now) == [
+        "agent-practice: resumed."
+    ]
+    assert [call.division for call in ensure.calls] == ["ap"]
+    [event] = _events("desk-wake")
+    assert event["reason"] == "division resumed"
 
 
 def test_dry_run_reports_without_touching_the_desk(
