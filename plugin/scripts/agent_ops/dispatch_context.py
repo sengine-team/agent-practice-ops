@@ -51,6 +51,7 @@ class DispatchContext:
     estimate: dict[str, object] | None = None
     machine: str = ""
     offload_host: OffloadHost | None = None
+    keep_local_reason: str = ""
 
 
 def worker_tab_label(
@@ -188,6 +189,7 @@ def record_launch(
         "model": model,
         "pane": pane,
         "machine": ctx.machine,
+        "keep_local_reason": ctx.keep_local_reason,
         "estimate": ctx.estimate or {},
     }
     divisions.atomic_write(path, f"{json.dumps(data)}\n")
