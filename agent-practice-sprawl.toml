@@ -1098,7 +1098,8 @@ paths = [
     "plugin/scripts/agent_ops/decisions_cli.py",
 ]
 # raised from 960 to 970 on 2026-12-13 for decisions sprawl-grant (owner brief b-20261213-2136-2d1b), within the agent_ops.rules reallocation
-budget_lines = 970
+# Scoped grant b-20261214-0129-4ffc covers the measured decision refusal diagnostics.
+budget_lines = 1040
 reason = "Decision brief collection, division review, gate provenance, and one durable owner decision in flight."
 owns = "Collecting decision briefs, recording decision state, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]

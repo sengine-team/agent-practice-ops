@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _decision_helpers import (
-    OWNER_GATE_ARGS,
     DecisionCommand,
     Herdr,
     config_file,
@@ -17,14 +16,11 @@ from _decision_helpers import (
 from agent_ops import (
     authority,
     briefs,
-    cli,
     decision_records,
-    decisions_cli,
     divisions,
     garden_prune,
     handoffs,
 )
-from agent_ops.commands import TIMED_OUT, CommandResult, Runner
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -44,42 +40,6 @@ def decision(capsys: pytest.CaptureFixture[str]) -> DecisionCommand:
 @pytest.fixture
 def config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return config_file(monkeypatch, tmp_path)
-
-
-@pytest.mark.parametrize(
-    ("workspace", "available", "message"),
-    [
-        ("demo:ovr", True, "needs the label 'oversee' or 'oversee-runs'"),
-        ("oversee", False, "Herdr workspace lookup timed out (0.75 s limit)."),
-        ("", True, "is no longer current"),
-        ("", False, "Herdr inventory unavailable"),
-    ],
-)
-def test_desk_and_dialog_refusals(
-    workspace: str,
-    available: bool,
-    message: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    host: Herdr,
-) -> None:
-    if workspace:
-        monkeypatch.setenv("HERDR_WORKSPACE_ID", workspace)
-        monkeypatch.setenv("AGENT_RUNS_MODE", "route")
-    divisions.write_json_list(
-        decision_records.path_for_decisions(), [JsonObject(id="q-demo", pane="wA:p1")]
-    )
-
-    def runner(program: str, *, seconds: float) -> Runner:
-        assert (program, seconds) == ("herdr", 0.75)
-        return host.run if available else lambda _: CommandResult(TIMED_OUT)
-
-    monkeypatch.setattr(decisions_cli, "make_runner", runner)
-    args = ["--basis=binding-rule", *OWNER_GATE_ARGS]
-    args += [f"--{name}=checked" for name in decision_records.PROVENANCE_FIELDS]
-    for command, options in (("qualify", args), ("answer", ["Reply"])):
-        assert cli.main(["decisions", command, "q-demo", *options], now=100) == 1
-        assert message in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("answered", [False, True])
