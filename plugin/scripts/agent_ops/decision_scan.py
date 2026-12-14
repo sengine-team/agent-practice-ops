@@ -14,7 +14,7 @@ from agent_ops.jsontypes import JsonObject, is_list, loads_object
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
-    from agent_ops.commands import Runner
+    from agent_ops.commands import CommandResult, Runner
     from agent_ops.decision_dialog import Dialog
 
 GENERAL = "oversee"
@@ -22,7 +22,10 @@ _MAX_READS = 16
 
 
 def rows_for(run: Runner, noun: str) -> list[JsonObject] | None:
-    result = run([noun, "list"])
+    return rows_from_result(run([noun, "list"]), noun)
+
+
+def rows_from_result(result: CommandResult, noun: str) -> list[JsonObject] | None:
     payload = loads_object(result.stdout) if result.returncode == 0 else None
     envelope = payload.get("result") if payload is not None else None
     rows = envelope.get(f"{noun}s") if isinstance(envelope, JsonObject) else None

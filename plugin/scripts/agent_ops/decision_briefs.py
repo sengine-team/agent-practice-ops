@@ -1,10 +1,17 @@
-"""Observe decision briefs and reconcile their lifecycle with the owner queue."""
+"""Verify decision sources and reconcile brief lifecycles with the owner queue."""
 
 from __future__ import annotations
 
-from agent_ops import briefs
+from typing import TYPE_CHECKING
+
+from agent_ops import briefs, decision_scan, divisions
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from agent_ops.commands import Runner
 
 EXPIRED_MONITOR_SCOPE = "expired-monitor"
 
@@ -30,6 +37,33 @@ def open_briefs() -> dict[str, JsonObject]:
 
 def source_is_current(row: JsonObject) -> bool:
     return row.get("source") != "brief" or field(row, "id") in open_briefs()
+
+
+def verified_dialog_id(
+    key: str, rows: Sequence[JsonObject], run: Runner, now: float
+) -> str | None:
+    row = next(
+        (row for row in rows if key in (row.get("id"), row.get("revision_id"))), None
+    )
+    if row is None:
+        return None
+    scan = decision_scan.collect(
+        run, divisions.load_divisions(), now=now, only=field(row, "pane")
+    )
+    revision = field(row, "revision_id") or key
+    if scan is not None and any(dialog.id == revision for dialog in scan.dialogs):
+        return field(row, "id")
+    return None
+
+
+def source_refusal(key: str) -> str:
+    if not key.startswith("b-"):
+        return f"Dialog revision {key} is no longer current or is unknown."
+    if any(
+        item.id == key and item.severity == "blocker" for item in briefs.list_briefs()
+    ):
+        return f"{key} is an open blocker brief. Use `agent-ops decisions close`."
+    return f"{key} is not an open decision-severity brief."
 
 
 def observe(rows: list[JsonObject], now: float) -> None:

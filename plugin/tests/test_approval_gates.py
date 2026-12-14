@@ -7,13 +7,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _decision_helpers import (
+    OWNER_GATE_ARGS,
     DecisionCommand,
     Herdr,
     config_file,
     decision_command,
     fake_host,
 )
-from agent_ops import briefs, decision_records, divisions, handoffs
+from agent_ops import briefs, cli, decision_records, decisions_cli, divisions, handoffs
+from agent_ops.commands import TIMED_OUT, CommandResult, Runner
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -32,6 +34,33 @@ def decision(capsys: pytest.CaptureFixture[str]) -> DecisionCommand:
 @pytest.fixture
 def config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return config_file(monkeypatch, tmp_path)
+
+
+@pytest.mark.parametrize("workspace", ["demo:ovr", "timeout"])
+def test_desk_workspace_refusals(
+    workspace: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    host: Herdr,
+) -> None:
+    monkeypatch.setenv("HERDR_WORKSPACE_ID", workspace)
+    monkeypatch.setenv("AGENT_RUNS_MODE", "route")
+
+    def runner(program: str, *, seconds: float) -> Runner:
+        assert (program, seconds) == ("herdr", 0.75)
+        return (
+            host.run if workspace == "demo:ovr" else lambda _: CommandResult(TIMED_OUT)
+        )
+
+    monkeypatch.setattr(decisions_cli, "make_runner", runner)
+    msg = "needs the label 'oversee' or 'oversee-runs'"
+    if workspace == "timeout":
+        msg = "Herdr workspace lookup timed out (0.75 s limit)."
+    args = ["--basis=binding-rule", *OWNER_GATE_ARGS]
+    args += [f"--{name}=checked" for name in decision_records.PROVENANCE_FIELDS]
+    for command, options in (("qualify", args), ("answer", ["Reply"])):
+        assert cli.main(["decisions", command, "b-unused", *options], now=100) == 1
+        assert msg in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("answered", [False, True])
