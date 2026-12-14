@@ -13,6 +13,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import briefs, cli, handoffs, hook
+from agent_ops import message_receipts as rec
+from agent_ops.message import DeliveryRequest
+from agent_ops.message_delivery import SendOptions, send
 from agent_ops.message_guard import deny_reason
 from agent_ops.message_walky import match_rows
 
@@ -131,6 +134,14 @@ def logged(logdir: Path, name: str) -> list[dict[str, object]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def _has(logdir: Path, tool: str, head: list[str]) -> list[dict[str, object]]:
+    return [
+        c
+        for c in logged(logdir, tool)
+        if isinstance(c.get("argv"), list) and c["argv"][:2] == head
+    ]
+
+
 def run_cli(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
     code = cli.main(list(args))
     out, err = capsys.readouterr()
@@ -141,6 +152,36 @@ def parse_json(out: str) -> dict[str, object]:
     payload = json.loads(out)
     assert isinstance(payload, dict)
     return payload
+
+
+@pytest.mark.parametrize("expected", ["delivered", "expired"])
+def test_handoff_deliver_processes_held_worker_message(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    expected: str,
+) -> None:
+    busy = worker_agent(status="working", ready=False)
+    logdir = install_fakes(tmp_path, monkeypatch, who=worker_who(), agents=[busy])
+    monkeypatch.setenv("FAKE_SEND_ERR", "not sent: outside your space")
+    req = DeliveryRequest(WORKER_NAME, SUBJECT, BODY)
+    sent = send(req, SendOptions(timeout_minutes=10, now=10.0))
+    assert sent.receipt_state == "held"
+    idle = worker_agent(status="idle", ready=True)
+    _ = (logdir / "agent.json").write_text(json.dumps({"result": {"agent": idle}}))
+    moment = 610.0 if expected == "expired" else 609.0
+    assert cli.main(["handoff", "deliver", "--skip-messages"], now=moment) == 0
+    assert "message:" not in capsys.readouterr().out
+    scope = ["--division", "OVERSEE"] if expected == "expired" else []
+    assert cli.main(["handoff", "deliver", *scope], now=moment) == 0
+    receipt = rec.load_receipt(sent.receipt_id)
+    assert receipt is not None
+    assert receipt.state == expected
+    assert f"message: {expected}" in capsys.readouterr().out
+    assert send(req, SendOptions(receipt_id=sent.receipt_id)).receipt_state == expected
+    assert len(_has(logdir, "herdr", ["agent", "prompt"])) == int(
+        expected == "delivered"
+    )
 
 
 def assert_json_shape(payload: Mapping[str, object]) -> None:
@@ -687,13 +728,6 @@ def test_oversee_wake_queues_inbox_without_brief_or_prompt(
 def test_collie_send_refusals_fallback_or_fail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def _has(logdir: Path, tool: str, head: list[str]) -> list[dict[str, object]]:
-        return [
-            c
-            for c in logged(logdir, tool)
-            if isinstance(c.get("argv"), list) and c["argv"][:2] == head
-        ]
-
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv(
         "FAKE_SEND_ERR", "walky talky: run this inside a pane, or send from the phone"
@@ -917,8 +951,6 @@ def test_check_stale_separates_leftover_findings_from_scan_errors(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    from agent_ops import message_receipts
-
     folder = tmp_path / "state" / "agent-ops" / "messages"
     folder.mkdir(parents=True)
     unread = folder / "m-bad.json"
@@ -931,13 +963,11 @@ def test_check_stale_separates_leftover_findings_from_scan_errors(
     payload = parse_json(jout)
     assert (jcode, payload["findings"]) == (1, [])
     assert payload["errors"] == ["message: unreadable receipt m-bad.json"]
-    held = message_receipts.open_receipt(
-        message_receipts.NewReceipt("worker-1", SUBJECT, BODY, "auto", "idle-only", 1),
+    held = rec.open_receipt(
+        rec.NewReceipt("worker-1", SUBJECT, BODY, "auto", "idle-only", 1),
         now=10.0,
     )
-    _ = message_receipts.update_receipt(
-        held, message_receipts.ReceiptUpdate(state="held")
-    )
+    _ = rec.update_receipt(held, rec.ReceiptUpdate(state="held"))
     _code, _out, both = run_cli(capsys, "message", "check-stale")
     assert "message: stale" in both
     assert "unreadable receipt m-bad.json" in both
@@ -949,7 +979,6 @@ def test_escalate_skips_receipt_delivered_after_retry(
 ) -> None:
     from dataclasses import replace
 
-    from agent_ops import message_receipts as rec
     from agent_ops.message_stale import _escalate, check_stale
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -998,7 +1027,6 @@ def test_escalate_skips_receipt_delivered_after_retry(
 def test_escalate_reloads_before_leader_brief_and_oversee_wake(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_ops import message_receipts as rec
     from agent_ops.message_stale import _escalate
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -1053,8 +1081,6 @@ def test_message_resolves_offloaded_agent_on_herdr_machine(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent_ops.commands import CommandResult
-    from agent_ops.message import DeliveryRequest
-    from agent_ops.message_delivery import SendOptions, send
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))

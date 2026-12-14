@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-10
-last_verified: 2026-12-11
+last_verified: 2026-12-13
 ---
 
 # Decision routing
@@ -14,7 +14,7 @@ qualified choice to the owner, and track acknowledgment of the answer.
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-11
+- **Last verified:** 2026-12-13
 - **Read when:** reviewing a Herdr question or recovering delivery of an owner answer.
 - **Search terms:** decisions list, decision tick, review recovery, Bede, acknowledgment.
 
@@ -50,6 +50,12 @@ question when one is active.
    the receipt in `decisions list`. For an answer routed from a decision brief,
    the receiving lead uses `agent-ops handoff done HANDOFF_ID` to acknowledge the
    routed work. A subsequent tick resolves the brief.
+
+When closing a brief for an owner-tier action, cite the answered decision ID with
+`agent-ops decisions close BRIEF --class CLASS --evidence ID`. You can also cite a
+brief that the owner answer record names as ruling evidence for that class.
+Both references work after Garden archives the answer. Verify that the ruling
+covers the action before reusing it.
 
 ## Expired Monitor cleanup
 

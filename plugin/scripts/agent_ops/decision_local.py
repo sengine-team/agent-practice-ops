@@ -89,9 +89,8 @@ def answer_refusal(
         if row is None or row.get("kind") != "question":
             return "The decision record is not a question."
         if row.get("answer") is not None:
-            same = row.get("answer") == answer and (
-                not knowledge or row.get("division_knowledge") == knowledge
-            )
+            reference = row.get("division_knowledge")
+            same = row.get("answer") == answer and knowledge in ("", reference)
             return (
                 ""
                 if same

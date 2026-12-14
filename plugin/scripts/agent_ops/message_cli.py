@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import json
 import sys
+import time
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import message_delivery, message_pointer, message_stale
+from agent_ops import briefs, message_delivery, message_pointer, message_stale
+from agent_ops import message_receipts as receipts
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
 from agent_ops.message import DeliveryRequest, MessageKind, MessageResult
-
-_REGISTERED = message_stale.check_stale
 
 if TYPE_CHECKING:
     import argparse
@@ -44,24 +45,52 @@ def configure_parser(cmd: argparse.ArgumentParser) -> None:
 
 def cmd_message(args: MessageArgs) -> int:
     if args.target.strip() == "check-stale":
-        return message_stale.cli_check(json_out=args.json_out)
+        return _check_stale(json_out=args.json_out)
     kinds: dict[str, MessageKind] = {"followup": "followup", "wake": "wake"}
     kind = kinds.get(args.kind or "auto", "auto")
     text = _resolve_body(args.body, args.words)
-    delivery, timeout = message_delivery.cli_options(args)
+    timeout_arg = getattr(args, "timeout_minutes", 0)
+    timeout = timeout_arg if isinstance(timeout_arg, int) else 0
+    delivery = "force" if getattr(args, "delivery", "") == "force" else "idle-only"
     usage = (
         "timeout-minutes must be at least 1"
         if timeout < 0
         else _usage_error(args.subject, text)
     )
     if usage:
-        return _emit_usage(args.target, kind, usage, json_out=args.json_out)
+        if args.json_out:
+            res = MessageResult(
+                False, args.target, kind, "", "usage", False, usage, exit_code=2
+            )
+            _out(json.dumps(res.as_json(), separators=(",", ":")))
+        else:
+            _err(usage)
+        return 2
     req = DeliveryRequest(args.target, args.subject, text, kind=kind)
     sent = message_delivery.send(req, message_delivery.SendOptions(delivery, timeout))
     if not args.json_out:
-        return _emit_result(sent.result, json_out=False)
+        return _emit_result(sent.result)
     _out(json.dumps(sent.as_json(), separators=(",", ":")))
     return sent.result.exit_code
+
+
+def _check_stale(*, json_out: bool) -> int:
+    scan = message_stale.check_stale()
+    left = [
+        message_stale.finding(rec)
+        for rec in receipts.list_receipts()
+        if receipts.stale(rec, time.time())
+    ]
+    shown = (*left, *scan.errors)
+    if json_out:
+        payload = {**asdict(scan), "ok": not shown, "findings": left}
+        _out(json.dumps(payload, separators=(",", ":")))
+    elif shown:
+        for line in shown:
+            _err(line)
+    else:
+        _out(f"checked {scan.checked} receipts; none stale")
+    return int(bool(shown))
 
 
 def _usage_error(subject: str, body: str) -> str:
@@ -80,18 +109,7 @@ def _resolve_body(body: str, words: Sequence[str]) -> str:
     return "" if sys.stdin.isatty() else sys.stdin.read()
 
 
-def _emit_usage(target: str, kind: str, detail: str, *, json_out: bool) -> int:
-    res = MessageResult(False, target, kind, "", "usage", False, detail, exit_code=2)
-    _ = _emit_result(res, json_out=json_out)
-    if not json_out:
-        _err(detail)
-    return 2
-
-
-def _emit_result(res: MessageResult, *, json_out: bool) -> int:
-    if json_out:
-        _out(json.dumps(res.as_json(), separators=(",", ":")))
-        return res.exit_code
+def _emit_result(res: MessageResult) -> int:
     if res.ok:
         bits = (
             res.status,
@@ -108,9 +126,17 @@ def _emit_result(res: MessageResult, *, json_out: bool) -> int:
 
 
 def handoff(run: Callable[..., int], args: argparse.Namespace, moment: float) -> int:
-    """Run a handoff command; after ``deliver``, type owed inbox pointers."""
     code = run(args, moment)
     if getattr(args, "handoff_command", "") == "deliver":
-        for result in message_delivery.flush_pointers(str(args.division)):
+        division = str(args.division).strip()
+        if division and (
+            match := briefs.find_division(division, briefs.load_divisions())
+        ):
+            division = match.name
+        for result in message_delivery.flush_pointers(division):
             _out(f"  {message_pointer.summary(result)}")
+        if args.skip_messages:
+            return code
+        messages = message_stale.deliver_held(division, moment)
+        return code or messages
     return code

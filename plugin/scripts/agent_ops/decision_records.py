@@ -34,17 +34,14 @@ def has_provenance(value: object) -> TypeGuard[JsonObject]:
     )
 
 
-def _has_gate_review(provenance: JsonObject) -> bool:
-    return provenance.get("disposition") in GATE_DISPOSITIONS and not _missing_field(
-        provenance, GATE_REVIEW_FIELDS
-    )
-
-
 def gate_disposition(value: object) -> str:
     """Return the gate disposition, sending unresolved legacy gates for review."""
     if not has_provenance(value) or value.get("basis") == "owner-choice":
         return ""
-    return field(value, "disposition") if _has_gate_review(value) else "division-review"
+    if _missing_field(value, GATE_REVIEW_FIELDS):
+        return "division-review"
+    disposition = field(value, "disposition")
+    return disposition if disposition in GATE_DISPOSITIONS else "division-review"
 
 
 def gate_needs_lead(provenance: object) -> bool:
@@ -55,9 +52,7 @@ def _qualification_refusal(provenance: JsonObject) -> str:
     if provenance.get("basis") not in PROVENANCE_BASES:
         return "Qualification requires a valid --basis."
     owner_choice = provenance.get("basis") == "owner-choice"
-    required = (
-        PROVENANCE_FIELDS if owner_choice else (*PROVENANCE_FIELDS, *GATE_REVIEW_FIELDS)
-    )
+    required = PROVENANCE_FIELDS + (() if owner_choice else GATE_REVIEW_FIELDS)
     if missing := _missing_field(provenance, required):
         return f"Qualification requires a nonblank --{missing}."
     if owner_choice and not provenance.keys().isdisjoint(

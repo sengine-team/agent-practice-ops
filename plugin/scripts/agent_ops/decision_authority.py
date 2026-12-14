@@ -1,8 +1,4 @@
-"""Approval authority commands: look up a class, close a brief, record receipts.
-
-Phase 1 observes only: a check that enforce mode would refuse is logged to
-events.jsonl and shown to the caller, and the command still runs.
-"""
+"""Approval authority commands for observe-mode checks and close receipts."""
 
 from __future__ import annotations
 
@@ -12,7 +8,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import authority, briefs, decision_local, decision_records, divisions
-from agent_ops.decision_briefs import open_briefs
+from agent_ops.decision_briefs import open_briefs, owner_answered
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
 
@@ -56,15 +52,9 @@ def grant_for(class_id: str) -> authority.Grant:
     return grant
 
 
-def _owner_answered(*keys: str) -> bool:
-    rows = decision_records.list_decisions()
-    return any(row.get("id") in keys and row.get("answer") is not None for row in rows)
-
-
 def _observed(
     log: EventLog, command: str, key: str, check: tuple[authority.Grant, str, str, str]
 ) -> str:
-    """Log a would-refuse event and return the note shown to the caller."""
     grant, reason, tier, by = check
     if not reason:
         return ""
@@ -118,8 +108,7 @@ def local(
     if decision_id and decision_local.record_local(
         decision_id, evidence, str(args.scope), stamp
     ):
-        answered = _owner_answered(decision_id)
-        reason = authority.close_refusal(grant, "lead", owner_answered=answered)
+        reason = authority.close_refusal(grant, "lead", owner_answered=False)
         note = _observed(log, "local", decision_id, (grant, reason, "lead", by))
         return f"Recorded division disposition for {args.id} as {grant.id}.{note}"
     msg = "Local disposition requires a current question and verified division evidence for expired-monitor cleanup or a matching Sprawl grant."
@@ -144,12 +133,10 @@ def _close(args: argparse.Namespace, now: float, log: EventLog, desk: bool) -> s
     key, evidence = str(args.brief), str(args.evidence).strip()
     found = [b for b in briefs.list_briefs() if b.id == key and b.severity != "info"]
     if not found or not evidence:
-        msg = (
-            f"Close requires an open decision or blocker brief ({key}) and --evidence."
-        )
+        msg = f"Expected an open decision or blocker brief ({key}) and --evidence."
         raise ValueError(msg)
     tier, by = authority.caller(os.environ, desk=desk, owner_division=found[0].division)
-    answered = _owner_answered(key, evidence)
+    answered = grant.tier == "owner" and owner_answered(key, evidence, grant.id)
     source = str(args.evidence_source)
     reason = _reasons(
         authority.close_refusal(grant, tier, owner_answered=answered),
@@ -193,6 +180,5 @@ def run(
     args: argparse.Namespace,
     context: tuple[float, EventLog, Callable[[], bool]],
 ) -> str:
-    """Run ``decisions authority`` or ``decisions close``."""
     now, log, desk = context
     return _show(args) if command == "authority" else _close(args, now, log, desk())

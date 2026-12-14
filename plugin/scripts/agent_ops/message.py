@@ -3,15 +3,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Literal
 
+from agent_ops import message_walky as walky
 from agent_ops.commands import make_runner
 from agent_ops.herdr_panes import herdr_rows
-from agent_ops.message_walky import (
-    collie_available,
-    collie_runner,
-    match_rows,
-    walky_is_oversee,
-    who_rows,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -78,16 +72,19 @@ class WalkyJob:
     herdr: Runner
 
 
+def walky_inventory(collie: Runner | None) -> list[JsonObject]:
+    if collie is not None:
+        return walky.who_rows(collie)
+    return walky.who_rows(walky.collie_runner()) if walky.collie_available() else []
+
+
 def deliver(request: DeliveryRequest) -> MessageResult:
     from agent_ops import message_deliver, message_idle, message_receipt_parse
 
     cleaned = request.target.strip()
     effective: EffectiveKind = "wake" if request.kind == "wake" else "followup"
     herdr_run = make_runner("herdr") if request.herdr is None else request.herdr
-    collie = collie_runner() if request.collie is None else request.collie
-    walky_rows = (
-        [] if request.collie is None and not collie_available() else who_rows(collie)
-    )
+    walky_rows = walky_inventory(request.collie)
     routed = DeliveryRequest(
         cleaned, request.subject, request.body, request.kind, request.collie, herdr_run
     )
@@ -170,7 +167,8 @@ def is_oversee_target(
             for row in herdr_rows(herdr, ["agent", "list"], "agents")
         )
         or any(
-            walky_is_oversee(row) and match_rows([row], target) for row in walky_rows
+            walky.walky_is_oversee(row) and walky.match_rows([row], target)
+            for row in walky_rows
         )
     )
 

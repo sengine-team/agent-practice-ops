@@ -389,6 +389,77 @@ def test_merge_waits_for_integration_branch(
         ]
 
 
+def _fork_repo(
+    tmp_path: Path, state: Path, *, landed: bool
+) -> tuple[Path, dispatch_worktree.DispatchWorktree]:
+    """Build a fork whose `master` tracks upstream and work lands on `local/integration`."""
+    repo = tmp_path / "agent-practice-fork"
+    _init_repo(repo, "master")
+    _ = _git(repo, "switch", "-c", "local/integration")
+    _commit_file(repo, "local.txt", "fork only\n", "fork-only change")
+    rec = dispatch_worktree.prepare_build_worktree(
+        repo, "d-fork", "agent-practice", "ao-fork", state_dir=state
+    )
+    assert rec is not None
+    _commit_file(Path(rec.worktree), "feature.txt", "feature\n", "add feature")
+    if landed:
+        _ = _git(repo, "merge", "--ff-only", rec.branch)
+        _ = _git(repo, "switch", "master")
+    _file_result(repo, rec.dispatch_id)
+    return repo, rec
+
+
+@pytest.mark.parametrize("landed", [False, True])
+def test_git_config_declares_fork_integration_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, landed: bool
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo, rec = _fork_repo(tmp_path, state, landed=landed)
+    master = _git(repo, "rev-parse", "master")
+
+    (unset,) = dispatch_worktree.integrate_completed(
+        herdr=_herdr_stub([]), state_dir=state
+    )
+    assert unset.outcome == "deferred"
+    assert unset.brief_id
+
+    _ = _git(repo, "config", "agent-ops.integrationBranch", "local/integration")
+    (result,) = dispatch_worktree.integrate_completed(
+        herdr=_herdr_stub([]), state_dir=state
+    )
+
+    assert result.outcome == "merged"
+    assert _git(repo, "show", "local/integration:feature.txt") == "feature"
+    assert _git(repo, "rev-parse", "master") == master
+    assert not Path(rec.worktree).exists()
+    assert _git(repo, "branch", "--list", rec.branch) == ""
+    assert [b.severity for b in briefs.list_briefs("agent-practice")] == ["info"]
+    assert _git(repo, "branch", "--show-current") == (
+        "master" if landed else "local/integration"
+    )
+
+
+def test_git_config_naming_missing_branch_defers_with_blocker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo, rec = _fork_repo(tmp_path, state, landed=False)
+    _ = _git(repo, "config", "agent-ops.integrationBranch", "local/missing")
+
+    (result,) = dispatch_worktree.integrate_completed(
+        herdr=_herdr_stub([]), state_dir=state
+    )
+
+    assert result.outcome == "deferred"
+    (blocker,) = [
+        b for b in briefs.list_briefs("agent-practice") if b.severity == "blocker"
+    ]
+    assert blocker.id == result.brief_id
+    assert "agent-ops.integrationBranch" in blocker.summary
+    assert "`local/missing`" in blocker.summary
+    assert Path(rec.worktree).is_dir()
+
+
 def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

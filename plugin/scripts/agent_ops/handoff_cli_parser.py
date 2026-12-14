@@ -67,3 +67,6 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
         "deliver", help="deliver undelivered handoffs to division leaders"
     )
     _ = del_cmd.add_argument("--division", default="", help="deliver one division only")
+    _ = del_cmd.add_argument(
+        "--skip-messages", action="store_true", help="skip held message receipts"
+    )

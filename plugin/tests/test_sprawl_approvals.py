@@ -4,7 +4,6 @@ import itertools
 import json
 import os
 import sys
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,6 +13,7 @@ from agent_ops import (
     decision_records,
     dispatch_context,
     divisions,
+    garden_prune,
     garden_scan,
     sprawl_approvals,
 )
@@ -21,6 +21,7 @@ from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from pathlib import Path
 
 
 @pytest.fixture
@@ -113,6 +114,25 @@ def test_exports_exact_grants_for_assigned_checkout(
     assert not sprawl_approvals.env_pairs(tmp_path / "other", tree)
 
 
+def test_grant_still_exports_after_evidence_is_archived(
+    approvals: tuple[Path, Callable[..., None]],
+) -> None:
+    repo, _ = approvals
+    for brief in briefs.list_briefs():
+        _ = briefs.resolve_brief(brief.id)
+    assert (
+        garden_prune.run_upkeep(divisions.state_path(), now=10**10).briefs_archived == 5
+    )
+    assert not briefs.list_briefs(include_resolved=True)
+    assert sprawl_approvals.has_grant(repo, "redesign:parser", "public-domain")
+    assert (
+        "redesign:parser=public-domain"
+        in dict(sprawl_approvals.env_pairs(repo, repo))[
+            sprawl_approvals.CONTEXT_ENV
+        ].splitlines()
+    )
+
+
 @pytest.mark.parametrize(
     "changes",
     [
@@ -174,8 +194,11 @@ def test_child_environment_drops_inherited_grants_for_other_repo(
     assert env["AGENT_OPS_RELEASE_AUTH"] == "separate-release-context"
 
 
+@pytest.mark.parametrize("remote_cwd", ["", "/srv/offload/dispatch-1"])
 def test_dispatch_passes_multiline_context_as_one_environment_value(
-    approvals: tuple[Path, Callable[..., None]], monkeypatch: pytest.MonkeyPatch
+    approvals: tuple[Path, Callable[..., None]],
+    monkeypatch: pytest.MonkeyPatch,
+    remote_cwd: str,
 ) -> None:
     repo, _ = approvals
     calls: list[list[str]] = []
@@ -191,7 +214,12 @@ def test_dispatch_passes_multiline_context_as_one_environment_value(
     monkeypatch.setattr(dispatch_context.pane_tmp, "allocate", lambda _key: repo)
     monkeypatch.setattr(dispatch_context.pane_tmp, "finalize", lambda *_args: None)
     ctx = dispatch_context.DispatchContext(
-        repo, divisions.Division("public-domain"), "review", "dispatch-1", None
+        repo,
+        divisions.Division("public-domain"),
+        "build",
+        "dispatch-1",
+        None,
+        launch_cwd=remote_cwd,
     )
     assert dispatch_context.open_pane(herdr, ctx) == ("w1", "p1", "")
     created = next(c for c in calls if c[:2] == ["workspace", "create"])
@@ -204,7 +232,7 @@ def test_dispatch_passes_multiline_context_as_one_environment_value(
         "plan-budget:docs/plans/parser.md=public-domain",
         "redesign:parser=public-domain",
     ]
-    assert Path(passed[sprawl_approvals.ROOT_ENV]) == repo
+    assert passed[sprawl_approvals.ROOT_ENV] == (remote_cwd or str(repo))
 
 
 def test_garden_sprawl_check_receives_only_target_repo_grants(

@@ -4,17 +4,18 @@ status: active
 date: 2026-12-13
 last_verified: 2026-12-13
 ---
-# Redesign conditions for agent_ops.dispatch, agent_ops.message and agent_ops.cli
+# Redesign conditions for agent_ops.dispatch, agent_ops.message, agent_ops.cli and agent_ops.handoffs
 
-The agent-practice overseer approved the Sprawl redesign check for three modules on 2026-12-13, each with conditions that fall due on 2027-01-13. The grants are lead decision b-20261214-0009-87a9, on expert opinion b-20261214-0008-d5ef, under delegation b-20261213-1704-8cf7. Each is recorded as a `redesign` row in `~/.local/state/agent-ops/sprawl-approvals.json`.
+The agent-practice overseer approved the Sprawl redesign check for four modules on 2026-12-13, each with conditions that fall due on 2027-01-13. The dispatch, message and cli grants are lead decision b-20261214-0009-87a9, on expert opinion b-20261214-0008-d5ef. The handoffs grant is lead decision b-20261214-0030-ee69, on expert opinion b-20261214-0029-731c. All four are under delegation b-20261213-1704-8cf7. Each is recorded as a `redesign` row in `~/.local/state/agent-ops/sprawl-approvals.json`.
 
 ## Why Sprawl asks for a redesign
 
-Sprawl reports `redesign-due` when a module's `budget_lines` is raised twice within 30 days. After merging the division pause, the route-handoff fix and the chat and desk work, three modules reached that point:
+Sprawl reports `redesign-due` when a module's `budget_lines` is raised twice within 30 days. After merging the division pause, the route-handoff fix and the chat and desk work, four modules reached that point:
 
 - `agent_ops.dispatch` rose from 659 to 664 lines, measured, for the division pause.
 - `agent_ops.message` was raised on 2026-12-12 and again on 2026-12-13.
 - `agent_ops.cli` rose for chat, desks and the division pause, each by a measured lead grant.
+- `agent_ops.handoffs` was raised on 2026-12-09 and again on 2026-12-13, from 770 to 771 lines, measured. Its budget grant to 773 is b-20261214-0015-b7a6.
 
 ## Overseer approvals
 
@@ -26,6 +27,8 @@ Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-13: "Only m
 
 Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-13: "By 2027-01-13, move delivery notice formatting and dependency-brief lookup from handoffs_deliver.py into handoffs_orders.py. Move standing-order list formatting into the existing agent_ops.list_views module, which measures 802 of 915 lines. Bring handoffs to 770 nonblank lines or fewer and verify paused divisions, standing-order reminders, and acknowledgment of completed routes by ID. Keep the existing module boundaries and route any proposed new module or expanded capability to the owner. Allow no further handoffs budget raise before the redesign lands."
 
+Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-12-13: "By 2027-01-13, move folder_trust_toml.py from agent_ops.dispatch_worktree into the existing agent_ops.codex_trust module, keeping the Claude/Codex dispatch entry point and its atomic write path in place; return the dispatch_worktree cap to 760; consolidate fork and checkout regression setup in test_dispatch_worktree.py, preserve the cases, and tighten the test cap to the measured result. No further dispatch_worktree raise before the redesign lands."
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
@@ -33,6 +36,7 @@ Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-13: "B
 | `agent_ops.dispatch` | No budget raise | Release grant validation moves from `dispatch_release.py` into `agent_ops.release` |
 | `agent_ops.message` | No budget raise | A split plan for receipts and stale escalation; any new module it proposes goes to the owner |
 | `agent_ops.cli` | Only measured lead grants | The cli redesign in [the cli redesign waiver](2026-12-13-cli-redesign-waiver.md) |
+| `agent_ops.handoffs` | No budget raise | Notice formatting and dependency-brief lookup move to `handoffs_orders.py`, standing-order list formatting moves to `agent_ops.list_views`, and handoffs is back to 770 lines or fewer |
 
 ## Complexity budget
 

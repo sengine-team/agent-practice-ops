@@ -3,21 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, desk_hook, wake
+from agent_ops import desk_hook, wake
 from agent_ops import message as _msg
+from agent_ops import message_pointer as pointer
 from agent_ops import message_receipts as _rcpt
 from agent_ops.commands import make_runner
 from agent_ops.herdr_launch import prompt_agent
 from agent_ops.message_composer import owner_division
 from agent_ops.message_idle import deliver_idle, resolve_herdr_target
-from agent_ops.message_pointer import (
-    Desks,
-    composer_known,
-    draft_in_composer,
-    flush,
-    idle_hold,
-)
-from agent_ops.message_walky import collie_available, collie_runner, who_rows
 
 if TYPE_CHECKING:
     import argparse
@@ -37,6 +30,7 @@ class SendOptions:
     receipt_id: str = ""
     now: float | None = None
     root: Path | None = None
+    direct_idle: bool = False
 
 
 @dataclass(frozen=True)
@@ -68,17 +62,6 @@ def add_flags(cmd: argparse.ArgumentParser) -> None:
     _ = cmd.add_argument("--timeout-minutes", type=int, default=0, help=t_h)
 
 
-def cli_options(args: object) -> tuple[str, int]:
-    raw, mode = (
-        getattr(args, "timeout_minutes", 0),
-        getattr(args, "delivery", "idle-only"),
-    )
-    return (
-        mode if isinstance(mode, str) else "idle-only",
-        raw if isinstance(raw, int) else 0,
-    )
-
-
 def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedResult:
     opts = SendOptions() if options is None else options
     mode: DeliveryMode = "force" if opts.delivery == "force" else "idle-only"
@@ -89,18 +72,22 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
     )
     with _rcpt.send_lock(rec.id, opts.root):
         cur = _rcpt.load_receipt(rec.id, root=opts.root) or rec
+        st = cur
         if cur.state == "delivered":
             res = _msg.ok_result(
                 req, "receipt", "sent", cur.detail or "already delivered"
             )
-            st = cur
+        elif cur.state == "expired":
+            res = _msg.failure(
+                req.target, req.kind, _msg.FailureSpec(cur.detail, status="expired")
+            )
         else:
             div = owner_division(req.target)
             if div != cur.division:
                 cur = _rcpt.update_receipt(
                     cur, _rcpt.ReceiptUpdate(division=div), root=opts.root
                 )
-            res = _route(req, mode, cur.state == "held")
+            res = _route(req, mode, cur.state == "held", opts.direct_idle)
             st = _store_result(cur, res, root=opts.root)
         return TrackedResult(
             res,
@@ -120,7 +107,9 @@ def _retryable(req: DeliveryRequest, detail: str) -> MessageResult:
     )
 
 
-def _route(req: DeliveryRequest, mode: DeliveryMode, held: bool) -> MessageResult:
+def _route(
+    req: DeliveryRequest, mode: DeliveryMode, held: bool, direct_idle: bool
+) -> MessageResult:
     herdr = make_runner("herdr") if req.herdr is None else req.herdr
     if req.kind == "wake" or _oversee(req, herdr):
         _ = desk_hook.wake(req.target if req.kind == "wake" else "", "message")
@@ -133,15 +122,22 @@ def _route(req: DeliveryRequest, mode: DeliveryMode, held: bool) -> MessageResul
             req, f"{req.target} pane could not be resolved; held until it is idle"
         )
     agent, target_herdr, machine = resolved
-    if hold := idle_hold(req.target, agent, target_herdr):
+    hold = pointer.idle_hold(req.target, agent, target_herdr)
+    if not hold and direct_idle and agent.get("interactive_ready") is not True:
+        hold = f"{req.target} is not interactive-ready"
+    if hold:
         return _retryable(req, hold)
-    return deliver_idle(req, target_herdr, resolved) if machine else _msg.deliver(req)
+    return (
+        deliver_idle(req, target_herdr, resolved)
+        if machine or direct_idle
+        else _msg.deliver(req)
+    )
 
 
 def _oversee(req: DeliveryRequest, herdr: Runner) -> bool:
-    collie = collie_runner() if req.collie is None else req.collie
-    rows = [] if req.collie is None and not collie_available() else who_rows(collie)
-    return _msg.is_oversee_target(req.target.strip(), herdr, rows)
+    return _msg.is_oversee_target(
+        req.target.strip(), herdr, _msg.walky_inventory(req.collie)
+    )
 
 
 def _force_prompt(
@@ -157,13 +153,13 @@ def _force_prompt(
     name = _msg.text_field(agent.get("name")) or req.target
     seen = herdr(["agent", "read", name, "--source", "visible"]) if held else None
     if held and (
-        seen is None or seen.returncode != 0 or not composer_known(seen.stdout)
+        seen is None or seen.returncode != 0 or not pointer.composer_known(seen.stdout)
     ):
         return _retryable(req, "composer unread")
     if error := prompt_agent(herdr, name, f"{req.subject}\n\n{req.body}"):
         return _msg.failure(req.target, req.kind, _msg.FailureSpec(error))
     screen = herdr(["agent", "read", name, "--source", "visible"])
-    if screen.returncode != 0 or draft_in_composer(screen.stdout):
+    if screen.returncode != 0 or pointer.draft_in_composer(screen.stdout):
         return _retryable(req, f"{name} still shows the unsent prompt")
     return _msg.ok_result(req, "force-prompt", "sent", f"force-prompted pane {name}")
 
@@ -181,8 +177,7 @@ def _store_result(
 
 def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerResult]:
     """Type owed inbox pointers into idle, empty desks; ``only`` names one queue."""
-    found = briefs.find_division(only, briefs.load_divisions()) if only else None
     runner = make_runner("herdr") if herdr is None else herdr
     marks = (wake.pointer_queues, wake.unread_notices, wake.pointer_mark)
-    desks = Desks(*marks, resolve_herdr_target, prompt_agent, runner)
-    return flush(desks, found.name if found is not None else only)
+    desks = pointer.Desks(*marks, resolve_herdr_target, prompt_agent, runner)
+    return pointer.flush(desks, only)

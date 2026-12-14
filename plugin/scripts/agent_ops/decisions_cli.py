@@ -170,10 +170,9 @@ def _decision_action(
         )
     key = str(args.id)
     if command == "verify":
-        if _verified_id(key, now, explain=False):
-            return f"Verified {key}."
-        msg = f"Cannot verify the current decision source for {key}."
-        raise ValueError(msg)
+        if not _verified_id(key, now, explain=False):
+            raise ValueError(f"Cannot verify the current decision source for {key}.")
+        return f"Verified {key}."
     desk_refusal = _desk_refusal()
     if command == "local":
         decision_id = None if desk_refusal else _verified_id(key, now, explain=False)

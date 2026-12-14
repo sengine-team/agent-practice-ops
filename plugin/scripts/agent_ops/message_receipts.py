@@ -16,7 +16,7 @@ from agent_ops.jsontypes import loads_object
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
 
-type ReceiptState = Literal["pending", "held", "delivered", "failed"]
+type ReceiptState = Literal["pending", "held", "delivered", "failed", "expired"]
 type EscalationState = Literal["none", "retried", "leader", "owner"]
 type DeliveryMode = Literal["idle-only", "force"]
 
@@ -40,7 +40,6 @@ class ReceiptUpdate:
 
 
 DEFAULT_TIMEOUT_MINUTES = 10
-RECEIPT_STATES: tuple[ReceiptState, ...] = ("pending", "held", "delivered", "failed")
 ESCALATION_STATES: tuple[EscalationState, ...] = ("none", "retried", "leader", "owner")
 DELIVERY_MODES: tuple[DeliveryMode, ...] = ("idle-only", "force")
 
@@ -156,6 +155,8 @@ def save_receipt(rec: MessageReceipt, *, root: Path | None = None) -> MessageRec
         live = load_receipt(rec.id, root=root)
         stored = rec
         if live is not None:
+            if live.state == "expired":
+                return live
             if live.state == "delivered":
                 stored = replace(stored, state="delivered")
             esc_i = ESCALATION_STATES.index
