@@ -14,6 +14,9 @@ from agent_ops import (
     briefs,
     cleanup,
     divisions,
+    garden_comms,
+    garden_host,
+    garden_providers,
     garden_prune,
     garden_report,
     interactive,
@@ -24,12 +27,6 @@ from agent_ops import (
 from agent_ops.dispatch_worktree import scan_conflicts
 from agent_ops.garden_cli import cmd_garden_args as cmd_garden_args
 from agent_ops.garden_cli import configure_parser as configure_parser
-from agent_ops.garden_host import (
-    ExecFn,
-    notify_oversee,
-    scan_herdr_agents,
-    scan_systemd_failed,
-)
 from agent_ops.garden_report import GardenOptions as GardenOptions
 from agent_ops.garden_scan import (
     default_exec,
@@ -83,21 +80,24 @@ def scan_nightly_review(review_dir: Path) -> list[str]:
 def _host_findings(
     moment: float,
     cutoff: float,
-    events_path: Path | None,
-    nightly_dir: Path | None,
-    exec_fn: ExecFn,
+    loaded: dict[str, divisions.Division],
+    overrides: tuple[Path | None, Path | None],
+    exec_fn: garden_host.ExecFn,
 ) -> list[str]:
     configured = os.environ.get("AGENT_OPS_NIGHTLY_REVIEW_DIR")
     fallback = paths.state_dir().parent / "knowledge-review/nightly"
     review_dir = Path(configured).expanduser() if configured else fallback
     return [
-        *scan_events(events_path or paths.events_file(), cutoff),
+        *scan_events(overrides[0] or paths.events_file(), cutoff),
         *scan_ledgers(moment, cutoff),
-        *scan_herdr_agents(exec_fn),
+        *garden_host.scan_herdr_agents(exec_fn),
+        *garden_host.scan_herdr_panes(exec_fn),
+        *garden_comms.scan_comms(paths.state_dir(), loaded, now=moment),
+        *garden_providers.scan_providers(exec_fn),
         *interactive.scan_unfinished_handoffs(paths.state_dir()),
         *scan_conflicts(paths.state_dir()),
-        *scan_systemd_failed(exec_fn),
-        *scan_nightly_review(nightly_dir or review_dir),
+        *garden_host.scan_systemd_failed(exec_fn),
+        *scan_nightly_review(overrides[1] or review_dir),
     ]
 
 
@@ -122,7 +122,7 @@ def run_garden(
     now: float | None = None,
     events_path: Path | None = None,
     nightly_dir: Path | None = None,
-    exec_fn: ExecFn = default_exec,
+    exec_fn: garden_host.ExecFn = default_exec,
 ) -> GardenDigest:
     """Execute one deterministic gardening sweep, upkeep pass, and Markdown digest."""
     cfg = GardenOptions() if opts is None else opts
@@ -158,7 +158,7 @@ def run_garden(
     host_found = (
         []
         if target_div is not None
-        else _host_findings(moment, cutoff, events_path, nightly_dir, exec_fn)
+        else _host_findings(moment, cutoff, loaded, (events_path, nightly_dir), exec_fn)
     )
     scan_adhoc, adhoc_repos = garden_report.adhoc_targets(target_div, target_repos)
     adhoc_found = adhoc.scan_adhoc(cutoff, adhoc_repos) if scan_adhoc else []
@@ -208,7 +208,7 @@ def run_garden(
             "run triage-alerts (read-only) to prepare the Morning Brief: "
             + "; ".join(findings[:3])
         )
-        notified = notify_oversee(alert, exec_fn, wake=cfg.wake)
+        notified = garden_host.notify_oversee(alert, exec_fn, wake=cfg.wake)
     return GardenDigest(
         tuple(findings),
         report_path,
