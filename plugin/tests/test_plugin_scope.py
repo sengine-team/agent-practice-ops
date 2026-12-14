@@ -73,6 +73,8 @@ _CASES = (
     ("build", "cpp", "cpp-build"),
     ("build", "web", "web-build"),
     ("build", "docs", "docs-only"),
+    ("oversee", "python", "oversee"),
+    ("route", "python", "oversee"),
 )
 
 

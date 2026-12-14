@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops.jsontypes import JsonObject
+from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.token_usage_codec import (
+    is_grok_usage_doc,
     nonneg_int,
     opt_nonneg_int,
     parse_timestamp,
@@ -17,17 +18,32 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-def _codex_buckets(usage: JsonObject) -> TokenBuckets:
-    total_in = nonneg_int(usage, "input_tokens")
-    cache_read = nonneg_int(usage, "cached_input_tokens")
-    cache_write = opt_nonneg_int(usage, "cache_write_input_tokens")
-    uncached = max(0, total_in - cache_read - (cache_write or 0))
+_CODEX_KEYS = (
+    "input_tokens",
+    "cached_input_tokens",
+    "cache_write_input_tokens",
+    "output_tokens",
+    "reasoning_output_tokens",
+)
+_GROK_KEYS = (
+    "inputTokens",
+    "cachedReadTokens",
+    "cacheCreationTokens",
+    "outputTokens",
+    "reasoningTokens",
+)
+
+
+def _buckets(usage: JsonObject, keys: tuple[str, str, str, str, str]) -> TokenBuckets:
+    total_in = nonneg_int(usage, keys[0])
+    cache_read = nonneg_int(usage, keys[1])
+    cache_write = opt_nonneg_int(usage, keys[2])
     return TokenBuckets(
-        uncached_input=uncached,
+        uncached_input=max(0, total_in - cache_read - (cache_write or 0)),
         cache_read=cache_read,
         cache_write=cache_write,
-        output=nonneg_int(usage, "output_tokens"),
-        reasoning=opt_nonneg_int(usage, "reasoning_output_tokens"),
+        output=nonneg_int(usage, keys[3]),
+        reasoning=opt_nonneg_int(usage, keys[4]),
     )
 
 
@@ -39,7 +55,10 @@ def _codex_tur_turn(
         return None
     model = str_field(payload, "model") or current_model
     turn = TurnUsage(
-        0, _codex_buckets(usage), model, parse_timestamp(obj.get("timestamp"))
+        0,
+        _buckets(usage, _CODEX_KEYS),
+        model,
+        parse_timestamp(obj.get("timestamp")),
     )
     return str_field(payload, "response_id"), turn, model
 
@@ -47,12 +66,11 @@ def _codex_tur_turn(
 def _codex_event_turn(
     obj: JsonObject, payload: JsonObject, current_model: str
 ) -> tuple[TurnUsage, tuple[int, int, int]] | None:
-    if payload.get("type") != "token_count":
-        return None
-    info = payload.get("info")
+    info = payload.get("info") if payload.get("type") == "token_count" else None
     last = info.get("last_token_usage") if isinstance(info, JsonObject) else None
-    if not isinstance(info, JsonObject) or not isinstance(last, JsonObject):
+    if not isinstance(last, JsonObject):
         return None
+    assert isinstance(info, JsonObject)
     totals = info.get("total_token_usage")
     sig = (
         (
@@ -64,7 +82,10 @@ def _codex_event_turn(
         else (-1, -1, -1)
     )
     turn = TurnUsage(
-        0, _codex_buckets(last), current_model, parse_timestamp(obj.get("timestamp"))
+        0,
+        _buckets(last, _CODEX_KEYS),
+        current_model,
+        parse_timestamp(obj.get("timestamp")),
     )
     return turn, sig
 
@@ -77,7 +98,7 @@ def _append_codex_fallback(
     if ev is None:
         return last_sig
     turn, sig = ev
-    if sig == (-1, -1, -1) or sig != last_sig:
+    if sig != last_sig or sig[0] < 0:
         fallback.append(turn)
         return sig
     return last_sig
@@ -97,10 +118,8 @@ def parse_codex_objects(objects: Sequence[JsonObject]) -> tuple[list[TurnUsage],
         if kind in ("session_meta", "turn_context"):
             current_model = str_field(payload, "model") or current_model
         elif kind == "token_usage_record":
-            parsed = _codex_tur_turn(obj, payload, current_model)
-            if parsed is not None:
-                rid, turn, model = parsed
-                current_model = model or current_model
+            if parsed := _codex_tur_turn(obj, payload, current_model):
+                rid, turn, current_model = parsed
                 primary.add(rid, turn)
         elif kind == "event_msg":
             last_sig = _append_codex_fallback(
@@ -110,71 +129,81 @@ def parse_codex_objects(objects: Sequence[JsonObject]) -> tuple[list[TurnUsage],
 
 
 def _grok_turn_model(usage: JsonObject, fallback: str) -> str:
+    if primary := str_field(usage, "primaryModelId"):
+        return primary
     mu = usage.get("modelUsage")
     if isinstance(mu, JsonObject):
-        names = [name.strip() for name in mu if name.strip()]
-        if names:
-            return names[0]
+        return next((name.strip() for name in mu if name.strip()), fallback)
     return fallback
 
 
-def _grok_timestamp(obj: JsonObject, params: JsonObject) -> float | None:
-    ts = parse_timestamp(obj.get("timestamp"))
-    if ts is not None:
-        return ts
-    meta = params.get("_meta")
-    return (
-        parse_timestamp(meta.get("agentTimestampMs"))
-        if isinstance(meta, JsonObject)
-        else None
-    )
-
-
-def _grok_turn_from_update(
-    obj: JsonObject, params: JsonObject, update: JsonObject, current_model: str
-) -> tuple[str, TurnUsage, str] | None:
-    if update.get("sessionUpdate") != "turn_completed":
-        return None
-    usage = update.get("usage")
-    if not isinstance(usage, JsonObject):
-        return None
-    total_in = nonneg_int(usage, "inputTokens")
-    cache_read = nonneg_int(usage, "cachedReadTokens")
-    cache_write = opt_nonneg_int(usage, "cacheCreationTokens")
-    model = _grok_turn_model(usage, current_model)
-    buckets = TokenBuckets(
-        uncached_input=max(0, total_in - cache_read - (cache_write or 0)),
-        cache_read=cache_read,
-        cache_write=cache_write,
-        output=nonneg_int(usage, "outputTokens"),
-        reasoning=opt_nonneg_int(usage, "reasoningTokens"),
-    )
-    calls = max(1, nonneg_int(usage, "modelCalls", default=1))
-    turn = TurnUsage(0, buckets, model, _grok_timestamp(obj, params), calls)
-    return str_field(update, "prompt_id"), turn, model
-
-
-def _grok_update_model(update: JsonObject, current_model: str) -> str:
-    meta = update.get("_meta")
-    if isinstance(meta, JsonObject):
-        return str_field(meta, "modelId") or current_model
+def _ingest_grok_usage_doc(
+    obj: JsonObject, turns: TurnCollector, current_model: str
+) -> str:
+    session = obj.get("session")
+    items: list[object] = []
+    if isinstance(session, JsonObject):
+        current_model = _grok_turn_model(session, current_model)
+        items = [session]
+    raw = obj.get("turns")
+    if is_list(raw) and raw:
+        items = raw
+    updated = obj.get("updatedAt")
+    for idx, item in enumerate(items, 1):
+        if not isinstance(item, JsonObject):
+            continue
+        buckets = _buckets(item, _GROK_KEYS)
+        calls = nonneg_int(item, "modelCalls")
+        if buckets.total_input + buckets.output + calls == 0:
+            continue
+        current_model = _grok_turn_model(item, current_model)
+        ts = parse_timestamp(item.get("endedAt") or updated)
+        turns.add(
+            str_field(item, "turnId") or f"turn-{idx}",
+            TurnUsage(0, buckets, current_model, ts, max(1, calls)),
+        )
     return current_model
 
 
+def _ingest_grok_update(
+    obj: JsonObject, turns: TurnCollector, current_model: str
+) -> str:
+    current_model = str_field(obj, "model_id") or current_model
+    params = obj.get("params")
+    update = params.get("update") if isinstance(params, JsonObject) else None
+    if not isinstance(update, JsonObject):
+        return current_model
+    meta = update.get("_meta")
+    if isinstance(meta, JsonObject):
+        current_model = str_field(meta, "modelId") or current_model
+    usage = (
+        update.get("usage") if update.get("sessionUpdate") == "turn_completed" else None
+    )
+    if not isinstance(usage, JsonObject):
+        return current_model
+    assert isinstance(params, JsonObject)
+    pmeta = params.get("_meta")
+    raw_ts = obj.get("timestamp") or (
+        pmeta.get("agentTimestampMs") if isinstance(pmeta, JsonObject) else None
+    )
+    model = _grok_turn_model(usage, current_model)
+    calls = max(1, nonneg_int(usage, "modelCalls", default=1))
+    turns.add(
+        str_field(update, "prompt_id"),
+        TurnUsage(
+            0, _buckets(usage, _GROK_KEYS), model, parse_timestamp(raw_ts), calls
+        ),
+    )
+    return model
+
+
 def parse_grok_objects(objects: Sequence[JsonObject]) -> tuple[list[TurnUsage], str]:
-    """Extract deduplicated per-turn usage from Grok updates JSONL objects."""
+    """Extract deduplicated per-turn usage from Grok usage.json or updates.jsonl objects."""
     current_model = ""
     turns = TurnCollector()
     for obj in objects:
-        current_model = str_field(obj, "model_id") or current_model
-        params = obj.get("params")
-        update = params.get("update") if isinstance(params, JsonObject) else None
-        if not isinstance(params, JsonObject) or not isinstance(update, JsonObject):
-            continue
-        current_model = _grok_update_model(update, current_model)
-        parsed = _grok_turn_from_update(obj, params, update, current_model)
-        if parsed is not None:
-            pid, turn, model = parsed
-            current_model = model or current_model
-            turns.add(pid, turn)
+        ingest = (
+            _ingest_grok_usage_doc if is_grok_usage_doc(obj) else _ingest_grok_update
+        )
+        current_model = ingest(obj, turns, current_model)
     return turns.items(), current_model

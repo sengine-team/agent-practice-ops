@@ -35,8 +35,6 @@ def default_cwd(cwd: str | None, div: divisions.Division | None = None) -> str:
         return cwd
     if div is not None and div.cwd is not None:
         return str(div.cwd)
-    if div is not None and div.repos:
-        return str(div.repos[0])
     root = projects_root()
     return str(root) if root.is_dir() else str(Path.cwd())
 

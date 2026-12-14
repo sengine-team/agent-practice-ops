@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match, paths, runs
 from agent_ops.token_usage_codec import decode_binding, decode_session, read_json_obj
-from agent_ops.token_usage_parsers import parse_transcript
+from agent_ops.token_usage_parsers import parse_transcript, resolve_transcript_file
 from agent_ops.token_usage_render import render_markdown_section
 from agent_ops.token_usage_report import UsageReport, scoped_report
 from agent_ops.token_usage_store import record_from_parsed
@@ -32,17 +32,28 @@ def _file_mtime(path: Path, fallback: float = 0.0) -> float:
 
 
 def _refresh_if_newer(rec: SessionRecord) -> SessionRecord:
-    tp = Path(rec.transcript_path)
+    tp = resolve_transcript_file(Path(rec.transcript_path), rec.host)
+    if str(tp) != rec.transcript_path:
+        host = "grok" if "/.grok/" in str(tp).lower() else rec.host
+        rec = replace(
+            rec,
+            host=host,
+            transcript_path=str(tp),
+            session_key=session_key_for(host, str(tp)),
+        )
     mtime = _file_mtime(tp)
     if mtime <= rec.updated_at:
         return rec
     parsed = parse_transcript(tp, host=rec.host)
     if parsed.turn_count == 0:
         return rec
+    host = parsed.host if parsed.host != "unknown" else rec.host
     return replace(
         rec,
-        host=parsed.host if parsed.host != "unknown" else rec.host,
+        host=host,
         model=parsed.model or rec.model,
+        transcript_path=parsed.transcript_path,
+        session_key=session_key_for(host, parsed.transcript_path),
         updated_at=max(mtime, parsed.ended_at or 0.0),
         turn_count=parsed.turn_count,
         model_calls=parsed.model_calls,
@@ -78,7 +89,7 @@ def _route_bindings(state_dir: Path | None) -> list[TranscriptBinding]:
 def _ingest_binding(
     binding: TranscriptBinding, by_key: dict[str, SessionRecord], *, now: float
 ) -> None:
-    tp = Path(binding.transcript_path)
+    tp = resolve_transcript_file(Path(binding.transcript_path), binding.host)
     if not tp.is_file():
         return
     parsed = parse_transcript(tp, host=binding.host)

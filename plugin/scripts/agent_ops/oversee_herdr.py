@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -31,6 +32,7 @@ from agent_ops.oversee_workspace import (
 from agent_ops.oversee_workspace import (
     find_workspace as find_workspace,
 )
+from agent_ops.plugin_scope_launch import CatalogError, ScopeLaunch, scoped_herdr
 from agent_ops.quota_select import (
     QUOTA_SELECT_BIN,
     OverrideError,
@@ -88,7 +90,13 @@ def _start_leader(
         perms,
         allow_host_fallback=spec.allow_host_fallback,
     )
-    launched = herdr_verify.start_leader(runner, opts, spec.reopen, role)
+    scope = ScopeLaunch(spec.kind, (), role, Path.cwd(), "oversee", target.agent_name)
+    try:
+        launched = herdr_verify.start_leader(
+            scoped_herdr(runner, scope), opts, spec.reopen, role
+        )
+    except CatalogError as exc:
+        raise OverseeError(str(exc)) from exc
     if launched.error:
         raise OverseeError(launched.error)
     return launched

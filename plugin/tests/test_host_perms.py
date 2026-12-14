@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from agent_ops.host_perms import PermSpec, permission_args
+from agent_ops.host_perms import PermSpec, operator_args, permission_args
 
 
 def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
@@ -63,3 +63,11 @@ def test_grok_bypass_omits_deny_flags_while_auto_and_other_hosts_unchanged() -> 
     assert permission_args("codex", permissions=PermSpec("bypass", "build")) == [
         "--yolo"
     ]
+    assert operator_args("grok", PermSpec("bypass", "oversee")) == [
+        "--no-memory",
+        "--no-subagents",
+    ]
+    assert (
+        operator_args("grok", PermSpec("prompt", "route"), ("--no-memory",)),
+        operator_args("grok", PermSpec("bypass", "build")),
+    ) == (["--no-subagents"], [])
