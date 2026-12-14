@@ -15,6 +15,7 @@ from agent_ops import (
     cleanup_worktrees,
     dispatch_worktree,
     host_config,
+    merge_holds,
 )
 from agent_ops.commands import Runner, make_runner
 
@@ -181,6 +182,18 @@ def _reap_worktrees_pass(
             (),
             (),
         )
+    try:
+        held_keys = frozenset(
+            hold.key for hold in merge_holds.load_holds(state) if hold.released is None
+        )
+    except (merge_holds.HoldStoreError, OSError, UnicodeError):
+        return (
+            cleanup_worktrees.WorktreeCleanup(
+                refused=("merge hold store unreadable",), incomplete=True
+            ),
+            (),
+            (),
+        )
     records = dispatch_worktree.load_worktrees(state)
     moment = time.time() if cfg.now is None else cfg.now
     include_host = cleanup_worktrees.include_host_projects(state, cfg.host)
@@ -195,6 +208,7 @@ def _reap_worktrees_pass(
         pending_integration_ids=frozenset(
             r.dispatch_id for r in records if r.status == "active"
         ),
+        held_keys=held_keys,
     )
     trees = cleanup_worktrees.reap_worktrees(
         _repos(host, records, include_host_projects=include_host), git, scope

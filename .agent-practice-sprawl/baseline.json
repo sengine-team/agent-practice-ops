@@ -171,6 +171,11 @@
         "reason": "worktree reaping resolves the integration branch through dispatch target helpers",
         "value": 1
       },
+      "agent_ops.cleanup -> agent_ops.merge_holds : plugin/scripts/agent_ops/merge_holds.py": {
+        "expires": "2027-03-14",
+        "reason": "practice:ovr grant b-20261214-0342-ee0c for bug b-20261214-0306-6ba0 (experts b-20261214-0336-ba4d, b-20261214-0344-00ba): cleanup reads the merge hold store once per sweep through load_holds to skip worktrees under an open hold",
+        "value": 1
+      },
       "agent_ops.cleanup -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "expires": "2027-03-12",
         "reason": "cleanup runs git through the shared command runner",
