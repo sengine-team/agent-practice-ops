@@ -1381,6 +1381,11 @@
       "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "value": 1
       },
+      "agent_ops.message -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "expires": "2027-03-12",
+        "reason": "Lead grant b-20261214-0306-f48f, expert evidence b-20261214-0308-3da9, baseline disposition b-20261214-0311-e482: messaging checks division pane ownership.",
+        "value": 1
+      },
       "agent_ops.message -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
         "value": 1
       },
