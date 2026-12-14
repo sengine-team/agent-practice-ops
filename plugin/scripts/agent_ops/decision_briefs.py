@@ -2,11 +2,30 @@
 
 from __future__ import annotations
 
-from agent_ops import briefs
+from itertools import chain
+
+from agent_ops import briefs, divisions
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
 
 EXPIRED_MONITOR_SCOPE = "expired-monitor"
+
+
+def owner_answered(key: str, evidence: str, class_id: str) -> bool:
+    """Verify a cited ruling or an answered decision for this class."""
+    state = divisions.state_path()
+    rows = divisions.read_json_list(state / "decisions.json")
+    history = divisions.read_json_lines(state / "archive" / "decisions.jsonl")
+    for row in chain(rows, history):
+        stamp = row.get("approval")
+        answer_class = field(stamp, "class") if isinstance(stamp, JsonObject) else ""
+        direct = row.get("id") in (key, evidence) and answer_class in ("", class_id)
+        ruling = (row.get("ruling_evidence"), answer_class)
+        owner = isinstance(stamp, JsonObject) and stamp.get("tier") == "owner"
+        cited = owner and ruling == (evidence, class_id)
+        if (direct or cited) and field(row, "answer").strip():
+            return True
+    return False
 
 
 def open_briefs() -> dict[str, JsonObject]:
