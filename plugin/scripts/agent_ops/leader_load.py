@@ -81,3 +81,29 @@ def collect_load(
         _running_workers(div, agents, ws_ids),
         tuple(active.get(div.name, ())),
     )
+
+
+def division_paused(name: str) -> bool:
+    """Whether ``name`` is currently listed in ``paused-divisions.json``."""
+    if not name:
+        return False
+    rows = divisions.read_json_list(divisions.state_path() / "paused-divisions.json")
+    return any(row.get("division") == name for row in rows)
+
+
+def paused_skip(div: divisions.Division | None, label: str = "") -> str:
+    """Return a skip line when ``div`` is paused, else ``""``."""
+    if div is None or not division_paused(div.name):
+        return ""
+    return f"skipped {label or divisions.workspace_label(div.tag)} (paused)"
+
+
+def rotate_labels(
+    configured: Mapping[str, divisions.Division], division: str | None = None
+) -> list[tuple[str | None, str]]:
+    if division:
+        m = divisions.find_division(division, configured)
+        tag = division if m is None else m.tag
+        return [(tag, divisions.workspace_label(tag))]
+    rest = ((d.tag, divisions.workspace_label(d.tag)) for d in configured.values())
+    return [(None, "oversee"), *rest]

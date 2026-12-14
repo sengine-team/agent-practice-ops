@@ -456,10 +456,7 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
         )
 
     def runner(args: Sequence[str]) -> CommandResult:
-        if tuple(args[:2]) in {
-            ("pane", "list"),
-            ("tab", "list"),
-        }:
+        if tuple(args[:2]) in {("pane", "list"), ("tab", "list")}:
             return _herdr("idle")(args)
         return herdr(args)
 
@@ -535,7 +532,10 @@ def test_leader_stop_queues_detached_division_rotation(
 
     monkeypatch.setattr("subprocess.Popen", spawn)
     _idle_for(0)
-    note = _write_note(division_target(divs["agent-practice"], divs))
+    target = division_target(divs["agent-practice"], divs)
+    assert "only when nudged" in target.brief
+    assert "when large or nudged" not in target.brief
+    note = _write_note(target)
     environ = {
         "AGENT_RUNS_MODE": "route",
         "AGENT_OPS_DIVISION": "agent-practice",
@@ -547,6 +547,18 @@ def test_leader_stop_queues_detached_division_rotation(
             "claude", "Stop", {"session_id": "leader"}, environ=environ, now=time.time()
         )
 
+    assert (stop(), calls) == ("", [])
+    oversee_sessions.mark_nudged("ap:ovr")
+    paused = divisions.state_path() / "paused-divisions.json"
+    divisions.write_json_list(paused, [{"division": "agent-practice", "since": 1.0}])
+    assert (stop(), calls) == ("", [])
+    assert rotate.run_rotation(
+        _herdr("idle"), divs, "ap", force=False, relaunch=_no_relaunch
+    ) == ["skipped ap:ovr (paused)"]
+    assert rotate.run_handoff_rotation(
+        _herdr("done"), divs, "ap", rotate.HandoffRotation("wH2:p7"), _no_relaunch
+    ) == ["skipped ap:ovr (paused)"]
+    paused.unlink()
     assert stop() == ""
     [(argv, kwargs)] = calls
     bundled = Path(rotation_stop.__file__).resolve().parents[1] / "agent-ops"
@@ -554,12 +566,10 @@ def test_leader_stop_queues_detached_division_rotation(
     assert argv[1:] == ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
     assert kwargs["start_new_session"] is True
     environ["HERDR_PANE_ID"] = "wH2:p8"
-    assert stop() == ""
-    assert len(calls) == 1
+    assert (stop(), len(calls)) == ("", 1)
     environ["HERDR_PANE_ID"] = "wH2:p7"
     note.unlink()
-    assert stop() == ""
-    assert len(calls) == 1
+    assert (stop(), len(calls)) == ("", 1)
 
 
 @pytest.mark.parametrize("valid_provider", [True, False])
@@ -731,16 +741,10 @@ def test_pane_bound_codex_rotation_replay(
             "AGENT_OPS_DIVISION": "agent-practice",
             "HERDR_PANE_ID": "wH2:p7",
         }
-        assert (
-            hook.handle(
-                "claude",
-                "Stop",
-                {"session_id": "leader"},
-                environ=environ,
-                now=time.time(),
-            )
-            == ""
+        reply = hook.handle(
+            "claude", "Stop", {"session_id": "leader"}, environ=environ, now=time.time()
         )
+        assert reply == ""
         (queued,) = stop_args
         assert cli.main(queued) == 0
 

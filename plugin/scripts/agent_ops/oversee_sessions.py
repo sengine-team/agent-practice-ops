@@ -113,6 +113,13 @@ def session_started_at(
     return float(started) if isinstance(started, (int, float)) else None
 
 
+def rotation_requested(label: str, pane_id: str) -> bool:
+    """Whether ``label`` on ``pane_id`` was nudged or has a pending rotation request."""
+    if session_started_at(label, pane_id=pane_id) is None:
+        return False
+    return bool(requested_rotation_kind(label, pane_id)) or session_info(label)[1]
+
+
 def mark_nudged(
     label: str, *, now: float | None = None, state_dir: Path | None = None
 ) -> None:

@@ -19,11 +19,7 @@ from agent_ops import (
     rotation_stop,
     wake,
 )
-from agent_ops.rotate_policy import (
-    ROTATABLE,
-    RotationState,
-    rotation_action,
-)
+from agent_ops.rotate_policy import ROTATABLE, RotationState, rotation_action
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -34,6 +30,7 @@ default_cwd = prompt_snapshot.default_cwd
 record_session_start = oversee_sessions.record_session_start
 session_info = oversee_sessions.session_info
 mark_nudged = oversee_sessions.mark_nudged
+rotate_labels = leader_load.rotate_labels
 
 type Relaunch = Callable[[str | None, str, str, str], tuple[str, str]]
 
@@ -49,17 +46,6 @@ class _Rotation:
     relaunch: Relaunch
     force: bool = False
     handoff_pane: str = ""
-
-
-def rotate_labels(
-    configured: Mapping[str, divisions.Division], division: str | None = None
-) -> list[tuple[str | None, str]]:
-    if division:
-        m = divisions.find_division(division, configured)
-        tag = division if m is None else m.tag
-        return [(tag, divisions.workspace_label(tag))]
-    rest = ((d.tag, divisions.workspace_label(d.tag)) for d in configured.values())
-    return [(None, "oversee"), *rest]
 
 
 def _build_state(
@@ -183,6 +169,8 @@ def run_handoff_rotation(
     div = divisions.find_division(division, configured) if division else None
     if division and div is None:
         return []
+    if skipped := leader_load.paused_skip(div):
+        return [skipped]
     if div is None and inbox_cutover.fenced(inbox_cutover.OVERSEE):
         return ["held oversee (Oversee inbox cutover)"]
     if not rotation_stop.wait_for_handoff(runner, div, request.pane_id, request.kind):
@@ -231,6 +219,9 @@ def _run(
             )
             if leader is None:
                 continue
+            if skipped := leader_load.paused_skip(leader.div, leader.label):
+                lines.append(skipped)
+                continue
             if opts.handoff_pane:
                 lines.append(_rotate_handoff(runner, leader, opts))
                 continue
@@ -238,11 +229,7 @@ def _run(
             load = leader_load.collect_load(leader.div, configured, agents, ws_ids)
             lines.append(
                 _apply_one(
-                    runner,
-                    leader,
-                    load,
-                    force=opts.force,
-                    relaunch=opts.relaunch,
+                    runner, leader, load, force=opts.force, relaunch=opts.relaunch
                 )
             )
     return lines

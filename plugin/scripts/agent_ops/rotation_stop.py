@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, herdr_launch, oversee_sessions, prompts
+from agent_ops import divisions, herdr_launch, leader_load, oversee_sessions, prompts
 from agent_ops.oversee_target import OverseeError
 
 if TYPE_CHECKING:
@@ -36,18 +36,19 @@ def leader_handoff(environ: Mapping[str, str]) -> Path:
 
 def queue(environ: Mapping[str, str]) -> None:
     """Spawn a detached rotation only for the division's recorded leader pane."""
-    name = environ.get("AGENT_OPS_DIVISION", "")
-    pane = environ.get("HERDR_PANE_ID", "")
+    name, pane = environ.get("AGENT_OPS_DIVISION", ""), environ.get("HERDR_PANE_ID", "")
     if not name or not pane or environ.get("AGENT_RUNS_MODE") != "route":
         return
     if environ.get("AGENT_RUNS_NO_TICK") or environ.get("AGENT_OPS_DISPATCH_ID"):
         return
     div = divisions.find_division(name, divisions.load_divisions())
-    if div is None or not prompts.current_handoff_ready(
-        divisions.agent_name(div), divisions.workspace_label(div.tag), pane_id=pane
-    ):
+    if div is None or leader_load.division_paused(div.name):
         return
-    launch_detached(["oversee", div.tag, "--rotate", "--handoff-pane", pane])
+    label, agent = divisions.workspace_label(div.tag), divisions.agent_name(div)
+    if oversee_sessions.rotation_requested(
+        label, pane
+    ) and prompts.current_handoff_ready(agent, label, pane_id=pane):
+        launch_detached(["oversee", div.tag, "--rotate", "--handoff-pane", pane])
 
 
 def leader_lock_path(agent: str) -> Path:
@@ -78,12 +79,7 @@ def wait_for_handoff(
         "agent",
         "wait",
         pane_id,
-        "--until",
-        "idle",
-        "--until",
-        "done",
-        "--until",
-        "blocked",
+        *(a for s in ("idle", "done", "blocked") for a in ("--until", s)),
         "--timeout",
         "30000",
     ]

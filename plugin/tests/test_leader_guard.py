@@ -74,3 +74,20 @@ def test_clear_lead_needs_a_switch_margin_or_a_skipped_engine(
     ]
     reply = json.dumps({"scores": rows})
     assert clear_lead(reply, "codex", "claude", DIVISION_SWITCH_MARGIN) is want
+
+
+def test_rotation_requested_and_division_paused() -> None:
+    oversee_sessions.record_session_start("ap:ovr", "wH2:p7", now=100.0)
+    assert not oversee_sessions.rotation_requested("ap:ovr", "wH2:p7")
+    oversee_sessions.record_rotation_request("ap:ovr", "wH2:p7", "codex", deferred=True)
+    assert oversee_sessions.rotation_requested("ap:ovr", "wH2:p7")
+    assert not oversee_sessions.rotation_requested("ap:ovr", "wH2:p8")
+    oversee_sessions.record_session_start("ap:ovr", "wH2:p7", now=200.0)
+    assert not oversee_sessions.rotation_requested("ap:ovr", "wH2:p7")
+    oversee_sessions.mark_nudged("ap:ovr", now=210.0)
+    assert oversee_sessions.rotation_requested("ap:ovr", "wH2:p7")
+    assert not leader_load.division_paused("agent-practice")
+    paused = divisions.state_path() / "paused-divisions.json"
+    divisions.write_json_list(paused, [{"division": "agent-practice", "since": 1.0}])
+    assert leader_load.division_paused("agent-practice")
+    assert not leader_load.division_paused("sys")
