@@ -72,7 +72,7 @@ just test -v \
   plugin/tests/test_grok_prompt.py::test_grok_waits_for_composer_and_checks_submission \
   plugin/tests/test_standing_desk.py::test_cli_resolves_the_calling_run_on_a_standing_desk \
   plugin/tests/test_standing_desk.py::test_integrator_reset_keeps_the_agent_binding \
-  plugin/tests/test_clean_receipt.py::test_clean_holds_non_worktree_dispatch_on_transient_done_until_manual_brief \
+  plugin/tests/test_clean_receipt.py::test_clean_holds_offloaded_worker_on_its_host_until_manual_brief \
   plugin/tests/test_clean_receipt.py::test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused \
   plugin/tests/test_pipeline.py::test_pipeline_end_to_end_build_review_fast_forward_without_push \
   plugin/tests/test_pipeline.py::test_pipeline_attach_dispatch_and_explicit_push \

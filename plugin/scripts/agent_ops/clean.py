@@ -148,7 +148,7 @@ def _sweep_machine(
             env.interactive_panes,
         )
         for pid in stale:
-            _ = clean_sweep.attempt_close(sweep, pid, "surplus oversee shell")
+            _ = clean_dirty.attempt_close(sweep, pid, "surplus oversee shell")
     live.update(
         clean_cli.pane_key(remote[1], pid)
         for row in pane_rows
