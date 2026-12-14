@@ -3,18 +3,36 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import replace
 from threading import Barrier
 from typing import TYPE_CHECKING
 
-from agent_ops import adhoc, briefs, garden, garden_host, garden_report, handoffs, runs
-from agent_ops.commands import CommandResult, make_runner
+import pytest
+from agent_ops import (
+    adhoc,
+    briefs,
+    divisions,
+    garden,
+    garden_host,
+    garden_report,
+    handoffs,
+    runs,
+)
+from agent_ops.commands import NOT_FOUND, CommandResult, make_runner
+from agent_ops.garden_comms import scan_comms
+from agent_ops.garden_providers import scan_providers
+from agent_ops.garden_scan import scan_events
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    import pytest
+
+@pytest.fixture(autouse=True)
+def _isolate_providers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(tmp_path / "bin"))
 
 
 def test_garden_counts_dated_ledger_transitions_in_linked_worktree(
@@ -257,3 +275,173 @@ def test_garden_rolls_up_briefs_and_stalled_handoffs_by_division(
     beta = (folder / "divisions" / "beta.md").read_text()
     assert all(entry in alpha and entry not in beta for entry in (item.id, brief.id))
     assert item.id in digest("alpha").markdown
+
+
+def _json_ok(payload: object) -> CommandResult:
+    return CommandResult(0, json.dumps(payload), "")
+
+
+def _write(path: Path, body: str | bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body if isinstance(body, bytes) else body.encode())
+
+
+def test_garden_comms_and_refused_ack_detectors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = tmp_path / "state/agent-ops"
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    _write(
+        tmp_path / "config/agent-ops/config.toml",
+        '[divisions.omarchy]\nshort = "omarchy"\n',
+    )
+    now, pdir, idir = 20_000.0, state / "handoffs/pointers", state / "handoffs/inbox"
+    for name, text, age in (
+        ("agent:omarchy.pointer", "omarchy", 2000.0),
+        ("orphan.pointer", "ghost", 2500.0),
+        ("fresh.pointer", "omarchy", 600.0),
+    ):
+        _write(mark := pdir / name, text)
+        os.utime(mark, (now - age, now - age))
+    specs = (
+        ("h-1", 7300, None),
+        ("h-2", 9000, None),
+        ("h-3", 1000, None),
+        ("h-4", 9000, now - 100),
+    )
+    rows = [
+        {"id": i, "created": now - a, "delivered": d, "done": None} for i, a, d in specs
+    ]
+    _write(idir / "agent:omarchy.json", json.dumps(rows))
+    _write(idir / "agent:worker-1.json", json.dumps([rows[2]]))
+    ev = tmp_path / "events.jsonl"
+    _write(
+        ev,
+        f'{{"ts":{now - 10},"kind":"handoff-ack-refused"}}\n{{"ts":{now - 5},"kind":"tick-spawn-pending"}}\n',
+    )
+    digest = garden.run_garden(
+        garden.GardenOptions(since="1h", repos=()),
+        now=now,
+        events_path=ev,
+        nightly_dir=tmp_path / "missing",
+        exec_fn=lambda *_a: CommandResult(0, "", ""),
+    )
+    joined = "\n".join(digest.findings)
+    want = (
+        "comms: stale pointer >30m [agent:omarchy] target=omarchy (desk ovr-omarchy)",
+        "comms: stale pointer >30m [orphan] target=ghost (no desk)",
+        "comms: unacked inbox >2h [agent:omarchy] x2",
+        "comms: split inbox [agent:omarchy] resolves to division omarchy",
+        "events: handoff-ack-refused x1",
+    )
+    assert all(line in joined for line in want)
+    assert not any(
+        b in joined for b in ("[fresh]", "agent:worker-1", "tick-spawn-pending")
+    )
+    divs = divisions.load_divisions()
+    assert scan_comms(tmp_path / "clean", divs, now=now) == []
+    assert scan_events(tmp_path / "missing-events", 0.0) == []
+
+
+def test_scan_herdr_panes_drops_agy_sessions_and_unreadable() -> None:
+    labels = ("oversee", "sys:ovr", "chat", "practice:ao")
+    ws = [{"workspace_id": f"w{i}", "label": lb} for i, lb in enumerate(labels, 1)]
+    ks = ("pane_id", "workspace_id", "label", "agent", "agent_status", "agent_session")
+    specs = (
+        ("w1:p1", "w1", "oversee", "claude", "unknown", None),
+        ("w2:p9", "w2", "sys:ovr-int-x", None, "unknown", None),
+        ("w3:p1", "w3", "chat-int-a", "", "idle", None),
+        ("w3:p2", "w3", "chat-int-b", "agy", "idle", None),
+        ("w4:p1", "w4", "worker", None, "unknown", None),
+        ("w4:p2", "w4", "w-agy", "agy", "working", None),
+        ("w4:p3", "w4", "w-ok", "agy", "working", {"value": "s1"}),
+    )
+    panes = [dict(zip(ks, row, strict=True)) for row in specs]
+    calls: list[list[str]] = []
+
+    def fake_run(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        calls.append(list(argv))
+        if argv[:3] == ["herdr", "pane", "list"]:
+            return _json_ok({"result": {"panes": panes}})
+        if argv[:3] == ["herdr", "workspace", "list"]:
+            return _json_ok({"result": {"workspaces": ws}})
+        return CommandResult(0, "", "")
+
+    scan_p = garden_host.scan_herdr_panes
+    found = scan_p(fake_run)
+    assert calls.count(["herdr", "pane", "list"]) == 1
+    assert calls.count(["herdr", "workspace", "list"]) == 1
+    assert set(found) == {
+        "herdr: pane drop in oversee oversee (w1:p1) — status unknown",
+        "herdr: pane drop in sys:ovr sys:ovr-int-x (w2:p9) — no agent",
+        "herdr: pane drop in chat chat-int-a (w3:p1) — no agent",
+        "herdr: agy panes missing agent_session x2",
+    }
+    ok_p = {**panes[-1], "workspace_id": "w1"}
+    ok_res = _json_ok({"result": {"panes": [ok_p], "workspaces": ws}})
+    assert scan_p(lambda *_a: ok_res) == []
+    assert scan_p(lambda *_a: CommandResult(0, "not-json", "")) == []
+    assert scan_p(lambda *_a: CommandResult(1, "", "err")) == []
+
+
+def test_scan_providers_parity_skills_old_copies_and_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rev_cur, rev_used, rev_old = "a" * 40, "b" * 40, "c" * 40
+    root = tmp_path / "data/agent-practices/host-providers/agent-practice-ops"
+    snap, agy_copy = root / rev_cur, tmp_path / "agy-installed"
+    files = (
+        ("scripts/agent-ops", "#!/bin/sh\n"),
+        ("skills/oversee/SKILL.md", "x" * 23_343),
+        ("skills/small/SKILL.md", "ok"),
+    )
+    for rel, body in files:
+        _write(snap / "plugin" / rel, body)
+        _write(agy_copy / rel, body)
+    _write(snap / "plugin/hooks/hooks.json", "{}")
+    (tmp_path / "bin").mkdir(parents=True)
+    (tmp_path / "bin/agent-ops").symlink_to(snap / "plugin/scripts/agent-ops")
+    cx = root / "codex/agent-practice-ops-local-deadbeef"
+    _write(cx / "plugin/scripts/agent-ops", "#!/bin/sh\n")
+    _write(cx / "plugin/.codex-plugin/plugin.json", '{"version":"0.1.0+local"}')
+    mk, scan_pr = "agent-practice-ops-local", scan_providers
+    in_sync = {
+        "claude": _json_ok([{"name": mk, "path": str(snap)}]),
+        "grok": _json_ok([{"name": "agent-ops", "source": str(snap / "plugin")}]),
+        "agy": _json_ok(
+            [{"name": "agent-ops", "source": "antigravity", "path": str(agy_copy)}]
+        ),
+        "codex": _json_ok({"marketplaces": [{"name": cx.name, "root": str(cx)}]}),
+    }
+    assert scan_pr(lambda a, _: in_sync[a[0]]) == [
+        "skills: oversee/SKILL.md is 23,343 bytes (>22,800; 95% of 24,000)"
+    ]
+    _write(snap / "plugin/skills/oversee/SKILL.md", "x" * 22_800)
+    _write(agy_copy / "skills/oversee/SKILL.md", "x" * 22_800)
+    assert scan_pr(lambda a, _: in_sync[a[0]]) == []
+    _write(agy_copy / "skills/small/SKILL.md", "stale")
+    assert scan_pr(lambda a, _: in_sync[a[0]]) == [
+        f"providers: agy differs from {rev_cur[:12]}"
+    ]
+    for p in (
+        root / rev_used / "f",
+        root / rev_old / "f",
+        root / "agy" / rev_old / "g",
+    ):
+        _write(p, b"z" * 2048)
+    drifted = {
+        "claude": _json_ok([{"name": mk, "path": str(root / rev_used)}]),
+        "grok": CommandResult(NOT_FOUND, "", "not found"),
+        "agy": CommandResult(0, "not-json", ""),
+        "codex": _json_ok({"marketplaces": []}),
+    }
+    assert set(scan_pr(lambda a, _: drifted[a[0]])) == {
+        f"providers: claude at {rev_used[:12]} (expected {rev_cur[:12]})",
+        "providers: agy unreadable",
+        f"providers: codex differs from {rev_cur[:12]}",
+        "providers: 1 old snapshot(s), 1 old agy bundle(s) (4.0 KB)",
+    }
+    assert (root / rev_old / "f").exists()
+    monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(tmp_path / "no-bin"))
+    assert scan_pr(lambda *_a: CommandResult(1, "bad", "")) == []
