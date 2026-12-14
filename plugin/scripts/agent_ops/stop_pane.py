@@ -1,10 +1,10 @@
 """Read a worker's Herdr pane for background work and agent status.
 
-Claude, Codex and Grok print running background work in the footer under the
-prompt, for example ``1 shell, 2 monitors still running``, ``Waiting for 1
-background agent to finish`` or ``1 background terminal running``. Claude's
-``← N agents`` stays after its agents finish, so a bare agent count never
-counts.
+Claude, Codex, Grok and Antigravity print running background work in the footer
+under the prompt, for example ``1 shell, 2 monitors still running``, ``Waiting
+for 1 background agent to finish``, ``1 background terminal running`` or
+``1 task(s) · /tasks``. Claude's ``← N agents`` stays after its agents finish,
+so a bare agent count never counts.
 """
 
 from __future__ import annotations
@@ -21,8 +21,9 @@ if TYPE_CHECKING:
 GONE = "gone"
 _FOOTER_LINES = 12
 _BACKGROUND_RE = re.compile(
-    r"\b[1-9]\d* (?:shells?|monitors?|local agents?)"
+    r"\b[1-9]\d* (?:shells?|monitors?|local agents?|task\(s\))"
     r"(?=\s*(?:·|\||$|still running\b|running\b))"
+    r"|\b[1-9]\d* tasks?(?=\s*·\s*/tasks\b)"
     r"|\b[1-9]\d* background (?:tasks?|terminals?|agents?|jobs?|shells?|processes)\b"
     r"|\bwaiting for [1-9]\d* background\b",
     re.IGNORECASE | re.MULTILINE,

@@ -99,6 +99,8 @@ def test_turn_end_with_live_background_tasks_is_held(
         "  ✻ Waiting for 1 background agent to finish\n>\n",
         "  1 shell, 2 monitors still running\n",
         "  1 background terminal running · /ps to view\n",
+        "? for shortcuts   auto · Gemini 4 Neon · high · 1 task(s) · /tasks\n",
+        "? for shortcuts   auto · Gemini 4 Neon · high · 2 task(s) · /tasks\n",
     ],
 )
 def test_footer_alone_holds_the_notice(tmp_path: Path, footer: str) -> None:
@@ -230,3 +232,39 @@ def test_transcript_reads_every_notice_form_and_skips_noise(tmp_path: Path) -> N
     with path.open("a") as tail:
         _ = tail.write('{"type": "user", "toolUseResult": {"backgroundTaskId"')
     assert live_tasks(path, NOW) == frozenset({"bmon"})
+
+
+def test_agy_background_task_footer_holds_and_rechecks_on_done() -> None:
+    busy_footer = (
+        ">\n  ● [00:57:32] just ci running\n"
+        "? for shortcuts   auto · Gemini 4 Neon · high · 1 task(s) · /tasks\n"
+    )
+    idle_footer = ">\n? for shortcuts   auto · Gemini 4 Neon · high\n"
+    busy, idle = _herdr(busy_footer, "done"), _herdr(idle_footer, "done")
+    live = stop_defer.pane_shows_background_work
+    assert stop_defer.on_stop({}, ENV, NOW, busy) is None
+    assert briefs.list_briefs("sys") == []
+    assert _held() == ["d-worker"]
+    assert stop_defer.recheck(busy, lambda p: live(busy, p), NOW + 60) == []
+    assert briefs.list_briefs("sys") == []
+    assert stop_defer.recheck(idle, lambda p: live(idle, p), NOW + 120) == [
+        "filed held stop notice for d-worker"
+    ]
+    assert [b.run_id for b in briefs.list_briefs("sys")] == ["d-worker"]
+    assert _held() == []
+
+
+@pytest.mark.parametrize(
+    ("visible", "busy"),
+    [
+        ("? for shortcuts   auto · Gemini 4 Neon · high · 1 task(s) · /tasks\n", True),
+        ("auto · Gemini 4 Neon · high · 1 task(s)\n", True),
+        ("? for shortcuts   auto · Gemini 4 Neon · high · 2 tasks · /tasks\n", True),
+        ("? for shortcuts   auto · Gemini 4 Neon · high\n", False),
+        ("? for shortcuts   auto · Gemini 4 Neon · high · 0 task(s) · /tasks\n", False),
+        ("  footer shows '1 task(s)' and passed.\n", False),
+        ("  Completed 1 task\n", False),
+    ],
+)
+def test_agy_footer_background_work_matching(visible: str, busy: bool) -> None:
+    assert stop_defer.shows_background_work(visible) is busy

@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-11
-last_verified: 2026-12-13
+last_verified: 2026-12-14
 actors: [human, llm]
 surfaces: [cli, tui]
 ---
@@ -15,7 +15,7 @@ Keep dispatched worker panes open across transient Herdr `done` states until a d
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-13
+- **Last verified:** 2026-12-14
 - **Read when:** running `agent-ops clean` on `<short>:ao` worker panes or diagnosing why a worker pane stayed open or closed.
 - **Search terms:** agent-ops clean, completion receipt, transient done, --force, uncommitted worktree, live child process, clean_receipt, waiting on lead, waiting on merge, never merge, clean_wait.
 
@@ -53,7 +53,7 @@ Run `agent-ops clean` from an orchestrator or operator terminal. `--include-done
 ## Gotchas
 
 - Persistent MCP server helper processes launched directly or via known runtimes (`python`, `node`, `bun`, `deno`, `uv`, `npx`, `bwrap`, `bash`, `sh`, `env` without `-c`) matching MCP paths/binaries (`mcp`, `/mcp/`, `mcp.js`, `*-mcp`, `docgraph-host`, `mcp-server`, `modelcontextprotocol`) and defunct zombie child processes (empty `argv` and `cmdline`) are ignored when checking `herdr pane process-info` so done `agy`, `claude`, and `codex` panes with a valid completion receipt can still close. Inline `-c` commands, test files, and dev/test runners (`pytest`, `vitest`, `ruff`, `git`, `just`, etc.) are always treated as live child commands even when their arguments reference MCP paths.
-- Claude's idle `← N agents` footer switcher indicator and transcript prose such as `44 shell tests` are not treated as active background jobs; real background footer indicators (`1 shell`, `1 shell still running`, `1 monitor`, `2 background tasks`, `1 background terminal running`) still hold the pane.
+- Claude's idle `← N agents` footer switcher indicator and transcript prose such as `44 shell tests` are not treated as active background jobs; real background footer indicators (`1 shell`, `1 shell still running`, `1 monitor`, `2 background tasks`, `1 background terminal running`, Antigravity's `1 task(s) · /tasks`) still hold the pane and defer the automatic end-of-turn notice.
 - `clean` (including `--force`) never closes `working` panes, focused panes, interactive `int:*` tabs, or standing `oversee` / `<short>:ovr` desks.
 - `--dry-run` previews which panes would close and which dirty cwds would be reported without closing panes, filing briefs, or queueing handoffs.
 
@@ -61,4 +61,4 @@ Run `agent-ops clean` from an orchestrator or operator terminal. `--include-done
 
 - Isolated unit and real-Git worktree replays passed in `plugin/tests/test_clean_receipt.py`, `plugin/tests/test_clean_hold.py`, and `plugin/tests/test_clean.py`.
 - `plugin/tests/test_clean_hold.py` replays the three panes closed on 2026-12-14 (bug b-20261214-0351-55e1) with real `git worktree` branches: a gate-fail blocker, a merge-conflict blocker on a `conflict` record, and an unmerged gate pass. It covers the 24-hour expiry and its brief, and each way the wait clears.
-- `plugin/tests/test_stop_defer.py` replays the three false notices of 2026-12-13: a Monitor on a 17 GB download, a background reviewer agent, and the `Waiting for 1 background agent to finish` footer. It also covers the real stop that still files a notice, and each recheck outcome.
+- `plugin/tests/test_stop_defer.py` replays the three false notices of 2026-12-13 (a Monitor on a 17 GB download, a background reviewer agent, and the `Waiting for 1 background agent to finish` footer) and Antigravity's `1 task(s) · /tasks` background-task footer while Herdr reports `done` (b-20261214-0556-06b1). It also covers the real stop that still files a notice, and each recheck outcome.
