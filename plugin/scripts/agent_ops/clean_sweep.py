@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from agent_ops import clean_hold, clean_idle, clean_idle_store, clean_wait
+from agent_ops.clean_run_units import live_run_hold_reason
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -96,9 +97,6 @@ def _receipt_held(
 
     pid, env = _field(row, "pane_id"), sweep.env
     key = clean_cli.pane_key(env.machine, pid)
-    if clean_idle.in_live_run_worktree(env.idle_ctx, row, agent):
-        sweep.acc.hold.hold_pane(key, "live run worktree")
-        return True
     record, did = binding
     gone = not (record or env.idle_ctx.remote)
     if gone and clean_idle.has_deleted_worktree(row, agent, None):
@@ -128,6 +126,9 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
     key = clean_cli.pane_key(sweep.env.machine, pid)
     if clean_hold.has_live_work(sweep.herdr, pid):
         sweep.acc.hold.hold_pane(key, "live background task or child process")
+        return True
+    if reason := live_run_hold_reason(ctx, sweep.env.hold.git, row, agent):
+        sweep.acc.hold.hold_pane(key, reason)
         return True
     did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
     rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
