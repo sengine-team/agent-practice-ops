@@ -42,6 +42,12 @@ def add_flags(cmd: argparse.ArgumentParser) -> None:
         help="hold the merge for lead review",
     )
     _ = cmd.add_argument("--supersedes", metavar="DISPATCH_ID", help="replace overlap")
+    _ = cmd.add_argument(
+        "--priority",
+        choices=tuple(priority.LEVELS),
+        default="",
+        help="queue priority (default: from config or division)",
+    )
 
 
 @dataclass(frozen=True)
@@ -136,24 +142,32 @@ def dispatch(
     known = load_divisions()
     division = opts.division or _division(opts, repo, (runner, env), known)
     now = time.time()
-    rank = priority.rank_for(
-        repo.name,
-        division,
-        priority.load_table(),
-        {name: div.parent for name, div in known.items()},
-    )
+    rank = _rank(opts, repo, division, known)
     gate = check(
         machine == "local", offload.host_file(), queued=bool(queued), now=now, rank=rank
     )
     reason = gate.reason()
     if not gate.hold:
         placed = opts if gate.local_ok else replace(opts, machine=offload.OFFLOAD_ONLY)
-        res = _launch(placed, gate.stamp, runner, environ)
+        fallback_local = gate.local_ok and machine != "local"
+        res, fallback_note = _launch(
+            placed, gate.stamp, runner, environ, fallback_local=fallback_local
+        )
         if not res.error.startswith(NO_HOST):
-            return replace(res, policy_note=f"{reason}\n{res.policy_note}".strip())
+            lead = f"{reason}; {fallback_note}" if fallback_note else reason
+            return replace(res, policy_note=f"{lead}\n{res.policy_note}".strip())
         reason = f"{reason}; {res.error}"
     held = replace(opts, division=division)
     return _hold(held, (repo, env, rank), queued, reason)
+
+
+def _rank(
+    opts: DispatchOptions, repo: Path, division: str, known: Mapping[str, Division]
+) -> int:
+    if opts.priority in priority.LEVELS:
+        return priority.LEVELS[opts.priority]
+    parents = {name: div.parent for name, div in known.items()}
+    return priority.rank_for(repo.name, division, priority.load_table(), parents)
 
 
 def _launch(
@@ -161,17 +175,25 @@ def _launch(
     stamp: float | None,
     runner: Runner | None,
     environ: Mapping[str, str] | None,
-) -> DispatchResult:
-    """Launch, and drop the reserved local stamp unless a local worker started."""
+    *,
+    fallback_local: bool = False,
+) -> tuple[DispatchResult, str]:
+    """Launch, falling back to local when auto has no eligible host and local fits."""
+    fallback_note = ""
     try:
         res = dispatch_worker.dispatch_worker(opts, runner=runner, environ=environ)
+        if fallback_local and res.error.startswith(NO_HOST):
+            fallback_note = f"offload fallback to local ({res.error})"
+            res = dispatch_worker.dispatch_worker(
+                replace(opts, machine="local"), runner=runner, environ=environ
+            )
     except BaseException:
         if stamp is not None:
             store.drop_launch(stamp)
         raise
     if stamp is not None and (res.error or res.machine != "local"):
         store.drop_launch(stamp)
-    return res
+    return res, fallback_note
 
 
 def _division(

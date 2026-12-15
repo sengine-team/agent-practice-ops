@@ -15,15 +15,25 @@ LEVELS = {"high": 0, "normal": 1, "low": 2}
 NAMES = {rank: name for name, rank in LEVELS.items()}
 NORMAL = LEVELS["normal"]
 AGING_S = 30 * 60.0
+DEFAULT_DIVISION_PRIORITIES: dict[str, int] = {
+    "agent-practice": LEVELS["high"],
+    "sys": LEVELS["high"],
+}
 
 
-def load_table(path: Path | None = None) -> dict[str, int]:
-    """Read ``[priority]`` from the Agent Ops config: name to rank, 0 is highest."""
-    source = config_path() if path is None else path
-    try:
-        parsed = tomllib.loads(source.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+def _division_priorities(parsed: dict[str, object]) -> dict[str, int]:
+    raw_divs: object = parsed.get("divisions")
+    if not _is_table(raw_divs):
         return {}
+    out: dict[str, int] = {}
+    for name, cfg in raw_divs.items():
+        val = cfg.get("priority") if _is_table(cfg) else None
+        if isinstance(val, str) and val in LEVELS:
+            out[name] = LEVELS[val]
+    return out
+
+
+def _explicit_priorities(parsed: dict[str, object]) -> dict[str, int]:
     raw: object = parsed.get("priority")
     if not _is_table(raw):
         return {}
@@ -32,6 +42,19 @@ def load_table(path: Path | None = None) -> dict[str, int]:
         for key, value in raw.items()
         if isinstance(value, str) and value in LEVELS
     }
+
+
+def load_table(path: Path | None = None) -> dict[str, int]:
+    """Read division and ``[priority]`` ranks from Agent Ops config; 0 is highest."""
+    table = dict(DEFAULT_DIVISION_PRIORITIES)
+    source = config_path() if path is None else path
+    try:
+        parsed = tomllib.loads(source.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return table
+    table.update(_division_priorities(parsed))
+    table.update(_explicit_priorities(parsed))
+    return table
 
 
 def _is_table(value: object) -> TypeGuard[dict[str, object]]:

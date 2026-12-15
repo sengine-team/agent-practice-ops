@@ -500,12 +500,24 @@ def test_priority_prefers_repo_then_division_then_parent(tmp_path: Path) -> None
         encoding="utf-8",
     )
     table = priority.load_table(config)
-    assert table == {"book-workbench": 0, "books": 2}
+    assert table == {
+        **priority.DEFAULT_DIVISION_PRIORITIES,
+        "book-workbench": 0,
+        "books": 2,
+    }
     parents = {"public-domain": "books", "books": None}
     assert priority.rank_for("book-workbench", "public-domain", table, parents) == 0
     assert priority.rank_for("pgdp", "public-domain", table, parents) == 2
-    assert priority.rank_for("other", "sys", table, parents) == priority.NORMAL
-    assert priority.load_table(tmp_path / "missing.toml") == {}
+    assert priority.rank_for("other", "sys", table, parents) == priority.LEVELS["high"]
+    assert (
+        priority.rank_for("ops", "agent-practice", table, parents)
+        == priority.LEVELS["high"]
+    )
+    assert priority.rank_for("other", "other-div", table, parents) == priority.NORMAL
+    assert (
+        priority.load_table(tmp_path / "missing.toml")
+        == priority.DEFAULT_DIVISION_PRIORITIES
+    )
 
 
 def test_waiting_work_ages_up_one_level_per_half_hour() -> None:
@@ -631,3 +643,89 @@ def test_offload_mode_keeps_this_machine_as_a_later_fit_only() -> None:
     probes = {"local": offload.ProbeResult(True, 0.0, 0.0, 0, ""), "desk-a": busy}
     with pytest.raises(ValueError, match="no eligible offload host"):
         _ = offload.select_auto(hosts, "build", probes)
+
+
+def test_auto_falls_back_to_local_when_no_offload_host_and_local_ram_fits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = _host(tmp_path, monkeypatch)
+    _meminfo(tmp_path, monkeypatch, 25.0)
+    machines: list[str] = []
+
+    def launch(opts: DispatchOptions, **_kw: object) -> DispatchResult:
+        machines.append(opts.machine)
+        if opts.machine != "local":
+            return _result(opts, error="no eligible offload host for workload 'build'")
+        return _result(opts, machine="local")
+
+    monkeypatch.setattr(dispatch_worker, "dispatch_worker", launch)
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path), "Fix it", "build", "claude", machine="auto"
+    )
+    result = dispatch_gate.dispatch(opts)
+    assert not result.queued
+    assert not result.error
+    assert result.machine == "local"
+    assert machines == ["auto", "local"]
+    assert "offload fallback to local" in result.policy_note
+    assert store.pending_launches(time.time(), 600.0) == 1
+
+
+def test_drain_launches_all_fitting_auto_entries_via_local_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = _host(tmp_path, monkeypatch, "")
+    _meminfo(tmp_path, monkeypatch, 25.0)
+    for idx in range(1, 5):
+        _ = store.enqueue(
+            replace(
+                _entry(f"q-{idx}", float(idx)),
+                repo=str(tmp_path),
+                machine="auto",
+                kind="claude",
+            )
+        )
+    launched: list[str] = []
+
+    def launch(opts: DispatchOptions, **_kw: object) -> DispatchResult:
+        if opts.machine != "local":
+            return _result(opts, error="no eligible offload host for workload 'build'")
+        launched.append(opts.machine)
+        return _result(opts, machine="local")
+
+    monkeypatch.setattr(dispatch_worker, "dispatch_worker", launch)
+    res = dispatch_queue.drain(_perm, now=60.0)
+    assert res.started == ("q-1", "q-2", "q-3", "q-4")
+    assert res.failed == ()
+    assert res.waiting == 0
+    assert launched == ["local", "local", "local", "local"]
+
+
+def test_division_config_priority_and_cli_priority_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cfg = tmp_path / "config.toml"
+    _ = cfg.write_text(
+        '[divisions.media]\npriority = "high"\n[divisions.sys]\npriority = "low"\n',
+        encoding="utf-8",
+    )
+    table = priority.load_table(cfg)
+    assert table["media"] == priority.LEVELS["high"]
+    assert table["sys"] == priority.LEVELS["low"]
+    assert table["agent-practice"] == priority.LEVELS["high"]
+
+    _ = _host(tmp_path, monkeypatch)
+    _meminfo(tmp_path, monkeypatch, 1.0)
+    opts = dispatch_worker.DispatchOptions(
+        str(tmp_path), "Urgent", "build", "claude", machine="local", priority="high"
+    )
+    queued = dispatch_gate.dispatch(opts, runner=fake_herdr([]))
+    assert queued.queued
+    (entry,) = store.entries()
+    assert entry.priority == priority.LEVELS["high"]
+
+    assert cli.main(["dispatch-queue", "priority", entry.id, "low"]) == 0
+    assert f"priority {entry.id} -> low" in capsys.readouterr().out
+    (updated,) = store.entries()
+    assert updated.priority == priority.LEVELS["low"]
+    assert cli.main(["dispatch-queue", "priority", "q-missing", "high"]) == 1

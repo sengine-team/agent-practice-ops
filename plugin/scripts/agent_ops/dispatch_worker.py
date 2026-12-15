@@ -73,6 +73,7 @@ class DispatchOptions:
     extra_env: tuple[tuple[str, str], ...] = ()
     hold_reason: str = ""
     supersedes: str = ""
+    priority: str = ""
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,7 @@ def options_from_args(args: argparse.Namespace, perm_fn: PermFn) -> DispatchOpti
         override or "",
         hold_reason=_arg_str(args, "hold"),
         supersedes=_arg_str(args, "supersedes"),
+        priority=_arg_str(args, "priority"),
     )
 
 

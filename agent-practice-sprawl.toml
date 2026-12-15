@@ -793,7 +793,8 @@ paths = [
 ]
 tests = []
 # Lead decision b-20261214-1907-51c7 (expert b-20261214-1907-8e12) grants measured 857 lines after 2fac138.
-budget_lines = 857
+# Lead-approved raise to 859 per expert b-20261215-1425-8fcf for dispatch priority option.
+budget_lines = 859
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%. Raised 659 -> 664 measured for the division pause under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and preventing overlapping build and garden tasks."
 capabilities = ["subprocess"]
@@ -1587,12 +1588,14 @@ paths = [
     "plugin/scripts/agent_ops/admission.py",
     "plugin/scripts/agent_ops/dispatch_gate.py",
     "plugin/scripts/agent_ops/dispatch_queue.py",
+    "plugin/scripts/agent_ops/dispatch_queue_cli.py",
     "plugin/scripts/agent_ops/dispatch_queue_store.py",
     "plugin/scripts/agent_ops/dispatch_queue_rows.py",
     "plugin/scripts/agent_ops/priority.py",
 ]
 tests = ["plugin/tests/test_dispatch_queue.py", "plugin/tests/roomy_meminfo.py"]
-budget_lines = 1259
+# Lead-approved raise to 1425 per expert b-20261215-1425-8fcf after extracting dispatch_queue_cli.py.
+budget_lines = 1425
 reason = "RAM-based worker admission in front of dispatch, and the durable dispatch queue the tick drains (d-20261213-1413-4476); budget at its measured size, source plus tests, plus 15%."
 owns = "Admitting a new local worker only when MemAvailable minus its RAM still covers a small floor in every mode, with no CI reserve, never by worker count; otherwise asking for an offload host or queueing the request; draining the queue first in, first out with the original repo, mode, kind, name and division; start, failure and long-wait briefs; and the dispatch-queue list, cancel and drain commands; and the owner-set [priority] ranks by repository or division, aged one level per 30 minutes, that order the queue."
 capabilities = []

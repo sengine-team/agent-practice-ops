@@ -102,6 +102,18 @@ def mark(entry_id: str, **fields: bool | int | float) -> None:
     )
 
 
+def set_priority(entry_id: str, rank: int) -> bool:
+    """Set ``priority`` on one queued entry; return False if absent."""
+    found: list[bool] = []
+
+    def change(queue: list[QueuedDispatch]) -> list[QueuedDispatch]:
+        found.append(any(e.id == entry_id for e in queue))
+        return [replace(e, priority=rank) if e.id == entry_id else e for e in queue]
+
+    _update(change)
+    return bool(found and found[0])
+
+
 def claim(entry_id: str, pid: int, now: float) -> QueuedDispatch | None:
     """Mark the entry launching by ``pid`` before its launch; None if gone or claimed."""
     found: list[QueuedDispatch] = []
