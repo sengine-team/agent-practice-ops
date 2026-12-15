@@ -264,6 +264,12 @@
       "agent_ops.cli -> agent_ops.divisions : plugin/scripts/agent_ops/cli_divisions.py": {
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.executor_recovery : plugin/scripts/agent_ops/executor_recovery.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.fleet : plugin/scripts/agent_ops/fleet.py": {
         "value": 1
       },
@@ -891,6 +897,54 @@
         "value": 1
       },
       "agent_ops.divisions_io -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "value": 1
+      },
+      "agent_ops.executor_recovery -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_dialog.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
+        "value": 1
+      },
+      "agent_ops.executor_recovery -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_scan.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
+        "value": 1
+      },
+      "agent_ops.executor_recovery -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
+        "value": 1
+      },
+      "agent_ops.executor_recovery -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
+        "value": 1
+      },
+      "agent_ops.executor_recovery -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
+        "value": 1
+      },
+      "agent_ops.executor_recovery -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
+        "value": 1
+      },
+      "agent_ops.executor_recovery -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
+        "value": 1
+      },
+      "agent_ops.executor_recovery -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.fleet -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
