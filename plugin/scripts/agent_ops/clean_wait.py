@@ -83,7 +83,12 @@ def report_expired(
                 f"agent-ops clean closed worker pane {p}: {note}.",
                 "info",
             )
-            briefs.wake_brief(briefs.add_brief(item, state_dir=sd, reuse_open=True))
+            brief = briefs.add_brief(item, state_dir=sd, reuse_open=True)
+            body = f"Brief {brief.wake_reason().removeprefix('brief ')}"
+            opts = wake.WakeOptions(key=f"brief:{brief.id}", state_dir=sd, pointer=True)
+            _ = briefs.wake_brief(brief, state_dir=sd) or wake.wake_agent(
+                div, body, division=div, opts=opts
+            )
 
 
 def stale_report(root: Path, moment: float) -> tuple[list[str], tuple[str, ...]]:
@@ -126,10 +131,8 @@ def build_clean_opts(
 
     sd, ap = f("shutdown_all"), f("apply")
     age = str(getattr(args, "session_age", "7d") or "7d")
-    ig, ng = (
-        str(getattr(args, "idle_grace", "") or idle_d),
-        str(getattr(args, "nudge_grace", "") or nudge_d),
-    )
+    ig = str(getattr(args, "idle_grace", "") or idle_d)
+    ng = str(getattr(args, "nudge_grace", "") or nudge_d)
     return CleanOptions(
         age,
         f("include_done", True),

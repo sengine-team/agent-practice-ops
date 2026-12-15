@@ -432,7 +432,7 @@ _COMMANDS: Mapping[str, _Handler] = {
         a.id or "", a.grace, a.report, m, wake=a.wake
     ),
     "integrator": lambda a, _m, _c: par.cmd_integrator_reset(a.id or "", os.environ),
-    "units": lambda a, m, c: _units_command(a, m, c),
+    "units": lambda a, m, c: _UNITS_COMMANDS[a.units_command](a, m, c),
     "consult": lambda a, m, _c: par.cmd_consult_record(
         a.unit,
         "approve" if a.verdict == "approve" else "block",
@@ -463,7 +463,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     "handoff": lambda a, m, _: msg.handoff(handoffs_cli.run, a, m, desk_cli.notify),
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, par.perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
-    "decisions": lambda a, m, _: decisions_cli.run_command(a, m, _out, _err, log_event),
+    "decisions": lambda a, m, _: desk_cli.decisions(
+        lambda: decisions_cli.run_command(a, m, _out, _err, log_event), a, m
+    ),
     "garden": lambda a, m, _c: desk_cli.garden(
         garden.cmd_garden_args, a, m, handoffs_cli.deliver_pending
     ),
@@ -489,16 +491,8 @@ _UNITS_COMMANDS: Mapping[str, _Handler] = {
     "restore": lambda _a, m, _c: par.cmd_units_restore(os.environ, m),
     "unblock": lambda a, m, _c: par.cmd_units_unblock(a.unit, os.environ, m),
     "block": lambda a, m, _c: par.cmd_units_block(a.unit, a.reason, os.environ, m),
+    "done": lambda a, m, c: par.cmd_units_done(a.unit, _here(c), os.environ, m),
 }
-
-
-def _units_done_command(args: _Args, moment: float, cwd: str | None) -> int:
-    return par.cmd_units_done(args.unit, _here(cwd), os.environ, moment)
-
-
-def _units_command(args: _Args, moment: float, cwd: str | None) -> int:
-    handler = _UNITS_COMMANDS.get(args.units_command, _units_done_command)
-    return handler(args, moment, cwd)
 
 
 def _events_command(args: _Args, moment: float, _cwd: str | None) -> int:

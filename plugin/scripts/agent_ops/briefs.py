@@ -46,9 +46,11 @@ def _read_briefs(path: Path) -> list[Brief]:
     return [item for raw in rows if (item := brief_from_json(raw))]
 
 
-def wake_brief(brief: Brief) -> None:
+def wake_brief(brief: Brief, *, state_dir: Path | None = None) -> str:
     """Wake the brief's division desk and queue its inbox notice."""
-    _ = desk_hook.wake(brief.division, brief.wake_reason())
+    if state_dir not in (None, divisions.state_path()):
+        return ""
+    return desk_hook.wake(brief.division, brief.wake_reason())
 
 
 def add_brief(
@@ -85,7 +87,7 @@ def add_brief(
             existing = resolve_heartbeats(existing, created)
         divisions.write_json_list(target, [b.to_dict() for b in (*existing, created)])
     if created.wakes_desk:
-        wake_brief(created)
+        _ = wake_brief(created, state_dir=state_dir)
     return created
 
 
@@ -149,7 +151,7 @@ def auto_brief_on_stop(
             run_id=dispatch_id,
         )
         divisions.write_json_list(target, [b.to_dict() for b in (*existing, created)])
-    wake_brief(created)
+    _ = wake_brief(created)
     return created
 
 

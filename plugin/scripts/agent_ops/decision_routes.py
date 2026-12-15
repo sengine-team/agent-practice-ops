@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import handoffs
+from agent_ops import divisions, handoffs, wake
 from agent_ops.decision_dialog import field
 from agent_ops.decision_records import gate_disposition
 
@@ -24,24 +24,17 @@ def route(
     title, message = note
     key = field(row, "id")
     receipt = f"h-{key}-{purpose}"
-    knowledge = field(row, "division_knowledge")
-    if knowledge:
+    if knowledge := field(row, "division_knowledge"):
         message += f"\nDivision knowledge reference: {knowledge}."
     source = (
         f"Decision brief: {key}. {field(row, 'title')}"
         if row.get("source") == "brief"
         else f"Source pane: {field(row, 'pane')}. Decision record: {key}."
     )
-    item = handoffs.add_handoff(
-        handoffs.HandoffInput(
-            destination,
-            f"{title} ({key})",
-            f"{message}\n{source}",
-            repo=field(row, "repo"),
-        ),
-        now=now,
-        receipt=receipt,
+    inp = handoffs.HandoffInput(
+        destination, f"{title} ({key})", f"{message}\n{source}", repo=field(row, "repo")
     )
+    item = handoffs.add_handoff(inp, now=now, receipt=receipt)
     row[f"{purpose}_receipt"] = item.id
     return item
 
@@ -64,25 +57,43 @@ def route_dialog(
         row["active"] = False
 
 
+_REVIEW_PURPOSES = {
+    "authorized-route": "review-authorized-route",
+    "division-review": "review-gate",
+}
+
+
 def review_purpose(row: JsonObject) -> str:
-    match gate_disposition(row.get("provenance")):
-        case "authorized-route":
-            return "review-authorized-route"
-        case "division-review":
-            return "review-gate"
-        case _:
-            return "review"
+    return _REVIEW_PURPOSES.get(gate_disposition(row.get("provenance")), "review")
+
+
+def _wake_brief_review(row: JsonObject) -> None:
+    if row.get("provenance") is not None or row.get("review_notified"):
+        return
+    found = divisions.find_desk(field(row, "division"), divisions.load_divisions())
+    if found is None or found.name in handoffs.paused_divisions():
+        return
+    bid = field(row, "id")
+    key, body = f"brief:{bid}", f"Brief {bid} [decision] -: {field(row, 'title')}"
+    if not wake.has_notice(found.name, body, key):
+        opts = wake.WakeOptions(key=key, pointer=True)
+        res = wake.wake_agent(
+            divisions.agent_name(found), body, division=found.name, opts=opts
+        )
+        if res.outcome != "queued":
+            return
+    row["review_notified"] = True
 
 
 def _review_question(
     row: JsonObject, receipts: Mapping[str, handoffs.Handoff], now: float
 ) -> None:
     purpose = review_purpose(row)
-    if (
-        row.get("cleared") is not None
-        or row.get("local_disposition") is not None
-        or row.get("source") == "brief"
-    ):
+    if row.get("cleared") is not None or row.get("local_disposition") is not None:
+        return
+    if row.get("source") == "brief":
+        if purpose == "review":
+            _wake_brief_review(row)
         return
     receipt = field(row, f"{purpose}_receipt")
     item = receipts.get(receipt)
@@ -124,10 +135,5 @@ def _queue_dialog(
         else f"Inspect this {kind} dialog in Herdr and handle it through the normal workflow. "
         "Check that it is still present before acting. Bring any genuine owner choice to oversee."
     )
-    return route(
-        row,
-        owner,
-        purpose="route",
-        note=("Owner answer" if answer else f"Inspect Herdr {kind} dialog", message),
-        now=now,
-    )
+    note = ("Owner answer" if answer else f"Inspect Herdr {kind} dialog", message)
+    return route(row, owner, "route", note, now)

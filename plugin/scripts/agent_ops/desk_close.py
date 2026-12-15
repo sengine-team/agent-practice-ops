@@ -137,12 +137,15 @@ def wake_notice(div: str, key: str, body: str, *, flush: bool = False) -> bool:
         return True
     opts = wake.WakeOptions(key=key, pointer=True)
     res = wake.wake_agent(agent, body, division=cat, opts=opts)
-    if res.outcome == "queued" and flush:
-        _ = (
-            desk_handoffs.flush_oversee()
-            if found is None
-            else message_delivery.flush_pointers(cat)
-        )
+    if res.outcome == "queued":
+        if found is None:
+            _ = wake.mark_oversee_owed(queued=True, wake=True)
+        if flush:
+            _ = (
+                desk_handoffs.flush_oversee()
+                if found is None
+                else message_delivery.flush_pointers(cat)
+            )
     return res.outcome == "queued"
 
 
@@ -167,4 +170,12 @@ def garden[T](
             desk_handoffs.flush_oversee_wake(moment)
         else:
             _ = message_delivery.flush_pointers()
+    return code
+
+
+def decisions(run: Callable[[], int], args: object, moment: float) -> int:
+    """Run ``agent-ops decisions`` and push owed pointers after a tick."""
+    code = run()
+    if (code, getattr(args, "decisions_command", "")) == (0, "tick"):
+        desk_handoffs.flush_oversee_wake(moment)
     return code
