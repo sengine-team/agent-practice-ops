@@ -109,6 +109,16 @@ Overseer approved redesign of agent_ops.sprawl_approvals: agent-practice: 2026-1
 
 Lead decision `b-20261214-1025-9485` and expert review `b-20261214-1024-f72a` cover the measured 1527 cap for owner rulings `b-20261214-0919-81d3` and `b-20261214-0922-11b5`.
 
+Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-15: "Fold consolidated unread inbox wakes into the existing desks redesign."
+
+Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-15: "Fold --new/--since-last-wake, batch ack, and pending-dispatch state-transition dedupe into the existing handoffs redesign."
+
+Overseer approved redesign of agent_ops.wake: agent-practice: 2026-12-15: "Fold wake_inbox.py and wake_notified.py consolidated inbox wakes into the existing wake redesign."
+
+Overseer approved redesign of tests.message-pointer: agent-practice: 2026-12-15: "Fold consolidated inbox wake and pending-dispatch dedupe regression tests into the existing message-pointer test budget."
+
+Lead-approved dispatch `d-20261215-1431-dbf0` (expert brief `b-20261215-1429-2d69`) charters `wake_inbox.py` and `wake_notified.py` in `agent_ops.wake` and raises `agent_ops.wake` to 776, `agent_ops.desks` to 1178, `agent_ops.handoff_cli_parser` to 84, `agent_ops.handoffs` to 838, and `tests.message-pointer` to 423 for landing `e85d1ed`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
