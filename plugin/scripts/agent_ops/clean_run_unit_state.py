@@ -1,101 +1,98 @@
-"""Read run-unit ledger, approval, and completion state for ``agent-ops clean``."""
+"""Read run-unit status, latest spawned pane, and merge state for ``agent-ops clean``."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import NamedTuple
 
 from agent_ops import clean_idle_store, clean_sessions
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-_READ_ONLY_MODES = frozenset({"consult", "research", "review", "garden"})
+FINISHED_STATUSES = frozenset({"done", "exited", "stopped"})
 _field = clean_idle_store.field
 
 
-def _unit_row(obj: JsonObject | None, unit_id: str) -> JsonObject | None:
-    rows = obj.get("units") if obj is not None else None
-    if not is_list(rows):
+class WorktreePanes(NamedTuple):
+    """Worker panes, working pane IDs, and newest pane ID for one live run worktree."""
+
+    panes: frozenset[str] = frozenset()
+    working: frozenset[str] = frozenset()
+    newest: str = ""
+
+
+def pane_status(pane: JsonObject, ag: JsonObject | None) -> str:
+    """Return normalized lower-case agent status from a pane or agent row."""
+    return (_field(pane, "agent_status") or _field(ag, "agent_status")).strip().lower()
+
+
+def pane_seq(pane: JsonObject, ag: JsonObject | None) -> int:
+    """Return the pane's Herdr sequence number, or ``-1`` when absent."""
+    for row in (r for r in (ag, pane) if r is not None):
+        for k in ("state_change_seq", "completion_seq"):
+            if isinstance(v := row.get(k), int) and not isinstance(v, bool):
+                return v
+    return -1
+
+
+def live_run_target(
+    raw_path: str, live_runs: frozenset[str]
+) -> tuple[Path, str, str] | None:
+    """Parse ``(worktree, run_id, unit_id)`` for a path inside a live run worktree."""
+    parts = Path(raw_path.removesuffix(" (deleted)")).parts
+    idx = parts.index(".worktrees") if ".worktrees" in parts else -1
+    if idx < 0 or idx + 1 >= len(parts):
         return None
-    for row in rows:
-        if isinstance(row, JsonObject) and _field(row, "id") == unit_id:
-            return row
+    wt, entry = Path(*parts[: idx + 2]), parts[idx + 1]
+    for rid in sorted(live_runs, key=len, reverse=True):
+        if entry == (pfx := f"run-{rid}") or entry.startswith(f"{pfx}-"):
+            return wt, rid, entry.removeprefix(pfx).lstrip("-")
     return None
 
 
-def _merge_entry(
-    entry: JsonObject, default_ref: str, plan_sha: str
-) -> tuple[str, str] | None:
-    commit = _field(entry, "commit")
-    if not commit:
-        return None
+def _valid_merge(entry: JsonObject, plan_sha: str) -> bool:
+    if not _field(entry, "commit"):
+        return False
     if "target_ref" not in entry:
-        return commit, default_ref
-    target = _field(entry, "target_ref")
-    checks = (
-        bool(plan_sha),
-        _field(entry, "plan_sha") == plan_sha,
-        target.startswith("refs/heads/"),
-    )
-    return (commit, target) if all(checks) else None
+        return True
+    ok = bool(plan_sha) and _field(entry, "plan_sha") == plan_sha
+    return ok and _field(entry, "target_ref").startswith("refs/heads/")
 
 
-def _ledger_merge(
-    store: Path, run_id: str, unit_id: str, plan_sha: str
-) -> tuple[str, str] | None:
+def _read_ledger(store: Path, unit_id: str, plan_sha: str) -> tuple[str, bool]:
     try:
         lines = (store / "ledger.jsonl").read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError):
-        return None
-    default_ref = f"refs/heads/run/{run_id}/integration"
-    latest: tuple[str, str] | None = None
+        return "", False
+    latest, merged = "", False
     for line in lines:
         entry = loads_object(line)
         if entry is None or _field(entry, "unit") != unit_id:
             continue
         kind = _field(entry, "kind")
-        if kind in ("blocked", "consult-block"):
-            latest = None
+        if kind in ("spawn", "spawn-resumed"):
+            latest = _field(entry, "pane") or latest
+        elif kind in ("blocked", "consult-block"):
+            merged = False
         elif kind == "merged":
-            latest = _merge_entry(entry, default_ref, plan_sha) or latest
-    return latest
+            merged = _valid_merge(entry, plan_sha) or merged
+    return latest, merged
 
 
-def _read_only_done(
-    state_dir: Path, run_id: str, unit_id: str, app_unit: JsonObject | None
-) -> bool:
-    if app_unit is None:
-        return False
-    done = clean_sessions.read_obj(state_dir / "runs" / run_id / "done.json")
-    rec = done.get(unit_id) if done is not None else None
-    if not isinstance(rec, JsonObject):
-        return False
-    return all(
-        (
-            _field(app_unit, "mode") in _READ_ONLY_MODES,
-            type(rec.get("exit")) is int,
-            rec.get("exit") == 0,
-            rec.get("check") == app_unit.get("check"),
-        )
-    )
-
-
-def unit_completion(
-    state_dir: Path, store: Path, run_id: str, unit_id: str
-) -> tuple[str, str] | None:
-    """Return ``(merge_commit, target_ref)`` for a merged or completed read-only unit."""
-    u_row = _unit_row(clean_sessions.read_obj(store / "units.json"), unit_id)
-    u_status = _field(u_row, "status")
-    if u_row is None or u_status in ("claimed", "blocked"):
-        return None
-    app = clean_sessions.read_obj(state_dir / "runs" / run_id / "approval.json")
-    units_obj = app.get("units") if app is not None else None
-    app_unit = _unit_row(
-        units_obj if isinstance(units_obj, JsonObject) else None, unit_id
-    )
-    if merged := _ledger_merge(store, run_id, unit_id, _field(app, "plan_sha")):
-        return merged
-    if u_status == "done" and _read_only_done(state_dir, run_id, unit_id, app_unit):
-        return "", f"refs/heads/run/{run_id}/integration"
+def _find_unit(obj: JsonObject | None, unit_id: str) -> JsonObject | None:
+    rows = obj.get("units") if obj is not None else None
+    for r in rows if is_list(rows) else ():
+        if isinstance(r, JsonObject) and _field(r, "id") == unit_id:
+            return r
     return None
+
+
+def unit_state(
+    state_dir: Path, store: Path, run_id: str, unit_id: str
+) -> tuple[str, str, bool]:
+    """Return ``(status, latest_spawn_pane, merged)`` for ``unit_id``."""
+    u_row = _find_unit(clean_sessions.read_obj(store / "units.json"), unit_id)
+    status = _field(u_row, "status")
+    app = clean_sessions.read_obj(state_dir / "runs" / run_id / "approval.json")
+    latest, merged = _read_ledger(store, unit_id, _field(app, "plan_sha"))
+    ok = merged and u_row is not None and status not in ("claimed", "blocked")
+    return status, latest, ok
