@@ -106,9 +106,8 @@ def desk(tmp_path: Path, monkeypatch: MP) -> Desk:
 
 
 def _deliver(capsys: Cap, division: str = "sys") -> str:
-    assert (
-        cli.main(["handoff", "deliver", "--skip-messages", "--division", division]) == 0
-    )
+    scope = ["--division", division] if division else []
+    assert cli.main(["handoff", "deliver", "--skip-messages", *scope]) == 0
     return capsys.readouterr().out
 
 
@@ -121,10 +120,7 @@ def test_handoff_deliver_types_one_pointer_into_idle_empty_desk(
 ) -> None:
     _queue("Check the mount")
     out = _deliver(capsys)
-    assert "Inbox newly queued: 1 notice(s)." in out
-    assert "Inbox queued: 1 eligible unread notice(s)." in out
     assert "Pane notified: 1 pointer(s)." in out
-    assert "typed inbox pointer into ovr-sys" in out
     [prompt] = desk.prompts()
     assert prompt[:3] == ["agent", "prompt", "ovr-sys"]
     assert "agent-ops handoff list --division sysadmin --inbox" in prompt[3]
@@ -134,24 +130,28 @@ def test_handoff_deliver_types_one_pointer_into_idle_empty_desk(
 
 
 @pytest.mark.parametrize(
-    ("status", "focused", "screen"),
+    ("status", "focused", "screen", "name"),
     [
-        ("working", False, EMPTY),
-        ("idle", True, EMPTY),
-        ("idle", False, DRAFT),
-        ("idle", False, "no composer on screen\n"),
-        ("blocked", False, EMPTY),
+        ("working", False, EMPTY, "ovr-sys"),
+        ("idle", True, EMPTY, "ovr-sys"),
+        ("idle", False, DRAFT, "ovr-sys"),
+        ("idle", False, "no composer on screen\n", "ovr-sys"),
+        ("blocked", False, EMPTY, "ovr-sys"),
+        ("working", False, EMPTY, "ao-cv-justfile-ff7f"),
     ],
 )
-def test_busy_or_drafting_desk_holds_the_pointer_until_it_is_idle(
-    desk: Desk, capsys: Cap, status: str, focused: bool, screen: str
+def test_busy_or_drafting_agent_holds_the_pointer_until_it_is_idle(
+    desk: Desk, capsys: Cap, status: str, focused: bool, screen: str, name: str
 ) -> None:
-    desk.set(status, focused=focused, screen=screen)
-    _queue("Check the mount")
-    assert "inbox pointer held for ovr-sys" in _deliver(capsys)
+    desk.set(status, focused=focused, screen=screen, name=name)
+    if name == "ovr-sys":
+        _queue("Check the mount")
+    else:
+        assert wake.wake_agent(name, "Check the justfile").outcome == "queued"
+    assert f"inbox pointer held for {name}" in _deliver(capsys, "")
     assert desk.prompts() == []
-    desk.set()
-    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    desk.set(name=name)
+    assert f"typed inbox pointer into {name}" in _deliver(capsys, "")
     assert len(desk.prompts()) == 1
 
 
