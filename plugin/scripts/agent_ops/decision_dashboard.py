@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from itertools import count
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions, handoffs, list_format
+from agent_ops import divisions, handoffs, list_format
 from agent_ops.decision_dashboard_classify import (
     TIERS,
     DashboardItem,
@@ -273,32 +273,27 @@ def options_from_args(args: argparse.Namespace) -> DashboardOptions:
 
 
 def _snapshot_now(
-    load_decisions: Callable[[], list[JsonObject]],
+    loaders: tuple[Callable[[], list[JsonObject]], Callable[[], Sequence[Brief]]],
     now: float,
     options: DashboardOptions,
 ) -> DashboardSnapshot:
-    open_briefs = [b for b in briefs.list_briefs() if b.severity == "decision"]
-    return build_snapshot(
-        load_decisions(),
-        open_briefs,
-        handoffs.list_handoffs(include_done=True),
-        now,
-        options,
-    )
+    open_briefs = [b for b in loaders[1]() if b.severity == "decision"]
+    handoff_items = handoffs.list_handoffs(include_done=True)
+    return build_snapshot(loaders[0](), open_briefs, handoff_items, now, options)
 
 
 def run(
     args: argparse.Namespace,
     now: float,
     out: Callable[[str], None],
-    load_decisions: Callable[[], list[JsonObject]],
+    loaders: tuple[Callable[[], list[JsonObject]], Callable[[], Sequence[Brief]]],
     *,
     runtime: WatchRuntime | None = None,
 ) -> int:
     """Execute one-shot or ``--watch`` dashboard rendering."""
     options = options_from_args(args)
     if not options.watch:
-        snap = _snapshot_now(load_decisions, now, options)
+        snap = _snapshot_now(loaders, now, options)
         out(render_json(snap) if options.json_out else render_text(snap))
         return 0
     rt = runtime or WatchRuntime()
@@ -307,7 +302,7 @@ def run(
     try:
         for tick in count():
             moment = now if tick == 0 else rt.clock()
-            snap = _snapshot_now(load_decisions, moment, options)
+            snap = _snapshot_now(loaders, moment, options)
             out(watch_frame(snap, options, tty=tty, tick=tick))
             flush()
             rt.sleep(options.interval)

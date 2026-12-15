@@ -1006,11 +1006,16 @@ paths = [
     "plugin/scripts/agent_ops/list_format.py",
     "plugin/scripts/agent_ops/brief_list_view.py",
     "plugin/scripts/agent_ops/decision_list_view.py",
+    "plugin/scripts/agent_ops/decision_dashboard.py",
+    "plugin/scripts/agent_ops/decision_dashboard_classify.py",
+    "plugin/scripts/agent_ops/decision_dashboard_render.py",
+    "plugin/scripts/agent_ops/decision_dashboard_signals.py",
     "plugin/scripts/agent_ops/handoff_list_view.py",
     "plugin/scripts/agent_ops/events_view.py",
 ]
 tests = []
-budget_lines = 915
+# Lead grant b-20261215-1552-0755 (expert b-20261215-1552-867c) charters decision_dashboard*.py and raises list_views budget_lines 915 -> 1570 for waiting-decisions dashboard CLI (4c035bd).
+budget_lines = 1570
 reason = "Decision b-20261212-0450-4231 (approved by ap:ovr) charters bounded context-filtering list and event views at measured 792 nonblank lines plus 15%."
 owns = "Bounded text formatting, deduplication, and deterministic context-filtering views for briefs, decisions, handoffs, and events."
 capabilities = []
@@ -1020,8 +1025,12 @@ consumers = ["agent_ops.cli", "agent_ops.decisions", "agent_ops.divisions", "age
 [[module]]
 name = "tests.context_filtering"
 paths = []
-tests = ["plugin/tests/test_bounded_lists_and_garden_prune.py"]
-budget_lines = 635
+tests = [
+    "plugin/tests/test_bounded_lists_and_garden_prune.py",
+    "plugin/tests/test_decision_dashboard.py",
+]
+# Lead grant b-20261215-1552-0755 (expert b-20261215-1552-867c) charters test_decision_dashboard.py and raises tests.context_filtering budget_lines 635 -> 1198 for waiting-decisions dashboard CLI (4c035bd).
+budget_lines = 1198
 reason = "Decision b-20261212-0450-4231 (approved by ap:ovr) budgets context-filtering and garden-prune regression tests separately at measured 550 nonblank lines plus 15%."
 owns = "Regression coverage for bounded list and event views, digest capping, handoff carry truncation, dispatch tab labels, and deterministic garden pruning."
 
