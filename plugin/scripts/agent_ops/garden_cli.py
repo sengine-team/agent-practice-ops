@@ -8,7 +8,14 @@ import sys
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup, divisions, garden, garden_report, token_usage
+from agent_ops import (
+    cleanup,
+    divisions,
+    garden,
+    garden_docs_dispatch,
+    garden_report,
+    token_usage,
+)
 from agent_ops import garden_escalate as ge
 
 if TYPE_CHECKING:
@@ -27,12 +34,20 @@ def configure_parser(cmd: argparse.ArgumentParser) -> None:
         help="flag multi-turn sessions below this cache hit rate (0.0-1.0)",
     )
     _ = cmd.add_argument("--escalate", default=None, help="escalate to DIVISION")
+    _ = cmd.add_argument(
+        "--doc-garden",
+        action="store_true",
+        help="dispatch doc-garden workers for repos with detected doc drift",
+    )
 
 
 def cmd_garden_args(args: argparse.Namespace) -> int:
     """Build ``GardenOptions`` from parsed CLI args and run ``cmd_garden``."""
     apply = bool(getattr(args, "apply", False))
-    denied = divisions.require_orchestrator(os.environ) if apply else None
+    doc_garden = bool(getattr(args, "doc_garden", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    needs_orch = apply or (doc_garden and not dry_run)
+    denied = divisions.require_orchestrator(os.environ) if needs_orch else None
     if denied is not None:
         _ = sys.stderr.write(f"agent-ops: {denied}\n")
         return 1
@@ -41,33 +56,39 @@ def cmd_garden_args(args: argparse.Namespace) -> int:
     opts = replace(garden_report.options_from_args(args), cache_hit_threshold=threshold)
     if esc := ge.resolve_div(getattr(args, "escalate", None)):
         opts = replace(opts, output=opts.output or ge.escalate_path(esc, "md"))
-    return cmd_garden(opts, json_out=bool(getattr(args, "json_out", False)), esc=esc)
+    return cmd_garden(
+        opts,
+        json_out=bool(getattr(args, "json_out", False)),
+        esc=esc,
+        doc_garden=doc_garden,
+    )
 
 
-def cmd_garden(
-    opts: garden.GardenOptions, *, json_out: bool = False, esc: str | None = None
-) -> int:
-    """CLI entry point for ``agent-ops garden``."""
-    try:
-        res = garden.run_garden(opts)
-    except ValueError as exc:
-        _ = sys.stderr.write(f"agent-ops: {exc}\n")
-        return 2
-    _ = ge.escalate(esc, res.findings, dry_run=opts.dry_run)
-    if json_out:
-        payload = {
-            "since": opts.since,
-            "division": opts.division,
-            "dry_run": opts.dry_run,
-            "report_path": str(res.report_path),
-            "notified": res.notified,
-            "findings": list(res.findings),
-            "upkeep": res.upkeep.to_dict() if res.upkeep is not None else None,
-            "cleanup": res.cleanup.to_dict() if res.cleanup is not None else None,
-            "usage": token_usage.report_to_dict(res.usage) if res.usage else None,
-        }
-        _ = sys.stdout.write(json.dumps(payload, indent=2) + "\n")
-        return 0
+def _garden_payload(
+    opts: garden.GardenOptions,
+    res: garden.GardenDigest,
+    doc_res: garden_docs_dispatch.DocGardenResult,
+) -> dict[str, object]:
+    return {
+        "since": opts.since,
+        "division": opts.division,
+        "dry_run": opts.dry_run,
+        "report_path": str(res.report_path),
+        "notified": res.notified,
+        "findings": list(res.findings),
+        "doc_garden_dispatched": list(doc_res.dispatched),
+        "doc_garden_failed": list(doc_res.failed),
+        "upkeep": res.upkeep.to_dict() if res.upkeep is not None else None,
+        "cleanup": res.cleanup.to_dict() if res.cleanup is not None else None,
+        "usage": token_usage.report_to_dict(res.usage) if res.usage else None,
+    }
+
+
+def _garden_text_lines(
+    opts: garden.GardenOptions,
+    res: garden.GardenDigest,
+    doc_res: garden_docs_dispatch.DocGardenResult,
+) -> list[str]:
     action = "previewed for" if opts.dry_run else "written to"
     note = " (notified oversee)" if res.notified else ""
     out = [f"garden: {len(res.findings)} finding(s) {action} {res.report_path}{note}\n"]
@@ -77,5 +98,44 @@ def cmd_garden(
         out.append(f"  {res.cleanup.summary_line()}\n")
     if line := token_usage.garden_summary_line(res.usage):
         out.append(f"  {line}")
-    _ = sys.stdout.writelines([*out, *(f"  - {item}\n" for item in res.findings)])
+    if doc_res.dispatched:
+        verb = "would dispatch" if opts.dry_run else "dispatched"
+        out.append(f"  doc-garden {verb}: {', '.join(doc_res.dispatched)}\n")
+    if doc_res.failed:
+        out.append(f"  doc-garden failed: {', '.join(doc_res.failed)}\n")
+    return [*out, *(f"  - {item}\n" for item in res.findings)]
+
+
+def cmd_garden(
+    opts: garden.GardenOptions,
+    *,
+    json_out: bool = False,
+    esc: str | None = None,
+    doc_garden: bool = False,
+) -> int:
+    """CLI entry point for ``agent-ops garden``."""
+    try:
+        res = garden.run_garden(opts)
+    except ValueError as exc:
+        _ = sys.stderr.write(f"agent-ops: {exc}\n")
+        return 2
+    _ = ge.escalate(esc, res.findings, dry_run=opts.dry_run)
+    doc_res = (
+        garden_docs_dispatch.run_doc_garden(
+            esc or opts.division, res.findings, dry_run=opts.dry_run
+        )
+        if doc_garden
+        else garden_docs_dispatch.DocGardenResult(())
+    )
+    if json_out:
+        _ = sys.stdout.write(
+            json.dumps(_garden_payload(opts, res, doc_res), indent=2) + "\n"
+        )
+    else:
+        _ = sys.stdout.writelines(_garden_text_lines(opts, res, doc_res))
+    if doc_res.failed:
+        _ = sys.stderr.write(
+            f"agent-ops: doc-garden dispatch failed for: {', '.join(doc_res.failed)}\n"
+        )
+        return 1
     return 0
