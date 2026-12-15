@@ -20,7 +20,8 @@ max_expiry_days = 90
 # Lead grant b-20261215-1806-0df9 (expert b-20261215-1807-6d92) adds one expiring Garden edge.
 # Lead grant b-20261215-1951-a295 (expert b-20261215-1952-6941) covers the three expiring host_pin edges.
 # Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 grant one expiring Garden intake edge.
-max_accepted = 30
+# Lead decision b-20261215-2023-0fd1 and expert b-20261215-2024-28dd cover the rebased total.
+max_accepted = 31
 
 [[exception]]
 edge = "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py"
@@ -439,7 +440,8 @@ tests = ["plugin/tests/test_division_status.py", "plugin/tests/test_ready_work.p
 # Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants measured 1569 lines for ready-work auto-wake.
 # b-20261215-1845-e3db approves continuous pickup and live run reporting.
 # Lead grant b-20261215-2010-c772 and expert brief b-20261215-2011-c7e1 cover waiting-plan filtering and tests.
-budget_lines = 1703
+# Lead decision b-20261215-2023-0fd1 and expert b-20261215-2024-28dd cover refactor priority ordering.
+budget_lines = 1705
 reason = "Deterministic all-division status report generated on oversee startup when missing or stale (ADR 0004)."
 owns = "Collecting division leader state, active/recent runs, open briefs, pending handoffs, and garden freshness into a cached all-division status report for General Staff startup."
 capabilities = ["subprocess"]
