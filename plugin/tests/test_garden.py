@@ -109,7 +109,7 @@ def test_repo_scans_overlap_and_keep_report_order(tmp_path: Path) -> None:
 
     found = [
         line
-        for _, _, lines in garden_report.scan_grouped((*repos, alias), {}, scan)
+        for _, _, _, lines in garden_report.scan_grouped((*repos, alias), {}, scan)
         for line in lines
     ]
     assert found == [repo.name for repo in repos]

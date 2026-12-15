@@ -16,7 +16,7 @@ from agent_ops import (
     paths,
 )
 from agent_ops.commands import CommandResult
-from agent_ops.garden_sprawl import refactor_handoffs
+from agent_ops.garden_sprawl import refactor_handoff
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -47,7 +47,8 @@ def _baseline(repo: Path, sections: dict[str, object]) -> Path:
 def _scan(
     repo: Path, *, today: date = _TODAY, report: str | None = None
 ) -> tuple[RefactorHandoff, ...]:
-    return refactor_handoffs(repo, division="practice", today=today, check_json=report)
+    item = refactor_handoff(repo, today=today, check_json=report)
+    return (item,) if item is not None else ()
 
 
 def test_unconfigured_and_unseeded_repos(tmp_path: Path) -> None:
@@ -77,9 +78,6 @@ def test_expiry_priority(tmp_path: Path, days: int, priority: str) -> None:
     )
     (item,) = _scan(tmp_path)
     assert item.priority == priority
-    assert item.kind == "accepted"
-    assert item.division == "practice"
-    assert item.repo == str(tmp_path)
     assert _EDGE in item.message
     assert expiry in item.message
 
@@ -99,29 +97,30 @@ def test_includes_non_edges_and_legacy_expiry_metadata(tmp_path: Path) -> None:
             },
         },
     )
-    legacy, undated = _scan(tmp_path)
-    assert "legacy grant" in legacy.message
-    assert "functions/a.py::long" in undated.title
-    assert "No expiry is recorded" in undated.message
-    assert legacy.priority == undated.priority == "low"
+    (item,) = _scan(tmp_path)
+    assert "Accepted baseline entries: 2." in item.message
+    assert "legacy grant" in item.message
+    assert "functions/a.py::long" in item.message
+    assert "No expiry is recorded" in item.message
+    assert item.priority == "low"
 
 
 @pytest.mark.parametrize(
     ("cap", "count", "expected"),
     [
-        (None, 15, []),
-        (None, 16, ["normal"]),
-        (5, 3, ["normal"]),
-        (5, 5, ["high"]),
-        (5, 6, ["high"]),
-        (0, 1, ["high"]),
+        (None, 15, "low"),
+        (None, 16, "normal"),
+        (5, 3, "normal"),
+        (5, 5, "high"),
+        (5, 6, "high"),
+        (0, 1, "high"),
     ],
 )
 def test_cap_uses_sprawl_acceptance_count(
-    tmp_path: Path, cap: int | None, count: int, expected: list[str]
+    tmp_path: Path, cap: int | None, count: int, expected: str
 ) -> None:
     _config(tmp_path, cap)
-    accepted = {"value": 1, "accepted": "2026-11-01", "expires": "2026-12-01"}
+    accepted = {"value": 1, "accepted": "2026-11-01", "expires": "2027-02-20"}
     _ = _baseline(
         tmp_path,
         {
@@ -132,27 +131,24 @@ def test_cap_uses_sprawl_acceptance_count(
             "exceptions": {"separate cap": accepted},
         },
     )
-    cap_items = [item for item in _scan(tmp_path) if item.kind == "accepted-cap"]
-    assert [item.priority for item in cap_items] == expected
-    if expected:
-        assert f"{count} of {20 if cap is None else cap}" in cap_items[0].message
+    (item,) = _scan(tmp_path)
+    assert item.priority == expected
+    assert f"{count} of {20 if cap is None else cap}" in item.message
+    assert f"Accepted baseline entries: {count + 1}." in item.message
 
 
 def test_dedup_key_survives_priority_and_order_changes(tmp_path: Path) -> None:
     _config(tmp_path)
     entry = {"accepted": "2026-12-01", "expires": "2027-01-01"}
     _ = _baseline(tmp_path, {"edges": {"second": entry, "first": entry}})
-    before = _scan(tmp_path)
+    (before,) = _scan(tmp_path)
     _ = _baseline(tmp_path, {"edges": {"first": entry, "second": entry}})
-    assert _scan(tmp_path) == before
-    after = _scan(tmp_path, today=date(2026, 12, 30))
-    assert [item.dedup_key for item in before] == [item.dedup_key for item in after]
-    assert len({item.dedup_key for item in before}) == 2
-    assert [item.priority for item in after] == ["high", "high"]
-    other = refactor_handoffs(tmp_path, division="other", today=_TODAY, check_json=None)
-    assert {item.dedup_key for item in other}.isdisjoint(
-        item.dedup_key for item in before
-    )
+    assert _scan(tmp_path) == (before,)
+    _ = _baseline(tmp_path, {"edges": {"second": entry}})
+    (after,) = _scan(tmp_path, today=date(2026, 12, 30))
+    assert after.dedup_key == before.dedup_key
+    assert after.priority == "high"
+    assert "Accepted baseline entries: 1." in after.message
 
 
 def test_only_actionable_redesign_findings_make_handoffs(tmp_path: Path) -> None:
@@ -179,10 +175,10 @@ def test_only_actionable_redesign_findings_make_handoffs(tmp_path: Path) -> None
         }
     )
     (item,) = _scan(tmp_path, report=report)
-    assert item.kind == "redesign-due"
+    assert "Pending redesigns: 1." in item.message
     assert item.priority == "high"
     assert "2026-10-31" in item.message
-    assert "agent_ops.source" in item.title
+    assert "agent_ops.source" in item.message
 
 
 def test_malformed_input_is_visible(tmp_path: Path) -> None:
@@ -201,9 +197,15 @@ def test_garden_sprawl_intake_delivers_and_refreshes_the_same_receipt(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     config = tmp_path / "config/agent-ops/config.toml"
     config.parent.mkdir(parents=True)
+    primary = tmp_path / "alpha-alias"
+    alias = tmp_path / "beta-alias"
+    (primary / ".git").mkdir(parents=True)
+    (alias / ".git").mkdir(parents=True)
     config.write_text(
         '[divisions.alpha]\nshort = "a"\nrepo_prefixes = ["alpha-"]\n'
-        '[divisions.beta]\nshort = "b"\nrepo_prefixes = ["beta-"]\n',
+        '[divisions.beta]\nshort = "b"\nrepo_prefixes = ["beta-"]\n'
+        f"[sidecars.primary]\nrepo = '{primary}'\ndir = '{tmp_path / 'alpha-app'}'\n"
+        f"[sidecars.shared]\nrepo = '{alias}'\ndir = '{tmp_path / 'alpha-app'}'\n",
         encoding="utf-8",
     )
     alpha, beta, standalone = (
@@ -211,10 +213,18 @@ def test_garden_sprawl_intake_delivers_and_refreshes_the_same_receipt(
     )
     for repo in (alpha, beta, standalone):
         (repo / ".git").mkdir(parents=True)
-        _config(repo, cap=1)
+        _config(repo, cap=400)
         _baseline(
             repo,
-            {"edges": {"edge": {"accepted": "2026-12-01", "expires": "2027-01-01"}}},
+            {
+                "edges": {
+                    f"edge-{i:03}": {
+                        "accepted": "2026-12-01",
+                        "expires": "2027-01-01" if i == 313 else "2027-03-01",
+                    }
+                    for i in range(314)
+                }
+            },
         )
     checked: list[Path] = []
 
@@ -256,45 +266,43 @@ def test_garden_sprawl_intake_delivers_and_refreshes_the_same_receipt(
     digest = garden.run_garden(opts, now=now, exec_fn=fake_exec)
     assert sorted(checked) == [alpha, beta]
     assert "beta-app: Sprawl check unavailable (exit 127)" in digest.findings
-    assert sorted(h.priority for h in handoffs.list_handoffs("alpha")) == [
-        "high",
-        "high",
-        "low",
-    ]
-    assert sorted(h.priority for h in handoffs.list_handoffs("beta")) == ["high", "low"]
-    assert len(handoffs.list_handoffs()) == 5
+    (alpha_item,) = handoffs.list_handoffs("alpha")
+    (beta_item,) = handoffs.list_handoffs("beta")
+    assert len(handoffs.list_handoffs()) == 2
+    assert alpha_item.priority == "high"
+    assert "Accepted baseline entries: 314." in alpha_item.message
+    assert "314 of 400" in alpha_item.message
+    assert "Pending redesigns: 1." in alpha_item.message
+    assert alpha_item.message.index("edge-313") < alpha_item.message.index("edge-000")
+    assert "edge-003" in alpha_item.message
+    assert "edge-004" not in alpha_item.message
+    assert beta_item.priority == "low"
+    assert "Pending redesigns: unavailable" in beta_item.message
 
-    delivered, failed = handoffs_deliver.deliver_pending(division="alpha", now=now)
+    scoped = garden.GardenOptions(repos=(alias,), division="b")
+    _ = garden.run_garden(scoped, now=now, exec_fn=fake_exec)
+    assert len(handoffs.list_handoffs()) == 2
+
+    delivered, failed = handoffs_deliver.deliver_pending(division="beta", now=now)
     assert not failed
-    assert [h.priority for h in delivered] == ["high", "high", "low"]
-    edge = next(h for h in delivered if h.priority == "low")
-    assert edge.repo == str(alpha)
-    _ = handoffs.mark_done(delivered[0].id, now=now)
+    assert [h.id for h in delivered] == [beta_item.id]
+    _ = handoffs.mark_done(alpha_item.id, now=now)
     loaded = divisions.load_divisions()
 
     for days, priority in ((3, "normal"), (10, "high"), (11, "high")):
         later = now + days * 86400
         _ = garden.run_garden(opts, now=later, exec_fn=fake_exec)
-        refreshed = handoffs.find_handoff(edge.id)
+        refreshed = handoffs.find_handoff(beta_item.id)
         assert refreshed is not None
         assert (refreshed.priority, refreshed.created, refreshed.delivered) == (
             priority,
             now,
             now,
         )
-        assert len(handoffs.list_handoffs("alpha")) == 2
-        if priority == "normal":
-            ready = division_ready.ready_work_items(
-                loaded["alpha"],
-                loaded,
-                division_ready.ReadyScope(paths.state_dir(), later),
-            )
-            assert [line.split()[1].removesuffix(":") for line in ready] == [
-                delivered[1].id,
-                edge.id,
-            ]
-    assert handoffs.find_handoff(delivered[0].id) is None
-    ready = division_ready.ready_work_items(
-        loaded["alpha"], loaded, division_ready.ReadyScope(paths.state_dir(), later)
-    )
-    assert any(edge.id in line and "[high priority]" in line for line in ready)
+        assert [item.id for item in handoffs.list_handoffs()] == [beta_item.id]
+        ready = division_ready.ready_work_items(
+            loaded["beta"], loaded, division_ready.ReadyScope(paths.state_dir(), later)
+        )
+        assert any(
+            beta_item.id in line and f"[{priority} priority]" in line for line in ready
+        )
