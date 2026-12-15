@@ -77,6 +77,12 @@ Overseer approved redesign of tests.clean: agent-practice: 2026-12-14: "Fold the
 
 Lead brief `b-20261214-0734-21fe` raises the measured clean source cap to 1391 and confirms both redesign scopes. Expert brief `b-20261214-0736-b9fd` verifies those exact scopes. Lead brief `b-20261214-0728-89e4` grants the clean test cap of 1350.
 
+Overseer approved redesign of agent_ops.clean: agent-practice: 2026-12-15: "Fold merged run-unit pane cleanup (clean_run_units.py and clean_run_unit_state.py) into the existing clean redesign."
+
+Overseer approved redesign of tests.clean: agent-practice: 2026-12-15: "Fold merged run-unit pane cleanup regression tests into the existing clean redesign."
+
+Lead decision `b-20261215-0316-ab4d` (closed under `sprawl-within-remit`, expert brief `b-20261215-1142-3779`) raises `agent_ops.clean` to 1559 and `tests.clean` to 1567 for merged run-unit pane cleanup (`h-20261215-0245-fa7a`).
+
 Overseer approved redesign of agent_ops.codex_launch: agent-practice: 2026-12-14: "Redesign check due 2027-01-13: confirm codex_launch returns under 655 or record why not."
 
 Lead brief `b-20261214-0434-85f3` records the approval on December 14 UTC and cites expert brief `b-20261214-0433-d01c`. The existing launch verifier owns initial dispatch and spawn prompt submission under the existing module and import boundaries.
