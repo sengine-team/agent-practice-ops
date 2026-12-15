@@ -16,16 +16,13 @@ if TYPE_CHECKING:
 
 
 def _fake_runner(
-    responses: dict[tuple[str, ...], str],
-    calls: list[list[str]],
+    responses: dict[tuple[str, ...], str], calls: list[list[str]]
 ) -> Runner:
     def run(args: Sequence[str]) -> CommandResult:
         cmd = list(args)
         calls.append(cmd)
-        for prefix, out in responses.items():
-            if tuple(cmd[: len(prefix)]) == prefix:
-                return CommandResult(0, out, "")
-        return CommandResult(0, "{}", "")
+        hit = (v for k, v in responses.items() if tuple(cmd[: len(k)]) == k)
+        return CommandResult(0, next(hit, "{}"), "")
 
     return run
 
@@ -138,19 +135,13 @@ def test_ensure_oversee_restarts_closed_agent_in_existing_workspace() -> None:
 
 
 def test_ensure_oversee_top_only_moves_or_errors() -> None:
-    rep = {
-        ("workspace", "list"): _res(
-            workspaces=[{"workspace_id": "wOV", "label": "oversee"}]
-        )
-    }
+    ws = [{"workspace_id": "wOV", "label": "oversee"}]
+    rep = {("workspace", "list"): _res(workspaces=ws)}
     res, _, moved = _run_ensure(oversee.OverseeOptions(top_only=True), rep)
     assert (res, moved) == (oversee.OverseeResult("top", "wOV", None, False), [])
+    empty = {("workspace", "list"): _res(workspaces=[])}
     with pytest.raises(oversee.OverseeError, match="No oversee workspace"):
-        _ = _run_ensure(
-            oversee.OverseeOptions(top_only=True),
-            {("workspace", "list"): _res(workspaces=[])},
-            env={},
-        )
+        _ = _run_ensure(oversee.OverseeOptions(top_only=True), empty, env={})
 
 
 def test_ensure_oversee_lock_prevents_concurrent_duplicate_launch() -> None:
@@ -201,34 +192,32 @@ def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
     calls: list[list[str]] = []
     moved: list[str] = []
     ws_rows: list[dict[str, str]] = []
+    rp = {"workspace_id": "wPD", "pane_id": "wPD:p1"}
 
     def fake_herdr(args: Sequence[str]) -> CommandResult:
         calls.append(list(args))
         head = tuple(args[:2])
         if head == ("workspace", "list"):
-            return CommandResult(0, json.dumps({"result": {"workspaces": ws_rows}}), "")
+            return CommandResult(0, _res(workspaces=ws_rows), "")
         if head == ("agent", "list"):
-            return CommandResult(0, json.dumps({"result": {"agents": []}}), "")
+            return CommandResult(0, _res(agents=[]), "")
         if head in (("workspace", "create"), ("tab", "create")):
-            root = {"workspace_id": "wPD", "pane_id": "wPD:p1"}
-            return CommandResult(0, json.dumps({"result": {"root_pane": root}}), "")
-        return CommandResult(0, json.dumps({"result": {}}), "")
+            return CommandResult(0, _res(root_pane=rp), "")
+        return CommandResult(0, _res(), "")
 
+    opts = oversee.OverseeOptions(division="pd", kind="agy", model="gemini-4-neon-low")
     res = oversee.ensure_oversee(
-        oversee.OverseeOptions(division="pd", kind="agy"),
+        opts,
         runner=fake_herdr,
-        move_fn=lambda ws, _sock: moved.append(ws),
+        move_fn=lambda ws, _s: moved.append(ws),
         configured=divs,
     )
     assert (res.label, res.moved_to_top, moved) == ("pd:ovr", False, [])
     ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
     assert {"--label", "pd:ovr", "AGENT_RUNS_DIVISION=pdomain"} <= set(ws_create)
-
+    start = next(c for c in calls if c[:2] == ["agent", "start"])
+    assert start[start.index("--model") + 1] == "gemini-4-neon-low"
     ws_rows.append({"workspace_id": "wLEG", "label": "ovr:pd"})
-    migrated = oversee.ensure_oversee(
-        oversee.OverseeOptions(division="pd", kind="agy"),
-        runner=fake_herdr,
-        configured=divs,
-    )
+    migrated = oversee.ensure_oversee(opts, runner=fake_herdr, configured=divs)
     assert (migrated.action, migrated.workspace_id) == ("restarted", "wLEG")
     assert ["workspace", "rename", "wLEG", "pd:ovr"] in calls

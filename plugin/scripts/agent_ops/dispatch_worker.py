@@ -99,16 +99,17 @@ class DispatchResult:
     machine: str = ""
 
 
+_MODES: dict[str, DispatchMode] = {mode: mode for mode in DISPATCH_MODES}
+
+
 def parse_mode(text: str) -> DispatchMode:
-    for mode in DISPATCH_MODES:
-        if mode == text:
-            return mode
-    raise ValueError(f"invalid mode {text!r}")
+    if text not in _MODES:
+        raise ValueError(f"invalid mode {text!r}")
+    return _MODES[text]
 
 
 def resolve_repo(raw: str) -> Path:
-    candidate = Path(raw).expanduser()
-    for path in (candidate, projects_root() / raw):
+    for path in (Path(raw).expanduser(), projects_root() / raw):
         if path.is_dir():
             return path.resolve()
     raise ValueError(f"repository directory not found: {raw!r}")
@@ -146,30 +147,39 @@ def dispatch_division(
     return owner
 
 
+def _opt_str(raw: object) -> str | None:
+    return raw.strip() or None if isinstance(raw, str) else None
+
+
+def _arg_str(args: argparse.Namespace, name: str) -> str:
+    return _opt_str(getattr(args, name, None)) or ""
+
+
 def worker_host(
     opts: DispatchOptions, ctx: quota_select.SelectContext
 ) -> tuple[str, tuple[str, ...], bool]:
+    model = _opt_str(opts.model)
     if (not opts.kind or opts.kind == "codex") and worker_models.codex_workers_only():
-        args = quota_select.model_args_for("codex", opts.model, opts.effort)
+        args = quota_select.model_args_for("codex", model, opts.effort)
         return "codex", args, False
     if not opts.kind and (pinned := quota_select.active_override(ctx.role)):
-        return (*pinned, False)
+        if model is None:
+            return (*pinned, False)
+        args = worker_models.launch_args(*pinned, model, ctx.environ)
+        return pinned[0], args, False
     kind, extra = quota_select.select_host(ctx)
-    flags = worker_models.launch_args(kind, extra, opts.model, ctx.environ)
-    return kind, flags, opts.model is None
+    flags = worker_models.launch_args(kind, extra, model, ctx.environ)
+    return kind, flags, model is None
 
 
 def dispatch_brief(
     herdr: Runner, launched: VerifiedLaunch, name: str, brief: str, dispatch_id: str
 ) -> str:
-    if launched.waiting_on_prompt:
-        return wake.wake_agent(
-            name,
-            brief,
-            division=f"dispatch:{dispatch_id}",
-            opts=wake.WakeOptions(key=f"bootstrap:{dispatch_id}"),
-        ).error
-    return prompt_dispatch(herdr, name, brief, launched.kind)
+    if not launched.waiting_on_prompt:
+        return prompt_dispatch(herdr, name, brief, launched.kind)
+    opts = wake.WakeOptions(key=f"bootstrap:{dispatch_id}")
+    res = wake.wake_agent(name, brief, division=f"dispatch:{dispatch_id}", opts=opts)
+    return res.error
 
 
 def dispatch_worker(
@@ -185,35 +195,31 @@ def dispatch_worker(
     return run(opts, runner=runner, quota_runner=quota_runner, environ=environ)
 
 
-def options_from_args(
-    args: argparse.Namespace,
-    perm_fn: PermFn,
-) -> DispatchOptions:
+def options_from_args(args: argparse.Namespace, perm_fn: PermFn) -> DispatchOptions:
     """Build worker options from parsed arguments and the permission profile."""
     mode = parse_mode(str(getattr(args, "mode", "build")))
-    override_raw: object = getattr(args, "permissions", None)
-    override = override_raw if isinstance(override_raw, str) else None
-    model: object = getattr(args, "model", None)
+    override = _opt_str(getattr(args, "permissions", None))
+    model = _opt_str(getattr(args, "model", None))
     return DispatchOptions(
         str(getattr(args, "repo", "")),
         str(getattr(args, "task", "")),
         mode,
-        str(getattr(args, "kind", None) or ""),
+        _arg_str(args, "kind"),
         str(getattr(args, "name", "")),
         perm_fn(dispatch_release.perm_role(mode), 1, override),
         bool(getattr(args, "interactive", False)),
         dispatch_release.flags_from_args(args),
-        model if isinstance(model, str) else None,
-        str(getattr(args, "strength", "") or ""),
-        str(getattr(args, "effort", "") or ""),
+        model,
+        _arg_str(args, "strength"),
+        _arg_str(args, "effort"),
         str(getattr(args, "machine", "")),
         str(getattr(args, "workload", "")),
         gpu_need(getattr(args, "gpu", False), getattr(args, "gpu_gib", None)),
         bool(getattr(args, "dry_run", False)),
-        str(getattr(args, "profile", "") or ""),
+        _arg_str(args, "profile"),
         override or "",
-        hold_reason=str(getattr(args, "hold", None) or "").strip(),
-        supersedes=str(getattr(args, "supersedes", None) or "").strip(),
+        hold_reason=_arg_str(args, "hold"),
+        supersedes=_arg_str(args, "supersedes"),
     )
 
 

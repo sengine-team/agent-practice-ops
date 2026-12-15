@@ -25,18 +25,20 @@ def _sessions_file(state_dir: Path | None = None) -> Path:
 def _load_sessions(state_dir: Path | None = None) -> dict[str, dict[str, object]]:
     path = _sessions_file(state_dir)
     try:
-        raw = loads_object(path.read_text("utf-8")) if path.is_file() else None
+        raw = loads_object(path.read_text("utf-8")) or JsonObject()
     except OSError:
         return {}
-    if raw is None:
-        return {}
     return {k: dict(v) for k, v in raw.items() if isinstance(v, JsonObject)}
+
+
+def _now(now: float | None) -> float:
+    return time.time() if now is None else now
 
 
 def record_session_start(
     label: str, pane_id: str, *, now: float | None = None, state_dir: Path | None = None
 ) -> None:
-    ts = time.time() if now is None else now
+    ts = _now(now)
     _update_session(
         label,
         {
@@ -75,7 +77,7 @@ def idle_seconds(
     ``activity_key`` names the leader's observed state, such as its Herdr status and
     state-change sequence. A new key, or a leader that is not resting, restarts the clock.
     """
-    data, ts = _load_sessions(state_dir), time.time() if now is None else now
+    data, ts = _load_sessions(state_dir), _now(now)
     entry = data.setdefault(label, {})
     since = entry.get("active_at")
     if (
@@ -95,7 +97,7 @@ def session_info(
     started = entry.get("started_at") if entry is not None else None
     if not isinstance(started, (int, float)) or entry is None:
         return None, False
-    ts = time.time() if now is None else now
+    ts = _now(now)
     return max(0.0, ts - float(started)), entry.get("nudged_at") is not None
 
 
@@ -117,18 +119,17 @@ def rotation_requested(label: str, pane_id: str) -> bool:
     """Whether ``label`` on ``pane_id`` was nudged or has a pending rotation request."""
     if session_started_at(label, pane_id=pane_id) is None:
         return False
-    return bool(requested_rotation_kind(label, pane_id)) or session_info(label)[1]
+    return any(requested_rotation(label, pane_id)) or session_info(label)[1]
 
 
 def mark_nudged(
     label: str, *, now: float | None = None, state_dir: Path | None = None
 ) -> None:
-    ts = time.time() if now is None else now
-    _update_session(label, {"nudged_at": ts}, state_dir)
+    _update_session(label, {"nudged_at": _now(now)}, state_dir)
 
 
 def record_rotation_request(
-    label: str, pane_id: str, kind: str, *, deferred: bool
+    label: str, pane_id: str, kind: str, *, deferred: bool, model: str = ""
 ) -> None:
     _update_session(
         label,
@@ -136,6 +137,7 @@ def record_rotation_request(
             "rotation_request": {
                 "pane_id": pane_id,
                 "kind": kind,
+                "model": model,
                 "deferred_at": time.time() if deferred else None,
             }
         },
@@ -143,19 +145,30 @@ def record_rotation_request(
     )
 
 
+def _req_str(req: JsonObject, key: str) -> str:
+    val = req.get(key)
+    return val.strip() if isinstance(val, str) else ""
+
+
+def requested_rotation(label: str, pane_id: str) -> tuple[str, str]:
+    req = _load_sessions().get(label, {}).get("rotation_request")
+    if not pane_id or not isinstance(req, JsonObject) or req.get("pane_id") != pane_id:
+        return "", ""
+    return _req_str(req, "kind"), _req_str(req, "model")
+
+
 def requested_rotation_kind(label: str, pane_id: str) -> str:
-    request = _load_sessions().get(label, {}).get("rotation_request")
-    if not isinstance(request, JsonObject) or request.get("pane_id") != pane_id:
-        return ""
-    kind = request.get("kind")
-    return kind if isinstance(kind, str) else ""
+    return requested_rotation(label, pane_id)[0]
+
+
+def requested_rotation_model(label: str, pane_id: str) -> str:
+    return requested_rotation(label, pane_id)[1]
 
 
 def note_rotate_failure(
     label: str, *, now: float | None = None, state_dir: Path | None = None
 ) -> None:
-    ts = time.time() if now is None else now
-    _update_session(label, {"rotate_failed_at": ts}, state_dir)
+    _update_session(label, {"rotate_failed_at": _now(now)}, state_dir)
 
 
 def rotate_failure_age(
@@ -166,4 +179,4 @@ def rotate_failure_age(
     failed = entry.get("rotate_failed_at") if entry is not None else None
     if not isinstance(failed, (int, float)):
         return None
-    return max(0.0, (time.time() if now is None else now) - float(failed))
+    return max(0.0, _now(now) - float(failed))

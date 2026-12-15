@@ -165,7 +165,9 @@ def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
     run_idle = _ws_runner("idle", "wH2:p7/wH2:t7/idle/0/ap:ovr")
     rr = rotate.run_rotation
 
-    def rel(_d: object, _w: object, _k: object, _req: str) -> tuple[str, str]:
+    def rel(
+        _d: object, _w: object, _k: object, _req: tuple[str, str]
+    ) -> tuple[str, str]:
         _ = prompts.archive_handoff("ovr-ap")
         rotate.record_session_start("ap:ovr", "wH2:p8")
         return ("agy", "wH2:p8")

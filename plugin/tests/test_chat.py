@@ -107,9 +107,12 @@ def test_bound_chat_creates_chat_workspace_not_desk(
 ) -> None:
     calls: Calls = []
     repo = str(tmp_path / "agent-practice-demo")
-    assert _chat(["API Design!", "--repo", repo], _desk(), calls) == 0
+    argv = ["API Design!", "--repo", repo, "--model", "gemini-4-neon-low"]
+    assert _chat(argv, _desk(), calls) == 0
     made = _has(calls, "workspace", "create") or []
     assert made[made.index("--label") + 1] == "chat"
+    start = _has(calls, "agent", "start") or []
+    assert start[start.index("--model") + 1] == "gemini-4-neon-low"
     tab = set(_has(calls, "tab", "create") or [])
     assert {"wC", "chat-int-api-design", "AGENT_OPS_CHAT_SUBJECT=api-design"} <= tab
     assert "AGENT_OPS_DIVISION=agent-practice" in tab

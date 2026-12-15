@@ -421,7 +421,7 @@ match sys.argv[1:]:
         result["panes"] = [{"workspace_id": "w1", "pane_id": pane} for pane in agents]
     case ["tab", "list", *_]:
         result["tabs"] = []
-    case ["tab", "create", *_]:
+    case ["workspace", "create", *_] | ["tab", "create", *_]:
         result["root_pane"] = {"workspace_id": "w1", "pane_id": "w1:p2"}
     case ["agent", "start", name, *_]:
         if name in agents.values():
@@ -440,7 +440,8 @@ match sys.argv[1:]:
         assert name in agents.values()
         prompt = Path(pointer.removeprefix("Read ").removesuffix(" and follow it."))
         body = prompt.read_text()
-        assert "Continue the smoke test handoff." in body
+        if name in ("oversee", "ovr-sm"):
+            assert "Continue the smoke test handoff." in body
         if name == "oversee":
             assert "Pending handoffs: 1 (" in body
             assert "Verify the disposable queue" in body
@@ -497,6 +498,20 @@ cmp "$scratch/queue.before" "$scratch/queue.after"
 jq -e '.oversee.pane_id == "w1:p2"' "$state/oversee-sessions.json" >/dev/null
 [[ ! -e "$state/prompts/handoff-oversee.md" ]]
 grep -Fxq 'Continue the smoke test handoff.' "$state/prompts/archive/handoff-oversee-"*.md
+
+: >"$AOPS_HERDR_CALLS"
+printf '%s\n' '{"w1:p1":"ovr-sm"}' >"$AOPS_HERDR_STATE"
+printf '%s\n' '{"sm:ovr":{"pane_id":"w1:p1","started_at":1}}' >"$state/oversee-sessions.json"
+printf '%s\n' 'Continue the smoke test handoff.' >"$state/prompts/handoff-ovr-sm.md"
+AOPS_HERDR_LABEL=sm:ovr "$rotation_cli" oversee sm --rotate --handoff-pane w1:p1 \
+	--kind agy --model gemini-4-neon-low --cwd "$scratch" >/dev/null
+jq -se '[.[] | select(.[0:2] == ["agent","start"])] | length >= 1 and all(.[]; index("--kind") as $k | index("--model") as $m | .[$k+1] == "agy" and .[$m+1] == "gemini-4-neon-low")' \
+	"$AOPS_HERDR_CALLS" >/dev/null
+
+: >"$AOPS_HERDR_CALLS"
+"$rotation_cli" chat neon-topic --kind agy --model gemini-4-neon-low --no-focus >/dev/null
+jq -se '[.[] | select(.[0:2] == ["agent","start"])] | length == 1 and all(.[]; index("--kind") as $k | index("--model") as $m | .[$k+1] == "agy" and .[$m+1] == "gemini-4-neon-low")' \
+	"$AOPS_HERDR_CALLS" >/dev/null
 
 refresh="$root/plugin/systemd/agent-garden-refresh.service"
 refresh_timer="$root/plugin/systemd/agent-garden-refresh.timer"

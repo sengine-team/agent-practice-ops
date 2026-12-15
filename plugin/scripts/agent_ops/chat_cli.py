@@ -66,6 +66,7 @@ def register(commands: _SubParsers) -> None:
     _ = cmd.add_argument("--division", default="", help="bind to this division")
     _ = cmd.add_argument("--mode", choices=chat.MODES, default="investigate")
     _ = cmd.add_argument("--kind", default="", help="agent host, such as claude")
+    _ = cmd.add_argument("--model", default=None, help="native model ID")
     _ = cmd.add_argument("--task", default="", help="extra text for the first prompt")
     _ = cmd.add_argument("--no-focus", action="store_true", help="keep focus")
 
