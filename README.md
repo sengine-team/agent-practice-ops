@@ -1,7 +1,7 @@
 ---
 kind: reference
 status: active
-last_verified: 2026-12-13
+last_verified: 2026-12-15
 ---
 
 # Agent Practice Ops
@@ -12,12 +12,19 @@ Agent Practice Ops sets deadlines and agent caps for automatic runs and records 
 
 Ops launches and watches agent work. Sibling tools keep their own jobs. [Suite integration](docs/architecture/suite-integration.md) is the full account.
 
-- Herdr hosts standing desks and workers. Configured workspace prefixes stay within ten characters as a convention. Every tab and pane Ops creates is labelled `<workspace label>` when sole or primary, and `<workspace label>-<suffix>` when another tab shares that workspace (for example, `books:ao-workshop-epubcheck` or `books:ovr-int-api-design`). `agent-ops relabel` previews renames in dry-run mode (pass `--apply` to rename), and `agent-ops oversee --focus` and `agent-ops layout` apply it without closing panes.
+- Herdr hosts standing desks, owner chat sessions, and workers. Configured workspace prefixes stay within ten characters as a convention. Standing `oversee` and division desks (`<short>:ovr`) are pinned by default to `agy` (`gemini-4-neon-low`), overridable via `--kind` and `--model`. Owner chat sessions (`agent-ops chat <subject>` or `--from-brief <id>`) open in the `chat` workspace (pinned first among interactive workspaces), accept `--kind` and `--model`, and act as a first-class role distinct from workers: they can queue and immediately deliver orders via `agent-ops handoff add` and wake `oversee` via `agent-ops message oversee`, while `agent-ops brief add` prints a no-wake reminder. Every tab and pane Ops creates is labelled `<workspace label>` when sole or primary, and `<workspace label>-<suffix>` when another tab shares that workspace (for example, `books:ao-workshop-epubcheck` or `books:ovr-int-api-design`). `agent-ops relabel` previews renames in dry-run mode (pass `--apply` to rename), and `agent-ops oversee --focus` and `agent-ops layout` apply it without closing panes.
 - `agent-practice-quota-select` picks a host when `--kind` is omitted. Dispatch forwards `--strength` and `--effort`. Codex hook-trust fallback excludes Codex and takes the next scored host, or Claude if quota-select returns none.
 - Dispatch pre-approves Claude and Codex folder trust for the launch directory before the worker starts.
 - Agent Practice Builds PreToolUse denies raw suite commands when a justfile has `test`, `ci`, or `check`, and tells the agent to use those recipes and `wait-for-cpu`. Build-worker briefs tell the worker to run `wait-for-cpu` before heavy `just ci` when parallel builds may be active and the command is on `PATH`.
 - Garden runs Sprawl and Docs checks and reports failures. `agent-ops check-worker` runs Sprawl and test-audit. Neither command rewrites those gates.
 - `suite-doctor.sh` in Agent Practice Suite checks installed host plugins, staged hashes, and symlinks. Ops install registers this plugin. Suite-doctor verifies that installed state.
+
+## Standing desks, wakes, cleanup, and offload
+
+- **Idle-lead wake-ups:** Worker completion/decision/blocker briefs, dispatch integration outcomes (`merged`, `conflict`, `failed`, `held` in `tick-dispatches`), and single-run `tick --wake` passes queue deduplicated notices in the canonical division inbox and wake idle `<short>:ovr` desks via the shared idle-desk pointer gate. Busy desks retry owed pointers once idle.
+- **Narrowed owner-approval gate:** Division leads with independent expert review execute expert-recommended new modules, structural module splits of any size (including `<= 2,500` lines), and normal fast-forward git pushes directly without batching. Owner approval is reserved for creative direction, non-preapproved live host installs, external/production releases, spend, non-carved destructive actions, external communications, unvetted/paid dependencies, and unreviewed digest-only weakenings.
+- **Run-unit and respawn pane cleanup:** `agent-ops clean` closes finished (`done`, `exited`, `stopped`) panes in a live run's unit worktree once the unit is merged or completed as read-only (with a clean worktree and no unmerged commits), and closes superseded respawn panes for the same unit. Active, blocked, unmerged, dirty, remote, and integrator worktrees stay held until the run ends or `--force` is passed.
+- **Offload routing guard:** Citing a handoff ID (`h-…`) as provenance in a dispatch task no longer forces the dispatch to stay local; only tasks that read or act on local handoff files stay on this machine.
 
 ## Bounded leader context
 
@@ -99,5 +106,6 @@ On a machine with the old plugin installed, follow the [migration plan](docs/pla
 - [Legion worker plan and proof](docs/plans/2026-12-10-legion-workers.md)
 - [Phase 2b migration plan](docs/plans/2026-12-03-extract-agent-runs.md)
 - [Decision to split Agent Runs into seven modules](docs/adr/0002-split-agent-runs-into-seven-modules.md)
-- [Module and stop-rule diagrams](docs/diagrams/README.md)
+- [Module, stop-rule, and interaction-boundary diagrams](docs/diagrams/README.md)
+- [Interaction-boundary wake gaps and overlap audit](docs/plans/2026-12-15-interaction-boundary-wake-gaps.md)
 - [Remote workers feature request](docs/feature-requests/2026-12-03-agent-runs-remote-workers.md)

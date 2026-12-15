@@ -2,7 +2,7 @@
 kind: process
 status: active
 date: 2026-12-13
-last_verified: 2026-12-13
+last_verified: 2026-12-15
 ---
 
 # Current State
@@ -11,11 +11,23 @@ last_verified: 2026-12-13
 
 - **Kind:** process
 - **Status:** active
-- **Last verified:** 2026-12-13
+- **Last verified:** 2026-12-15
 - **Read when:** starting work in this repo, to learn what matters now and where the operator docs live.
 - **Search terms:** current state, suite integration, bounded context, just ci, tick timer.
 
 ## What matters now
+
+Standing `oversee` and division desks (`<short>:ovr`) are pinned by default to `agy` (`gemini-4-neon-low`), overridable via `agent-ops oversee --kind` and `--model`.
+
+Owner chat sessions (`agent-ops chat <subject>` or `--from-brief <id>`, with `--kind` and `--model`) open in the `chat` workspace (pinned first among interactive workspaces) as a first-class role distinct from workers: they can queue and immediately deliver orders via `agent-ops handoff add` and wake `oversee` via `agent-ops message oversee`, while `agent-ops brief add` prints a no-wake reminder. Read-only chat sessions may write their own `prompts/handoff-chat-<slug>.md` file.
+
+Idle division leads (`<short>:ovr`) wake via the canonical division inbox and pointer queue on worker briefs (`brief add` with `--run` or `decision`/`blocker`), dispatch integration outcomes (`merged`, `conflict`, `failed`, `held` in `tick-dispatches`), and single-run `tick --wake` passes. Legacy `agent:<desk>` queues are canonicalized to the division inbox.
+
+`agent-ops clean` closes finished (`done`, `exited`, `stopped`) panes in a live run's unit worktree once the unit is merged or completed as read-only (clean worktree, no unmerged commits), and closes superseded respawn panes for the same unit; active, blocked, unmerged, dirty, remote, and integrator worktrees stay held until the run ends or `--force` is passed.
+
+Division leads with independent expert review execute expert-recommended new modules, structural module splits of any size (including `<= 2,500` lines), and normal fast-forward git pushes directly without batching. Owner approval is reserved for creative direction, non-preapproved live host installs, external/production releases, spend, non-carved destructive actions, external communications, unvetted/paid dependencies, and unreviewed digest-only weakenings.
+
+Offload routing only keeps a dispatch local for a handoff ID (`h-…`) when the task reads or acts on the local handoff record, not when a handoff ID is merely cited as provenance.
 
 Local dispatch pre-approves Claude and Codex folder trust for the launch directory.
 
@@ -105,3 +117,5 @@ The global tick timer stays an owner-enabled user unit. First-time enablement is
 - [Bounded leader context](../architecture/bounded-leader-context.md)
 - [What Ops does not do](../architecture/ops-non-goals.md)
 - [Plugin command reference](../../plugin/README.md)
+- [Module, stop-rule, and interaction-boundary diagrams](../diagrams/README.md)
+- [Interaction-boundary wake gaps and overlap audit](../plans/2026-12-15-interaction-boundary-wake-gaps.md)

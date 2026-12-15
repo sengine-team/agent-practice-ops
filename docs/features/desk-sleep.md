@@ -2,7 +2,7 @@
 kind: feature
 status: draft
 date: 2026-12-13
-last_verified: 2026-12-13
+last_verified: 2026-12-15
 ---
 
 # Desk sleep and wake
@@ -16,7 +16,7 @@ start again when work arrives for it. Its workspace stays open with a
 
 - **Kind:** feature
 - **Status:** draft
-- **Last verified:** 2026-12-13
+- **Last verified:** 2026-12-15
 - **Read when:** checking which desks are asleep, sleeping an idle desk, or finding
   out why a desk stayed awake or started again.
 - **Search terms:** desk sleep, desk wake, idle desk, free RAM, sleeping tab,
@@ -81,8 +81,10 @@ Work producers start a sleeping desk at once, with no wait for any timer:
 - `agent-ops message TARGET --kind wake` starts it before it queues the message.
   Only `--kind wake` does. A default or `followup` message cannot find a
   sleeping desk's pane, so it is held for retry and the desk stays asleep.
-- `agent-ops brief add` starts it for a `decision` or `blocker` brief, or for a
-  worker's finished brief (one with `--run`).
+- `agent-ops brief add` starts a sleeping desk and queues a deduplicated canonical division inbox pointer notice for a `decision` or `blocker` brief, or for a worker's finished brief (one with `--run`), waking idle leads immediately (and retrying once a busy lead becomes idle).
+- `agent-ops tick-dispatches` queues deduplicated division inbox pointer notices for `merged`, `conflict`, `failed`, and `held` dispatch outcomes and flushes owed pointers.
+- Single-run `agent-ops tick --wake` passes queue inbox pointer wakes and flush owed pointers.
+- Legacy `agent:<desk>` division inbox queues are canonicalized to the division inbox, and legacy desk pointers flush automatically.
 
 The started desk reads `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/prompts/<agent>.md`, whose
 Startup Snapshot includes the prior handoff note and the pending handoffs.
