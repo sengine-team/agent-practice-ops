@@ -157,6 +157,12 @@ Overseer approved redesign of tests.message-pointer: agent-practice: 2026-12-15:
 
 Lead decision `b-20261215-1514-0ad4` (expert brief `b-20261215-1513-872f`) grants the `agent_ops.message_pointer` raise to 269 (with `message_focus_idle.py` chartered) and both redesign records for `d-20261215-1442-8293`; lead decision `b-20261215-1522-f396` (expert brief `b-20261215-1521-73b9`) raises `tests.message-pointer` to 588 after rebasing onto `9076bba`.
 
+Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-15: "Charter desk_rearm.py inside agent_ops.desks for waking idle/done division desks with unworked handoffs or unread inbox notices (h-20261215-1538-dcb9) and review at the 2027-01-13 redesign checkpoint."
+
+Overseer approved redesign of tests.message-pointer: agent-practice: 2026-12-15: "Fold idle/done desk rearm regression tests (h-20261215-1538-dcb9) into the 2027-01-13 message-pointer test redesign."
+
+Lead decision `b-20261215-1619-ef37` (expert brief `b-20261215-1618-a6b6`) grants the `agent_ops.desks` raise to 1362 (with `desk_rearm.py` chartered), the `tests.message-pointer` raise to 674, and both redesign records for `37f7270`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
