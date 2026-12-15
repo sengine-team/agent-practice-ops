@@ -56,12 +56,8 @@ class _SubParsers(Protocol):
 def register(commands: _SubParsers) -> None:
     """Register ``agent-ops chat``."""
     cmd = commands.add_parser("chat", help="open an owner chat tab, or list chats")
-    _ = cmd.add_argument(
-        "subject", nargs="?", default="", help="what the chat is about, or 'list'"
-    )
-    _ = cmd.add_argument(
-        "--from-brief", default="", dest="from_brief", help="seed from a brief ID"
-    )
+    _ = cmd.add_argument("subject", nargs="?", default="", help="subject, or 'list'")
+    _ = cmd.add_argument("--from-brief", default="", help="seed from a brief ID")
     _ = cmd.add_argument("--repo", action="append", default=[], dest="repos")
     _ = cmd.add_argument("--division", default="", help="bind to this division")
     _ = cmd.add_argument("--mode", choices=chat.MODES, default="investigate")
@@ -103,9 +99,7 @@ def _prepare(
 
 
 def cmd_args(
-    args: argparse.Namespace,
-    perm_fn: PermFn,
-    herdr: Runner | None = None,
+    args: argparse.Namespace, perm_fn: PermFn, herdr: Runner | None = None
 ) -> int:
     """Run ``agent-ops chat`` and return its exit status."""
     run = herdr or make_runner("herdr")

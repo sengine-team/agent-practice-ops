@@ -151,11 +151,7 @@ def chat_task(row: Subject, task: str, archived: str) -> str:
 
 
 def open_chat(
-    row: Subject,
-    opts: DispatchOptions,
-    herdr: Runner,
-    *,
-    state_dir: Path | None = None,
+    row: Subject, opts: DispatchOptions, herdr: Runner, *, state_dir: Path | None = None
 ) -> Opened:
     """Reuse the subject's live tab, or launch a new interactive agent in ``chat``."""
     if opts.mode not in MODES:
