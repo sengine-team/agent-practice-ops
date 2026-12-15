@@ -65,7 +65,7 @@ class WakeResult:
 def queue_for(target_agent: str, division: str | None = None) -> str:
     """Choose the canonical inbox queue that owns a message recipient."""
     if division and division.strip():
-        return handoffs.canonical_division(division.strip())
+        return handoffs.canonical_division(division.strip(), allow_desk=True)
     if target_agent == inbox_cutover.OVERSEE or target_agent.startswith("oversee-"):
         return inbox_cutover.OVERSEE
     return handoffs.canonical_division(f"agent:{target_agent.strip()}", allow_desk=True)
