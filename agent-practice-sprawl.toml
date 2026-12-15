@@ -1530,6 +1530,7 @@ tests = []
 # Lead grant b-20261214-0704-b6ae covers the measured closed-worker routing and durable receipts.
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) raises agent_ops.message for desk-pointer.
 # Lead grant b-20261215-1848-05d9 (expert b-20261215-1848-4716) covers Batch 3 wake remediation.
+# Lead grant b-20261215-1914-c3e3 (expert b-20261215-1916-7c0f) covers the Batch 3 redesign check.
 budget_lines = 1570
 reason = "Keep wake address resolution and the bounded PreToolUse inventory lookup inside the message module after review."
 owns = "Routing follow-ups, wakes, and oversee notices through WalkyTalky, idle-gated prompts, briefs, and durable inbox receipts, plus the PreToolUse deny for raw Herdr prompts and oversee WalkyTalky."
@@ -1555,8 +1556,8 @@ tests = ["plugin/tests/test_message_pointer.py"]
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises tests.message-pointer budget_lines 423 -> 497 for GAP-04/05 on 640967a.
 # Lead grant b-20261215-1522-f396 (expert b-20261215-1521-73b9) raises tests.message-pointer budget_lines 497 -> 588 for focused-idle >= 60s inbox delivery regressions (h-20261215-1442-5680).
 # Lead grant b-20261215-1619-ef37 (expert b-20261215-1618-a6b6) raises tests.message-pointer budget_lines 588 -> 674 for idle/done desk rearm regressions (h-20261215-1538-dcb9).
-# Lead grant b-20261215-1848-05d9 (expert b-20261215-1848-4716) covers Batch 3 wake remediation.
-budget_lines = 689
+# Lead grant b-20261215-1914-c3e3 (expert b-20261215-1916-7c0f) covers the rebased Batch 3 wake tests.
+budget_lines = 775
 reason = "Cover idle-desk inbox pointers and the Oversee opt-in. Scoped decision b-20261214-0151-3a5f and expert review b-20261214-0153-2163 measured 246 lines."
 owns = "Regression coverage for typing one inbox pointer into an idle, empty-composer desk after handoff delivery and message wakes."
 
@@ -1711,7 +1712,8 @@ tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises desks budget_lines 1178 -> 1221 for GAP-01/02 + GAP-04/05/06 on 640967a.
 # Lead grant b-20261215-1619-ef37 (expert b-20261215-1618-a6b6) charters desk_rearm.py and raises desks budget_lines 1221 -> 1362 for idle/done desk rearm (h-20261215-1538-dcb9).
 # Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants desk_ready.py (+140 lines; rebased onto desk_rearm.py: 1362 + 140 = 1502).
-budget_lines = 1502
+# Lead grant b-20261215-1914-c3e3 (expert b-20261215-1916-7c0f) covers the rebased Batch 3 desk changes.
+budget_lines = 1551
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
 capabilities = ["subprocess"]
