@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
     from pathlib import Path
 
 SYMLINK = "symlink"
@@ -88,47 +87,22 @@ def user_hooks_path(home: Path) -> Path | None:
     path = home / "hooks.json"
     if not path.exists() and not path.is_symlink():
         return None
-    if path.is_symlink() or not path.is_file():
+    require_owned_hook_file(path, home)
+    return path
+
+
+def require_owned_hook_file(path: Path, *directories: Path) -> None:
+    """Require an owner-writable-only regular file and its controlling folders."""
+    if not path.is_file():
         raise ValueError(f"{path} is not a regular file")
-    for item in (home, path):
+    for item in (path, *directories):
+        if item.is_symlink():
+            raise ValueError(f"{item} is a symlink")
         info = item.stat()
         if info.st_uid != os.getuid():
             raise ValueError(f"{item} belongs to another user")
         if info.st_mode & 0o022:
             raise ValueError(f"{item} is writable by others")
-    return path
-
-
-def user_hook_problem(
-    hook: JsonObject, expected: Mapping[str, str], resolved: Path
-) -> str | None:
-    """Why a listed user hook cannot be trusted, or None when it matches ``resolved``."""
-    key = str(hook.get("key", ""))
-    if key not in expected or hook.get("command") != expected[key]:
-        return f"{key}: command differs from {resolved}"
-    current = hook.get("currentHash")
-    if not isinstance(current, str) or not current:
-        return f"{key}: Codex reported no usable hash"
-    return None
-
-
-def filter_user_hooks(
-    hooks: list[JsonObject], hooks_path: Path
-) -> tuple[dict[str, str], list[JsonObject]]:
-    """Return expected commands and enabled listed hooks for ``hooks_path``."""
-    resolved = hooks_path.resolve()
-    expected = {
-        **hooks_in_file(hooks_path, str(resolved)),
-        **hooks_in_file(hooks_path, str(hooks_path)),
-    }
-    ours = [
-        h
-        for h in hooks
-        if h.get("source") == "user"
-        and h.get("enabled") is not False
-        and h.get("sourcePath") == str(hooks_path)
-    ]
-    return expected, ours
 
 
 def shipped_hooks(plugin: ShippedPlugin) -> dict[str, str]:

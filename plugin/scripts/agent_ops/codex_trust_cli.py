@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops.codex_app_server import AppServerError, CodexAppServer, app_server_home
-from agent_ops.codex_hook_gate import trust_user_hooks
+from agent_ops.codex_hook_files import trust_user_hooks
+from agent_ops.codex_hook_gate import codex_config_lock, launch_preflight
 from agent_ops.codex_hook_trust import AGENT_OPS, trust_shipped_hooks
 from agent_ops.codex_local_plugins import (
     NotLocalPlugin,
     local_plugin,
     local_plugin_ids,
 )
-from agent_ops.codex_plugin_tree import managed_agent_ops, user_hooks_path
+from agent_ops.codex_plugin_tree import managed_agent_ops
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Sequence
-    from pathlib import Path
 
     from agent_ops.codex_hook_trust import AppServer, TrustReport
     from agent_ops.codex_plugin_tree import ShippedPlugin
@@ -42,6 +43,12 @@ def register(sub: _Subcommands) -> None:
         "--all-local",
         action="store_true",
         help="every enabled owner-local plugin and user hooks.json",
+    )
+    _ = cmd.add_argument(
+        "--launch-dir",
+        type=Path,
+        metavar="DIR",
+        help="reconcile and verify hooks for a Codex launch in DIR",
     )
 
 
@@ -91,13 +98,7 @@ def _trust_all(
 
 
 def _trust_user(server: AppServer, home: Path, *, dry_run: bool) -> int:
-    try:
-        hooks_path = user_hooks_path(home)
-    except (ValueError, OSError) as exc:
-        print(f"refused: {home / 'hooks.json'}: {exc}.")
-        return 1
-    if hooks_path is None:
-        return 0
+    hooks_path = home / "hooks.json"
     report = trust_user_hooks(server, hooks_path, dry_run=dry_run)
     _print(str(hooks_path), report, dry_run=dry_run)
     return 1 if report.problems else 0
@@ -128,7 +129,7 @@ def _run(
 def cmd(*, dry_run: bool, plugins: Sequence[str] = (), all_local: bool = False) -> int:
     """Verify and trust shipped hooks for the active Agent Ops bundle by default."""
     try:
-        with CodexAppServer() as server:
+        with codex_config_lock(), CodexAppServer() as server:
             return _run(server, plugins, dry_run=dry_run, all_local=all_local)
     except NotLocalPlugin as exc:
         print(f"Could not read the Codex config: {exc}")
@@ -140,6 +141,14 @@ def cmd(*, dry_run: bool, plugins: Sequence[str] = (), all_local: bool = False) 
 
 def cmd_args(args: argparse.Namespace) -> int:
     plugins: object = getattr(args, "plugin", [])
+    launch_dir: object = getattr(args, "launch_dir", None)
+    if isinstance(launch_dir, Path):
+        if args.dry_run or plugins or args.all_local:
+            print(
+                "--launch-dir cannot be combined with --dry-run, --plugin or --all-local"
+            )
+            return 2
+        return launch_preflight(launch_dir)
     return cmd(
         dry_run=bool(getattr(args, "dry_run", False)),
         plugins=[str(p) for p in plugins] if is_list(plugins) else [],

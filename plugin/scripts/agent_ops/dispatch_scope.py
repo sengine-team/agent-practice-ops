@@ -58,6 +58,12 @@ def _deliver_brief(
     return dw.dispatch_brief(herdr, launched, *to, ctx.dispatch_id)
 
 
+def _remote_hook_error(ctx: dc.DispatchContext, kind: str, cwd: Path) -> str:
+    if ctx.launch_cwd and kind == "codex":
+        return offload_local.remote_codex_hook_error(ctx.offload_host, cwd)
+    return ""
+
+
 def start_and_brief(
     opts: DispatchOptions,
     ctx: dc.DispatchContext,
@@ -84,6 +90,9 @@ def start_and_brief(
         if ctx.launch_cwd
         else dispatch_worktree.preapprove_folder_trust(result.kind, cwd, environ=env)
     )
+    if error := _remote_hook_error(ctx, result.kind, cwd):
+        herdr_launch.close_superseded_panes(herdr, [result.pane])
+        return replace(result, error=error, dispatch_id=ctx.dispatch_id)
     try:
         launched = dispatch_worker.start_agent_verified(
             scoped_herdr(herdr, scope),

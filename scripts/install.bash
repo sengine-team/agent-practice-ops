@@ -356,16 +356,18 @@ codex_host() {
 		mkdir -- "$installer"
 		git -C "$root" archive "$installer_revision" plugin/scripts | tar -x -C "$installer"
 	fi
-	python3 -IB - "$snapshot" "$providers" "$installer" <<'PY' ||
+	python3 -IB - "$snapshot" "$providers" "$installer" "$root" <<'PY' ||
 import sys
 from pathlib import Path
 
-snapshot, providers, installer = map(Path, sys.argv[1:])
+snapshot, providers, installer, repo = map(Path, sys.argv[1:])
 sys.path.insert(0, str(installer / "plugin/scripts"))
 from agent_ops.codex_bundle import install
+from agent_ops.codex_hook_gate import codex_config_lock
 
 try:
-    install(snapshot, providers)
+    with codex_config_lock():
+        install(snapshot, providers, repo)
 except (OSError, RuntimeError, ValueError) as exc:
     sys.exit(f"Cannot install Codex hooks: {exc}")
 PY

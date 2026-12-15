@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops.codex_app_server import CodexAppServer, app_server_home
 from agent_ops.codex_bundle_files import build, publish
+from agent_ops.codex_hook_files import trust_launch_files
 from agent_ops.codex_hook_trust import (
     PLUGIN_ID,
     listed_hooks,
@@ -147,7 +148,7 @@ def _prepare(
     return plugin
 
 
-def install(source: Path, providers: Path) -> None:
+def install(source: Path, providers: Path, repo: Path) -> None:
     """Publish hook and skill bundles, then activate source-verified approvals."""
     if configured := os.environ.get("CODEX_HOME"):
         home = Path(configured).resolve()
@@ -159,8 +160,14 @@ def install(source: Path, providers: Path) -> None:
     skills = _prepare(source, providers, home, skills=True)
     if _selected_and_trusted(plugin, skills):
         print(f"Codex hook bundle {plugin.plugin_id} is already installed and trusted.")
-        return
-    _select(plugin, skills)
-    if not _selected_and_trusted(plugin, skills):
-        raise ValueError(f"Codex hook bundle {plugin.plugin_id} did not activate")
-    print(f"Activated Codex hook bundle {plugin.plugin_id}.")
+    else:
+        _select(plugin, skills)
+        if not _selected_and_trusted(plugin, skills):
+            raise ValueError(f"Codex hook bundle {plugin.plugin_id} did not activate")
+        print(f"Activated Codex hook bundle {plugin.plugin_id}.")
+    with CodexAppServer() as server:
+        report = trust_launch_files(server, repo, home, listed_hooks(server, repo))
+    for key in report.trusted:
+        print(f"Trusted Codex hook {key}.")
+    for problem in report.problems:
+        print(f"Codex hook review remains needed: {problem}")

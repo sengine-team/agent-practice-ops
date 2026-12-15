@@ -1159,20 +1159,20 @@ consumers = ["agent_ops.leader_lifecycle", "agent_ops.dispatch", "agent_ops.herd
 
 [[module]]
 name = "agent_ops.codex_trust"
-paths = ["plugin/scripts/agent_ops/codex_bundle.py", "plugin/scripts/agent_ops/codex_bundle_files.py", "plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py", "plugin/scripts/agent_ops/codex_plugin_tree.py", "plugin/scripts/agent_ops/codex_local_plugins.py", "plugin/scripts/agent_ops/codex_hook_gate.py", "plugin/scripts/agent_ops/folder_trust_toml.py"]
+paths = ["plugin/scripts/agent_ops/codex_bundle.py", "plugin/scripts/agent_ops/codex_bundle_files.py", "plugin/scripts/agent_ops/codex_hook_trust.py", "plugin/scripts/agent_ops/codex_app_server.py", "plugin/scripts/agent_ops/codex_trust_cli.py", "plugin/scripts/agent_ops/codex_plugin_tree.py", "plugin/scripts/agent_ops/codex_local_plugins.py", "plugin/scripts/agent_ops/codex_hook_gate.py", "plugin/scripts/agent_ops/codex_hook_files.py", "plugin/scripts/agent_ops/codex_project_hooks.py", "plugin/scripts/agent_ops/folder_trust_toml.py"]
 tests = []
-budget_lines = 1171
+budget_lines = 1231
 reason = "Build the hook runtime from committed files and activate it with source-verified trust."
 owns = "Publishing immutable Agent Ops Codex bundles, verifying installed hook trees, selecting and approving source-verified Codex hooks, and editing the workspace trust TOML."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.tools"]
+may_import = ["agent_ops.tools", "agent_ops.divisions"]
 consumers = ["agent_ops.dispatch_worktree", "agent_ops.cli", "agent_ops.codex_launch"]
 
 [[module]]
 name = "tests.codex_trust"
 paths = []
-tests = ["plugin/tests/test_codex_hook_trust.py", "plugin/tests/test_codex_local_plugins.py"]
-budget_lines = 595
+tests = ["plugin/tests/test_codex_hook_trust.py", "plugin/tests/test_codex_local_plugins.py", "plugin/tests/test_codex_project_hooks.py"]
+budget_lines = 726
 reason = "Cover standalone Codex hook trust, owner-local source checks, and install verification independently of production size."
 owns = "Regression coverage for Codex hook trust and owner-local plugin verification."
 
@@ -1324,7 +1324,7 @@ paths = [
 tests = []
 # practice:ovr granted d-20261213-1705-9e39 25 lines in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2): wiring main-only routing, remote launch tracking and offload return; measured 1421
 # Raised to 1446 for early named-host validation and SSH aliases, per lead grant b-20261214-0440-37b4.
-budget_lines = 1446
+budget_lines = 1454
 reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom probe, workload estimates, scheduling policy, and auto-selection for dispatch --machine."
 owns = "Loading portable offload hosts from local host.toml, toggling enabled, probing CPU/RAM headroom, estimating dispatch workload, scheduling auto placement, and launching the placed worker brief with its plugin scope."
 capabilities = ["subprocess"]

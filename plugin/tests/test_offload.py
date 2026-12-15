@@ -596,11 +596,9 @@ def test_remote_dispatch_body_tmpdir_codex_sidecar_and_interactive(
     assert r.error == ""
     _assert_saved_prompt(r.dispatch_id, r.brief)
     assert [p for c in recorded for p in c if p.startswith("TMPDIR=")] == []
+    monkeypatch.setattr("agent_ops.codex_fallback.check_pane", None)
     monkeypatch.setattr(
-        "agent_ops.codex_fallback.check_pane",
-        lambda *_a, **_k: (_ for _ in ()).throw(
-            AssertionError("local Codex hook check ran")
-        ),
+        "agent_ops.offload_local.remote_codex_hook_error", lambda *_: ""
     )
     assert not dispatch_worker.dispatch_worker(
         _inv(tmp_path, "codex"), runner=herdr

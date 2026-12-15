@@ -229,11 +229,21 @@ def test_launch_brief_matches_the_remaining_hook_sources(
     assert ("trust-codex-hooks" in summary) == (not plugin_can_retrust)
 
 
-def test_launch_check_never_retrusts_user_or_remote_hooks(tmp_path: Path) -> None:
+def test_launch_check_retrusts_only_owner_session_start_hooks(tmp_path: Path) -> None:
     setup = _setup(tmp_path)
+    path = setup.home / "hooks.json"
+    _write(path, HOOKS)
     user = JsonObject(
-        key="/h/hooks.json:stop:0:0", source="user", trustStatus="modified"
+        key=f"{path}:session_start:0:0",
+        source="user",
+        sourcePath=str(path),
+        command=HOOKS["hooks"]["SessionStart"][0]["hooks"][0]["command"],
+        currentHash="sha256:u",
+        trustStatus="modified",
+        enabled=True,
     )
+    stop = JsonObject(user)
+    stop["key"] = f"{path}:stop:0:0"
     remote = JsonObject(
         key="r@remote:hooks/hooks.json:stop:0:0",
         pluginId="r@remote",
@@ -241,12 +251,13 @@ def test_launch_check_never_retrusts_user_or_remote_hooks(tmp_path: Path) -> Non
         trustStatus="untrusted",
     )
     off = JsonObject(key="off", source="user", trustStatus="untrusted", enabled=False)
-    server = FakeServer([*_listed(setup, "trusted"), user, remote, off])
+    server = FakeServer([*_listed(setup, "trusted"), user, stop, remote, off])
     check = check_launch_hooks(tmp_path, lambda: _connect(server), setup.home)
     assert not check.ok
-    assert check.untrusted == (str(user["key"]), str(remote["key"]))
+    assert check.retrusted == (str(user["key"]),)
+    assert check.untrusted == (str(stop["key"]), str(remote["key"]))
     assert any("r@remote" in r for r in check.refused)
-    assert not server.writes
+    assert len(server.writes) == 1
 
 
 def test_launch_check_reports_an_unreachable_app_server(tmp_path: Path) -> None:

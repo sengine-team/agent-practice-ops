@@ -7,6 +7,7 @@ trap 'rm -rf -- "$scratch"' EXIT
 
 export HOME="$scratch/home"
 export XDG_DATA_HOME="$scratch/data"
+export XDG_STATE_HOME="$scratch/state"
 export GROK_HOME="$scratch/grok"
 export CODEX_HOME="$scratch/codex"
 export AGENT_RUNS_BIN_DIR="$scratch/bin"
@@ -132,6 +133,15 @@ def plugins():
     return configured
 def hooks():
     trusted = state()["trust"]
+    source = home / "hooks.json"
+    if source.is_file():
+        command = json.loads(source.read_bytes())["hooks"]["SessionStart"][0]["hooks"][0]["command"]
+        key = f"{source}:session_start:0:0"
+        current = f"sha256:{command}"
+        saved = trusted.get(key, {}).get("trusted_hash")
+        yield {"key": key, "enabled": True, "source": "user", "sourcePath": str(source),
+               "command": command, "currentHash": current,
+               "trustStatus": "trusted" if saved == current else "modified"}
     for plugin, config in plugins().items():
         if not config["enabled"]:
             continue
@@ -235,14 +245,18 @@ fi
 "$root/install.sh" claude
 previous="${snapshot%/*}/0000000000000000000000000000000000000000"
 ln -sfnT -- "$previous/plugin/scripts/agent-ops" "$command_link"
+printf '%s\n' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"initial"}]}]}}' >"$CODEX_HOME/hooks.json"
 upgrade=$("$root/install.sh" codex)
 grep -Fq 'Activated Codex hook bundle ' <<<"$upgrade"
+grep -Fq "Trusted Codex hook $CODEX_HOME/hooks.json:session_start:0:0." <<<"$upgrade"
 cache=("$CODEX_HOME"/plugins/cache/agent-practice-ops-local-[0-9a-f]*/agent-ops/*)
 [[ ${#cache[@]} == 1 && -f "${cache[0]}/hooks/common/hook.py" ]]
 [[ ! -e "${cache[0]}/tests" && ! -e "${cache[0]}/skills" && ! -e "${cache[0]}/systemd" ]]
 inode=$(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json")
+printf '%s\n' '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"updated"}]}]}}' >"$CODEX_HOME/hooks.json"
 reinstall=$("$root/install.sh" codex)
 grep -Fq 'is already installed and trusted' <<<"$reinstall"
+jq -e --arg key "$CODEX_HOME/hooks.json:session_start:0:0" '.trust[$key].trusted_hash == "sha256:updated"' "$AGENT_RUNS_TEST_TRUSTED" >/dev/null
 [[ $(stat -c '%i' "${cache[0]}/hooks/codex/hooks.json") == "$inode" ]]
 [[ $(grep -Fxc 'codex-marketplace-add' "$AGENT_RUNS_INSTALL_LOG") == 2 ]]
 companion=("$CODEX_HOME"/plugins/cache/agent-practice-ops-local-skills-*/agent-ops/*)
@@ -290,7 +304,8 @@ for size in (10, 100_000):
         if result.returncode or result.stderr:
             sys.exit(f"brief list {args} with a closed pipe: {result.returncode}, {result.stderr!r}")
 PY
-jq -e '.trust | length == 5 and all(.[]; .trusted_hash == "sha256:d" and .trusted_content_hash == "sha256:c")' \
+jq -e --arg user "$CODEX_HOME/hooks.json:session_start:0:0" \
+	'.trust | del(.[$user]) | length == 5 and all(.[]; .trusted_hash == "sha256:d" and .trusted_content_hash == "sha256:c")' \
 	"$AGENT_RUNS_TEST_TRUSTED" >/dev/null
 cp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
 printf '\n' >>"$snapshot/plugin/hooks/codex/hooks.json"

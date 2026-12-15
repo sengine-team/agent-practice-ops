@@ -15,6 +15,7 @@ source tree. Any mismatch refuses every write for that plugin. Trust is written 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -29,7 +30,7 @@ from agent_ops.folder_trust_toml import update_codex_toml
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 PLUGIN_ID = "agent-ops@agent-practice-ops-local"
 HOOKS_FILE = "hooks/codex/hooks.json"
@@ -178,16 +179,24 @@ def trust_shipped_hooks(
 ) -> TrustReport:
     """Trust ``plugin``'s shipped Codex hooks; refuse all its writes on any mismatch."""
     where = plugin.root if cwd is None else cwd
-    report = plan_trust(listed_hooks(server, where), plugin, strict=strict)
-    if report.problems or dry_run or not report.pending:
-        return report
-    _ = server.request("config/batchWrite", trust_edit(report.pending))
-    _confirm(report, plan_trust(listed_hooks(server, where), plugin, strict=strict))
+    plan = partial(plan_trust, plugin=plugin, strict=strict)
+    report = plan(listed_hooks(server, where))
+    if not dry_run:
+        apply_trust_plan(server, where, report, plan)
     return report
 
 
-def _confirm(report: TrustReport, after: TrustReport) -> None:
-    """Keep a write only if Codex now trusts the same hash over an unchanged tree."""
+def apply_trust_plan(
+    server: AppServer,
+    cwd: Path,
+    report: TrustReport,
+    plan: Callable[[Sequence[JsonObject]], TrustReport],
+) -> None:
+    """Write vetted hashes and verify Codex trusts the same definitions afterward."""
+    if report.problems or not report.pending:
+        return
+    _ = server.request("config/batchWrite", trust_edit(report.pending))
+    after = plan(listed_hooks(server, cwd))
     for key, planned in report.pending.items():
         if key in after.already and after.hashes.get(key) == planned:
             report.trusted.append(key)

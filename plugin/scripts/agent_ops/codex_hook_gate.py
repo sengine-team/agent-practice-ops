@@ -1,10 +1,8 @@
 """Before a Codex session starts: re-trust what is safe, then report every hook still untrusted.
 
 A Codex session whose hooks are not all trusted stops at "Hooks need review" and waits for the
-owner. ``check_launch_hooks`` asks ``codex app-server`` for the hooks of the session's folder
-(about 0.2 s), re-trusts the untrusted hooks of owner-local plugins under the same rule as
-``agent-ops trust-codex-hooks``, and lists what is left. User and project hooks are never
-re-trusted here.
+owner. The gate checks the target folder through Codex app-server. It can approve verified
+local plugins, the owner's SessionStart hooks, and committed Agent Verify hooks.
 """
 
 from __future__ import annotations
@@ -12,16 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from agent_ops import divisions
 from agent_ops.codex_app_server import AppServerError, CodexAppServer, app_server_home
-from agent_ops.codex_hook_trust import (
-    TRUSTED,
-    TrustReport,
-    listed_hooks,
-    trust_edit,
-    trust_shipped_hooks,
-)
+from agent_ops.codex_hook_files import trust_launch_files
+from agent_ops.codex_hook_trust import TRUSTED, listed_hooks, trust_shipped_hooks
 from agent_ops.codex_local_plugins import local_plugin
-from agent_ops.codex_plugin_tree import filter_user_hooks, user_hook_problem
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -78,6 +71,9 @@ def _check(server: AppServer, cwd: Path, home: Path | None) -> HookCheck:
             continue
         retrusted.extend(report.trusted)
         refused.extend(report.problems)
+    files = trust_launch_files(server, cwd, home, pending)
+    retrusted.extend(files.trusted)
+    refused.extend(files.problems)
     remaining = _untrusted(listed_hooks(server, cwd))
     left = tuple(sorted(str(h.get("key")) for h in remaining))
     sources = frozenset(
@@ -86,43 +82,9 @@ def _check(server: AppServer, cwd: Path, home: Path | None) -> HookCheck:
     return HookCheck(left, tuple(retrusted), tuple(refused), untrusted_sources=sources)
 
 
-def _plan_user_trust(hooks: list[JsonObject], hooks_path: Path) -> TrustReport:
-    resolved = hooks_path.resolve()
-    expected, ours = filter_user_hooks(hooks, hooks_path)
-    report = TrustReport()
-    for hook in ours:
-        key = str(hook.get("key", ""))
-        already = hook.get("trustStatus") in TRUSTED
-        if problem := user_hook_problem(hook, expected, resolved):
-            (report.stale if already else report.problems).append(problem)
-            continue
-        current = str(hook.get("currentHash"))
-        report.hashes[key] = current
-        _ = (
-            report.already.append(key)
-            if already
-            else report.pending.setdefault(key, current)
-        )
-    return report
-
-
-def trust_user_hooks(
-    server: AppServer, hooks_path: Path, *, dry_run: bool = False
-) -> TrustReport:
-    """Trust user-level Codex hooks from ``hooks_path``; refuse all writes on any mismatch."""
-    home = hooks_path.parent
-    report = _plan_user_trust(listed_hooks(server, home), hooks_path)
-    if report.problems or dry_run or not report.pending:
-        return report
-    _ = server.request("config/batchWrite", trust_edit(report.pending))
-    after = _plan_user_trust(listed_hooks(server, home), hooks_path)
-    for key, planned in report.pending.items():
-        ok = key in after.already and after.hashes.get(key) == planned
-        (report.trusted if ok else report.problems).append(
-            key if ok else f"{key}: not trusted after writing {planned}"
-        )
-    report.problems.extend(after.problems)
-    return report
+def codex_config_lock() -> AbstractContextManager[None]:
+    """Serialize Agent Ops writes with its Codex folder-trust writer."""
+    return divisions.file_lock(divisions.state_path() / "locks" / "folder-trust-codex")
 
 
 def check_launch_hooks(
@@ -135,7 +97,19 @@ def check_launch_hooks(
     on its own; the other plugins are still re-trusted.
     """
     try:
-        with connect() as server:
+        with codex_config_lock(), connect() as server:
             return _check(server, cwd, home)
     except (AppServerError, OSError, ValueError) as exc:
         return HookCheck(error=f"could not list Codex hooks: {exc}")
+
+
+def launch_preflight(cwd: Path) -> int:
+    """Print the launch check for a caller operating through SSH."""
+    check = check_launch_hooks(cwd)
+    for key in check.retrusted:
+        print(f"trusted {key}")
+    for problem in check.refused:
+        print(f"refused: {problem}")
+    if not check.ok:
+        print(check.error or f"Codex hooks need review: {', '.join(check.untrusted)}")
+    return 0 if check.ok else 1

@@ -191,3 +191,25 @@ def preapprove_remote_trust(
     cmd = f"python3 -c {shlex.quote(script)} {shlex.quote(str(cwd))}"
     done = runner(("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host, cmd))
     return done.returncode == 0 and done.stdout.strip() == "changed"
+
+
+def remote_codex_hook_error(
+    host: OffloadHost | None,
+    cwd: Path,
+    *,
+    ssh: Runner | None = None,
+) -> str:
+    """Reconcile hooks against the Codex installation that will start the pane."""
+    if host is None or not host.ssh_host:
+        return "Missing SSH host for Codex hook preflight"
+    runner = make_runner(PEER_SSH, seconds=45.0) if ssh is None else ssh
+    cmd = f"agent-ops trust-codex-hooks --launch-dir {shlex.quote(str(cwd))}"
+    result = runner(
+        ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host, cmd)
+    )
+    if result.returncode == 0:
+        return ""
+    detail = (
+        result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+    )
+    return f"Codex hook preflight failed on {host.name}: {detail}"
