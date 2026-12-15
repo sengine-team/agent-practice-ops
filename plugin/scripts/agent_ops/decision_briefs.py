@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from itertools import chain
 from typing import TYPE_CHECKING
 
@@ -94,15 +96,24 @@ def source_refusal(key: str) -> str:
     return f"{key} is not an open decision-severity brief."
 
 
+def _awaits_review(row: JsonObject) -> bool:
+    return row.get("source") == "brief" and all(
+        row.get(key) is None
+        for key in ("cleared", "answer", "local_disposition", "provenance")
+    )
+
+
 def observe(rows: list[JsonObject], now: float) -> None:
     current = open_briefs()
     for row in rows:
-        if (
-            row.get("source") == "brief"
-            and current.pop(field(row, "id"), None) is None
-            and row.get("cleared") is None
-        ):
-            row.update(cleared=now, active=False)
+        if row.get("source") != "brief":
+            continue
+        source = current.pop(field(row, "id"), None)
+        if source is None:
+            if row.get("cleared") is None:
+                row.update(cleared=now, active=False)
+        elif _awaits_review(row):
+            row.update(source)
     rows.extend(current.values())
 
 
@@ -110,17 +121,23 @@ def review_key(row: JsonObject) -> str:
     return f"decision:{field(row, 'id')}:review"
 
 
-def review_candidates(rows: list[JsonObject]) -> list[JsonObject]:
-    return [
-        row
+def review_revisions(
+    rows: list[JsonObject], *, previously_notified: bool = False
+) -> dict[str, str]:
+    """Fingerprint each open, unqualified brief from its source fields."""
+    return {
+        field(row, "id"): hashlib.sha256(
+            json.dumps(
+                [
+                    row.get(key)
+                    for key in ("division", "repo", "title", "summary", "seen")
+                ]
+            ).encode()
+        ).hexdigest()
         for row in rows
-        if row.get("source") == "brief"
-        and all(
-            row.get(k) is None
-            for k in ("cleared", "answer", "local_disposition", "provenance")
-        )
-        and row.get("notified") != review_key(row)
-    ]
+        if _awaits_review(row)
+        and (not previously_notified or row.get("notified") == review_key(row))
+    }
 
 
 def close_completed(row: JsonObject, now: float) -> None:

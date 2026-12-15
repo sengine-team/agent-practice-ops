@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -126,8 +127,43 @@ def test_decision_scan_notice_coalesces_until_read(
     _ = decision("tick", now=104)
     assert scan_notices() == []
 
-    _ = briefs.add_brief(briefs.BriefInput("demo", "New review", "Evidence"))
+    # Upgrading from legacy per-brief markers must preserve acknowledged notices.
+    decision_records.path_for_decisions().with_name(
+        "decision-scan-notice.json"
+    ).unlink()
     _ = decision("tick", now=105)
+    assert scan_notices() == []
+
+    # Rebuilding the decision rows after inbox retention must preserve notification history.
+    assert handoffs.mark_done(notice.id, now=105) is not None
+    _ = garden_prune_handoffs.prune_handoffs(
+        divisions.state_path(), 106, PrunePolicy(), None
+    )
+    assert handoffs.find_handoff(notice.id) is None
+    divisions.write_json_list(decision_records.path_for_decisions(), [])
+    _ = decision("tick", now=106)
+    assert scan_notices() == []
+
+    assert briefs.resolve_brief(second.id, now=107) is not None
+    _ = decision("tick", now=108)
+    assert scan_notices() == []
+
+    revised = briefs.add_brief(
+        briefs.BriefInput("demo", first.title, "Revised evidence"),
+        merge_open=lambda old, new: (
+            replace(old, summary=new.summary) if old.id == first.id else None
+        ),
+    )
+    assert revised.id == first.id
+    _ = decision("tick", now=109)
+    [revision_notice] = scan_notices()
+    assert revision_notice.id != notice.id
+    assert handoffs.acknowledge(revision_notice, now=110) is not None
+    _ = decision("tick", now=111)
+    assert scan_notices() == []
+
+    _ = briefs.add_brief(briefs.BriefInput("demo", "New review", "Evidence"))
+    _ = decision("tick", now=112)
     [new_notice] = scan_notices()
     assert new_notice.id != notice.id
 

@@ -131,3 +131,30 @@ def test_remote_codex_hook_preflight_uses_the_host_and_quotes_the_folder(
         "--launch-dir",
         str(cwd),
     ]
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("legacy_error", ["", "Could not trust Codex hooks"])
+def test_remote_codex_hook_preflight_retries_older_agent_ops(
+    tmp_path: Path, legacy_error: str
+) -> None:
+    calls: list[list[str]] = []
+    cwd = tmp_path / "worker's folder"
+
+    def ssh(argv: Sequence[str]) -> CommandResult:
+        calls.append(list(argv))
+        if len(calls) == 1:
+            return CommandResult(
+                2,
+                stderr=f"usage: agent-ops ...\nagent-ops: error: unrecognized arguments: --launch-dir {cwd}\n",
+            )
+        return CommandResult(int(bool(legacy_error)), stdout=legacy_error)
+
+    host = offload.OffloadHost("desk", "desk-ssh")
+    error = offload_local.remote_codex_hook_error(host, cwd, ssh=ssh)
+    assert error == (
+        f"Codex hook preflight failed on desk: {legacy_error}" if legacy_error else ""
+    )
+    assert calls[0][:-1] == calls[1][:-1]
+    assert calls[1][-1] == "agent-ops trust-codex-hooks"
+    assert len(calls) == 2

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
@@ -84,7 +86,9 @@ def _notify_active(row: JsonObject, desk: JsonObject) -> None:
         row["notified"] = key
 
 
-def _notify_reviews(rows: list[JsonObject], desk: JsonObject, now: float) -> None:
+def _notify_reviews(
+    rows: list[JsonObject], desk: JsonObject, now: float, watermark: JsonObject
+) -> None:
     notices = [
         item
         for item in handoffs.list_handoffs(divisions.OVERSEE_DIVISION, inbox=True)
@@ -92,15 +96,23 @@ def _notify_reviews(rows: list[JsonObject], desk: JsonObject, now: float) -> Non
     ]
     for duplicate in notices[:-1]:
         _ = handoffs.mark_done(duplicate.id, now=now)
-    candidates = decision_briefs.review_candidates(rows)
-    if candidates and (
-        notices
-        or decision_routes.notify_oversee(
-            desk, _REVIEW_NOTE, decision_briefs.review_key(candidates[-1])
-        )
-    ):
-        for row in candidates:
+    current = decision_briefs.review_revisions(rows)
+    prior = watermark.get("revisions")
+    revisions = prior if isinstance(prior, JsonObject) else JsonObject()
+    if any(revisions.get(key) != revision for key, revision in current.items()):
+        previous = field(watermark, "key")
+        fingerprint = hashlib.sha256(
+            json.dumps([previous, current], sort_keys=True).encode()
+        ).hexdigest()
+        key = f"decisions-scan:{fingerprint}"
+        if not notices and not decision_routes.notify_oversee(desk, _REVIEW_NOTE, key):
+            return
+        watermark["key"] = fingerprint
+    # Keep the old markers readable by a previous Agent Ops version.
+    for row in rows:
+        if field(row, "id") in current:
             row["notified"] = decision_briefs.review_key(row)
+    watermark["revisions"] = current
 
 
 def _select(rows: list[JsonObject]) -> JsonObject | None:
@@ -118,10 +130,21 @@ def _select(rows: list[JsonObject]) -> JsonObject | None:
 def tick(now: float) -> bool:
     """Collect, reconcile routes, and keep the desk on the same unanswered ID."""
     path = path_for_decisions()
+    review_path = path.with_name("decision-scan-notice.json")
     config = divisions.load_divisions()
     run = make_runner("herdr", seconds=HERDR_SCAN_TIMEOUT_S)
     with divisions.file_lock(path):
         rows = list_decisions()
+        stored = next(iter(divisions.read_json_list(review_path)), None)
+        watermark = (
+            JsonObject(
+                revisions=JsonObject(
+                    **decision_briefs.review_revisions(rows, previously_notified=True)
+                )
+            )
+            if stored is None
+            else JsonObject(stored)
+        )
         scan = decision_scan.collect(run, config, now=now)
         if scan is not None:
             _observe(rows, scan, now)
@@ -138,6 +161,8 @@ def tick(now: float) -> bool:
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
         if pending and (scan is not None or pending.get("source") == "brief"):
             _notify_active(pending, desk)
-        _notify_reviews(rows, desk, now)
+        _notify_reviews(rows, desk, now, watermark)
+        if watermark != stored:
+            divisions.write_json_list(review_path, [watermark])
         divisions.write_json_list(path, rows)
     return scan is not None

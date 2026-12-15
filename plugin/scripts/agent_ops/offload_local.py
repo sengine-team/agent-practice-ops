@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -203,10 +204,14 @@ def remote_codex_hook_error(
     if host is None or not host.ssh_host:
         return "Missing SSH host for Codex hook preflight"
     runner = make_runner(PEER_SSH, seconds=45.0) if ssh is None else ssh
-    cmd = f"agent-ops trust-codex-hooks --launch-dir {shlex.quote(str(cwd))}"
-    result = runner(
-        ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host, cmd)
-    )
+    args = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host.ssh_host)
+    command = "agent-ops trust-codex-hooks"
+    result = runner((*args, f"{command} --launch-dir {shlex.quote(str(cwd))}"))
+    if result.returncode == 2 and re.search(
+        r"(?m)^agent-ops: error: unrecognized arguments: --launch-dir(?:\s|$)",
+        result.stderr,
+    ):
+        result = runner((*args, command))
     if result.returncode == 0:
         return ""
     detail = (
