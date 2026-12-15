@@ -6,21 +6,14 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from agent_ops import desk_hook, divisions
 from agent_ops.brief_records import SEVERITIES as SEVERITIES
 from agent_ops.brief_records import Brief as Brief
 from agent_ops.brief_records import BriefInput as BriefInput
 from agent_ops.brief_records import Severity as Severity
 from agent_ops.brief_records import brief_from_json, resolve_heartbeats, stop_summary
 from agent_ops.brief_records import parse_severity as parse_severity
-from agent_ops.divisions import (
-    Division,
-    file_lock,
-    make_id,
-    read_json_lines,
-    read_json_list,
-    state_path,
-    write_json_list,
-)
+from agent_ops.divisions import file_lock as file_lock
 from agent_ops.divisions import find_division as find_division
 from agent_ops.divisions import load_divisions as load_divisions
 from agent_ops.divisions_match import descendant_names
@@ -32,9 +25,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
+    from agent_ops.divisions import Division
+
 
 def briefs_dir(state_dir: Path | None = None) -> Path:
-    return (state_path() if state_dir is None else state_dir) / "briefs"
+    return (divisions.state_path() if state_dir is None else state_dir) / "briefs"
 
 
 def _division_file(division: str, state_dir: Path | None = None) -> Path:
@@ -43,8 +38,17 @@ def _division_file(division: str, state_dir: Path | None = None) -> Path:
 
 
 def _read_briefs(path: Path) -> list[Brief]:
-    rows = read_json_lines(path) if path.suffix == ".jsonl" else read_json_list(path)
+    rows = (
+        divisions.read_json_lines(path)
+        if path.suffix == ".jsonl"
+        else divisions.read_json_list(path)
+    )
     return [item for raw in rows if (item := brief_from_json(raw))]
+
+
+def wake_brief(brief: Brief) -> None:
+    """Wake the brief's division desk and queue its inbox notice."""
+    _ = desk_hook.wake(brief.division, brief.wake_reason())
 
 
 def add_brief(
@@ -58,7 +62,7 @@ def add_brief(
     """File a brief, optionally reusing it or appending to its open thread."""
     moment = time.time() if now is None else now
     created = Brief(
-        id=make_id("b", moment),
+        id=divisions.make_id("b", moment),
         division=item.division,
         title=item.title.strip(),
         summary=item.summary.strip(),
@@ -68,7 +72,7 @@ def add_brief(
         run_id=item.run_id.strip(),
     )
     target = _division_file(item.division, state_dir)
-    with file_lock(target):
+    with divisions.file_lock(target):
         existing = _read_briefs(target)
         for brief in existing if reuse_open or merge_open else ():
             if brief == replace(created, id=brief.id, created=brief.created):
@@ -79,7 +83,9 @@ def add_brief(
                 break
         if created.is_worker_result:
             existing = resolve_heartbeats(existing, created)
-        write_json_list(target, [b.to_dict() for b in (*existing, created)])
+        divisions.write_json_list(target, [b.to_dict() for b in (*existing, created)])
+    if created.wakes_desk:
+        wake_brief(created)
     return created
 
 
@@ -126,14 +132,14 @@ def auto_brief_on_stop(
     if not dispatch_id or not division:
         return None
     target = _division_file(division)
-    with file_lock(target):
+    with divisions.file_lock(target):
         existing = _read_briefs(target)
         if any(b.run_id == dispatch_id for b in existing):
             return None
         moment = time.time() if now is None else now
         repo = environ.get("AGENT_OPS_REPO", "").strip()
         created = Brief(
-            id=make_id("b", moment),
+            id=divisions.make_id("b", moment),
             division=division,
             title=f"Dispatched worker ended a turn ({repo or dispatch_id})",
             summary=stop_summary(dispatch_id),
@@ -142,9 +148,9 @@ def auto_brief_on_stop(
             repo=repo,
             run_id=dispatch_id,
         )
-        existing.append(created)
-        write_json_list(target, [b.to_dict() for b in existing])
-        return created
+        divisions.write_json_list(target, [b.to_dict() for b in (*existing, created)])
+    wake_brief(created)
+    return created
 
 
 def resolve_brief(
@@ -156,13 +162,13 @@ def resolve_brief(
         return None
     moment = time.time() if now is None else now
     for path in sorted(folder.glob("*.json")):
-        with file_lock(path):
+        with divisions.file_lock(path):
             items = _read_briefs(path)
             for idx, brief in enumerate(items):
                 if brief.id != brief_id:
                     continue
                 updated = replace(brief, resolved=moment)
                 items[idx] = updated
-                write_json_list(path, [b.to_dict() for b in items])
+                divisions.write_json_list(path, [b.to_dict() for b in items])
                 return updated
     return None

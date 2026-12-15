@@ -731,7 +731,8 @@ def handle(
                 if denial:
                     AFTER_LOCKS.clear()
                     return render_block(host, denial)
-                _ = stop_defer.on_stop(payload, environ, now)
+                if b := stop_defer.on_stop(payload, environ, now):
+                    rotation_stop.wake_stop_brief(b.division, b.id, b.wake_reason())
                 AFTER_LOCKS.append(partial(_rotate_on_stop, call, environ))
             return reply
         finally:

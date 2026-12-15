@@ -17,6 +17,7 @@ from agent_ops import (
     oversee,
 )
 from agent_ops.commands import make_runner
+from agent_ops.desk_close import garden as garden
 from agent_ops.desk_handoffs import message as message
 from agent_ops.desk_handoffs import notify as notify
 

@@ -8,7 +8,17 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _hook_helpers import isolate_hook_state, send
-from agent_ops import briefs, stop_defer, stop_held
+from agent_ops import (
+    briefs,
+    cli,
+    desk_hook,
+    desk_wake,
+    divisions,
+    handoffs,
+    stop_defer,
+    stop_held,
+    wake,
+)
 from agent_ops.commands import CommandResult
 from agent_ops.stop_transcript import live_tasks
 
@@ -268,3 +278,43 @@ def test_agy_background_task_footer_holds_and_rechecks_on_done() -> None:
 )
 def test_agy_footer_background_work_matching(visible: str, busy: bool) -> None:
     assert stop_defer.shows_background_work(visible) is busy
+
+
+def test_stop_brief_wakes_desk_from_hook_and_recheck(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = isolate_hook_state(tmp_path, monkeypatch)
+    cfg = divisions.config_path()
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    _ = cfg.write_text('[divisions.sysadmin]\nshort = "sys"\n', encoding="utf-8")
+    work = tmp_path / "work"
+    work.mkdir()
+    env = {k: v for k, v in ENV.items() if k != "HERDR_PANE_ID"}
+    assert send("Stop", "S", work, NOW, environ=env, transcript_path="") == ""
+    [notice] = briefs.list_briefs("sys")
+    [inbox] = handoffs.list_handoffs("sysadmin", inbox=True)
+    assert notice.id in inbox.message
+    assert wake.pointer_mark("sysadmin").read_text(encoding="utf-8") == "ovr-sys"
+    asleep: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        desk_wake,
+        "wake_division",
+        lambda t, r, **_k: asleep.append((t, r)) or "started",
+    )
+    monkeypatch.setattr(
+        "agent_ops.message_delivery.make_runner",
+        lambda *_a, **_k: lambda _argv: CommandResult(1, "", "down"),
+    )
+    assert cli.main(["handoff", "deliver", "--skip-messages", "--division", "sys"]) == 0
+    assert ("sysadmin", "inbox") in asleep
+    woken: list[tuple[str, str]] = []
+    desk_hook.register(lambda target, reason: woken.append((target, reason)) or "awake")
+    env2 = {**ENV, "AGENT_OPS_DISPATCH_ID": "d-worker-2"}
+    assert (
+        stop_defer.on_stop({}, env2, NOW, _herdr("1 monitor still running\n")) is None
+    )
+    assert woken == []
+    assert stop_defer.recheck(_herdr(), lambda _p: False, NOW + 600) == [
+        "filed held stop notice for d-worker-2"
+    ]
+    assert (len(woken), woken[0][0], "d-worker-2" in woken[0][1]) == (1, "sys", True)

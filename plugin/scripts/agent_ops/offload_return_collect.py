@@ -133,9 +133,17 @@ def _collect_one(
     report = _completion(relayed, state_dir)
     done = report.severity if report else ""
     if not manual and moment - rec.created_at > MAX_AGE_S and done != "info":
-        return replace(relayed, status="closed", detail="expired"), (
-            f"Remote dispatch {rec.dispatch_id} on {rec.host} expired unreturned."
+        msg = f"Remote dispatch {rec.dispatch_id} on {rec.host} expired unreturned."
+        item = briefs.BriefInput(
+            rec.division,
+            f"Remote dispatch {rec.dispatch_id} expired unreturned",
+            msg,
+            "blocker",
+            Path(rec.repo).name,
+            rec.dispatch_id,
         )
+        _ = briefs.add_brief(item, now=moment, state_dir=state_dir)
+        return replace(relayed, status="closed", detail="expired"), msg
     if err or not done:
         return relayed, err
     closed = replace(relayed, status="closed", detail=f"worker filed {done}")

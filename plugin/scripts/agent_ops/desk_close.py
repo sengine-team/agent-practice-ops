@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    desk_handoffs,
     desk_idle,
     desk_wake,
     divisions,
@@ -22,6 +23,7 @@ from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -125,13 +127,44 @@ def close_desk(
 
 def wake_notice(div: str, key: str, body: str, *, flush: bool = False) -> bool:
     found = divisions.find_desk(div, divisions.load_divisions())
-    if found is None:
+    if found is not None:
+        cat, agent = found.name, divisions.agent_name(found)
+    elif handoffs.canonical_division(div) == divisions.OVERSEE_DIVISION:
+        cat = agent = divisions.OVERSEE_DIVISION
+    else:
         return False
-    cat = found.name
     if handoffs.find_handoff(wake.receipt_id(cat, body, key)) is not None:
         return True
     opts = wake.WakeOptions(key=key, pointer=True)
-    res = wake.wake_agent(divisions.agent_name(found), body, division=cat, opts=opts)
+    res = wake.wake_agent(agent, body, division=cat, opts=opts)
     if res.outcome == "queued" and flush:
-        _ = message_delivery.flush_pointers(cat)
+        _ = (
+            desk_handoffs.flush_oversee()
+            if found is None
+            else message_delivery.flush_pointers(cat)
+        )
     return res.outcome == "queued"
+
+
+def garden[T](
+    run: Callable[[T], int],
+    args: T,
+    moment: float,
+    deliver: Callable[..., object],
+) -> int:
+    """Run ``agent-ops garden`` and deliver/flush owed escalation and digest wakes."""
+    code = run(args)
+    if code != 0 or getattr(args, "dry_run", False):
+        return code
+    if raw := str(getattr(args, "escalate", "") or "").strip():
+        found = divisions.find_division(raw, divisions.load_divisions())
+        div = found.name if found else handoffs.canonical_division(raw)
+        if div not in handoffs.paused_divisions():
+            _ = deliver(division=div, now=moment)
+            _ = message_delivery.flush_pointers(div)
+    if getattr(args, "notify", False):
+        if getattr(args, "wake", False):
+            desk_handoffs.flush_oversee_wake(moment)
+        else:
+            _ = message_delivery.flush_pointers()
+    return code

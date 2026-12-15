@@ -123,6 +123,34 @@ Overseer approved redesign of tests.message-pointer: agent-practice: 2026-12-15:
 
 Lead-approved dispatch `d-20261215-1431-dbf0` (expert brief `b-20261215-1429-2d69`) charters `wake_inbox.py` and `wake_notified.py` in `agent_ops.wake` and raises `agent_ops.wake` to 776, `agent_ops.desks` to 1178, `agent_ops.handoff_cli_parser` to 84, `agent_ops.handoffs` to 838, and `tests.message-pointer` to 423 for landing `e85d1ed`.
 
+Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-15: "Fold combined host_pin, GAP-01/02, and GAP-04/05/06 desk changes (1209 measured lines) into the 2027-01-13 redesign review."
+
+Overseer approved redesign of agent_ops.dispatch: agent-practice: 2026-12-15: "Fold host_pin desk/chat override integration (865 measured lines) into the 2027-01-13 dispatch redesign."
+
+Overseer approved redesign of agent_ops.divisions: agent-practice: 2026-12-15: "Fold GAP-04/05/06 brief-wake centralization (1424 measured lines) into the 2027-01-13 divisions redesign."
+
+Overseer approved redesign of agent_ops.garden: agent-practice: 2026-12-15: "Fold GAP-01/02 garden-escalate and digest wake changes (1143 measured lines) into the 2027-01-13 garden redesign."
+
+Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-15: "Fold GAP-01/02 garden-escalate handoff queueing (780 measured lines) into the 2027-01-13 handoffs redesign."
+
+Overseer approved redesign of agent_ops.leader_lifecycle: agent-practice: 2026-12-15: "Fold GAP-04/05/06 Stop-hook wake_stop_brief hook (1666 measured lines) into the 2027-01-13 leader_lifecycle redesign review."
+
+Overseer approved redesign of agent_ops.offload_return: agent-practice: 2026-12-15: "Fold GAP-05 expired remote dispatch blocker wake (562 measured lines) into the 2027-01-13 offload_return redesign."
+
+Overseer approved redesign of agent_ops.prompts: agent-practice: 2026-12-15: "Fold GAP-01 Startup Snapshot escalation link (608 measured lines) into the 2027-01-13 prompts redesign review."
+
+Overseer approved redesign of agent_ops.quota_select: agent-practice: 2026-12-15: "Fold host_pin pin resolution (473 measured lines) into the 2027-01-13 quota_select redesign review."
+
+Overseer approved redesign of agent_ops.wake: agent-practice: 2026-12-15: "Fold GAP-01/02 wake queue delivery changes (585 measured lines) into the 2027-01-13 wake redesign."
+
+Overseer approved redesign of tests.garden: agent-practice: 2026-12-15: "Fold GAP-01/02 garden escalation and digest wake regression tests (915 measured lines) into the 2027-01-13 garden test redesign."
+
+Overseer approved redesign of tests.message-pointer: agent-practice: 2026-12-15: "Fold GAP-04/05 desk-pointer and wake regression tests (352 measured lines) into the 2027-01-13 message-pointer test redesign."
+
+Overseer approved redesign of tests.offload-return: agent-practice: 2026-12-15: "Fold GAP-05 offload return wake assertions (534 measured lines) into the 2027-01-13 offload-return test redesign."
+
+Lead decision `b-20261215-1436-6cde` (expert attestation `b-20261215-1435-0dd5`, prior review `b-20261215-1408-ce57`) records all 29 Sprawl grants for the merged three-branch worktree (`d-20261215-1408-0a9e`).
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

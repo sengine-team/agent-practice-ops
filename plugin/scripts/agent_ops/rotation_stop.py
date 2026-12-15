@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, herdr_launch, leader_load, oversee_sessions, prompts
+from agent_ops import wake as _wake
 from agent_ops.oversee_target import OverseeError
 
 if TYPE_CHECKING:
@@ -32,6 +33,18 @@ def leader_handoff(environ: Mapping[str, str]) -> Path:
     div = divisions.find_division(name, divisions.load_divisions()) if name else None
     agent = divisions.agent_name(div or name or None)
     return prompts.handoff_path(agent, state_dir=root)
+
+
+def wake_stop_brief(division: str, brief_id: str, reason: str) -> None:
+    """Queue a pointer-marked inbox wake for a Stop-hook notice outside the CLI."""
+    found = divisions.find_desk(division, divisions.load_divisions())
+    if found is None:
+        return
+    body = f"Brief {reason.removeprefix('brief ')}"
+    opts = _wake.WakeOptions(key=f"brief:{brief_id}", pointer=True)
+    _ = _wake.wake_agent(
+        divisions.agent_name(found), body, division=found.name, opts=opts
+    )
 
 
 def queue(environ: Mapping[str, str]) -> None:

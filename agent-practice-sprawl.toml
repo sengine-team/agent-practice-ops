@@ -258,7 +258,8 @@ paths = [
 ]
 tests = ["plugin/tests/test_divisions.py"]
 # raised from 1210 to 1416 for lead-to-worker messaging (bug b-20261214-0211-be8a), lead grant b-20261214-0306-f48f
-budget_lines = 1416
+# Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 1416 -> 1424 for GAP-04/05/06 brief-wake remediation.
+budget_lines = 1424
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
@@ -320,7 +321,8 @@ consumers = []
 name = "agent_ops.stop_defer"
 paths = ["plugin/scripts/agent_ops/stop_defer.py", "plugin/scripts/agent_ops/stop_held.py", "plugin/scripts/agent_ops/stop_pane.py", "plugin/scripts/agent_ops/stop_transcript.py"]
 tests = ["plugin/tests/test_stop_defer.py"]
-budget_lines = 586
+# Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 586 -> 594 for GAP-06 stop_defer test.
+budget_lines = 594
 reason = "Handoff h-20261213-1739-ed23: hold the automatic end-of-turn notice while a worker waits on background work, so the Stop hook and the clean sweep share one check. Budget is the measured 509 lines, source plus tests, plus 15%."
 owns = "Deciding whether a dispatched worker's end of turn still has background work running, from Claude's transcript or any host's pane footer, holding the automatic notice meanwhile and filing it from the clean sweep once nothing runs."
 capabilities = ["subprocess"]
@@ -435,7 +437,8 @@ tests = ["plugin/tests/test_wake.py"]
 # practice:ovr grant b-20261213-1504-f1b2 on request b-20261213-1504-84fc: idle-desk inbox pointer fix, measured size
 # Lead decision b-20261214-0825-54b8 grants the measured wake regression scope.
 # Lead-approved update from expert b-20261215-1429-2d69 for consolidated inbox wakes and wake-notified tracking.
-budget_lines = 776
+# Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises wake budget_lines 776 -> 799 for GAP-01/GAP-02 on 640967a.
+budget_lines = 799
 reason = "Durable inbox delivery and stuck-handoff scanning."
 owns = "Durable inbox delivery and stuck-handoff scanning behind a thin transport interface."
 capabilities = ["subprocess"]
@@ -572,7 +575,8 @@ paths = [
 ]
 tests = []
 # Lead-approved update from expert b-20261215-1429-2d69 for pending-dispatch state-transition dedupe and batch ack.
-budget_lines = 838
+# Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises handoffs budget_lines 838 -> 849 for GAP-01/GAP-02 on 640967a.
+budget_lines = 849
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery (ADR 0004). Lead decision b-20261214-0818-6e10 granted the measured cap for explicit dependency closure and timing checks."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
@@ -870,7 +874,8 @@ paths = [
     "plugin/scripts/agent_ops/prompt_refs.py",
 ]
 tests = ["plugin/tests/test_prompts.py"]
-budget_lines = 600
+# Lead grant b-20261215-1346-962d (expert b-20261215-1408-ce57) raises budget_lines 600 -> 608 for GAP-01/GAP-02.
+budget_lines = 608
 reason = "File-backed prompt persistence, quota-aware overseer model selection, and handoff note readiness."
 owns = "Writing file-backed prompts and handoff pointers, selecting overseer host/model via agent-practice-quota-select, and checking whether a handoff note belongs to the current leader session."
 capabilities = ["subprocess"]
@@ -908,7 +913,8 @@ paths = [
 tests = ["plugin/tests/test_rotation_guard.py"]
 # raised 2026-12-13 for d-20261213-2208-6be5: rotation re-consults quota-select; a division leader switches engine only for a 0.15 score lead or an exhausted old engine (b-20261213-2206-3ee9); measured 1701
 # lowered 2026-12-13 for d-20261213-2258-ba4a: clear_lead and its tests and two leader_guard unit tests moved to agent_ops.leader_guard (b-20261213-2258-ab62); measured 1661
-budget_lines = 1661
+# Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 1661 -> 1666 for GAP-04/05/06.
+budget_lines = 1666
 reason = "Separate leader startup and rotation from prompt storage and workspace layout."
 owns = "Rotating and relaunching standing leaders, naming their Herdr workspaces and agents, and scheduling rotation after a leader Stop."
 capabilities = ["subprocess", "network"]
@@ -971,7 +977,8 @@ paths = [
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 880 for garden-comms-chat Neon units.
 # Lead grant b-20261214-2230-da57 under b-20261214-0919-81d3 (expert b-20261214-2230-70f3) raises budget_lines to 965 for guardrail-pass.
 # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) raises budget_lines to 1384 for doc-garden workers.
-budget_lines = 1384
+# Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises garden budget_lines 1384 -> 1573 for GAP-01/GAP-02 on 640967a.
+budget_lines = 1573
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
@@ -1065,7 +1072,8 @@ tests = [
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 660 for garden-comms-chat Neon units.
 # Lead grant b-20261214-2230-da57 under b-20261214-0919-81d3 (expert b-20261214-2230-70f3) raises budget_lines to 739 for guardrail-pass.
 # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) raises budget_lines to 1062 for doc-garden workers.
-budget_lines = 1062
+# Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises tests.garden budget_lines 1062 -> 1238 for GAP-01/GAP-02 on 640967a.
+budget_lines = 1238
 reason = "Separate garden integration fixtures from the runtime module and cover shipped skill checks here under lead decision b-20261214-0024-4d28. The two test files measure 261 nonblank lines."
 owns = "Integration coverage of garden scans, alerts, and division digests, plus shipped skill byte limits and relative links."
 
@@ -1377,7 +1385,8 @@ paths = [
 tests = []
 # raised from 413 to 456 for bug b-20261214-0211-be8a, lead grant on b-20261214-0312-b97e
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
-budget_lines = 554
+# Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 554 -> 562 for GAP-04/05/06.
+budget_lines = 562
 reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). New for d-20261213-1705-9e39: Legion workers committed and filed briefs on Legion, but nothing tracked them on main, so no brief, branch, or clean receipt came back."
 owns = "Records of dispatches running on an offload host, relaying their worker briefs into this machine's brief store, and fetching a finished build branch back as a tracked dispatch worktree so the normal dispatch merge integrates it."
 capabilities = ["subprocess"]
@@ -1398,7 +1407,8 @@ name = "tests.offload-return"
 paths = []
 tests = ["plugin/tests/test_offload_return.py", "plugin/tests/offload_master_up.py"]
 # raised from 470 to 522 for bug b-20261214-0211-be8a, lead grant on b-20261214-0312-b97e
-budget_lines = 522
+# Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 522 -> 534 for GAP-04/05/06.
+budget_lines = 534
 reason = "Cover main-only routing, the peer-ssh master check, brief relay, branch return and merge, and remote pane resolution apart from the offload suites, which sit at their budgets. Raised 424 -> 470 measured under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "Regression coverage for keeping main-only dispatches local, refusing an offload host this machine holds no SSH master to, relaying remote briefs once, returning and merging a remote branch, and resolving a recorded remote pane before a local twin."
 capabilities = []
@@ -1490,7 +1500,8 @@ tests = ["plugin/tests/test_message_pointer.py"]
 # practice:ovr grant b-20261213-1504-f1b2 on request b-20261213-1504-84fc: new module; measured 136 plus 15%
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) raises tests.message-pointer for desk-pointer.
 # Lead-approved update from expert b-20261215-1429-2d69 for consolidated inbox wake and dedupe regressions.
-budget_lines = 423
+# Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises tests.message-pointer budget_lines 423 -> 497 for GAP-04/05 on 640967a.
+budget_lines = 497
 reason = "Cover idle-desk inbox pointers and the Oversee opt-in. Scoped decision b-20261214-0151-3a5f and expert review b-20261214-0153-2163 measured 246 lines."
 owns = "Regression coverage for typing one inbox pointer into an idle, empty-composer desk after handoff delivery and message wakes."
 
@@ -1640,7 +1651,8 @@ paths = ["plugin/scripts/agent_ops/desk_idle.py", "plugin/scripts/agent_ops/desk
 tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
 # raised from 1100 to 1154 for paused desk sleep fix, lead grant b-20261214-0355-cd83
 # Lead-approved update from expert b-20261215-1429-2d69 for consolidated inbox wakes.
-budget_lines = 1178
+# Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises desks budget_lines 1178 -> 1221 for GAP-01/02 + GAP-04/05/06 on 640967a.
+budget_lines = 1221
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
 capabilities = ["subprocess"]
@@ -1658,3 +1670,17 @@ owns = "The owner-set paused-division store and its agent-ops divisions pause, r
 capabilities = []
 may_import = ["agent_ops.desk_hook", "agent_ops.divisions"]
 consumers = ["agent_ops.cli", "agent_ops.desks", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.handoffs", "agent_ops.offload_return", "agent_ops.workers"]
+
+[[module]]
+name = "agent_ops.host_pin"
+paths = [
+    "plugin/scripts/agent_ops/host_pin.py",
+    "plugin/scripts/agent_ops/host_pin_cli.py",
+]
+tests = ["plugin/tests/test_host_pin.py"]
+budget_lines = 330
+reason = "Owner directive 2026-12-15 (d-20261215-1326-ac46): configurable [desks] and [chat] host/model pins in config.toml and agent-ops desks pin CLI, kept as a leaf module with zero internal imports."
+owns = "Reading, resolving, and atomically updating [desks] and [chat] host/model pins in config.toml and implementing the agent-ops desks pin command."
+capabilities = []
+may_import = []
+consumers = ["agent_ops.desks", "agent_ops.dispatch", "agent_ops.quota_select"]

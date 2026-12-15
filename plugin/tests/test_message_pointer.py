@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import (
+    briefs,
+    clean_wait,
     cli,
     cli_parallel,
     desk_wake,
@@ -16,8 +18,14 @@ from agent_ops import (
     divisions,
     handoffs,
     inbox_cutover,
+    message,
+    message_composer,
+    offload_return,
+    offload_return_collect,
     wake,
 )
+from agent_ops.commands import CommandResult
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -469,3 +477,74 @@ def test_handoff_list_new_filter_and_batch_ack(
         inbox=True,
     )
     assert wake.notice_label(bullet_item) == "h-9: Mount disk"
+
+
+def test_direct_add_brief_oversee_and_offload_relay_wake_desks(
+    desk: Desk, tmp_path: Path, monkeypatch: MP
+) -> None:
+    assert cli.main(["brief", "list", "--division", "sys"]) == 0
+    _ = briefs.add_brief(briefs.BriefInput("sysadmin", "Plain", "No wake", "info"))
+    assert desk.prompts() == []
+    item = briefs.BriefInput("sysadmin", "Stale", "Escalated", "blocker")
+    _ = briefs.add_brief(item, reuse_open=True)
+    _ = briefs.add_brief(item, reuse_open=True)
+    assert len(desk.prompts()) == 1
+    assert "--division sysadmin --inbox" in desk.prompts()[0][3]
+
+    _append_config("\n[oversee]\ninbox_pointer = true\n")
+    desk.set(name="oversee")
+    ovr = briefs.add_brief(briefs.BriefInput("oversee", "Corrupt", "Moved", "blocker"))
+    assert any(
+        ovr.id in h.message for h in handoffs.list_handoffs("oversee", inbox=True)
+    )
+    assert len(desk.prompts()) == 2
+    assert desk.prompts()[1][2] == "oversee"
+
+    desk.set(name="ovr-sys")
+    rec = offload_return.RemoteDispatch(
+        "d-offload",
+        "sysadmin",
+        str(tmp_path / "r"),
+        "investigate",
+        "legion",
+        "lx",
+        "/w",
+        created_at=1.0,
+    )
+    offload_return.remember(rec)
+    rows = [
+        {
+            "id": "b-20261215-1300-abcd",
+            "division": "sysadmin",
+            "title": "Investigation done",
+            "summary": "Found root cause",
+            "severity": "info",
+            "created": 2.0,
+            "repo": "r",
+            "run_id": "d-offload",
+            "resolved": None,
+        }
+    ]
+    monkeypatch.setattr(cli_parallel, "integrate_completed", list)
+    monkeypatch.setattr(
+        offload_return_collect,
+        "make_runner",
+        lambda *_a, **_k: lambda _argv: CommandResult(0, json.dumps(rows)),
+    )
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 3
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 3
+
+    clean_wait.report_expired(
+        divisions.state_path(),
+        {"p1": "closed"},
+        {"p1": ("24h", "sysadmin")},
+        dry_run=False,
+    )
+    assert len(desk.prompts()) == 4
+    req = message.DeliveryRequest("w1", "Subj", "Body")
+    _ = message_composer.target_gone(
+        req, JsonObject(division="sysadmin"), "d-gone", None
+    )
+    assert len(desk.prompts()) == 5

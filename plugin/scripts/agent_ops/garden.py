@@ -6,6 +6,7 @@ import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from itertools import chain
 from pathlib import Path
 
@@ -205,14 +206,17 @@ def run_garden(
             markdown,
             (day, target_div, open_briefs, by_div, loaded, usage_report),
         )
-    notified = False
-    if cfg.notify and not cfg.dry_run and findings:
-        alert = (
-            f"Garden digest ({len(findings)} items) at {report_path} — "
-            "run triage-alerts (read-only) to prepare the Morning Brief: "
-            + "; ".join(findings[:3])
+    notified = (
+        _notify_garden(
+            cfg,
+            report_path,
+            findings,
+            (day, moment, target_div, by_div, loaded),
+            exec_fn,
         )
-        notified = garden_host.notify_oversee(alert, exec_fn, wake=cfg.wake)
+        if cfg.notify and not cfg.dry_run
+        else False
+    )
     return GardenDigest(
         tuple(findings),
         report_path,
@@ -222,6 +226,71 @@ def run_garden(
         upkeep,
         cleaned,
     )
+
+
+_BRIEF_PREFIXES = ("brief [", "stale brief [")
+
+
+def _notify_division(
+    div: divisions.Division,
+    items: list[str],
+    day: str,
+    moment: float,
+    report: Path,
+) -> bool:
+    sig = "\n".join(sorted(set(items)))
+    key = f"garden-div:{div.name}:{day}:{sha256(sig.encode()).hexdigest()[:12]}"
+    body = f"Garden digest ({len(items)} new finding(s)) at {report}: {'; '.join(items[:3])}"
+    if wake.has_notice(div.name, body, key):
+        return False
+    opts = wake.WakeOptions(key=key, now=moment, pointer=True)
+    res = wake.wake_agent(divisions.agent_name(div), body, division=div.name, opts=opts)
+    return res.outcome == "queued"
+
+
+def _notify_garden(
+    cfg: GardenOptions,
+    report_path: Path,
+    findings: list[str],
+    ctx: tuple[
+        str,
+        float,
+        divisions.Division | None,
+        dict[str, list[str]],
+        dict[str, divisions.Division],
+    ],
+    exec_fn: garden_host.ExecFn,
+) -> bool:
+    day, moment, target_div, by_div, loaded = ctx
+    notified = False
+    if findings:
+        alert = (
+            f"Garden digest ({len(findings)} items) at {report_path} — "
+            "run triage-alerts (read-only) to prepare the Morning Brief: "
+            + "; ".join(findings[:3])
+        )
+        notified = garden_host.notify_oversee(alert, exec_fn, wake=cfg.wake)
+    if not loaded or (cfg.output is not None and target_div is None):
+        return notified
+    held = wake.paused_divisions()
+    targets = [target_div] if target_div is not None else list(loaded.values())
+    for div in targets:
+        if div.name in held:
+            continue
+        raw = (
+            garden_report.scoped_findings(div, by_div, loaded)
+            if target_div is not None
+            else by_div.get(div.name, [])
+        )
+        items = [ln for ln in raw if not ln.startswith(_BRIEF_PREFIXES)]
+        div_report = (
+            report_path
+            if target_div is not None
+            else paths.state_dir() / "garden" / "divisions" / f"{div.name}.md"
+        )
+        if items and _notify_division(div, items, day, moment, div_report):
+            notified = True
+    return notified
 
 
 def _persist_digests(

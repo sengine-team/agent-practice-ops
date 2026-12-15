@@ -54,6 +54,16 @@ class Brief:
             legacy,
         }
 
+    @property
+    def wakes_desk(self) -> bool:
+        """True when filing this brief should wake its division desk."""
+        return self.severity != "info" or self.is_worker_result
+
+    def wake_reason(self) -> str:
+        """Format the canonical brief wake reason string."""
+        tag = f"[{self.severity}] {self.run_id or '-'}"
+        return f"brief {self.id} {tag}: {self.title}"
+
     def to_dict(self) -> dict[str, object]:
         return {
             "id": self.id,

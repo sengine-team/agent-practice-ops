@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from typing import TYPE_CHECKING
 
-from agent_ops import config, divisions, handoffs, wake
+from agent_ops import config, desk_hook, divisions, handoffs, wake
 from agent_ops import handoffs_orders as _orders
 from agent_ops import message_delivery as _delivery
 from agent_ops import message_pointer as _ptr
@@ -20,11 +21,18 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _chat_owed(mark: Path) -> bool:
+def _oversee_owed(mark: Path) -> str:
     try:
-        return mark.read_text(encoding="utf-8").strip() == "chat"
+        token = mark.read_text(encoding="utf-8").strip()
     except OSError:
-        return False
+        return ""
+    return token if token in ("chat", "wake") else ""
+
+
+def flush_oversee_wake(moment: float) -> None:
+    """Flush Oversee and division pointers after a garden wake pass."""
+    _ = _delivery.flush_pointers()
+    _ = flush_oversee(moment)
 
 
 def message[T](run: Callable[[T], int], args: T, moment: float) -> int:
@@ -40,7 +48,7 @@ def message[T](run: Callable[[T], int], args: T, moment: float) -> int:
             if not handoffs.oversee_inbox_fenced():
                 mark = wake.pointer_mark(ovr).with_suffix(".oversee-owed")
                 divisions.atomic_write(mark, "chat")
-        _ = _flush_oversee(moment)
+        _ = flush_oversee(moment)
     return code
 
 
@@ -55,8 +63,11 @@ def notify(args: Namespace, moment: float) -> tuple[str, int]:
         unread = _orders.pending_inbox(inbox, moment)
         print(f"Inbox queued: {len(unread)} eligible unread notice(s).")
         results = _delivery.flush_pointers(division)
+        for result in results:
+            if not result.typed and result.detail.startswith("no Herdr agent matched"):
+                _ = desk_hook.wake(result.queue, "inbox")
         if not division or division == divisions.OVERSEE_DIVISION:
-            results += _flush_oversee(moment)
+            results += flush_oversee(moment)
         print(f"Pane notified: {sum(r.typed for r in results)} pointer(s).")
         for result in results:
             print(f"  {_ptr.summary(result)}")
@@ -71,29 +82,31 @@ def _enabled(owed: bool) -> bool:
     return opt_in and not handoffs.oversee_inbox_fenced()
 
 
-def _flush_oversee(moment: float) -> list[_ptr.PointerResult]:
+def flush_oversee(moment: float | None = None) -> list[_ptr.PointerResult]:
     """Notify the singleton once when a delivery pass finds newly eligible notices."""
     queue = divisions.OVERSEE_DIVISION
     mark = wake.pointer_mark(queue).with_suffix(".oversee-owed")
-    if not _enabled(_chat_owed(mark)):
+    if not _enabled(bool(_oversee_owed(mark))):
         return []
     with divisions.file_lock(handoffs.handoffs_dir() / "queues"):
-        owed = _chat_owed(mark)
-        if not _enabled(owed):
+        token = _oversee_owed(mark)
+        if not _enabled(bool(token)):
             return []
         inbox = handoffs.list_handoffs(queue, inbox=True)
-        return _notify_oversee(mark, queue, _orders.pending_inbox(inbox, moment), owed)
+        now = time.time() if moment is None else moment
+        return _notify_oversee(mark, queue, _orders.pending_inbox(inbox, now), token)
 
 
 def _notify_oversee(
-    mark: Path, queue: str, eligible: list[handoffs.Handoff], owed: bool
+    mark: Path, queue: str, eligible: list[handoffs.Handoff], owed_token: str
 ) -> list[_ptr.PointerResult]:
     prior = wake.notified_batches(queue)
     fresh = [i for i in eligible if i.id not in prior]
     if not fresh:
         mark.unlink(missing_ok=True)
         return []
-    divisions.atomic_write(mark, "chat" if owed else queue)
+    owed = bool(owed_token)
+    divisions.atomic_write(mark, owed_token or queue)
     batch = wake.unread_batch(queue, eligible)
     all_ids, new_ids = tuple(i.id for i in eligible), tuple(i.id for i in fresh)
     desks = _ptr.Desks[Runner](
@@ -107,8 +120,8 @@ def _notify_oversee(
         herdr=make_runner("herdr", seconds=5.0),
     )
     results = _ptr.flush(desks, queue)
-    if not any(r.typed for r in results) and owed:
-        divisions.atomic_write(mark, "chat")
+    if not any(r.typed for r in results) and owed_token:
+        divisions.atomic_write(mark, owed_token)
     return results
 
 

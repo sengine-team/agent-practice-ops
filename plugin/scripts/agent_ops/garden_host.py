@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from agent_ops.adhoc import extract_blocked_detail
 from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
-from agent_ops.wake import WakeOptions, wake_agent
+from agent_ops.wake import WakeOptions, mark_oversee_owed, wake_agent
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -127,6 +127,9 @@ def scan_systemd_failed(run: ExecFn) -> list[str]:
 
 
 def notify_oversee(summary: str, run: ExecFn, *, wake: bool = False) -> bool:
-    """Queue a General Staff digest notice and report durable acceptance."""
+    """Queue a General Staff digest notice and mark Oversee owed when waking."""
+    del run
     opts = WakeOptions(key=f"garden:{sha256(summary.encode()).hexdigest()[:16]}")
-    return wake_agent("oversee", summary, opts=opts).outcome == "queued"
+    queued = wake_agent("oversee", summary, opts=opts).outcome == "queued"
+    _ = mark_oversee_owed(queued=queued, wake=wake)
+    return queued

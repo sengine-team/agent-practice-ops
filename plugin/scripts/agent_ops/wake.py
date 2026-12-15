@@ -20,6 +20,7 @@ notice_label = wake_inbox.notice_label
 notified_batches = wake_inbox.notified_batches
 notified_mark = wake_inbox.notified_mark
 obsolete_decision_receipts = wake_scan.obsolete_decision_receipts
+paused_divisions = handoffs.paused_divisions
 prompt_with_watermark = wake_inbox.prompt_with_watermark
 queue_pointer_hooks = wake_inbox.queue_pointer_hooks
 record_notified = wake_inbox.record_notified
@@ -128,6 +129,34 @@ def _pointer_dir(state_dir: Path | None = None) -> Path:
 def pointer_mark(recipient: str, state_dir: Path | None = None) -> Path:
     """Return the file that marks ``recipient`` as owed one desk pointer."""
     return _pointer_dir(state_dir) / f"{recipient}.pointer"
+
+
+def queue_handoff(
+    division: str,
+    title: str,
+    message: str,
+    *,
+    now: float | None = None,
+    receipt: str = "",
+) -> str:
+    """Queue one deduplicated division handoff and return its ID."""
+    item = handoffs.HandoffInput(division=division, title=title, message=message)
+    return handoffs.add_handoff(item, now=now, receipt=receipt).id
+
+
+def has_notice(recipient: str, body: str, key: str) -> bool:
+    """Return whether an inbox notice with this intent key already exists."""
+    return handoffs.find_handoff(receipt_id(recipient, body, key)) is not None
+
+
+def mark_oversee_owed(
+    *, queued: bool = True, wake: bool = True, state_dir: Path | None = None
+) -> bool:
+    """Mark Oversee owed an inbox pointer when queued, waking, and unfenced."""
+    if not (queued and wake):
+        return False
+    mark = pointer_mark(inbox_cutover.OVERSEE, state_dir).with_suffix(".oversee-owed")
+    return handoffs.mark_oversee_owed(mark, "wake", state_dir=state_dir)
 
 
 def pointer_queues() -> dict[str, str]:

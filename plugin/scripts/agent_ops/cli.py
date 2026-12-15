@@ -464,7 +464,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, par.perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
     "decisions": lambda a, m, _: decisions_cli.run_command(a, m, _out, _err, log_event),
-    "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
+    "garden": lambda a, m, _c: desk_cli.garden(
+        garden.cmd_garden_args, a, m, handoffs_cli.deliver_pending
+    ),
     "offload": lambda a, _m, _c: offload_cli.cmd_args(a),
     "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, par.perm_spec),
     "hold": lambda a, _m, _c: merge_holds_cli.cmd_args(a),

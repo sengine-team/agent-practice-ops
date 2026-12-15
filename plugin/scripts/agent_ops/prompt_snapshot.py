@@ -91,6 +91,10 @@ def render_oversee_prompt(
     grel = f"divisions/{division_name}.md" if division_name else "latest.md"
     gfile = root / "garden" / grel
     garden_note = str(gfile) if gfile.is_file() else "none"
+    esc = root / "garden" / f"escalate-{division_name.replace('/', '_')}.md"
+    esc_line = (
+        f"- Garden escalation: {esc}\n" if division_name and esc.is_file() else ""
+    )
     status_line = ""
     if not division_name:
         opts = division_status.StatusOptions(state_dir=root)
@@ -101,7 +105,7 @@ def render_oversee_prompt(
         f"- Prior handoff ({h_path.name}): {handoff_note}\n"
         f"- Open briefs: {_summarize(open_briefs)}\n"
         f"- Pending handoffs: {_summarize(pending_ho)}\n"
-        f"- Garden digest: {garden_note}\n{status_line}"
+        f"- Garden digest: {garden_note}\n{esc_line}{status_line}"
     )
     return base_brief.rstrip() + snapshot
 

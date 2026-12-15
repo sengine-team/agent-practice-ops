@@ -7,7 +7,16 @@ import json
 import time
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, garden, garden_cli, garden_escalate, garden_host, paths
+from agent_ops import (
+    briefs,
+    desk_hook,
+    garden,
+    garden_cli,
+    garden_escalate,
+    garden_host,
+    handoffs,
+    paths,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -20,25 +29,26 @@ def test_escalation_climb_drop_back_and_dedupe() -> None:
     unit = "systemd: failed user unit foo.service (repo: /r)"
     brief_row = "brief [agent-practice | decision] Open: msg (b-1)"
     stale_row = "stale brief [agent-practice | decision] Old (b-2, 4d old)"
+    woken: list[tuple[str, str]] = []
+    desk_hook.register(lambda t, r: (woken.append((t, r)), "awake")[1])
 
     e1 = garden_escalate.escalate(
         div, [f"{ev} x2", unit, brief_row, stale_row], now=1000.0
     )
     assert [(e.key, e.passes) for e in e1] == [(ev, 1), (unit, 1)]
-    assert briefs.list_briefs(div) == []
+    assert (briefs.list_briefs(div), handoffs.list_handoffs(div), woken) == ([], [], [])
 
     e2 = garden_escalate.escalate(div, [f"{ev} x21", unit, stale_row], now=8200.0)
     assert [(e.key, e.passes) for e in e2] == [(ev, 2), (unit, 2)]
-    after_p2 = briefs.list_briefs(div)
-    assert [
-        (b.severity, briefs.find_info_brief(b.id, div) is not None) for b in after_p2
-    ] == [("info", True)]
-    assert f"{ev} x21" in after_p2[0].summary
-    assert unit in after_p2[0].summary
+    assert briefs.list_briefs(div) == []
+    h2 = handoffs.list_handoffs(div)
+    assert [h.id for h in h2] == ["h-garden-esc-agent-practice-1"]
+    assert all(tok in h2[0].message for tok in (ev, unit, "escalate-agent-practice.md"))
+    assert woken == [(div, "handoff h-garden-esc-agent-practice-1")]
 
     e2_rerun = garden_escalate.escalate(div, [f"{ev} x21", unit], now=8500.0)
     assert [(e.key, e.passes) for e in e2_rerun] == [(ev, 2), (unit, 2)]
-    assert len(briefs.list_briefs(div)) == 1
+    assert (len(handoffs.list_handoffs(div)), len(woken)) == (1, 1)
 
     e3 = garden_escalate.escalate(div, [f"{ev} x30"], now=15400.0)
     assert [(e.key, e.passes) for e in e3] == [(ev, 3)]
@@ -46,17 +56,23 @@ def test_escalation_climb_drop_back_and_dedupe() -> None:
     assert len(decisions) == 1
     assert ev in decisions[0].title
     assert "garden-guardrails" in decisions[0].summary
+    assert [h.id for h in handoffs.list_handoffs(div)] == [
+        "h-garden-esc-agent-practice-1",
+        "h-garden-esc-agent-practice-2",
+    ]
     saved = json.loads(garden_escalate.escalate_path(div).read_text("utf-8"))
     assert list(saved["findings"]) == [ev]
 
     e4 = garden_escalate.escalate(div, [f"{ev} x40", unit], now=22600.0)
     assert [(e.key, e.passes) for e in e4] == [(ev, 4), (unit, 1)]
     assert [b.severity for b in briefs.list_briefs(div)].count("decision") == 1
-    assert [b.severity for b in briefs.list_briefs(div)].count("info") == 1
+    assert len(handoffs.list_handoffs(div)) == 2
 
     e5 = garden_escalate.escalate(div, [unit], now=29800.0)
     assert [(e.key, e.passes) for e in e5] == [(unit, 2)]
-    assert [b.severity for b in briefs.list_briefs(div)].count("info") == 2
+    assert [h.id for h in handoffs.list_handoffs(div)][-1] == (
+        "h-garden-esc-agent-practice-4"
+    )
 
 
 def test_escalation_dry_run_files_nothing() -> None:
@@ -65,13 +81,21 @@ def test_escalation_dry_run_files_nothing() -> None:
 
     preview = garden_escalate.escalate(div, [f"{ev} x3"], now=1000.0, dry_run=True)
     assert [(e.key, e.passes) for e in preview] == [(ev, 1)]
-    assert (state_file.exists(), briefs.list_briefs(div)) == (False, [])
+    assert (
+        state_file.exists(),
+        briefs.list_briefs(div),
+        handoffs.list_handoffs(div),
+    ) == (False, [], [])
 
     _ = garden_escalate.escalate(div, [f"{ev} x3"], now=1000.0)
     before = state_file.read_text("utf-8")
     p2_dry = garden_escalate.escalate(div, [f"{ev} x9"], now=8200.0, dry_run=True)
     assert [(e.key, e.passes) for e in p2_dry] == [(ev, 2)]
-    assert (state_file.read_text("utf-8"), briefs.list_briefs(div)) == (before, [])
+    assert (
+        state_file.read_text("utf-8"),
+        briefs.list_briefs(div),
+        handoffs.list_handoffs(div),
+    ) == (before, [], [])
 
 
 def test_garden_cli_escalate_writes_escalate_digest(
