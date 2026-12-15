@@ -102,32 +102,30 @@ def test_load_modules_caches_one_config_parse(
 
 
 @pytest.mark.parametrize(
-    ("path", "path_module", "expected"),
+    ("path", "module", "owner", "expected"),
     [
-        ("tests/test_proofs.py", "unassigned", True),
-        ("tests/test_proofs_more.py", "unassigned", True),
-        ("tests/proofs_test.py", "unassigned", True),
-        ("tests/proofs/test_x.py", "unassigned", True),
-        ("test/test_proofs.py", "tests", True),
-        ("checks/test_proofs.py", "unassigned", True),  # the [growth] tests glob
-        ("tests/test_core.py", "unassigned", False),
-        ("tests/test_proofsy.py", "unassigned", False),
-        ("tests/conftest.py", "unassigned", False),
-        ("src/test_proofs.py", "unassigned", False),  # not under a test folder
-        ("tests/test_proofs.py", "core", False),  # another module owns it
+        ("tests/test_proofs.py", "proofs", "unassigned", True),
+        ("tests/test_proofs_more.py", "proofs", "unassigned", True),
+        ("tests/proofs_test.py", "proofs", "unassigned", True),
+        ("tests/proofs/test_x.py", "proofs", "unassigned", True),
+        ("test/test_proofs.py", "proofs", "tests", True),
+        ("checks/test_proofs.py", "proofs", "unassigned", True),
+        ("tests/test_core.py", "proofs", "unassigned", False),
+        ("tests/test_proofsy.py", "proofs", "unassigned", False),
+        ("tests/conftest.py", "proofs", "unassigned", False),
+        ("src/test_proofs.py", "proofs", "unassigned", False),
+        ("tests/test_proofs.py", "proofs", "core", False),
+        ("tests/test_core_tests.py", "core-tests", "unassigned", True),
+        ("tests/test_tc.py", "series_engine.tc", "unassigned", True),
+        ("tests/tc/test_q.py", "series_engine.tc", "unassigned", True),
+        ("tests/notes/test_cb.py", "series_engine.notes.cb", "unassigned", True),
+        ("tests/test_tc.py", "series-engine.tc", "unassigned", True),
+        ("tests/series_engine/test_x.py", "series_engine.tc", "unassigned", False),
+        ("tests/test_anything.py", "series_engine.", "unassigned", False),
     ],
 )
-def test_is_test_for(path: str, path_module: str, *, expected: bool) -> None:
+def test_is_test_for(path: str, module: str, owner: str, *, expected: bool) -> None:
     got = modules.is_test_for(
-        path, "proofs", path_module=path_module, test_globs=("checks/**",)
+        path, module, path_module=owner, test_globs=("checks/**",)
     )
     assert got is expected
-
-
-def test_is_test_for_hyphenated_module() -> None:
-    assert modules.is_test_for(
-        "tests/test_core_tests.py",
-        "core-tests",
-        path_module="unassigned",
-        test_globs=(),
-    )
