@@ -264,7 +264,7 @@ def test_clean_merge_and_deferrals(
     )
     _ = _git(repo, "checkout", "--", "app.txt")
     merged = dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)
-    assert [m.outcome for m in merged] == ["merged"]
+    assert [(m.outcome, m.division) for m in merged] == [("merged", "agent-practice")]
     assert not wt.exists()
     assert rec.branch not in _git(repo, "branch", "--list")
     assert "feature\n" in (repo / "app.txt").read_text("utf-8")

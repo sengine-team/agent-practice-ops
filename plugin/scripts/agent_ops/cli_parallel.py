@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     claims,
     config,
+    desk_cli,
     dispatch,
     division_pause,
     fleet,
@@ -57,6 +58,7 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import Runner
     from agent_ops.declare import Run
+    from agent_ops.dispatch_worktree import IntegrateResult
     from agent_ops.integrate import MergeResult
 
 # Set in any agent's shell or run; `integrator reset` refuses while one is.
@@ -99,8 +101,7 @@ def _run_with_units(
 
 
 def cmd_units_init(plan: str, cwd: str, environ: Mapping[str, str]) -> int:
-    run = _units_run(environ)
-    if run is None:
+    if (run := _units_run(environ)) is None:
         return 1
     try:
         repo, found = units.init_units(
@@ -143,8 +144,7 @@ def _announce_plan(repo: Path, found: units.Units, environ: Mapping[str, str]) -
 
 
 def cmd_units_check(environ: Mapping[str, str]) -> int:
-    found = _run_with_units(environ)
-    if found is None:
+    if (found := _run_with_units(environ)) is None:
         return 1
     run, repo = found
     lines = units.units_check(repo, run.id)
@@ -156,8 +156,7 @@ def cmd_units_check(environ: Mapping[str, str]) -> int:
 
 
 def cmd_units_restore(environ: Mapping[str, str], now: float) -> int:
-    found = _run_with_units(environ)
-    if found is None:
+    if (found := _run_with_units(environ)) is None:
         return 1
     run, repo = found
     restored = units.restore_units(repo, run.id, claims.live_units(repo, run.id, now))
@@ -202,8 +201,7 @@ def cmd_units_done(
     """Run a unit's approved check in ``cwd``; on exit 0 record it and mark
     the unit done. Refused before approval, while the plan is held, and
     outside the session's live claim on the unit."""
-    found = _run_with_units(environ)
-    if found is None:
+    if (found := _run_with_units(environ)) is None:
         return 1
     run, repo = found
     state = units.plan_state(repo, run.id)
@@ -263,8 +261,7 @@ def cmd_units_block(
     unit_id: str, reason: str, environ: Mapping[str, str], now: float
 ) -> int:
     """Mark a unit blocked with a reason in the ledger."""
-    found = _run_with_units(environ)
-    if found is None:
+    if (found := _run_with_units(environ)) is None:
         return 1
     run, repo = found
     sessions = calling_sessions(environ)
@@ -290,8 +287,7 @@ def cmd_consult_record(
     now: float,
 ) -> int:
     """Record a consult ruling bound to the approved plan_sha."""
-    found = _run_with_units(environ)
-    if found is None:
+    if (found := _run_with_units(environ)) is None:
         return 1
     run, repo = found
     sessions = calling_sessions(environ)
@@ -322,8 +318,7 @@ def cmd_consult_record(
 
 def cmd_units_unblock(unit_id: str, environ: Mapping[str, str], now: float) -> int:
     """Put a blocked unit back to todo, so it can be claimed and merged again."""
-    found = _run_with_units(environ)
-    if found is None:
+    if (found := _run_with_units(environ)) is None:
         return 1
     run, repo = found
     sessions = calling_sessions(environ)
@@ -387,8 +382,7 @@ def _worker(
 def cmd_claim(
     unit: str | None, cwd: str, environ: Mapping[str, str], now: float
 ) -> int:
-    found = _worker(environ)
-    if found is None:
+    if (found := _worker(environ)) is None:
         return 1
     run, repo, session = found
     _ = units.recover_initial_approval(repo, run.id, now)
@@ -439,8 +433,7 @@ def cmd_claim(
 
 
 def cmd_release(environ: Mapping[str, str], now: float) -> int:
-    found = _worker(environ)
-    if found is None:
+    if (found := _worker(environ)) is None:
         return 1
     run, repo, session = found
     held = claims.held_by(repo, run.id, session)
@@ -501,8 +494,7 @@ def cmd_spawn(
     *,
     permissions: str | None = None,
 ) -> int:
-    found = _run_with_units(environ)
-    if found is None:
+    if (found := _run_with_units(environ)) is None:
         return 1
     run, repo = found
     if run.status == "draining":
@@ -569,8 +561,7 @@ def cmd_integrate(
     base_ref: str | None = None,
 ) -> int:
     """Merge done units, then record the calling session as integrator."""
-    found = _run_with_units(environ)
-    if found is None:
+    if (found := _run_with_units(environ)) is None:
         return 1
     run, repo = found
     repo_checks, bad = _repo_checks(checks)
@@ -758,11 +749,49 @@ def cmd_tick_schedule(now: float) -> int:
     return result.returncode
 
 
+def _dispatch_notice(res: IntegrateResult) -> tuple[str, str, str] | None:
+    if not res.division:
+        return None
+    repo = Path(res.repo).name or res.repo
+    if res.outcome == "merged":
+        return (
+            res.division,
+            f"dispatch-integrate:{res.dispatch_id}:merged",
+            f"Dispatch {res.dispatch_id} merged `{res.branch}` into {repo}.",
+        )
+    if res.outcome in ("conflict", "failed") or (
+        res.outcome in ("pending", "deferred") and res.brief_id
+    ):
+        ref = f" ({res.brief_id})" if res.brief_id else ""
+        key = f"dispatch-integrate:{res.dispatch_id}:{res.outcome}:{res.brief_id}"
+        msg = f"Dispatch {res.dispatch_id} {res.outcome} on `{res.branch}`{ref}: {res.detail}"
+        return (res.division, key, msg)
+    return None
+
+
 def cmd_tick_dispatches() -> int:
     _ = list(map(out, offload_return_collect.collect()))
-    for result in integrate_completed():
-        if result.outcome == "pending" and result.brief_id:
-            out(f"Dispatch {result.dispatch_id}: {result.detail} ({result.brief_id}).")
+    results = integrate_completed()
+    for res in results:
+        if res.outcome == "pending" and res.brief_id:
+            out(f"Dispatch {res.dispatch_id}: {res.detail} ({res.brief_id}).")
+    desk_cli.notify_outcomes([n for r in results if (n := _dispatch_notice(r))])
+    return 0
+
+
+def _tick_target(
+    target_id: str, opts: dispatch.TickOptions, now: float, *, flush: bool
+) -> int:
+    run = load_run(target_id)
+    if run is None or run.units_repo is None:
+        err(f"Run {target_id} has no units repo.")
+        return 1
+    out(
+        division_pause.skip_line(run, target_id)
+        or dispatch.tick_summary(run, now, opts)
+    )
+    if flush:
+        desk_cli.notify_outcomes(())
     return 0
 
 
@@ -787,13 +816,7 @@ def cmd_tick(
     target_id = run_id or _calling_run(environ) or ""
     stale = dispatch.stale_lines(now, escalate=not dry_run and not target_id)
     if target_id:
-        run = load_run(target_id)
-        if run is None or run.units_repo is None:
-            err(f"Run {target_id} has no units repo.")
-            return 1
-        skip = division_pause.skip_line(run, target_id)
-        out(skip or dispatch.tick_summary(run, now, opts))
-        return 0
+        return _tick_target(target_id, opts, now, flush=not dry_run and wake)
     ticked = 0
     for r in division_pause.unpaused(all_runs()):
         if r.status == "running" and r.draining_since is None and r.units_repo:

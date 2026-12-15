@@ -103,9 +103,9 @@ def test_oxi_cli_routing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     assert cli.main(shlex.split("handoff add oxi Review 'Check ownership'")) == 0
     brief_args = "brief add --division oxi --title Reviewed --summary Verified"
     assert cli.main(shlex.split(brief_args)) == 0
-    assert [item.title for item in handoffs.list_handoffs("oxipng-pybind")] == [
-        "Review"
-    ]
+    items = handoffs.list_handoffs("oxipng-pybind")
+    assert [i.title for i in items if not i.inbox] == ["Review"]
+    assert [i.title for i in items if i.inbox] == ["Message for ovr-oxi"]
     assert [item.title for item in briefs.list_briefs("oxipng-pybind")] == ["Reviewed"]
 
 

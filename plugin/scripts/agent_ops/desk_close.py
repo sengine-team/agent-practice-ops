@@ -22,6 +22,7 @@ from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -40,7 +41,6 @@ class Closing:
 
 
 def sleep_label(div: divisions.Division) -> str:
-    """The tab label a sleeping desk shows in its workspace."""
     return divisions.workspace_tab_label(
         divisions.workspace_label(div), SLEEP_TAB_SUFFIX
     )
@@ -67,10 +67,8 @@ def pane_rss_kib(runner: Runner, pane_id: str, proc: Path) -> int:
 
 
 def handoff_ready(div: divisions.Division, leader: Leader) -> bool:
-    """True when the desk wrote a handoff note during its current session."""
-    return prompts.current_handoff_ready(
-        divisions.agent_name(div), leader.label, pane_id=leader.pane_id
-    )
+    name = divisions.agent_name(div)
+    return prompts.current_handoff_ready(name, leader.label, pane_id=leader.pane_id)
 
 
 def request_handoff(div: divisions.Division, leader: Leader, runner: Runner) -> str:
@@ -82,11 +80,12 @@ def request_handoff(div: divisions.Division, leader: Leader, runner: Runner) -> 
         + prompts.handoff_nudge_text(agent, reason="Idle desk sleep")
     )
     started = oversee_sessions.session_started_at(leader.label, pane_id=leader.pane_id)
+    items = handoffs.list_handoffs(div.name, include_done=True)
     prior = next(
         (
-            item
-            for item in reversed(handoffs.list_handoffs(div.name, include_done=True))
-            if item.created >= (started or 0.0) and desk_idle.is_sleep_request(item)
+            i
+            for i in reversed(items)
+            if i.created >= (started or 0.0) and desk_idle.is_sleep_request(i)
         ),
         None,
     )
@@ -117,15 +116,28 @@ def close_desk(
     desk_wake.record_sleep(
         agent, {"slept_at": moment, "rss_kib": rss, "host": leader.kind, "pane": pane}
     )
-    log_event(
-        "desk-sleep",
-        division=div.name,
-        agent=agent,
-        host=leader.kind,
-        rss_kib=rss,
-        idle_s=round(closing.idle_s, 1),
-    )
+    fields = {"division": div.name, "agent": agent, "host": leader.kind, "rss_kib": rss}
+    log_event("desk-sleep", **fields, idle_s=round(closing.idle_s, 1))
     for item in handoffs.list_handoffs(div.name):
         if desk_idle.is_sleep_request(item):
             _ = handoffs.mark_done(item.id, now=moment)
     return f"slept {leader.label} ({rss // 1024} MiB freed)"
+
+
+def wake_notice(div: str, key: str, body: str, *, flush: bool = False) -> None:
+    found = divisions.find_desk(div, divisions.load_divisions())
+    if found is None:
+        return
+    cat = found.name
+    if handoffs.find_handoff(wake.receipt_id(cat, body, key)) is not None:
+        return
+    opts = wake.WakeOptions(key=key, pointer=True)
+    res = wake.wake_agent(divisions.agent_name(found), body, division=cat, opts=opts)
+    if res.outcome == "queued" and flush:
+        _ = message_delivery.flush_pointers(cat)
+
+
+def notify_outcomes(notices: Sequence[tuple[str, str, str]]) -> None:
+    for div, key, body in notices:
+        wake_notice(div, key, body)
+    _ = message_delivery.flush_pointers()

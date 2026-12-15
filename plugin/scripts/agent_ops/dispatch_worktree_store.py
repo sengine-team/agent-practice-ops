@@ -47,6 +47,7 @@ class DispatchWorktree:
             self.repo,
             brief_id=brief_id,
             detail=detail,
+            division=self.division,
         )
 
 
@@ -61,6 +62,7 @@ class IntegrateResult:
     conflict_files: tuple[str, ...] = ()
     brief_id: str = ""
     detail: str = ""
+    division: str = ""
 
 
 def is_integration_blocker(brief: briefs.Brief) -> bool:

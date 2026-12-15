@@ -168,14 +168,16 @@ def observe(
     dialog, draft = _screen(herdr.runner, leader)
     pending, unread = pending_work(div, moment)
     paused = div.name in division_pause.paused()
+    workers, runs = ((), ()) if paused else (load.dispatches, load.runs)
+    tabs = _int_tabs(herdr.runner, leader.ws_id)
     return DeskView(
-        status=leader.status,
-        idle_s=idle_s,
-        question=question or dialog,
-        draft=draft,
-        workers=() if paused else load.dispatches,
-        runs=() if paused else load.runs,
-        int_tabs=_int_tabs(herdr.runner, leader.ws_id),
-        handoffs=pending,
-        inbox=unread,
+        leader.status,
+        idle_s,
+        question or dialog,
+        draft,
+        workers,
+        runs,
+        tabs,
+        pending,
+        unread,
     )
