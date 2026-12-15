@@ -76,7 +76,10 @@ def _branch_refusal(
 ) -> tuple[str | None, str, bool]:
     kind, ident, expected_prefix = spec
     meta = info.worktrees.get(worktree.resolve())
-    branch = cleanup_git.branch_name(ctx.git, worktree)
+    reuse = meta is not None and not meta.detached and meta.branch
+    branch = (
+        meta.branch if reuse and meta else cleanup_git.branch_name(ctx.git, worktree)
+    )
     reason: str | None = None
     unmerged = False
     if (meta is not None and meta.detached) or branch == "HEAD":
@@ -141,7 +144,9 @@ def _handle_dirty(
     acc: SweepAcc,
 ) -> bool:
     kind, ident, _prefix = spec
-    status = ctx.git(["-C", str(worktree), "status", "--porcelain"])
+    status = ctx.git(
+        ["--no-optional-locks", "-C", str(worktree), "status", "--porcelain"]
+    )
     if status.returncode == 0 and not status.stdout.strip():
         return False
     acc.refused.append(f"{ident}: dirty")

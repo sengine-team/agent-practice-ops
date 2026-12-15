@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import cleanup, dispatch_worktree, interactive_store
+from agent_ops.commands import TIMED_OUT
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -80,6 +81,8 @@ def _is_live_child_proc(proc: JsonObject, shell_pid: object, pgid: object) -> bo
 def pane_has_live_children(herdr: Runner, pane_id: str) -> bool:
     """True when ``herdr pane process-info`` reports a non-MCP child command."""
     res = herdr(["pane", "process-info", "--pane", pane_id])
+    if res.returncode == TIMED_OUT:
+        return True
     parsed = loads_object(res.stdout) if res.returncode == 0 else None
     result = parsed.get("result") if parsed is not None else None
     info = result.get("process_info") if isinstance(result, JsonObject) else None

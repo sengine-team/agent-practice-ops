@@ -116,9 +116,11 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
         visible={"p-shell": _SHELL_FOOTER},
     )
     res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
-    assert res.closed_panes == ("p-merged", "p-dirty-briefed")
-    want_held = ("p-dirty", "p-shell", "p-briefed")
+    assert res.closed_panes == ("p-merged", "p-briefed", "p-dirty-briefed")
+    want_held = ("p-dirty", "p-shell")
     assert (res.held_panes, res.nudged_panes, herdr.prompts) == (want_held, (), [])
+    assert briefed.is_dir()
+    assert dispatch_worktree_store.load_worktrees(st_dir)[2].status == "active"
     assert (dirty_briefed / "README.md").read_text("utf-8") == "uncommitted\n"
     assert (merged / "README.md").read_text("utf-8") == "edited\n"
     found = briefs.list_briefs(state_dir=st_dir)
@@ -243,7 +245,9 @@ def test_clean_holds_done_build_with_hidden_background_work_until_manual_brief(
         )
     )
     res = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
-    assert res.held_lines == ("skipped p-running (active dispatch)",)
+    assert (res.closed_panes, res.held_panes) == (("p-running",), ())
+    assert wt.is_dir()
+    assert dispatch_worktree_store.load_worktrees(st_dir)[0].status == "active"
 
 
 def test_clean_holds_live_run_worktree_until_run_ends(tmp_path: Path) -> None:
@@ -296,7 +300,10 @@ def _waiting_fleet(tmp_path: Path) -> tuple[Path, Path, _Herdr]:
         )
         assert _git(wt, "status", "--porcelain") == ""
     worktrees = root / ".worktrees"
-    rows = [_worker(f"p-{d}", worktrees / f"dispatch-{d}", "done") for d, *_ in _WAITS]
+    rows = [
+        _worker(f"p-{d}", worktrees / f"dispatch-{d}", "idle") | {"idle_since": 10.0}
+        for d, *_ in _WAITS
+    ]
     return st_dir, root, _Herdr(panes=rows, agents=[])
 
 
@@ -370,20 +377,108 @@ def test_clean_unblocks_deleted_and_zero_commit_active_panes_with_guards(
         panes=[_worker(p, w, "done") for p, w in specs], proc_info={"p-del": child}
     )
     first = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
-    assert first.closed_panes == ()
+    assert first.closed_panes == ("p-stale",)
     assert first.held_lines == (
         "skipped p-del (live background task or child process)",
-        "skipped p-stale (waiting on merge: unmerged commits on dispatch/d-stale)",
-        "skipped p-zero (active dispatch)",
+        "skipped p-zero (uncommitted worktree changes)",
     )
+    assert wt_stale.is_dir()
+    herdr.panes = [p for p in herdr.panes if p["pane_id"] != "p-stale"]
     herdr.proc_info.clear()
     second = clean.run_clean(now=1001.0, runner=herdr, state_dir=st_dir)
-    assert second.closed_panes == ()
-    assert "unmerged commits on dispatch/d-del" in second.held_lines[0]
-    _ = _git(root, "merge", "-q", "--no-edit", "dispatch/d-del")
+    assert (second.closed_panes, second.held_lines) == (
+        ("p-del",),
+        ("skipped p-zero (uncommitted worktree changes)",),
+    )
+    assert _git(root, "rev-parse", "--verify", "refs/heads/dispatch/d-del")
+    herdr.panes = [p for p in herdr.panes if p["pane_id"] != "p-del"]
     (wt_zero / "dirty.txt").unlink()
     third = clean.run_clean(now=1002.0, runner=herdr, state_dir=st_dir)
-    assert (third.closed_panes, third.held_panes) == (("p-del", "p-zero"), ("p-stale",))
+    assert (third.closed_panes, third.held_panes) == (("p-zero",), ())
+
+
+def test_clean_closes_clean_finished_waiting_panes_and_holds_dirty_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
+    wt_merge = _real_dispatch(st_dir, root, "d-merge", "active")
+    wt_lead = _real_dispatch(st_dir, root, "d-lead", "conflict")
+    wt_stop = _real_dispatch(st_dir, root, "d-stop", "active")
+    wt_zero = root / ".worktrees" / "dispatch-d-zero-wait"
+    _ = _git(root, "worktree", "add", "-q", "-b", "dispatch/d-zero-wait", str(wt_zero))
+    z_rec = dispatch_worktree_store.DispatchWorktree(
+        "d-zero-wait",
+        "agent-practice",
+        str(root),
+        str(wt_zero),
+        "dispatch/d-zero-wait",
+        _git(root, "rev-parse", "HEAD"),
+        "ao-d-zero-wait",
+        1.0,
+        "active",
+    )
+    dispatch_worktree_store.upsert_record(z_rec, st_dir)
+    wt_dirty = _real_dispatch(st_dir, root, "d-dirty-wait", "active")
+    wt_sdirty = _real_dispatch(st_dir, root, "d-stop-dirty", "active")
+    wt_idle = _real_dispatch(st_dir, root, "d-idle-wait", "active")
+    wt_work = _real_dispatch(st_dir, root, "d-working", "active")
+    for wt in (wt_dirty, wt_sdirty):
+        _ = (wt / "wip.txt").write_text("unsaved\n", "utf-8")
+    for did, sev in (
+        ("d-merge", "info"),
+        ("d-lead", "blocker"),
+        ("d-stop", "decision"),
+        ("d-zero-wait", "decision"),
+        ("d-dirty-wait", "blocker"),
+        ("d-stop-dirty", "info"),
+        ("d-idle-wait", "info"),
+    ):
+        _ = briefs.add_brief(
+            briefs.BriefInput("agent-practice", "Title", "Body", sev, run_id=did),
+            state_dir=st_dir,
+        )
+    herdr = _Herdr(
+        panes=[
+            _worker("p-merge", wt_merge, "done"),
+            _worker("p-lead", wt_lead, "exited"),
+            _worker("p-stop", wt_stop, "stopped"),
+            _worker("p-zero", wt_zero, "done"),
+            _worker("p-dirty", wt_dirty, "done"),
+            _worker("p-sdirty", wt_sdirty, "stopped"),
+            _worker("p-idle", wt_idle, "idle") | {"idle_since": 10.0},
+            _worker("p-work", wt_work, "working"),
+        ]
+    )
+    res = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
+    assert res.closed_panes == ("p-merge", "p-lead", "p-stop", "p-zero")
+    assert res.held_lines == (
+        "skipped p-dirty (uncommitted worktree changes)",
+        "skipped p-sdirty (uncommitted worktree changes)",
+        "skipped p-idle (waiting on merge: unmerged commits on dispatch/d-idle-wait)",
+    )
+    for wt, did in (
+        (wt_merge, "d-merge"),
+        (wt_lead, "d-lead"),
+        (wt_stop, "d-stop"),
+        (wt_zero, "d-zero-wait"),
+    ):
+        assert wt.is_dir()
+        assert _git(root, "rev-parse", "--verify", f"refs/heads/dispatch/{did}")
+    statuses = {
+        r.dispatch_id: r.status for r in dispatch_worktree_store.load_worktrees(st_dir)
+    }
+    assert (
+        statuses["d-merge"],
+        statuses["d-lead"],
+        statuses["d-stop"],
+        statuses["d-zero-wait"],
+    ) == (
+        "active",
+        "conflict",
+        "active",
+        "active",
+    )
 
 
 def _unit_spec(

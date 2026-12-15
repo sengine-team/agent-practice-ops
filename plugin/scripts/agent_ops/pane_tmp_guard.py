@@ -13,40 +13,59 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+def _walk_tree(
+    path: Path,
+    uid: int,
+    dev: int,
+    cutoff: float,
+    git_safe: Callable[[Path], bool],
+) -> dict[Path, int] | None:
+    pending, checked = [path], dict[Path, int]()
+    while pending:
+        entry = pending.pop()
+        st = entry.lstat()
+        if st.st_uid != uid or st.st_dev != dev or st.st_ctime > cutoff:
+            return None
+        if entry.name == ".git" and (
+            stat.S_IFMT(st.st_mode) not in {stat.S_IFDIR, stat.S_IFREG}
+            or not git_safe(entry.parent)
+        ):
+            return None
+        if stat.S_ISDIR(st.st_mode):
+            pending.extend(entry.iterdir())
+        checked[entry] = st.st_ctime_ns
+    return checked
+
+
 def tmp_eligible(
     path: Path,
     *,
     now: float,
     evidence: Callable[[Path], bool],
     git_safe: Callable[[Path], bool],
+    confirm: Callable[[Path], bool] | None = None,
 ) -> bool:
     """Require an owned and aged tree and affirmative liveness and Git checks."""
     try:
-        if path.resolve(strict=True) != path or not _mounts_clear(path):
-            return False
+        uid, cutoff = os.getuid(), now - 3600
         initial = path.lstat()
-        pending = [path]
-        checked: dict[Path, int] = {}
-        while pending:
-            entry = pending.pop()
-            st = entry.lstat()
-            if (
-                st.st_uid != os.getuid()
-                or st.st_dev != initial.st_dev
-                or st.st_ctime > now - 3600
-            ):
-                return False
-            if entry.name == ".git" and (
-                stat.S_IFMT(st.st_mode) not in {stat.S_IFDIR, stat.S_IFREG}
-                or not git_safe(entry.parent)
-            ):
-                return False
-            if stat.S_ISDIR(st.st_mode):
-                pending.extend(entry.iterdir())
-            checked[entry] = st.st_ctime_ns
-        if not _mounts_clear(path) or not evidence(path):
+        pre_ok = (
+            initial.st_uid == uid
+            and initial.st_ctime <= cutoff
+            and path.resolve(strict=True) == path
+            and _mounts_clear(path)
+            and evidence(path)
+        )
+        if not pre_ok:
             return False
-        return all(p.lstat().st_ctime_ns == ns for p, ns in checked.items())
+        checked = _walk_tree(path, uid, initial.st_dev, cutoff, git_safe)
+        post = confirm if confirm is not None else evidence
+        return (
+            checked is not None
+            and _mounts_clear(path)
+            and post(path)
+            and all(p.lstat().st_ctime_ns == ns for p, ns in checked.items())
+        )
     except (OSError, RuntimeError, ValueError, IndexError):
         return False
 

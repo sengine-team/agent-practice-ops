@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, interactive_store
@@ -105,22 +106,36 @@ def _live_run_ids(state_dir: Path) -> set[str]:
     }
 
 
+def _session_mtime_stale(path: Path, cutoff: float) -> bool:
+    try:
+        return path.stat().st_mtime < cutoff
+    except OSError:
+        return False
+
+
+def _prune_one_session(
+    path: Path, cutoff: float, live_runs: set[str], *, dry_run: bool
+) -> bool:
+    if not _session_mtime_stale(path, cutoff):
+        return False
+    with nullcontext() if dry_run else divisions.file_lock(path):
+        if not _session_mtime_stale(path, cutoff):
+            return False
+        raw = read_obj(path)
+        if raw and _field(raw, "run_id") in live_runs:
+            return False
+        if not dry_run:
+            path.unlink(missing_ok=True)
+        return True
+
+
 def prune_sessions(state_dir: Path, cutoff: float, *, dry_run: bool) -> list[Path]:
     """Delete session JSON files older than ``cutoff`` that belong to no live run."""
     if not (sessions_dir := state_dir / "sessions").is_dir():
         return []
     live_runs = _live_run_ids(state_dir)
-    pruned: list[Path] = []
-    for path in sorted(sessions_dir.glob("*.json")):
-        with divisions.file_lock(path):
-            try:
-                mtime = path.stat().st_mtime
-            except OSError:
-                continue
-            raw = read_obj(path) if mtime < cutoff else None
-            if mtime >= cutoff or (raw and _field(raw, "run_id") in live_runs):
-                continue
-            if not dry_run:
-                path.unlink(missing_ok=True)
-            pruned.append(path)
-    return pruned
+    return [
+        p
+        for p in sorted(sessions_dir.glob("*.json"))
+        if _prune_one_session(p, cutoff, live_runs, dry_run=dry_run)
+    ]

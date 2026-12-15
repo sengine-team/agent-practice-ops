@@ -91,11 +91,9 @@ type _DWT = dispatch_worktree.DispatchWorktree
 
 
 def _hold_reason(
-    hold: HoldContext, rec: _DWT | None, pane_id: str, dispatch_id: str = ""
+    hold: HoldContext, rec: _DWT | None, dispatch_id: str = ""
 ) -> tuple[str, _DWT | None]:
     """Return ``(reason, record)``; ``record`` is set only for unsaved dispatch work."""
-    if clean_receipt.pane_has_live_children(hold.herdr, pane_id):
-        return "live background task or child process", None
     did = rec.dispatch_id if rec else dispatch_id
     if not did:
         return "", None
@@ -110,7 +108,7 @@ def judge(
     hold: HoldContext, rec: _DWT | None, pid: str, since: float, did_arg: str = ""
 ) -> HoldVerdict:
     """Decide whether a live worker pane stays open or closes past wait expiry."""
-    reason, unsaved = _hold_reason(hold, rec, pid, did_arg)
+    reason, unsaved = _hold_reason(hold, rec, did_arg)
     if reason.startswith(clean_wait.WAITING) and since <= hold.wait_cutoff:
         note = f"{reason}; held past the {clean_wait.WAIT_EXPIRY} limit"
         return HoldVerdict(False, reason, expired=(note, rec.division if rec else ""))

@@ -82,15 +82,20 @@ def test_clean_holds_offloaded_worker_on_its_host_until_manual_brief(
             "agent-practice", "Need decision", "A or B", "decision", run_id=did
         )
     )
-    second = clean.run_clean(now=1010.0, runner=herdr, state_dir=st_dir)
-    assert (second.closed_panes, second.held_lines) == (
-        (),
-        (f"skipped wAO:p-agy (waiting on lead: open brief {ask.id})",),
+    idle_h = _Herdr(
+        panes=[_pane("wAO:p-idle", status="idle", cwd=wt) | {"idle_since": 10.0}]
     )
+    held_idle = clean.run_clean(now=1010.0, runner=idle_h, state_dir=st_dir)
+    assert (held_idle.closed_panes, held_idle.held_lines) == (
+        (),
+        (f"skipped wAO:p-idle (waiting on lead: open brief {ask.id})",),
+    )
+    second = clean.run_clean(now=1010.0, runner=herdr, state_dir=st_dir)
+    assert (second.closed_panes, second.held_panes) == (("wAO:p-agy",), ())
 
     _ = briefs.resolve_brief(ask.id)
-    third = clean.run_clean(now=1030.0, runner=herdr, state_dir=st_dir)
-    assert (third.closed_panes, third.held_panes) == (("wAO:p-agy",), ())
+    third = clean.run_clean(now=1030.0, runner=idle_h, state_dir=st_dir)
+    assert (third.closed_panes, third.held_panes) == (("wAO:p-idle",), ())
 
 
 def test_clean_counts_archived_resolved_brief_as_completion_receipt(
@@ -133,17 +138,21 @@ def test_clean_holds_active_worktree_with_only_decision_brief(
             "agent-practice", "Charter", "Added", "decision", run_id="d-dec"
         )
     )
-    herdr = _Herdr(panes=[_pane("wAO:p-dec", status="done")])
+    herdr = _Herdr(panes=[_pane("wAO:p-dec", status="idle") | {"idle_since": 10.0}])
     held = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
     assert (held.closed_panes, held.held_lines) == (
         (),
         (f"skipped wAO:p-dec (waiting on lead: open brief {ask.id})",),
     )
     _ = briefs.resolve_brief(ask.id)
+    assert clean.run_clean(
+        clean.CleanOptions(), now=1003.0, runner=herdr, state_dir=st_dir
+    ).held_lines == ("skipped wAO:p-dec (active dispatch)",)
     herdr.panes[0]["agent_status"] = "stopped"
     assert clean.run_clean(
         clean.CleanOptions(), now=1006.0, runner=herdr, state_dir=st_dir
-    ).held_lines == ("skipped wAO:p-dec (active dispatch)",)
+    ).closed_panes == ("wAO:p-dec",)
+    assert wt.is_dir()
 
 
 def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(

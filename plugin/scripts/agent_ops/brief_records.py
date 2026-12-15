@@ -45,14 +45,12 @@ class Brief:
     @property
     def is_worker_result(self) -> bool:
         """Identify dispatch results without counting the automatic Stop notice."""
-        legacy = (
-            f"Worker {self.run_id} stopped without filing a manual brief; "
-            "inspect its pane or git status if action is needed."
+        legacy_pfx = f"Worker {self.run_id} stopped without filing a manual brief;"
+        return (
+            bool(self.run_id)
+            and self.summary != stop_summary(self.run_id)
+            and not self.summary.startswith(legacy_pfx)
         )
-        return bool(self.run_id) and self.summary not in {
-            stop_summary(self.run_id),
-            legacy,
-        }
 
     @property
     def wakes_desk(self) -> bool:

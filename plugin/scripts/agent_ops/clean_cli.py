@@ -7,11 +7,19 @@ import re
 import shlex
 import sys
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING, TypeGuard, final
 
 from agent_ops import clean, clean_wait, cleanup, divisions
-from agent_ops.commands import PEER_SSH, make_runner
+from agent_ops.commands import (
+    COMMAND_TIMEOUT,
+    PEER_SSH,
+    TIMED_OUT,
+    CommandResult,
+    make_runner,
+)
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -121,21 +129,64 @@ def enabled_offload_machines() -> tuple[OffloadMachine, ...]:
     return tuple(p for x in raw_list if (p := _host_pair(x)))
 
 
-def remote_dirty(ssh_host: str, root: str, cwds: Sequence[str]) -> bool:
+def remote_dirty(
+    ssh_host: str,
+    root: str,
+    cwds: Sequence[str],
+    *,
+    timed_out: set[str] | None = None,
+) -> bool:
     """True when a remote worktree is dirty or ``peer-ssh`` cannot check it."""
     base = f"{root.rstrip('/') or chr(0)}/"
-    run = make_runner(PEER_SSH, seconds=15.0)
-    for wt in (c for c in cwds if _REMOTE_WT.search(c) or c.startswith(base)):
-        cmd = f"if [ -d {(q := shlex.quote(wt))} ]; then {_GIT} -C {q} status --porcelain -unormal; fi"
-        done = run((*_SSH, ssh_host, cmd)) if ssh_host else None
-        if done is None or done.returncode != 0 or done.stdout.strip():
-            return True
-    return False
+    wts = [c for c in cwds if _REMOTE_WT.search(c) or c.startswith(base)]
+    if not wts:
+        return False
+    if not ssh_host or (timed_out is not None and ssh_host in timed_out):
+        return True
+    parts = [
+        f"if [ -d {(q := shlex.quote(w))} ]; then {_GIT} -C {q} status --porcelain -unormal || exit 1; fi"
+        for w in wts
+    ]
+    done = make_runner(PEER_SSH, seconds=8.0)((*_SSH, ssh_host, "; ".join(parts)))
+    if done.returncode == TIMED_OUT and timed_out is not None:
+        timed_out.add(ssh_host)
+    return done.returncode != 0 or bool(done.stdout.strip())
 
 
-def bind_remote(herdr: Runner, machine: str) -> Runner:
-    """Return a Herdr runner bound to ``--machine <machine>``."""
-    return lambda args: herdr(["--machine", machine, *args])
+@final
+class RemoteRunner:
+    """Bounded ``herdr --machine`` runner that latches on first timeout."""
+
+    def __init__(self, herdr: Runner, machine: str) -> None:
+        self._herdr = herdr
+        self._machine = machine
+        self.timed_out = False
+
+    def __call__(self, args: Sequence[str]) -> CommandResult:
+        if self.timed_out:
+            return CommandResult(TIMED_OUT, "", f"{self._machine}: timed out")
+        tok = COMMAND_TIMEOUT.set(min(8.0, COMMAND_TIMEOUT.get()))
+        try:
+            res = self._herdr(["--machine", self._machine, *args])
+        finally:
+            COMMAND_TIMEOUT.reset(tok)
+        if res.returncode == TIMED_OUT:
+            self.timed_out = True
+        return res
+
+
+def bind_remote(herdr: Runner, machine: str) -> RemoteRunner:
+    """Return a bounded Herdr runner for ``--machine <machine>`` that fails fast."""
+    return RemoteRunner(herdr, machine)
+
+
+def run_parallel[T, R](fn: Callable[[T], R], items: Sequence[T]) -> list[R]:
+    """Run ``fn`` across ``items`` in a small thread pool preserving contextvars."""
+    if not items:
+        return []
+    with ThreadPoolExecutor(max_workers=min(4, len(items))) as pool:
+        futs = [pool.submit(copy_context().run, fn, item) for item in items]
+        return [f.result() for f in futs]
 
 
 def pane_key(machine: str, pane_id: str) -> str:

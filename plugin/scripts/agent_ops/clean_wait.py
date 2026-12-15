@@ -55,6 +55,29 @@ def waiting_reason(hold: HoldContext, rec: DispatchWorktree | None, did: str) ->
     )
 
 
+def finished_pane_action(
+    hold: HoldContext, rec: DispatchWorktree | None, did: str, status: str
+) -> str:
+    """Return ``'receipt'``, ``'dirty'``, or ``''`` (close) for a finished pane."""
+    eff_did = rec.dispatch_id if rec is not None else did
+    wt_ok = rec is not None and Path(rec.worktree).is_dir()
+    if (
+        status == "done"
+        and eff_did
+        and eff_did not in hold.briefed
+        and (rec is None or (rec.status == "active" and wt_ok))
+    ):
+        return "receipt"
+    if (
+        rec is not None
+        and wt_ok
+        and clean_receipt.worktree_is_dirty(hold.git, rec.worktree)
+        and (rec.status == "active" or bool(waiting_reason(hold, rec, eff_did)))
+    ):
+        return "dirty"
+    return ""
+
+
 def active_dispatch_held(
     hold: HoldContext, rec: DispatchWorktree | None, *, remote: bool
 ) -> bool:

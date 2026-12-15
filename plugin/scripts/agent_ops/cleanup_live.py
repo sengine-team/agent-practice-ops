@@ -6,13 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_state
+from agent_ops import cleanup_state, dispatch_worktree
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from agent_ops import dispatch_worktree
     from agent_ops.commands import Runner
 
 _LAUNCH_GRACE_SECS = 120.0
@@ -140,9 +139,14 @@ def active_dispatch_ids(
     live: LiveHerdr,
     moment: float,
 ) -> frozenset[str]:
-    """Return dispatch IDs that still have a live pane, agent, or launch grace."""
+    """Return dispatch IDs with a live pane, agent, open lead wait, or launch grace."""
     by_pane, _ = load_dispatch_launches(state)
     launched = frozenset(did for pane, did in by_pane.items() if pane in live.pane_ids)
+    waiting = frozenset(
+        b.run_id
+        for b in dispatch_worktree.worker_reports(state)
+        if b.severity in ("blocker", "decision") and b.resolved is None
+    )
     return frozenset(
         rec.dispatch_id
         for rec in records
@@ -150,6 +154,7 @@ def active_dispatch_ids(
         and (
             (rec.agent and rec.agent in live.agents)
             or rec.dispatch_id in launched
+            or rec.dispatch_id in waiting
             or (moment - rec.created_at) < _LAUNCH_GRACE_SECS
         )
     )

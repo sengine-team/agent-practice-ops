@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from agent_ops import clean_hold, clean_idle, clean_idle_store, clean_wait
+from agent_ops.clean_run_unit_state import FINISHED_STATUSES
 from agent_ops.clean_run_units import live_run_hold_reason
 
 if TYPE_CHECKING:
@@ -54,6 +55,7 @@ class PaneEnv:
     run_panes: Mapping[str, WorktreePanes]
     machine: str = ""
     remote_ssh: tuple[str, str] = ("", "")
+    ssh_timed_out: set[str] = field(default_factory=set)
 
 
 type PendingClose = tuple[
@@ -71,6 +73,19 @@ class SweepAcc:
     hold: clean_hold.HoldTally = field(default_factory=clean_hold.HoldTally)
     pending: list[PendingClose] = field(default_factory=list)
     dirty_lines: list[str] = field(default_factory=list)
+
+    def merge(self, other: SweepAcc) -> None:
+        self.closed.update(other.closed)
+        self.errors.extend(other.errors)
+        self.next_tracked.update(other.next_tracked)
+        self.dirty_lines.extend(other.dirty_lines)
+        dh, sh = self.hold, other.hold
+        dh.held.extend(sh.held)
+        dh.reasons.update(sh.reasons)
+        dh.prompted.extend(sh.prompted)
+        dh.prompted_for.update(sh.prompted_for)
+        dh.errors.extend(sh.errors)
+        dh.expired.update(sh.expired)
 
 
 @dataclass(frozen=True)
@@ -93,22 +108,33 @@ def _receipt_held(
     row: JsonObject,
     agent: JsonObject | None,
     binding: tuple[DispatchWorktree | None, str],
+    status: str,
 ) -> bool:
-    """Apply the live-run and completion-receipt holds."""
+    """Apply completion-receipt and dirty-worktree holds."""
     from agent_ops import clean_cli
 
     pid, env = _field(row, "pane_id"), sweep.env
-    key = clean_cli.pane_key(env.machine, pid)
-    record, did = binding
-    gone = not (record or env.idle_ctx.remote)
-    if gone and clean_idle.has_deleted_worktree(row, agent, None):
+    key, (record, did) = clean_cli.pane_key(env.machine, pid), binding
+    if not (record or env.idle_ctx.remote) and clean_idle.has_deleted_worktree(
+        row, agent, None
+    ):
         return False
     if agent is None and record is None and not did:
         return False
-    cwds = clean_idle.pane_cwds(row, agent)
-    if env.machine and clean_cli.remote_dirty(*env.remote_ssh, cwds):
+    if env.machine and clean_cli.remote_dirty(
+        *env.remote_ssh,
+        clean_idle.pane_cwds(row, agent),
+        timed_out=env.ssh_timed_out,
+    ):
         sweep.acc.hold.hold_pane(key, "uncommitted worktree changes")
         return True
+    if status in FINISHED_STATUSES:
+        action = clean_wait.finished_pane_action(env.hold, record, did, status)
+        if action == "dirty":
+            sweep.acc.hold.hold_pane(key, "uncommitted worktree changes")
+            return True
+        if action != "receipt":
+            return False
     entry = clean_idle.idle_entry_for_pane(
         key, row, agent, env.tracked_idle, env.moment
     )
@@ -134,11 +160,11 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
         return True
     did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
     rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
-    if status not in _CLOSEABLE_STATUSES and _receipt_held(
-        sweep, row, agent, (rec, did)
-    ):
+    if _receipt_held(sweep, row, agent, (rec, did), status):
         return True
-    if clean_wait.active_dispatch_held(env.hold, rec, remote=ctx.remote):
+    if status not in FINISHED_STATUSES and clean_wait.active_dispatch_held(
+        env.hold, rec, remote=ctx.remote
+    ):
         sweep.acc.hold.hold_pane(key, "active dispatch")
         return True
     return False

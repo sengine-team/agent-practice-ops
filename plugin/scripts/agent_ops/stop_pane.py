@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from agent_ops.commands import TIMED_OUT
 from agent_ops.jsontypes import JsonObject, loads_object
 from agent_ops.stop_transcript import text_field
 
@@ -39,12 +40,14 @@ def shows_background_work(visible: str) -> bool:
 def pane_shows_background_work(herdr: Runner, pane_id: str) -> bool:
     """Read the pane's visible screen and check its footer for background work."""
     res = herdr(["agent", "read", pane_id, "--source", "visible"])
-    return res.returncode == 0 and shows_background_work(res.stdout)
+    return res.returncode == TIMED_OUT or (
+        res.returncode == 0 and shows_background_work(res.stdout)
+    )
 
 
 def _child(row: JsonObject | None, key: str) -> JsonObject | None:
-    value = row.get(key) if row is not None else None
-    return value if isinstance(value, JsonObject) else None
+    v = row.get(key) if row is not None else None
+    return v if isinstance(v, JsonObject) else None
 
 
 def pane_status(herdr: Runner, pane_id: str) -> str:

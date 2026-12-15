@@ -560,3 +560,53 @@ def test_append_markdown_groups_top_five_refusal_reasons() -> None:
     assert out == f"{head}{res.summary_line()}\n{want}\n"
     assert res.to_dict()["worktrees_refused"] == list(refused)
     assert "refused:" not in res.summary_line()
+
+
+def test_pane_guard_caches_herdr_and_process_scans_across_candidates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, state = tmp_path / "tmp", tmp_path / "state"
+    root.mkdir()
+    state.mkdir()
+    dirs = [root / f"slot{i:04d}" for i in range(6)]
+    for d in dirs:
+        d.mkdir()
+    host = host_config.HostConfig(
+        fast_tmp=tmp_path, tmp_root=root, remove_pane_tmp=True
+    )
+    herdr_calls, proc_calls = 0, 0
+    scan_res: list[pane_tmp_locks.ProcUse | None] = [None]
+
+    def fake_live(
+        _runner: object, closed: frozenset[str] = frozenset()
+    ) -> cleanup_live.LiveHerdr:
+        nonlocal herdr_calls
+        herdr_calls += 1
+        live = frozenset({"w1:p1"}) - closed
+        return cleanup_live.LiveHerdr((), live, frozenset())
+
+    def fake_scan(*_args: object, **_kw: object) -> pane_tmp_locks.ProcUse | None:
+        nonlocal proc_calls
+        proc_calls += 1
+        return scan_res[0]
+
+    monkeypatch.setattr(cleanup_live, "live_herdr", fake_live)
+    monkeypatch.setattr(pane_tmp_locks, "scan_processes", fake_scan)
+    snap = cleanup_live.HerdrSnapshot(
+        panes=[{"pane_id": "w1:p1", "cwd": str(dirs[0])}], agents=[]
+    )
+    guard = cleanup_tmp.pane_guard(
+        state, config=host, now=time.time() + 7200, snap=snap
+    )
+    assert not any(guard(d) for d in dirs)
+    assert (herdr_calls, proc_calls) == (0, 1)
+
+    scan_res[0] = pane_tmp_locks.ProcUse()
+    guard_closed = cleanup_tmp.pane_guard(
+        state,
+        config=host,
+        now=time.time() + 7200,
+        snap=snap,
+        closed_panes=frozenset({"w1:p1"}),
+    )
+    assert guard_closed(dirs[0]) is True

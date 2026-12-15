@@ -560,3 +560,78 @@ def test_clean_shutdown_all_preview_apply_and_oversee_restart(
     assert all(p in inbox[0].message for p in want)
     _ = run_cli(["--force"], "force")
     assert restarts == ["apply"]
+
+
+def test_clean_bounds_remote_timeout_and_batches_remote_dirty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops.commands import COMMAND_TIMEOUT, TIMED_OUT
+
+    seen_timeouts: list[float] = []
+    calls: list[list[str]] = []
+
+    def slow_herdr(args: Sequence[str]) -> CommandResult:
+        calls.append(list(args))
+        seen_timeouts.append(COMMAND_TIMEOUT.get())
+        return CommandResult(TIMED_OUT, "", "timed out")
+
+    bound = clean_cli.bind_remote(slow_herdr, "dead-peer")
+    assert bound(["pane", "list"]).returncode == TIMED_OUT
+    assert bound(["agent", "list"]).returncode == TIMED_OUT
+    assert bound.timed_out is True
+    assert clean.clean_hold.has_live_work(bound, "w1:p1") is True
+    assert len(calls) == 1
+    assert seen_timeouts == [8.0]
+
+    ssh_calls: list[tuple[float, Sequence[str]]] = []
+    ssh_rc = [0]
+
+    def fake_mk(_prog: str, *, seconds: float = 0.0, **_kw: object) -> clean.Runner:
+        def _run(args: Sequence[str]) -> CommandResult:
+            ssh_calls.append((seconds, args))
+            return CommandResult(ssh_rc[0], "", "")
+
+        return _run
+
+    monkeypatch.setattr(clean_cli, "make_runner", fake_mk)
+    cwds = ["/m/off/dispatch-a", "/m/off/dispatch-b"]
+    latched: set[str] = set()
+    assert clean_cli.remote_dirty("peer", "/m/off", cwds, timed_out=latched) is False
+    assert len(ssh_calls) == 1
+    assert ssh_calls[0][0] == 8.0
+    assert "dispatch-a" in ssh_calls[0][1][-1]
+    assert "dispatch-b" in ssh_calls[0][1][-1]
+    ssh_rc[0] = TIMED_OUT
+    assert clean_cli.remote_dirty("peer", "/m/off", cwds, timed_out=latched) is True
+    assert clean_cli.remote_dirty("peer", "/m/off", cwds, timed_out=latched) is True
+    assert len(ssh_calls) == 2
+
+    observed_clean_timeout: list[float] = []
+    empty_remote = _FakeHerdr(
+        panes=[], workspaces=[{"workspace_id": "wU", "label": "user"}]
+    )
+    remote_calls: list[list[str]] = []
+
+    def mixed_herdr(args: Sequence[str]) -> CommandResult:
+        cmd = list(args)
+        observed_clean_timeout.append(COMMAND_TIMEOUT.get())
+        if cmd[:2] == ["--machine", "empty-peer"]:
+            remote_calls.append(cmd[2:])
+            return empty_remote(cmd[2:])
+        return _FakeHerdr(panes=[], workspaces=[]).__call__(cmd)
+
+    cfg = tmp_path / "cfg" / "agent-practice"
+    cfg.mkdir(parents=True)
+    _ = (cfg / "host.toml").write_text(
+        '[[offload]]\nname = "e"\nherdr_machine = "empty-peer"\n', "utf-8"
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    _ = clean.run_clean(
+        clean.CleanOptions(dry_run=True),
+        now=1000.0,
+        runner=mixed_herdr,
+        state_dir=tmp_path / "state",
+    )
+    assert COMMAND_TIMEOUT.get() == float("inf")
+    assert all(t <= 10.0 for t in observed_clean_timeout)
+    assert remote_calls == [["workspace", "list"]]

@@ -14,6 +14,7 @@ from agent_ops import pane_tmp_guard
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from agent_ops.cleanup_live import HerdrSnapshot
     from agent_ops.host_config import HostConfig
 
 _PID_NAME = re.compile(r"^(\d+)(?:\.(?:lock|sock|pid))?$")
@@ -100,27 +101,33 @@ def pane_name(path: Path, state: Path | None = None) -> bool:
 
 
 def pane_guard(
-    state: Path, *, config: HostConfig | None = None, now: float | None = None
+    state: Path,
+    *,
+    config: HostConfig | None = None,
+    now: float | None = None,
+    snap: HerdrSnapshot | None = None,
+    closed_panes: frozenset[str] = frozenset(),
 ) -> Callable[[Path], bool]:
     from agent_ops import cleanup_tmp_evidence
     from agent_ops.host_config import load_host_config
 
-    host = load_host_config() if config is None else config
-    git = cleanup_tmp_evidence.git_runner()
+    host, git = (
+        load_host_config() if config is None else config,
+        cleanup_tmp_evidence.git_runner(),
+    )
+    prefilter, confirm = cleanup_tmp_evidence.make_evidence(state, snap, closed_panes)
 
     def eligible(path: Path) -> bool:
-        if not host.remove_pane_tmp:
-            return False
-        if not (pane_name(path, state) or LAUNCH_NAME.fullmatch(path.name)):
+        if not host.remove_pane_tmp or not (
+            pane_name(path, state) or LAUNCH_NAME.fullmatch(path.name)
+        ):
             return False
         ts = time.time() if now is None else now
         return pane_tmp_guard.tmp_eligible(
             path,
             now=ts,
-            evidence=lambda p: (
-                cleanup_tmp_evidence.no_live_binding(p, state)
-                and cleanup_tmp_evidence.unreferenced(p)
-            ),
+            evidence=prefilter,
+            confirm=confirm,
             git_safe=lambda p: cleanup_tmp_evidence.git_safe(
                 p, host.projects, git, root=path
             ),
