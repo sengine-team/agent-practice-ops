@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, handoffs, wake
+from agent_ops import decision_briefs, divisions, handoffs, wake
 from agent_ops.decision_dialog import field
 from agent_ops.decision_records import gate_disposition
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-    from agent_ops.jsontypes import JsonObject
 
 
 def route(
@@ -76,6 +77,42 @@ def notify_oversee(desk: JsonObject, body: str, key: str) -> bool:
         return False
     _ = wake.mark_oversee_owed(queued=True, wake=True)
     return True
+
+
+_REVIEW_NOTE = (
+    "Run `agent-ops decisions scan` to review open decision briefs. Verify each genuine "
+    "owner choice and any claimed gate's cited lead review before qualifying it with "
+    "`agent-ops decisions qualify ID`. Use `agent-ops decisions next` for the active question."
+)
+
+
+def notify_reviews(
+    rows: list[JsonObject], desk: JsonObject, now: float, watermark: JsonObject
+) -> None:
+    notices = [
+        item
+        for item in handoffs.list_handoffs(divisions.OVERSEE_DIVISION, inbox=True)
+        if item.id.startswith("h-message-") and item.message == _REVIEW_NOTE
+    ]
+    for duplicate in notices[:-1]:
+        _ = handoffs.mark_done(duplicate.id, now=now)
+    current = decision_briefs.review_revisions(rows)
+    prior = watermark.get("revisions")
+    revisions = prior if isinstance(prior, JsonObject) else JsonObject()
+    if any(revisions.get(key) != revision for key, revision in current.items()):
+        previous = field(watermark, "key")
+        fingerprint = hashlib.sha256(
+            json.dumps([previous, current], sort_keys=True).encode()
+        ).hexdigest()
+        key = f"decisions-scan:{fingerprint}"
+        if not notices and not notify_oversee(desk, _REVIEW_NOTE, key):
+            return
+        watermark["key"] = fingerprint
+    # Keep the old markers readable by a previous Agent Ops version.
+    for row in rows:
+        if field(row, "id") in current:
+            row["notified"] = decision_briefs.review_key(row)
+    watermark["revisions"] = current
 
 
 def _wake_brief_review(row: JsonObject) -> None:

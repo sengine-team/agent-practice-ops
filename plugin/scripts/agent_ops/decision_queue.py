@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     decision_briefs,
+    decision_local,
     decision_recovery,
     decision_routes,
     decision_scan,
@@ -37,11 +36,6 @@ _DESK_NOTE = (
     "Record the reply with `agent-ops decisions answer ID ANSWER`, adding "
     "`--knowledge REFERENCE` for reusable rulings. If canceled or interrupted, leave "
     "the ID pending. The tick routes the answer and selects the next question."
-)
-_REVIEW_NOTE = (
-    "Run `agent-ops decisions scan` to review open decision briefs. Verify each genuine "
-    "owner choice and any claimed gate's cited lead review before qualifying it with "
-    "`agent-ops decisions qualify ID`. Use `agent-ops decisions next` for the active question."
 )
 
 
@@ -86,35 +80,6 @@ def _notify_active(row: JsonObject, desk: JsonObject) -> None:
         row["notified"] = key
 
 
-def _notify_reviews(
-    rows: list[JsonObject], desk: JsonObject, now: float, watermark: JsonObject
-) -> None:
-    notices = [
-        item
-        for item in handoffs.list_handoffs(divisions.OVERSEE_DIVISION, inbox=True)
-        if item.id.startswith("h-message-") and item.message == _REVIEW_NOTE
-    ]
-    for duplicate in notices[:-1]:
-        _ = handoffs.mark_done(duplicate.id, now=now)
-    current = decision_briefs.review_revisions(rows)
-    prior = watermark.get("revisions")
-    revisions = prior if isinstance(prior, JsonObject) else JsonObject()
-    if any(revisions.get(key) != revision for key, revision in current.items()):
-        previous = field(watermark, "key")
-        fingerprint = hashlib.sha256(
-            json.dumps([previous, current], sort_keys=True).encode()
-        ).hexdigest()
-        key = f"decisions-scan:{fingerprint}"
-        if not notices and not decision_routes.notify_oversee(desk, _REVIEW_NOTE, key):
-            return
-        watermark["key"] = fingerprint
-    # Keep the old markers readable by a previous Agent Ops version.
-    for row in rows:
-        if field(row, "id") in current:
-            row["notified"] = decision_briefs.review_key(row)
-    watermark["revisions"] = current
-
-
 def _select(rows: list[JsonObject]) -> JsonObject | None:
     for row in rows:
         if row.get("active") is True and not eligible(row):
@@ -139,7 +104,7 @@ def tick(now: float) -> bool:
         watermark = (
             JsonObject(
                 revisions=JsonObject(
-                    **decision_briefs.review_revisions(rows, previously_notified=True)
+                    decision_briefs.review_revisions(rows, previously_notified=True)
                 )
             )
             if stored is None
@@ -153,7 +118,7 @@ def tick(now: float) -> bool:
         receipts = {item.id: item for item in handoffs.list_handoffs(include_done=True)}
         for row in rows:
             decision_routes.route_dialog(row, receipts, now)
-            decision_briefs.close_completed(row, now)
+            decision_local.close_completed(row, now)
             if scan is not None:
                 decision_recovery.recover(row, scan, config, now)
                 decision_recovery.stale(row, scan, config, now)
@@ -161,7 +126,7 @@ def tick(now: float) -> bool:
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
         if pending and (scan is not None or pending.get("source") == "brief"):
             _notify_active(pending, desk)
-        _notify_reviews(rows, desk, now, watermark)
+        decision_routes.notify_reviews(rows, desk, now, watermark)
         if watermark != stored:
             divisions.write_json_list(review_path, [watermark])
         divisions.write_json_list(path, rows)

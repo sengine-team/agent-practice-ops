@@ -1202,7 +1202,8 @@ consumers = ["agent_ops.dispatch_worktree", "agent_ops.cli", "agent_ops.codex_la
 name = "tests.codex_trust"
 paths = []
 tests = ["plugin/tests/test_codex_hook_trust.py", "plugin/tests/test_codex_local_plugins.py", "plugin/tests/test_codex_project_hooks.py"]
-budget_lines = 726
+# Scoped grant b-20261215-2311-ee56 covers the legacy Codex hook preflight replays.
+budget_lines = 749
 reason = "Cover standalone Codex hook trust, owner-local source checks, and install verification independently of production size."
 owns = "Regression coverage for Codex hook trust and owner-local plugin verification."
 
@@ -1264,7 +1265,8 @@ paths = [
 ]
 # raised from 960 to 970 on 2026-12-13 for decisions sprawl-grant (owner brief b-20261213-2136-2d1b), within the agent_ops.rules reallocation
 # Scoped grant b-20261214-0129-4ffc covers the measured decision refusal diagnostics.
-budget_lines = 1040
+# Scoped grant b-20261215-2311-ee56 covers the persisted decision review notices.
+budget_lines = 1066
 reason = "Decision brief collection, division review, gate provenance, and one durable owner decision in flight."
 owns = "Collecting decision briefs, recording decision state, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]
@@ -1289,7 +1291,8 @@ name = "tests.decision-workflow"
 paths = []
 tests = ["plugin/tests/test_decision_queue.py"]
 # practice:ovr grant b-20261215-1920-884e, expert b-20261215-1918-1373: 613 lines for the oversee inbox regressions
-budget_lines = 613
+# Scoped grant b-20261215-2311-ee56 covers the decision scan notice regressions.
+budget_lines = 645
 reason = "Budget the CLI and Herdr workflow replays separately from production queue logic."
 owns = "Decision queue integration coverage for division review, scoped Sprawl grants, and owner answers."
 
@@ -1354,7 +1357,8 @@ paths = [
 tests = []
 # practice:ovr granted d-20261213-1705-9e39 25 lines in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2): wiring main-only routing, remote launch tracking and offload return; measured 1421
 # Raised to 1446 for early named-host validation and SSH aliases, per lead grant b-20261214-0440-37b4.
-budget_lines = 1454
+# Scoped grant b-20261215-2311-ee56 covers legacy remote Codex hook preflight.
+budget_lines = 1459
 reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom probe, workload estimates, scheduling policy, and auto-selection for dispatch --machine."
 owns = "Loading portable offload hosts from local host.toml, toggling enabled, probing CPU/RAM headroom, estimating dispatch workload, scheduling auto placement, and launching the placed worker brief with its plugin scope."
 capabilities = ["subprocess"]

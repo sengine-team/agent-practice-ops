@@ -16,9 +16,6 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import Runner
 
-EXPIRED_MONITOR_SCOPE = "expired-monitor"
-LOCAL_CLOSE_SCOPES = frozenset({EXPIRED_MONITOR_SCOPE, "dead-tmp-clean"})
-
 
 def owner_answered(key: str, evidence: str, class_id: str) -> bool:
     """Verify a cited ruling or an answered decision for this class."""
@@ -138,17 +135,3 @@ def review_revisions(
         if _awaits_review(row)
         and (not previously_notified or row.get("notified") == review_key(row))
     }
-
-
-def close_completed(row: JsonObject, now: float) -> None:
-    local = row.get("local_disposition")
-    carve_out = (
-        isinstance(local, JsonObject) and local.get("scope") in LOCAL_CLOSE_SCOPES
-    )
-    if (
-        row.get("source") == "brief"
-        and (row.get("acknowledged") is not None or carve_out)
-        and row.get("cleared") is None
-    ):
-        _ = briefs.resolve_brief(field(row, "id"), now=now)
-        row.update(cleared=now, active=False)

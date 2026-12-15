@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from agent_ops import authority, briefs, decision_briefs, divisions, sprawl_approvals
 from agent_ops import decision_records as dr
 from agent_ops.decision_dialog import field
 from agent_ops.divisions_match import match_local_division
-
-if TYPE_CHECKING:
-    from agent_ops.jsontypes import JsonObject
+from agent_ops.jsontypes import JsonObject
 
 _CARVE_OUT_CHECKS = {
     "expired-monitor": "expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false",
@@ -104,3 +101,17 @@ def answer_refusal(
         row["approval"] = authority.owner_receipt(provenance, evidence, now)
         divisions.write_json_list(path, rows)
     return ""
+
+
+def close_completed(row: JsonObject, now: float) -> None:
+    local = row.get("local_disposition")
+    carve_out = (
+        isinstance(local, JsonObject) and local.get("scope") in _CARVE_OUT_CHECKS
+    )
+    if (
+        row.get("source") == "brief"
+        and (row.get("acknowledged") is not None or carve_out)
+        and row.get("cleared") is None
+    ):
+        _ = briefs.resolve_brief(field(row, "id"), now=now)
+        row.update(cleared=now, active=False)
