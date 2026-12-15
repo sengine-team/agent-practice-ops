@@ -13,7 +13,7 @@ STUCK_HANDOFF_SECONDS = 1800.0
 _stale_check: object = None
 
 
-def _read_rows(path: Path) -> list[JsonObject]:
+def read_rows(path: Path) -> list[JsonObject]:
     try:
         raw: object = json.loads(
             path.read_text(encoding="utf-8"), object_pairs_hook=JsonObject
@@ -27,7 +27,7 @@ def obsolete_decision_receipts(state_dir: Path) -> set[str]:
     """Find handoffs that lost their purpose when the source dialog cleared."""
     return {
         value
-        for row in _read_rows(state_dir / "decisions.json")
+        for row in read_rows(state_dir / "decisions.json")
         if row.get("cleared") is not None
         for key, value in row.items()
         if key.endswith("_receipt") and isinstance(value, str)
@@ -91,7 +91,7 @@ def stuck_handoff_findings(
     found = [
         item
         for path in sorted((state / "handoffs").glob("*.json"))
-        for entry in _read_rows(path)
+        for entry in read_rows(path)
         if isinstance(receipt := entry.get("id"), str)
         and receipt not in obsolete
         and (item := _stuck_finding(entry, moment, max_age_s)) is not None

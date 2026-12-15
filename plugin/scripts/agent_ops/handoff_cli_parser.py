@@ -55,13 +55,34 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     _ = list_cmd.add_argument(
         "--inbox", action="store_true", help="only unacknowledged inbox handoffs"
     )
+    _ = list_cmd.add_argument(
+        "--new",
+        "--since-last-wake",
+        dest="new_only",
+        action="store_true",
+        help="only unread inbox notices from or since the last wake",
+    )
 
-    for action, help_text in (
-        ("done", "mark a handoff completed"),
-        ("ack", "acknowledge inbox receipt without completing the handoff"),
-    ):
-        finish = sub.add_parser(action, help=help_text)
-        _ = finish.add_argument("id", help="exact handoff ID")
+    done_cmd = sub.add_parser("done", help="mark a handoff completed")
+    _ = done_cmd.add_argument("id", help="exact handoff ID")
+    ack_cmd = sub.add_parser(
+        "ack", help="acknowledge inbox receipt without completing the handoff"
+    )
+    _ = ack_cmd.add_argument("ids", nargs="*", help="exact handoff ID(s)")
+    _ = ack_cmd.add_argument("--division", default="", help="division for batch ack")
+    _ = ack_cmd.add_argument(
+        "--new",
+        "--since-last-wake",
+        dest="new_only",
+        action="store_true",
+        help="ack unread inbox notices from or since the last wake",
+    )
+    _ = ack_cmd.add_argument(
+        "--all",
+        dest="all_inbox",
+        action="store_true",
+        help="ack all unread inbox notices for the division",
+    )
 
     del_cmd = sub.add_parser(
         "deliver", help="deliver undelivered handoffs to division leaders"

@@ -318,3 +318,154 @@ def test_brief_add_and_tick_dispatches_wake_idle_lead(
         assert cli.main(["tick-dispatches"]) == 0
     assert len(desk.prompts()) == 5
     assert len([w for w in woken if w[0] == "sysadmin"]) == 3
+
+
+def test_pending_dispatch_dedupes_across_archive_and_notifies_state_transitions(
+    desk: Desk, monkeypatch: MP
+) -> None:
+    mk = dispatch_worktree.IntegrateResult
+    inbox_path = handoffs.division_file("sysadmin", inbox=True)
+    held_b1 = mk(
+        "d-tr", "pending", "dispatch/d-tr", "/r", (), "b-1", "hold", "sysadmin"
+    )
+    monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [held_b1])
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 1
+    assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 1
+    # Simulate lead closing and garden archiving the inbox notice.
+    divisions.write_json_list(inbox_path, [])
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 1
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    # State transitions to a new hold or merged emit once each.
+    for next_res in (
+        mk("d-tr", "pending", "dispatch/d-tr", "/r", (), "mh-1", "hold", "sysadmin"),
+        mk("d-tr", "merged", "dispatch/d-tr", "/r", (), "", "", "sysadmin"),
+    ):
+        monkeypatch.setattr(cli_parallel, "integrate_completed", lambda r=next_res: [r])
+        assert cli.main(["tick-dispatches"]) == 0
+        divisions.write_json_list(inbox_path, [])
+        assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 3
+
+
+def test_consolidated_wake_pointer_lists_inline_notices_cap_and_older_count(
+    desk: Desk, capsys: Cap
+) -> None:
+    desk.set("working")
+    created = [
+        handoffs.add_handoff(
+            handoffs.HandoffInput("sysadmin", f"Notice {i:02d}", "body", inbox=True),
+            now=100.0 + i,
+        )
+        for i in range(1, 13)
+    ]
+    _ = wake.pointer_mark("sysadmin").write_text("ovr-sys", encoding="utf-8")
+    desk.set()
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    [first_prompt] = desk.prompts()
+    text = first_prompt[3]
+    assert "\n" not in text
+    assert "12 unread inbox notice(s) for `sysadmin`" in text
+    assert f"{created[-1].id}: Notice 12" in text
+    assert "+2 more" in text
+    assert "Notice 01" not in text
+    # Two new notices arrive while the first 12 stay unacked.
+    fresh_a = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "Fresh A", "body", inbox=True), now=200.0
+    )
+    fresh_b = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "Fresh B", "body", inbox=True), now=201.0
+    )
+    _ = wake.pointer_mark("sysadmin").write_text("ovr-sys", encoding="utf-8")
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    second_text = desk.prompts()[1][3]
+    assert (
+        "2 new unread inbox notice(s) for `sysadmin` (+12 older unread;" in second_text
+    )
+    assert f"{fresh_b.id}: Fresh B" in second_text
+    assert f"{fresh_a.id}: Fresh A" in second_text
+    assert "Notice 12" not in second_text
+
+
+def test_handoff_list_new_filter_and_batch_ack(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    old1 = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "Old 1", "body", inbox=True), now=10.0
+    )
+    old2 = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "Old 2", "body", inbox=True), now=11.0
+    )
+    _ = wake.pointer_mark("sysadmin").write_text("ovr-sys", encoding="utf-8")
+    _ = _deliver(capsys)
+    new1 = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "New 1", "body", inbox=True), now=20.0
+    )
+    new2 = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "New 2", "body", inbox=True), now=21.0
+    )
+    _ = wake.pointer_mark("sysadmin").write_text("ovr-sys", encoding="utf-8")
+    _ = _deliver(capsys)
+    new3 = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "New 3", "body", inbox=True), now=22.0
+    )
+    for flag in ("--new", "--since-last-wake"):
+        assert cli.main(["handoff", "list", "--division", "sys", flag, "--json"]) == 0
+        got = [h["id"] for h in json.loads(capsys.readouterr().out)["handoffs"]]
+        assert got == [new3.id, new2.id, new1.id]
+    assert cli.main(["handoff", "list", "--division", "sys", "--inbox", "--new"]) == 0
+    assert "2 older unread" in capsys.readouterr().out
+    # Non-owner and invalid argument combinations are rejected.
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "other")
+    assert cli.main(["handoff", "ack", "--division", "sys", "--new"]) == 1
+    _ = capsys.readouterr()
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "sysadmin")
+    assert cli.main(["handoff", "ack"]) == 2
+    assert cli.main(["handoff", "ack", old1.id, "--new"]) == 2
+    assert cli.main(["handoff", "ack", "--division", "sys", "--new", "--all"]) == 2
+    monkeypatch.delenv("AGENT_OPS_DIVISION", raising=False)
+    monkeypatch.delenv("AGENT_RUNS_DIVISION", raising=False)
+    assert cli.main(["handoff", "ack", "--new"]) == 2
+    monkeypatch.setenv("AGENT_OPS_DIVISION", "sysadmin")
+    _ = capsys.readouterr()
+    # Batch-ack --new clears only the new batch; multi-ID ack handles partial failure.
+    assert cli.main(["handoff", "ack", "--division", "sys", "--new"]) == 0
+    batch = json.loads(capsys.readouterr().out)
+    assert batch["count"] == 3
+    assert {r["id"] for r in batch["acknowledged"]} == {new1.id, new2.id, new3.id}
+    assert cli.main(["handoff", "list", "--division", "sys", "--new", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["handoffs"] == []
+    assert cli.main(["handoff", "ack", old1.id, "h-missing"]) == 1
+    partial = json.loads(capsys.readouterr().out)
+    assert (partial["count"], partial["acknowledged"][0]["id"]) == (1, old1.id)
+    assert cli.main(["handoff", "ack", old2.id]) == 0
+    _ = capsys.readouterr()
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    # Legacy batch-0 .notified entries are excluded from --new while newer items show.
+    legacy = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "Legacy", "body", inbox=True), now=28.0
+    )
+    divisions.write_json_list(wake.notified_mark("sysadmin"), [{"id": legacy.id}])
+    fresh = handoffs.add_handoff(
+        handoffs.HandoffInput("sysadmin", "After legacy", "body", inbox=True), now=29.0
+    )
+    assert cli.main(["handoff", "list", "--division", "sys", "--new", "--json"]) == 0
+    assert [h["id"] for h in json.loads(capsys.readouterr().out)["handoffs"]] == [
+        fresh.id
+    ]
+    # Batch-ack --all clears all unread notices in one call.
+    assert cli.main(["handoff", "ack", "--division", "sys", "--all"]) == 0
+    assert json.loads(capsys.readouterr().out)["count"] == 2
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    # Generic wake wrapper titles extract concise single-line labels.
+    bullet_item = handoffs.Handoff(
+        id="h-1",
+        division="sysadmin",
+        title="Message for ovr-sys",
+        message="New handoff queued:\n- h-9: **Mount disk** — full details",
+        created=1.0,
+        inbox=True,
+    )
+    assert wake.notice_label(bullet_item) == "h-9: Mount disk"

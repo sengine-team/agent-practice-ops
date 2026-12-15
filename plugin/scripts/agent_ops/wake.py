@@ -11,17 +11,25 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import handoff_messages, handoffs, inbox_cutover, wake_scan
+from agent_ops import handoff_messages, handoffs, inbox_cutover, wake_inbox, wake_scan
 
 STUCK_HANDOFF_SECONDS = wake_scan.STUCK_HANDOFF_SECONDS
 escalate_stale_messages = wake_scan.escalate_stale_messages
+filter_new_notices = wake_inbox.filter_new_notices
+notice_label = wake_inbox.notice_label
+notified_batches = wake_inbox.notified_batches
+notified_mark = wake_inbox.notified_mark
 obsolete_decision_receipts = wake_scan.obsolete_decision_receipts
+prompt_with_watermark = wake_inbox.prompt_with_watermark
+queue_pointer_hooks = wake_inbox.queue_pointer_hooks
+record_notified = wake_inbox.record_notified
 register_stale_check = wake_scan.register_stale_check
 resolve_state_dir = wake_scan.resolve_state_dir
 scan_stuck_handoffs = wake_scan.scan_stuck_handoffs
 stale_message_findings = wake_scan.stale_message_findings
 stale_message_lines = wake_scan.stale_message_lines
 stuck_handoff_findings = wake_scan.stuck_handoff_findings
+unread_batch = wake_inbox.unread_batch
 
 type WakeOutcome = Literal[
     "queued", "prompted", "started", "deferred", "blocked", "sleeping", "failed"

@@ -82,32 +82,32 @@ def _flush_oversee(moment: float) -> list[_ptr.PointerResult]:
         if not _enabled(owed):
             return []
         inbox = handoffs.list_handoffs(queue, inbox=True)
-        unread = {i.id for i in _orders.pending_inbox(inbox, moment)}
-        return _notify_oversee(mark, queue, unread, owed)
+        return _notify_oversee(mark, queue, _orders.pending_inbox(inbox, moment), owed)
 
 
 def _notify_oversee(
-    mark: Path, queue: str, unread: set[str], owed: bool
+    mark: Path, queue: str, eligible: list[handoffs.Handoff], owed: bool
 ) -> list[_ptr.PointerResult]:
-    rcpt = mark.with_suffix(".notified")
-    rows = divisions.read_json_list(rcpt)
-    prior = {k for r in rows if isinstance(k := r.get("id"), str)}
-    if not unread.difference(prior):
+    prior = wake.notified_batches(queue)
+    fresh = [i for i in eligible if i.id not in prior]
+    if not fresh:
         mark.unlink(missing_ok=True)
         return []
     divisions.atomic_write(mark, "chat" if owed else queue)
+    batch = wake.unread_batch(queue, eligible)
+    all_ids, new_ids = tuple(i.id for i in eligible), tuple(i.id for i in fresh)
     desks = _ptr.Desks[Runner](
         owed=lambda: {queue: queue},
-        unread=lambda _: len(unread),
+        unread=lambda _: batch,
         mark=lambda _: mark,
         resolve=_resolve_oversee,
-        prompt=lambda h, n, b: _prompt_oversee(h, n, b, owed),
+        prompt=lambda h, n, b: wake.prompt_with_watermark(
+            queue, new_ids, lambda: _prompt_oversee(h, n, b, owed), unread_ids=all_ids
+        ),
         herdr=make_runner("herdr", seconds=5.0),
     )
     results = _ptr.flush(desks, queue)
-    if any(r.typed for r in results):
-        divisions.write_json_list(rcpt, [{"id": k} for k in sorted(unread)])
-    elif owed:
+    if not any(r.typed for r in results) and owed:
         divisions.atomic_write(mark, "chat")
     return results
 

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial
 from typing import TYPE_CHECKING
 
 from agent_ops import desk_hook, wake
@@ -198,7 +197,10 @@ def _store_result(
 def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerResult]:
     """Type owed inbox pointers into idle, empty desks; ``only`` names one queue."""
     runner = make_runner("herdr") if herdr is None else herdr
-    owed = partial(_msg.owed_pointer_desks, only)
-    marks = (owed, wake.unread_notices, wake.pointer_mark)
-    desks = pointer.Desks(*marks, resolve_herdr_target, prompt_agent, runner)
-    return pointer.flush(desks)
+    results: list[PointerResult] = []
+    for queue, desk in _msg.owed_pointer_desks(only).items():
+        unread, prompt = wake.queue_pointer_hooks(queue, prompt_agent)
+        marks = (lambda q=queue, d=desk: {q: d}, unread, wake.pointer_mark)
+        desks = pointer.Desks(*marks, resolve_herdr_target, prompt, runner)
+        results.extend(pointer.flush(desks, queue))
+    return results

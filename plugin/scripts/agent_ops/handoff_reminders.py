@@ -7,13 +7,19 @@ import sys
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs, divisions, handoffs, wake
+from agent_ops.handoff_identity import owns_handoff
+from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    import argparse
+    from collections.abc import Callable, Sequence
 
     from agent_ops.handoffs import Handoff
 
     type DeliverFn = Callable[..., tuple[list[Handoff], list[str]]]
+    type AckFn = Callable[[Handoff], Handoff | None]
+    type AckIdFn = Callable[[str], Handoff | None]
+    type SelectFn = Callable[[str, bool], tuple[str, list[Handoff]]]
 
 
 def reminder_key(item: Handoff) -> str:
@@ -72,3 +78,63 @@ def deliver_chat(item: Handoff, deliver_fn: DeliverFn, moment: float) -> int:
                 mark = wake.pointer_mark(item.division).with_suffix(".oversee-owed")
                 divisions.atomic_write(mark, "chat")
     return int(bool(failed))
+
+
+def ack_batch_items(
+    target_div: str, items: Sequence[Handoff], ack_fn: AckFn
+) -> tuple[int, list[dict[str, object]], str]:
+    """Acknowledge ``items`` for ``target_div`` after verifying division ownership."""
+    if not target_div:
+        return 2, [], "Pass --division or set AGENT_OPS_DIVISION with --new/--all."
+    if not owns_handoff(target_div):
+        log_event("handoff-ack-refused", handoff="*", queue=target_div)
+        return 1, [], "Only the receiving agent can acknowledge this handoff."
+    for item in items:
+        if not owns_handoff(item.division):
+            log_event("handoff-ack-refused", handoff=item.id, queue=item.division)
+            return 1, [], "Only the receiving agent can acknowledge this handoff."
+    receipts = [r.to_dict() for item in items if (r := ack_fn(item)) is not None]
+    return 0, receipts, ""
+
+
+def _parse_ack_ids(args: argparse.Namespace) -> list[str]:
+    raw_ids = getattr(args, "ids", None)
+    ids = [str(x) for x in raw_ids] if raw_ids else []
+    if not ids and (single := str(getattr(args, "id", "") or "")):
+        ids = [single]
+    return ids
+
+
+def _ack_id_list(ids: list[str], ack_id_fn: AckIdFn) -> tuple[int, object | None, str]:
+    if len(ids) == 1:
+        receipt = ack_id_fn(ids[0])
+        return (0, receipt.to_dict(), "") if receipt is not None else (1, None, "")
+    receipts = [r.to_dict() for hid in ids if (r := ack_id_fn(hid)) is not None]
+    payload = {"acknowledged": receipts, "count": len(receipts)} if receipts else None
+    return (0 if len(receipts) == len(ids) else 1), payload, ""
+
+
+def run_ack(
+    args: argparse.Namespace,
+    *,
+    select_fn: SelectFn,
+    ack_item_fn: AckFn,
+    ack_id_fn: AckIdFn,
+) -> tuple[int, object | None, str]:
+    """Dispatch single, multi-ID, or ``--new``/``--all`` inbox acknowledgement."""
+    ids = _parse_ack_ids(args)
+    new_only = bool(getattr(args, "new_only", False))
+    all_inbox = bool(getattr(args, "all_inbox", False))
+    batch_mode = new_only or all_inbox
+    if new_only and all_inbox:
+        return 2, None, "Pass --new or --all, not both."
+    if ids and batch_mode:
+        return 2, None, "Pass handoff IDs or --new/--all, not both."
+    if batch_mode:
+        div, items = select_fn(str(getattr(args, "division", "") or ""), new_only)
+        code, receipts, error = ack_batch_items(div, items, ack_item_fn)
+        payload = None if error else {"acknowledged": receipts, "count": len(receipts)}
+        return code, payload, error
+    if not ids:
+        return 2, None, "Pass one or more handoff IDs, or --new / --all."
+    return _ack_id_list(ids, ack_id_fn)
