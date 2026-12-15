@@ -1,89 +1,78 @@
-"""Hold live run worktree panes unless their unit is merged or completed and clean."""
+"""Hold active run worktree panes while closing superseded or clean finished units."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_idle, clean_receipt, clean_run_unit_state
+from agent_ops import clean_idle, clean_idle_store, clean_receipt
+from agent_ops import clean_run_unit_state as _st
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
     from agent_ops.commands import Runner
     from agent_ops.jsontypes import JsonObject
 
-_WORKTREES_DIR = ".worktrees"
+_CLOSABLE = frozenset({"blocked", "failed", "done"})
+_field = clean_idle_store.field
 
 
-def _live_run_target(
-    raw_path: str, live_runs: frozenset[str]
-) -> tuple[Path, str, str] | None:
-    parts = Path(raw_path.removesuffix(" (deleted)")).parts
-    try:
-        idx = parts.index(_WORKTREES_DIR)
-        entry = parts[idx + 1]
-    except (ValueError, IndexError):
-        return None
-    wt = Path(*parts[: idx + 2])
-    for rid in sorted(live_runs, key=len, reverse=True):
-        prefix = f"run-{rid}"
-        if entry == prefix:
-            return wt, rid, ""
-        if entry.startswith(f"{prefix}-"):
-            return wt, rid, entry.removeprefix(f"{prefix}-")
-    return None
-
-
-def _is_ancestor(git: Runner, wt: Path, commit: str, target: str) -> bool:
-    cmd = [
-        "-C",
-        str(wt),
-        "--no-replace-objects",
-        "merge-base",
-        "--is-ancestor",
-        commit,
-        target,
-    ]
-    return git(cmd).returncode == 0
-
-
-def _commits_landed(
-    git: Runner, wt: Path, run_id: str, unit_id: str, state: tuple[str, str]
-) -> bool:
-    commit, target = state
-    head_res = git(["-C", str(wt), "rev-parse", "--verify", "-q", "HEAD"])
-    wt_head = head_res.stdout.strip() if head_res.returncode == 0 else ""
-    if not wt_head or not _is_ancestor(git, wt, wt_head, target):
-        return False
-    if commit and not _is_ancestor(git, wt, commit, target):
-        return False
-    unit_ref = f"refs/heads/run/{run_id}/{unit_id}"
-    show = git(["-C", str(wt), "show-ref", "--verify", "--quiet", unit_ref])
-    if show.returncode == 1:
-        return True
-    return show.returncode == 0 and _is_ancestor(git, wt, unit_ref, target)
+def index_run_panes(
+    pane_rows: Sequence[JsonObject],
+    agents: Mapping[str, JsonObject],
+    worker_ws: Mapping[str, str],
+    live_runs: frozenset[str],
+) -> dict[str, _st.WorktreePanes]:
+    """Summarize worker panes, active panes, and newest pane per run-unit worktree."""
+    by_wt: dict[str, list[tuple[str, bool, tuple[int, int, str]]]] = {}
+    for order, row in enumerate(pane_rows) if live_runs else ():
+        pid = _field(row, "pane_id")
+        if not pid or _field(row, "workspace_id") not in worker_ws:
+            continue
+        ag = agents.get(pid)
+        st = _st.pane_status(row, ag)
+        if ag is None and st in ("", "unknown"):
+            continue
+        item = (pid, st == "working", (_st.pane_seq(row, ag), order, pid))
+        for raw in clean_idle.pane_cwds(row, ag):
+            hit = _st.live_run_target(raw, live_runs)
+            if hit is not None and hit[2] not in ("", "integration"):
+                by_wt.setdefault(str(hit[0]), []).append(item)
+    return {
+        w: _st.WorktreePanes(
+            frozenset(p for p, _, _ in xs),
+            frozenset(p for p, a, _ in xs if a),
+            max(r for _, _, r in xs)[2],
+        )
+        for w, xs in by_wt.items()
+    }
 
 
 def _unit_hold_reason(
-    ctx: clean_idle.IdleContext, git: Runner, wt: Path, run_id: str, unit_id: str
+    ctx: clean_idle.IdleContext,
+    git: Runner,
+    target: tuple[Path, str, str],
+    pid: str,
+    wp: _st.WorktreePanes,
 ) -> str:
+    wt, run_id, unit_id = target
     if ctx.remote or not unit_id or unit_id == "integration":
         return "live run worktree"
+    if wp.working - {pid}:
+        return ""
     res = git(["-C", str(wt), "rev-parse", "--git-common-dir"])
-    common_raw = res.stdout.strip() if res.returncode == 0 else ""
-    if not common_raw:
+    raw = res.stdout.strip() if res.returncode == 0 else ""
+    if not raw:
+        return "" if wp.newest and wp.newest != pid else "live run worktree"
+    store = (wt / raw).resolve() / "agent-ops" / run_id
+    status, latest, merged = _st.unit_state(ctx.state_dir, store, run_id, unit_id)
+    if pid != (latest or wp.newest or pid):
+        return ""
+    if status not in _CLOSABLE and not merged:
         return "live run worktree"
-    common = Path(common_raw)
-    base = (common if common.is_absolute() else wt / common).resolve()
-    state = clean_run_unit_state.unit_completion(
-        ctx.state_dir, base / "agent-ops" / run_id, run_id, unit_id
-    )
-    if state is None or not _commits_landed(git, wt, run_id, unit_id, state):
-        return "live run worktree"
-    return (
-        "uncommitted worktree changes"
-        if clean_receipt.worktree_is_dirty(git, str(wt))
-        else ""
-    )
+    dirty = clean_receipt.worktree_is_dirty(git, str(wt))
+    return "uncommitted worktree changes" if dirty else ""
 
 
 def live_run_hold_reason(
@@ -91,13 +80,18 @@ def live_run_hold_reason(
     git: Runner,
     pane: JsonObject,
     ag: JsonObject | None,
+    run_panes: Mapping[str, _st.WorktreePanes] | None = None,
 ) -> str:
     """Return why a pane in a live run worktree stays open, or empty if safe to close."""
+    pid = _field(pane, "pane_id")
+    done = _st.pane_status(pane, ag) in _st.FINISHED_STATUSES
     for raw in clean_idle.pane_cwds(pane, ag):
-        if (hit := _live_run_target(raw, ctx.live_runs)) is None:
+        hit = _st.live_run_target(raw, ctx.live_runs)
+        if hit is None or not (ctx.remote or hit[0].is_dir()):
             continue
-        if not (ctx.remote or hit[0].is_dir()):
-            continue
-        if reason := _unit_hold_reason(ctx, git, *hit):
+        if not done:
+            return "live run worktree"
+        wp = (run_panes or {}).get(str(hit[0]), _st.WorktreePanes())
+        if reason := _unit_hold_reason(ctx, git, hit, pid, wp):
             return reason
     return ""

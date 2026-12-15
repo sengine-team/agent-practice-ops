@@ -12,6 +12,7 @@ from agent_ops import (
     clean_hold,
     clean_idle,
     clean_idle_store,
+    clean_run_units,
     clean_sessions,
     clean_sweep,
     clean_wait,
@@ -70,6 +71,7 @@ def _build_pane_env(
     workspaces: tuple[dict[str, str], dict[str, str]],
     i: _SweepInputs,
     machine: tuple[str, str, str, str, list[JsonObject]],
+    pane_rows: list[JsonObject],
 ) -> clean_sweep.PaneEnv:
     worker_ws, oversee_ws = workspaces
     host_name, mach, ssh_host, root, a_rows = machine
@@ -103,6 +105,7 @@ def _build_pane_env(
         i.moment,
         i.idle,
         hold,
+        clean_run_units.index_run_panes(pane_rows, agents, worker_ws, ic.live_runs),
         mach,
         (ssh_host, root),
     )
@@ -126,7 +129,8 @@ def _sweep_machine(
     if workspaces is None or pane_rows is None:
         return None
     agent_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents")
-    env = _build_pane_env(herdr, workspaces, inputs, (*remote, agent_rows or []))
+    mach = (*remote, agent_rows or [])
+    env = _build_pane_env(herdr, workspaces, inputs, mach, pane_rows)
     sweep = clean_sweep.Sweep(env, opts, herdr, acc)
     for row in pane_rows:
         clean_sweep.evaluate_pane(row, sweep)

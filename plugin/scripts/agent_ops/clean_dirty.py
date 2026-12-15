@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import clean_idle, clean_idle_store, clean_sweep, dirty_report, divisions
+from agent_ops.clean_run_unit_state import live_run_target
 
 if TYPE_CHECKING:
     from agent_ops.dirty_report import DivisionMap
@@ -66,13 +67,17 @@ def _hints(
 def _inspect(
     sweep: clean_sweep.Sweep,
     pane: tuple[JsonObject, JsonObject | None],
-    loaded: DivisionMap,
+    context: tuple[DivisionMap, frozenset[str]],
     found: _Found,
 ) -> None:
-    (row, agent), git = pane, sweep.env.hold.git
-    rec = clean_idle.dispatch_record_for_pane(sweep.env.idle_ctx, row, agent)
+    (row, agent), (loaded, closing) = pane, context
+    git, env = sweep.env.hold.git, sweep.env
+    rec = clean_idle.dispatch_record_for_pane(env.idle_ctx, row, agent)
     cwds = (*clean_idle.pane_cwds(row, agent), rec.worktree if rec else "")
     for cwd in dict.fromkeys(cwds):
+        hit = live_run_target(cwd, env.idle_ctx.live_runs)
+        if hit and (wp := env.run_panes.get(str(hit[0]))) and (wp.panes - closing):
+            continue
         if (probe := dirty_report.probe_dirty(git, cwd)) is None:
             continue
         if (key := str(probe[0])) not in found:
@@ -85,8 +90,9 @@ def _inspect(
 def _report(sweep: clean_sweep.Sweep, state_dir: Path) -> frozenset[str]:
     found: _Found = {}
     loaded = dirty_report.load_divisions() if sweep.acc.pending else {}
+    closing = frozenset(_field(r, "pane_id") for r, _, _, _ in sweep.acc.pending)
     for row, agent, _, _ in sweep.acc.pending:
-        _inspect(sweep, (row, agent), loaded, found)
+        _inspect(sweep, (row, agent), (loaded, closing), found)
     items, lines = [item for item, _ in found.values()], sweep.acc.dirty_lines
     if sweep.opts.dry_run or not items:
         lines.extend(

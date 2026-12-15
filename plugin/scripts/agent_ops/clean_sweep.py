@@ -11,6 +11,7 @@ from agent_ops.clean_run_units import live_run_hold_reason
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from agent_ops.clean_run_unit_state import WorktreePanes
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree import DispatchWorktree
     from agent_ops.jsontypes import JsonObject
@@ -50,6 +51,7 @@ class PaneEnv:
     moment: float
     idle_cutoff: float
     hold: clean_hold.HoldContext
+    run_panes: Mapping[str, WorktreePanes]
     machine: str = ""
     remote_ssh: tuple[str, str] = ("", "")
 
@@ -122,12 +124,12 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
 
     if sweep.opts.force:
         return False
-    pid, ctx = _field(row, "pane_id"), sweep.env.idle_ctx
-    key = clean_cli.pane_key(sweep.env.machine, pid)
+    pid, env, ctx = _field(row, "pane_id"), sweep.env, sweep.env.idle_ctx
+    key = clean_cli.pane_key(env.machine, pid)
     if clean_hold.has_live_work(sweep.herdr, pid):
         sweep.acc.hold.hold_pane(key, "live background task or child process")
         return True
-    if reason := live_run_hold_reason(ctx, sweep.env.hold.git, row, agent):
+    if reason := live_run_hold_reason(ctx, env.hold.git, row, agent, env.run_panes):
         sweep.acc.hold.hold_pane(key, reason)
         return True
     did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
@@ -136,7 +138,7 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
         sweep, row, agent, (rec, did)
     ):
         return True
-    if clean_wait.active_dispatch_held(sweep.env.hold, rec, remote=ctx.remote):
+    if clean_wait.active_dispatch_held(env.hold, rec, remote=ctx.remote):
         sweep.acc.hold.hold_pane(key, "active dispatch")
         return True
     return False
