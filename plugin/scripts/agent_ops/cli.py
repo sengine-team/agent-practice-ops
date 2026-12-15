@@ -490,7 +490,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, perm_spec),
     "hold": lambda a, _m, _c: merge_holds_cli.cmd_args(a),
     "chat": lambda a, _m, _c: chat_cli.cmd_args(a, perm_spec),
-    "message": lambda a, _m, _c: msg.cmd_message(a),
+    "message": lambda a, m, _c: desk_cli.message(msg.cmd_message, a, m),
     "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),

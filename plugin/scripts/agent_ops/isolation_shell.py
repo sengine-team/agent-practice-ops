@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 _SHELL_QUOTED_RE = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|\\.", re.DOTALL)
 _PYTHON_HEREDOC = re.compile(
@@ -17,6 +21,21 @@ _MUTATING_SHELL_RE = re.compile(
     r"|rm\s+|mv\s+|cp\s+|sed\s+-i\b|tee\s+)"
     r"|(?<![0-9&])>>?\s*(?!/dev/null\b)"
 )
+
+
+def is_chat(environ: Mapping[str, str]) -> bool:
+    """Whether the session is an attended owner chat session."""
+    return bool(
+        environ.get("AGENT_OPS_CHAT_SUBJECT", "").strip()
+        and not environ.get("AGENT_RUNS_UNIT")
+    )
+
+
+def readonly_actor(environ: Mapping[str, str], mode: str) -> str:
+    """Role label for read-only PreToolUse denials."""
+    if is_chat(environ):
+        return f"Read-only owner chat session (`{mode}`)"
+    return f"Dispatched `{mode}` worker is read-only and"
 
 
 def is_mutating_shell(command: str) -> bool:

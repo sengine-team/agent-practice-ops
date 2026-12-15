@@ -83,9 +83,14 @@ def is_chat_session(environ: Mapping[str, str]) -> bool:
 def require_orchestrator(
     environ: Mapping[str, str], *, allow_chat: bool = False
 ) -> str | None:
-    """Return an error string if the caller is a worker session, else ``None``."""
-    if allow_chat and is_chat_session(environ):
-        return None
+    """Return an error string if the caller is a worker or chat session, else ``None``."""
+    if is_chat_session(environ):
+        return (
+            None
+            if allow_chat
+            else "owner chat sessions cannot run orchestration commands; "
+            "route work with `agent-ops handoff add`"
+        )
     if environ.get("AGENT_RUNS_UNIT") or environ.get("AGENT_OPS_DISPATCH_ID"):
         return "worker sessions cannot run orchestration commands"
     mode = (

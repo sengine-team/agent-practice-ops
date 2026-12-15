@@ -512,6 +512,24 @@ jq -se '[.[] | select(.[0:2] == ["agent","start"])] | length >= 1 and all(.[]; i
 "$rotation_cli" chat neon-topic --kind agy --model gemini-4-neon-low --no-focus >/dev/null
 jq -se '[.[] | select(.[0:2] == ["agent","start"])] | length == 1 and all(.[]; index("--kind") as $k | index("--model") as $m | .[$k+1] == "agy" and .[$m+1] == "gemini-4-neon-low")' \
 	"$AOPS_HERDR_CALLS" >/dev/null
+jq -se '[.[] | select(.[0:2] == ["notification","show"])] | length == 1 and .[0][2] == "chat-int-neon-topic" and .[0][3] == "--sound" and .[0][4] == "request"' \
+	"$AOPS_HERDR_CALLS" >/dev/null
+chat_prompt=$(jq -sr '[.[] | select(.[0:2] == ["agent","prompt"])][0][3]' "$AOPS_HERDR_CALLS")
+chat_prompt=${chat_prompt#Read }
+chat_prompt=${chat_prompt% and follow it.}
+grep -Fq 'Owner chat session (not a normal worker)' "$chat_prompt"
+grep -Fq 'agent-ops handoff add oversee "<title>" "<message>"' "$chat_prompt"
+grep -Fq 'herdr notification show "chat-int-neon-topic" --sound request --body' "$chat_prompt"
+if AGENT_OPS_DISPATCH_ID=d-work AGENT_OPS_MODE=research "$rotation_cli" handoff add oversee "Blocked" "Worker" >/dev/null 2>&1; then
+	exit 1
+fi
+AGENT_OPS_CHAT_SUBJECT=neon-topic AGENT_OPS_DISPATCH_ID=d-chat AGENT_OPS_MODE=research \
+	"$rotation_cli" handoff add oversee "Chat order" "Route from isolated install" >/dev/null
+chat_brief_out=$(
+	AGENT_OPS_CHAT_SUBJECT=neon-topic AGENT_OPS_DISPATCH_ID=d-chat AGENT_OPS_MODE=research \
+		"$rotation_cli" brief add --division oversee --title "Chat note" --summary "Ledger only"
+)
+grep -Fq 'does not wake oversee' <<<"$chat_brief_out"
 
 refresh="$root/plugin/systemd/agent-garden-refresh.service"
 refresh_timer="$root/plugin/systemd/agent-garden-refresh.timer"

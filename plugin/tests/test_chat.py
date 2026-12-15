@@ -127,6 +127,8 @@ def test_bound_chat_creates_chat_workspace_not_desk(
         row.handoff_path,
     )
     text = _prompt(calls)
+    assert "Owner chat session (not a normal worker)" in text
+    assert "does not wake a desk" in text
     assert "agent-ops brief add --division agent-practice" in text
     assert 'agent-ops handoff add agent-practice "<title>" "<message>"' in text
     assert "handoff add --division" not in text

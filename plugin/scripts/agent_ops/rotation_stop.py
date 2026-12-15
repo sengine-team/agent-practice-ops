@@ -23,15 +23,15 @@ _SESSION_ENV = frozenset(
 
 
 def leader_handoff(environ: Mapping[str, str]) -> Path:
-    """Return the calling leader's designated handoff file."""
+    """Return the calling leader's or chat session's designated handoff file."""
+    root = prompts.state_root(environ=environ).resolve()
+    if divisions.is_chat_session(environ):
+        slug = environ["AGENT_OPS_CHAT_SUBJECT"].strip().strip("-_")
+        return prompts.handoff_path(f"chat-{slug}", state_dir=root)
     name = environ.get("AGENT_OPS_DIVISION") or environ.get("AGENT_RUNS_DIVISION", "")
-    division = (
-        divisions.find_division(name, divisions.load_divisions()) if name else None
-    )
-    agent = divisions.agent_name(division or name or None)
-    return prompts.handoff_path(
-        agent, state_dir=prompts.state_root(environ=environ).resolve()
-    )
+    div = divisions.find_division(name, divisions.load_divisions()) if name else None
+    agent = divisions.agent_name(div or name or None)
+    return prompts.handoff_path(agent, state_dir=root)
 
 
 def queue(environ: Mapping[str, str]) -> None:

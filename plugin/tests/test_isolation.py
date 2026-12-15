@@ -141,73 +141,58 @@ def test_route_sprawl_check_requires_no_update_in_main_checkout(
 
 def test_general_oversee_blocks_repo_reads_and_writes_but_allows_subagent() -> None:
     env = {"AGENT_RUNS_MODE": "route"}
+    app = "/mnt/work/projects/pdomain/src/app.py"
     reason = isolation.pre_tool_reason(
-        env,
-        PreToolCall(
-            cwd="/mnt/work/projects",
-            tool_input={"file_path": "/mnt/work/projects/pdomain/src/app.py"},
-        ),
+        env, PreToolCall("/mnt/work/projects", tool_input={"file_path": app})
     )
-    assert "investigate" in reason
-    assert "oversee" in reason
-
+    assert all(tok in reason for tok in ("investigate", "oversee"))
     assert (
         isolation.pre_tool_reason(
             env,
             PreToolCall(
-                cwd="/mnt/work/projects",
-                subagent=True,
-                tool_input={"file_path": "/mnt/work/projects/pdomain/src/app.py"},
+                "/mnt/work/projects", subagent=True, tool_input={"file_path": app}
             ),
         )
         == ""
     )
     sub_write = isolation.pre_tool_reason(
-        env,
-        PreToolCall(
-            cwd="/mnt/work/projects",
-            subagent=True,
-            writes=("/mnt/work/projects/pdomain/src/app.py",),
-        ),
+        env, PreToolCall("/mnt/work/projects", subagent=True, writes=(app,))
     )
     assert "subagent" in sub_write
 
 
 def test_division_leader_allows_docs_and_plans_blocks_source_reads_and_writes() -> None:
     env = {"AGENT_RUNS_MODE": "route", "AGENT_OPS_DIVISION": "agent-practice"}
-    assert (
-        isolation.pre_tool_reason(
-            env,
-            PreToolCall(
-                cwd="/mnt/work/projects",
-                tool_input={
-                    "file_path": "/mnt/work/projects/agent-practice-ops/docs/README.md"
-                },
-            ),
-        )
-        == ""
+    base = "/mnt/work/projects/agent-practice-ops"
+    doc = PreToolCall(
+        "/mnt/work/projects", tool_input={"file_path": f"{base}/docs/README.md"}
     )
-    src_read = isolation.pre_tool_reason(
-        env,
-        PreToolCall(
-            cwd="/mnt/work/projects",
-            tool_input={
-                "file_path": "/mnt/work/projects/agent-practice-ops/plugin/scripts/agent_ops/hook.py"
-            },
-        ),
+    assert isolation.pre_tool_reason(env, doc) == ""
+    src = PreToolCall(
+        "/mnt/work/projects",
+        tool_input={"file_path": f"{base}/plugin/scripts/agent_ops/hook.py"},
     )
-    assert "investigate" in src_read
+    assert "investigate" in isolation.pre_tool_reason(env, src)
+    plan = PreToolCall("/mnt/work/projects", writes=(f"{base}/docs/plans/p1.md",))
+    assert isolation.pre_tool_reason(env, plan) == ""
 
-    assert (
-        isolation.pre_tool_reason(
-            env,
-            PreToolCall(
-                cwd="/mnt/work/projects",
-                writes=("/mnt/work/projects/agent-practice-ops/docs/plans/p1.md",),
-            ),
-        )
-        == ""
-    )
+
+def test_chat_session_handoff_write_and_readonly_label(tmp_path: Path) -> None:
+    env = {
+        "AGENT_OPS_CHAT_SUBJECT": "general-chat",
+        "AGENT_OPS_DISPATCH_ID": "d-chat",
+        "AGENT_OPS_MODE": "research",
+    }
+    own = paths.state_dir() / "prompts" / "handoff-chat-general-chat.md"
+    other = paths.state_dir() / "prompts" / "handoff-chat-other.md"
+    heredoc = f"cat > {shlex.quote(str(own))} <<'HANDOFF'\n# Note\nHANDOFF\n"
+    assert leader_tool(tmp_path, env, "Write", file_path=str(own)) == ""
+    assert leader_tool(tmp_path, env, "Bash", command=heredoc) == ""
+    cmd = 'agent-ops handoff add oversee "Title" "Order"'
+    assert leader_tool(tmp_path, env, "Bash", command=cmd) == ""
+    denied = leader_tool(tmp_path, env, "Write", file_path=str(other))
+    assert "Read-only owner chat session" in denied
+    assert "Dispatched" not in denied
 
 
 def test_dispatched_workers_enforce_repo_boundary_readonly_and_release_blocks() -> None:

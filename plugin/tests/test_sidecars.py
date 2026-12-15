@@ -105,9 +105,13 @@ def test_require_orchestrator_allow_chat_opt_in() -> None:
     assert sidecars.is_chat_session(worker) is False
     assert sidecars.is_chat_session(unit) is False
     assert sidecars.is_chat_session({"AGENT_OPS_CHAT_SUBJECT": "   "}) is False
-    assert sidecars.require_orchestrator(chat) is not None
+    assert "owner chat sessions cannot run" in (
+        sidecars.require_orchestrator(chat) or ""
+    )
     assert sidecars.require_orchestrator(chat, allow_chat=True) is None
-    assert sidecars.require_orchestrator(worker, allow_chat=True) is not None
+    assert "worker sessions cannot run" in (
+        sidecars.require_orchestrator(worker, allow_chat=True) or ""
+    )
     assert sidecars.require_orchestrator(unit, allow_chat=True) is not None
     assert sidecars.require_orchestrator({"AGENT_OPS_MODE": "build"}, allow_chat=True)
     assert sidecars.require_orchestrator({"AGENT_OPS_MODE": "oversee"}) is None

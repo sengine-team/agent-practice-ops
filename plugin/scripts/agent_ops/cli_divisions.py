@@ -82,17 +82,13 @@ def _division_rows(*, json_out: bool) -> list[dict[str, object]]:
     agents = divisions.live_agents(herdr)
     live: dict[str, str] = {}
     for agent in agents:
-        name, workspace, pane = (
+        name, ws, pane = (
             agent.get("name"),
             agent.get("workspace_id"),
             agent.get("pane_id"),
         )
-        if (
-            isinstance(name, str)
-            and isinstance(workspace, str)
-            and isinstance(pane, str)
-        ):
-            live[name] = f"live ({workspace}/{pane})"
+        if isinstance(name, str) and isinstance(ws, str) and isinstance(pane, str):
+            live[name] = f"live ({ws}/{pane})"
     rows: list[dict[str, object]] = [
         {
             "name": div.name,
@@ -163,12 +159,15 @@ def cmd_brief_add(item: briefs.BriefInput, now: float) -> int:
     created = briefs.add_brief(
         replace(item, division=canonical, repo=brief_repo(item.repo, loaded)), now=now
     )
+    div = created.division
     if created.severity != "info" or created.is_worker_result:
-        _ = desk_hook.wake(created.division, f"brief {created.id}")
-    _out(
-        f"Recorded {created.id} [{created.division} | {created.severity}]: "
-        f"{created.title}"
-    )
+        _ = desk_hook.wake(div, f"brief {created.id}")
+    _out(f"Recorded {created.id} [{div} | {created.severity}]: {created.title}")
+    if divisions.is_chat_session(os.environ):
+        _out(
+            f"Note: brief add is ledger-only and does not wake {div}; "
+            f'route owner orders with: agent-ops handoff add {div} "<title>" "<message>"'
+        )
     return 0
 
 
