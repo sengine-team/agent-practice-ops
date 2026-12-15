@@ -1,8 +1,8 @@
 """Durable, out-of-band agent messages.
 
 This module is the sole automated-message safety gate.  It writes an inbox
-record and never inspects or submits input to a Herdr pane.  A wake that asks
-for a pointer also marks its queue; ``message_pointer`` types the pointer.
+record and never inspects or submits input to a Herdr pane.  Named agent inboxes
+and wakes that request a pointer get a queue mark for ``message_pointer``.
 """
 
 from __future__ import annotations
@@ -113,8 +113,8 @@ def wake_agent(
         result = WakeResult("deferred", target_agent, detail="Oversee inbox cutover")
     else:
         result = _queue_message(target, recipient, body, options)
-    owed = options.pointer and recipient != inbox_cutover.OVERSEE
-    if owed and result.outcome == "queued":
+    owed = options.pointer or recipient.startswith("agent:")
+    if owed and recipient != inbox_cutover.OVERSEE and result.outcome == "queued":
         _ = pointer_mark(recipient, options.state_dir).write_text(target)
     return result
 

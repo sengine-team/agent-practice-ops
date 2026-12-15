@@ -24,11 +24,11 @@ def test_wake_queues_one_deduplicated_inbox_record(
 
     assert first.outcome == second.outcome == "queued"
     assert first.detail == second.detail
-    queued = handoffs.list_handoffs("agent:ovr-ap", inbox=True)
-    assert len(queued) == 1
-    assert queued[0].message == "Keep queued"
-    assert queued[0].id == first.detail
-    acknowledged = handoffs.acknowledge(queued[0], now=20.0)
+    (queued,) = handoffs.list_handoffs("agent:ovr-ap", inbox=True)
+    assert queued.message == "Keep queued"
+    assert queued.id == first.detail
+    assert wake.pointer_queues() == {"agent:ovr-ap": "ovr-ap"}
+    acknowledged = handoffs.acknowledge(queued, now=20.0)
     assert acknowledged is not None
     assert acknowledged.delivered == 20.0
 
