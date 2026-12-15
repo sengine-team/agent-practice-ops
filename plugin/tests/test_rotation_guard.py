@@ -15,7 +15,6 @@ from agent_ops import (
     codex_fallback,
     divisions,
     handoffs,
-    herdr_verify,
     hook,
     oversee,
     oversee_herdr,
@@ -287,8 +286,9 @@ def _relaunch_spec(target: OverseeTarget, kind: str) -> rotate_herdr.RelaunchSpe
 def test_rotation_aborts_when_started_session_shows_hook_review() -> None:
     target = _demo_target()
     note, stuck = _write_note(target), _Launcher(CODEX_HOOK_REVIEW)
+    spec = replace(_relaunch_spec(target, "codex"), configured_kind="codex")
     with pytest.raises(OverseeError, match="startup screen"):
-        _ = oversee_herdr.relaunch_in_workspace(_relaunch_spec(target, "codex"), stuck)
+        _ = oversee_herdr.relaunch_in_workspace(spec, stuck)
     start = next(c for c in stuck.calls if c[:2] == ["agent", "start"])
     assert (
         start[start.index("--kind") + 1],
@@ -298,11 +298,16 @@ def test_rotation_aborts_when_started_session_shows_hook_review() -> None:
     assert oversee_sessions.session_info(target.workspace_label) == (None, False)
 
 
-def test_rotation_keeps_old_engine_and_archives_note_after_prompt() -> None:
+def test_rotation_switches_to_agy_neon_low_and_archives_note_after_prompt() -> None:
     target = _demo_target()
-    note, ok = _write_note(target), _Launcher("Claude Code\n> ")
+    note, ok = _write_note(target), _Launcher("Antigravity\n> ")
     got = oversee_herdr.relaunch_in_workspace(_relaunch_spec(target, "claude"), ok)
-    assert (got, note.exists()) == (("claude", "wH2:p2"), False)
+    assert (got, note.exists()) == (("agy", "wH2:p2"), False)
+    start = next(c for c in ok.calls if c[:2] == ["agent", "start"])
+    assert (start[start.index("--kind") + 1], start[start.index("--model") + 1]) == (
+        "agy",
+        "gemini-4-neon-low",
+    )
     verbs = [" ".join(c[:2]) for c in ok.calls]
     assert verbs.index("agent read") < verbs.index("agent prompt")
     prompt_file = prompts.prompts_dir() / f"{target.agent_name}.md"
@@ -310,56 +315,38 @@ def test_rotation_keeps_old_engine_and_archives_note_after_prompt() -> None:
     assert oversee_sessions.session_info(target.workspace_label)[0] is not None
 
 
-_SCORES = {"claude": 0.86, "codex": 0.72, "grok": 0.65}
-_CODEX_FIRST = {"codex": 0.9, "claude": 0.6}
-_EXIT_1 = CommandResult(1, json.dumps({"kind": "claude", "scores": []}))
-_GARBLED = CommandResult(0, "{not json")
-
-
-def _quota_reply(scores: dict[str, float]) -> CommandResult:
-    rows = [
-        {"agent": k, "value": v, "skipped": "no quota" if k == "grok" else None}
-        for k, v in scores.items()
-    ]
-    return CommandResult(0, json.dumps({"kind": next(iter(scores)), "scores": rows}))
-
-
 @pytest.mark.parametrize(
-    ("general", "previous", "pin", "scores", "hooks_ok", "want"),
+    ("general", "previous", "pin", "want_kind", "want_model"),
     [
-        (True, "codex", "", _SCORES, True, "claude"),
-        (False, "codex", "", _SCORES, True, "codex"),
-        (False, "grok", "", _SCORES, True, "claude"),
-        (False, "agy", "", _SCORES, True, "agy"),
-        (False, "codex", "configured", _SCORES, True, "grok"),
-        (True, "codex", "explicit", _SCORES, True, "grok"),
-        (True, "codex", "override", _SCORES, True, "grok"),
-        (True, "codex", "", _EXIT_1, True, "codex"),
-        (True, "codex", "", _GARBLED, True, "codex"),
-        (False, "claude", "", _CODEX_FIRST, False, "claude"),
-        (False, "claude", "", _CODEX_FIRST, True, "codex"),
-        (False, "agy", "model", _SCORES, True, "agy"),
+        (True, "grok", "", "agy", "gemini-4-neon-low"),
+        (True, "codex", "", "agy", "gemini-4-neon-low"),
+        (False, "grok", "", "agy", "gemini-4-neon-low"),
+        (False, "claude", "", "agy", "gemini-4-neon-low"),
+        (False, "agy", "", "agy", "gemini-4-neon-low"),
+        (False, "codex", "configured", "grok", "grok-4.7"),
+        (True, "codex", "explicit", "grok", "grok-4.7"),
+        (True, "codex", "override", "grok", None),
+        (False, "claude", "model", "agy", "gemini-4-neon-high"),
+        (True, "claude", "explicit-model", "claude", "claude-opus-5-5"),
     ],
 )
-def test_rotation_follows_quota_unless_a_kind_is_pinned(
+def test_rotation_pins_desks_to_agy_neon_low_even_when_quota_ranks_other_higher(
     monkeypatch: pytest.MonkeyPatch,
     general: bool,
     previous: str,
     pin: str,
-    scores: dict[str, float] | CommandResult,
-    hooks_ok: bool,
-    want: str,
+    want_kind: str,
+    want_model: str | None,
 ) -> None:
-    asked: list[list[str]] = []
-    reply = scores if isinstance(scores, CommandResult) else _quota_reply(scores)
-    monkeypatch.setattr(
-        oversee_herdr,
-        "make_runner",
-        lambda _b: lambda a: (asked.append(list(a)), reply)[1],
-    )
-    monkeypatch.setattr(
-        herdr_verify, "codex_ready", lambda k, _c: k != "codex" or hooks_ok
-    )
+    from agent_ops import quota_select
+
+    asked: list[object] = []
+
+    def fail_quota(*args: object, **kwargs: object) -> tuple[str, tuple[str, ...]]:
+        asked.append((args, kwargs))
+        return ("grok", ("--model", "grok-4.7"))
+
+    monkeypatch.setattr(quota_select, "pick_via_quota", fail_quota)
     pinned = ("grok", ()) if pin == "override" else None
     monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: pinned)
     target = general_target() if general else _demo_target()
@@ -367,15 +354,62 @@ def test_rotation_follows_quota_unless_a_kind_is_pinned(
     if pin in {"configured", "explicit"}:
         spec = replace(spec, **{f"{pin}_kind": "grok"})
     elif pin == "model":
-        spec = replace(spec, explicit_model="gemini-4-neon-low")
-    runner = _Launcher("> ")
+        spec = replace(spec, explicit_model="gemini-4-neon-high")
+    elif pin == "explicit-model":
+        spec = replace(spec, explicit_kind="claude", explicit_model="claude-opus-5-5")
+    runner = _Launcher("╭───╮\n│ \u276f │\n╰───╯" if want_kind == "grok" else "> ")
     with contextlib.suppress(OverseeError):
         _ = oversee_herdr.relaunch_in_workspace(spec, runner)
     start = next(c for c in runner.calls if c[:2] == ["agent", "start"])
-    assert start[start.index("--kind") + 1] == want
-    if pin == "model":
-        assert start[start.index("--model") + 1] == "gemini-4-neon-low"
-    assert asked == ([] if pin else [["pick", "--task", "oversee"]])
+    assert start[start.index("--kind") + 1] == want_kind
+    if want_model is not None:
+        assert start[start.index("--model") + 1] == want_model
+    assert asked == []
+
+
+def test_fresh_desks_pin_to_agy_neon_low_ignoring_quota(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import quota_select as qs
+
+    low, high = "gemini-4-neon-low", "gemini-4-neon-high"
+    assert [qs.OVERSEE_AGY_MODEL, qs.DIVISION_AGY_MODEL, qs.WORKER_AGY_MODEL] == [
+        "gemini-4-neon-low",
+        "gemini-4-neon-low",
+        "gemini-4-neon-high",
+    ]
+    monkeypatch.setattr(qs, "pick_via_quota", lambda *_a, **_k: ("grok", ()))
+    assert qs.pick_oversee("oversee", environ={"GROK_SESSION_ID": "g"}) == (
+        "agy",
+        ("--model", low),
+    )
+    assert qs.pick_oversee("route", "grok")[0] == "grok"
+    divs = divisions.parse_divisions({"pdomain": {"short": "pd", "cwd": str(tmp_path)}})
+    env = {"HERDR_SOCKET_PATH": "/tmp/h", "GROK_SESSION_ID": "g-1"}
+    ws_out = json.dumps(
+        {"result": {"root_pane": {"workspace_id": "w1", "pane_id": "w1:p1"}}}
+    )
+    o = oversee.OverseeOptions
+    for opts, want in (
+        (o(cwd=str(tmp_path)), ("agy", low)),
+        (o(division="pd"), ("agy", low)),
+        (o(division="pd", kind="grok"), ("grok", "grok-4.7")),
+        (o(division="pd", model=high), ("agy", high)),
+    ):
+        calls: list[list[str]] = []
+
+        def fake(args: Sequence[str], log: list[list[str]] = calls) -> CommandResult:
+            log.append(list(args))
+            if args[:2] == ["agent", "read"]:
+                return CommandResult(0, "╭───╮\n│ \u276f │\n╰───╯", "")
+            out = ws_out if args[:2] == ["workspace", "create"] else '{"result":{}}'
+            return CommandResult(0, out, "")
+
+        _ = oversee.ensure_oversee(
+            opts, environ=env, runner=fake, move_fn=lambda _w, _s: None, configured=divs
+        )
+        s = next(c for c in calls if c[:2] == ["agent", "start"])
+        assert (s[s.index("--kind") + 1], s[s.index("--model") + 1]) == want
 
 
 def test_folder_trust_then_hook_review_is_not_reported_ready() -> None:
@@ -448,7 +482,7 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
 
     out = rotate.run_rotation(runner, divs, "ap", force=False, relaunch=relaunch)
     assert (out, herdr.agents) == (
-        ["rotated ap:ovr -> claude (wH2:p2)"],
+        ["rotated ap:ovr -> agy (wH2:p2)"],
         {"wH2:p2": "ovr-ap"},
     )
     call_count = len(herdr.calls)
@@ -472,8 +506,9 @@ def test_failed_replacement_keeps_canonical_leader_and_session(
     divs = _divs()
     target = division_target(divs["agent-practice"], divs)
     note, herdr = _write_note(target), _RotationHerdr(screen, reject_prompt=True)
+    spec = replace(_relaunch_spec(target, kind), configured_kind=kind)
     with pytest.raises(OverseeError, match=error):
-        _ = oversee_herdr.relaunch_in_workspace(_relaunch_spec(target, kind), herdr)
+        _ = oversee_herdr.relaunch_in_workspace(spec, herdr)
     age, _ = oversee_sessions.session_info("ap:ovr")
     assert (herdr.agents, note.is_file()) == ({"wH2:p7": "ovr-ap"}, True)
     assert (age or 0) >= 3 * HOUR

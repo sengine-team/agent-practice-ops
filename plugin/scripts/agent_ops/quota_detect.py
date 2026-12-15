@@ -13,8 +13,8 @@ if TYPE_CHECKING:
 
 Kind = Literal["claude", "codex", "grok", "agy"]
 KINDS: tuple[Kind, ...] = ("claude", "codex", "grok", "agy")
-OVERSEE_AGY_MODEL = "gemini-4-hydrogen-high"
-DIVISION_AGY_MODEL = "gemini-4-hydrogen-medium"
+OVERSEE_AGY_MODEL = "gemini-4-neon-low"
+DIVISION_AGY_MODEL = "gemini-4-neon-low"
 WORKER_AGY_MODEL = "gemini-4-neon-high"
 DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
 DEFAULT_CODEX_EFFORT = "medium"
@@ -37,6 +37,13 @@ _ENV_KINDS: tuple[tuple[str, Kind], ...] = (
 def parse_kind(raw: object) -> Kind | None:
     """Return a valid host kind if ``raw`` matches one of ``KINDS``, else None."""
     return next((kind for kind in KINDS if raw == kind), None)
+
+
+def oversee_host(
+    role: str, explicit_kind: str | None = None
+) -> tuple[Kind, tuple[str, ...]]:
+    kind: Kind = parse_kind(explicit_kind) or "agy"
+    return kind, model_args_for(kind, role=role)
 
 
 def model_args_for(
