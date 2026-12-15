@@ -30,7 +30,8 @@ def _herdr_list(herdr: Runner, kind: str) -> tuple[bool, list[JsonObject]]:
     rows = result.get(f"{kind}s") if isinstance(result, JsonObject) else None
     if not is_list(rows):
         return False, []
-    return True, [row for row in rows if isinstance(row, JsonObject)]
+    objects = [row for row in rows if isinstance(row, JsonObject)]
+    return len(objects) == len(rows), objects
 
 
 def _parse_live_agents(rows: list[JsonObject]) -> dict[str, tuple[str, str, str]]:

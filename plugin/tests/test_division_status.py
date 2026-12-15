@@ -41,7 +41,7 @@ def _fake_herdr(
         head = tuple(args[:2])
         if head == ("agent", "list"):
             if fail:
-                return CommandResult(0, "{}")
+                return CommandResult(0, '{"result":{"agents":[null]}}')
             return CommandResult(0, json.dumps({"result": {"agents": agents}}), "")
         if head == ("workspace", "list"):
             return CommandResult(
