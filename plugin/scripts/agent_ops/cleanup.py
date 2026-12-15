@@ -124,11 +124,10 @@ def run_for_pass(
     state_dir: Path | None = None,
     git: Runner | None = None,
 ) -> CleanupResult:
-    do_apply = apply and not dry_run
-    opts = CleanupOptions(
-        not do_apply, do_apply, None, host_sessions, state_dir, git=git
+    d = apply and not dry_run
+    return run_cleanup(
+        CleanupOptions(not d, d, None, host_sessions, state_dir, git=git)
     )
-    return run_cleanup(opts)
 
 
 def append_markdown(markdown: str, result: CleanupResult) -> str:
@@ -142,16 +141,12 @@ def configure_flags(cmd: object) -> None:
     if not callable(add):
         return
     _ = add("--apply", action="store_true", help="apply bounded cleanup")
-    _ = add(
-        "--host-sessions", action="store_true", help="include host-session retention"
-    )
+    _ = add("--host-sessions", action="store_true", help="host-session retention")
 
 
 def _resolve_live_herdr(cfg: CleanupOptions) -> cleanup_live.LiveHerdr | None:
-    if cfg.herdr_snapshot is not None:
-        return cleanup_live.live_herdr_from_rows(
-            cfg.herdr_snapshot.panes, cfg.herdr_snapshot.agents, cfg.closed_panes
-        )
+    if (s := cfg.herdr_snapshot) is not None:
+        return cleanup_live.live_herdr_from_rows(s.panes, s.agents, cfg.closed_panes)
     herdr = make_runner("herdr") if cfg.herdr is None else cfg.herdr
     return cleanup_live.live_herdr(herdr, cfg.closed_panes)
 
@@ -207,13 +202,9 @@ def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
     cfg, host, apply_all, apply_wt = _resolved(opts)
     state = cleanup_state.cleanup_state_dir(cfg.state_dir)
     git = make_runner("git") if cfg.git is None else cfg.git
-    state_res = cleanup_state.prune_state(
-        state, host.state_retention_days, apply=apply_all
-    )
+    st = cleanup_state.prune_state(state, host.state_retention_days, apply=apply_all)
     tmp_res = cleanup_tmp.clean_dead_tmp(host.tmp_root, dry_run=not apply_all)
-    trees, brief_ids, handoff_ids = _reap_worktrees_pass(
-        cfg, host, state, git, apply_wt
-    )
+    trees, bids, hids = _reap_worktrees_pass(cfg, host, state, git, apply_wt)
     sessions = (
         cleanup_sessions.clean_host_sessions(
             retention_days=host.host_session_retention_days,
@@ -225,13 +216,13 @@ def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
     )
     return CleanupResult(
         not apply_all,
-        state_res.removed,
+        st.removed,
         len(tmp_res.removed),
         trees.reaped,
         trees.refused,
         len(sessions.removed),
         trees.branches_pruned,
-        brief_ids,
-        handoff_ids,
+        bids,
+        hids,
         apply_wt,
     )

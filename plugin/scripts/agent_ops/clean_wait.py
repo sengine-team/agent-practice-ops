@@ -31,15 +31,10 @@ def load_never_merge(state_dir: Path) -> frozenset[str]:
 
 
 def _merge_base_rc(hold: HoldContext, rec: DispatchWorktree) -> int:
-    cmd = [
-        "-C",
-        rec.repo,
-        "merge-base",
-        "--is-ancestor",
-        f"refs/heads/{rec.branch}",
-        "HEAD",
-    ]
-    return hold.git(cmd).returncode
+    ref = f"refs/heads/{rec.branch}"
+    return hold.git(
+        ["-C", rec.repo, "merge-base", "--is-ancestor", ref, "HEAD"]
+    ).returncode
 
 
 def waiting_reason(hold: HoldContext, rec: DispatchWorktree | None, did: str) -> str:
@@ -53,29 +48,6 @@ def waiting_reason(hold: HoldContext, rec: DispatchWorktree | None, did: str) ->
         if _merge_base_rc(hold, rec) == 1
         else ""
     )
-
-
-def finished_pane_action(
-    hold: HoldContext, rec: DispatchWorktree | None, did: str, status: str
-) -> str:
-    """Return ``'receipt'``, ``'dirty'``, or ``''`` (close) for a finished pane."""
-    eff_did = rec.dispatch_id if rec is not None else did
-    wt_ok = rec is not None and Path(rec.worktree).is_dir()
-    if (
-        status == "done"
-        and eff_did
-        and eff_did not in hold.briefed
-        and (rec is None or (rec.status == "active" and wt_ok))
-    ):
-        return "receipt"
-    if (
-        rec is not None
-        and wt_ok
-        and clean_receipt.worktree_is_dirty(hold.git, rec.worktree)
-        and (rec.status == "active" or bool(waiting_reason(hold, rec, eff_did)))
-    ):
-        return "dirty"
-    return ""
 
 
 def active_dispatch_held(
@@ -157,12 +129,17 @@ def build_clean_opts(
         return bool(getattr(args, k, d))
 
     sd, ap = f("shutdown_all"), f("apply")
-    return CleanOptions(
-        str(getattr(args, "session_age", "7d") or "7d"),
-        f("include_done", True),
-        f("include_idle"),
+    age = str(getattr(args, "session_age", "7d") or "7d")
+    ig, ng = (
         str(getattr(args, "idle_grace", "") or idle_d),
         str(getattr(args, "nudge_grace", "") or nudge_d),
+    )
+    return CleanOptions(
+        age,
+        f("include_done", True),
+        f("include_idle"),
+        ig,
+        ng,
         f("dry_run") or (sd and not ap),
         f("force"),
         ap,
@@ -184,3 +161,10 @@ def maybe_restart_oversee(
         "clean: restarted fresh oversee waiting on owner instructions\n"
     )
     return rc
+
+
+def dirty_finished_hold(hold: HoldContext, rec: DispatchWorktree, did: str) -> bool:
+    """True when a dirty finished worktree still belongs to an active or waiting dispatch."""
+    return clean_receipt.worktree_is_dirty(hold.git, rec.worktree) and (
+        rec.status == "active" or bool(waiting_reason(hold, rec, did))
+    )

@@ -7,19 +7,11 @@ import re
 import shlex
 import sys
 import tomllib
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeGuard, final
+from typing import TYPE_CHECKING, TypeGuard
 
-from agent_ops import clean, clean_wait, cleanup, divisions
-from agent_ops.commands import (
-    COMMAND_TIMEOUT,
-    PEER_SSH,
-    TIMED_OUT,
-    CommandResult,
-    make_runner,
-)
+from agent_ops import clean, clean_run_unit_state, clean_wait, cleanup, divisions
+from agent_ops.commands import PEER_SSH, TIMED_OUT, make_runner
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -27,7 +19,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from agent_ops import clean_idle
-    from agent_ops.commands import Runner
     from agent_ops.jsontypes import JsonObject
 
 
@@ -42,9 +33,7 @@ def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
     _ = add("--idle-grace", default=clean.DEFAULT_IDLE_GRACE, help="idle grace (10m)")
     _ = add("--nudge-grace", default=clean.DEFAULT_NUDGE_GRACE, help="nudge grace")
     _ = add("--dry-run", action="store_true", help="preview without edits")
-    _ = add(
-        "--shutdown-all", action="store_true", help="close all panes, restart oversee"
-    )
+    _ = add("--shutdown-all", action="store_true", help="close all, restart oversee")
     cleanup.configure_flags(cmd)
     _ = add("--force", action="store_true", help="skip receipt holds")
 
@@ -113,15 +102,10 @@ def _host_pair(item: object) -> OffloadMachine | None:
 
 def enabled_offload_machines() -> tuple[OffloadMachine, ...]:
     """Return enabled ``(name, herdr_machine, ssh_host, workspace_root)`` hosts."""
-    base = (
-        Path(raw)
-        if (raw := os.environ.get("XDG_CONFIG_HOME", "").strip())
-        else Path.home() / ".config"
-    )
+    raw = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    cfg = (Path(raw) if raw else Path.home() / ".config") / "agent-practice/host.toml"
     try:
-        parsed = tomllib.loads(
-            (base / "agent-practice" / "host.toml").read_text("utf-8")
-        )
+        parsed = tomllib.loads(cfg.read_text("utf-8"))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError):
         return ()
     if not (raw_list := parsed.get("offload")) or not is_list(raw_list):
@@ -153,40 +137,9 @@ def remote_dirty(
     return done.returncode != 0 or bool(done.stdout.strip())
 
 
-@final
-class RemoteRunner:
-    """Bounded ``herdr --machine`` runner that latches on first timeout."""
-
-    def __init__(self, herdr: Runner, machine: str) -> None:
-        self._herdr = herdr
-        self._machine = machine
-        self.timed_out = False
-
-    def __call__(self, args: Sequence[str]) -> CommandResult:
-        if self.timed_out:
-            return CommandResult(TIMED_OUT, "", f"{self._machine}: timed out")
-        tok = COMMAND_TIMEOUT.set(min(8.0, COMMAND_TIMEOUT.get()))
-        try:
-            res = self._herdr(["--machine", self._machine, *args])
-        finally:
-            COMMAND_TIMEOUT.reset(tok)
-        if res.returncode == TIMED_OUT:
-            self.timed_out = True
-        return res
-
-
-def bind_remote(herdr: Runner, machine: str) -> RemoteRunner:
-    """Return a bounded Herdr runner for ``--machine <machine>`` that fails fast."""
-    return RemoteRunner(herdr, machine)
-
-
-def run_parallel[T, R](fn: Callable[[T], R], items: Sequence[T]) -> list[R]:
-    """Run ``fn`` across ``items`` in a small thread pool preserving contextvars."""
-    if not items:
-        return []
-    with ThreadPoolExecutor(max_workers=min(4, len(items))) as pool:
-        futs = [pool.submit(copy_context().run, fn, item) for item in items]
-        return [f.result() for f in futs]
+RemoteRunner = clean_run_unit_state.RemoteRunner
+bind_remote = RemoteRunner
+run_parallel = clean_run_unit_state.run_parallel
 
 
 def pane_key(machine: str, pane_id: str) -> str:

@@ -108,14 +108,11 @@ def pane_guard(
     snap: HerdrSnapshot | None = None,
     closed_panes: frozenset[str] = frozenset(),
 ) -> Callable[[Path], bool]:
-    from agent_ops import cleanup_tmp_evidence
+    from agent_ops import cleanup_tmp_evidence as _ev
     from agent_ops.host_config import load_host_config
 
-    host, git = (
-        load_host_config() if config is None else config,
-        cleanup_tmp_evidence.git_runner(),
-    )
-    prefilter, confirm = cleanup_tmp_evidence.make_evidence(state, snap, closed_panes)
+    host, git = load_host_config() if config is None else config, _ev.git_runner()
+    prefilter, confirm = _ev.make_evidence(state, snap, closed_panes)
 
     def eligible(path: Path) -> bool:
         if not host.remove_pane_tmp or not (
@@ -123,14 +120,12 @@ def pane_guard(
         ):
             return False
         ts = time.time() if now is None else now
+
+        def _gs(p: Path) -> bool:
+            return _ev.git_safe(p, host.projects, git, root=path)
+
         return pane_tmp_guard.tmp_eligible(
-            path,
-            now=ts,
-            evidence=prefilter,
-            confirm=confirm,
-            git_safe=lambda p: cleanup_tmp_evidence.git_safe(
-                p, host.projects, git, root=path
-            ),
+            path, now=ts, evidence=prefilter, confirm=confirm, git_safe=_gs
         )
 
     return eligible

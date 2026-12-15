@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, final
 
-from agent_ops import clean_idle_store, clean_sessions
+from agent_ops import clean_idle_store, clean_sessions, pane_tmp
+from agent_ops.commands import COMMAND_TIMEOUT, TIMED_OUT, CommandResult
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from agent_ops.commands import Runner
 
 FINISHED_STATUSES = frozenset({"done", "exited", "stopped"})
 _field = clean_idle_store.field
@@ -27,7 +35,7 @@ def pane_status(pane: JsonObject, ag: JsonObject | None) -> str:
 
 def pane_seq(pane: JsonObject, ag: JsonObject | None) -> int:
     """Return the pane's Herdr sequence number, or ``-1`` when absent."""
-    for row in (r for r in (ag, pane) if r is not None):
+    for row in filter(None, (ag, pane)):
         for k in ("state_change_seq", "completion_seq"):
             if isinstance(v := row.get(k), int) and not isinstance(v, bool):
                 return v
@@ -96,3 +104,45 @@ def unit_state(
     latest, merged = _read_ledger(store, unit_id, _field(app, "plan_sha"))
     ok = merged and u_row is not None and status not in ("claimed", "blocked")
     return status, latest, ok
+
+
+@final
+class RemoteRunner:
+    """Bounded ``herdr --machine`` runner that latches on first timeout."""
+
+    def __init__(self, herdr: Runner, machine: str) -> None:
+        self._herdr = herdr
+        self._machine = machine
+        self.timed_out = False
+
+    def __call__(self, args: Sequence[str]) -> CommandResult:
+        if self.timed_out:
+            return CommandResult(TIMED_OUT, "", f"{self._machine}: timed out")
+        tok = COMMAND_TIMEOUT.set(min(8.0, COMMAND_TIMEOUT.get()))
+        try:
+            res = self._herdr(["--machine", self._machine, *args])
+        finally:
+            COMMAND_TIMEOUT.reset(tok)
+        if res.returncode == TIMED_OUT:
+            self.timed_out = True
+        return res
+
+
+def run_parallel[T, R](fn: Callable[[T], R], items: Sequence[T]) -> list[R]:
+    """Run ``fn`` across ``items`` in a small thread pool preserving contextvars."""
+    with ThreadPoolExecutor(max_workers=max(1, min(4, len(items)))) as pool:
+        futs = [pool.submit(copy_context().run, fn, item) for item in items]
+        return [f.result() for f in futs]
+
+
+def clean_tmp_with_snap(
+    herdr: Runner,
+    panes: Sequence[JsonObject] | None,
+    loc: tuple[str, ...],
+    t_opt: pane_tmp.TmpCleanOptions,
+) -> pane_tmp.TmpCleanResult:
+    """Clean pane tmpdirs reusing ``panes`` when available."""
+    if panes is None:
+        return pane_tmp.clean_from_herdr(herdr, loc, t_opt)
+    live_ids = {_field(r, "pane_id") for r in panes} - {"", *loc}
+    return pane_tmp.clean_pane_tmpdirs(live_ids, t_opt)

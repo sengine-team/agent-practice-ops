@@ -148,3 +148,19 @@ def idle_entry_for_pane(
     exp = _float_field(pane, "idle_since")
     exp = _float_field(ag, "idle_since") if exp is None else exp
     return IdleEntry(pid, min(since, exp) if exp is not None else since, seq)
+
+
+def persist_idle_state(
+    state_dir: Path,
+    next_tracked: dict[str, IdleEntry],
+    live: set[str],
+    skipped: list[str],
+) -> None:
+    """Keep skipped-host entries and persist idle tracker when changed."""
+    tracked = load_idle_tracker(state_dir)
+    for key, entry in tracked.items():
+        if any(key.startswith(pfx) for pfx in skipped):
+            next_tracked.setdefault(key, entry)
+            live.add(key)
+    if next_tracked != tracked:
+        save_idle_tracker(state_dir, next_tracked)

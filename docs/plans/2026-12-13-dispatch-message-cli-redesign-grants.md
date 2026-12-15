@@ -163,6 +163,16 @@ Overseer approved redesign of tests.message-pointer: agent-practice: 2026-12-15:
 
 Lead decision `b-20261215-1619-ef37` (expert brief `b-20261215-1618-a6b6`) grants the `agent_ops.desks` raise to 1362 (with `desk_rearm.py` chartered), the `tests.message-pointer` raise to 674, and both redesign records for `37f7270`.
 
+Overseer approved redesign of agent_ops.clean: agent-practice: 2026-12-15: "Apply bounded timeouts, concurrent remote sweeps, and owner standing rule closing clean finished :ao panes while preserving tracked worktrees (h-20261215-1623-1591) and review at the 2027-01-13 redesign checkpoint."
+
+Overseer approved redesign of agent_ops.cleanup: agent-practice: 2026-12-15: "Cache per-sweep tmp-guard Herdr/process/socket evidence and protect zero-commit waiting worktrees (h-20261215-1623-1591) and fold into the 2027-01-13 tmp-policy split review."
+
+Overseer approved redesign of agent_ops.pane_tmp: agent-practice: 2026-12-15: "Accept optional post-walk confirm callback in tmp_eligible for prefilter-then-confirm sweep checks (h-20261215-1623-1591) and review at the 2027-01-13 pane_tmp split review."
+
+Overseer approved redesign of tests.cleanup: agent-practice: 2026-12-15: "Fold tmp-guard caching and zero-commit waiting worktree regression tests (h-20261215-1623-1591) into the 2027-01-13 cleanup test review."
+
+Lead decision `b-20261215-1713-53f1` (expert brief `b-20261215-1713-a6f5`) grants the measured budget raises (`agent_ops.clean` 1559->1731, `agent_ops.cleanup` 1559->1602, `agent_ops.pane_tmp` 997->1013, `tests.clean` 1567->1727, `tests.cleanup` 510->549) and redesign records for `d-20261215-1623-ed5b`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

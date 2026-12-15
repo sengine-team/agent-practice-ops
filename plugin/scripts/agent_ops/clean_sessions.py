@@ -42,7 +42,7 @@ def _is_int_row(
         _field(row, "tab_label"),
         _field(row, "label"),
     )
-    return pid in int_panes or any(divisions.is_interactive_label(x) for x in lbls)
+    return pid in int_panes or any(map(divisions.is_interactive_label, lbls))
 
 
 def _keep_sleeping(
@@ -106,27 +106,23 @@ def _live_run_ids(state_dir: Path) -> set[str]:
     }
 
 
-def _session_mtime_stale(path: Path, cutoff: float) -> bool:
-    try:
-        return path.stat().st_mtime < cutoff
-    except OSError:
-        return False
-
-
 def _prune_one_session(
     path: Path, cutoff: float, live_runs: set[str], *, dry_run: bool
 ) -> bool:
-    if not _session_mtime_stale(path, cutoff):
+    try:
+        if path.stat().st_mtime >= cutoff:
+            return False
+        with nullcontext() if dry_run else divisions.file_lock(path):
+            if path.stat().st_mtime >= cutoff:
+                return False
+            raw = read_obj(path)
+            if raw and _field(raw, "run_id") in live_runs:
+                return False
+            if not dry_run:
+                path.unlink(missing_ok=True)
+            return True
+    except OSError:
         return False
-    with nullcontext() if dry_run else divisions.file_lock(path):
-        if not _session_mtime_stale(path, cutoff):
-            return False
-        raw = read_obj(path)
-        if raw and _field(raw, "run_id") in live_runs:
-            return False
-        if not dry_run:
-            path.unlink(missing_ok=True)
-        return True
 
 
 def prune_sessions(state_dir: Path, cutoff: float, *, dry_run: bool) -> list[Path]:

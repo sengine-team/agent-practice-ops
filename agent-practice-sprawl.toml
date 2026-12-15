@@ -287,7 +287,8 @@ tests = []
 # raised 1271 -> 1364, the measured size, by practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0422-8a61) so clean keeps panes waiting on the lead or a merge (bug b-20261214-0351-55e1)
 # Lead grant b-20261214-0734-21fe (expert b-20261214-0728-e3ae) covers the measured footer and dispatch holds.
 # Lead grant b-20261215-0316-ab4d (expert b-20261215-1142-3779, sprawl-within-remit) covers merged run-unit pane cleanup (h-20261215-0245-fa7a).
-budget_lines = 1559
+# Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 1559 -> 1731 for clean hang fix and clean finished pane close (h-20261215-1623-1591).
+budget_lines = 1731
 reason = "Deterministic worker pane cleaner with completion-receipt verification, live child checks, and --force; tests moved to tests.clean under decision b-20261211-2111-7066."
 owns = "Closing eligible worker panes with deterministic completion receipts and reporting skipped reasons, holding live run worktrees, unreported or active dispatch panes, and panes waiting on an open lead brief or an unmerged branch (closing those after 24h with a brief) unless forced, reporting dirty pane cwds through agent_ops.dirty_report before closing, prompting idle workers with uncommitted edits once, and pruning stale session files."
 capabilities = ["subprocess"]
@@ -363,7 +364,8 @@ paths = [
 ]
 tests = []
 # Lead decision b-20261214-1035-2142 (expert b-20261214-1034-0a17) grants 1559 for garden-comms-chat Neon units.
-budget_lines = 1559
+# Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 1559 -> 1602 for per-sweep tmp-guard evidence caching and waiting-worktree protection (h-20261215-1623-1591).
+budget_lines = 1602
 reason = "Guarded host tmp cleanup per lead grants b-20261214-0424-09d0 and b-20261214-0430-f3e2. Split tmp policy out of cleanup or record why not by 2027-01-13."
 owns = "Reading optional host.toml settings, collecting evidence and orchestrating preview and bounded removal of recognized Agent Ops pane, dispatch, monitor and CI temp paths guarded by age, process and socket liveness, and Git source reachability. Owns legacy dead-PID temp cleanup, bounded state cleanup, guarded dispatch and run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]
@@ -375,7 +377,8 @@ name = "tests.cleanup"
 paths = []
 tests = ["plugin/tests/test_cleanup.py"]
 # Lead decision b-20261214-1035-2142 (expert b-20261214-1034-0a17) grants 510 for garden-comms-chat Neon units.
-budget_lines = 510
+# Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 510 -> 549 for cached pane_guard regression tests (h-20261215-1623-1591).
+budget_lines = 549
 reason = "Regression coverage for host.toml parsing, dry-run cleanup, dead-PID tmp removal, worktree refusal, and state pruning (measured 329 plus 15%)."
 owns = "Regression coverage for portable host.toml parsing and bounded deterministic cleanup, including fixture coverage of temporary path recognition and removal holds."
 
@@ -398,7 +401,8 @@ tests = ["plugin/tests/_clean_helpers.py", "plugin/tests/test_clean.py", "plugin
 # raised 1221 -> 1314, the measured size, by practice:ovr lead decision b-20261214-0416-6cb1 (expert b-20261214-0422-8a61) for the real-Git waiting-worker regressions
 # Lead grant b-20261214-0728-89e4 (expert b-20261214-0728-e3ae) for active-worker regressions.
 # Lead grant b-20261215-0316-ab4d (expert b-20261215-1142-3779, sprawl-within-remit) for merged run-unit pane cleanup regressions.
-budget_lines = 1567
+# Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 1567 -> 1727 for bounded timeouts, remote batching, and clean finished pane close regressions (h-20261215-1623-1591).
+budget_lines = 1727
 reason = "Account separately for worker pane cleanup, hold, and completion-receipt tests under decision b-20261211-2111-7066 (measured 1061 plus 15%)."
 owns = "Regression coverage for worker pane cleanup, idle tracking, completion receipts, live child checks, and --force."
 
@@ -616,7 +620,8 @@ paths = [
 ]
 tests = ["plugin/tests/test_pane_tmp.py"]
 # raised from 700 to 900 for the stale lock-file fix (d-20261209-2218-56a8): pane_tmp_locks.py and its two tests, measured 819
-budget_lines = 997
+# Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 997 -> 1013 for pre-walk short-circuit and post-walk TOCTOU confirmation in pane_tmp_guard.py (h-20261215-1623-1591).
+budget_lines = 1013
 reason = "Shared temp holds per lead grant b-20261214-0430-f3e2. Review whether pane_tmp should split the reader and policy from pane allocation, or record why not, by 2027-01-13."
 owns = "Allocating mode-0700 per-pane tmpdirs, formatting pane tmpdir env flags, tracking pane_id->tmpdir atomically, and cleaning closed or orphaned pane tmpdirs via agent-quota tmp-guard after clearing unheld lock files. Collects shared Linux process path evidence with completeness and applies removal holds for recognized Agent Ops temp paths."
 capabilities = []

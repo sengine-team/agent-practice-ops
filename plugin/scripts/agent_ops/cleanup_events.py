@@ -4,7 +4,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import runs
+from agent_ops import dispatch_worktree, runs
 from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
@@ -41,3 +41,12 @@ def prune_events(path: Path, cutoff: float, *, apply: bool) -> StateCleanup:
         if apply and removed:
             runs.atomic_write(path, "".join(f"{line}\n" for line in kept))
         return StateCleanup(removed)
+
+
+def waiting_dispatch_ids(state: Path) -> frozenset[str]:
+    """Return dispatch IDs with an open ``blocker`` or ``decision`` brief."""
+    return frozenset(
+        b.run_id
+        for b in dispatch_worktree.worker_reports(state)
+        if b.severity in ("blocker", "decision") and b.resolved is None
+    )

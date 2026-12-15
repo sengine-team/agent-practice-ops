@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_idle, clean_idle_store, clean_receipt
+from agent_ops import clean_idle, clean_idle_store, clean_receipt, clean_wait
 from agent_ops import clean_run_unit_state as _st
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from pathlib import Path
 
+    from agent_ops.clean_hold import HoldContext
     from agent_ops.commands import Runner
+    from agent_ops.dispatch_worktree import DispatchWorktree
     from agent_ops.jsontypes import JsonObject
 
 _CLOSABLE = frozenset({"blocked", "failed", "done"})
@@ -94,4 +96,22 @@ def live_run_hold_reason(
         wp = (run_panes or {}).get(str(hit[0]), _st.WorktreePanes())
         if reason := _unit_hold_reason(ctx, git, hit, pid, wp):
             return reason
+    return ""
+
+
+def finished_pane_action(
+    hold: HoldContext, rec: DispatchWorktree | None, did: str, status: str
+) -> str:
+    """Return ``'receipt'``, ``'dirty'``, or ``''`` (close) for a finished pane."""
+    eff_did = rec.dispatch_id if rec else did
+    wt_ok = bool(rec and Path(rec.worktree).is_dir())
+    if (
+        status == "done"
+        and eff_did not in hold.briefed
+        and bool(eff_did)
+        and (rec is None or (rec.status == "active" and wt_ok))
+    ):
+        return "receipt"
+    if rec and wt_ok and clean_wait.dirty_finished_hold(hold, rec, eff_did):
+        return "dirty"
     return ""
