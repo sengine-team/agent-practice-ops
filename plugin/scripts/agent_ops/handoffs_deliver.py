@@ -137,7 +137,8 @@ def deliver_pending(
                 and _source_delivery_allowed(h)
                 and _orders.delivery_ready(h, moment, obsolete)
             ]
-        for item in pending:
+        priority_order = {"high": 0, "normal": 1, None: 1, "low": 2}
+        for item in sorted(pending, key=lambda item: priority_order[item.priority]):
             _record_delivery_result(item, _deliver_one(item, moment), delivered, failed)
     return delivered, failed
 

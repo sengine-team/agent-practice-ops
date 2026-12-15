@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from agent_ops.jsontypes import is_list
+
+type Priority = Literal["low", "normal", "high"]
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -23,6 +25,7 @@ class HandoffInput:
     run_length: str = ""
     inbox: bool = False
     after_handoff: str = ""
+    priority: Priority | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -57,15 +60,18 @@ class Handoff(HandoffInput):
     def to_dict(self) -> dict[str, object]:
         data: dict[str, object] = asdict(self)
         data["runs"] = list(self.runs)
-        if not self.inbox:
-            del data["inbox"]
-        if not self.after_handoff:
-            del data["after_handoff"]
+        for name in ("inbox", "after_handoff", "priority"):
+            if not data[name]:
+                del data[name]
         return data
 
 
 def _opt_float(raw: object) -> float | None:
     return float(raw) if isinstance(raw, (int, float)) else None
+
+
+def _priority(raw: object) -> Priority | None:
+    return raw if isinstance(raw, str) and raw in ("low", "normal", "high") else None
 
 
 def decode_handoff(raw: JsonObject) -> Handoff | None:
@@ -100,6 +106,7 @@ def decode_handoff(raw: JsonObject) -> Handoff | None:
         else 0,
         inbox=raw.get("inbox") is True,
         after_handoff=after if isinstance(after, str) else "",
+        priority=_priority(raw.get("priority")),
     )
 
 

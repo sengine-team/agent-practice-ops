@@ -44,7 +44,9 @@ class ReadyScope:
 
 def _ready_handoffs(safe: str, scope: ReadyScope) -> list[str]:
     out: list[str] = []
-    for row in divisions.read_json_list(scope.root / "handoffs" / f"{safe}.json"):
+    rows = divisions.read_json_list(scope.root / "handoffs" / f"{safe}.json")
+    priority = {"high": 0, "low": 2}
+    for row in sorted(rows, key=lambda row: priority.get(str(row.get("priority")), 1)):
         hid = str(row.get("id") or "")
         delivered = division_ready_active.num_field(row.get("delivered"))
         standing = bool(str(row.get("run_length") or "").strip())

@@ -10,6 +10,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import garden_sprawl_inputs
+from agent_ops.garden_sprawl_inputs import check_findings as check_findings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

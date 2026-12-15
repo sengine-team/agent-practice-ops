@@ -131,17 +131,17 @@ def pointer_mark(recipient: str, state_dir: Path | None = None) -> Path:
     return _pointer_dir(state_dir) / f"{recipient}.pointer"
 
 
+HandoffInput = handoffs.HandoffInput
+
+
 def queue_handoff(
-    division: str,
-    title: str,
-    message: str,
+    item: HandoffInput,
     *,
     now: float | None = None,
     receipt: str = "",
-) -> str:
-    """Queue one deduplicated division handoff and return its ID."""
-    item = handoffs.HandoffInput(division=division, title=title, message=message)
-    return handoffs.add_handoff(item, now=now, receipt=receipt).id
+) -> handoffs.Handoff:
+    """Queue a division handoff for scheduled inbox delivery."""
+    return handoffs.add_handoff(item, now=now, receipt=receipt)
 
 
 def has_notice(recipient: str, body: str, key: str) -> bool:

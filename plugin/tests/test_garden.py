@@ -26,7 +26,7 @@ from agent_ops import (
 from agent_ops.commands import NOT_FOUND, CommandResult, make_runner
 from agent_ops.garden_comms import scan_comms
 from agent_ops.garden_providers import scan_providers
-from agent_ops.garden_scan import scan_events
+from agent_ops.garden_scan import RepoScan, scan_events
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -107,7 +107,11 @@ def test_repo_scans_overlap_and_keep_report_order(tmp_path: Path) -> None:
         _ = ready.wait()
         return [repo.name]
 
-    found, _ = garden_report.scan_grouped((*repos, alias), {}, scan)
+    found = [
+        line
+        for _, _, lines in garden_report.scan_grouped((*repos, alias), {}, scan)
+        for line in lines
+    ]
     assert found == [repo.name for repo in repos]
 
 
@@ -475,7 +479,9 @@ def test_garden_notify_wake_flushes_oversee_and_wakes_divisions_with_new_finding
     desk.set(name="oversee")
     monkeypatch.setattr(garden, "default_repos", lambda _n: (alpha_repo, paused_repo))
     monkeypatch.setattr(
-        garden, "scan_repo", lambda r, _e, **_k: [f"{r.name}: sprawl 1 fail, 0 warn"]
+        garden,
+        "scan_repo",
+        lambda r, _e, **_k: RepoScan([f"{r.name}: sprawl 1 fail, 0 warn"]),
     )
 
     assert cli.main(["garden", "--since", "24h", "--notify", "--wake"]) == 0
@@ -496,10 +502,12 @@ def test_garden_notify_wake_flushes_oversee_and_wakes_divisions_with_new_finding
     monkeypatch.setattr(
         garden,
         "scan_repo",
-        lambda r, _e, **_k: [
-            f"{r.name}: sprawl 1 fail, 0 warn",
-            f"{r.name}: agent-practice-docs check failed",
-        ],
+        lambda r, _e, **_k: RepoScan(
+            [
+                f"{r.name}: sprawl 1 fail, 0 warn",
+                f"{r.name}: agent-practice-docs check failed",
+            ]
+        ),
     )
     assert cli.main(["garden", "--since", "24h", "--notify", "--wake"]) == 0
     assert len(handoffs.list_handoffs("alpha", inbox=True)) == 2

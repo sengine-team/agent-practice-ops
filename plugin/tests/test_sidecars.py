@@ -86,11 +86,15 @@ def test_dispatch_injects_sidecar_and_garden_skips_upstream_repo(
 
     (patches / ".git").mkdir(parents=True)
     scanned: list[Path] = []
-    found, _ = garden_report.scan_grouped(
-        (repo, patches), {}, lambda r: scanned.append(r) or [f"{r.name}: checked"]
+    found = list(
+        garden_report.scan_grouped(
+            (repo, patches), {}, lambda r: scanned.append(r) or [f"{r.name}: checked"]
+        )
     )
     assert scanned == [patches.resolve()]
-    assert found == ["herdr-patches: checked"]
+    assert found == [
+        (patches.resolve(), {"herdr", "herdr-patches"}, ["herdr-patches: checked"])
+    ]
 
 
 def test_require_orchestrator_allow_chat_opt_in() -> None:

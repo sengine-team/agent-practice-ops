@@ -20,7 +20,7 @@ from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
 
 @dataclass(frozen=True)
@@ -111,19 +111,21 @@ def scope_repos(
 ) -> tuple[divisions.Division | None, tuple[Path, ...]]:
     """Resolve target division (if any) and the repos to scan."""
     if not div_query:
-        return None, explicit or fallback
+        return None, explicit or tuple(
+            sorted(set(fallback).union(divisions_match.division_repos(None, loaded)))
+        )
     matched = divisions.find_division(div_query, loaded)
     if matched is None:
         raise ValueError(f"unknown division {div_query!r}")
     return matched, explicit or divisions_match.division_repos(matched, loaded)
 
 
-def scan_grouped(
+def scan_grouped[T](
     target_repos: tuple[Path, ...],
     loaded: Mapping[str, divisions.Division],
-    scan_one: Callable[[Path], list[str]],
-) -> tuple[list[str], dict[str, list[str]]]:
-    """Scan ``target_repos``, redirecting upstream repos to their sidecar repo."""
+    scan_one: Callable[[Path], T],
+) -> Iterator[tuple[Path, set[str], T]]:
+    """Scan canonical targets in parallel, yielding results in repository order."""
     configured_sidecars = sidecars.load_sidecars()
     owners_by_target: dict[Path, set[str]] = {}
     for repo in target_repos:
@@ -133,16 +135,12 @@ def scan_grouped(
             owner = divisions_match.resolve_division(repo, loaded).name
             owners_by_target.setdefault(target, set()).add(owner)
 
-    all_found: list[str] = []
-    by_div: dict[str, list[str]] = {}
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = pool.map(scan_one, owners_by_target)
-        for owners, found in zip(owners_by_target.values(), results, strict=True):
-            all_found.extend(found)
-            if found:
-                for owner in sorted(owners):
-                    by_div.setdefault(owner, []).extend(found)
-    return all_found, by_div
+        for (repo, owners), found in zip(
+            owners_by_target.items(), results, strict=True
+        ):
+            yield repo, owners, found
 
 
 def adhoc_targets(

@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import collections
-import re
 from math import inf
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import authority, garden_docs, runs, sprawl_approvals
+from agent_ops import (
+    authority,
+    garden_docs,
+    runs,
+    sprawl_approvals,
+)
 from agent_ops.commands import CommandResult, make_runner
+from agent_ops.garden_repos import RepoScan, check_sprawl
 from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
@@ -18,7 +23,6 @@ if TYPE_CHECKING:
     from agent_ops.garden_host import ExecFn
     from agent_ops.jsontypes import JsonObject
 
-_SPRAWL_FAIL_RE = re.compile(r"(\d+)\s+fail,\s+(\d+)\s+warn")
 _ALERT_KINDS = frozenset(
     {"tick-spawn-failed", "hook-error", "config-error", "merge-interrupted"}
 ) | {"handoff-ack-refused"}
@@ -131,15 +135,12 @@ def scan_ledgers(now: float, cutoff: float) -> list[str]:
     return items
 
 
-def scan_repo(repo: Path, run: ExecFn, *, now: float | None = None) -> list[str]:
+def scan_repo(repo: Path, run: ExecFn, *, now: float | None = None) -> RepoScan:
     """Run read-only Sprawl, Docs, and commit doc-drift checks on ``repo``."""
-    items: list[str] = []
-    if (repo / "agent-practice-sprawl.toml").is_file():
-        res = run(["agent-practice-sprawl", "check", "--no-update"], repo)
-        match = _SPRAWL_FAIL_RE.search(res.stdout + "\n" + res.stderr)
-        if match and int(match.group(1)) > 0:
-            items.append(
-                f"{repo.name}: sprawl {match.group(1)} fail, {match.group(2)} warn"
-            )
+    items, report = (
+        check_sprawl(repo, run)
+        if (repo / "agent-practice-sprawl.toml").is_file()
+        else RepoScan([])
+    )
     items.extend(garden_docs.scan_repo_docs(repo, run, now=now))
-    return items
+    return RepoScan(items, report)

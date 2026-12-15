@@ -67,7 +67,7 @@ def _should_archive_handoff(item: Handoff, ctx: _HandoffPruneContext) -> bool:
         return False
     if item.done is not None or item.id in ctx.obsolete:
         return True
-    if item.standing:
+    if item.standing or item.priority is not None:
         return False
     anchor = item.delivered if item.delivered is not None else item.created
     return (ctx.now - anchor) >= ctx.policy.retention_seconds

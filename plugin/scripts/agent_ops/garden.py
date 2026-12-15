@@ -1,4 +1,4 @@
-"""Read-only trace, Sprawl, docs, division briefs, and nightly-review digest."""
+"""Trace, Sprawl, docs, division briefs, and nightly-review digest."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from agent_ops import (
     garden_providers,
     garden_prune,
     garden_report,
+    garden_repos,
     interactive,
     paths,
     token_usage,
@@ -136,10 +137,13 @@ def run_garden(
     target_div, target_repos = garden_report.scope_repos(
         cfg.division, loaded, cfg.repos, default_repos(moment)
     )
-    repo_found, by_div = garden_report.scan_grouped(
-        target_repos, loaded, lambda r: scan_repo(r, exec_fn, now=moment)
-    )
     allowed = garden_report.division_scope(target_div, loaded)
+    repo_found, by_div = garden_repos.scan_repos(
+        target_repos,
+        loaded,
+        lambda r: scan_repo(r, exec_fn, now=moment),
+        garden_repos.IntakePolicy(moment, allowed, cfg.dry_run),
+    )
     upkeep, stale_upkeep = garden_prune.run_for_garden(
         paths.state_dir(),
         now=moment,

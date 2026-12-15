@@ -994,6 +994,7 @@ paths = [
     "plugin/scripts/agent_ops/garden.py",
     "plugin/scripts/agent_ops/garden_cli.py",
     "plugin/scripts/agent_ops/garden_scan.py",
+    "plugin/scripts/agent_ops/garden_repos.py",
     "plugin/scripts/agent_ops/garden_host.py",
     # Lead decisions b-20261214-1023-3e7f / b-20261214-1035-2142 register garden-comms-chat paths.
     "plugin/scripts/agent_ops/garden_comms.py",
@@ -1015,7 +1016,7 @@ budget_lines = 1608
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_determinism", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root"]
+may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_determinism", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root", "agent_ops.garden_sprawl"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -1806,4 +1807,4 @@ reason = "Handoff h-20261215-1955-fda6 calls for a separate, read-only Sprawl de
 owns = "Reading accepted baseline debt, cap pressure, and redesign findings and rendering deduplicatable refactor handoffs for the owning division."
 capabilities = []
 may_import = []
-consumers = []
+consumers = ["agent_ops.garden"]

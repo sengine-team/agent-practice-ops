@@ -112,13 +112,15 @@ def _explicit_scope_repos(
 
 
 def division_repos(
-    div: Division,
+    div: Division | None,
     divisions: Mapping[str, Division],
     *,
     search_root: Path | None = None,
 ) -> tuple[Path, ...]:
-    """Return git repos matched by ``div`` (and its child divisions)."""
-    scope = set(descendant_names(div.name, divisions))
+    """Return git repos owned by the requested division tree or all configured divisions."""
+    scope = set(divisions if div is None else descendant_names(div.name, divisions))
+    if not scope:
+        return ()
     found = _explicit_scope_repos(scope, divisions)
     search_root = projects_root() if search_root is None else search_root
     if not search_root.is_dir():

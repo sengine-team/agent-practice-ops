@@ -54,16 +54,20 @@ def _module_names(config: dict[str, object]) -> set[str]:
     }
 
 
-def redesigns(config: dict[str, object], check_json: str) -> dict[str, str]:
-    """Read one unresolved redesign detail per configured module."""
-    modules = _module_names(config)
+def check_findings(check_json: str) -> list[dict[str, object]]:
+    """Validate the findings array from a Sprawl JSON report."""
     report = table(json.loads(check_json), "Sprawl check report")
     rows = report.get("findings")
     if not _is_list(rows):
         raise ValueError("Sprawl check report must contain a findings array")
+    return [table(row, "Sprawl finding") for row in rows]
+
+
+def redesigns(config: dict[str, object], check_json: str) -> dict[str, str]:
+    """Read one unresolved redesign detail per configured module."""
+    modules = _module_names(config)
     due: dict[str, str] = {}
-    for raw in rows:
-        row = table(raw, "Sprawl finding")
+    for row in check_findings(check_json):
         module, detail = row.get("identity"), row.get("detail")
         if (
             row.get("kind") == "redesign-due"

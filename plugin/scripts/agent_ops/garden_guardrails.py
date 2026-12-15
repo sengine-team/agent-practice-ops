@@ -157,4 +157,6 @@ def queue_escalation_handoff(
     hid = f"h-garden-esc-{div.replace('/', '_')}-{int(now // 7200)}"
     title = f"Garden escalation ({len(l2)} L2, {l3_count} L3)"
     body = "\n".join(line for line in parts if line)
-    return wake.queue_handoff(div, title, body, now=now, receipt=hid)
+    return wake.queue_handoff(
+        wake.HandoffInput(div, title, body), now=now, receipt=hid
+    ).id

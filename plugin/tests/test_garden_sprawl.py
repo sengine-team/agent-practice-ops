@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
+from agent_ops import (
+    division_ready,
+    divisions,
+    garden,
+    handoffs,
+    handoffs_deliver,
+    paths,
+)
+from agent_ops.commands import CommandResult
 from agent_ops.garden_sprawl import refactor_handoffs
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from agent_ops.garden_sprawl import RefactorHandoff
@@ -182,3 +192,109 @@ def test_malformed_input_is_visible(tmp_path: Path) -> None:
     _ = _baseline(tmp_path, {"edges": []})
     with pytest.raises(ValueError, match="edges must be an object"):
         _ = _scan(tmp_path)
+
+
+def test_garden_sprawl_intake_delivers_and_refreshes_the_same_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_PROJECTS_ROOT", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    config = tmp_path / "config/agent-ops/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text(
+        '[divisions.alpha]\nshort = "a"\nrepo_prefixes = ["alpha-"]\n'
+        '[divisions.beta]\nshort = "b"\nrepo_prefixes = ["beta-"]\n',
+        encoding="utf-8",
+    )
+    alpha, beta, standalone = (
+        tmp_path / name for name in ("alpha-app", "beta-app", "unowned")
+    )
+    for repo in (alpha, beta, standalone):
+        (repo / ".git").mkdir(parents=True)
+        _config(repo, cap=1)
+        _baseline(
+            repo,
+            {"edges": {"edge": {"accepted": "2026-12-01", "expires": "2027-01-01"}}},
+        )
+    checked: list[Path] = []
+
+    def fake_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:
+        if argv[0] != "agent-practice-sprawl":
+            return CommandResult(0)
+        assert list(argv[1:]) == ["check", "--no-update", "--format", "json"]
+        assert cwd is not None
+        checked.append(cwd)
+        if cwd == beta:
+            return CommandResult(127, "", "Sprawl unavailable")
+        return CommandResult(
+            1,
+            json.dumps(
+                {
+                    "findings": [
+                        {
+                            "kind": "redesign-due",
+                            "severity": "fail",
+                            "identity": "agent_ops.source",
+                            "detail": "Redesign is due.",
+                        }
+                    ]
+                }
+            ),
+        )
+
+    now = datetime(2026, 12, 15, tzinfo=UTC).timestamp()
+    opts = garden.GardenOptions(
+        repos=(alpha, beta, standalone), division="a", dry_run=True
+    )
+    assert any(
+        "intake candidate" in line
+        for line in garden.run_garden(opts, now=now, exec_fn=fake_exec).findings
+    )
+    assert not handoffs.list_handoffs()
+    checked.clear()
+    opts = garden.GardenOptions(prune=True)
+    digest = garden.run_garden(opts, now=now, exec_fn=fake_exec)
+    assert sorted(checked) == [alpha, beta]
+    assert "beta-app: Sprawl check unavailable (exit 127)" in digest.findings
+    assert sorted(h.priority for h in handoffs.list_handoffs("alpha")) == [
+        "high",
+        "high",
+        "low",
+    ]
+    assert sorted(h.priority for h in handoffs.list_handoffs("beta")) == ["high", "low"]
+    assert len(handoffs.list_handoffs()) == 5
+
+    delivered, failed = handoffs_deliver.deliver_pending(division="alpha", now=now)
+    assert not failed
+    assert [h.priority for h in delivered] == ["high", "high", "low"]
+    edge = next(h for h in delivered if h.priority == "low")
+    assert edge.repo == str(alpha)
+    _ = handoffs.mark_done(delivered[0].id, now=now)
+    loaded = divisions.load_divisions()
+
+    for days, priority in ((3, "normal"), (10, "high"), (11, "high")):
+        later = now + days * 86400
+        _ = garden.run_garden(opts, now=later, exec_fn=fake_exec)
+        refreshed = handoffs.find_handoff(edge.id)
+        assert refreshed is not None
+        assert (refreshed.priority, refreshed.created, refreshed.delivered) == (
+            priority,
+            now,
+            now,
+        )
+        assert len(handoffs.list_handoffs("alpha")) == 2
+        if priority == "normal":
+            ready = division_ready.ready_work_items(
+                loaded["alpha"],
+                loaded,
+                division_ready.ReadyScope(paths.state_dir(), later),
+            )
+            assert [line.split()[1].removesuffix(":") for line in ready] == [
+                delivered[1].id,
+                edge.id,
+            ]
+    assert handoffs.find_handoff(delivered[0].id) is None
+    ready = division_ready.ready_work_items(
+        loaded["alpha"], loaded, division_ready.ReadyScope(paths.state_dir(), later)
+    )
+    assert any(edge.id in line and "[high priority]" in line for line in ready)

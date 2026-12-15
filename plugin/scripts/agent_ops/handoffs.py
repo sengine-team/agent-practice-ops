@@ -15,6 +15,7 @@ from agent_ops.handoff_records import Handoff as Handoff
 from agent_ops.handoff_records import HandoffInput as HandoffInput
 from agent_ops.handoff_records import decode_handoff, unique_entry
 from agent_ops.handoff_store import acknowledge as acknowledge
+from agent_ops.handoff_store import archived_receipt, refresh_receipt
 from agent_ops.handoff_store import division_file as division_file
 from agent_ops.handoff_store import duplicate_ids as duplicate_ids
 from agent_ops.handoff_store import find_handoff as find_handoff
@@ -61,7 +62,7 @@ def add_handoff(
     receipt: str = "",
     state_dir: Path | None = None,
 ) -> Handoff:
-    """Append a new undelivered handoff to ``item.division``'s queue."""
+    """Queue a handoff, refreshing pending prioritized receipts in place."""
     moment = time.time() if now is None else now
     canonical = canonical_division(item.division)
     oversee = canonical == divisions.OVERSEE_DIVISION
@@ -75,19 +76,31 @@ def add_handoff(
         run_length=item.run_length.strip(),
         inbox=item.inbox or (oversee and mode() == "inbox"),
         after_handoff=item.after_handoff,
+        priority=item.priority,
     )
     root = handoffs_dir(state_dir)
     target = division_file(canonical, inbox=created.inbox, state_dir=state_dir)
     with divisions.file_lock(root / "queues"), divisions.file_lock(target):
         if created.inbox:
             inbox_cutover.require_unfenced_inbox(canonical, state_dir)
-        prior = unique_entry(Migration(root).entries(), created.id)
+        migration = Migration(root)
+        prior = unique_entry(migration.entries(), created.id)
         if prior is not None:
             path, existing = prior
             bad = existing.division != canonical or not receipt
             if bad or (not oversee and path != target):
                 raise DuplicateHandoffError(created.id)
-            return existing
+            return (
+                refresh_receipt(path, migration, existing, created)
+                if path == target
+                else existing
+            )
+        if (
+            receipt
+            and created.priority is not None
+            and (archived := archived_receipt(target, root, receipt)) is not None
+        ):
+            return archived
         divisions.write_json_list(target, [*read_queue(target), created.to_dict()])
     _ = desk_hook.wake(canonical, f"handoff {created.id}")
     return created
