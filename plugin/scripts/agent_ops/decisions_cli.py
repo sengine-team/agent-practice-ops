@@ -19,6 +19,7 @@ from agent_ops import (
     divisions,
     sprawl_grant,
 )
+from agent_ops import decision_dashboard as dash
 from agent_ops.commands import TIMED_OUT, make_runner
 from agent_ops.jsontypes import JsonObject
 
@@ -43,6 +44,7 @@ def register(parser: argparse.ArgumentParser) -> None:
     decision_list_view.configure_list_parser(
         commands.add_parser("list", help="show decisions and route receipts")
     )
+    dash.register(commands.add_parser("dashboard", help="show waiting decisions"))
     verify = commands.add_parser("verify", help="check the current dialog or brief")
     _ = verify.add_argument("id")
     qualify = commands.add_parser(
@@ -239,6 +241,8 @@ def run_command(
     log: decision_authority.EventLog,
 ) -> int:
     try:
+        if str(args.decisions_command) == "dashboard":
+            return dash.run(args, now, out, decision_records.list_decisions)
         out(_dispatch(args, now, log))
     except ValueError as exc:
         err(str(exc))
