@@ -27,6 +27,10 @@ Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-13: "No
 
 Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-14: "Caps = measured need"
 
+Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-15: "scoped redesign approval for agent_ops.message to cover the worker wake delivery and receipt changes"
+
+The grant is recorded against decision brief `b-20261215-1914-c3e3` and expert review `b-20261215-1916-7c0f`. The 1,570-line cap comes from lead grant `b-20261215-1848-05d9` and expert review `b-20261215-1848-4716`.
+
 Overseer approved redesign of tests.message-receipts: agent-practice: 2026-12-14: "keep the regression tests inside plugin/tests/test_message_receipts.py"
 
 Lead grant `b-20261214-0704-b6ae` and expert review `b-20261214-0704-9429` cover both limits. The closed-worker fix uses 1512 production lines and 398 test lines. The receipts split plan due 2027-01-13 covers terminal receipts, stale escalation, and the placement of their regression tests.

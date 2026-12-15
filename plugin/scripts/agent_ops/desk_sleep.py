@@ -12,7 +12,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import desk_close, desk_hook, desk_idle, divisions, rotation_stop
+from agent_ops import (
+    desk_close,
+    desk_handoffs,
+    desk_hook,
+    desk_idle,
+    divisions,
+    message_delivery,
+    rotation_stop,
+)
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
@@ -134,3 +142,27 @@ def sleep_desks(
     run.herdr = desk_idle.Herdr.read(runner)
     run.lines.extend(_finish(div, run, requested=True) for div in waiting)
     return run.lines
+
+
+def oversee_cmd[T, P](
+    run: Callable[[T, P], int], args: T, perm: P, moment: float
+) -> int:
+    """Run ``agent-ops oversee`` and flush any rotation-nudge pointers."""
+    code = run(args, perm)
+    if (
+        code == 0
+        and getattr(args, "rotate", False)
+        and not getattr(args, "handoff_pane", "")
+    ):
+        desk_handoffs.flush_oversee_wake(moment)
+    return code
+
+
+def start_cmd[T](
+    run: Callable[[T, float, str], int], args: T, moment: float, cwd: str
+) -> int:
+    """Run ``agent-ops start`` and flush route-reuse pointers."""
+    code = run(args, moment, cwd)
+    if code == 0 and getattr(args, "spawn_route", False):
+        _ = message_delivery.flush_pointers()
+    return code

@@ -174,7 +174,7 @@ def spawn_route(herdr: Runner, spec: RouteSpec) -> RouteSpawnResult:
             live_name,
             brief,
             division=recipient,
-            opts=wake.WakeOptions(key=f"route:{spec.run_id}"),
+            opts=wake.WakeOptions(key=f"route:{spec.run_id}", pointer=True),
         )
         return RouteSpawnResult(
             live_name, ws_id, live_pane, brief, reused=True, prompt_error=queued.error

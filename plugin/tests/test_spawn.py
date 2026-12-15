@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import claims, cli, dispatch_batch, handoffs, ledger, paths, units, wake
+from agent_ops import message_receipts as msg_rcpt
 from agent_ops.commands import CommandResult, make_runner
 from agent_ops.declare import parse_short
 from agent_ops.integration import (
@@ -751,21 +752,20 @@ def test_resume_sends_the_brief_to_the_recorded_agent_and_makes_nothing(
     setup = make_run(tmp_path, monkeypatch)
     first = FakeHerdr(labels={"w2": "repo:ao"}, start_code="agent_not_ready")
     started = spawn(setup.repo, setup.run, "a", "codex", first, GIT, now=NOW)
-    branches = git(setup.repo, "branch", "--list")
-    worktrees = git(setup.repo, "worktree", "list")
+    before = (git(setup.repo, "branch", "--list"), git(setup.repo, "worktree", "list"))
     herdr = FakeHerdr()
     done = resume((setup.repo, setup.run, "a"), herdr, now=NOW + 60)
-    assert herdr.calls == [["agent", "get", started.agent]]
-    (notice,) = handoffs.list_handoffs(f"agent:{started.agent}", inbox=True)
-    assert "unit a (Core)" in notice.message
-    assert str(started.worktree) in notice.message
-    assert done.prompt_error == ""
-    assert git(setup.repo, "branch", "--list") == branches
-    assert git(setup.repo, "worktree", "list") == worktrees
-    resumed = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn-resumed"]
-    assert len(resumed) == 1
-    assert resumed[0].fields["prompted"] is True
-    assert resumed[0].fields["unit"] == "a"
+    assert ["agent", "get", started.agent] in herdr.calls
+    assert not any(c[:2] == ["agent", "prompt"] for c in herdr.calls)
+    (r,) = msg_rcpt.list_receipts()
+    got = (r.target, r.delivery_mode, done.prompt_error)
+    assert got == (started.agent, "idle-only", "")
+    assert ("unit a (Core)" in r.body, str(started.worktree) in r.body) == (True, True)
+    assert not handoffs.list_handoffs(f"agent:{started.agent}", inbox=True)
+    after = (git(setup.repo, "branch", "--list"), git(setup.repo, "worktree", "list"))
+    assert after == before
+    (resumed,) = [e for e in ledger.read(_folder(setup)) if e.kind == "spawn-resumed"]
+    assert (resumed.fields["prompted"], resumed.fields["unit"]) == (True, "a")
     assert "brief was queued" in "\n".join(describe_resume(done))
 
 
@@ -784,7 +784,7 @@ def test_resume_records_a_brief_that_fails_to_send(
     )
     monkeypatch.setattr(
         wake,
-        "wake_agent",
+        "send_worker_message",
         lambda *args, **kwargs: wake.WakeResult(
             "failed", "worker", detail="inbox unavailable"
         ),

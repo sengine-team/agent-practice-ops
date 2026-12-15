@@ -56,11 +56,13 @@ def nudge_message(record: dispatch_worktree.DispatchWorktree) -> str:
 def send_nudge(
     hold: HoldContext, pane_id: str, record: dispatch_worktree.DispatchWorktree
 ) -> str:
-    """Queue one durable worker nudge; empty string on success, else the error."""
-    did = record.dispatch_id
-    opts = wake.WakeOptions(key=f"clean:{did}", state_dir=hold.state_dir)
-    res = wake.wake_agent(
-        f"worker-{did}", nudge_message(record), division=f"dispatch:{did}", opts=opts
+    """Queue one durable idle-only worker nudge; empty string on success, else error."""
+    did, target = record.dispatch_id, pane_id or record.agent
+    opts = wake.WakeOptions(
+        key=f"clean:{did}", state_dir=hold.state_dir, herdr=hold.herdr
+    )
+    res = wake.send_worker_message(
+        target, "Commit uncommitted worker changes", nudge_message(record), opts
     )
     return (
         ""

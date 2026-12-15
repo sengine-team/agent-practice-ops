@@ -7,8 +7,14 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import garden_report
+from agent_ops import divisions, garden_report
 from agent_ops.division_status_render import format_age, report_to_dict
+from agent_ops.division_status_store import (
+    handoff_rows,
+    is_open_brief,
+    row_division,
+    store_rows,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -90,3 +96,40 @@ def run_divisions_report_cli(
         return 0
     _ = sys.stdout.write(f"status-report ({res.reason}): {res.path}\n\n{res.markdown}")
     return 0
+
+
+def collect_briefs(root: Path) -> dict[str, list[str]]:
+    """Collect open briefs grouped by division."""
+    by_div: dict[str, list[str]] = {}
+    for row in store_rows(root, "briefs", root / "briefs.json"):
+        div = str(row.get("division") or "")
+        if is_open_brief(row) and div:
+            sev = str(row.get("severity") or "decision")
+            title = str(row.get("title") or row.get("id") or "brief")
+            by_div.setdefault(div, []).append(f"[{sev}] {title}")
+    return by_div
+
+
+def collect_handoffs(root: Path) -> dict[str, list[str]]:
+    """Collect pending queue handoffs and unread inbox notices grouped by division."""
+    by_div: dict[str, list[str]] = {}
+    loaded = divisions.load_divisions()
+    rows = sorted(handoff_rows(root), key=lambda item: not item[0].get("after_handoff"))
+    for row, is_inbox in rows:
+        div = row_division(row, loaded)
+        if not div:
+            continue
+        hid = str(row.get("id") or "")
+        title = str(row.get("title") or hid or "handoff")
+        dep = row.get("after_handoff")
+        state = (
+            "inbox"
+            if is_inbox
+            else "delivered"
+            if row.get("delivered") is not None
+            else "queued"
+        )
+        if state == "queued" and isinstance(dep, str) and dep:
+            state = f"wake on closure of {dep} or after 30m"
+        by_div.setdefault(div, []).append(f"{hid} [{state}] {title}")
+    return by_div

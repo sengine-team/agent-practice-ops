@@ -609,3 +609,53 @@ def test_decisions_tick_uses_3s_herdr_timeout_and_notifies_briefs_when_scan_fail
     assert row["notified"] == f"decision:{brief.id}:review"
     assert handoffs.list_handoffs("oversee", inbox=True)
     assert wake.pointer_mark("oversee").with_suffix(".oversee-owed").exists()
+
+
+def test_oversee_and_start_wrappers_flush_pointers_selectively(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from agent_ops import desk_handoffs, message_delivery
+
+    flushed: list[str] = []
+    monkeypatch.setattr(
+        desk_handoffs, "flush_oversee_wake", lambda _m: flushed.append("oversee")
+    )
+    monkeypatch.setattr(
+        message_delivery, "flush_pointers", lambda *_a: flushed.append("ptr") or []
+    )
+    assert (
+        desk_sleep.oversee_cmd(
+            lambda _a, _p: 0, SimpleNamespace(rotate=True, handoff_pane=""), None, 1.0
+        )
+        == 0
+    )
+    assert (
+        desk_sleep.oversee_cmd(
+            lambda _a, _p: 0,
+            SimpleNamespace(rotate=True, handoff_pane="w1:p1"),
+            None,
+            1.0,
+        )
+        == 0
+    )
+    assert (
+        desk_sleep.oversee_cmd(
+            lambda _a, _p: 1, SimpleNamespace(rotate=True, handoff_pane=""), None, 1.0
+        )
+        == 1
+    )
+    assert (
+        desk_sleep.start_cmd(
+            lambda _a, _m, _c: 0, SimpleNamespace(spawn_route=True), 1.0, "."
+        )
+        == 0
+    )
+    assert (
+        desk_sleep.start_cmd(
+            lambda _a, _m, _c: 0, SimpleNamespace(spawn_route=False), 1.0, "."
+        )
+        == 0
+    )
+    assert flushed == ["oversee", "ptr"]

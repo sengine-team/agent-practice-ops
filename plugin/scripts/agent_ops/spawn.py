@@ -656,8 +656,11 @@ def resume(
                 herdr, name, text, kind, recover=True
             )
         else:
-            prompt_error = wake.wake_agent(
-                name, text, opts=wake.WakeOptions(key=f"resume:{run_id}:{unit}:{pane}")
+            opts = wake.WakeOptions(
+                key=f"resume:{run_id}:{unit}:{pane}", now=moment, herdr=herdr
+            )
+            prompt_error = wake.send_worker_message(
+                name, "Deliver unit resume brief", text, opts
             ).error
         ledger.append(
             folder,

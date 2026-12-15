@@ -411,7 +411,7 @@ def _here(cwd: str | None) -> str:
 type _Handler = Callable[[_Args, float, str | None], int]
 
 _COMMANDS: Mapping[str, _Handler] = {
-    "start": lambda a, m, c: _start(a, m, _here(c)),
+    "start": lambda a, m, c: desk_cli.start_cmd(_start, a, m, _here(c)),
     "status": lambda a, m, _c: _status(a.id, m, json_out=a.json_out),
     "resume": lambda a, m, _c: _resume(a.id or "", m),
     "end": lambda a, _m, _c: _end(a.id or ""),
@@ -444,7 +444,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "tick-schedule": lambda _a, m, _c: par.cmd_tick_schedule(m),
     "tick-dispatches": lambda _a, _m, _c: par.cmd_tick_dispatches(),
     "mode": lambda a, _m, _c: par.cmd_mode(a.mode, os.environ),
-    "oversee": lambda a, _m, _c: oversee.cmd_oversee_args(a, par.perm_spec),
+    "oversee": lambda a, m, _c: desk_cli.oversee_cmd(a, par.perm_spec, m),
     "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, par.perm_spec),
     "layout": lambda a, _m, _c: oversee.cmd_layout_args(a),
     "relabel": lambda a, _m, _c: oversee.cmd_relabel_args(a),

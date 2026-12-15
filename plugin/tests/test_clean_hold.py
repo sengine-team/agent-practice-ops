@@ -22,6 +22,8 @@ from agent_ops import (
     dispatch_worktree_store,
     handoffs,
     merge_holds,
+    message_cli,
+    message_receipts,
 )
 
 if TYPE_CHECKING:
@@ -146,32 +148,24 @@ def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(
 
     first = sweep(1000.0)
     assert (first.closed_panes, first.held_panes) == ((), ())
-    held = sweep(1000.0 + 15 * 60)
-    assert (held.closed_panes, held.held_panes, held.nudged_panes) == (
-        (),
-        ("p-slow",),
-        (),
-    )
+    h = sweep(1000.0 + 15 * 60)
+    assert (h.closed_panes, h.held_panes, h.nudged_panes) == ((), ("p-slow",), ())
     assert sweep(1000.0 + 31 * 60, dry_run=True).nudged_panes == ()
-    nudged = sweep(1000.0 + 31 * 60)
-    assert (nudged.closed_panes, nudged.nudged_panes) == ((), ("p-slow",))
-    (message,) = handoffs.list_handoffs("dispatch:d-slow", inbox=True)
-    assert message.id.startswith("h-message-")
-    assert message.message.startswith("agent-ops clean")
-    assert str(wt) in message.message
-    assert herdr.prompts == []
+    _ = message_cli.handoff
+    n = sweep(1000.0 + 31 * 60)
+    (r,) = message_receipts.list_receipts(root=st_dir)
+    assert (n.closed_panes, n.nudged_panes) == ((), ("p-slow",))
+    assert (r.target, r.delivery_mode, herdr.prompts) == ("p-slow", "idle-only", [])
+    assert (r.body.startswith("agent-ops clean"), str(wt) in r.body) == (True, True)
+    assert not handoffs.list_handoffs("dispatch:d-slow", inbox=True)
 
     pane["agent_status"] = "working"
     assert sweep(1000.0 + 34 * 60).held_panes == ()
     pane["agent_status"], pane["state_change_seq"] = "idle", 9
     agent["state_change_seq"] = 9
     _ = sweep(1000.0 + 40 * 60)
-    later = sweep(1000.0 + 90 * 60)
-    assert (later.held_panes, later.nudged_panes, herdr.prompts) == (
-        ("p-slow",),
-        (),
-        [],
-    )
+    l8r = sweep(1000.0 + 90 * 60)
+    assert (l8r.held_panes, l8r.nudged_panes, herdr.prompts) == (("p-slow",), (), [])
 
     _ = _git(wt, "commit", "-q", "-am", "work")
     assert sweep(1000.0 + 91 * 60).held_panes == ("p-slow",)
@@ -199,9 +193,9 @@ def test_clean_nudges_edits_after_a_commit_and_explicit_state_dir(
         pane = _worker(f"p-{did}", wt, "done") | {"idle_since": 10.0}
         res = clean.run_clean(now=2000.0, runner=_Herdr([pane], []), state_dir=state)
         assert res.nudged_panes == (f"p-{did}",)
-        inbox = state / "handoffs" / "inbox" / f"dispatch:{did}.json"
-        assert len(handoffs.read_handoffs(inbox)) == 1
-    assert not (tmp_path / "default-state" / "agent-ops" / "handoffs").exists()
+        (rec,) = message_receipts.list_receipts(root=state)
+        assert (rec.target, rec.delivery_mode) == (f"p-{did}", "idle-only")
+    assert not (tmp_path / "default-state" / "agent-ops" / "messages").exists()
     parser = argparse.ArgumentParser()
     clean_cli.configure_clean_parser(parser)
     grace = [parser.parse_args(a).nudge_grace for a in ([], ["--nudge-grace", "1h"])]

@@ -103,7 +103,7 @@ def _rotate(
 
 
 def ask_for_note(
-    leader: rotate_policy.Leader, body: str, key: str, *, pointer: bool = False
+    leader: rotate_policy.Leader, body: str, key: str, *, pointer: bool = True
 ) -> wake.WakeResult:
     """Queue ``body`` for ``leader`` once per agent session, deduplicated by ``key``."""
     started = oversee_sessions.session_started_at(leader.label, pane_id=leader.pane_id)

@@ -241,9 +241,12 @@ def _oversee_notice(title: str, *, after: str = "") -> handoffs.Handoff:
     )
 
 
-@pytest.mark.parametrize("value", [None, "false", '"true"'])
-def test_oversee_pointer_requires_explicit_true(
-    desk: Desk, capsys: Cap, value: str | None
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, 1), ("true", 1), ("false", 0), ('"false"', 1)],
+)
+def test_oversee_pointer_defaults_on_and_honors_false(
+    desk: Desk, capsys: Cap, value: str | None, expected: int
 ) -> None:
     if value is not None:
         _append_config(f"\n[oversee]\ninbox_pointer = {value}\n")
@@ -251,8 +254,8 @@ def test_oversee_pointer_requires_explicit_true(
     _ = _oversee_notice("Existing inbox item")
     out = _deliver(capsys, "oversee")
     assert "Inbox queued: 1 eligible unread notice(s)." in out
-    assert "Pane notified: 0 pointer(s)." in out
-    assert desk.prompts() == []
+    assert f"Pane notified: {expected} pointer(s)." in out
+    assert len(desk.prompts()) == expected
 
 
 @pytest.mark.parametrize(
@@ -737,3 +740,112 @@ def test_decisions_tick_wakes_silent_brief_unblocks_review_note_and_pushes_overs
     assert len(desk.prompts()) == 2
     assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 3
     assert cli.main(["brief", "resolve", third.id]) == 0
+
+
+def test_rotate_nudge_route_reuse_and_snapshot_inbox(
+    desk: Desk, tmp_path: Path, capsys: Cap
+) -> None:
+    from agent_ops import prompt_snapshot, rotate, rotate_policy, route_spawn
+
+    sys_div = divisions.load_divisions()["sysadmin"]
+    ldr = rotate_policy.Leader(
+        "sysadmin",
+        sys_div,
+        "sys:ovr",
+        "wTT",
+        "idle",
+        "1",
+        "claude",
+        "ovr-sys",
+        "wTT:p1",
+    )
+    assert rotate.ask_for_note(ldr, "Note", "rotation-nudge").outcome == "queued"
+    assert wake.pointer_mark("sysadmin").exists()
+    ovr = rotate_policy.Leader(
+        None, None, "oversee", "wOV", "idle", "1", "claude", "oversee", "wOV:p1"
+    )
+    assert rotate.ask_for_note(ovr, "Note", "rotation-nudge").outcome == "queued"
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    desk.set(name="oversee")
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "oversee")
+
+    repo = tmp_path / "sys-repo"
+    repo.mkdir()
+    _append_config(f'\nrepos = ["{repo}"]\n')
+    ws = [{"workspace_id": "wTT", "label": "sys:ovr"}]
+    ag = [{"name": "ovr-sys", "workspace_id": "wTT", "pane_id": "wTT:p1"}]
+    reply = json.dumps({"result": {"workspaces": ws, "agents": ag}})
+    spec = route_spawn.RouteSpec("r-20261215-1800-aaaa", "Reuse", "G", repo, "claude")
+    res = route_spawn.spawn_route(lambda _a: CommandResult(0, reply, ""), spec)
+    assert (res.reused, res.prompt_error, wake.pointer_mark("sysadmin").exists()) == (
+        True,
+        "",
+        True,
+    )
+    snap = prompt_snapshot.render_oversee_prompt
+    assert "Message for ovr-sys" in snap("ovr-sys", "Base", division_name="sysadmin")
+    assert "Message for oversee" in snap("oversee", "Base", division_name="")
+    from agent_ops import division_status_cli
+
+    collected = division_status_cli.collect_handoffs(divisions.state_path())
+    assert any("[inbox]" in line for line in collected.get("sysadmin", ()))
+    q = handoffs.add_handoff(handoffs.HandoffInput("sysadmin", "Q", "Body"), now=4.0)
+    mirror = handoffs.HandoffInput(
+        "agent:ovr-sys", "Mirror", f"- {q.id}: Q", inbox=True
+    )
+    _ = handoffs.add_handoff(mirror, now=4.5)
+    snap_sys = snap("ovr-sys", "Base", division_name="sysadmin")
+    assert (q.id in snap_sys, "Mirror" not in snap_sys) == (True, True)
+    for item in handoffs.list_handoffs("oversee", inbox=True):
+        assert handoffs.acknowledge(item, now=5.0) is not None
+    assert "Message for oversee" not in snap("oversee", "Base", division_name="")
+
+
+def test_tick_service_runs_handoff_deliver_without_skip_messages() -> None:
+    from pathlib import Path
+
+    unit = Path(__file__).parents[1] / "systemd" / "agent-ops-tick.service"
+    text = unit.read_text(encoding="utf-8")
+    assert "agent-ops handoff deliver" in text
+    assert "--skip-messages" not in text
+
+
+def test_bootstrap_sender_preserves_terminal_receipt_states(tmp_path: Path) -> None:
+    from agent_ops import message_receipt_parse, message_receipts
+
+    opts = wake.WakeOptions(
+        key="bootstrap:d-20261215-1800-t", now=100.0, state_dir=tmp_path
+    )
+    assert message_receipt_parse.send_worker("w-t", "S", "B", opts).outcome == "queued"
+    (rcpt,) = message_receipts.list_receipts(root=tmp_path)
+    upd = message_receipts.ReceiptUpdate
+    rcpt = message_receipts.update_receipt(
+        rcpt, upd(state="delivered", detail="typed"), root=tmp_path
+    )
+    again = message_receipt_parse.send_worker("w-t", "S", "B", opts)
+    assert (again.outcome, again.status, again.detail) == (
+        "queued",
+        "delivered",
+        rcpt.id,
+    )
+    loaded = message_receipts.load_receipt(rcpt.id, root=tmp_path)
+    assert loaded is not None
+    assert loaded.detail == "typed"
+    exp_opts = wake.WakeOptions(
+        key="bootstrap:d-20261215-1800-e", now=100.0, state_dir=tmp_path
+    )
+    exp_res = message_receipt_parse.send_worker("w-t", "S", "B", exp_opts)
+    exp_rec = message_receipts.load_receipt(exp_res.detail, root=tmp_path)
+    assert exp_rec is not None
+    _ = message_receipts.update_receipt(
+        exp_rec, upd(state="expired", detail="timed out"), root=tmp_path
+    )
+    after = message_receipt_parse.send_worker("w-t", "S", "B", exp_opts)
+    assert (after.outcome, after.status, after.detail) == (
+        "failed",
+        "expired",
+        "timed out",
+    )
+    bad = wake.WakeOptions(herdr=lambda _a: "not-a-result", state_dir=tmp_path)
+    with pytest.raises(TypeError, match="CommandResult"):
+        message_receipt_parse.send_worker("w-t", "S", "B", bad)

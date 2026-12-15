@@ -22,6 +22,7 @@ from agent_ops import (
     herdr_prompt,
     herdr_verify,
     merge_holds,
+    message_receipts,
     paths,
     prompts,
     worker_models,
@@ -338,15 +339,14 @@ def test_startup_dialog_leaves_dispatch_brief_in_workers_inbox(
         runner=fake_herdr(calls),
     )
     assert (res.waiting_on_prompt, res.error) == (True, "")
-    (notice,) = handoffs.list_handoffs(inbox=True)
-    assert notice.message == res.brief
-    assert not any(c[:2] == ["agent", "prompt"] for c in calls)
-    monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "other")
-    assert cli.main(["handoff", "ack", notice.id]) == 1
-    monkeypatch.setenv(
-        "AGENT_OPS_DISPATCH_ID", notice.division.removeprefix("dispatch:")
+    (receipt,) = message_receipts.list_receipts()
+    assert (receipt.target, receipt.delivery_mode, receipt.body) == (
+        res.agent,
+        "idle-only",
+        res.brief,
     )
-    assert cli.main(["handoff", "ack", notice.id]) == 0
+    assert not handoffs.list_handoffs(inbox=True)
+    assert not any(c[:2] == ["agent", "prompt"] for c in calls)
 
 
 @pytest.mark.parametrize("kind", ["agy", "codex"])
