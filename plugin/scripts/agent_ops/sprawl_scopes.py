@@ -9,6 +9,9 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
+    from pathlib import Path
+
+    from agent_ops.sprawl_repo import Charters
 
 ID = re.compile(r"[A-Za-z0-9_.-]+")
 _PKG = re.compile(r"(?:@[A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+")
@@ -103,6 +106,22 @@ def _budget_problem(_kind: str, target: str, modules: Collection[str]) -> str:
             "digests and other limits stay with the owner"
         )
     return _missing((match[1],), modules)
+
+
+def budget_keys(
+    target: str, _roots: tuple[Path, Path], charts: tuple[Charters, Charters]
+) -> list[str]:
+    """Export the budget key while the checkout stays within its granted cap."""
+    match = BUDGET.fullmatch(target)
+    if match is None:
+        return []
+    name, cap = match[1], int(match[2])
+    before = opt_int(charts[0].get(name, {}).get("budget_lines"))
+    after = opt_int(charts[1].get(name, {}).get("budget_lines"))
+    within = (
+        before is not None and after is not None and all((before < cap, after <= cap))
+    )
+    return [f"module.{name}.budget_lines"] if within else []
 
 
 def _capability_problem(_kind: str, target: str, modules: Collection[str]) -> str:

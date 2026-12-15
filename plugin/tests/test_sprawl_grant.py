@@ -21,15 +21,6 @@ ACCEPTED = "accepted-cap:guardrails.max_accepted->25"
 EXT_DEP = "external-dep:agent_ops.parser->requests"
 EXT_CHECK = "external-dep beats-custom=true license=compatible health=ok spend=0"
 EDGE_LINE = "limit-weakening:baseline:edges/agent_ops.parser -> agent_ops.tools : "
-CHARTER = (
-    '[[module]]\nname = "agent_ops.parser"\npaths = ["src/parser.py"]\n'
-    "budget_lines = {budget}\ncapabilities = [{caps}]\n"
-    "external = [{ext}]\nmay_import = [{imports}]\n"
-    '[[module]]\nname = "agent_ops.tools"\npaths = ["src/tools.py", "src/more/*.py"]\n'
-    "consumers = [{consumers}]\n"
-    '[[module]]\nname = "agent_ops.big"\npaths = ["src/big_a.py", "src/big_b.py"]\n'
-    "budget_lines = {big_budget}\ncapabilities = []\nexternal = []\nmay_import = []\n"
-)
 
 
 class Setup(NamedTuple):
@@ -48,16 +39,16 @@ def _charter(
     big_budget: int = 2600,
     extra: str = "",
 ) -> None:
-    vals = {
-        "budget": budget,
-        "imports": imports,
-        "consumers": consumers,
-        "caps": caps,
-        "ext": ext,
-        "big_budget": big_budget,
-    }
     _ = (root / "agent-practice-sprawl.toml").write_text(
-        CHARTER.format(**vals) + extra, encoding="utf-8"
+        '[[module]]\nname = "agent_ops.parser"\npaths = ["src/parser.py"]\n'
+        f"budget_lines = {budget}\ncapabilities = [{caps}]\n"
+        f"external = [{ext}]\nmay_import = [{imports}]\n"
+        '[[module]]\nname = "agent_ops.tools"\npaths = ["src/tools.py", "src/more/*.py"]\n'
+        f"consumers = [{consumers}]\n"
+        '[[module]]\nname = "agent_ops.big"\npaths = ["src/big_a.py", "src/big_b.py"]\n'
+        f"budget_lines = {big_budget}\ncapabilities = []\nexternal = []\nmay_import = []\n"
+        + extra,
+        encoding="utf-8",
     )
 
 
@@ -98,6 +89,11 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Setup:
     pairs = {scope: _pair(repo, scope) for scope in scopes}
     pairs[EXT_DEP] = _pair(repo, EXT_DEP, expert_note=EXT_CHECK)
     return Setup(repo, pairs)
+
+
+@pytest.fixture
+def tree(setup: Setup, tmp_path: Path) -> Path:
+    return shutil.copytree(setup.repo, tmp_path / "tree")
 
 
 def _grant(setup: Setup, scope: str, pair: tuple[str, str] | None = None) -> int:
@@ -141,12 +137,10 @@ def test_grant_records_rows_that_export_budget_and_edge_lines(
 
 
 def test_grants_lapse_once_landed_and_ignore_other_changes(
-    setup: Setup, tmp_path: Path
+    setup: Setup, tree: Path
 ) -> None:
     assert _grant(setup, BUDGET) == 0
     assert _grant(setup, EDGE) == 0
-    tree = tmp_path / "tree"
-    _ = shutil.copytree(setup.repo, tree)
     _charter(tree, 130, '"agent_ops.tools", "agent_ops.other"', '"agent_ops.parser"')
     assert _lines(setup, tree) == [
         f"{EDGE_LINE}src/more/extra.py=practice",
@@ -165,6 +159,26 @@ def test_grants_lapse_once_landed_and_ignore_other_changes(
     )
     assert _lines(setup) == []
     assert sprawl_approvals.has_grant(setup.repo, BUDGET, "practice")
+
+
+@pytest.mark.parametrize("extra", ["", ', "agent_ops.other"'])
+def test_edge_grants_cover_charter_additions(
+    setup: Setup, tree: Path, extra: str
+) -> None:
+    assert _grant(setup, EDGE) == 0
+    for scope in (
+        "edge:agent_ops.parser->agent_ops.big",
+        "edge:agent_ops.big->agent_ops.tools",
+    ):
+        assert _grant(setup, scope, _pair(setup.repo, scope)) == 0
+    imports = f'"agent_ops.tools", "agent_ops.big"{extra}'
+    consumers = f'"agent_ops.parser", "agent_ops.big"{extra}'
+    _charter(tree, imports=imports, consumers=consumers)
+    keys = {
+        "limit-weakening:module.agent_ops.parser.may_import=practice",
+        "limit-weakening:module.agent_ops.tools.consumers=practice",
+    }
+    assert keys.intersection(_lines(setup, tree)) == (set() if extra else keys)
 
 
 def test_unsafe_module_paths_cannot_add_approval_lines(setup: Setup) -> None:
@@ -222,7 +236,7 @@ def test_grant_refuses_owner_tier_targets(
 
 
 def test_external_dep_requires_expert_attestation_and_zero_spend(
-    setup: Setup, tmp_path: Path
+    setup: Setup, tree: Path
 ) -> None:
     bad_notes = (
         "",
@@ -237,8 +251,6 @@ def test_external_dep_requires_expert_attestation_and_zero_spend(
     assert _grant(setup, EXT_DEP) == 0
     expected = ["limit-weakening:module.agent_ops.parser.external=practice"]
     assert _lines(setup) == expected
-    tree = tmp_path / "dep"
-    _ = shutil.copytree(setup.repo, tree)
     _charter(tree, ext='"requests"')
     assert _lines(setup, tree) == expected
     _charter(tree, ext='"requests", "httpx"')
@@ -250,7 +262,7 @@ def test_external_dep_requires_expert_attestation_and_zero_spend(
 
 
 def test_new_module_split_allows_any_size_and_checks_clean_split(
-    setup: Setup, tmp_path: Path
+    setup: Setup, tree: Path
 ) -> None:
     _charter(setup.repo, big_budget=800)
     assert _grant(setup, SPLIT) == 0
@@ -259,8 +271,6 @@ def test_new_module_split_allows_any_size_and_checks_clean_split(
         "limit-weakening:module.agent_ops.big_part.budget_lines=practice",
     ]
     assert _lines(setup) == expected
-    tree = tmp_path / "split"
-    _ = shutil.copytree(setup.repo, tree)
     child = (
         '[[module]]\nname = "agent_ops.big_part"\npaths = ["src/big_b.py"]\n'
         'budget_lines = 400\ncapabilities = []\nexternal = []\nmay_import = ["agent_ops.big"]\n'
@@ -310,13 +320,11 @@ def test_new_module_split_allows_any_size_and_checks_clean_split(
 
 
 def test_capability_grant_requires_matching_existing_code(
-    setup: Setup, tmp_path: Path
+    setup: Setup, tree: Path
 ) -> None:
     assert _grant(setup, CAPABILITY) == 0
     expected = ["limit-weakening:module.agent_ops.parser.capabilities=practice"]
     assert _lines(setup) == expected
-    tree = tmp_path / "cap"
-    _ = shutil.copytree(setup.repo, tree)
     _charter(tree, caps='"subprocess"')
     assert _lines(setup, tree) == expected
     _charter(tree, caps='"subprocess", "network"')
@@ -339,13 +347,11 @@ def test_capability_grant_requires_matching_existing_code(
 
 
 def test_accepted_cap_requires_all_added_edges_within_90_days(
-    setup: Setup, tmp_path: Path
+    setup: Setup, tree: Path
 ) -> None:
     assert _grant(setup, ACCEPTED) == 0
     expected = ["limit-weakening:guardrails.max_accepted=practice"]
     assert _lines(setup) == expected
-    tree = tmp_path / "cap_tree"
-    _ = shutil.copytree(setup.repo, tree)
     _charter(tree, extra="[guardrails]\nmax_accepted = 25\n")
     today = datetime.datetime.now().astimezone().date()
     ok_exp = (today + datetime.timedelta(days=90)).isoformat()

@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 from agent_ops import briefs, divisions, divisions_match
 from agent_ops.sprawl_delegations import delegation_refs
-from agent_ops.sprawl_exports import charters, sprawl_lines
+from agent_ops.sprawl_exports import edge_lines, sprawl_lines
+from agent_ops.sprawl_repo import charters
 from agent_ops.sprawl_scopes import (
     EXTERNAL_DEP_CHECKS,
     ID,
@@ -145,9 +146,16 @@ def env_pairs(
     main = repo.resolve()
     # Offload starts from the source checkout. Its destination exists on the other host.
     tree = main if remote else checkout.resolve()
-    lines = {
-        line for grant in _grants(main) for line in sprawl_lines(grant, main, tree)
-    }
+    edges: dict[str, list[str]] = {}
+    lines: set[str] = set()
+    for grant in _grants(main):
+        if grant.startswith("edge:"):
+            target, _, division = grant.removeprefix("edge:").rpartition("=")
+            edges.setdefault(division, []).append(target)
+        else:
+            lines.update(sprawl_lines(grant, main, tree))
+    for division, targets in edges.items():
+        lines.update(edge_lines(targets, (main, tree), division))
     if not lines:
         return ()
     return (
