@@ -262,10 +262,10 @@ def test_force_oversee_still_uses_inbox_not_pty(
     payload = json.loads(out)
     assert code == 0
     assert payload["refused_walkytalky"] is True
-    assert payload["route"] in {"brief", "inbox"}
+    assert payload["route"] == "inbox"
     assert payload["receipt_state"] == "delivered"
     assert prompted(logdir) is False
-    assert briefs.list_briefs("oversee")
+    assert briefs.list_briefs("oversee") == []
     assert handoffs.list_handoffs("oversee", inbox=True)
 
 
@@ -364,26 +364,25 @@ def test_tick_and_timeout_boundary(
     _ = dispatch.tick(
         tmp_path, "missing-run", 111.0, dispatch.TickOptions(dry_run=True)
     )
-    _ = garden.run_garden(GardenOptions(dry_run=True), now=111.0)
-    preview = message_receipts.load_receipt(held.receipt_id)
-    assert preview is not None
-    assert preview.escalation_state == "none"
-    _ = garden.run_garden(GardenOptions(), now=111.0)
-    gardened = message_receipts.load_receipt(held.receipt_id)
-    assert gardened is not None
-    assert gardened.escalation_state == "retried"
-    _ = dispatch.tick(tmp_path, "missing-run", 111.0)
-    _ = dispatch.tick(tmp_path, "missing-run-2", 111.0)
-    from agent_ops import cli_parallel
+    from agent_ops import clean_wait, cli_parallel
 
+    _ = garden.run_garden(GardenOptions(dry_run=True), now=111.0)
+    _ = garden.run_garden(GardenOptions(), now=111.0)
+    _ = clean_wait.stale_report(tmp_path / "state" / "agent-ops", 111.0)
+    _ = dispatch.tick(tmp_path, "missing-run", 111.0)
     assert cli_parallel.cmd_tick("missing-run", False, False, {}, 111.0) == 1
-    still = message_receipts.load_receipt(held.receipt_id)
-    assert still is not None
-    assert still.escalation_state == "retried"
+    assert (r := message_receipts.load_receipt(held.receipt_id)) is not None
+    assert r.escalation_state == "none"
     assert cli_parallel.cmd_tick("", False, False, {}, 111.0) == 0
-    receipt = message_receipts.load_receipt(held.receipt_id)
-    assert receipt is not None
-    assert receipt.escalation_state == "leader"
+    assert (r := message_receipts.load_receipt(held.receipt_id)) is not None
+    assert r.escalation_state == "retried"
+    _ = garden.run_garden(GardenOptions(), now=111.0)
+    _ = clean_wait.stale_report(tmp_path / "state" / "agent-ops", 111.0)
+    assert (r := message_receipts.load_receipt(held.receipt_id)) is not None
+    assert r.escalation_state == "retried"
+    assert cli_parallel.cmd_tick("", False, False, {}, 111.0) == 0
+    assert (r := message_receipts.load_receipt(held.receipt_id)) is not None
+    assert r.escalation_state == "leader"
 
 
 def test_failed_receipt_is_stale_and_check_stale_exits_after_delivery(

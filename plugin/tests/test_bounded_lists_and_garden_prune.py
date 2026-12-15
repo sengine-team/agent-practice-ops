@@ -366,22 +366,26 @@ def test_garden_deterministic_upkeep_dry_run_and_archive(
     def noop(_argv: Sequence[str], _cwd: Path | None) -> CommandResult:
         return CommandResult(0, "", "")
 
-    dry = garden.run_garden(
-        garden.GardenOptions(repos=(tmp_path,), dry_run=True, notify=True),
-        now=now,
-        events_path=tmp_path / "missing-events",
-        nightly_dir=tmp_path / "missing-nightly",
-        exec_fn=noop,
+    def run_pass(opts: garden.GardenOptions) -> garden.GardenDigest:
+        return garden.run_garden(
+            opts,
+            now=now,
+            events_path=tmp_path / "missing-events",
+            nightly_dir=tmp_path / "missing-nightly",
+            exec_fn=noop,
+        )
+
+    dry = run_pass(
+        garden.GardenOptions(repos=(tmp_path,), dry_run=True, notify=True, prune=True)
     )
-    assert dry.notified is False
-    assert not dry.report_path.exists()
+    assert (dry.notified, dry.report_path.exists()) == (False, False)
     assert dry.upkeep is not None
-    assert dry.upkeep.dry_run is True
     assert (
+        dry.upkeep.dry_run,
         dry.upkeep.briefs_archived,
         dry.upkeep.briefs_kept,
         dry.upkeep.briefs_flagged_stale,
-    ) == (3, 4, 2)
+    ) == (True, 3, 4, 2)
     assert (
         dry.upkeep.decisions_archived,
         dry.upkeep.decisions_kept,
@@ -390,13 +394,12 @@ def test_garden_deterministic_upkeep_dry_run_and_archive(
     assert (dry.upkeep.handoffs_archived, dry.upkeep.handoffs_kept) == (2, 3)
     assert not (divisions.state_path() / "archive").exists()
 
-    live = garden.run_garden(
-        garden.GardenOptions(repos=(tmp_path,)),
-        now=now,
-        events_path=tmp_path / "missing-events",
-        nightly_dir=tmp_path / "missing-nightly",
-        exec_fn=noop,
-    )
+    no_prune = run_pass(garden.GardenOptions(repos=(tmp_path,)))
+    assert (no_prune.upkeep, "## Upkeep" in no_prune.markdown) == (None, False)
+    assert any("stale decision [alpha]" in f for f in no_prune.findings)
+    assert not (divisions.state_path() / "archive").exists()
+
+    live = run_pass(garden.GardenOptions(repos=(tmp_path,), prune=True))
     assert live.upkeep is not None
     assert (
         live.upkeep.briefs_archived,
@@ -431,22 +434,19 @@ def test_garden_deterministic_upkeep_dry_run_and_archive(
     }
 
     joined = "\n".join(live.findings)
-    assert (
-        f"stale brief [alpha | blocker] Old blocker ({ids['stale_blocker']}" in joined
-    )
-    assert (
-        f"stale brief [alpha | decision] Old decision ({ids['stale_decision']}"
-        in joined
-    )
-    assert "stale decision [alpha] Pending choice (dec-stale" in joined
-    assert "## Upkeep" in live.markdown
-    assert "Fresh info" not in live.markdown
-    assert "1 routine info, 1 heartbeats omitted" in live.markdown
-
-    assert cli.main(["garden", "--dry-run", "--json", "--repos", str(tmp_path)]) == 0
+    for needle in (
+        f"stale brief [alpha | blocker] Old blocker ({ids['stale_blocker']}",
+        f"stale brief [alpha | decision] Old decision ({ids['stale_decision']}",
+        "stale decision [alpha] Pending choice (dec-stale",
+    ):
+        assert needle in joined
+    md = live.markdown
+    assert ("## Upkeep" in md, "Fresh info" not in md) == (True, True)
+    assert "1 routine info, 1 heartbeats omitted" in md
+    argv = ["garden", "--prune", "--dry-run", "--json", "--repos", str(tmp_path)]
+    assert cli.main(argv) == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["dry_run"] is True
-    assert payload["upkeep"]["briefs_kept"] == 4
+    assert (payload["dry_run"], payload["upkeep"]["briefs_kept"]) == (True, 4)
 
 
 def test_garden_digest_collapses_noise_and_stays_lean() -> None:

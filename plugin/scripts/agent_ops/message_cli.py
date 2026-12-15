@@ -43,7 +43,9 @@ def configure_parser(cmd: ArgumentParser) -> None:
     )
 
 
-def cmd_message(args: MessageArgs) -> int:
+def cmd_message(
+    args: MessageArgs, *, on_oversee: Callable[[], None] | None = None
+) -> int:
     if args.target.strip() == "check-stale":
         return _check_stale(json_out=args.json_out)
     kinds: dict[str, MessageKind] = {"followup": "followup", "wake": "wake"}
@@ -67,6 +69,8 @@ def cmd_message(args: MessageArgs) -> int:
         return 2
     req = DeliveryRequest(args.target, args.subject, text, kind=kind)
     sent = message_delivery.send(req, message_delivery.SendOptions(delivery, timeout))
+    if sent.result.ok and sent.result.refused_walkytalky and on_oversee is not None:
+        on_oversee()
     if not args.json_out:
         return _emit_result(sent.result)
     _out(json.dumps(sent.as_json(), separators=(",", ":")))

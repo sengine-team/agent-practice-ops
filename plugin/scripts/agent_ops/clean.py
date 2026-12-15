@@ -279,7 +279,7 @@ def run_clean(
         else:
             h_lines, h_e = (), ()
             pruned, rm_tmp, tmp_e, cleaned = _clean_disk(cfg, herdr, i, snap, closed)
-        s_e, s_lines = clean_wait.stale_report(root, m, dry_run=cfg.dry_run)
+        s_e, s_lines = clean_wait.stale_report(root, m)
         stops = stop_defer.recheck(
             herdr, partial(clean_hold.has_live_work, herdr), m, dry_run=cfg.dry_run
         )
