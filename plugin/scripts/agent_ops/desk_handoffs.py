@@ -59,8 +59,7 @@ def notify(args: Namespace, moment: float) -> tuple[str, int]:
     if is_add and not divisions.is_chat_session(os.environ):
         return division, 0
     try:
-        if not is_add:
-            _ = desk_ready.wake_idle_ready(division, moment)
+        _ = desk_ready.wake_idle_ready(division, moment, skip=is_add)
         inbox = handoffs.list_handoffs(division, inbox=True)
         unread = _orders.pending_inbox(inbox, moment)
         print(f"Inbox queued: {len(unread)} eligible unread notice(s).")

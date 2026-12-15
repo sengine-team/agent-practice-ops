@@ -116,10 +116,12 @@ def wake_idle_ready(
     moment: float,
     *,
     herdr: Runner | None = None,
-    git: Runner | None = None,
     grace_s: float = 300.0,
+    skip: bool = False,
 ) -> list[str]:
     """Wake idle non-paused division desks that have open ready work and zero active work."""
+    if skip:
+        return []
     configured, paused = divisions.load_divisions(), division_pause.paused()
     found = divisions.find_desk(division, configured) if division else None
     raw = [found] if found else ([] if division else list(configured.values()))
@@ -136,7 +138,6 @@ def wake_idle_ready(
         moment,
         grace_s=grace_s,
         obsolete=frozenset(wake.obsolete_decision_receipts(root)),
-        git=git,
         activity=leader_load.load_activity_index(root, configured, moment),
     )
     woken: list[str] = []
