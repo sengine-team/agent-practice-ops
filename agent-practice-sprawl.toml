@@ -441,7 +441,8 @@ tests = ["plugin/tests/test_division_status.py", "plugin/tests/test_ready_work.p
 # b-20261215-1845-e3db approves continuous pickup and live run reporting.
 # Lead grant b-20261215-2010-c772 and expert brief b-20261215-2011-c7e1 cover waiting-plan filtering and tests.
 # Lead decision b-20261215-2023-0fd1 and expert b-20261215-2024-28dd cover refactor priority ordering.
-budget_lines = 1705
+# Lead grant b-20261215-2043-88b3 (expert b-20261215-2043-9e11) covers the measured Batch 3 changes.
+budget_lines = 1745
 reason = "Deterministic all-division status report generated on oversee startup when missing or stale (ADR 0004)."
 owns = "Collecting division leader state, active/recent runs, open briefs, pending handoffs, and garden freshness into a cached all-division status report for General Staff startup."
 capabilities = ["subprocess"]
@@ -1713,7 +1714,8 @@ tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
 # Lead grant b-20261215-1619-ef37 (expert b-20261215-1618-a6b6) charters desk_rearm.py and raises desks budget_lines 1221 -> 1362 for idle/done desk rearm (h-20261215-1538-dcb9).
 # Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants desk_ready.py (+140 lines; rebased onto desk_rearm.py: 1362 + 140 = 1502).
 # Lead grant b-20261215-1914-c3e3 (expert b-20261215-1916-7c0f) covers the rebased Batch 3 desk changes.
-budget_lines = 1551
+# Lead grant b-20261215-2043-88b3 (expert b-20261215-2043-9e11) covers the measured Batch 3 changes.
+budget_lines = 1566
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
 capabilities = ["subprocess"]
