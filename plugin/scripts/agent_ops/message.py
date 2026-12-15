@@ -105,19 +105,8 @@ def ok_result(
     detail: str,
     extra: tuple[str, str, str, bool] = ("", "", "", False),
 ) -> MessageResult:
-    addr, wid, bid, refused = extra
     return MessageResult(
-        True,
-        req.target,
-        req.kind,
-        route,
-        status,
-        False,
-        detail,
-        addr,
-        wid,
-        bid,
-        refused,
+        True, req.target, req.kind, route, status, False, detail, *extra
     )
 
 
@@ -168,12 +157,15 @@ def is_oversee_target(
     )
 
 
-def owed_pointer_desks() -> dict[str, str]:
-    resolved = wake.pointer_queues()
-    configured = divisions.load_divisions() if resolved else {}
-    for queue, target in tuple(resolved.items()):
-        div = divisions.find_desk(target, configured, agent_only=True)
-        div = div or divisions.find_desk(target, configured)
-        div = div or divisions.find_desk(queue.removeprefix("agent:"), configured)
-        resolved[queue] = divisions.agent_name(div) if div is not None else target
-    return resolved
+def owed_pointer_desks(only: str = "") -> dict[str, str]:
+    raw, fd, an = wake.pointer_queues(), divisions.find_desk, divisions.agent_name
+    cfg = divisions.load_divisions() if raw else {}
+    want = an(d) if only and (d := fd(only.removeprefix("agent:"), cfg)) else ""
+    out: dict[str, str] = {}
+    for q, t in raw.items():
+        d = fd(t, cfg, agent_only=True) or fd(t, cfg)
+        d = d or fd(q.removeprefix("agent:"), cfg)
+        desk = an(d) if d is not None else t
+        if not only or q == only or (want and desk == want):
+            out[q] = desk
+    return out

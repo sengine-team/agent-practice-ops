@@ -200,14 +200,13 @@ def test_wake_and_owed_pointer_resolve_the_same_desk(
     assert cli.main([*args, "check the sys inbox", "--body", "first"]) == 0
     held = json.loads(capsys.readouterr().out)
     assert (held["route"], held["status"]) == ("inbox", "queued")
-    assert "pointer held" in held["detail"]
-    assert desk.prompts() == []
+    assert ("pointer held" in held["detail"], desk.prompts()) == (True, [])
     assert wake.pointer_mark("sysadmin").exists()
-    assert not wake.pointer_mark("agent:ovr-sys").exists()
+    assert wake.queue_for("sys", "agent:sys") == "sysadmin"
+    _ = (old := wake.pointer_mark("agent:sys")).write_text("sys")
     desk.set()
-    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
-    assert "typed inbox pointer into ovr-sys" in capsys.readouterr().out
-    assert "sysadmin --inbox" in desk.prompts()[0][3]
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys, "sys")
+    assert ("sysadmin --inbox" in desk.prompts()[0][3], old.exists()) == (True, False)
 
 
 def _append_config(text: str) -> None:
