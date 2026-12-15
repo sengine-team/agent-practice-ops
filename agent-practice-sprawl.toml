@@ -18,7 +18,8 @@ max_expiry_days = 90
 # Owner approved max_accepted 20 -> 25 (decision b-20261214-0523-fb52, owner ruling b-20261214-0919-81d3).
 # practice:ovr raised 25 -> 26 for the granted leader_lifecycle -> plugin_scope edge (decision b-20261214-2105-f66b, closed b-20261214-2105-3fd2, brief b-20261214-2105-55d5, under b-20261214-0919-81d3).
 # Lead grant b-20261215-1806-0df9 (expert b-20261215-1807-6d92) adds one expiring Garden edge.
-max_accepted = 27
+# Lead grant b-20261215-1951-a295 (expert b-20261215-1952-6941) covers the three expiring host_pin edges.
+max_accepted = 29
 
 [[exception]]
 edge = "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py"

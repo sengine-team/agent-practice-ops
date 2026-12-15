@@ -525,6 +525,12 @@
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
+      "agent_ops.desks -> agent_ops.host_pin : plugin/scripts/agent_ops/host_pin_cli.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead grant b-20261215-1647-7c05 (expert b-20261215-1647-900a) approves the host_pin Step 2 imports. Decision b-20261215-1951-a295 and expert b-20261215-1952-6941 approve the bounded cap.",
+        "value": 1
+      },
       "agent_ops.desks -> agent_ops.leader_guard : plugin/scripts/agent_ops/leader_load.py": {
         "expires": "2027-03-13",
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
@@ -664,6 +670,12 @@
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "value": 1
+      },
+      "agent_ops.dispatch -> agent_ops.host_pin : plugin/scripts/agent_ops/host_pin.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead grant b-20261215-1647-7c05 (expert b-20261215-1647-900a) approves the host_pin Step 2 imports. Decision b-20261215-1951-a295 and expert b-20261215-1952-6941 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
@@ -1756,6 +1768,12 @@
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "value": 1
+      },
+      "agent_ops.quota_select -> agent_ops.host_pin : plugin/scripts/agent_ops/host_pin.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead grant b-20261215-1647-7c05 (expert b-20261215-1647-900a) approves the host_pin Step 2 imports. Decision b-20261215-1951-a295 and expert b-20261215-1952-6941 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {

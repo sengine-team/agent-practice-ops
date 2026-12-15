@@ -72,23 +72,12 @@ def register(sub: _SubParsers, perm_fn: PermFn) -> None:
 _SEVS = frozenset({"[info]", "[decision]", "[blocker]"})
 
 
-def _self_lead(div: str) -> bool:
-    env = os.environ
-    keys = ("AGENT_OPS_DISPATCH_ID", "AGENT_RUNS_UNIT", "AGENT_OPS_INTERACTIVE")
-    raw = env.get("AGENT_OPS_DIVISION") or env.get("AGENT_RUNS_DIVISION") or ""
-    if not raw.strip() or any(env.get(k) for k in keys):
-        return False
-    loaded = divisions.load_divisions()
-    a, b = divisions.find_division(raw, loaded), divisions.find_division(div, loaded)
-    return (a.name if a else raw.strip()) == (b.name if b else div)
-
-
 def _wake_for_brief(target: str, reason: str) -> None:
     parts = reason.split(None, 3) if reason.startswith("brief ") else []
     ok = len(parts) == 4 and parts[1].startswith("b-") and parts[2] in _SEVS
     if not ok or ":" not in parts[3] or divisions.is_chat_session(os.environ):
         return
-    if not _self_lead(target):
+    if not desk_wake.is_own_lead(target, os.environ):
         body = f"Brief {reason.removeprefix('brief ')}"
         desk_close.wake_notice(target, f"brief:{parts[1]}", body, flush=True)
 
