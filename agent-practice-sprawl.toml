@@ -1791,3 +1791,17 @@ owns = "Regression coverage for the priority preemption ledger, safe-checkpoint 
 capabilities = []
 may_import = []
 consumers = []
+
+[[module]]
+name = "agent_ops.garden_sprawl"
+paths = [
+    "plugin/scripts/agent_ops/garden_sprawl.py",
+    "plugin/scripts/agent_ops/garden_sprawl_inputs.py",
+]
+tests = ["plugin/tests/test_garden_sprawl.py"]
+budget_lines = 420
+reason = "Handoff h-20261215-1955-fda6 calls for a separate, read-only Sprawl debt detector before Garden integration."
+owns = "Reading accepted baseline debt, cap pressure, and redesign findings and rendering deduplicatable refactor handoffs for the owning division."
+capabilities = []
+may_import = []
+consumers = []
