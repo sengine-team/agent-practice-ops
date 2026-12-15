@@ -732,8 +732,8 @@ def test_decisions_tick_wakes_silent_brief_unblocks_review_note_and_pushes_overs
     assert cli.main(["decisions", "tick"], now=103) == 0
     notes = {r["id"]: r.get("notified") for r in decision_records.list_decisions()}
     assert notes[third.id] == f"decision:{third.id}:review"
-    assert len(desk.prompts()) == 3
+    assert len(desk.prompts()) == 2
     assert cli.main(["decisions", "tick"], now=104) == 0
-    assert len(desk.prompts()) == 3
+    assert len(desk.prompts()) == 2
     assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 3
     assert cli.main(["brief", "resolve", third.id]) == 0

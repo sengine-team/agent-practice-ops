@@ -180,6 +180,13 @@ Overseer approved redesign of agent_ops.division_status: agent-practice: 2026-12
 Lead decision `b-20261215-1848-4d02` records the redesign on expert brief
 `b-20261215-1849-de98`. The standing handoff tests fit their existing cap.
 
+Overseer approved redesign of tests.decision-workflow: agent-practice: 2026-12-15: "30-day redesign approval for d-20261215-1926-ce4d (commit d1b5e47, oversee inbox spam regressions)"
+
+Lead decision `b-20261215-1933-e0ec` records the grant under delegation
+`b-20261213-1704-8cf7` with expert brief `b-20261215-1934-c0e2`. Keep the
+613-line cap and review by 2027-01-14 whether the notice lifecycle replay
+should move to a focused suite.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

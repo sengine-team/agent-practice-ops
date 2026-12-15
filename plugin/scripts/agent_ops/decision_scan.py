@@ -7,7 +7,7 @@ from itertools import islice
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions
-from agent_ops.decision_dialog import field, identify, shows_queued_question_footer
+from agent_ops.decision_dialog import field, identify, is_desk_question
 from agent_ops.decision_owner import metadata_owner, owner_labels
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
@@ -34,16 +34,16 @@ def rows_from_result(result: CommandResult, noun: str) -> list[JsonObject] | Non
     )
 
 
+def _is_desk(row: JsonObject, labels: Mapping[str, str]) -> bool:
+    aliases = (GENERAL, "oversee-runs")
+    return bool(field(row, "name")) and (
+        field(row, "name") in aliases
+        or labels.get(field(row, "workspace_id")) in aliases
+    )
+
+
 def desk(rows: Sequence[JsonObject], labels: Mapping[str, str]) -> JsonObject:
-    matches = [
-        row
-        for row in rows
-        if field(row, "name")
-        and (
-            field(row, "name") in (GENERAL, "oversee-runs")
-            or labels.get(field(row, "workspace_id")) in (GENERAL, "oversee-runs")
-        )
-    ]
+    matches = [row for row in rows if _is_desk(row, labels)]
     return matches[0] if len(matches) == 1 else JsonObject()
 
 
@@ -119,15 +119,11 @@ def collect(
     dialogs: list[Dialog] = []
     for row, pane, screen in _read_visible(run, _selected(blocked, now, only)):
         observed.add(pane)
-        if (
-            row == general
-            and row.get("agent") == "codex"
-            and shows_queued_question_footer(screen)
-        ):
-            continue
         wid = field(row, "workspace_id")
         owner = leaders.get(field(row, "name")) or owners.get(labels.get(wid, ""))
         owner = owner or metadata_owner(row, spaces.get(wid, JsonObject()), config)
-        dialogs.append(identify(row, owner or GENERAL, screen))
+        dialog = identify(row, owner or GENERAL, screen)
+        if not (_is_desk(row, labels) and is_desk_question(row, dialog, screen)):
+            dialogs.append(dialog)
     blocked_leads = _blocked_leads(blocked, leaders, labels, owners)
     return Snapshot(tuple(dialogs), frozenset(observed), blocked_leads, general)

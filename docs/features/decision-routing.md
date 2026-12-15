@@ -33,6 +33,9 @@ recorded decisions and receipts. Run `agent-ops decisions scan` for the current 
 dialogs and open decision briefs. `agent-ops decisions next` shows the qualified owner
 question when one is active.
 
+The scan skips question dialogs on General Staff's own pane. One unread
+decisions-scan notice covers all open briefs awaiting review.
+
 ## Driving it
 
 1. Run `agent-ops decisions tick` to observe current dialogs and route pending answers.

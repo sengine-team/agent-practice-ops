@@ -69,14 +69,14 @@ def test_oversee_queued_question_is_not_a_dialog() -> None:
         assert snapshot.observed == {pane}
         assert snapshot.dialogs == ()
 
-    for screen, kind in (
-        (f"{footer}\nA separate transport check needs input.", "unknown"),
-        ("Use a different transport slot?\nEnter to select", "question"),
+    for screen, kinds in (
+        (f"{footer}\nA separate transport check needs input.", ["unknown"]),
+        ("Use a different transport slot?\nEnter to select", []),
     ):
         responses["pane", "read", pane] = screen
         snapshot = decision_scan.collect(run, {}, now=480)
         assert snapshot is not None
-        assert [dialog.kind for dialog in snapshot.dialogs] == [kind]
+        assert [dialog.kind for dialog in snapshot.dialogs] == kinds
 
 
 def test_dispatch_worker_spawns_into_agent_ops_workspace(

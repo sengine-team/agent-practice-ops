@@ -106,20 +106,21 @@ def observe(rows: list[JsonObject], now: float) -> None:
     rows.extend(current.values())
 
 
-def review_candidate(rows: list[JsonObject]) -> JsonObject | None:
-    return next(
-        (
-            row
-            for row in rows
-            if row.get("source") == "brief"
-            and all(
-                row.get(k) is None
-                for k in ("cleared", "answer", "local_disposition", "provenance")
-            )
-            and row.get("notified") != f"decision:{field(row, 'id')}:review"
-        ),
-        None,
-    )
+def review_key(row: JsonObject) -> str:
+    return f"decision:{field(row, 'id')}:review"
+
+
+def review_candidates(rows: list[JsonObject]) -> list[JsonObject]:
+    return [
+        row
+        for row in rows
+        if row.get("source") == "brief"
+        and all(
+            row.get(k) is None
+            for k in ("cleared", "answer", "local_disposition", "provenance")
+        )
+        and row.get("notified") != review_key(row)
+    ]
 
 
 def close_completed(row: JsonObject, now: float) -> None:

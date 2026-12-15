@@ -37,6 +37,12 @@ def shows_queued_question_footer(screen: str) -> bool:
     )
 
 
+def is_desk_question(row: JsonObject, dialog: Dialog, screen: str) -> bool:
+    return dialog.kind == "question" or (
+        row.get("agent") == "codex" and shows_queued_question_footer(screen)
+    )
+
+
 def classify(screen: str, host: str) -> DialogKind:
     text = " ".join(screen.lower().split())
     if is_folder_trust_prompt(screen, host):
