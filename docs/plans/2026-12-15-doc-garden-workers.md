@@ -67,3 +67,9 @@ Python 3.13+, `git`, `agent-practice-docs`, `agent-ops` CLI, `pytest`, `ruff`, `
 ## Library search
 
 not needed: uses Python stdlib (`re`, `json`, `time`, `pathlib`) plus existing `git`, `agent-practice-docs`, and `agent-ops dispatch` subprocess runners already used in `agent_ops.garden`.
+
+## Sprawl grant record
+
+Overseer approved redesign of agent_ops.garden: agent-practice: 2026-12-15: "Register garden_docs.py (185) and garden_docs_dispatch.py (174) in agent_ops.garden at measured budget_lines 1384 with zero new cross-module edges (lead decision b-20261215-1440-fd0a, redesign grant b-20261215-1436-6cde, expert b-20261215-1440-8d64)."
+
+Overseer approved redesign of tests.garden: agent-practice: 2026-12-15: "Register test_garden_docs.py (323) in tests.garden at measured budget_lines 1062 (lead decision b-20261215-1440-fd0a, redesign grant b-20261215-1436-6cde, expert b-20261215-1440-8d64)."
