@@ -824,7 +824,8 @@ paths = [
 tests = []
 # Lead decision b-20261214-1907-51c7 (expert b-20261214-1907-8e12) grants measured 857 lines after 2fac138.
 # Lead-approved raise to 859 per expert b-20261215-1425-8fcf for dispatch priority option.
-budget_lines = 859
+# Lead-approved raise to 867 per expert b-20261215-1647-900a for host_pin Step 2 wiring.
+budget_lines = 867
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%. Raised 659 -> 664 measured for the division pause under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and preventing overlapping build and garden tasks."
 capabilities = ["subprocess"]
@@ -885,7 +886,8 @@ paths = [
 ]
 tests = ["plugin/tests/test_quota_select.py"]
 # raised 2026-12-10 for d-20261210-0310-4824: pick_via_quota(exclude=...) for the Codex fallback host; measured 465 plus 5 lines
-budget_lines = 470
+# Lead-approved raise to 473 per expert b-20261215-1647-900a for host_pin Step 2 wiring.
+budget_lines = 473
 reason = "Opt-in agent-practice-quota-select integration and overseer-engine fallback for prompts, oversee, dispatch, and spawn."
 owns = "Opt-in host/model picking via agent-practice-quota-select and detecting the running overseer engine as fallback across prompts, dispatch, and spawn."
 capabilities = ["subprocess"]
