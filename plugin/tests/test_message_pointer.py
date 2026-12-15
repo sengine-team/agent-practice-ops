@@ -20,6 +20,7 @@ from agent_ops import (
     inbox_cutover,
     message,
     message_composer,
+    message_focus_idle,
     offload_return,
     offload_return_collect,
     wake,
@@ -71,10 +72,19 @@ class Desk:
         screen: str = EMPTY,
         name: str = "ovr-sys",
         ready: bool = True,
+        **extra: object,
     ) -> None:
-        d = {"name": name, "pane_id": "wTT:p1", "workspace_id": "wTT", "tab_id": "t1"}
-        d["agent_status"], d["focused"], d["screen"] = status, focused, screen
-        d["interactive_ready"] = ready and status in {"idle", "done"}
+        d: dict[str, object] = {
+            "name": name,
+            "pane_id": "wTT:p1",
+            "workspace_id": "wTT",
+            "tab_id": "t1",
+            "agent_status": status,
+            "focused": focused,
+            "screen": screen,
+            "interactive_ready": ready and status in {"idle", "done"},
+            **extra,
+        }
         _ = (self.root / "desk.json").write_text(json.dumps(d), encoding="utf-8")
 
     def prompts(self) -> list[list[str]]:
@@ -548,3 +558,92 @@ def test_direct_add_brief_oversee_and_offload_relay_wake_desks(
         req, JsonObject(division="sysadmin"), "d-gone", None
     )
     assert len(desk.prompts()) == 5
+
+
+def test_focused_empty_composer_delivers_after_60s_stability(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(message_focus_idle.time, "time", lambda: clock[0])
+    desk.set(focused=True, state_change_seq=5, revision=1)
+    _queue("Check the mount")
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    assert desk.prompts() == []
+    clock[0] = 1059.0
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    assert desk.prompts() == []
+    clock[0] = 1060.0
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    assert len(desk.prompts()) == 1
+    assert not wake.pointer_mark("sysadmin").with_suffix(".focus-idle").exists()
+
+
+def test_focused_draft_or_activity_resets_idle_window(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    clock = [2000.0]
+    monkeypatch.setattr(message_focus_idle.time, "time", lambda: clock[0])
+    desk.set(focused=True, state_change_seq=10)
+    _queue("Check the mount")
+    assert "inbox pointer held for ovr-sys" in _deliver(capsys)
+    clock[0] = 2050.0
+    desk.set(focused=True, screen=DRAFT, state_change_seq=10)
+    assert "has a draft in the composer" in _deliver(capsys)
+    clock[0] = 2065.0
+    desk.set(focused=True, screen=EMPTY, state_change_seq=10)
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    clock[0] = 2124.0
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    clock[0] = 2130.0
+    desk.set(focused=True, screen="output\n\u276f \n", state_change_seq=11)
+    assert "is focused; held until the composer is idle" in _deliver(capsys)
+    clock[0] = 2190.0
+    assert "typed inbox pointer into ovr-sys" in _deliver(capsys)
+    assert len(desk.prompts()) == 1
+
+
+@pytest.mark.parametrize(
+    ("extra", "screen", "delivered"),
+    [
+        ({"last_input_unix_ms": 940_000}, EMPTY, True),
+        ({"last_input_unix_ms": 941_000}, EMPTY, False),
+        ({"last_input_unix_ms": 0}, EMPTY, False),
+        ({"last_input_unix_ms": 940_000}, DRAFT, False),
+        ({"last_input_unix": 940}, EMPTY, True),
+        ({"input_idle_seconds": 60.0}, EMPTY, True),
+        ({"input_idle_seconds": 59.0}, EMPTY, False),
+        ({"input_idle_seconds": -5.0}, EMPTY, False),
+    ],
+)
+def test_focused_herdr_input_timestamp_gates_immediate_delivery(
+    desk: Desk,
+    capsys: Cap,
+    monkeypatch: MP,
+    extra: dict[str, object],
+    screen: str,
+    delivered: bool,
+) -> None:
+    monkeypatch.setattr(message_focus_idle.time, "time", lambda: 1000.0)
+    desk.set(focused=True, screen=screen, **extra)
+    _queue("Check the mount")
+    out = _deliver(capsys)
+    if delivered:
+        assert "typed inbox pointer into ovr-sys" in out
+        assert len(desk.prompts()) == 1
+    else:
+        assert "inbox pointer held for ovr-sys" in out
+        assert desk.prompts() == []
+
+
+def test_oversee_focused_idle_delivers_after_60s(
+    desk: Desk, capsys: Cap, monkeypatch: MP
+) -> None:
+    _append_config("\n[oversee]\ninbox_pointer = true\n")
+    clock = [3000.0]
+    monkeypatch.setattr(message_focus_idle.time, "time", lambda: clock[0])
+    desk.set("idle", name="oversee", focused=True, screen=EMPTY, ready=True)
+    _ = _oversee_notice("Queued notice")
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
+    clock[0] = 3060.0
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "oversee")
+    assert len(desk.prompts()) == 1

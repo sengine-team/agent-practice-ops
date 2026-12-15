@@ -86,15 +86,17 @@ def flush_oversee(moment: float | None = None) -> list[_ptr.PointerResult]:
     """Notify the singleton once when a delivery pass finds newly eligible notices."""
     queue = divisions.OVERSEE_DIVISION
     mark = wake.pointer_mark(queue).with_suffix(".oversee-owed")
-    if not _enabled(bool(_oversee_owed(mark))):
-        return []
-    with divisions.file_lock(handoffs.handoffs_dir() / "queues"):
-        token = _oversee_owed(mark)
-        if not _enabled(bool(token)):
-            return []
-        inbox = handoffs.list_handoffs(queue, inbox=True)
-        now = time.time() if moment is None else moment
-        return _notify_oversee(mark, queue, _orders.pending_inbox(inbox, now), token)
+    if _enabled(bool(_oversee_owed(mark))):
+        with divisions.file_lock(handoffs.handoffs_dir() / "queues"):
+            token = _oversee_owed(mark)
+            if _enabled(bool(token)):
+                inbox = handoffs.list_handoffs(queue, inbox=True)
+                now = time.time() if moment is None else moment
+                return _notify_oversee(
+                    mark, queue, _orders.pending_inbox(inbox, now), token
+                )
+    mark.with_suffix(".focus-idle").unlink(missing_ok=True)
+    return []
 
 
 def _notify_oversee(
@@ -104,6 +106,7 @@ def _notify_oversee(
     fresh = [i for i in eligible if i.id not in prior]
     if not fresh:
         mark.unlink(missing_ok=True)
+        mark.with_suffix(".focus-idle").unlink(missing_ok=True)
         return []
     owed = bool(owed_token)
     divisions.atomic_write(mark, owed_token or queue)
