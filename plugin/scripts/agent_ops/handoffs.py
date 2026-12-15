@@ -69,14 +69,11 @@ def add_handoff(
             inbox_cutover.require_unfenced_inbox(canonical, state_dir)
         prior = unique_entry(Migration(root).entries(), created.id)
         if prior is not None:
-            path, existing_item = prior
-            if (
-                existing_item.division != canonical
-                or not receipt
-                or (not oversee and path != target)
-            ):
+            path, existing = prior
+            bad = existing.division != canonical or not receipt
+            if bad or (not oversee and path != target):
                 raise DuplicateHandoffError(created.id)
-            return existing_item
+            return existing
         divisions.write_json_list(target, [*read_queue(target), created.to_dict()])
     _ = desk_hook.wake(canonical, f"handoff {created.id}")
     return created
@@ -93,9 +90,14 @@ def list_handoffs(
     status = status or ("all" if include_done else "pending")
     with divisions.file_lock(Migration(handoffs_dir()).journal):
         items = list(Migration(handoffs_dir()).entries())
-    matched = [
-        i
-        for _, i in items
-        if (not division or i.division == division) and i.matches(status, inbox=inbox)
-    ]
-    return sorted(matched, key=lambda item: item.created)
+    divs = divisions.load_divisions() if division else {}
+
+    def ok(i: Handoff) -> bool:
+        if not i.matches(status, inbox=inbox):
+            return False
+        if not division or i.division == division:
+            return True
+        d = divisions.find_desk(i.division.removeprefix("agent:"), divs)
+        return d is not None and d.name == division
+
+    return sorted((i for _, i in items if ok(i)), key=lambda i: i.created)

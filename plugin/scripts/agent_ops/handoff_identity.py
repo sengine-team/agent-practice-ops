@@ -37,12 +37,8 @@ def is_live_leader(division: str) -> bool:
     agents = divisions.live_agents(herdr)
     if division == divisions.OVERSEE_DIVISION:
         desk = divisions.oversee_desk(herdr, agents)
-        tab = os.environ.get("HERDR_TAB_ID")
-        return desk is not None and (desk.workspace, desk.pane, desk.tab) == (
-            workspace,
-            pane,
-            tab,
-        )
+        want = (workspace, pane, os.environ.get("HERDR_TAB_ID"))
+        return desk is not None and (desk.workspace, desk.pane, desk.tab) == want
     configured = divisions.load_divisions()
     target = division.removeprefix("agent:")
     tag = divisions.desk_tag(target)
@@ -54,13 +50,12 @@ def is_live_leader(division: str) -> bool:
             return target != division and name == target
     else:
         div = configured.get(division)
-    return (
-        div is not None
-        and divisions.require_orchestrator(os.environ) is None
-        and name == divisions.agent_name(div)
-        and divisions.live_workspace_label(herdr, workspace)
-        in divisions.leader_workspace_labels(div)
-    )
+    if div is None or divisions.require_orchestrator(os.environ) is not None:
+        return False
+    ws = divisions.live_workspace_label(herdr, workspace)
+    return name == divisions.agent_name(
+        div
+    ) and ws in divisions.leader_workspace_labels(div)
 
 
 def canonical_division(query: str, *, allow_desk: bool = False) -> str:

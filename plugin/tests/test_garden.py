@@ -310,16 +310,14 @@ def test_garden_comms_and_refused_ack_detectors(
         ("h-3", 1000, None),
         ("h-4", 9000, now - 100),
     )
-    rows = [
-        {"id": i, "created": now - a, "delivered": d, "done": None} for i, a, d in specs
-    ]
+    b = {"division": "agent:omarchy", "title": "t", "message": "m", "inbox": True}
+    rows = [{**b, "id": i, "created": now - a, "delivered": d} for i, a, d in specs]
     _write(idir / "agent:omarchy.json", json.dumps(rows))
-    _write(idir / "agent:worker-1.json", json.dumps([rows[2]]))
+    w = {**rows[2], "id": "h-w", "division": "agent:worker-1"}
+    _write(idir / "agent:worker-1.json", json.dumps([w]))
     ev = tmp_path / "events.jsonl"
-    _write(
-        ev,
-        f'{{"ts":{now - 10},"kind":"handoff-ack-refused"}}\n{{"ts":{now - 5},"kind":"tick-spawn-pending"}}\n',
-    )
+    e1 = f'{{"ts":{now - 10},"kind":"handoff-ack-refused"}}'
+    _write(ev, f'{e1}\n{{"ts":{now - 5},"kind":"tick-spawn-pending"}}\n')
     digest = garden.run_garden(
         garden.GardenOptions(since="1h", repos=()),
         now=now,
@@ -336,12 +334,14 @@ def test_garden_comms_and_refused_ack_detectors(
         "events: handoff-ack-refused x1",
     )
     assert all(line in joined for line in want)
-    assert not any(
-        b in joined for b in ("[fresh]", "agent:worker-1", "tick-spawn-pending")
-    )
-    divs = divisions.load_divisions()
-    assert scan_comms(tmp_path / "clean", divs, now=now) == []
-    assert scan_events(tmp_path / "missing-events", 0.0) == []
+    bad = ("[fresh]", "agent:worker-1", "tick-spawn-pending")
+    assert not any(b in joined for b in bad)
+    divs, x = divisions.load_divisions(), tmp_path / "x"
+    seen = handoffs.list_handoffs("omarchy", inbox=True)
+    assert [i.id for i in seen] == ["h-2", "h-1", "h-3"]
+    assert all(handoffs.acknowledge(i, now=now) for i in seen)
+    assert not any("unacked inbox" in f for f in scan_comms(state, divs, now=now))
+    assert not (scan_comms(x, divs, now=now) + scan_events(x, 0.0))
 
 
 def test_scan_herdr_panes_drops_agy_sessions_and_unreadable() -> None:
