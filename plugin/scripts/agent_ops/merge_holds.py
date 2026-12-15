@@ -1,22 +1,4 @@
-"""The merge hold store: structured holds that integration refuses to merge past.
-
-A hold is keyed by a dispatch id, a run id or a branch name. It names its
-reason and the authority that may release it: ``owner`` (only from a plain
-terminal, outside any agent session) or ``lead`` (any orchestrator session,
-never a worker). Releasing records who released it and when; a released hold
-stays in ``merge-holds.json`` so the same request never opens again.
-
-Holds come from these commands and checks:
-
-- ``agent-ops hold add`` or ``agent-ops dispatch --hold``.
-- A ``hold: <reason>`` line in a worker brief for the key, parsed when
-  integration next looks at it. ``hold: owner-review`` needs the owner.
-- A diff that touches a repo path that a live symlink under the config home
-  (``~/.config``) points into. That opens an owner ``live-config`` hold,
-  because merging would put the change live before install.
-
-An unreadable store refuses every merge rather than dropping holds.
-"""
+"""Structured merge hold store that integration refuses to merge past."""
 
 from __future__ import annotations
 

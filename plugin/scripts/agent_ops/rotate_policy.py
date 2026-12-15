@@ -24,7 +24,7 @@ _FORCE_ROTATABLE = frozenset({"idle", "done", "blocked", "unknown", "dropped"})
 
 @dataclass(frozen=True)
 class RotationState:
-    """Observed state for deciding rotate, sleep, nudge, hold, or skip.
+    """Observed state for deciding rotate, nudge, hold, or skip.
 
     ``idle_s`` is how long the leader has sat unchanged at idle or done; ``age_s`` is
     session age. ``busy`` means it holds delivered handoffs, running dispatches, or
@@ -49,7 +49,7 @@ def _idle_action(state: RotationState) -> str:
     if idle_due:
         if state.busy:
             return "hold" if state.nudged else "nudge"
-        return "sleep" if state.is_division else "rotate"
+        return "skip" if state.is_division else "rotate"
     if state.context_tokens >= CONTEXT_NUDGE_TOKENS and not state.nudged:
         return "nudge"
     return "skip"

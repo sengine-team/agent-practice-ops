@@ -169,11 +169,8 @@ def test_oversee_named_model_rotation_and_override(
         "claude",
         False,
     )
-    res = oversee.ensure_oversee(
-        oversee.OverseeOptions(division="ap", model=" gemini-4-neon-low "),
-        runner=s_herdr,
-        configured=divs,
-    )
+    opts = oversee.OverseeOptions(division="ap", model=" gemini-4-neon-low ")
+    res = oversee.ensure_oversee(opts, runner=s_herdr, configured=divs)
     s_start = next(c for c in s_herdr.calls if c[:2] == ["agent", "start"])
     assert (res.action, s_start[s_start.index("--model") + 1]) == (
         "restarted",

@@ -484,3 +484,17 @@ def test_sleep_threshold_comes_from_config(tmp_path: Path) -> None:
     assert config.load_config(path).desk_sleep_minutes == 20
     _ = path.write_text("[desks]\nsleep_after_minutes = 45\n")
     assert config.load_config(path).desk_sleep_minutes == 45
+
+
+def test_rotation_policy_never_sleeps_division_desks() -> None:
+    from agent_ops import rotate_policy
+
+    idle = rotate_policy.IDLE_ROTATE_SECONDS + 60
+    div = rotate_policy.RotationState(
+        "idle", idle, False, is_division=True, idle_s=idle
+    )
+    ovr = rotate_policy.RotationState(
+        "idle", idle, False, is_division=False, idle_s=idle
+    )
+    assert rotate_policy.rotation_action(div) == "skip"
+    assert rotate_policy.rotation_action(ovr) == "rotate"

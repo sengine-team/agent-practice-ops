@@ -1,4 +1,4 @@
-"""2h idle sleep/rotation and 4h/context-size nudging for standing overseers."""
+"""2h idle rotation and 4h/context-size nudging for standing overseers."""
 
 from __future__ import annotations
 
@@ -110,12 +110,13 @@ def ask_for_note(
     key = f"{key}:{leader.label}:{leader.pane_id}:{started}"
     opts = wake.WakeOptions(key, state_dir=wake.resolve_state_dir(), pointer=pointer)
     agent = divisions.agent_name(leader.div_arg)
-    return wake.wake_agent(agent, body, division=leader.div_arg, opts=opts)
+    div = leader.div.name if leader.div is not None else leader.div_arg
+    return wake.wake_agent(agent, body, division=div, opts=opts)
 
 
 def _nudge(leader: rotate_policy.Leader, reason: str) -> str:
     body = f"Prepare a handoff note for {leader.label}. {reason}"
-    result = ask_for_note(leader, body, "rotation-nudge")
+    result = ask_for_note(leader, body, "rotation-nudge", pointer=True)
     if result.error:
         return f"deferred nudge {leader.label} ({reason}; {result.error})"
     mark_nudged(leader.label)
@@ -137,10 +138,6 @@ def _apply_one(
     action = rotation_action(state, force=force)
     if action == "nudge":
         return _nudge(leader, rotate_policy.nudge_reason(state, load.describe()))
-    if action == "sleep":
-        ws_id, lbl = leader.ws_id, f"{leader.ws_label}-sleeping"
-        pane = rotate_herdr.sleep_workspace(runner, ws_id, lbl, default_cwd(None))
-        return f"slept {leader.label} ({pane or ws_id})"
     if action == "hold":
         return rotate_policy.held_line(leader, state, load.describe())
     if action == "rotate":
@@ -158,7 +155,7 @@ def run_rotation(
     force: bool,
     relaunch: Relaunch,
 ) -> list[str]:
-    """Sleep idle (>=2h) or rotate leaders, nudge large/4h ones, hold ones with open work."""
+    """Rotate eligible leaders, nudge large/4h ones, and hold ones with open work."""
     return _run(runner, configured, division, _Rotation(relaunch, force=force))
 
 

@@ -18,7 +18,6 @@ from agent_ops.commands import make_runner
 from agent_ops.decision_dialog import field
 from agent_ops.decision_records import (
     eligible,
-    gate_needs_lead,
     list_decisions,
     path_for_decisions,
 )
@@ -116,7 +115,7 @@ def tick(now: float) -> bool:
     """Collect, reconcile routes, and keep the desk on the same unanswered ID."""
     path = path_for_decisions()
     config = divisions.load_divisions()
-    run = make_runner("herdr", seconds=0.75)
+    run = make_runner("herdr", seconds=3.0)
     with divisions.file_lock(path):
         rows = list_decisions()
         scan = decision_scan.collect(run, config, now=now)
@@ -131,16 +130,11 @@ def tick(now: float) -> bool:
             if scan is not None:
                 decision_recovery.recover(row, scan, config, now)
                 decision_recovery.stale(row, scan, config, now)
-        pending = _select(rows)
+        pending, review = _select(rows), decision_briefs.review_candidate(rows)
+        desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
+        if pending and (scan is not None or pending.get("source") == "brief"):
+            _notify(pending, desk, run, review=False)
+        if review is not None:
+            _notify(review, desk, run, review=True)
         divisions.write_json_list(path, rows)
-        candidate = (
-            pending
-            if pending is not None
-            else decision_briefs.review_candidate(
-                [row for row in rows if not gate_needs_lead(row.get("provenance"))]
-            )
-        )
-        if scan is not None and candidate is not None:
-            _notify(candidate, scan.desk, run, review=pending is None)
-            divisions.write_json_list(path, rows)
     return scan is not None

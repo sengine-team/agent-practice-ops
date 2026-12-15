@@ -86,6 +86,38 @@ def _make_build_worktree(
     return rec
 
 
+def _brief(
+    state_dir: Path,
+    run_id: str,
+    title: str,
+    summary: str,
+    sev: briefs.Severity = "info",
+) -> briefs.Brief:
+    return briefs.add_brief(
+        briefs.BriefInput("agent-practice", title, summary, sev, run_id=run_id),
+        state_dir=state_dir,
+    )
+
+
+def _rev_result(
+    repo: Path,
+    opts: dispatch_worker.DispatchOptions,
+    review_id: str,
+    agent: str = "ao-rev",
+) -> dispatch_worker.DispatchResult:
+    return dispatch_worker.DispatchResult(
+        agent,
+        repo,
+        "agent-practice",
+        "wAO",
+        "wAO:p2",
+        opts.mode,
+        opts.kind or "codex",
+        model=opts.model,
+        dispatch_id=review_id,
+    )
+
+
 @dataclass
 class _FakeClock:
     now: float = 0.0
@@ -127,17 +159,7 @@ def test_pipeline_end_to_end_build_review_fast_forward_without_push(
                 kind=opts.kind or "agy",
                 dispatch_id=build_id,
             )
-        return dispatch_worker.DispatchResult(
-            agent="ao-review-1",
-            repo=repo,
-            division="agent-practice",
-            workspace="wAO",
-            pane="wAO:p2",
-            mode="review",
-            kind=opts.kind or "codex",
-            model=opts.model,
-            dispatch_id=review_id,
-        )
+        return _rev_result(repo, opts, review_id, "ao-review-1")
 
     clock = _FakeClock()
 
@@ -158,38 +180,24 @@ def test_pipeline_end_to_end_build_review_fast_forward_without_push(
                 "Add feature",
             )
             assert wt
-            _ = briefs.add_brief(
-                briefs.BriefInput(
-                    "agent-practice",
-                    "Charter note",
-                    "Decision",
-                    "decision",
-                    run_id=build_id,
-                ),
-                state_dir=state_dir,
-            )
+            _ = _brief(state_dir, build_id, "Charter note", "Decision", "decision")
         elif step == 2:
-            _ = briefs.add_brief(
-                briefs.BriefInput(
-                    "agent-practice",
-                    "Gate passed",
-                    "CI exit 0",
-                    "info",
-                    run_id=build_id,
-                ),
+            _ = _brief(state_dir, build_id, "gate: pass", "CI exit 0")
+            for b in briefs.list_briefs("agent-practice", state_dir=state_dir):
+                if b.severity == "decision":
+                    _ = briefs.resolve_brief(b.id, state_dir=state_dir)
+            race = dispatch_worktree.integrate_dispatch(
+                build_wt[0],
+                agent_statuses={build_wt[0].agent: "done"},
                 state_dir=state_dir,
             )
+            assert (race.outcome, _git(repo, "rev-parse", "refs/heads/master")) == (
+                "pending",
+                base_sha,
+            )
+            assert "pipeline:repo:review" in race.detail
         elif step == 3:
-            _ = briefs.add_brief(
-                briefs.BriefInput(
-                    "agent-practice",
-                    "Review clean",
-                    "PASS: looks good",
-                    "info",
-                    run_id=review_id,
-                ),
-                state_dir=state_dir,
-            )
+            _ = _brief(state_dir, review_id, "Review clean", "PASS: looks good")
 
     res = pipeline.run_pipeline(
         pipeline.PipelineOptions(
@@ -217,6 +225,12 @@ def test_pipeline_end_to_end_build_review_fast_forward_without_push(
         "",
         None,
     )
+    assert dispatched[0].hold_reason == "pipeline:repo:review"
+    [pipe_hold] = merge_holds.load_holds(state_dir)
+    assert (pipe_hold.reason, pipe_hold.released is not None) == (
+        "pipeline:repo:review",
+        True,
+    )
     assert (dispatched[1].mode, dispatched[1].kind, dispatched[1].model) == (
         "review",
         "",
@@ -233,7 +247,7 @@ def test_pipeline_attach_dispatch_and_explicit_push(tmp_path: Path) -> None:
     state_dir = tmp_path / "state"
     build_id = "d-20261211-2105-cccc"
     review_id = "d-20261211-2106-dddd"
-    rec = _make_build_worktree(repo, state_dir, build_id)
+    _ = _make_build_worktree(repo, state_dir, build_id)
     wt = repo / ".worktrees" / f"dispatch-{build_id}"
     _ = (wt / "README.md").write_text("updated\n", "utf-8")
     _ = _git(wt, "commit", "-q", "-am", "Update README")
@@ -251,23 +265,8 @@ def test_pipeline_attach_dispatch_and_explicit_push(tmp_path: Path) -> None:
         opts: dispatch_worker.DispatchOptions,
     ) -> dispatch_worker.DispatchResult:
         review_opts.append(opts)
-        _ = briefs.add_brief(
-            briefs.BriefInput(
-                "agent-practice", "Clean", "PASS: ready", "info", run_id=review_id
-            ),
-            state_dir=state_dir,
-        )
-        return dispatch_worker.DispatchResult(
-            agent="ao-review-2",
-            repo=repo,
-            division=rec.division,
-            workspace="wAO",
-            pane="wAO:p9",
-            mode=opts.mode,
-            kind=opts.kind or "codex",
-            model=opts.model,
-            dispatch_id=review_id,
-        )
+        _ = _brief(state_dir, review_id, "Clean", "PASS: ready")
+        return _rev_result(repo, opts, review_id, "ao-review-2")
 
     clock = _FakeClock()
     res = pipeline.run_pipeline(
@@ -379,20 +378,8 @@ def test_pipeline_stops_on_unclean_review_brief(
     def fake_dispatch(
         opts: dispatch_worker.DispatchOptions,
     ) -> dispatch_worker.DispatchResult:
-        _ = briefs.add_brief(
-            briefs.BriefInput("agent-practice", title, summary, sev, run_id=review_id),
-            state_dir=state_dir,
-        )
-        return dispatch_worker.DispatchResult(
-            agent="ao-rev",
-            repo=repo,
-            division="agent-practice",
-            workspace="wAO",
-            pane="wAO:p3",
-            mode=opts.mode,
-            kind="codex",
-            dispatch_id=review_id,
-        )
+        _ = _brief(state_dir, review_id, title, summary, sev)
+        return _rev_result(repo, opts, review_id)
 
     clock = _FakeClock()
     res = pipeline.run_pipeline(
@@ -408,6 +395,8 @@ def test_pipeline_stops_on_unclean_review_brief(
     assert (res.ok, res.stage, res.review_dispatch_id) == (False, "review", review_id)
     assert _git(repo, "rev-parse", "refs/heads/master") == base_sha
     assert wt.is_dir()
+    [held] = merge_holds.load_holds(state_dir)
+    assert (held.reason, held.released) == ("pipeline:repo:review", None)
 
 
 def test_pipeline_refuses_non_fast_forward_and_unreviewed_commit(

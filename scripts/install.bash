@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf '%s\n' 'Usage: ./install.sh [--host auto|all|claude|codex|grok|agy|none|CSV] [--revision REV] [--systemd] [--cleanup-timer] [--garden-escalate-timer] [--dry-run] [--uninstall] [--skip-cli] [--cli-only]' '       ./install.sh HOST [REVISION] | systemd (deprecated)'
+	printf '%s\n' 'Usage: ./install.sh [--host auto|all|claude|codex|grok|agy|none|CSV] [--revision REV] [--systemd] [--cleanup-timer] [--garden-escalate-timer] [--desk-sleep-timer] [--dry-run] [--uninstall] [--skip-cli] [--cli-only]' '       ./install.sh HOST [REVISION] | systemd (deprecated)'
 }
 
 die() {
@@ -162,6 +162,7 @@ cli=1
 systemd=0
 cleanup_timer=0
 garden_escalate_timer=0
+desk_sleep_timer=0
 while (($#)); do
 	case $1 in
 	-h | --help)
@@ -174,6 +175,7 @@ while (($#)); do
 	--systemd | systemd) systemd=1 ;;
 	--cleanup-timer) cleanup_timer=1 ;;
 	--garden-escalate-timer) garden_escalate_timer=1 ;;
+	--desk-sleep-timer) desk_sleep_timer=1 ;;
 	--cli-only) requests+=(none) ;;
 	--host)
 		[[ ${2-} && $2 != ,* && $2 != *, && $2 != *,,* ]] || bad_args
@@ -200,7 +202,7 @@ done
 if ((systemd && remove)); then bad_args; fi
 refresh_only=0
 if ((${#requests[@]} == 0)); then
-	if ((systemd || cleanup_timer || garden_escalate_timer)) && [[ $rev == HEAD ]]; then refresh_only=1; else requests+=(auto); fi
+	if ((systemd || cleanup_timer || garden_escalate_timer || desk_sleep_timer)) && [[ $rev == HEAD ]]; then refresh_only=1; else requests+=(auto); fi
 fi
 for request in "${requests[@]}"; do
 	case $request in
@@ -220,7 +222,7 @@ for host in "${known[@]}"; do
 	esac
 	hosts+=("$host")
 done
-if ((systemd || cleanup_timer || garden_escalate_timer)); then command -v systemctl >/dev/null || die 'Missing systemctl.'; fi
+if ((systemd || cleanup_timer || garden_escalate_timer || desk_sleep_timer)); then command -v systemctl >/dev/null || die 'Missing systemctl.'; fi
 
 providers=$(realpath -m -- "${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops")
 bin_dir="${AGENT_RUNS_BIN_DIR:-$HOME/.local/bin}"
@@ -238,6 +240,11 @@ if ((refresh_only)); then
 		elif ((garden_escalate_timer)); then
 			echo 'Would link Agent Ops garden escalation units without enabling the timer.'
 		fi
+		if ((desk_sleep_timer && remove)); then
+			echo 'Would unlink Agent Ops desk sleep units.'
+		elif ((desk_sleep_timer)); then
+			echo 'Would link Agent Ops desk sleep units without enabling the timer.'
+		fi
 	else
 		if ((systemd)); then refresh_systemd; fi
 		if ((cleanup_timer && remove)); then
@@ -249,6 +256,11 @@ if ((refresh_only)); then
 			unlink_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
 		elif ((garden_escalate_timer)); then
 			link_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
+		fi
+		if ((desk_sleep_timer && remove)); then
+			unlink_timer_units 'desk sleep' agent-ops-desk-sleep.service agent-ops-desk-sleep.timer
+		elif ((desk_sleep_timer)); then
+			link_timer_units 'desk sleep' agent-ops-desk-sleep.service agent-ops-desk-sleep.timer
 		fi
 	fi
 	exit 0
@@ -407,6 +419,11 @@ if ((dry)); then
 	elif ((garden_escalate_timer)); then
 		echo 'Would link Agent Ops garden escalation units without enabling the timer.'
 	fi
+	if ((desk_sleep_timer && remove)); then
+		echo 'Would unlink Agent Ops desk sleep units.'
+	elif ((desk_sleep_timer)); then
+		echo 'Would link Agent Ops desk sleep units without enabling the timer.'
+	fi
 	exit 0
 fi
 mkdir -p -- "$providers"
@@ -441,6 +458,9 @@ fi
 if ((garden_escalate_timer && remove)); then
 	unlink_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
 fi
+if ((desk_sleep_timer && remove)); then
+	unlink_timer_units 'desk sleep' agent-ops-desk-sleep.service agent-ops-desk-sleep.timer
+fi
 if ((cli)); then
 	if ((remove)); then
 		if [[ $previous == */plugin/scripts/agent-ops ]] && managed_snapshot "${previous%/plugin/scripts/agent-ops}"; then rm -- "$command_link"; fi
@@ -449,7 +469,7 @@ if ((cli)); then
 		ln -sfnT -- "$target" "$command_link"
 	fi
 fi
-if ((systemd || (! remove && (cleanup_timer || garden_escalate_timer)))); then
+if ((systemd || (! remove && (cleanup_timer || garden_escalate_timer || desk_sleep_timer)))); then
 	flock -u "$install_lock"
 	if ((systemd)); then refresh_systemd; fi
 	if ((cleanup_timer)); then
@@ -457,5 +477,8 @@ if ((systemd || (! remove && (cleanup_timer || garden_escalate_timer)))); then
 	fi
 	if ((garden_escalate_timer)); then
 		link_timer_units 'garden escalation' agent-garden-escalate.service agent-garden-escalate.timer
+	fi
+	if ((desk_sleep_timer)); then
+		link_timer_units 'desk sleep' agent-ops-desk-sleep.service agent-ops-desk-sleep.timer
 	fi
 fi

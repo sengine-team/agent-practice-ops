@@ -391,6 +391,29 @@ ln -sfnT -- "$installed/plugin/systemd/agent-garden-escalate.timer" "$units/agen
 "$root/install.sh" --garden-escalate-timer
 ln -sfnT -- ../agent-garden-escalate.timer "$units/timers.target.wants/agent-garden-escalate.timer"
 
+sleep_preview=$("$root/install.sh" --desk-sleep-timer --dry-run)
+grep -Fq 'Would link Agent Ops desk sleep units without enabling the timer.' <<<"$sleep_preview"
+[[ ! -e "$units/agent-ops-desk-sleep.timer" ]]
+"$root/install.sh" --desk-sleep-timer
+[[ $(readlink "$units/agent-ops-desk-sleep.service") == "$snapshot/plugin/systemd/agent-ops-desk-sleep.service" ]]
+[[ $(readlink "$units/agent-ops-desk-sleep.timer") == "$snapshot/plugin/systemd/agent-ops-desk-sleep.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-ops-desk-sleep.timer" ]]
+grep -Fxq 'ExecStart=%h/.local/bin/agent-ops desks sleep' "$root/plugin/systemd/agent-ops-desk-sleep.service"
+grep -Fxq 'ExecStart=%h/.local/bin/agent-ops oversee --rotate' "$root/plugin/systemd/agent-oversee-rotate.service"
+if grep -Fq 'oversee --rotate' "$root/plugin/systemd/agent-ops-tick.service"; then exit 1; fi
+ln -sfnT -- ../agent-ops-desk-sleep.timer "$units/timers.target.wants/agent-ops-desk-sleep.timer"
+ln -sfnT -- "$installed/plugin/systemd/agent-ops-desk-sleep.service" "$units/agent-ops-desk-sleep.service"
+ln -sfnT -- "$installed/plugin/systemd/agent-ops-desk-sleep.timer" "$units/agent-ops-desk-sleep.timer"
+"$root/install.sh" --systemd
+[[ $(readlink "$units/agent-ops-desk-sleep.service") == "$snapshot/plugin/systemd/agent-ops-desk-sleep.service" ]]
+[[ $(readlink "$units/agent-ops-desk-sleep.timer") == "$snapshot/plugin/systemd/agent-ops-desk-sleep.timer" ]]
+"$root/install.sh" --uninstall --desk-sleep-timer
+[[ ! -e "$units/agent-ops-desk-sleep.service" ]]
+[[ ! -e "$units/agent-ops-desk-sleep.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-ops-desk-sleep.timer" ]]
+"$root/install.sh" --desk-sleep-timer
+ln -sfnT -- ../agent-ops-desk-sleep.timer "$units/timers.target.wants/agent-ops-desk-sleep.timer"
+
 export XDG_STATE_HOME="$scratch/state"
 export AGENT_OPS_TMP_ROOT="$scratch/pane-tmp"
 export AOPS_HERDR_STATE="$scratch/herdr.json"
@@ -545,13 +568,16 @@ refresh="$root/plugin/systemd/agent-garden-refresh.service"
 refresh_timer="$root/plugin/systemd/agent-garden-refresh.timer"
 grep -Fxq 'OnUnitActiveSec=30min' "$refresh_timer"
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 24h' "$refresh"
-"$root/install.sh" --host none --uninstall --cleanup-timer --garden-escalate-timer
+"$root/install.sh" --host none --uninstall --cleanup-timer --garden-escalate-timer --desk-sleep-timer
 [[ ! -e "$units/agent-ops-cleanup.service" ]]
 [[ ! -e "$units/agent-ops-cleanup.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-ops-cleanup.timer" ]]
 [[ ! -e "$units/agent-garden-escalate.service" ]]
 [[ ! -e "$units/agent-garden-escalate.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-garden-escalate.timer" ]]
+[[ ! -e "$units/agent-ops-desk-sleep.service" ]]
+[[ ! -e "$units/agent-ops-desk-sleep.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-ops-desk-sleep.timer" ]]
 [[ ! -L "$command_link" ]]
 
 rm -rf -- "$XDG_DATA_HOME/agent-practices"

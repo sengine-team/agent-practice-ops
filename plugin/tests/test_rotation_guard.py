@@ -1,4 +1,4 @@
-"""Regression tests: leaders sleep on idle time and keep unfinished work through rotation."""
+"""Regression tests: leaders keep unfinished work through rotation."""
 
 from __future__ import annotations
 
@@ -117,13 +117,15 @@ def _rot(
     )
 
 
-def test_sleep_waits_for_two_hours_of_idle_not_session_age() -> None:
+def test_rotation_skips_idle_division_leader_without_sleeping() -> None:
     _idle_for(3 * HOUR, key="working:4")
     assert _rot(_herdr("idle")) == ["skipped ap:ovr (idle)"]
     _idle_for(90 * 60)
     assert _rot(_herdr("idle")) == ["skipped ap:ovr (idle)"]
     _idle_for(2 * HOUR + 60)
-    assert _rot(_herdr("idle")) == ["slept ap:ovr (wH2:p9)"]
+    calls: list[list[str]] = []
+    assert _rot(_herdr("idle", calls=calls)) == ["skipped ap:ovr (idle)"]
+    assert not any(c[:2] == ["tab", "create"] for c in calls)
 
 
 def test_leader_with_delivered_handoff_queues_one_nudge_and_stays() -> None:
@@ -134,19 +136,16 @@ def test_leader_with_delivered_handoff_queues_one_nudge_and_stays() -> None:
     assert (len(out), out[0].startswith("queued nudge ap:ovr (Idle >= 2h")) == (1, True)
     assert not any(c[:2] == ["agent", "prompt"] for c in calls)
     assert oversee_sessions.session_info("ap:ovr")[1]
-    notices = [
-        x
-        for x in handoffs.list_handoffs(inbox=True)
-        if x.message.startswith("Prepare a handoff note")
-    ]
+    assert wake.pointer_mark("agent-practice").exists()
+    inbox = handoffs.list_handoffs(inbox=True)
+    notices = [x for x in inbox if x.message.startswith("Prepare a handoff note")]
     assert len(notices) == 1
     assert _rot(runner)[0].startswith("held ap:ovr")
     assert len(handoffs.list_handoffs(inbox=True)) == len(notices)
     assert _rot(runner, force=True)[0].startswith("held ap:ovr")
-    assert not any(c[:2] == ["tab", "create"] for c in calls)
     _ = handoffs.mark_done(hid)
-    assert _rot(runner) == ["slept ap:ovr (wH2:p9)"]
-    assert "ap:ovr-sleeping" in str(calls)
+    assert _rot(runner) == ["skipped ap:ovr (idle)"]
+    assert not any(c[:2] == ["tab", "create"] for c in calls)
 
 
 def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:

@@ -76,16 +76,15 @@ def test_series_engine_legacy_worker_permission_gate(
     _ = decision("tick", now=112)
     _ = decision("tick", now=113)
     [saved] = decision_records.list_decisions()
-    [receipt] = handoffs.list_handoffs(include_done=True)
     assert saved["active"] is False
-    assert receipt.division == "series-engine"
-    assert source.id in receipt.message
     if answered:
-        assert saved["route_receipt"] == receipt.id
-        assert "Review the gate" in receipt.message
+        [r] = handoffs.list_handoffs(include_done=True)
+        assert (r.division, saved["route_receipt"]) == ("series-engine", r.id)
+        assert source.id in r.message
+        assert "Review the gate" in r.message
     else:
-        assert saved["review-gate_receipt"] == receipt.id
-        assert "owning lead" in receipt.message
+        assert handoffs.list_handoffs(include_done=True) == []
+        assert "review-gate_receipt" not in saved
         _ = decision(
             "answer", source.id, "Approve", "--evidence=prior ruling", status=1
         )
@@ -105,7 +104,7 @@ def test_series_engine_legacy_worker_permission_gate(
         )
         _ = decision("tick", now=114)
         assert json.loads(decision("next")) is None
-        assert handoffs.list_handoffs(include_done=True) == [receipt]
+        assert handoffs.list_handoffs(include_done=True) == []
 
 
 @pytest.mark.parametrize(

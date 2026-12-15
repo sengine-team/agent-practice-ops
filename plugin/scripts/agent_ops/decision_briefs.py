@@ -112,9 +112,10 @@ def review_candidate(rows: list[JsonObject]) -> JsonObject | None:
             row
             for row in rows
             if row.get("source") == "brief"
-            and row.get("cleared") is None
-            and row.get("answer") is None
-            and row.get("local_disposition") is None
+            and all(
+                row.get(k) is None
+                for k in ("cleared", "answer", "local_disposition", "provenance")
+            )
         ),
         None,
     )

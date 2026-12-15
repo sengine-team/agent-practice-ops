@@ -325,17 +325,39 @@ def test_brief_add_and_tick_dispatches_wake_idle_lead(
         desk_wake, "wake_division", lambda t, r, **_k: woken.append((t, r)) or "awake"
     )
     mk = dispatch_worktree.IntegrateResult
-    held = mk("d-h", "pending", "dispatch/d-h", "/r", (), "b-1", "hold", "sysadmin")
+    held_mh = mk("d-h", "pending", "dispatch/d-h", "/r", (), "mh-1", "hold", "sysadmin")
+    pipe_hold = mk(
+        "d-p",
+        "pending",
+        "dispatch/d-p",
+        "/r",
+        (),
+        "mh-p",
+        "merge hold mh-p on d-p (pipeline:r:review)",
+        "sysadmin",
+    )
     for item in (
         mk("d-m", "merged", "dispatch/d-m", "/r", (), "", "", "sysadmin"),
-        held,
-        held,
+        held_mh,
+        held_mh,
+        pipe_hold,
+        mk(
+            "d-hb",
+            "pending",
+            "dispatch/d-hb",
+            "/r",
+            (),
+            "b-1",
+            "open brief",
+            "sysadmin",
+        ),
         mk("d-c", "conflict", "dispatch/d-c", "/r", (), "b-2", "x.py", "sysadmin"),
+        mk("d-d", "deferred", "dispatch/d-d", "/r", (), "b-3", "dirty", "sysadmin"),
     ):
         monkeypatch.setattr(cli_parallel, "integrate_completed", lambda i=item: [i])
         assert cli.main(["tick-dispatches"]) == 0
-    assert len(desk.prompts()) == 5
-    assert len([w for w in woken if w[0] == "sysadmin"]) == 3
+    assert len(desk.prompts()) == 4
+    assert len([w for w in woken if w[0] == "sysadmin"]) == 2
 
 
 def test_pending_dispatch_dedupes_across_archive_and_notifies_state_transitions(
@@ -343,10 +365,17 @@ def test_pending_dispatch_dedupes_across_archive_and_notifies_state_transitions(
 ) -> None:
     mk = dispatch_worktree.IntegrateResult
     inbox_path = handoffs.division_file("sysadmin", inbox=True)
-    held_b1 = mk(
-        "d-tr", "pending", "dispatch/d-tr", "/r", (), "b-1", "hold", "sysadmin"
+    held_rcpt = mk(
+        "d-tr",
+        "pending",
+        "dispatch/d-tr",
+        "/r",
+        (),
+        "receipt-missing",
+        "receipt-missing: missing receipt",
+        "sysadmin",
     )
-    monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [held_b1])
+    monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [held_rcpt])
     assert cli.main(["tick-dispatches"]) == 0
     assert len(desk.prompts()) == 1
     assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 1
@@ -647,3 +676,55 @@ def test_oversee_focused_idle_delivers_after_60s(
     clock[0] = 3060.0
     assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "oversee")
     assert len(desk.prompts()) == 1
+
+
+def test_conflict_blocker_wakes_idle_lead_once_and_decisions_review_notifies_alongside_active(
+    desk: Desk, monkeypatch: MP, capsys: Cap
+) -> None:
+    from agent_ops import decision_queue, decision_records, decision_scan
+
+    assert cli.main(["brief", "list", "--division", "sys"]) == 0
+    _ = capsys.readouterr()
+    bi = briefs.BriefInput
+    blocker = briefs.add_brief(
+        bi("sysadmin", "Conflict", "app.py", "blocker", run_id="d-1")
+    )
+    assert len(desk.prompts()) == 1
+    res = dispatch_worktree.IntegrateResult(
+        "d-1",
+        "conflict",
+        "dispatch/d-1",
+        "/r",
+        ("app.py",),
+        blocker.id,
+        "app.py",
+        "sysadmin",
+    )
+    monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [res])
+    assert cli.main(["tick-dispatches"]) == 0
+    assert len(desk.prompts()) == 1
+
+    b1 = briefs.add_brief(bi("sysadmin", "Choice A", "Pick A", "decision"))
+    b2 = briefs.add_brief(bi("sysadmin", "Choice B", "Pick B", "decision"))
+    monkeypatch.setattr(decision_scan, "collect", lambda *_a, **_k: None)
+    assert decision_queue.tick(100.0) is False
+    assert cli.main(["brief", "resolve", b1.id]) == 0
+    _ = capsys.readouterr()
+    prov = JsonObject(
+        basis="owner-choice",
+        source="p",
+        expert="l",
+        action="a",
+        consequence="c",
+        recommendation="w",
+    )
+    assert decision_records.qualify(b2.id, prov)
+    b3 = briefs.add_brief(bi("sysadmin", "Choice C", "Pick C", "decision"))
+    assert decision_queue.tick(101.0) is False
+    assert cli.main(["brief", "resolve", b2.id]) == 1
+    assert "owned by decisions" in capsys.readouterr().err
+    rows = {r["id"]: r for r in decision_records.list_decisions()}
+    assert (rows[b2.id]["notified"], rows[b3.id]["notified"]) == (
+        f"decision:{b2.id}:active",
+        f"decision:{b3.id}:review",
+    )

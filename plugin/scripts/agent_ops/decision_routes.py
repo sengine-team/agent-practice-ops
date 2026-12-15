@@ -81,7 +81,7 @@ def _review_question(
     if (
         row.get("cleared") is not None
         or row.get("local_disposition") is not None
-        or (row.get("source") == "brief" and purpose == "review")
+        or row.get("source") == "brief"
     ):
         return
     receipt = field(row, f"{purpose}_receipt")

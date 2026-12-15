@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import brief_list_view, briefs, divisions, divisions_match
-from agent_ops.brief_records import filter_briefs
+from agent_ops.brief_records import decision_owned, filter_briefs
 from agent_ops.briefs import list_briefs as list_briefs
 from agent_ops.commands import make_runner
 from agent_ops.divisions_git import brief_repo
@@ -41,30 +41,18 @@ def register_commands(sub: _SubParsers) -> argparse.ArgumentParser:
 
 def configure_divisions_parser(cmd: argparse.ArgumentParser) -> None:
     """Register ``agent-ops divisions`` arguments."""
-    _ = cmd.add_argument(
-        "--json",
-        dest="json_out",
-        action="store_true",
-        help="emit machine-readable JSON",
-    )
+    _ = cmd.add_argument("--json", dest="json_out", action="store_true")
 
 
 def configure_brief_parser(cmd: argparse.ArgumentParser) -> None:
     """Register ``agent-ops brief`` subcommands."""
     sub = cmd.add_subparsers(dest="brief_command", required=True)
-    add_cmd = sub.add_parser(
-        "add", help="file a deterministic brief for garden roll-up"
-    )
-    _ = add_cmd.add_argument(
-        "--division", default="", help="division name (default: AGENT_RUNS_DIVISION)"
-    )
+    add_cmd = sub.add_parser("add", help="file a brief for garden roll-up")
+    _ = add_cmd.add_argument("--division", default="", help="division name")
     _ = add_cmd.add_argument("--title", required=True, help="short brief title")
     _ = add_cmd.add_argument("--summary", required=True, help="1-2 line summary")
     _ = add_cmd.add_argument(
-        "--severity",
-        choices=briefs.SEVERITIES,
-        default="decision",
-        help="info, decision, or blocker (default: decision)",
+        "--severity", choices=briefs.SEVERITIES, default="decision"
     )
     _ = add_cmd.add_argument("--repo", default="", help="optional repo name or path")
     _ = add_cmd.add_argument("--run", dest="run_id", default="", help="optional run id")
@@ -96,9 +84,7 @@ def _division_rows(*, json_out: bool) -> list[dict[str, object]]:
             "workspace": divisions.workspace_label(div),
             "parent": div.parent,
             "description": div.description,
-            "repos": [
-                str(path) for path in divisions_match.division_repos(div, loaded)
-            ],
+            "repos": [str(p) for p in divisions_match.division_repos(div, loaded)],
             "open_briefs": len(list_briefs(div.name, divisions=loaded)),
             "status": live.get(divisions.agent_name(div), "stopped"),
         }
@@ -107,15 +93,16 @@ def _division_rows(*, json_out: bool) -> list[dict[str, object]]:
     ]
     if json_out:
         desk = divisions.oversee_desk(herdr, agents)
+        ovr = divisions.OVERSEE_DIVISION
         rows.append(
             {
-                "name": divisions.OVERSEE_DIVISION,
-                "short": divisions.OVERSEE_DIVISION,
+                "name": ovr,
+                "short": ovr,
                 "workspace": divisions.workspace_label(None),
                 "parent": None,
                 "description": "General Staff",
                 "repos": [],
-                "open_briefs": len(list_briefs(divisions.OVERSEE_DIVISION)),
+                "open_briefs": len(list_briefs(ovr)),
                 "status": f"live ({desk.workspace}/{desk.pane})" if desk else "stopped",
             }
         )
@@ -203,6 +190,13 @@ def cmd_brief_list(
 
 def cmd_brief_resolve(brief_id: str, now: float) -> int:
     """Mark one brief resolved."""
+    if decision_owned(
+        divisions.read_json_list(divisions.state_path() / "decisions.json"), brief_id
+    ):
+        _err(
+            f"{brief_id} is owned by decisions; use `agent-ops decisions close|answer`."
+        )
+        return 1
     updated = briefs.resolve_brief(brief_id, now=now)
     if updated is None:
         _err(f"No brief {brief_id}.")
@@ -219,28 +213,26 @@ def dispatch_brief(args: argparse.Namespace, moment: float) -> int:
     """Dispatch ``agent-ops brief <add|list|resolve>`` from parsed CLI args."""
     sub = str(getattr(args, "brief_command", "list"))
     if sub == "add":
-        return cmd_brief_add(
-            briefs.BriefInput(
-                division=str(getattr(args, "division", "") or ""),
-                title=str(getattr(args, "title", "")),
-                summary=str(getattr(args, "summary", "")),
-                severity=briefs.parse_severity(
-                    str(getattr(args, "severity", "decision"))
-                ),
-                repo=str(getattr(args, "repo", "")),
-                run_id=str(getattr(args, "run_id", "")),
-            ),
-            moment,
+        sev = briefs.parse_severity(str(getattr(args, "severity", "decision")))
+        item = briefs.BriefInput(
+            division=str(getattr(args, "division", "") or ""),
+            title=str(getattr(args, "title", "")),
+            summary=str(getattr(args, "summary", "")),
+            severity=sev,
+            repo=str(getattr(args, "repo", "")),
+            run_id=str(getattr(args, "run_id", "")),
         )
+        return cmd_brief_add(item, moment)
     if sub == "resolve":
         return cmd_brief_resolve(str(getattr(args, "id", "") or ""), moment)
+    filters = (
+        bool(getattr(args, "for_oversee", False)),
+        bool(getattr(args, "include_heartbeats", False)),
+    )
     return cmd_brief_list(
         str(getattr(args, "division", "") or ""),
         status=str(args.status or ""),
         severities=args.severity or frozenset(),
         view=brief_list_view.list_format.view_from_brief_args(args),
-        filters=(
-            bool(getattr(args, "for_oversee", False)),
-            bool(getattr(args, "include_heartbeats", False)),
-        ),
+        filters=filters,
     )

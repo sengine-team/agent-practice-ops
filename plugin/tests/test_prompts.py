@@ -78,7 +78,7 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
     cases = (
         (s("idle", age, nudged), False, "skip"),
         (s("idle", t, False, idle_s=t), False, "rotate"),
-        (s("idle", t, False, is_division=True, idle_s=t), False, "sleep"),
+        (s("idle", t, False, is_division=True, idle_s=t), False, "skip"),
         (s("idle", t, False, True, 0, True, idle_s=t), False, "rotate"),
         (s("idle", t, False, False, 0, True, idle_s=t, busy=True), False, "nudge"),
         (s("idle", t, True, False, 0, True, idle_s=t, busy=True), False, "hold"),

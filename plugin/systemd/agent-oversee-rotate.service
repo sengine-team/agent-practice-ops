@@ -1,5 +1,5 @@
 [Unit]
-Description=Rotate idle agent-ops overseers every 6 hours
+Description=Rotate eligible agent-ops overseers
 
 [Service]
 Type=oneshot
