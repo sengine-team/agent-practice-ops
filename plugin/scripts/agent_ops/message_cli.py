@@ -6,7 +6,7 @@ import time
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import message_delivery, message_stale
+from agent_ops import message_delivery, message_receipt_parse, message_stale, wake
 from agent_ops import message_receipts as receipts
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
@@ -146,3 +146,6 @@ def handoff(
     except OSError as exc:
         _err(str(exc))
         return 1
+
+
+wake.register_worker_sender(message_receipt_parse.send_worker)

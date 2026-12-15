@@ -467,7 +467,8 @@ tests = ["plugin/tests/test_wake.py"]
 # Lead decision b-20261214-0825-54b8 grants the measured wake regression scope.
 # Lead-approved update from expert b-20261215-1429-2d69 for consolidated inbox wakes and wake-notified tracking.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises wake budget_lines 776 -> 799 for GAP-01/GAP-02 on 640967a.
-budget_lines = 799
+# Lead grant b-20261215-1848-05d9 (expert b-20261215-1848-4716) covers Batch 3 wake remediation.
+budget_lines = 812
 reason = "Durable inbox delivery and stuck-handoff scanning."
 owns = "Durable inbox delivery and stuck-handoff scanning behind a thin transport interface."
 capabilities = ["subprocess"]
@@ -1528,7 +1529,8 @@ paths = [
 tests = []
 # Lead grant b-20261214-0704-b6ae covers the measured closed-worker routing and durable receipts.
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) raises agent_ops.message for desk-pointer.
-budget_lines = 1522
+# Lead grant b-20261215-1848-05d9 (expert b-20261215-1848-4716) covers Batch 3 wake remediation.
+budget_lines = 1570
 reason = "Keep wake address resolution and the bounded PreToolUse inventory lookup inside the message module after review."
 owns = "Routing follow-ups, wakes, and oversee notices through WalkyTalky, idle-gated prompts, briefs, and durable inbox receipts, plus the PreToolUse deny for raw Herdr prompts and oversee WalkyTalky."
 capabilities = ["subprocess"]
@@ -1553,7 +1555,8 @@ tests = ["plugin/tests/test_message_pointer.py"]
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises tests.message-pointer budget_lines 423 -> 497 for GAP-04/05 on 640967a.
 # Lead grant b-20261215-1522-f396 (expert b-20261215-1521-73b9) raises tests.message-pointer budget_lines 497 -> 588 for focused-idle >= 60s inbox delivery regressions (h-20261215-1442-5680).
 # Lead grant b-20261215-1619-ef37 (expert b-20261215-1618-a6b6) raises tests.message-pointer budget_lines 588 -> 674 for idle/done desk rearm regressions (h-20261215-1538-dcb9).
-budget_lines = 674
+# Lead grant b-20261215-1848-05d9 (expert b-20261215-1848-4716) covers Batch 3 wake remediation.
+budget_lines = 689
 reason = "Cover idle-desk inbox pointers and the Oversee opt-in. Scoped decision b-20261214-0151-3a5f and expert review b-20261214-0153-2163 measured 246 lines."
 owns = "Regression coverage for typing one inbox pointer into an idle, empty-composer desk after handoff delivery and message wakes."
 

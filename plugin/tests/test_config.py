@@ -35,6 +35,14 @@ def test_missing_file_observes_everything() -> None:
     assert {config.mode(rule) for rule in RULES} == {"observe"}
     assert config.undeclared_idle_minutes == 120
     assert config.undeclared_max_agents == 400
+    assert config.oversee_inbox_pointer is True
+
+
+def test_oversee_inbox_pointer_opt_out() -> None:
+    write("[oversee]\ninbox_pointer = false\n")
+    assert load_config().oversee_inbox_pointer is False
+    paths.config_file().write_text('[oversee]\ninbox_pointer = "false"\n')
+    assert load_config().oversee_inbox_pointer is True
 
 
 def test_rules_can_be_enforced_but_rereads_never() -> None:

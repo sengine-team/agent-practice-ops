@@ -422,22 +422,18 @@ def test_drain_report_queues_one_notice_per_claim_holder(
     ledger.append(setup.folder, "spawn", NOW, unit="a", pane="w1:p2", agent="x")
     _ = fleet.drain(setup.run, GRACE, now=NOW + 10)
     assert "grace period" in fleet.drain_report(setup.run, now=NOW + 100)[0]
-    assert not handoffs.list_handoffs(inbox=True)
+    from agent_ops import message_receipts
+
+    assert not message_receipts.list_receipts()
     for wake in (True, False):
         lines = fleet.drain_report(setup.run, now=NOW + 10 + GRACE + 1, wake=wake)
         assert "2 session(s) still hold claims" in lines[0]
         assert any("herdr pane close w1:p2" in line for line in lines)
-    notices = handoffs.list_handoffs(inbox=True)
-    assert sorted(note.division for note in notices) == [
-        "session:sess-a",
-        "session:sess-b",
-    ]
-    assert all(fleet.DRAIN_TEXT in note.message for note in notices)
-    monkeypatch.setenv("CODEX_THREAD_ID", "sess-a")
-    first = next(note for note in notices if note.division == "session:sess-a")
-    second = next(note for note in notices if note.division == "session:sess-b")
-    assert cli.main(["handoff", "ack", first.id]) == 0
-    assert cli.main(["handoff", "ack", second.id]) == 1
+        assert any("No Herdr pane recorded" in line for line in lines)
+    assert not handoffs.list_handoffs(inbox=True)
+    (rec,) = message_receipts.list_receipts()
+    assert (rec.target, rec.delivery_mode) == ("w1:p2", "idle-only")
+    assert fleet.DRAIN_TEXT in rec.body
 
 
 # -------------------------------------------------------------------- status

@@ -291,19 +291,21 @@ def _panes(entries: Sequence[ledger.Entry]) -> dict[str, str]:
 
 
 def _tell(held: Claim, pane: str | None, run_id: str, now: float) -> list[str]:
-    address = f"session:{held.holder}"
-    result = messaging.wake_agent(
-        address,
-        f"Run {run_id} is draining. {DRAIN_TEXT}",
-        division=address,
-        opts=messaging.WakeOptions(key=f"drain:{run_id}:{held.unit}"),
-    )
-    status = "Queued in worker inbox" if result.outcome == "queued" else result.detail
     head = f"Unit {held.unit}: session {held.holder[:8]}, last renewed {summary.age_label(now - held.renewed)} ago"
-    lines = [f"{head}. {status}."]
-    if pane:
-        lines.append(f"  The owner may close it with: {PANE_CLOSE} {pane}")
-    return lines
+    if not pane:
+        return [f"{head}. No Herdr pane recorded; cannot message worker."]
+    result = messaging.send_worker_message(
+        pane,
+        "Drain run commit work",
+        f"Run {run_id} is draining. {DRAIN_TEXT}",
+        messaging.WakeOptions(key=f"drain:{run_id}:{held.unit}", now=now),
+    )
+    status = (
+        "Queued in worker message receipt"
+        if result.outcome == "queued"
+        else result.detail
+    )
+    return [f"{head}. {status}.", f"  The owner may close it with: {PANE_CLOSE} {pane}"]
 
 
 def drain_report(

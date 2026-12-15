@@ -186,9 +186,8 @@ def dispatch_brief(
 ) -> str:
     if not launched.waiting_on_prompt:
         return prompt_dispatch(herdr, name, brief, launched.kind)
-    opts = wake.WakeOptions(key=f"bootstrap:{dispatch_id}")
-    res = wake.wake_agent(name, brief, division=f"dispatch:{dispatch_id}", opts=opts)
-    return res.error
+    o = wake.WakeOptions(key=f"bootstrap:{dispatch_id}", herdr=herdr)
+    return wake.send_worker_message(name, "Deliver dispatch brief", brief, o).error
 
 
 def dispatch_worker(

@@ -12,6 +12,8 @@ from agent_ops.division_status_cli import (
     add_report_flags as add_report_flags,
 )
 from agent_ops.division_status_cli import (
+    collect_briefs,
+    collect_handoffs,
     parse_garden_file,
     run_divisions_report_cli,
 )
@@ -23,7 +25,6 @@ from agent_ops.division_status_render import (
     render_markdown,
     summary_line,
 )
-from agent_ops.division_status_store import collect_briefs, collect_handoffs
 from agent_ops.division_status_store import (
     snapshot_lists as snapshot_lists,
 )

@@ -422,6 +422,7 @@ grep -Fq 'Would link Agent Ops desk sleep units without enabling the timer.' <<<
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops desks sleep' "$root/plugin/systemd/agent-ops-desk-sleep.service"
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops oversee --rotate' "$root/plugin/systemd/agent-oversee-rotate.service"
 if grep -Fq 'oversee --rotate' "$root/plugin/systemd/agent-ops-tick.service"; then exit 1; fi
+grep -Fxq 'OnCalendar=*:0/5' "$root/plugin/systemd/agent-ops-desk-sleep.timer"
 ln -sfnT -- ../agent-ops-desk-sleep.timer "$units/timers.target.wants/agent-ops-desk-sleep.timer"
 ln -sfnT -- "$installed/plugin/systemd/agent-ops-desk-sleep.service" "$units/agent-ops-desk-sleep.service"
 ln -sfnT -- "$installed/plugin/systemd/agent-ops-desk-sleep.timer" "$units/agent-ops-desk-sleep.timer"
@@ -434,6 +435,12 @@ ln -sfnT -- "$installed/plugin/systemd/agent-ops-desk-sleep.timer" "$units/agent
 [[ ! -e "$units/timers.target.wants/agent-ops-desk-sleep.timer" ]]
 "$root/install.sh" --desk-sleep-timer
 ln -sfnT -- ../agent-ops-desk-sleep.timer "$units/timers.target.wants/agent-ops-desk-sleep.timer"
+
+grep -Fq 'exec %h/.local/bin/agent-ops handoff deliver' "$root/plugin/systemd/agent-ops-tick.service"
+if grep -Fq -- '--skip-messages' "$root/plugin/systemd/agent-ops-tick.service"; then
+	printf '%s\n' 'agent-ops-tick.service must not pass --skip-messages to handoff deliver.' >&2
+	exit 1
+fi
 
 export XDG_STATE_HOME="$scratch/state"
 export AGENT_OPS_TMP_ROOT="$scratch/pane-tmp"
@@ -596,6 +603,9 @@ grep -Fxq 'AccuracySec=5s' "$tick_timer"
 [[ ! -e "$units/agent-ops-cleanup.service" ]]
 [[ ! -e "$units/agent-ops-cleanup.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-ops-cleanup.timer" ]]
+[[ ! -e "$units/agent-ops-desk-sleep.service" ]]
+[[ ! -e "$units/agent-ops-desk-sleep.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-ops-desk-sleep.timer" ]]
 [[ ! -e "$units/agent-garden-escalate.service" ]]
 [[ ! -e "$units/agent-garden-escalate.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-garden-escalate.timer" ]]

@@ -198,7 +198,8 @@ def test_chat_handoff_wakes_oversee_and_division_under_idle_and_fence_gates(
 
     cfg = divisions.config_path()
     cfg.parent.mkdir(parents=True, exist_ok=True)
-    _ = cfg.write_text('[divisions.sysadmin]\nshort = "sys"\n', encoding="utf-8")
+    raw = '[divisions.sysadmin]\nshort = "sys"\n[oversee]\ninbox_pointer = false\n'
+    _ = cfg.write_text(raw, encoding="utf-8")
     desk = Desk(tmp_path, monkeypatch)
     desk.set(name="oversee")
     monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "d-work")

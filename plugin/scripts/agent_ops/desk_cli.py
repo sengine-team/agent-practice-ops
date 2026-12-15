@@ -22,6 +22,7 @@ from agent_ops.desk_close import decisions as decisions
 from agent_ops.desk_close import garden as garden
 from agent_ops.desk_handoffs import message as message
 from agent_ops.desk_handoffs import notify as notify
+from agent_ops.desk_sleep import start_cmd as start_cmd
 
 if TYPE_CHECKING:
     import argparse
@@ -132,6 +133,10 @@ def cmd_args(args: argparse.Namespace) -> int:
     for line in desk_wake.desk_lines(make_runner("herdr"), divisions.load_divisions()):
         print(line)
     return 0
+
+
+def oversee_cmd(args: argparse.Namespace, perm_fn: PermFn, moment: float) -> int:
+    return desk_sleep.oversee_cmd(oversee.cmd_oversee_args, args, perm_fn, moment)
 
 
 def notify_outcomes(notices: Sequence[tuple[str, str, str]]) -> None:

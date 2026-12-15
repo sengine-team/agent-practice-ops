@@ -39,7 +39,24 @@ type WakeOutcome = Literal[
 type SourceState = handoff_messages.SourceState
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
+
+type WorkerSender = Callable[[str, str, str, WakeOptions], WakeResult]
+_worker_sender: list[WorkerSender] = []
+
+
+def register_worker_sender(sender: WorkerSender) -> None:
+    _worker_sender[:] = [sender]
+
+
+def send_worker_message(
+    target: str, subject: str, body: str, opts: WakeOptions | None = None
+) -> WakeResult:
+    options = WakeOptions() if opts is None else opts
+    if not _worker_sender:
+        return WakeResult("failed", target, detail="worker sender unregistered")
+    return _worker_sender[0](target, subject, body, options)
 
 
 @dataclass(frozen=True)
@@ -54,6 +71,7 @@ class WakeOptions:
     now: float | None = None
     state_dir: Path | None = None
     pointer: bool = False
+    herdr: object = None
 
 
 @dataclass(frozen=True)
