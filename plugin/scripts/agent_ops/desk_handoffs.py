@@ -7,7 +7,7 @@ import sys
 import time
 from typing import TYPE_CHECKING
 
-from agent_ops import config, desk_hook, divisions, handoffs, wake
+from agent_ops import config, desk_hook, desk_ready, divisions, handoffs, wake
 from agent_ops import handoffs_orders as _orders
 from agent_ops import message_delivery as _delivery
 from agent_ops import message_pointer as _ptr
@@ -59,6 +59,8 @@ def notify(args: Namespace, moment: float) -> tuple[str, int]:
     if is_add and not divisions.is_chat_session(os.environ):
         return division, 0
     try:
+        if not is_add:
+            _ = desk_ready.wake_idle_ready(division, moment)
         inbox = handoffs.list_handoffs(division, inbox=True)
         unread = _orders.pending_inbox(inbox, moment)
         print(f"Inbox queued: {len(unread)} eligible unread notice(s).")

@@ -5,8 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, divisions_match
+from agent_ops import division_ready, divisions, divisions_match
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
+
+ReadyScope = division_ready.ReadyScope
+load_activity_index = division_ready.load_activity_index
+ready_work_items = division_ready.ready_work_items
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

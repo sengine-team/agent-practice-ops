@@ -6,8 +6,12 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, handoffs
+from agent_ops import division_status_collect, divisions, handoffs
 from agent_ops.division_status_collect import collect_runs
+
+ReadyScope = division_status_collect.ReadyScope
+load_activity_index = division_status_collect.load_activity_index
+ready_work_items = division_status_collect.ready_work_items
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -38,7 +42,7 @@ class LeaderLoad:
         return ", ".join(f"{n} {what}" for n, what in parts if n) or "no open work"
 
 
-def _running_workers(
+def running_workers(
     div: divisions.Division,
     agents: Sequence[JsonObject],
     ws_ids: Mapping[str, str],
@@ -54,6 +58,9 @@ def _running_workers(
         if str(a.get("workspace_id") or "") in workspaces
         and str(a.get("agent_status") or "").lower() not in _FINISHED_WORKER
     )
+
+
+_running_workers = running_workers
 
 
 def collect_load(
