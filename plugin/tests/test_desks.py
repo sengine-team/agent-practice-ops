@@ -457,6 +457,7 @@ def test_producers_wake_the_division_desk(
         ("agent-practice", "brief"),
         ("agent-practice", "brief"),
         ("ovr-ap", "message"),
+        ("agent-practice", "handoff"),
     ]
 
 
