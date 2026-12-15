@@ -5,31 +5,17 @@ from __future__ import annotations
 import itertools
 from typing import TYPE_CHECKING
 
+from agent_ops import sprawl_repo
 from agent_ops.jsontypes import is_list
 from agent_ops.sprawl_delegations import (
     added_edges_bounded,
     baseline_edges,
     max_accepted,
 )
-from agent_ops.sprawl_repo import (
-    charters,
-    existing_files,
-    external_clean,
-    files_unchanged,
-    globs_contained,
-    module_files,
-    module_size,
-    str_set,
-)
-from agent_ops.sprawl_scopes import (
-    ACCEPTED_CAP,
-    BUDGET,
-    CAPABILITIES,
-    opt_int,
-)
+from agent_ops.sprawl_scopes import ACCEPTED_CAP, CAPABILITIES, budget_keys, opt_int
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from agent_ops.sprawl_repo import Charters
@@ -38,56 +24,40 @@ _MIN_SPLIT_MODS = 2
 
 
 def _widens_only(
-    main: Charters, tree: Charters, key: tuple[str, str], extra: str
+    main: Charters, tree: Charters, key: tuple[str, str], extras: set[str]
 ) -> bool:
-    """Whether ``key`` = (module, list) is restricted, lacks ``extra``, and only gains it."""
-    before = str_set(main.get(key[0]), key[1])
-    after = str_set(tree.get(key[0]), key[1])
-    return (
-        before is not None
-        and after is not None
-        and all((extra not in before, after - before <= {extra}))
-    )
+    """Check that the restricted field has pending grants and covered additions."""
+    before = sprawl_repo.str_set(main.get(key[0]), key[1])
+    after = sprawl_repo.str_set(tree.get(key[0]), key[1])
+    if before is None or after is None:
+        return False
+    return bool(extras - before) and after - before <= extras
 
 
-def _budget_keys(
-    target: str, _roots: tuple[Path, Path], charts: tuple[Charters, Charters]
-) -> list[str]:
-    match = BUDGET.fullmatch(target)
-    if match is None:
-        return []
-    name, cap = match[1], int(match[2])
-    before = opt_int(charts[0].get(name, {}).get("budget_lines"))
-    after = opt_int(charts[1].get(name, {}).get("budget_lines"))
-    within = (
-        before is not None and after is not None and all((before < cap, after <= cap))
-    )
-    return [f"module.{name}.budget_lines"] if within else []
-
-
-def _edge_keys(
-    target: str, roots: tuple[Path, Path], charts: tuple[Charters, Charters]
-) -> list[str]:
-    source, _, dest = target.partition("->")
-    main, tree = charts
+def edge_lines(
+    targets: Sequence[str], roots: tuple[Path, Path], division: str
+) -> tuple[str, ...]:
+    """Export one division's verified edges together."""
+    charts = sprawl_repo.charters(roots[0]), sprawl_repo.charters(roots[1])
+    fields: dict[tuple[str, str], set[str]] = {}
+    idents: set[str] = set()
+    for target in targets:
+        source, _, dest = target.partition("->")
+        fields.setdefault((source, "may_import"), set()).add(dest)
+        fields.setdefault((dest, "consumers"), set()).add(source)
+        main_paths = sprawl_repo.module_files(roots[0], charts[0].get(dest, {}))
+        tree_paths = sprawl_repo.module_files(roots[1], charts[1].get(dest, {}))
+        idents.update(
+            f"{source} -> {dest} : {path}" for path in main_paths | tree_paths
+        )
     keys = [
         f"module.{name}.{field}"
-        for name, field, extra in (
-            (source, "may_import", dest),
-            (dest, "consumers", source),
-        )
-        if _widens_only(main, tree, (name, field), extra)
+        for (name, field), extras in fields.items()
+        if _widens_only(*charts, (name, field), extras)
     ]
-    files = set(
-        itertools.chain.from_iterable(
-            module_files(root, chart.get(dest, {}))
-            for root, chart in zip(roots, charts, strict=True)
-        )
-    )
-    idents = {f"{source} -> {dest} : {path}" for path in files} - baseline_edges(
-        roots[0]
-    )
-    return keys + [f"baseline:edges/{ident}" for ident in sorted(idents)]
+    idents -= baseline_edges(roots[0])
+    keys.extend(f"baseline:edges/{ident}" for ident in sorted(idents))
+    return tuple(f"limit-weakening:{key}={division}" for key in keys)
 
 
 def _charter_contained(
@@ -102,7 +72,10 @@ def _charter_contained(
         ("may_import", siblings),
         ("consumers", siblings),
     ):
-        parent_vals, child_vals = str_set(parent_tbl, field), str_set(child_tbl, field)
+        parent_vals, child_vals = (
+            sprawl_repo.str_set(parent_tbl, field),
+            sprawl_repo.str_set(child_tbl, field),
+        )
         if parent_vals is None:
             if all((field == "external", bool(child_vals))):
                 return False
@@ -125,8 +98,10 @@ def _split_tree_clean(
     charts: tuple[Charters, Charters],
 ) -> bool:
     parent_tbl, child_tbl = charts[0][names[0]], charts[1][names[1]]
-    parent_files = existing_files(roots[0], parent_tbl)
-    tree_by_mod = {m: existing_files(roots[1], t) for m, t in charts[1].items()}
+    parent_files = sprawl_repo.existing_files(roots[0], parent_tbl)
+    tree_by_mod = {
+        m: sprawl_repo.existing_files(roots[1], t) for m, t in charts[1].items()
+    }
     new_mods = {
         m
         for m, files in tree_by_mod.items()
@@ -143,10 +118,10 @@ def _split_tree_clean(
             names[1] in split_mods,
             bool(tree_by_mod.get(names[1])),
             covered == parent_files,
-            globs_contained(parent_tbl, child_tbl),
+            sprawl_repo.globs_contained(parent_tbl, child_tbl),
             _charter_contained(parent_tbl, child_tbl, split_mods),
-            sum(budgets) <= module_size(roots[0], parent_tbl),
-            files_unchanged(roots[0], roots[1], parent_files),
+            sum(budgets) <= sprawl_repo.module_size(roots[0], parent_tbl),
+            sprawl_repo.files_unchanged(roots[0], roots[1], parent_files),
         )
     )
 
@@ -156,7 +131,7 @@ def _new_module_keys(
 ) -> list[str]:
     main, tree = charts
     if "->" not in target:
-        ok = all((target not in main, external_clean(main, tree, target)))
+        ok = all((target not in main, sprawl_repo.external_clean(main, tree, target)))
         return [f"module.{target}.budget_lines"] if ok else []
     parent, _, child = target.partition("->")
     if any((parent not in main, child in main)):
@@ -172,13 +147,13 @@ def _capability_keys(
     main, tree = charts
     if any((mod not in main, mod not in tree)):
         return []
-    before_files = existing_files(roots[0], main[mod])
+    before_files = sprawl_repo.existing_files(roots[0], main[mod])
     ok = all(
         (
             cap in CAPABILITIES,
-            existing_files(roots[1], tree[mod]) == before_files,
-            files_unchanged(roots[0], roots[1], before_files),
-            _widens_only(main, tree, (mod, "capabilities"), cap),
+            sprawl_repo.existing_files(roots[1], tree[mod]) == before_files,
+            sprawl_repo.files_unchanged(roots[0], roots[1], before_files),
+            _widens_only(main, tree, (mod, "capabilities"), {cap}),
         )
     )
     return [f"module.{mod}.capabilities"] if ok else []
@@ -200,16 +175,12 @@ def _external_dep_keys(
     target: str, _roots: tuple[Path, Path], charts: tuple[Charters, Charters]
 ) -> list[str]:
     mod, _, pkg = target.partition("->")
-    ok = _widens_only(charts[0], charts[1], (mod, "external"), pkg)
+    ok = _widens_only(charts[0], charts[1], (mod, "external"), {pkg})
     return [f"module.{mod}.external"] if ok else []
 
 
-type _KeyBuilder = Callable[
-    [str, tuple[Path, Path], tuple[Charters, Charters]], list[str]
-]
-_KEY_BUILDERS: dict[str, _KeyBuilder] = {
-    "limit-weakening": _budget_keys,
-    "edge": _edge_keys,
+_KEY_BUILDERS = {
+    "limit-weakening": budget_keys,
     "new-module": _new_module_keys,
     "capability": _capability_keys,
     "accepted-cap": _accepted_cap_keys,
@@ -218,18 +189,18 @@ _KEY_BUILDERS: dict[str, _KeyBuilder] = {
 
 
 def sprawl_lines(grant: str, repo: Path, checkout: Path) -> tuple[str, ...]:
-    """The Sprawl lines a verified ``scope=division`` grant still needs to export.
-
-    Each line lapses once the main checkout already holds the change, and only
-    while the checkout makes no other change to that limit.
-    """
+    """The Sprawl lines a verified grant still needs to export."""
     scope, _, division = grant.rpartition("=")
     kind, _, target = scope.partition(":")
+    if kind == "edge":
+        return edge_lines((target,), (repo, checkout), division)
     builder = _KEY_BUILDERS.get(kind)
     if builder is None:
         return (grant,)
     charts: tuple[Charters, Charters] = (
-        ({}, {}) if kind == "accepted-cap" else (charters(repo), charters(checkout))
+        ({}, {})
+        if kind == "accepted-cap"
+        else (sprawl_repo.charters(repo), sprawl_repo.charters(checkout))
     )
     keys = builder(target, (repo, checkout), charts)
     return tuple(f"limit-weakening:{key}={division}" for key in keys)
