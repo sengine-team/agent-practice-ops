@@ -414,9 +414,13 @@ paths = [
     "plugin/scripts/agent_ops/division_status_collect.py",
     "plugin/scripts/agent_ops/division_status_store.py",
     "plugin/scripts/agent_ops/division_status_render.py",
+    "plugin/scripts/agent_ops/division_ready.py",
+    "plugin/scripts/agent_ops/division_ready_active.py",
+    "plugin/scripts/agent_ops/division_ready_plans.py",
 ]
-tests = ["plugin/tests/test_division_status.py"]
-budget_lines = 820
+tests = ["plugin/tests/test_division_status.py", "plugin/tests/test_ready_work.py"]
+# Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants measured 1569 lines for ready-work auto-wake.
+budget_lines = 1569
 reason = "Deterministic all-division status report generated on oversee startup when missing or stale (ADR 0004)."
 owns = "Collecting division leader state, active/recent runs, open briefs, pending handoffs, and garden freshness into a cached all-division status report for General Staff startup."
 capabilities = ["subprocess"]
@@ -1665,13 +1669,14 @@ consumers = ["agent_ops.desks", "agent_ops.division_pause", "agent_ops.divisions
 
 [[module]]
 name = "agent_ops.desks"
-paths = ["plugin/scripts/agent_ops/desk_idle.py", "plugin/scripts/agent_ops/desk_sleep.py", "plugin/scripts/agent_ops/desk_close.py", "plugin/scripts/agent_ops/desk_wake.py", "plugin/scripts/agent_ops/desk_cli.py", "plugin/scripts/agent_ops/desk_handoffs.py", "plugin/scripts/agent_ops/desk_rearm.py"]
+paths = ["plugin/scripts/agent_ops/desk_idle.py", "plugin/scripts/agent_ops/desk_sleep.py", "plugin/scripts/agent_ops/desk_close.py", "plugin/scripts/agent_ops/desk_wake.py", "plugin/scripts/agent_ops/desk_cli.py", "plugin/scripts/agent_ops/desk_handoffs.py", "plugin/scripts/agent_ops/desk_rearm.py", "plugin/scripts/agent_ops/desk_ready.py"]
 tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
 # raised from 1100 to 1154 for paused desk sleep fix, lead grant b-20261214-0355-cd83
 # Lead-approved update from expert b-20261215-1429-2d69 for consolidated inbox wakes.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises desks budget_lines 1178 -> 1221 for GAP-01/02 + GAP-04/05/06 on 640967a.
 # Lead grant b-20261215-1619-ef37 (expert b-20261215-1618-a6b6) charters desk_rearm.py and raises desks budget_lines 1221 -> 1362 for idle/done desk rearm (h-20261215-1538-dcb9).
-budget_lines = 1362
+# Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants desk_ready.py (+140 lines; rebased onto desk_rearm.py: 1362 + 140 = 1502).
+budget_lines = 1502
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
 capabilities = ["subprocess"]

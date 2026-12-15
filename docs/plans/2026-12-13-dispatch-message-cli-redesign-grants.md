@@ -173,6 +173,8 @@ Overseer approved redesign of tests.cleanup: agent-practice: 2026-12-15: "Fold t
 
 Lead decision `b-20261215-1713-53f1` (expert brief `b-20261215-1713-a6f5`) grants the measured budget raises (`agent_ops.clean` 1559->1731, `agent_ops.cleanup` 1559->1602, `agent_ops.pane_tmp` 997->1013, `tests.clean` 1567->1727, `tests.cleanup` 510->549) and redesign records for `d-20261215-1623-ed5b`.
 
+Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-15: "Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants measured 1292 lines for desk_ready.py (ready-work auto-wake, zero new cross-module edges)."
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
