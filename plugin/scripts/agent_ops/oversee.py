@@ -26,6 +26,8 @@ from agent_ops.layout import configure_layout_parser
 from agent_ops.layout import settle_layout as settle_layout
 from agent_ops.oversee_herdr import (
     LaunchTarget,
+    apply_model,
+    clean_model,
     create_or_reopen,
     find_live_agent,
     find_workspace,
@@ -63,6 +65,7 @@ class OverseeOptions:
     force: bool = False
     use_quota: bool = False
     handoff_pane: str = ""
+    model: str = ""
 
 
 @dataclass(frozen=True)
@@ -181,11 +184,12 @@ def ensure_oversee(
                 "running", target_ws, live_pane, moved, label=target.workspace_label
             )
 
-        role = "oversee" if target.pin_top else "route"
+        role, model = "oversee" if target.pin_top else "route", clean_model(cfg.model)
         pinned = None if cfg.kind else quota_select.active_override(role)
         chosen_kind, extra = pinned or quota_select.pick_oversee(
             role, cfg.kind or (div.kind if div else ""), environ=env, herdr=run_cmd
         )
+        extra = apply_model(chosen_kind, extra, model, role)
         new_ws, pane_id, action = create_or_reopen(
             ws_id, rotate.default_cwd(cfg.cwd, div), run_cmd, target
         )
@@ -199,7 +203,7 @@ def ensure_oversee(
             cfg.permissions,
             target,
             extra,
-            allow_host_fallback=pinned is None,
+            allow_host_fallback=not any((pinned, model)),
         )
         launched = launch_agent(lt, run_cmd)
         _focus_if(cfg.focus, new_ws, run_cmd)
@@ -237,27 +241,31 @@ def cmd_oversee_args(
         bool(getattr(args, "force", False)),
         bool(getattr(args, "quota", False)),
         str(getattr(args, "handoff_pane", "")),
+        clean_model(getattr(args, "model", None)),
     )
     return cmd_oversee(opts)
 
 
 def _rotate_cmd(opts: OverseeOptions) -> int:
     run_cmd, loaded = make_runner("herdr"), divisions.load_divisions()
+    opts_model = clean_model(opts.model)
 
     def _relaunch(
-        div_arg: str | None, ws_id: str, old_kind: str, requested_kind: str
+        div_arg: str | None, ws_id: str, old_kind: str, requested: tuple[str, str]
     ) -> tuple[str, str]:
         target, div = _resolve_target(div_arg, loaded)
-        cwd = rotate.default_cwd(opts.cwd, div)
+        saved_kind, saved_model = requested
+        explicit_model = opts_model or ("" if opts.kind else saved_model)
         spec = rotate_herdr.RelaunchSpec(
             ws_id,
-            cwd,
+            rotate.default_cwd(opts.cwd, div),
             target,
-            requested_kind or opts.kind,
+            opts.kind or saved_kind,
             opts.use_quota,
             opts.permissions,
             old_kind,
             configured_kind=div.kind if div else "",
+            explicit_model=explicit_model,
         )
         return relaunch_in_workspace(spec, run_cmd)
 
@@ -266,7 +274,7 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
             run_cmd,
             loaded,
             opts.division,
-            rotate.HandoffRotation(opts.handoff_pane, opts.kind),
+            rotate.HandoffRotation(opts.handoff_pane, opts.kind, opts_model),
             _relaunch,
         )
         if opts.handoff_pane
@@ -294,8 +302,8 @@ def cmd_oversee(opts: OverseeOptions) -> int:
     except (OverseeError, quota_select.OverrideError) as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 1
-    moved = " (moved to top)" if res.moved_to_top else " (already at top)"
-    top_note = "" if opts.division else moved
+    moved = (" (already at top)", " (moved to top)")[res.moved_to_top]
+    top_note = ("", moved)[not opts.division]
     pane_note = f" pane {res.pane_id}" if res.pane_id else ""
     trust_note = " (approved folder trust)" if res.trust_approved else ""
     line = f"{res.label} {res.action}: workspace {res.workspace_id}{pane_note}{top_note}{trust_note}\n"

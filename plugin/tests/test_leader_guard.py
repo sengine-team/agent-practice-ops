@@ -7,9 +7,19 @@ import time
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import divisions, leader_load, oversee_sessions, prompts
+from agent_ops import (
+    cli,
+    divisions,
+    leader_load,
+    oversee,
+    oversee_herdr,
+    oversee_sessions,
+    prompts,
+    quota_select,
+)
 from agent_ops.jsontypes import JsonObject
 from agent_ops.rotate_engine import DIVISION_SWITCH_MARGIN, clear_lead
+from test_rotation_guard import _RotationHerdr
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -82,8 +92,19 @@ def test_rotation_requested_and_division_paused() -> None:
     oversee_sessions.record_rotation_request("ap:ovr", "wH2:p7", "codex", deferred=True)
     assert oversee_sessions.rotation_requested("ap:ovr", "wH2:p7")
     assert not oversee_sessions.rotation_requested("ap:ovr", "wH2:p8")
+    oversee_sessions.record_rotation_request(
+        "ap:ovr", "wH2:p7", "", deferred=True, model="gemini-4-neon-low"
+    )
+    assert oversee_sessions.rotation_requested("ap:ovr", "wH2:p7")
+    assert oversee_sessions.requested_rotation("ap:ovr", "wH2:p7") == (
+        "",
+        "gemini-4-neon-low",
+    )
+    assert oversee_sessions.requested_rotation("ap:ovr", "") == ("", "")
+    assert oversee_sessions.requested_rotation_model("ap:ovr", "wH2:p8") == ""
     oversee_sessions.record_session_start("ap:ovr", "wH2:p7", now=200.0)
     assert not oversee_sessions.rotation_requested("ap:ovr", "wH2:p7")
+    assert oversee_sessions.requested_rotation_model("ap:ovr", "wH2:p7") == ""
     oversee_sessions.mark_nudged("ap:ovr", now=210.0)
     assert oversee_sessions.rotation_requested("ap:ovr", "wH2:p7")
     assert not leader_load.division_paused("agent-practice")
@@ -91,3 +112,68 @@ def test_rotation_requested_and_division_paused() -> None:
     divisions.write_json_list(paused, [{"division": "agent-practice", "since": 1.0}])
     assert leader_load.division_paused("agent-practice")
     assert not leader_load.division_paused("sys")
+
+
+@pytest.mark.parametrize("mode", ["now", "early", "model-only"])
+def test_oversee_named_model_rotation_and_override(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
+) -> None:
+    divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
+    oversee_sessions.record_session_start("ap:ovr", "wH2:p7", now=time.time() - HOUR)
+    herdr, ovr = _RotationHerdr("> "), ("agy", ("--model", "gemini-4-neon-high"))
+    monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
+    monkeypatch.setattr(oversee, "make_runner", lambda _c: herdr)
+    for mod in (oversee_herdr, quota_select):
+        monkeypatch.setattr(mod, "active_override", lambda _r: ovr)
+    base = ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
+    req = [
+        *base,
+        *([] if mode == "model-only" else ["--kind", "agy"]),
+        "--model",
+        "gemini-4-neon-low",
+    ]
+    if mode != "now":
+        assert cli.main(req) == 1
+        assert "gemini-4-neon-low" in capsys.readouterr().err
+        want_kind = "" if mode == "model-only" else "agy"
+        assert oversee_sessions.requested_rotation("ap:ovr", "wH2:p7") == (
+            want_kind,
+            "gemini-4-neon-low",
+        )
+    hp = prompts.handoff_path("ovr-ap")
+    hp.parent.mkdir(parents=True, exist_ok=True)
+    _ = hp.write_text("Open work: h-1\n", encoding="utf-8")
+    assert cli.main(req if mode == "now" else base) == 0
+    assert "rotated ap:ovr -> agy (wH2:p2)" in capsys.readouterr().out
+    start = next(c for c in herdr.calls if c[:2] == ["agent", "start"])
+    got = (start[start.index("--kind") + 1], start[start.index("--model") + 1])
+    assert got == ("agy", "gemini-4-neon-low")
+    assert (
+        start.count("--model"),
+        "gemini-4-neon-high" in start,
+        "gemini-4-hydrogen-medium" in start,
+    ) == (1, False, False)
+    assert oversee_sessions.requested_rotation("ap:ovr", "wH2:p7") == ("", "")
+    f_herdr, s_herdr = _RotationHerdr("> "), _RotationHerdr("> ")
+    s_herdr.agents.clear()
+    oversee_sessions.record_rotation_request(
+        "ap:ovr", "wH2:p7", "", deferred=True, model="gemini-4-neon-low"
+    )
+    _ = hp.write_text("Open work: h-2\n", encoding="utf-8")
+    monkeypatch.setattr(oversee, "make_runner", lambda _c: f_herdr)
+    assert cli.main(["oversee", "ap", "--rotate", "--force", "--kind", "claude"]) == 0
+    f_start = next(c for c in f_herdr.calls if c[:2] == ["agent", "start"])
+    assert (f_start[f_start.index("--kind") + 1], "--model" in f_start) == (
+        "claude",
+        False,
+    )
+    res = oversee.ensure_oversee(
+        oversee.OverseeOptions(division="ap", model=" gemini-4-neon-low "),
+        runner=s_herdr,
+        configured=divs,
+    )
+    s_start = next(c for c in s_herdr.calls if c[:2] == ["agent", "start"])
+    assert (res.action, s_start[s_start.index("--model") + 1]) == (
+        "restarted",
+        "gemini-4-neon-low",
+    )

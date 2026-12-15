@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import herdr_launch, pane_tmp
+from agent_ops import herdr_launch, pane_tmp, quota_select
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.oversee_target import (
     OverseeError,
@@ -64,6 +64,18 @@ def _root_field(data: JsonObject, key: str) -> str:
 
 def env_flags(env: Sequence[tuple[str, str]]) -> list[str]:
     return [part for key, val in env for part in ("--env", f"{key}={val}")]
+
+
+def clean_model(raw: object) -> str:
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def apply_model(
+    kind: str, extra: tuple[str, ...], model: str, role: str
+) -> tuple[str, ...]:
+    """Replace host model flags with ``model`` when explicitly requested."""
+    chosen = clean_model(model)
+    return quota_select.model_args_for(kind, chosen, role=role) if chosen else extra
 
 
 def create_or_reopen(

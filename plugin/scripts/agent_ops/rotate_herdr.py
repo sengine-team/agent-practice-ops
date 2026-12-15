@@ -25,6 +25,7 @@ class RelaunchSpec:
     permissions: object
     previous_kind: str = ""
     configured_kind: str | None = None
+    explicit_model: str = ""
 
 
 _OVERSEE_FLAGS = (
@@ -45,6 +46,7 @@ def configure_oversee_parser(
     """Add ``agent-ops oversee`` flags to ``cmd``."""
     _ = cmd.add_argument("division", nargs="?", default=None, help="division or repo")
     _ = cmd.add_argument("--kind", choices=kinds, default=None, help="host kind")
+    _ = cmd.add_argument("--model", default="", help="native model ID")
     _ = cmd.add_argument("--cwd", default=None, help="oversee working directory")
     _ = cmd.add_argument(
         "--permissions", choices=perm_levels, default=None, help="permission level"

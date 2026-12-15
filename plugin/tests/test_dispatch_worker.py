@@ -661,3 +661,29 @@ def test_worker_host_preserves_explicit_codex_effort(
         "codex",
         ("-c", expected),
     )
+
+
+def test_chat_cli_accepts_model_and_overrides_active_quota_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from agent_ops import chat_cli, quota_select
+
+    ovr = ("agy", ("--model", "gemini-4-neon-high"))
+    monkeypatch.setattr(quota_select, "active_override", lambda _r: ovr)
+    calls: list[list[str]] = []
+    herdr = fake_herdr(calls)
+    cases = (
+        (
+            "neon-chat",
+            ["--kind", "agy", "--model", "gemini-4-neon-low"],
+            "gemini-4-neon-low",
+        ),
+        ("neon-ovr", ["--model", " gemini-4-neon-low "], "gemini-4-neon-low"),
+        ("neon-blank", ["--model", "   "], "gemini-4-neon-high"),
+    )
+    for topic, extra, want in cases:
+        args = cli._parser().parse_args(["chat", topic, *extra, "--no-focus"])
+        assert chat_cli.cmd_args(args, cli_parallel.perm_spec, herdr) == 0
+        start = [c for c in calls if c[:2] == ["agent", "start"]][-1]
+        got = (start[start.index("--kind") + 1], start[start.index("--model") + 1])
+        assert (got, start.count("--model")) == (("agy", want), 1)

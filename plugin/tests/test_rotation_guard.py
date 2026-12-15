@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
 HOUR = 3600.0
+type _Req = tuple[str, str]
 
 
 def _herdr(
@@ -96,9 +97,7 @@ def _idle_for(seconds: float, key: str = "idle:5") -> None:
     _ = oversee_sessions.idle_seconds("ap:ovr", key, resting=True, now=now - seconds)
 
 
-def _no_relaunch(
-    _d: object, _w: object, _k: object, _requested_kind: str
-) -> tuple[str, str]:
+def _no_relaunch(_d: object, _w: object, _k: object, _req: _Req) -> tuple[str, str]:
     raise AssertionError("rotation must not relaunch here")
 
 
@@ -108,53 +107,49 @@ def _deliver_handoff() -> str:
     return item.id
 
 
+def _rot(
+    runner: Runner,
+    *,
+    force: bool = False,
+    divs: dict[str, divisions.Division] | None = None,
+) -> list[str]:
+    return rotate.run_rotation(
+        runner, divs or _divs(), "ap", force=force, relaunch=_no_relaunch
+    )
+
+
 def test_sleep_waits_for_two_hours_of_idle_not_session_age() -> None:
     _idle_for(3 * HOUR, key="working:4")
-    out = rotate.run_rotation(
-        _herdr("idle"), _divs(), "ap", force=False, relaunch=_no_relaunch
-    )
-    assert out == ["skipped ap:ovr (idle)"]
+    assert _rot(_herdr("idle")) == ["skipped ap:ovr (idle)"]
     _idle_for(90 * 60)
-    out = rotate.run_rotation(
-        _herdr("idle"), _divs(), "ap", force=False, relaunch=_no_relaunch
-    )
-    assert out == ["skipped ap:ovr (idle)"]
+    assert _rot(_herdr("idle")) == ["skipped ap:ovr (idle)"]
     _idle_for(2 * HOUR + 60)
-    out = rotate.run_rotation(
-        _herdr("idle"), _divs(), "ap", force=False, relaunch=_no_relaunch
-    )
-    assert out == ["slept ap:ovr (wH2:p9)"]
+    assert _rot(_herdr("idle")) == ["slept ap:ovr (wH2:p9)"]
 
 
 def test_leader_with_delivered_handoff_queues_one_nudge_and_stays() -> None:
-    hid = _deliver_handoff()
+    hid, calls = _deliver_handoff(), []
     _idle_for(3 * HOUR)
-    calls: list[list[str]] = []
     runner = _herdr("idle", calls=calls)
-    out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
-    assert len(out) == 1
-    assert out[0].startswith("queued nudge ap:ovr (Idle >= 2h holding")
+    out = _rot(runner)
+    assert (len(out), out[0].startswith("queued nudge ap:ovr (Idle >= 2h holding")) == (
+        1,
+        True,
+    )
     assert not any(c[:2] == ["agent", "prompt"] for c in calls)
     assert oversee_sessions.session_info("ap:ovr")[1]
     notices = [
-        item
-        for item in handoffs.list_handoffs(inbox=True)
-        if item.message.startswith("Prepare a handoff note")
+        x
+        for x in handoffs.list_handoffs(inbox=True)
+        if x.message.startswith("Prepare a handoff note")
     ]
     assert len(notices) == 1
-    repeated = rotate.run_rotation(
-        runner, _divs(), "ap", force=False, relaunch=_no_relaunch
-    )
-    assert repeated[0].startswith("held ap:ovr")
+    assert _rot(runner)[0].startswith("held ap:ovr")
     assert len(handoffs.list_handoffs(inbox=True)) == len(notices)
-    forced = rotate.run_rotation(
-        runner, _divs(), "ap", force=True, relaunch=_no_relaunch
-    )
-    assert forced[0].startswith("held ap:ovr")
+    assert _rot(runner, force=True)[0].startswith("held ap:ovr")
     assert not any(c[:2] == ["tab", "create"] for c in calls)
     _ = handoffs.mark_done(hid)
-    out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=_no_relaunch)
-    assert out == ["slept ap:ovr (wH2:p9)"]
+    assert _rot(runner) == ["slept ap:ovr (wH2:p9)"]
 
 
 def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:
@@ -165,7 +160,7 @@ def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:
     _ = hp.write_text("Open: h-1\n## Session-local state\n- monitor: tail x\n")
     seen: list[str] = []
 
-    def rel(_d: object, _w: object, kind: str, _requested_kind: str) -> tuple[str, str]:
+    def rel(_d: object, _w: object, kind: str, _req: _Req) -> tuple[str, str]:
         seen.append(kind)
         return kind, "wH2:p8"
 
@@ -175,10 +170,7 @@ def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:
 
 @pytest.mark.parametrize(
     ("nudged", "expected"),
-    [
-        (False, "skipped ap:ovr (done)"),
-        (True, "rotated ap:ovr -> claude (wH2:p8)"),
-    ],
+    [(False, "skipped ap:ovr (done)"), (True, "rotated ap:ovr -> claude (wH2:p8)")],
 )
 def test_fresh_leader_with_handoff_note_rotates_only_after_nudge(
     *, nudged: bool, expected: str
@@ -190,9 +182,7 @@ def test_fresh_leader_with_handoff_note_rotates_only_after_nudge(
         oversee_sessions.mark_nudged("ap:ovr")
     _ = _write_note(division_target(divs["agent-practice"], divs))
 
-    def relaunch(
-        _div: object, _workspace: object, kind: str, _requested_kind: str
-    ) -> tuple[str, str]:
+    def relaunch(_d: object, _w: object, kind: str, _rk: _Req) -> tuple[str, str]:
         return kind, "wH2:p8"
 
     out = rotate.run_rotation(
@@ -209,9 +199,7 @@ def test_failed_rotation_keeps_old_leader_and_waits_before_retrying() -> None:
     _ = hp.write_text("note\n")
     attempts: list[str] = []
 
-    def stuck(
-        _d: object, _w: object, kind: str, _requested_kind: str
-    ) -> tuple[str, str]:
+    def stuck(_d: object, _w: object, kind: str, _rk: _Req) -> tuple[str, str]:
         attempts.append(kind)
         raise RuntimeError("new codex session stopped on a startup screen")
 
@@ -236,8 +224,7 @@ def test_prompt_restores_recently_archived_note_and_session_state() -> None:
     archived = prompts.archive_handoff("ovr-ap")
     assert archived is not None
     out = prompt_snapshot.render_oversee_prompt("ovr-ap", "Base")
-    assert "Carry on." in out
-    assert f"restored from {archived}" in out
+    assert ("Carry on." in out, f"restored from {archived}" in out) == (True, True)
     old = archived.with_name(f"handoff-ovr-ap-{int(time.time() - 2 * HOUR)}.md")
     _ = archived.rename(old)
     out = prompt_snapshot.render_oversee_prompt("ovr-ap", "Base")
@@ -299,27 +286,25 @@ def _relaunch_spec(target: OverseeTarget, kind: str) -> rotate_herdr.RelaunchSpe
 
 def test_rotation_aborts_when_started_session_shows_hook_review() -> None:
     target = _demo_target()
-    note = _write_note(target)
-    stuck = _Launcher(CODEX_HOOK_REVIEW)
+    note, stuck = _write_note(target), _Launcher(CODEX_HOOK_REVIEW)
     with pytest.raises(OverseeError, match="startup screen"):
         _ = oversee_herdr.relaunch_in_workspace(_relaunch_spec(target, "codex"), stuck)
     start = next(c for c in stuck.calls if c[:2] == ["agent", "start"])
-    assert start[start.index("--kind") + 1] == "codex"
-    assert ["pane", "close", "wH2:p2"] in stuck.calls
-    assert not stuck.sent("agent prompt")
-    assert note.is_file()
+    assert (
+        start[start.index("--kind") + 1],
+        ["pane", "close", "wH2:p2"] in stuck.calls,
+    ) == ("codex", True)
+    assert (stuck.sent("agent prompt"), note.is_file()) == (False, True)
     assert oversee_sessions.session_info(target.workspace_label) == (None, False)
 
 
 def test_rotation_keeps_old_engine_and_archives_note_after_prompt() -> None:
     target = _demo_target()
-    note = _write_note(target)
-    ok = _Launcher("Claude Code\n> ")
+    note, ok = _write_note(target), _Launcher("Claude Code\n> ")
     got = oversee_herdr.relaunch_in_workspace(_relaunch_spec(target, "claude"), ok)
-    assert got == ("claude", "wH2:p2")
+    assert (got, note.exists()) == (("claude", "wH2:p2"), False)
     verbs = [" ".join(c[:2]) for c in ok.calls]
     assert verbs.index("agent read") < verbs.index("agent prompt")
-    assert not note.exists()
     prompt_file = prompts.prompts_dir() / f"{target.agent_name}.md"
     assert "Open work: h-1" in prompt_file.read_text("utf-8")
     assert oversee_sessions.session_info(target.workspace_label)[0] is not None
@@ -353,6 +338,7 @@ def _quota_reply(scores: dict[str, float]) -> CommandResult:
         (True, "codex", "", _GARBLED, True, "codex"),
         (False, "claude", "", _CODEX_FIRST, False, "claude"),
         (False, "claude", "", _CODEX_FIRST, True, "codex"),
+        (False, "agy", "model", _SCORES, True, "agy"),
     ],
 )
 def test_rotation_follows_quota_unless_a_kind_is_pinned(
@@ -366,12 +352,11 @@ def test_rotation_follows_quota_unless_a_kind_is_pinned(
 ) -> None:
     asked: list[list[str]] = []
     reply = scores if isinstance(scores, CommandResult) else _quota_reply(scores)
-
-    def quota(argv: Sequence[str]) -> CommandResult:
-        asked.append(list(argv))
-        return reply
-
-    monkeypatch.setattr(oversee_herdr, "make_runner", lambda _bin: quota)
+    monkeypatch.setattr(
+        oversee_herdr,
+        "make_runner",
+        lambda _b: lambda a: (asked.append(list(a)), reply)[1],
+    )
     monkeypatch.setattr(
         herdr_verify, "codex_ready", lambda k, _c: k != "codex" or hooks_ok
     )
@@ -381,11 +366,15 @@ def test_rotation_follows_quota_unless_a_kind_is_pinned(
     spec = _relaunch_spec(target, previous)
     if pin in {"configured", "explicit"}:
         spec = replace(spec, **{f"{pin}_kind": "grok"})
+    elif pin == "model":
+        spec = replace(spec, explicit_model="gemini-4-neon-low")
     runner = _Launcher("> ")
     with contextlib.suppress(OverseeError):
         _ = oversee_herdr.relaunch_in_workspace(spec, runner)
     start = next(c for c in runner.calls if c[:2] == ["agent", "start"])
     assert start[start.index("--kind") + 1] == want
+    if pin == "model":
+        assert start[start.index("--model") + 1] == "gemini-4-neon-low"
     assert asked == ([] if pin else [["pick", "--task", "oversee"]])
 
 
@@ -448,26 +437,25 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
     _ = _write_note(target)
     herdr = _RotationHerdr()
 
-    def relaunch(
-        _div: object, _ws: object, _kind: str, _requested_kind: str
-    ) -> tuple[str, str]:
+    def relaunch(_d: object, _w: object, _k: str, _rk: _Req) -> tuple[str, str]:
         return oversee_herdr.relaunch_in_workspace(
             _relaunch_spec(target, "claude"), herdr
         )
 
     def runner(args: Sequence[str]) -> CommandResult:
-        if tuple(args[:2]) in {("pane", "list"), ("tab", "list")}:
-            return _herdr("idle")(args)
-        return herdr(args)
+        hit = tuple(args[:2]) in {("pane", "list"), ("tab", "list")}
+        return _herdr("idle")(args) if hit else herdr(args)
 
-    assert rotate.run_rotation(runner, divs, "ap", force=False, relaunch=relaunch) == [
-        "rotated ap:ovr -> claude (wH2:p2)"
-    ]
-    assert herdr.agents == {"wH2:p2": "ovr-ap"}
+    out = rotate.run_rotation(runner, divs, "ap", force=False, relaunch=relaunch)
+    assert (out, herdr.agents) == (
+        ["rotated ap:ovr -> claude (wH2:p2)"],
+        {"wH2:p2": "ovr-ap"},
+    )
     call_count = len(herdr.calls)
-    result = wake.wake_agent("ovr-ap", "New work")
-    assert result.outcome == "queued"
-    assert herdr.calls[call_count:] == []
+    assert (
+        wake.wake_agent("ovr-ap", "New work").outcome,
+        herdr.calls[call_count:],
+    ) == ("queued", [])
 
 
 @pytest.mark.parametrize(
@@ -483,16 +471,12 @@ def test_failed_replacement_keeps_canonical_leader_and_session(
     _idle_for(1)
     divs = _divs()
     target = division_target(divs["agent-practice"], divs)
-    note = _write_note(target)
-    herdr = _RotationHerdr(screen, reject_prompt=True)
+    note, herdr = _write_note(target), _RotationHerdr(screen, reject_prompt=True)
     with pytest.raises(OverseeError, match=error):
         _ = oversee_herdr.relaunch_in_workspace(_relaunch_spec(target, kind), herdr)
-
-    assert herdr.agents == {"wH2:p7": "ovr-ap"}
     age, _ = oversee_sessions.session_info("ap:ovr")
-    assert age is not None
-    assert age >= 3 * HOUR
-    assert note.is_file()
+    assert (herdr.agents, note.is_file()) == ({"wH2:p7": "ovr-ap"}, True)
+    assert (age or 0) >= 3 * HOUR
 
 
 def test_working_leader_context_nudge_queues_a_receipt(
@@ -526,17 +510,13 @@ def test_leader_stop_queues_detached_division_rotation(
     monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
     monkeypatch.delenv("AGENT_RUNS_NO_TICK")
     calls: list[tuple[list[str], dict[str, object]]] = []
-
-    def spawn(argv: list[str], **kwargs: object) -> None:
-        calls.append((argv, kwargs))
-
-    monkeypatch.setattr("subprocess.Popen", spawn)
+    monkeypatch.setattr("subprocess.Popen", lambda a, **k: calls.append((a, k)))
     _idle_for(0)
     target = division_target(divs["agent-practice"], divs)
     assert "only when nudged" in target.brief
     assert "when large or nudged" not in target.brief
     note = _write_note(target)
-    environ = {
+    env = {
         "AGENT_RUNS_MODE": "route",
         "AGENT_OPS_DIVISION": "agent-practice",
         "HERDR_PANE_ID": "wH2:p7",
@@ -544,7 +524,7 @@ def test_leader_stop_queues_detached_division_rotation(
 
     def stop() -> str:
         return hook.handle(
-            "claude", "Stop", {"session_id": "leader"}, environ=environ, now=time.time()
+            "claude", "Stop", {"session_id": "leader"}, environ=env, now=time.time()
         )
 
     assert (stop(), calls) == ("", [])
@@ -552,9 +532,7 @@ def test_leader_stop_queues_detached_division_rotation(
     paused = divisions.state_path() / "paused-divisions.json"
     divisions.write_json_list(paused, [{"division": "agent-practice", "since": 1.0}])
     assert (stop(), calls) == ("", [])
-    assert rotate.run_rotation(
-        _herdr("idle"), divs, "ap", force=False, relaunch=_no_relaunch
-    ) == ["skipped ap:ovr (paused)"]
+    assert _rot(_herdr("idle"), divs=divs) == ["skipped ap:ovr (paused)"]
     assert rotate.run_handoff_rotation(
         _herdr("done"), divs, "ap", rotate.HandoffRotation("wH2:p7"), _no_relaunch
     ) == ["skipped ap:ovr (paused)"]
@@ -565,9 +543,9 @@ def test_leader_stop_queues_detached_division_rotation(
     assert argv[0] == str(command if installed else bundled)
     assert argv[1:] == ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
     assert kwargs["start_new_session"] is True
-    environ["HERDR_PANE_ID"] = "wH2:p8"
+    env["HERDR_PANE_ID"] = "wH2:p8"
     assert (stop(), len(calls)) == ("", 1)
-    environ["HERDR_PANE_ID"] = "wH2:p7"
+    env["HERDR_PANE_ID"] = "wH2:p7"
     note.unlink()
     assert (stop(), len(calls)) == ("", 1)
 
@@ -576,14 +554,12 @@ def test_leader_stop_queues_detached_division_rotation(
 def test_codex_hook_bundle_uses_only_the_managed_launcher(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, valid_provider: bool
 ) -> None:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    path_dir = tmp_path / "path"
-    path_dir.mkdir()
+    bin_dir, path_dir, data = tmp_path / "bin", tmp_path / "path", tmp_path / "data"
+    for d in (bin_dir, path_dir):
+        d.mkdir()
     path_command = path_dir / "agent-ops"
     path_command.touch()
     path_command.chmod(0o700)
-    data = tmp_path / "data"
     provider = data / "agent-practices/host-providers/agent-practice-ops" / ("a" * 40)
     launcher = provider / "plugin/scripts/agent-ops" if valid_provider else path_command
     if valid_provider:
@@ -593,20 +569,19 @@ def test_codex_hook_bundle_uses_only_the_managed_launcher(
     (bin_dir / "agent-ops").symlink_to(launcher)
     bundle_module = tmp_path / "bundle/plugin/scripts/agent_ops/rotation_stop.py"
     monkeypatch.setattr(rotation_stop, "__file__", str(bundle_module))
-    monkeypatch.setenv("AGENT_RUNS_HOOK_HOST", "codex")
-    monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(bin_dir))
-    monkeypatch.setenv("XDG_DATA_HOME", str(data))
-    monkeypatch.setenv("PATH", str(path_dir))
+    for k, v in (
+        ("AGENT_RUNS_HOOK_HOST", "codex"),
+        ("AGENT_RUNS_BIN_DIR", str(bin_dir)),
+        ("XDG_DATA_HOME", str(data)),
+        ("PATH", str(path_dir)),
+    ):
+        monkeypatch.setenv(k, v)
     calls: list[list[str]] = []
-
-    def spawn(argv: list[str], **_kwargs: object) -> None:
-        calls.append(argv)
-
-    monkeypatch.setattr("subprocess.Popen", spawn)
+    monkeypatch.setattr("subprocess.Popen", lambda a, **_k: calls.append(a))
     rotation_stop.launch_detached(["tick", "run-id", "--wake"])
-
-    expected = [[str(launcher), "tick", "run-id", "--wake"]] if valid_provider else []
-    assert calls == expected
+    assert calls == (
+        [[str(launcher), "tick", "run-id", "--wake"]] if valid_provider else []
+    )
 
 
 @pytest.mark.parametrize("replaced", [False, True])
@@ -636,9 +611,7 @@ def test_stop_rotation_checks_current_pane_under_lock(
         yield
         locked = False
 
-    def relaunch(
-        _div: object, _ws: object, kind: str, _requested_kind: str
-    ) -> tuple[str, str]:
+    def relaunch(_div: object, _ws: object, kind: str, _req: _Req) -> tuple[str, str]:
         assert locked
         attempts.append(kind)
         return kind, "wH2:p8"
@@ -689,8 +662,7 @@ def test_explicit_codex_rotation_reports_hook_blocker(
     assert [c for c in herdr.calls if c[:2] == ["pane", "close"]] == [
         ["pane", "close", "wH2:p2"]
     ]
-    assert not herdr.sent("agent rename")
-    assert note.is_file()
+    assert (herdr.sent("agent rename"), note.is_file()) == (False, True)
 
 
 @pytest.mark.parametrize("hook_blocked", [False, True], ids=["ready", "hook-blocked"])
@@ -712,7 +684,6 @@ def test_pane_bound_codex_rotation_replay(
     target = division_target(divs["agent-practice"], divs)
     _idle_for(0)
     herdr = _RotationHerdr(CODEX_HOOK_REVIEW if hook_blocked else "> ")
-
     monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
     monkeypatch.setattr(oversee, "make_runner", lambda _command: herdr)
     monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: ("claude", ()))
@@ -726,11 +697,11 @@ def test_pane_bound_codex_rotation_replay(
         assert isinstance(receipt["deferred_at"], float)
         assert oversee_sessions.requested_rotation_kind("ap:ovr", "wH2:p7") == "codex"
         assert not oversee_sessions.requested_rotation_kind("ap:ovr", "wH2:p8")
-        assert herdr.agents == {"wH2:p7": "ovr-ap"}
-        assert not herdr.sent("agent start")
-        (timer_outcome,) = rotate.run_rotation(
-            _herdr("idle"), divs, "ap", force=True, relaunch=_no_relaunch
+        assert (herdr.agents, herdr.sent("agent start")) == (
+            {"wH2:p7": "ovr-ap"},
+            False,
         )
+        (timer_outcome,) = _rot(_herdr("idle"), force=True, divs=divs)
         assert timer_outcome.startswith("held ap:ovr")
 
     def stop_and_rotate() -> None:
@@ -754,17 +725,13 @@ def test_pane_bound_codex_rotation_replay(
     else:
         assert cli.main(request) == 0
     outcome = capsys.readouterr().out
-    providers = {
-        c[c.index("--kind") + 1] for c in herdr.calls if c[:2] == ["agent", "start"]
-    }
-
-    assert providers == {"codex"}
+    starts = [c for c in herdr.calls if c[:2] == ["agent", "start"]]
+    assert {c[c.index("--kind") + 1] for c in starts} == {"codex"}
     assert sum(c[:2] == ["tab", "create"] for c in herdr.calls) == 1
     if hook_blocked:
         assert "failed ap:ovr: Codex startup blocked" in outcome
         assert "Hooks need review" in outcome
-        assert herdr.agents == {"wH2:p7": "ovr-ap"}
-        assert note.is_file()
+        assert (herdr.agents, note.is_file()) == ({"wH2:p7": "ovr-ap"}, True)
         assert oversee_sessions.rotate_failure_age("ap:ovr") is not None
         assert not herdr.sent("agent prompt")
         if early:
@@ -772,12 +739,10 @@ def test_pane_bound_codex_rotation_replay(
             herdr.screen = "> "
             stop_and_rotate()
             assert "rotated ap:ovr -> codex (wH2:p2)" in capsys.readouterr().out
-            assert herdr.agents == {"wH2:p2": "ovr-ap"}
-            assert not note.exists()
+            assert (herdr.agents, note.exists()) == ({"wH2:p2": "ovr-ap"}, False)
     else:
         assert "rotated ap:ovr -> codex (wH2:p2)" in outcome
-        assert herdr.agents == {"wH2:p2": "ovr-ap"}
-        assert not note.exists()
+        assert (herdr.agents, note.exists()) == ({"wH2:p2": "ovr-ap"}, False)
         assert not oversee_sessions.requested_rotation_kind("ap:ovr", "wH2:p7")
         assert cli.main(command) == 0
         assert sum(c[:2] == ["agent", "prompt"] for c in herdr.calls) == 1

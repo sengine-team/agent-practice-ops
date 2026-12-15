@@ -32,13 +32,14 @@ session_info = oversee_sessions.session_info
 mark_nudged = oversee_sessions.mark_nudged
 rotate_labels = leader_load.rotate_labels
 
-type Relaunch = Callable[[str | None, str, str, str], tuple[str, str]]
+type Relaunch = Callable[[str | None, str, str, tuple[str, str]], tuple[str, str]]
 
 
 @dataclass(frozen=True)
 class HandoffRotation:
     pane_id: str
     kind: str = ""
+    model: str = ""
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,7 @@ def _build_state(
     div_key = leader.div.name if leader.div is not None else "oversee"
     ctx = 0 if force or nudged else context_usage.read_context_tokens(div_key)
     is_div = leader.div_arg is not None
-    pending = bool(oversee_sessions.requested_rotation_kind(label, leader.pane_id))
+    pending = any(oversee_sessions.requested_rotation(label, leader.pane_id))
     return RotationState(
         leader.status, age_s, nudged, ready, ctx, is_div, idle_s, load.busy or pending
     )
@@ -86,10 +87,10 @@ def _rotate(
         if handoff_only
         else rotate_herdr.list_workspace_panes(runner, leader.ws_id)
     )
-    kind = oversee_sessions.requested_rotation_kind(leader.label, leader.pane_id)
+    requested = oversee_sessions.requested_rotation(leader.label, leader.pane_id)
     try:
         chosen_kind, new_pane = relaunch(
-            leader.div_arg, leader.ws_id, leader.kind, kind
+            leader.div_arg, leader.ws_id, leader.kind, requested
         )
     except RuntimeError as exc:
         oversee_sessions.note_rotate_failure(leader.label)
@@ -173,7 +174,9 @@ def run_handoff_rotation(
         return [skipped]
     if div is None and inbox_cutover.fenced(inbox_cutover.OVERSEE):
         return ["held oversee (Oversee inbox cutover)"]
-    if not rotation_stop.wait_for_handoff(runner, div, request.pane_id, request.kind):
+    if not rotation_stop.wait_for_handoff(
+        runner, div, request.pane_id, request.kind, request.model
+    ):
         return []
     tag = div.tag if div is not None else None
     return _run(

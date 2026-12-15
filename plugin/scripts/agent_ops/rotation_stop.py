@@ -55,34 +55,37 @@ def leader_lock_path(agent: str) -> Path:
     return divisions.state_path() / "locks" / f"oversee-{agent}"
 
 
-def _save_request(agent: str, label: str, pane: str, kind: str) -> None:
+def _save_request(
+    agent: str, label: str, pane: str, kind: str, model: str = ""
+) -> None:
     with divisions.file_lock(leader_lock_path(agent)):
         started = oversee_sessions.session_started_at(label, pane_id=pane)
         if started is None:
             return
         deferred = not prompts.handoff_ready(agent, started)
-        oversee_sessions.record_rotation_request(label, pane, kind, deferred=deferred)
+        oversee_sessions.record_rotation_request(
+            label, pane, kind, deferred=deferred, model=model
+        )
         if deferred:
-            raise OverseeError(
-                f"deferred {label} -> {kind} ({pane}): waiting for checkpoint"
-            )
+            target = " ".join(filter(None, (kind, model)))
+            msg = f"deferred {label} -> {target} ({pane}): waiting for checkpoint"
+            raise OverseeError(msg)
 
 
 def wait_for_handoff(
-    runner: Runner, div: divisions.Division | None, pane_id: str, kind: str
+    runner: Runner,
+    div: divisions.Division | None,
+    pane_id: str,
+    kind: str,
+    model: str = "",
 ) -> bool:
     agent = divisions.agent_name(div)
     label = divisions.workspace_label(div.tag if div is not None else None)
-    if kind:
-        _save_request(agent, label, pane_id, kind)
-    wait = [
-        "agent",
-        "wait",
-        pane_id,
-        *(a for s in ("idle", "done", "blocked") for a in ("--until", s)),
-        "--timeout",
-        "30000",
-    ]
+    clean_model = model.strip()
+    if kind or clean_model:
+        _save_request(agent, label, pane_id, kind, clean_model)
+    until = (a for s in ("idle", "done", "blocked") for a in ("--until", s))
+    wait = ["agent", "wait", pane_id, *until, "--timeout", "30000"]
     while prompts.current_handoff_ready(agent, label, pane_id=pane_id):
         settled = runner(wait)
         if herdr_launch.error_code(settled) != "timeout":

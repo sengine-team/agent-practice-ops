@@ -24,6 +24,12 @@ from agent_ops.oversee_target import (
     herdr,
 )
 from agent_ops.oversee_workspace import (
+    apply_model as apply_model,
+)
+from agent_ops.oversee_workspace import (
+    clean_model as clean_model,
+)
+from agent_ops.oversee_workspace import (
     create_or_reopen as create_or_reopen,
 )
 from agent_ops.oversee_workspace import (
@@ -190,23 +196,26 @@ def _rotation_host(
     spec: rotate_herdr.RelaunchSpec, target: OverseeTarget, runner: Runner
 ) -> tuple[str, tuple[str, ...], bool]:
     role = "oversee" if target.pin_top else "route"
+    model = clean_model(spec.explicit_model)
     try:
         pinned = None if spec.explicit_kind else active_override(role)
     except OverrideError as exc:
         raise OverseeError(str(exc)) from exc
     if pinned:
-        return (*pinned, False)
+        return pinned[0], apply_model(*pinned, model, role), False
     picked = _quota_rotation(spec, target, role)
     if picked:
         return (*picked, True)
+    kind, extra = pick_oversee(
+        role,
+        spec.explicit_kind or spec.configured_kind or spec.previous_kind,
+        herdr=runner,
+        division_agent=target.agent_name,
+    )
     return (
-        *pick_oversee(
-            role,
-            spec.explicit_kind or spec.configured_kind or spec.previous_kind,
-            herdr=runner,
-            division_agent=target.agent_name,
-        ),
-        not spec.explicit_kind,
+        kind,
+        apply_model(kind, extra, model, role),
+        not any((spec.explicit_kind, model)),
     )
 
 
@@ -218,7 +227,12 @@ def _quota_rotation(
     General Staff takes any pick. A division leader needs a clear lead, and Codex needs
     hooks that will not stop it at review in the leader's folder.
     """
-    if spec.explicit_kind or spec.configured_kind or not spec.previous_kind:
+    if (
+        any(
+            (spec.explicit_kind, spec.configured_kind, clean_model(spec.explicit_model))
+        )
+        or not spec.previous_kind
+    ):
         return None
     replies: list[str] = []
     picked = pick_via_quota("oversee", role=role, quota_runner=_recorded(replies))
