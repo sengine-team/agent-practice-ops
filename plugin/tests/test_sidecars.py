@@ -91,3 +91,23 @@ def test_dispatch_injects_sidecar_and_garden_skips_upstream_repo(
     )
     assert scanned == [patches.resolve()]
     assert found == ["herdr-patches: checked"]
+
+
+def test_require_orchestrator_allow_chat_opt_in() -> None:
+    chat = {
+        "AGENT_OPS_CHAT_SUBJECT": "oversee",
+        "AGENT_OPS_DISPATCH_ID": "d-chat",
+        "AGENT_OPS_MODE": "investigate",
+    }
+    worker = {"AGENT_OPS_DISPATCH_ID": "d-work", "AGENT_OPS_MODE": "build"}
+    unit = {**chat, "AGENT_RUNS_UNIT": "u1"}
+    assert sidecars.is_chat_session(chat) is True
+    assert sidecars.is_chat_session(worker) is False
+    assert sidecars.is_chat_session(unit) is False
+    assert sidecars.is_chat_session({"AGENT_OPS_CHAT_SUBJECT": "   "}) is False
+    assert sidecars.require_orchestrator(chat) is not None
+    assert sidecars.require_orchestrator(chat, allow_chat=True) is None
+    assert sidecars.require_orchestrator(worker, allow_chat=True) is not None
+    assert sidecars.require_orchestrator(unit, allow_chat=True) is not None
+    assert sidecars.require_orchestrator({"AGENT_OPS_MODE": "build"}, allow_chat=True)
+    assert sidecars.require_orchestrator({"AGENT_OPS_MODE": "oversee"}) is None

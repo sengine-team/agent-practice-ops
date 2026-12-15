@@ -7,14 +7,9 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import (
-    divisions,
-    handoff_list_view,
-    handoffs,
-    handoffs_deliver,
-    handoffs_orders,
-    wake,
-)
+from agent_ops import divisions, handoff_list_view, handoff_reminders, handoffs, wake
+from agent_ops import handoffs_deliver as _deliver
+from agent_ops import handoffs_orders as _orders
 from agent_ops.declare import parse_short
 from agent_ops.handoff_cli_parser import (
     configure_handoff_parser as configure_handoff_parser,
@@ -39,7 +34,7 @@ def _err(text: str) -> None:
 
 
 def _cmd_add(args: argparse.Namespace, moment: float) -> int:
-    denied = divisions.require_orchestrator(os.environ)
+    denied = divisions.require_orchestrator(os.environ, allow_chat=True)
     if denied is not None:
         _err(denied)
         return 1
@@ -69,7 +64,7 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
     )
     order = f" (standing order, {length} runs)" if length else ""
     _out(f"Queued {created.id} -> {created.division}: {created.title}{order}")
-    return 0
+    return handoff_reminders.deliver_chat(created, _deliver.deliver_pending, moment)
 
 
 def _cmd_migrate(args: argparse.Namespace, _moment: float) -> int:
@@ -108,10 +103,10 @@ def _cmd_ack(args: argparse.Namespace, moment: float) -> int:
     item = _receivable(hid, ack=True)
     if item is None:
         return 1
-    if not handoffs_orders.inbox_ready(item, moment):
+    if not _orders.inbox_ready(item, moment):
         _err(f"Handoff {hid} is obsolete or awaiting its dependency.")
         return 1
-    receipt = handoffs_deliver.acknowledge_receipt(item, now=moment)
+    receipt = _deliver.acknowledge_receipt(item, now=moment)
     if receipt is None:
         _err(f"No handoff {hid}.")
         return 1
@@ -133,8 +128,8 @@ def _cmd_done(args: argparse.Namespace, moment: float) -> int:
 
 def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
     div = canonical_division(str(args.division)) or None
-    sent, failed = handoffs_deliver.deliver_pending(division=div, now=moment)
-    reminded, remind_failed = handoffs_deliver.remind_standing(division=div, now=moment)
+    sent, failed = _deliver.deliver_pending(division=div, now=moment)
+    reminded, remind_failed = _deliver.remind_standing(division=div, now=moment)
     _out(f"Inbox newly queued: {len(sent) + len(reminded)} notice(s).")
     for item in sent:
         _out(f"  {item.id} -> {item.division}: {item.title}")

@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, handoffs
+from agent_ops import briefs, divisions, handoffs, wake
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from agent_ops.handoffs import Handoff
+
+    type DeliverFn = Callable[..., tuple[list[Handoff], list[str]]]
 
 
 def reminder_key(item: Handoff) -> str:
@@ -42,3 +48,27 @@ def _brief_stalled(item: Handoff, moment: float) -> None:
         ),
         now=moment,
     )
+
+
+def _chat_delivered(item: Handoff) -> bool:
+    cur = None if item.inbox else handoffs.find_handoff(item.id)
+    return item.inbox or (
+        cur is not None and cur.delivered is not None and not cur.done
+    )
+
+
+def deliver_chat(item: Handoff, deliver_fn: DeliverFn, moment: float) -> int:
+    """Deliver a chat-queued handoff and mark Oversee owed when unfenced."""
+    if not divisions.is_chat_session(os.environ):
+        return 0
+    _, failed = deliver_fn(division=item.division, now=moment)
+    for div_name in failed:
+        print(
+            f"agent-ops: failed to deliver handoff(s) for {div_name!r}", file=sys.stderr
+        )
+    if item.division == divisions.OVERSEE_DIVISION:
+        with divisions.file_lock(handoffs.handoffs_dir() / "queues"):
+            if not handoffs.oversee_inbox_fenced() and _chat_delivered(item):
+                mark = wake.pointer_mark(item.division).with_suffix(".oversee-owed")
+                divisions.atomic_write(mark, "chat")
+    return int(bool(failed))

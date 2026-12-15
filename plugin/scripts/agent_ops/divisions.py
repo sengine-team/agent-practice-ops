@@ -48,6 +48,7 @@ from agent_ops.divisions_io import read_json_lines as read_json_lines
 from agent_ops.divisions_io import read_json_list as read_json_list
 from agent_ops.divisions_io import write_json_list as write_json_list
 from agent_ops.jsontypes import is_list
+from agent_ops.sidecars import is_chat_session as is_chat_session
 from agent_ops.sidecars import require_orchestrator as require_orchestrator
 from agent_ops.sidecars import xdg_path as xdg_path
 
@@ -114,8 +115,7 @@ def parse_divisions(raw: object) -> dict[str, Division]:
 
 def load_divisions(target: Path | None = None) -> dict[str, Division]:
     """Load the divisions declared in the user's configuration."""
-    source = config_path() if target is None else target
-    return parse_divisions(read_divisions_config(source))
+    return parse_divisions(read_divisions_config(target or config_path()))
 
 
 def find_division(query: str, divisions: Mapping[str, Division]) -> Division | None:

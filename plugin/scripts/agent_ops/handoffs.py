@@ -11,12 +11,8 @@ from agent_ops.handoff_journal import MigrationError as MigrationError
 from agent_ops.handoff_journal import read_queue
 from agent_ops.handoff_migration import Migration, mode
 from agent_ops.handoff_records import DuplicateHandoffError as DuplicateHandoffError
-from agent_ops.handoff_records import (
-    Handoff as Handoff,
-)
-from agent_ops.handoff_records import (
-    HandoffInput as HandoffInput,
-)
+from agent_ops.handoff_records import Handoff as Handoff
+from agent_ops.handoff_records import HandoffInput as HandoffInput
 from agent_ops.handoff_records import decode_handoff, unique_entry
 from agent_ops.handoff_store import acknowledge as acknowledge
 from agent_ops.handoff_store import division_file as division_file
@@ -37,11 +33,7 @@ def oversee_inbox_fenced() -> bool:
 
 
 def read_handoffs(path: Path) -> list[Handoff]:
-    return [
-        item
-        for raw in divisions.read_json_list(path)
-        if (item := decode_handoff(raw)) is not None
-    ]
+    return [h for r in divisions.read_json_list(path) if (h := decode_handoff(r))]
 
 
 def write_handoffs(path: Path, items: list[Handoff]) -> None:
@@ -101,12 +93,9 @@ def list_handoffs(
     status = status or ("all" if include_done else "pending")
     with divisions.file_lock(Migration(handoffs_dir()).journal):
         items = list(Migration(handoffs_dir()).entries())
-    return sorted(
-        (
-            item
-            for _, item in items
-            if (not division or item.division == division)
-            and item.matches(status, inbox=inbox)
-        ),
-        key=lambda item: item.created,
-    )
+    matched = [
+        i
+        for _, i in items
+        if (not division or i.division == division) and i.matches(status, inbox=inbox)
+    ]
+    return sorted(matched, key=lambda item: item.created)

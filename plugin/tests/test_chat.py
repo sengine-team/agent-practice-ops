@@ -125,6 +125,8 @@ def test_bound_chat_creates_chat_workspace_not_desk(
     )
     text = _prompt(calls)
     assert "agent-ops brief add --division agent-practice" in text
+    assert 'agent-ops handoff add agent-practice "<title>" "<message>"' in text
+    assert "handoff add --division" not in text
     assert "handoff-chat-api-design.md" in text
     assert ["agent", "focus", row.agent] in calls
     assert "opened chat-int-api-design" in capsys.readouterr().out
@@ -136,6 +138,7 @@ def test_no_repo_chat_runs_in_shared_folder_unbound(env: Path) -> None:
     tab = _has(calls, "tab", "create") or []
     assert tab[tab.index("--cwd") + 1] == str(chat.chat_folder(env))
     assert "AGENT_OPS_DIVISION=oversee" in tab
+    assert 'agent-ops handoff add oversee "<title>" "<message>"' in _prompt(calls)
     assert _has(calls, "agent", "focus") is None
     assert chat.load_subjects(env)[0].division == ""
     known = divisions.load_divisions()

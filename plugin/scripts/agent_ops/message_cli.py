@@ -49,8 +49,7 @@ def cmd_message(args: MessageArgs) -> int:
     kinds: dict[str, MessageKind] = {"followup": "followup", "wake": "wake"}
     kind = kinds.get(args.kind or "auto", "auto")
     text = _resolve_body(args.body, args.words)
-    timeout_arg = getattr(args, "timeout_minutes", 0)
-    timeout = timeout_arg if isinstance(timeout_arg, int) else 0
+    timeout = raw if isinstance(raw := getattr(args, "timeout_minutes", 0), int) else 0
     delivery = "force" if getattr(args, "delivery", "") == "force" else "idle-only"
     usage = (
         "timeout-minutes must be at least 1"
@@ -125,18 +124,19 @@ def _emit_result(res: MessageResult) -> int:
     return res.exit_code
 
 
-type Notify = Callable[[str, float], tuple[str, int]]
+type Notify = Callable[[Namespace, float], tuple[str, int]]
 
 
 def handoff(
     run: Callable[..., int], args: Namespace, now: float, notify: Notify
 ) -> int:
     code = run(args, now)
-    if getattr(args, "handoff_command", "") != "deliver":
+    cmd = getattr(args, "handoff_command", "")
+    if cmd != "deliver" and (cmd != "add" or code):
         return code
     try:
-        division, status = notify(str(args.division), now)
-        if status or args.skip_messages:
+        division, status = notify(args, now)
+        if status or cmd != "deliver" or args.skip_messages:
             return status or code
         return message_stale.deliver_held(division, now) or code
     except OSError as exc:

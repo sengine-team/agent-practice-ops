@@ -72,8 +72,20 @@ def load_sidecars(target: Path | None = None) -> dict[str, Sidecar]:
     return parse_sidecars(parsed.get("sidecars"))
 
 
-def require_orchestrator(environ: Mapping[str, str]) -> str | None:
+def is_chat_session(environ: Mapping[str, str]) -> bool:
+    """Return whether ``environ`` belongs to an attended owner chat session."""
+    return bool(
+        environ.get("AGENT_OPS_CHAT_SUBJECT", "").strip()
+        and not environ.get("AGENT_RUNS_UNIT")
+    )
+
+
+def require_orchestrator(
+    environ: Mapping[str, str], *, allow_chat: bool = False
+) -> str | None:
     """Return an error string if the caller is a worker session, else ``None``."""
+    if allow_chat and is_chat_session(environ):
+        return None
     if environ.get("AGENT_RUNS_UNIT") or environ.get("AGENT_OPS_DISPATCH_ID"):
         return "worker sessions cannot run orchestration commands"
     mode = (
