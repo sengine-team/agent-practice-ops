@@ -60,8 +60,10 @@ def test_garden_stays_local_and_refuses_a_named_remote_host() -> None:
     assert dispatch_offload.launch_machine("local", False, job) == ("local", "")
     with pytest.raises(ValueError, match=offload_guard.GARDEN_REASON):
         _ = dispatch_offload.launch_machine("legion", False, job)
-    build = ("Prune merged branches.", "build", None)
+    build = ("Per h-20261215-0228-83c9, prune merged branches.", "build", None)
     assert dispatch_offload.launch_machine("", False, build) == ("auto", "")
+    assert dispatch_offload.launch_machine("offload", False, build) == ("offload", "")
+    assert dispatch_offload.launch_machine("legion", False, build) == ("legion", "")
 
 
 @pytest.mark.parametrize(
@@ -87,6 +89,24 @@ def test_garden_stays_local_and_refuses_a_named_remote_host() -> None:
         ("Reinstall agent-ops and test it.", "Reinstall"),
         ("Finish with just install.", "just install"),
         ("uv tool install the CLI.", "uv tool install"),
+        (
+            'Run agent-ops handoff done --note "all done" h-20261215-0228-83c9.',
+            "h-20261215-0228-83c9",
+        ),
+        (
+            "Read the open handoff: `h-20261214-0402-fbcb`.",
+            "reads handoff h-20261214-0402-fbcb",
+        ),
+        ('Read handoff "h-20261214-0402-fbcb".', "reads handoff h-20261214-0402-fbcb"),
+        ("Close handoff h-20261214-0402-fbcb.", "reads handoff h-20261214-0402-fbcb"),
+        (
+            "Open handoffs/h-20261214-0402-fbcb.json.",
+            "reads handoff h-20261214-0402-fbcb",
+        ),
+        ("Read h-20261214-0402-fbcb.", "reads handoff h-20261214-0402-fbcb"),
+        ("Per h-20261215-0228-83c9, push master to origin.", "pushes"),
+        ("Per h-20261215-0228-83c9, run ./install.sh.", "install.sh"),
+        ("Per h-20261215-0228-83c9, read /main/state/handoffs.", "/main/state"),
     ],
 )
 def test_host_local_tasks_are_named(task: str, expect: str) -> None:
@@ -100,6 +120,10 @@ def test_host_local_tasks_are_named(task: str, expect: str) -> None:
         "Make the run/stop button label clearer.",
         "Document how https://example.com/home/docs explains install steps.",
         "Rename the dispatcher module.",
+        "Per b-20261215-0156-e488 and standing order h-20261215-0228-83c9, fix lint.",
+        "Standing build order h-20261215-0228-39bd: update tests.",
+        "Research task (h-20261215-0230-68ba): fetch and read docs.",
+        "Read-only backlog review for open handoff h-20261215-0228-e438.",
     ],
 )
 def test_portable_tasks_may_leave(task: str) -> None:
@@ -148,21 +172,8 @@ def test_ssh_alias_resolves_to_the_configured_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     repo = _dry_run_env(tmp_path, monkeypatch)
-    assert (
-        cli.main(
-            [
-                "dispatch",
-                str(repo),
-                "Inspect logs",
-                "--mode",
-                "investigate",
-                "--machine",
-                "omarchy-legion-laptop",
-                "--dry-run",
-            ]
-        )
-        == 0
-    )
+    argv = ["dispatch", str(repo), "Inspect logs", "--mode", "investigate"]
+    assert cli.main([*argv, "--machine", "omarchy-legion-laptop", "--dry-run"]) == 0
     assert "machine=legion" in capsys.readouterr().out
 
 
@@ -237,21 +248,8 @@ def test_auto_dispatch_prints_and_records_the_handoff_guard(
     monkeypatch.setattr(dispatch_worker, "make_runner", lambda _name: herdr)
     monkeypatch.setattr(admission, "mem_available_gib", lambda _path: 64.0)
     task = "Read handoff h-20261214-0402-fbcb."
-    assert (
-        cli.main(
-            [
-                "dispatch",
-                str(repo),
-                task,
-                "--mode",
-                "investigate",
-                "--kind",
-                "claude",
-                *flags,
-            ]
-        )
-        == 0
-    )
+    argv = ["dispatch", str(repo), task, "--mode", "investigate", "--kind", "claude"]
+    assert cli.main([*argv, *flags]) == 0
     why = "the task reads handoff h-20261214-0402-fbcb, kept on this machine"
     out = capsys.readouterr().out
     assert f"kept local: {why}" in out

@@ -23,7 +23,16 @@ _HOST_CONFIG = re.compile(
     r"host\.toml|~/\.config/|\$HOME/\.config/|(?<![\w.])/etc/|\bsystemctl\b",
     re.IGNORECASE,
 )
-_HANDOFF_ID = re.compile(r"\bh-\d{8}-\d{4}-[0-9a-f]{4}\b")
+_HANDOFF_READ = re.compile(
+    r"\b(?:(?:read|pick\s+up|inspect|load|show|fetch|ack(?:nowledge)?|deliver|mark)"
+    r"\s+(?:(?:the|local|open)\s+)*(?:handoff(?::\s*|\s+))?"
+    r"|(?:check|close|update|cancel|resume)\s+(?:(?:the|local|open)\s+)*handoff(?::\s*|\s+)"
+    r"|handoff\s+(?:done|ack|deliver|show)\s+"
+    r'(?:-[\w-]+(?:[=\s]+(?:"[^"]*"|\'[^\']*\'|[^\s-]\S*))?\s+)*'
+    r"|handoffs/[\w./-]*?)"
+    r"[`'\"]?(h-\d{8}-\d{4}-[0-9a-f]{4})\b",
+    re.IGNORECASE,
+)
 _DISPATCH = re.compile(r"(?<![\w-])(?:dispatch[/-])?d-\d{8}-\d{4}-[0-9a-f]{4}\b")
 _WORKTREES = re.compile(r"(?<![\w.])\.worktrees(?![\w-])")
 _REF_TOKEN = re.compile(r"(?<![\w./-])[\w][\w./-]*[\w]")
@@ -55,7 +64,7 @@ _MAIN_CHECKS = (
     (_PUSH, "pushes, which only this machine may do"),
     (_ROOT_TOOLS, "needs {} on this machine"),
     (_HOST_CONFIG, "touches host config ({})"),
-    (_HANDOFF_ID, "reads handoff {}, kept on this machine"),
+    (_HANDOFF_READ, "reads handoff {}, kept on this machine"),
 )
 _HOST_CHECKS = (
     (_DISPATCH, "names {}, a dispatch whose branch and worktree live only here"),
@@ -95,7 +104,12 @@ def main_only_reason(
         *_HOST_CHECKS,
     )
     hit = next(((m, why) for rx, why in checks if (m := rx.search(text))), None)
-    return "" if hit is None else f"the task {hit[1].format(hit[0].group(0))}"
+    if hit is None:
+        return ""
+    match, why = hit
+    picked: object = match.group(match.lastindex) if match.lastindex else None
+    token = picked if isinstance(picked, str) else match.group(0)
+    return f"the task {why.format(token)}"
 
 
 def local_branch_reason(task: str, repo: Path, git: Runner | None = None) -> str:
