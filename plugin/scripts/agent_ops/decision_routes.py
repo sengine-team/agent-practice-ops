@@ -67,6 +67,17 @@ def review_purpose(row: JsonObject) -> str:
     return _REVIEW_PURPOSES.get(gate_disposition(row.get("provenance")), "review")
 
 
+def notify_oversee(desk: JsonObject, body: str, key: str) -> bool:
+    if not (name := field(desk, "name")):
+        return False
+    opts = wake.WakeOptions(key=key)
+    res = wake.wake_agent(name, body, division=divisions.OVERSEE_DIVISION, opts=opts)
+    if res.outcome != "queued":
+        return False
+    _ = wake.mark_oversee_owed(queued=True, wake=True)
+    return True
+
+
 def _wake_brief_review(row: JsonObject) -> None:
     if row.get("provenance") is not None or row.get("review_notified"):
         return

@@ -12,7 +12,6 @@ from agent_ops import (
     decision_scan,
     divisions,
     handoffs,
-    wake,
 )
 from agent_ops.commands import make_runner
 from agent_ops.decision_dialog import field
@@ -24,7 +23,6 @@ from agent_ops.decision_records import (
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from agent_ops.commands import Runner
     from agent_ops.decision_scan import Snapshot
 
 HERDR_SCAN_TIMEOUT_S = 3.0
@@ -78,28 +76,31 @@ def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
             row.update(cleared=now, active=False)
 
 
-def _notify(
-    row: JsonObject,
-    desk: JsonObject,
-    run: Runner | None = None,
-    *,
-    review: bool = False,
-) -> bool:
-    del run
-    if not (name := field(desk, "name")):
-        return False
-    phase = "review" if review else "active"
-    key = f"decision:{field(row, 'id')}:{phase}"
-    if row.get("notified") == key:
-        return False
-    body = _REVIEW_NOTE if review else _DESK_NOTE
-    opts = wake.WakeOptions(key=key)
-    res = wake.wake_agent(name, body, division=divisions.OVERSEE_DIVISION, opts=opts)
-    if res.outcome != "queued":
-        return False
-    row["notified"] = key
-    _ = wake.mark_oversee_owed(queued=True, wake=True)
-    return True
+def _notify_active(row: JsonObject, desk: JsonObject) -> None:
+    key = f"decision:{field(row, 'id')}:active"
+    if row.get("notified") != key and decision_routes.notify_oversee(
+        desk, _DESK_NOTE, key
+    ):
+        row["notified"] = key
+
+
+def _notify_reviews(rows: list[JsonObject], desk: JsonObject, now: float) -> None:
+    notices = [
+        item
+        for item in handoffs.list_handoffs(divisions.OVERSEE_DIVISION, inbox=True)
+        if item.id.startswith("h-message-") and item.message == _REVIEW_NOTE
+    ]
+    for duplicate in notices[:-1]:
+        _ = handoffs.mark_done(duplicate.id, now=now)
+    candidates = decision_briefs.review_candidates(rows)
+    if candidates and (
+        notices
+        or decision_routes.notify_oversee(
+            desk, _REVIEW_NOTE, decision_briefs.review_key(candidates[-1])
+        )
+    ):
+        for row in candidates:
+            row["notified"] = decision_briefs.review_key(row)
 
 
 def _select(rows: list[JsonObject]) -> JsonObject | None:
@@ -133,11 +134,10 @@ def tick(now: float) -> bool:
             if scan is not None:
                 decision_recovery.recover(row, scan, config, now)
                 decision_recovery.stale(row, scan, config, now)
-        pending, review = _select(rows), decision_briefs.review_candidate(rows)
+        pending = _select(rows)
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
         if pending and (scan is not None or pending.get("source") == "brief"):
-            _ = _notify(pending, desk, run, review=False)
-        if review is not None:
-            _ = _notify(review, desk, run, review=True)
+            _notify_active(pending, desk)
+        _notify_reviews(rows, desk, now)
         divisions.write_json_list(path, rows)
     return scan is not None

@@ -156,13 +156,8 @@ def test_decision_route_and_notification_respect_cutover() -> None:
     assert first.inbox
     assert first == second
 
-    def unexpected(_args: object) -> Never:
-        pytest.fail("Decision notification reached the transport")
-
-    decision_queue._notify(
-        row,
-        JsonObject(name="renamed-pilot", agent_status="idle"),
-        unexpected,
+    decision_queue._notify_active(
+        row, JsonObject(name="renamed-pilot", agent_status="idle")
     )
     assert "notified" in row
     assert len(handoffs.list_handoffs("oversee", inbox=True)) == 2

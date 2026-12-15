@@ -69,6 +69,69 @@ def test_qualification_refuses_invalid_provenance(name: str, value: str) -> None
     assert decision_records.list_decisions() == [row]
 
 
+def test_oversee_question_is_excluded_from_scan_and_review(
+    config: Path, host: Herdr, decision: DecisionCommand
+) -> None:
+    config.write_text('[divisions.demo]\nshort = "demo"\n')
+    host.panes["wO:p1"] = (
+        "oversee-live",
+        "blocked",
+        "oversee",
+        "How should we proceed?\n\u276f 1. Wait\nEnter to select",
+    )
+
+    rows = json.loads(decision("scan"))
+    assert {row["pane"] for row in rows if row["kind"] == "question"} == {
+        "wA:p1",
+        "wA:p3",
+    }
+    _ = decision("tick")
+    assert all(row["pane"] != "wO:p1" for row in decision_records.list_decisions())
+    assert {
+        item.division
+        for item in handoffs.list_handoffs()
+        if item.title.startswith("Review Herdr question")
+    } == {"demo"}
+
+
+def test_decision_scan_notice_coalesces_until_read(
+    host: Herdr, decision: DecisionCommand
+) -> None:
+    host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
+
+    def scan_notices() -> list[handoffs.Handoff]:
+        return [
+            item
+            for item in handoffs.list_handoffs("oversee", inbox=True)
+            if item.message.startswith("Run `agent-ops decisions scan`")
+        ]
+
+    first = briefs.add_brief(briefs.BriefInput("demo", "First review", "Evidence"))
+    _ = decision("tick", now=100)
+    [notice] = scan_notices()
+    duplicate = handoffs.add_handoff(
+        handoffs.HandoffInput("oversee", notice.title, notice.message, inbox=True),
+        now=notice.created - 1,
+        receipt="h-message-old-duplicate",
+    )
+    second = briefs.add_brief(briefs.BriefInput("demo", "Second review", "Evidence"))
+    _ = decision("tick", now=101)
+    assert scan_notices() == [notice]
+    retired = handoffs.find_handoff(duplicate.id)
+    assert retired is not None
+    assert retired.done == 101
+    assert {row["id"] for row in json.loads(decision("scan"))} == {first.id, second.id}
+
+    assert handoffs.acknowledge(notice, now=103) is not None
+    _ = decision("tick", now=104)
+    assert scan_notices() == []
+
+    _ = briefs.add_brief(briefs.BriefInput("demo", "New review", "Evidence"))
+    _ = decision("tick", now=105)
+    [new_notice] = scan_notices()
+    assert new_notice.id != notice.id
+
+
 @pytest.mark.parametrize("stale_target", ["household", "oversee"])
 def test_tick_reopens_and_routes_two_questions(
     monkeypatch: pytest.MonkeyPatch,
