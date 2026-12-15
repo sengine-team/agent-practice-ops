@@ -15,6 +15,7 @@ from agent_ops import (
     config,
     desk_cli,
     dispatch,
+    dispatch_queue,
     division_pause,
     fleet,
     ledger,
@@ -775,6 +776,8 @@ def cmd_tick_dispatches() -> int:
         if res.outcome == "pending" and res.brief_id:
             out(f"Dispatch {res.dispatch_id}: {res.detail} ({res.brief_id}).")
     desk_cli.notify_outcomes([n for r in results if (n := _dispatch_notice(r))])
+    for line in dispatch_queue.reconcile_preemptions():
+        out(line)
     return 0
 
 

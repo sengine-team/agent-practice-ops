@@ -220,6 +220,7 @@ def _launch_placed(
         ohost,
         place.keep_local_reason,
         opts.supersedes,
+        priority=opts.priority,
     )
     dispatch_context.record_launch(ctx, "", "", "", None)
     ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)

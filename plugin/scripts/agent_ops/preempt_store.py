@@ -78,6 +78,13 @@ def load_records() -> list[PreemptionRecord]:
     return _read_records(store_path())
 
 
+@contextmanager
+def lifecycle_lock() -> Generator[None]:
+    """Serialize applying and lifting holds independently of ledger updates."""
+    with _locked(store_path().with_name("preemption-lifecycle.json")):
+        yield
+
+
 def append_record(record: PreemptionRecord) -> tuple[PreemptionRecord, bool]:
     """Append ``record`` under lock, deduplicating by nonempty ``trigger_id``."""
     path = store_path()
