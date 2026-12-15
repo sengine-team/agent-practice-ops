@@ -1,0 +1,67 @@
+@startuml seq-handoffs-inbox-tick
+!include sequence-style.iuml
+' Source: plugin/systemd/agent-ops-tick.service:1-9
+' Source: plugin/scripts/agent_ops/handoffs.py:43-80
+' Source: plugin/scripts/agent_ops/handoffs_deliver.py:31-209
+' Source: plugin/scripts/agent_ops/handoff_messages.py:35-65
+' Source: plugin/scripts/agent_ops/wake.py:65-181
+' Source: plugin/scripts/agent_ops/desk_handoffs.py:30-132
+' Source: plugin/scripts/agent_ops/message_cli.py:130-144
+' Source: plugin/scripts/agent_ops/message_delivery.py:66-204
+' Source: plugin/scripts/agent_ops/message_stale.py:32-145
+' Source: plugin/scripts/agent_ops/message_pointer.py:94-173
+' Source: plugin/scripts/agent_ops/config.py:114,230
+' Source: plugin/scripts/agent_ops/division_status_store.py:43-91
+' Source: plugin/scripts/agent_ops/garden_comms.py:45-65
+
+title Handoffs, Shared Stores (briefs / handoffs / inbox), Tick Delivery & Message Routing
+
+participant "Producer /\nagent-ops-tick" as Prod
+database "briefs/\n<divname>.json" as BStore
+database "handoffs/\n<divname>.json" as HQueue
+queue "handoffs/inbox/\n& pointers/" as Inbox
+database "messages/\nreceipts" as MStore
+participant "Division Desk\n/ Worker" as Desk
+participant "oversee\n(General Staff)" as Ovr
+
+== Path A: Scheduled Handoff Queue & Two-Queue Mirroring ==
+Prod -> HQueue : handoff add <divname> (desk_hook.wake #1)
+Prod -> HQueue : [2m tick] handoff deliver ~--skip-messages\n-> deliver_pending() + remind_standing()
+HQueue -[#E65100]> Inbox : **[OVLP-05]** _wake_division() (desk_hook.wake #2)\n-> add_source_message() mirrors queue handoff\nas 2nd record in inbox/<divname>.json + .pointer
+Inbox -> Desk : flush_pointers() -> idle_hold() OK -> prompt_agent()
+note over HQueue, Desk #FFF3E0
+  **OVERLAP [OVLP-05]:** Consumer must separately `handoff ack`
+  inbox notice AND `handoff done` queue handoff; acked-not-done
+  vs done-not-acked causes split state & false garden alerts.
+end note
+
+== Path B: Oversee Inbox Gate & Snapshot Blind Spot ==
+Prod -> Inbox : wake_agent("oversee", ...) (garden, decisions, stale, clean)
+note over Inbox, Ovr
+  **GAP-09a:** wake.py:108 skips .pointer for oversee; _flush_oversee()
+  runs ONLY if [oversee] inbox_pointer=true (default False in config.py:114)
+  OR chat .oversee-owed, AND unfenced.
+  **GAP-09b:** division_status_store.py:46,85 reads only handoffs/*.json
+  (omits handoffs/inbox/*.json from Startup Snapshot & divisions ~--report).
+end note
+opt inbox_pointer=true (or chat .oversee-owed) AND unfenced
+  Inbox -> Ovr : _flush_oversee() -> prompt_agent()
+end
+
+== Path C: Silent wake_agent() Callers & Split Queues ==
+Prod -> Inbox : wake_agent(..., WakeOptions(key=...)) [pointer=False!]
+Inbox -[#C62828]x Desk : **DEAD-END [GAP-07]:** No .pointer written!\n6 callers: rotate._nudge, route_spawn, clean_hold.send_nudge\n(dispatch:<did>, wrong name worker-<did>), dispatch_worker,\nfleet._tell (session:<holder>), spawn.resume (agent:<name>)
+Prod -[#E65100]> Inbox : **[OVLP-09]** division=None writes inbox/agent:<name>.json\nwhile division=<divname> writes inbox/<divname>.json (split inbox!)
+
+== Path D: agent-ops message & Triple Escalation Overlap ==
+Prod -> MStore : agent-ops message <target> (~--delivery idle-only)
+alt idle & empty composer
+  MStore -> Desk : WalkyTalky send or deliver_idle() -> state="delivered"
+else busy / focused / draft in composer
+  MStore -> MStore : state="held" (retryable)
+  Prod -[#C62828]x MStore : **GAP-08:** tick passes ~--skip-messages;\ndeliver_held() NEVER runs on tick!
+  Prod -[#E65100]> MStore : **[OVLP-07]** tick-schedule (T+0s) + clean (T+5s)\n+ garden (30m) ALL call check_stale(escalate=True)!\nSame tick blows through none -> retried -> leader!
+  MStore -[#E65100]> BStore : escalation_state="leader" -> briefs.add_brief(blocker)\n(**GAP-04**: no wake to division lead!)
+  MStore -> Inbox : escalation_state="owner" -> wake_agent("oversee")
+end
+@enduml

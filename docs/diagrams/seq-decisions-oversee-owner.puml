@@ -1,0 +1,70 @@
+@startuml seq-decisions-oversee-owner
+!include sequence-style.iuml
+' Source: plugin/systemd/agent-ops-tick.service:7
+' Source: plugin/scripts/agent_ops/decision_queue.py:54-146
+' Source: plugin/scripts/agent_ops/decision_briefs.py:38-134
+' Source: plugin/scripts/agent_ops/decision_routes.py:17-133
+' Source: plugin/scripts/agent_ops/decision_recovery.py:21-116
+' Source: plugin/scripts/agent_ops/cli_divisions.py:159-165,207-218
+' Source: plugin/scripts/agent_ops/handoffs_deliver.py:114-141
+
+title Decision Routing: Explicit Shared Stores (briefs / handoffs / inbox / decisions)
+
+participant "Worker / Desk\n(Herdr Pane)" as Pane
+database "briefs/\n<divname>.json" as BStore
+participant "decisions tick\n(2m tick)" as DTick
+database "decisions.json" as DStore
+database "handoffs/\n<divname>.json" as HStore
+queue "handoffs/inbox/\n& pointers/" as Inbox
+participant "oversee\n(General Staff)" as Ovr
+actor "Owner" as Owner
+participant "Division Lead\n(<short>:ovr)" as Lead
+
+== 1. Observation & Triple-Channel Overlap on Decision Briefs ==
+Pane -> BStore : CLI `brief add ~--severity decision`
+Pane -[#E65100]> Inbox : **[OVLP-03]** cli_divisions wakes division lead #1\nvia desk_hook.wake() + wake_notice()
+DTick -> Pane : decision_scan.collect(timeout=0.75s)
+alt Herdr times out > 0.75s (scan is None)
+  DTick -[#C62828]x Ovr : **GAP-12:** drops _observe(), recover(), stale(), _notify()!
+end
+DTick -> BStore : decision_briefs.observe() projects open decision briefs
+DTick -[#E65100]> DStore : **[OVLP-03]** copies open brief into decisions.json\n(second mutable lifecycle alongside briefs/)
+
+== 2. Routing & Recovery ==
+alt source == Herdr dialog (unanswered question)
+  DTick -> HStore : _review_question() -> add_handoff("h-<id>-review")
+  HStore -> Inbox : handoff deliver -> inbox + pointer -> Lead
+else source == "brief" AND purpose == "review" (no claimed gate)
+  DTick -[#C62828]x HStore : **GAP-10a:** decision_routes.py:84 SKIPS\nrouting brief to division! (Internal brief -> zero lead wake.)
+else source == "brief" WITH claimed gate (review-gate / authorized-route)
+  DTick -[#E65100]> HStore : **[OVLP-03]** queues `h-<bid>-review-gate` ->\nInbox -> Lead (2nd wake to same division lead!)
+else source == Herdr non-question OR owner answered
+  DTick -> HStore : _queue_dialog() -> add_handoff("h-<id>-route")
+  HStore -> Inbox : handoff deliver -> inbox + pointer -> Lead
+end
+opt blocked lead OR delivered >= 15m unacked
+  DTick -> HStore : decision_recovery.recover() -> parent / oversee
+end
+
+== 3. Selecting Active Question & Waking Oversee ==
+DTick -> DStore : pending = _select(rows)
+alt pending is not None
+  DTick -> Inbox : _notify(pending, _DESK_NOTE) -> inbox/oversee.json
+  DTick -[#C62828]x Ovr : **GAP-10b:** While ANY question is active,\nnew decision briefs NEVER trigger _REVIEW_NOTE!
+else pending is None AND review_candidate exists
+  DTick -> Inbox : _notify(candidate, _REVIEW_NOTE) -> inbox/oversee.json
+end
+note over DTick, Ovr
+  **GAP-11:** _notify() writes inbox/oversee.json without flushing pointer.
+  Delivery waits for `handoff deliver` + [oversee] inbox_pointer=true.
+end note
+
+== 4. Owner Ruling & Competing Closers ==
+Inbox -> Ovr : _flush_oversee() (if enabled & idle)
+Ovr -> Owner : ask_question (qualified owner choice)
+Owner --> Ovr : owner answer
+Ovr -> DStore : agent-ops decisions answer ID ANSWER
+DTick -> HStore : next tick -> h-<id>-route -> Inbox -> Lead
+Lead -> HStore : verify & apply -> handoff done h-<id>-route
+DTick -[#E65100]> BStore : **[OVLP-03]** close_completed() resolves brief;\ncompetes with direct `brief resolve` & `decisions close`!
+@enduml

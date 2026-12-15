@@ -1,0 +1,45 @@
+' Shared styling for Agent Ops interaction-boundary sequence diagrams.
+' Source: docs/diagrams/README.md
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam defaultFontName SansSerif
+skinparam defaultFontSize 12
+skinparam maxMessageSize 240
+skinparam wrapWidth 340
+skinparam sequenceMessageAlign left
+skinparam responseMessageBelowArrow true
+skinparam BoxPadding 8
+
+<style>
+participant {
+  Padding 12
+}
+note {
+  BackgroundColor #FFEBEE
+  LineColor #B71C1C
+  FontColor #7F0000
+}
+</style>
+
+skinparam sequence {
+  ArrowColor #263238
+  ArrowThickness 1.3
+  LifeLineBorderColor #607D8B
+  LifeLineBackgroundColor #ECEFF1
+  ParticipantBorderColor #37474F
+  ParticipantBackgroundColor #F5F7FA
+  ParticipantFontColor #102027
+  DatabaseBorderColor #37474F
+  DatabaseBackgroundColor #FFF8E1
+  QueueBorderColor #37474F
+  QueueBackgroundColor #E3F2FD
+  ActorBorderColor #37474F
+  ActorBackgroundColor #E8F5E9
+  GroupBorderColor #546E7A
+  GroupBackgroundColor #ECEFF1
+  GroupBodyBackgroundColor #FAFAFA
+  DividerBorderColor #90A4AE
+  DividerBackgroundColor #ECEFF1
+}
