@@ -19,7 +19,8 @@ max_expiry_days = 90
 # practice:ovr raised 25 -> 26 for the granted leader_lifecycle -> plugin_scope edge (decision b-20261214-2105-f66b, closed b-20261214-2105-3fd2, brief b-20261214-2105-55d5, under b-20261214-0919-81d3).
 # Lead grant b-20261215-1806-0df9 (expert b-20261215-1807-6d92) adds one expiring Garden edge.
 # Lead grant b-20261215-1951-a295 (expert b-20261215-1952-6941) covers the three expiring host_pin edges.
-max_accepted = 29
+# Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 grant one expiring Garden intake edge.
+max_accepted = 30
 
 [[exception]]
 edge = "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py"
@@ -603,7 +604,8 @@ tests = []
 # Lead-approved update from expert b-20261215-1429-2d69 for pending-dispatch state-transition dedupe and batch ack.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises handoffs budget_lines 838 -> 849 for GAP-01/GAP-02 on 640967a.
 # b-20261215-1845-e3db approves live worker checks for handoff reminders.
-budget_lines = 851
+# Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
+budget_lines = 907
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery (ADR 0004). Lead decision b-20261214-0818-6e10 granted the measured cap for explicit dependency closure and timing checks."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
@@ -1012,7 +1014,8 @@ paths = [
 # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) raises budget_lines to 1384 for doc-garden workers.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises garden budget_lines 1384 -> 1573 for GAP-01/GAP-02 on 640967a.
 # Lead grant for b-20261215-1646-2794 (expert b-20261215-1648-cec6) raises garden budget_lines 1573 -> 1608 and adds edge agent_ops.garden -> agent_ops.garden_determinism.
-budget_lines = 1608
+# Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
+budget_lines = 1737
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
@@ -1116,7 +1119,8 @@ tests = [
 # Lead grant b-20261214-2230-da57 under b-20261214-0919-81d3 (expert b-20261214-2230-70f3) raises budget_lines to 739 for guardrail-pass.
 # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) raises budget_lines to 1062 for doc-garden workers.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises tests.garden budget_lines 1062 -> 1238 for GAP-01/GAP-02 on 640967a.
-budget_lines = 1238
+# Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
+budget_lines = 1245
 reason = "Separate garden integration fixtures from the runtime module and cover shipped skill checks here under lead decision b-20261214-0024-4d28. The two test files measure 261 nonblank lines."
 owns = "Integration coverage of garden scans, alerts, and division digests, plus shipped skill byte limits and relative links."
 
@@ -1802,7 +1806,8 @@ paths = [
     "plugin/scripts/agent_ops/garden_sprawl_inputs.py",
 ]
 tests = ["plugin/tests/test_garden_sprawl.py"]
-budget_lines = 420
+# Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
+budget_lines = 458
 reason = "Handoff h-20261215-1955-fda6 calls for a separate, read-only Sprawl debt detector before Garden integration."
 owns = "Reading accepted baseline debt, cap pressure, and redesign findings and rendering deduplicatable refactor handoffs for the owning division."
 capabilities = []

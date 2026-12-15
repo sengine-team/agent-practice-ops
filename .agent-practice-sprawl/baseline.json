@@ -962,6 +962,12 @@
       "agent_ops.garden -> agent_ops.garden_prune : plugin/scripts/agent_ops/garden_prune.py": {
         "value": 1
       },
+      "agent_ops.garden -> agent_ops.garden_sprawl : plugin/scripts/agent_ops/garden_sprawl.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 approve the Garden detector import and one additional accepted slot.",
+        "value": 1
+      },
       "agent_ops.garden -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
         "value": 1
       },
