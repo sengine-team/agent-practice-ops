@@ -13,18 +13,20 @@ from agent_ops import (
     desk_sleep,
     desk_wake,
     divisions,
+    message_delivery,
     oversee,
 )
 from agent_ops.commands import make_runner
-from agent_ops.desk_close import notify_outcomes as notify_outcomes
 from agent_ops.desk_handoffs import message as message
 from agent_ops.desk_handoffs import notify as notify
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from agent_ops.herdr_launch import PermSpec
+
+_DISPATCH_NOTICE_STATE = "dispatch-notice-state.json"
 
 type PermFn = Callable[[str, int, str | None], PermSpec]
 
@@ -130,3 +132,21 @@ def cmd_args(args: argparse.Namespace) -> int:
     for line in desk_wake.desk_lines(make_runner("herdr"), divisions.load_divisions()):
         print(line)
     return 0
+
+
+def notify_outcomes(notices: Sequence[tuple[str, str, str]]) -> None:
+    """Queue deduplicated dispatch notices per state transition and flush pointers."""
+    if notices:
+        path = divisions.state_path() / _DISPATCH_NOTICE_STATE
+        with divisions.file_lock(path):
+            seen = desk_wake.load_notice_state(path)
+            updates: dict[str, str] = {}
+            for div, key, body in notices:
+                did = desk_wake.dispatch_id_from_key(key)
+                if did and seen.get(did) == key:
+                    continue
+                if desk_close.wake_notice(div, key, body) and did:
+                    seen[did] = updates[did] = key
+            if updates:
+                desk_wake.write_notice_state(path, seen)
+    _ = message_delivery.flush_pointers()

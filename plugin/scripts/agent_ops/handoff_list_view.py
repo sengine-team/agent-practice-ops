@@ -22,15 +22,17 @@ def _is_retired(
 
 def _select_handoffs(
     args: argparse.Namespace, moment: float, target_div: str, *, show_all: bool
-) -> tuple[list[handoffs.Handoff], int]:
+) -> tuple[list[handoffs.Handoff], int, int]:
+    new_only = bool(getattr(args, "new_only", False))
+    inbox_only = bool(args.inbox) or new_only
     all_in_scope = handoffs.list_handoffs(target_div, include_done=True)
     items = handoffs.list_handoffs(
         target_div,
         status=args.status,
         include_done=show_all,
-        inbox=bool(args.inbox),
+        inbox=inbox_only,
     )
-    if args.inbox:
+    if inbox_only:
         items = handoffs_orders.pending_inbox(items, moment)
     obsolete = wake.obsolete_decision_receipts(divisions.state_path())
     if not show_all and args.status != "done":
@@ -39,12 +41,21 @@ def _select_handoffs(
             for h in items
             if not _is_retired(h, obsolete, explicit_status=args.status)
         ]
+    omitted_older = 0
+    if new_only:
+        before = len(items)
+        items = wake.filter_new_notices(items, target_div)
+        omitted_older = max(0, before - len(items))
     omitted_retired = (
         max(0, len(all_in_scope) - len(items))
-        if not show_all and not args.status and not args.inbox
+        if not show_all and not args.status and not inbox_only
         else 0
     )
-    return sorted(items, key=lambda h: h.created, reverse=True), omitted_retired
+    return (
+        sorted(items, key=lambda h: h.created, reverse=True),
+        omitted_retired,
+        omitted_older,
+    )
 
 
 def _handoff_state(item: handoffs.Handoff) -> str:
@@ -66,14 +77,13 @@ def _render_handoff_text(
     ordered: list[handoffs.Handoff],
     shown: list[handoffs.Handoff],
     *,
-    omitted_retired: int,
+    omitted_notes: list[str],
     status: str | None,
     view: list_format.ListView,
 ) -> str:
-    notes = [f"{omitted_retired:,} retired"] if omitted_retired else []
     label = _handoff_label(status, show_all=view.show_all)
     if not ordered:
-        footer = list_format.summary_footer(0, 0, label, omitted_notes=notes)
+        footer = list_format.summary_footer(0, 0, label, omitted_notes=omitted_notes)
         return footer or ("No matching handoffs." if status else "No pending handoffs.")
     lines = [
         f"{h.id} [{_handoff_state(h)}] {h.title} — "
@@ -81,10 +91,29 @@ def _render_handoff_text(
         for h in shown
     ]
     if footer := list_format.summary_footer(
-        len(shown), len(ordered), label, omitted_notes=notes
+        len(shown), len(ordered), label, omitted_notes=omitted_notes
     ):
         lines.append(footer)
     return "\n".join(lines)
+
+
+def batch_inbox_items(
+    raw_div: str, moment: float, *, new_only: bool
+) -> tuple[str, list[handoffs.Handoff]]:
+    """Resolve division and unread inbox items for batch acknowledgement."""
+    resolved = raw_div.strip() or list_format.env_division()
+    if not resolved:
+        return "", []
+    target_div = canonical_division(resolved)
+    obsolete = wake.obsolete_decision_receipts(divisions.state_path())
+    items = [
+        h
+        for h in handoffs_orders.pending_inbox(
+            handoffs.list_handoffs(target_div, inbox=True), moment
+        )
+        if h.done is None and h.id not in obsolete
+    ]
+    return target_div, wake.filter_new_notices(items, target_div) if new_only else items
 
 
 def format_handoff_list(
@@ -100,7 +129,7 @@ def format_handoff_list(
         "" if show_all else list_format.env_division()
     )
     target_div = canonical_division(raw_div) if raw_div else ""
-    ordered, omitted_retired = _select_handoffs(
+    ordered, omitted_retired, omitted_older = _select_handoffs(
         args, moment, target_div, show_all=show_all
     )
     shown, _ = list_format.slice_newest(ordered, limit=limit, show_all=show_all)
@@ -109,7 +138,11 @@ def format_handoff_list(
     view = list_format.ListView(
         limit=limit, full=bool(getattr(args, "full", False)), show_all=show_all
     )
+    notes = [
+        *(f"{omitted_retired:,} retired" for _ in (1,) if omitted_retired),
+        *(f"{omitted_older:,} older unread" for _ in (1,) if omitted_older),
+    ]
     text = _render_handoff_text(
-        ordered, shown, omitted_retired=omitted_retired, status=args.status, view=view
+        ordered, shown, omitted_notes=notes, status=args.status, view=view
     )
     return 0, text, ""

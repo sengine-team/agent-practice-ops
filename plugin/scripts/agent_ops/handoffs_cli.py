@@ -98,20 +98,33 @@ def _receivable(hid: str, *, ack: bool) -> handoffs.Handoff | None:
     return None
 
 
-def _cmd_ack(args: argparse.Namespace, moment: float) -> int:
-    hid = str(args.id)
+def _ack_one(hid: str, moment: float) -> handoffs.Handoff | None:
     item = _receivable(hid, ack=True)
     if item is None:
-        return 1
+        return None
     if not _orders.inbox_ready(item, moment):
         _err(f"Handoff {hid} is obsolete or awaiting its dependency.")
-        return 1
+        return None
     receipt = _deliver.acknowledge_receipt(item, now=moment)
     if receipt is None:
         _err(f"No handoff {hid}.")
-        return 1
-    _out(json.dumps(receipt.to_dict()))
-    return 0
+    return receipt
+
+
+def _cmd_ack(args: argparse.Namespace, moment: float) -> int:
+    code, payload, error = handoff_reminders.run_ack(
+        args,
+        select_fn=lambda div, new: handoff_list_view.batch_inbox_items(
+            div, moment, new_only=new
+        ),
+        ack_item_fn=lambda it: _deliver.acknowledge_receipt(it, now=moment),
+        ack_id_fn=lambda hid: _ack_one(hid, moment),
+    )
+    if error:
+        _err(error)
+    if payload is not None:
+        _out(json.dumps(payload))
+    return code
 
 
 def _cmd_done(args: argparse.Namespace, moment: float) -> int:

@@ -1,9 +1,4 @@
-"""Type one short inbox pointer into an idle desk whose composer is empty.
-
-This module imports nothing from agent_ops. Its caller in agent_ops.message
-supplies the owed-pointer marks, the Herdr lookup and the prompt sender
-through ``Desks``. Message routing reuses the same idle-desk gate.
-"""
+"""Type one short inbox pointer into an idle desk whose composer is empty."""
 
 from __future__ import annotations
 
@@ -16,8 +11,6 @@ if TYPE_CHECKING:
 
 
 class Output(Protocol):
-    """What a finished Herdr call left behind."""
-
     @property
     def returncode(self) -> int: ...
     @property
@@ -107,12 +100,13 @@ def idle_hold(target: str, agent: Mapping[str, object], herdr: HerdrRun) -> str:
     return ""
 
 
+type UnreadBatch = tuple[tuple[str, ...], str]
+
+
 @dataclass(frozen=True)
 class Desks[R: HerdrRun]:
-    """What ``flush`` needs from its caller: pointer marks, Herdr lookup, prompting."""
-
     owed: Callable[[], Mapping[str, str]]
-    unread: Callable[[str], int]
+    unread: Callable[[str], UnreadBatch]
     mark: Callable[[str], Path]
     resolve: Callable[[str, R], tuple[Mapping[str, object], R, str] | None]
     prompt: Callable[[R, str, str], str]
@@ -125,18 +119,19 @@ class PointerResult:
     agent: str
     typed: bool
     detail: str
+    notified: tuple[str, ...] = ()
 
 
-def pointer_text(queue: str, count: int) -> str:
+def pointer_text(queue: str, headline: str) -> str:
     return (
-        f"Agent Ops: {count} unread inbox notice(s) for `{queue}`. "
-        f"Run `agent-ops handoff list --division {queue} --inbox`, act on each, "
-        "and record receipt with `agent-ops handoff ack ID`."
+        f"Agent Ops: {headline}. "
+        f"Run `agent-ops handoff list --division {queue} --inbox --new`, act on each, "
+        "and record receipt with `agent-ops handoff ack ID ...`."
     )
 
 
 def _type_pointer[R: HerdrRun](
-    desks: Desks[R], queue: str, desk: str, count: int
+    desks: Desks[R], queue: str, desk: str, batch: UnreadBatch
 ) -> PointerResult:
     found = desks.resolve(desk, desks.herdr)
     if found is None:
@@ -153,26 +148,29 @@ def _type_pointer[R: HerdrRun](
         mark.unlink()
     except FileNotFoundError:
         return PointerResult(queue, name, False, "another delivery typed it")
-    if error := desks.prompt(target_herdr, name, pointer_text(queue, count)):
+    if error := desks.prompt(target_herdr, name, pointer_text(queue, batch[1])):
         _ = mark.write_text(desk, encoding="utf-8")
         return PointerResult(queue, name, False, error)
-    return PointerResult(queue, name, True, f"typed inbox pointer into {name}")
+    return PointerResult(
+        queue, name, True, f"typed inbox pointer into {name}", batch[0]
+    )
 
 
 def flush[R: HerdrRun](desks: Desks[R], only: str = "") -> list[PointerResult]:
-    """Type owed pointers into idle, empty desks; keep the rest owed."""
     results: list[PointerResult] = []
     for queue, desk in desks.owed().items():
         if only and queue != only:
             continue
-        if count := desks.unread(queue):
-            results.append(_type_pointer(desks, queue, desk or queue, count))
+        if (batch := desks.unread(queue))[0]:
+            results.append(_type_pointer(desks, queue, desk or queue, batch))
         else:
             desks.mark(queue).unlink(missing_ok=True)
     return results
 
 
 def summary(result: PointerResult) -> str:
-    if result.typed:
-        return result.detail
-    return f"inbox pointer held for {result.agent}: {result.detail}"
+    return (
+        result.detail
+        if result.typed
+        else f"inbox pointer held for {result.agent}: {result.detail}"
+    )

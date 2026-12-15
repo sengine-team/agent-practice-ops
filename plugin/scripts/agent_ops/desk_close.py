@@ -22,7 +22,6 @@ from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -124,20 +123,15 @@ def close_desk(
     return f"slept {leader.label} ({rss // 1024} MiB freed)"
 
 
-def wake_notice(div: str, key: str, body: str, *, flush: bool = False) -> None:
+def wake_notice(div: str, key: str, body: str, *, flush: bool = False) -> bool:
     found = divisions.find_desk(div, divisions.load_divisions())
     if found is None:
-        return
+        return False
     cat = found.name
     if handoffs.find_handoff(wake.receipt_id(cat, body, key)) is not None:
-        return
+        return True
     opts = wake.WakeOptions(key=key, pointer=True)
     res = wake.wake_agent(divisions.agent_name(found), body, division=cat, opts=opts)
     if res.outcome == "queued" and flush:
         _ = message_delivery.flush_pointers(cat)
-
-
-def notify_outcomes(notices: Sequence[tuple[str, str, str]]) -> None:
-    for div, key, body in notices:
-        wake_notice(div, key, body)
-    _ = message_delivery.flush_pointers()
+    return res.outcome == "queued"

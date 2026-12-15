@@ -45,6 +45,25 @@ def slept_record(agent: str) -> JsonObject:
     return JsonObject() if found is None else found
 
 
+def dispatch_id_from_key(key: str) -> str:
+    parts = key.split(":", 2)
+    return parts[1] if len(parts) == 3 and parts[0] == "dispatch-integrate" else ""
+
+
+def load_notice_state(path: Path) -> dict[str, str]:
+    return {
+        k: v
+        for r in divisions.read_json_list(path)
+        if isinstance(k := r.get("id"), str) and isinstance(v := r.get("state"), str)
+    }
+
+
+def write_notice_state(path: Path, seen: Mapping[str, str]) -> None:
+    divisions.write_json_list(
+        path, [{"id": k, "state": v} for k, v in sorted(seen.items())]
+    )
+
+
 resolve = divisions.find_desk
 
 
