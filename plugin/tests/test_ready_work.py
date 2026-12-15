@@ -13,7 +13,6 @@ import pytest
 from agent_ops import (
     briefs,
     cli,
-    desk_hook,
     desk_ready,
     division_pause,
     division_ready,
@@ -22,6 +21,7 @@ from agent_ops import (
     wake,
 )
 from agent_ops.commands import CommandResult
+from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -115,7 +115,7 @@ def test_ready_work_detects_newly_landed_plans_and_filters_terminal_or_old(
     _commit_plan(repo, "ready.md", "---\nkind: plan\nstatus: draft\n---\n", NOW - 600)
     untracked = repo / "docs" / "plans" / "draft-local.md"
     _ = untracked.write_text("---\nkind: plan\nstatus: active\n---\n", encoding="utf-8")
-    os.utime(untracked, (NOW - 500, NOW - 500))
+    os.utime(untracked, (NOW - 90_000, NOW - 90_000))
     bad_utf8 = repo / "docs" / "plans" / "binary.md"
     _ = bad_utf8.write_bytes(b"\xff\xfe\x00\x00")
     os.utime(bad_utf8, (NOW - 500, NOW - 500))
@@ -127,7 +127,7 @@ def test_ready_work_detects_newly_landed_plans_and_filters_terminal_or_old(
         "plan agent-practice-ops/docs/plans/ready.md",
     )
 
-    # A newer completed dispatch started after the plans landed clears them.
+    # Newer work retires the draft candidate. An active plan remains open.
     divisions.write_json_list(
         scope.root / "dispatch-worktrees.json",
         [
@@ -140,7 +140,9 @@ def test_ready_work_detects_newly_landed_plans_and_filters_terminal_or_old(
             }
         ],
     )
-    assert division_ready.ready_work_items(div, loaded, scope) == ()
+    assert division_ready.ready_work_items(div, loaded, scope) == (
+        "plan agent-practice-ops/docs/plans/draft-local.md",
+    )
 
 
 def test_ready_work_detects_open_handoffs_and_actionable_briefs(tmp_path: Path) -> None:
@@ -253,8 +255,28 @@ def test_ready_work_detects_open_handoffs_and_actionable_briefs(tmp_path: Path) 
     )
 
 
-@pytest.mark.parametrize("kind", ["worktree", "queue", "run", "owner-question"])
-def test_active_work_or_owner_question_suppresses_ready_work(
+def test_fresh_division_garden_repo_fix_is_ready(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    div, loaded = _divs(repo)
+    root = tmp_path / "state"
+    digest = root / "garden" / "divisions" / "agent-practice.md"
+    digest.parent.mkdir(parents=True)
+    _ = digest.write_text(
+        "# Garden\n\n## System & repo findings\n\n"
+        "- doc-drift (repo): stale docs x2\n"
+        "- other: sprawl 1 fail, 5 warn\n",
+        encoding="utf-8",
+    )
+    os.utime(digest, (NOW, NOW))
+    assert division_ready.ready_work_items(
+        div, loaded, division_ready.ReadyScope(root, NOW)
+    ) == ("garden fixes for repo",)
+
+
+@pytest.mark.parametrize(
+    "kind", ["worktree", "queue", "run", "owner-question", "live-run"]
+)
+def test_only_observed_or_queued_work_and_owner_questions_suppress_ready_work(
     tmp_path: Path, kind: str
 ) -> None:
     repo = _init_repo(tmp_path / "repo")
@@ -294,7 +316,7 @@ def test_active_work_or_owner_question_suppresses_ready_work(
             ),
             encoding="utf-8",
         )
-    else:
+    elif kind == "owner-question":
         divisions.write_json_list(
             root / "decisions.json",
             [
@@ -307,23 +329,33 @@ def test_active_work_or_owner_question_suppresses_ready_work(
                 }
             ],
         )
-    assert (
-        division_ready.ready_work_items(
-            div, loaded, division_ready.ReadyScope(root, NOW)
-        )
-        == ()
+    workers = (
+        [
+            JsonObject(
+                pane_id="wR:p1",
+                agent_status="working",
+                cwd=str(repo / ".worktrees" / "run-r-20261215-0101-123a-worker"),
+            )
+        ]
+        if kind == "live-run"
+        else []
+    )
+    activity = division_ready.load_activity_index(root, loaded, workers)
+    items = division_ready.ready_work_items(
+        div, loaded, division_ready.ReadyScope(root, NOW, activity=activity)
+    )
+    assert items == (
+        ("plan repo/docs/plans/ready.md",) if kind in {"worktree", "run"} else ()
     )
 
 
-def test_wake_idle_ready_guards_cooldown_cap_and_fingerprint_reset(
+def test_wake_idle_ready_retries_open_work_and_respects_liveness(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _init_repo(tmp_path / "repo")
     div, loaded = _divs(repo)
     _commit_plan(repo, "ready.md", "---\nkind: plan\nstatus: draft\n---\n", NOW - 600)
     monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
-    woken_desks: list[str] = []
-    desk_hook.register(lambda target, _r: woken_desks.append(target) or "started")
 
     idle = _herdr_runner(
         [{"name": "ovr-ap", "agent_status": "idle", "workspace_id": "wH"}],
@@ -344,17 +376,26 @@ def test_wake_idle_ready_guards_cooldown_cap_and_fingerprint_reset(
     )
 
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=herdr_down) == []
+    assert desk_ready.wake_idle_ready("ap", NOW, herdr=_herdr_runner([])) == []
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=working) == []
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=blocked) == []
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=with_worker) == []
+    monkeypatch.setattr(
+        desk_ready, "offload_herdr_machines", lambda: (("peer", "peer"),)
+    )
+
+    def with_peer_worker(args: Sequence[str]) -> CommandResult:
+        return (
+            with_worker(args[2:]) if args[:2] == ["--machine", "peer"] else idle(args)
+        )
+
+    assert desk_ready.wake_idle_ready("ap", NOW, herdr=with_peer_worker) == []
     _ = division_pause.change(["ap"], pause=True, now=NOW)
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == []
     _ = division_pause.change(["ap"], pause=False, now=NOW)
-    woken_desks.clear()
 
-    # First wake fires, wakes a sleeping desk once, and sets pointer mark.
+    # The idle leader gets a pointer for the first item.
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == ["agent-practice"]
-    assert woken_desks == ["agent-practice"]
     assert wake.pointer_mark("agent-practice").exists()
     [first] = handoffs.list_handoffs("agent-practice", inbox=True)
     assert desk_ready.READY_WORK_MARK in first.message
@@ -365,14 +406,13 @@ def test_wake_idle_ready_guards_cooldown_cap_and_fingerprint_reset(
     assert handoffs.acknowledge(first, now=NOW + 130) is not None
     assert desk_ready.wake_idle_ready("ap", NOW + 600, herdr=idle) == []
 
-    # Generations 2 and 3 fire after cooldown, then cap at MAX_READY_NUDGES.
-    for step in (1, 2):
+    # The same open work still wakes the leader past the former three-check cap.
+    for step in (1, 2, 3):
         t = NOW + step * 1900
         assert desk_ready.wake_idle_ready("ap", t, herdr=idle) == ["agent-practice"]
         for item in handoffs.list_handoffs("agent-practice", inbox=True):
             if item.delivered is None:
                 _ = handoffs.acknowledge(item, now=t + 10)
-    assert desk_ready.wake_idle_ready("ap", NOW + 3 * 1900, herdr=idle) == []
 
     # Newly landed plan changes fingerprint and wakes again immediately.
     _commit_plan(

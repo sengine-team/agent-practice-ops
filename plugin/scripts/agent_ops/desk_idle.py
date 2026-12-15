@@ -146,6 +146,10 @@ class Herdr:
             configured, self.agents, self.workspaces, div.tag, label
         )
 
+    def workspace_ids(self) -> dict[str, str]:
+        """Map workspace labels to Herdr IDs."""
+        return {label: hit[0] for label, hit in self.workspaces.items()}
+
 
 def observe(
     div: divisions.Division,
@@ -162,8 +166,9 @@ def observe(
         resting=leader.status in RESTING,
         now=moment,
     )
-    ws_ids = {label: hit[0] for label, hit in herdr.workspaces.items()}
-    load = leader_load.collect_load(div, configured, herdr.agents, ws_ids, now=moment)
+    load = leader_load.collect_load(
+        div, configured, herdr.agents, herdr.workspace_ids()
+    )
     question = _open_question(div, leader.pane_id, decision_records.list_decisions())
     dialog, draft = _screen(herdr.runner, leader)
     pending, unread = pending_work(div, moment)

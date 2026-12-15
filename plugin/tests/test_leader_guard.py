@@ -41,7 +41,7 @@ def test_working_leader_resets_idle_clock() -> None:
     assert later == 0.0
 
 
-def test_leader_load_counts_dispatches_and_active_runs(tmp_path: Path) -> None:
+def test_leader_load_requires_live_workers(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     divs = divisions.parse_divisions(
@@ -58,11 +58,19 @@ def test_leader_load_counts_dispatches_and_active_runs(tmp_path: Path) -> None:
     load = leader_load.collect_load(div, divs, agents, ws_ids)
     assert (load.dispatches, load.busy) == (("d-1",), True)
     assert load.describe() == "1 running dispatch(es)"
-    run_dir = prompts.state_root() / "runs" / "r-1"
+    run_id = "r-20261215-0101-123a"
+    run_dir = prompts.state_root() / "runs" / run_id
     run_dir.mkdir(parents=True)
-    record = {"id": "r-1", "status": "running", "units_repo": str(repo)}
+    record = {"id": run_id, "status": "running", "units_repo": str(repo)}
     _ = (run_dir / "run.json").write_text(json.dumps(record), "utf-8")
     load = leader_load.collect_load(div, divs, [], ws_ids)
+    assert not load.busy
+    runner = JsonObject(
+        pane_id="wR:p1",
+        agent_status="working",
+        cwd=str(repo / ".worktrees" / f"run-{run_id}-unit"),
+    )
+    load = leader_load.collect_load(div, divs, [runner], ws_ids)
     assert len(load.runs) == 1
     assert leader_load.collect_load(None, divs, agents, ws_ids).busy is False
 

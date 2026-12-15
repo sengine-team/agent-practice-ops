@@ -118,10 +118,10 @@ def build_status_report(
     moment = time.time() if now is None else now
     root = divisions.state_path() if state_dir is None else state_dir
     loaded = divisions.load_divisions() if configured is None else configured
-    herdr_ok, live, ws_map = collect_herdr_state(
+    herdr_ok, live, ws_map, live_runs = collect_herdr_state(
         make_runner("herdr") if runner is None else runner
     )
-    active_runs, recent_runs, ungrouped = collect_runs(root, loaded, moment)
+    active_runs, recent_runs, ungrouped = collect_runs(root, loaded, moment, live_runs)
     open_briefs, pending_ho = collect_briefs(root), collect_handoffs(root)
     latest_status, latest_findings, latest_bad = parse_garden_file(
         root / "garden" / "latest.md", moment

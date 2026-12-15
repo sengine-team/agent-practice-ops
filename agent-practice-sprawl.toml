@@ -237,7 +237,8 @@ consumers = ["agent_ops.divisions"]
 name = "agent_ops.divisions_io"
 paths = ["plugin/scripts/agent_ops/divisions_io.py"]
 tests = []
-budget_lines = 135
+# b-20261215-1845-e3db approves validated Herdr agent inventory parsing.
+budget_lines = 140
 reason = "Separate division file access and live Herdr registration lookup from roster policy."
 owns = "Reading division state and live Herdr desk identity, and writing locked division state files."
 capabilities = ["subprocess"]
@@ -260,7 +261,8 @@ paths = [
 tests = ["plugin/tests/test_divisions.py"]
 # raised from 1210 to 1416 for lead-to-worker messaging (bug b-20261214-0211-be8a), lead grant b-20261214-0306-f48f
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 1416 -> 1424 for GAP-04/05/06 brief-wake remediation.
-budget_lines = 1424
+# b-20261215-1845-e3db approves live run worker attribution, measured after merging master.
+budget_lines = 1446
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
@@ -421,7 +423,8 @@ paths = [
 ]
 tests = ["plugin/tests/test_division_status.py", "plugin/tests/test_ready_work.py"]
 # Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants measured 1569 lines for ready-work auto-wake.
-budget_lines = 1569
+# b-20261215-1845-e3db approves continuous pickup and live run reporting.
+budget_lines = 1635
 reason = "Deterministic all-division status report generated on oversee startup when missing or stale (ADR 0004)."
 owns = "Collecting division leader state, active/recent runs, open briefs, pending handoffs, and garden freshness into a cached all-division status report for General Staff startup."
 capabilities = ["subprocess"]
@@ -585,7 +588,8 @@ paths = [
 tests = []
 # Lead-approved update from expert b-20261215-1429-2d69 for pending-dispatch state-transition dedupe and batch ack.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises handoffs budget_lines 838 -> 849 for GAP-01/GAP-02 on 640967a.
-budget_lines = 849
+# b-20261215-1845-e3db approves live worker checks for handoff reminders.
+budget_lines = 851
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery (ADR 0004). Lead decision b-20261214-0818-6e10 granted the measured cap for explicit dependency closure and timing checks."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]

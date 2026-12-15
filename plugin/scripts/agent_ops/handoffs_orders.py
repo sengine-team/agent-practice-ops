@@ -37,15 +37,6 @@ def order_text(item: Handoff) -> str:
     )
 
 
-def active_run(item: Handoff, now: float, load: RunLoader) -> str | None:
-    """The first linked run that is still active at ``now``, or None."""
-    for run_id in item.runs:
-        run = load(run_id)
-        if run is not None and run.status in ACTIVE_RUN_STATUSES and run.deadline > now:
-            return run_id
-    return None
-
-
 def stalled(item: Handoff) -> bool:
     """True when an open standing order has used up its reminders."""
     return item.standing and item.done is None and item.reminders >= MAX_REMINDERS
@@ -111,22 +102,26 @@ def pending_inbox(items: list[Handoff], moment: float) -> list[Handoff]:
     ]
 
 
-def needs_reminder(item: Handoff, now: float, load: RunLoader) -> bool:
+def needs_reminder(
+    item: Handoff, now: float, load: RunLoader, live_runs: frozenset[str] | None
+) -> bool:
     """True when a delivered open standing order has had no active run for a while."""
     if not item.standing or item.done is not None or item.delivered is None:
         return False
-    if stalled(item) or active_run(item, now, load) is not None:
+    if stalled(item) or (
+        item.runs and (live_runs is None or live_runs.intersection(item.runs))
+    ):
         return False
     since = max(item.delivered, item.reminded or 0.0)
-    return now - since >= REMIND_AFTER_S or _last_run_ended(item, load)
+    return now - since >= REMIND_AFTER_S or _last_run_ended(item, now, load)
 
 
-def _last_run_ended(item: Handoff, load: RunLoader) -> bool:
+def _last_run_ended(item: Handoff, now: float, load: RunLoader) -> bool:
     """True when the order's newest run ended after the last reminder was sent."""
     if not item.runs:
         return False
     run = load(item.runs[-1])
-    if run is None:
+    if run is None or (run.status in ACTIVE_RUN_STATUSES and now < run.deadline):
         return False
     return item.reminded is None or item.reminded < run.created
 

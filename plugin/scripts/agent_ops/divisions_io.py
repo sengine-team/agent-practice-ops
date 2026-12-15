@@ -120,10 +120,17 @@ def is_oversee_workspace(label: str) -> bool:
 
 def live_agents(herdr: Runner | CommandResult) -> list[JsonObject]:
     reply = herdr(["agent", "list"]) if callable(herdr) else herdr
+    return decode_live_agents(reply) or []
+
+
+def decode_live_agents(reply: CommandResult) -> list[JsonObject] | None:
+    """Return the live agent rows, or None when their inventory is unavailable."""
     data = loads_object(reply.stdout) if reply.returncode == 0 else None
     result = data.get("result") if data is not None else None
     rows = result.get("agents") if isinstance(result, JsonObject) else None
-    return [row for row in rows if isinstance(row, JsonObject)] if is_list(rows) else []
+    return (
+        [row for row in rows if isinstance(row, JsonObject)] if is_list(rows) else None
+    )
 
 
 def live_workspace_label(herdr: Runner, workspace: str) -> object:

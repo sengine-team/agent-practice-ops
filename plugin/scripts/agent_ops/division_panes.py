@@ -2,18 +2,49 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops.commands import make_runner
 from agent_ops.division_identity import worker_workspace_labels
-from agent_ops.divisions_io import live_workspace_label
+from agent_ops.divisions_io import decode_live_agents, live_workspace_label
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
-    from pathlib import Path
 
     from agent_ops.commands import Runner
     from agent_ops.division_identity import Division
+
+_RUN_WORKTREE = re.compile(
+    r"(.+)/\.worktrees/run-(r-\d{8}-\d{4}-[0-9a-f]{4})-([^/]+)(?:/.*)?"
+)
+_INACTIVE = frozenset({"", "idle", "done", "exited", "stopped", "unknown"})
+
+
+def working_runs(agents: Sequence[JsonObject]) -> dict[str, Path]:
+    """Map runs with active Herdr workers to their main repository paths."""
+    live: dict[str, Path] = {}
+    for row in agents:
+        if (
+            not row.get("pane_id")
+            or str(row.get("agent_status") or "").lower() in _INACTIVE
+        ):
+            continue
+        for key in ("cwd", "foreground_cwd"):
+            if (match := _RUN_WORKTREE.fullmatch(str(row.get(key) or ""))) and not (
+                match[3] == "integration" or match[0].endswith(" (deleted)")
+            ):
+                live[match[2]] = Path(match[1])
+    return live
+
+
+def observe_working_runs(herdr: Runner | None = None) -> frozenset[str] | None:
+    """Query live run workers once, preserving an unavailable Herdr result."""
+    run = herdr or make_runner("herdr", seconds=5.0)
+    agents = decode_live_agents(run(["agent", "list"]))
+    return None if agents is None else frozenset(working_runs(agents))
 
 
 def division_has_pane(

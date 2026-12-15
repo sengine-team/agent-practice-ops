@@ -86,6 +86,7 @@ def _deliver_one(
         f"New handoff queued for division `{item.division}` "
         f"(mark finished with `agent-ops handoff done <id>`):",
         _handoff_line(item, now),
+        "Division leaders should continue with authorized ready backlog and garden fixes while the division is on.",
     ]
     return _wake_division(
         item,
@@ -145,12 +146,13 @@ def _send_reminder(
     item: handoffs.Handoff,
     moment: float,
     load: _orders.RunLoader,
+    live_runs: frozenset[str] | None,
 ) -> tuple[handoffs.Handoff | None, str | None]:
     current = handoffs.find_handoff(item.id)
     if (
         current is None
         or not _source_delivery_allowed(current)
-        or not _orders.needs_reminder(current, moment, load)
+        or not _orders.needs_reminder(current, moment, load, live_runs)
     ):
         return None, None
     result = _wake_division(
@@ -181,29 +183,32 @@ def remind_standing(
     division: str | None = None,
     now: float | None = None,
     load: _orders.RunLoader = load_run,
+    herdr: Runner | None = None,
 ) -> tuple[list[handoffs.Handoff], list[str]]:
     """Re-wake leaders whose standing build orders have no active run.
 
     Queue reminders in the leader's inbox. The final reminder also files a blocker brief.
     """
     moment = time.time() if now is None else now
-    due: dict[str, list[handoffs.Handoff]] = {}
     held = division_pause.paused()
-    for item in handoffs.list_handoffs(division):
-        if (
-            not item.inbox
-            and item.division not in held
-            and _source_delivery_allowed(item)
-            and _orders.needs_reminder(item, moment, load)
-        ):
-            due.setdefault(item.division, []).append(item)
+    items = [
+        item
+        for item in handoffs.list_handoffs(division)
+        if not item.inbox
+        and item.division not in held
+        and _orders.needs_reminder(item, moment, load, frozenset())
+    ]
+    live_runs = (
+        divisions.observe_working_runs(herdr)
+        if any(item.runs for item in items)
+        else None
+    )
     reminded: list[handoffs.Handoff] = []
     failed: list[str] = []
-    for items in due.values():
-        for item in items:
-            reminded_item, failed_division = _send_reminder(item, moment, load)
-            if reminded_item is not None:
-                reminded.append(reminded_item)
-            if failed_division is not None and failed_division not in failed:
-                failed.append(failed_division)
+    for item in items:
+        reminded_item, failed_division = _send_reminder(item, moment, load, live_runs)
+        if reminded_item is not None:
+            reminded.append(reminded_item)
+        if failed_division is not None and failed_division not in failed:
+            failed.append(failed_division)
     return reminded, failed

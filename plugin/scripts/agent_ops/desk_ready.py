@@ -5,50 +5,36 @@ from __future__ import annotations
 import hashlib
 from typing import TYPE_CHECKING
 
-from agent_ops import division_pause, divisions, handoffs, leader_load, wake
+from agent_ops import desk_idle, division_pause, divisions, handoffs, leader_load, wake
 from agent_ops.commands import Runner, make_runner
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.message_receipt_parse import bind_machine, offload_herdr_machines
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+
 READY_WORK_MARK = "Agent Ops ready-work check"
 READY_WORK_COOLDOWN_S = 1800.0
-MAX_READY_NUDGES = 3
 _SLEEP_MARK = "Agent Ops desk sleep:"
-_IDLE_DESK = frozenset({"", "idle", "done", "exited", "stopped"})
+_IDLE_DESK = frozenset({"idle", "done"})
 
 
-def _herdr_snapshot(runner: Runner) -> tuple[list[JsonObject], dict[str, str]] | None:
-    tables: list[list[JsonObject]] = []
-    for kind in ("agent", "workspace"):
-        res = runner([kind, "list"])
-        if res.returncode != 0:
-            return None
-        data = loads_object(res.stdout) or JsonObject()
-        result = data.get("result")
-        rows = result.get(f"{kind}s") if isinstance(result, JsonObject) else None
-        if not is_list(rows):
-            return None
-        tables.append([r for r in rows if isinstance(r, JsonObject)])
-    ws_ids = {
-        str(r["label"]): str(r["workspace_id"])
-        for r in tables[1]
-        if isinstance(r.get("label"), str) and isinstance(r.get("workspace_id"), str)
-    }
-    return tables[0], ws_ids
+def _peer_snapshots(herdr: Runner) -> list[desk_idle.Herdr]:
+    return [
+        desk_idle.Herdr.read(bind_machine(herdr, machine))
+        for machine in dict.fromkeys(name for _, name in offload_herdr_machines())
+    ]
 
 
 def _format_wake_body(div_name: str, fp: str, gen: int, items: tuple[str, ...]) -> str:
     extra = f"; +{len(items) - 5} more" if len(items) > 5 else ""
     shown = "; ".join(items[:5]) + extra
     return (
-        f"{READY_WORK_MARK} [{fp}] ({gen}/{MAX_READY_NUDGES}) for division `{div_name}`: "
-        f"open ready work with zero active dispatches or runs — {shown}. "
-        "Start executing now without waiting for the owner: dispatch workers "
-        "(`agent-ops dispatch <repo> ... --mode build`) or start a ticked run "
-        "(`agent-ops start ...`), or close/resolve completed handoffs/briefs if "
-        "nothing ready remains."
+        f"{READY_WORK_MARK} [{fp}] (check {gen}) for division `{div_name}`: {shown}. "
+        "Review open handoffs, ready backlog and the division garden digest. "
+        "Dispatch authorized ready work without waiting for the owner. "
+        "Use a ticked run when the work calls for a time box. Respect holds, "
+        "close completed handoffs and briefs, and continue until nothing is ready."
     )
 
 
@@ -71,8 +57,6 @@ def _next_generation(
         for h in seen
         if h.message.startswith(READY_WORK_MARK) and f"[{fp}]" in h.message
     ]
-    if len(prior) >= MAX_READY_NUDGES:
-        return None
     if prior and moment - max(h.created for h in prior) < READY_WORK_COOLDOWN_S:
         return None
     return len(prior) + 1
@@ -81,22 +65,26 @@ def _next_generation(
 def ready_work_wake(
     div: divisions.Division,
     loaded: Mapping[str, divisions.Division],
-    herdr_state: tuple[Sequence[JsonObject], Mapping[str, str]],
+    herdr_state: desk_idle.Herdr,
     scope: leader_load.ReadyScope,
     inbox: Sequence[handoffs.Handoff] = (),
 ) -> tuple[str, str] | None:
     """Return ``(wake_key, body)`` if ``div`` is idle with open ready work."""
-    agents, ws_ids = herdr_state
+    agents = herdr_state.agents
     name = divisions.agent_name(div)
-    busy = any(
-        a.get("name") == name
-        and str(a.get("agent_status") or "").lower() not in _IDLE_DESK
+    idle = any(
+        a.get("name") == name and str(a.get("agent_status") or "").lower() in _IDLE_DESK
         for a in agents
     )
-    if busy or leader_load.running_workers(div, agents, ws_ids):
+    if not idle or leader_load.running_workers(
+        div, agents, herdr_state.workspace_ids()
+    ):
         return None
     if any(
-        h.delivered is None and not h.message.startswith(_SLEEP_MARK) for h in inbox
+        h.delivered is None
+        and scope.moment - h.created < READY_WORK_COOLDOWN_S
+        and not h.message.startswith(_SLEEP_MARK)
+        for h in inbox
     ):
         return None
     items = leader_load.ready_work_items(div, loaded, scope)
@@ -128,8 +116,9 @@ def wake_idle_ready(
     targets = [d for d in raw if d.name not in paused]
     if not targets:
         return []
-    snap = _herdr_snapshot(herdr or make_runner("herdr", seconds=5.0))
-    if snap is None:
+    runner = herdr or make_runner("herdr", seconds=5.0)
+    snap = desk_idle.Herdr.read(runner)
+    if not snap.agents:
         return []
     root = divisions.state_path()
     inboxes = _inbox_by_div(configured)
@@ -138,10 +127,16 @@ def wake_idle_ready(
         moment,
         grace_s=grace_s,
         obsolete=frozenset(wake.obsolete_decision_receipts(root)),
-        activity=leader_load.load_activity_index(root, configured, moment),
+        activity=leader_load.load_activity_index(root, configured, snap.agents),
     )
+    peers = _peer_snapshots(runner)
     woken: list[str] = []
     for div in targets:
+        if any(
+            leader_load.running_workers(div, peer.agents, peer.workspace_ids())
+            for peer in peers
+        ):
+            continue
         planned = ready_work_wake(
             div, configured, snap, scope, inboxes.get(div.name, ())
         )

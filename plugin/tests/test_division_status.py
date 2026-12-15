@@ -38,10 +38,10 @@ def _fake_herdr(
     fail: bool = False,
 ):
     def run(args: Sequence[str]) -> CommandResult:
-        if fail:
-            return CommandResult(1, "", "herdr unavailable")
         head = tuple(args[:2])
         if head == ("agent", "list"):
+            if fail:
+                return CommandResult(0, '{"result":{"agents":[null]}}')
             return CommandResult(0, json.dumps({"result": {"agents": agents}}), "")
         if head == ("workspace", "list"):
             return CommandResult(
@@ -150,7 +150,8 @@ def test_ensure_status_report_covers_state_runs_briefs_handoffs_and_garden(
     assert "live (idle, wAP/wAP:p1)" in res.markdown
     assert "sleeping (wPD)" in res.markdown
     assert "sleeping (wBK)" in res.markdown
-    assert "Fix handoffs [running, r-1]" in res.markdown
+    assert "Fix handoffs [running; no active worker, r-1]" in res.markdown
+    assert "Active runs:" not in res.markdown
     assert "[blocker] Handoff bug" in res.markdown
     assert "h-1 [queued] Status report" in res.markdown
     assert "systemd: failed user unit demo.service" in res.markdown
@@ -172,11 +173,13 @@ def test_ensure_status_report_covers_state_runs_briefs_handoffs_and_garden(
     os.utime(res.path, (stale_time, stale_time))
     regenerated = division_status.ensure_status_report(
         division_status.StatusOptions(now=now, state_dir=state),
-        runner=runner,
+        runner=_fake_herdr([], [], fail=True),
         configured=divs,
     )
     assert regenerated.generated is True
     assert regenerated.reason == "stale"
+    assert "worker inventory unavailable" in regenerated.markdown
+    assert "herdr: unavailable" in regenerated.markdown
 
 
 def test_oversee_startup_snapshot_generates_all_division_report_when_missing(

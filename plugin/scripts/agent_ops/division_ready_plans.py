@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from agent_ops.commands import Runner, make_runner
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 _TERMINAL_STATUS = frozenset(
@@ -25,6 +27,30 @@ _TERMINAL_STATUS = frozenset(
 )
 
 
+_GARDEN_FIX_RE = re.compile(
+    r"^- (?:doc-drift \(([^)]+)\):|([^:\s]+): (?:sprawl [1-9]\d* fail|agent-practice-docs check failed))",
+    re.MULTILINE,
+)
+
+
+def garden_items(digest: Path, repos: Sequence[Path], since: float) -> list[str]:
+    """Find fresh build and docs fixes in repositories directly owned by this division."""
+    try:
+        if digest.stat().st_mtime < since:
+            return []
+        report = digest.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return []
+    findings = report.partition("\n## System & repo findings\n")[2].partition("\n## ")[
+        0
+    ]
+    affected = {docs or gate for docs, gate in _GARDEN_FIX_RE.findall(findings)}
+    return [
+        f"garden fixes for {repo}"
+        for repo in sorted(affected & {p.name for p in repos})
+    ]
+
+
 def _mtime(path: Path) -> float | None:
     try:
         return path.stat().st_mtime
@@ -32,14 +58,14 @@ def _mtime(path: Path) -> float | None:
         return None
 
 
-def is_ready_plan(path: Path) -> bool:
-    """Return True when a plan file is readable and not marked terminal or blocked."""
+def is_ready_plan(path: Path, *, recent: bool) -> bool:
+    """Recognize explicitly open plans and newly surfaced plan candidates."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()[:25]
     except (OSError, UnicodeError):
         return False
     if not lines or lines[0].strip() != "---":
-        return True
+        return recent
     end = next(
         (i for i, ln in enumerate(lines[1:], 1) if ln.strip() == "---"), len(lines)
     )
@@ -47,9 +73,9 @@ def is_ready_plan(path: Path) -> bool:
     meta = {
         k.strip().lower(): v.strip().strip("'\"").lower() for k, sep, v in pairs if sep
     }
-    return meta.get("status", "") not in _TERMINAL_STATUS and meta.get("kind", "") in (
-        "",
-        "plan",
+    status = meta.get("status", "")
+    return meta.get("kind", "") in ("", "plan") and (
+        status not in _TERMINAL_STATUS if recent else status in {"active", "ready"}
     )
 
 
@@ -121,11 +147,14 @@ def recent_plans(
         return []
     grace_s, window_s = window
     candidates = _candidate_plans(repo, int(moment - window_s), git)
+    recent = {
+        repo / rel
+        for rel, ts in candidates.items()
+        if grace_s <= moment - ts <= window_s and latest_activity <= ts
+    }
+    paths = recent | set((repo / "docs" / "plans").glob("*.md"))
     return [
-        f"plan {repo.name}/{rel}"
-        for rel, ts in sorted(candidates.items())
-        if grace_s <= moment - ts <= window_s
-        and latest_activity <= ts
-        and (path := repo / rel).is_file()
-        and is_ready_plan(path)
+        f"plan {repo.name}/{path.relative_to(repo)}"
+        for path in sorted(paths)
+        if is_ready_plan(path, recent=path in recent)
     ]
