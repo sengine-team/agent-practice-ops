@@ -88,7 +88,7 @@ def report_expired(
                 f"agent-ops clean closed worker pane {p}: {note}.",
                 "info",
             )
-            _ = briefs.add_brief(item, state_dir=sd, reuse_open=True)
+            briefs.wake_brief(briefs.add_brief(item, state_dir=sd, reuse_open=True))
 
 
 def stale_report(

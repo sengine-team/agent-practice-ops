@@ -20,6 +20,8 @@ from agent_ops.handoff_records import DuplicateHandoffError
 from agent_ops.handoff_store import require_open_order as require_open_order
 from agent_ops.runs import log_event
 
+deliver_pending = _deliver.deliver_pending
+
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable

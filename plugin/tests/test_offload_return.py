@@ -11,6 +11,7 @@ import pytest
 from agent_ops import (
     briefs,
     clean_receipt,
+    desk_hook,
     dispatch_context,
     dispatch_offload,
     dispatch_scope,
@@ -229,10 +230,13 @@ def test_relay_files_remote_briefs_once_and_clean_sees_completion(
     stop = _remote_brief("b-20261213-1640-0000", "info", briefs.stop_summary(DID))
     rows = [stop, _remote_brief("b-20261213-1643-1109", "info")]
     calls: list[str] = []
+    woken: list[tuple[str, str]] = []
+    desk_hook.register(lambda target, reason: woken.append((target, reason)) or "awake")
     new, err = offload_return_collect.relay_briefs(rec, _ssh_briefs(rows, calls), state)
     assert err == ""
     assert calls[0].startswith(f"{HOST} python3 -c ")
     assert new.relayed == ("b-20261213-1640-0000", "b-20261213-1643-1109")
+    assert (len(woken), woken[0][0], DID in woken[0][1]) == (1, "agent-practice", True)
     filed = briefs.list_briefs(state_dir=state)
     assert [b.run_id for b in filed] == [DID]
     assert "relayed from legion brief b-20261213-1643-1109" in filed[0].summary
@@ -240,6 +244,7 @@ def test_relay_files_remote_briefs_once_and_clean_sees_completion(
     again, _ = offload_return_collect.relay_briefs(new, _ssh_briefs(rows), state)
     assert again == new
     assert len(briefs.list_briefs(state_dir=state)) == 1
+    assert len(woken) == 1
 
 
 def test_unreachable_host_keeps_the_record_active(
@@ -257,10 +262,14 @@ def test_unreachable_host_keeps_the_record_active(
         f"legion unreachable for {DID}: {error}"
     ]
     assert offload_return.load(state)[0].status == "active"
+    woken: list[tuple[str, str]] = []
+    desk_hook.register(lambda target, reason: woken.append((target, reason)) or "awake")
     assert offload_return_collect.collect(
         state, ssh=down, now=100.0 + offload_return_collect.MAX_AGE_S + 1
     )[0].endswith("expired unreturned.")
     assert offload_return.load(state)[0].status == "closed"
+    assert any(b.severity == "blocker" for b in briefs.list_briefs(state_dir=state))
+    assert [target for target, _ in woken] == ["agent-practice"]
 
 
 @pytest.fixture
@@ -382,11 +391,14 @@ def test_unrelated_branch_files_a_blocker_and_merges_nothing(
     work = Path(rec.remote_path)
     other = _git(work, "commit-tree", "-m", "orphan", _git(work, "write-tree"))
     _ = _git(work, "reset", "-q", "--hard", other)
+    woken: list[tuple[str, str]] = []
+    desk_hook.register(lambda target, reason: woken.append((target, reason)) or "awake")
     ssh = _ssh_briefs(INFO)
     lines = offload_return_collect.collect(state, ssh=ssh, git=git, now=150.0)
     assert "does not descend from its base" in lines[0]
     assert dispatch_worktree.load_worktrees(state) == []
     assert any(b.severity == "blocker" for b in briefs.list_briefs(state_dir=state))
+    assert any("[blocker]" in r for _, r in woken)
 
 
 def test_remote_launch_is_tracked_and_told_how_work_returns(

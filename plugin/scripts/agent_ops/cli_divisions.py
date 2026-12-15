@@ -8,7 +8,7 @@ import sys
 from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import brief_list_view, briefs, desk_hook, divisions, divisions_match
+from agent_ops import brief_list_view, briefs, divisions, divisions_match
 from agent_ops.brief_records import filter_briefs
 from agent_ops.briefs import list_briefs as list_briefs
 from agent_ops.commands import make_runner
@@ -160,9 +160,6 @@ def cmd_brief_add(item: briefs.BriefInput, now: float) -> int:
         replace(item, division=canonical, repo=brief_repo(item.repo, loaded)), now=now
     )
     div = created.division
-    if created.severity != "info" or created.is_worker_result:
-        tag = f"[{created.severity}] {created.run_id or '-'}"
-        _ = desk_hook.wake(div, f"brief {created.id} {tag}: {created.title}")
     _out(f"Recorded {created.id} [{div} | {created.severity}]: {created.title}")
     if divisions.is_chat_session(os.environ):
         _out(

@@ -12,12 +12,16 @@ import pytest
 from agent_ops import (
     adhoc,
     briefs,
+    cli,
+    division_pause,
     divisions,
     garden,
     garden_host,
     garden_report,
     handoffs,
+    paths,
     runs,
+    wake,
 )
 from agent_ops.commands import NOT_FOUND, CommandResult, make_runner
 from agent_ops.garden_comms import scan_comms
@@ -445,3 +449,100 @@ def test_scan_providers_parity_skills_old_copies_and_unreadable(
     assert (root / rev_old / "f").exists()
     monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(tmp_path / "no-bin"))
     assert scan_pr(lambda *_a: CommandResult(1, "bad", "")) == []
+
+
+def test_garden_notify_wake_flushes_oversee_and_wakes_divisions_with_new_findings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from plugin.tests.test_message_pointer import Desk
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("AGENT_OPS_NIGHTLY_REVIEW_DIR", str(tmp_path / "missing"))
+    cfg = tmp_path / "config/agent-ops/config.toml"
+    _write(
+        cfg,
+        '[divisions.alpha]\nshort = "a"\nrepo_prefixes = ["alpha-"]\n'
+        '[divisions.beta]\nshort = "b"\nrepo_prefixes = ["beta-"]\n'
+        '[divisions.paused]\nshort = "p"\nrepo_prefixes = ["paused-"]\n',
+    )
+    _ = division_pause.change(["paused"], pause=True, now=100.0)
+    alpha_repo, paused_repo = tmp_path / "alpha-app", tmp_path / "paused-app"
+    for r in (alpha_repo, paused_repo):
+        (r / ".git").mkdir(parents=True)
+        (r / "agent-practice-sprawl.toml").touch()
+    _ = briefs.add_brief(briefs.BriefInput("beta", "Only brief", "No sys finding"))
+    desk = Desk(tmp_path, monkeypatch)
+    desk.set(name="oversee")
+    monkeypatch.setattr(garden, "default_repos", lambda _n: (alpha_repo, paused_repo))
+    monkeypatch.setattr(
+        garden, "scan_repo", lambda r, _e, **_k: [f"{r.name}: sprawl 1 fail, 0 warn"]
+    )
+
+    assert cli.main(["garden", "--since", "24h", "--notify", "--wake"]) == 0
+    assert len(handoffs.list_handoffs("oversee", inbox=True)) == 1
+    assert len(handoffs.list_handoffs("alpha", inbox=True)) == 1
+    assert handoffs.list_handoffs("beta", inbox=True) == []
+    assert handoffs.list_handoffs("paused", inbox=True) == []
+    assert wake.pointer_mark("alpha").is_file()
+    assert len(desk.prompts()) == 1
+    assert "--division oversee --inbox" in desk.prompts()[0][3]
+
+    desk.set(name="ovr-a")
+    assert cli.main(["garden", "--since", "24h", "--notify", "--wake"]) == 0
+    assert len(handoffs.list_handoffs("alpha", inbox=True)) == 1
+    assert len(desk.prompts()) == 2
+    assert "--division alpha --inbox" in desk.prompts()[1][3]
+
+    monkeypatch.setattr(
+        garden,
+        "scan_repo",
+        lambda r, _e, **_k: [
+            f"{r.name}: sprawl 1 fail, 0 warn",
+            f"{r.name}: agent-practice-docs check failed",
+        ],
+    )
+    assert cli.main(["garden", "--since", "24h", "--notify", "--wake"]) == 0
+    assert len(handoffs.list_handoffs("alpha", inbox=True)) == 2
+    assert len(desk.prompts()) == 3
+
+
+def test_garden_escalate_cli_delivers_handoff_and_wakes_division(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from plugin.tests.test_message_pointer import Desk
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("AGENT_OPS_NIGHTLY_REVIEW_DIR", str(tmp_path / "missing"))
+    _write(
+        tmp_path / "config/agent-ops/config.toml",
+        '[divisions.agent-practice]\nshort = "ap"\n',
+    )
+    desk = Desk(tmp_path, monkeypatch)
+    desk.set(name="ovr-ap")
+    monkeypatch.setattr(garden, "default_repos", lambda _n: ())
+    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _r: [])
+    monkeypatch.setattr(garden, "default_exec", lambda *_a: CommandResult(0, "", ""))
+    _write(
+        paths.events_file(),
+        json.dumps({"ts": 10_000.0, "kind": "tick-spawn-failed"}) + "\n",
+    )
+    monkeypatch.setattr("time.time", lambda: 10_060.0)
+    assert cli.main(["garden", "--since", "2h", "--escalate", "ap"], now=10_060.0) == 0
+    assert handoffs.list_handoffs("agent-practice") == []
+    assert desk.prompts() == []
+
+    monkeypatch.setattr("time.time", lambda: 17_260.0)
+    _write(
+        paths.events_file(),
+        json.dumps({"ts": 17_200.0, "kind": "tick-spawn-failed"}) + "\n",
+    )
+    assert cli.main(["garden", "--since", "2h", "--escalate", "ap"], now=17_260.0) == 0
+    queued = [h for h in handoffs.list_handoffs("agent-practice") if not h.inbox]
+    assert len(queued) == 1
+    assert queued[0].id.startswith("h-garden-esc-agent-practice-")
+    assert queued[0].delivered is not None
+    assert len(handoffs.list_handoffs("agent-practice", inbox=True)) == 1
+    assert len(desk.prompts()) == 1
+    assert "--division agent-practice --inbox" in desk.prompts()[0][3]

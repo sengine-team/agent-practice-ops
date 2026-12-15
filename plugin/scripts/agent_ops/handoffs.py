@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from agent_ops import desk_hook, divisions, inbox_cutover
+from agent_ops import desk_hook, division_pause, divisions, inbox_cutover
 from agent_ops.handoff_identity import canonical_division as canonical_division
 from agent_ops.handoff_journal import MigrationError as MigrationError
 from agent_ops.handoff_journal import read_queue
@@ -27,9 +27,23 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+paused_divisions = division_pause.paused
+
+
 def oversee_inbox_fenced() -> bool:
     """Return whether the cutover or unfinished migration holds Oversee delivery."""
     return inbox_cutover.fenced(inbox_cutover.OVERSEE)
+
+
+def mark_oversee_owed(
+    mark: Path, token: str = "wake", *, state_dir: Path | None = None
+) -> bool:
+    """Atomically mark Oversee owed under the queue lock when unfenced."""
+    with divisions.file_lock(handoffs_dir(state_dir) / "queues"):
+        if inbox_cutover.fenced(inbox_cutover.OVERSEE, state_dir=state_dir):
+            return False
+        divisions.atomic_write(mark, token)
+        return True
 
 
 def read_handoffs(path: Path) -> list[Handoff]:

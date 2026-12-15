@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import re
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
-from agent_ops import briefs, divisions, garden_docs, garden_docs_dispatch
+from agent_ops import briefs, divisions, garden_docs, garden_docs_dispatch, wake
 from agent_ops.jsontypes import JsonObject as Obj
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
     from agent_ops.garden_escalate import Entry
     from agent_ops.garden_host import ExecFn
@@ -18,6 +19,25 @@ if TYPE_CHECKING:
 _COOLDOWN_S = 7 * 86400.0
 _ID_RE = re.compile(r"\b(?:d|dq|q)-\d{8}-\d{4}-[0-9a-f]+\b")
 _AGENT_RE = re.compile(r"\bdispatched\s+(\S+)")
+
+
+class Level3Result(NamedTuple):
+    fallback: list[Entry]
+    remaining: list[Entry]
+    dispatched: tuple[str, str] | None = None
+
+
+def _active_cooldown(st: Obj, now: float) -> dict[str, float]:
+    raw = st.get("guardrails")
+    if not isinstance(raw, Obj):
+        return {}
+    return {
+        k: float(v)
+        for k, v in raw.items()
+        if isinstance(v, (int, float))
+        and not isinstance(v, bool)
+        and now - float(v) < _COOLDOWN_S
+    }
 
 
 def _division_repo(div_name: str) -> str | None:
@@ -53,46 +73,88 @@ def _extract_id(out: str) -> str:
 
 
 def _dispatch_guardrail(
-    div: str, rows: Sequence[Entry], st: Obj, now: float, run: ExecFn
-) -> list[Entry]:
-    raw = st.get("guardrails")
-    recent = (
-        {
-            k: float(v)
-            for k, v in raw.items()
-            if isinstance(v, (int, float))
-            and not isinstance(v, bool)
-            and now - float(v) < _COOLDOWN_S
-        }
-        if isinstance(raw, Obj)
-        else {}
-    )
-    if not (eligible := [item for item in rows if item.key not in recent]):
-        st["guardrails"] = recent
-        return []
+    div: str,
+    partitioned: tuple[Sequence[Entry], Sequence[Entry]],
+    st: Obj,
+    now: float,
+    run: ExecFn,
+) -> Level3Result:
+    """Dispatch at most one owned level-3 guardrail worker and keep remaining entries."""
+    own_rows, other_rows = partitioned
+    recent = _active_cooldown(st, now)
+    own = [item for item in own_rows if item.key not in recent]
+    rest_other = [item for item in other_rows if item.key not in recent]
+    for item in rest_other:
+        recent[item.key] = now
+    st["guardrails"] = recent
+    if not own:
+        return Level3Result([], rest_other)
     if not (repo := _division_repo(div)):
-        return eligible
-    item = eligible[0]
+        return Level3Result(own, rest_other)
+    item = own[0]
     res = run(
         ["agent-ops", "dispatch", repo, _task_text(item), "--mode", "build"], None
     )
-    if res.returncode != 0:
-        return [item]
     recent[item.key] = now
     st["guardrails"] = recent
-    body = (
-        f"Dispatched {_extract_id(res.stdout)} for {item.text} ({item.passes} passes)."
-    )
+    if res.returncode != 0:
+        return Level3Result([item], [*own[1:], *rest_other])
+    dispatched_id = _extract_id(res.stdout)
+    body = f"Dispatched {dispatched_id} for {item.text} ({item.passes} passes)."
     title = f"Garden guardrail dispatched: {item.key}"
     _ = briefs.add_brief(briefs.BriefInput(div, title, body, "info", repo), now=now)
-    return []
+    return Level3Result([], [*own[1:], *rest_other], (dispatched_id, item.key))
 
 
 def dispatch_level3(
-    div: str, rows: Sequence[Entry], st: Obj, now: float, run: ExecFn
-) -> list[Entry]:
-    """Dispatch level-3 doc-garden and guardrail workers; return entries needing fallback."""
-    doc_rows = [item for item in rows if garden_docs.is_doc_finding(item.key)]
-    other_rows = [item for item in rows if not garden_docs.is_doc_finding(item.key)]
+    div: str,
+    partitioned: tuple[Sequence[Entry], Sequence[Entry]],
+    st: Obj,
+    now: float,
+    run: ExecFn,
+) -> Level3Result:
+    """Dispatch level-3 doc-garden and guardrail workers; preserve remaining entries."""
+    own_rows, other_rows = partitioned
+    doc_rows = [item for item in own_rows if garden_docs.is_doc_finding(item.key)]
+    guard_rows = [item for item in own_rows if not garden_docs.is_doc_finding(item.key)]
     failed_docs = garden_docs_dispatch.dispatch_doc_garden(div, doc_rows, st, now, run)
-    return [*failed_docs, *_dispatch_guardrail(div, other_rows, st, now, run)]
+    guard = _dispatch_guardrail(div, (guard_rows, other_rows), st, now, run)
+    return Level3Result(
+        [*failed_docs, *guard.fallback], guard.remaining, guard.dispatched
+    )
+
+
+def _preview(label: str, rows: Sequence[Entry]) -> str:
+    if not rows:
+        return ""
+    top = "; ".join(e.key for e in rows[:5])
+    tail = f" (+{len(rows) - 5} more)" if len(rows) > 5 else ""
+    return f"{label} ({len(rows)}): {top}{tail}"
+
+
+def queue_escalation_handoff(
+    div: str,
+    l2: Sequence[Entry],
+    l3: Level3Result,
+    digest: Path,
+    now: float,
+) -> str | None:
+    """Queue one deduplicated per-window escalation handoff summarizing L2/L3."""
+    if not (l2 or l3.dispatched or l3.fallback or l3.remaining):
+        return None
+    parts = [
+        _preview("L2", l2),
+        (
+            f"L3 dispatched {l3.dispatched[0]}: {l3.dispatched[1]}"
+            if l3.dispatched is not None
+            else ""
+        ),
+        _preview("L3 fallback", l3.fallback),
+        _preview("L3 remaining", l3.remaining),
+        f"Digest: {digest}",
+    ]
+    l3_count = len(l3.remaining) + len(l3.fallback) + int(l3.dispatched is not None)
+    hid = f"h-garden-esc-{div.replace('/', '_')}-{int(now // 7200)}"
+    title = f"Garden escalation ({len(l2)} L2, {l3_count} L3)"
+    body = "\n".join(line for line in parts if line)
+    return wake.queue_handoff(div, title, body, now=now, receipt=hid)

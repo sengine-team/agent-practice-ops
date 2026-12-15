@@ -139,12 +139,16 @@ def test_render_oversee_prompt_snapshot(tmp_path: Path) -> None:
     for folder, body in (("briefs", b), ("handoffs", h)):
         (tmp_path / folder).mkdir()
         _ = (tmp_path / folder / "sys.json").write_text(body, "utf-8")
+    esc = tmp_path / "garden" / "escalate-sys.md"
+    esc.parent.mkdir()
+    _ = esc.write_text("# Esc\n", "utf-8")
     out = prompt_snapshot.render_oversee_prompt(
         "ovr-sys", "Base", division_name="sys", state_dir=tmp_path
     )
     wb = "Open briefs: 3 ([blocker] Broken; [decision] Choice; [info] Info)"
     wh = "Pending handoffs: 6 (h-1: T1; h-2: T2; h-3: T3; h-4: T4; h-5: T5; +1 more)"
-    assert all(n in out for n in ("## Startup Snapshot", wb, wh))
+    we = f"- Garden escalation: {esc}"
+    assert all(n in out for n in ("## Startup Snapshot", wb, wh, we))
 
 
 def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
