@@ -108,6 +108,16 @@ def str_set(table: Mapping[str, object] | None, field: str) -> set[str] | None:
     return {v for v in value if isinstance(v, str)}
 
 
+def external_clean(main: Charters, tree: Charters, name: str) -> bool:
+    """Whether a new module's ``external`` field adds no unvetted third-party deps."""
+    if name not in tree:
+        return True
+    tbl = tree[name]
+    restricts = any(str_set(item, "external") is not None for item in main.values())
+    unrestricted = all(("external" not in tbl, not restricts))
+    return any((tbl.get("external") == [], unrestricted))
+
+
 def _glob_covered(child: str, parent: str) -> bool:
     if ".." in PurePosixPath(child).parts or ".." in PurePosixPath(parent).parts:
         return False

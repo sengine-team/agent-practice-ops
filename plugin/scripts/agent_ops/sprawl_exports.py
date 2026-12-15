@@ -14,6 +14,7 @@ from agent_ops.sprawl_delegations import (
 from agent_ops.sprawl_repo import (
     charters,
     existing_files,
+    external_clean,
     files_unchanged,
     globs_contained,
     module_files,
@@ -24,7 +25,6 @@ from agent_ops.sprawl_scopes import (
     ACCEPTED_CAP,
     BUDGET,
     CAPABILITIES,
-    MIN_SPLIT_LINES,
     opt_int,
 )
 
@@ -80,14 +80,14 @@ def _edge_keys(
     ]
     files = set(
         itertools.chain.from_iterable(
-            module_files(root, chart[dest])
+            module_files(root, chart.get(dest, {}))
             for root, chart in zip(roots, charts, strict=True)
-            if dest in chart
         )
     )
-    known = baseline_edges(roots[0])
-    idents = (f"{source} -> {dest} : {path}" for path in sorted(files))
-    return keys + [f"baseline:edges/{ident}" for ident in idents if ident not in known]
+    idents = {f"{source} -> {dest} : {path}" for path in files} - baseline_edges(
+        roots[0]
+    )
+    return keys + [f"baseline:edges/{ident}" for ident in sorted(idents)]
 
 
 def _charter_contained(
@@ -154,16 +154,14 @@ def _split_tree_clean(
 def _new_module_keys(
     target: str, roots: tuple[Path, Path], charts: tuple[Charters, Charters]
 ) -> list[str]:
-    parent, _, child = target.partition("->")
     main, tree = charts
+    if "->" not in target:
+        ok = all((target not in main, external_clean(main, tree, target)))
+        return [f"module.{target}.budget_lines"] if ok else []
+    parent, _, child = target.partition("->")
     if any((parent not in main, child in main)):
         return []
-    ok = all(
-        (
-            module_size(roots[0], main[parent]) > MIN_SPLIT_LINES,
-            child not in tree or _split_tree_clean(roots, (parent, child), charts),
-        )
-    )
+    ok = child not in tree or _split_tree_clean(roots, (parent, child), charts)
     return [f"module.{child}.budget_lines", f"module.{parent}.split"] if ok else []
 
 

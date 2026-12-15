@@ -6,7 +6,7 @@ import shutil
 from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
-from agent_ops import briefs, cli, divisions, sprawl_approvals
+from agent_ops import briefs, cli, divisions, sprawl_approvals, sprawl_exports
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -48,18 +48,17 @@ def _charter(
     big_budget: int = 2600,
     extra: str = "",
 ) -> None:
-    text = (
-        CHARTER.format(
-            budget=budget,
-            imports=imports,
-            consumers=consumers,
-            caps=caps,
-            ext=ext,
-            big_budget=big_budget,
-        )
-        + extra
+    vals = {
+        "budget": budget,
+        "imports": imports,
+        "consumers": consumers,
+        "caps": caps,
+        "ext": ext,
+        "big_budget": big_budget,
+    }
+    _ = (root / "agent-practice-sprawl.toml").write_text(
+        CHARTER.format(**vals) + extra, encoding="utf-8"
     )
-    _ = (root / "agent-practice-sprawl.toml").write_text(text, encoding="utf-8")
 
 
 def _pair(
@@ -197,7 +196,9 @@ def test_unsafe_module_paths_cannot_add_approval_lines(setup: Setup) -> None:
         ("limit-weakening:module.agent_ops.new.budget_lines->90", "new modules"),
         ("limit-weakening:module.agent_ops.parser.external", "digests"),
         ("limit-weakening:guardrails.max_accepted->25", "digests"),
-        ("new-module:agent_ops.parser->agent_ops.part", ">2500 lines"),
+        ("new-module:agent_ops.tools", "already exists"),
+        ("new-module:tests", "reserved module"),
+        ("new-module:bad name", "is not <module>"),
         ("new-module:agent_ops.parser->agent_ops.tools", "already exists"),
         ("new-module:agent_ops.ghost->agent_ops.part", "new modules"),
         ("new-module:agent_ops.big->tests", "reserved module"),
@@ -248,11 +249,10 @@ def test_external_dep_requires_expert_attestation_and_zero_spend(
     assert _grant(setup, scoped, _pair(setup.repo, scoped, expert_note=EXT_CHECK)) == 0
 
 
-def test_new_module_split_checks_size_zero_new_code_and_zero_new_deps(
+def test_new_module_split_allows_any_size_and_checks_clean_split(
     setup: Setup, tmp_path: Path
 ) -> None:
-    _charter(setup.repo, big_budget=2400)
-    _ = (setup.repo / "src" / "big_a.py").write_text("x = 1\n" * 2501, "utf-8")
+    _charter(setup.repo, big_budget=800)
     assert _grant(setup, SPLIT) == 0
     expected = [
         "limit-weakening:module.agent_ops.big.split=practice",
@@ -263,42 +263,49 @@ def test_new_module_split_checks_size_zero_new_code_and_zero_new_deps(
     _ = shutil.copytree(setup.repo, tree)
     child = (
         '[[module]]\nname = "agent_ops.big_part"\npaths = ["src/big_b.py"]\n'
-        'budget_lines = 1200\ncapabilities = []\nexternal = []\nmay_import = ["agent_ops.big"]\n'
+        'budget_lines = 400\ncapabilities = []\nexternal = []\nmay_import = ["agent_ops.big"]\n'
     )
-    _charter(tree, big_budget=1300, extra=child)
+    _charter(tree, big_budget=400, extra=child)
     assert _lines(setup, tree) == expected
     bad_children = (
         child.replace("capabilities = []", 'capabilities = ["subprocess"]'),
         child.replace("external = []", 'external = ["requests"]'),
-        child.replace(
-            'may_import = ["agent_ops.big"]', 'may_import = ["agent_ops.tools"]'
-        ),
-        child.replace(
-            'paths = ["src/big_b.py"]', 'paths = ["src/big_b.py", "src/future/**"]'
-        ),
+        child.replace('"agent_ops.big"]', '"agent_ops.tools"]'),
+        child.replace('"src/big_b.py"]', '"src/big_b.py", "src/future/**"]'),
         child
         + '[[module.exceptions]]\nimport = "x"\nreason = "r"\nexpires = "2027-01-01"\n',
     )
     for bad in bad_children:
-        _charter(tree, big_budget=1300, extra=bad)
+        _charter(tree, big_budget=400, extra=bad)
         assert _lines(setup, tree) == []
-    _charter(tree, big_budget=2400, extra=child)
+    _charter(tree, big_budget=600, extra=child)
     assert _lines(setup, tree) == []
-    _ = (tree / "agent-practice-sprawl.toml").write_text(
-        child.replace(
-            'paths = ["src/big_b.py"]', 'paths = ["src/big_a.py", "src/big_b.py"]'
-        ),
-        "utf-8",
-    )
+    only_child = child.replace('"src/big_b.py"]', '"src/big_a.py", "src/big_b.py"]')
+    _ = (tree / "agent-practice-sprawl.toml").write_text(only_child, "utf-8")
     assert _lines(setup, tree) == []
-    _charter(tree, big_budget=1300, extra=child)
+    _charter(tree, big_budget=400, extra=child)
     _ = (tree / "src" / "big_b.py").write_text("x = 2\n", encoding="utf-8")
     assert _lines(setup, tree) == []
     _ = (tree / "src" / "big_b.py").write_text("x = 1\n", encoding="utf-8")
     _ = (tree / "src" / "added.py").write_text("y = 1\n", encoding="utf-8")
-    _charter(tree, big_budget=1300, extra=child.replace("src/big_b.py", "src/added.py"))
+    _charter(tree, big_budget=400, extra=child.replace("src/big_b.py", "src/added.py"))
     assert _lines(setup, tree) == []
-    _charter(setup.repo, big_budget=1300, extra=child)
+    _ = (setup.repo / "agent-practice-sprawl.toml").write_text("", encoding="utf-8")
+    assert sprawl_exports.sprawl_lines(f"{SPLIT}=practice", setup.repo, tree) == ()
+    _charter(setup.repo, big_budget=400, extra=child)
+    assert _lines(setup) == []
+    fresh = "new-module:agent_ops.fresh"
+    assert _grant(setup, fresh, _pair(setup.repo, fresh)) == 0
+    assert sprawl_approvals.has_grant(setup.repo, fresh, "practice")
+    want = ["limit-weakening:module.agent_ops.fresh.budget_lines=practice"]
+    assert _lines(setup) == want
+    new_mod = '[[module]]\nname = "agent_ops.fresh"\npaths = ["src/fresh.py"]\nbudget_lines = 200\n'
+    _charter(tree, big_budget=400, extra=child + new_mod + "external = []\n")
+    assert _lines(setup, tree) == want
+    for bad_ext in ("", 'external = ["requests"]\n', 'external = "requests"\n'):
+        _charter(tree, big_budget=400, extra=child + new_mod + bad_ext)
+        assert _lines(setup, tree) == []
+    _charter(setup.repo, big_budget=400, extra=child + new_mod + "external = []\n")
     assert _lines(setup) == []
 
 

@@ -376,11 +376,14 @@ and dependency changes against the primary checkout's `agent-practice-sprawl.tom
   `module.<to>.consumers`, and each `baseline:edges/<from> -> <to> : <file>` entry
   for a file of `<to>`. A charter line is withheld when the primary checkout
   already lists the name or the checked checkout adds any other name to that list.
-- `new-module` with target `<parent>-><child>` covers a structural split of an
-  existing `>2,500`-line module or charter with zero new code and zero new
-  dependencies. Agent Ops exports `limit-weakening:module.<child>.budget_lines` and
-  `limit-weakening:module.<parent>.split` while `<child>` is absent from the primary
-  checkout and the checked checkout adds no new files, code edits, or external deps.
+- `new-module` with target `<module>` (expert-recommended brand-new module) or
+  `<parent>-><child>` (structural split of an existing module of any size,
+  including `<=2,500` lines, with zero new code and zero new dependencies),
+  executed directly without batching. Agent Ops exports
+  `limit-weakening:module.<child>.budget_lines` (and
+  `limit-weakening:module.<parent>.split` for splits) while `<child>` is absent
+  from the primary checkout and adds no unvetted `external` deps (and, for splits,
+  no new files or code edits).
 - `capability` with target `<module>-><cap>` lets an existing module's charter
   declare a Sprawl capability that matches existing code. Agent Ops exports
   `limit-weakening:module.<module>.capabilities` only when the checked checkout adds
@@ -398,18 +401,20 @@ and dependency changes against the primary checkout's `agent-practice-sprawl.tom
 
 Each of these lines lapses once the change lands in the primary checkout. An
 unreviewed digest-only weakening, a paid or unvetted/incompatible-license
-dependency, a non-structural new module, or another guardrail/hard-limit raise
-stays with the owner. Agent Ops checks the owning division, repo, decision
+dependency, a capability adding new code on an existing module, or another
+guardrail/hard-limit raise stays with the owner. Agent Ops checks the owning division, repo, decision
 kind, and delegation reference before exporting the grant. It exports
 `AGENT_PRACTICE_SPRAWL_APPROVAL_CONTEXT` together with
 `AGENT_PRACTICE_SPRAWL_APPROVAL_ROOT`, the absolute resolved path to the checkout
 that runs the check. Use a Sprawl version that honors the checkout binding.
 Launch a new worker to pick up a changed delegation or approval.
 
-The owner remains the approval authority in independent sessions. Spending,
-production releases, destructive actions (except carved-out lead dispositions such
-as `expired-monitor-cleanup` and `host-clean-dead-tmp`), and external communications
-each require separate owner approval.
+The owner remains the approval authority in independent sessions. Creative
+direction, non-preapproved live installs, external/production releases (normal
+fast-forward git pushes stay lead tier), spending, destructive actions (except
+carved-out lead dispositions such as `expired-monitor-cleanup` and
+`host-clean-dead-tmp`), and external communications each require separate owner
+approval.
 
 ## State layout
 

@@ -10,8 +10,12 @@ The owning lead or General Staff records the lead's scoped grant under the stand
 - `redesign:<module>` for a charter or import-rule change.
 - `limit-weakening:module.<name>.budget_lines-><N>` for raising a module's budget to at most N lines.
 - `edge:<from>-><to>` for a new import between two existing modules. Sprawl receives it as `limit-weakening` lines for `module.<from>.may_import`, `module.<to>.consumers` and each `baseline:edges/<from> -> <to> : <file>` entry.
+- `new-module:<module>` or `new-module:<parent>-><child>` for an expert-recommended brand-new module or structural split of any size (including `<=2,500` lines), executed directly without batching. Sprawl receives `limit-weakening:module.<child>.budget_lines` (and `limit-weakening:module.<parent>.split` for splits) until the new module lands in the main checkout; unvetted `external` dependencies on the new module still require `external-dep`.
+- `capability:<module>-><cap>` for declaring a Sprawl capability that matches existing code on an existing module.
+- `accepted-cap:guardrails.max_accepted-><N>` for raising `guardrails.max_accepted` when every newly added accepted edge carries an expiry `<= 90` days.
+- `external-dep:<module>-><pkg>` for an expert-vetted zero-spend third-party dependency; the expert info brief must include the line `external-dep beats-custom=true license=compatible health=ok spend=0`.
 
-Modules named by `limit-weakening` and `edge` must already be `[[module]]` entries in the repo's `agent-practice-sprawl.toml`. A third-party dependency, a new module and a digest-only weakening stay with the owner. Each exported line lapses once the main checkout holds the change. A budget line is withheld when the checkout goes past N, and a charter line is withheld when the checkout adds any other name to that list.
+Modules named by `limit-weakening`, `edge`, `capability`, `external-dep` (`<module>`), and split `new-module` (`<parent>`) must already be `[[module]]` entries in the repo's `agent-practice-sprawl.toml`. Paid charges, unvetted/incompatible-license dependencies, other guardrails/hard-limit raises, and unreviewed digest-only weakenings stay with the owner — alongside creative direction, non-preapproved live installs, external releases (normal git pushes stay lead tier), non-carved destructive actions, and external communications. Each exported line lapses once the main checkout holds the change. A budget line is withheld when the checkout goes past N, and a charter line is withheld when the checkout adds any other name to that list.
 
 ## Expired Monitor cleanup
 

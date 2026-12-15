@@ -34,9 +34,9 @@ LEAD = (
 )
 OWNER = (
     "sprawl-beyond-remit hook-trust-or-login plan-change-outside-run-policy release-tag "
-    "spend destructive-delete external-communication personal-identifier-external "
-    "rule-direct-edit host-config-unclear-placement root-command reboot "
-    "edit-authority-table owner-choice enhancement-new-scope"
+    "non-preapproved-install spend destructive-delete external-communication "
+    "personal-identifier-external rule-direct-edit host-config-unclear-placement "
+    "root-command reboot edit-authority-table owner-choice enhancement-new-scope"
 )
 WORKER = "rule-proposal issue-triage public-reply"
 TRIAGE = {*WORKER.split()[1:], *LEAD.split()[-3:], "enhancement-new-scope"}
@@ -122,7 +122,12 @@ def test_owner_settled_rows_carry_their_conditions(decision: DecisionCommand) ->
         assert needle in ci
     assert "b-20261214-0922-11b5" in decision("authority", "dependency-or-check-change")
     sprawl = decision("authority", "sprawl-within-remit")
-    assert all(r in sprawl for r in ("1711-6820", "0919-81d3", "0922-11b5"))
+    assert all(
+        r in sprawl for r in ("1711-6820", "0919-81d3", "0922-11b5", "0019-6c56")
+    )
+    assert "isolated-install" in decision("authority", "non-preapproved-install")
+    assert "Creative direction" in decision("authority", "owner-choice")
+    assert "push is fine" in decision("authority", "push-ff-no-ci")
     assert "min-ctime-min>=60" in decision("authority", "host-clean-dead-tmp")
     assert "host-clean-dead-tmp" in decision("authority", "destructive-delete")
     assert "Any new paid charge" in decision("authority", "spend")
