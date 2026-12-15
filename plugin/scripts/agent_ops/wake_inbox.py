@@ -23,15 +23,23 @@ def _clip(text: str) -> str:
     return flat if len(flat) <= _LABEL_MAX else f"{flat[: _LABEL_MAX - 3].rstrip()}..."
 
 
-def notice_label(item: handoffs.Handoff) -> str:
-    """Return a concise single-line label for an inbox notice."""
+def _raw_label(item: handoffs.Handoff) -> str:
     if not item.title.startswith("Message for "):
-        return _clip(item.title)
+        return item.title
     lines = [ln.strip() for ln in item.message.splitlines() if ln.strip()]
     bullet = next((ln[2:] for ln in lines if ln.startswith("- ")), "")
     if bullet:
-        return _clip(bullet.partition(" — ")[0].replace("**", ""))
-    return _clip(lines[0]) if lines else _clip(item.title)
+        return bullet.partition(" — ")[0].replace("**", "")
+    return lines[0] if lines else item.title
+
+
+def notice_label(item: handoffs.Handoff) -> str:
+    """Return a concise single-line label for an inbox notice."""
+    raw = _raw_label(item)
+    prefix = handoffs.elevated_prefix(item.priority)
+    if prefix and prefix.strip() not in raw:
+        raw = f"{prefix}{raw}"
+    return _clip(raw)
 
 
 def format_batch_headline(
@@ -58,8 +66,7 @@ def unread_batch(
     source = handoffs.list_handoffs(recipient, inbox=True) if items is None else items
     ordered = sorted(
         (i for i in source if i.delivered is None),
-        key=lambda h: h.created,
-        reverse=True,
+        key=lambda h: (handoffs.priority_rank(h.priority), -h.created),
     )
     if not ordered:
         return (), ""
@@ -68,7 +75,9 @@ def unread_batch(
     shown = fresh or ordered
     older = (len(ordered) - len(fresh)) * bool(fresh)
     labeled = tuple((i.id, notice_label(i)) for i in shown)
-    return tuple(i.id for i in shown), format_batch_headline(recipient, labeled, older)
+    prefix = handoffs.elevated_prefix(shown[0].priority)
+    headline = format_batch_headline(recipient, labeled, older)
+    return tuple(i.id for i in shown), prefix + headline
 
 
 def queue_pointer_hooks[R](

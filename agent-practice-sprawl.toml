@@ -469,7 +469,8 @@ tests = ["plugin/tests/test_wake.py"]
 # Lead-approved update from expert b-20261215-1429-2d69 for consolidated inbox wakes and wake-notified tracking.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises wake budget_lines 776 -> 799 for GAP-01/GAP-02 on 640967a.
 # Lead grant b-20261215-1848-05d9 (expert b-20261215-1848-4716) covers Batch 3 wake remediation.
-budget_lines = 812
+# Lead grant b-20261215-1833-2c0b (expert b-20261215-1832-e190) covers structured delivery priority.
+budget_lines = 829
 reason = "Durable inbox delivery and stuck-handoff scanning."
 owns = "Durable inbox delivery and stuck-handoff scanning behind a thin transport interface."
 capabilities = ["subprocess"]
@@ -544,7 +545,8 @@ owns = "Regression coverage for atomic, idempotent Claude Code and Codex folder-
 name = "agent_ops.handoff_records"
 paths = ["plugin/scripts/agent_ops/handoff_records.py"]
 tests = []
-budget_lines = 106
+# Lead grant b-20261215-1833-2c0b (expert b-20261215-1832-e190) covers structured delivery priority.
+budget_lines = 132
 reason = "Separate stored handoff decoding and unique receipt selection from queue writes and delivery."
 owns = "Decoding persisted handoff records and identifying an unambiguous exact ID."
 capabilities = []
@@ -575,7 +577,8 @@ name = "agent_ops.handoff_cli_parser"
 paths = ["plugin/scripts/agent_ops/handoff_cli_parser.py"]
 tests = []
 # Lead-approved update from expert b-20261215-1429-2d69 for --new/--since-last-wake and batch ack flags.
-budget_lines = 84
+# Lead grant b-20261215-1833-2c0b (expert b-20261215-1832-e190) covers structured delivery priority.
+budget_lines = 97
 reason = "Keep handoff subcommand arguments and validation local to their CLI parser."
 owns = "Declaring the handoff CLI grammar."
 capabilities = []
@@ -1056,7 +1059,8 @@ paths = [
 ]
 tests = []
 # Lead grant b-20261215-1552-0755 (expert b-20261215-1552-867c) charters decision_dashboard*.py and raises list_views budget_lines 915 -> 1570 for waiting-decisions dashboard CLI (4c035bd).
-budget_lines = 1570
+# Lead grant b-20261215-1833-2c0b (expert b-20261215-1832-e190) covers structured delivery priority.
+budget_lines = 1573
 reason = "Decision b-20261212-0450-4231 (approved by ap:ovr) charters bounded context-filtering list and event views at measured 792 nonblank lines plus 15%."
 owns = "Bounded text formatting, deduplication, and deterministic context-filtering views for briefs, decisions, handoffs, and events."
 capabilities = []
@@ -1543,7 +1547,8 @@ consumers = ["agent_ops.cli", "agent_ops.hook", "agent_ops.desks"]
 name = "tests.message"
 paths = []
 tests = ["plugin/tests/test_message.py"]
-budget_lines = 1100
+# Lead grant b-20261215-1833-2c0b (expert b-20261215-1832-e190) covers structured delivery priority.
+budget_lines = 1245
 reason = "Cover message routing, WalkyTalky fallback, wake receipts, and the practical PreToolUse guard after dropping contrived shell-obfuscation cases."
 owns = "Regression coverage for agent-ops message routing, Collie fallback, wake receipts, and the PreToolUse message guard."
 

@@ -8,6 +8,19 @@ if TYPE_CHECKING:
     import argparse
 
 
+def _add_priority_flags(cmd: argparse.ArgumentParser) -> None:
+    grp = cmd.add_mutually_exclusive_group()
+    _ = grp.add_argument(
+        "--priority",
+        choices=("urgent", "high", "normal", "low"),
+        default="",
+        help="priority level (urgent|high|normal|low)",
+    )
+    _ = grp.add_argument(
+        "--urgent", action="store_true", help="shorthand for --priority urgent"
+    )
+
+
 def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     """Register ``agent-ops handoff`` subcommands."""
     sub = cmd.add_subparsers(dest="handoff_command", required=True)
@@ -33,6 +46,7 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
     _ = add_cmd.add_argument(
         "--receipt", default="", help="stable ID for a producer retry"
     )
+    _add_priority_flags(add_cmd)
 
     migrate = sub.add_parser(
         "migrate-oversee", help="move reconciled pending Oversee IDs under hold"
@@ -62,6 +76,7 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
         action="store_true",
         help="only unread inbox notices from or since the last wake",
     )
+    _add_priority_flags(list_cmd)
 
     done_cmd = sub.add_parser("done", help="mark a handoff completed")
     _ = done_cmd.add_argument("id", help="exact handoff ID")

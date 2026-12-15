@@ -10,10 +10,19 @@ from agent_ops.handoff_identity import canonical_division as canonical_division
 from agent_ops.handoff_journal import MigrationError as MigrationError
 from agent_ops.handoff_journal import read_queue
 from agent_ops.handoff_migration import Migration, mode
+from agent_ops.handoff_records import PRIORITIES as PRIORITIES
 from agent_ops.handoff_records import DuplicateHandoffError as DuplicateHandoffError
 from agent_ops.handoff_records import Handoff as Handoff
 from agent_ops.handoff_records import HandoffInput as HandoffInput
+from agent_ops.handoff_records import HandoffPriority as HandoffPriority
 from agent_ops.handoff_records import decode_handoff, unique_entry
+from agent_ops.handoff_records import elevated_prefix as elevated_prefix
+from agent_ops.handoff_records import normalize_priority as normalize_priority
+from agent_ops.handoff_records import priority_badge as priority_badge
+from agent_ops.handoff_records import priority_prefix as priority_prefix
+from agent_ops.handoff_records import priority_rank as priority_rank
+from agent_ops.handoff_records import priority_suffix as priority_suffix
+from agent_ops.handoff_records import resolve_priority as resolve_priority
 from agent_ops.handoff_store import acknowledge as acknowledge
 from agent_ops.handoff_store import archived_receipt, refresh_receipt
 from agent_ops.handoff_store import division_file as division_file
@@ -127,4 +136,7 @@ def list_handoffs(
         d = divisions.find_desk(i.division.removeprefix("agent:"), divs)
         return d is not None and d.name == division
 
-    return sorted((i for _, i in items if ok(i)), key=lambda i: i.created)
+    return sorted(
+        (i for _, i in items if ok(i)),
+        key=lambda i: (priority_rank(i.priority), i.created),
+    )

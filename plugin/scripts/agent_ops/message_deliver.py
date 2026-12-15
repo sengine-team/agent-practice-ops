@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import Runner
     from agent_ops.jsontypes import JsonObject
-    from agent_ops.message import DeliveryRequest, EffectiveKind, MessageResult
+    from agent_ops.message import DeliveryRequest, MessageResult
 
 
 def _err(req: DeliveryRequest, spec: message.FailureSpec) -> MessageResult:
@@ -30,7 +30,11 @@ def deliver_wake(request: DeliveryRequest) -> MessageResult:
             request, message.FailureSpec(f"unsafe message recipient {request.target!r}")
         )
     wid, werr = _queue_wake(
-        recipient, request.body, subject=request.subject, division=None
+        recipient,
+        request.body,
+        subject=request.subject,
+        division=None,
+        priority=request.priority,
     )
     if werr:
         return _err(request, message.FailureSpec(werr, wake_id=wid))
@@ -40,11 +44,16 @@ def deliver_wake(request: DeliveryRequest) -> MessageResult:
     return message.ok_result(request, "inbox", "queued", detail, ("", wid, "", False))
 
 
-def deliver_oversee(
-    request: DeliveryRequest, effective: EffectiveKind
-) -> MessageResult:
+def deliver_oversee(request: DeliveryRequest) -> MessageResult:
+    body = (
+        f"{message.tagged_subject(request.subject, request.priority)}\n\n{request.body}"
+    )
     wid, werr = _queue_wake(
-        "oversee", request.body, subject=request.subject, division="oversee"
+        "oversee",
+        body,
+        subject=request.subject,
+        division="oversee",
+        priority=request.priority,
     )
     if werr:
         return _err(
@@ -52,7 +61,7 @@ def deliver_oversee(
         )
     note = (
         "queued oversee inbox receipt"
-        if effective == "wake"
+        if request.kind == "wake"
         else "refused WalkyTalky; queued oversee inbox receipt"
     )
     return message.ok_result(request, "inbox", "queued", note, ("", wid, "", True))
@@ -143,9 +152,16 @@ def _walky_wake_name(request: DeliveryRequest, herdr: Runner) -> str:
 
 
 def _queue_wake(
-    recipient: str, body: str, *, subject: str, division: str | None
+    recipient: str,
+    body: str,
+    *,
+    subject: str,
+    division: str | None,
+    priority: wake.HandoffPriority = "normal",
 ) -> tuple[str, str]:
-    opts = WakeOptions(key=f"message:{recipient}:{subject}", pointer=True)
+    opts = WakeOptions(
+        key=f"message:{recipient}:{subject}", pointer=True, priority=priority
+    )
     res = wake.wake_agent(recipient, body, division=division, opts=opts)
     return (
         (res.detail, "") if res.outcome == "queued" else ("", res.detail or res.outcome)

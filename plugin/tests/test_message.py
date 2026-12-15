@@ -1191,3 +1191,166 @@ def test_message_resolves_offloaded_agent_on_herdr_machine(
         SendOptions(delivery="force"),
     )
     assert forced.receipt_state == "delivered"
+
+
+def test_message_priority_flags_tagging_oversee_and_receipt_ordering(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    logdir = install_fakes(
+        tmp_path,
+        monkeypatch,
+        who=worker_who(),
+        agents=[worker_agent(status="idle", ready=True)],
+    )
+    code, out, _ = run_cli(
+        capsys,
+        "message",
+        WORKER_NAME,
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--urgent",
+        "--json",
+    )
+    payload = parse_json(out)
+    assert (code, payload["priority"]) == (0, "urgent")
+    sent_argv = _has(logdir, "collie", ["walky", "send"])[0]["argv"]
+    assert isinstance(sent_argv, list)
+    assert f"[URGENT] {SUBJECT}" in sent_argv
+
+    with pytest.raises(SystemExit) as exc:
+        _ = cli.main(
+            [
+                "message",
+                WORKER_NAME,
+                "--subject",
+                SUBJECT,
+                "--body",
+                BODY,
+                "--urgent",
+                "--priority",
+                "low",
+            ]
+        )
+    assert exc.value.code == 2
+
+    code, out, _ = run_cli(
+        capsys,
+        "message",
+        "oversee",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--urgent",
+        "--json",
+    )
+    ovr_payload = parse_json(out)
+    assert (code, ovr_payload["priority"]) == (0, "urgent")
+    assert ovr_payload["route"] == "inbox"
+    assert ovr_payload["brief_id"] == ""
+    assert briefs.list_briefs("oversee") == []
+    ovr_inbox = handoffs.find_handoff(str(ovr_payload["wake_id"]))
+    assert ovr_inbox is not None
+    assert ovr_inbox.priority == "urgent"
+    assert f"[URGENT] {SUBJECT}" in ovr_inbox.message
+
+    busy = worker_agent(status="working", ready=False)
+    _ = (logdir / "agent.json").write_text(json.dumps({"result": {"agent": busy}}))
+    low = send(
+        DeliveryRequest(WORKER_NAME, SUBJECT, BODY, priority="low"),
+        SendOptions(now=10.0),
+    )
+    urg = send(
+        DeliveryRequest(WORKER_NAME, SUBJECT, BODY, priority="urgent"),
+        SendOptions(now=20.0),
+    )
+    assert [
+        r.id for r in rec.list_receipts() if r.id in {low.receipt_id, urg.receipt_id}
+    ] == [
+        urg.receipt_id,
+        low.receipt_id,
+    ]
+    raw_path = rec.receipts_dir() / f"{low.receipt_id}.json"
+    raw_obj = json.loads(raw_path.read_text(encoding="utf-8"))
+    del raw_obj["priority"]
+    _ = raw_path.write_text(json.dumps(raw_obj), encoding="utf-8")
+    loaded = rec.load_receipt(low.receipt_id)
+    assert loaded is not None
+    assert loaded.priority == "normal"
+
+    wake_code, wake_out, _ = run_cli(
+        capsys,
+        "message",
+        WORKER_NAME,
+        "--kind",
+        "wake",
+        "--subject",
+        SUBJECT,
+        "--body",
+        BODY,
+        "--urgent",
+        "--json",
+    )
+    wake_payload = parse_json(wake_out)
+    assert (wake_code, wake_payload["priority"]) == (0, "urgent")
+    wake_notice = handoffs.find_handoff(str(wake_payload["wake_id"]))
+    assert wake_notice is not None
+    assert wake_notice.priority == "urgent"
+
+    forced = send(
+        DeliveryRequest(WORKER_NAME, SUBJECT, BODY, priority="high"),
+        SendOptions(delivery="force"),
+    )
+    assert (forced.receipt_state, forced.priority) == ("delivered", "high")
+    prompt_calls = _has(logdir, "herdr", ["agent", "prompt"])
+    assert any(f"[HIGH] {SUBJECT}" in str(call["argv"]) for call in prompt_calls)
+
+    from agent_ops import desk_hook, message_composer, message_idle, message_stale
+    from agent_ops.commands import make_runner
+    from agent_ops.jsontypes import JsonObject
+
+    urg_rec = rec.load_receipt(urg.receipt_id)
+    assert urg_rec is not None
+    assert "[URGENT]" in message_stale.finding(urg_rec)
+
+    wakes: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        desk_hook,
+        "wake",
+        lambda div, reason: wakes.append((div, reason)) or False,
+    )
+    gone_req = DeliveryRequest("w-gone", SUBJECT, BODY, priority="urgent")
+    gone = message_composer.target_gone(
+        gone_req, JsonObject(division="ops"), "d-gone", None
+    )
+    gone_brief = briefs.list_briefs("ops")[0]
+    assert (gone.status, gone_brief.severity) == ("target-gone", "blocker")
+    assert f"[URGENT] {SUBJECT}" in gone_brief.summary
+    assert len(wakes) == 1
+
+    idle = worker_agent(status="idle", ready=True)
+    _ = (logdir / "agents.json").write_text(json.dumps({"result": {"agents": [idle]}}))
+    _ = (logdir / "agent.json").write_text(json.dumps({"result": {"agent": idle}}))
+    idle_res = message_idle.deliver_idle(
+        DeliveryRequest(WORKER_NAME, SUBJECT, BODY, priority="urgent"),
+        make_runner("herdr"),
+    )
+    assert idle_res.ok is True
+    assert any(
+        f"[URGENT] {SUBJECT}" in str(call["argv"])
+        for call in _has(logdir, "herdr", ["agent", "prompt"])
+    )
+
+    _ = (logdir / "agents.json").write_text(json.dumps({"result": {"agents": [busy]}}))
+    _ = (logdir / "agent.json").write_text(json.dumps({"result": {"agent": busy}}))
+    esc_rec = rec.update_receipt(urg_rec, rec.ReceiptUpdate(escalation_state="leader"))
+    _ = message_stale.check_stale(now=10_000.0)
+    ovr_notices = handoffs.list_handoffs("oversee", inbox=True)
+    assert any(
+        esc_rec.id in notice.message and notice.priority == "urgent"
+        for notice in ovr_notices
+    )

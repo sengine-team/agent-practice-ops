@@ -8,6 +8,7 @@ from agent_ops import message_receipts as _rcpt
 from agent_ops import wake
 from agent_ops.commands import CommandResult, Runner
 from agent_ops.jsontypes import is_list
+from agent_ops.message import normalize_priority
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -46,8 +47,9 @@ def from_raw(raw: dict[str, object] | None) -> MessageReceipt | None:
     ):
         return None
     a, b, c, d, e, f, g, status = (str(v) for v in texts)
+    priority = normalize_priority(raw.get("priority"))
     return _rcpt.MessageReceipt(
-        a, b, c, d, e, float(created), mode, state, timeout, esc, f, g, status
+        a, b, c, d, e, float(created), mode, state, timeout, esc, f, g, status, priority
     )
 
 

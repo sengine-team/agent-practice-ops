@@ -22,6 +22,7 @@ from agent_ops import (
     inbox_cutover,
     message,
     message_composer,
+    message_delivery,
     message_focus_idle,
     offload_return,
     offload_return_collect,
@@ -215,12 +216,15 @@ def test_division_pointer_mark_types_once_into_the_ovr_short_desk(
 def test_wake_and_owed_pointer_resolve_the_same_desk(
     desk: Desk, capsys: Cap, target: str
 ) -> None:
-    args = ["message", target, "--kind", "wake", "--json", "--subject"]
+    args = ["message", target, "--kind", "wake", "--urgent", "--json", "--subject"]
     desk.set(screen=DRAFT)
     assert cli.main([*args, "check the sys inbox", "--body", "first"]) == 0
     held = json.loads(capsys.readouterr().out)
     assert (held["route"], held["status"]) == ("inbox", "queued")
     assert ("pointer held" in held["detail"], desk.prompts()) == (True, [])
+    (notice,) = handoffs.list_handoffs("sysadmin", inbox=True)
+    assert (notice.id, notice.priority) == (held["wake_id"], "urgent")
+    assert handoffs.list_handoffs("agent:ovr-sys", inbox=True) == []
     assert wake.pointer_mark("sysadmin").exists()
     assert wake.queue_for("sys", "agent:sys") == "sysadmin"
     _ = (old := wake.pointer_mark("agent:sys")).write_text("sys")
@@ -849,3 +853,104 @@ def test_bootstrap_sender_preserves_terminal_receipt_states(tmp_path: Path) -> N
     bad = wake.WakeOptions(herdr=lambda _a: "not-a-result", state_dir=tmp_path)
     with pytest.raises(TypeError, match="CommandResult"):
         message_receipt_parse.send_worker("w-t", "S", "B", bad)
+
+
+def test_handoff_priority_orders_cli_and_wake_pointer(desk: Desk, capsys: Cap) -> None:
+    priorities = [
+        ("Low", ["--priority", "low"]),
+        ("Normal", []),
+        ("High", ["--priority", "high"]),
+        ("Urgent", ["--urgent"]),
+    ]
+    for title, flags in priorities:
+        assert cli.main(["handoff", "add", "sys", title, "Body", *flags]) == 0
+        out = capsys.readouterr().out
+        assert (f"[{title.upper()}]" in out) == bool(flags)
+    with pytest.raises(SystemExit) as exc:
+        _ = cli.main(
+            ["handoff", "add", "sys", "Bad", "Body", "--urgent", "--priority", "low"]
+        )
+    assert exc.value.code == 2
+
+    args = ["handoff", "list", "--division", "sys"]
+    assert cli.main([*args, "--json"]) == 0
+    ordered = json.loads(capsys.readouterr().out)["handoffs"]
+    assert [(row["title"], row["priority"]) for row in ordered] == [
+        (title, title.lower()) for title, _ in reversed(priorities)
+    ]
+    assert cli.main(args) == 0
+    lines = capsys.readouterr().out.splitlines()
+    for line, (title, flags) in zip(lines[:4], reversed(priorities), strict=True):
+        state = f"{title.upper()} | " if flags else ""
+        assert f"[sysadmin | {state}queued] {title}" in line
+    assert cli.main([*args, "--urgent", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["handoffs"] == ordered[:1]
+
+    delivery = _deliver(capsys)
+    assert [delivery.index(title) for title, _ in reversed(priorities)] == sorted(
+        delivery.index(title) for title, _ in priorities
+    )
+    assert "[URGENT] -> sysadmin: Urgent" in delivery
+    [[_, _, _, prompt]] = desk.prompts()
+    assert "Agent Ops: [URGENT] 4 unread inbox notice(s) for `sysadmin`" in prompt
+    assert (
+        prompt.index("[URGENT] Urgent")
+        < prompt.index("[HIGH] High")
+        < prompt.index("Normal")
+    )
+    assert "[URGENT] [URGENT]" not in prompt
+    assert cli.main(["handoff", "done", ordered[0]["id"]]) == 0
+    assert [
+        item.priority for item in handoffs.list_handoffs("sysadmin", inbox=True)
+    ] == ["high", None, "low"]
+
+
+def test_flush_pointers_delivers_urgent_queue_before_normal_queue() -> None:
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput(
+            "alpha", "Normal work", "m", inbox=True, priority="normal"
+        ),
+        now=1.0,
+    )
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput("zeta", "Urgent fix", "m", inbox=True, priority="urgent"),
+        now=2.0,
+    )
+    _ = wake.pointer_mark("alpha").write_text("ovr-alpha", encoding="utf-8")
+    _ = wake.pointer_mark("zeta").write_text("ovr-zeta", encoding="utf-8")
+    prompted: list[tuple[str, str]] = []
+    agents = [
+        {
+            "name": "ovr-alpha",
+            "pane_id": "w1:p1",
+            "agent_status": "idle",
+            "interactive_ready": True,
+            "focused": False,
+        },
+        {
+            "name": "ovr-zeta",
+            "pane_id": "w1:p2",
+            "agent_status": "idle",
+            "interactive_ready": True,
+            "focused": False,
+        },
+    ]
+
+    def fake_herdr(argv: list[str]) -> CommandResult:
+        if argv[:2] == ["agent", "list"]:
+            return CommandResult(0, json.dumps({"result": {"agents": agents}}))
+        if argv[:2] == ["agent", "get"]:
+            hit = next(a for a in agents if a["name"] == argv[2])
+            return CommandResult(0, json.dumps({"result": {"agent": hit}}))
+        if argv[:2] == ["agent", "read"]:
+            return CommandResult(0, EMPTY)
+        if argv[:2] == ["agent", "prompt"]:
+            prompted.append((argv[2], argv[3]))
+            return CommandResult(0, "{}")
+        return CommandResult(1, "")
+
+    results = message_delivery.flush_pointers(herdr=fake_herdr)
+    assert [r.queue for r in results] == ["zeta", "alpha"]
+    assert [name for name, _ in prompted] == ["ovr-zeta", "ovr-alpha"]
+    assert "[URGENT]" in prompted[0][1]
+    assert "[URGENT]" not in prompted[1][1]

@@ -10,7 +10,13 @@ from agent_ops import message_delivery, message_receipt_parse, message_stale, wa
 from agent_ops import message_receipts as receipts
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
-from agent_ops.message import DeliveryRequest, MessageKind, MessageResult
+from agent_ops.message import (
+    PRIORITIES,
+    DeliveryRequest,
+    MessageKind,
+    MessageResult,
+    normalize_priority,
+)
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser, Namespace
@@ -36,6 +42,13 @@ def configure_parser(cmd: ArgumentParser) -> None:
     _ = cmd.add_argument("--body", default="", help="message body")
     _ = cmd.add_argument(
         "--kind", choices=_KINDS, default="auto", help="auto|followup|wake"
+    )
+    prio = cmd.add_mutually_exclusive_group()
+    _ = prio.add_argument(
+        "--priority", choices=PRIORITIES, default="", help="urgent|high|normal|low"
+    )
+    _ = prio.add_argument(
+        "--urgent", action="store_true", help="shorthand for --priority urgent"
     )
     message_delivery.add_flags(cmd)
     _ = cmd.add_argument(
@@ -67,7 +80,12 @@ def cmd_message(
         else:
             _err(usage)
         return 2
-    req = DeliveryRequest(args.target, args.subject, text, kind=kind)
+    priority = (
+        "urgent"
+        if getattr(args, "urgent", False)
+        else normalize_priority(getattr(args, "priority", ""))
+    )
+    req = DeliveryRequest(args.target, args.subject, text, kind=kind, priority=priority)
     sent = message_delivery.send(req, message_delivery.SendOptions(delivery, timeout))
     if sent.result.ok and sent.result.refused_walkytalky and on_oversee is not None:
         on_oversee()

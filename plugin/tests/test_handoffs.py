@@ -571,6 +571,7 @@ def test_legacy_and_malformed_handoff_json_reads_as_plain(standing_env: Path) ->
             "runs": "r-1",
             "reminded": "soon",
             "reminders": True,
+            "priority": [],
         },
         {**base, "id": "h-mixed", "run_length": "8h", "runs": ["r-1", 2]},
     ]
@@ -578,6 +579,7 @@ def test_legacy_and_malformed_handoff_json_reads_as_plain(standing_env: Path) ->
     loaded = {h.id: h for h in handoffs.list_handoffs()}
     for hid in ("h-legacy", "h-bad"):
         item = loaded[hid]
+        assert handoffs.normalize_priority(item.priority) == "normal"
         assert (item.standing, item.runs, item.reminded, item.reminders) == (
             False,
             (),

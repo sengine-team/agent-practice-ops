@@ -7,13 +7,55 @@ from typing import TYPE_CHECKING, Literal
 
 from agent_ops.jsontypes import is_list
 
-type Priority = Literal["low", "normal", "high"]
-
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
     from agent_ops.jsontypes import JsonObject
+
+type HandoffPriority = Literal["urgent", "high", "normal", "low"]
+PRIORITIES: tuple[HandoffPriority, ...] = ("urgent", "high", "normal", "low")
+_PRIORITY_VALUES: dict[str, HandoffPriority] = {p: p for p in PRIORITIES}
+_PRIORITY_RANK: dict[str | None, int] = {p: i for i, p in enumerate(PRIORITIES)}
+_PRIORITY_BADGE: dict[str | None, str] = {
+    "urgent": "URGENT",
+    "high": "HIGH",
+    "low": "LOW",
+}
+_PRIORITY_PREFIX = {k: f"[{v}] " for k, v in _PRIORITY_BADGE.items()}
+_PRIORITY_SUFFIX = {k: f" [{v}]" for k, v in _PRIORITY_BADGE.items()}
+
+
+def normalize_priority(raw: object) -> HandoffPriority:
+    return _priority(raw) or "normal"
+
+
+def priority_rank(priority: str | None) -> int:
+    return _PRIORITY_RANK.get(priority, _PRIORITY_RANK["normal"])
+
+
+def priority_badge(priority: str | None) -> str:
+    return _PRIORITY_BADGE.get(priority, "")
+
+
+def priority_prefix(priority: str | None) -> str:
+    return _PRIORITY_PREFIX.get(priority, "")
+
+
+def elevated_prefix(priority: str | None) -> str:
+    return priority_prefix(priority) if priority in ("urgent", "high") else ""
+
+
+def priority_suffix(priority: str | None) -> str:
+    return _PRIORITY_SUFFIX.get(priority, "")
+
+
+def resolve_priority(args: object) -> HandoffPriority | None:
+    return (
+        "urgent"
+        if getattr(args, "urgent", False)
+        else _priority(getattr(args, "priority", ""))
+    )
 
 
 @dataclass(frozen=True)
@@ -25,7 +67,7 @@ class HandoffInput:
     run_length: str = ""
     inbox: bool = False
     after_handoff: str = ""
-    priority: Priority | None = None
+    priority: HandoffPriority | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -70,8 +112,8 @@ def _opt_float(raw: object) -> float | None:
     return float(raw) if isinstance(raw, (int, float)) else None
 
 
-def _priority(raw: object) -> Priority | None:
-    return raw if isinstance(raw, str) and raw in ("low", "normal", "high") else None
+def _priority(raw: object) -> HandoffPriority | None:
+    return _PRIORITY_VALUES.get(raw) if isinstance(raw, str) else None
 
 
 def decode_handoff(raw: JsonObject) -> Handoff | None:

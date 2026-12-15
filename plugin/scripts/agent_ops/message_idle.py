@@ -44,7 +44,8 @@ def deliver_idle(
         return _fail(req, f"{name} is {state}; refusing PTY prompt")
     if status not in READY_PROMPT_STATES or agent.get("interactive_ready") is not True:
         return _fail(req, f"{name} is not idle and interactive-ready")
-    if err := prompt_agent(target_herdr, name, f"{req.subject}\n\n{req.body}"):
+    payload = f"{_msg.tagged_subject(req.subject, req.priority)}\n\n{req.body}"
+    if err := prompt_agent(target_herdr, name, payload):
         return _fail(req, err)
     return _msg.ok_result(req, "idle-prompt", "sent", f"prompted idle pane {name}")
 

@@ -48,7 +48,8 @@ def _wake_division(
 
 
 def _handoff_line(item: handoffs.Handoff, moment: float) -> str:
-    line = f"- {item.id}: **{item.title}** — {item.message}"
+    tag = handoffs.priority_prefix(item.priority)
+    line = f"- {item.id}: {tag}**{item.title}** — {item.message}"
     if item.repo:
         line += f" [repo: {item.repo}]"
     if item.standing:
@@ -82,8 +83,9 @@ def _deliver_one(
     item: handoffs.Handoff,
     now: float,
 ) -> wake.WakeResult:
+    prefix = handoffs.elevated_prefix(item.priority)
     lines = [
-        f"New handoff queued for division `{item.division}` "
+        f"{prefix}New handoff queued for division `{item.division}` "
         f"(mark finished with `agent-ops handoff done <id>`):",
         _handoff_line(item, now),
         "Division leaders should continue with authorized ready backlog and garden fixes while the division is on.",
@@ -92,7 +94,11 @@ def _deliver_one(
         item,
         lines,
         wake.WakeOptions(
-            now=now, key=f"handoff:{item.id}", source_id=item.id, pointer=True
+            now=now,
+            key=f"handoff:{item.id}",
+            source_id=item.id,
+            pointer=True,
+            priority=item.priority,
         ),
     )
 
@@ -126,20 +132,20 @@ def deliver_pending(
     delivered: list[handoffs.Handoff] = []
     failed: list[str] = []
     held = division_pause.paused()
+    pending: list[handoffs.Handoff] = []
     for path in sorted(folder.glob("*.json")):
         with divisions.file_lock(path):
             items = handoffs.read_handoffs(path)
-            pending = [
+            pending.extend(
                 h
                 for h in items
                 if (not division or h.division == division)
                 and h.division not in held
                 and _source_delivery_allowed(h)
                 and _orders.delivery_ready(h, moment, obsolete)
-            ]
-        priority_order = {"high": 0, "normal": 1, None: 1, "low": 2}
-        for item in sorted(pending, key=lambda item: priority_order[item.priority]):
-            _record_delivery_result(item, _deliver_one(item, moment), delivered, failed)
+            )
+    for item in sorted(pending, key=lambda h: handoffs.priority_rank(h.priority)):
+        _record_delivery_result(item, _deliver_one(item, moment), delivered, failed)
     return delivered, failed
 
 
@@ -170,6 +176,7 @@ def _send_reminder(
             source_generation=current.reminders,
             source_runs=current.runs,
             pointer=True,
+            priority=current.priority,
         ),
     )
     if result.outcome == "queued":

@@ -25,6 +25,7 @@ def _select_handoffs(
 ) -> tuple[list[handoffs.Handoff], int, int]:
     new_only = bool(getattr(args, "new_only", False))
     inbox_only = bool(args.inbox) or new_only
+    prio_filter = handoffs.resolve_priority(args)
     all_in_scope = handoffs.list_handoffs(target_div, include_done=True)
     items = handoffs.list_handoffs(
         target_div,
@@ -41,30 +42,33 @@ def _select_handoffs(
             for h in items
             if not _is_retired(h, obsolete, explicit_status=args.status)
         ]
+    if prio_filter is not None:
+        items = list(
+            filter(
+                lambda h: handoffs.normalize_priority(h.priority) == prio_filter, items
+            )
+        )
     omitted_older = 0
     if new_only:
         before = len(items)
         items = wake.filter_new_notices(items, target_div)
         omitted_older = max(0, before - len(items))
     omitted_retired = (
-        max(0, len(all_in_scope) - len(items))
-        if not show_all and not args.status and not inbox_only
-        else 0
+        0
+        if any((show_all, args.status, inbox_only, prio_filter))
+        else max(0, len(all_in_scope) - len(items))
     )
-    return (
-        sorted(items, key=lambda h: h.created, reverse=True),
-        omitted_retired,
-        omitted_older,
-    )
+    items.sort(key=lambda h: (handoffs.priority_rank(h.priority), -h.created))
+    return items, omitted_retired, omitted_older
 
 
 def _handoff_state(item: handoffs.Handoff) -> str:
-    parts = [item.division, item.status]
+    parts = [item.division, handoffs.priority_badge(item.priority), item.status]
     if item.standing:
         overdue = ", stalled" if handoffs_orders.stalled(item) else ""
         runs = ", ".join(item.runs) if item.runs else "no runs"
         parts.append(f"standing {item.run_length}: {runs}{overdue}")
-    return " | ".join(parts)
+    return " | ".join(filter(None, parts))
 
 
 def _handoff_label(status: str | None, *, show_all: bool) -> str:
@@ -134,7 +138,8 @@ def format_handoff_list(
     )
     shown, _ = list_format.slice_newest(ordered, limit=limit, show_all=show_all)
     if args.json_out:
-        return 0, json.dumps({"handoffs": [h.to_dict() for h in shown]}, indent=2), ""
+        rows = [{"priority": "normal"} | h.to_dict() for h in shown]
+        return 0, json.dumps({"handoffs": rows}, indent=2), ""
     view = list_format.ListView(
         limit=limit, full=bool(getattr(args, "full", False)), show_all=show_all
     )
