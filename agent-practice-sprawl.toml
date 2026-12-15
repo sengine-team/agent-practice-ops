@@ -1501,7 +1501,8 @@ tests = ["plugin/tests/test_message_pointer.py"]
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) raises tests.message-pointer for desk-pointer.
 # Lead-approved update from expert b-20261215-1429-2d69 for consolidated inbox wake and dedupe regressions.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises tests.message-pointer budget_lines 423 -> 497 for GAP-04/05 on 640967a.
-budget_lines = 497
+# Lead grant b-20261215-1522-f396 (expert b-20261215-1521-73b9) raises tests.message-pointer budget_lines 497 -> 588 for focused-idle >= 60s inbox delivery regressions (h-20261215-1442-5680).
+budget_lines = 588
 reason = "Cover idle-desk inbox pointers and the Oversee opt-in. Scoped decision b-20261214-0151-3a5f and expert review b-20261214-0153-2163 measured 246 lines."
 owns = "Regression coverage for typing one inbox pointer into an idle, empty-composer desk after handoff delivery and message wakes."
 
@@ -1579,9 +1580,10 @@ reason = "Set by growth-check init 2026-11-23: current size plus 15%. Owner to r
 
 [[module]]
 name = "agent_ops.message_pointer"
-paths = ["plugin/scripts/agent_ops/message_pointer.py"]
+paths = ["plugin/scripts/agent_ops/message_pointer.py", "plugin/scripts/agent_ops/message_focus_idle.py"]
 tests = []
-budget_lines = 137
+# Lead grant b-20261215-1514-0ad4 (expert b-20261215-1513-872f) charters message_focus_idle.py and raises budget_lines 137 -> 269 for focused-idle >= 60s inbox delivery (h-20261215-1442-5680).
+budget_lines = 269
 reason = "Leaf split out of agent_ops.message for the idle-desk wake fix (d-20261213-1452-5013) instead of a redesign approval, per practice:ovr ruling b-20261213-1513-2825; budget at its measured 119 lines plus 15%. Coverage lives in tests.message-pointer and tests.message."
 owns = "The idle-desk typing gate and owed inbox pointers: reading a desk's visible composer, holding while the desk is busy, focused, drafting or unreadable, and typing one short inbox pointer into an idle, empty desk after a wake. Its caller supplies the pointer marks, Herdr lookup and prompt sender. Ordinary wakes exclude Oversee. The desk adapter uses the gate for Oversee only when its inbox pointer setting is enabled and the cutover fence is clear."
 capabilities = []

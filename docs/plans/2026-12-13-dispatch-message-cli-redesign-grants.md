@@ -151,6 +151,12 @@ Overseer approved redesign of tests.offload-return: agent-practice: 2026-12-15: 
 
 Lead decision `b-20261215-1436-6cde` (expert attestation `b-20261215-1435-0dd5`, prior review `b-20261215-1408-ce57`) records all 29 Sprawl grants for the merged three-branch worktree (`d-20261215-1408-0a9e`).
 
+Overseer approved redesign of agent_ops.message_pointer: agent-practice: 2026-12-15: "Charter pure-stdlib sibling message_focus_idle.py inside agent_ops.message_pointer for focused-pane idle >= 60s inbox pointer delivery (h-20261215-1442-5680) and review at the 2027-01-13 redesign checkpoint."
+
+Overseer approved redesign of tests.message-pointer: agent-practice: 2026-12-15: "Fold focused-pane idle >= 60s inbox pointer regression tests (h-20261215-1442-5680) into the 2027-01-13 message-pointer test redesign."
+
+Lead decision `b-20261215-1514-0ad4` (expert brief `b-20261215-1513-872f`) grants the `agent_ops.message_pointer` raise to 269 (with `message_focus_idle.py` chartered) and both redesign records for `d-20261215-1442-8293`; lead decision `b-20261215-1522-f396` (expert brief `b-20261215-1521-73b9`) raises `tests.message-pointer` to 588 after rebasing onto `9076bba`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
