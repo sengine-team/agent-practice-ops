@@ -1,5 +1,5 @@
 [Unit]
-Description=Rotate idle agent-ops overseers every 6 hours using agent-practice-quota-select
+Description=Rotate idle agent-ops overseers every 6 hours
 
 [Service]
 Type=oneshot

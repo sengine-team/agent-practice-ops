@@ -106,7 +106,7 @@ def test_select_host_prefers_explicit_then_quota_then_overseer_engine(
 
     assert quota_select.select_host(
         quota_select.SelectContext("oversee", "oversee", "agy", quota_runner=bomb)
-    ) == ("agy", ("--model", quota_select.OVERSEE_AGY_MODEL))
+    ) == ("agy", ("--model", "gemini-4-neon-low"))
 
     assert quota_select.select_host(
         quota_select.SelectContext(

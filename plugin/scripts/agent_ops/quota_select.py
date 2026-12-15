@@ -16,6 +16,7 @@ from agent_ops.quota_detect import (
     Kind,
     detect_overseer_kind,
     model_args_for,
+    oversee_host,
     parse_kind,
     stale_hint_flags,
 )
@@ -153,17 +154,9 @@ def pick_oversee(
     herdr: Runner | None = None,
     division_agent: str = "",
 ) -> tuple[Kind, tuple[str, ...]]:
-    """Select host and model flags for ``oversee``, division ``route``, or rotation."""
-    return select_host(
-        SelectContext(
-            "oversee",
-            role,
-            explicit_kind,
-            environ=environ,
-            herdr=herdr,
-            division_agent=division_agent,
-        )
-    )
+    """Pin ``oversee`` and division ``route`` desks to ``agy`` unless a kind is named."""
+    _ = (environ, herdr, division_agent)
+    return oversee_host(role, explicit_kind)
 
 
 def resolve_spawn_host(

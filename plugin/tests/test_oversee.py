@@ -70,7 +70,7 @@ def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
     )
     sc = next(c for c in calls if c[:2] == ["agent", "start"])
     assert " ".join(sc[:8]) == "agent start oversee --kind agy --pane wOV:p1 --"
-    want = {"--model", "gemini-4-hydrogen-high", "--dangerously-skip-permissions"}
+    want = {"--model", "gemini-4-neon-low", "--dangerously-skip-permissions"}
     assert want <= set(sc)
     perms = json.loads(sc[sc.index("--settings") + 1])["permissions"]
     deny = ("gh release *", "git push --force *", "rm -rf ~ *")

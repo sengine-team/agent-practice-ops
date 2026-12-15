@@ -16,7 +16,6 @@ from agent_ops import (
     rotate,
     rotate_herdr,
 )
-from agent_ops.commands import make_runner
 from agent_ops.oversee_target import (
     OverseeError,
     OverseeTarget,
@@ -40,18 +39,13 @@ from agent_ops.oversee_workspace import (
 )
 from agent_ops.plugin_scope_launch import CatalogError, ScopeLaunch, scoped_herdr
 from agent_ops.quota_select import (
-    QUOTA_SELECT_BIN,
     OverrideError,
     active_override,
     pick_oversee,
-    pick_via_quota,
 )
-from agent_ops.rotate_policy import DIVISION_SWITCH_MARGIN, clear_lead
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from agent_ops.commands import CommandResult, Runner
+    from agent_ops.commands import Runner
 
 
 @dataclass(frozen=True)
@@ -203,12 +197,9 @@ def _rotation_host(
         raise OverseeError(str(exc)) from exc
     if pinned:
         return pinned[0], apply_model(*pinned, model, role), False
-    picked = _quota_rotation(spec, target, role)
-    if picked:
-        return (*picked, True)
     kind, extra = pick_oversee(
         role,
-        spec.explicit_kind or spec.configured_kind or spec.previous_kind,
+        spec.explicit_kind or spec.configured_kind,
         herdr=runner,
         division_agent=target.agent_name,
     )
@@ -217,42 +208,6 @@ def _rotation_host(
         apply_model(kind, extra, model, role),
         not any((spec.explicit_kind, model)),
     )
-
-
-def _quota_rotation(
-    spec: rotate_herdr.RelaunchSpec, target: OverseeTarget, role: str
-) -> tuple[str, tuple[str, ...]] | None:
-    """Quota's engine for a leader rotating with no kind named, or None to keep the old one.
-
-    General Staff takes any pick. A division leader needs a clear lead, and Codex needs
-    hooks that will not stop it at review in the leader's folder.
-    """
-    if (
-        any(
-            (spec.explicit_kind, spec.configured_kind, clean_model(spec.explicit_model))
-        )
-        or not spec.previous_kind
-    ):
-        return None
-    replies: list[str] = []
-    picked = pick_via_quota("oversee", role=role, quota_runner=_recorded(replies))
-    if picked is None or target.pin_top:
-        return picked
-    kind, prev = picked[0], spec.previous_kind
-    lead = clear_lead(replies[-1], kind, prev, DIVISION_SWITCH_MARGIN)
-    return picked if lead and herdr_verify.codex_ready(kind, spec.cwd) else None
-
-
-def _recorded(replies: list[str]) -> Runner:
-    """A quota-select runner that keeps each reply, so its scores can be read."""
-    run = make_runner(QUOTA_SELECT_BIN)
-
-    def call(argv: Sequence[str]) -> CommandResult:
-        res = run(argv)
-        replies.append(res.stdout)
-        return res
-
-    return call
 
 
 @dataclass
