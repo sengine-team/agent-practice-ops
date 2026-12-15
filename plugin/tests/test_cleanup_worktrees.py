@@ -15,7 +15,6 @@ from agent_ops import (
     dirty_report,
     dispatch_worktree,
     dispatch_worktree_store,
-    handoffs,
     host_config,
     merge_holds,
 )
@@ -293,11 +292,12 @@ def test_dirty_and_unmerged_worktrees_route_to_owning_division_and_oversee_fallb
     first = _sweep(state, owned_repo, unowned_repo, now=5000.0)
     second = _sweep(state, owned_repo, unowned_repo, now=5000.0)
     assert all(p.exists() for p in (dirty_wt, unmerged_wt, orphan_wt, pending_wt))
-    assert (len(first.dirty_brief_ids), len(first.dirty_handoff_ids)) == (2, 2)
+    assert (len(first.dirty_brief_ids), first.dirty_handoff_ids) == (2, ())
     assert (second.dirty_brief_ids, second.dirty_handoff_ids) == (
         first.dirty_brief_ids,
-        first.dirty_handoff_ids,
+        (),
     )
+    assert not (state / "handoffs").exists()
 
     [alpha_b] = briefs.list_briefs("alpha", state_dir=state)
     [oversee_b] = briefs.list_briefs("oversee", state_dir=state)
@@ -325,22 +325,7 @@ def test_dirty_and_unmerged_worktrees_route_to_owning_division_and_oversee_fallb
         False,
     )
 
-    alpha_q = handoffs.read_handoffs(handoffs.division_file("alpha", state_dir=state))
-    oversee_q = handoffs.read_handoffs(
-        handoffs.division_file("oversee", state_dir=state)
-    )
-    expected_alpha = dirty_report.dirty_receipt(
-        "alpha", [str(dirty_wt), str(unmerged_wt)]
-    )
-    assert [h.id for h in alpha_q] == [expected_alpha]
-    assert (alpha_q[0].title, "--mode garden" in alpha_q[0].message) == (
-        "Garden: dirty checkouts",
-        True,
-    )
-    assert [h.id for h in oversee_q] == [
-        dirty_report.dirty_receipt("oversee", [str(orphan_wt)])
-    ]
-    assert oversee_q[0].title == "Garden: dirty checkouts"
+    assert "--mode garden" in alpha_b.summary
 
     # Cleaning alpha's worktrees resolves alpha's blocker brief while keeping oversee's.
     _git(dirty_wt, "checkout", "--", "README.md")
@@ -432,11 +417,12 @@ def test_shared_dirty_report_supports_pane_scope_on_main_checkout(
         True,
     )
     [rep] = dirty_report.report_dirty_items([item], scope="panes", state_dir=state)
-    assert (rep.division, rep.handoff_id.startswith("clean-dirty-oversee-")) == (
+    [stored] = briefs.list_briefs("oversee", state_dir=state)
+    assert (rep.division, rep.brief_id, not (state / "handoffs").exists()) == (
         "oversee",
+        stored.id,
         True,
     )
-    [stored] = briefs.list_briefs("oversee", state_dir=state)
     assert (stored.run_id, "demo" in stored.summary) == ("clean:dirty-panes", True)
 
 

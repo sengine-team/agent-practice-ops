@@ -157,19 +157,19 @@ def _reap_worktrees_pass(
     state: Path,
     git: Runner,
     apply_wt: bool,
-) -> tuple[cleanup_worktrees.WorktreeCleanup, tuple[str, ...], tuple[str, ...]]:
+) -> tuple[cleanup_worktrees.WorktreeCleanup, tuple[str, ...]]:
     wt_cls = cleanup_worktrees.WorktreeCleanup
     if not _store_ok(state / "dispatch-worktrees.json"):
-        return wt_cls(refused=("store unreadable",)), (), ()
+        return wt_cls(refused=("store unreadable",)), ()
     live = _resolve_live_herdr(cfg)
     if live is None:
-        return wt_cls(refused=("herdr unavailable",), incomplete=True), (), ()
+        return wt_cls(refused=("herdr unavailable",), incomplete=True), ()
     try:
         held_keys = frozenset(
             hold.key for hold in merge_holds.load_holds(state) if hold.released is None
         )
     except (merge_holds.HoldStoreError, OSError, UnicodeError):
-        return wt_cls(refused=("merge hold store unreadable",), incomplete=True), (), ()
+        return wt_cls(refused=("merge hold store unreadable",), incomplete=True), ()
     records = dispatch_worktree.load_worktrees(state)
     moment = time.time() if cfg.now is None else cfg.now
     include_host = cleanup_worktrees.include_host_projects(state, cfg.host)
@@ -194,8 +194,7 @@ def _reap_worktrees_pass(
     reports = cleanup_worktrees.report_dirty_worktrees(
         trees, state_dir=state, dry_run=not apply_wt, now=moment
     )
-    bids = tuple(r.brief_id for r in reports)
-    return trees, bids, tuple(r.handoff_id for r in reports)
+    return trees, tuple(r.brief_id for r in reports)
 
 
 def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
@@ -204,7 +203,7 @@ def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
     git = make_runner("git") if cfg.git is None else cfg.git
     st = cleanup_state.prune_state(state, host.state_retention_days, apply=apply_all)
     tmp_res = cleanup_tmp.clean_dead_tmp(host.tmp_root, dry_run=not apply_all)
-    trees, bids, hids = _reap_worktrees_pass(cfg, host, state, git, apply_wt)
+    trees, bids = _reap_worktrees_pass(cfg, host, state, git, apply_wt)
     sessions = (
         cleanup_sessions.clean_host_sessions(
             retention_days=host.host_session_retention_days,
@@ -223,6 +222,6 @@ def run_cleanup(opts: CleanupOptions | None = None) -> CleanupResult:
         len(sessions.removed),
         trees.branches_pruned,
         bids,
-        hids,
+        (),
         apply_wt,
     )
