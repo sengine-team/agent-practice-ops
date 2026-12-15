@@ -356,3 +356,33 @@ def test_cli_all_local_with_no_local_plugins_trusts_nothing(
     assert codex_trust_cli.cmd(dry_run=False, all_local=True) == 0
     assert "trusted nothing" in capsys.readouterr().out
     assert not server.writes
+
+
+def test_cli_all_local_user_hooks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = [
+        ("plug", False, 0, "trusted", 2),
+        ("user", False, 0, "trusted", 1),
+        ("user", True, 0, "would trust", 0),
+        ("chmod", False, 1, "writable by others", 0),
+        ("cmd", False, 1, "command differs", 0),
+    ]
+    for idx, (case, dry, rc, msg, writes) in enumerate(rows):
+        setup = _setup(tmp_path / str(idx))
+        if case != "plug":
+            _ = (setup.home / "config.toml").write_text("", encoding="utf-8")
+        p = setup.home / "hooks.json"
+        _ = p.write_text('{"hooks":{"SessionStart":[{"hooks":[{"command":"q"}]}]}}')
+        cmd = "bad" if case == "cmd" else "q"
+        h = JsonObject(key=f"{p}:session_start:0:0", command=cmd, sourcePath=str(p))
+        h.update(
+            source="user", enabled=True, currentHash="sha256:a", trustStatus="modified"
+        )
+        if case == "chmod":
+            p.chmod(0o666)
+        server = FakeServer([*(_listed(setup) if case == "plug" else []), h])
+        _cli_server(monkeypatch, setup, server)
+        assert codex_trust_cli.cmd(dry_run=dry, all_local=True) == rc
+        assert msg in capsys.readouterr().out
+        assert len(server.writes) == writes

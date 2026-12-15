@@ -5,13 +5,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops.codex_app_server import AppServerError, CodexAppServer, app_server_home
+from agent_ops.codex_hook_gate import trust_user_hooks
 from agent_ops.codex_hook_trust import AGENT_OPS, trust_shipped_hooks
 from agent_ops.codex_local_plugins import (
     NotLocalPlugin,
     local_plugin,
     local_plugin_ids,
 )
-from agent_ops.codex_plugin_tree import managed_agent_ops
+from agent_ops.codex_plugin_tree import managed_agent_ops, user_hooks_path
 from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
@@ -38,7 +39,9 @@ def register(sub: _Subcommands) -> None:
         help="name@marketplace of an owner-local plugin (repeatable)",
     )
     _ = cmd.add_argument(
-        "--all-local", action="store_true", help="every enabled owner-local plugin"
+        "--all-local",
+        action="store_true",
+        help="every enabled owner-local plugin and user hooks.json",
     )
 
 
@@ -87,23 +90,46 @@ def _trust_all(
     return 1 if failed else 0
 
 
+def _trust_user(server: AppServer, home: Path, *, dry_run: bool) -> int:
+    try:
+        hooks_path = user_hooks_path(home)
+    except (ValueError, OSError) as exc:
+        print(f"refused: {home / 'hooks.json'}: {exc}.")
+        return 1
+    if hooks_path is None:
+        return 0
+    report = trust_user_hooks(server, hooks_path, dry_run=dry_run)
+    _print(str(hooks_path), report, dry_run=dry_run)
+    return 1 if report.problems else 0
+
+
+def _run(
+    server: AppServer, plugins: Sequence[str], *, dry_run: bool, all_local: bool
+) -> int:
+    home = app_server_home(server)
+    ids = [*plugins, *(local_plugin_ids(home) if all_local else ())]
+    user_exists = (home / "hooks.json").exists() or (home / "hooks.json").is_symlink()
+    if all_local and not ids and not user_exists:
+        print("No enabled owner-local plugins; trusted nothing.")
+        return 0
+    named = bool(ids)
+    if not named and not all_local and (home / "config.toml").is_file():
+        ids = [name for name in local_plugin_ids(home) if managed_agent_ops(name)]
+    failed = (
+        _trust_all(server, list(dict.fromkeys(ids)), home, dry_run=dry_run, named=named)
+        if ids or not all_local
+        else 0
+    )
+    if all_local:
+        failed |= _trust_user(server, home, dry_run=dry_run)
+    return 1 if failed else 0
+
+
 def cmd(*, dry_run: bool, plugins: Sequence[str] = (), all_local: bool = False) -> int:
     """Verify and trust shipped hooks for the active Agent Ops bundle by default."""
     try:
         with CodexAppServer() as server:
-            home = app_server_home(server)
-            ids = [*plugins, *(local_plugin_ids(home) if all_local else ())]
-            if all_local and not ids:
-                print("No enabled owner-local plugins; trusted nothing.")
-                return 0
-            named = bool(ids)
-            if not named and (home / "config.toml").is_file():
-                ids = [
-                    name for name in local_plugin_ids(home) if managed_agent_ops(name)
-                ]
-            return _trust_all(
-                server, list(dict.fromkeys(ids)), home, dry_run=dry_run, named=named
-            )
+            return _run(server, plugins, dry_run=dry_run, all_local=all_local)
     except NotLocalPlugin as exc:
         print(f"Could not read the Codex config: {exc}")
         return 2
