@@ -37,35 +37,12 @@ from agent_ops import (
     token_usage,
     units,
 )
+from agent_ops import cli_parallel as par
 from agent_ops import message_cli as msg
 from agent_ops import prebrief_audit as prebrief
 from agent_ops.cli_divisions import cmd_divisions, dispatch_brief, register_commands
 from agent_ops.cli_io import err as _err
 from agent_ops.cli_io import out as _out
-from agent_ops.cli_parallel import (
-    BootstrapOpts,
-    cmd_bootstrap,
-    cmd_claim,
-    cmd_consult_record,
-    cmd_drain,
-    cmd_integrate,
-    cmd_integrator_reset,
-    cmd_mode,
-    cmd_need,
-    cmd_reconcile_landing,
-    cmd_release,
-    cmd_spawn,
-    cmd_tick,
-    cmd_tick_dispatches,
-    cmd_tick_schedule,
-    cmd_units_block,
-    cmd_units_check,
-    cmd_units_done,
-    cmd_units_init,
-    cmd_units_restore,
-    cmd_units_unblock,
-    perm_spec,
-)
 from agent_ops.commands import make_runner, receipts_enforced, verify_receipt
 from agent_ops.decide import owner_prompt
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
@@ -244,7 +221,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     dispatch_queue.register(sub)
     merge_holds_cli.register(sub)
-    desk_cli.register(sub, perm_spec)
+    desk_cli.register(sub, par.perm_spec)
     chat_cli.register(sub)
     msg.configure_parser(
         sub.add_parser("message", help="send a follow-up, wake, or oversee notice")
@@ -299,10 +276,10 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     _out(f"Optional, to bind a new session instead: export {ENV_RUN_ID}={run.id}")
     if not (plan or args.spawn_route):
         return linked
-    opts = BootstrapOpts(
+    opts = par.BootstrapOpts(
         run.id, plan, cwd, now, args.tick, args.spawn_route, args.permissions
     )
-    return cmd_bootstrap(opts) or linked
+    return par.cmd_bootstrap(opts) or linked
 
 
 def _status(run_id: str | None, now: float, *, json_out: bool = False) -> int:
@@ -439,34 +416,36 @@ _COMMANDS: Mapping[str, _Handler] = {
     "resume": lambda a, m, _c: _resume(a.id or "", m),
     "end": lambda a, _m, _c: _end(a.id or ""),
     "list": lambda a, m, _c: _list(m, json_out=a.json_out),
-    "claim": lambda a, m, c: cmd_claim(a.claim_unit, _here(c), os.environ, m),
-    "release": lambda _a, m, _c: cmd_release(os.environ, m),
-    "need": lambda a, m, _c: cmd_need(a.words, os.environ, m),
-    "spawn": lambda a, m, _c: cmd_spawn(
+    "claim": lambda a, m, c: par.cmd_claim(a.claim_unit, _here(c), os.environ, m),
+    "release": lambda _a, m, _c: par.cmd_release(os.environ, m),
+    "need": lambda a, m, _c: par.cmd_need(a.words, os.environ, m),
+    "spawn": lambda a, m, _c: par.cmd_spawn(
         a.unit, a.kind, a.resume, os.environ, m, make_runner, permissions=a.permissions
     ),
-    "integrate": lambda a, m, _c: cmd_integrate(
+    "integrate": lambda a, m, _c: par.cmd_integrate(
         a.checks, a.keep_going, os.environ, m, base_ref=a.base
     ),
-    "reconcile-landing": lambda a, m, _c: cmd_reconcile_landing(
+    "reconcile-landing": lambda a, m, _c: par.cmd_reconcile_landing(
         a.id or "", (a.unit, a.commit, a.receipt), os.environ, m
     ),
-    "drain": lambda a, m, _c: cmd_drain(a.id or "", a.grace, a.report, m, wake=a.wake),
-    "integrator": lambda a, _m, _c: cmd_integrator_reset(a.id or "", os.environ),
+    "drain": lambda a, m, _c: par.cmd_drain(
+        a.id or "", a.grace, a.report, m, wake=a.wake
+    ),
+    "integrator": lambda a, _m, _c: par.cmd_integrator_reset(a.id or "", os.environ),
     "units": lambda a, m, c: _units_command(a, m, c),
-    "consult": lambda a, m, _c: cmd_consult_record(
+    "consult": lambda a, m, _c: par.cmd_consult_record(
         a.unit,
         "approve" if a.verdict == "approve" else "block",
         a.note,
         os.environ,
         m,
     ),
-    "tick": lambda a, m, _c: cmd_tick(a.id or "", a.dry_run, a.wake, os.environ, m),
-    "tick-schedule": lambda _a, m, _c: cmd_tick_schedule(m),
-    "tick-dispatches": lambda _a, _m, _c: cmd_tick_dispatches(),
-    "mode": lambda a, _m, _c: cmd_mode(a.mode, os.environ),
-    "oversee": lambda a, _m, _c: oversee.cmd_oversee_args(a, perm_spec),
-    "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, perm_spec),
+    "tick": lambda a, m, _c: par.cmd_tick(a.id or "", a.dry_run, a.wake, os.environ, m),
+    "tick-schedule": lambda _a, m, _c: par.cmd_tick_schedule(m),
+    "tick-dispatches": lambda _a, _m, _c: par.cmd_tick_dispatches(),
+    "mode": lambda a, _m, _c: par.cmd_mode(a.mode, os.environ),
+    "oversee": lambda a, _m, _c: oversee.cmd_oversee_args(a, par.perm_spec),
+    "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, par.perm_spec),
     "layout": lambda a, _m, _c: oversee.cmd_layout_args(a),
     "relabel": lambda a, _m, _c: oversee.cmd_relabel_args(a),
     "divisions": lambda a, _m, _c: (
@@ -482,14 +461,14 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "host-clean": lambda a, _m, _c: host_clean_cli.cmd_args(a),
     "handoff": lambda a, m, _: msg.handoff(handoffs_cli.run, a, m, desk_cli.notify),
-    "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, perm_spec),
+    "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, par.perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
     "decisions": lambda a, m, _: decisions_cli.run_command(a, m, _out, _err, log_event),
     "garden": lambda a, _m, _c: garden.cmd_garden_args(a),
     "offload": lambda a, _m, _c: offload_cli.cmd_args(a),
-    "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, perm_spec),
+    "dispatch-queue": lambda a, _m, _c: dispatch_queue.cmd_args(a, par.perm_spec),
     "hold": lambda a, _m, _c: merge_holds_cli.cmd_args(a),
-    "chat": lambda a, _m, _c: chat_cli.cmd_args(a, perm_spec),
+    "chat": lambda a, _m, _c: chat_cli.cmd_args(a, par.perm_spec),
     "message": lambda a, m, _c: desk_cli.message(msg.cmd_message, a, m),
     "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
@@ -503,16 +482,16 @@ _COMMANDS: Mapping[str, _Handler] = {
 }
 
 _UNITS_COMMANDS: Mapping[str, _Handler] = {
-    "init": lambda a, _m, c: cmd_units_init(a.plan, _here(c), os.environ),
-    "check": lambda _a, _m, _c: cmd_units_check(os.environ),
-    "restore": lambda _a, m, _c: cmd_units_restore(os.environ, m),
-    "unblock": lambda a, m, _c: cmd_units_unblock(a.unit, os.environ, m),
-    "block": lambda a, m, _c: cmd_units_block(a.unit, a.reason, os.environ, m),
+    "init": lambda a, _m, c: par.cmd_units_init(a.plan, _here(c), os.environ),
+    "check": lambda _a, _m, _c: par.cmd_units_check(os.environ),
+    "restore": lambda _a, m, _c: par.cmd_units_restore(os.environ, m),
+    "unblock": lambda a, m, _c: par.cmd_units_unblock(a.unit, os.environ, m),
+    "block": lambda a, m, _c: par.cmd_units_block(a.unit, a.reason, os.environ, m),
 }
 
 
 def _units_done_command(args: _Args, moment: float, cwd: str | None) -> int:
-    return cmd_units_done(args.unit, _here(cwd), os.environ, moment)
+    return par.cmd_units_done(args.unit, _here(cwd), os.environ, moment)
 
 
 def _units_command(args: _Args, moment: float, cwd: str | None) -> int:

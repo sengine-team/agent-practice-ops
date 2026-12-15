@@ -161,7 +161,8 @@ def cmd_brief_add(item: briefs.BriefInput, now: float) -> int:
     )
     div = created.division
     if created.severity != "info" or created.is_worker_result:
-        _ = desk_hook.wake(div, f"brief {created.id}")
+        tag = f"[{created.severity}] {created.run_id or '-'}"
+        _ = desk_hook.wake(div, f"brief {created.id} {tag}: {created.title}")
     _out(f"Recorded {created.id} [{div} | {created.severity}]: {created.title}")
     if divisions.is_chat_session(os.environ):
         _out(

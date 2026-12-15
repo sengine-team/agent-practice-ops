@@ -952,3 +952,22 @@ def test_resume_and_recover_honor_explicit_non_codex_kind(
         tmp_path, "r-auto", (), 1, 50.0, False, None, None, git_runner
     )
     assert dispatch_batch._recover(req, "u1", herdr) == (False, False)
+
+
+def test_tick_wake_writes_pointer_for_division_lead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = tmp_path / "cfg" / "agent-ops"
+    cfg.mkdir(parents=True)
+    repo = init_repo(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    _ = (cfg / "config.toml").write_text(
+        f'[divisions.agent-practice]\nshort = "ap"\nrepos = ["{repo}"]\n'
+    )
+    run = _make_run(repo, "r-20261215-0101-abcd")
+    req = dispatch_wake.WakeRequest(
+        repo, run, tmp_path, 205.0, 0, (), 0, ("u1",), None, True, False
+    )
+    assert dispatch_wake.evaluate_wake(req) == (True, True, "")
+    mark = dispatch_wake.wake.pointer_mark("agent-practice")
+    assert mark.read_text(encoding="utf-8").strip() == "ovr-ap"

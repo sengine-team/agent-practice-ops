@@ -6,8 +6,17 @@ import os
 import sys
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import config, desk_hook, desk_sleep, desk_wake, divisions, oversee
+from agent_ops import (
+    config,
+    desk_close,
+    desk_hook,
+    desk_sleep,
+    desk_wake,
+    divisions,
+    oversee,
+)
 from agent_ops.commands import make_runner
+from agent_ops.desk_close import notify_outcomes as notify_outcomes
 from agent_ops.desk_handoffs import message as message
 from agent_ops.desk_handoffs import notify as notify
 
@@ -31,17 +40,51 @@ def register(sub: _SubParsers, perm_fn: PermFn) -> None:
     sleep = actions.add_parser("sleep", help="sleep idle desks (all by default)")
     _ = sleep.add_argument("divisions", nargs="*", help="division names or tags")
     _ = sleep.add_argument("--dry-run", action="store_true", help="only report")
-    _ = sleep.add_argument(
-        "--wait", type=float, default=300.0, help="seconds to wait for handoff notes"
-    )
+    _ = sleep.add_argument("--wait", type=float, default=300.0, help="handoff wait (s)")
     wake = actions.add_parser("wake", help="start a sleeping desk now")
     _ = wake.add_argument("division", help="division name, tag or desk agent")
     _ = wake.add_argument("--reason", default="manual", help="recorded in events")
-    desk_hook.register(
-        lambda target, reason: desk_wake.wake_division(
-            target, reason, start=(oversee.ensure_oversee, perm_fn("route", 1, None))
-        )
-    )
+
+    busy = False
+
+    def _hook(target: str, reason: str) -> str:
+        nonlocal busy
+        if busy:
+            return ""
+        busy = True
+        try:
+            start = (oversee.ensure_oversee, perm_fn("route", 1, None))
+            out = desk_wake.wake_division(target, reason, start=start)
+            _wake_for_brief(target, reason)
+            return out
+        finally:
+            busy = False
+
+    desk_hook.register(_hook)
+
+
+_SEVS = frozenset({"[info]", "[decision]", "[blocker]"})
+
+
+def _self_lead(div: str) -> bool:
+    env = os.environ
+    keys = ("AGENT_OPS_DISPATCH_ID", "AGENT_RUNS_UNIT", "AGENT_OPS_INTERACTIVE")
+    raw = env.get("AGENT_OPS_DIVISION") or env.get("AGENT_RUNS_DIVISION") or ""
+    if not raw.strip() or any(env.get(k) for k in keys):
+        return False
+    loaded = divisions.load_divisions()
+    a, b = divisions.find_division(raw, loaded), divisions.find_division(div, loaded)
+    return (a.name if a else raw.strip()) == (b.name if b else div)
+
+
+def _wake_for_brief(target: str, reason: str) -> None:
+    parts = reason.split(None, 3) if reason.startswith("brief ") else []
+    ok = len(parts) == 4 and parts[1].startswith("b-") and parts[2] in _SEVS
+    if not ok or ":" not in parts[3] or divisions.is_chat_session(os.environ):
+        return
+    if not _self_lead(target):
+        body = f"Brief {reason.removeprefix('brief ')}"
+        desk_close.wake_notice(target, f"brief:{parts[1]}", body, flush=True)
 
 
 def _targets(names: list[str]) -> list[divisions.Division] | str:
@@ -60,15 +103,13 @@ def _sleep(args: argparse.Namespace) -> int:
     if isinstance(targets, str):
         print(f"agent-ops: {targets}", file=sys.stderr)
         return 2
-    minutes = config.load_config().desk_sleep_minutes
     opts = desk_sleep.SleepOptions(
-        idle_after_s=minutes * 60.0,
-        wait_s=max(0.0, float(getattr(args, "wait", 300.0))),
+        config.load_config().desk_sleep_minutes * 60.0,
+        max(0.0, float(getattr(args, "wait", 300.0))),
         dry_run=bool(getattr(args, "dry_run", False)),
     )
-    for line in desk_sleep.sleep_desks(
-        targets, make_runner("herdr"), divisions.load_divisions(), opts
-    ):
+    herdr, loaded = make_runner("herdr"), divisions.load_divisions()
+    for line in desk_sleep.sleep_desks(targets, herdr, loaded, opts):
         print(line)
     return 0
 
@@ -76,11 +117,9 @@ def _sleep(args: argparse.Namespace) -> int:
 def cmd_args(args: argparse.Namespace) -> int:
     """Run ``agent-ops desks [sleep|wake]``."""
     action = str(getattr(args, "desks_command", "") or "")
-    if action:
-        denied = divisions.require_orchestrator(os.environ)
-        if denied is not None:
-            print(f"agent-ops: {denied}", file=sys.stderr)
-            return 1
+    if action and (denied := divisions.require_orchestrator(os.environ)) is not None:
+        print(f"agent-ops: {denied}", file=sys.stderr)
+        return 1
     if action == "sleep":
         return _sleep(args)
     if action == "wake":

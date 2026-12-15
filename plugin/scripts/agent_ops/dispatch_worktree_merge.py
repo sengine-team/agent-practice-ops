@@ -143,8 +143,8 @@ def _escalate_failure(
         replace(rec, status=outcome, conflict_files=cfiles, brief_id=brief.id),
         state_dir,
     )
-    return _store.IntegrateResult(
-        rec.dispatch_id, outcome, rec.branch, rec.repo, cfiles, brief.id, detail
+    return replace(
+        rec.result(outcome, detail, brief_id=brief.id), conflict_files=cfiles
     )
 
 

@@ -82,7 +82,7 @@ def _deliver_wake(req: WakeRequest, message: str, key: str) -> bool:
         target,
         message,
         division=div,
-        opts=wake.WakeOptions(key=key),
+        opts=wake.WakeOptions(key=key, pointer=True),
     )
     if res.outcome == "queued":
         return True

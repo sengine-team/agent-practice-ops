@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 MIN = 60.0
+type Divs = dict[str, divisions.Division]
 CLEAN = desk_idle.DeskView(status="idle", idle_s=30 * MIN)
 PROMPT = "\u276f"
 EMPTY_SCREEN = f"some output\n{PROMPT} \n"
@@ -56,37 +57,24 @@ class FakeHerdr:
     def _data(self, args: Sequence[str]) -> object:
         agents: list[JsonObject] = list(self.workers)
         if self.leader is not None:
-            agents.append(
-                JsonObject(
-                    name="ovr-ap",
-                    agent="claude",
-                    agent_status=self.leader,
-                    state_change_seq=5,
-                    workspace_id="wH2",
-                    pane_id="wH2:p7",
-                    interactive_ready=True,
-                )
-            )
-        workspaces = [{"workspace_id": "wA1", "label": "ap:ao"}]
+            row = {"name": "ovr-ap", "agent": "claude", "agent_status": self.leader}
+            row.update({"state_change_seq": 5, "workspace_id": "wH2"})
+            row.update({"pane_id": "wH2:p7", "interactive_ready": True})
+            agents.append(JsonObject(row))
+        ws = [{"workspace_id": "wA1", "label": "ap:ao"}]
         if self.workspace:
-            workspaces.append({"workspace_id": "wH2", "label": "ap:ovr"})
+            ws.append({"workspace_id": "wH2", "label": "ap:ovr"})
+        pane = {"workspace_id": "wH2", "pane_id": "wH2:p7", "tab_id": "t7"}
+        tabs = [{"tab_id": f"t{i}", "label": x} for i, x in enumerate(self.tabs)]
+        fg = [{"pid": 4242}, {"pid": 4243}]
         table: dict[tuple[str, ...], object] = {
-            ("workspace", "list"): {"workspaces": workspaces},
+            ("workspace", "list"): {"workspaces": ws},
             ("agent", "list"): {"agents": agents},
-            ("pane", "list"): {
-                "panes": [{"workspace_id": "wH2", "pane_id": "wH2:p7", "tab_id": "t7"}]
-            },
-            ("tab", "list"): {
-                "tabs": [
-                    {"tab_id": f"t{i}", "label": x} for i, x in enumerate(self.tabs)
-                ]
-            },
+            ("pane", "list"): {"panes": [pane]},
+            ("tab", "list"): {"tabs": tabs},
             ("tab", "create"): {"root_pane": {"pane_id": "wH2:p9"}},
             ("pane", "process-info"): {
-                "process_info": {
-                    "shell_pid": 10,
-                    "foreground_processes": [{"pid": 4242}, {"pid": 4243}],
-                }
+                "process_info": {"shell_pid": 10, "foreground_processes": fg}
             },
         }
         return table.get(tuple(args[:2]), {})
@@ -106,9 +94,7 @@ class FakeHerdr:
 
 
 @pytest.fixture
-def divs(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> dict[str, divisions.Division]:
+def divs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Divs:
     loaded = divisions.parse_divisions(
         {"agent-practice": {"short": "ap", "repos": [str(tmp_path)]}}
     )
@@ -118,9 +104,8 @@ def divs(
 
 def _events(kind: str) -> list[JsonObject]:
     path = Path(os.environ["XDG_STATE_HOME"]) / "agent-ops" / "events.jsonl"
-    if not path.is_file():
-        return []
-    rows = [JsonObject(json.loads(line)) for line in path.read_text().splitlines()]
+    lines = path.read_text().splitlines() if path.is_file() else []
+    rows = [JsonObject(json.loads(line)) for line in lines]
     return [row for row in rows if row.get("kind") == kind]
 
 
@@ -142,20 +127,9 @@ def _opts(
     clock: Callable[[], float] = time.time,
     pause: Callable[[float], None] = time.sleep,
     dry_run: bool = False,
-    proc: Path | None = None,
+    proc: Path = Path("/proc"),
 ) -> desk_sleep.SleepOptions:
-    return desk_sleep.SleepOptions(
-        idle_after_s=20 * MIN,
-        wait_s=wait_s,
-        poll_s=1.0,
-        dry_run=dry_run,
-        clock=clock,
-        pause=pause,
-        proc=Path("/proc") if proc is None else proc,
-    )
-
-
-# The idle predicate: each blocking condition keeps the desk awake on its own.
+    return desk_sleep.SleepOptions(20 * MIN, wait_s, 1.0, dry_run, clock, pause, proc)
 
 
 def test_clean_idle_desk_may_sleep() -> None:
@@ -183,40 +157,32 @@ def test_each_condition_blocks_sleep(view: desk_idle.DeskView, reason: str) -> N
     assert desk_idle.idle_blockers(view, 20 * MIN) == [reason]
 
 
-def _observe(
-    herdr: FakeHerdr, divs: dict[str, divisions.Division]
-) -> desk_idle.DeskView:
-    snap = desk_idle.Herdr.read(herdr)
-    div = divs["agent-practice"]
+def _observe(herdr: FakeHerdr, divs: Divs) -> desk_idle.DeskView:
+    snap, div = desk_idle.Herdr.read(herdr), divs["agent-practice"]
     leader = snap.leader(div, divs)
     assert leader is not None
     return desk_idle.observe(div, leader, snap, divs)
 
 
-def test_observe_reads_every_condition_from_herdr_and_state(
-    divs: dict[str, divisions.Division],
-) -> None:
+def test_observe_reads_every_condition_from_herdr_and_state(divs: Divs) -> None:
     _idle_for(30 * MIN)
     assert desk_idle.idle_blockers(_observe(FakeHerdr(), divs), 20 * MIN) == []
-
     assert _observe(FakeHerdr(screen=f"{PROMPT} half typed"), divs).draft
-    dialog = FakeHerdr(screen="Pick one\nEnter to select · Esc to cancel")
-    assert _observe(dialog, divs).question == "question dialog open"
+    dlg = FakeHerdr(screen="Pick one\nEnter to select · Esc to cancel")
+    assert _observe(dlg, divs).question == "question dialog open"
     assert _observe(FakeHerdr(tabs=["ap:ovr", "ap:ovr-int-chat"]), divs).int_tabs
     worker = JsonObject(name="ao-w", agent_status="working", workspace_id="wA1")
     assert _observe(FakeHerdr(workers=[worker]), divs).workers == ("ao-w",)
-
     item = handoffs.add_handoff(handoffs.HandoffInput("agent-practice", "T", "M"))
     assert _observe(FakeHerdr(), divs).handoffs == (item.id,)
     _ = handoffs.update_handoff(item.id, lambda h: replace(h, delivered=time.time()))
-    note = handoffs.HandoffInput("agent-practice", "N", "hello", inbox=True)
-    unread = handoffs.add_handoff(note)
+    unread = handoffs.add_handoff(
+        handoffs.HandoffInput("agent-practice", "N", "hello", inbox=True)
+    )
     assert _observe(FakeHerdr(), divs).inbox == (unread.id,)
 
 
-def test_open_owner_question_blocks_only_when_this_desk_is_asking(
-    divs: dict[str, divisions.Division],
-) -> None:
+def test_open_owner_question_blocks_only_when_this_desk_is_asking(divs: Divs) -> None:
     _idle_for(30 * MIN)
     path = divisions.state_path() / "decisions.json"
     waiting = {"id": "b-old", "kind": "question", "division": "agent-practice"}
@@ -226,11 +192,8 @@ def test_open_owner_question_blocks_only_when_this_desk_is_asking(
     assert _observe(FakeHerdr(), divs).question == "open owner question b-old"
 
 
-# Sleeping a desk.
-
-
 def test_idle_desk_with_handoff_sleeps_and_keeps_its_workspace(
-    divs: dict[str, divisions.Division], tmp_path: Path
+    divs: Divs, tmp_path: Path
 ) -> None:
     _idle_for(30 * MIN)
     _write_handoff()
@@ -238,24 +201,22 @@ def test_idle_desk_with_handoff_sleeps_and_keeps_its_workspace(
     for pid, pages in ((4242, 1000), (4243, 500), (99, 7)):
         (proc / str(pid)).mkdir(parents=True)
         _ = (proc / str(pid) / "statm").write_text(f"9 {pages} 0")
-    herdr = FakeHerdr()
-    lines = desk_sleep.sleep_desks(
-        [divs["agent-practice"]], herdr, divs, _opts(proc=proc)
-    )
+    herdr, ap = FakeHerdr(), [divs["agent-practice"]]
+    lines = desk_sleep.sleep_desks(ap, herdr, divs, _opts(proc=proc))
     kib = 1500 * os.sysconf("SC_PAGE_SIZE") // 1024
-    assert lines == [f"slept ap:ovr ({kib // 1024} MiB freed)"]
     create = next(c for c in herdr.calls if c[:2] == ["tab", "create"])
-    assert create[create.index("--label") + 1] == "ap:ovr-sleeping"
-    assert herdr.closed() == ["wH2:p7"]
+    assert lines == [f"slept ap:ovr ({kib // 1024} MiB freed)"]
+    assert (create[create.index("--label") + 1], herdr.closed()) == (
+        "ap:ovr-sleeping",
+        ["wH2:p7"],
+    )
     assert not any(c[:2] == ["workspace", "close"] for c in herdr.calls)
     [event] = _events("desk-sleep")
     assert (event["division"], event["rss_kib"]) == ("agent-practice", kib)
     assert desk_wake.slept_record("ovr-ap")["rss_kib"] == kib
 
 
-def test_work_that_arrives_while_closing_starts_the_desk_again(
-    divs: dict[str, divisions.Division],
-) -> None:
+def test_work_that_arrives_while_closing_starts_the_desk_again(divs: Divs) -> None:
     _idle_for(30 * MIN)
     _write_handoff()
     woken: list[str] = []
@@ -269,17 +230,16 @@ def test_work_that_arrives_while_closing_starts_the_desk_again(
     assert woken == ["agent-practice", "agent-practice"]
 
 
-def test_busy_desk_is_not_slept(divs: dict[str, divisions.Division]) -> None:
+def test_busy_desk_is_not_slept(divs: Divs) -> None:
     _idle_for(30 * MIN)
     _write_handoff()
     herdr = FakeHerdr(tabs=["ap:ovr", "ap:ovr-int-chat"])
     lines = desk_sleep.sleep_desks([divs["agent-practice"]], herdr, divs, _opts())
-    assert lines == ["kept ap:ovr awake (1 int: tab(s))"]
-    assert herdr.closed() == []
+    assert (lines, herdr.closed()) == (["kept ap:ovr awake (1 int: tab(s))"], [])
 
 
 def test_desk_without_note_is_asked_then_sleeps_when_it_writes_one(
-    divs: dict[str, divisions.Division], monkeypatch: pytest.MonkeyPatch
+    divs: Divs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HERDR_WORKSPACE_ID", "wA1")
     _idle_for(30 * MIN)
@@ -298,31 +258,31 @@ def test_desk_without_note_is_asked_then_sleeps_when_it_writes_one(
     assert lines[0].startswith("asked ap:ovr for a handoff note")
     assert lines[1].startswith("slept ap:ovr")
     every = handoffs.list_handoffs("agent-practice", include_done=True)
-    [request] = [h for h in every if h.inbox]
-    assert request.message.startswith(desk_idle.SLEEP_REQUEST_MARK)
-    assert request.done is not None
+    [req] = [h for h in every if h.inbox]
+    assert req.message.startswith(desk_idle.SLEEP_REQUEST_MARK)
+    assert req.done is not None
 
 
 @pytest.mark.parametrize("error", ["", "target refused the prompt"])
-def test_desk_without_a_note_stays_awake(
-    divs: dict[str, divisions.Division], error: str
-) -> None:
+def test_desk_without_a_note_stays_awake(divs: Divs, error: str) -> None:
     _idle_for(30 * MIN)
     herdr = FakeHerdr(prompt_error=error)
     start = time.time()
     clock = [start]
-
-    def pause(seconds: float) -> None:
-        clock[0] += seconds
-
-    opts = _opts(wait_s=30.0, clock=lambda: clock[0], pause=pause)
+    opts = _opts(
+        wait_s=30.0,
+        clock=lambda: clock[0],
+        pause=lambda s: clock.__setitem__(0, clock[0] + s),
+    )
     lines = desk_sleep.sleep_desks([divs["agent-practice"]], herdr, divs, opts)
     [event] = _events("desk-sleep-skipped")
     if error:
         reason = f"handoff request held: herdr agent prompt failed (1): {error}"
-        assert lines == [f"kept ap:ovr awake ({reason})"]
-        assert event["reason"] == reason
-        assert clock[0] == start
+        assert (lines, event["reason"], clock[0]) == (
+            [f"kept ap:ovr awake ({reason})"],
+            reason,
+            start,
+        )
     else:
         assert lines[1] == "kept ap:ovr awake (no handoff note after 30s)"
         assert event["reason"] == "no handoff note"
@@ -334,13 +294,16 @@ def test_desk_without_a_note_stays_awake(
         )
         assert any(c[:3] == ["agent", "prompt", "ovr-ap"] for c in herdr.calls)
         received, retried = handoffs.list_handoffs("agent-practice", include_done=True)
-        assert (received.id, received.delivered) == (request.id, start + 30)
-        assert retried.delivered is None
+        assert (received.id, received.delivered, retried.delivered) == (
+            request.id,
+            start + 30,
+            None,
+        )
     assert herdr.closed() == []
 
 
 def test_paused_run_allows_desk_sleep_and_resume_wakes_it(
-    divs: dict[str, divisions.Division], tmp_path: Path
+    divs: Divs, tmp_path: Path
 ) -> None:
     _idle_for(30 * MIN)
     _write_handoff()
@@ -351,42 +314,41 @@ def test_paused_run_allows_desk_sleep_and_resume_wakes_it(
     targets = [divs["agent-practice"]]
     worker = JsonObject(name="ao-w", agent_status="working", workspace_id="wA1")
     herdr = FakeHerdr(workers=[worker])
-    assert desk_sleep.sleep_desks(targets, herdr, divs, _opts()) == [
-        "kept ap:ovr awake (1 active worker(s); 1 active run(s))"
-    ]
+    lines = desk_sleep.sleep_desks(targets, herdr, divs, _opts())
+    assert lines == ["kept ap:ovr awake (1 active worker(s); 1 active run(s))"]
     _ = division_pause.change(["ap"], pause=True, now=now)
-    assert desk_sleep.sleep_desks(targets, herdr, divs, _opts(proc=tmp_path)) == [
-        "slept ap:ovr (0 MiB freed)"
-    ]
-    assert herdr.closed() == ["wH2:p7"]
+    slept = desk_sleep.sleep_desks(targets, herdr, divs, _opts(proc=tmp_path))
+    assert (slept, herdr.closed()) == (["slept ap:ovr (0 MiB freed)"], ["wH2:p7"])
     ensure = FakeEnsure()
     desk_hook.register(
-        lambda target, reason: desk_wake.wake_division(
-            target, reason, runner=FakeHerdr(leader=None), start=(ensure, None)
+        lambda t, r: desk_wake.wake_division(
+            t, r, runner=FakeHerdr(leader=None), start=(ensure, None)
         )
     )
-    assert division_pause.change(["ap"], pause=False, now=now) == [
-        "agent-practice: resumed."
-    ]
-    assert [call.division for call in ensure.calls] == ["ap"]
-    [event] = _events("desk-wake")
-    assert event["reason"] == "division resumed"
-
-
-def test_dry_run_reports_without_touching_the_desk(
-    divs: dict[str, divisions.Division],
-) -> None:
-    _idle_for(30 * MIN)
-    herdr = FakeHerdr()
-    lines = desk_sleep.sleep_desks(
-        [divs["agent-practice"]], herdr, divs, _opts(dry_run=True)
+    resumed = division_pause.change(["ap"], pause=False, now=now)
+    assert (resumed, [c.division for c in ensure.calls]) == (
+        ["agent-practice: resumed."],
+        ["ap"],
     )
-    assert lines == ["would sleep ap:ovr after a handoff note"]
-    assert handoffs.list_handoffs("agent-practice", inbox=True) == []
-    assert herdr.closed() == []
+    assert _events("desk-wake")[0]["reason"] == "division resumed"
 
 
-def test_oversee_never_resolves_as_a_desk(divs: dict[str, divisions.Division]) -> None:
+def test_dry_run_reports_without_touching_the_desk(divs: Divs) -> None:
+    _idle_for(30 * MIN)
+    herdr, ap = FakeHerdr(), [divs["agent-practice"]]
+    lines = desk_sleep.sleep_desks(ap, herdr, divs, _opts(dry_run=True))
+    assert (
+        lines,
+        handoffs.list_handoffs("agent-practice", inbox=True),
+        herdr.closed(),
+    ) == (
+        ["would sleep ap:ovr after a handoff note"],
+        [],
+        [],
+    )
+
+
+def test_oversee_never_resolves_as_a_desk(divs: Divs) -> None:
     for name in ("oversee", "oversee:ovr", "oversee-runs"):
         assert desk_wake.resolve(name, divs) is None
     assert desk_wake.wake_division("oversee", "test", runner=FakeHerdr()) == "skipped"
@@ -394,14 +356,9 @@ def test_oversee_never_resolves_as_a_desk(divs: dict[str, divisions.Division]) -
         assert desk_wake.resolve(name, divs) == divs["agent-practice"]
 
 
-# Waking a desk.
-
-
 @dataclass
 class FakeEnsure:
-    calls: list[oversee.OverseeOptions] = field(
-        default_factory=list[oversee.OverseeOptions]
-    )
+    calls: list[oversee.OverseeOptions] = field(default_factory=list)
 
     def __call__(
         self, opts: oversee.OverseeOptions, **_kw: object
@@ -410,7 +367,7 @@ class FakeEnsure:
         return oversee.OverseeResult("restarted", "wH2", "wH2:p11", moved_to_top=False)
 
 
-def test_wake_starts_only_a_sleeping_desk(divs: dict[str, divisions.Division]) -> None:
+def test_wake_starts_only_a_sleeping_desk(divs: Divs) -> None:
     ensure = FakeEnsure()
     start = (ensure, None)
     assert (
@@ -424,25 +381,20 @@ def test_wake_starts_only_a_sleeping_desk(divs: dict[str, divisions.Division]) -
     assert desk_wake.wake_division("ap", "t", runner=asleep, start=start) == "started"
     assert [c.division for c in ensure.calls] == ["ap"]
     [event] = _events("desk-wake")
-    assert event["rss_kib"] == 2048
-    assert isinstance(event["latency_s"], float)
     slept_s = event["slept_s"]
+    assert (event["rss_kib"], isinstance(event["latency_s"], float)) == (2048, True)
     assert isinstance(slept_s, float)
     assert slept_s >= 600
     assert not desk_wake.state_file("ovr-ap").exists()
 
 
-def test_waking_an_awake_desk_only_lists_herdr_state(
-    divs: dict[str, divisions.Division],
-) -> None:
+def test_waking_an_awake_desk_only_lists_herdr_state(divs: Divs) -> None:
     herdr = FakeHerdr()
     assert desk_wake.wake_division("ap", "t", runner=herdr) == "awake"
     assert {c[1] for c in herdr.calls} == {"list"}
 
 
-def test_deliver_starts_sleeping_desk_before_queuing_the_notice(
-    divs: dict[str, divisions.Division],
-) -> None:
+def test_deliver_starts_sleeping_desk_before_queuing_the_notice(divs: Divs) -> None:
     unread_at_wake: list[int] = []
     ensure = FakeEnsure()
 
@@ -455,30 +407,32 @@ def test_deliver_starts_sleeping_desk_before_queuing_the_notice(
     item = handoffs.add_handoff(handoffs.HandoffInput("agent-practice", "T", "M"))
     desk_hook.register(waker)
     sent, failed = handoffs_deliver.deliver_pending(division="agent-practice")
-    assert ([h.id for h in sent], failed) == ([item.id], [])
-    assert unread_at_wake == [0]
-    assert len(ensure.calls) == 1
+    assert ([h.id for h in sent], failed, unread_at_wake, len(ensure.calls)) == (
+        [item.id],
+        [],
+        [0],
+        1,
+    )
     assert len(handoffs.list_handoffs("agent-practice", inbox=True)) == 1
 
 
 def test_owner_answer_routed_from_decisions_starts_the_sleeping_desk(
-    divs: dict[str, divisions.Division],
+    divs: Divs,
 ) -> None:
     ensure = FakeEnsure()
     desk_hook.register(
-        lambda target, reason: desk_wake.wake_division(
-            target, reason, runner=FakeHerdr(leader=None), start=(ensure, None)
+        lambda t, r: desk_wake.wake_division(
+            t, r, runner=FakeHerdr(leader=None), start=(ensure, None)
         )
     )
     row = JsonObject(id="q1", division="agent-practice", kind="question", answer="Yes")
     decision_routes.route_dialog(row, {}, time.time())
     [item] = handoffs.list_handoffs("agent-practice")
-    assert item.title == "Owner answer (q1)"
-    assert len(ensure.calls) == 1
+    assert (item.title, len(ensure.calls)) == ("Owner answer (q1)", 1)
 
 
 def test_producers_wake_the_division_desk(
-    divs: dict[str, divisions.Division], monkeypatch: pytest.MonkeyPatch
+    divs: Divs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     woken: list[tuple[str, str]] = []
 
@@ -488,13 +442,16 @@ def test_producers_wake_the_division_desk(
         return "awake"
 
     monkeypatch.setattr(desk_wake, "wake_division", record)
-    assert cli.main(["handoff", "add", "ap", "Do it", "Details"]) == 0
     add = ["brief", "add", "--division", "ap", "--title", "T", "--summary", "S"]
-    assert cli.main([*add, "--severity", "info"]) == 0
-    assert cli.main([*add, "--severity", "blocker"]) == 0
-    assert cli.main([*add, "--severity", "info", "--run", "d-1"]) == 0
     words = ["--subject", "please look at this", "--kind", "wake", "hello"]
-    assert cli.main(["message", "ovr-ap", *words]) == 0
+    cmds = (
+        ["handoff", "add", "ap", "Do it", "Details"],
+        [*add, "--severity", "info"],
+        [*add, "--severity", "blocker"],
+        [*add, "--severity", "info", "--run", "d-1"],
+        ["message", "ovr-ap", *words],
+    )
+    assert [cli.main(c) for c in cmds] == [0, 0, 0, 0, 0]
     assert woken == [
         ("agent-practice", "handoff"),
         ("agent-practice", "brief"),
@@ -503,9 +460,7 @@ def test_producers_wake_the_division_desk(
     ]
 
 
-def test_desks_status_lists_awake_and_sleeping(
-    divs: dict[str, divisions.Division],
-) -> None:
+def test_desks_status_lists_awake_and_sleeping(divs: Divs) -> None:
     assert desk_wake.desk_lines(FakeHerdr(), divs)[0].endswith("awake (idle, claude)")
     desk_wake.record_sleep("ovr-ap", {"slept_at": time.time(), "rss_kib": 3 * 1024})
     lines = desk_wake.desk_lines(FakeHerdr(leader=None), divs)
@@ -518,8 +473,8 @@ def test_relabel_keeps_the_sleeping_marker_until_a_leader_returns() -> None:
     tab = JsonObject(tab_id="t1", label="ap:ovr-sleeping")
     pane = JsonObject(pane_id="wH2:p9", tab_id="t1")
     idx = relabel_match.WorkspaceIndex({"t1": [pane]}, {}, {})
-    assert relabel_match.primary_tab_label("ap:ovr", tab, idx) == "ap:ovr-sleeping"
     led = relabel_match.WorkspaceIndex({"t1": [pane]}, {"wH2:p9": "ovr-ap"}, {})
+    assert relabel_match.primary_tab_label("ap:ovr", tab, idx) == "ap:ovr-sleeping"
     assert relabel_match.primary_tab_label("ap:ovr", tab, led) == "ap:ovr"
 
 

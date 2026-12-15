@@ -12,13 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import (
-    desk_close,
-    desk_hook,
-    desk_idle,
-    divisions,
-    rotation_stop,
-)
+from agent_ops import desk_close, desk_hook, desk_idle, divisions, rotation_stop
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
@@ -114,14 +108,12 @@ def _wait(waiting: Sequence[divisions.Division], run: _Pass) -> None:
     while waiting and run.opts.clock() < deadline:
         run.opts.pause(run.opts.poll_s)
         run.herdr = desk_idle.Herdr.read(run.herdr.runner)
-        settled = [
-            leader is not None
-            and leader.status in desk_idle.RESTING
-            and desk_close.handoff_ready(div, leader)
-            for div in waiting
-            for leader in (run.herdr.leader(div, run.configured),)
-        ]
-        if all(settled):
+        if all(
+            (lead := run.herdr.leader(d, run.configured)) is not None
+            and lead.status in desk_idle.RESTING
+            and desk_close.handoff_ready(d, lead)
+            for d in waiting
+        ):
             return
 
 
