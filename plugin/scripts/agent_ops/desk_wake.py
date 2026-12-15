@@ -67,6 +67,20 @@ def write_notice_state(path: Path, seen: Mapping[str, str]) -> None:
 resolve = divisions.find_desk
 
 
+def is_own_lead(target: str, env: Mapping[str, str]) -> bool:
+    """Return whether the caller is the standing lead for the target division."""
+    keys = ("AGENT_OPS_DISPATCH_ID", "AGENT_RUNS_UNIT", "AGENT_OPS_INTERACTIVE")
+    raw = env.get("AGENT_OPS_DIVISION") or env.get("AGENT_RUNS_DIVISION") or ""
+    if not raw.strip() or any(env.get(key) for key in keys):
+        return False
+    loaded = divisions.load_divisions()
+    caller = divisions.find_division(raw, loaded)
+    recipient = divisions.find_division(target, loaded)
+    return (caller.name if caller else raw.strip()) == (
+        recipient.name if recipient else target
+    )
+
+
 def _number(record: JsonObject, key: str) -> float:
     value = record.get(key)
     return float(value) if isinstance(value, (int, float)) else 0.0

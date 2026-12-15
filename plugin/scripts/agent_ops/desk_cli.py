@@ -13,6 +13,7 @@ from agent_ops import (
     desk_sleep,
     desk_wake,
     divisions,
+    host_pin_cli,
     message_delivery,
     oversee,
 )
@@ -48,6 +49,7 @@ def register(sub: _SubParsers, perm_fn: PermFn) -> None:
     wake = actions.add_parser("wake", help="start a sleeping desk now")
     _ = wake.add_argument("division", help="division name, tag or desk agent")
     _ = wake.add_argument("--reason", default="manual", help="recorded in events")
+    host_pin_cli.register_pin(actions)
 
     busy = False
 
@@ -70,23 +72,12 @@ def register(sub: _SubParsers, perm_fn: PermFn) -> None:
 _SEVS = frozenset({"[info]", "[decision]", "[blocker]"})
 
 
-def _self_lead(div: str) -> bool:
-    env = os.environ
-    keys = ("AGENT_OPS_DISPATCH_ID", "AGENT_RUNS_UNIT", "AGENT_OPS_INTERACTIVE")
-    raw = env.get("AGENT_OPS_DIVISION") or env.get("AGENT_RUNS_DIVISION") or ""
-    if not raw.strip() or any(env.get(k) for k in keys):
-        return False
-    loaded = divisions.load_divisions()
-    a, b = divisions.find_division(raw, loaded), divisions.find_division(div, loaded)
-    return (a.name if a else raw.strip()) == (b.name if b else div)
-
-
 def _wake_for_brief(target: str, reason: str) -> None:
     parts = reason.split(None, 3) if reason.startswith("brief ") else []
     ok = len(parts) == 4 and parts[1].startswith("b-") and parts[2] in _SEVS
     if not ok or ":" not in parts[3] or divisions.is_chat_session(os.environ):
         return
-    if not _self_lead(target):
+    if not desk_wake.is_own_lead(target, os.environ):
         body = f"Brief {reason.removeprefix('brief ')}"
         desk_close.wake_notice(target, f"brief:{parts[1]}", body, flush=True)
 
@@ -119,9 +110,14 @@ def _sleep(args: argparse.Namespace) -> int:
 
 
 def cmd_args(args: argparse.Namespace) -> int:
-    """Run ``agent-ops desks [sleep|wake]``."""
+    """Run ``agent-ops desks [sleep|wake|pin]``."""
     action = str(getattr(args, "desks_command", "") or "")
-    if action and (denied := divisions.require_orchestrator(os.environ)) is not None:
+    read_only = action == "pin" and host_pin_cli.is_read_only(args)
+    if (
+        action
+        and not read_only
+        and (denied := divisions.require_orchestrator(os.environ)) is not None
+    ):
         print(f"agent-ops: {denied}", file=sys.stderr)
         return 1
     if action == "sleep":
@@ -131,6 +127,8 @@ def cmd_args(args: argparse.Namespace) -> int:
         outcome = desk_hook.wake(name, reason) or "skipped"
         print(f"{name}: {outcome}")
         return 0 if outcome in ("started", "awake") else 1
+    if action == "pin":
+        return host_pin_cli.cmd_pin(args)
     for line in desk_wake.desk_lines(make_runner("herdr"), divisions.load_divisions()):
         print(line)
     return 0
