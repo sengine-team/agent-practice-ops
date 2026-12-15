@@ -83,6 +83,10 @@ Overseer approved redesign of tests.clean: agent-practice: 2026-12-15: "Fold mer
 
 Lead decision `b-20261215-0316-ab4d` (closed under `sprawl-within-remit`, expert brief `b-20261215-1142-3779`) raises `agent_ops.clean` to 1559 and `tests.clean` to 1567 for merged run-unit pane cleanup (`h-20261215-0245-fa7a`).
 
+Overseer approved redesign of agent_ops.dispatch: agent-practice: 2026-12-15: "Fold --priority option into existing dispatch_worker.py (lead-approved raise 857 -> 859, expert b-20261215-1425-8fcf)."
+
+Overseer approved redesign of agent_ops.dispatch_queue: agent-practice: 2026-12-15: "Extract dispatch_queue_cli.py within agent_ops.dispatch_queue and fold offload local fallback + queue priority controls (lead-approved raise 1259 -> 1425, expert b-20261215-1425-8fcf)."
+
 Overseer approved redesign of agent_ops.codex_launch: agent-practice: 2026-12-14: "Redesign check due 2027-01-13: confirm codex_launch returns under 655 or record why not."
 
 Lead brief `b-20261214-0434-85f3` records the approval on December 14 UTC and cites expert brief `b-20261214-0433-d01c`. The existing launch verifier owns initial dispatch and spawn prompt submission under the existing module and import boundaries.

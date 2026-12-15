@@ -3,22 +3,22 @@
 from __future__ import annotations
 
 import fcntl
-import json
 import os
-import sys
 import time
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from agent_ops import briefs, dispatch_gate, dispatch_worker, priority
 from agent_ops import dispatch_queue_store as store
+from agent_ops.dispatch_queue_cli import cmd_args as cmd_args
+from agent_ops.dispatch_queue_cli import list_lines as list_lines
+from agent_ops.dispatch_queue_cli import register as register
 from agent_ops.division_pause import paused as paused_divisions
 from agent_ops.divisions import state_path
 
 if TYPE_CHECKING:
-    import argparse
     from collections.abc import Callable, Generator
 
     from agent_ops.dispatch_worker import DispatchOptions, DispatchResult, herdr_launch
@@ -27,10 +27,6 @@ if TYPE_CHECKING:
     Launch = Callable[[DispatchOptions, store.QueuedDispatch], DispatchResult]
 
 LONG_WAIT_S = 30 * 60.0
-
-
-class _SubParsers(Protocol):
-    def add_parser(self, name: str, *, help: str = ...) -> argparse.ArgumentParser: ...
 
 
 @dataclass(frozen=True)
@@ -81,6 +77,7 @@ def options_for(entry: store.QueuedDispatch, perm_fn: PermFn) -> DispatchOptions
         division=entry.division,
         hold_reason=entry.hold_reason,
         supersedes=entry.supersedes,
+        priority=priority.NAMES.get(entry.priority, ""),
     )
 
 
@@ -183,73 +180,3 @@ def drain(
             done.get(_launch_one(entry, perm_fn, run, moment), []).append(entry.id)
         left = len(store.entries())
         return DrainResult(tuple(done["started"]), tuple(done["failed"]), left)
-
-
-def list_lines(now: float) -> list[str]:
-    """One line per queued dispatch, oldest first."""
-    queue = store.entries(now)
-    if not queue:
-        return ["Dispatch queue is empty."]
-    return [
-        f"{pos}. {e.id} [{priority.NAMES.get(store.aged(e, now), '?')}] "
-        f"{_launch_state(e, now)}"
-        f"waited {(now - e.queued_at) / 60:.0f} min "
-        f"{e.mode} {Path(e.repo).name} [division: {e.division}]"
-        f"{f' name={e.name}' if e.name else ''}{f' kind={e.kind}' if e.kind else ''}: "
-        f"{e.reason}"
-        for pos, e in enumerate(queue, start=1)
-    ]
-
-
-def _launch_state(entry: store.QueuedDispatch, now: float) -> str:
-    if not entry.launching_pid:
-        return ""
-    state = "interrupted launch" if entry.stale(now) else "launching"
-    return f"({state}, pid {entry.launching_pid}) "
-
-
-def register(commands: _SubParsers) -> None:
-    """Register ``agent-ops dispatch-queue {list,cancel,drain}``."""
-    cmd = commands.add_parser(
-        "dispatch-queue", help="list, cancel, or drain queued dispatches"
-    )
-    sub = cmd.add_subparsers(dest="queue_cmd", required=True)
-    listed = sub.add_parser("list", help="show queued dispatches and wait times")
-    _ = listed.add_argument("--json", action="store_true", dest="json_out")
-    cancel = sub.add_parser("cancel", help="drop one queued dispatch")
-    _ = cancel.add_argument("entry_id", help="queue id such as q-20261213-1500-a1b2")
-    _ = sub.add_parser("drain", help="start queued dispatches that now fit")
-
-
-def cmd_args(args: argparse.Namespace, perm_fn: PermFn) -> int:
-    """Run one ``dispatch-queue`` subcommand."""
-    action = str(getattr(args, "queue_cmd", ""))
-    now = time.time()
-    if action == "cancel":
-        entry_id = str(getattr(args, "entry_id", ""))
-        found = store.remove(entry_id, keep_live=True)
-        if found is None:
-            _ = sys.stderr.write(f"agent-ops: no queued dispatch {entry_id}\n")
-            return 1
-        if found.launching_pid and not found.stale(now):
-            _ = sys.stderr.write(
-                f"agent-ops: {entry_id} is launching now (pid {found.launching_pid}); "
-                "not cancelled. If its worker starts, stop that worker instead.\n"
-            )
-            return 1
-        _ = sys.stdout.write(f"cancelled {entry_id}\n")
-        return 0
-    if action == "drain":
-        res = drain(perm_fn, now=now)
-        _ = sys.stdout.write(
-            "drain already running; skipped\n"
-            if res.skipped_locked
-            else f"started={len(res.started)} failed={len(res.failed)} waiting={res.waiting}\n"
-        )
-        return 0
-    if getattr(args, "json_out", False):
-        rows = [asdict(e) for e in store.entries(now)]
-        _ = sys.stdout.write(json.dumps(rows, indent=2) + "\n")
-        return 0
-    _ = sys.stdout.write("\n".join(list_lines(now)) + "\n")
-    return 0
