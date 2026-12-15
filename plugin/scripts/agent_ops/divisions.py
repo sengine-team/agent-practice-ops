@@ -33,7 +33,9 @@ from agent_ops.division_identity import workspace_label as workspace_label
 from agent_ops.division_identity import workspace_tab_label as workspace_tab_label
 from agent_ops.division_panes import dispatch_records as dispatch_records
 from agent_ops.division_panes import division_has_pane
+from agent_ops.division_panes import observe_working_runs as observe_working_runs
 from agent_ops.division_panes import pane_agent_name as pane_agent_name
+from agent_ops.division_panes import working_runs as working_runs
 from agent_ops.divisions_io import OVERSEE_DIVISION as OVERSEE_DIVISION
 from agent_ops.divisions_io import atomic_write as atomic_write
 from agent_ops.divisions_io import file_lock as file_lock

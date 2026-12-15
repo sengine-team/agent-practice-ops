@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import division_status_collect, divisions, handoffs
-from agent_ops.division_status_collect import collect_runs
+from agent_ops.division_status_collect import division_runs
 
 ReadyScope = division_status_collect.ReadyScope
 load_activity_index = division_status_collect.load_activity_index
@@ -18,7 +17,7 @@ if TYPE_CHECKING:
 
     from agent_ops.jsontypes import JsonObject
 
-_FINISHED_WORKER = frozenset({"", "done", "exited", "stopped", "unknown"})
+_FINISHED_WORKER = frozenset({"", "idle", "done", "exited", "stopped", "unknown"})
 
 
 @dataclass(frozen=True)
@@ -68,13 +67,10 @@ def collect_load(
     loaded: Mapping[str, divisions.Division],
     agents: Sequence[JsonObject],
     ws_ids: Mapping[str, str],
-    *,
-    now: float | None = None,
 ) -> LeaderLoad:
     """Return the open work ``div``'s leader would drop if its session ended now."""
     if div is None:
         return LeaderLoad()
-    moment = time.time() if now is None else now
     delivered = tuple(
         h.id
         for h in handoffs.list_handoffs(div.name)
@@ -82,11 +78,10 @@ def collect_load(
         and h.done is None
         and not h.id.startswith("h-message-")
     )
-    active, _, _ = collect_runs(divisions.state_path(), loaded, moment)
     return LeaderLoad(
         delivered,
         _running_workers(div, agents, ws_ids),
-        tuple(active.get(div.name, ())),
+        tuple(division_runs(loaded, agents).get(div.name, ())),
     )
 
 

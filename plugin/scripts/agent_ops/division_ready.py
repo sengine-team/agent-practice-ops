@@ -14,7 +14,7 @@ from agent_ops import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -118,11 +118,13 @@ def direct_repos_map(
 
 
 def load_activity_index(
-    root: Path, loaded: Mapping[str, divisions.Division], moment: float
+    root: Path,
+    loaded: Mapping[str, divisions.Division],
+    agents: Sequence[JsonObject] = (),
 ) -> division_ready_active.ActivityIndex:
     """Preload active-work state and direct division repos once per scan pass."""
     return division_ready_active.load_activity_index(
-        root, loaded, moment, direct_repos_map(loaded)
+        root, loaded, agents, direct_repos_map(loaded)
     )
 
 
@@ -132,7 +134,7 @@ def ready_work_items(
     scope: ReadyScope,
 ) -> tuple[str, ...]:
     """Return open ready work for ``div`` when zero dispatches/runs are active."""
-    index = scope.activity or load_activity_index(scope.root, loaded, scope.moment)
+    index = scope.activity or load_activity_index(scope.root, loaded)
     if div.name in index.active_divs:
         return ()
     latest = index.latest_at.get(div.name, 0.0)
@@ -143,7 +145,15 @@ def ready_work_items(
     repos = (
         direct_repos_map(loaded) if index.repos_by_div is None else index.repos_by_div
     )
-    for repo in repos.get(div.name, ()):
+    owned = repos.get(div.name, ())
+    items.extend(
+        division_ready_plans.garden_items(
+            scope.root / "garden" / "divisions" / f"{safe}.md",
+            owned,
+            scope.moment - scope.window_s,
+        )
+    )
+    for repo in owned:
         items.extend(
             division_ready_plans.recent_plans(
                 repo, scope.moment, window, latest, scope.git

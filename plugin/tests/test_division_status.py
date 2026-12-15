@@ -150,7 +150,8 @@ def test_ensure_status_report_covers_state_runs_briefs_handoffs_and_garden(
     assert "live (idle, wAP/wAP:p1)" in res.markdown
     assert "sleeping (wPD)" in res.markdown
     assert "sleeping (wBK)" in res.markdown
-    assert "Fix handoffs [running, r-1]" in res.markdown
+    assert "Fix handoffs [running; no active worker observed, r-1]" in res.markdown
+    assert "Active runs:" not in res.markdown
     assert "[blocker] Handoff bug" in res.markdown
     assert "h-1 [queued] Status report" in res.markdown
     assert "systemd: failed user unit demo.service" in res.markdown

@@ -24,7 +24,7 @@ from agent_ops.commands import CommandResult
 from agent_ops.decision_dialog import identify
 from agent_ops.declare import make_run
 from agent_ops.jsontypes import JsonObject
-from agent_ops.runs import create_run, load_run, locked_run
+from agent_ops.runs import create_run, load_run
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -447,6 +447,21 @@ def _linked_run(hid: str, *, status: str = "running", hours: float = 8.0) -> Run
     return run
 
 
+def _herdr_workers(run_id: str = "") -> CommandResult:
+    rows = (
+        [
+            {
+                "pane_id": "wR:p1",
+                "agent_status": "working",
+                "cwd": f"/repo/.worktrees/run-{run_id}-unit",
+            }
+        ]
+        if run_id
+        else []
+    )
+    return CommandResult(0, json.dumps({"result": {"agents": rows}}))
+
+
 def test_standing_order_delivery_names_the_linked_start_command(
     standing_env: Path,
     recorder: _WakeRecorder,
@@ -540,7 +555,9 @@ def test_reminders_wait_then_repeat_then_stall(
     assert relinked is not None
     assert (relinked.reminders, handoffs_orders.stalled(relinked)) == (0, False)
     after_run = DAY + 2 * 3600 + handoffs_orders.REMIND_AFTER_S * 5
-    resumed, _ = handoffs_deliver.remind_standing(now=after_run)
+    resumed, _ = handoffs_deliver.remind_standing(
+        now=after_run, herdr=lambda _: _herdr_workers()
+    )
     assert [h.id for h in resumed] == [order.id]
     assert run.id in recorder.body
     assert len(briefs.list_briefs("pdomain")) == 1
@@ -595,7 +612,7 @@ def test_reminder_is_not_counted_when_the_order_changed_meanwhile(
     )
 
 
-def test_active_run_silences_reminders_and_its_end_wakes_the_leader(
+def test_live_worker_silences_reminders_and_ledger_only_run_does_not(
     standing_env: Path,
     recorder: _WakeRecorder,
 ) -> None:
@@ -603,28 +620,32 @@ def test_active_run_silences_reminders_and_its_end_wakes_the_leader(
     _ = handoffs_deliver.deliver_pending(now=DAY)
     run = _linked_run(order.id, hours=4.0)
     during = DAY + 2 * 3600
-    assert handoffs_deliver.remind_standing(now=during) == ([], [])
-    with locked_run(run.id) as record:
-        assert record is not None
-        record.status = "ended"
-    ended_at = DAY + 3 * 3600
-    reminded, _ = handoffs_deliver.remind_standing(now=ended_at)
+    assert handoffs_deliver.remind_standing(
+        now=during, herdr=lambda _: _herdr_workers(run.id)
+    ) == ([], [])
+    assert handoffs_deliver.remind_standing(
+        now=during, herdr=lambda _: CommandResult(1)
+    ) == ([], [])
+    reminded, _ = handoffs_deliver.remind_standing(
+        now=during, herdr=lambda _: _herdr_workers()
+    )
     assert [h.id for h in reminded] == [order.id]
     assert run.id in recorder.body
-    again, _ = handoffs_deliver.remind_standing(now=ended_at + 60)
+    again, _ = handoffs_deliver.remind_standing(
+        now=during + 60, herdr=lambda _: _herdr_workers()
+    )
     assert again == []
 
 
-def test_past_deadline_run_counts_as_inactive(
+def test_past_deadline_order_waits_for_its_live_worker_to_stop(
     standing_env: Path, recorder: _WakeRecorder
 ) -> None:
     order = _standing()
     _ = handoffs_deliver.deliver_pending(now=DAY)
     run = _linked_run(order.id, hours=1.0)
-    stored = handoffs.find_handoff(order.id)
-    assert stored is not None
-    assert handoffs_orders.active_run(stored, DAY + 600, load_run) == run.id
-    assert handoffs_orders.active_run(stored, DAY + 2 * 3600, load_run) is None
+    assert handoffs_deliver.remind_standing(
+        now=DAY + 7200, herdr=lambda _: _herdr_workers(run.id)
+    ) == ([], [])
 
 
 def test_busy_leader_is_not_counted_and_done_order_stops(

@@ -7,8 +7,9 @@ last_verified: 2026-12-13
 
 # Standing handoffs
 
-Use a standing handoff to give a division a build order and follow its ticked runs
-until the order is complete.
+A live division leader picks up open handoffs, ready plans and authorized garden
+fixes until the division pauses, stops or runs out of ready work. Add
+`--run LENGTH` when a handoff needs a time box and linked ticked runs.
 
 ## Agent Index
 
@@ -34,13 +35,14 @@ orders.
 
 ## Driving it
 
-1. From an orchestrator session queue the order with
-   `agent-ops handoff add DIVISION TITLE MESSAGE --run 8h`. Save the printed handoff ID.
+1. From an orchestrator session queue work with
+   `agent-ops handoff add DIVISION TITLE MESSAGE`. Save the printed handoff ID.
+   Add `--run 8h` for an eight-hour time box.
 2. The receiving lead opens `agent-ops handoff list --division DIVISION` and
    reads the queued order. Use `--inbox` when adding an order that needs an
    out-of-band receipt. The receiving lead records that receipt with
    `agent-ops handoff ack ID`.
-3. From the receiving division, use the handoff ID with the
+3. Dispatch ready work from the receiving division. For a timed order, use the handoff ID with the
    `agent-ops start 8h --title TITLE GOAL --plan PLAN --tick --handoff ID` command
    with the approved plan. Confirm that the order lists the new run's ID.
 4. When the order's work is done, run `agent-ops handoff done ID`. Confirm its
@@ -49,8 +51,8 @@ orders.
 ## Gotchas
 
 Inbox acknowledgment records receipt and leaves completion to `handoff done`.
-A new run needs an open handoff ID. An active linked run suppresses reminders
-while it runs. The delivery tick records when it queues a notice. The receiver
+A linked run needs an open handoff ID. Herdr must show an active linked worker
+for the run to suppress reminders. The delivery tick records when it queues a notice. The receiver
 uses `agent-ops handoff list --division DIVISION --inbox` to read the notice
 and `agent-ops handoff ack ID` to record its first receipt. Automatic messages
 reach the same inbox while a desk is working, blocked, drafting, or between sessions.
@@ -62,6 +64,10 @@ from the tick timer or by hand, types it once the desk is idle, or drops it once
 every notice is acknowledged. The command reports newly queued notices, eligible
 unread notices and how many panes received a pointer. It also names each pane
 that received a pointer or is still holding one.
+
+Use `agent-ops divisions pause DIVISION` to hold automatic pickup and
+`agent-ops divisions resume DIVISION` to allow it again. The same open work
+can wake an idle desk again after a 30-minute cooldown.
 
 ## Follow up after a blocker
 
@@ -130,3 +136,5 @@ journal must be clear.
   A checkout-only fixture verified inbox receipt and completion.
 - The private Herdr and Codex replay in `tests/oversee_wake_smoke.py` checks
   queued follow-ups, draft preservation, and receipt deferral.
+- The checkout fixtures in `plugin/tests/test_ready_work.py` check pickup without
+  a timed run, stale records, live offload workers, garden findings, and repeated wakes.

@@ -315,7 +315,7 @@ def test_paused_run_allows_desk_sleep_and_resume_wakes_it(
     worker = JsonObject(name="ao-w", agent_status="working", workspace_id="wA1")
     herdr = FakeHerdr(workers=[worker])
     lines = desk_sleep.sleep_desks(targets, herdr, divs, _opts())
-    assert lines == ["kept ap:ovr awake (1 active worker(s); 1 active run(s))"]
+    assert lines == ["kept ap:ovr awake (1 active worker(s))"]
     _ = division_pause.change(["ap"], pause=True, now=now)
     slept = desk_sleep.sleep_desks(targets, herdr, divs, _opts(proc=tmp_path))
     assert (slept, herdr.closed()) == (["slept ap:ovr (0 MiB freed)"], ["wH2:p7"])
