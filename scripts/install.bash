@@ -360,6 +360,22 @@ PY
 		die 'Codex hook verification failed. Correct the mismatch and rerun the installer.'
 }
 
+herdr_integration_target() {
+	case "$1" in
+	agy) printf '%s\n' antigravity-cli ;;
+	claude | codex | grok) printf '%s\n' "$1" ;;
+	*) return 1 ;;
+	esac
+}
+
+herdr_integration_host() {
+	local target
+	((! remove)) || return 0
+	command -v herdr >/dev/null 2>&1 || return 0
+	target=$(herdr_integration_target "$1") || return 0
+	herdr integration install "$target"
+}
+
 if ((dry)); then
 	if ((! remove)); then printf 'Would stage commit %s at %s.\n' "$revision" "$snapshot"; fi
 	for host in "${hosts[@]}"; do
@@ -370,6 +386,10 @@ if ((dry)); then
 		agy:0) printf 'Would run agy plugin validate --strict and agy plugin install for %s.\n' "$providers/agy/$revision" ;;
 		*:1) printf 'Would remove the managed %s registrations for agent-ops.\n' "$host" ;;
 		esac
+		if ((! remove)) && command -v herdr >/dev/null 2>&1 &&
+			herdr_target=$(herdr_integration_target "$host"); then
+			printf 'Would run herdr integration install %s.\n' "$herdr_target"
+		fi
 	done
 	if ((cli)); then
 		if ((remove)); then
@@ -411,7 +431,10 @@ if ((! remove)); then
 	fi
 	[[ -x $target ]] || die "Incomplete snapshot at $snapshot."
 fi
-for host in "${hosts[@]}"; do "${host}_host"; done
+for host in "${hosts[@]}"; do
+	"${host}_host"
+	herdr_integration_host "$host"
+done
 if ((cleanup_timer && remove)); then
 	unlink_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
 fi

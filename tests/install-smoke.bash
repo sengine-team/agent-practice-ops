@@ -55,6 +55,16 @@ for setting in After=graphical-session.target WantedBy=graphical-session.target 
 done
 rm "$scratch/hosts/"{herdr,sleep,agent-ops}
 
+cat >"$scratch/hosts/herdr" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' herdr "$@" >> "$AGENT_RUNS_INSTALL_LOG"
+if [[ -n ${AOPS_HERDR_INTEGRATION_LOG:-} ]]; then
+	printf '%s\n' "$*" >> "$AOPS_HERDR_INTEGRATION_LOG"
+fi
+SH
+chmod +x "$scratch/hosts/herdr"
+
 cat >"$scratch/hosts/claude" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -543,3 +553,24 @@ grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 24h' "$refresh"
 [[ ! -e "$units/agent-garden-escalate.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-garden-escalate.timer" ]]
 [[ ! -L "$command_link" ]]
+
+rm -rf -- "$XDG_DATA_HOME/agent-practices"
+herdr_integration_log="$scratch/herdr-integration.log"
+cat >"$scratch/hosts/herdr" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >>"$AOPS_HERDR_INTEGRATION_LOG"
+SH
+chmod +x "$scratch/hosts/herdr"
+export AOPS_HERDR_INTEGRATION_LOG="$herdr_integration_log"
+: >"$herdr_integration_log"
+dry_herdr=$("$root/install.sh" --host agy --dry-run)
+grep -Fxq 'Would run herdr integration install antigravity-cli.' <<<"$dry_herdr"
+[[ ! -s "$herdr_integration_log" ]]
+"$root/install.sh" --host claude,grok,agy --skip-cli
+grep -Fxq 'integration install claude' "$herdr_integration_log"
+grep -Fxq 'integration install grok' "$herdr_integration_log"
+grep -Fxq 'integration install antigravity-cli' "$herdr_integration_log"
+: >"$herdr_integration_log"
+"$root/install.sh" --host claude --uninstall --skip-cli
+[[ ! -s "$herdr_integration_log" ]]
