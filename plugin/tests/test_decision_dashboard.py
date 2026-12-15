@@ -418,7 +418,7 @@ def test_watch_mode_streams_ndjson_and_tty_text_until_interrupt() -> None:
             args,
             _NOW,
             outputs.append,
-            decision_records.list_decisions,
+            (decision_records.list_decisions, briefs.list_briefs),
             runtime=WatchRuntime(
                 sleep=fake_sleep,
                 clock=lambda: next(ticks),

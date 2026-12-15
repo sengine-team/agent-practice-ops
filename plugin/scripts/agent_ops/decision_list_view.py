@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from agent_ops import decision_dashboard as decision_dashboard
 from agent_ops import divisions, list_format
 
 if TYPE_CHECKING:

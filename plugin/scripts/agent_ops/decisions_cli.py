@@ -9,6 +9,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    briefs,
     decision_authority,
     decision_briefs,
     decision_list_view,
@@ -19,8 +20,8 @@ from agent_ops import (
     divisions,
     sprawl_grant,
 )
-from agent_ops import decision_dashboard as dash
 from agent_ops.commands import TIMED_OUT, make_runner
+from agent_ops.decision_list_view import decision_dashboard as dash
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -41,9 +42,8 @@ def register(parser: argparse.ArgumentParser) -> None:
         ("next", "show the single active owner question"),
     ):
         _ = commands.add_parser(name, help=summary)
-    decision_list_view.configure_list_parser(
-        commands.add_parser("list", help="show decisions and route receipts")
-    )
+    list_cmd = commands.add_parser("list", help="show decisions and route receipts")
+    decision_list_view.configure_list_parser(list_cmd)
     dash.register(commands.add_parser("dashboard", help="show waiting decisions"))
     verify = commands.add_parser("verify", help="check the current dialog or brief")
     _ = verify.add_argument("id")
@@ -242,7 +242,8 @@ def run_command(
 ) -> int:
     try:
         if str(args.decisions_command) == "dashboard":
-            return dash.run(args, now, out, decision_records.list_decisions)
+            loaders = (decision_records.list_decisions, briefs.list_briefs)
+            return dash.run(args, now, out, loaders)
         out(_dispatch(args, now, log))
     except ValueError as exc:
         err(str(exc))
