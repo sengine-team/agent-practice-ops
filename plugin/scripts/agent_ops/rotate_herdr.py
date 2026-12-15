@@ -43,7 +43,6 @@ _OVERSEE_FLAGS = (
 def configure_oversee_parser(
     cmd: argparse.ArgumentParser, kinds: Sequence[str], perm_levels: Sequence[str]
 ) -> None:
-    """Add ``agent-ops oversee`` flags to ``cmd``."""
     _ = cmd.add_argument("division", nargs="?", default=None, help="division or repo")
     _ = cmd.add_argument("--kind", choices=kinds, default=None, help="host kind")
     _ = cmd.add_argument("--model", default="", help="native model ID")
@@ -69,7 +68,7 @@ def _rows(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject]:
     return [r for r in rows if isinstance(r, JsonObject)] if is_list(rows) else []
 
 
-def _non_int_panes(
+def non_int_panes(
     runner: Runner, workspace_id: str
 ) -> tuple[list[tuple[JsonObject, str]], dict[str, str]]:
     panes = [
@@ -101,12 +100,12 @@ def _non_int_panes(
 
 def list_workspace_panes(runner: Runner, workspace_id: str) -> list[str]:
     """Return non-interactive pane IDs currently belonging to ``workspace_id``."""
-    return [pid for _, pid in _non_int_panes(runner, workspace_id)[0]]
+    return [pid for _, pid in non_int_panes(runner, workspace_id)[0]]
 
 
 def prune_stale_panes(runner: Runner, ws_id: str, ws_label: str = "") -> list[str]:
     """Close unfocused agent-less stale/bare-shell tabs in an oversee workspace."""
-    non_int, tab_labels = _non_int_panes(runner, ws_id)
+    non_int, tab_labels = non_int_panes(runner, ws_id)
     if len(non_int) <= 1:
         return []
     live = {
@@ -130,7 +129,6 @@ def workspace_status_map(runner: Runner) -> dict[str, tuple[str, str]]:
 
 
 def agent_rows(runner: Runner, *, pane_id: str = "") -> list[JsonObject]:
-    """Return live Herdr agent rows, limited to one pane when specified."""
     rows = _rows(runner, ["agent", "list"], "agents")
     return [row for row in rows if row.get("pane_id") == pane_id] if pane_id else rows
 

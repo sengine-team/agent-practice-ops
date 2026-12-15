@@ -19,7 +19,7 @@ HARD_NUDGE_SECONDS = 4 * 3600
 CONTEXT_NUDGE_TOKENS = 150_000
 ROTATE_RETRY_SECONDS = 30 * 60
 ROTATABLE: frozenset[str] = frozenset({"idle", "done"})
-_FORCE_ROTATABLE: frozenset[str] = frozenset({"idle", "done", "blocked", "unknown"})
+_FORCE_ROTATABLE = frozenset({"idle", "done", "blocked", "unknown", "dropped"})
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,7 @@ def rotation_action(state: RotationState, *, force: bool = False) -> str:
     over_ctx = state.context_tokens >= CONTEXT_NUDGE_TOKENS
     if state.status == "working" and not state.nudged and (over_age or over_ctx):
         return "nudge"
-    return "skip"
+    return {"dropped": "rotate"}.get(state.status, "skip")
 
 
 def nudge_reason(state: RotationState, open_work: str) -> str:

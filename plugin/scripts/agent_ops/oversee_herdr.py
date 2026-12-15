@@ -50,8 +50,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class LaunchTarget:
-    """Bundle of workspace, pane, host kind, permissions, and oversee target."""
-
     ws_id: str
     pane_id: str
     kind: str
@@ -226,6 +224,4 @@ class _TrackedReopen:
 
 def _started_label(launched: herdr_verify.VerifiedLaunch) -> str:
     """The engine started, followed by why when it replaced Codex."""
-    return (
-        f"{launched.kind} ({launched.fallback})" if launched.fallback else launched.kind
-    )
+    return f"{launched.kind} ({fb})" if (fb := launched.fallback) else launched.kind

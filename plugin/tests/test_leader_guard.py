@@ -16,10 +16,12 @@ from agent_ops import (
     oversee_sessions,
     prompts,
     quota_select,
+    rotate,
 )
+from agent_ops.commands import CommandResult
 from agent_ops.jsontypes import JsonObject
 from agent_ops.rotate_engine import DIVISION_SWITCH_MARGIN, clear_lead
-from test_rotation_guard import _RotationHerdr
+from test_rotation_guard import _divs, _RotationHerdr
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -177,3 +179,19 @@ def test_oversee_named_model_rotation_and_override(
         "restarted",
         "gemini-4-neon-low",
     )
+
+
+def test_leaderless_desk_relaunches_unless_sleeping() -> None:
+    def once(mark: str) -> list[str]:
+        def run(_args: list[str]) -> CommandResult:
+            row = {"workspace_id": "w", "pane_id": "p", "tab_id": "t", "label": mark}
+            ws = {"workspace_id": "w", "label": "ap:ovr"}
+            hit = {"panes": [row], "tabs": [row], "agents": [], "workspaces": [ws]}
+            return CommandResult(0, json.dumps({"result": hit}), "")
+
+        return rotate.run_rotation(
+            run, _divs(), "ap", force=False, relaunch=lambda *_a: ("claude", "p")
+        )
+
+    assert once("ap:ovr") == ["rotated ap:ovr -> claude (p)"]
+    assert once("ap:ovr-sleeping") == ["skipped ap:ovr (sleeping)"]

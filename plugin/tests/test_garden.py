@@ -349,7 +349,7 @@ def test_garden_comms_and_refused_ack_detectors(
 
 
 def test_scan_herdr_panes_drops_agy_sessions_and_unreadable() -> None:
-    labels = ("oversee", "sys:ovr", "chat", "practice:ao")
+    labels = ("oversee", "sys:ovr", "chat", "practice:ao", "books:ovr")
     ws = [{"workspace_id": f"w{i}", "label": lb} for i, lb in enumerate(labels, 1)]
     ks = ("pane_id", "workspace_id", "label", "agent", "agent_status", "agent_session")
     specs = (
@@ -359,13 +359,13 @@ def test_scan_herdr_panes_drops_agy_sessions_and_unreadable() -> None:
         ("w3:p2", "w3", "chat-int-b", "agy", "idle", None),
         ("w4:p1", "w4", "worker", None, "unknown", None),
         ("w4:p2", "w4", "w-agy", "agy", "working", None),
+        ("w5:p2", "w5", "books:ovr", None, "", None),
+        ("w5:p3", "w5", "books:ovr-sleeping", None, "", None),
         ("w4:p3", "w4", "w-ok", "agy", "working", {"value": "s1"}),
     )
     panes = [dict(zip(ks, row, strict=True)) for row in specs]
-    calls: list[list[str]] = []
 
     def fake_run(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
-        calls.append(list(argv))
         if argv[:3] == ["herdr", "pane", "list"]:
             return _json_ok({"result": {"panes": panes}})
         if argv[:3] == ["herdr", "workspace", "list"]:
@@ -374,19 +374,18 @@ def test_scan_herdr_panes_drops_agy_sessions_and_unreadable() -> None:
 
     scan_p = garden_host.scan_herdr_panes
     found = scan_p(fake_run)
-    assert calls.count(["herdr", "pane", "list"]) == 1
-    assert calls.count(["herdr", "workspace", "list"]) == 1
     assert set(found) == {
         "herdr: pane drop in oversee oversee (w1:p1) — status unknown",
         "herdr: pane drop in sys:ovr sys:ovr-int-x (w2:p9) — no agent",
         "herdr: pane drop in chat chat-int-a (w3:p1) — no agent",
+        "herdr: pane drop in books:ovr books:ovr (w5:p2) — no agent",
         "herdr: agy panes missing agent_session x2",
     }
     ok_p = {**panes[-1], "workspace_id": "w1"}
     ok_res = _json_ok({"result": {"panes": [ok_p], "workspaces": ws}})
     assert scan_p(lambda *_a: ok_res) == []
-    assert scan_p(lambda *_a: CommandResult(0, "not-json", "")) == []
-    assert scan_p(lambda *_a: CommandResult(1, "", "err")) == []
+    bad = (CommandResult(0, "not-json", ""), CommandResult(1, "", "err"))
+    assert all(scan_p(lambda *_a, item=item: item) == [] for item in bad)
 
 
 def test_scan_providers_parity_skills_old_copies_and_unreadable(

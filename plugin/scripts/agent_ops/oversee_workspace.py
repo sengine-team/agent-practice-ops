@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops import herdr_launch, pane_tmp, quota_select
+from agent_ops import herdr_launch, pane_tmp, quota_select, rotate_herdr
 from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.oversee_target import (
     OverseeError,
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from agent_ops.commands import Runner
+    from agent_ops.rotate_policy import Leader
 
 
 def _list_field(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject]:
@@ -50,6 +52,21 @@ def find_live_agent(
             pane = raw.get("pane_id")
             return str(ws), str(pane) if pane else None
     return None, None
+
+
+def mark_leaderless(runner: Runner, leader: Leader) -> Leader:
+    if leader.name:
+        return leader
+    rows, tabs = rotate_herdr.non_int_panes(runner, leader.ws_id)
+    mark = f"{leader.ws_label}-sleeping"
+    labels = {
+        str(r.get("label") or tabs.get(str(r.get("tab_id") or ""), "")) for r, _ in rows
+    }
+    asleep = bool(leader.div_arg) and labels == {mark}
+    status = (
+        "sleeping" if asleep else "dropped" if leader.status in {"", "unknown"} else ""
+    )
+    return replace(leader, status=status) if status else leader
 
 
 def _root_field(data: JsonObject, key: str) -> str:

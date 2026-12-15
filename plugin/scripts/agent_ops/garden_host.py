@@ -55,15 +55,15 @@ def scan_herdr_agents(run: ExecFn) -> list[str]:
 
 def _pane_drop(pane: JsonObject, ws_map: dict[str, str]) -> str | None:
     ws = ws_map.get(str(pane.get("workspace_id", "")), "")
-    if not _WATCH_WS_RE.fullmatch(ws):
-        return None
     agent = str(pane.get("agent") or "").strip()
-    st = str(pane.get("agent_status", "")).lower()
+    st, pid = str(pane.get("agent_status", "")).lower(), str(pane.get("pane_id", "?"))
+    label = str(pane.get("label") or pid)
+    if not _WATCH_WS_RE.fullmatch(ws) or label == f"{ws}-sleeping":
+        return None
     if (bool(agent), st == "unknown") == (True, False):
         return None
-    pid = str(pane.get("pane_id", "?"))
     why = ("no agent", "status unknown")[bool(agent)]
-    return f"herdr: pane drop in {ws} {pane.get('label') or pid} ({pid}) — {why}"
+    return f"herdr: pane drop in {ws} {label} ({pid}) — {why}"
 
 
 def scan_herdr_panes(run: ExecFn) -> list[str]:

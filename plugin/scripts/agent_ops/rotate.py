@@ -12,6 +12,7 @@ from agent_ops import (
     inbox_cutover,
     leader_load,
     oversee_sessions,
+    oversee_workspace,
     prompt_snapshot,
     prompts,
     rotate_herdr,
@@ -63,7 +64,8 @@ def _build_state(
         resting=leader.status in ROTATABLE,
         now=now,
     )
-    ready = prompts.handoff_ready(agent_name, None if age_s is None else now - age_s)
+    noted = prompts.handoff_ready(agent_name, None if age_s is None else now - age_s)
+    ready = noted or leader.status == "dropped"
     div_key = leader.div.name if leader.div is not None else "oversee"
     ctx = 0 if force or nudged else context_usage.read_context_tokens(div_key)
     is_div = leader.div_arg is not None
@@ -128,6 +130,7 @@ def _apply_one(
     force: bool,
     relaunch: Relaunch,
 ) -> str:
+    leader = oversee_workspace.mark_leaderless(runner, leader)
     state = _build_state(leader, load, force=force)
     if leader.div_arg is None and inbox_cutover.fenced(inbox_cutover.OVERSEE):
         return f"held {leader.label} (Oversee inbox cutover)"
@@ -135,7 +138,7 @@ def _apply_one(
     if action == "nudge":
         return _nudge(leader, rotate_policy.nudge_reason(state, load.describe()))
     if action == "sleep":
-        ws_id, lbl = leader.ws_id, leader.ws_label
+        ws_id, lbl = leader.ws_id, f"{leader.ws_label}-sleeping"
         pane = rotate_herdr.sleep_workspace(runner, ws_id, lbl, default_cwd(None))
         return f"slept {leader.label} ({pane or ws_id})"
     if action == "hold":

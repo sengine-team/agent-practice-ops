@@ -36,7 +36,6 @@ def herdr(args: Sequence[str], runner: Runner) -> CommandResult:
 
 
 def herdr_json(args: Sequence[str], runner: Runner) -> JsonObject:
-    """Run ``herdr`` and decode its JSON object output."""
     res = herdr(args, runner)
     parsed = loads_object(res.stdout)
     if parsed is None:
@@ -45,7 +44,6 @@ def herdr_json(args: Sequence[str], runner: Runner) -> JsonObject:
 
 
 def find_socket(environ: Mapping[str, str], runner: Runner) -> str:
-    """Return the active Herdr Unix socket path."""
     env_path = environ.get("HERDR_SOCKET_PATH", "").strip()
     if env_path:
         return env_path
@@ -85,7 +83,6 @@ def move_workspace(workspace_id: str, insert_index: int, socket_path: str) -> No
 
 
 def move_workspace_to_top(workspace_id: str, socket_path: str) -> None:
-    """Move ``workspace_id`` to index 0 via Herdr's ``workspace.move`` socket API."""
     move_workspace(workspace_id, 0, socket_path)
 
 
@@ -144,8 +141,6 @@ _GENERAL_BRIEF = (
 
 @dataclass(frozen=True)
 class OverseeTarget:
-    """Workspace, agent, environment, and brief metadata for one oversee desk."""
-
     workspace_label: str
     agent_name: str
     brief: str
@@ -157,7 +152,6 @@ class OverseeTarget:
 
 
 def general_target() -> OverseeTarget:
-    """Target specification for the singleton General Staff ``oversee`` desk."""
     return OverseeTarget(
         workspace_label=WORKSPACE_LABEL,
         agent_name=AGENT_NAME,
@@ -172,7 +166,6 @@ def general_target() -> OverseeTarget:
 def division_brief(
     div: divisions.Division, all_divs: Mapping[str, divisions.Division]
 ) -> str:
-    """Build the standing orientation brief for a division leader."""
     repos = divisions_match.division_repos(div, all_divs)
     repo_list = ", ".join(r.name for r in repos[:12]) or str(div.cwd or div.name)
     if len(repos) > 12:
@@ -201,7 +194,6 @@ def division_brief(
 def division_target(
     div: divisions.Division, all_divs: Mapping[str, divisions.Division]
 ) -> OverseeTarget:
-    """Target specification for a standing division leader workspace."""
     return OverseeTarget(
         workspace_label=divisions.workspace_label(div),
         agent_name=divisions.agent_name(div),

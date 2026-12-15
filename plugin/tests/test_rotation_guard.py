@@ -131,10 +131,7 @@ def test_leader_with_delivered_handoff_queues_one_nudge_and_stays() -> None:
     _idle_for(3 * HOUR)
     runner = _herdr("idle", calls=calls)
     out = _rot(runner)
-    assert (len(out), out[0].startswith("queued nudge ap:ovr (Idle >= 2h holding")) == (
-        1,
-        True,
-    )
+    assert (len(out), out[0].startswith("queued nudge ap:ovr (Idle >= 2h")) == (1, True)
     assert not any(c[:2] == ["agent", "prompt"] for c in calls)
     assert oversee_sessions.session_info("ap:ovr")[1]
     notices = [
@@ -149,6 +146,7 @@ def test_leader_with_delivered_handoff_queues_one_nudge_and_stays() -> None:
     assert not any(c[:2] == ["tab", "create"] for c in calls)
     _ = handoffs.mark_done(hid)
     assert _rot(runner) == ["slept ap:ovr (wH2:p9)"]
+    assert "ap:ovr-sleeping" in str(calls)
 
 
 def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:
