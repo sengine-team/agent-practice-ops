@@ -13,8 +13,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops.codex_app_server import AppServerError, CodexAppServer, app_server_home
-from agent_ops.codex_hook_trust import TRUSTED, listed_hooks, trust_shipped_hooks
+from agent_ops.codex_hook_trust import (
+    TRUSTED,
+    TrustReport,
+    listed_hooks,
+    trust_edit,
+    trust_shipped_hooks,
+)
 from agent_ops.codex_local_plugins import local_plugin
+from agent_ops.codex_plugin_tree import filter_user_hooks, user_hook_problem
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -77,6 +84,45 @@ def _check(server: AppServer, cwd: Path, home: Path | None) -> HookCheck:
         source for h in remaining if isinstance(source := h.get("source"), str)
     )
     return HookCheck(left, tuple(retrusted), tuple(refused), untrusted_sources=sources)
+
+
+def _plan_user_trust(hooks: list[JsonObject], hooks_path: Path) -> TrustReport:
+    resolved = hooks_path.resolve()
+    expected, ours = filter_user_hooks(hooks, hooks_path)
+    report = TrustReport()
+    for hook in ours:
+        key = str(hook.get("key", ""))
+        already = hook.get("trustStatus") in TRUSTED
+        if problem := user_hook_problem(hook, expected, resolved):
+            (report.stale if already else report.problems).append(problem)
+            continue
+        current = str(hook.get("currentHash"))
+        report.hashes[key] = current
+        _ = (
+            report.already.append(key)
+            if already
+            else report.pending.setdefault(key, current)
+        )
+    return report
+
+
+def trust_user_hooks(
+    server: AppServer, hooks_path: Path, *, dry_run: bool = False
+) -> TrustReport:
+    """Trust user-level Codex hooks from ``hooks_path``; refuse all writes on any mismatch."""
+    home = hooks_path.parent
+    report = _plan_user_trust(listed_hooks(server, home), hooks_path)
+    if report.problems or dry_run or not report.pending:
+        return report
+    _ = server.request("config/batchWrite", trust_edit(report.pending))
+    after = _plan_user_trust(listed_hooks(server, home), hooks_path)
+    for key, planned in report.pending.items():
+        ok = key in after.already and after.hashes.get(key) == planned
+        (report.trusted if ok else report.problems).append(
+            key if ok else f"{key}: not trusted after writing {planned}"
+        )
+    report.problems.extend(after.problems)
+    return report
 
 
 def check_launch_hooks(

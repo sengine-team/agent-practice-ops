@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import stat
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from typing import TYPE_CHECKING
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
 SYMLINK = "symlink"
@@ -67,11 +69,10 @@ def _snake(event: str) -> str:
     return re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
 
 
-def shipped_hooks(plugin: ShippedPlugin) -> dict[str, str]:
-    """Map each hook ``plugin`` ships to its Codex key and command template."""
-    data = loads_object((plugin.root / plugin.hooks_file).read_text(encoding="utf-8"))
+def hooks_in_file(path: Path, prefix: str) -> dict[str, str]:
+    """Map each hook in ``path`` to its Codex key (prefixed by ``prefix``) and command."""
+    data = loads_object(path.read_text(encoding="utf-8"))
     events = data.get("hooks") if data is not None else None
-    prefix = f"{plugin.plugin_id}:{plugin.hooks_file}"
     found: dict[str, str] = {}
     for event, groups in events.items() if isinstance(events, JsonObject) else ():
         for g_idx, group in enumerate(json_objects(groups)):
@@ -80,3 +81,58 @@ def shipped_hooks(plugin: ShippedPlugin) -> dict[str, str]:
                     handler.get("command")
                 )
     return found
+
+
+def user_hooks_path(home: Path) -> Path | None:
+    """Return ``home / 'hooks.json'`` when present and owner-only writable, else None."""
+    path = home / "hooks.json"
+    if not path.exists() and not path.is_symlink():
+        return None
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{path} is not a regular file")
+    for item in (home, path):
+        info = item.stat()
+        if info.st_uid != os.getuid():
+            raise ValueError(f"{item} belongs to another user")
+        if info.st_mode & 0o022:
+            raise ValueError(f"{item} is writable by others")
+    return path
+
+
+def user_hook_problem(
+    hook: JsonObject, expected: Mapping[str, str], resolved: Path
+) -> str | None:
+    """Why a listed user hook cannot be trusted, or None when it matches ``resolved``."""
+    key = str(hook.get("key", ""))
+    if key not in expected or hook.get("command") != expected[key]:
+        return f"{key}: command differs from {resolved}"
+    current = hook.get("currentHash")
+    if not isinstance(current, str) or not current:
+        return f"{key}: Codex reported no usable hash"
+    return None
+
+
+def filter_user_hooks(
+    hooks: list[JsonObject], hooks_path: Path
+) -> tuple[dict[str, str], list[JsonObject]]:
+    """Return expected commands and enabled listed hooks for ``hooks_path``."""
+    resolved = hooks_path.resolve()
+    expected = {
+        **hooks_in_file(hooks_path, str(resolved)),
+        **hooks_in_file(hooks_path, str(hooks_path)),
+    }
+    ours = [
+        h
+        for h in hooks
+        if h.get("source") == "user"
+        and h.get("enabled") is not False
+        and h.get("sourcePath") == str(hooks_path)
+    ]
+    return expected, ours
+
+
+def shipped_hooks(plugin: ShippedPlugin) -> dict[str, str]:
+    """Map each hook ``plugin`` ships to its Codex key and command template."""
+    return hooks_in_file(
+        plugin.root / plugin.hooks_file, f"{plugin.plugin_id}:{plugin.hooks_file}"
+    )
