@@ -211,6 +211,12 @@ Overseer approved redesign of agent_ops.list_views: agent-practice: 2026-12-15: 
 
 Lead decision `b-20261215-2135-a1b7` records both scopes for `2f3a478` under delegation `b-20261213-1704-8cf7`. Expert review `b-20261215-2134-5e1b` verified that the parser owns the mutually exclusive priority flags and that list views own priority filtering, ordering, and display.
 
+Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-15: "Allow the temporary 1,066-line cap for persisted scan notices. Keep the January 13, 2027 deadline and 970-line target. Preserve notice delivery for new and revised briefs and suppression after acknowledgment."
+
+Overseer approved redesign of tests.codex_trust: agent-practice: 2026-12-15: "Consolidate repeated host and SSH setup in test_codex_project_hooks.py toward the prior 726-line cap. Preserve the command assertions, modern preflight results, and legacy retry success and failure."
+
+The lead recorded both grants against decision `b-20261215-2317-9a39` and expert review `b-20261215-2318-92a7`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

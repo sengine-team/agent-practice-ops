@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     decision_briefs,
+    decision_local,
     decision_recovery,
     decision_routes,
     decision_scan,
@@ -35,11 +36,6 @@ _DESK_NOTE = (
     "Record the reply with `agent-ops decisions answer ID ANSWER`, adding "
     "`--knowledge REFERENCE` for reusable rulings. If canceled or interrupted, leave "
     "the ID pending. The tick routes the answer and selects the next question."
-)
-_REVIEW_NOTE = (
-    "Run `agent-ops decisions scan` to review open decision briefs. Verify each genuine "
-    "owner choice and any claimed gate's cited lead review before qualifying it with "
-    "`agent-ops decisions qualify ID`. Use `agent-ops decisions next` for the active question."
 )
 
 
@@ -84,25 +80,6 @@ def _notify_active(row: JsonObject, desk: JsonObject) -> None:
         row["notified"] = key
 
 
-def _notify_reviews(rows: list[JsonObject], desk: JsonObject, now: float) -> None:
-    notices = [
-        item
-        for item in handoffs.list_handoffs(divisions.OVERSEE_DIVISION, inbox=True)
-        if item.id.startswith("h-message-") and item.message == _REVIEW_NOTE
-    ]
-    for duplicate in notices[:-1]:
-        _ = handoffs.mark_done(duplicate.id, now=now)
-    candidates = decision_briefs.review_candidates(rows)
-    if candidates and (
-        notices
-        or decision_routes.notify_oversee(
-            desk, _REVIEW_NOTE, decision_briefs.review_key(candidates[-1])
-        )
-    ):
-        for row in candidates:
-            row["notified"] = decision_briefs.review_key(row)
-
-
 def _select(rows: list[JsonObject]) -> JsonObject | None:
     for row in rows:
         if row.get("active") is True and not eligible(row):
@@ -118,10 +95,21 @@ def _select(rows: list[JsonObject]) -> JsonObject | None:
 def tick(now: float) -> bool:
     """Collect, reconcile routes, and keep the desk on the same unanswered ID."""
     path = path_for_decisions()
+    review_path = path.with_name("decision-scan-notice.json")
     config = divisions.load_divisions()
     run = make_runner("herdr", seconds=HERDR_SCAN_TIMEOUT_S)
     with divisions.file_lock(path):
         rows = list_decisions()
+        stored = next(iter(divisions.read_json_list(review_path)), None)
+        watermark = (
+            JsonObject(
+                revisions=JsonObject(
+                    decision_briefs.review_revisions(rows, previously_notified=True)
+                )
+            )
+            if stored is None
+            else JsonObject(stored)
+        )
         scan = decision_scan.collect(run, config, now=now)
         if scan is not None:
             _observe(rows, scan, now)
@@ -130,7 +118,7 @@ def tick(now: float) -> bool:
         receipts = {item.id: item for item in handoffs.list_handoffs(include_done=True)}
         for row in rows:
             decision_routes.route_dialog(row, receipts, now)
-            decision_briefs.close_completed(row, now)
+            decision_local.close_completed(row, now)
             if scan is not None:
                 decision_recovery.recover(row, scan, config, now)
                 decision_recovery.stale(row, scan, config, now)
@@ -138,6 +126,8 @@ def tick(now: float) -> bool:
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
         if pending and (scan is not None or pending.get("source") == "brief"):
             _notify_active(pending, desk)
-        _notify_reviews(rows, desk, now)
+        decision_routes.notify_reviews(rows, desk, now, watermark)
+        if watermark != stored:
+            divisions.write_json_list(review_path, [watermark])
         divisions.write_json_list(path, rows)
     return scan is not None
