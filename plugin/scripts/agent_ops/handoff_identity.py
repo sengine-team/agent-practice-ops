@@ -11,18 +11,17 @@ from agent_ops.runs import calling_sessions
 
 def owns_handoff(division: str) -> bool:
     """Verify the receiving leader by session context or live registration."""
+    env = os.environ
     kind, _, recipient = division.partition(":")
     if kind == "dispatch" and recipient:
-        return os.environ.get("AGENT_OPS_DISPATCH_ID") == recipient
+        return env.get("AGENT_OPS_DISPATCH_ID") == recipient
     if kind == "session" and recipient:
-        return recipient in calling_sessions(os.environ)
+        return recipient in calling_sessions(env)
     if (kind == "agent" and recipient) or divisions.desk_tag(division):
         return is_live_leader(division)
-    if divisions.require_orchestrator(os.environ) is not None:
+    if divisions.require_orchestrator(env) is not None:
         return False
-    caller = os.environ.get("AGENT_OPS_DIVISION") or os.environ.get(
-        "AGENT_RUNS_DIVISION"
-    )
+    caller = env.get("AGENT_OPS_DIVISION") or env.get("AGENT_RUNS_DIVISION")
     if division == divisions.OVERSEE_DIVISION:
         return (not caller or caller == division) and is_live_leader(division)
     return caller == division if caller else is_live_leader(division)
@@ -64,9 +63,10 @@ def is_live_leader(division: str) -> bool:
     )
 
 
-def canonical_division(query: str) -> str:
+def canonical_division(query: str, *, allow_desk: bool = False) -> str:
     name = query.strip()
     if not name or name.casefold() == divisions.OVERSEE_DIVISION:
         return name.lower()
-    matched = divisions.find_division(name, divisions.load_divisions())
-    return matched.name if matched is not None else name
+    fn = divisions.find_desk if allow_desk else divisions.find_division
+    q = name.removeprefix("agent:") if allow_desk else name
+    return d.name if (d := fn(q, divisions.load_divisions())) is not None else name

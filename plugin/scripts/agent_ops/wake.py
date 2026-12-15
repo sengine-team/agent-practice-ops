@@ -62,13 +62,13 @@ class WakeResult:
         return "" if self.outcome == "queued" else self.detail or self.outcome
 
 
-def _recipient(target_agent: str, division: str | None) -> str:
-    """Choose the inbox queue that owns a message recipient."""
-    if division is not None and division.strip():
-        return division.strip()
+def queue_for(target_agent: str, division: str | None = None) -> str:
+    """Choose the canonical inbox queue that owns a message recipient."""
+    if division and division.strip():
+        return handoffs.canonical_division(division.strip())
     if target_agent == inbox_cutover.OVERSEE or target_agent.startswith("oversee-"):
         return inbox_cutover.OVERSEE
-    return f"agent:{target_agent.strip()}"
+    return handoffs.canonical_division(f"agent:{target_agent.strip()}", allow_desk=True)
 
 
 def _safe_recipient(recipient: str) -> bool:
@@ -95,7 +95,7 @@ def wake_agent(
     """Queue one deduplicated message without touching a live agent pane."""
     options = WakeOptions() if opts is None else opts
     target = target_agent.strip()
-    recipient = handoffs.canonical_division(_recipient(target, division))
+    recipient = queue_for(target, division)
     if not _safe_recipient(target):
         result = WakeResult("failed", target_agent, detail="unsafe message recipient")
     elif (
