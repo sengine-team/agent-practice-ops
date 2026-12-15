@@ -35,7 +35,7 @@ Scoped Sprawl approval grants let a managed worker apply an already recorded bud
 
 The optional dispatcher timer, named T0 in Agent Ops, is a user systemd unit. `./install.sh` installs the CLI and host registrations. `./install.sh --systemd` refreshes unit links that are already present. It does not enable a timer that the owner has not enabled.
 
-First-time setup is a separate owner step: link the tick units, reload the user systemd manager, and run `systemctl --user enable --now agent-ops-tick.timer`. `start-project-run` tells the operator to report when that timer is not active. A run started with both `--plan` and `--tick` can still dispatch once from the calling session. The two-minute global pass waits until the owner enables the timer.
+First-time setup is a separate owner step: link the tick units, reload the user systemd manager, and run `systemctl --user enable --now agent-ops-tick.timer`. `start-project-run` tells the operator to report when that timer is not active. A run started with both `--plan` and `--tick` can still dispatch once from the calling session. The 30-second global pass waits until the owner enables the timer.
 
 The cleanup-only timer is also opt-in. `./install.sh --cleanup-timer` links `agent-ops-cleanup.timer` and does not enable it. That timer can run deterministic cleanup while the tick timer stays paused.
 
