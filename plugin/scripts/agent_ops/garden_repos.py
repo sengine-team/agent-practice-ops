@@ -32,43 +32,38 @@ def _collect(
 ) -> list[str]:
     """File stable handoff receipts and report detection or filing errors."""
     try:
-        debts = garden_sprawl.refactor_handoffs(
+        debt = garden_sprawl.refactor_handoff(
             repo,
-            division=division,
             today=datetime.fromtimestamp(now, UTC).date(),
             check_json=check_json,
         )
     except (OSError, ValueError) as exc:
         return [f"{repo.name}: could not read Sprawl debt ({exc})"]
-    found: list[str] = []
-    for debt in debts:
-        title = f"[{debt.priority} priority] {debt.title}"
-        if not preview:
-            try:
-                item = wake.queue_handoff(
-                    wake.HandoffInput(
-                        division=debt.division,
-                        repo=debt.repo,
-                        title=title,
-                        message=(
-                            f"{debt.message} Verify that the debt still applies, then "
-                            "plan and execute an authorized bounded refactor."
-                        ),
-                        priority=debt.priority,
+    if debt is None:
+        return []
+    title = f"[{debt.priority} priority] {debt.title}"
+    if not preview:
+        try:
+            item = wake.queue_handoff(
+                wake.HandoffInput(
+                    division=division,
+                    repo=str(repo),
+                    title=title,
+                    message=(
+                        f"{debt.message} Verify that the debt still applies, then "
+                        "plan and execute an authorized bounded refactor."
                     ),
-                    now=now,
-                    receipt=debt.dedup_key,
-                )
-            except (OSError, ValueError) as exc:
-                found.append(f"{repo.name}: could not queue {title} ({exc})")
-                continue
-            if item.done is not None:
-                continue
-        state = "intake candidate" if preview else "intake"
-        found.append(
-            f"{repo.name}: Sprawl {state} for {division}: {title} ({debt.dedup_key})"
-        )
-    return found
+                    priority=debt.priority,
+                ),
+                now=now,
+                receipt=debt.dedup_key,
+            )
+        except (OSError, ValueError) as exc:
+            return [f"{repo.name}: could not queue {title} ({exc})"]
+        if item.done is not None:
+            return []
+    state = "intake candidate" if preview else "intake"
+    return [f"{repo.name}: Sprawl {state} for {division}: {title} ({debt.dedup_key})"]
 
 
 _SPRAWL_FAIL_RE = re.compile(r"(\d+)\s+fail,\s+(\d+)\s+warn")
@@ -119,11 +114,11 @@ def scan_repos(
     repo_found: list[str] = []
     by_div: dict[str, list[str]] = {}
     preview = policy.dry_run or divisions.require_orchestrator(os.environ) is not None
-    for repo, owners, scan in garden_report.scan_grouped(
+    for repo, owners, intake_owner, scan in garden_report.scan_grouped(
         target_repos, loaded, scan_one
     ):
         repo_found.extend(scan.findings)
-        for owner in sorted(owners):
+        for owner in sorted(owners | {intake_owner}):
             intake = (
                 _collect(
                     repo,
@@ -132,11 +127,13 @@ def scan_repos(
                     now=policy.now,
                     preview=preview,
                 )
-                if owner in loaded
+                if owner == intake_owner
+                and owner in loaded
                 and (policy.allowed is None or owner in policy.allowed)
                 else []
             )
             repo_found.extend(intake)
-            if scan.findings or intake:
-                by_div.setdefault(owner, []).extend([*scan.findings, *intake])
+            findings = [*scan.findings, *intake] if owner in owners else intake
+            if findings:
+                by_div.setdefault(owner, []).extend(findings)
     return repo_found, by_div

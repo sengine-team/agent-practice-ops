@@ -124,23 +124,23 @@ def scan_grouped[T](
     target_repos: tuple[Path, ...],
     loaded: Mapping[str, divisions.Division],
     scan_one: Callable[[Path], T],
-) -> Iterator[tuple[Path, set[str], T]]:
-    """Scan canonical targets in parallel, yielding results in repository order."""
-    configured_sidecars = sidecars.load_sidecars()
+) -> Iterator[tuple[Path, set[str], str, T]]:
+    """Yield results, digest recipients, and the configured intake owner."""
+    configured = sidecars.load_sidecars()
+    sources = {s.dir.resolve(): s.repo for s in reversed(configured.values())}
     owners_by_target: dict[Path, set[str]] = {}
     for repo in target_repos:
-        sc = sidecars.resolve_sidecar(repo, configured_sidecars)
+        sc = sidecars.resolve_sidecar(repo, configured)
         target = sc.dir.resolve() if sc is not None else repo.resolve()
         if (target / ".git").exists():
             owner = divisions_match.resolve_division(repo, loaded).name
             owners_by_target.setdefault(target, set()).add(owner)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = pool.map(scan_one, owners_by_target)
-        for (repo, owners), found in zip(
-            owners_by_target.items(), results, strict=True
-        ):
-            yield repo, owners, found
+        scans = {repo: pool.submit(scan_one, repo) for repo in owners_by_target}
+        for repo, scan in scans.items():
+            owner = divisions_match.resolve_division(sources.get(repo, repo), loaded)
+            yield repo, owners_by_target[repo], owner.name, scan.result()
 
 
 def adhoc_targets(

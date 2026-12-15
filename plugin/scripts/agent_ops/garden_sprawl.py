@@ -1,9 +1,8 @@
-"""Turn Sprawl debt into stable, read-only refactor handoff payloads."""
+"""Summarize Sprawl debt in one stable refactor handoff per repository."""
 
 from __future__ import annotations
 
 import hashlib
-import json
 import tomllib
 from dataclasses import dataclass
 from datetime import date
@@ -13,37 +12,41 @@ from agent_ops import garden_sprawl_inputs
 from agent_ops.garden_sprawl_inputs import check_findings as check_findings
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
 type Priority = Literal["low", "normal", "high"]
-type DebtKind = Literal["accepted", "accepted-cap", "redesign-due"]
 
 _CONFIG = "agent-practice-sprawl.toml"
 _NORMAL_DAYS = 14
 _HIGH_DAYS = 7
+_TOP_ITEMS = 5
+_PRIORITY_ORDER: tuple[Priority, ...] = ("low", "normal", "high")
 
 
 @dataclass(frozen=True)
 class RefactorHandoff:
-    """The owning division can upsert this payload by its deduplication key."""
+    """A repository's refactor intake, ready to upsert by its key."""
 
-    division: str
-    repo: str
     dedup_key: str
     priority: Priority
-    kind: DebtKind
     title: str
     message: str
 
 
 @dataclass(frozen=True)
-class _Debt:
-    kind: DebtKind
-    subject: tuple[str, ...]
-    priority: Priority
-    title: str
-    message: str
+class _Acceptance:
+    name: str
+    expires: date | None
+    reason: str
+
+    def describe(self) -> str:
+        timing = (
+            f" Recorded expiry: {self.expires.isoformat()}."
+            if self.expires
+            else " No expiry is recorded."
+        )
+        context = f" Acceptance reason: {self.reason}" if self.reason else ""
+        return f"{self.name}.{timing}{context}"
 
 
 def _expiry_priority(expires: date | None, today: date) -> Priority:
@@ -55,102 +58,90 @@ def _expiry_priority(expires: date | None, today: date) -> Priority:
     return "normal" if days <= _NORMAL_DAYS else "low"
 
 
-def _accepted_debt(
-    section: str, identity: str, entry: dict[str, object], today: date
-) -> _Debt | None:
-    accepted, expiry = entry.get("accepted"), entry.get("expires")
-    reason = entry.get("reason")
-    if not isinstance(accepted, str) and not (
+def _acceptance(
+    name: str, entry: dict[str, object], accepted: bool
+) -> _Acceptance | None:
+    expiry, reason = entry.get("expires"), entry.get("reason")
+    if not accepted and not (
         isinstance(expiry, str) and isinstance(reason, str) and reason.strip()
     ):
         return None
-    expires = date.fromisoformat(expiry) if isinstance(expiry, str) else None
-    timing = (
-        f"Recorded expiry: {expires.isoformat()}."
-        if expires
-        else "No expiry is recorded."
-    )
-    context = f" Acceptance reason: {reason}" if isinstance(reason, str) else ""
-    return _Debt(
-        "accepted",
-        (section, identity),
-        _expiry_priority(expires, today),
-        f"Refactor accepted Sprawl entry {section}/{identity}",
-        f"Resolve {section}/{identity} and retire its acceptance in {garden_sprawl_inputs.BASELINE_PATH}. {timing}{context}",
+    return _Acceptance(
+        name,
+        date.fromisoformat(expiry) if isinstance(expiry, str) else None,
+        reason if isinstance(reason, str) else "",
     )
 
 
-def _cap_debt(count: int, cap: int) -> _Debt | None:
-    if not count or (count * 5 < cap * 4 and cap - count > 2):
-        return None
-    return _Debt(
-        "accepted-cap",
-        (),
-        "high" if count >= cap else "normal",
-        "Free Sprawl accepted-entry capacity",
-        f"The baseline uses {count} of {cap} accepted-entry slots. "
-        "Plan a bounded refactor that retires accepted regressions and frees capacity.",
-    )
-
-
-def _baseline_debts(repo: Path, cap: int, today: date) -> Iterator[_Debt]:
+def _baseline(repo: Path) -> tuple[list[_Acceptance], int]:
+    items: list[_Acceptance] = []
     count = 0
-    for section, raw in sorted(garden_sprawl_inputs.baseline_sections(repo).items()):
-        for identity, row in sorted(garden_sprawl_inputs.table(raw, section).items()):
-            entry = garden_sprawl_inputs.table(row, f"{section}/{identity}")
-            if section != "exceptions" and isinstance(entry.get("accepted"), str):
-                count += 1
-            if debt := _accepted_debt(section, identity, entry, today):
-                yield debt
-    if debt := _cap_debt(count, cap):
-        yield debt
-
-
-def _redesign_debts(config: dict[str, object], check_json: str) -> Iterator[_Debt]:
-    due = garden_sprawl_inputs.redesigns(config, check_json)
-    for module, detail in sorted(due.items()):
-        yield _Debt(
-            "redesign-due",
-            (module,),
-            "high",
-            f"Redesign Sprawl module {module}",
-            f"Plan a bounded refactor for {module}. Sprawl reports: {detail}",
-        )
-
-
-def _render(division: str, repo: str, debt: _Debt) -> RefactorHandoff:
-    identity = json.dumps((division, repo, debt.kind, *debt.subject))
-    key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-    return RefactorHandoff(
-        division,
-        repo,
-        f"garden-sprawl-{key}",
-        debt.priority,
-        debt.kind,
-        debt.title,
-        debt.message,
+    for section, raw in garden_sprawl_inputs.baseline_sections(repo).items():
+        for identity, row in garden_sprawl_inputs.table(raw, section).items():
+            name = f"{section}/{identity}"
+            entry = garden_sprawl_inputs.table(row, name)
+            accepted = isinstance(entry.get("accepted"), str)
+            count += section != "exceptions" and accepted
+            if item := _acceptance(name, entry, accepted):
+                items.append(item)
+    items.sort(
+        key=lambda item: (item.expires is None, item.expires or date.max, item.name)
     )
+    return items, count
 
 
-def refactor_handoffs(
-    repo: Path, *, division: str, today: date, check_json: str | None
-) -> tuple[RefactorHandoff, ...]:
-    """Read a canonical repo and an optional `check --no-update --format json` report.
+def _cap_pressure(count: int, cap: int) -> tuple[Priority, str]:
+    if count and count >= cap:
+        return "high", "at or over the cap"
+    if count and (count * 5 >= cap * 4 or cap - count <= 2):
+        return "normal", "near the cap"
+    return "low", "below the pressure threshold"
 
-    The caller supplies the owning division and the scan date. Use None when
-    the Sprawl report is unavailable to scan only the checked-in debt. Read
-    errors and malformed document shapes propagate so callers can report failures.
-    Dated grants with a reason also produce handoffs. Only entries with an
-    explicit acceptance marker count toward Sprawl's cap.
-    """
+
+def _redesign_summary(due: dict[str, str] | None) -> str:
+    if due is None:
+        return "Pending redesigns: unavailable (no Sprawl check report)."
+    summary = f"Pending redesigns: {len(due)}."
+    top = [f"{module}: {detail}" for module, detail in sorted(due.items())[:_TOP_ITEMS]]
+    return f"{summary} Top items: {' | '.join(top)}" if top else summary
+
+
+def refactor_handoff(
+    repo: Path, *, today: date, check_json: str | None
+) -> RefactorHandoff | None:
+    """Summarize the baseline and any redesign findings for a canonical repo."""
     try:
         config = tomllib.loads((repo / _CONFIG).read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return ()
-    debts = list(
-        _baseline_debts(repo, garden_sprawl_inputs.accepted_cap(config), today)
+        return None
+    cap = garden_sprawl_inputs.accepted_cap(config)
+    accepted, used = _baseline(repo)
+    due = (
+        garden_sprawl_inputs.redesigns(config, check_json)
+        if check_json is not None
+        else None
     )
-    if check_json is not None:
-        debts.extend(_redesign_debts(config, check_json))
-    root = str(repo.resolve())
-    return tuple(_render(division, root, debt) for debt in debts)
+    if not accepted and not due:
+        return None
+
+    cap_priority, pressure = _cap_pressure(used, cap)
+    expiry_priority = (
+        _expiry_priority(accepted[0].expires, today) if accepted else "low"
+    )
+    priority: Priority = (
+        "high"
+        if due
+        else max((cap_priority, expiry_priority), key=_PRIORITY_ORDER.index)
+    )
+    baseline = f"Accepted baseline entries: {len(accepted)}."
+    if accepted:
+        top = " | ".join(item.describe() for item in accepted[:_TOP_ITEMS])
+        baseline += f" Earliest expiries in {garden_sprawl_inputs.BASELINE_PATH}: {top}"
+    capacity = f"Cap pressure: {used} of {cap} accepted-entry slots used ({pressure})."
+    key = hashlib.sha256(str(repo.resolve()).encode("utf-8")).hexdigest()
+    return RefactorHandoff(
+        f"garden-sprawl-{key}",
+        priority,
+        f"Refactor Sprawl debt in {repo.name}",
+        f"{capacity} {baseline} {_redesign_summary(due)}",
+    )

@@ -92,9 +92,8 @@ def test_dispatch_injects_sidecar_and_garden_skips_upstream_repo(
         )
     )
     assert scanned == [patches.resolve()]
-    assert found == [
-        (patches.resolve(), {"herdr", "herdr-patches"}, ["herdr-patches: checked"])
-    ]
+    expected_route = (patches.resolve(), {"herdr", "herdr-patches"}, "herdr")
+    assert found == [(*expected_route, ["herdr-patches: checked"])]
 
 
 def test_require_orchestrator_allow_chat_opt_in() -> None:
