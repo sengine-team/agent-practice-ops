@@ -89,7 +89,9 @@ def _retry(
                 )
                 live = receipts.update_receipt(live, update, root=root)
             return live, False
-    req = DeliveryRequest(rec.target, rec.subject, rec.body, kind=_kind(rec.kind))
+    req = DeliveryRequest(
+        rec.target, rec.subject, rec.body, kind=_kind(rec.kind), priority=rec.priority
+    )
     opts = SendOptions(
         rec.delivery_mode, rec.timeout_minutes, rec.id, now, root, manual
     )
@@ -131,7 +133,9 @@ def _advance(rec: MessageReceipt, root: Path | None) -> tuple[MessageReceipt, bo
         )
         return receipts.update_receipt(live, upd, root=root), True
     if rec.escalation_state == "leader":
-        opts = WakeOptions(key=f"stale-message:{rec.id}", state_dir=root)
+        opts = WakeOptions(
+            key=f"stale-message:{rec.id}", state_dir=root, priority=rec.priority
+        )
         queued = wake.wake_agent("oversee", finding(rec), division="oversee", opts=opts)
         if queued.outcome != "queued":
             return rec, False
@@ -154,8 +158,9 @@ def _scan_errors(root: Path | None) -> tuple[str, ...]:
 
 def finding(receipt: MessageReceipt) -> str:
     age = "stale" if receipts.undelivered(receipt) else receipt.state
+    prio = f" [{receipt.priority.upper()}]" if receipt.priority != "normal" else ""
     return (
-        f"message: {age} [{receipt.division}] {receipt.id} — "
+        f"message: {age} [{receipt.division}]{prio} {receipt.id} — "
         f"{receipt.target} {receipt.subject}"
     )
 

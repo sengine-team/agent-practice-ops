@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Literal, TypeGuard
 
 from agent_ops import briefs
 from agent_ops.jsontypes import loads_object
+from agent_ops.message import MessagePriority, priority_rank
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -29,6 +30,7 @@ class NewReceipt:
     kind: str
     delivery_mode: DeliveryMode
     timeout: int
+    priority: MessagePriority = "normal"
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,7 @@ class MessageReceipt:
     division: str = "oversee"
     detail: str = ""
     status: str = ""
+    priority: MessagePriority = "normal"
 
 
 def _xdg_path(env_var: str, fallback_dir: str, *parts: str) -> Path:
@@ -141,6 +144,7 @@ def open_receipt(
         "pending",
         d.timeout,
         "none",
+        priority=d.priority,
     )
     return save_receipt(rec, root=root)
 
@@ -187,7 +191,9 @@ def list_receipts(*, root: Path | None = None) -> tuple[MessageReceipt, ...]:
     if not folder.is_dir():
         return ()
     found = [it for p in sorted(folder.glob("*.json")) if (it := _read_receipt(p))]
-    return tuple(sorted(found, key=lambda item: item.created_at))
+    return tuple(
+        sorted(found, key=lambda item: (priority_rank(item.priority), item.created_at))
+    )
 
 
 def update_receipt(

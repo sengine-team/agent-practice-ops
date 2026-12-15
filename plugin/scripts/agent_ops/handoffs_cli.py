@@ -60,12 +60,14 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
             run_length=length,
             inbox=bool(args.inbox),
             after_handoff=after,
+            priority=handoffs.resolve_priority(args),
         ),
         now=moment,
         receipt=str(args.receipt).strip(),
     )
     order = f" (standing order, {length} runs)" if length else ""
-    _out(f"Queued {created.id} -> {created.division}: {created.title}{order}")
+    prio = handoffs.priority_suffix(created.priority)
+    _out(f"Queued {created.id}{prio} -> {created.division}: {created.title}{order}")
     return handoff_reminders.deliver_chat(created, _deliver.deliver_pending, moment)
 
 
@@ -137,6 +139,7 @@ def _cmd_done(args: argparse.Namespace, moment: float) -> int:
     if updated is None:
         _err(f"No handoff {hid}.")
         return 1
+    _ = _deliver.acknowledge_receipt(updated, now=moment)
     _out(f"Completed {updated.id} [{updated.division}]: {updated.title}")
     return 0
 
@@ -147,7 +150,8 @@ def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
     reminded, remind_failed = _deliver.remind_standing(division=div, now=moment)
     _out(f"Inbox newly queued: {len(sent) + len(reminded)} notice(s).")
     for item in sent:
-        _out(f"  {item.id} -> {item.division}: {item.title}")
+        prio = handoffs.priority_suffix(item.priority)
+        _out(f"  {item.id}{prio} -> {item.division}: {item.title}")
     for item in reminded:
         _out(f"  reminded {item.division} of standing order {item.id}: {item.title}")
     for div_name in failed:

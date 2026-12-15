@@ -98,12 +98,13 @@ def target_gone(
     notice = briefs.BriefInput(
         text_field(row.get("division")) or owner_division(req.target),
         f"Message for closed dispatch {dispatch_id}",
-        f"{req.subject}\n\n{req.body}",
-        severity="info",
+        f"{_msg.tagged_subject(req.subject, req.priority)}\n\n{req.body}",
+        severity="blocker" if req.priority == "urgent" else "info",
         repo=text_field(row.get("repo")),
     )
     brief = briefs.add_brief(notice, state_dir=root, merge_open=_append_message)
-    _ = briefs.wake_brief(brief)
+    if not brief.wakes_desk:
+        _ = briefs.wake_brief(brief)
     detail = f"Target {req.target} is gone. Continue dispatch {dispatch_id}. Message filed in brief {brief.id}."
     spec = _msg.FailureSpec(detail, status="target-gone")
     return replace(
@@ -122,7 +123,8 @@ def _append_message(old: briefs.Brief, new: briefs.Brief) -> briefs.Brief | None
 
 def send_followup(job: FollowupJob, address: str) -> CommandResult:
     req = job.request
-    sent = walky.send_walky(address, req.subject, req.body)
+    subj = _msg.tagged_subject(req.subject, req.priority)
+    sent = walky.send_walky(address, subj, req.body)
     if sent.returncode != 0 and "not sent: outside your space" in (
         sent.stderr or sent.stdout
     ):
@@ -134,5 +136,5 @@ def send_followup(job: FollowupJob, address: str) -> CommandResult:
             and pane_from_address(own) == os.environ.get("HERDR_PANE_ID")
             and divisions.lead_owns_pane(pane_from_address(address), job.herdr)
         ):
-            return walky.send_walky(address, req.subject, req.body, outside=True)
+            return walky.send_walky(address, subj, req.body, outside=True)
     return sent

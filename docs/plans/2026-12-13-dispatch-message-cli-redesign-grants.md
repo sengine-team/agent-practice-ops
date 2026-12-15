@@ -205,6 +205,12 @@ Overseer approved redesign of agent_ops.codex_trust: agent-practice: 2026-12-15:
 
 Overseer approved redesign of agent_ops.offload: agent-practice: 2026-12-15: "Lead decision b-20261215-1930-5e98 on expert brief b-20261215-1929-4898 approves running the Codex hook preflight on the target host through the existing SSH launch path."
 
+Overseer approved redesign of agent_ops.handoff_cli_parser: agent-practice: 2026-12-15: "redesign:agent_ops.handoff_cli_parser"
+
+Overseer approved redesign of agent_ops.list_views: agent-practice: 2026-12-15: "redesign:agent_ops.list_views"
+
+Lead decision `b-20261215-2135-a1b7` records both scopes for `2f3a478` under delegation `b-20261213-1704-8cf7`. Expert review `b-20261215-2134-5e1b` verified that the parser owns the mutually exclusive priority flags and that list views own priority filtering, ordering, and display.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

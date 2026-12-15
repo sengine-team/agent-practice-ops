@@ -14,6 +14,9 @@ from typing import TYPE_CHECKING, Literal
 from agent_ops import handoff_messages, handoffs, inbox_cutover, wake_inbox, wake_scan
 
 STUCK_HANDOFF_SECONDS = wake_scan.STUCK_HANDOFF_SECONDS
+PRIORITIES = handoffs.PRIORITIES
+normalize_priority = handoffs.normalize_priority
+priority_rank = handoffs.priority_rank
 escalate_stale_messages = wake_scan.escalate_stale_messages
 filter_new_notices = wake_inbox.filter_new_notices
 notice_label = wake_inbox.notice_label
@@ -36,6 +39,7 @@ type WakeOutcome = Literal[
     "queued", "prompted", "started", "deferred", "blocked", "sleeping", "failed"
 ]
 
+type HandoffPriority = handoffs.HandoffPriority
 type SourceState = handoff_messages.SourceState
 
 if TYPE_CHECKING:
@@ -72,6 +76,7 @@ class WakeOptions:
     state_dir: Path | None = None
     pointer: bool = False
     herdr: object = None
+    priority: handoffs.HandoffPriority | None = None
 
 
 @dataclass(frozen=True)
@@ -189,6 +194,12 @@ def unread_notices(recipient: str) -> int:
     return sum(1 for item in items if item.delivered is None)
 
 
+def queue_priority(recipient: str) -> int:
+    """Return the highest unread inbox priority rank for ``recipient``."""
+    items = handoffs.list_handoffs(recipient, inbox=True)
+    return priority_rank(items[0].priority if items else None)
+
+
 def _queue_message(
     target: str, recipient: str, body: str, options: WakeOptions
 ) -> WakeResult:
@@ -200,6 +211,7 @@ def _queue_message(
         title=f"Message for {target}",
         message=body,
         inbox=True,
+        priority=options.priority,
     )
     try:
         item = (

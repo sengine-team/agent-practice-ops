@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from agent_ops import divisions, wake
@@ -17,6 +17,17 @@ if TYPE_CHECKING:
 
 type MessageKind = Literal["auto", "followup", "wake"]
 type EffectiveKind = Literal["followup", "wake"]
+type MessagePriority = wake.HandoffPriority
+PRIORITIES = wake.PRIORITIES
+normalize_priority = wake.normalize_priority
+priority_rank = wake.priority_rank
+
+
+def tagged_subject(subject: str, priority: str) -> str:
+    if priority not in ("urgent", "high"):
+        return subject
+    tag = f"[{priority.upper()}]"
+    return subject if subject.startswith(tag) else f"{tag} {subject}"
 
 
 @dataclass(frozen=True)
@@ -48,6 +59,7 @@ class DeliveryRequest:
     kind: MessageKind = "auto"
     collie: Runner | None = None
     herdr: Runner | None = None
+    priority: MessagePriority = "normal"
 
 
 @dataclass(frozen=True)
@@ -80,11 +92,9 @@ def deliver(request: DeliveryRequest) -> MessageResult:
     effective: EffectiveKind = "wake" if request.kind == "wake" else "followup"
     herdr_run = make_runner("herdr") if request.herdr is None else request.herdr
     walky_rows = walky_inventory(request.collie)
-    routed = DeliveryRequest(
-        cleaned, request.subject, request.body, request.kind, request.collie, herdr_run
-    )
+    routed = replace(request, target=cleaned, herdr=herdr_run)
     if is_oversee_target(cleaned, herdr_run, walky_rows):
-        return message_deliver.deliver_oversee(routed, effective)
+        return message_deliver.deliver_oversee(routed)
     if effective == "wake":
         return message_deliver.deliver_wake(routed)
     if message_receipt_parse.offload_herdr_machines():

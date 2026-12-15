@@ -48,6 +48,7 @@ def add_source_message(
         run_length=item.run_length.strip(),
         inbox=True,
         after_handoff=item.after_handoff,
+        priority=item.priority,
     )
     root = handoffs.handoffs_dir(source.state_dir)
     target = handoffs.division_file(canonical, inbox=True, state_dir=source.state_dir)

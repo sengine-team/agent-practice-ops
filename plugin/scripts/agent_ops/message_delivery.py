@@ -41,6 +41,7 @@ class TrackedResult:
     receipt_state: str
     timeout_minutes: int
     escalation_state: str
+    priority: str = "normal"
 
     def as_json(self) -> dict[str, object]:
         return {
@@ -50,6 +51,7 @@ class TrackedResult:
             "receipt_state": self.receipt_state,
             "timeout_minutes": self.timeout_minutes,
             "escalation_state": self.escalation_state,
+            "priority": self.priority,
         }
 
 
@@ -66,7 +68,9 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
     opts = SendOptions() if options is None else options
     mode: DeliveryMode = "force" if opts.delivery == "force" else "idle-only"
     mins = _rcpt.timeout_minutes(opts.timeout_minutes)
-    draft = _rcpt.NewReceipt(req.target, req.subject, req.body, req.kind, mode, mins)
+    draft = _rcpt.NewReceipt(
+        req.target, req.subject, req.body, req.kind, mode, mins, req.priority
+    )
     rec = _rcpt.open_receipt(
         draft, now=opts.now, root=opts.root, receipt_id=opts.receipt_id
     )
@@ -98,6 +102,7 @@ def send(req: DeliveryRequest, options: SendOptions | None = None) -> TrackedRes
             st.state,
             st.timeout_minutes,
             st.escalation_state,
+            st.priority,
         )
 
 
@@ -169,7 +174,7 @@ def _force_prompt(
         )
     agent, herdr, _machine = resolved
     name = _msg.text_field(agent.get("name")) or req.target
-    payload = f"{req.subject}\n\n{req.body}"
+    payload = f"{_msg.tagged_subject(req.subject, req.priority)}\n\n{req.body}"
     read = ["agent", "read", name, "--source", "visible"]
     seen = herdr(read) if held else None
     if seen is not None and not pointer.force_observed(seen, payload, retry=True):
@@ -198,7 +203,11 @@ def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerR
     """Type owed inbox pointers into idle, empty desks; ``only`` names one queue."""
     runner = make_runner("herdr") if herdr is None else herdr
     results: list[PointerResult] = []
-    for queue, desk in _msg.owed_pointer_desks(only).items():
+    owed = sorted(
+        _msg.owed_pointer_desks(only).items(),
+        key=lambda pair: wake.queue_priority(pair[0]),
+    )
+    for queue, desk in owed:
         unread, prompt = wake.queue_pointer_hooks(queue, prompt_agent)
         marks = (lambda q=queue, d=desk: {q: d}, unread, wake.pointer_mark)
         desks = pointer.Desks(*marks, resolve_herdr_target, prompt, runner)
