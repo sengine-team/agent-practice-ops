@@ -146,7 +146,7 @@ class PointerResult:
 def pointer_text(queue: str, headline: str) -> str:
     return (
         f"Agent Ops: {headline}. "
-        f"Run `agent-ops handoff list --division {queue} --inbox --new`, act on each, "
+        f"Run `agent-ops handoff list --division {queue} --inbox`, act on each, "
         "and record receipt with `agent-ops handoff ack ID ...`."
     )
 

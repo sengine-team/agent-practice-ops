@@ -434,6 +434,13 @@ def test_consolidated_wake_pointer_lists_inline_notices_cap_and_older_count(
     assert f"{fresh_b.id}: Fresh B" in second_text
     assert f"{fresh_a.id}: Fresh A" in second_text
     assert "Notice 12" not in second_text
+    command = second_text.partition("Run `")[2].partition("`")[0].split()
+    assert command[0] == "agent-ops"
+    assert cli.main([*command[1:], "--json"]) == 0
+    shown = json.loads(capsys.readouterr().out)["handoffs"]
+    assert {row["id"] for row in shown} == {
+        item.id for item in (*created, fresh_a, fresh_b)
+    }
 
 
 def test_handoff_list_new_filter_and_batch_ack(
