@@ -1830,3 +1830,15 @@ owns = "Reading accepted baseline debt, cap pressure, and redesign findings and 
 capabilities = []
 may_import = []
 consumers = ["agent_ops.garden"]
+
+[[module]]
+name = "agent_ops.executor_recovery"
+paths = ["plugin/scripts/agent_ops/executor_error_screen.py"]
+tests = []
+# New-module grant b-20261215-2241-5eb6 with expert brief b-20261215-2242-43f8.
+budget_lines = 425
+reason = "Reserve the approved source and test budget for the staged executor recovery work."
+owns = "Recognizing transient executor failures and completed output at the current Herdr composer."
+capabilities = []
+may_import = []
+consumers = []
