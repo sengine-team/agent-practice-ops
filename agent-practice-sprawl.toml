@@ -1684,3 +1684,33 @@ owns = "Reading, resolving, and atomically updating [desks] and [chat] host/mode
 capabilities = []
 may_import = []
 consumers = ["agent_ops.desks", "agent_ops.dispatch", "agent_ops.quota_select"]
+
+[[module]]
+name = "agent_ops.garden_determinism"
+paths = [
+    "plugin/scripts/agent_ops/garden_determinism.py",
+    "plugin/scripts/agent_ops/garden_determinism_types.py",
+    "plugin/scripts/agent_ops/garden_determinism_io.py",
+    "plugin/scripts/agent_ops/garden_determinism_parse.py",
+    "plugin/scripts/agent_ops/garden_determinism_shell.py",
+    "plugin/scripts/agent_ops/garden_determinism_claude_agy.py",
+    "plugin/scripts/agent_ops/garden_determinism_codex_grok.py",
+    "plugin/scripts/agent_ops/garden_determinism_cmd.py",
+    "plugin/scripts/agent_ops/garden_determinism_rules.py",
+    "plugin/scripts/agent_ops/garden_determinism_render.py",
+]
+tests = []
+budget_lines = 1188
+reason = "Lead decision b-20261215-1508-f5b3 (expert b-20261215-1508-23b4) charters the daily LLM-vs-determinism audit leaf module (h-20261215-1323-c8b7, d-20261215-1327-ec2f) with zero internal imports."
+owns = "Bounded multi-host transcript parsing and deterministic pre-scan flagging recurring unnecessary LLM usage patterns across overseers and workers for garden digests and daily escalation."
+capabilities = []
+may_import = []
+consumers = ["agent_ops.garden"]
+
+[[module]]
+name = "tests.garden_determinism"
+paths = []
+tests = ["plugin/tests/test_garden_determinism.py"]
+budget_lines = 923
+reason = "Lead decision b-20261215-1508-f5b3 (expert b-20261215-1508-23b4) budgets daily LLM-vs-determinism audit regression tests separately."
+owns = "Multi-host transcript parsing, pattern classification, cutoff filtering, Markdown/JSON rendering, and regression coverage for agent_ops.garden_determinism."
