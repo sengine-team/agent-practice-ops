@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import division_ready, divisions, divisions_match
 from agent_ops.division_ready_active import division_runs as division_runs
+from agent_ops.division_ready_active import num_field
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 ReadyScope = division_ready.ReadyScope
@@ -58,15 +59,17 @@ def _parse_workspaces(rows: list[JsonObject]) -> dict[str, str]:
 
 def collect_herdr_state(
     runner: Runner,
-) -> tuple[bool, dict[str, tuple[str, str, str]], dict[str, str], frozenset[str]]:
+) -> tuple[
+    bool, dict[str, tuple[str, str, str]], dict[str, str], frozenset[str] | None
+]:
     """Query live Herdr agents and workspaces once."""
     ok_a, agents = _herdr_list(runner, ["agent", "list"], "agents")
     ok_w, workspaces = _herdr_list(runner, ["workspace", "list"], "workspaces")
     return (
-        ok_a or ok_w,
+        ok_a and ok_w,
         _parse_live_agents(agents),
         _parse_workspaces(workspaces),
-        frozenset(divisions.working_runs(agents)),
+        frozenset(divisions.working_runs(agents)) if ok_a else None,
     )
 
 
@@ -90,39 +93,39 @@ def _read_run_record(record: Path) -> JsonObject | None:
         return None
 
 
-def _run_status(raw: JsonObject, observed: bool) -> str:
+def _run_status(raw: JsonObject, observed: bool | None) -> str:
     status = str(raw.get("status") or "unknown")
-    return (
-        f"{status}; no active worker observed"
-        if not observed and status in _LIVE_RUN_STATUSES
-        else status
+    if observed or status not in _LIVE_RUN_STATUSES:
+        return status
+    evidence = (
+        "worker inventory unavailable"
+        if observed is None
+        else "no active worker observed"
     )
+    return f"{status}; {evidence}"
 
 
 def collect_runs(
     root: Path,
     loaded: Mapping[str, divisions.Division],
     moment: float,
-    live_runs: frozenset[str],
+    live_runs: frozenset[str] | None,
 ) -> tuple[dict[str, list[str]], dict[str, list[str]], list[str]]:
     """Group live and recent (24h) runs by division."""
     active: dict[str, list[str]] = {}
     recent: dict[str, list[str]] = {}
     ungrouped: list[str] = []
-    runs_dir = root / "runs"
-    if not runs_dir.is_dir():
-        return active, recent, ungrouped
-    for record in sorted(runs_dir.glob("*/run.json"), reverse=True):
+    for record in sorted((root / "runs").glob("*/run.json"), reverse=True):
         raw = _read_run_record(record)
         if raw is None:
             continue
         rid = str(raw.get("id") or record.parent.name)
-        status = _run_status(raw, rid in live_runs)
+        status = _run_status(raw, None if live_runs is None else rid in live_runs)
         label = f"{raw.get('title') or raw.get('goal') or rid} [{status}, {rid}]"
         div_name = _run_division(raw, loaded)
-        started = raw.get("started")
-        is_recent = isinstance(started, (int, float)) and (
-            moment - float(started) <= RECENT_RUN_WINDOW_SECONDS
+        started = num_field(raw.get("started"))
+        is_recent = (
+            started is not None and moment - started <= RECENT_RUN_WINDOW_SECONDS
         )
         if status in _LIVE_RUN_STATUSES:
             (active.setdefault(div_name, []) if div_name else ungrouped).append(label)

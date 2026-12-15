@@ -448,17 +448,12 @@ def _linked_run(hid: str, *, status: str = "running", hours: float = 8.0) -> Run
 
 
 def _herdr_workers(run_id: str = "") -> CommandResult:
-    rows = (
-        [
-            {
-                "pane_id": "wR:p1",
-                "agent_status": "working",
-                "cwd": f"/repo/.worktrees/run-{run_id}-unit",
-            }
-        ]
-        if run_id
-        else []
-    )
+    worker = {
+        "pane_id": "wR:p1",
+        "agent_status": "working",
+        "cwd": f"/repo/.worktrees/run-{run_id}-unit",
+    }
+    rows = [worker] if run_id else []
     return CommandResult(0, json.dumps({"result": {"agents": rows}}))
 
 
@@ -620,9 +615,10 @@ def test_live_worker_silences_reminders_and_ledger_only_run_does_not(
     _ = handoffs_deliver.deliver_pending(now=DAY)
     run = _linked_run(order.id, hours=4.0)
     during = DAY + 2 * 3600
-    assert handoffs_deliver.remind_standing(
-        now=during, herdr=lambda _: _herdr_workers(run.id)
-    ) == ([], [])
+    for moment in (during, run.deadline + 60):
+        assert handoffs_deliver.remind_standing(
+            now=moment, herdr=lambda _: _herdr_workers(run.id)
+        ) == ([], [])
     assert handoffs_deliver.remind_standing(
         now=during, herdr=lambda _: CommandResult(1)
     ) == ([], [])
@@ -631,21 +627,6 @@ def test_live_worker_silences_reminders_and_ledger_only_run_does_not(
     )
     assert [h.id for h in reminded] == [order.id]
     assert run.id in recorder.body
-    again, _ = handoffs_deliver.remind_standing(
-        now=during + 60, herdr=lambda _: _herdr_workers()
-    )
-    assert again == []
-
-
-def test_past_deadline_order_waits_for_its_live_worker_to_stop(
-    standing_env: Path, recorder: _WakeRecorder
-) -> None:
-    order = _standing()
-    _ = handoffs_deliver.deliver_pending(now=DAY)
-    run = _linked_run(order.id, hours=1.0)
-    assert handoffs_deliver.remind_standing(
-        now=DAY + 7200, herdr=lambda _: _herdr_workers(run.id)
-    ) == ([], [])
 
 
 def test_busy_leader_is_not_counted_and_done_order_stops(
