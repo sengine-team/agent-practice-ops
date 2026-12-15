@@ -82,14 +82,14 @@ def test_dispatch_interactive_and_missing_ovr(
     assert ["pane", "rename", "wO:p2", "ap:ovr-int-api-design"] in calls
     assert "AGENT_OPS_INTERACTIVE_SLUG=api-design" in tab
     note = next(c for c in calls if c[:2] == ["notification", "show"])
-    assert note[:5] == ["notification", "show", "--sound", "request", "--body"]
-    assert note[-1] == "ap:ovr-int-api-design"
+    want = ["notification", "show", "ap:ovr-int-api-design", "--sound", "request"]
+    assert note[:6] == [*want, "--body"]
     p3 = next(c for c in calls if c[:2] == ["agent", "prompt"])[3]
     body = Path(p3.removeprefix("Read ").removesuffix(" and follow it.")).read_text(
         "utf-8"
     )
     assert all(tok in body for tok in ("ask_question", "AskUserQuestion"))
-    assert "herdr notification show --sound request" in body
+    assert 'herdr notification show "ap:ovr-int-api-design" --sound request' in body
     assert "handoff-int-api-design.md" in body
     s0 = interactive.load_sessions(state)[0]
     assert (s0.tab_label, s0.pane_id, s0.nudged_at) == (

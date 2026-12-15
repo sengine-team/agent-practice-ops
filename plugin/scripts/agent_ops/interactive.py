@@ -128,7 +128,7 @@ def interactive_brief(
         f"collaborating with the owner in {spec.repo} (division `{spec.division}`, dispatch `{spec.dispatch_id}`). "
         f"Task: {task.strip()}.{note}{sc} "
         "Whenever you need owner input, use the built-in multiple-choice question tool (`ask_question` in Antigravity / `AskUserQuestion` where available) rather than only plain chat text AND run "
-        f'`herdr notification show --sound request --body "<concise question>" "{lbl}"`. '
+        f'`herdr notification show "{lbl}" --sound request --body "<concise question>"`. '
         f"If idle or nudged before finishing, write unfinished state and next steps to {dest} and stop cleanly."
     )
 
@@ -137,7 +137,7 @@ def notify_owner(herdr: Runner, slug: str, body: str, *, label: str = "") -> boo
     """Send a best-effort ``herdr notification show --sound request`` for an interactive tab."""
     summary = " ".join(body.split())[:160] or "Owner input requested"
     lbl = label or f"int:{normalize_slug(slug)}"
-    cmd = ["notification", "show", "--sound", "request", "--body", summary, lbl]
+    cmd = ["notification", "show", lbl, "--sound", "request", "--body", summary]
     return herdr(cmd).returncode == 0
 
 

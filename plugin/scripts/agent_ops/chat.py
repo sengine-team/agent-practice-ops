@@ -144,8 +144,9 @@ def chat_task(row: Subject, task: str, archived: str) -> str:
     return (
         f"{first}Chat with the owner about {row.title}. {task.strip()} "
         "Answers stay in this tab. Send a decision or finding for a lead with "
-        f"`agent-ops brief add --division {div}`, and work for a lead with "
-        f"`agent-ops handoff add --division {div}`; neither interrupts a busy desk"
+        f"`agent-ops brief add --division {div}`, and orders or work for a lead with "
+        f'`agent-ops handoff add {div} "<title>" "<message>"` (queues and wakes when idle; '
+        "never interrupts a busy desk)"
     )
 
 

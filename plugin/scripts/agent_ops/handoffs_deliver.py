@@ -6,16 +6,10 @@ import logging
 import time
 from typing import TYPE_CHECKING
 
-from agent_ops import (
-    desk_hook,
-    division_pause,
-    divisions,
-    handoff_reminders,
-    handoffs,
-    handoffs_orders,
-    inbox_cutover,
-    wake,
-)
+from agent_ops import desk_hook, division_pause, divisions, handoffs, wake
+from agent_ops import handoff_reminders as _reminders
+from agent_ops import handoffs_orders as _orders
+from agent_ops import inbox_cutover as _cutover
 from agent_ops.runs import load_run
 
 if TYPE_CHECKING:
@@ -31,9 +25,7 @@ _QUESTION_TOOL_LINE = (
 
 def _source_delivery_allowed(item: handoffs.Handoff) -> bool:
     """Keep source delivery out of fenced Oversee migrations and cutovers."""
-    return item.division != inbox_cutover.OVERSEE or not inbox_cutover.fenced(
-        inbox_cutover.OVERSEE
-    )
+    return item.division != _cutover.OVERSEE or not _cutover.fenced(_cutover.OVERSEE)
 
 
 def _wake_division(
@@ -60,13 +52,13 @@ def _handoff_line(item: handoffs.Handoff, moment: float) -> str:
     if item.repo:
         line += f" [repo: {item.repo}]"
     if item.standing:
-        line += " " + handoffs_orders.order_text(item)
+        line += " " + _orders.order_text(item)
     if item.after_handoff:
         line += f" Check dependency {item.after_handoff} and its current receipts."
         dependency = handoffs.find_handoff(item.after_handoff)
         if (
             dependency is not None
-            and (brief := handoffs_orders.dependency_brief(item, dependency, moment))
+            and (brief := _orders.dependency_brief(item, dependency, moment))
             is not None
         ):
             line += f" Dependency brief {brief.id} triggered this follow-up."
@@ -142,7 +134,7 @@ def deliver_pending(
                 if (not division or h.division == division)
                 and h.division not in held
                 and _source_delivery_allowed(h)
-                and handoffs_orders.delivery_ready(h, moment, obsolete)
+                and _orders.delivery_ready(h, moment, obsolete)
             ]
         for item in pending:
             _record_delivery_result(item, _deliver_one(item, moment), delivered, failed)
@@ -152,24 +144,24 @@ def deliver_pending(
 def _send_reminder(
     item: handoffs.Handoff,
     moment: float,
-    load: handoffs_orders.RunLoader,
+    load: _orders.RunLoader,
 ) -> tuple[handoffs.Handoff | None, str | None]:
     current = handoffs.find_handoff(item.id)
     if (
         current is None
         or not _source_delivery_allowed(current)
-        or not handoffs_orders.needs_reminder(current, moment, load)
+        or not _orders.needs_reminder(current, moment, load)
     ):
         return None, None
     result = _wake_division(
         current,
         [
             f"Standing build order for division `{current.division}` has no active run:",
-            handoffs_orders.reminder_line(current),
+            _orders.reminder_line(current),
         ],
         wake.WakeOptions(
             now=moment,
-            key=handoff_reminders.reminder_key(current),
+            key=_reminders.reminder_key(current),
             source_id=current.id,
             source_state="open",
             source_generation=current.reminders,
@@ -178,8 +170,8 @@ def _send_reminder(
         ),
     )
     if result.outcome == "queued":
-        return handoff_reminders.record_reminder(
-            current, moment, stall_after=handoffs_orders.MAX_REMINDERS
+        return _reminders.record_reminder(
+            current, moment, stall_after=_orders.MAX_REMINDERS
         ), None
     return None, current.division if result.outcome == "failed" else None
 
@@ -188,7 +180,7 @@ def remind_standing(
     *,
     division: str | None = None,
     now: float | None = None,
-    load: handoffs_orders.RunLoader = load_run,
+    load: _orders.RunLoader = load_run,
 ) -> tuple[list[handoffs.Handoff], list[str]]:
     """Re-wake leaders whose standing build orders have no active run.
 
@@ -202,7 +194,7 @@ def remind_standing(
             not item.inbox
             and item.division not in held
             and _source_delivery_allowed(item)
-            and handoffs_orders.needs_reminder(item, moment, load)
+            and _orders.needs_reminder(item, moment, load)
         ):
             due.setdefault(item.division, []).append(item)
     reminded: list[handoffs.Handoff] = []

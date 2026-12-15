@@ -192,3 +192,69 @@ def test_garden_and_run_tick_hold_backlog_without_notifying(tmp_path: Path) -> N
     )
     assert dispatch_wake.evaluate_wake(request) == (True, False, "")
     assert not (tmp_path / dispatch_wake.WAKE_FILE).exists()
+
+
+def test_chat_handoff_wakes_oversee_and_division_under_idle_and_fence_gates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from plugin.tests.test_message_pointer import DRAFT, Desk
+
+    cfg = divisions.config_path()
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    _ = cfg.write_text('[divisions.sysadmin]\nshort = "sys"\n', encoding="utf-8")
+    desk = Desk(tmp_path, monkeypatch)
+    desk.set(name="oversee")
+    monkeypatch.setenv("AGENT_OPS_DISPATCH_ID", "d-work")
+    monkeypatch.setenv("AGENT_OPS_MODE", "investigate")
+    assert cli.main(["handoff", "add", "oversee", "Blocked", "Worker cannot"]) == 1
+    assert "worker sessions cannot run" in capsys.readouterr().err
+
+    monkeypatch.setenv("AGENT_OPS_CHAT_SUBJECT", "oversee")
+    assert cli.main(["handoff", "migrate-oversee", "--resume"]) == 1
+    assert "worker sessions cannot run" in capsys.readouterr().err
+
+    assert cli.main(["handoff", "add", "oversee", "Order 1", "Restart desks"]) == 0
+    out = capsys.readouterr().out
+    assert "typed inbox pointer into oversee" in out
+    assert len(desk.prompts()) == 1
+    assert "agent-ops handoff list --division oversee --inbox" in desk.prompts()[0][3]
+    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
+    _ = capsys.readouterr()
+    assert len(desk.prompts()) == 1
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput("oversee", "Background", "Stay quiet", inbox=True)
+    )
+    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
+    assert "Pane notified: 0 pointer(s)." in capsys.readouterr().out
+    assert len(desk.prompts()) == 1
+
+    desk.set("working", name="oversee", screen=DRAFT)
+    assert cli.main(["handoff", "add", "oversee", "Order 2", "Unlock work"]) == 0
+    assert "inbox pointer held for oversee" in capsys.readouterr().out
+    assert len(desk.prompts()) == 1
+    desk.set("idle", name="oversee")
+    from agent_ops import desk_handoffs
+
+    real_prompt = desk_handoffs.prompt_agent
+    monkeypatch.setattr(desk_handoffs, "prompt_agent", lambda *_a: "transient error")
+    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
+    assert "transient error" in capsys.readouterr().out
+    assert len(desk.prompts()) == 1
+    monkeypatch.setattr(desk_handoffs, "prompt_agent", real_prompt)
+    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
+    assert "typed inbox pointer into oversee" in capsys.readouterr().out
+    assert len(desk.prompts()) == 2
+
+    desk.set(name="ovr-sys")
+    assert cli.main(["handoff", "add", "sys", "Check mount", "Verify disk"]) == 0
+    assert "typed inbox pointer into ovr-sys" in capsys.readouterr().out
+    assert len(desk.prompts()) == 3
+
+    for mode, extra in (("hold", []), ("inbox", ["--inbox"])):
+        _mode(mode)
+        desk.set(name="oversee")
+        assert cli.main(["handoff", "add", "oversee", "Fenced", "Hold", *extra]) == 0
+        assert "Pane notified: 0 pointer(s)." in capsys.readouterr().out
+        assert len(desk.prompts()) == 3
