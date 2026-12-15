@@ -13,6 +13,8 @@ from agent_ops import (
     clean_wait,
     cli,
     cli_parallel,
+    decision_records,
+    desk_hook,
     desk_wake,
     dispatch_worktree,
     divisions,
@@ -43,7 +45,7 @@ with (root / "calls.jsonl").open("a", encoding="utf-8") as log:
 desk = json.loads((root / "desk.json").read_text(encoding="utf-8"))
 screen = desk.pop("screen")
 ws = {"workspace_id": "wTT", "label": "oversee"}
-out = {("agent", "list"): {"agents": [desk]}, ("agent", "get"): {"agent": desk}, ("workspace", "get"): {"workspace": ws}}
+out = {("agent", "list"): {"agents": [desk]}, ("agent", "get"): {"agent": desk}, ("workspace", "get"): {"workspace": ws}, ("workspace", "list"): {"workspaces": [ws]}}
 if tuple(args[:2]) in out: print(json.dumps({"result": out[tuple(args[:2])]}))
 elif args[:2] == ["agent", "read"]: sys.stdout.write(screen)
 elif args[:2] != ["agent", "prompt"]: raise SystemExit(1)
@@ -678,53 +680,53 @@ def test_oversee_focused_idle_delivers_after_60s(
     assert len(desk.prompts()) == 1
 
 
-def test_conflict_blocker_wakes_idle_lead_once_and_decisions_review_notifies_alongside_active(
+def test_conflict_blocker_wakes_idle_lead_once(
     desk: Desk, monkeypatch: MP, capsys: Cap
 ) -> None:
-    from agent_ops import decision_queue, decision_records, decision_scan
-
     assert cli.main(["brief", "list", "--division", "sys"]) == 0
     _ = capsys.readouterr()
-    bi = briefs.BriefInput
-    blocker = briefs.add_brief(
-        bi("sysadmin", "Conflict", "app.py", "blocker", run_id="d-1")
+    b = briefs.add_brief(
+        briefs.BriefInput("sysadmin", "Conflict", "app.py", "blocker", run_id="d-1")
     )
     assert len(desk.prompts()) == 1
-    res = dispatch_worktree.IntegrateResult(
-        "d-1",
-        "conflict",
-        "dispatch/d-1",
-        "/r",
-        ("app.py",),
-        blocker.id,
-        "app.py",
-        "sysadmin",
-    )
+    mk = dispatch_worktree.IntegrateResult
+    res = mk("d-1", "conflict", "d/1", "/r", ("a.py",), b.id, "a.py", "sysadmin")
     monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [res])
     assert cli.main(["tick-dispatches"]) == 0
     assert len(desk.prompts()) == 1
 
-    b1 = briefs.add_brief(bi("sysadmin", "Choice A", "Pick A", "decision"))
-    b2 = briefs.add_brief(bi("sysadmin", "Choice B", "Pick B", "decision"))
-    monkeypatch.setattr(decision_scan, "collect", lambda *_a, **_k: None)
-    assert decision_queue.tick(100.0) is False
-    assert cli.main(["brief", "resolve", b1.id]) == 0
-    _ = capsys.readouterr()
+
+def test_decisions_tick_wakes_silent_brief_unblocks_review_note_and_pushes_oversee(
+    desk: Desk, capsys: Cap
+) -> None:
+    desk_hook.clear()
+    desk.set(name="oversee")
+    bi = briefs.BriefInput
+    first = briefs.add_brief(bi("sysadmin", "First", "Choice 1"), now=10)
+    second = briefs.add_brief(bi("sysadmin", "Second", "Choice 2"), now=11)
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    assert cli.main(["decisions", "tick"], now=100) == 0
+    assert [h for h in handoffs.list_handoffs("sysadmin") if not h.inbox] == []
+    assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 2
+    assert wake.pointer_mark("sysadmin").exists()
+    assert [p[2] for p in desk.prompts()] == ["oversee"]
     prov = JsonObject(
-        basis="owner-choice",
-        source="p",
-        expert="l",
-        action="a",
-        consequence="c",
-        recommendation="w",
+        basis="owner-choice", **dict.fromkeys(decision_records.PROVENANCE_FIELDS, "ok")
     )
-    assert decision_records.qualify(b2.id, prov)
-    b3 = briefs.add_brief(bi("sysadmin", "Choice C", "Pick C", "decision"))
-    assert decision_queue.tick(101.0) is False
-    assert cli.main(["brief", "resolve", b2.id]) == 1
+    assert decision_records.qualify(first.id, prov)
+    assert cli.main(["decisions", "tick"], now=101) == 0
+    notes = {r["id"]: r.get("notified") for r in decision_records.list_decisions()}
+    assert notes[first.id] == f"decision:{first.id}:active"
+    assert notes[second.id] == f"decision:{second.id}:review"
+    assert len(desk.prompts()) == 2
+    assert cli.main(["brief", "resolve", first.id]) == 1
     assert "owned by decisions" in capsys.readouterr().err
-    rows = {r["id"]: r for r in decision_records.list_decisions()}
-    assert (rows[b2.id]["notified"], rows[b3.id]["notified"]) == (
-        f"decision:{b2.id}:active",
-        f"decision:{b3.id}:review",
-    )
+    third = briefs.add_brief(bi("sysadmin", "Third", "Choice 3"), now=102)
+    assert cli.main(["decisions", "tick"], now=103) == 0
+    notes = {r["id"]: r.get("notified") for r in decision_records.list_decisions()}
+    assert notes[third.id] == f"decision:{third.id}:review"
+    assert len(desk.prompts()) == 3
+    assert cli.main(["decisions", "tick"], now=104) == 0
+    assert len(desk.prompts()) == 3
+    assert len(handoffs.list_handoffs("sysadmin", inbox=True)) == 3
+    assert cli.main(["brief", "resolve", third.id]) == 0

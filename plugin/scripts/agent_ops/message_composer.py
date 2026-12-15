@@ -103,7 +103,7 @@ def target_gone(
         repo=text_field(row.get("repo")),
     )
     brief = briefs.add_brief(notice, state_dir=root, merge_open=_append_message)
-    briefs.wake_brief(brief)
+    _ = briefs.wake_brief(brief)
     detail = f"Target {req.target} is gone. Continue dispatch {dispatch_id}. Message filed in brief {brief.id}."
     spec = _msg.FailureSpec(detail, status="target-gone")
     return replace(

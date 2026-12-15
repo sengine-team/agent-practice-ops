@@ -27,6 +27,8 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.decision_scan import Snapshot
 
+HERDR_SCAN_TIMEOUT_S = 3.0
+
 _DESK_NOTE = (
     "Run `agent-ops decisions next` and verify the active ID. Follow the oversee "
     "decision workflow and recheck the recorded gate and scope before asking. "
@@ -44,10 +46,7 @@ _REVIEW_NOTE = (
 
 
 def active(rows: list[JsonObject]) -> JsonObject | None:
-    return next(
-        (row for row in rows if row.get("active") is True and eligible(row)),
-        None,
-    )
+    return next((r for r in rows if r.get("active") is True and eligible(r)), None)
 
 
 def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
@@ -80,23 +79,27 @@ def _observe(rows: list[JsonObject], scan: Snapshot, now: float) -> None:
 
 
 def _notify(
-    row: JsonObject, desk: JsonObject, run: Runner, *, review: bool = False
-) -> None:
-    name = field(desk, "name")
-    if not name:
-        return
+    row: JsonObject,
+    desk: JsonObject,
+    run: Runner | None = None,
+    *,
+    review: bool = False,
+) -> bool:
+    del run
+    if not (name := field(desk, "name")):
+        return False
     phase = "review" if review else "active"
-    notification_key = f"decision:{field(row, 'id')}:{phase}"
-    if row.get("notified") == notification_key:
-        return
-    result = wake.wake_agent(
-        name,
-        _REVIEW_NOTE if review else _DESK_NOTE,
-        division=divisions.OVERSEE_DIVISION,
-        opts=wake.WakeOptions(key=notification_key),
-    )
-    if result.outcome == "queued":
-        row["notified"] = notification_key
+    key = f"decision:{field(row, 'id')}:{phase}"
+    if row.get("notified") == key:
+        return False
+    body = _REVIEW_NOTE if review else _DESK_NOTE
+    opts = wake.WakeOptions(key=key)
+    res = wake.wake_agent(name, body, division=divisions.OVERSEE_DIVISION, opts=opts)
+    if res.outcome != "queued":
+        return False
+    row["notified"] = key
+    _ = wake.mark_oversee_owed(queued=True, wake=True)
+    return True
 
 
 def _select(rows: list[JsonObject]) -> JsonObject | None:
@@ -115,7 +118,7 @@ def tick(now: float) -> bool:
     """Collect, reconcile routes, and keep the desk on the same unanswered ID."""
     path = path_for_decisions()
     config = divisions.load_divisions()
-    run = make_runner("herdr", seconds=3.0)
+    run = make_runner("herdr", seconds=HERDR_SCAN_TIMEOUT_S)
     with divisions.file_lock(path):
         rows = list_decisions()
         scan = decision_scan.collect(run, config, now=now)
@@ -133,8 +136,8 @@ def tick(now: float) -> bool:
         pending, review = _select(rows), decision_briefs.review_candidate(rows)
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
         if pending and (scan is not None or pending.get("source") == "brief"):
-            _notify(pending, desk, run, review=False)
+            _ = _notify(pending, desk, run, review=False)
         if review is not None:
-            _notify(review, desk, run, review=True)
+            _ = _notify(review, desk, run, review=True)
         divisions.write_json_list(path, rows)
     return scan is not None

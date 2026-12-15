@@ -11,24 +11,35 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import (
+    briefs,
+    clean_wait,
     cli,
     config,
+    decision_queue,
+    decision_records,
     decision_routes,
+    decisions_cli,
+    desk_close,
     desk_hook,
     desk_idle,
     desk_sleep,
     desk_wake,
+    dispatch_queue,
+    dispatch_queue_store,
+    dispatch_worker,
     division_pause,
     divisions,
     handoffs,
     handoffs_deliver,
+    herdr_launch,
     oversee,
     oversee_sessions,
     prompts,
     relabel_match,
     runs,
+    wake,
 )
-from agent_ops.commands import CommandResult
+from agent_ops.commands import TIMED_OUT, CommandResult
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
@@ -498,3 +509,103 @@ def test_rotation_policy_never_sleeps_division_desks() -> None:
     )
     assert rotate_policy.rotation_action(div) == "skip"
     assert rotate_policy.rotation_action(ovr) == "rotate"
+
+
+def test_gap14_dispatch_queue_and_clean_wait_briefs_wake_desks(
+    divs: Divs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del divs
+    woken: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        desk_wake, "wake_division", lambda t, r, **_k: woken.append((t, r)) or "awake"
+    )
+    flushed: list[str] = []
+    monkeypatch.setattr(
+        desk_close.message_delivery,
+        "flush_pointers",
+        lambda q="": flushed.append(q) or [],
+    )
+    oversee_flushed: list[bool] = []
+    monkeypatch.setattr(
+        desk_close.desk_handoffs,
+        "flush_oversee",
+        lambda *_a, **_k: oversee_flushed.append(True) or [],
+    )
+    assert cli.main(["brief", "list", "--division", "ap"]) == 0
+
+    def perm(role: str, _r: int, ov: str | None) -> herdr_launch.PermSpec:
+        return herdr_launch.PermSpec(ov or "default", role)
+
+    entry = dispatch_queue_store.QueuedDispatch(
+        "q-wait", 0.0, "/srv/repo", "Fix", "build", "agent-practice", reason="RAM short"
+    )
+    _ = dispatch_queue_store.enqueue(entry)
+
+    def still_queued(
+        opts: dispatch_worker.DispatchOptions, e: dispatch_queue_store.QueuedDispatch
+    ) -> dispatch_worker.DispatchResult:
+        return dispatch_worker.DispatchResult(
+            "", Path(opts.repo), e.division, "", "", opts.mode, opts.kind, queued=e.id
+        )
+
+    _ = dispatch_queue.drain(
+        perm, now=dispatch_queue.LONG_WAIT_S + 60.0, launch=still_queued
+    )
+    assert any("queued 31 min" in r for t, r in woken if t == "agent-practice")
+    assert "agent-practice" in flushed
+
+    def fail_launch(
+        opts: dispatch_worker.DispatchOptions, e: dispatch_queue_store.QueuedDispatch
+    ) -> dispatch_worker.DispatchResult:
+        return dispatch_worker.DispatchResult(
+            "", Path(opts.repo), e.division, "", "", opts.mode, opts.kind, error="boom"
+        )
+
+    _ = dispatch_queue.drain(
+        perm, now=dispatch_queue.LONG_WAIT_S + 120.0, launch=fail_launch
+    )
+    assert any("q-wait failed" in r for t, r in woken if t == "agent-practice")
+
+    qfile = dispatch_queue_store.queue_file()
+    _ = qfile.write_text("{corrupt", encoding="utf-8")
+    assert dispatch_queue_store.entries() == ()
+    assert oversee_flushed
+    assert wake.pointer_mark("oversee").with_suffix(".oversee-owed").exists()
+    assert any("corrupt" in b.title for b in briefs.list_briefs("oversee"))
+
+    alt_state = tmp_path / "alt-state"
+    clean_wait.report_expired(
+        alt_state, {"p9": "closed"}, {"p9": ("24h", "agent-practice")}, dry_run=False
+    )
+    assert not any(
+        "pane p9" in h.message
+        for h in handoffs.list_handoffs("agent-practice", inbox=True)
+    )
+    inbox = divisions.read_json_list(alt_state / "handoffs/inbox/agent-practice.json")
+    assert len(inbox) == 1
+    assert "closed waiting worker pane p9" in str(inbox[0].get("message", ""))
+    assert wake.pointer_mark("agent-practice", alt_state).exists()
+
+
+def test_decisions_tick_uses_3s_herdr_timeout_and_notifies_briefs_when_scan_fails(
+    divs: Divs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del divs
+    seen: list[tuple[str, float]] = []
+
+    def fail_runner(program: str, *, seconds: float) -> object:
+        seen.append((program, seconds))
+        return lambda _argv: CommandResult(TIMED_OUT)
+
+    monkeypatch.setattr(decision_queue, "make_runner", fail_runner)
+    monkeypatch.setattr(decisions_cli, "make_runner", fail_runner)
+    brief = briefs.add_brief(
+        briefs.BriefInput("agent-practice", "Brief", "Needs review"), now=5
+    )
+    assert cli.main(["decisions", "scan"], now=10) == 0
+    assert not decision_queue.tick(20.0)
+    assert seen == [("herdr", 3.0), ("herdr", 3.0)]
+    [row] = decision_records.list_decisions()
+    assert row["notified"] == f"decision:{brief.id}:review"
+    assert handoffs.list_handoffs("oversee", inbox=True)
+    assert wake.pointer_mark("oversee").with_suffix(".oversee-owed").exists()

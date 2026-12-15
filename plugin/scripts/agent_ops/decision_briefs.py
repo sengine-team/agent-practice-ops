@@ -116,6 +116,7 @@ def review_candidate(rows: list[JsonObject]) -> JsonObject | None:
                 row.get(k) is None
                 for k in ("cleared", "answer", "local_disposition", "provenance")
             )
+            and row.get("notified") != f"decision:{field(row, 'id')}:review"
         ),
         None,
     )

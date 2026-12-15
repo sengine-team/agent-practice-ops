@@ -81,16 +81,12 @@ def options_for(entry: store.QueuedDispatch, perm_fn: PermFn) -> DispatchOptions
     )
 
 
-def _brief(entry: store.QueuedDispatch, title: str, summary: str, *, bad: bool) -> None:
-    _ = briefs.add_brief(
-        briefs.BriefInput(
-            division=entry.division,
-            title=title,
-            summary=summary,
-            severity="blocker" if bad else "info",
-            repo=Path(entry.repo).name,
-        )
-    )
+def _brief(
+    entry: store.QueuedDispatch, title: str, summary: str, *, bad: bool
+) -> briefs.Brief:
+    sev: briefs.Severity = "blocker" if bad else "info"
+    item = briefs.BriefInput(entry.division, title, summary, sev, Path(entry.repo).name)
+    return briefs.add_brief(item)
 
 
 def _brief_long_waits(queue: tuple[store.QueuedDispatch, ...], now: float) -> None:
@@ -98,12 +94,14 @@ def _brief_long_waits(queue: tuple[store.QueuedDispatch, ...], now: float) -> No
         waited = now - entry.queued_at
         if entry.wait_briefed or waited <= LONG_WAIT_S:
             continue
-        _brief(
-            entry,
-            f"Dispatch {entry.id} queued {waited / 60:.0f} min",
-            f"{entry.mode} for {entry.repo} is still waiting: {entry.reason}. "
-            f"Cancel with: agent-ops dispatch-queue cancel {entry.id}",
-            bad=False,
+        _ = briefs.wake_brief(
+            _brief(
+                entry,
+                f"Dispatch {entry.id} queued {waited / 60:.0f} min",
+                f"{entry.mode} for {entry.repo} is still waiting: {entry.reason}. "
+                f"Cancel with: agent-ops dispatch-queue cancel {entry.id}",
+                bad=False,
+            )
         )
         store.mark(entry.id, wait_briefed=True)
 
@@ -111,7 +109,7 @@ def _brief_long_waits(queue: tuple[store.QueuedDispatch, ...], now: float) -> No
 def _brief_stale(entry: store.QueuedDispatch, now: float) -> None:
     if entry.stale_briefed or not entry.stale(now):
         return
-    _brief(
+    _ = _brief(
         entry,
         f"Queued dispatch {entry.id} launch was interrupted",
         f"pid {entry.launching_pid} never finished launching it; the worker may or "
@@ -145,10 +143,10 @@ def _launch_one(
     waited = f"after {(now - entry.queued_at) / 60:.0f} min in the queue"
     if error:
         summary = f"{error} ({waited}). Task: {entry.task}"
-        _brief(entry, f"Queued dispatch {entry.id} failed", summary, bad=True)
+        _ = _brief(entry, f"Queued dispatch {entry.id} failed", summary, bad=True)
         return "failed"
     agent = res.agent if res is not None else ""
-    _brief(
+    _ = _brief(
         entry,
         f"Queued dispatch {entry.id} started",
         f"{agent} started {waited} for {entry.repo} ({entry.mode}).",

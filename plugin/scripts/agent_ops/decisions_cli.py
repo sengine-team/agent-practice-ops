@@ -86,12 +86,8 @@ def register(parser: argparse.ArgumentParser) -> None:
     answer = commands.add_parser("answer", help="record an actual owner answer")
     _ = answer.add_argument("id")
     _ = answer.add_argument("answer")
-    _ = answer.add_argument(
-        "--evidence", default="", help="reference for an exact prior owner ruling"
-    )
-    _ = answer.add_argument(
-        "--knowledge", default="", help="division knowledge reference"
-    )
+    _ = answer.add_argument("--evidence", default="", help="exact prior owner ruling")
+    _ = answer.add_argument("--knowledge", default="", help="division knowledge ref")
 
 
 def _desk_refusal() -> str:
@@ -130,13 +126,9 @@ def _workspace_refusal(workspace: str) -> str:
 def _verified_id(key: str, now: float, *, explain: bool) -> str | None:
     if key.startswith("b-"):
         return key if key in decision_briefs.open_briefs() else None
-    return decision_briefs.verified_dialog_id(
-        key,
-        decision_records.list_decisions(),
-        make_runner("herdr", seconds=0.75),
-        now,
-        explain=explain,
-    )
+    rows = decision_records.list_decisions()
+    run = make_runner("herdr", seconds=0.75)
+    return decision_briefs.verified_dialog_id(key, rows, run, now, explain=explain)
 
 
 def _qualify(
@@ -185,12 +177,9 @@ def _decision_action(
         raise ValueError(decision_briefs.source_refusal(key))
     if command == "qualify":
         return _qualify(args, decision_id, log)
+    ev, kn = str(args.evidence).strip(), str(args.knowledge).strip()
     if refusal := decision_local.answer_refusal(
-        decision_id,
-        str(args.answer),
-        evidence=str(args.evidence).strip(),
-        knowledge=str(args.knowledge).strip(),
-        now=now,
+        decision_id, str(args.answer), evidence=ev, knowledge=kn, now=now
     ):
         raise ValueError(refusal)
     return f"Recorded owner answer for {key}."
@@ -202,27 +191,21 @@ def _dispatch(
     """Return CLI output, or raise ValueError on a refused action."""
     command = str(args.decisions_command)
     if command == "scan":
-        scan = decision_scan.collect(
-            make_runner("herdr", seconds=0.75), divisions.load_divisions(), now=now
-        )
+        run = make_runner("herdr", seconds=decision_queue.HERDR_SCAN_TIMEOUT_S)
+        scan = decision_scan.collect(run, divisions.load_divisions(), now=now)
         sources = decision_briefs.open_briefs()
         if scan is None and not sources:
             msg = "Herdr inventory unavailable."
             raise ValueError(msg)
-        dialogs = (
-            [asdict(dialog) for dialog in scan.dialogs] if scan is not None else []
-        )
+        dialogs = [asdict(d) for d in scan.dialogs] if scan is not None else []
         return json.dumps([*dialogs, *sources.values()], indent=2)
     if command == "list":
-        return decision_list_view.render_decisions_list(
-            decision_records.list_decisions(), args
-        )
+        rows = decision_records.list_decisions()
+        return decision_list_view.render_decisions_list(rows, args)
     if command == "next":
-        current = decision_queue.active(decision_records.list_decisions())
-        return json.dumps(
-            current if current and decision_briefs.source_is_current(current) else None,
-            indent=2,
-        )
+        cur = decision_queue.active(decision_records.list_decisions())
+        shown = cur if cur and decision_briefs.source_is_current(cur) else None
+        return json.dumps(shown, indent=2)
     if command == "sprawl-grant":
         return sprawl_grant.cmd_args(args)
     if command in ("verify", "qualify", "local", "answer", "authority", "close"):
