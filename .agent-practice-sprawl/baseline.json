@@ -1976,7 +1976,18 @@
         "value": 1
       }
     },
-    "exceptions": {},
+    "exceptions": {
+      "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-15",
+        "reason": "Lead decision b-20261215-1925-6e2e and expert brief b-20261215-1924-3c93 grant these exact Codex trust imports.",
+        "value": 1
+      },
+      "agent_ops.codex_trust -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
+        "accepted": "2026-12-15",
+        "reason": "Lead decision b-20261215-1925-6e2e and expert brief b-20261215-1924-3c93 grant these exact Codex trust imports.",
+        "value": 1
+      }
+    },
     "fork-or-upstream": {},
     "functions": {},
     "module-capability": {},

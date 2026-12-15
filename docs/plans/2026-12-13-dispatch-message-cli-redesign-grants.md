@@ -187,6 +187,10 @@ Lead decision `b-20261215-1933-e0ec` records the grant under delegation
 613-line cap and review by 2027-01-14 whether the notice lifecycle replay
 should move to a focused suite.
 
+Overseer approved redesign of agent_ops.codex_trust: agent-practice: 2026-12-15: "Lead decision b-20261215-1930-5e98 on expert brief b-20261215-1929-4898 approves separate hook-file validation and project provenance for Codex hook preflight."
+
+Overseer approved redesign of agent_ops.offload: agent-practice: 2026-12-15: "Lead decision b-20261215-1930-5e98 on expert brief b-20261215-1929-4898 approves running the Codex hook preflight on the target host through the existing SSH launch path."
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

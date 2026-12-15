@@ -20,6 +20,18 @@ max_expiry_days = 90
 # Lead grant b-20261215-1806-0df9 (expert b-20261215-1807-6d92) adds one expiring Garden edge.
 max_accepted = 27
 
+[[exception]]
+edge = "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py"
+reason = "Lead decision b-20261215-1925-6e2e and expert brief b-20261215-1924-3c93 approve reuse of the shared Codex config lock."
+since = 2026-12-15
+expires = 2027-03-14
+
+[[exception]]
+edge = "agent_ops.codex_trust -> agent_ops.tools : plugin/scripts/agent_ops/commands.py"
+reason = "Lead decision b-20261215-1925-6e2e and expert brief b-20261215-1924-3c93 approve reuse of the bounded Git runner."
+since = 2026-12-15
+expires = 2027-03-14
+
 [sections.boundary]
 severity = "fail"
 
