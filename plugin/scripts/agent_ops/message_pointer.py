@@ -5,6 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from agent_ops.message_focus_idle import (
+    FOCUSED_IDLE_SECONDS as FOCUSED_IDLE_SECONDS,
+)
+from agent_ops.message_focus_idle import (
+    clear_focus,
+    focus_gate,
+    ready_focus_state,
+    unreadable_hold,
+)
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
@@ -84,20 +94,31 @@ def agent_text(agent: Mapping[str, object], key: str) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def idle_hold(target: str, agent: Mapping[str, object], herdr: HerdrRun) -> str:
+def idle_hold(
+    target: str,
+    agent: Mapping[str, object],
+    herdr: HerdrRun,
+    *,
+    focus_state: Path | None = None,
+    now: float | None = None,
+) -> str:
     """Return why ``agent`` must not be typed into now, or "" when it is safe."""
     status = agent_text(agent, "agent_status").lower() or "unknown"
     name = agent_text(agent, "name") or target
     if status not in {"idle", "done"}:
+        clear_focus(focus_state)
         return f"{name} is {status}; held until the pane is idle"
-    if agent.get("focused") is True:
+    focused = agent.get("focused") is True
+    if focused and focus_state is None:
         return f"{name} is focused; held until the composer is idle"
     screen = herdr(["agent", "read", name, "--source", "visible"])
     if screen.returncode != 0:
-        return f"{name} composer could not be read; held until it is empty"
+        clear_focus(focus_state)
+        return unreadable_hold(name, focused=focused)
     if draft_in_composer(screen.stdout):
+        clear_focus(focus_state)
         return f"{name} has a draft in the composer; held until it is empty"
-    return ""
+    return focus_gate(name, agent, screen.stdout, focus_state, now)
 
 
 type UnreadBatch = tuple[tuple[str, ...], str]
@@ -133,17 +154,20 @@ def pointer_text(queue: str, headline: str) -> str:
 def _type_pointer[R: HerdrRun](
     desks: Desks[R], queue: str, desk: str, batch: UnreadBatch
 ) -> PointerResult:
+    mark = desks.mark(queue)
     found = desks.resolve(desk, desks.herdr)
     if found is None:
+        clear_focus(mark.with_suffix(".focus-idle"))
         return PointerResult(queue, desk, False, f"no Herdr agent matched {desk!r}")
     agent, target_herdr, _machine = found
     name = agent_text(agent, "name") or desk
-    hold = idle_hold(name, agent, target_herdr)
-    if not hold and agent.get("interactive_ready") is not True:
+    ready = agent.get("interactive_ready") is True
+    focus_state = ready_focus_state(mark, ready=ready)
+    hold = idle_hold(name, agent, target_herdr, focus_state=focus_state)
+    if not hold and not ready:
         hold = f"{name} is not interactive-ready; held until it is"
     if hold:
         return PointerResult(queue, name, False, hold)
-    mark = desks.mark(queue)
     try:
         mark.unlink()
     except FileNotFoundError:
@@ -164,7 +188,9 @@ def flush[R: HerdrRun](desks: Desks[R], only: str = "") -> list[PointerResult]:
         if (batch := desks.unread(queue))[0]:
             results.append(_type_pointer(desks, queue, desk or queue, batch))
         else:
-            desks.mark(queue).unlink(missing_ok=True)
+            mark = desks.mark(queue)
+            mark.unlink(missing_ok=True)
+            mark.with_suffix(".focus-idle").unlink(missing_ok=True)
     return results
 
 
