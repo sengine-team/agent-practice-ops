@@ -175,6 +175,11 @@ Lead decision `b-20261215-1713-53f1` (expert brief `b-20261215-1713-a6f5`) grant
 
 Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-15: "Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants measured 1292 lines for desk_ready.py (ready-work auto-wake, zero new cross-module edges)."
 
+Overseer approved redesign of agent_ops.division_status: agent-practice: 2026-12-15: "Keep the 1,635-line cap through 2027-01-14. Review the boundary between status reporting and ready-work selection by then. The report must distinguish an unavailable Herdr agent inventory from a successful empty inventory."
+
+Lead decision `b-20261215-1848-4d02` records the redesign on expert brief
+`b-20261215-1849-de98`. The standing handoff tests fit their existing cap.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

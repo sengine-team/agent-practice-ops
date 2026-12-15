@@ -262,7 +262,7 @@ tests = ["plugin/tests/test_divisions.py"]
 # raised from 1210 to 1416 for lead-to-worker messaging (bug b-20261214-0211-be8a), lead grant b-20261214-0306-f48f
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 1416 -> 1424 for GAP-04/05/06 brief-wake remediation.
 # b-20261215-1845-e3db approves live run worker attribution, measured after merging master.
-budget_lines = 1444
+budget_lines = 1446
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]

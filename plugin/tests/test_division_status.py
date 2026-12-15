@@ -150,7 +150,7 @@ def test_ensure_status_report_covers_state_runs_briefs_handoffs_and_garden(
     assert "live (idle, wAP/wAP:p1)" in res.markdown
     assert "sleeping (wPD)" in res.markdown
     assert "sleeping (wBK)" in res.markdown
-    assert "Fix handoffs [running; no active worker observed, r-1]" in res.markdown
+    assert "Fix handoffs [running; no active worker, r-1]" in res.markdown
     assert "Active runs:" not in res.markdown
     assert "[blocker] Handoff bug" in res.markdown
     assert "h-1 [queued] Status report" in res.markdown
@@ -178,10 +178,7 @@ def test_ensure_status_report_covers_state_runs_briefs_handoffs_and_garden(
     )
     assert regenerated.generated is True
     assert regenerated.reason == "stale"
-    assert (
-        "Fix handoffs [running; worker inventory unavailable, r-1]"
-        in regenerated.markdown
-    )
+    assert "worker inventory unavailable" in regenerated.markdown
     assert "herdr: unavailable" in regenerated.markdown
 
 

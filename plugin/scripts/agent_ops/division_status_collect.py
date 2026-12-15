@@ -23,15 +23,11 @@ RECENT_RUN_WINDOW_SECONDS = 24 * 3600.0
 _LIVE_RUN_STATUSES = frozenset({"running", "paused", "wrapping-up", "draining"})
 
 
-def _herdr_list(
-    herdr: Runner, args: list[str], key: str
-) -> tuple[bool, list[JsonObject]]:
-    res = herdr(args)
-    if res.returncode != 0:
-        return False, []
-    parsed = loads_object(res.stdout)
+def _herdr_list(herdr: Runner, kind: str) -> tuple[bool, list[JsonObject]]:
+    res = herdr([kind, "list"])
+    parsed = loads_object(res.stdout) if res.returncode == 0 else None
     result = parsed.get("result") if parsed is not None else None
-    rows = result.get(key) if isinstance(result, JsonObject) else None
+    rows = result.get(f"{kind}s") if isinstance(result, JsonObject) else None
     if not is_list(rows):
         return False, []
     return True, [row for row in rows if isinstance(row, JsonObject)]
@@ -63,8 +59,8 @@ def collect_herdr_state(
     bool, dict[str, tuple[str, str, str]], dict[str, str], frozenset[str] | None
 ]:
     """Query live Herdr agents and workspaces once."""
-    ok_a, agents = _herdr_list(runner, ["agent", "list"], "agents")
-    ok_w, workspaces = _herdr_list(runner, ["workspace", "list"], "workspaces")
+    ok_a, agents = _herdr_list(runner, "agent")
+    ok_w, workspaces = _herdr_list(runner, "workspace")
     return (
         ok_a and ok_w,
         _parse_live_agents(agents),
@@ -97,12 +93,8 @@ def _run_status(raw: JsonObject, observed: bool | None) -> str:
     status = str(raw.get("status") or "unknown")
     if observed or status not in _LIVE_RUN_STATUSES:
         return status
-    evidence = (
-        "worker inventory unavailable"
-        if observed is None
-        else "no active worker observed"
-    )
-    return f"{status}; {evidence}"
+    note = "worker inventory unavailable" if observed is None else "no active worker"
+    return f"{status}; {note}"
 
 
 def collect_runs(
