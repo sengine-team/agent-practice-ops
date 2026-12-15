@@ -6,14 +6,28 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
-from agent_ops.host_pin import config_file, effective_pin, read_pin
+from agent_ops.host_pin import KINDS, config_file, effective_pin, read_pin
 
 if TYPE_CHECKING:
     import argparse
 
 _KEY_RE = re.compile(r"^([A-Za-z0-9_-]+)\s*=")
+
+
+class _SubParsers(Protocol):
+    def add_parser(self, name: str, *, help: str = ...) -> argparse.ArgumentParser: ...
+
+
+def register_pin(actions: _SubParsers) -> None:
+    """Register the ``pin`` subcommand on ``agent-ops desks``."""
+    pin = actions.add_parser("pin", help="inspect, set or clear desk/chat host pins")
+    _ = pin.add_argument("--kind", choices=KINDS, default="")
+    _ = pin.add_argument("--model", default="", help="native model ID")
+    _ = pin.add_argument("--scope", choices=("desks", "chat", "all"), default="all")
+    _ = pin.add_argument("--show", action="store_true", help="show effective pins")
+    _ = pin.add_argument("--clear", action="store_true", help="clear configured pin")
 
 
 def _append_section(text: str, section: str, updates: dict[str, str | None]) -> str:

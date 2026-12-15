@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
+from agent_ops import host_pin
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -42,8 +43,12 @@ def parse_kind(raw: object) -> Kind | None:
 def oversee_host(
     role: str, explicit_kind: str | None = None
 ) -> tuple[Kind, tuple[str, ...]]:
-    kind: Kind = parse_kind(explicit_kind) or "agy"
-    return kind, model_args_for(kind, role=role)
+    explicit = parse_kind(explicit_kind)
+    if explicit is not None:
+        return explicit, model_args_for(explicit, role=role)
+    pin_kind, pin_model = host_pin.read_pin("desks")
+    kind: Kind = pin_kind or "agy"
+    return kind, model_args_for(kind, pin_model or None, role=role)
 
 
 def model_args_for(

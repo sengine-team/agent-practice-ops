@@ -12,6 +12,7 @@ from agent_ops import (
     dispatch_release,
     divisions,
     herdr_launch,
+    host_pin,
     interactive,
     quota_select,
     wake,
@@ -168,6 +169,13 @@ def worker_host(
             return (*pinned, False)
         args = worker_models.launch_args(*pinned, model, ctx.environ)
         return pinned[0], args, False
+    if opts.workspace == "chat":
+        kind, pin_model = host_pin.chat_host(opts.kind, model)
+        return (
+            kind,
+            quota_select.model_args_for(kind, pin_model, opts.effort, role=ctx.role),
+            False,
+        )
     kind, extra = quota_select.select_host(ctx)
     flags = worker_models.launch_args(kind, extra, model, ctx.environ)
     return kind, flags, model is None

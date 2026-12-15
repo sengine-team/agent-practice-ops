@@ -828,7 +828,7 @@ budget_lines = 859
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%. Raised 659 -> 664 measured for the division pause under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and preventing overlapping build and garden tasks."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.interactive", "agent_ops.offload", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake", "agent_ops.projects_root", "agent_ops.merge_holds"]
+may_import = ["agent_ops.worker_models", "agent_ops.codex_launch", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.host_pin", "agent_ops.interactive", "agent_ops.offload", "agent_ops.pane_tmp", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.sprawl_approvals", "agent_ops.wake", "agent_ops.projects_root", "agent_ops.merge_holds"]
 consumers = ["agent_ops.dispatch_queue", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.chat"]
 
 [[module]]
@@ -889,7 +889,7 @@ budget_lines = 470
 reason = "Opt-in agent-practice-quota-select integration and overseer-engine fallback for prompts, oversee, dispatch, and spawn."
 owns = "Opt-in host/model picking via agent-practice-quota-select and detecting the running overseer engine as fallback across prompts, dispatch, and spawn."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.tools"]
+may_import = ["agent_ops.host_pin", "agent_ops.tools"]
 consumers = ["agent_ops.leader_lifecycle", "agent_ops.cli", "agent_ops.codex_launch", "agent_ops.dispatch", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.workers", "agent_ops.desks"]
 
 [[module]]
@@ -1700,7 +1700,7 @@ budget_lines = 1502
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.desk_hook", "agent_ops.division_pause", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.message_pointer", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.base", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.desk_hook", "agent_ops.division_pause", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.host_pin", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.message_pointer", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
