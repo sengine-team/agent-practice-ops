@@ -134,7 +134,9 @@ def is_test_for(
     )
     if not in_tests:
         return False
-    name = _name(module)
+    name = _name(module.rsplit(".", 1)[-1])
+    if not name:
+        return False
     stem = _name(posix.stem).removeprefix("test_").removesuffix("_test")
     if stem == name or stem.startswith(f"{name}_"):
         return True
