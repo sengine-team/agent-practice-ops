@@ -1,0 +1,66 @@
+@startuml seq-briefs-to-desks
+!include sequence-style.iuml
+' Source: plugin/scripts/agent_ops/cli_divisions.py:146-172
+' Source: plugin/scripts/agent_ops/briefs.py:50-83,117-147
+' Source: plugin/scripts/agent_ops/desk_cli.py:50-88
+' Source: plugin/scripts/agent_ops/desk_close.py:127-143
+' Source: plugin/scripts/agent_ops/dirty_report.py:138-146
+' Source: plugin/scripts/agent_ops/message_deliver.py:44-67
+' Source: plugin/scripts/agent_ops/codex_hook_incidents_scan.py:46-57
+' Source: plugin/scripts/agent_ops/dispatch_queue.py:87-160
+' Source: plugin/scripts/agent_ops/dispatch_queue_store.py:26-44
+' Source: plugin/scripts/agent_ops/offload_return_collect.py:36-56
+' Source: plugin/scripts/agent_ops/offload_return_git.py:138-158
+' Source: plugin/scripts/agent_ops/stop_defer.py:58-78
+' Source: plugin/scripts/agent_ops/stop_held.py:112-138
+
+title Brief Producers: Shared Stores (briefs / handoffs / inbox), Dead-Ends & Dual-Writes
+
+participant "Local Worker\n(CLI)" as Worker
+participant "Internal Python\nProducers" as Internal
+participant "cli_divisions &\ndesk_cli" as CLI
+database "briefs/\n<divname>.json" as BStore
+database "handoffs/\n<divname>.json" as HStore
+queue "handoffs/inbox/\n& pointers/" as Inbox
+participant "Division Desk\n/ oversee" as Desk
+
+== Working Path: agent-ops brief add (CLI) ==
+Worker -> CLI : agent-ops brief add ~--division D\n~--severity info|decision|blocker ~--run d-...
+CLI -> BStore : briefs.add_brief(created)
+alt severity != "info" OR is_worker_result (has ~--run)
+  CLI -> Desk : desk_hook.wake() -> wake_division()
+  alt caller is NOT chat AND NOT self-lead
+    CLI -> Inbox : desk_close.wake_notice(flush=True)\n-> wake_agent(pointer=True) + .pointer
+    Inbox -> Desk : flush_pointers(div)
+  end
+else plain info brief (no ~--run)
+  CLI -[#C62828]x Desk : ledger-only; no wake (by design for routine info)
+end
+
+== Dead-End 1: Internal Python callers of briefs.add_brief() ==
+Internal -> BStore : briefs.add_brief(...) directly\n(codex_hook_incidents, dispatch_queue, handoff_reminders,\nmessage_stale, garden_escalate, codex_fallback, clean_wait)
+Internal -[#C62828]x Inbox : **DEAD-END [GAP-04]:** bypasses cli_divisions;\nzero desk_hook.wake(), zero inbox notice, zero pointer!
+
+== Dead-End 2: Remote Offload Brief Relay & Silent Stop ==
+Internal -> BStore : offload_return_collect.relay_briefs()\n& offload_return_git._wrong_base()
+Internal -[#C62828]x Desk : **DEAD-END [GAP-05]:** remote investigate/review/\ndecision/blocked/wrong-base briefs never wake lead!
+Internal -> BStore : Stop hook / clean -> briefs.auto_brief_on_stop()
+Internal -[#C62828]x Desk : **DEAD-END [GAP-06]:** silent stop notice\nwritten directly to briefs/; zero wake to lead!
+
+== Overlap 1: dirty_report Dual-Write (briefs + handoffs) ==
+Internal -[#E65100]> HStore : **[OVLP-01]** dirty_report.py:144\n_queue_handoff() -> handoffs/<divname>.json
+Internal -[#E65100]> BStore : **[OVLP-01]** dirty_report.py:145\n_sync_brief() -> blocker in briefs/<divname>.json
+note over BStore, Desk #FFF3E0
+  **OVERLAP [OVLP-01]:** Same dirty checkout owns TWO independent
+  records (handoff + blocker brief). Closing one does NOT close the
+  other, and fixing GAP-04 would trigger a duplicate desk wake!
+end note
+
+== Overlap 2: message oversee Dual-Write (inbox + briefs) ==
+Internal -[#E65100]> Inbox : **[OVLP-02]** message_deliver.py:47\n_queue_wake("oversee") -> inbox/oversee.json
+Internal -[#E65100]> BStore : **[OVLP-02]** message_deliver.py:63\nbriefs.add_brief("oversee", info) -> briefs/oversee.json
+note over BStore, Desk #FFF3E0
+  **OVERLAP [OVLP-02]:** Same oversee followup message stored in
+  BOTH inbox/oversee.json and briefs/oversee.json with split ack/resolve!
+end note
+@enduml

@@ -1,0 +1,73 @@
+@startuml seq-workers-clean-desks
+!include sequence-style.iuml
+' Source: plugin/scripts/agent_ops/dispatch_queue.py:87-185
+' Source: plugin/scripts/agent_ops/cli_parallel.py:745-795
+' Source: plugin/scripts/agent_ops/offload_return_collect.py:36-152
+' Source: plugin/scripts/agent_ops/dispatch_worktree_merge.py:111-222
+' Source: plugin/scripts/agent_ops/pipeline.py:157-340
+' Source: plugin/scripts/agent_ops/hook.py:408-426,729-736
+' Source: plugin/scripts/agent_ops/stop_defer.py:58-78
+' Source: plugin/scripts/agent_ops/stop_held.py:112-138
+' Source: plugin/scripts/agent_ops/clean.py:209-276
+' Source: plugin/scripts/agent_ops/clean_hold.py:56-126
+' Source: plugin/scripts/agent_ops/clean_wait.py:74-125
+' Source: plugin/scripts/agent_ops/dirty_report.py:107-147
+' Source: plugin/scripts/agent_ops/desk_sleep.py:58-136
+' Source: plugin/scripts/agent_ops/rotate.py:103-148
+' Source: plugin/scripts/agent_ops/rotate_policy.py:44-56
+' Source: scripts/install.bash:452-461
+
+title Workers, Integration, Clean/Reap & Desk Lifecycle (Explicit Shared Stores)
+
+participant "Division Lead\n(<short>:ovr)" as Lead
+participant "Dispatch / Tick\n/ Pipeline" as Disp
+participant "Worker Pane\n(Local/Offload)" as Worker
+database "briefs/\n<divname>.json" as BStore
+database "handoffs/\n<divname>.json" as HStore
+queue "handoffs/inbox/\n& pointers/" as Inbox
+participant "clean /\ncleanup" as Clean
+participant "desk_sleep &\noversee --rotate" as Life
+
+== 1. Dispatch Admission & Queue Drain ==
+Lead -> Disp : agent-ops dispatch <repo> <task> ~--mode build
+alt RAM / admission holds -> dispatch-queue.json -> [2m tick] drain
+  Disp -> BStore : on fail / interrupted / >30m wait / corrupt store
+  Disp -[#C62828]x Lead : **DEAD-END [GAP-14a / GAP-04]:** blocker briefs never wake lead!
+else admitted (local or offload)
+  Disp -> Worker : launch in <short>:ao + send brief
+  opt worker waiting on startup prompt
+    Disp -[#C62828]x Inbox : **DEAD-END [GAP-07]:** wake_agent(dispatch:<did>,\npointer=False) -> orphan inbox with no consumer!
+  end
+end
+
+== 2. Worker Completion, Stop Hook, Integration & Pipeline Race ==
+alt local worker calls `agent-ops brief add`
+  Worker -> BStore : briefs/<divname>.json
+  Worker -> Inbox : desk_hook.wake() + wake_notice() -> Lead (working)
+else local worker ends turn WITHOUT filing a brief
+  Worker -> BStore : Stop hook / clean -> briefs.auto_brief_on_stop()
+  BStore -[#C62828]x Lead : **DEAD-END [GAP-06]:** silent stop brief never wakes lead!
+else remote offload worker finishes (tick-dispatches)
+  Disp -> BStore : offload_return_collect.relay_briefs() -> briefs.add_brief()
+  BStore -[#C62828]x Lead : **DEAD-END [GAP-05]:** remote investigate/review/\ndecision/blocked/wrong-base briefs never wake lead!
+end
+Disp -[#E65100]> BStore : **[OVLP-04]** conflict/defer writes blocker brief...
+Disp -[#E65100]> Inbox : ...AND cmd_tick_dispatches calls notify_outcomes() -> Lead\n(double-wake hazard once GAP-04 wires briefs.add_brief!)
+Disp -[#E65100]> Worker : **[OVLP-10]** `agent-ops pipeline` omits hold_reason:\ntick-dispatches can merge & delete worktree before review runs!
+
+== 3. Worker Pane Clean & Worktree Reap ==
+Clean -> Worker : [2m tick] clean ~--include-done / [04:40] clean ~--apply ~--keep-done
+alt idle dirty worker > 30m nudge_grace
+  Clean -[#C62828]x Inbox : **DEAD-END [GAP-07]:** clean_hold.send_nudge() ->\ninbox/dispatch:<did> (pointer=False, bogus name worker-<did>)
+else dirty closed pane / kept worktree
+  Clean -[#E65100]> BStore : **[OVLP-01]** dirty_report writes blocker brief...
+  Clean -[#E65100]> HStore : ...AND deduped handoff -> Inbox -> Lead (dual ownership!)
+else waiting pane hits 24h limit
+  Clean -> BStore : clean_wait.report_expired() -> info brief
+  BStore -[#C62828]x Lead : **DEAD-END [GAP-14b]:** expired pane brief never wakes lead!
+end
+
+== 4. Desk Sleep & Leader Rotation Overlaps ==
+Life -[#E65100]> Inbox : **[OVLP-06 / GAP-13a]** 3 timers compete on desks:\n1) desk-sleep.timer (5m, NOT in install.bash): request_handoff() + .pointer\n2) agent-ops-tick (2m) + oversee-rotate (6h) BOTH run `oversee ~--rotate`:\nlegacy 2h sleep branch skips desks/<agent>.json telemetry!
+Life -[#C62828]x Inbox : **DEAD-END [GAP-07 / GAP-13b]:** rotate._nudge()\ncalls ask_for_note(pointer=False) -> leader never sees nudge!
+@enduml

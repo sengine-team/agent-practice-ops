@@ -1,0 +1,72 @@
+@startuml seq-garden-escalate
+!include sequence-style.iuml
+' Source: plugin/systemd/agent-garden-escalate.service:1-9
+' Source: plugin/systemd/agent-garden.service:1-9
+' Source: plugin/systemd/agent-garden-refresh.service:1-9
+' Source: plugin/scripts/agent_ops/garden_cli.py:32-81
+' Source: plugin/scripts/agent_ops/garden.py:120-246
+' Source: plugin/scripts/agent_ops/garden_escalate.py:27-108
+' Source: plugin/scripts/agent_ops/garden_guardrails.py:23-89
+' Source: plugin/scripts/agent_ops/garden_host.py:129-132
+' Source: plugin/scripts/agent_ops/prompt_snapshot.py:91-93
+
+title Garden Timers & Escalation: Shared Stores, Dead-Ends, and Side-Effect Overlaps
+
+participant "systemd\ntimers" as T
+participant "garden.py &\ngarden_escalate" as G
+database "garden/*.md &\nescalation-*.json" as GStore
+database "briefs/\n<divname>.json" as BStore
+database "handoffs/\n<divname>.json" as HStore
+queue "handoffs/inbox/\n& pointers/" as Inbox
+participant "practice:ovr\n(division lead)" as Lead
+participant "oversee\n(General Staff)" as Ovr
+
+== Path A: agent-garden-escalate.timer (every 2h) ==
+T -> G : agent-ops garden ~--since 2h\n~--escalate agent-practice\n(no ~--notify, ~--wake, or ~--division)
+G -> G : scan ALL repos, host, comms, briefs\n(e.g. 861 findings on 2026-12-15 05:45)
+G -[#E65100]> BStore : **[OVLP-08]** garden_prune() + escalate_stale_messages()\nrun inside ALL 3 garden timers (escalate, refresh, daily)!
+G -> GStore : write escalate-agent-practice.md\n& escalation-agent-practice.json\n(skips latest.md & divisions/*.md)
+G -[#C62828]x HStore : **DEAD-END [GAP-01]:** queues ZERO handoffs!
+G -[#C62828]x Inbox : **DEAD-END [GAP-01]:** queues ZERO inbox notices or pointers!
+
+alt pass == 1 (first sighting)
+  note over G, Lead
+    **DEAD-END [GAP-01a]:** Recorded only in
+    escalation-agent-practice.json & escalate-*.md.
+    Nothing reads escalate-*.md (prompt_snapshot.py:91
+    only checks divisions/<divname>.md or latest.md).
+    Zero brief, zero handoff, zero wake.
+  end note
+else pass == 2 (Level 2)
+  G -> BStore : _l2(): briefs.add_brief(severity="info",\nrun_id="garden-escalate:agent-practice:N")
+  G -[#C62828]x Lead : **DEAD-END [GAP-01b / GAP-04]:** direct briefs.add_brief()\nbypasses desk_hook.wake() & wake_notice();\nzero handoff, zero inbox notice, zero pointer!
+else pass >= 3 (Level 3)
+  G -> G : dispatch_level3(): 7d cooldown; pick ONLY eligible[0]
+  G -[#C62828]x Lead : **DEAD-END [GAP-01c]:** eligible[1:] silently\ndropped (no worker, no fallback brief, no wake)
+  alt dispatch build worker succeeds (rc == 0)
+    G -> BStore : briefs.add_brief(severity="info",\n"Garden guardrail dispatched: <key>")
+    G -[#C62828]x Lead : **DEAD-END [GAP-01b / GAP-01d]:** no wake;\ncross-division findings target agent-practice-ops
+  else dispatch fails (rc != 0)
+    G -> BStore : file_level3_brief(): briefs.add_brief(\nseverity="decision") for eligible[0] only
+    G -[#C62828]x Lead : **DEAD-END [GAP-01b / GAP-10]:** no desk wake;\ndecisions tick routes brief to oversee, NOT agent-practice
+  end
+end
+
+== Path B: agent-garden.timer (05:15 daily) ==
+T -> G : agent-ops clean ~--include-done;\nagent-ops garden ~--since 24h ~--notify ~--wake
+G -> GStore : write YYYY-MM-DD.md, latest.md,\ngarden/divisions/<divname>.md
+G -[#C62828]x Lead : **DEAD-END [GAP-02b]:** per-division digests\nwritten to disk with zero brief/handoff/wake
+G -> Inbox : notify_oversee(alert, wake=True)\n-> wake_agent("oversee", summary)
+note over G, Ovr
+  **DEAD-END [GAP-02a]:** garden_host.notify_oversee()
+  ignores wake=True and run! Writes oversee inbox
+  without pointer or flush. Reaches oversee ONLY
+  on next 2m tick IF [oversee] inbox_pointer=true
+  (default False in config.py:114) and unfenced.
+end note
+
+== Path C: agent-garden-refresh.timer (every 30m) ==
+T -> G : agent-ops garden ~--since 24h (no ~--notify, ~--wake)
+G -> GStore : write latest.md & divisions/*.md;\narchive aged records (garden_prune)
+G -[#C62828]x Ovr : **DEAD-END [GAP-03]:** passive refresh;\nstale briefs, comms: findings, failed units\nlogged in markdown only (no wake/handoff)
+@enduml
