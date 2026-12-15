@@ -1739,3 +1739,32 @@ tests = ["plugin/tests/test_garden_determinism.py"]
 budget_lines = 1061
 reason = "Lead decision b-20261215-1508-f5b3 (expert b-20261215-1508-23b4) budgets daily LLM-vs-determinism audit regression tests separately."
 owns = "Multi-host transcript parsing, pattern classification, cutoff filtering, Markdown/JSON rendering, and regression coverage for agent_ops.garden_determinism."
+
+[[module]]
+name = "agent_ops.preempt"
+paths = [
+    "plugin/scripts/agent_ops/preempt_codec.py",
+    "plugin/scripts/agent_ops/preempt_store.py",
+    "plugin/scripts/agent_ops/preempt_hook.py",
+    "plugin/scripts/agent_ops/preempt_format.py",
+]
+tests = []
+# Lead grant b-20261215-1540-11f0 (expert b-20261215-1540-3f34, delegation b-20261214-0919-81d3): Path A step 1 zero-edge leaf module.
+budget_lines = 1270
+reason = "Handoff h-20261215-1339-c179: priority preemption durable ledger, safe-checkpoint hook rules, and status formatter (Path A step 1 zero-edge leaf)."
+owns = "Durable preemption ledger, safe-checkpoint PreToolUse/Stop hook rules for preempted dispatches, and human-readable preemption status formatting."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "tests.preempt"
+paths = []
+tests = ["plugin/tests/test_preempt.py"]
+# Lead grant b-20261215-1540-11f0 (expert b-20261215-1540-3f34, delegation b-20261214-0919-81d3): Path A step 1 test module.
+budget_lines = 739
+reason = "Account for priority preemption regression tests separately from agent_ops.preempt."
+owns = "Regression coverage for the priority preemption ledger, safe-checkpoint hook rules, and status formatting."
+capabilities = []
+may_import = []
+consumers = []
