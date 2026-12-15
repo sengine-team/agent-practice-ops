@@ -566,6 +566,12 @@
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
+      "agent_ops.desks -> agent_ops.merge_holds : plugin/scripts/agent_ops/merge_hold_gate.py": {
+        "accepted": "2026-12-15",
+        "expires": "2027-03-14",
+        "reason": "Lead grant b-20261215-2010-c772 and expert brief b-20261215-2011-c7e1 approve reusing the decision and hold lookup for exact ready-work fingerprints.",
+        "value": 1
+      },
       "agent_ops.desks -> agent_ops.message : plugin/scripts/agent_ops/message_delivery.py": {
         "expires": "2027-03-13",
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",

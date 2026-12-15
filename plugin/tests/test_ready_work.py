@@ -18,6 +18,7 @@ from agent_ops import (
     division_ready,
     divisions,
     handoffs,
+    merge_holds,
     wake,
 )
 from agent_ops.commands import CommandResult
@@ -108,6 +109,13 @@ def test_ready_work_detects_newly_landed_plans_and_filters_terminal_or_old(
     _commit_plan(
         repo, "blocked.md", "---\nkind: plan\nstatus: blocked\n---\n", NOW - 600
     )
+    for state in ("waiting-on-decision", "parked"):
+        _commit_plan(
+            repo,
+            f"{state}.md",
+            f"---\nkind: plan\nstatus: active\nreadiness: {state}\n---\n",
+            NOW - 600,
+        )
     _commit_plan(
         repo, "note.md", "---\nkind: process\nstatus: active\n---\n", NOW - 600
     )
@@ -422,6 +430,70 @@ def test_wake_idle_ready_retries_open_work_and_respects_liveness(
         "agent-practice"
     ]
     assert div.name == "agent-practice"
+
+
+@pytest.mark.parametrize("record", ["decision", "hold"])
+def test_ready_wake_resumes_after_exact_covering_record_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str
+) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    _, loaded = _divs(repo)
+    _commit_plan(repo, "ready.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 600)
+    monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
+    idle = _herdr_runner([{"name": "ovr-ap", "agent_status": "idle"}])
+    root = divisions.state_path()
+
+    assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == ["agent-practice"]
+    [first] = handoffs.list_handoffs("agent-practice", inbox=True)
+    assert handoffs.acknowledge(first, now=NOW + 10) is not None
+    fingerprint = first.message.split("[")[1].split("]")[0]
+    key = f"ready-work:agent-practice:{fingerprint}"
+    retry = NOW + 1900
+
+    _ = briefs.add_brief(
+        briefs.BriefInput("other-division", "Unrelated choice", key, "decision"),
+        now=NOW + 20,
+        state_dir=root,
+    )
+    if record == "decision":
+        brief = briefs.add_brief(
+            briefs.BriefInput("agent-practice", "Owner choice", key, "decision"),
+            now=NOW + 30,
+            state_dir=root,
+        )
+    else:
+        hold = merge_holds.add_hold(
+            merge_holds.new_hold(key, "Waiting on a dependency", "lead"),
+            state_dir=root,
+        )
+    assert desk_ready.wake_idle_ready("ap", retry, herdr=idle) == []
+
+    # A covering record only applies to the original set of work.
+    _commit_plan(repo, "new.md", "---\nkind: plan\nstatus: active\n---\n", retry - 600)
+    assert desk_ready.wake_idle_ready("ap", retry, herdr=idle) == ["agent-practice"]
+    [new] = [
+        item
+        for item in handoffs.list_handoffs("agent-practice", inbox=True)
+        if item.delivered is None
+    ]
+    assert "plan repo/docs/plans/new.md" in new.message
+    assert handoffs.acknowledge(new, now=retry + 5) is not None
+    _commit_plan(
+        repo,
+        "new.md",
+        "---\nkind: plan\nstatus: active\nreadiness: parked\n---\n",
+        retry + 5,
+    )
+    assert desk_ready.wake_idle_ready("ap", retry + 9, herdr=idle) == []
+    if record == "decision":
+        assert briefs.resolve_brief(brief.id, now=retry + 10, state_dir=root)
+    else:
+        assert isinstance(
+            merge_holds.release_hold(hold.id, {}, state_dir=root), merge_holds.Hold
+        )
+    assert desk_ready.wake_idle_ready("ap", retry + 20, herdr=idle) == [
+        "agent-practice"
+    ]
 
 
 def test_handoff_deliver_cli_wakes_and_flushes_pointer_for_idle_ready_plan(

@@ -180,6 +180,16 @@ Overseer approved redesign of agent_ops.division_status: agent-practice: 2026-12
 Lead decision `b-20261215-1848-4d02` records the redesign on expert brief
 `b-20261215-1849-de98`. The standing handoff tests fit their existing cap.
 
+Lead decision `b-20261215-2010-c772` and expert brief `b-20261215-2011-c7e1`
+raise the division status cap to 1,703 lines for waiting-plan filtering and
+regression tests. The January 14 review still applies.
+
+Overseer approved redesign of agent_ops.merge_holds: agent-practice: 2026-12-15: "By 2027-01-13, review the live-link walk, merge receipt checks, and exact-key ready-work decision brief and hold lookup within the existing module. Consolidate repeated dispatch test setup and keep the observe, enforce, pinned-tip, and exact-key ready-work regressions."
+
+Lead decision `b-20261215-2017-14b0` and expert brief `b-20261215-2018-6dcf`
+refresh the January 13 review. The measured 681-line cap and the lookup import
+are covered by `b-20261215-2010-c772`.
+
 Overseer approved redesign of tests.decision-workflow: agent-practice: 2026-12-15: "30-day redesign approval for d-20261215-1926-ce4d (commit d1b5e47, oversee inbox spam regressions)"
 
 Lead decision `b-20261215-1933-e0ec` records the grant under delegation

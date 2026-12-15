@@ -25,6 +25,7 @@ _TERMINAL_STATUS = frozenset(
         "obsolete",
     }
 )
+_WAITING = frozenset({"waiting-on-decision", "parked"})
 
 
 _GARDEN_FIX_RE = re.compile(
@@ -74,6 +75,8 @@ def is_ready_plan(path: Path, *, recent: bool) -> bool:
         k.strip().lower(): v.strip().strip("'\"").lower() for k, sep, v in pairs if sep
     }
     status = meta.get("status", "")
+    if status in _WAITING or meta.get("readiness") in _WAITING:
+        return False
     return meta.get("kind", "") in ("", "plan") and (
         status not in _TERMINAL_STATUS if recent else status in {"active", "ready"}
     )

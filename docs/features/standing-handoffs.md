@@ -51,6 +51,13 @@ orders.
 ## Gotchas
 
 Inbox acknowledgment records receipt and leaves completion to `handoff done`.
+Use plan frontmatter `readiness: waiting-on-decision` or `readiness: parked` to
+omit a waiting plan from ready-work checks. Remove the field when work can resume.
+If an open division decision brief or hold covers everything in a check, copy
+the check's `ready-work:<division>:<fingerprint>` key onto its own line in the
+brief summary or use it as the hold key. The delivery pass skips that fingerprint
+until the brief is resolved or the hold is released.
+
 A linked run needs an open handoff ID. Herdr must show an active linked worker
 for the run to suppress reminders. The delivery tick records when it queues a notice. The receiver
 uses `agent-ops handoff list --division DIVISION --inbox` to read the notice
@@ -137,4 +144,6 @@ journal must be clear.
 - The private Herdr and Codex replay in `tests/oversee_wake_smoke.py` checks
   queued follow-ups, draft preservation, and receipt deferral.
 - The checkout fixtures in `plugin/tests/test_ready_work.py` check pickup without
-  a timed run, stale records, live offload workers, garden findings, and repeated wakes.
+  a timed run, stale records, live offload workers, garden findings, and repeated
+  wakes. They also check that waiting plans and checks covered by an open
+  decision brief or hold stay quiet.

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import desk_idle, division_pause, divisions, handoffs, leader_load, wake
 from agent_ops.commands import Runner, make_runner
+from agent_ops.merge_hold_gate import ready_work_covered
 from agent_ops.message_receipt_parse import bind_machine, offload_herdr_machines
 
 if TYPE_CHECKING:
@@ -34,7 +35,10 @@ def _format_wake_body(div_name: str, fp: str, gen: int, items: tuple[str, ...]) 
         "Review open handoffs, ready backlog and the division garden digest. "
         "Dispatch authorized ready work without waiting for the owner. "
         "Use a ticked run when the work calls for a time box. Respect holds, "
-        "close completed handoffs and briefs, and continue until nothing is ready."
+        "close completed handoffs and briefs, and continue until nothing is ready. "
+        "If all listed work is waiting, surface the owner decision or park the plan. "
+        f"To cover this check, use `ready-work:{div_name}:{fp}` as a line in the "
+        "decision brief summary or as the hold key."
     )
 
 
@@ -92,11 +96,10 @@ def ready_work_wake(
         return None
     fp = hashlib.sha256("\n".join(items).encode()).hexdigest()[:12]
     gen = _next_generation(inbox, fp, scope.moment)
-    if gen is None:
+    key = f"ready-work:{div.name}:{fp}"
+    if gen is None or ready_work_covered(div.name, key, scope.root):
         return None
-    return f"ready-work:{div.name}:{fp}:{gen}", _format_wake_body(
-        div.name, fp, gen, items
-    )
+    return f"{key}:{gen}", _format_wake_body(div.name, fp, gen, items)
 
 
 def wake_idle_ready(

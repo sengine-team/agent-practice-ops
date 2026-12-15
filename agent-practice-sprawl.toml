@@ -437,7 +437,8 @@ paths = [
 tests = ["plugin/tests/test_division_status.py", "plugin/tests/test_ready_work.py"]
 # Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants measured 1569 lines for ready-work auto-wake.
 # b-20261215-1845-e3db approves continuous pickup and live run reporting.
-budget_lines = 1635
+# Lead grant b-20261215-2010-c772 and expert brief b-20261215-2011-c7e1 cover waiting-plan filtering and tests.
+budget_lines = 1703
 reason = "Deterministic all-division status report generated on oversee startup when missing or stale (ADR 0004)."
 owns = "Collecting division leader state, active/recent runs, open briefs, pending handoffs, and garden freshness into a cached all-division status report for General Staff startup."
 capabilities = ["subprocess"]
@@ -1672,12 +1673,13 @@ tests = ["plugin/tests/test_merge_holds.py"]
 # measured 461 source plus tests, plus 15%
 # Raised to the measured 544 in lead grant b-20261214-0141-51fb.
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
-budget_lines = 670
+# Lead grant b-20261215-2010-c772 and expert brief b-20261215-2011-c7e1 cover ready-work decision and hold lookup.
+budget_lines = 681
 reason = "Handoff h-20261213-2210-732c: structured merge holds so owner review and live-config changes cannot be merged by deterministic integration on prose alone."
 owns = "The merge hold store and its agent-ops hold command, parsing hold lines from worker briefs, and refusing dispatch and unit merges past an open hold or a diff a live config symlink exposes."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.authority"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean", "agent_ops.desks"]
 
 [[module]]
 name = "agent_ops.desk_hook"
@@ -1703,7 +1705,7 @@ budget_lines = 1502
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. Rotation's older 2h sleep action moves here or ends by 2027-01-13 (docs/plans/2026-12-13-retire-rotation-sleep.md)."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.desk_hook", "agent_ops.division_pause", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.host_pin", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.message_pointer", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.base", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.desk_hook", "agent_ops.division_pause", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.host_pin", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.merge_holds", "agent_ops.message", "agent_ops.message_pointer", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]

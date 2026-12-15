@@ -66,6 +66,12 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
   - Keep any owner-imposed hold in force after recovery and follow the existing authorization
     for retrying or publishing.
 - **Continuous pickup:** While your division is on, check pending handoffs, ready backlog and the division garden digest. Dispatch authorized fixes and follow up as workers finish. Close completed items, respect holds, and keep picking up ready work until the queue is empty or the division is paused. The scheduled delivery pass checks for ready work when the leader is idle and Herdr shows no active workers. It can nudge again after 30 minutes while the work stays open. A stale run record does not suppress pickup.
+- **Ready-work checks:** If every remaining item needs an owner decision, file or update the
+  division's decision brief and surface the question, or park the plan. Set
+  `readiness: waiting-on-decision` or `readiness: parked` in plan frontmatter. Record what
+  would let work resume and remove the field when it does. If a brief or hold covers the
+  whole check, put its `ready-work:…` key on its own line in the brief summary or use it as
+  the hold key. Record the disposition before acknowledging the check.
 - **Timed build orders (`standing <length>` in `agent-ops handoff list`):** For a handoff queued with `--run <length>`, do the requested review and put ready-to-build items into a ticked run linked to the order:
   ```sh
   agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick --handoff <handoff-id>
