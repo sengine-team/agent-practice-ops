@@ -21,7 +21,8 @@ max_expiry_days = 90
 # Lead grant b-20261215-1951-a295 (expert b-20261215-1952-6941) covers the three expiring host_pin edges.
 # Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 grant one expiring Garden intake edge.
 # Lead decision b-20261215-2023-0fd1 and expert b-20261215-2024-28dd cover the rebased total.
-max_accepted = 31
+# Lead decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 cover nine expiring executor recovery edges.
+max_accepted = 40
 
 [[exception]]
 edge = "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py"
@@ -127,7 +128,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.claims", "agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.module_scope", "agent_ops.offload", "agent_ops.offload_workspace", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.offload_guard", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.host_clean"]
+consumers = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.claims", "agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.module_scope", "agent_ops.offload", "agent_ops.offload_workspace", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.offload_guard", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.host_clean", "agent_ops.executor_recovery"]
 
 [[module]]
 name = "agent_ops.gitrun"
@@ -282,7 +283,7 @@ reason = "Division configuration, prefix/remote repo resolution, hierarchy, dete
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.list_views", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.projects_root", "agent_ops.desk_hook"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -670,7 +671,7 @@ reason = "Shared Herdr agent startup, division route session spawning, and verif
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
 may_import = ["agent_ops.codex_launch", "agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.grok_startup", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.workers", "agent_ops.desks"]
+consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.grok_startup", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.workers", "agent_ops.desks", "agent_ops.executor_recovery"]
 
 [[module]]
 name = "agent_ops.fleet"
@@ -1222,7 +1223,7 @@ budget_lines = 1593
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean"]
+may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery"]
 consumers = ["agent_ops.message"]
 
 [[module]]
@@ -1248,7 +1249,7 @@ reason = "Budget the shared Herdr observation code at its measured 265 nonblank 
 owns = "Reading visible Herdr dialogs within a bounded scan, resolving pane ownership, and identifying dialog revisions."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools"]
-consumers = ["agent_ops.codex_hook_incidents", "agent_ops.decisions", "agent_ops.desks"]
+consumers = ["agent_ops.codex_hook_incidents", "agent_ops.decisions", "agent_ops.desks", "agent_ops.executor_recovery"]
 
 [[module]]
 name = "agent_ops.decisions"
@@ -1740,7 +1741,7 @@ reason = "Owner request 2026-12-13 to run the tick timer only for divisions that
 owns = "The owner-set paused-division store and its agent-ops divisions pause, resume and paused commands, and resolving a run to its division so the tick, tick-schedule, handoff delivery, standing-order reminders, dispatch-queue drain, dispatch merge and offload return can skip paused divisions. Oversee is never paused."
 capabilities = []
 may_import = ["agent_ops.desk_hook", "agent_ops.divisions"]
-consumers = ["agent_ops.cli", "agent_ops.desks", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.handoffs", "agent_ops.offload_return", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.desks", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.handoffs", "agent_ops.offload_return", "agent_ops.workers", "agent_ops.executor_recovery"]
 
 [[module]]
 name = "agent_ops.host_pin"
@@ -1833,12 +1834,16 @@ consumers = ["agent_ops.garden"]
 
 [[module]]
 name = "agent_ops.executor_recovery"
-paths = ["plugin/scripts/agent_ops/executor_error_screen.py"]
-tests = []
+paths = [
+    "plugin/scripts/agent_ops/executor_error_screen.py",
+    "plugin/scripts/agent_ops/executor_panes.py",
+    "plugin/scripts/agent_ops/executor_recovery.py",
+]
+tests = ["plugin/tests/test_executor_recovery.py"]
 # New-module grant b-20261215-2241-5eb6 with expert brief b-20261215-2242-43f8.
 budget_lines = 425
-reason = "Reserve the approved source and test budget for the staged executor recovery work."
-owns = "Recognizing transient executor failures and completed output at the current Herdr composer."
+reason = "Budget the scheduled recovery scan, durable backoff, and its regression coverage at 425 nonblank lines."
+owns = "Recognizing transient executor failures at the current Herdr composer, reserving bounded continue attempts, and filing a blocker when retries run out."
 capabilities = []
-may_import = []
-consumers = []
+may_import = ["agent_ops.decision_observation", "agent_ops.division_pause", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools"]
+consumers = ["agent_ops.cli"]

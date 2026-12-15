@@ -23,6 +23,7 @@ from agent_ops import (
     division_pause,
     division_status,
     events_view,
+    executor_recovery,
     fleet,
     garden,
     handoffs_cli,
@@ -212,6 +213,7 @@ def _parser() -> argparse.ArgumentParser:
     codex_hook_incidents.register(
         sub.add_parser("codex-hook-incidents", help="record live Codex hook failures")
     )
+    _ = sub.add_parser("executor-recovery", help="retry transient executor failures")
     decisions_cli.register(sub.add_parser("decisions", help="manage Herdr decisions"))
     garden.configure_parser(
         sub.add_parser("garden", help="run read-only trace/sprawl/docs digest")
@@ -463,6 +465,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "handoff": lambda a, m, _: msg.handoff(handoffs_cli.run, a, m, desk_cli.notify),
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, par.perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
+    "executor-recovery": lambda _a, m, _c: executor_recovery.tick(m),
     "decisions": lambda a, m, _: desk_cli.decisions(
         lambda: decisions_cli.run_command(a, m, _out, _err, log_event), a, m
     ),
