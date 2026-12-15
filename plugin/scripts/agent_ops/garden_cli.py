@@ -12,6 +12,7 @@ from agent_ops import (
     cleanup,
     divisions,
     garden,
+    garden_determinism,
     garden_docs_dispatch,
     garden_report,
     token_usage,
@@ -81,6 +82,11 @@ def _garden_payload(
         "upkeep": res.upkeep.to_dict() if res.upkeep is not None else None,
         "cleanup": res.cleanup.to_dict() if res.cleanup is not None else None,
         "usage": token_usage.report_to_dict(res.usage) if res.usage else None,
+        "determinism": (
+            garden_determinism.report_to_dict(res.determinism)
+            if res.determinism
+            else None
+        ),
     }
 
 
@@ -97,6 +103,8 @@ def _garden_text_lines(
     if res.cleanup is not None:
         out.append(f"  {res.cleanup.summary_line()}\n")
     if line := token_usage.garden_summary_line(res.usage):
+        out.append(f"  {line}")
+    if line := garden_determinism.garden_summary_line(res.determinism):
         out.append(f"  {line}")
     if doc_res.dispatched:
         verb = "would dispatch" if opts.dry_run else "dispatched"
