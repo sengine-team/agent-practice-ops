@@ -256,7 +256,7 @@ def hook_bash(tmp_path: Path, command: str, *, host: str = "claude") -> str:
     return hook.handle(host, "PreToolUse", payload, environ={}, now=2.0)
 
 
-def test_oversee_auto_refuses_walkytalky_and_files_brief_and_inbox(
+def test_oversee_auto_refuses_walkytalky_and_queues_inbox_only(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -284,13 +284,10 @@ def test_oversee_auto_refuses_walkytalky_and_files_brief_and_inbox(
     assert payload["ok"] is True
     assert payload["target"] == "oversee"
     assert payload["refused_walkytalky"] is True
-    assert payload["route"] in {"brief", "inbox"}
-    assert payload["brief_id"]
+    assert payload["route"] == "inbox"
+    assert payload["brief_id"] == ""
     assert payload["wake_id"]
-    filed = briefs.list_briefs("oversee")
-    assert any(
-        item.id == payload["brief_id"] and item.severity == "info" for item in filed
-    )
+    assert briefs.list_briefs("oversee") == []
     queued = handoffs.list_handoffs("oversee", inbox=True)
     assert any(item.id == payload["wake_id"] for item in queued)
     assert all(

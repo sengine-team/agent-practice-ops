@@ -185,7 +185,8 @@ def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(
     assert forced.closed_panes == ("wAO:p-force",)
     assert forced.closure_lines == ("closed wAO:p-force (forced: agent status done)",)
     assert (dirty / "README.md").read_text("utf-8") == "unsaved\n"
-    assert len(handoffs.read_handoffs(st_dir / "handoffs/agent-practice.json")) == 1
+    assert len(briefs.list_briefs("agent-practice", state_dir=st_dir)) == 1
+    assert handoffs.read_handoffs(st_dir / "handoffs/agent-practice.json") == []
 
 
 def test_clean_cli_reports_skipped_reasons_and_accepts_force(
@@ -341,7 +342,7 @@ def test_clean_routes_dirty_reports_to_division_lead_and_oversee_fallback(
             if tuple(args[:2]) == ("pane", "close"):
                 seen_before_close.append(
                     tuple(
-                        len(handoffs.read_handoffs(st_dir / f"handoffs/{d}.json"))
+                        len(briefs.list_briefs(d, state_dir=st_dir))
                         for d in ("sys", "hh-finance", "oversee")
                     )
                 )
@@ -394,19 +395,15 @@ def test_clean_routes_dirty_reports_to_division_lead_and_oversee_fallback(
         for k in ("] orders |", f"| {run_wt.resolve()} |", "branch=run/r-end-build")
     )
     assert f"| {orphan.resolve()} |" in by_div["oversee"].summary
-    sys_h = st_dir / "handoffs/sys.json"
-    (h_sys,) = handoffs.read_handoffs(sys_h)
-    cwds = [str(auth.resolve()), str(clean_r.resolve())]
-    want_id = dirty_report.dirty_receipt("sys", cwds)
-    assert (h_sys.title, h_sys.id) == (dirty_report.HANDOFF_TITLE, want_id)
-    assert "--mode garden" in h_sys.message
+    assert "--mode garden" in s_sys
+    assert not (st_dir / "handoffs").exists()
     git = clean.make_runner("git")
     item = dirty_report.inspect_dirty_path(git, auth.resolve())
     for scope in ("panes", "worktrees"):
         assert not dirty_report.report_dirty_items(
             [item], scope=scope, state_dir=st_dir
         )
-    assert len(handoffs.read_handoffs(sys_h)) == 1
+    assert not (st_dir / "handoffs").exists()
     herdr.panes = [_pane("wS:p3", cwd=auth)]
     res3 = clean.run_clean(opt, now=1010.0, runner=herdr, state_dir=st_dir)
     assert (res3.closed_panes, len(briefs.list_briefs("sys", state_dir=st_dir))) == (
@@ -414,8 +411,8 @@ def test_clean_routes_dirty_reports_to_division_lead_and_oversee_fallback(
         1,
     )
     _ = briefs.resolve_brief(by_div["sys"].id, state_dir=st_dir)
-    _ = handoffs.mark_done(h_sys.id, now=1011.0)
     _ = dirty_report.report_dirty_items(
         [item], scope="panes", state_dir=st_dir, now=1012.0
     )
-    assert sum(h.done is None for h in handoffs.read_handoffs(sys_h)) == 1
+    assert len(briefs.list_briefs("sys", state_dir=st_dir)) == 1
+    assert not (st_dir / "handoffs").exists()

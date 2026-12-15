@@ -108,8 +108,7 @@ def _report(sweep: clean_sweep.Sweep, state_dir: Path) -> frozenset[str]:
         sweep.acc.errors.append(f"dirty-pane report failed: {exc}")
         return frozenset(p for _, pids in found.values() for p in pids)
     lines.extend(
-        f"reported {r.count} dirty cwd(s) to {r.division} ({r.brief_id}, {r.handoff_id})"
-        for r in reps
+        f"reported {r.count} dirty cwd(s) to {r.division} ({r.brief_id})" for r in reps
     )
     return frozenset()
 

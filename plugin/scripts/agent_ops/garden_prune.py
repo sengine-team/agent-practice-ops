@@ -26,6 +26,7 @@ class PrunePolicy:
     retention_days: float = DEFAULT_RETENTION_DAYS
     heartbeat_hours: float = DEFAULT_HEARTBEAT_HOURS
     dry_run: bool = False
+    enabled: bool = True
 
     @property
     def retention_seconds(self) -> float:
@@ -169,6 +170,11 @@ def _prune_briefs_file(
     return len(archived_rows), kept_count, len(stale_items), stale_items
 
 
+def append_markdown(markdown: str, upkeep: PruneSummary | None) -> str:
+    """Append the upkeep section when pruning ran."""
+    return markdown if upkeep is None else upkeep.append_markdown(markdown)
+
+
 def run_for_garden(
     state_dir: Path,
     *,
@@ -176,8 +182,8 @@ def run_for_garden(
     policy: PrunePolicy,
     allowed_divisions: frozenset[str] | None,
     by_div: dict[str, list[str]],
-) -> PruneSummary:
-    """Validate retention, run upkeep, and record stale findings per division."""
+) -> tuple[PruneSummary | None, tuple[str, ...]]:
+    """Validate retention, collect stale findings, and prune only when enabled."""
     if policy.retention_days < 0:
         raise ValueError(
             f"invalid --retention-days {policy.retention_days!r}; must be >= 0"
@@ -190,7 +196,7 @@ def run_for_garden(
     )
     for div_name, line in upkeep.stale_by_division:
         by_div.setdefault(div_name, []).append(line)
-    return upkeep
+    return (upkeep if policy.enabled else None), upkeep.stale_findings
 
 
 def run_upkeep(
@@ -201,6 +207,7 @@ def run_upkeep(
     allowed_divisions: frozenset[str] | None = None,
 ) -> PruneSummary:
     """Archive aged/resolved briefs, decisions, and handoffs while flagging stale blockers."""
+    policy = policy if policy.enabled else replace(policy, dry_run=True)
     briefs_archived = 0
     briefs_kept = 0
     briefs_stale = 0

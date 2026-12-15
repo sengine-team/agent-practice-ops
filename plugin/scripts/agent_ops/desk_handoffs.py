@@ -35,21 +35,20 @@ def flush_oversee_wake(moment: float) -> None:
     _ = flush_oversee(moment)
 
 
-def message[T](run: Callable[[T], int], args: T, moment: float) -> int:
-    """Run ``agent-ops message`` and wake Oversee when an owner chat queued it."""
-    code = run(args)
-    target, ovr = (
-        str(getattr(args, "target", "") or "").strip(),
-        divisions.OVERSEE_DIVISION,
-    )
-    ok = target != "check-stale" and handoffs.canonical_division(target) == ovr
-    if code == 0 and ok and divisions.is_chat_session(os.environ):
-        with divisions.file_lock(handoffs.handoffs_dir() / "queues"):
-            if not handoffs.oversee_inbox_fenced():
-                mark = wake.pointer_mark(ovr).with_suffix(".oversee-owed")
-                divisions.atomic_write(mark, "chat")
+def _flush_oversee_message(moment: float) -> None:
+    ovr = divisions.OVERSEE_DIVISION
+    try:
+        if divisions.is_chat_session(os.environ):
+            mark = wake.pointer_mark(ovr).with_suffix(".oversee-owed")
+            _ = handoffs.mark_oversee_owed(mark, "chat")
         _ = flush_oversee(moment)
-    return code
+    except (handoffs.MigrationError, OSError) as exc:
+        print(f"agent-ops: {exc}", file=sys.stderr)
+
+
+def message(run: Callable[..., int], args: object, moment: float) -> int:
+    """Run ``agent-ops message`` and flush Oversee when it queued an inbox notice."""
+    return run(args, on_oversee=lambda: _flush_oversee_message(moment))
 
 
 def notify(args: Namespace, moment: float) -> tuple[str, int]:

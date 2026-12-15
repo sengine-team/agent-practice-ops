@@ -134,7 +134,7 @@ def report_dirty_worktrees(
     dry_run: bool = False,
     now: float | None = None,
 ) -> tuple[dirty_report.DivisionReport, ...]:
-    """Queue deduped per-division handoffs and blocker briefs for dirty worktrees."""
+    """File deduped per-division blocker briefs for dirty worktrees."""
     if result.incomplete:
         return ()
     return dirty_report.report_dirty_items(

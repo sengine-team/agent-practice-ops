@@ -140,11 +140,11 @@ def run_garden(
         target_repos, loaded, lambda r: scan_repo(r, exec_fn, now=moment)
     )
     allowed = garden_report.division_scope(target_div, loaded)
-    upkeep = garden_prune.run_for_garden(
+    upkeep, stale_upkeep = garden_prune.run_for_garden(
         paths.state_dir(),
         now=moment,
         policy=garden_prune.PrunePolicy(
-            retention_days=cfg.retention_days, dry_run=cfg.dry_run
+            cfg.retention_days, dry_run=cfg.dry_run, enabled=cfg.prune
         ),
         allowed_divisions=allowed,
         by_div=by_div,
@@ -158,7 +158,6 @@ def run_garden(
     open_briefs = briefs.list_briefs(
         target_div.name if target_div else None, divisions=loaded
     )
-    wake.escalate_stale_messages(escalate=not cfg.dry_run, now=moment)
     handoff_found = _handoff_findings(moment, target_div, loaded, by_div)
     host_found = (
         []
@@ -184,7 +183,7 @@ def run_garden(
         *adhoc_found,
         *usage_found,
         *determinism_found,
-        *upkeep.stale_findings,
+        *stale_upkeep,
     ]
     actionable = garden_report.actionable_briefs(open_briefs).items
     findings = [*map(garden_report.brief_line, actionable), *system_findings]
@@ -206,22 +205,20 @@ def run_garden(
         target_repos, paths.state_dir(), cutoff, moment, allowed
     )
     md = garden_outcomes.append_markdown(md, outcome_scope, exec_fn)
-    markdown = cleanup.append_markdown(upkeep.append_markdown(md), cleaned)
+    markdown = cleanup.append_markdown(
+        garden_prune.append_markdown(md, upkeep), cleaned
+    )
     if not cfg.dry_run:
-        _persist_digests(
-            cfg,
-            report_path,
-            markdown,
-            (
-                day,
-                target_div,
-                open_briefs,
-                by_div,
-                loaded,
-                usage_report,
-                determinism_report,
-            ),
+        bundle = (
+            day,
+            target_div,
+            open_briefs,
+            by_div,
+            loaded,
+            usage_report,
+            determinism_report,
         )
+        _persist_digests(cfg, report_path, markdown, bundle)
     notified = (
         _notify_garden(
             cfg,

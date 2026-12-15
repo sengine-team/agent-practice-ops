@@ -127,9 +127,7 @@ def test_clean_holds_done_workers_with_unsaved_or_background_work(
     (dirty_brief,) = [b for b in found if b.title == dirty_report.HANDOFF_TITLE]
     assert (dirty_brief.division, dirty_brief.severity) == ("agent-practice", "blocker")
     assert str(dirty_briefed.resolve()) in dirty_brief.summary
-    (h,) = handoffs.read_handoffs(st_dir / "handoffs/agent-practice.json")
-    assert h.title == dirty_report.HANDOFF_TITLE
-    assert h.id.startswith("clean-dirty-agent-practice-")
+    assert handoffs.read_handoffs(st_dir / "handoffs/agent-practice.json") == []
 
 
 def test_clean_prompts_a_held_dirty_worker_once_after_the_grace(

@@ -2,19 +2,18 @@
 
 ``agent-ops clean`` reports the cwds of the worker panes it closes (scope
 ``panes``) and cleanup reports the worktrees it keeps (scope ``worktrees``). Both
-file one deduped handoff and one matching blocker brief per owning division, and
-``oversee`` only when no division owns the repo.
+file one deduped blocker brief per owning division, and ``oversee`` only when no
+division owns the repo.
 """
 
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, dirty_format, dirty_inspect, divisions, handoffs
+from agent_ops import briefs, dirty_format, dirty_inspect, divisions
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -35,10 +34,9 @@ type _Store = tuple[Path | None, float | None]
 
 @dataclass(frozen=True)
 class DivisionReport:
-    """One division's deduped handoff and blocker brief from a sweep."""
+    """One division's deduped blocker brief from a sweep."""
 
     division: str
-    handoff_id: str
     brief_id: str
     count: int
 
@@ -76,17 +74,6 @@ def _sync_brief(
     return same or briefs.add_brief(item, now=now, state_dir=state_dir, reuse_open=True)
 
 
-def _queue_handoff(
-    item: handoffs.HandoffInput, receipt: str, store: _Store, *, requeue: bool
-) -> handoffs.Handoff:
-    state_dir, now = store
-    queued = handoffs.add_handoff(item, now=now, receipt=receipt, state_dir=state_dir)
-    if queued.done is None or not requeue:
-        return queued
-    again = f"{receipt}-{int(time.time() if now is None else now)}"
-    return handoffs.add_handoff(item, now=now, receipt=again, state_dir=state_dir)
-
-
 def _open_state(
     tag: str, full: bool, state_dir: Path | None
 ) -> tuple[set[str], dict[str, list[briefs.Brief]], set[str]]:
@@ -112,7 +99,7 @@ def report_dirty_items(
     dry_run: bool = False,
     now: float | None = None,
 ) -> tuple[DivisionReport, ...]:
-    """Queue one deduped handoff and matching blocker brief per owning division.
+    """File one deduped blocker brief per owning division.
 
     ``worktrees`` re-inspects every kept worktree, so it replaces and resolves its
     own briefs. ``panes`` sees only what it closes now: it resolves nothing and
@@ -139,9 +126,6 @@ def report_dirty_items(
         summary = dirty_format.format_dirty_summary(group, scope=scope)
         repos = {x.repo for x in group if x.repo}
         repo = next(iter(repos)) if len(repos) == 1 else ""
-        receipt = dirty_receipt(div, [x.worktree for x in group])
-        h_in = handoffs.HandoffInput(div, HANDOFF_TITLE, summary, repo=repo)
-        handoff = _queue_handoff(h_in, receipt, store, requeue=not full)
         brief = _sync_brief(mine.get(div, ()), summary, (div, repo, tag), store)
-        reports.append(DivisionReport(div, handoff.id, brief.id, len(group)))
+        reports.append(DivisionReport(div, brief.id, len(group)))
     return tuple(reports)

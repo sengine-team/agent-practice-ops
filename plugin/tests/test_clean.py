@@ -365,11 +365,13 @@ def test_clean_reports_stale_messages_without_failing(
         held, message_receipts.ReceiptUpdate(state="held"), root=state_dir
     )
     herdr = _FakeHerdr(workspaces=_base_workspaces(), panes=[])
-    res = clean.run_clean(
-        clean.CleanOptions(dry_run=True), now=80.0, runner=herdr, state_dir=state_dir
-    )
-    assert any(line.startswith("message: stale") for line in res.closure_lines)
-    assert res.skipped_errors == ()
+    for dry_run in (True, False):
+        opts = clean.CleanOptions(dry_run=dry_run)
+        res = clean.run_clean(opts, now=80.0, runner=herdr, state_dir=state_dir)
+        assert any(line.startswith("message: stale") for line in res.closure_lines)
+        stored = message_receipts.load_receipt(held.id, root=state_dir)
+        state = stored.escalation_state if stored is not None else None
+        assert (res.skipped_errors, state) == ((), "none")
 
 
 _ORCH_ENV = [

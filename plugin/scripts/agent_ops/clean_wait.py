@@ -86,13 +86,9 @@ def report_expired(
             briefs.wake_brief(briefs.add_brief(item, state_dir=sd, reuse_open=True))
 
 
-def stale_report(
-    root: Path, moment: float, *, dry_run: bool
-) -> tuple[list[str], tuple[str, ...]]:
-    """Collect stale-message lines and unreadable-receipt errors."""
+def stale_report(root: Path, moment: float) -> tuple[list[str], tuple[str, ...]]:
+    """Collect stale-message lines and unreadable-receipt errors read-only."""
     found = wake.stale_message_findings(root, now=moment)
-    if not dry_run:
-        wake.escalate_stale_messages(escalate=True, now=moment)
     errs = [x for _, x in found if "unreadable receipt" in x]
     return errs, tuple(x for _, x in found if x.startswith("message: stale"))
 

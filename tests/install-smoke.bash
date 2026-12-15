@@ -376,6 +376,12 @@ grep -Fq 'Would link Agent Ops garden escalation units without enabling the time
 [[ $(readlink "$units/agent-garden-escalate.timer") == "$snapshot/plugin/systemd/agent-garden-escalate.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-garden-escalate.timer" ]]
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 2h --escalate agent-practice' "$root/plugin/systemd/agent-garden-escalate.service"
+grep -Fq -- '--prune' "$root/plugin/systemd/agent-garden.service"
+if grep -Fq -- '--prune' "$root/plugin/systemd/agent-garden-refresh.service" \
+	"$root/plugin/systemd/agent-garden-escalate.service"; then
+	printf '%s\n' 'Only agent-garden.service may pass --prune.' >&2
+	exit 1
+fi
 grep -Fxq 'OnStartupSec=20min' "$root/plugin/systemd/agent-garden-escalate.timer"
 grep -Fxq 'OnUnitActiveSec=2h' "$root/plugin/systemd/agent-garden-escalate.timer"
 ln -sfnT -- ../agent-garden-escalate.timer "$units/timers.target.wants/agent-garden-escalate.timer"

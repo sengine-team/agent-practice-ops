@@ -33,6 +33,7 @@ class GardenOptions:
     wake: bool = False
     cache_hit_threshold: float | None = None
     dry_run: bool = False
+    prune: bool = False
     retention_days: float = 3.0
     apply: bool = False
     host_sessions: bool = False
@@ -61,6 +62,7 @@ def options_from_args(args: argparse.Namespace) -> GardenOptions:
         notify=bool(getattr(args, "notify", False)),
         wake=bool(getattr(args, "wake", False)),
         dry_run=bool(getattr(args, "dry_run", False)),
+        prune=bool(getattr(args, "prune", False)),
         retention_days=retention,
         apply=bool(getattr(args, "apply", False)),
         host_sessions=bool(getattr(args, "host_sessions", False)),
@@ -79,21 +81,13 @@ def configure_garden_parser(cmd: argparse.ArgumentParser) -> None:
     _ = cmd.add_argument(
         "--notify", action="store_true", help="alert oversee via WalkyTalky"
     )
+    _ = cmd.add_argument("--wake", action="store_true", help="wake oversee on --notify")
     _ = cmd.add_argument(
-        "--wake",
-        action="store_true",
-        help="with --notify: ensure oversee is live and type the alert (--wake)",
+        "--dry-run", action="store_true", help="preview without writes"
     )
+    _ = cmd.add_argument("--prune", action="store_true", help="archive aged records")
     _ = cmd.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="preview deterministic brief/decision/handoff archiving without writing",
-    )
-    _ = cmd.add_argument(
-        "--retention-days",
-        type=float,
-        default=3.0,
-        help="retention days before archiving aged info briefs and stale handoffs (default 3)",
+        "--retention-days", type=float, default=3.0, help="archive retention days (3)"
     )
 
 

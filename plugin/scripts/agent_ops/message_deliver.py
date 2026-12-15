@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, message, message_idle, wake
+from agent_ops import message, message_idle, wake
 from agent_ops import message_walky as walky
-from agent_ops.brief_records import BriefInput
 from agent_ops.commands import make_runner
 from agent_ops.message_composer import send_followup
 from agent_ops.message_delivery import flush_pointers
@@ -51,20 +50,12 @@ def deliver_oversee(
         return _err(
             request, message.FailureSpec(werr, refused_walkytalky=True, wake_id=wid)
         )
-    if effective == "wake":
-        return message.ok_result(
-            request,
-            "inbox",
-            "queued",
-            "queued oversee inbox receipt",
-            ("", wid, "", True),
-        )
-    msg = BriefInput("oversee", request.subject, request.body, severity="info")
-    brief = briefs.add_brief(msg)
-    note = "refused WalkyTalky; filed oversee brief and inbox receipt"
-    return message.ok_result(
-        request, "brief", "queued", note, ("", wid, brief.id, True)
+    note = (
+        "queued oversee inbox receipt"
+        if effective == "wake"
+        else "refused WalkyTalky; queued oversee inbox receipt"
     )
+    return message.ok_result(request, "inbox", "queued", note, ("", wid, "", True))
 
 
 def deliver_followup(job: message.FollowupJob) -> MessageResult:
