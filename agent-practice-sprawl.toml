@@ -963,11 +963,15 @@ paths = [
     "plugin/scripts/agent_ops/garden_escalate.py",
     "plugin/scripts/agent_ops/garden_guardrails.py",
     "plugin/scripts/agent_ops/garden_outcomes.py",
+    # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) registers doc-garden paths.
+    "plugin/scripts/agent_ops/garden_docs.py",
+    "plugin/scripts/agent_ops/garden_docs_dispatch.py",
 ]
 # raised from 480 to 530 under decision b-20261212-0450-4231 (approved by ap:ovr) for deterministic garden upkeep wiring
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 880 for garden-comms-chat Neon units.
 # Lead grant b-20261214-2230-da57 under b-20261214-0919-81d3 (expert b-20261214-2230-70f3) raises budget_lines to 965 for guardrail-pass.
-budget_lines = 965
+# Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) raises budget_lines to 1384 for doc-garden workers.
+budget_lines = 1384
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
@@ -1055,10 +1059,13 @@ tests = [
     "plugin/tests/test_garden_escalate.py",
     "plugin/tests/test_garden_guardrails.py",
     "plugin/tests/test_garden_outcomes.py",
+    # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) registers doc-garden test path.
+    "plugin/tests/test_garden_docs.py",
 ]
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 660 for garden-comms-chat Neon units.
 # Lead grant b-20261214-2230-da57 under b-20261214-0919-81d3 (expert b-20261214-2230-70f3) raises budget_lines to 739 for guardrail-pass.
-budget_lines = 739
+# Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) raises budget_lines to 1062 for doc-garden workers.
+budget_lines = 1062
 reason = "Separate garden integration fixtures from the runtime module and cover shipped skill checks here under lead decision b-20261214-0024-4d28. The two test files measure 261 nonblank lines."
 owns = "Integration coverage of garden scans, alerts, and division digests, plus shipped skill byte limits and relative links."
 

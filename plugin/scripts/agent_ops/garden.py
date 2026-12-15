@@ -134,7 +134,7 @@ def run_garden(
         cfg.division, loaded, cfg.repos, default_repos(moment)
     )
     repo_found, by_div = garden_report.scan_grouped(
-        target_repos, loaded, lambda r: scan_repo(r, exec_fn)
+        target_repos, loaded, lambda r: scan_repo(r, exec_fn, now=moment)
     )
     allowed = garden_report.division_scope(target_div, loaded)
     upkeep = garden_prune.run_for_garden(

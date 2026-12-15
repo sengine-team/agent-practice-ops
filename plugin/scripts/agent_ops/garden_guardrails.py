@@ -6,7 +6,7 @@ import re
 import time
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions
+from agent_ops import briefs, divisions, garden_docs, garden_docs_dispatch
 from agent_ops.jsontypes import JsonObject as Obj
 
 if TYPE_CHECKING:
@@ -52,10 +52,9 @@ def _extract_id(out: str) -> str:
     return next((s for ln in out.splitlines() if (s := ln.strip())), "dispatched")
 
 
-def dispatch_level3(
+def _dispatch_guardrail(
     div: str, rows: Sequence[Entry], st: Obj, now: float, run: ExecFn
 ) -> list[Entry]:
-    """Dispatch at most one level-3 guardrail worker; return entries needing fallback."""
     raw = st.get("guardrails")
     recent = (
         {
@@ -87,3 +86,13 @@ def dispatch_level3(
     title = f"Garden guardrail dispatched: {item.key}"
     _ = briefs.add_brief(briefs.BriefInput(div, title, body, "info", repo), now=now)
     return []
+
+
+def dispatch_level3(
+    div: str, rows: Sequence[Entry], st: Obj, now: float, run: ExecFn
+) -> list[Entry]:
+    """Dispatch level-3 doc-garden and guardrail workers; return entries needing fallback."""
+    doc_rows = [item for item in rows if garden_docs.is_doc_finding(item.key)]
+    other_rows = [item for item in rows if not garden_docs.is_doc_finding(item.key)]
+    failed_docs = garden_docs_dispatch.dispatch_doc_garden(div, doc_rows, st, now, run)
+    return [*failed_docs, *_dispatch_guardrail(div, other_rows, st, now, run)]

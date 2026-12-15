@@ -8,7 +8,7 @@ from math import inf
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import authority, runs, sprawl_approvals
+from agent_ops import authority, garden_docs, runs, sprawl_approvals
 from agent_ops.commands import CommandResult, make_runner
 from agent_ops.jsontypes import loads_object
 
@@ -131,8 +131,8 @@ def scan_ledgers(now: float, cutoff: float) -> list[str]:
     return items
 
 
-def scan_repo(repo: Path, run: ExecFn) -> list[str]:
-    """Run read-only Sprawl and Docs checks on ``repo``."""
+def scan_repo(repo: Path, run: ExecFn, *, now: float | None = None) -> list[str]:
+    """Run read-only Sprawl, Docs, and commit doc-drift checks on ``repo``."""
     items: list[str] = []
     if (repo / "agent-practice-sprawl.toml").is_file():
         res = run(["agent-practice-sprawl", "check", "--no-update"], repo)
@@ -141,8 +141,5 @@ def scan_repo(repo: Path, run: ExecFn) -> list[str]:
             items.append(
                 f"{repo.name}: sprawl {match.group(1)} fail, {match.group(2)} warn"
             )
-    if (repo / "agent-practice-docs.toml").is_file():
-        res = run(["agent-practice-docs", "check", "--strict"], repo)
-        if res.returncode != 0:
-            items.append(f"{repo.name}: agent-practice-docs check failed")
+    items.extend(garden_docs.scan_repo_docs(repo, run, now=now))
     return items
