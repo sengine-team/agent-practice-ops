@@ -26,7 +26,6 @@ CAPABILITIES = frozenset(
         "browser",
     }
 )
-MIN_SPLIT_LINES = 2500
 MAX_ACCEPTED_EXPIRY_DAYS = 90
 EXTERNAL_DEP_CHECKS = (
     "external-dep beats-custom=true license=compatible health=ok spend=0"
@@ -34,18 +33,14 @@ EXTERNAL_DEP_CHECKS = (
 _ISO_LEN = 10
 _PAIR_LEN = 2
 _RESERVED_MODULES = frozenset({"tests", "unassigned"})
-_OWNER_TIER = "new modules and unvetted third-party dependencies stay with the owner"
+_OWNER_TIER = "grant new modules with new-module:<name>; unvetted third-party dependencies stay with the owner"
 
 
 def _plan_path(target: str) -> bool:
     path = PurePosixPath(target)
-    safe_text = (
-        bool(target) and target.isprintable() and not ({"=", "\\"} & set(target))
-    )
-    safe_path = (
-        not path.is_absolute() and ".." not in path.parts and path.suffix == ".md"
-    )
-    return safe_text and safe_path and path.as_posix() == target
+    text_ok = (bool(target), target.isprintable(), not ({"=", "\\"} & set(target)))
+    path_ok = (not path.is_absolute(), ".." not in path.parts, path.suffix == ".md")
+    return all((*text_ok, *path_ok, path.as_posix() == target))
 
 
 def _pair(target: str, *, allow_pkg: bool = False) -> tuple[str, str] | None:
@@ -78,9 +73,9 @@ def _edge_or_split_problem(kind: str, target: str, modules: Collection[str]) -> 
             "external-dep": "<module>-><package>",
         }
         return f"{kind}:{target} is not {shapes[kind]}; {_OWNER_TIER}"
-    if kind in {"new-module", "external-dep"} and pair[1] in _RESERVED_MODULES:
+    if all((kind in {"new-module", "external-dep"}, pair[1] in _RESERVED_MODULES)):
         return f"{kind}:{target} cannot target reserved module {pair[1]!r}"
-    if kind == "external-dep" and pair[1] in modules:
+    if all((kind == "external-dep", pair[1] in modules)):
         return f"{kind}:{target} names an existing module; use edge instead"
     required = pair if kind == "edge" else (pair[0],)
     return _missing(required, modules)
@@ -120,13 +115,23 @@ def _capability_problem(_kind: str, target: str, modules: Collection[str]) -> st
     return _missing((pair[0],), modules)
 
 
+def _new_module_problem(_kind: str, target: str, modules: Collection[str]) -> str:
+    if "->" in target:
+        return _edge_or_split_problem("new-module", target, modules)
+    if ID.fullmatch(target) is None:
+        return f"new-module:{target} is not <module> or <parent>-><child>"
+    if target in _RESERVED_MODULES:
+        return f"new-module:{target} cannot target reserved module {target!r}"
+    return ""
+
+
 _CHECKERS = {
     "plan-budget": _simple_problem,
     "redesign": _simple_problem,
     "accepted-cap": _accepted_cap_problem,
     "limit-weakening": _budget_problem,
     "edge": _edge_or_split_problem,
-    "new-module": _edge_or_split_problem,
+    "new-module": _new_module_problem,
     "external-dep": _edge_or_split_problem,
     "capability": _capability_problem,
 }

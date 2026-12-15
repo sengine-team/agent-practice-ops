@@ -57,12 +57,12 @@ source = ["owner-preferences.md: do not ask the owner to confirm landed, checked
 id = "sprawl-within-remit"
 tier = "lead"
 status = "settled"
-summary = "Sprawl plan budget, redesign, module budget_lines raise, new internal import edge, structural >2,500-line new-module split (zero new code or deps), charter capability matching existing code, bounded guardrails.max_accepted raise (every added accepted edge carries expiry <= 90 days), or expert-vetted zero-spend third-party dependency inside the division's delegated remit. Paid charges, unvetted/incompatible-license deps, other guardrails/hard-limit raises, and unreviewed digest-only weakenings stay owner tier."
+summary = "Sprawl plan budget, redesign, module budget_lines raise, new internal import edge, expert-recommended new module or module split of any size (execute directly without batching), charter capability matching existing code, bounded guardrails.max_accepted raise (every added accepted edge carries expiry <= 90 days), or expert-vetted zero-spend third-party dependency inside the division's delegated remit. Paid charges, unvetted/incompatible-license deps, other guardrails/hard-limit raises, and unreviewed digest-only weakenings stay owner tier."
 requires = [
     "a matching [[sprawl_delegations]] grant for the owning division in ~/.config/agent-ops/config.toml",
-    "a lead decision brief and an expert info brief for the absolute repo, each with the exact scope line (plan-budget:<plan>, redesign:<module>, limit-weakening:module.<name>.budget_lines-><N>, edge:<from>-><to>, new-module:<parent>-><child>, capability:<module>-><cap>, accepted-cap:guardrails.max_accepted-><N>, or external-dep:<module>-><pkg>)",
+    "a lead decision brief and an expert info brief for the absolute repo, each with the exact scope line (plan-budget:<plan>, redesign:<module>, limit-weakening:module.<name>.budget_lines-><N>, edge:<from>-><to>, new-module:<module>, new-module:<parent>-><child>, capability:<module>-><cap>, accepted-cap:guardrails.max_accepted-><N>, or external-dep:<module>-><pkg>)",
     "an approve row in ~/.local/state/agent-ops/sprawl-approvals.json, written by the lead or General Staff with agent-ops decisions sprawl-grant",
-    "limit-weakening, edge, capability, external-dep <module>, and new-module <parent> name only [[module]] entries already in the repo's agent-practice-sprawl.toml; new-module splits >2,500-line modules with zero new code and zero new deps; capability matches existing code; accepted-cap requires every added accepted edge to carry an expiry <= 90 days; external-dep requires expert attestation external-dep beats-custom=true license=compatible health=ok spend=0",
+    "limit-weakening, edge, capability, external-dep <module>, and split new-module <parent> name only [[module]] entries already in the repo's agent-practice-sprawl.toml; new-module covers expert-recommended brand-new modules (<module>) and structural splits of any size (<parent>-><child>, including <=2,500 lines) directly without batching; capability matches existing code; accepted-cap requires every added accepted edge to carry an expiry <= 90 days; external-dep requires expert attestation external-dep beats-custom=true license=compatible health=ok spend=0",
 ]
 source = [
     "knowledge/decisions 20261210 routine-sprawl-division-remit",
@@ -71,6 +71,7 @@ source = [
     "owner ratify-and-extend answer, brief b-20261213-2136-2d1b",
     "owner 'delegate all 3' ruling, 2026-12-14, brief b-20261214-0919-81d3",
     "owner third-party dependency addendum, 2026-12-14, brief b-20261214-0922-11b5",
+    "owner standing ruling on new modules, splits and narrow owner gate, 2026-12-14, briefs b-20261214-2337-c7e8, b-20261215-0019-6c56 (handoffs h-20261215-0018-b28b, h-20261215-0019-5aee)",
 ]
 
 [[class]]
@@ -101,9 +102,12 @@ source = ["knowledge/decisions 20261211 outage reporting"]
 id = "push-ff-no-ci"
 tier = "lead"
 status = "settled"
-summary = "Fast-forward push with no CI, release or deploy effect."
-requires = ["fast-forward", "no CI trigger", "no release", "no deploy"]
-source = ["leader prompt paragraph 1 (agent_ops.prompts)"]
+summary = "Normal fast-forward git push with no external release or deploy effect (push is fine; only external releases require owner approval)."
+requires = ["fast-forward", "no external release", "no deploy"]
+source = [
+    "leader prompt paragraph 1 (agent_ops.prompts)",
+    "owner standing ruling on narrow owner gate, 2026-12-14, brief b-20261215-0019-6c56 (handoff h-20261215-0019-5aee)",
+]
 
 [[class]]
 id = "push-starts-ci"
@@ -181,13 +185,14 @@ source = ["Q3 owner answer, 2026-12-13, brief b-20261213-1719-4fe8"]
 id = "sprawl-beyond-remit"
 tier = "owner"
 status = "settled"
-summary = "Sprawl work outside the division remit, such as a paid or unvetted/incompatible-license third-party dependency, an unreviewed digest-only weakening, a non-structural new module or <=2,500-line split, a capability adding new code, or a guardrails/hard-limit raise outside bounded <=90d max_accepted."
+summary = "Sprawl work outside the division remit, such as a paid or unvetted/incompatible-license third-party dependency, an unreviewed digest-only weakening, a capability adding new code on an existing module, or a guardrails/hard-limit raise outside bounded <=90d max_accepted."
 requires = []
 source = [
     "knowledge/decisions 20261210 routine-sprawl-division-remit",
     "owner answer, brief b-20261213-2136-2d1b",
     "owner 'delegate all 3' ruling, 2026-12-14, brief b-20261214-0919-81d3",
     "owner third-party dependency addendum, 2026-12-14, brief b-20261214-0922-11b5",
+    "owner standing ruling on new modules, splits and narrow owner gate, 2026-12-14, briefs b-20261214-2337-c7e8, b-20261215-0019-6c56 (handoffs h-20261215-0018-b28b, h-20261215-0019-5aee)",
 ]
 
 [[class]]
@@ -211,9 +216,23 @@ source = ["agent-ops skill, units"]
 id = "release-tag"
 tier = "owner"
 status = "settled"
-summary = "Tag or publish a production release."
+summary = "Tag or publish an external or production release (normal git pushes stay lead tier under push-ff-no-ci)."
 requires = ["the owner names the repo, tag and commit"]
-source = ["oversee skill, release bullet"]
+source = [
+    "oversee skill, release bullet",
+    "owner standing ruling on narrow owner gate, 2026-12-14, brief b-20261215-0019-6c56 (handoff h-20261215-0019-5aee)",
+]
+
+[[class]]
+id = "non-preapproved-install"
+tier = "owner"
+status = "settled"
+summary = "Live host install not already covered by an owner rule or pre-approved install authorization."
+requires = ["isolated-install verification passed first"]
+source = [
+    "owner standing ruling on narrow owner gate, 2026-12-14, brief b-20261215-0019-6c56 (handoff h-20261215-0019-5aee)",
+    "owner standing preferences: test an install in an isolated target first, then install on the real machine separately",
+]
 
 [[class]]
 id = "spend"
@@ -308,9 +327,12 @@ source = ["Q3 owner answer, 2026-12-13, brief b-20261213-1719-4fe8"]
 id = "owner-choice"
 tier = "owner"
 status = "settled"
-summary = "A genuine choice of direction that only the owner can make."
+summary = "Creative direction or a genuine choice of direction that only the owner can make (not routine architecture, module splits, or expert-recommended new modules)."
 requires = []
-source = ["agent_ops.decision_records owner-choice basis"]
+source = [
+    "agent_ops.decision_records owner-choice basis",
+    "owner standing ruling on narrow owner gate, 2026-12-14, brief b-20261215-0019-6c56 (handoff h-20261215-0019-5aee)",
+]
 
 # ---------------------------------------------------------------- worker rows
 
