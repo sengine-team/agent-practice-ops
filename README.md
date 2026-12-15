@@ -71,7 +71,7 @@ For the standing `oversee` session, save open work, decision IDs, and watches wi
 
 An app-server client with a connection to the running server can refresh the same thread after a verified reinstall. Send `config/batchWrite` with `{"edits":[],"reloadUserConfig":true}` on that connection. This reloads persisted approvals without writing new ones.
 
-The optional T0 timer runs every two minutes. It queues each active run and the finished build dispatches in separate services, then continues with maintenance.
+The optional T0 timer runs every 30 seconds. It queues each active run and the finished build dispatches in separate services, then continues with maintenance.
 
 After updating Agent Ops for your host, run `./install.sh --systemd` to refresh existing managed user unit links. The command uses the snapshot selected by the installed `agent-ops` link, preserves enabled timers and local drop-ins, and runs `systemctl --user daemon-reload`. If the reload fails, the links already point to the installed snapshot. Fix the reported error and rerun the command to finish the refresh.
 

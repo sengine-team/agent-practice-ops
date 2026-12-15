@@ -572,8 +572,11 @@ grep -Fq 'does not wake oversee' <<<"$chat_brief_out"
 
 refresh="$root/plugin/systemd/agent-garden-refresh.service"
 refresh_timer="$root/plugin/systemd/agent-garden-refresh.timer"
+tick_timer="$root/plugin/systemd/agent-ops-tick.timer"
 grep -Fxq 'OnUnitActiveSec=30min' "$refresh_timer"
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 24h' "$refresh"
+grep -Fxq 'OnUnitActiveSec=30s' "$tick_timer"
+grep -Fxq 'AccuracySec=5s' "$tick_timer"
 "$root/install.sh" --host none --uninstall --cleanup-timer --garden-escalate-timer --desk-sleep-timer
 [[ ! -e "$units/agent-ops-cleanup.service" ]]
 [[ ! -e "$units/agent-ops-cleanup.timer" ]]
