@@ -157,3 +157,13 @@ def stop_summary(dispatch_id: str) -> str:
         f"Worker {dispatch_id} ended a turn without filing a manual brief. "
         "Completion is unconfirmed."
     )
+
+
+def decision_owned(rows: list[JsonObject], brief_id: str) -> bool:
+    """Return True when ``brief_id`` has an open qualified/active decision row."""
+    return any(
+        r.get("id") == brief_id
+        and r.get("cleared") is None
+        and any(r.get(k) for k in ("provenance", "active", "answer"))
+        for r in rows
+    )

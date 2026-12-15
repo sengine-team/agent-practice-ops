@@ -754,17 +754,16 @@ def _dispatch_notice(res: IntegrateResult) -> tuple[str, str, str] | None:
         return None
     repo = Path(res.repo).name or res.repo
     if res.outcome == "merged":
+        key = f"dispatch-integrate:{res.dispatch_id}:merged"
         return (
             res.division,
-            f"dispatch-integrate:{res.dispatch_id}:merged",
+            key,
             f"Dispatch {res.dispatch_id} merged `{res.branch}` into {repo}.",
         )
-    if res.outcome in ("conflict", "failed") or (
-        res.outcome in ("pending", "deferred") and res.brief_id
-    ):
-        ref = f" ({res.brief_id})" if res.brief_id else ""
-        key = f"dispatch-integrate:{res.dispatch_id}:{res.outcome}:{res.brief_id}"
-        msg = f"Dispatch {res.dispatch_id} {res.outcome} on `{res.branch}`{ref}: {res.detail}"
+    briefless = res.brief_id and not res.brief_id.startswith("b-")
+    if res.outcome == "pending" and briefless and "(pipeline:" not in res.detail:
+        key = f"dispatch-integrate:{res.dispatch_id}:pending:{res.brief_id}"
+        msg = f"Dispatch {res.dispatch_id} pending on `{res.branch}` ({res.brief_id}): {res.detail}"
         return (res.division, key, msg)
     return None
 

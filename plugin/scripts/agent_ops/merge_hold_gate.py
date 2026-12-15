@@ -1,13 +1,4 @@
-"""Decide whether integration may merge: parse brief holds, check live config links.
-
-``refusal`` is what ``tick-dispatches`` and ``integrate`` call before a merge.
-It stores a hold for each ``hold: <reason>`` line or sentence in a worker
-brief for the key. ``hold: owner-review``, or any reason naming the owner,
-needs the owner; other reasons need a lead. With no open hold it lists the
-symlinks under the config home (``~/.config``) that point into the repo,
-matched by inode, and opens an owner ``live-config`` hold when the diff
-touches a path they expose. A released ``live-config`` hold covers later diffs.
-"""
+"""Decide whether integration may merge: parse brief holds, check live config links."""
 
 from __future__ import annotations
 
@@ -23,6 +14,7 @@ from agent_ops.merge_holds import (
     add_hold,
     load_holds,
     new_hold,
+    release_hold,
 )
 from agent_ops.merge_live_checks import live_config_targets, live_roots, receipt_refusal
 
@@ -88,6 +80,42 @@ def _live_hold(
     return new_hold(keys[0], LIVE_CONFIG, "owner", source="symlink", detail=detail)
 
 
+def pipeline_hold(
+    key: str, reason: str, state_dir: Path | None = None, *, release: bool = False
+) -> None:
+    if not release:
+        _ = add_hold(new_hold(key, reason, "lead"), state_dir=state_dir)
+        return
+    for hold in load_holds(state_dir):
+        if (hold.key, hold.reason, hold.released) == (key, reason, None):
+            _ = release_hold(hold.id, {}, "pipeline landed", state_dir=state_dir)
+
+
+type HoldScope = tuple[Sequence[str], str, tuple[str, str], str]
+
+
+def refusal_for(
+    scope: HoldScope, git: Runner, state_dir: Path | None = None
+) -> Hold | None:
+    """The open hold or derived receipt refusal for ``scope``."""
+    keys, repo, diff, ignore_reason = scope
+    try:
+        for key in keys:
+            sync_brief_holds(key, state_dir)
+        holds = [h for h in load_holds(state_dir) if h.key in keys]
+    except HoldStoreError as exc:
+        return Hold(
+            "store", ", ".join(keys), "unreadable", "owner", 0.0, "store", str(exc)
+        )
+    held = next(
+        (h for h in holds if h.released is None and h.reason != ignore_reason), None
+    )
+    if held is None and not any(h.reason == LIVE_CONFIG for h in holds):
+        live = _live_hold(keys, repo, diff, git)
+        held = None if live is None else add_hold(live, state_dir=state_dir)
+    return held or receipt_refusal(keys[0], repo, diff, git)
+
+
 def refusal(
     keys: Sequence[str],
     repo: str,
@@ -97,16 +125,4 @@ def refusal(
     state_dir: Path | None = None,
 ) -> Hold | None:
     """The open hold or derived receipt refusal for merging ``diff`` (base, tip)."""
-    try:
-        for key in keys:
-            sync_brief_holds(key, state_dir)
-        holds = [h for h in load_holds(state_dir) if h.key in keys]
-    except HoldStoreError as exc:
-        return Hold(
-            "store", ", ".join(keys), "unreadable", "owner", 0.0, "store", str(exc)
-        )
-    held = next((h for h in holds if h.released is None), None)
-    if held is None and not any(h.reason == LIVE_CONFIG for h in holds):
-        live = _live_hold(keys, repo, diff, git)
-        held = None if live is None else add_hold(live, state_dir=state_dir)
-    return held or receipt_refusal(keys[0], repo, diff, git)
+    return refusal_for((keys, repo, diff, ""), git, state_dir)

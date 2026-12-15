@@ -37,6 +37,7 @@ class LandOptions:
     push: bool = False
     remote: str = "origin"
     state_dir: Path | None = None
+    pipeline_hold: str = ""
 
 
 @dataclass(frozen=True)
@@ -156,9 +157,13 @@ def _ff_merge(repo: str, target: str, commit: str, git: Runner) -> str:
 
 
 def _finalize_worktree(
-    rec: DispatchWorktree, git: Runner, state_dir: Path | None
+    rec: DispatchWorktree, git: Runner, state_dir: Path | None, pipeline_hold: str = ""
 ) -> None:
     dispatch_worktree_store.finish_records(rec.dispatch_id, "merged", state_dir)
+    if pipeline_hold:
+        dispatch_worktree.pipeline_hold(
+            rec.dispatch_id, pipeline_hold, state_dir, release=True
+        )
     removed = git(["-C", rec.repo, "worktree", "remove", rec.worktree])
     if removed.returncode == 0:
         _ = git(["-C", rec.repo, "branch", "-d", rec.branch])
@@ -187,14 +192,14 @@ def fast_forward_land(
             )
         elif checkout := _check_primary_checkout(rec.repo, opts.target_branch, git_run):
             detail = checkout
-        elif held := dispatch_worktree.merge_hold_refusal(
-            rec, opts.target_branch, git_run, opts.state_dir
+        elif held := dispatch_worktree.pipeline_hold_refusal(
+            rec, opts.target_branch, git_run, opts.state_dir, opts.pipeline_hold
         ):
             detail = held.describe()
         elif not (
             detail := _ff_merge(rec.repo, opts.target_branch, opts.commit, git_run)
         ):
-            _finalize_worktree(rec, git_run, opts.state_dir)
+            _finalize_worktree(rec, git_run, opts.state_dir, opts.pipeline_hold)
     pushed = False
     if not detail and opts.push:
         result = git_run(["-C", rec.repo, "push", opts.remote, opts.target_branch])

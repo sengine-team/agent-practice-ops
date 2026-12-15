@@ -9,12 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import briefs, divisions, merge_hold_gate, token_usage
 from agent_ops import dispatch_worktree_store as _store
-from agent_ops.commands import (
-    Runner,
-    make_runner,
-    merge_commit,
-    merge_failure,
-)
+from agent_ops.commands import Runner, make_runner, merge_commit, merge_failure
 from agent_ops.dispatch_worktree_target import (
     check_checkout,
     defer_integration,
@@ -42,6 +37,9 @@ def dispatch_lock(
     return divisions.file_lock(state / "locks" / f"dispatch-{key}")
 
 
+pipeline_hold = merge_hold_gate.pipeline_hold
+
+
 def merge_hold_refusal(
     rec: DispatchWorktree,
     target: str,
@@ -54,6 +52,16 @@ def merge_hold_refusal(
     keys = (rec.dispatch_id, rec.branch)
     diff = (f"refs/heads/{target}", tip or f"refs/heads/{rec.branch}")
     return merge_hold_gate.refusal(keys, rec.repo, diff, git, state_dir=state_dir)
+
+
+def pipeline_hold_refusal(
+    rec: DispatchWorktree, target: str, git: Runner, state_dir: Path | None, reason: str
+) -> merge_hold_gate.Hold | None:
+    keys, diff = (
+        (rec.dispatch_id, rec.branch),
+        (f"refs/heads/{target}", f"refs/heads/{rec.branch}"),
+    )
+    return merge_hold_gate.refusal_for((keys, rec.repo, diff, reason), git, state_dir)
 
 
 def _is_tracked_clean(path: Path, git_run: Runner) -> bool:
@@ -123,22 +131,16 @@ def _escalate_failure(
     }[failure.kind]
     detail = ", ".join(cfiles) if cfiles else failure.detail
     cleanup = _abort_merge(rec, git_run, hook_failed=failure.kind == "hook")
-    summary = (
-        f"{label} integrating branch `{rec.branch}` from worktree "
-        f"`{rec.worktree}` into `{rec.repo}`: {detail}. "
-        f"{cleanup} Worker worktree and branch kept."
+    summary = f"{label} integrating branch `{rec.branch}` from worktree `{rec.worktree}` into `{rec.repo}`: {detail}. {cleanup} Worker worktree and branch kept."
+    inp = briefs.BriefInput(
+        rec.division,
+        f"{label} in dispatch {rec.dispatch_id}",
+        summary,
+        "blocker",
+        Path(rec.repo).name,
+        rec.dispatch_id,
     )
-    brief = briefs.add_brief(
-        briefs.BriefInput(
-            division=rec.division,
-            title=f"{label} in dispatch {rec.dispatch_id}",
-            summary=summary,
-            severity="blocker",
-            repo=Path(rec.repo).name,
-            run_id=rec.dispatch_id,
-        ),
-        state_dir=state_dir,
-    )
+    brief = briefs.add_brief(inp, state_dir=state_dir)
     _store.upsert_record(
         replace(rec, status=outcome, conflict_files=cfiles, brief_id=brief.id),
         state_dir,
