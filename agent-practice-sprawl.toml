@@ -17,7 +17,8 @@ loose = ["plugin/hooks/common/hook.py"]
 max_expiry_days = 90
 # Owner approved max_accepted 20 -> 25 (decision b-20261214-0523-fb52, owner ruling b-20261214-0919-81d3).
 # practice:ovr raised 25 -> 26 for the granted leader_lifecycle -> plugin_scope edge (decision b-20261214-2105-f66b, closed b-20261214-2105-3fd2, brief b-20261214-2105-55d5, under b-20261214-0919-81d3).
-max_accepted = 26
+# Lead grant b-20261215-1806-0df9 (expert b-20261215-1807-6d92) adds one expiring Garden edge.
+max_accepted = 27
 
 [sections.boundary]
 severity = "fail"
@@ -902,7 +903,8 @@ paths = [
 ]
 tests = ["plugin/tests/test_leader_guard.py"]
 # lowered 2026-12-09 by the 57 lines of herdr_verify.py, which moved to agent_ops.herdr_launch
-budget_lines = 643
+# Lead grant b-20261215-1752-b40e (expert b-20261215-1754-e0f3) covers leaderless desk recovery.
+budget_lines = 646
 reason = "Keeps standing leaders from being lost on sleep or rotation (h-20261209-2215-2b67): idle time, held work, and verified startup."
 owns = "Deciding whether a standing leader may rotate, be nudged, or must be held: its real idle time, the delivered handoffs, running dispatches, and active runs it holds, failed-rotation backoff, and verifying a replacement's startup screen before it is trusted. Whether a division desk may sleep belongs to agent_ops.desks. rotate_policy still returns rotation's older 2h sleep action until docs/plans/2026-12-13-retire-rotation-sleep.md retires it, by 2027-01-13."
 capabilities = []
@@ -923,7 +925,8 @@ tests = ["plugin/tests/test_rotation_guard.py"]
 # raised 2026-12-13 for d-20261213-2208-6be5: rotation re-consults quota-select; a division leader switches engine only for a 0.15 score lead or an exhausted old engine (b-20261213-2206-3ee9); measured 1701
 # lowered 2026-12-13 for d-20261213-2258-ba4a: clear_lead and its tests and two leader_guard unit tests moved to agent_ops.leader_guard (b-20261213-2258-ab62); measured 1661
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 1661 -> 1666 for GAP-04/05/06.
-budget_lines = 1666
+# Lead grant b-20261215-1752-b40e (expert b-20261215-1754-e0f3) covers leaderless desk recovery.
+budget_lines = 1670
 reason = "Separate leader startup and rotation from prompt storage and workspace layout."
 owns = "Rotating and relaunching standing leaders, naming their Herdr workspaces and agents, and scheduling rotation after a leader Stop."
 capabilities = ["subprocess", "network"]

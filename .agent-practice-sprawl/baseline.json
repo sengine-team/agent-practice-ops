@@ -931,6 +931,11 @@
       "agent_ops.garden -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py": {
         "value": 1
       },
+      "agent_ops.garden -> agent_ops.garden_determinism : plugin/scripts/agent_ops/garden_determinism.py": {
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261215-1752-b40e (expert b-20261215-1754-e0f3) covers Garden's use of the determinism audit and digest renderer.",
+        "value": 1
+      },
       "agent_ops.garden -> agent_ops.garden_prune : plugin/scripts/agent_ops/garden_prune.py": {
         "value": 1
       },
