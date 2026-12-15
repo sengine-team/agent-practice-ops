@@ -14,6 +14,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    import pytest
+
 
 def _write_jsonl(path: Path, rows: Sequence[dict[str, object]]) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -965,3 +967,148 @@ def test_recheck_regressions_grok_projects_backticks_gap_and_aged_write(
         ]
     )
     assert rep_esc.hits == ()
+
+
+def test_garden_wires_determinism_into_digest_cli_and_escalate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from agent_ops import (
+        cli,
+        garden,
+        garden_host,
+        handoffs,
+        paths,
+        token_usage,
+        token_usage_report,
+    )
+    from agent_ops.garden_host import CommandResult
+    from plugin.tests.test_message_pointer import Desk
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("AGENT_OPS_NIGHTLY_REVIEW_DIR", str(tmp_path / "missing"))
+    cfg = tmp_path / "config/agent-ops/config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    _ = cfg.write_text(
+        '[divisions.agent-practice]\nshort = "ap"\n',
+        encoding="utf-8",
+    )
+    desk = Desk(tmp_path, monkeypatch)
+    desk.set(name="ovr-ap")
+    monkeypatch.setattr(garden, "default_repos", lambda _n: ())
+    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _r: [])
+    monkeypatch.setattr(garden, "default_exec", lambda *_a: CommandResult(0, "", ""))
+
+    t1 = _write_jsonl(
+        tmp_path / "w1.jsonl",
+        [
+            {"type": "user", "message": {"content": "Check repo status"}},
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "name": "Bash",
+                            "input": {"command": "git status"},
+                        }
+                    ]
+                },
+            },
+        ],
+    )
+    t2 = _write_jsonl(
+        tmp_path / "w2.jsonl",
+        [
+            {"type": "user", "message": {"content": "Check git diff"}},
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "name": "Bash",
+                            "input": {"command": "git diff --stat"},
+                        }
+                    ]
+                },
+            },
+        ],
+    )
+    sessions = (
+        token_usage.SessionRecord(
+            session_key="s-1",
+            session_id="s-1",
+            host="claude",
+            model="claude-sonnet",
+            division="agent-practice",
+            repo="agent-practice-ops",
+            run_id="d-1",
+            unit_id="",
+            mode="research",
+            turn_count=1,
+            model_calls=1,
+            updated_at=10_050.0,
+            cumulative=token_usage.TokenBuckets(),
+            transcript_path=str(t1),
+        ),
+        token_usage.SessionRecord(
+            session_key="s-2",
+            session_id="s-2",
+            host="claude",
+            model="claude-sonnet",
+            division="agent-practice",
+            repo="agent-practice-ops",
+            run_id="d-2",
+            unit_id="",
+            mode="research",
+            turn_count=1,
+            model_calls=1,
+            updated_at=10_055.0,
+            cumulative=token_usage.TokenBuckets(),
+            transcript_path=str(t2),
+        ),
+    )
+    fake_usage = token_usage_report.UsageReport(
+        since="24h",
+        threshold=0.5,
+        min_turns=3,
+        totals=token_usage_report.GroupSummary(2, 2, 2, token_usage.TokenBuckets()),
+        by_division={},
+        by_repo={},
+        by_run={},
+        by_host={},
+        by_model={},
+        outliers=(),
+        sessions=sessions,
+    )
+    monkeypatch.setattr(token_usage, "usage_for_garden", lambda _scope: fake_usage)
+
+    digest = garden.run_garden(now=10_060.0)
+    assert digest.determinism is not None
+    assert len(digest.determinism.recurring) == 1
+    assert any("determinism: short-readonly-survey" in f for f in digest.findings)
+    assert "## LLM-vs-determinism audit" in digest.markdown
+    div_md = (
+        paths.state_dir() / "garden" / "divisions" / "agent-practice.md"
+    ).read_text(encoding="utf-8")
+    assert "## LLM-vs-determinism audit" in div_md
+
+    monkeypatch.setattr("time.time", lambda: 10_060.0)
+    assert cli.main(["garden", "--since", "24h", "--json"], now=10_060.0) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["determinism"]["sessions_scanned"] == 2
+    assert len(payload["determinism"]["recurring"]) == 1
+
+    assert cli.main(["garden", "--since", "24h", "--escalate", "ap"], now=10_060.0) == 0
+    out_text = capsys.readouterr().out
+    assert "determinism: 2 scanned" in out_text
+    assert handoffs.list_handoffs("agent-practice") == []
+
+    monkeypatch.setattr("time.time", lambda: 17_260.0)
+    assert cli.main(["garden", "--since", "24h", "--escalate", "ap"], now=17_260.0) == 0
+    queued = [h for h in handoffs.list_handoffs("agent-practice") if not h.inbox]
+    assert len(queued) == 1
+    assert "determinism: short-readonly-survey" in queued[0].message

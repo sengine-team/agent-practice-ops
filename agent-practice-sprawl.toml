@@ -978,11 +978,12 @@ paths = [
 # Lead grant b-20261214-2230-da57 under b-20261214-0919-81d3 (expert b-20261214-2230-70f3) raises budget_lines to 965 for guardrail-pass.
 # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) raises budget_lines to 1384 for doc-garden workers.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises garden budget_lines 1384 -> 1573 for GAP-01/GAP-02 on 640967a.
-budget_lines = 1573
+# Lead grant for b-20261215-1646-2794 (expert b-20261215-1648-cec6) raises garden budget_lines 1573 -> 1608 and adds edge agent_ops.garden -> agent_ops.garden_determinism.
+budget_lines = 1608
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root"]
+may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_determinism", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -1713,6 +1714,7 @@ consumers = ["agent_ops.garden"]
 name = "tests.garden_determinism"
 paths = []
 tests = ["plugin/tests/test_garden_determinism.py"]
-budget_lines = 923
+# Lead grant for b-20261215-1646-2794 (expert b-20261215-1648-cec6) raises tests.garden_determinism budget_lines 923 -> 1061.
+budget_lines = 1061
 reason = "Lead decision b-20261215-1508-f5b3 (expert b-20261215-1508-23b4) budgets daily LLM-vs-determinism audit regression tests separately."
 owns = "Multi-host transcript parsing, pattern classification, cutoff filtering, Markdown/JSON rendering, and regression coverage for agent_ops.garden_determinism."

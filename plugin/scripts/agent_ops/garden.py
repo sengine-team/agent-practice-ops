@@ -16,6 +16,7 @@ from agent_ops import (
     cleanup,
     divisions,
     garden_comms,
+    garden_determinism,
     garden_host,
     garden_outcomes,
     garden_providers,
@@ -52,6 +53,7 @@ class GardenDigest:
     usage: token_usage.UsageReport | None = None
     upkeep: garden_prune.PruneSummary | None = None
     cleanup: cleanup.CleanupResult | None = None
+    determinism: garden_determinism.DeterminismReport | None = None
 
 
 def default_repos(now: float) -> tuple[Path, ...]:
@@ -171,12 +173,17 @@ def run_garden(
         )
     )
     usage_found = token_usage.collect_outlier_findings(usage_report, by_div)
+    determinism_report = garden_determinism.audit_sessions(
+        usage_report.sessions, cutoff=cutoff
+    )
+    determinism_found = garden_determinism.collect_findings(determinism_report, by_div)
     system_findings = [
         *host_found,
         *handoff_found,
         *repo_found,
         *adhoc_found,
         *usage_found,
+        *determinism_found,
         *upkeep.stale_findings,
     ]
     actionable = garden_report.actionable_briefs(open_briefs).items
@@ -194,6 +201,7 @@ def run_garden(
         ),
         usage_report,
     )
+    md = garden_determinism.append_markdown(md, determinism_report)
     outcome_scope = garden_outcomes.OutcomeScope(
         target_repos, paths.state_dir(), cutoff, moment, allowed
     )
@@ -204,7 +212,15 @@ def run_garden(
             cfg,
             report_path,
             markdown,
-            (day, target_div, open_briefs, by_div, loaded, usage_report),
+            (
+                day,
+                target_div,
+                open_briefs,
+                by_div,
+                loaded,
+                usage_report,
+                determinism_report,
+            ),
         )
     notified = (
         _notify_garden(
@@ -225,6 +241,7 @@ def run_garden(
         usage_report,
         upkeep,
         cleaned,
+        determinism_report,
     )
 
 
@@ -304,12 +321,22 @@ def _persist_digests(
         dict[str, list[str]],
         dict[str, divisions.Division],
         token_usage.UsageReport,
+        garden_determinism.DeterminismReport,
     ],
 ) -> None:
-    day, target_div, open_briefs, by_div, loaded, usage_report = bundle
+    day, target_div, open_briefs, by_div, loaded, usage_report, determinism_report = (
+        bundle
+    )
     atomic_write(report_path, markdown)
     if cfg.output is None and target_div is None:
         atomic_write(paths.state_dir() / "garden" / "latest.md", markdown)
         if loaded:
             garden_report.write_digests(day, cfg.since, open_briefs, by_div, loaded)
             token_usage.append_division_digests(loaded, usage_report)
+            garden_determinism.append_division_digests(
+                paths.state_dir() / "garden" / "divisions",
+                loaded,
+                lambda name: garden_report.division_scope(loaded[name], loaded),
+                determinism_report,
+                atomic_write,
+            )
