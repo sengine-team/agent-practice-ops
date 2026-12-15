@@ -142,11 +142,12 @@ def chat_task(row: Subject, task: str, archived: str) -> str:
         f"First read {archived}, the last chat's unfinished state. " if archived else ""
     )
     return (
-        f"{first}Chat with the owner about {row.title}. {task.strip()} "
-        "Answers stay in this tab. Send a decision or finding for a lead with "
-        f"`agent-ops brief add --division {div}`, and orders or work for a lead with "
-        f'`agent-ops handoff add {div} "<title>" "<message>"` (queues and wakes when idle; '
-        "never interrupts a busy desk)"
+        f"{first}Owner chat session (not a normal worker) about {row.title}. "
+        f"{task.strip()} Answers stay in this tab. Route owner orders, approvals, "
+        f'or work for a lead with `agent-ops handoff add {div} "<title>" "<message>"` '
+        "(allowed from owner chat; delivers and wakes when idle, never interrupts a busy desk). "
+        f"Use `agent-ops brief add --division {div}` only for passive ledger notes "
+        "(does not wake a desk)"
     )
 
 

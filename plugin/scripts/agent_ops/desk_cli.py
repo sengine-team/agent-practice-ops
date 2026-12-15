@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import config, desk_hook, desk_sleep, desk_wake, divisions, oversee
 from agent_ops.commands import make_runner
+from agent_ops.desk_handoffs import message as message
 from agent_ops.desk_handoffs import notify as notify
 
 if TYPE_CHECKING:

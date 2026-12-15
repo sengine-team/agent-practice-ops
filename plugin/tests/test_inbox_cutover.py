@@ -213,11 +213,12 @@ def test_chat_handoff_wakes_oversee_and_division_under_idle_and_fence_gates(
 
     monkeypatch.setenv("AGENT_OPS_CHAT_SUBJECT", "oversee")
     assert cli.main(["handoff", "migrate-oversee", "--resume"]) == 1
-    assert "worker sessions cannot run" in capsys.readouterr().err
-
+    assert "owner chat sessions cannot run" in capsys.readouterr().err
+    brief = ["brief", "add", "--division", "oversee", "--title", "T", "--summary", "S"]
+    assert cli.main(brief) == 0
+    assert "does not wake oversee" in capsys.readouterr().out
     assert cli.main(["handoff", "add", "oversee", "Order 1", "Restart desks"]) == 0
-    out = capsys.readouterr().out
-    assert "typed inbox pointer into oversee" in out
+    assert "typed inbox pointer into oversee" in capsys.readouterr().out
     assert len(desk.prompts()) == 1
     assert "agent-ops handoff list --division oversee --inbox" in desk.prompts()[0][3]
     assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
@@ -229,7 +230,6 @@ def test_chat_handoff_wakes_oversee_and_division_under_idle_and_fence_gates(
     assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
     assert "Pane notified: 0 pointer(s)." in capsys.readouterr().out
     assert len(desk.prompts()) == 1
-
     desk.set("working", name="oversee", screen=DRAFT)
     assert cli.main(["handoff", "add", "oversee", "Order 2", "Unlock work"]) == 0
     assert "inbox pointer held for oversee" in capsys.readouterr().out
@@ -246,15 +246,18 @@ def test_chat_handoff_wakes_oversee_and_division_under_idle_and_fence_gates(
     assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
     assert "typed inbox pointer into oversee" in capsys.readouterr().out
     assert len(desk.prompts()) == 2
-
     desk.set(name="ovr-sys")
     assert cli.main(["handoff", "add", "sys", "Check mount", "Verify disk"]) == 0
     assert "typed inbox pointer into ovr-sys" in capsys.readouterr().out
     assert len(desk.prompts()) == 3
-
+    desk.set(name="oversee")
+    msg = ["message", "oversee", "--kind", "wake", "--subject", "Owner order from chat"]
+    assert cli.main([*msg, "Route this now"]) == 0
+    _ = capsys.readouterr()
+    assert len(desk.prompts()) == 4
     for mode, extra in (("hold", []), ("inbox", ["--inbox"])):
         _mode(mode)
         desk.set(name="oversee")
         assert cli.main(["handoff", "add", "oversee", "Fenced", "Hold", *extra]) == 0
         assert "Pane notified: 0 pointer(s)." in capsys.readouterr().out
-        assert len(desk.prompts()) == 3
+        assert len(desk.prompts()) == 4

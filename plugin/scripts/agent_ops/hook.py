@@ -456,7 +456,8 @@ def _renew_coordinator(run: Run | None, now: float) -> None:
 
 
 def _leader_handoff_write(call: HookInput, environ: Mapping[str, str]) -> bool:
-    if call.name != "PreToolUse" or call.subagent or not isolation.is_leader(environ):
+    allowed = isolation.is_leader(environ) or isolation.is_chat(environ)
+    if call.name != "PreToolUse" or call.subagent or not allowed:
         return False
     written = write_paths(call)
     if not (written or call.is_shell):
@@ -467,9 +468,7 @@ def _leader_handoff_write(call: HookInput, environ: Mapping[str, str]) -> bool:
     if call.is_shell:
         return report_write_command(call.command, [str(handoff)], call.cwd)
     targets = (Path(call.cwd) / path for path in written)
-    return all(
-        not target.is_symlink() and target.resolve() == handoff for target in targets
-    )
+    return all(not t.is_symlink() and t.resolve() == handoff for t in targets)
 
 
 def _step(

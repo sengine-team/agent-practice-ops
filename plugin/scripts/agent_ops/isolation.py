@@ -86,10 +86,13 @@ def _read_only_reason(actor: str, call: PreToolCall) -> str:
     return ""
 
 
+is_chat = isolation_shell.is_chat
+
+
 def _check_dispatched(environ: Mapping[str, str], call: PreToolCall) -> str:
     mode = (environ.get("AGENT_OPS_MODE") or environ.get("AGENT_RUNS_MODE", "")).strip()
     if mode in _READ_ONLY_DISPATCH:
-        return _read_only_reason(f"Dispatched `{mode}` worker is read-only and", call)
+        return _read_only_reason(isolation_shell.readonly_actor(environ, mode), call)
     repo_root = release_auth.resolve_repo_root(environ, call.cwd)
     sidecar = environ.get("AGENT_OPS_SIDECAR", "").strip()
     allowed = (repo_root, Path(sidecar).resolve()) if sidecar else (repo_root,)
@@ -157,6 +160,10 @@ def pre_tool_reason(environ: Mapping[str, str], call: PreToolCall) -> str:
         )
         if reason:
             return reason
-    if is_dispatched:
-        return _check_dispatched(environ, call)
-    return "" if call.leader_handoff_write else _check_route(environ, call)
+    if call.leader_handoff_write:
+        return ""
+    return (
+        _check_dispatched(environ, call)
+        if is_dispatched
+        else _check_route(environ, call)
+    )

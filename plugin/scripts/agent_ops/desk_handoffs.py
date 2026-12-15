@@ -16,6 +16,7 @@ from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from argparse import Namespace
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -24,6 +25,23 @@ def _chat_owed(mark: Path) -> bool:
         return mark.read_text(encoding="utf-8").strip() == "chat"
     except OSError:
         return False
+
+
+def message[T](run: Callable[[T], int], args: T, moment: float) -> int:
+    """Run ``agent-ops message`` and wake Oversee when an owner chat queued it."""
+    code = run(args)
+    target, ovr = (
+        str(getattr(args, "target", "") or "").strip(),
+        divisions.OVERSEE_DIVISION,
+    )
+    ok = target != "check-stale" and handoffs.canonical_division(target) == ovr
+    if code == 0 and ok and divisions.is_chat_session(os.environ):
+        with divisions.file_lock(handoffs.handoffs_dir() / "queues"):
+            if not handoffs.oversee_inbox_fenced():
+                mark = wake.pointer_mark(ovr).with_suffix(".oversee-owed")
+                divisions.atomic_write(mark, "chat")
+        _ = _flush_oversee(moment)
+    return code
 
 
 def notify(args: Namespace, moment: float) -> tuple[str, int]:
