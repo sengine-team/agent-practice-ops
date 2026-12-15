@@ -123,14 +123,6 @@ def _dispatch_ended(
     return bool(did and did in ctx.brief_runs)
 
 
-def in_live_run_worktree(
-    ctx: IdleContext, pane: JsonObject, ag: JsonObject | None
-) -> bool:
-    """Whether the pane is in an existing worktree owned by a live run."""
-    cwds = tuple(c for c in pane_cwds(pane, ag) if ctx.remote or Path(c).is_dir())
-    return _worktree_matches_run(cwds, ctx.live_runs)
-
-
 def idle_close_reason(
     ctx: IdleContext,
     pane: JsonObject,

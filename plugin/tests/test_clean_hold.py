@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 from typing import TYPE_CHECKING
 
@@ -383,3 +384,232 @@ def test_clean_unblocks_deleted_and_zero_commit_active_panes_with_guards(
     (wt_zero / "dirty.txt").unlink()
     third = clean.run_clean(now=1002.0, runner=herdr, state_dir=st_dir)
     assert (third.closed_panes, third.held_panes) == (("p-del", "p-zero"), ("p-stale",))
+
+
+def _setup_live_run(
+    tmp_path: Path, run_id: str, unit_specs: list[dict[str, object]]
+) -> tuple[Path, Path, Path, Path]:
+    state, repo = tmp_path / "state", tmp_path / "repo"
+    init_repo(repo, "README.md", "master")
+    integ_branch = f"run/{run_id}/integration"
+    integ_wt = repo / ".worktrees" / f"run-{run_id}-integration"
+    _ = _git(repo, "worktree", "add", "-q", "-b", integ_branch, str(integ_wt))
+    run_dir = state / "runs" / run_id
+    run_dir.mkdir(parents=True)
+    _ = (run_dir / "run.json").write_text(
+        json.dumps({"id": run_id, "status": "running", "units_repo": str(repo)}),
+        encoding="utf-8",
+    )
+    app = {
+        "plan_sha": "sha-plan-1",
+        "units": {"run": run_id, "units": unit_specs},
+    }
+    _ = (run_dir / "approval.json").write_text(json.dumps(app), encoding="utf-8")
+    store = repo / ".git" / "agent-ops" / run_id
+    store.mkdir(parents=True)
+    _ = (store / "units.json").write_text(
+        json.dumps({"run": run_id, "units": unit_specs}), encoding="utf-8"
+    )
+    return state, repo, integ_wt, store
+
+
+def _add_run_unit_wt(
+    repo: Path, run_id: str, unit_id: str, *, commit_text: str = ""
+) -> Path:
+    wt = repo / ".worktrees" / f"run-{run_id}-{unit_id}"
+    branch = f"run/{run_id}/{unit_id}"
+    _ = _git(
+        repo,
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        branch,
+        str(wt),
+        f"run/{run_id}/integration",
+    )
+    if commit_text:
+        _ = (wt / f"{unit_id}.txt").write_text(commit_text, encoding="utf-8")
+        _ = (_git(wt, "add", "."), _git(wt, "commit", "-q", "-m", unit_id))
+    return wt
+
+
+def _merge_run_unit(integ_wt: Path, store: Path, run_id: str, unit_id: str) -> str:
+    branch = f"run/{run_id}/{unit_id}"
+    _ = _git(integ_wt, "merge", "-q", "--no-ff", "--no-edit", branch)
+    sha = _git(integ_wt, "rev-parse", "HEAD")
+    entry = {"time": 100.0, "kind": "merged", "unit": unit_id, "commit": sha}
+    with (store / "ledger.jsonl").open("a", encoding="utf-8") as fh:
+        _ = fh.write(json.dumps(entry) + "\n")
+    return sha
+
+
+def test_clean_closes_merged_and_completed_run_units_and_holds_unsafe_ones(
+    tmp_path: Path,
+) -> None:
+    rid = "r-20261215-0100-aaaa"
+    specs: list[dict[str, object]] = [
+        {"id": "u-done", "status": "done", "mode": "build", "check": ["just", "test"]},
+        {
+            "id": "u-exited",
+            "status": "done",
+            "mode": "build",
+            "check": ["just", "test"],
+        },
+        {
+            "id": "u-stopped",
+            "status": "done",
+            "mode": "build",
+            "check": ["just", "test"],
+        },
+        {
+            "id": "u-review",
+            "status": "done",
+            "mode": "review",
+            "check": ["just", "lint"],
+        },
+        {"id": "u-ext", "status": "todo", "mode": "build", "check": ["just", "test"]},
+        {
+            "id": "u-active",
+            "status": "claimed",
+            "mode": "build",
+            "check": ["just", "test"],
+        },
+        {
+            "id": "u-unmerged",
+            "status": "done",
+            "mode": "build",
+            "check": ["just", "test"],
+        },
+        {
+            "id": "u-blocked",
+            "status": "blocked",
+            "mode": "build",
+            "check": ["just", "test"],
+        },
+        {"id": "u-dirty", "status": "done", "mode": "build", "check": ["just", "test"]},
+        {"id": "u-extra", "status": "done", "mode": "build", "check": ["just", "test"]},
+        {
+            "id": "u-rev-dirty",
+            "status": "done",
+            "mode": "review",
+            "check": ["just", "lint"],
+        },
+    ]
+    state, repo, integ_wt, store = _setup_live_run(tmp_path, rid, specs)
+    done_payload = {
+        "u-review": {"time": 90.0, "exit": 0, "check": ["just", "lint"]},
+        "u-rev-dirty": {"time": 90.0, "exit": 0, "check": ["just", "lint"]},
+        "u-unmerged": {"time": 90.0, "exit": 0, "check": ["just", "test"]},
+    }
+    _ = (state / "runs" / rid / "done.json").write_text(
+        json.dumps(done_payload), encoding="utf-8"
+    )
+    wts = {
+        uid: _add_run_unit_wt(repo, rid, uid, commit_text=body)
+        for uid, body in (
+            ("u-done", "done\n"),
+            ("u-exited", "exited\n"),
+            ("u-stopped", "stopped\n"),
+            ("u-review", ""),
+            ("u-ext", "ext\n"),
+            ("u-active", ""),
+            ("u-unmerged", "unmerged\n"),
+            ("u-blocked", "blocked\n"),
+            ("u-dirty", "dirty\n"),
+            ("u-extra", "extra\n"),
+            ("u-rev-dirty", ""),
+        )
+    }
+    for uid in ("u-done", "u-exited", "u-stopped", "u-dirty", "u-extra"):
+        _ = _merge_run_unit(integ_wt, store, rid, uid)
+    _ = _git(repo, "merge", "-q", "--no-ff", "--no-edit", f"run/{rid}/u-ext")
+    ext_sha = _git(repo, "rev-parse", "HEAD")
+    ext_entry = {
+        "time": 110.0,
+        "kind": "merged",
+        "unit": "u-ext",
+        "commit": ext_sha,
+        "target_ref": "refs/heads/master",
+        "plan_sha": "sha-plan-1",
+    }
+    with (store / "ledger.jsonl").open("a", encoding="utf-8") as fh:
+        _ = fh.write(json.dumps(ext_entry) + "\n")
+    (wts["u-done"] / "sub").mkdir()
+    _ = (wts["u-dirty"] / "scratch.txt").write_text("unsaved\n", encoding="utf-8")
+    _ = (wts["u-rev-dirty"] / "notes.txt").write_text("unsaved\n", encoding="utf-8")
+    _ = (wts["u-extra"] / "later.txt").write_text("after-merge\n", encoding="utf-8")
+    _ = (
+        _git(wts["u-extra"], "add", "."),
+        _git(wts["u-extra"], "commit", "-q", "-m", "late"),
+    )
+    child_proc = {
+        "shell_pid": 1,
+        "foreground_process_group_id": 2,
+        "foreground_processes": [{"pid": 9, "name": "pytest", "argv": ["pytest"]}],
+    }
+    herdr = _Herdr(
+        panes=[
+            _worker("p-done", wts["u-done"] / "sub", "done"),
+            _worker("p-exited", wts["u-exited"], "exited"),
+            _worker("p-stopped", wts["u-stopped"], "stopped"),
+            _worker("p-review", wts["u-review"], "done"),
+            _worker("p-ext", wts["u-ext"], "done"),
+            _worker("p-working", wts["u-done"], "working"),
+            _worker("p-child", wts["u-done"], "done"),
+            _worker("p-active", wts["u-active"], "done"),
+            _worker("p-active-sub", wts["u-active"] / "removed-sub", "done"),
+            _worker("p-active-stop", wts["u-active"], "stopped"),
+            _worker("p-unmerged", wts["u-unmerged"], "done"),
+            _worker("p-blocked", wts["u-blocked"], "exited"),
+            _worker("p-dirty", wts["u-dirty"], "done"),
+            _worker("p-extra", wts["u-extra"], "done"),
+            _worker("p-rev-dirty", wts["u-rev-dirty"], "done"),
+            _worker("p-integ", integ_wt, "done"),
+        ],
+        proc_info={"p-child": child_proc},
+    )
+    res = clean.run_clean(now=1000.0, runner=herdr, state_dir=state)
+    assert res.closed_panes == ("p-done", "p-exited", "p-stopped", "p-review", "p-ext")
+    assert res.held_lines == (
+        "skipped p-child (live background task or child process)",
+        "skipped p-active (live run worktree)",
+        "skipped p-active-sub (live run worktree)",
+        "skipped p-active-stop (live run worktree)",
+        "skipped p-unmerged (live run worktree)",
+        "skipped p-blocked (live run worktree)",
+        "skipped p-dirty (uncommitted worktree changes)",
+        "skipped p-extra (live run worktree)",
+        "skipped p-rev-dirty (uncommitted worktree changes)",
+        "skipped p-integ (live run worktree)",
+    )
+
+
+def test_clean_holds_rolled_back_run_unit_merge_unless_forced(
+    tmp_path: Path,
+) -> None:
+    rid = "r-20261215-0101-bbbb"
+    specs: list[dict[str, object]] = [
+        {"id": "u-roll", "status": "done", "mode": "build", "check": ["just", "test"]}
+    ]
+    state, repo, integ_wt, store = _setup_live_run(tmp_path, rid, specs)
+    base_sha = _git(integ_wt, "rev-parse", "HEAD")
+    wt = _add_run_unit_wt(repo, rid, "u-roll", commit_text="work\n")
+    _ = _merge_run_unit(integ_wt, store, rid, "u-roll")
+    _ = _git(integ_wt, "reset", "--hard", "-q", base_sha)
+    herdr = _Herdr(panes=[_worker("p-roll", wt, "done")])
+
+    held = clean.run_clean(now=1000.0, runner=herdr, state_dir=state)
+    assert held.closed_panes == ()
+    assert held.held_lines == ("skipped p-roll (live run worktree)",)
+
+    _ = _merge_run_unit(integ_wt, store, rid, "u-roll")
+    (store / "units.json").unlink()
+    missing_units = clean.run_clean(now=1002.0, runner=herdr, state_dir=state)
+    assert missing_units.closed_panes == ()
+    assert missing_units.held_lines == ("skipped p-roll (live run worktree)",)
+
+    forced = clean.run_clean(
+        clean.CleanOptions(force=True), now=1005.0, runner=herdr, state_dir=state
+    )
+    assert forced.closed_panes == ("p-roll",)
