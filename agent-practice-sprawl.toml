@@ -1011,6 +1011,7 @@ paths = [
     "plugin/scripts/agent_ops/garden_host.py",
     # Lead decisions b-20261214-1023-3e7f / b-20261214-1035-2142 register garden-comms-chat paths.
     "plugin/scripts/agent_ops/garden_comms.py",
+    "plugin/scripts/agent_ops/garden_inbox.py",
     "plugin/scripts/agent_ops/garden_providers.py",
     "plugin/scripts/agent_ops/garden_escalate.py",
     "plugin/scripts/agent_ops/garden_guardrails.py",
@@ -1026,7 +1027,8 @@ paths = [
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises garden budget_lines 1384 -> 1573 for GAP-01/GAP-02 on 640967a.
 # Lead grant for b-20261215-1646-2794 (expert b-20261215-1648-cec6) raises garden budget_lines 1573 -> 1608 and adds edge agent_ops.garden -> agent_ops.garden_determinism.
 # Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
-budget_lines = 1737
+# Lead decision b-20261216-0059-a2a2 and expert b-20261216-0101-7ee4 cover the closed-worker inbox check.
+budget_lines = 1791
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
@@ -1119,6 +1121,7 @@ name = "tests.garden"
 paths = []
 tests = [
     "plugin/tests/test_garden.py",
+    "plugin/tests/test_garden_inbox.py",
     "plugin/tests/test_skill_size.py",
     # Lead decisions b-20261214-1023-3e7f / b-20261214-1035-2142 register garden-comms-chat test paths.
     "plugin/tests/test_garden_escalate.py",
@@ -1132,7 +1135,8 @@ tests = [
 # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) raises budget_lines to 1062 for doc-garden workers.
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises tests.garden budget_lines 1062 -> 1238 for GAP-01/GAP-02 on 640967a.
 # Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
-budget_lines = 1245
+# Lead decision b-20261216-0059-a2a2 and expert b-20261216-0101-7ee4 cover the inbox regression tests.
+budget_lines = 1318
 reason = "Separate garden integration fixtures from the runtime module and cover shipped skill checks here under lead decision b-20261214-0024-4d28. The two test files measure 261 nonblank lines."
 owns = "Integration coverage of garden scans, alerts, and division digests, plus shipped skill byte limits and relative links."
 

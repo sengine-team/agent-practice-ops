@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from itertools import chain
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_ops import (
     adhoc,
@@ -41,6 +42,11 @@ from agent_ops.garden_scan import (
 )
 from agent_ops.projects_root import projects_root
 from agent_ops.runs import atomic_write
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from agent_ops.commands import CommandResult
 
 
 @dataclass(frozen=True)
@@ -92,12 +98,16 @@ def _host_findings(
     configured = os.environ.get("AGENT_OPS_NIGHTLY_REVIEW_DIR")
     fallback = paths.state_dir().parent / "knowledge-review/nightly"
     review_dir = Path(configured).expanduser() if configured else fallback
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        return exec_fn(["herdr", *args], None)
+
     return [
         *scan_events(overrides[0] or paths.events_file(), cutoff),
         *scan_ledgers(moment, cutoff),
         *garden_host.scan_herdr_agents(exec_fn),
         *garden_host.scan_herdr_panes(exec_fn),
-        *garden_comms.scan_comms(paths.state_dir(), loaded, now=moment),
+        *garden_comms.scan_comms(paths.state_dir(), loaded, now=moment, herdr=herdr),
         *garden_providers.scan_providers(exec_fn),
         *interactive.scan_unfinished_handoffs(paths.state_dir()),
         *scan_conflicts(paths.state_dir()),
