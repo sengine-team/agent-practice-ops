@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -37,6 +38,18 @@ def _parse_porcelain_z(raw: str) -> list[tuple[str, str]]:
     return entries
 
 
+def _raise_walk_error(err: OSError) -> None:
+    raise err
+
+
+def _dir_after(path: Path, max_ts: float) -> bool:
+    for root, dirs, files in os.walk(path, onerror=_raise_walk_error):
+        base = Path(root)
+        if any(_stat_after(base / name, max_ts) for name in (*dirs, *files)):
+            return True
+    return False
+
+
 def _entry_after(worktree: Path, xy: str, rel: str, max_ts: float) -> bool:
     path = worktree / rel
     try:
@@ -44,11 +57,7 @@ def _entry_after(worktree: Path, xy: str, rel: str, max_ts: float) -> bool:
             return True if "D" not in xy else _stat_after(path.parent, max_ts)
         if _stat_after(path, max_ts):
             return True
-        return (
-            path.is_dir()
-            and not path.is_symlink()
-            and any(_stat_after(sub, max_ts) for sub in path.rglob("*"))
-        )
+        return path.is_dir() and not path.is_symlink() and _dir_after(path, max_ts)
     except OSError:
         return True
 
@@ -73,9 +82,10 @@ def _dirty_entries(git: Runner, worktree: Path) -> list[tuple[str, str]] | None:
             "-C",
             str(worktree),
             "status",
-            "--porcelain",
+            "--porcelain=v1",
             "-z",
             "--untracked-files=all",
+            "--ignored=matching",
         ]
     )
     if status.returncode != 0:
@@ -126,6 +136,8 @@ def is_stale_dirty(
     if not valid_ts:
         return False
     entries = _dirty_entries(git, worktree)
-    return bool(entries) and not _tree_touched_after(
-        git, worktree, entries, abandoned_at
+    return (
+        entries is not None
+        and any(xy != "!!" for xy, _ in entries)
+        and not _tree_touched_after(git, worktree, entries, abandoned_at)
     )

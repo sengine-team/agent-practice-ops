@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -13,6 +14,8 @@ from agent_ops import (
     briefs,
     clean,
     cleanup,
+    cleanup_abandon,
+    cleanup_proofs,
     cleanup_worktrees,
     dirty_report,
     dispatch_worktree,
@@ -24,7 +27,6 @@ from agent_ops.commands import CommandResult, Runner, make_runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -888,23 +890,25 @@ def test_auto_reaps_explicitly_abandoned_48h_dirty_and_refuses_unscoped(
         ("d-ab-live", live),
     ):
         dispatch_worktree.upsert_record(_rec(did, repo, wt, base, ts=created), state)
-    ab_specs: tuple[tuple[str, Path, str, float], ...] = (
-        ("d-ab-ok", repo, base, abandoned_at),
-        ("d-no-rec", repo, base, abandoned_at),
-        ("d-ab-young", repo, base, future_now - 12 * 3600),
-        ("d-ab-edited", repo, base, abandoned_at),
-        ("d-ab-xrepo", other, base, abandoned_at),
-        ("d-ab-badtip", repo, "0" * 40, abandoned_at),
-        ("d-ab-held", repo, base, abandoned_at),
-        ("d-ab-ahead", repo, _head_oid(ahead), abandoned_at),
-        ("d-ab-live", repo, base, abandoned_at),
+    ab_specs: tuple[tuple[str, Path, Path, str, float], ...] = (
+        ("d-ab-ok", repo, ab_ok, base, abandoned_at),
+        ("d-no-rec", repo, no_rec, base, abandoned_at),
+        ("d-ab-young", repo, young, base, future_now - 12 * 3600),
+        ("d-ab-edited", repo, edited, base, abandoned_at),
+        ("d-ab-xrepo", other, wrong_repo, base, abandoned_at),
+        ("d-ab-badtip", repo, bad_tip, "0" * 40, abandoned_at),
+        ("d-ab-held", repo, held, base, abandoned_at),
+        ("d-ab-ahead", repo, ahead, _head_oid(ahead), abandoned_at),
+        ("d-ab-live", repo, live, base, abandoned_at),
     )
-    for did, rec_repo, tip, ab_ts in ab_specs:
+    for did, rec_repo, rec_wt, tip, ab_ts in ab_specs:
         _write_dispatch(
             state,
             did,
             {
                 "repo": str(rec_repo),
+                "worktree": str(rec_wt),
+                "branch": f"dispatch/{did}",
                 "status": "abandoned",
                 "abandoned_at": ab_ts,
                 "abandoned_tip": tip,
@@ -1214,3 +1218,293 @@ def test_review_edge_cases_dual_holds_merged_superseded_and_force_gate(
         True,
         True,
     ]
+
+
+def test_abandonment_rejects_omitted_empty_or_mismatched_worktree_and_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    base = _init_repo(repo)
+    cases = {
+        did: _dw(repo, did)
+        for did in (
+            "d-ab-both",
+            "d-ab-nowt",
+            "d-ab-emptywt",
+            "d-ab-nobr",
+            "d-ab-emptybr",
+            "d-ab-badwt",
+            "d-ab-badbr",
+        )
+    }
+    for wt in cases.values():
+        (wt / "scratch.tmp").write_text("old\n", encoding="utf-8")
+    created = time.time() + 1.0
+    abandoned_at = created + 5.0
+    future_now = abandoned_at + 50 * 3600
+    for did, wt in cases.items():
+        dispatch_worktree.upsert_record(_rec(did, repo, wt, base, ts=created), state)
+    payloads: dict[str, dict[str, object]] = {
+        "d-ab-both": {},
+        "d-ab-nowt": {"branch": "dispatch/d-ab-nowt"},
+        "d-ab-emptywt": {"worktree": "", "branch": "dispatch/d-ab-emptywt"},
+        "d-ab-nobr": {"worktree": str(cases["d-ab-nobr"])},
+        "d-ab-emptybr": {"worktree": str(cases["d-ab-emptybr"]), "branch": "  "},
+        "d-ab-badwt": {
+            "worktree": str(cases["d-ab-both"]),
+            "branch": "dispatch/d-ab-badwt",
+        },
+        "d-ab-badbr": {
+            "worktree": str(cases["d-ab-badbr"]),
+            "branch": "dispatch/d-ab-both",
+        },
+    }
+    for did, extra in payloads.items():
+        _write_dispatch(
+            state,
+            did,
+            {
+                "repo": str(repo),
+                "status": "abandoned",
+                "abandoned_at": abandoned_at,
+                "abandoned_tip": base,
+                **extra,
+            },
+        )
+    by_id = {
+        "d-ab-emptybr": cleanup_proofs.BoundRecord(
+            "d-ab-emptybr",
+            repo.resolve(),
+            cases["d-ab-emptybr"].resolve(),
+            "dispatch/d-ab-emptybr",
+            created,
+            "active",
+        )
+    }
+    direct = cleanup_abandon.resolve_abandoned(
+        (
+            cleanup_proofs.AbandonRaw(
+                "d-ab-emptybr",
+                repo.resolve(),
+                cases["d-ab-emptybr"].resolve(),
+                "",
+                base,
+                abandoned_at,
+            ),
+        ),
+        by_id,
+        frozenset(),
+        future_now,
+    )
+    assert direct == {}
+    res = _sweep(state, repo, now=future_now)
+    assert res.worktrees_reaped == ()
+    assert {f"{did}: dirty" for did in cases} <= set(res.worktrees_refused)
+    assert all(wt.exists() for wt in cases.values())
+
+
+def test_newer_ignored_files_block_forced_abandoned_and_superseded_reap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    _init_repo(repo)
+    (repo / ".gitignore").write_text("*.ign\nignored_dir/\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-qm", "add gitignore")
+    base = _git(repo, "rev-parse", "HEAD").strip()
+
+    ab_file = _dw(repo, "d-ab-ignfile")
+    ab_dir = _dw(repo, "d-ab-igndir")
+    ab_locked = _dw(repo, "d-ab-ignlocked")
+    ab_old = _dw(repo, "d-ab-ignold")
+    sup_dirty = _dw(repo, "d-sup-igndirty", "sd.txt")
+    sup_clean = _dw(repo, "d-sup-ignclean", "sc.txt")
+    sup_clean_sha = _head_oid(sup_clean)
+    _commit_file(repo, "advance-ign.txt", "advance")
+    _git(repo, "cherry-pick", sup_clean_sha)
+    for wt in (ab_file, ab_dir, ab_locked, ab_old, sup_dirty):
+        (wt / "old.tmp").write_text("old\n", encoding="utf-8")
+    nested_file = ab_file / "nested" / "sub" / "secret.ign"
+    nested_file.parent.mkdir(parents=True)
+    nested_file.write_text("v1\n", encoding="utf-8")
+    dir_file = ab_dir / "ignored_dir" / "deep" / "cache.bin"
+    dir_file.parent.mkdir(parents=True)
+    dir_file.write_text("v1\n", encoding="utf-8")
+    locked_dir = ab_locked / "ignored_dir" / "locked"
+    locked_dir.mkdir(parents=True)
+    (locked_dir / "hidden.bin").write_text("v1\n", encoding="utf-8")
+    old_ign = ab_old / "nested" / "sub" / "old.ign"
+    old_ign.parent.mkdir(parents=True)
+    old_ign.write_text("old\n", encoding="utf-8")
+    sup_dirty_ign = sup_dirty / "nested" / "sub" / "wip.ign"
+    sup_dirty_ign.parent.mkdir(parents=True)
+    sup_dirty_ign.write_text("v1\n", encoding="utf-8")
+    sup_clean_ign = sup_clean / "nested" / "sub" / "wip.ign"
+    sup_clean_ign.parent.mkdir(parents=True)
+    sup_clean_ign.write_text("v1\n", encoding="utf-8")
+
+    created = time.time() + 1.0
+    cutoff = created + 5.0
+    future_now = cutoff + 50 * 3600
+    for newer in (nested_file, dir_file, sup_dirty_ign, sup_clean_ign):
+        os.utime(newer, (cutoff + 60.0, cutoff + 60.0))
+    idx = Path(_git(ab_file, "rev-parse", "--git-path", "index").strip())
+    idx_path = idx if idx.is_absolute() else ab_file / idx
+    assert max(ab_file.stat().st_mtime, ab_file.stat().st_ctime) < cutoff
+    assert max(idx_path.stat().st_mtime, idx_path.stat().st_ctime) < cutoff
+
+    dispatch_worktree.upsert_record(
+        _rec(
+            "d-merged",
+            repo,
+            repo / ".worktrees/dispatch-d-merged",
+            base,
+            ts=cutoff,
+            status="merged",
+        ),
+        state,
+    )
+    for did, wt in (
+        ("d-ab-ignfile", ab_file),
+        ("d-ab-igndir", ab_dir),
+        ("d-ab-ignlocked", ab_locked),
+        ("d-ab-ignold", ab_old),
+        ("d-sup-igndirty", sup_dirty),
+        ("d-sup-ignclean", sup_clean),
+    ):
+        dispatch_worktree.upsert_record(_rec(did, repo, wt, base, ts=created), state)
+    for did, wt in (
+        ("d-ab-ignfile", ab_file),
+        ("d-ab-igndir", ab_dir),
+        ("d-ab-ignlocked", ab_locked),
+        ("d-ab-ignold", ab_old),
+    ):
+        _write_dispatch(
+            state,
+            did,
+            {
+                "repo": str(repo),
+                "worktree": str(wt),
+                "branch": f"dispatch/{did}",
+                "status": "abandoned",
+                "abandoned_at": cutoff,
+                "abandoned_tip": base,
+            },
+        )
+    _sup_hold(state, "d-sup-igndirty", "d-merged", _head_oid(sup_dirty), cutoff)
+    _sup_hold(state, "d-sup-ignclean", "d-merged", sup_clean_sha, cutoff)
+
+    locked_dir.chmod(0o000)
+    try:
+        res = _sweep(state, repo, now=future_now)
+    finally:
+        locked_dir.chmod(0o700)
+    assert res.worktrees_reaped == ("d-ab-ignold",)
+    assert {
+        "d-ab-ignfile: dirty",
+        "d-ab-igndir: dirty",
+        "d-ab-ignlocked: dirty",
+        "d-sup-igndirty: dirty",
+        "d-sup-ignclean: unmerged",
+    } <= set(res.worktrees_refused)
+    assert ab_old.exists() is False
+    assert all(wt.exists() for wt in (ab_file, ab_dir, ab_locked, sup_dirty, sup_clean))
+
+
+def test_hold_added_during_worktree_removal_preserves_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    base = _init_repo(repo)
+    own_wt = _dw(repo, "d-race-owner", "o.txt")
+    lead_wt = _dw(repo, "d-race-lead", "l.txt")
+    merged_wt = _add_worktree(
+        repo,
+        "dispatch-d-race-merged",
+        "dispatch/d-race-merged",
+        commit_file="m.txt",
+        merge=True,
+    )
+    sup_ts = time.time() + 10.0
+    now = sup_ts + 200.0
+    dispatch_worktree.upsert_record(
+        _rec(
+            "d-m",
+            repo,
+            repo / ".worktrees/dispatch-d-m",
+            base,
+            ts=sup_ts,
+            status="merged",
+        ),
+        state,
+    )
+    for did, wt in (
+        ("d-race-owner", own_wt),
+        ("d-race-lead", lead_wt),
+        ("d-race-merged", merged_wt),
+    ):
+        dispatch_worktree.upsert_record(_rec(did, repo, wt, base, ts=100.0), state)
+    _sup_hold(state, "d-race-owner", "d-m", _head_oid(own_wt), sup_ts)
+    _sup_hold(state, "d-race-lead", "d-m", _head_oid(lead_wt), sup_ts)
+
+    real_git = make_runner("git")
+    update_ref_calls: list[tuple[str, ...]] = []
+    race_holds = {
+        str(own_wt): merge_holds.new_hold("d-race-owner", "stop", "owner"),
+        str(lead_wt): merge_holds.new_hold("dispatch/d-race-lead", "stop", "lead"),
+        str(merged_wt): merge_holds.new_hold("d-race-merged", "stop", "owner"),
+    }
+
+    def racing_git(args: Sequence[str]) -> CommandResult:
+        if "update-ref" in args:
+            update_ref_calls.append(tuple(args))
+        res = real_git(args)
+        if (
+            "worktree" in args
+            and "remove" in args
+            and (hold := race_holds.pop(args[-1], None))
+        ):
+            merge_holds.add_hold(hold, state_dir=state)
+        return res
+
+    res = cleanup.run_cleanup(
+        cleanup.CleanupOptions(
+            dry_run=False,
+            apply=False,
+            apply_worktrees=True,
+            state_dir=state,
+            host=host_config.HostConfig(projects=(repo,)),
+            git=racing_git,
+            herdr=_fake_herdr(),
+            now=now,
+        )
+    )
+    assert update_ref_calls == []
+    assert res.worktrees_reaped == ()
+    assert res.branches_pruned == ()
+    assert {
+        "d-race-owner: merge hold",
+        "d-race-lead: merge hold",
+        "d-race-merged: merge hold",
+    } <= set(res.worktrees_refused)
+    for branch in (
+        "dispatch/d-race-owner",
+        "dispatch/d-race-lead",
+        "dispatch/d-race-merged",
+    ):
+        assert branch in _git(repo, "branch", "--list", branch)
+    by_id = {r.dispatch_id: r.status for r in dispatch_worktree.load_worktrees(state)}
+    assert {by_id["d-race-owner"], by_id["d-race-lead"], by_id["d-race-merged"]} == {
+        "active"
+    }
+    again = _sweep(state, repo, now=now)
+    assert again.branches_pruned == ()
+    for branch in (
+        "dispatch/d-race-owner",
+        "dispatch/d-race-lead",
+        "dispatch/d-race-merged",
+    ):
+        assert branch in _git(repo, "branch", "--list", branch)

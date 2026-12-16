@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import functools
 from typing import TYPE_CHECKING
 
 from agent_ops import cleanup_proofs, cleanup_stale_dirty, merge_holds
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from agent_ops.cleanup_proofs import SupersessionProof
@@ -97,6 +98,27 @@ def pre_delete_refusal(
     if not worktree_tip_matches(git, sub.repo, sub.worktree, sub.branch, sub.tip):
         return f"{sub.ident}: tip changed"
     return None
+
+
+def branch_hold_checker(
+    state_dir: Path | None, sub: WorktreeSubject, decision: ReapDecision
+) -> Callable[[], bool]:
+    """Return a disk-reloading hold predicate checked right before branch deletion."""
+    return functools.partial(
+        holds_still_allow,
+        state_dir,
+        sub.ident,
+        sub.branch,
+        superseded_tip=decision.superseded_tip,
+        allowed_hold_ids=decision.allowed_hold_ids,
+    )
+
+
+def remove_failure_reason(
+    sub: WorktreeSubject, allow_branch: Callable[[], bool]
+) -> str:
+    """Format refusal reason when worktree/branch removal stops on a hold or error."""
+    return f"{sub.ident}: {'remove failed' if allow_branch() else 'merge hold'}"
 
 
 def branch_force_decision(

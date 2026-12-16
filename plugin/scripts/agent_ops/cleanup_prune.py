@@ -95,13 +95,21 @@ def can_auto_reap_clean(
     ):
         return ReapDecision()
     proof = proofs.superseded.get(sub.ident)
-    if proof is not None and _matches_scope(proof, sub):
-        return ReapDecision(True, None, proof.tip, proof.hold_ids)
-    if sub.base is not None and cleanup_patch_id.is_patch_id_landed(
+    if proof is not None and (_matches_scope(proof, sub) or proof.hold_ids):
+        ok = _matches_scope(
+            proof, sub
+        ) and not cleanup_stale_dirty.has_newer_dirty_edits(
+            git, sub.worktree, proof.superseded_at
+        )
+        return (
+            ReapDecision(True, proof.superseded_at, proof.tip, proof.hold_ids)
+            if ok
+            else ReapDecision()
+        )
+    landed = sub.base is not None and cleanup_patch_id.is_patch_id_landed(
         git, sub.repo, sub.tip, sub.base
-    ):
-        return ReapDecision(True)
-    return ReapDecision()
+    )
+    return ReapDecision(True) if landed else ReapDecision()
 
 
 def clean_reap_plan(
@@ -116,8 +124,14 @@ def clean_reap_plan(
         proof = proofs.superseded.get(sub.ident) if sub.kind == "dispatch" else None
         if proof is None or not proof.hold_ids:
             return None, False, ReapDecision()
-        if _matches_scope(proof, sub):
-            return None, False, ReapDecision(True, None, proof.tip, proof.hold_ids)
+        if _matches_scope(proof, sub) and not cleanup_stale_dirty.has_newer_dirty_edits(
+            git, sub.worktree, proof.superseded_at
+        ):
+            return (
+                None,
+                False,
+                ReapDecision(True, proof.superseded_at, proof.tip, proof.hold_ids),
+            )
         return f"{sub.ident}: merge hold", False, ReapDecision()
     dec = (
         can_auto_reap_clean(git, sub, is_unmerged, proofs)

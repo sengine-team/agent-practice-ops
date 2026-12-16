@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
@@ -163,17 +164,20 @@ def prune_leftover_branches(
         prune, force, tip, sup_tip, h_ids = _prune_plan(branch, info, scope, git)
         if not prune:
             continue
-        ok = not scope.apply or (
-            cleanup_supersession.holds_still_allow(
+        guard = cleanup_git.BranchDeleteGuard(
+            force_branch=force,
+            expected_oid=tip,
+            allow_branch_delete=functools.partial(
+                cleanup_supersession.holds_still_allow,
                 scope.state_dir,
                 _branch_did(branch),
                 branch,
                 superseded_tip=sup_tip,
                 allowed_hold_ids=h_ids,
-            )
-            and cleanup_git.delete_merged_branch(
-                git, info, branch, force=force, expected_oid=tip
-            )
+            ),
+        )
+        ok = not scope.apply or cleanup_git.delete_merged_branch(
+            git, info, branch, guard=guard
         )
         if ok:
             pruned.append(f"{info.repo.name}:{branch}")

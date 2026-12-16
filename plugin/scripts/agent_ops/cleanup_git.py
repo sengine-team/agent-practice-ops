@@ -11,7 +11,7 @@ from agent_ops.cleanup_tmp import proc_cwds as proc_cwds
 from agent_ops.dispatch_worktree_target import integration_branch
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from agent_ops.commands import Runner
 
@@ -131,22 +131,38 @@ def repo_info(git: Runner, repo: Path, *, include_runs: bool) -> RepoInfo | None
     return RepoInfo(repo, base, current, by_path, checked_out, has_prunable)
 
 
+def _allow_branch_delete() -> bool:
+    return True
+
+
+@dataclass(frozen=True)
+class BranchDeleteGuard:
+    """Force flags, expected OID, and pre-delete hold check for branch removal."""
+
+    force_worktree: bool = False
+    force_branch: bool = False
+    expected_oid: str = ""
+    allow_branch_delete: Callable[[], bool] = _allow_branch_delete
+
+
+_DEFAULT_GUARD = BranchDeleteGuard()
+
+
 def delete_merged_branch(
     git: Runner,
     info: RepoInfo,
     branch: str,
     *,
-    force: bool = False,
-    expected_oid: str = "",
+    guard: BranchDeleteGuard = _DEFAULT_GUARD,
 ) -> bool:
     protected = {info.base, info.current_branch, *info.extra_bases, *info.checked_out}
     if not info.base or branch in protected:
         return False
     oid = rev_oid(git, info.repo, f"refs/heads/{branch}")
-    want = expected_oid.strip().lower()
+    want = guard.expected_oid.strip().lower()
     if not oid or (want and oid != want):
         return False
-    if not force and not is_ancestor(
+    if not guard.force_branch and not is_ancestor(
         git, info.repo, oid, (info.base, *info.extra_bases)
     ):
         return False
@@ -154,6 +170,7 @@ def delete_merged_branch(
     if (
         listed.returncode != 0
         or f"branch refs/heads/{branch}" in listed.stdout.splitlines()
+        or not guard.allow_branch_delete()
     ):
         return False
     return (
@@ -170,10 +187,9 @@ def remove_worktree_and_branch(
     worktree: Path,
     branch: str,
     *,
-    force: tuple[bool, bool, str] = (False, False, ""),
+    guard: BranchDeleteGuard = _DEFAULT_GUARD,
 ) -> bool:
-    force_wt, force_br, expected_oid = force
-    rm_flag = ("--force",) if force_wt else ()
+    rm_flag = ("--force",) if guard.force_worktree else ()
     removed = git(["-C", str(info.repo), "worktree", "remove", *rm_flag, str(worktree)])
     if removed.returncode != 0:
         return False
@@ -181,6 +197,5 @@ def remove_worktree_and_branch(
         git,
         replace(info, checked_out=info.checked_out - {branch}),
         branch,
-        force=force_br,
-        expected_oid=expected_oid,
+        guard=guard,
     )

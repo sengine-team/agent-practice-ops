@@ -38,13 +38,11 @@ def _parse_abandonment(row: JsonObject, did: str, repo: Path) -> AbandonRaw | No
         return None
     ts = cleanup_proofs.finite_ts(row.get("abandoned_at"))
     tip = cleanup_proofs.norm_oid(cleanup_proofs.str_val(row, "abandoned_tip"))
-    raw_wt = cleanup_proofs.str_val(row, "worktree")
-    wt = cleanup_proofs.safe_resolve(raw_wt) if raw_wt else None
-    if ts is None or not tip or (raw_wt and wt is None):
+    wt = cleanup_proofs.safe_resolve(cleanup_proofs.str_val(row, "worktree"))
+    branch = cleanup_proofs.str_val(row, "branch")
+    if ts is None or not tip or wt is None or not branch:
         return None
-    return cleanup_proofs.AbandonRaw(
-        did, repo, wt, cleanup_proofs.str_val(row, "branch"), tip, ts
-    )
+    return cleanup_proofs.AbandonRaw(did, repo, wt, branch, tip, ts)
 
 
 def scan_dispatch_files(state: Path) -> ScanData:
@@ -88,20 +86,23 @@ def resolve_abandoned(
         src = by_id.get(cand.dispatch_id)
         if src is None or ({cand.dispatch_id, src.branch} & all_open_holds):
             continue
-        ok = (
+        scope_ok = (
             cand.repo == src.repo
-            and cand.worktree in (None, src.worktree)
-            and cand.branch in ("", src.branch)
-            and src.created_at <= cand.abandoned_at <= now
+            and cand.worktree == src.worktree
+            and bool(cand.branch)
+            and cand.branch == src.branch
+        )
+        age_ok = (
+            src.created_at <= cand.abandoned_at <= now
             and cand.abandoned_at < age_cutoff
             and src.created_at < age_cutoff
         )
-        if ok:
+        if scope_ok and age_ok:
             out[cand.dispatch_id] = cleanup_proofs.AbandonmentProof(
                 cand.dispatch_id,
-                src.repo,
-                src.worktree,
-                src.branch,
+                cand.repo,
+                cand.worktree,
+                cand.branch,
                 cand.tip,
                 cand.abandoned_at,
                 src.created_at,

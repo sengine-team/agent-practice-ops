@@ -89,7 +89,7 @@ class AbandonRaw:
 
     dispatch_id: str
     repo: Path
-    worktree: Path | None
+    worktree: Path
     branch: str
     tip: str
     abandoned_at: float

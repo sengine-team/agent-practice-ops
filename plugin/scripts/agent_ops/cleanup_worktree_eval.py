@@ -129,14 +129,14 @@ def _do_reap(
         ):
             acc.refused.append(refusal)
             return
+        allow = cleanup_recheck.branch_hold_checker(ctx.state_dir, sub, target.decision)
+        guard = cleanup_git.BranchDeleteGuard(
+            target.force_wt, target.force_br, sub.tip, allow
+        )
         if not cleanup_git.remove_worktree_and_branch(
-            ctx.git,
-            info,
-            sub.worktree,
-            sub.branch,
-            force=(target.force_wt, target.force_br, sub.tip),
+            ctx.git, info, sub.worktree, sub.branch, guard=guard
         ):
-            acc.refused.append(f"{sub.ident}: remove failed")
+            acc.refused.append(cleanup_recheck.remove_failure_reason(sub, allow))
             return
     acc.reaped.append(sub.ident)
     if sub.kind == "dispatch":
