@@ -29,12 +29,12 @@ def configure_dispatch_parser(
     _ = cmd.add_argument(
         "--strength",
         choices=("light", "balanced", "max", "frontier", "fast"),
-        help="model tier when --kind is omitted (light selects a lower-cost tier, fast is its legacy alias)",
+        help="model tier for quota selection or an agy build/garden worker (fast aliases light)",
     )
     _ = cmd.add_argument(
         "--effort",
         choices=("low", "medium", "high", "xhigh"),
-        help="quota-select effort when --kind is omitted",
+        help="reasoning effort (high selects Neon High for agy build/garden workers)",
     )
     cmd.epilog = dispatch_worker.MODEL_HELP
     _ = cmd.add_argument(

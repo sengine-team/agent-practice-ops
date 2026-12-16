@@ -670,7 +670,7 @@ def test_chat_cli_accepts_model_and_overrides_active_quota_override(
     from agent_ops import chat_cli, quota_select
 
     ovr = ("agy", ("--model", "gemini-4-neon-high"))
-    monkeypatch.setattr(quota_select, "active_override", lambda _r: ovr)
+    monkeypatch.setattr(quota_select, "active_override", lambda _r, **_kw: ovr)
     calls: list[list[str]] = []
     herdr = fake_herdr(calls)
     cases = (

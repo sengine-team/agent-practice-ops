@@ -423,7 +423,7 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
     ]
 
 
-_NEON = ["--model", "gemini-4-neon-high"]
+_NEON = ["--model", "gemini-4-neon-low"]
 _SKIP = "--dangerously-skip-permissions"
 _PM = "--permission-mode"
 _ASK = "--ask-for-approval"

@@ -18,6 +18,7 @@ from agent_ops.quota_detect import (
     model_args_for,
     oversee_host,
     parse_kind,
+    picked_model_args,
     stale_hint_flags,
 )
 
@@ -33,7 +34,9 @@ class OverrideError(ValueError):
     """The quota service could not determine a usable temporary override."""
 
 
-def active_override(role: str) -> tuple[Kind, tuple[str, ...]] | None:
+def active_override(
+    role: str, *, hints: tuple[str, str] = ("", "")
+) -> tuple[Kind, tuple[str, ...]] | None:
     """Read the effective override from agent-quota, which owns expiry and exhaustion."""
     if shutil.which("agent-quota") is None:
         return None
@@ -59,7 +62,7 @@ def active_override(role: str) -> tuple[Kind, tuple[str, ...]] | None:
     ):
         raise OverrideError("Invalid active override from agent-quota")
     return kind, model_args_for(
-        kind, model, effort if isinstance(effort, str) else "", role=role
+        kind, model, effort if isinstance(effort, str) else "", role=role, hints=hints
     )
 
 
@@ -78,6 +81,10 @@ class SelectContext:
     division_agent: str = ""
     strength: str = ""
     effort: str = ""
+
+    def override(self) -> tuple[Kind, tuple[str, ...]] | None:
+        """Resolve a temporary override with this request's tier hints."""
+        return active_override(self.role, hints=(self.strength, self.effort))
 
 
 def pick_via_quota(
@@ -99,15 +106,14 @@ def pick_via_quota(
     if stale_hint_flags(res, *hints):
         res = runner(argv[:3])
     data = loads_object(res.stdout) if res.returncode == 0 else None
-    kind = parse_kind(data.get("kind") or data.get("agent")) if data else None
-    if data is None or kind is None:
+    if (
+        data is None
+        or (kind := parse_kind(data.get("kind") or data.get("agent"))) is None
+    ):
         return None
     if kind in exclude:
-        return _next_best(data, exclude, role)
-    raw_model, raw_effort = data.get("model"), data.get("effort")
-    model = raw_model if isinstance(raw_model, str) else ""
-    picked = raw_effort if isinstance(raw_effort, str) else ""
-    return kind, model_args_for(kind, model, picked, role=role)
+        return _next_best(data, exclude, role, hints)
+    return kind, picked_model_args(kind, data, role, hints)
 
 
 def _score(row: JsonObject) -> float:
@@ -116,34 +122,36 @@ def _score(row: JsonObject) -> float:
 
 
 def _next_best(
-    data: JsonObject, exclude: tuple[str, ...], role: str
+    data: JsonObject, exclude: tuple[str, ...], role: str, hints: tuple[str, str]
 ) -> tuple[Kind, tuple[str, ...]] | None:
     raw = data.get("scores")
     rows = [r for r in raw if isinstance(r, JsonObject)] if is_list(raw) else []
     for row in sorted(rows, key=_score, reverse=True):
         kind = parse_kind(row.get("kind") or row.get("agent"))
         if kind is not None and kind not in exclude and row.get("skipped") is None:
-            return kind, model_args_for(kind, role=role)
+            return kind, model_args_for(kind, role=role, hints=hints)
     return None
 
 
 def select_host(ctx: SelectContext) -> tuple[Kind, tuple[str, ...]]:
     """Choose host kind and model flags via explicit kind, quota-select, or overseer engine."""
     explicit = parse_kind(ctx.explicit_kind)
+    hints = (ctx.strength, ctx.effort)
     if explicit is not None:
-        return explicit, model_args_for(explicit, effort=ctx.effort, role=ctx.role)
+        return explicit, model_args_for(
+            explicit, effort=ctx.effort, role=ctx.role, hints=hints
+        )
     if ctx.use_quota:
-        hints = (ctx.strength, ctx.effort)
         picked = pick_via_quota(
             ctx.task, role=ctx.role, quota_runner=ctx.quota_runner, hints=hints
         )
         if picked is not None:
             return picked
-    detected = detect_overseer_kind(
-        ctx.environ, ctx.herdr, division_agent=ctx.division_agent
+    fallback = (
+        detect_overseer_kind(ctx.environ, ctx.herdr, division_agent=ctx.division_agent)
+        or ctx.default_kind
     )
-    fallback = detected if detected is not None else ctx.default_kind
-    return fallback, model_args_for(fallback, role=ctx.role)
+    return fallback, model_args_for(fallback, role=ctx.role, hints=hints)
 
 
 def pick_oversee(

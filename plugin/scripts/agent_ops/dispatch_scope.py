@@ -84,7 +84,9 @@ def start_and_brief(
     role = dispatch_worker.perm_role(opts.mode)
     perms = herdr_launch.as_perm_spec(opts.permissions, default_role=role)
     base = (result.agent, result.kind, result.pane, extra, True, True, perms)
-    l_opts = herdr_launch.LaunchOptions(*base, allow_host_fallback=fallback)
+    l_opts = herdr_launch.LaunchOptions(
+        *base, allow_host_fallback=fallback, quota_hints=(opts.strength, opts.effort)
+    )
     pre_trust = (
         offload_local.preapprove_remote_trust(ctx.offload_host, result.kind, cwd)
         if ctx.launch_cwd

@@ -119,8 +119,7 @@ def placed_cwd(
 
 def _dispatch_head(repo: Path) -> str:
     head = make_runner("git")(["-C", str(repo), "rev-parse", "HEAD"])
-    commit = head.stdout.strip()
-    if head.returncode != 0 or not commit:
+    if head.returncode != 0 or not (commit := head.stdout.strip()):
         raise ValueError("could not read dispatch HEAD")
     return commit
 
@@ -190,9 +189,8 @@ def summary_machine(place: offload.Placement) -> str:
 
 def waiting_suffix(note: str) -> str:
     """Keep the local inbox sentence unless the summary names a remote host."""
-    parts = note.rsplit("machine=", 1)
-    machine = parts[1] if len(parts) == 2 else ""
-    if machine not in {"", "local"}:
+    _, separator, machine = note.rpartition("machine=")
+    if separator and machine not in {"", "local"}:
         return ""
     return ". The brief is queued in the worker's dispatch inbox"
 
