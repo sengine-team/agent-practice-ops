@@ -31,6 +31,7 @@ from agent_ops import (
     message_guard,
     mode_gate,
     paths,
+    preempt_hook,
     release_guard,
     rotation_stop,
     scope_gate,
@@ -65,8 +66,10 @@ from agent_ops.hosts import (
     Host,
     allowed_while_held,
     deny_text,
+    drain_chain,
     ended_text,
     event_from,
+    is_read,
     parse,
     render,
     render_block,
@@ -665,6 +668,19 @@ def _sweep() -> None:
                 continue  # another hook removed it first
 
 
+def _may_checkpoint(call: HookInput) -> bool:
+    if is_read(call):
+        return True
+    if not call.is_shell:
+        return False
+    cmd = call.command
+    return (
+        save_command(cmd)
+        or drain_chain(cmd, may_save=True)
+        or preempt_hook.checkpoint_agent_ops(cmd)
+    )
+
+
 def _pre_tool_block(call: HookInput, host: Host, environ: Mapping[str, str]) -> str:
     """Deny a PreToolUse call for isolation, shell deny rules, or the message guard."""
     if call.name != "PreToolUse":
@@ -685,7 +701,28 @@ def _pre_tool_block(call: HookInput, host: Host, environ: Mapping[str, str]) -> 
         reason = shell_deny_reason(
             host, environ, cmd, segs, default_denied=blocked
         ) or message_guard.deny_reason(cmd)
+    if not reason:
+        reason = preempt_hook.dispatch_checkpoint_reason(environ, may_checkpoint=False)
+        if reason and _may_checkpoint(call):
+            reason = ""
     return render(host, Decision("pause", [], reason), "PreToolUse") if reason else ""
+
+
+def _finish_stop(
+    call: HookInput,
+    payload: Mapping[str, object],
+    environ: Mapping[str, str],
+    now: float,
+) -> str:
+    if preempt_hook.is_dispatch_preempted(environ):
+        return ""
+    if denial := stop_reason(call.cwd, environ):
+        AFTER_LOCKS.clear()
+        return render_block(call.host, denial)
+    if brief := stop_defer.on_stop(payload, environ, now):
+        rotation_stop.wake_stop_brief(brief.division, brief.id, brief.wake_reason())
+    AFTER_LOCKS.append(partial(_rotate_on_stop, call, environ))
+    return ""
 
 
 def handle(
@@ -727,13 +764,7 @@ def handle(
         try:
             reply = _locked_step(call, session_id, environ, now, runner)
             if call.name == "Stop" and not reply:
-                denial = stop_reason(call.cwd, environ)
-                if denial:
-                    AFTER_LOCKS.clear()
-                    return render_block(host, denial)
-                if b := stop_defer.on_stop(payload, environ, now):
-                    rotation_stop.wake_stop_brief(b.division, b.id, b.wake_reason())
-                AFTER_LOCKS.append(partial(_rotate_on_stop, call, environ))
+                return _finish_stop(call, payload, environ, now)
             return reply
         finally:
             STOP_DEADLINE.reset(token)

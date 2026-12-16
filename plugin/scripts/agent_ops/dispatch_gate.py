@@ -9,9 +9,17 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import admission, dispatch_offload, dispatch_worker, offload, priority
+from agent_ops import (
+    admission,
+    dispatch_offload,
+    dispatch_queue_hold,
+    dispatch_worker,
+    offload,
+    preempt_admission,
+    priority,
+)
 from agent_ops import dispatch_queue_store as store
-from agent_ops.divisions import load_divisions, make_id
+from agent_ops.divisions import load_divisions
 from agent_ops.divisions_match import resolve_division
 
 if TYPE_CHECKING:
@@ -21,7 +29,6 @@ if TYPE_CHECKING:
     from agent_ops.dispatch_worker import DispatchOptions, DispatchResult
     from agent_ops.divisions import Division
 
-ENV_KEPT = ("AGENT_OPS_CODEX_MODELS",)
 MEMINFO = Path("/proc/meminfo")
 NO_HOST = "no eligible offload host"
 
@@ -80,8 +87,13 @@ def check(
     limits = admission.load_limits(host_file)
     available = admission.mem_available_gib(MEMINFO)
     ahead = () if queued else store.entries()
+    holds = preempt_admission.dispatch_holds()
     waiting = sum(
-        1 for e in ahead if not e.launching_pid and store.aged(e, now) <= rank
+        1
+        for e in ahead
+        if not e.launching_pid
+        and store.aged(e, now) <= rank
+        and holds.permits(e.division, e.priority)
     )
     seen: list[admission.Verdict] = []
 
@@ -138,17 +150,36 @@ def dispatch(
     machine = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)[0]
     if _bypass(opts, machine):
         return dispatch_worker.dispatch_worker(opts, runner=runner, environ=environ)
+    return _admit(opts, (repo, machine, queued), runner, environ)
+
+
+def _admit(
+    opts: DispatchOptions,
+    request: tuple[Path, str, str],
+    runner: Runner | None,
+    environ: Mapping[str, str] | None,
+) -> DispatchResult:
+    repo, machine, queued = request
     env = os.environ if environ is None else environ
     known = load_divisions()
     division = opts.division or _division(opts, repo, (runner, env), known)
     now = time.time()
     rank = _rank(opts, repo, division, known)
+    held = replace(opts, division=division)
+    if not preempt_admission.dispatch_holds().permits(division, rank):
+        return dispatch_queue_hold.hold(
+            held, (repo, env, rank), queued, "held by a work pause"
+        )
     gate = check(
         machine == "local", offload.host_file(), queued=bool(queued), now=now, rank=rank
     )
     reason = gate.reason()
     if not gate.hold:
-        placed = opts if gate.local_ok else replace(opts, machine=offload.OFFLOAD_ONLY)
+        placed = replace(
+            opts,
+            priority=priority.NAMES.get(rank, ""),
+            machine=opts.machine if gate.local_ok else offload.OFFLOAD_ONLY,
+        )
         fallback_local = gate.local_ok and machine != "local"
         res, fallback_note = _launch(
             placed, gate.stamp, runner, environ, fallback_local=fallback_local
@@ -157,8 +188,9 @@ def dispatch(
             lead = f"{reason}; {fallback_note}" if fallback_note else reason
             return replace(res, policy_note=f"{lead}\n{res.policy_note}".strip())
         reason = f"{reason}; {res.error}"
-    held = replace(opts, division=division)
-    return _hold(held, (repo, env, rank), queued, reason)
+    return dispatch_queue_hold.hold(
+        held, (repo, env, rank), queued, reason, local_ok=gate.local_ok
+    )
 
 
 def _rank(
@@ -206,45 +238,3 @@ def _division(
     herdr = dispatch_worker.make_runner("herdr") if runner is None else runner
     owner = resolve_division(repo, known)
     return dispatch_worker.dispatch_division(opts, owner, herdr, env).name
-
-
-def _hold(
-    opts: DispatchOptions,
-    target: tuple[Path, Mapping[str, str], int],
-    queued: str,
-    reason: str,
-) -> DispatchResult:
-    repo, env, rank = target
-    result = dispatch_worker.DispatchResult(
-        "", repo, opts.division, "", "", opts.mode, opts.kind, policy_note=reason
-    )
-    if queued:
-        return replace(result, queued=queued)
-    division = opts.division
-    now = time.time()
-    entry = store.QueuedDispatch(
-        id=make_id("q", now),
-        queued_at=now,
-        repo=str(repo),
-        task=opts.task,
-        mode=opts.mode,
-        division=division,
-        kind=opts.kind,
-        name=opts.name,
-        model=opts.model or "",
-        strength=opts.strength,
-        effort=opts.effort,
-        machine=opts.machine,
-        workload=opts.workload,
-        gpu=opts.gpu,
-        profile=opts.profile,
-        permissions=opts.permissions_override,
-        reason=reason,
-        env={key: env[key] for key in ENV_KEPT if key in env},
-        priority=rank,
-        hold_reason=opts.hold_reason,
-        supersedes=opts.supersedes,
-    )
-    position = store.enqueue(entry)
-    note = f"queued {entry.id} at position {position}: {reason}"
-    return replace(result, division=division, policy_note=note, queued=entry.id)

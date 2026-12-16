@@ -33,6 +33,7 @@ from agent_ops import (
     oversee,
     paths,
     pipeline_cli,
+    preempt_cli,
     standing_desk,
     summary_format,
     token_usage,
@@ -112,6 +113,7 @@ class _Args(argparse.Namespace):
     target: str
     subject: str
     body: str
+    preempted: bool
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -133,8 +135,12 @@ def _parser() -> argparse.ArgumentParser:
     status = sub.add_parser("status", help="show one run, or every live run")
     _ = status.add_argument("id", nargs="?")
     _ = status.add_argument("--json", dest="json_out", action="store_true")
-    resume = sub.add_parser("resume", help="resume a paused run or session")
-    _ = resume.add_argument("id")
+    resume = sub.add_parser(
+        "resume", help="resume a paused run, session, or preemption"
+    )
+    _ = resume.add_argument("id", nargs="?")
+    preempt_cli.add_resume_flags(resume)
+    preempt_cli.register(sub)
     end = sub.add_parser("end", help="end a run")
     _ = end.add_argument("id")
     list_cmd = sub.add_parser("list", help="list every run, newest first")
@@ -412,10 +418,21 @@ def _here(cwd: str | None) -> str:
 # command runs, so a test may replace one.
 type _Handler = Callable[[_Args, float, str | None], int]
 
+
+def _resume_cmd(args: _Args, moment: float) -> int:
+    if args.preempted:
+        return preempt_cli.cmd_resume_preempted(args, moment, _out)
+    if not args.id:
+        _err("agent-ops resume: provide a run/session id or --preempted.")
+        return 2
+    return _resume(args.id, moment)
+
+
 _COMMANDS: Mapping[str, _Handler] = {
     "start": lambda a, m, c: desk_cli.start_cmd(_start, a, m, _here(c)),
     "status": lambda a, m, _c: _status(a.id, m, json_out=a.json_out),
-    "resume": lambda a, m, _c: _resume(a.id or "", m),
+    "pause": lambda a, m, _c: preempt_cli.cmd_pause(a, m, _out, _err),
+    "resume": lambda a, m, _c: _resume_cmd(a, m),
     "end": lambda a, _m, _c: _end(a.id or ""),
     "list": lambda a, m, _c: _list(m, json_out=a.json_out),
     "claim": lambda a, m, c: par.cmd_claim(a.claim_unit, _here(c), os.environ, m),

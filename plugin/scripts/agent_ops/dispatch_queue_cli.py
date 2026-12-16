@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import dispatch_queue_store as store
-from agent_ops import priority
+from agent_ops import preempt, priority
 
 if TYPE_CHECKING:
     import argparse
@@ -72,6 +72,9 @@ def _cmd_cancel(entry_id: str, now: float) -> int:
             "not cancelled. If its worker starts, stop that worker instead.\n"
         )
         return 1
+    _ = preempt.reconcile_completed(
+        now=now, queued_ids_fn=lambda: {e.id for e in store.entries()}
+    )
     _ = sys.stdout.write(f"cancelled {entry_id}\n")
     return 0
 
@@ -86,6 +89,8 @@ def cmd_args(args: argparse.Namespace, perm_fn: PermFn) -> int:
         entry_id = str(getattr(args, "entry_id", ""))
         level = str(getattr(args, "level", ""))
         ok = store.set_priority(entry_id, priority.LEVELS[level])
+        if ok and priority.LEVELS[level] > priority.LEVELS["high"]:
+            _ = preempt.resume_preempted(trigger_id=entry_id, now=now)
         stream = sys.stdout if ok else sys.stderr
         msg = (
             f"priority {entry_id} -> {level}\n"

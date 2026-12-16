@@ -55,6 +55,7 @@ class DispatchContext:
     offload_host: OffloadHost | None = None
     keep_local_reason: str = ""
     supersedes: str = ""
+    priority: str = ""
 
 
 class SupersessionError(OSError):
@@ -199,6 +200,7 @@ def record_launch(
         "model": model,
         "pane": pane,
         "machine": ctx.machine,
+        "priority": ctx.priority,
         "keep_local_reason": ctx.keep_local_reason,
         "estimate": ctx.estimate or {},
     }

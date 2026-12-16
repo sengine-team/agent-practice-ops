@@ -25,22 +25,23 @@ class RunPlace(Protocol):
     def repos(self) -> Sequence[str]: ...
 
 
-def _store() -> Path:
-    return divisions.state_path() / STORE
+def _store(*, preempted: bool = False) -> Path:
+    return divisions.state_path() / ("preempted-divisions.json" if preempted else STORE)
 
 
-def _rows() -> dict[str, float]:
+def _rows(path: Path) -> dict[str, float]:
     found: dict[str, float] = {}
-    for row in divisions.read_json_list(_store()):
+    for row in divisions.read_json_list(path):
         name, since = row.get("division"), row.get("since")
         if isinstance(name, str) and name:
             found[name] = float(since) if isinstance(since, int | float) else 0.0
     return found
 
 
-def paused() -> frozenset[str]:
+def paused(*, owner_only: bool = False) -> frozenset[str]:
     """The paused division names; a missing or unreadable store pauses none."""
-    return frozenset(_rows())
+    owner = frozenset(_rows(_store()))
+    return owner if owner_only else owner.union(_rows(_store(preempted=True)))
 
 
 def run_division(
@@ -86,15 +87,17 @@ def canonical(query: str) -> str:
     return found.name if found is not None else name
 
 
-def change(names: Sequence[str], *, pause: bool, now: float) -> list[str]:
+def change(
+    names: Sequence[str], *, pause: bool, now: float, preempted: bool = False
+) -> list[str]:
     """Pause or resume each named division; return one line per name."""
     known = divisions.load_divisions()
     lines: list[str] = []
-    path = _store()
+    path = _store(preempted=preempted)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with divisions.file_lock(path):
-        rows = _rows()
-        previously_paused = set(rows)
+    with divisions.file_lock(_store()):
+        previously_paused = paused()
+        rows = _rows(path)
         for name in dict.fromkeys(canonical(n) for n in names if n.strip()):
             lines.append(_apply(rows, name, pause=pause, now=now))
             if name not in known and name != divisions.OVERSEE_DIVISION:
@@ -102,7 +105,8 @@ def change(names: Sequence[str], *, pause: bool, now: float) -> list[str]:
         divisions.write_json_list(
             path, [{"division": k, "since": v} for k, v in sorted(rows.items())]
         )
-    for name in sorted(previously_paused - rows.keys()):
+        resumed = previously_paused - paused()
+    for name in sorted(resumed):
         wake = desk_hook.wake(name, "division resumed")
         if wake.startswith("failed:"):
             lines.append(f"  {name} desk wake {wake}")
@@ -136,7 +140,7 @@ def cmd_args(args: argparse.Namespace, out: Callable[[str], None] = print) -> in
     """Run one ``divisions pause|resume|paused`` command."""
     verb = str(getattr(args, "pause_cmd", ""))
     if verb == "paused":
-        rows = _rows()
+        rows = _rows(_store(preempted=True)) | _rows(_store())
         if getattr(args, "pause_json", False):
             out(json.dumps({"paused": sorted(rows)}))
             return 0

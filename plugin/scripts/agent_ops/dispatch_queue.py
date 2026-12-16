@@ -10,12 +10,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, dispatch_gate, dispatch_worker, priority
+from agent_ops import (
+    briefs,
+    dispatch_gate,
+    dispatch_worker,
+    preempt,
+    preempt_admission,
+    preempt_format,
+    preempt_store,
+    priority,
+)
 from agent_ops import dispatch_queue_store as store
 from agent_ops.dispatch_queue_cli import cmd_args as cmd_args
 from agent_ops.dispatch_queue_cli import list_lines as list_lines
 from agent_ops.dispatch_queue_cli import register as register
-from agent_ops.division_pause import paused as paused_divisions
 from agent_ops.divisions import state_path
 
 if TYPE_CHECKING:
@@ -127,8 +135,13 @@ def _launch_one(
     if entry.launching_pid:
         _brief_stale(entry, now)
         return "skipped"
-    if store.claim(entry.id, os.getpid(), now) is None:
+    claimed = store.claim(entry.id, os.getpid(), now)
+    if claimed is None:
         return "skipped"
+    entry = claimed
+    if not preempt_admission.dispatch_holds().permits(entry.division, entry.priority):
+        store.mark(entry.id, launching_pid=0, launching_at=0.0)
+        return "waiting"
     try:
         res = launch(options_for(entry, perm_fn), entry)
     except (OSError, TypeError, ValueError) as exc:
@@ -139,9 +152,15 @@ def _launch_one(
             store.mark(entry.id, launching_pid=0, launching_at=0.0)
             return "waiting"
         error = res.error
-    _ = store.remove(entry.id)
+    with preempt_store.lifecycle_lock():
+        if not error and res is not None and res.dispatch_id:
+            _ = preempt_store.bind_dispatch_id(entry.id, res.dispatch_id)
+        _ = store.remove(entry.id)
     waited = f"after {(now - entry.queued_at) / 60:.0f} min in the queue"
     if error:
+        _ = preempt.reconcile_completed(
+            now=now, queued_ids_fn=lambda: {e.id for e in store.entries()}
+        )
         summary = f"{error} ({waited}). Task: {entry.task}"
         _ = _brief(entry, f"Queued dispatch {entry.id} failed", summary, bad=True)
         return "failed"
@@ -161,6 +180,14 @@ def _gated(opts: DispatchOptions, entry: store.QueuedDispatch) -> DispatchResult
     return dispatch_gate.dispatch(opts, environ=environ, queued=entry.id)
 
 
+def reconcile_preemptions(now: float | None = None) -> list[str]:
+    """Auto-resume preemptions whose triggering work completed; return summary lines."""
+    resumed = preempt.reconcile_completed(
+        now=now, queued_ids_fn=lambda: {entry.id for entry in store.entries()}
+    )
+    return preempt_format.format_resume(resumed) if resumed.resumed_ids else []
+
+
 def drain(
     perm_fn: PermFn, *, now: float | None = None, launch: Launch | None = None
 ) -> DrainResult:
@@ -170,8 +197,12 @@ def drain(
     with _drain_lock() as locked:
         if not locked:
             return DrainResult(skipped_locked=True)
-        held = paused_divisions()
-        queue = tuple(e for e in store.entries(moment) if e.division not in held)
+        _ = preempt.reconcile_completed(
+            now=moment, queued_ids_fn=lambda: {e.id for e in store.entries()}
+        )
+        all_queued = store.entries(moment)
+        holds = preempt_admission.dispatch_holds()
+        queue = tuple(e for e in all_queued if holds.permits(e.division, e.priority))
         _brief_long_waits(queue, moment)
         done: dict[str, list[str]] = {"started": [], "failed": []}
         for entry in queue:
