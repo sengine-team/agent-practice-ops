@@ -10,9 +10,12 @@ from agent_ops import (
     desk_hook,
     desk_idle,
     divisions,
+    leader_load,
     message_delivery,
     rotation_stop,
+    wake,
 )
+from agent_ops.message_receipt_parse import bind_machine, offload_herdr_machines
 from agent_ops.runs import log_event
 
 if TYPE_CHECKING:
@@ -139,3 +142,30 @@ def start_cmd[T](
     if code == 0 and getattr(args, "spawn_route", False):
         _ = message_delivery.flush_pointers()
     return code
+
+
+def ready_peer_snapshots(herdr: Runner) -> list[desk_idle.Herdr]:
+    return [
+        desk_idle.Herdr.read(bind_machine(herdr, machine))
+        for machine in dict.fromkeys(name for _, name in offload_herdr_machines())
+    ]
+
+
+def ready_capacity_epoch(
+    div: divisions.Division, peers: Sequence[desk_idle.Herdr], moment: float
+) -> float:
+    """Recheck old work after workers finish while allowing new work immediately."""
+    mark = wake.pointer_mark(div.name).with_suffix(".ready-busy")
+    try:
+        previous = float(mark.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = 0.0
+    if any(
+        leader_load.running_workers(div, p.agents, p.workspace_ids()) for p in peers
+    ):
+        if previous <= 0:
+            divisions.atomic_write(mark, str(moment))
+        return 0.0
+    if previous > 0:
+        divisions.atomic_write(mark, str(-previous))
+    return abs(previous)

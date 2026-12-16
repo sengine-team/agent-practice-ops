@@ -17,6 +17,7 @@ from agent_ops import (
     dispatch_scope,
     dispatch_worktree,
     divisions,
+    merge_holds,
     message_idle,
     offload,
     offload_cleanup,
@@ -270,6 +271,27 @@ def test_unreachable_host_keeps_the_record_active(
     assert offload_return.load(state)[0].status == "closed"
     assert any(b.severity == "blocker" for b in briefs.list_briefs(state_dir=state))
     assert [target for target, _ in woken] == ["agent-practice"]
+
+
+@pytest.mark.parametrize("reason", ["cancelled", "superseded by d-20261216-1916-0001"])
+def test_expiry_skips_retired_remote_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    state = _env(tmp_path, monkeypatch)
+    rec = _rec(tmp_path / "repo", tmp_path / "remote")
+    offload_return.remember(rec, state)
+    _ = merge_holds.add_hold(merge_holds.new_hold(DID, reason, "lead"), state_dir=state)
+    calls: list[str] = []
+    assert (
+        offload_return_collect.collect(
+            state,
+            ssh=_ssh_briefs([], calls),
+            now=rec.created_at + offload_return_collect.MAX_AGE_S + 1,
+        )
+        == []
+    )
+    assert calls == []
+    assert briefs.list_briefs(state_dir=state) == []
 
 
 @pytest.fixture

@@ -31,20 +31,16 @@ _HOLD_LINE = re.compile(
 _NOT_HOLDS = frozenset({"", "none", "no", "n/a"})
 
 
-def ready_work_covered(division: str, key: str, state_dir: Path) -> bool:
-    """Check for an open decision brief or hold covering an exact ready-work key."""
-    if any(
-        brief.severity == "decision"
-        and key in map(str.strip, brief.summary.splitlines())
-        for brief in briefs.list_briefs(division, state_dir=state_dir)
-    ):
-        return True
+def ready_work_keys(division: str, state_dir: Path) -> set[str]:
+    """Return the exact snapshot keys covered by open decisions or holds."""
+    keys: set[str] = set()
+    for brief in briefs.list_briefs(division, state_dir=state_dir):
+        if brief.severity == "decision":
+            keys.update(map(str.strip, brief.summary.splitlines()))
     try:
-        return any(
-            (hold.key, hold.released) == (key, None) for hold in load_holds(state_dir)
-        )
+        return keys | {h.key for h in load_holds(state_dir) if h.released is None}
     except (HoldStoreError, OSError, UnicodeError):
-        return False
+        return keys
 
 
 def brief_hold_reasons(text: str) -> list[str]:

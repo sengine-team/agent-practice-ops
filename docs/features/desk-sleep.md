@@ -86,6 +86,11 @@ Work producers start a sleeping desk at once, with no wait for any timer:
 - Single-run `agent-ops tick --wake` passes queue inbox pointer wakes and flush owed pointers.
 - Legacy `agent:<desk>` division inbox queues are canonicalized to the division inbox, and legacy desk pointers flush automatically.
 
+An idle leader can receive a ready-work notice while a worker is running. The
+dispatch command still checks capacity when the leader launches work. A
+ready-work hold covers the item IDs from its notice. Removing a covered item
+does not wake the leader. A new uncovered item can trigger a notice.
+
 The started desk reads `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/prompts/<agent>.md`, whose
 Startup Snapshot includes the prior handoff note and the pending handoffs.
 

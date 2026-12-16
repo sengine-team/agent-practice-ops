@@ -7,7 +7,7 @@ import time
 from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions
+from agent_ops import briefs, divisions, merge_holds
 from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
@@ -62,6 +62,31 @@ def load(state_dir: Path | None = None) -> list[RemoteDispatch]:
     """Return every tracked remote dispatch."""
     rows = divisions.read_json_list(_store(state_dir))
     return [rec for row in rows if (rec := _decode(row)) is not None]
+
+
+def _retired_dispatches(state_dir: Path | None) -> set[str]:
+    try:
+        holds = merge_holds.load_holds(state_dir)
+    except (merge_holds.HoldStoreError, OSError, UnicodeError):
+        return set()
+    return {
+        hold.key
+        for hold in holds
+        if hold.released is None
+        and (hold.reason == "cancelled" or hold.reason.startswith("superseded by d-"))
+    }
+
+
+def collectable(
+    state_dir: Path | None, dispatch_id: str, paused: frozenset[str]
+) -> list[RemoteDispatch]:
+    rows = [rec for rec in load(state_dir) if rec.division not in paused]
+    if dispatch_id:
+        return [
+            r for r in rows if r.dispatch_id == dispatch_id and r.status != "returned"
+        ]
+    retired = _retired_dispatches(state_dir)
+    return [r for r in rows if r.status == "active" and r.dispatch_id not in retired]
 
 
 def remember(rec: RemoteDispatch, state_dir: Path | None = None) -> None:
