@@ -81,6 +81,7 @@ class Handoff(HandoffInput):
     runs: tuple[str, ...] = ()
     reminded: float | None = None
     reminders: int = 0
+    escalated: bool = False
 
     @property
     def status(self) -> str:
@@ -146,6 +147,7 @@ def decode_handoff(raw: JsonObject) -> Handoff | None:
         reminders=count
         if isinstance(count, int) and not isinstance(count, bool)
         else 0,
+        escalated=raw.get("escalated") is True,
         inbox=raw.get("inbox") is True,
         after_handoff=after if isinstance(after, str) else "",
         priority=_priority(raw.get("priority")),

@@ -15,6 +15,7 @@ from agent_ops import (
     decision_routes,
     divisions,
     handoff_identity,
+    handoff_reminders,
     handoffs,
     handoffs_deliver,
     handoffs_orders,
@@ -522,7 +523,7 @@ def test_closed_dependency_queues_one_out_of_band_wake_before_fallback(
     assert messages[-1].message.startswith("New handoff queued")
 
 
-def test_reminders_wait_then_repeat_then_stall(
+def test_initial_delivery_is_the_only_notice_before_stall(
     standing_env: Path, recorder: _WakeRecorder
 ) -> None:
     order = _standing()
@@ -535,12 +536,11 @@ def test_reminders_wait_then_repeat_then_stall(
         reminded, failed = handoffs_deliver.remind_standing(now=moment)
         assert failed == []
         counts.append(len(reminded))
-    assert counts == [1, 1, 1, 0, 0]
-    assert len(recorder.messages) == 1 + handoffs_orders.MAX_REMINDERS
-    assert "reminder 3 of 3" in recorder.body
+    assert counts == [0, 0, 0, 0, 0]
+    assert len(recorder.messages) == 1
     stored = handoffs.find_handoff(order.id)
     assert stored is not None
-    assert stored.reminders == handoffs_orders.MAX_REMINDERS
+    assert stored.reminders == 0
     assert handoffs_orders.stalled(stored)
     stall_briefs = briefs.list_briefs("pdomain")
     assert [b.severity for b in stall_briefs] == ["blocker"]
@@ -556,6 +556,22 @@ def test_reminders_wait_then_repeat_then_stall(
     assert [h.id for h in resumed] == [order.id]
     assert run.id in recorder.body
     assert len(briefs.list_briefs("pdomain")) == 1
+    assert handoffs.link_run(order.id, run.id) == resumed[0]
+    for step in (1, 2, 3):
+        assert handoffs_deliver.remind_standing(
+            now=after_run + step * handoffs_orders.REMIND_AFTER_S,
+            herdr=lambda _: _herdr_workers(),
+        ) == ([], [])
+    assert len(recorder.messages) == 2
+    assert len(briefs.list_briefs("pdomain")) == 2
+
+
+def test_stale_episode_cannot_file_a_blocker(standing_env: Path) -> None:
+    order = _standing()
+    delivered, _ = handoffs_deliver.deliver_pending(now=DAY)
+    _ = _linked_run(order.id, hours=1.0)
+    assert handoff_reminders.escalate_if_notified(delivered[0], DAY + 7200)
+    assert briefs.list_briefs("pdomain") == []
 
 
 def test_legacy_and_malformed_handoff_json_reads_as_plain(standing_env: Path) -> None:
@@ -596,14 +612,17 @@ def test_reminder_is_not_counted_when_the_order_changed_meanwhile(
 ) -> None:
     order = _standing()
     _ = handoffs_deliver.deliver_pending(now=DAY)
+    run = _linked_run(order.id, hours=1.0)
     later = DAY + handoffs_orders.REMIND_AFTER_S
     recorder.link_handoff = order.id
-    reminded, _ = handoffs_deliver.remind_standing(now=later)
+    reminded, _ = handoffs_deliver.remind_standing(
+        now=later, herdr=lambda _: _herdr_workers()
+    )
     assert reminded == []
     stored = handoffs.find_handoff(order.id)
     assert stored is not None
     assert (stored.runs, stored.reminded, stored.reminders) == (
-        ("r-20990101-0000-abcd",),
+        (run.id, "r-20990101-0000-abcd"),
         None,
         0,
     )
@@ -636,9 +655,12 @@ def test_busy_leader_is_not_counted_and_done_order_stops(
 ) -> None:
     order = _standing()
     _ = handoffs_deliver.deliver_pending(now=DAY)
+    _ = _linked_run(order.id, hours=1.0)
     later = DAY + handoffs_orders.REMIND_AFTER_S
     recorder.outcome = "deferred"
-    assert handoffs_deliver.remind_standing(now=later) == ([], [])
+    assert handoffs_deliver.remind_standing(
+        now=later, herdr=lambda _: _herdr_workers()
+    ) == ([], [])
     stored = handoffs.find_handoff(order.id)
     assert stored is not None
     assert stored.reminders == 0

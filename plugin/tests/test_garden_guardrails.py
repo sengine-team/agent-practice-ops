@@ -115,8 +115,9 @@ def test_one_per_pass_skills_prune_fallback_and_dry_run(
         b for b in briefs.list_briefs("agent-practice") if b.severity == "decision"
     ]
     assert (len(decisions), "events: hook-error" in decisions[0].title) == (1, True)
-    h_l3 = handoffs.find_handoff("h-garden-esc-agent-practice-2")
-    assert h_l3 is not None
+    h_l3 = next(
+        h for h in handoffs.list_handoffs("agent-practice") if h.created == 15400.0
+    )
     assert "L3 dispatched d-20261214-1300-1111" in h_l3.message
     assert "L3 remaining (1): events: hook-error" in h_l3.message
 
@@ -145,8 +146,9 @@ def test_level3_preserves_remaining_and_partitions_foreign_divisions(
     assert len(calls) == 1
     assert "tick-spawn-failed" in calls[0][3]
     assert "pdomain-site" not in calls[0][3]
-    h_l3 = handoffs.find_handoff("h-garden-esc-agent-practice-2")
-    assert h_l3 is not None
+    h_l3 = next(
+        h for h in handoffs.list_handoffs("agent-practice") if h.created == 15400.0
+    )
     assert "L3 dispatched d-20261215-0800-aaaa" in h_l3.message
     assert "L3 remaining (3):" in h_l3.message
     assert all(

@@ -166,10 +166,15 @@ def link_run(handoff_id: str, run_id: str) -> Handoff | None:
     """Link a started run and reset its standing reminder cycle."""
     return update_handoff(
         handoff_id,
-        lambda item: replace(
-            item,
-            runs=(*item.runs, run_id) if run_id not in item.runs else item.runs,
-            reminded=None,
-            reminders=0,
+        lambda item: (
+            item
+            if run_id in item.runs
+            else replace(
+                item,
+                runs=(*item.runs, run_id),
+                reminded=None,
+                reminders=0,
+                escalated=False,
+            )
         ),
     )

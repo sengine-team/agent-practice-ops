@@ -162,6 +162,8 @@ def _send_reminder(
         or not _orders.needs_reminder(current, moment, load, live_runs)
     ):
         return None, None
+    if _reminders.escalate_if_notified(current, moment):
+        return None, None
     result = _wake_division(
         current,
         [
@@ -180,9 +182,7 @@ def _send_reminder(
         ),
     )
     if result.outcome == "queued":
-        return _reminders.record_reminder(
-            current, moment, stall_after=_orders.MAX_REMINDERS
-        ), None
+        return _reminders.recorded_reminder(current, moment), None
     return None, current.division if result.outcome == "failed" else None
 
 
@@ -195,7 +195,7 @@ def remind_standing(
 ) -> tuple[list[handoffs.Handoff], list[str]]:
     """Re-wake leaders whose standing build orders have no active run.
 
-    Queue reminders in the leader's inbox. The final reminder also files a blocker brief.
+    Queue one notice per linked run, then file one blocker if it stays unattended.
     """
     moment = time.time() if now is None else now
     held = division_pause.paused()
@@ -212,11 +212,11 @@ def remind_standing(
         else None
     )
     reminded: list[handoffs.Handoff] = []
-    failed: list[str] = []
+    failed: dict[str, None] = {}
     for item in items:
         reminded_item, failed_division = _send_reminder(item, moment, load, live_runs)
         if reminded_item is not None:
             reminded.append(reminded_item)
-        if failed_division is not None and failed_division not in failed:
-            failed.append(failed_division)
-    return reminded, failed
+        if failed_division is not None:
+            failed[failed_division] = None
+    return reminded, list(failed)

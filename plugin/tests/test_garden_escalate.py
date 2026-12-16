@@ -13,6 +13,7 @@ from agent_ops import (
     garden,
     garden_cli,
     garden_escalate,
+    garden_guardrails,
     garden_host,
     handoffs,
     paths,
@@ -22,6 +23,27 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
+
+
+def test_escalation_receipt_uses_findings_across_buckets() -> None:
+    div = "agent-practice"
+    entries = [
+        garden_escalate.Entry(key, key, 2, 1000.0)
+        for key in ("events: tick-spawn-failed", "events: hook-error")
+    ]
+    digest = garden_escalate.escalate_path(div, "md")
+    empty = garden_guardrails.Level3Result([], [])
+    first = garden_guardrails.queue_escalation_handoff(
+        div, entries, empty, digest, 8200.0
+    )
+    repeat = garden_guardrails.queue_escalation_handoff(
+        div, entries[::-1], empty, digest, 15400.0
+    )
+    changed = garden_guardrails.queue_escalation_handoff(
+        div, entries[:1], empty, digest, 15400.0
+    )
+    assert first == repeat != changed
+    assert len(handoffs.list_handoffs(div)) == 2
 
 
 def test_escalation_climb_drop_back_and_dedupe() -> None:
@@ -42,12 +64,12 @@ def test_escalation_climb_drop_back_and_dedupe() -> None:
     assert [(e.key, e.passes) for e in e2] == [(ev, 2), (unit, 2)]
     assert briefs.list_briefs(div) == []
     h2 = handoffs.list_handoffs(div)
-    assert [h.id for h in h2] == ["h-garden-esc-agent-practice-1"]
+    assert len(h2) == 1
     assert all(tok in h2[0].message for tok in (ev, unit, "escalate-agent-practice.md"))
-    assert woken == [(div, "handoff h-garden-esc-agent-practice-1")]
+    assert woken == [(div, f"handoff {h2[0].id}")]
 
-    e2_rerun = garden_escalate.escalate(div, [f"{ev} x21", unit], now=8500.0)
-    assert [(e.key, e.passes) for e in e2_rerun] == [(ev, 2), (unit, 2)]
+    e2_rerun = garden_escalate.escalate(div, [unit, f"{ev} x21"], now=8500.0)
+    assert {e.key: e.passes for e in e2_rerun} == {ev: 2, unit: 2}
     assert (len(handoffs.list_handoffs(div)), len(woken)) == (1, 1)
 
     e3 = garden_escalate.escalate(div, [f"{ev} x30"], now=15400.0)
@@ -56,10 +78,7 @@ def test_escalation_climb_drop_back_and_dedupe() -> None:
     assert len(decisions) == 1
     assert ev in decisions[0].title
     assert "garden-guardrails" in decisions[0].summary
-    assert [h.id for h in handoffs.list_handoffs(div)] == [
-        "h-garden-esc-agent-practice-1",
-        "h-garden-esc-agent-practice-2",
-    ]
+    assert len(handoffs.list_handoffs(div)) == 2
     saved = json.loads(garden_escalate.escalate_path(div).read_text("utf-8"))
     assert list(saved["findings"]) == [ev]
 
@@ -70,9 +89,7 @@ def test_escalation_climb_drop_back_and_dedupe() -> None:
 
     e5 = garden_escalate.escalate(div, [unit], now=29800.0)
     assert [(e.key, e.passes) for e in e5] == [(unit, 2)]
-    assert [h.id for h in handoffs.list_handoffs(div)][-1] == (
-        "h-garden-esc-agent-practice-4"
-    )
+    assert len(handoffs.list_handoffs(div)) == 3
 
 
 def test_escalation_dry_run_files_nothing() -> None:

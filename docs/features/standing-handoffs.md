@@ -59,7 +59,12 @@ brief summary or use it as the hold key. The delivery pass skips that fingerprin
 until the brief is resolved or the hold is released.
 
 A linked run needs an open handoff ID. Herdr must show an active linked worker
-for the run to suppress reminders. The delivery tick records when it queues a notice. The receiver
+for the run to suppress reminders. The first delivery covers an order with no
+linked runs. The tick sends one notice when it finds no active worker for a
+linked run. If the order stays unattended, the tick files one blocker brief.
+The grace period is 90 minutes from first delivery for an order with no runs
+and one hour from the notice for a linked run. Linking a new run resets the cycle.
+The delivery tick records when it queues a notice. The receiver
 uses `agent-ops handoff list --division DIVISION --inbox` to read the notice
 and `agent-ops handoff ack ID` to record its first receipt. Automatic messages
 reach the same inbox while a desk is working, blocked, drafting, or between sessions.

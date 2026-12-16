@@ -74,10 +74,9 @@ def _build_state(
     ready = noted or leader.status == "dropped"
     div_key = leader.div.name if leader.div is not None else "oversee"
     ctx = 0 if force or nudged else context_usage.read_context_tokens(div_key)
-    is_div = leader.div_arg is not None
     pending = any(oversee_sessions.requested_rotation(label, leader.pane_id))
     return RotationState(
-        leader.status, age_s, nudged, ready, ctx, is_div, idle_s, load.busy or pending
+        leader.status, age_s, nudged, ready, ctx, idle_s, load.busy or pending
     )
 
 

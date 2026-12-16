@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
+from hashlib import sha256
 from typing import TYPE_CHECKING, NamedTuple
 
 from agent_ops import briefs, divisions, garden_docs, garden_docs_dispatch, wake
@@ -132,6 +134,15 @@ def _preview(label: str, rows: Sequence[Entry]) -> str:
     return f"{label} ({len(rows)}): {top}{tail}"
 
 
+def _escalation_fingerprint(l2: Sequence[Entry], l3: Level3Result) -> str:
+    groups = [
+        sorted({entry.key for entry in rows})
+        for rows in (l2, l3.fallback, l3.remaining)
+    ]
+    identity = (groups, l3.dispatched[1] if l3.dispatched else None)
+    return sha256(json.dumps(identity).encode()).hexdigest()[:16]
+
+
 def queue_escalation_handoff(
     div: str,
     l2: Sequence[Entry],
@@ -139,8 +150,8 @@ def queue_escalation_handoff(
     digest: Path,
     now: float,
 ) -> str | None:
-    """Queue one deduplicated per-window escalation handoff summarizing L2/L3."""
-    if not (l2 or l3.dispatched or l3.fallback or l3.remaining):
+    """Queue one escalation handoff for the L2/L3 findings and dispositions."""
+    if not any((l2, l3.dispatched, l3.fallback, l3.remaining)):
         return None
     parts = [
         _preview("L2", l2),
@@ -154,9 +165,9 @@ def queue_escalation_handoff(
         f"Digest: {digest}",
     ]
     l3_count = len(l3.remaining) + len(l3.fallback) + int(l3.dispatched is not None)
-    hid = f"h-garden-esc-{div.replace('/', '_')}-{int(now // 7200)}"
+    hid = f"h-garden-esc-{div.replace('/', '_')}-{_escalation_fingerprint(l2, l3)}"
     title = f"Garden escalation ({len(l2)} L2, {l3_count} L3)"
     body = "\n".join(line for line in parts if line)
     return wake.queue_handoff(
-        wake.HandoffInput(div, title, body), now=now, receipt=hid
+        wake.HandoffInput(div, title, body, priority="normal"), now=now, receipt=hid
     ).id
