@@ -1980,3 +1980,37 @@ may_import = ["agent_ops.dispatch_queue", "agent_ops.divisions", "agent_ops.reci
 consumers = ["agent_ops.cli"]
 external = []
 public = ["plugin/scripts/agent_ops/recipe_exec/__init__.py"]
+
+[[module]]
+name = "agent_ops.review_backpressure"
+paths = [
+    "plugin/scripts/agent_ops/review_backpressure.py",
+    "plugin/scripts/agent_ops/review_backpressure_io.py",
+]
+tests = ["plugin/tests/test_review_backpressure.py"]
+# Lead grant b-20261216-1152-4d61 with expert brief b-20261216-1157-3dea.
+budget_lines = 360
+reason = "Handoff h-20261216-0252-beb0 isolates per-division max_pending_review backpressure before dispatch_queue wiring."
+owns = "Parsing [backpressure] max_pending_review defaults and per-division overrides from config.toml, counting per-division pending review items from state files, and returning a backpressure verdict."
+capabilities = []
+may_import = []
+consumers = ["agent_ops.dispatch_queue"]
+public = ["plugin/scripts/agent_ops/review_backpressure.py"]
+
+[[module]]
+name = "agent_ops.garden_loop_health"
+paths = [
+    "plugin/scripts/agent_ops/garden_loop_health.py",
+    "plugin/scripts/agent_ops/garden_loop_health_churn.py",
+    "plugin/scripts/agent_ops/garden_loop_health_io.py",
+    "plugin/scripts/agent_ops/garden_loop_health_ttff.py",
+]
+tests = ["plugin/tests/test_garden_loop_health.py"]
+# Lead grant b-20261216-1152-4d61 with expert brief b-20261216-1157-3dea.
+budget_lines = 460
+reason = "Handoff h-20261216-0252-beb0 isolates read-only 7d path reversal/conflict and TTFF p50/p90 detectors before Garden wiring."
+owns = "Read-only detection of repeated per-path Git reversals and merge/ledger conflicts over a rolling window, and time-to-first-actionable-failure p50/p90 computation for Garden."
+capabilities = ["subprocess"]
+may_import = []
+consumers = ["agent_ops.garden"]
+public = ["plugin/scripts/agent_ops/garden_loop_health.py"]
