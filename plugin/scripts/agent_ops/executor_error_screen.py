@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 _AGY_ERROR = re.compile(r"(?:> )?⚠ agent executor error:.*", re.IGNORECASE)
+_AGY_API = re.compile(r"(?:> )?⚠\ufe0f? .+ \(code [45][0-9]{2}\):.*")
 _AGY_EXHAUSTED = re.compile(r"Output retries exhausted after \d+ attempts?\.?")
 _AGY_ERROR_ID = re.compile(r"Error ID: [\w-]+")
 _AGY_GENERATION_ERROR = "agy-generation-error"
@@ -34,11 +35,16 @@ def fingerprint(screen: str) -> str:
     if _AGY_EXHAUSTED.fullmatch(report[-1]) and (
         len(report) == 1
         or _divider(report[-2])
-        or any(_AGY_ERROR.fullmatch(line) for line in report[-4:-1])
+        or any(
+            _AGY_ERROR.fullmatch(line) or _AGY_API.fullmatch(line)
+            for line in report[-4:-1]
+        )
     ):
         return _AGY_GENERATION_ERROR
     banner = report[-1]
-    if _AGY_ERROR.fullmatch(banner) and "generation error" in banner.casefold():
+    if _AGY_API.fullmatch(banner) or (
+        _AGY_ERROR.fullmatch(banner) and "generation error" in banner.casefold()
+    ):
         return _AGY_GENERATION_ERROR
     return ""
 

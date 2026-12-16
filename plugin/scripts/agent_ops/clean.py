@@ -20,6 +20,7 @@ from agent_ops import (
     clean_wait,
     cleanup,
     divisions,
+    executor_panes,
     garden_report,
     interactive,
     interactive_store,
@@ -118,6 +119,7 @@ def _build_pane_env(
         rp,
         mach,
         (ssh_host, root),
+        stale_errors={} if mach else executor_panes.stale_errors(sd, i.moment),
     )
 
 
@@ -128,7 +130,7 @@ def _sweep_machine(
     shared: tuple[clean_sweep.SweepAcc, set[str], OffloadMachine],
 ) -> cleanup.HerdrSnapshot | None:
     acc, live, remote = shared
-    fetched = clean_sweep.fetch_machine(herdr, opts, remote[1])
+    fetched = clean_remote.fetch_machine(herdr, opts.shutdown_all, remote[1])
     if isinstance(fetched, bool):
         return cleanup.HerdrSnapshot([], []) if fetched else None
     workspaces, pane_rows, agent_rows = fetched

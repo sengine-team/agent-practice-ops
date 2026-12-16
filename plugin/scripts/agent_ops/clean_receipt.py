@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import cleanup, dispatch_worktree, interactive_store
 from agent_ops.commands import TIMED_OUT
+from agent_ops.executor_panes import worker_error_is_current
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -78,7 +79,9 @@ def _is_live_child_proc(proc: JsonObject, shell_pid: object, pgid: object) -> bo
     return bool(tokens) and not _is_mcp_helper(tokens)
 
 
-def pane_has_live_children(herdr: Runner, pane_id: str) -> bool:
+def pane_has_live_children(
+    herdr: Runner, pane_id: str, *, require_evidence: bool = False
+) -> bool:
     """True when ``herdr pane process-info`` reports a non-MCP child command."""
     res = herdr(["pane", "process-info", "--pane", pane_id])
     if res.returncode == TIMED_OUT:
@@ -88,7 +91,7 @@ def pane_has_live_children(herdr: Runner, pane_id: str) -> bool:
     info = result.get("process_info") if isinstance(result, JsonObject) else None
     procs = info.get("foreground_processes") if isinstance(info, JsonObject) else None
     if not isinstance(info, JsonObject) or not is_list(procs):
-        return False
+        return require_evidence
     spid, pgid = info.get("shell_pid"), info.get("foreground_process_group_id")
     return any(
         _is_live_child_proc(p, spid, pgid) for p in procs if isinstance(p, JsonObject)
@@ -101,6 +104,17 @@ def worktree_is_dirty(git: Runner, worktree: str) -> bool:
     if dirty.returncode != 0:
         return (Path(worktree) / ".git").exists()
     return bool(dirty.stdout.strip())
+
+
+def executor_can_close(herdr: Runner, agent: JsonObject | None) -> bool:
+    """Confirm process state and pane identity just before an executor-error close."""
+    return (
+        agent is not None
+        and not pane_has_live_children(
+            herdr, interactive_store.str_field(agent, "pane_id"), require_evidence=True
+        )
+        and worker_error_is_current(herdr, agent)
+    )
 
 
 def _worktree_dispatch_id(raw_path: str) -> str:

@@ -11,9 +11,7 @@ from agent_ops import (
     clean_idle_store,
     clean_remote,
     clean_run_units,
-    clean_sessions,
     clean_wait,
-    interactive_store,
 )
 from agent_ops.clean_run_unit_state import FINISHED_STATUSES
 from agent_ops.clean_run_units import live_run_hold_reason
@@ -65,6 +63,7 @@ class PaneEnv:
     machine: str = ""
     remote_ssh: tuple[str, str] = ("", "")
     ssh_timed_out: set[str] = field(default_factory=set)
+    stale_errors: Mapping[str, int] = field(default_factory=dict[str, int])
 
 
 type PendingClose = tuple[
@@ -212,6 +211,25 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
     if opts.shutdown_all:
         lbl = {"": "none"}.get(status, status)
         acc.pending.append((row, ag, f"shutdown-all: agent status {lbl}", None))
+    else:
+        _evaluate_worker(sweep, row, ag, status)
+
+
+def _evaluate_worker(
+    sweep: Sweep, row: JsonObject, ag: JsonObject | None, status: str
+) -> None:
+    opts, acc = sweep.opts, sweep.acc
+    pid = _field(row, "pane_id")
+    stale = (
+        clean_wait.stale_disposition(sweep, row, ag)
+        if opts.include_done and not opts.force and ag is not None
+        else ""
+    )
+    if stale == clean_wait.STALE_ERROR_CLOSE:
+        if not _held(sweep, row, ag, status):
+            acc.pending.append((row, ag, stale, None))
+    elif stale:
+        acc.hold.hold_pane(pid, stale)
     elif status in _immediate_statuses(opts):
         if not _held(sweep, row, ag, status):
             pfx = "forced: " if opts.force else ""
@@ -220,22 +238,3 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
         status == "idle" or (status in ("", "unknown") and ag is None)
     ) and opts.include_done:
         _evaluate_idle(row, ag, status, pid, sweep)
-
-
-def fetch_machine(
-    herdr: Runner, opts: CleanOptions, machine: str
-) -> (
-    tuple[tuple[dict[str, str], dict[str, str]], list[JsonObject], list[JsonObject]]
-    | bool
-):
-    """Fetch Herdr rows for one machine; False on error, True if empty remote."""
-    workspaces = clean_sessions.classify_workspaces(herdr)
-    if workspaces is None:
-        return False
-    if machine and not workspaces[0] and not (opts.shutdown_all and workspaces[1]):
-        return True
-    pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
-    if pane_rows is None:
-        return False
-    agent_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents")
-    return False if agent_rows is None else (workspaces, pane_rows, agent_rows)
