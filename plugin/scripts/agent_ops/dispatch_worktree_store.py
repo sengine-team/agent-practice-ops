@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import fcntl
+import hashlib
 import os
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -11,6 +14,8 @@ from agent_ops import briefs, divisions
 from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from agent_ops.commands import Runner
 
 WorktreeStatus = Literal["active", "merged", "conflict", "failed", "reaped", "returned"]
@@ -179,3 +184,18 @@ def live_agent_statuses(herdr_run: Runner) -> dict[str, str] | None:
         for row in divisions.live_agents(res)
         if isinstance(who := row.get("name"), str) and who
     }
+
+
+@contextmanager
+def dispatch_lock(
+    repo: Path, state_dir: Path | None = None, *, fail_fast: bool = False
+) -> Generator[None]:
+    """Serialize dispatch launch and landing decisions for one repository."""
+    state = divisions.state_path() if state_dir is None else state_dir
+    key = hashlib.sha256(str(repo.resolve()).encode()).hexdigest()
+    path = state / "locks" / f"dispatch-{key}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+", encoding="utf-8") as handle:
+        flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if fail_fast else 0)
+        fcntl.flock(handle.fileno(), flags)
+        yield

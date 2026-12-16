@@ -10,13 +10,14 @@ from agent_ops import dispatch_worktree_merge as _merge
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops import folder_trust as _trust
 from agent_ops.commands import Runner, make_runner
+from agent_ops.dispatch_worktree_readiness import hold_revision as hold_revision
 from agent_ops.division_pause import paused as paused_divisions
 
 DispatchWorktree = _store.DispatchWorktree
 IntegrateOutcome = _store.IntegrateOutcome
 IntegrateResult = _store.IntegrateResult
 WorktreeStatus = _store.WorktreeStatus
-dispatch_lock = _merge.dispatch_lock
+dispatch_lock = _store.dispatch_lock
 integrate_dispatch = _merge.integrate_dispatch
 integration_branch = _merge.integration_branch
 load_worktrees = _store.load_worktrees

@@ -50,7 +50,10 @@ def _line(hold: merge_holds.Hold) -> str:
 def _list(show_all: bool, json_out: bool) -> int:
     holds = [h for h in merge_holds.load_holds() if show_all or h.released is None]
     if json_out:
-        print(json.dumps([asdict(h) for h in holds], indent=2))
+        rows = [asdict(hold) for hold in holds]
+        for row in rows:
+            del row["action_receipts"]
+        print(json.dumps(rows, indent=2))
         return 0
     for hold in holds:
         print(_line(hold))

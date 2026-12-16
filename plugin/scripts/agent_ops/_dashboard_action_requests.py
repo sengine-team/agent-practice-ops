@@ -153,6 +153,10 @@ class Stores(Protocol):
     def save_hold(self, action: Action, receipt: StoredReceipt) -> None: ...
 
 
+def revision_for(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
 def parse_request_id(value: object) -> str:
     if not isinstance(value, str) or len(value) != 36:
         raise ActionError("invalid_input")
@@ -165,7 +169,7 @@ def parse_request_id(value: object) -> str:
     return str(parsed)
 
 
-def _object(value: object) -> TypeIs[dict[object, object]]:
+def is_object(value: object) -> TypeIs[dict[object, object]]:
     return isinstance(value, dict)
 
 
@@ -188,13 +192,13 @@ def _text(value: object) -> str:
 
 
 def parse(payload: object) -> Action:
-    if not _object(payload) or payload.keys() != _FIELDS:
+    if not is_object(payload) or payload.keys() != _FIELDS:
         raise ActionError("invalid_input")
     request_id = parse_request_id(payload["request_id"])
     target = _id(payload["target_id"])
     revision = _id(payload["expected_revision"])
     kind, data = payload["kind"], payload["input"]
-    if not isinstance(kind, str) or not _object(data) or len(data) != 1:
+    if not isinstance(kind, str) or not is_object(data) or len(data) != 1:
         raise ActionError("invalid_input")
     if kind == "decision.answer" and "choice_id" in data:
         return Action(

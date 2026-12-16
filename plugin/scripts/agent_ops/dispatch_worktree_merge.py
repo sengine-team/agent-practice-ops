@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions, merge_hold_gate, token_usage
+from agent_ops import briefs, merge_hold_gate, token_usage
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.commands import Runner, make_runner, merge_commit, merge_failure
 from agent_ops.dispatch_worktree_gate import before_other_refusals, protected_refusal
+from agent_ops.dispatch_worktree_readiness import is_tracked_clean, readiness_check
+from agent_ops.dispatch_worktree_store import dispatch_lock
 from agent_ops.dispatch_worktree_target import (
     check_checkout,
     commit_refusal,
@@ -21,22 +22,9 @@ from agent_ops.dispatch_worktree_target import (
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from contextlib import AbstractContextManager
 
     from agent_ops.commands import MergeFailure
     from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
-
-_FINISHED_STATUSES = frozenset({"done", "idle", "exited", "stopped"})
-
-
-def dispatch_lock(
-    repo: Path, state_dir: Path | None = None
-) -> AbstractContextManager[None]:
-    """Serialize dispatch launch and landing decisions for one repository."""
-    state = divisions.state_path() if state_dir is None else state_dir
-    key = hashlib.sha256(str(repo.resolve()).encode()).hexdigest()
-    return divisions.file_lock(state / "locks" / f"dispatch-{key}")
-
 
 pipeline_hold = merge_hold_gate.pipeline_hold
 
@@ -65,29 +53,6 @@ def pipeline_hold_refusal(
     return merge_hold_gate.refusal_for((keys, rec.repo, diff, reason), git, state_dir)
 
 
-def _is_tracked_clean(path: Path, git_run: Runner) -> bool:
-    check = git_run(["-C", str(path), "status", "--porcelain", "--untracked-files=no"])
-    return check.returncode == 0 and not check.stdout.strip()
-
-
-def _readiness_check(
-    rec: DispatchWorktree, statuses: Mapping[str, str], git_run: Runner
-) -> IntegrateResult | None:
-    if rec.agent in statuses and statuses[rec.agent] not in _FINISHED_STATUSES:
-        return rec.result("pending", "agent active")
-    wt, repo = Path(rec.worktree), Path(rec.repo)
-    if not wt.is_dir() or not repo.is_dir():
-        return rec.result("missing", "worktree missing")
-    if not _is_tracked_clean(wt, git_run):
-        return rec.result("deferred", "dirty worktree")
-    ahead = git_run(
-        ["-C", str(wt), "rev-list", "--max-count=1", f"{rec.base_commit}..HEAD"]
-    )
-    if ahead.returncode != 0 or not ahead.stdout.strip():
-        return rec.result("pending", "no commits ahead")
-    return None
-
-
 def _finalize_clean_merge(
     rec: DispatchWorktree, oid: str, git_run: Runner, state_dir: Path | None
 ) -> IntegrateResult:
@@ -112,7 +77,7 @@ def _abort_merge(rec: DispatchWorktree, git_run: Runner, *, hook_failed: bool) -
         _ = git_run(["-C", rec.repo, "restore", "--worktree", "--", ":/"])
     aborted = git_run(["-C", rec.repo, "merge", "--abort"])
     pending = git_run(["-C", rec.repo, "rev-parse", "--verify", "-q", "MERGE_HEAD"])
-    if pending.returncode == 1 and _is_tracked_clean(Path(rec.repo), git_run):
+    if pending.returncode == 1 and is_tracked_clean(Path(rec.repo), git_run):
         return "Main checkout left clean."
     return f"Main checkout cleanup could not be verified. {aborted.stderr.strip()}"
 
@@ -228,5 +193,5 @@ def integrate_dispatch(
         if statuses is None:
             return rec.result("deferred", "herdr down")
         git_run = make_runner("git") if git is None else git
-        blocked = _readiness_check(rec, statuses, git_run)
+        blocked = readiness_check(rec, statuses, git_run)
         return blocked if blocked is not None else _integrate_ready(rec, git, state_dir)

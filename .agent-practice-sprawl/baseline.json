@@ -431,6 +431,24 @@
       "agent_ops.codex_trust -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
+      "agent_ops.dashboard_actions -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2138-8c7f and expert brief b-20261216-2143-2334 cover these dashboard crossings.",
+        "value": 1
+      },
+      "agent_ops.dashboard_actions -> agent_ops.decisions : plugin/scripts/agent_ops/decision_local.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2138-8c7f and expert brief b-20261216-2143-2334 cover these dashboard crossings.",
+        "value": 1
+      },
+      "agent_ops.dashboard_actions -> agent_ops.landing : plugin/scripts/agent_ops/integrate.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2138-8c7f and expert brief b-20261216-2143-2334 cover these dashboard crossings.",
+        "value": 1
+      },
       "agent_ops.dashboard_index -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
         "accepted": "2026-12-16",
         "expires": "2027-03-15",

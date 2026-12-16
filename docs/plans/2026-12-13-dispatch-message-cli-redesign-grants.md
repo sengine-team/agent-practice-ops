@@ -301,3 +301,11 @@ review `b-20261216-1931-60e0`.
 ## Library search
 
 not needed: this plan records approvals and changes no code
+
+Overseer approved redesign of agent_ops.dashboard_tui: agent-practice: 2026-12-16: "Lead decision b-20261216-2138-8c7f and expert brief b-20261216-2143-2334 cover 691 lines for the action form, replay, and terminal restoration. The confirmation, polling, and transport code now live in separate files."
+
+Overseer approved redesign of agent_ops.merge_holds: agent-practice: 2026-12-16: "Lead decision b-20261216-2138-8c7f and expert brief b-20261216-2143-2334 cover the 825-line dashboard ceiling and the split between the ledger codec and the hold commands. Keep the January 13, 2027 review."
+
+Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-16: "Redesign grant b-20261216-1929-1e14 stays in force. Lead decision b-20261216-2138-8c7f grants 1,493 lines for dashboard decisions and receipts, as reviewed in b-20261216-2143-2334. Keep the January 13, 2027 deadline and the 970-line target."
+
+Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-12-16: "Redesign grant b-20261216-1016-d135 stays in force. Lead decision b-20261216-2138-8c7f grants up to 972 lines for dashboard landing lock checks, as reviewed in b-20261216-2143-2334. Keep the January 13, 2027 deadline and the 760-line target."

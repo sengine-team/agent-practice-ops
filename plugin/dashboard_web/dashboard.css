@@ -16,7 +16,7 @@ h1 { margin: 0 0 .5rem; font-size: clamp(1.25rem, 3vw, 1.75rem); }
 h2 { margin: .75rem 0 .25rem; font-size: 1rem; text-transform: capitalize; }
 nav, form, fieldset { display: flex; gap: .5rem; flex-wrap: wrap; align-items: end; }
 #views { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-button, input, select {
+button, input, select, textarea {
   min-height: 44px;
   font: inherit;
   color: var(--text);
@@ -42,6 +42,8 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 dd dl { margin: 0 0 .5rem; }
 #results > dl { border: 1px solid var(--line); border-radius: .35rem; padding: .65rem; }
 #detail { border: 1px solid var(--line); border-radius: .35rem; padding: .65rem; }
+#confirm-action { align-items: start; margin-top: .75rem; overflow-wrap: anywhere; }
+#confirm-action p, #confirm-action label { width: 100%; white-space: pre-wrap; }
 @media (max-width: 767px) {
   .show-detail #list { display: none; }
   dl { grid-template-columns: minmax(0, 1fr); gap: .1rem; }

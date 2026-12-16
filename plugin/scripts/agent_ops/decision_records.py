@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops import divisions
-from agent_ops.decision_briefs import current_source_refusal, open_briefs
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject as JsonObject
 
@@ -48,7 +47,7 @@ def gate_needs_lead(provenance: object) -> bool:
     return gate_disposition(provenance) in ("authorized-route", "division-review")
 
 
-def _qualification_refusal(provenance: JsonObject) -> str:
+def qualification_refusal(provenance: JsonObject) -> str:
     if provenance.get("basis") not in PROVENANCE_BASES:
         return "Qualification requires a valid --basis."
     owner_choice = provenance.get("basis") == "owner-choice"
@@ -101,34 +100,17 @@ def list_decisions() -> list[JsonObject]:
     return divisions.read_json_list(path_for_decisions())
 
 
-def qualify(key: str, provenance: JsonObject) -> bool:
+def qualify(
+    key: str, provenance: JsonObject, choices: tuple[tuple[str, str], ...] = ()
+) -> bool:
     """Record the desk's disposition if the decision and provenance qualify."""
-    return not qualify_refusal(key, provenance)
+    return not qualify_refusal(key, provenance, choices)
 
 
-def qualify_refusal(key: str, provenance: JsonObject) -> str:
+def qualify_refusal(
+    key: str, provenance: JsonObject, choices: tuple[tuple[str, str], ...] = ()
+) -> str:
     """Record a qualification and report any refusal."""
-    if refusal := _qualification_refusal(provenance):
-        return refusal
-    path = path_for_decisions()
-    with divisions.file_lock(path):
-        rows = list_decisions()
-        row = next((item for item in rows if item.get("id") == key), None)
-        if row is None:
-            row = open_briefs().get(key)
-            if row is None:
-                return "The question no longer has a decision record."
-            rows.append(row)
-        if refusal := question_refusal(row) or current_source_refusal(row):
-            return refusal
-        if (
-            row.get("active") is True
-            and eligible(row)
-            and not gate_needs_lead(provenance)
-        ):
-            if row.get("provenance") != provenance:
-                return "The active question already has different provenance."
-            return ""
-        row["provenance"] = provenance
-        divisions.write_json_list(path, rows)
-    return ""
+    from agent_ops.decision_qualification import record_qualification
+
+    return record_qualification(key, provenance, choices)

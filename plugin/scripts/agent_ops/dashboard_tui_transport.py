@@ -22,6 +22,10 @@ class CredentialsRejected(DashboardError):
     """The server rejected the bearer."""
 
 
+class ActionRejected(DashboardError):
+    """The server rejected an action before it committed."""
+
+
 class DashboardClient:
     def __init__(self, base_url: str, token: str, *, timeout: float = 2.0) -> None:
         address = urllib.parse.urlsplit(base_url.rstrip("/"))
@@ -48,33 +52,77 @@ class DashboardClient:
         self._timeout: float = timeout
 
     def get(self, path: str, filters: Mapping[str, str] | None = None) -> JsonMap:
+        query = urllib.parse.urlencode(filters or {})
+        target = f"{path}?{query}" if query else path
+        return self._required(self._request(target))
+
+    def post(self, path: str, payload: JsonMap) -> JsonMap:
+        result = self._request(path, body=json.dumps(payload).encode())
+        return self._required(result)
+
+    @staticmethod
+    def _required(result: JsonMap | None) -> JsonMap:
+        if result is None:
+            raise DashboardError("dashboard returned HTTP 404")
+        return result
+
+    def lookup_action(self, request_id: str) -> JsonMap | None:
+        return self._request(f"/actions/{request_id}", missing=True)
+
+    def _request(
+        self, path: str, *, body: bytes | None = None, missing: bool = False
+    ) -> JsonMap | None:
         if not path.startswith("/"):
             raise ValueError("dashboard paths start with a slash")
-        query = urllib.parse.urlencode(filters or {})
-        target = f"{self._prefix}{path}" + (f"?{query}" if query else "")
-        connection = (
-            http.client.HTTPSConnection if self._secure else http.client.HTTPConnection
-        )(self._host, self._port, timeout=self._timeout)
-        try:
-            connection.request(
-                "GET", target, headers={"Authorization": f"Bearer {self._token}"}
-            )
-            response = connection.getresponse()
-            if response.status == 401:
-                raise CredentialsRejected("Dashboard credentials were rejected")
-            if response.status != 200:
-                raise DashboardError(f"dashboard returned HTTP {response.status}")
-            payload = response.read(_MAX_RESPONSE_BYTES + 1)
-        except (OSError, http.client.HTTPException) as exc:
-            raise DashboardError("dashboard is offline") from exc
-        finally:
-            connection.close()
+        status, payload = self._exchange(path, body)
+        if status == 404 and missing:
+            return None
+        if status == 401:
+            raise CredentialsRejected("Dashboard credentials were rejected")
+        if status != 200:
+            self._raise_for_status(status, payload, action=body is not None)
         if len(payload) > _MAX_RESPONSE_BYTES:
             raise DashboardError("dashboard response is too large")
         try:
             decoded: object = json.loads(payload, object_pairs_hook=JsonMap)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise DashboardError("dashboard returned invalid JSON") from exc
-        if not isinstance(decoded, JsonMap) or decoded.get("api_version") != 1:
+        if not isinstance(decoded, JsonMap) or (
+            body is None and decoded.get("api_version") != 1
+        ):
             raise DashboardError("dashboard returned an invalid v1 envelope")
         return decoded
+
+    def _exchange(self, path: str, body: bytes | None) -> tuple[int, bytes]:
+        connection = (
+            http.client.HTTPSConnection if self._secure else http.client.HTTPConnection
+        )(self._host, self._port, timeout=self._timeout)
+        headers = {"Authorization": f"Bearer {self._token}"}
+        method = "GET" if body is None else "POST"
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            connection.request(
+                method, f"{self._prefix}{path}", body=body, headers=headers
+            )
+            response = connection.getresponse()
+            return response.status, response.read(_MAX_RESPONSE_BYTES + 1)
+        except (OSError, http.client.HTTPException) as exc:
+            raise DashboardError("dashboard is offline") from exc
+        finally:
+            connection.close()
+
+    @staticmethod
+    def _raise_for_status(status: int, body: bytes, *, action: bool) -> None:
+        if not action:
+            raise DashboardError(f"dashboard returned HTTP {status}")
+        try:
+            decoded: object = json.loads(body, object_pairs_hook=JsonMap)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise DashboardError(f"dashboard returned HTTP {status}") from None
+        error = decoded.get("error") if isinstance(decoded, JsonMap) else None
+        message = error.get("message") if isinstance(error, JsonMap) else None
+        retryable = error.get("retryable") if isinstance(error, JsonMap) else None
+        if isinstance(message, str) and retryable is False:
+            raise ActionRejected(message)
+        raise DashboardError(f"dashboard returned HTTP {status}")

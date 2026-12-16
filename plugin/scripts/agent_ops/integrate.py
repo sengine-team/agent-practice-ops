@@ -310,7 +310,9 @@ def _worktree(
 
 
 @contextmanager
-def integration_lock(folder: Path, run_id: str) -> Generator[None]:
+def integration_lock(
+    folder: Path, run_id: str, *, fail_fast: bool = False
+) -> Generator[None]:
     """One ``integrate`` per run at a time; a second one is refused."""
     folder.mkdir(mode=DIR_MODE, parents=True, exist_ok=True)
     fd = os.open(folder / LOCK_FILE, os.O_RDWR | os.O_CREAT, FILE_MODE)
@@ -318,12 +320,37 @@ def integration_lock(folder: Path, run_id: str) -> Generator[None]:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
+            if fail_fast:
+                raise
             raise IntegrateError(
                 f"Another agent-ops integrate is running for run {run_id}."
             ) from exc
         yield
     finally:
         os.close(fd)
+
+
+run_hold_folder = units.units_dir
+
+
+def run_hold_revision(repo: Path, run_id: str) -> str | None:
+    """Fingerprint the approved plan and its currently ready revisions."""
+    try:
+        approval, done = _approved(repo, run_id)
+    except IntegrateError:
+        return None
+    if not done:
+        return None
+    git = make_runner("git")
+    base = f"refs/heads/{integration_branch(run_id)}"
+    tip = git(["-C", str(repo), "rev-parse", "--verify", base])
+    refs = [f"refs/heads/{unit_branch(run_id, key)}" for key in done]
+    pending = git(["-C", str(repo), "for-each-ref", f"--no-merged={base}", "--", *refs])
+    if tip.returncode or pending.returncode or not pending.stdout.strip():
+        return None
+    return hashlib.sha256(
+        (approval.plan_sha + approval.units_sha + tip.stdout + pending.stdout).encode()
+    ).hexdigest()
 
 
 # ------------------------------------------------------------------ checks

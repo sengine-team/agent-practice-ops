@@ -1,3 +1,4 @@
+import { actionForm } from "./dashboard_actions.js";
 import { detailPath, get, listPath, sourceStatus } from "./dashboard_api.js";
 import { button, fields, findRow, renderDetail, renderList } from "./dashboard_render.js";
 
@@ -22,6 +23,7 @@ function start() {
   let returnFocus = null;
   let scrollBeforeDetail = 0;
   let mostRecent = null;
+  const actions = actionForm(byId, () => ({ token, target }), refresh);
 
   function status(message) {
     const node = byId("status");
@@ -43,6 +45,7 @@ function start() {
   function closeDetail(restore = true) {
     target = null;
     byId("detail").hidden = true;
+    actions.hide();
     byId("panels").classList.remove("show-detail");
     byId("detail-content").replaceChildren();
     if (restore) {
@@ -77,6 +80,7 @@ function start() {
         if (requested !== version) return;
         renderDetail({ detail, target, section, envelope,
           content: byId("detail-content"), notice: byId("detail-status") });
+        actions.render(detail?.data.allowed_actions?.length);
       }
     } catch (error) {
       if (requested !== version) return;
@@ -158,6 +162,7 @@ function start() {
     byId("connect").hidden = true;
     byId("dashboard").hidden = false;
     change(view, section);
+    actions.connect();
   });
   byId("jump").addEventListener("submit", (event) => {
     event.preventDefault();

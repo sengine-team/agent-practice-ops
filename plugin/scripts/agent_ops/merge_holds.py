@@ -3,21 +3,42 @@
 from __future__ import annotations
 
 import time
-from dataclasses import asdict, dataclass, replace
-from typing import TYPE_CHECKING, Literal
+from dataclasses import asdict, replace
+from typing import TYPE_CHECKING
 
 from agent_ops import authority, divisions
+from agent_ops._merge_hold_store import (
+    AUTHORITIES as AUTHORITIES,
+)
+from agent_ops._merge_hold_store import (
+    Authority as Authority,
+)
+from agent_ops._merge_hold_store import (
+    Hold as Hold,
+)
+from agent_ops._merge_hold_store import (
+    HoldStoreError as HoldStoreError,
+)
+from agent_ops._merge_hold_store import (
+    hold_lock as hold_lock,
+)
+from agent_ops._merge_hold_store import (
+    load_holds as load_holds,
+)
+from agent_ops._merge_hold_store import (
+    read_store as read_store,
+)
+from agent_ops._merge_hold_store import (
+    store_path as store_path,
+)
 from agent_ops.runs import ENV_RUN_ID, SESSION_ENVS, calling_sessions
 from agent_ops.sidecars import require_orchestrator
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
-    from agent_ops.jsontypes import JsonObject
 
-type Authority = Literal["owner", "lead"]
-AUTHORITIES: tuple[Authority, ...] = ("owner", "lead")
 OWNER_ONLY_ENVS = (
     *SESSION_ENVS,
     ENV_RUN_ID,
@@ -26,80 +47,6 @@ OWNER_ONLY_ENVS = (
     "AGENT_RUNS_MODE",
     "AGENT_OPS_MODE",
 )
-_STORE = "merge-holds.json"
-
-
-class HoldStoreError(RuntimeError):
-    """``merge-holds.json`` exists but cannot be read."""
-
-
-@dataclass(frozen=True)
-class Hold:
-    """One merge hold and, once released, who released it."""
-
-    id: str
-    key: str
-    reason: str
-    authority: Authority
-    created: float
-    source: str = "cli"
-    detail: str = ""
-    released: float | None = None
-    released_by: str = ""
-    release_note: str = ""
-
-    def describe(self) -> str:
-        """Say what holds the merge and how to release it."""
-        what = f"{self.reason}: {self.detail}" if self.detail else self.reason
-        if self.source == "receipt":
-            return what
-        if self.source == "store":
-            return f"merge holds {what}"
-        return (
-            f"merge hold {self.id} on {self.key} ({what}); {self.authority} "
-            f"releases it with agent-ops hold release {self.id}"
-        )
-
-
-def store_path(state_dir: Path | None = None) -> Path:
-    return (divisions.state_path() if state_dir is None else state_dir) / _STORE
-
-
-def _decode(row: JsonObject) -> Hold | None:
-    text = {k: v for k, v in row.items() if isinstance(v, str)}
-    created, released = row.get("created"), row.get("released")
-    authority = text.get("authority", "")
-    if not (text.get("id") and text.get("key") and text.get("reason")):
-        return None
-    if authority not in AUTHORITIES or not isinstance(created, int | float):
-        return None
-    return Hold(
-        text["id"],
-        text["key"],
-        text["reason"],
-        "owner" if authority == "owner" else "lead",
-        float(created),
-        text.get("source", "cli"),
-        text.get("detail", ""),
-        float(released) if isinstance(released, int | float) else None,
-        text.get("released_by", ""),
-        text.get("release_note", ""),
-    )
-
-
-def read_store(path: Path) -> list[Hold]:
-    """Read ``path`` as merge holds. Unreadable contents raise ``HoldStoreError``."""
-    rows = divisions.read_json_list(path)
-    holds = [hold for row in rows if (hold := _decode(row)) is not None]
-    raw = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
-    if len(holds) != len(rows) or (not rows and raw not in {"", "[]"}):
-        raise HoldStoreError(f"{path} is unreadable; fix or remove it.")
-    return holds
-
-
-def load_holds(state_dir: Path | None = None) -> list[Hold]:
-    """Every hold, open and released, oldest first."""
-    return read_store(store_path(state_dir))
 
 
 def add_hold(hold: Hold, *, state_dir: Path | None = None) -> Hold:
@@ -161,16 +108,32 @@ def release_hold(
         refused = release_refusal(found, environ)
         if refused is not None:
             return refused
-        done = replace(
-            found,
-            released=time.time(),
-            released_by=_releaser(environ),
-            release_note=note,
-        )
-        divisions.write_json_list(
-            path, [asdict(done if h.id == ident else h) for h in holds]
-        )
+        done = released_hold(found, _releaser(environ), note, time.time())
+        write_hold(path, holds, done)
     return done
+
+
+def released_hold(hold: Hold, actor: str, note: str, now: float) -> Hold:
+    return replace(hold, released=now, released_by=actor, release_note=note)
+
+
+def write_hold(path: Path, holds: Sequence[Hold], updated: Hold) -> None:
+    """Caller holds the write lock. Replace one row or append a new hold."""
+    rows = [updated if hold.id == updated.id else hold for hold in holds]
+    if updated not in rows:
+        rows.append(updated)
+    divisions.write_json_list(path, [asdict(hold) for hold in rows])
+
+
+def dashboard_commit(path: Path, hold: Hold, receipt: dict[str, object]) -> None:
+    holds = read_store(path)
+    if hold.released is None and any(existing.id == hold.id for existing in holds):
+        raise OSError("new hold ID collides with an existing hold")
+    write_hold(
+        path,
+        holds,
+        replace(hold, action_receipts=(*hold.action_receipts, receipt)),
+    )
 
 
 def _releaser(environ: Mapping[str, str]) -> str:

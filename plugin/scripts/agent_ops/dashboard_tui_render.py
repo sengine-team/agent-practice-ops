@@ -5,12 +5,14 @@ from __future__ import annotations
 import curses
 from typing import TYPE_CHECKING
 
+from agent_ops.dashboard_tui_action_keys import enter_text
+from agent_ops.dashboard_tui_form import draw_form
 from agent_ops.dashboard_tui_keys import handle_key
 from agent_ops.dashboard_tui_state import VIEWS, mapping
 
 if TYPE_CHECKING:
     from agent_ops.dashboard_tui_data import DashboardSession
-    from agent_ops.dashboard_tui_state import JsonMap
+    from agent_ops.dashboard_tui_state import DashboardState, JsonMap
 
 
 def draw(session: DashboardSession, screen: curses.window) -> None:
@@ -31,25 +33,48 @@ def _draw_view(
         view.upper() if view == state.view else view.title() for view in VIEWS
     )
     screen.addstr(0, 0, tabs[: width - 1])
-    status = state.error or state.detail_note
-    if state.filter_text is not None:
-        status = f"Filter (text, id:ID, usage key=value): {state.filter_text}"
-    screen.addstr(1, 0, status[: width - 1])
+    screen.addstr(1, 0, _status(state)[: width - 1])
+    if state.action is not None:
+        draw_form(state, screen, height, width)
+    else:
+        _draw_inventory(session, screen, height, width)
+    health = " ".join(
+        f"{name}={mapping(value).get('state')}" for name, value in state.sources.items()
+    )
+    screen.addstr(height - 2, 0, health[: width - 1])
+    keys = "Ctrl+O open/review  Ctrl+B back  Ctrl+F filter  Ctrl+R refresh  Ctrl+X exit"
+    screen.addstr(height - 1, 0, keys[: width - 1])
+
+
+def _draw_inventory(
+    session: DashboardSession, screen: curses.window, height: int, width: int
+) -> None:
+    state = session.state
     split = width >= 100 and state.detail is not None
     list_width = width // 2 if split else width
     if split or state.focus == "list":
         _draw_rows(session, screen, height, list_width)
     if state.detail is not None and (split or state.focus == "detail"):
-        left = list_width if split else 0
-        fields = list(state.detail.items())[state.scroll : state.scroll + height - 4]
-        for index, (key, value) in enumerate(fields):
-            screen.addstr(index + 2, left, f"{key}: {value}"[: width - left - 1])
-    health = " ".join(
-        f"{name}={mapping(value).get('state')}" for name, value in state.sources.items()
-    )
-    screen.addstr(height - 2, 0, health[: width - 1])
-    keys = "Ctrl+O open  Ctrl+B back  Ctrl+F filter  Ctrl+R refresh  Ctrl+X exit"
-    screen.addstr(height - 1, 0, keys[: width - 1])
+        _draw_detail(state, screen, list_width if split else 0, height, width)
+
+
+def _status(state: DashboardState) -> str:
+    if state.filter_text is not None:
+        return f"Filter (text, id:ID, usage key=value): {state.filter_text}"
+    if state.action is not None and not state.error:
+        return f"Review {state.action.kind}. Ctrl+S confirms. Ctrl+B cancels."
+    return state.error or state.detail_note
+
+
+def _draw_detail(
+    state: DashboardState, screen: curses.window, left: int, height: int, width: int
+) -> None:
+    detail = state.detail
+    if detail is None:
+        return
+    fields = list(detail.items())[state.scroll : state.scroll + height - 4]
+    for index, (key, value) in enumerate(fields):
+        screen.addstr(index + 2, left, f"{key}: {value}"[: width - left - 1])
 
 
 def _draw_rows(
@@ -83,9 +108,22 @@ def run(session: DashboardSession, screen: curses.window) -> None:
         screen.timeout(100)
         while True:
             draw(session, screen)
-            if not handle_key(session, screen.getch(), screen.getmaxyx()[1]):
+            if not _read_key(session, screen):
                 return
             if session.clock() - session.last_poll >= 2:
                 session.refresh()
     finally:
         curses.noraw()
+
+
+def _read_key(session: DashboardSession, screen: curses.window) -> bool:
+    try:
+        key = screen.get_wch()
+    except curses.error:
+        return True
+    if isinstance(key, str) and key.isprintable():
+        enter_text(session.state, key)
+        return True
+    return handle_key(
+        session, ord(key) if isinstance(key, str) else key, screen.getmaxyx()[1]
+    )

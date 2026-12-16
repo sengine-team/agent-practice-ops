@@ -12,6 +12,7 @@ from threading import Event, Thread
 from typing import TYPE_CHECKING, Protocol, cast
 from urllib.parse import urlsplit
 
+from agent_ops.dashboard_http_actions import ActionGateway
 from agent_ops.dashboard_http_app import HOST_HEADER
 from agent_ops.dashboard_http_app import Access as Access
 from agent_ops.dashboard_http_app import DashboardApplication as DashboardApplication
@@ -137,7 +138,36 @@ def _serve_command(args: argparse.Namespace) -> int:
                 usage = UsageCollector(index, root)
                 snapshot = DashboardSnapshot(usage.read)
                 access = Access.generate(frozenset(hosts))
-                application = DashboardApplication(snapshot.read, access, assets=assets)
+                origin = str(args.origin) if args.origin else f"http://127.0.0.1:{port}"
+                actions: ActionGateway | None
+                if args.actions:
+                    from agent_ops.dashboard_actions import (
+                        ActionStatus,
+                        LiveStores,
+                        Receipt,
+                        apply,
+                        lookup,
+                    )
+
+                    stores = LiveStores(root)
+
+                    def commit(payload: object, now: float) -> Receipt:
+                        return apply(stores, payload, actor="owner", now=now)
+
+                    def status(request_id: object) -> ActionStatus:
+                        return lookup(stores, request_id, actor="owner")
+
+                    actions = ActionGateway(commit, status, stores.detail, origin)
+                else:
+                    stores = None
+                    actions = None
+                application = DashboardApplication(
+                    snapshot.read,
+                    access,
+                    assets=assets,
+                )
+                if actions is not None:
+                    application.set_actions(actions)
                 stop = Event()
                 worker = Thread(
                     target=_collect_loop, args=(snapshot, usage, root, stop)
@@ -170,5 +200,8 @@ def register(parser: argparse.ArgumentParser) -> None:
     )
     _ = parser.add_argument(
         "--rates", type=Path, help="local dashboard JSON model rates"
+    )
+    _ = parser.add_argument(
+        "--actions", action="store_true", help="enable owner dashboard actions"
     )
     parser.set_defaults(dashboard_handler=_serve_command)
