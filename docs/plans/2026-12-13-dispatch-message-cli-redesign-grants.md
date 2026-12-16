@@ -121,6 +121,12 @@ Lead grant `b-20261214-0807-c8ca` and expert review `b-20261214-0807-cf8a` cover
 
 Overseer approved redesign of agent_ops.cleanup: agent-practice: 2026-12-14: "Redesign due 2027-01-13: split tmp policy out of agent_ops.cleanup or record why not."
 
+Overseer approved redesign of agent_ops.cleanup: agent-practice: 2026-12-16: "Keep the 2027-01-13 redesign checkpoint for the 1,800-line cap after guarded worktree auto-pruning. Split temporary-directory policy out of cleanup or record why it stays."
+
+Overseer approved redesign of tests.cleanup-worktrees: agent-practice: 2026-12-16: "Review the 1,415-line worktree test cap at the 2027-01-13 redesign checkpoint and preserve the pruning safety regressions."
+
+Lead grant `b-20261216-1805-d815` records both caps and the new pruning module for handoff `h-20261216-1614-6804`. Decision `b-20261216-1809-b7ae` and expert review `b-20261216-1811-4273` record both redesign scopes.
+
 Overseer approved redesign of agent_ops.pane_tmp: agent-practice: 2026-12-14: "Redesign due 2027-01-13: review whether pane_tmp should split reader/policy from pane allocation, or record why not."
 
 Lead briefs `b-20261214-0424-09d0` and `b-20261214-0430-f3e2` record the cleanup and pane temporary directory approvals. Expert briefs `b-20261214-0422-e51d` and `b-20261214-0429-134e` support them.
