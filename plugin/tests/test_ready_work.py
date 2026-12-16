@@ -17,6 +17,8 @@ from agent_ops import (
     division_pause,
     division_ready,
     divisions,
+    garden_prune,
+    garden_prune_handoffs,
     handoffs,
     merge_holds,
     wake,
@@ -357,11 +359,11 @@ def test_only_observed_or_queued_work_and_owner_questions_suppress_ready_work(
     )
 
 
-def test_wake_idle_ready_retries_open_work_and_respects_liveness(
+def test_ready_work_ack_suppresses_repeats_until_capacity_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = _init_repo(tmp_path / "repo")
-    div, loaded = _divs(repo)
+    _, loaded = _divs(repo)
     _commit_plan(repo, "ready.md", "---\nkind: plan\nstatus: draft\n---\n", NOW - 600)
     monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
 
@@ -397,7 +399,6 @@ def test_wake_idle_ready_retries_open_work_and_respects_liveness(
             with_worker(args[2:]) if args[:2] == ["--machine", "peer"] else idle(args)
         )
 
-    assert desk_ready.wake_idle_ready("ap", NOW, herdr=with_peer_worker) == []
     _ = division_pause.change(["ap"], pause=True, now=NOW)
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == []
     _ = division_pause.change(["ap"], pause=False, now=NOW)
@@ -409,27 +410,24 @@ def test_wake_idle_ready_retries_open_work_and_respects_liveness(
     assert desk_ready.READY_WORK_MARK in first.message
     assert "without waiting for the owner" in first.message
 
-    # Unread notice blocks duplicate wake; ack within cooldown also blocks.
+    # An unread notice blocks duplicates. Acknowledgment keeps it suppressed.
     assert desk_ready.wake_idle_ready("ap", NOW + 120, herdr=idle) == []
     assert handoffs.acknowledge(first, now=NOW + 130) is not None
-    assert desk_ready.wake_idle_ready("ap", NOW + 600, herdr=idle) == []
-
-    # The same open work still wakes the leader past the former three-check cap.
     for step in (1, 2, 3):
-        t = NOW + step * 1900
-        assert desk_ready.wake_idle_ready("ap", t, herdr=idle) == ["agent-practice"]
-        for item in handoffs.list_handoffs("agent-practice", inbox=True):
-            if item.delivered is None:
-                _ = handoffs.acknowledge(item, now=t + 10)
+        assert desk_ready.wake_idle_ready("ap", NOW + step * 1900, herdr=idle) == []
+    [check] = handoffs.list_handoffs("agent-practice", include_done=True)
+    assert check.id == first.id
 
-    # Newly landed plan changes fingerprint and wakes again immediately.
-    _commit_plan(
-        repo, "phase2.md", "---\nkind: plan\nstatus: draft\n---\n", NOW + 3 * 1900 - 400
-    )
-    assert desk_ready.wake_idle_ready("ap", NOW + 3 * 1900, herdr=idle) == [
-        "agent-practice"
-    ]
-    assert div.name == "agent-practice"
+    freed = NOW + 6000
+    assert desk_ready.wake_idle_ready("ap", freed - 1, herdr=with_peer_worker) == []
+    assert desk_ready.wake_idle_ready("ap", freed, herdr=idle) == ["agent-practice"]
+    [second] = handoffs.list_handoffs("agent-practice", inbox=True)
+    assert handoffs.acknowledge(second, now=freed + 10) is not None
+    later = freed + 1900
+    assert garden_prune_handoffs.prune_handoffs(
+        divisions.state_path(), later, garden_prune.PrunePolicy(retention_days=0), None
+    ) == (2, 0)
+    assert desk_ready.wake_idle_ready("ap", later, herdr=idle) == []
 
 
 @pytest.mark.parametrize("record", ["decision", "hold"])
@@ -448,7 +446,7 @@ def test_ready_wake_resumes_after_exact_covering_record_closes(
     assert handoffs.acknowledge(first, now=NOW + 10) is not None
     fingerprint = first.message.split("[")[1].split("]")[0]
     key = f"ready-work:agent-practice:{fingerprint}"
-    retry = NOW + 1900
+    retry = NOW + 60
 
     _ = briefs.add_brief(
         briefs.BriefInput("other-division", "Unrelated choice", key, "decision"),

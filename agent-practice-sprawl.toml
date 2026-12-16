@@ -1756,7 +1756,8 @@ tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
 # Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants desk_ready.py (+140 lines; rebased onto desk_rearm.py: 1362 + 140 = 1502).
 # Lead grant b-20261215-1914-c3e3 (expert b-20261215-1916-7c0f) covers the rebased Batch 3 desk changes.
 # Lead grant b-20261215-2043-88b3 (expert b-20261215-2043-9e11) covers the measured Batch 3 changes.
-budget_lines = 1566
+# Lead decision b-20261216-0245-f0a9 (expert b-20261216-0242-a76a) raises desks budget_lines 1566 -> 1583 for ready-work wake gating.
+budget_lines = 1583
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. It also owns ready-work wakes, unread inbox rearm, and the decision to recover a leaderless division workspace."
 capabilities = ["subprocess"]
