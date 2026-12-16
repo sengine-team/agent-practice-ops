@@ -33,7 +33,8 @@ max_expiry_days = 90
 # Lead decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 cover nine expiring executor recovery edges.
 # Lead decision b-20261215-2353-5e1f and expert b-20261215-2354-960a cover 18 preemption edges expiring 2027-03-14.
 # Lead decision b-20261216-1001-eb6e and expert brief b-20261216-1003-81b6 cover three recipe runner edges expiring 2027-03-16.
-max_accepted = 61
+# Lead grant b-20261216-2343-483e (expert b-20261216-2342-4394) covers five skeleton-stall edges expiring 2027-03-15.
+max_accepted = 64
 
 [[exception]]
 edge = "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py"
@@ -1886,7 +1887,9 @@ tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
 # Lead grant b-20261215-2043-88b3 (expert b-20261215-2043-9e11) covers the measured Batch 3 changes.
 # Lead decision b-20261216-0245-f0a9 (expert b-20261216-0242-a76a) raises desks budget_lines 1566 -> 1583 for ready-work wake gating.
 # Measured and approved in b-20261216-1929-1268 (expert b-20261216-1929-f383).
-budget_lines = 1626
+# Lead grant b-20261216-2343-483e (expert b-20261216-2342-4394) covers the Oversee wake adapter.
+# Redesign checkpoint 2027-01-15: review the Oversee wake adapter within the desks redesign.
+budget_lines = 1636
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. It also owns ready-work wakes, unread inbox rearm, and the decision to recover a leaderless division workspace."
 capabilities = ["subprocess"]

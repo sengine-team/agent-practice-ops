@@ -323,3 +323,5 @@ Overseer approved redesign of agent_ops.merge_holds: agent-practice: 2026-12-16:
 Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-16: "Redesign grant b-20261216-1929-1e14 stays in force. Lead decision b-20261216-2138-8c7f grants 1,493 lines for dashboard decisions and receipts, as reviewed in b-20261216-2143-2334. Keep the January 13, 2027 deadline and the 970-line target."
 
 Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-12-16: "Redesign grant b-20261216-1016-d135 stays in force. Lead decision b-20261216-2138-8c7f grants up to 972 lines for dashboard landing lock checks, as reviewed in b-20261216-2143-2334. Keep the January 13, 2027 deadline and the 760-line target."
+
+Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-16: "Lead decision b-20261216-2343-483e and expert review b-20261216-2342-4394 approve 1,636 lines for the Oversee wake adapter. Review the adapter in the desks redesign by January 15, 2027."
