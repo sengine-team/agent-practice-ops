@@ -15,7 +15,6 @@ from agent_ops import handoff_messages, handoffs, inbox_cutover
 from agent_ops import wake_inbox as _wi
 from agent_ops import wake_notified as _wn
 from agent_ops import wake_scan as _ws
-from agent_ops.jsontypes import is_list
 
 STUCK_HANDOFF_SECONDS = _ws.STUCK_HANDOFF_SECONDS
 PRIORITIES, paused_divisions = handoffs.PRIORITIES, handoffs.paused_divisions
@@ -59,13 +58,9 @@ def register_pointer_flusher(flusher: object) -> None:
     _pointer_flusher[:] = [flusher]
 
 
-def flush_pointer(queue: str, herdr: object = None) -> bool:
+def flush_pointer(queue: str, herdr: object = None, *, realert: str = "") -> bool:
     flusher = _pointer_flusher[0] if _pointer_flusher else None
-    results = flusher(queue, herdr) if callable(flusher) else None
-    return is_list(results) and any(
-        getattr(item, "queue", None) == queue and getattr(item, "typed", False) is True
-        for item in results
-    )
+    return callable(flusher) and flusher(queue, herdr, realert) is True
 
 
 def send_worker_message(

@@ -6,7 +6,7 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from _dispatch_helpers import fake_herdr, git_runner, init_repo
+from _dispatch_helpers import fake_herdr, git_runner, init_plan, init_repo
 from agent_ops import (
     claims,
     cli,
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     import pytest
     from agent_ops.commands import Runner
 
-_ = cli  # ensure message_delivery pointer flusher is registered
+_ = cli  # register the CLI's inbox pointer adapter
 
 
 def _make_run(repo: Path, run_id: str) -> Run:
@@ -49,32 +49,30 @@ def _make_run(repo: Path, run_id: str) -> Run:
     return run
 
 
-def _plan(repo: Path, rows: Sequence[str], run_id: str, policy: str = "") -> Path:
-    pol = f"## Run policy\n\n{policy}\n\n" if policy else ""
-    body = (
-        f"# Plan\n\n{pol}## Units\n\n"
-        "| id | title | modules | depends_on | skeleton | check |\n"
-        "| --- | --- | --- | --- | --- | --- |\n"
-    )
-    plan = repo / "plan.md"
-    _ = plan.write_text(body + "".join(f"| {row} |\n" for row in rows))
-    _ = units.init_units(plan, run_id, now=100.0)
-    return plan
-
-
-def _stall_herdr(status: list[str], prompts: list[tuple[str, str]]) -> Runner:
+def _stall_herdr(
+    status: list[str], prompts: list[tuple[str, str]], name: str = "ovr-se"
+) -> Runner:
     def run(args: Sequence[str]) -> CommandResult:
         agent = {
-            "name": "ovr-se",
+            "name": name,
             "pane_id": "w1:p1",
+            "workspace_id": "w1",
+            "tab_id": "t1",
             "agent_status": status[0],
             "interactive_ready": True,
             "focused": False,
         }
         if args[:2] == ["agent", "list"]:
             return CommandResult(0, json.dumps({"result": {"agents": [agent]}}))
-        if args[:2] == ["agent", "get"] and args[2] == "ovr-se":
+        if args[:2] == ["agent", "get"] and args[2] in (name, "w1:p1"):
             return CommandResult(0, json.dumps({"result": {"agent": agent}}))
+        if args == ["workspace", "get", "w1"]:
+            return CommandResult(
+                0,
+                json.dumps(
+                    {"result": {"workspace": {"workspace_id": "w1", "label": name}}}
+                ),
+            )
         if args[:2] == ["agent", "read"]:
             return CommandResult(0, "\u276f \n")
         if args[:2] == ["agent", "prompt"]:
@@ -93,16 +91,22 @@ def _stall_events() -> list[dict[str, object]]:
     ]
 
 
-def test_tick_skeleton_stall_wakes_flushes_and_repeats_until_acked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _division_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, repo: Path
 ) -> None:
     cfg = tmp_path / "cfg" / "agent-ops"
     cfg.mkdir(parents=True)
-    repo, rid = init_repo(tmp_path), "r-20261216-0741-4c2a"
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     _ = (cfg / "config.toml").write_text(
         f'[divisions.series-engine]\nshort = "se"\nrepos = ["{repo}"]\n'
     )
+
+
+def test_tick_skeleton_stall_wakes_flushes_and_repeats_until_acked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, rid = init_repo(tmp_path), "r-20261216-0741-4c2a"
+    _division_config(tmp_path, monkeypatch, repo)
     _ = _make_run(repo, rid)
     (repo / "docs" / "issues").mkdir(parents=True)
     _ = (repo / "docs" / "issues" / "01.md").write_text("open\n")
@@ -112,7 +116,7 @@ def test_tick_skeleton_stall_wakes_flushes_and_repeats_until_acked(
         "w3 | Layout | unassigned | w1 | no | `true`",
         "w4 | DepBlocked | unassigned | w2 | no | `true`",
     )
-    _ = _plan(repo, rows, rid, policy="- backlog_paths: docs/issues")
+    _ = init_plan(repo, rows, run_id=rid, policy="- backlog_paths: docs/issues")
     folder = units.units_dir(repo, rid)
     assert folder is not None
     tip = integration.ensure_integration(repo, rid, git_runner).tip
@@ -190,7 +194,7 @@ def test_tick_skeleton_stall_skips_active_worker_spawn_or_deps_refusal(
         "u1 | NeedsDep | unassigned | s1 | no | `true`",
         "u2 | Held | unassigned | - | no | `true`",
     )
-    _ = _plan(repo, rows, rid)
+    _ = init_plan(repo, rows, run_id=rid)
     assert units.set_status(repo, rid, "s1", "blocked")
     hcalls: list[list[str]] = []
     opts = dispatch.TickOptions(wake=True, git=git_runner, herdr=fake_herdr(hcalls))
@@ -218,19 +222,14 @@ def test_tick_skeleton_stall_skips_active_worker_spawn_or_deps_refusal(
 def test_tick_skeleton_stall_initial_busy_leader_flushes_when_resting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    cfg = tmp_path / "cfg" / "agent-ops"
-    cfg.mkdir(parents=True)
     repo, rid = init_repo(tmp_path), "r-20261216-0743-bbbb"
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    _ = (cfg / "config.toml").write_text(
-        f'[divisions.series-engine]\nshort = "se"\nrepos = ["{repo}"]\n'
-    )
+    _division_config(tmp_path, monkeypatch, repo)
     _ = _make_run(repo, rid)
     rows = (
         "s1 | Skel | unassigned | - | yes | `true`",
         "u1 | Held | unassigned | - | no | `true`",
     )
-    _ = _plan(repo, rows, rid)
+    _ = init_plan(repo, rows, run_id=rid)
     assert units.set_status(repo, rid, "s1", "blocked")
 
     status, prompts = ["working"], []
@@ -271,19 +270,14 @@ def test_tick_skeleton_stall_reblock_after_ack_and_same_tick_integrate_block(
 ) -> None:
     from agent_ops import integrate
 
-    cfg = tmp_path / "cfg" / "agent-ops"
-    cfg.mkdir(parents=True)
     repo, rid = init_repo(tmp_path), "r-20261216-0744-cccc"
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    _ = (cfg / "config.toml").write_text(
-        f'[divisions.series-engine]\nshort = "se"\nrepos = ["{repo}"]\n'
-    )
+    _division_config(tmp_path, monkeypatch, repo)
     _ = _make_run(repo, rid)
     rows = (
         "s1 | Skel | unassigned | - | yes | `true`",
         "u1 | Held | unassigned | - | no | `true`",
     )
-    _ = _plan(repo, rows, rid)
+    _ = init_plan(repo, rows, run_id=rid)
     units.record_done(rid, "s1", ["true"], 105.0)
     assert units.set_status(repo, rid, "s1", "done")
 
@@ -321,31 +315,101 @@ def test_tick_skeleton_stall_reblock_after_ack_and_same_tick_integrate_block(
     assert unread[0].id != first_notice.id
 
 
-def test_tick_skeleton_stall_standalone_marks_oversee_and_flush_matches_queue(
+def test_tick_skeleton_stall_standalone_flushes_and_realerts_only_its_receipt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_ops.message_pointer import PointerResult
-
     repo, rid = init_repo(tmp_path), "r-20261216-0745-dddd"
     _ = _make_run(repo, rid)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     rows = (
         "s1 | Skel | unassigned | - | yes | `true`",
         "u1 | Held | unassigned | - | no | `true`",
     )
-    _ = _plan(repo, rows, rid)
+    _ = init_plan(repo, rows, run_id=rid)
     assert units.set_status(repo, rid, "s1", "blocked")
-    opts = dispatch.TickOptions(wake=True, git=git_runner, herdr=fake_herdr([]))
-    assert dispatch.tick(repo, rid, 120.0, opts).wake_delivered
-    assert wake.pointer_mark("oversee").with_suffix(".oversee-owed").exists()
-
-    monkeypatch.setattr(
-        wake,
-        "_pointer_flusher",
-        [
-            lambda _q, _h=None: [
-                PointerResult("agent:ovr-se", "ovr-se", True, "sibling"),
-                PointerResult("series-engine", "ovr-se", False, "held"),
-            ]
-        ],
+    older = handoffs.add_handoff(
+        handoffs.HandoffInput("oversee", "Older unrelated item", "old", inbox=True),
+        now=110.0,
     )
-    assert not wake.flush_pointer("series-engine")
+    _ = wake.record_notified("oversee", (older.id,), (older.id,))
+    status, prompts = ["working"], []
+    opts = dispatch.TickOptions(
+        wake=True, git=git_runner, herdr=_stall_herdr(status, prompts, "oversee")
+    )
+    mark = wake.pointer_mark("oversee").with_suffix(".oversee-owed")
+    assert not dispatch.tick(repo, rid, 120.0, opts).wake_delivered
+    assert mark.exists()
+    assert prompts == []
+
+    status[0] = "idle"
+    for moment, count in ((130.0, 1), (140.0, 2)):
+        assert dispatch.tick(repo, rid, moment, opts).wake_delivered
+        assert len(prompts) == count
+        assert not mark.exists()
+        target, body = prompts[-1]
+        assert target == "oversee"
+        assert "skeleton-stall: blocked s1; held u1" in body
+        assert older.id not in body
+    stall = next(
+        h for h in handoffs.list_handoffs("oversee", inbox=True) if h.id != older.id
+    )
+
+    cfg = paths.config_file()
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    _ = cfg.write_text('[inbox_cutover]\ndivision = "oversee"\nmode = "inbox"\n')
+    assert not dispatch.tick(repo, rid, 145.0, opts).wake_delivered
+    cfg.unlink()
+    assert handoffs.acknowledge(stall, now=148.0) is not None
+    assert not dispatch.tick(repo, rid, 150.0, opts).wake_delivered
+    assert len(prompts) == 2
+
+
+def test_tick_skeleton_stall_keeps_consult_wakes_after_stall_ack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, rid = init_repo(tmp_path), "r-20261216-0746-eeee"
+    _ = _make_run(repo, rid)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    rows = (
+        "s1 | Blocked | unassigned | - | yes | `true` | 1",
+        "s2 | Risky | unassigned | - | yes | `true` | 3",
+        "s3 | Also risky | unassigned | dep | yes | `true` | 3",
+        "dep | Dependency | unassigned | - | no | `true` | 1",
+        "u1 | Held | unassigned | - | no | `true` | 1",
+    )
+    _ = init_plan(repo, rows, run_id=rid, cols=" | irreversibility")
+    assert units.set_status(repo, rid, "s1", "blocked")
+    assert units.set_status(repo, rid, "dep", "blocked")
+    prompts: list[tuple[str, str]] = []
+    opts = dispatch.TickOptions(
+        wake=True, git=git_runner, herdr=_stall_herdr(["idle"], prompts, "oversee")
+    )
+    first = dispatch.tick(repo, rid, 120.0, opts)
+    assert (first.consult_needed, first.liveness_idle, first.wake_delivered) == (
+        ("s2",),
+        True,
+        True,
+    )
+    inbox = handoffs.list_handoffs("oversee", inbox=True)
+    consult = next(h for h in inbox if "consult needed for s2." in h.message)
+    assert any(consult.id in body for _, body in prompts)
+    stall = next(h for h in inbox if h.message.startswith("skeleton-stall"))
+    assert handoffs.acknowledge(stall, now=125.0) is not None
+    folder = units.units_dir(repo, rid)
+    assert folder is not None
+    tip = integration.ensure_integration(repo, rid, git_runner).tip
+    ledger.append(folder, ledger.MERGED, 128.0, unit="dep", commit=tip)
+
+    second = dispatch.tick(repo, rid, 130.0, opts)
+    assert (second.consult_needed, second.liveness_idle, second.wake_delivered) == (
+        ("s2", "s3"),
+        True,
+        True,
+    )
+    consult = next(
+        h
+        for h in handoffs.list_handoffs("oversee", inbox=True)
+        if "consult needed for s2, s3." in h.message
+    )
+    assert consult.id in prompts[-1][1]
+    assert sum("skeleton-stall" in body for _, body in prompts) == 1

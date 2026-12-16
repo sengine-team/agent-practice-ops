@@ -85,6 +85,8 @@ def _deliver_wake(req: WakeRequest, message: str, key: str) -> bool:
         opts=wake.WakeOptions(key=key, pointer=True),
     )
     if res.outcome == "queued":
+        if target == "oversee" and wake.mark_oversee_owed():
+            _ = wake.flush_pointer(target, req.herdr)
         return True
     if res.detail:
         log_event("tick-wake-failed", run=req.run.id, agent=target, error=res.detail)
@@ -111,7 +113,9 @@ class WakeRequest:
     herdr: Runner | None = None
 
 
-def evaluate_wake(req: WakeRequest) -> tuple[bool, bool, str]:
+def evaluate_wake(
+    req: WakeRequest, *, stall: bool | None = None
+) -> tuple[bool, bool, str]:
     """Return ``(liveness_idle, wake_delivered, backlog_fp)`` for a tick pass."""
     bfp = backlog_fingerprint(req.repo, req.policy)
     idle = (
@@ -120,13 +124,18 @@ def evaluate_wake(req: WakeRequest) -> tuple[bool, bool, str]:
         and req.ready_count == 0
         and bool(req.consult_needed or bfp)
     )
-    if not req.wake or req.dry_run or not (req.consult_needed or idle):
-        return idle, False, bfp
+    waiting = idle or stall is not None
+    if (
+        not req.wake
+        or req.dry_run
+        or not (req.consult_needed or (idle and stall is None))
+    ):
+        return waiting, bool(stall), bfp
     fp = hashlib.sha256(
         f"{','.join(req.consult_needed)}|{int(idle)}|{bfp}".encode()
     ).hexdigest()[:16]
     if fp == _load_wake_fp(req.folder):
-        return idle, False, bfp
+        return waiting, bool(stall), bfp
     if idle:
         log_event(
             "liveness-idle",
@@ -141,9 +150,9 @@ def evaluate_wake(req: WakeRequest) -> tuple[bool, bool, str]:
         else f'Run "{title}" ({req.run.id}): liveness-idle with open backlog ({bfp}).'
     )
     if not _deliver_wake(req, msg, f"tick:{req.run.id}:{fp}"):
-        return idle, False, bfp
+        return waiting, bool(stall), bfp
     atomic_write(
         req.folder / WAKE_FILE,
         json.dumps({"fingerprint": fp, "time": req.now}, indent=1),
     )
-    return idle, True, bfp
+    return waiting, True, bfp

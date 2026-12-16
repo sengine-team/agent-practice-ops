@@ -8,15 +8,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import handoffs, herdr_launch, ledger, units, wake
-from agent_ops.commands import make_runner
-from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from agent_ops.commands import Runner
 
-_RESTING = frozenset({"idle", "done"})
 _OVERSEE = "oversee"
 
 
@@ -90,22 +87,6 @@ def blocked_and_held(
     return blocked, held
 
 
-def _leader_resting(herdr: Runner, target: str) -> bool:
-    res = herdr(["agent", "get", target])
-    raw = loads_object(res.stdout) if res.returncode == 0 else None
-    result = raw.get("result") if raw is not None else None
-    agent = result.get("agent") if isinstance(result, JsonObject) else None
-    status = agent.get("agent_status") if isinstance(agent, JsonObject) else None
-    return isinstance(status, str) and status.lower() in _RESTING
-
-
-def _notice_status(recipient: str, msg: str, key: str) -> str:
-    item = handoffs.find_handoff(wake.receipt_id(recipient, msg, key))
-    if item is None:
-        return "missing"
-    return "unacked" if item.delivered is None and item.done is None else "acked"
-
-
 def _block_episodes(folder: Path, blocked: tuple[str, ...]) -> str:
     counts: dict[str, int] = dict.fromkeys(blocked, 0)
     last: dict[str, float] = dict.fromkeys(blocked, 0.0)
@@ -150,12 +131,8 @@ def _deliver_stall(
     )
     recipient = wake.queue_for(target, div)
     key, msg = _stall_message(req, title, blocked, held)
-    status = _notice_status(recipient, msg, key)
-    herdr = req.herdr or make_runner("herdr")
-    skip = status == "acked" or (
-        status == "unacked" and not _leader_resting(herdr, target)
-    )
-    if skip:
+    prior = handoffs.find_handoff(wake.receipt_id(recipient, msg, key))
+    if prior is not None and (prior.delivered is not None or prior.done is not None):
         return False
     opts = wake.WakeOptions(key=key, now=req.now, pointer=True, realert=True)
     res = wake.wake_agent(target, msg, division=div, opts=opts)
@@ -166,9 +143,9 @@ def _deliver_stall(
             )
         return False
     if recipient == _OVERSEE:
-        _ = wake.mark_oversee_owed(queued=True, wake=True)
-    flushed = wake.flush_pointer(recipient, herdr)
-    if status == "unacked" and not flushed:
+        _ = wake.mark_oversee_owed()
+    flushed = wake.flush_pointer(recipient, req.herdr, realert=res.detail)
+    if not flushed and (recipient == _OVERSEE or prior is not None):
         return False
     log_event(
         "skeleton-stall",
