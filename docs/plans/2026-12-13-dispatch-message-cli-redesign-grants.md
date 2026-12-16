@@ -245,6 +245,8 @@ Overseer approved redesign of tests.handoffs: agent-practice: 2026-12-16: "redes
 
 Periodic-wake audit #3 grants for `11e355d` record lead decision `b-20261216-0725-0742`, expert review `b-20261216-0727-2c62`, and delegation `b-20261213-1704-8cf7`.
 
+Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-16: "Lead decision b-20261216-0245-f0a9 and expert brief b-20261216-0242-a76a grant the measured 1583-line cap for ready-work wake fingerprint gating (22f976b rebased onto master). The 2027-01-13 redesign checkpoint remains in force."
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
