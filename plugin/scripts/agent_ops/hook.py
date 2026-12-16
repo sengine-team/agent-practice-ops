@@ -719,7 +719,7 @@ def _finish_stop(
     if denial := stop_reason(call.cwd, environ):
         AFTER_LOCKS.clear()
         return render_block(call.host, denial)
-    if brief := stop_defer.on_stop(payload, environ, now):
+    if (brief := stop_defer.on_stop(payload, environ, now)) and brief.wakes_desk:
         rotation_stop.wake_stop_brief(brief.division, brief.id, brief.wake_reason())
     AFTER_LOCKS.append(partial(_rotate_on_stop, call, environ))
     return ""

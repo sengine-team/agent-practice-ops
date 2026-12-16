@@ -10,9 +10,9 @@ import pytest
 from _hook_helpers import isolate_hook_state, send
 from agent_ops import (
     briefs,
-    cli,
+    cli_parallel,
     desk_hook,
-    desk_wake,
+    dispatch_worktree,
     divisions,
     handoffs,
     stop_defer,
@@ -280,7 +280,7 @@ def test_agy_footer_background_work_matching(visible: str, busy: bool) -> None:
     assert stop_defer.shows_background_work(visible) is busy
 
 
-def test_stop_brief_wakes_desk_from_hook_and_recheck(
+def test_stop_brief_logs_without_waking_desk_from_hook_and_recheck(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _ = isolate_hook_state(tmp_path, monkeypatch)
@@ -292,21 +292,9 @@ def test_stop_brief_wakes_desk_from_hook_and_recheck(
     env = {k: v for k, v in ENV.items() if k != "HERDR_PANE_ID"}
     assert send("Stop", "S", work, NOW, environ=env, transcript_path="") == ""
     [notice] = briefs.list_briefs("sys")
-    [inbox] = handoffs.list_handoffs("sysadmin", inbox=True)
-    assert notice.id in inbox.message
-    assert wake.pointer_mark("sysadmin").read_text(encoding="utf-8") == "ovr-sys"
-    asleep: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        desk_wake,
-        "wake_division",
-        lambda t, r, **_k: asleep.append((t, r)) or "started",
-    )
-    monkeypatch.setattr(
-        "agent_ops.message_delivery.make_runner",
-        lambda *_a, **_k: lambda _argv: CommandResult(1, "", "down"),
-    )
-    assert cli.main(["handoff", "deliver", "--skip-messages", "--division", "sys"]) == 0
-    assert ("sysadmin", "inbox") in asleep
+    assert "Dispatched worker ended a turn" in notice.title
+    assert handoffs.list_handoffs("sysadmin", inbox=True) == []
+    assert not wake.pointer_mark("sysadmin").exists()
     woken: list[tuple[str, str]] = []
     desk_hook.register(lambda target, reason: woken.append((target, reason)) or "awake")
     env2 = {**ENV, "AGENT_OPS_DISPATCH_ID": "d-worker-2"}
@@ -317,4 +305,91 @@ def test_stop_brief_wakes_desk_from_hook_and_recheck(
     assert stop_defer.recheck(_herdr(), lambda _p: False, NOW + 600) == [
         "filed held stop notice for d-worker-2"
     ]
-    assert (len(woken), woken[0][0], "d-worker-2" in woken[0][1]) == (1, "sys", True)
+    assert woken == []
+    assert len(briefs.list_briefs("sys")) == 2
+
+
+def test_passive_no_wake_and_actionable_wake_briefs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = isolate_hook_state(tmp_path, monkeypatch)
+    loaded = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
+    monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
+    woken: list[tuple[str, str]] = []
+    desk_hook.register(lambda target, reason: woken.append((target, reason)) or "awake")
+
+    sha = "a" * 40
+    routine = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice",
+            "gate: pass fix",
+            f"CI green\ncommit: {sha}",
+            "info",
+            "agent-practice-ops",
+            "d-pass",
+        ),
+        now=NOW,
+    )
+    assert not routine.wakes_desk
+    assert woken == []
+
+    for sev, title, msg, rid in (
+        ("decision", "sprawl grant needed", "Need grant", "d-dec"),
+        ("blocker", "gate: fail ci", "Tests failed", "d-fail"),
+        ("info", "gate: pass held", f"commit: {sha}\nhold: owner-review", "d-held"),
+    ):
+        _ = briefs.add_brief(
+            briefs.BriefInput("agent-practice", title, msg, sev, "repo", rid),
+            now=NOW + 1,
+        )
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput("agent-practice", "Follow-up", "Actionable"),
+        now=NOW + 2,
+    )
+    assert [reason.split(":", 1)[-1].strip() for _, reason in woken[:3]] == [
+        "sprawl grant needed",
+        "gate: fail ci",
+        "gate: pass held",
+    ]
+    assert woken[3][1].startswith("handoff ")
+
+
+def test_tick_dispatches_single_wake_on_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = isolate_hook_state(tmp_path, monkeypatch)
+    merged = dispatch_worktree.IntegrateResult(
+        "d-clean", "merged", "dispatch/d-clean", str(tmp_path / "repo"), division="ap"
+    )
+    pending = dispatch_worktree.IntegrateResult(
+        "d-hold",
+        "pending",
+        "dispatch/d-hold",
+        str(tmp_path / "repo"),
+        brief_id="receipt-missing",
+        detail="missing receipt",
+        division="ap",
+    )
+    monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [merged, pending])
+    monkeypatch.setattr("agent_ops.offload_return_collect.collect", list)
+    monkeypatch.setattr("agent_ops.dispatch_queue.reconcile_preemptions", list)
+    noticed: list[list[tuple[str, str, str]]] = []
+    monkeypatch.setattr(
+        "agent_ops.desk_cli.notify_outcomes",
+        lambda items: noticed.append(list(items)),
+    )
+    assert cli_parallel.cmd_tick_dispatches() == 0
+    assert noticed == [
+        [
+            (
+                "ap",
+                "dispatch-integrate:d-clean:merged",
+                "Dispatch d-clean merged `dispatch/d-clean` into repo.",
+            ),
+            (
+                "ap",
+                "dispatch-integrate:d-hold:pending:receipt-missing",
+                "Dispatch d-hold pending on `dispatch/d-hold` (receipt-missing): missing receipt",
+            ),
+        ]
+    ]

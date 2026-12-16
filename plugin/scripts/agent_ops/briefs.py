@@ -151,7 +151,6 @@ def auto_brief_on_stop(
             run_id=dispatch_id,
         )
         divisions.write_json_list(target, [b.to_dict() for b in (*existing, created)])
-    _ = wake_brief(created)
     return created
 
 
