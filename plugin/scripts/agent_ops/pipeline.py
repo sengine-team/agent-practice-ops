@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,6 +27,8 @@ DEFAULT_TIMEOUT = "2h"
 parse_duration_seconds = pipeline_briefs.parse_duration_seconds
 review_brief_is_clean = pipeline_briefs.review_brief_is_clean
 build_review_prompt = pipeline_briefs.build_review_prompt
+default_review_kind = pipeline_briefs.default_review_kind
+recorded_build = pipeline_briefs.recorded_build
 STRENGTHS = ("fast", "balanced", "max", "frontier")
 EFFORTS = ("low", "medium", "high", "xhigh")
 
@@ -69,6 +71,8 @@ class PipelineDeps:
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     on_stage: Callable[[str], None] | None = None
+    builder_kind: str = ""
+    original_task: str = ""
 
 
 @dataclass(frozen=True)
@@ -139,38 +143,39 @@ def pipeline_hold_reason(repo: str) -> str:
     return f"pipeline:{name or repo}:review"
 
 
+def _fail_open(error: PipelineResult) -> tuple[None, str, str, str, PipelineResult]:
+    return None, "", "", "", error
+
+
 def _resolve_build_worktree(
     opts: PipelineOptions, deps: PipelineDeps
-) -> tuple[DispatchWorktree | None, str, PipelineResult | None]:
+) -> tuple[DispatchWorktree | None, str, str, str, PipelineResult | None]:
     if opts.dispatch_id:
         rec = _find_worktree(opts.dispatch_id, deps.state_dir)
         if rec is None:
-            return (
-                None,
-                "",
+            return _fail_open(
                 PipelineResult(
                     False,
                     "dispatch",
                     build_dispatch_id=opts.dispatch_id,
                     detail=f"No build dispatch worktree found for {opts.dispatch_id}.",
-                ),
+                )
             )
         if rec.status != "active":
-            return (
-                None,
-                "",
+            return _fail_open(
                 PipelineResult(
                     False,
                     "dispatch",
                     build_dispatch_id=rec.dispatch_id,
                     repo=rec.repo,
                     detail=f"Build dispatch {rec.dispatch_id} is already {rec.status}.",
-                ),
+                )
             )
         hold_reason = pipeline_hold_reason(rec.repo)
         dispatch_worktree.pipeline_hold(rec.dispatch_id, hold_reason, deps.state_dir)
         _emit(deps, f"attached to build {rec.dispatch_id} in {rec.worktree}")
-        return rec, hold_reason, None
+        task, kind = pipeline_briefs.recorded_build(rec.dispatch_id, deps.state_dir)
+        return rec, hold_reason, kind or opts.kind, task or opts.task, None
     hold_reason = pipeline_hold_reason(opts.repo)
     res = deps.dispatch_fn(
         dispatch_worker.DispatchOptions(
@@ -187,27 +192,23 @@ def _resolve_build_worktree(
         )
     )
     if res.error:
-        return (
-            None,
-            "",
-            PipelineResult(False, "dispatch", repo=str(res.repo), detail=res.error),
+        return _fail_open(
+            PipelineResult(False, "dispatch", repo=str(res.repo), detail=res.error)
         )
     rec = _find_worktree(res.dispatch_id, deps.state_dir) if res.dispatch_id else None
     if rec is None:
-        return (
-            None,
-            "",
+        return _fail_open(
             PipelineResult(
                 False,
                 "dispatch",
                 build_dispatch_id=res.dispatch_id,
                 repo=str(res.repo),
                 detail="Build dispatch did not record an isolated git worktree.",
-            ),
+            )
         )
     dispatch_worktree.pipeline_hold(rec.dispatch_id, hold_reason, deps.state_dir)
     _emit(deps, f"dispatched build {rec.dispatch_id} ({res.agent}, {res.kind})")
-    return rec, hold_reason, None
+    return rec, hold_reason, res.kind or opts.kind, opts.task, None
 
 
 def _wait_build_stage(
@@ -242,12 +243,21 @@ def _run_review_stage(
     opts: PipelineOptions,
     deps: PipelineDeps,
 ) -> tuple[str, briefs.Brief | None, PipelineResult | None]:
+    review_kind = opts.review_kind or (
+        "" if opts.review_model else default_review_kind(deps.builder_kind)
+    )
     review_res = deps.dispatch_fn(
         dispatch_worker.DispatchOptions(
             repo=rec.repo,
-            task=build_review_prompt(rec, check.commit, build_brief, opts.review_task),
+            task=build_review_prompt(
+                rec,
+                check.commit,
+                build_brief,
+                opts.review_task,
+                original_task=deps.original_task,
+            ),
             mode="review",
-            kind=opts.review_kind,
+            kind=review_kind,
             name=f"review-{rec.dispatch_id}",
             permissions=opts.review_permissions,
             model=opts.review_model,
@@ -322,7 +332,9 @@ def run_pipeline(
 ) -> PipelineResult:
     """Drive build -> verify commit -> review -> fast-forward merge (+ optional push)."""
     ctx = PipelineDeps() if deps is None else deps
-    rec, hold_reason, err = _resolve_build_worktree(opts, ctx)
+    rec, hold_reason, builder_kind, original_task, err = _resolve_build_worktree(
+        opts, ctx
+    )
     if err is not None or rec is None:
         return err or PipelineResult(False, "dispatch", detail="No build worktree.")
     build_brief, err = _wait_build_stage(rec, opts, ctx)
@@ -339,6 +351,7 @@ def run_pipeline(
             detail=check.detail,
         )
     _emit(ctx, f"verified clean commit {check.commit[:12]} -> {check.target_branch}")
+    ctx = replace(ctx, builder_kind=builder_kind, original_task=original_task)
     review_id, review_brief, err = _run_review_stage(rec, check, build_brief, opts, ctx)
     if err is not None or review_brief is None:
         return err or PipelineResult(False, "review", build_dispatch_id=rec.dispatch_id)

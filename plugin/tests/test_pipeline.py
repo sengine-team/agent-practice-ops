@@ -236,13 +236,28 @@ def test_pipeline_end_to_end_build_review_fast_forward_without_push(
     )
     assert (dispatched[1].mode, dispatched[1].kind, dispatched[1].model) == (
         "review",
-        "",
+        "claude",
         None,
     )
-    assert f"{base_sha}..{res.commit}" in dispatched[1].task
+    prompt = dispatched[1].task
+    assert prompt.index("Original task:") < prompt.index("Derive the behavior")
+    assert prompt.index("Derive the behavior") < prompt.index("Only after that")
+    assert "The diff must implement the original task." in prompt
+    assert "gate: pass" not in prompt
+    assert f"{base_sha}..{res.commit}" in prompt
     assert _git(repo, "rev-parse", "refs/heads/master") == res.commit
     assert _git(remote, "rev-parse", "refs/heads/master") == base_sha
     assert not (repo / ".worktrees" / f"dispatch-{build_id}").exists()
+
+
+def test_review_family_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    got = [pipeline.default_review_kind(k) for k in ("grok", "claude", "codex")]
+    assert got == ["claude", "codex", "grok"]
+    _ = (tmp_path / "dispatches").mkdir()
+    row = '{"task":"Ship retry","agent_kind":"grok"}'
+    _ = (tmp_path / "dispatches" / "d1.json").write_text(row, encoding="utf-8")
+    monkeypatch.setattr("agent_ops.divisions.state_path", lambda: tmp_path)
+    assert pipeline.recorded_build("d1", tmp_path / "absent") == ("Ship retry", "grok")
 
 
 def test_pipeline_attach_dispatch_and_explicit_push(tmp_path: Path) -> None:

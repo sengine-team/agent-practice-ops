@@ -72,7 +72,7 @@ def configure_pipeline_parser(
     _ = cmd.add_argument(
         "--review-strength",
         choices=pipeline.STRENGTHS,
-        help="reviewer quota-select strength when --review-kind is omitted",
+        help="quota-select hint; ignored once a reviewer kind is set",
     )
     _ = cmd.add_argument(
         "--review-effort",
