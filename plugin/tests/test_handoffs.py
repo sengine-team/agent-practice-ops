@@ -134,8 +134,8 @@ def test_handoff_uses_live_leader_when_division_env_is_missing(
 
     monkeypatch.setattr(handoff_identity, "make_runner", lambda *_a, **_kw: herdr)
     inbox = ":" in division
-    notice = handoffs.HandoffInput(division, "Decision recovery", "Test", inbox=inbox)
-    item = handoffs.add_handoff(notice, receipt="h-b-resume-proof")
+    item = handoffs.Handoff(division, "T", "M", id="h-b-1", created=100.0, inbox=inbox)
+    handoffs.write_handoffs(handoffs.division_file(division, inbox=inbox), [item])
 
     assert cli.main(["handoff", "ack" if inbox else "done", item.id]) == expected
     updated = handoffs.find_handoff(item.id)
@@ -268,14 +268,14 @@ def test_inbox_handoff_lifecycle(
     monkeypatch.setenv("AGENT_OPS_DIVISION", "pdomain")
     assert (
         cli.main(
-            ["handoff", "add", "pd", "Inbox", "Synthetic", "--inbox", "--run", "8h"]
+            ["handoff", "add", "agent:pd", "Inbox", "Test", "--inbox", "--run", "8h"]
         )
         == 0
     )
     (item,) = handoffs.list_handoffs()
     legacy = handoffs.add_handoff(handoffs.HandoffInput("pd", "Legacy", "Synthetic"))
     assert handoffs.read_handoffs(handoffs.division_file("pdomain")) == [legacy]
-    capsys.readouterr()
+    assert " -> pdomain: Inbox" in capsys.readouterr().out
 
     for _attempt in range(2):
         assert (
