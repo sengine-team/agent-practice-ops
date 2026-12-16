@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 from typing import TYPE_CHECKING
 
 from agent_ops import sprawl_repo
@@ -31,7 +32,7 @@ def _widens_only(
     after = sprawl_repo.str_set(tree.get(key[0]), key[1])
     if before is None or after is None:
         return False
-    return bool(extras - before) and after - before <= extras
+    return all((bool(extras - before), after - before <= extras))
 
 
 def edge_lines(
@@ -41,20 +42,26 @@ def edge_lines(
     charts = sprawl_repo.charters(roots[0]), sprawl_repo.charters(roots[1])
     fields: dict[tuple[str, str], set[str]] = {}
     idents: set[str] = set()
+    residuals: set[str] = set()
     for target in targets:
         source, _, dest = target.partition("->")
         fields.setdefault((source, "may_import"), set()).add(dest)
         fields.setdefault((dest, "consumers"), set()).add(source)
         main_paths = sprawl_repo.module_files(roots[0], charts[0].get(dest, {}))
         tree_paths = sprawl_repo.module_files(roots[1], charts[1].get(dest, {}))
-        idents.update(
-            f"{source} -> {dest} : {path}" for path in main_paths | tree_paths
-        )
+        idents.update(f"{source} -> {dest} : {p}" for p in main_paths | tree_paths)
+        for vals, other in (
+            (sprawl_repo.str_set(charts[0].get(source), "may_import"), dest),
+            (sprawl_repo.str_set(charts[0].get(dest), "consumers"), source),
+        ):
+            if vals is not None and other not in vals:
+                residuals.add(f"charter-import:residual:{json.dumps([source, dest])}")
     keys = [
         f"module.{name}.{field}"
         for (name, field), extras in fields.items()
         if _widens_only(*charts, (name, field), extras)
     ]
+    keys.extend(sorted(residuals))
     idents -= baseline_edges(roots[0])
     keys.extend(f"baseline:edges/{ident}" for ident in sorted(idents))
     return tuple(f"limit-weakening:{key}={division}" for key in keys)
@@ -197,10 +204,6 @@ def sprawl_lines(grant: str, repo: Path, checkout: Path) -> tuple[str, ...]:
     builder = _KEY_BUILDERS.get(kind)
     if builder is None:
         return (grant,)
-    charts: tuple[Charters, Charters] = (
-        ({}, {})
-        if kind == "accepted-cap"
-        else (sprawl_repo.charters(repo), sprawl_repo.charters(checkout))
-    )
+    charts = sprawl_repo.charters(repo), sprawl_repo.charters(checkout)
     keys = builder(target, (repo, checkout), charts)
     return tuple(f"limit-weakening:{key}={division}" for key in keys)

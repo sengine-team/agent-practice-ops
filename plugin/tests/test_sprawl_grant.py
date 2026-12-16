@@ -39,17 +39,15 @@ def _charter(
     big_budget: int = 2600,
     extra: str = "",
 ) -> None:
-    _ = (root / "agent-practice-sprawl.toml").write_text(
-        '[[module]]\nname = "agent_ops.parser"\npaths = ["src/parser.py"]\n'
-        f"budget_lines = {budget}\ncapabilities = [{caps}]\n"
-        f"external = [{ext}]\nmay_import = [{imports}]\n"
-        '[[module]]\nname = "agent_ops.tools"\npaths = ["src/tools.py", "src/more/*.py"]\n'
+    text = (
+        f'[[module]]\nname = "agent_ops.parser"\npaths = ["src/parser.py"]\nbudget_lines = {budget}\n'
+        f"capabilities = [{caps}]\nexternal = [{ext}]\nmay_import = [{imports}]\n"
+        f'[[module]]\nname = "agent_ops.tools"\npaths = ["src/tools.py", "src/more/*.py"]\n'
         f"consumers = [{consumers}]\n"
-        '[[module]]\nname = "agent_ops.big"\npaths = ["src/big_a.py", "src/big_b.py"]\n'
-        f"budget_lines = {big_budget}\ncapabilities = []\nexternal = []\nmay_import = []\n"
-        + extra,
-        encoding="utf-8",
+        f'[[module]]\nname = "agent_ops.big"\npaths = ["src/big_a.py", "src/big_b.py"]\n'
+        f"budget_lines = {big_budget}\ncapabilities = []\nexternal = []\nmay_import = []\n{extra}"
     )
+    _ = (root / "agent-practice-sprawl.toml").write_text(text, encoding="utf-8")
 
 
 def _pair(
@@ -78,15 +76,12 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Setup:
     owner = briefs.add_brief(briefs.BriefInput("general", "Owner", "Extend", "info"))
     kinds = '["limit-weakening", "edge", "new-module", "capability", "accepted-cap", "external-dep"]'
     _ = (config / "config.toml").write_text(
-        f'[divisions.practice]\nrepos = ["{repo}"]\n'
-        '[[sprawl_delegations]]\ndivision = "practice"\nkinds = ["edge"]\n'
-        'evidence = "b-missing"\n'
-        '[[sprawl_delegations]]\ndivision = "practice"\n'
+        f'[divisions.practice]\nrepos = ["{repo}"]\n[[sprawl_delegations]]\ndivision = "practice"\n'
+        f'kinds = ["edge"]\nevidence = "b-missing"\n[[sprawl_delegations]]\ndivision = "practice"\n'
         f'kinds = {kinds}\nevidence = "{owner.id}"\n',
         encoding="utf-8",
     )
-    scopes = (BUDGET, EDGE, SPLIT, CAPABILITY, ACCEPTED)
-    pairs = {scope: _pair(repo, scope) for scope in scopes}
+    pairs = {s: _pair(repo, s) for s in (BUDGET, EDGE, SPLIT, CAPABILITY, ACCEPTED)}
     pairs[EXT_DEP] = _pair(repo, EXT_DEP, expert_note=EXT_CHECK)
     return Setup(repo, pairs)
 
@@ -120,12 +115,14 @@ def test_grant_records_rows_that_export_budget_and_edge_lines(
     assert _grant(setup, EDGE) == 0
     assert _grant(setup, EDGE) == 0
     assert [row["kind"] for row in _rows()] == ["limit-weakening", "edge"]
-    assert "exports limit-weakening:module.agent_ops.tools.consumers=practice" in (
-        capsys.readouterr().out
+    assert (
+        "exports limit-weakening:module.agent_ops.tools.consumers=practice"
+        in capsys.readouterr().out
     )
     assert _lines(setup) == [
         f"{EDGE_LINE}src/more/extra.py=practice",
         f"{EDGE_LINE}src/tools.py=practice",
+        'limit-weakening:charter-import:residual:["agent_ops.parser", "agent_ops.tools"]=practice',
         "limit-weakening:module.agent_ops.parser.budget_lines=practice",
         "limit-weakening:module.agent_ops.parser.may_import=practice",
         "limit-weakening:module.agent_ops.tools.consumers=practice",
@@ -136,26 +133,24 @@ def test_grant_records_rows_that_export_budget_and_edge_lines(
     )
 
 
-def test_grants_lapse_once_landed_and_ignore_other_changes(
-    setup: Setup, tree: Path
-) -> None:
+def test_grants_lapse_once_landed(setup: Setup, tree: Path) -> None:
     assert _grant(setup, BUDGET) == 0
     assert _grant(setup, EDGE) == 0
     _charter(tree, 130, '"agent_ops.tools", "agent_ops.other"', '"agent_ops.parser"')
     assert _lines(setup, tree) == [
         f"{EDGE_LINE}src/more/extra.py=practice",
         f"{EDGE_LINE}src/tools.py=practice",
+        'limit-weakening:charter-import:residual:["agent_ops.parser", "agent_ops.tools"]=practice',
         "limit-weakening:module.agent_ops.tools.consumers=practice",
     ]
     _charter(setup.repo, 120, '"agent_ops.tools"', '"agent_ops.parser"')
-    files = ("tools.py", "more/extra.py")
     edges = {
-        f"agent_ops.parser -> agent_ops.tools : src/{f}": {"value": 1} for f in files
+        f"agent_ops.parser -> agent_ops.tools : src/{f}": {"value": 1}
+        for f in ("tools.py", "more/extra.py")
     }
-    baseline = setup.repo / ".agent-practice-sprawl" / "baseline.json"
-    baseline.parent.mkdir()
-    _ = baseline.write_text(
-        json.dumps({"sections": {"edges": edges}}), encoding="utf-8"
+    (d := setup.repo / ".agent-practice-sprawl").mkdir()
+    _ = (d / "baseline.json").write_text(
+        json.dumps({"sections": {"edges": edges}}), "utf-8"
     )
     assert _lines(setup) == []
     assert sprawl_approvals.has_grant(setup.repo, BUDGET, "practice")
@@ -166,11 +161,11 @@ def test_edge_grants_cover_charter_additions(
     setup: Setup, tree: Path, extra: str
 ) -> None:
     assert _grant(setup, EDGE) == 0
-    for scope in (
+    for s in (
         "edge:agent_ops.parser->agent_ops.big",
         "edge:agent_ops.big->agent_ops.tools",
     ):
-        assert _grant(setup, scope, _pair(setup.repo, scope)) == 0
+        assert _grant(setup, s, _pair(setup.repo, s)) == 0
     imports = f'"agent_ops.tools", "agent_ops.big"{extra}'
     consumers = f'"agent_ops.parser", "agent_ops.big"{extra}'
     _charter(tree, imports=imports, consumers=consumers)
@@ -185,17 +180,25 @@ def test_unsafe_module_paths_cannot_add_approval_lines(setup: Setup) -> None:
     assert _grant(setup, EDGE) == 0
     evil = "x=practice\nlimit-weakening:module.agent_ops.parser.external.py"
     _ = (setup.repo / "src" / "more" / evil).write_text("", encoding="utf-8")
-    config = setup.repo / "agent-practice-sprawl.toml"
-    text = config.read_text(encoding="utf-8").replace(
-        '"src/more/*.py"]', '"src/more/*.py", "/etc/*", "../*", "a\\nb=c"]'
-    )
-    _ = config.write_text(text, encoding="utf-8")
+    cfg = setup.repo / "agent-practice-sprawl.toml"
+    old, new = '"src/more/*.py"]', '"src/more/*.py", "/etc/*", "../*", "a\\nb=c"]'
+    _ = cfg.write_text(cfg.read_text("utf-8").replace(old, new), "utf-8")
     assert _lines(setup) == [
         f"{EDGE_LINE}src/more/extra.py=practice",
         f"{EDGE_LINE}src/tools.py=practice",
+        'limit-weakening:charter-import:residual:["agent_ops.parser", "agent_ops.tools"]=practice',
         "limit-weakening:module.agent_ops.parser.may_import=practice",
         "limit-weakening:module.agent_ops.tools.consumers=practice",
     ]
+
+
+def test_edge_lines_residual_until_landed(setup: Setup, tree: Path) -> None:
+    tgt = "agent_ops.parser->agent_ops.tools"
+    res = f"limit-weakening:charter-import:residual:{json.dumps(tgt.split('->'))}=practice"
+    _charter(tree, imports='"agent_ops.tools"', consumers='"agent_ops.parser"')
+    assert res in sprawl_exports.edge_lines((tgt,), (setup.repo, tree), "practice")
+    _charter(setup.repo, imports='"agent_ops.tools"', consumers='"agent_ops.parser"')
+    assert res not in sprawl_exports.edge_lines((tgt,), (setup.repo, tree), "practice")
 
 
 @pytest.mark.parametrize(
@@ -238,14 +241,13 @@ def test_grant_refuses_owner_tier_targets(
 def test_external_dep_requires_expert_attestation_and_zero_spend(
     setup: Setup, tree: Path
 ) -> None:
-    bad_notes = (
-        "",
-        EXT_CHECK.replace("beats-custom=true", "beats-custom=false"),
-        EXT_CHECK.replace("license=compatible", "license=gpl"),
-        EXT_CHECK.replace("health=ok", "health=stale"),
-        EXT_CHECK.replace("spend=0", "spend=paid"),
+    bad = (
+        ("=true", "=false"),
+        ("=compatible", "=gpl"),
+        ("=ok", "=stale"),
+        ("=0", "=paid"),
     )
-    for note in bad_notes:
+    for note in ("", *(EXT_CHECK.replace(a, b) for a, b in bad)):
         assert _grant(setup, EXT_DEP, _pair(setup.repo, EXT_DEP, expert_note=note)) == 1
     assert _rows() == []
     assert _grant(setup, EXT_DEP) == 0
@@ -267,8 +269,8 @@ def test_new_module_split_allows_any_size_and_checks_clean_split(
     _charter(setup.repo, big_budget=800)
     assert _grant(setup, SPLIT) == 0
     expected = [
-        "limit-weakening:module.agent_ops.big.split=practice",
-        "limit-weakening:module.agent_ops.big_part.budget_lines=practice",
+        f"limit-weakening:module.agent_ops.{x}=practice"
+        for x in ("big.split", "big_part.budget_lines")
     ]
     assert _lines(setup) == expected
     child = (
@@ -282,8 +284,7 @@ def test_new_module_split_allows_any_size_and_checks_clean_split(
         child.replace("external = []", 'external = ["requests"]'),
         child.replace('"agent_ops.big"]', '"agent_ops.tools"]'),
         child.replace('"src/big_b.py"]', '"src/big_b.py", "src/future/**"]'),
-        child
-        + '[[module.exceptions]]\nimport = "x"\nreason = "r"\nexpires = "2027-01-01"\n',
+        f'{child}[[module.exceptions]]\nimport = "x"\nreason = "r"\nexpires = "2027-01-01"\n',
     )
     for bad in bad_children:
         _charter(tree, big_budget=400, extra=bad)
@@ -335,11 +336,12 @@ def test_capability_grant_requires_matching_existing_code(
     _ = (tree / "src" / "parser.py").write_text("x = 1\n", encoding="utf-8")
     _ = (tree / "src" / "more" / "with space.py").write_text("z = 1\n", "utf-8")
     toml_tree = tree / "agent-practice-sprawl.toml"
+    old_p, new_p = (
+        'paths = ["src/parser.py"]',
+        'paths = ["src/parser.py", "src/more/*.py"]',
+    )
     _ = toml_tree.write_text(
-        toml_tree.read_text("utf-8").replace(
-            'paths = ["src/parser.py"]', 'paths = ["src/parser.py", "src/more/*.py"]'
-        ),
-        "utf-8",
+        toml_tree.read_text("utf-8").replace(old_p, new_p), "utf-8"
     )
     assert _lines(setup, tree) == []
     _charter(setup.repo, caps='"subprocess"')
@@ -361,12 +363,11 @@ def test_accepted_cap_requires_all_added_edges_within_90_days(
     edge = {"accepted": today.isoformat(), "expires": ok_exp, "value": 1}
     _ = base.write_text(json.dumps({"sections": {"edges": {"a->b": edge}}}), "utf-8")
     assert _lines(setup, tree) == expected
-    bad_cases = (
+    for sections in (
         {"edges": {"a->b": {**edge, "expires": late_exp}}},
         {"edges": {"a->b": {"accepted": today.isoformat(), "value": 1}}},
         {"functions": {"f": edge}},
-    )
-    for sections in bad_cases:
+    ):
         _ = base.write_text(json.dumps({"sections": sections}), "utf-8")
         assert _lines(setup, tree) == []
     _ = base.write_text(json.dumps({"sections": {"edges": {"a->b": edge}}}), "utf-8")
@@ -389,12 +390,9 @@ def test_grant_refuses_unproven_evidence(
     assert _grant(setup, BUDGET, (edge_decision, edge_expert)) == 1
     assert _grant(setup, BUDGET, _pair(tmp_path / "elsewhere", BUDGET)) == 1
     lines = capsys.readouterr().err.splitlines()
+    want = ["decision", "expert opinion", "expert opinion", "decision", "decision"]
     assert [line.split(" must ")[0].removeprefix("agent-ops: ") for line in lines] == [
-        "refused: decision",
-        "refused: expert opinion",
-        "refused: expert opinion",
-        "refused: decision",
-        "refused: decision",
+        f"refused: {w}" for w in want
     ]
     assert _rows() == []
 
@@ -417,10 +415,9 @@ def test_grant_refuses_workers_and_worktrees(
 
 
 def test_hand_written_row_outside_remit_exports_nothing(setup: Setup) -> None:
-    config = divisions.config_path()
-    text = config.read_text(encoding="utf-8")
-    _ = config.write_text(
-        text.replace('"limit-weakening", "edge"', '"edge"'), encoding="utf-8"
+    cfg = divisions.config_path()
+    _ = cfg.write_text(
+        cfg.read_text("utf-8").replace('"limit-weakening", "edge"', '"edge"'), "utf-8"
     )
     assert _grant(setup, BUDGET) == 1
     decision, expert = setup.briefs[BUDGET]
