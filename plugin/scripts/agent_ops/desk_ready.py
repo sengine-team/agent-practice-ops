@@ -39,7 +39,9 @@ def _format_wake_body(div_name: str, fp: str, items: tuple[str, ...]) -> str:
     return (
         f"{_CHECK_PREFIX}{fp}] for division `{div_name}`: {shown}. "
         "Review open handoffs, ready backlog and the division garden digest. "
-        "Dispatch authorized ready work without waiting for the owner. "
+        "Dispatch authorized ready work without waiting for the owner. Dispatch independent work in parallel "
+        "this turn as RAM and quota allow. Serialize only tasks that edit the same files "
+        "or depend on an unmerged prerequisite. "
         "Use a time-boxed batch only if the owner requests one. Respect holds, "
         "close completed handoffs and briefs, and continue until nothing is ready. "
         "If all listed work is waiting, surface the owner decision or park the plan. "

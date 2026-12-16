@@ -78,7 +78,7 @@ def _deliver_one(item: handoffs.Handoff, now: float) -> wake.WakeResult:
         f"{prefix}New handoff queued for division `{item.division}` "
         "(mark finished with `agent-ops handoff done <id>`):",
         _handoff_line(item, now),
-        "Division leaders should continue with authorized ready backlog and garden fixes while the division is on.",
+        "While the division is on, use the Oversee skill to dispatch ready, independent handoffs, reviews, backlog, and garden fixes in parallel this turn within authorization, RAM, and quota.",
     ]
     opts = wake.WakeOptions(
         f"handoff:{item.id}", item.id, now=now, pointer=True, priority=item.priority
