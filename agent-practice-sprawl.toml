@@ -219,7 +219,7 @@ reason = "Split claim leases, protected verification guards, integration branch 
 owns = "Exclusive unit claims with TTL leases, protected configuration write guards, integration branch merge progress, conflict detection, and run completion checks."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.gitrun", "agent_ops.module_scope", "agent_ops.tools", "agent_ops.units"]
-consumers = ["agent_ops.cli", "agent_ops.fleet", "agent_ops.hook", "agent_ops.landing", "agent_ops.summary", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.fleet", "agent_ops.hook", "agent_ops.landing", "agent_ops.summary", "agent_ops.workers"]
 
 [[module]]
 name = "tests.claims"
@@ -517,16 +517,18 @@ consumers = ["agent_ops.clean", "agent_ops.dispatch", "agent_ops.garden", "agent
 name = "agent_ops.dispatch_worktree"
 paths = [
     "plugin/scripts/agent_ops/dispatch_worktree.py",
+    "plugin/scripts/agent_ops/dispatch_worktree_gate.py",
     "plugin/scripts/agent_ops/dispatch_worktree_merge.py",
     "plugin/scripts/agent_ops/dispatch_worktree_store.py",
     "plugin/scripts/agent_ops/dispatch_worktree_target.py",
     "plugin/scripts/agent_ops/folder_trust.py",
 ]
-budget_lines = 760
+# Measured 927 so an open protected-config hold tracks the tip before a gate or SHA refusal (h-20261216-0252-dc05).
+budget_lines = 927
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden. Lead decision b-20261214-0045-e36d grants 780 for fork integration branches, with a redesign due by 2027-01-13."
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.division_pause"]
+may_import = ["agent_ops.claims", "agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.division_pause"]
 consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return", "agent_ops.preempt"]
 
 [[module]]
@@ -535,7 +537,8 @@ paths = []
 tests = ["plugin/tests/test_dispatch_worktree.py"]
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 610 for garden-comms-chat Neon units.
-budget_lines = 610
+# Measured 768 so an open protected-config hold tracks the tip before a gate or SHA refusal (h-20261216-0252-dc05).
+budget_lines = 768
 reason = "Account for the Git integration tests that exercise dispatch, CLI, brief storage, and garden together. Lead decision b-20261214-0045-e36d grants 515 for the fork integration regressions."
 owns = "Real Git worktree fixtures for dispatch creation, integration, and escalation across the CLI and garden."
 
@@ -745,7 +748,8 @@ name = "tests.integrate"
 paths = []
 tests = ["plugin/tests/test_integrate.py"]
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
-budget_lines = 1155
+# Measured 1161 so the hook-failure fixture names the branch tip (h-20261216-0252-dc05).
+budget_lines = 1161
 reason = "Account separately for the integration suite that exercises real Git, the CLI, and hooks. The budget adds 15% to 971 nonblank lines."
 owns = "Integration queue regression tests for merge gates, scope checks, and recovery."
 
@@ -1037,7 +1041,8 @@ paths = [
 # Lead decision b-20261216-0059-a2a2 and expert b-20261216-0101-7ee4 cover the closed-worker inbox check.
 # Lead decision b-20261216-0452-47d0 and expert b-20261216-0454-173e cover the former standalone inbox check.
 # Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
-budget_lines = 1825
+# Refreshed to 1826 (+1 line in garden_docs_dispatch.py for commit SHA guidance, h-20261216-0252-dc05; lead decision b-20261216-1016-d135, expert b-20261216-1017-354a).
+budget_lines = 1826
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
@@ -1466,7 +1471,8 @@ tests = []
 # raised from 413 to 456 for bug b-20261214-0211-be8a, lead grant on b-20261214-0312-b97e
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 554 -> 562 for GAP-04/05/06.
-budget_lines = 562
+# Measured 563 so a remote worker records the branch tip (h-20261216-0252-dc05).
+budget_lines = 563
 reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). New for d-20261213-1705-9e39: Legion workers committed and filed briefs on Legion, but nothing tracked them on main, so no brief, branch, or clean receipt came back."
 owns = "Records of dispatches running on an offload host, relaying their worker briefs into this machine's brief store, and fetching a finished build branch back as a tracked dispatch worktree so the normal dispatch merge integrates it."
 capabilities = ["subprocess"]
@@ -1488,7 +1494,8 @@ paths = []
 tests = ["plugin/tests/test_offload_return.py", "plugin/tests/offload_master_up.py"]
 # raised from 470 to 522 for bug b-20261214-0211-be8a, lead grant on b-20261214-0312-b97e
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 522 -> 534 for GAP-04/05/06.
-budget_lines = 534
+# Measured 538 so the return fixture names the branch tip (h-20261216-0252-dc05).
+budget_lines = 538
 reason = "Cover main-only routing, the peer-ssh master check, brief relay, branch return and merge, and remote pane resolution apart from the offload suites, which sit at their budgets. Raised 424 -> 470 measured under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "Regression coverage for keeping main-only dispatches local, refusing an offload host this machine holds no SSH master to, relaying remote briefs once, returning and merging a remote branch, and resolving a recorded remote pane before a local twin."
 capabilities = []
@@ -1719,7 +1726,8 @@ tests = ["plugin/tests/test_merge_holds.py"]
 # Raised to the measured 544 in lead grant b-20261214-0141-51fb.
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
 # Lead grant b-20261215-2010-c772 and expert brief b-20261215-2011-c7e1 cover ready-work decision and hold lookup.
-budget_lines = 681
+# Measured 708 so hold fixtures name the branch tip and an open protected hold tracks the current diff (h-20261216-0252-dc05).
+budget_lines = 708
 reason = "Handoff h-20261213-2210-732c: structured merge holds so owner review and live-config changes cannot be merged by deterministic integration on prose alone."
 owns = "The merge hold store and its agent-ops hold command, parsing hold lines from worker briefs, and refusing dispatch and unit merges past an open hold or a diff a live config symlink exposes."
 capabilities = []

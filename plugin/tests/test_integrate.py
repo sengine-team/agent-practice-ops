@@ -424,20 +424,26 @@ def test_dispatch_merge_hook_failure_reports_rewrites_and_restores_main(
     )
     assert rec is not None
     wt = Path(rec.worktree)
-    (wt / "pyproject.toml").write_text("[project]\nname = 'worker'\n")
+    (wt / "notes-worker.txt").write_text("worker\n")
     (wt / "feature.txt").write_text("feature\n")
     _ = git(wt, "add", ".")
     _ = git(wt, "commit", "-m", "worker edit")
+    tip = git(wt, "rev-parse", "HEAD")
     _ = briefs.add_brief(
         briefs.BriefInput(
-            "agent-practice", "gate: pass", "Passed", "info", repo.name, rec.dispatch_id
+            "agent-practice",
+            "gate: pass",
+            f"Passed\ncommit: {tip}",
+            "info",
+            repo.name,
+            rec.dispatch_id,
         )
     )
     notes = repo / "notes.txt"
     _ = notes.write_text("keep\n")
     hook = repo / ".git/hooks/pre-merge-commit"
     _ = hook.write_text(
-        "#!/bin/sh\nprintf 'rewritten\\n' > pyproject.toml\n"
+        "#!/bin/sh\nprintf 'rewritten\\n' > notes-worker.txt\n"
         "echo 'Update pins...................Failed'\n"
         "echo '- hook id: pre-commit-update'\n"
         "echo '- files were modified by this hook'\nexit 1\n"
@@ -450,7 +456,7 @@ def test_dispatch_merge_hook_failure_reports_rewrites_and_restores_main(
     assert result.outcome == "failed", result.detail
     [blocker] = [b for b in briefs.list_briefs() if b.severity == "blocker"]
     assert "pre-commit-update" in blocker.summary
-    assert "rewritten by hooks: pyproject.toml" in blocker.summary
+    assert "rewritten by hooks: notes-worker.txt" in blocker.summary
     assert "feature.txt" not in blocker.summary
     assert result.conflict_files == ()
     assert git(repo, "status", "--porcelain") == "?? notes.txt"

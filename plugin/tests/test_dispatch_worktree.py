@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -84,16 +85,22 @@ def _file_result(
     now: float | None = None,
     division: str = "agent-practice",
     title: str = "gate: pass",
+    summary: str = "Test gate finished",
+    bind: bool = True,
 ) -> briefs.Brief:
+    text = summary
+    if bind:
+        try:
+            tip = _git(repo, "rev-parse", f"refs/heads/dispatch/{run_id}")
+        except subprocess.CalledProcessError:
+            tip = ""
+        if (
+            tip
+            and re.search(rf"(?i)commit:\s*{re.escape(tip)}(?![0-9a-f])", text) is None
+        ):
+            text = f"{text}\ncommit: {tip}"
     return briefs.add_brief(
-        briefs.BriefInput(
-            division,
-            title,
-            "Test gate finished",
-            severity,
-            repo.name,
-            run_id,
-        ),
+        briefs.BriefInput(division, title, text, severity, repo.name, run_id),
         now=now,
     )
 
@@ -146,6 +153,7 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     assert all(tok in body for tok in toks)
     assert "into main" not in body
     assert "File any `decision` briefs before the final `info` gate brief." in body
+    assert "commit: <full SHA>" in body
     assert f"division {rec.division}, even if the task names another" in body
     for ro_mode in ("investigate", "review"):
         ro_calls: list[list[str]] = []
@@ -636,6 +644,175 @@ def test_tick_dispatches_verifies_tip_receipt_without_storing_hold(
     assert second.outcome == "merged"
     assert _git(repo, "rev-parse", "master^2") == tip
     assert merge_holds.load_holds(state) == []
+
+
+def test_merge_refuses_a_gate_brief_that_does_not_name_the_tip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-sha"
+    _init_repo(repo, "master")
+    rec = _feature_worktree(repo, state, "d-sha", "ao-sha")
+    tip = _git(Path(rec.worktree), "rev-parse", "HEAD")
+    herdr = _herdr_stub([{"name": "ao-sha", "agent_status": "done"}])
+
+    def once(summary: str, now: float) -> str:
+        _file_result(repo, rec.dispatch_id, summary=summary, bind=False, now=now)
+        (result,) = dispatch_worktree.integrate_completed(herdr=herdr, state_dir=state)
+        assert result.outcome == "pending"
+        assert result.brief_id
+        assert not (repo / "feature.txt").exists()
+        return result.detail
+
+    assert "records no commit SHA" in once("checks passed", 1)
+    assert tip in once(f"commit: {'a' * 40}", 2)
+    assert "records no commit SHA" in once(f"commit: {tip[:12]}", 3)
+    _commit_file(Path(rec.worktree), "again.txt", "again\n", "second commit")
+    moved = _git(Path(rec.worktree), "rev-parse", "HEAD")
+    assert tip in once(f"commit: {tip}", 4)
+    _file_result(
+        repo, rec.dispatch_id, summary=f"commit: {moved.upper()}", bind=False, now=5
+    )
+    (merged,) = dispatch_worktree.integrate_completed(herdr=herdr, state_dir=state)
+    assert merged.outcome == "merged"
+    assert _git(repo, "rev-parse", "HEAD^2") == moved
+
+
+def test_protected_config_diff_opens_a_lead_hold_until_released(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-guard"
+    _init_repo(repo, "master")
+    rec = _feature_worktree(repo, state, "d-guard", "ao-guard", "app.txt")
+    _commit_file(Path(rec.worktree), "justfile", "check:\n", "touch the justfile")
+    _commit_file(
+        Path(rec.worktree),
+        "agent-verify.toml",
+        'base = "master"\n',
+        "touch agent-verify",
+    )
+    _file_result(repo, rec.dispatch_id)
+    herdr = _herdr_stub([{"name": "ao-guard", "agent_status": "done"}])
+
+    def tick() -> dispatch_worktree.IntegrateResult:
+        (result,) = dispatch_worktree.integrate_completed(herdr=herdr, state_dir=state)
+        return result
+
+    held = tick()
+    assert held.outcome == "pending"
+    assert "protected-config" in held.detail
+    assert "justfile" in held.detail
+    assert "agent-verify.toml" in held.detail
+    assert "app.txt" not in held.detail
+    [hold] = merge_holds.load_holds(state)
+    assert (hold.authority, hold.reason, hold.released, hold.id) == (
+        "lead",
+        "protected-config",
+        None,
+        held.brief_id,
+    )
+    assert tick().brief_id == hold.id
+    assert len(merge_holds.load_holds(state)) == 1
+    assert not (repo / "justfile").exists()
+    released = merge_holds.release_hold(hold.id, {}, state_dir=state)
+    assert not isinstance(released, str)
+    assert released.released_by == "owner"
+    merged = tick()
+    assert merged.outcome == "merged"
+    assert (repo / "justfile").is_file()
+    assert (repo / "agent-verify.toml").is_file()
+
+
+def test_resolved_blocker_does_not_hide_the_gate_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-rank"
+    _init_repo(repo, "master")
+    rec = _feature_worktree(repo, state, "d-rank", "ao-rank")
+    _file_result(repo, rec.dispatch_id, now=1)
+    blocker = _file_result(
+        repo,
+        rec.dispatch_id,
+        "blocker",
+        now=2,
+        title="stop",
+        summary="wait",
+        bind=False,
+    )
+    assert briefs.resolve_brief(blocker.id, now=3, state_dir=state) is not None
+    herdr = _herdr_stub([{"name": "ao-rank", "agent_status": "done"}])
+    (merged,) = dispatch_worktree.integrate_completed(herdr=herdr, state_dir=state)
+    assert merged.outcome == "merged"
+    assert (repo / "feature.txt").is_file()
+
+
+def test_protected_hold_follows_the_diff_and_a_failed_list_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-list"
+    _init_repo(repo, "master")
+    rec = _feature_worktree(repo, state, "d-list", "ao-list", "app.txt")
+    _commit_file(Path(rec.worktree), "justfile", "check:\n", "touch the justfile")
+    _file_result(repo, rec.dispatch_id, now=1)
+    real = make_runner("git")
+    deny = True
+
+    def git(argv: Sequence[str]) -> CommandResult:
+        if deny and "--name-only" in argv:
+            return CommandResult(1, "", "diff failed")
+        return real(argv)
+
+    herdr = _herdr_stub([{"name": "ao-list", "agent_status": "done"}])
+
+    def tick() -> dispatch_worktree.IntegrateResult:
+        (result,) = dispatch_worktree.integrate_completed(
+            herdr=herdr, git=git, state_dir=state
+        )
+        return result
+
+    blocked = tick()
+    assert blocked.outcome == "pending"
+    assert blocked.detail == "could not list the diff"
+    assert merge_holds.load_holds(state) == []
+    deny = False
+    held = tick()
+    assert "justfile" in held.detail
+    assert "agent-verify.toml" not in held.detail
+    [hold] = merge_holds.load_holds(state)
+    assert held.brief_id == hold.id
+    _commit_file(
+        Path(rec.worktree),
+        "agent-verify.toml",
+        'base = "master"\n',
+        "touch agent-verify",
+    )
+    _file_result(
+        repo,
+        rec.dispatch_id,
+        "decision",
+        now=2,
+        title="needs a look",
+        summary="wait",
+        bind=False,
+    )
+    pending = tick()
+    assert pending.outcome == "pending"
+    assert "decision" in pending.detail
+    [again] = merge_holds.load_holds(state)
+    assert (again.id, again.released, again.detail) == (
+        hold.id,
+        None,
+        "agent-verify.toml, justfile",
+    )
+    deny = True
+    stalled = tick()
+    assert (stalled.outcome, stalled.brief_id) == ("pending", hold.id)
+    [kept] = merge_holds.load_holds(state)
+    assert kept.detail == again.detail
+    assert not (repo / "justfile").exists()
 
 
 def test_scan_conflicts_collapses_records_older_than_72h(tmp_path: Path) -> None:

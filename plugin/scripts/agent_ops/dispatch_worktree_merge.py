@@ -10,10 +10,11 @@ from typing import TYPE_CHECKING
 from agent_ops import briefs, divisions, merge_hold_gate, token_usage
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.commands import Runner, make_runner, merge_commit, merge_failure
+from agent_ops.dispatch_worktree_gate import before_other_refusals, protected_refusal
 from agent_ops.dispatch_worktree_target import (
     check_checkout,
+    commit_refusal,
     defer_integration,
-    gate_readiness,
     integration_branch,
     merge_readiness,
 )
@@ -166,6 +167,9 @@ def _integrate_ready(
     contained = git_run(
         ["-C", rec.repo, "merge-base", "--is-ancestor", oid, f"refs/heads/{target}"]
     )
+    early = before_other_refusals(rec, target, oid, git_run, state_dir)
+    if early is not None:
+        return early
     if contained.returncode == 0:
         # Already landed: no checkout of the integration branch is needed.
         return _finalize_clean_merge(rec, oid, git_run, state_dir)
@@ -189,6 +193,12 @@ def _integrate_on_target(
     blocked = merge_readiness(rec, target, git_run, state_dir)
     if blocked is not None:
         return blocked
+    refused = commit_refusal(rec, oid, state_dir)
+    if refused is not None:
+        return refused
+    protected = protected_refusal(rec, target, oid, git_run, state_dir)
+    if protected is not None:
+        return protected
     if held := merge_hold_refusal(rec, target, git_run, state_dir, tip=oid):
         return rec.result("pending", held.describe(), brief_id=held.id)
     merged, hooks = merge_commit(rec.repo, oid, git=git)
@@ -218,7 +228,5 @@ def integrate_dispatch(
         if statuses is None:
             return rec.result("deferred", "herdr down")
         git_run = make_runner("git") if git is None else git
-        blocked = _readiness_check(rec, statuses, git_run) or gate_readiness(
-            rec, state_dir
-        )
+        blocked = _readiness_check(rec, statuses, git_run)
         return blocked if blocked is not None else _integrate_ready(rec, git, state_dir)

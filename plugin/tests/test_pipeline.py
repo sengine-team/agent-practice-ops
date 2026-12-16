@@ -182,7 +182,10 @@ def test_pipeline_end_to_end_build_review_fast_forward_without_push(
             assert wt
             _ = _brief(state_dir, build_id, "Charter note", "Decision", "decision")
         elif step == 2:
-            _ = _brief(state_dir, build_id, "gate: pass", "CI exit 0")
+            tip = _git(
+                repo / ".worktrees" / f"dispatch-{build_id}", "rev-parse", "HEAD"
+            )
+            _ = _brief(state_dir, build_id, "gate: pass", f"CI exit 0\ncommit: {tip}")
             for b in briefs.list_briefs("agent-practice", state_dir=state_dir):
                 if b.severity == "decision":
                     _ = briefs.resolve_brief(b.id, state_dir=state_dir)

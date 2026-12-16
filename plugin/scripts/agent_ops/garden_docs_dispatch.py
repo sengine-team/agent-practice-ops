@@ -117,7 +117,8 @@ def _doc_task_text(repo_name: str, reasons: Sequence[str]) -> str:
         "Sweep recent commits since the last doc update, update the manual, README, "
         "reference/feature docs, and skills with concrete detail for changed CLI flags, "
         "config, and behavior, clear agent-practice-docs stale/drifted findings, "
-        "run repo docs and CI gates, commit cleanly, and file a gate: pass info brief."
+        "run repo docs and CI gates, commit cleanly, and file a gate: pass info brief"
+        " that includes `commit: <full SHA>` of the branch tip."
     )
 
 

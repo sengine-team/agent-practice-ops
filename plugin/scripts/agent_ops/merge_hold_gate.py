@@ -16,6 +16,7 @@ from agent_ops.merge_holds import (
     new_hold,
     release_hold,
 )
+from agent_ops.merge_holds_cli import note_detail as note_detail
 from agent_ops.merge_live_checks import live_config_targets, live_roots, receipt_refusal
 
 if TYPE_CHECKING:

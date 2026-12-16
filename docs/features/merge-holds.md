@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-13
-last_verified: 2026-12-13
+last_verified: 2026-12-15
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -15,9 +15,9 @@ surfaces: [cli]
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-13
+- **Last verified:** 2026-12-15
 - **Read when:** a dispatch or unit stays pending with `merge hold mh-…`, a worker must ask for owner review before merge, or a change touches files a live `~/.config` symlink exposes.
-- **Search terms:** merge hold, hold add, hold list, hold release, owner-review, do not merge, live-config, symlink, hot reload, tick-dispatches, integrate.
+- **Search terms:** merge hold, hold add, hold list, hold release, owner-review, do not merge, live-config, symlink, hot reload, tick-dispatches, integrate, commit SHA, protected-config.
 - **Relates to:** [Offload dispatch](offload-dispatch.md) for the gate brief, and [worker run reconciliation](worker-run-reconciliation.md).
 
 ## Sub-features
@@ -27,6 +27,7 @@ surfaces: [cli]
 | `feat.merge-hold-cli` | Add, list, or release a hold keyed by dispatch id, run id, or branch name. | human, llm | cli |
 | `feat.merge-hold-brief` | A worker puts `hold: owner-review` or `hold: <reason>` in a brief, and integration stores it as a hold. | llm | cli |
 | `feat.merge-hold-live-config` | Integration holds a diff that touches a repo path a symlink under `~/.config` points into. | llm | cli |
+| `feat.merge-hold-protected-config` | A single dispatch merge holds a diff that touches a protected verification path until a lead releases it. | llm | cli |
 
 ## How to get to it
 
@@ -43,7 +44,8 @@ The store is `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/merge-holds.json`.
 2. When `tick-dispatches` reaches a dispatch that passed its gate brief and its clean-checkout checks, it reads every worker brief for the dispatch id and stores each `hold:` reason once per brief. `integrate` does the same for the run id before each unit merge.
 3. The merge waits while any hold for the dispatch id or branch, or for the run id or unit branch, is open. `tick-dispatches` prints `Dispatch <id>: merge hold mh-… (reason); owner releases it with agent-ops hold release mh-…`. `integrate` reports the unit as `waiting` with the same text, and units that need it wait too. A held unit does not stop the queue for other units.
 4. With no open hold, integration lists the symlinks under `${XDG_CONFIG_HOME:-$HOME/.config}` that point into the main checkout, matched by inode so `/mnt/work` and `/mnt/workspace` paths agree. If the diff touches a path under one of them, it opens an owner `live-config` hold that names the paths and links. Merging would put those files live before anyone installs them. A diff Git cannot list counts as touching every such path.
-5. After a release, the next tick merges. A released `live-config` hold covers later diffs for the same keys.
+5. A single `tick-dispatches` merge also reads the deciding `gate: pass` brief for a line `commit: <full SHA>`. The SHA must be the branch tip, 40 to 64 hex digits. A missing SHA, a short SHA, or any other SHA leaves the dispatch pending and does not merge. An open blocker or decision outranks that gate pass. A resolved blocker or decision does not. The same merge opens a lead `protected-config` hold when the diff touches a path `config_guard` denies, including `justfile`, `agent-verify.toml`, `agent-practice-sprawl.toml`, `sprawl.toml`, and the other verification inputs. Each later tick sets that open hold's detail to the denied paths in the current tip before a missing gate brief, an open decision, or a SHA mismatch can leave it stale. When Git cannot list the diff, an open hold keeps its stored detail and the merge stays pending. If no hold exists yet, no hold is written. A released `protected-config` hold is not opened again for that dispatch. Unit integration already blocks those paths as out of scope.
+6. After a release, the next tick merges. A released `live-config` hold covers later diffs for the same keys.
 
 An unreadable `merge-holds.json` refuses every merge and every `hold` command until it is fixed or removed.
 

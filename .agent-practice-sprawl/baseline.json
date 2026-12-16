@@ -839,6 +839,11 @@
         "reason": "the store decodes its JSON with jsontypes (grant b-20261213-1505-2596)",
         "value": 1
       },
+      "agent_ops.dispatch_worktree -> agent_ops.claims : plugin/scripts/agent_ops/config_guard.py": {
+        "expires": "2027-03-14",
+        "reason": "A single dispatch merge asks config_guard which paths are protected and opens a lead hold instead of merging them (h-20261216-0252-dc05).",
+        "value": 1
+      },
       "agent_ops.dispatch_worktree -> agent_ops.codex_trust : plugin/scripts/agent_ops/codex_hook_trust.py": {
         "accepted": "2026-12-14",
         "expires": "2027-03-13",

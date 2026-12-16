@@ -2,7 +2,7 @@
 kind: feature
 status: active
 date: 2026-12-12
-last_verified: 2026-12-14
+last_verified: 2026-12-15
 actors: [human, llm]
 surfaces: [cli]
 ---
@@ -15,9 +15,9 @@ List portable offload hosts, estimate the dispatch workload, and place the worke
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-14
+- **Last verified:** 2026-12-15
 - **Read when:** listing offload hosts, toggling a host, cleaning remote workspaces, syncing a warm clone, or dispatching with `--machine`.
-- **Search terms:** offload, host.toml, offload return, return_ssh_host, main-only, brief relay, branch return, peer-ssh, SSH master, --machine, --workload, --gpu, --gpu-gib, --dry-run, least_loaded, ramp, gpu_vram_gb, SSH probe, workload class, offload_policy, default_machine, workspace_root, keep_warm_repos, sync_on_dispatch, offload sync.
+- **Search terms:** offload, host.toml, offload return, return_ssh_host, main-only, brief relay, branch return, peer-ssh, SSH master, --machine, --workload, --gpu, --gpu-gib, --dry-run, least_loaded, ramp, gpu_vram_gb, SSH probe, workload class, offload_policy, default_machine, workspace_root, keep_warm_repos, sync_on_dispatch, offload sync, commit SHA, protected-config.
 
 ## Sub-features
 
@@ -72,7 +72,7 @@ Each remote launch is recorded in `${XDG_STATE_HOME:-$HOME/.local/state}/agent-o
 Every `agent-ops tick-dispatches` run then reads each active remote dispatch with `peer-ssh`, over this machine's master to the host. Nothing on the host connects back:
 
 1. It copies the worker's new briefs from the offload host's brief store into this machine's store, once each, with `[relayed from <host> brief <id>]` added to the summary. Automatic Stop notices stay behind. The copied completion brief is what lets `agent-ops clean` close the remote pane.
-2. After a build's `info` gate brief arrives, it fetches `dispatch/<id>` from the remote workspace with `GIT_SSH_COMMAND=peer-ssh`, checks that the tip descends from the dispatch base, and checks it out at `.worktrees/dispatch-<id>` in this machine's repository. The normal dispatch merge then integrates it in the same run, behind the same gate brief, clean-tree and conflict checks as a local worker. The gate brief must be an `info` brief that says `gate: pass`, and any open `decision` or `blocker` brief for the run holds the merge.
+2. After a build's `info` gate brief arrives, it fetches `dispatch/<id>` from the remote workspace with `GIT_SSH_COMMAND=peer-ssh`, checks that the tip descends from the dispatch base, and checks it out at `.worktrees/dispatch-<id>` in this machine's repository. The normal dispatch merge then integrates it in the same run, behind the same gate brief, clean-tree and conflict checks as a local worker. The gate brief must be an `info` brief that says `gate: pass` and includes `commit: <full SHA>` of the branch tip. A missing or different SHA stays unmerged. Any open `decision` or `blocker` brief for the run holds the merge. A diff that touches a protected verification path opens a lead `protected-config` hold.
 3. A read-only dispatch closes after its first completion brief. A build closes when its newest completion brief is a `blocker`, when the branch has no commits, or when the branch does not descend from its base, which also files a blocker brief. A dispatch with no `info` gate after three days closes as expired. An unreachable host prints one line and is retried on the next run.
 
 Run `agent-ops offload return DISPATCH_ID` to track a remote dispatch that started before this record existed, then collect it at once. It reads `machine`, `repo`, `mode` and `agent` from `dispatches/<id>.json` and expects the workspace at `workspace_root/dispatch-<id>`, or `<repo_root>/<repo>/.worktrees/dispatch-<id>` when `workspace_root` is empty. It works for a disabled host. It needs an orchestrator session.
