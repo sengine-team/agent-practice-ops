@@ -28,11 +28,12 @@ remains available until Agent Ops verifies its replacement.
 
 ## How to get to it
 
-The `agent-oversee-rotate.timer` runs `agent-ops oversee --rotate` every two hours
-with up to two minutes of jitter. The scheduled check can rotate an idle leader
-after two hours. Rotation reports when a nudge is due and defers automatic
-delivery until Herdr can verify that a wake will leave owner input intact.
-The standing leader's Stop hook can also queue rotation for its own pane once the
+The `agent-oversee-rotate.timer` runs `agent-ops oversee --rotate` every five
+minutes with up to 30 seconds of random delay. It can pick up a completed
+checkpoint as soon as the nudged leader is idle or done. The existing two-hour
+idle threshold and four-hour session-age nudge still apply. Agent Ops defers
+nudge delivery until Herdr can verify that a wake will leave owner input intact.
+A division leader's Stop hook can also queue rotation for its own pane once the
 checkpoint is ready.
 
 ## Driving it
