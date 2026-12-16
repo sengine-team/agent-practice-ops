@@ -24,7 +24,6 @@ _QUESTION_TOOL_LINE = (
 
 
 def _source_delivery_allowed(item: handoffs.Handoff) -> bool:
-    """Keep source delivery out of fenced Oversee migrations and cutovers."""
     return item.division != _cutover.OVERSEE or not _cutover.fenced(_cutover.OVERSEE)
 
 
@@ -32,14 +31,10 @@ def _wake_division(
     item: handoffs.Handoff, lines: list[str], opts: wake.WakeOptions
 ) -> wake.WakeResult:
     _ = desk_hook.wake(item.division, f"handoff {item.id}")
-    div = divisions.load_divisions().get(item.division, item.division)
-    target = "oversee" if item.division == "oversee" else divisions.agent_name(div)
-    result = wake.wake_agent(
-        target,
-        "\n".join([*lines, _QUESTION_TOOL_LINE]),
-        division=None if item.division == "oversee" else item.division,
-        opts=opts,
-    )
+    target, queue, head = handoffs.delivery_target(item.division, item.id)
+    body = "\n".join([*head, *lines, _QUESTION_TOOL_LINE])
+    result = wake.wake_agent(target, body, division=queue, opts=opts)
+    _ = head and result.outcome == "queued" and wake.mark_oversee_owed()
     if result.outcome == "failed":
         logging.getLogger(__name__).warning(
             "Waking %s: %s", item.division, result.detail
@@ -69,38 +64,26 @@ def _handoff_line(item: handoffs.Handoff, moment: float) -> str:
 def acknowledge_receipt(
     item: handoffs.Handoff, *, now: float
 ) -> handoffs.Handoff | None:
-    """Record receipt of an inbox handoff, or of the notice that delivered a queue one."""
     if item.inbox:
         return handoffs.acknowledge(item, now=now)
-    notice_id = wake.receipt_id(item.division, "", f"handoff:{item.id}")
-    notice = handoffs.find_handoff(notice_id)
-    if notice is not None and notice.inbox:
+    notice = handoffs.find_delivery_notice(item, wake.receipt_id)
+    if notice is not None:
         _ = handoffs.acknowledge(notice, now=now)
     return item
 
 
-def _deliver_one(
-    item: handoffs.Handoff,
-    now: float,
-) -> wake.WakeResult:
+def _deliver_one(item: handoffs.Handoff, now: float) -> wake.WakeResult:
     prefix = handoffs.elevated_prefix(item.priority)
     lines = [
         f"{prefix}New handoff queued for division `{item.division}` "
-        f"(mark finished with `agent-ops handoff done <id>`):",
+        "(mark finished with `agent-ops handoff done <id>`):",
         _handoff_line(item, now),
         "Division leaders should continue with authorized ready backlog and garden fixes while the division is on.",
     ]
-    return _wake_division(
-        item,
-        lines,
-        wake.WakeOptions(
-            now=now,
-            key=f"handoff:{item.id}",
-            source_id=item.id,
-            pointer=True,
-            priority=item.priority,
-        ),
+    opts = wake.WakeOptions(
+        f"handoff:{item.id}", item.id, now=now, pointer=True, priority=item.priority
     )
+    return _wake_division(item, lines, opts)
 
 
 def _record_delivery_result(
@@ -110,11 +93,9 @@ def _record_delivery_result(
     failed: list[str],
 ) -> None:
     if result.outcome == "queued":
-        updated = handoffs.find_handoff(item.id)
-        if updated is not None:
+        if (updated := handoffs.find_handoff(item.id)) is not None:
             delivered.append(updated)
-        return
-    if result.outcome == "failed" and item.division not in failed:
+    elif result.outcome == "failed" and item.division not in failed:
         failed.append(item.division)
 
 
@@ -128,17 +109,18 @@ def deliver_pending(
     del herdr
     moment = time.time() if now is None else now
     folder = handoffs.handoffs_dir()
-    obsolete = wake.obsolete_decision_receipts(folder.parent)
+    obsolete, held = (
+        wake.obsolete_decision_receipts(folder.parent),
+        division_pause.paused(),
+    )
     delivered: list[handoffs.Handoff] = []
     failed: list[str] = []
-    held = division_pause.paused()
     pending: list[handoffs.Handoff] = []
     for path in sorted(folder.glob("*.json")):
         with divisions.file_lock(path):
-            items = handoffs.read_handoffs(path)
             pending.extend(
                 h
-                for h in items
+                for h in handoffs.read_handoffs(path)
                 if (not division or h.division == division)
                 and h.division not in held
                 and _source_delivery_allowed(h)
@@ -160,27 +142,24 @@ def _send_reminder(
         current is None
         or not _source_delivery_allowed(current)
         or not _orders.needs_reminder(current, moment, load, live_runs)
+        or _reminders.escalate_if_notified(current, moment)
     ):
         return None, None
-    if _reminders.escalate_if_notified(current, moment):
-        return None, None
-    result = _wake_division(
-        current,
-        [
-            f"Standing build order for division `{current.division}` has no active run:",
-            _orders.reminder_line(current),
-        ],
-        wake.WakeOptions(
-            now=moment,
-            key=_reminders.reminder_episode_key(current),
-            source_id=current.id,
-            source_state="open",
-            source_generation=current.reminders,
-            source_runs=current.runs,
-            pointer=True,
-            priority=current.priority,
-        ),
+    lines = [
+        f"Standing build order for division `{current.division}` has no active run:",
+        _orders.reminder_line(current),
+    ]
+    opts = wake.WakeOptions(
+        _reminders.reminder_episode_key(current),
+        current.id,
+        "open",
+        current.reminders,
+        current.runs,
+        moment,
+        pointer=True,
+        priority=current.priority,
     )
+    result = _wake_division(current, lines, opts)
     if result.outcome == "queued":
         return handoffs.recorded_reminder(current, moment), None
     return None, current.division if result.outcome == "failed" else None
@@ -193,30 +172,24 @@ def remind_standing(
     load: _orders.RunLoader = load_run,
     herdr: Runner | None = None,
 ) -> tuple[list[handoffs.Handoff], list[str]]:
-    """Re-wake leaders whose standing build orders have no active run.
-
-    Queue one notice per linked run, then file one blocker if it stays unattended.
-    """
-    moment = time.time() if now is None else now
-    held = division_pause.paused()
+    """Re-wake leaders whose standing build orders have no active run."""
+    moment, held = time.time() if now is None else now, division_pause.paused()
     items = [
-        item
-        for item in handoffs.list_handoffs(division)
-        if not item.inbox
-        and item.division not in held
-        and _orders.needs_reminder(item, moment, load, frozenset())
+        i
+        for i in handoffs.list_handoffs(division)
+        if not i.inbox
+        and i.division not in held
+        and _orders.needs_reminder(i, moment, load, frozenset())
     ]
     live_runs = (
-        divisions.observe_working_runs(herdr)
-        if any(item.runs for item in items)
-        else None
+        divisions.observe_working_runs(herdr) if any(i.runs for i in items) else None
     )
     reminded: list[handoffs.Handoff] = []
     failed: dict[str, None] = {}
     for item in items:
-        reminded_item, failed_division = _send_reminder(item, moment, load, live_runs)
-        if reminded_item is not None:
-            reminded.append(reminded_item)
-        if failed_division is not None:
-            failed[failed_division] = None
+        rem, fail = _send_reminder(item, moment, load, live_runs)
+        if rem is not None:
+            reminded.append(rem)
+        if fail is not None:
+            failed[fail] = None
     return reminded, list(failed)

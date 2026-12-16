@@ -65,3 +65,15 @@ def canonical_division(query: str, *, allow_desk: bool = False) -> str:
     fn = divisions.find_desk if allow_desk else divisions.find_division
     q = name.removeprefix("agent:") if allow_desk else name
     return d.name if (d := fn(q, divisions.load_divisions())) is not None else name
+
+
+def valid_handoff_division(raw: str, *, inbox: bool) -> bool:
+    loaded = divisions.load_divisions()
+    ok = not loaded or raw.casefold() == divisions.OVERSEE_DIVISION
+    if ok or canonical_division(raw, allow_desk=inbox) in loaded:
+        return True
+    kind, sep, target = raw.partition(":")
+    if not (inbox and sep and target):
+        return False
+    desk = ":" in target or target.casefold().startswith("ovr-")
+    return kind in ("dispatch", "session") or (kind == "agent" and not desk)

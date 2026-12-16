@@ -154,30 +154,37 @@ def test_handoff_uses_live_leader_when_division_env_is_missing(
 def test_handoff_queue_deliver_once_and_done(
     standing_env: Path, recorder: _WakeRecorder
 ) -> None:
+    inp = handoffs.HandoffInput
     queued = handoffs.add_handoff(
-        handoffs.HandoffInput(
-            division="pd",
-            title="Check mirror",
-            message="Verify B2 mirror lag",
-            repo="pdomain-data",
-        ),
-        now=1000.0,
+        inp("pd", "Check mirror", "Verify lag", "pdomain-data"), now=1000.0
     )
     assert queued.division == "pdomain"
     first_batch, failed = handoffs_deliver.deliver_pending(now=1010.0)
-    assert failed == []
-    assert [h.id for h in first_batch] == [queued.id]
+    assert (failed, [h.id for h in first_batch]) == ([], [queued.id])
     [(target, wake_body)] = recorder.messages
-    assert target == "ovr-pd"
-    assert "ask_question" in wake_body
-    assert "AskUserQuestion" in wake_body
+    assert (target, "ask_question" in wake_body, "AskUserQuestion" in wake_body) == (
+        "ovr-pd",
+        True,
+        True,
+    )
     assert handoffs_deliver.deliver_pending(now=1020.0) == ([], [])
     completed = handoffs.mark_done(queued.id, now=1030.0)
-    assert completed is not None
-    assert completed.done == 1030.0
     messages = handoffs.list_handoffs("pdomain", inbox=True)
-    assert len(messages) == 1
+    assert (completed.done if completed else None, len(messages)) == (1030.0, 1)
     assert messages[0].message.startswith("New handoff queued")
+    orphan = handoffs.add_handoff(inp("ap", "Stale", "Old alias"), now=1040.0)
+    delivered, failed = handoffs_deliver.deliver_pending(now=1050.0)
+    assert (failed, [h.id for h in delivered]) == ([], [orphan.id])
+    ap_state = (
+        wake.pointer_mark("ap").exists(),
+        handoffs.list_handoffs("ap", inbox=True),
+    )
+    assert ap_state == (False, [])
+    mail = handoffs.list_handoffs("oversee", inbox=True)
+    assert f"Unreceivable division `ap` handoff {orphan.id}:" in mail[0].message
+    assert wake.pointer_mark("oversee").with_suffix(".oversee-owed").is_file()
+    assert handoffs_deliver.acknowledge_receipt(orphan, now=1060.0) == orphan
+    assert getattr(handoffs.find_handoff(mail[0].id), "delivered", None) == 1060.0
 
 
 def test_handoff_delivery_queues_out_of_band_messages_without_herdr_input(
@@ -187,9 +194,7 @@ def test_handoff_delivery_queues_out_of_band_messages_without_herdr_input(
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))  # type: ignore[attr-defined]
     for offset, status in enumerate(("idle", "working", "drafting", "blocked")):
         queued = handoffs.add_handoff(
-            handoffs.HandoffInput(
-                division="ops", title=f"Triage {status}", message="Check CI"
-            ),
+            handoffs.HandoffInput("ops", f"Triage {status}", "Check CI"),
             now=2000.0 + offset,
         )
 
@@ -199,13 +204,13 @@ def test_handoff_delivery_queues_out_of_band_messages_without_herdr_input(
         delivered, failed = handoffs_deliver.deliver_pending(
             now=2010.0 + offset, herdr=unused_herdr
         )
-        assert [item.id for item in delivered] == [queued.id]
-        assert failed == []
         stored = handoffs.find_handoff(queued.id)
-        assert stored is not None
-        assert stored.delivered == 2010.0 + offset
         messages = handoffs.list_handoffs("ops", inbox=True)
-        assert len(messages) == offset + 1
+        assert ([item.id for item in delivered], failed) == ([queued.id], [])
+        assert (stored.delivered if stored else None, len(messages)) == (
+            2010.0 + offset,
+            offset + 1,
+        )
         assert messages[-1].message.startswith("New handoff queued")
 
 
@@ -246,10 +251,14 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _WakeRecorder:
 
 @pytest.fixture
 def standing_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    for key in ("AGENT_OPS_DISPATCH_ID", "AGENT_RUNS_UNIT", "AGENT_OPS_MODE"):
+    for key in (
+        "AGENT_OPS_DISPATCH_ID",
+        "AGENT_RUNS_UNIT",
+        "AGENT_OPS_MODE",
+        "AGENT_RUNS_MODE",
+        "AGENT_OPS_STATE_DIR",
+    ):
         monkeypatch.delenv(key, raising=False)
-    monkeypatch.delenv("AGENT_RUNS_MODE", raising=False)
-    monkeypatch.delenv("AGENT_OPS_STATE_DIR", raising=False)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     cfg_dir = tmp_path / "config" / "agent-ops"
@@ -266,60 +275,53 @@ def test_inbox_handoff_lifecycle(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("AGENT_OPS_DIVISION", "pdomain")
-    assert (
-        cli.main(
-            ["handoff", "add", "agent:pd", "Inbox", "Test", "--inbox", "--run", "8h"]
-        )
-        == 0
-    )
+    add_cmd = ["handoff", "add", "agent:pd", "Inbox", "Test", "--inbox", "--run", "8h"]
+    assert cli.main(add_cmd) == 0
     (item,) = handoffs.list_handoffs()
     legacy = handoffs.add_handoff(handoffs.HandoffInput("pd", "Legacy", "Synthetic"))
     assert handoffs.read_handoffs(handoffs.division_file("pdomain")) == [legacy]
     assert " -> pdomain: Inbox" in capsys.readouterr().out
 
+    list_cmd = ["handoff", "list", "--inbox", "--division", "pd", "--json"]
     for _attempt in range(2):
-        assert (
-            cli.main(["handoff", "list", "--inbox", "--division", "pd", "--json"]) == 0
-        )
+        assert cli.main(list_cmd) == 0
         rows = json.loads(capsys.readouterr().out)["handoffs"]
-        assert [row["id"] for row in rows] == [item.id]
-        assert rows[0]["delivered"] is None
+        assert [(r["id"], r["delivered"]) for r in rows] == [(item.id, None)]
 
     recorder = _WakeRecorder(monkeypatch)
     sent, failed = handoffs_deliver.deliver_pending()
-    assert not failed
-    assert [entry.id for entry in sent] == [legacy.id]
-    assert len(recorder.messages) == 1
+    assert (not failed, [e.id for e in sent], len(recorder.messages)) == (
+        True,
+        [legacy.id],
+        1,
+    )
     assert handoffs.find_handoff(item.id) == item
 
     monkeypatch.setenv("AGENT_OPS_DIVISION", "other")
-    assert cli.main(["handoff", "ack", item.id]) == 1
-    assert cli.main(["handoff", "ack", legacy.id]) == 1
+    assert [cli.main(["handoff", "ack", i]) for i in (item.id, legacy.id)] == [1, 1]
     monkeypatch.setenv("AGENT_OPS_DIVISION", "pdomain")
     assert cli.main(["handoff", "ack", item.id.upper()]) == 1
     capsys.readouterr()
     assert cli.main(["handoff", "ack", item.id]) == 0
     first = json.loads(capsys.readouterr().out)
-    assert first["id"] == item.id
-    assert first["delivered"] is not None
-    assert first["done"] is None
+    assert (first["id"], first["done"], bool(first["delivered"])) == (
+        item.id,
+        None,
+        True,
+    )
     assert cli.main(["handoff", "ack", item.id]) == 0
     assert json.loads(capsys.readouterr().out) == first
-    assert cli.main(["handoff", "list", "--inbox", "--division", "pd", "--json"]) == 0
+    assert cli.main(list_cmd) == 0
     rows = json.loads(capsys.readouterr().out)["handoffs"]
     assert [row["title"] for row in rows] == ["Message for ovr-pd"]
-    assert handoffs_deliver.remind_standing(now=first["delivered"] + 24 * 3600) == (
-        [],
-        [],
-    )
+    later_t = first["delivered"] + 24 * 3600
+    assert handoffs_deliver.remind_standing(now=later_t) == ([], [])
     assert len(recorder.messages) == 1
-    assert cli.main(["handoff", "done", item.id]) == 0
-    assert cli.main(["handoff", "ack", item.id]) == 0
-    completed = handoffs.find_handoff(item.id)
-    assert completed is not None
-    assert completed.done is not None
-    assert completed.delivered == first["delivered"]
-    assert item.id not in recorder.body
+    assert [cli.main(["handoff", c, item.id]) for c in ("done", "ack")] == [0, 0]
+    done = handoffs.find_handoff(item.id)
+    assert done is not None
+    got = (done.done is not None, done.delivered, item.id in recorder.body)
+    assert got == (True, first["delivered"], False)
 
 
 def test_oversee_roster_and_ack_follow_the_singleton_registration(
@@ -363,11 +365,8 @@ def test_oversee_roster_and_ack_follow_the_singleton_registration(
         )
 
     row = roster()
-    assert (row["short"], row["workspace"], row["status"]) == (
-        "oversee",
-        "oversee",
-        "live (w1/w1:p2)",
-    )
+    want = ("oversee", "oversee", "live (w1/w1:p2)")
+    assert (row["short"], row["workspace"], row["status"]) == want
     ack = ["handoff", "ack", item.id]
     monkeypatch.setenv("AGENT_OPS_DIVISION", "oversee")
     monkeypatch.setenv("HERDR_PANE_ID", "w1:p3")
@@ -377,23 +376,19 @@ def test_oversee_roster_and_ack_follow_the_singleton_registration(
     assert cli.main(ack, now=101) == 1
     monkeypatch.setenv("HERDR_TAB_ID", "w1:t2")
     workspace_label = "oversee-runs"
-    assert roster()["status"] == "stopped"
-    assert cli.main(ack, now=102) == 1
+    assert (roster()["status"], cli.main(ack, now=102)) == ("stopped", 1)
     workspace_label = "oversee"
     agents.append({**desk, "pane_id": "w1:p3"})
-    assert roster()["status"] == "stopped"
-    assert cli.main(ack, now=103) == 1
+    assert (roster()["status"], cli.main(ack, now=103)) == ("stopped", 1)
     agents.pop(0)
-    assert roster()["status"] == "live (w1/w1:p3)"
-    assert cli.main(ack, now=104) == 1
+    assert (roster()["status"], cli.main(ack, now=104)) == ("live (w1/w1:p3)", 1)
 
     monkeypatch.delenv("AGENT_OPS_DIVISION")
     monkeypatch.setenv("HERDR_PANE_ID", "w1:p3")
     for now in (105, 106):
         assert cli.main(ack, now=now) == 0
         receipt = json.loads(capsys.readouterr().out)
-        assert receipt["delivered"] == 105
-        assert receipt["done"] is None
+        assert (receipt["delivered"], receipt["done"]) == (105, None)
 
 
 @pytest.mark.parametrize("legacy_delivered", [None, 120.0])
@@ -594,21 +589,14 @@ def test_legacy_and_malformed_handoff_json_reads_as_plain(standing_env: Path) ->
     _ = (folder / "pdomain.json").write_text(json.dumps(rows), encoding="utf-8")
     loaded = {h.id: h for h in handoffs.list_handoffs()}
     for hid in ("h-legacy", "h-bad"):
-        item = loaded[hid]
-        assert handoffs.normalize_priority(item.priority) == "normal"
-        assert (item.standing, item.runs, item.reminded, item.reminders) == (
-            False,
-            (),
-            None,
-            0,
-        )
-    assert loaded["h-mixed"].runs == ("r-1",)
-    assert loaded["h-mixed"].standing
+        it = loaded[hid]
+        assert handoffs.normalize_priority(it.priority) == "normal"
+        assert (it.standing, it.runs, it.reminded, it.reminders) == (False, (), None, 0)
+    assert (loaded["h-mixed"].runs, loaded["h-mixed"].standing) == (("r-1",), True)
 
 
 def test_reminder_is_not_counted_when_the_order_changed_meanwhile(
-    standing_env: Path,
-    recorder: _WakeRecorder,
+    standing_env: Path, recorder: _WakeRecorder
 ) -> None:
     order = _standing()
     _ = handoffs_deliver.deliver_pending(now=DAY)
@@ -621,11 +609,8 @@ def test_reminder_is_not_counted_when_the_order_changed_meanwhile(
     assert reminded == []
     stored = handoffs.find_handoff(order.id)
     assert stored is not None
-    assert (stored.runs, stored.reminded, stored.reminders) == (
-        (run.id, "r-20990101-0000-abcd"),
-        None,
-        0,
-    )
+    want = ((run.id, "r-20990101-0000-abcd"), None, 0)
+    assert (stored.runs, stored.reminded, stored.reminders) == want
 
 
 def test_live_worker_silences_reminders_and_ledger_only_run_does_not(
@@ -662,20 +647,35 @@ def test_busy_leader_is_not_counted_and_done_order_stops(
         now=later, herdr=lambda _: _herdr_workers()
     ) == ([], [])
     stored = handoffs.find_handoff(order.id)
-    assert stored is not None
-    assert stored.reminders == 0
+    assert (stored is not None, stored.reminders if stored else -1) == (True, 0)
     _ = handoffs.mark_done(order.id, now=later + 1)
     recorder.messages.clear()
-    assert handoffs_deliver.remind_standing(now=later + 9999) == (
-        [],
-        [],
-    )
+    assert handoffs_deliver.remind_standing(now=later + 9999) == ([], [])
     assert recorder.messages == []
 
 
 def test_handoff_add_run_flag_validates_and_lists(
     standing_env: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    bad_q = ("ap", "dispatch:d-1")
+    bad_i = (
+        "ap",
+        "agent:ovr-ap",
+        "agent:OVR-ap",
+        "agent:ap:ovr",
+        "agent:",
+        "dispatch:",
+    )
+    for bad in (*((q,) for q in bad_q), *((q, "--inbox") for q in bad_i)):
+        assert cli.main(["handoff", "add", bad[0], "T", "M", *bad[1:]], now=DAY) == 2
+        assert "Unknown division" in capsys.readouterr().err
+    for ok in (
+        ("agent:ao-worker", "--inbox"),
+        ("dispatch:d-1", "--inbox"),
+        ("oversee",),
+    ):
+        assert cli.main(["handoff", "add", ok[0], "T", "M", *ok[1:]], now=DAY) == 0
+        _ = capsys.readouterr()
     assert cli.main(["handoff", "add", "pd", "T", "M", "--run", "soon"], now=DAY) == 2
     assert "--run 'soon'" in capsys.readouterr().err
     assert cli.main(["handoff", "add", "pd", "T", "M", "--run", "4h30m"], now=DAY) == 0

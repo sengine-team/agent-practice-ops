@@ -14,7 +14,11 @@ from agent_ops.declare import parse_short
 from agent_ops.handoff_cli_parser import (
     configure_handoff_parser as configure_handoff_parser,
 )
-from agent_ops.handoff_identity import canonical_division, owns_handoff
+from agent_ops.handoff_identity import (
+    canonical_division,
+    owns_handoff,
+    valid_handoff_division,
+)
 from agent_ops.handoff_migration import MigrationError, migrate_oversee
 from agent_ops.handoff_records import DuplicateHandoffError
 from agent_ops.handoff_store import require_open_order as require_open_order
@@ -36,13 +40,15 @@ def _err(text: str) -> None:
 
 
 def _cmd_add(args: argparse.Namespace, moment: float) -> int:
-    denied = divisions.require_orchestrator(os.environ, allow_chat=True)
-    if denied is not None:
+    raw, inbox = str(args.division).strip(), bool(args.inbox)
+    after, length = str(args.after).strip(), str(args.run_length).strip()
+    if denied := divisions.require_orchestrator(os.environ, allow_chat=True):
         _err(denied)
         return 1
-    length = str(args.run_length).strip()
-    after = str(args.after).strip()
-    if after and (args.inbox or handoffs.find_handoff(after) is None):
+    if not valid_handoff_division(raw, inbox=inbox):
+        _err(f"Unknown division {raw!r}.")
+        return 2
+    if after and (inbox or handoffs.find_handoff(after) is None):
         _err("--after requires an existing handoff ID in the scheduled delivery queue.")
         return 1
     if length:
@@ -51,20 +57,17 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
         except ValueError as exc:
             _err(f"--run {length!r}: {exc}")
             return 2
-    created = handoffs.add_handoff(
-        handoffs.HandoffInput(
-            division=str(args.division),
-            title=str(args.title),
-            message=str(args.message),
-            repo=str(args.repo),
-            run_length=length,
-            inbox=bool(args.inbox),
-            after_handoff=after,
-            priority=handoffs.resolve_priority(args),
-        ),
-        now=moment,
-        receipt=str(args.receipt).strip(),
+    inp = handoffs.HandoffInput(
+        raw,
+        str(args.title),
+        str(args.message),
+        str(args.repo),
+        length,
+        inbox,
+        after,
+        handoffs.resolve_priority(args),
     )
+    created = handoffs.add_handoff(inp, now=moment, receipt=str(args.receipt).strip())
     order = f" (standing order, {length} runs)" if length else ""
     prio = handoffs.priority_suffix(created.priority)
     _out(f"Queued {created.id}{prio} -> {created.division}: {created.title}{order}")
@@ -72,15 +75,11 @@ def _cmd_add(args: argparse.Namespace, moment: float) -> int:
 
 
 def _cmd_migrate(args: argparse.Namespace, _moment: float) -> int:
-    denied = divisions.require_orchestrator(os.environ)
-    if denied is not None:
+    if (denied := divisions.require_orchestrator(os.environ)) is not None:
         _err(denied)
         return 1
-    count = migrate_oversee(
-        handoffs.handoffs_dir(),
-        [str(value) for value in args.ids],
-        wake.obsolete_decision_receipts(divisions.state_path()),
-    )
+    obs = wake.obsolete_decision_receipts(divisions.state_path())
+    count = migrate_oversee(handoffs.handoffs_dir(), [str(v) for v in args.ids], obs)
     _out(f"Migrated {count} Oversee handoff(s).")
     return 0
 
@@ -118,14 +117,13 @@ def _ack_one(hid: str, moment: float) -> handoffs.Handoff | None:
 def _cmd_ack(args: argparse.Namespace, moment: float) -> int:
     code, payload, error = handoff_reminders.run_ack(
         args,
-        select_fn=lambda div, new: handoff_list_view.batch_inbox_items(
-            div, moment, new_only=new
+        select_fn=lambda d, n: handoff_list_view.batch_inbox_items(
+            d, moment, new_only=n
         ),
         ack_item_fn=lambda it: _deliver.acknowledge_receipt(it, now=moment),
         ack_id_fn=lambda hid: _ack_one(hid, moment),
     )
-    if error:
-        _err(error)
+    _ = error and _err(error)
     if payload is not None:
         _out(json.dumps(payload))
     return code
@@ -135,8 +133,7 @@ def _cmd_done(args: argparse.Namespace, moment: float) -> int:
     hid = str(args.id)
     if _receivable(hid, ack=False) is None:
         return 1
-    updated = handoffs.mark_done(hid, now=moment)
-    if updated is None:
+    if (updated := handoffs.mark_done(hid, now=moment)) is None:
         _err(f"No handoff {hid}.")
         return 1
     _ = _deliver.acknowledge_receipt(updated, now=moment)
@@ -150,23 +147,22 @@ def _cmd_deliver(args: argparse.Namespace, moment: float) -> int:
     reminded, remind_failed = _deliver.remind_standing(division=div, now=moment)
     _out(f"Inbox newly queued: {len(sent) + len(reminded)} notice(s).")
     for item in sent:
-        prio = handoffs.priority_suffix(item.priority)
-        _out(f"  {item.id}{prio} -> {item.division}: {item.title}")
+        _out(
+            f"  {item.id}{handoffs.priority_suffix(item.priority)} -> {item.division}: {item.title}"
+        )
     for item in reminded:
         _out(f"  reminded {item.division} of standing order {item.id}: {item.title}")
     for div_name in failed:
         _err(f"failed to deliver pending handoff(s) for division {div_name!r}")
     for div_name in remind_failed:
         _err(f"failed to remind division {div_name!r} of its standing order(s)")
-    return 1 if failed or remind_failed else 0
+    return int(bool(failed or remind_failed))
 
 
 def _cmd_list(args: argparse.Namespace, moment: float) -> int:
     code, stdout_text, stderr_text = handoff_list_view.format_handoff_list(args, moment)
-    if stderr_text:
-        _err(stderr_text)
-    if stdout_text:
-        _out(stdout_text)
+    _ = stderr_text and _err(stderr_text)
+    _ = stdout_text and _out(stdout_text)
     return code
 
 
@@ -197,9 +193,8 @@ def run(args: argparse.Namespace, moment: float) -> int:
         "deliver": _cmd_deliver,
         "list": _cmd_list,
     }
-    handler = handlers[str(args.handoff_command)]
     try:
-        return handler(args, moment)
+        return handlers[str(args.handoff_command)](args, moment)
     except (DuplicateHandoffError, MigrationError, OSError) as exc:
         _err(str(exc))
         return 1
