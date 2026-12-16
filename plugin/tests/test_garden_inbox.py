@@ -20,6 +20,7 @@ def _write(path: Path, body: str) -> None:
     _ = path.write_text(body, encoding="utf-8")
 
 
+@pytest.mark.parametrize("queue", ["agent:worker", "dispatch:d-test"])
 @pytest.mark.parametrize(
     ("machine", "panes", "closed"),
     [
@@ -36,19 +37,18 @@ def test_garden_finds_unread_inbox_for_closed_local_dispatch(
     machine: str,
     panes: list[dict[str, str]] | None,
     closed: bool,
+    queue: str,
 ) -> None:
     monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    _write(
-        tmp_path / "config/agent-ops/config.toml",
-        '[divisions.media]\nshort = "media"\n',
-    )
+    _write(tmp_path / "config/agent-ops/config.toml", "[divisions.media]\n")
     state = paths.state_dir()
     _write(
         state / "dispatches/d-test.json",
         json.dumps(
             {
                 "agent": "worker",
+                "dispatch_id": "d-test",
                 "pane": "w1:p1",
                 "machine": machine,
                 "division": "media",
@@ -56,7 +56,7 @@ def test_garden_finds_unread_inbox_for_closed_local_dispatch(
         ),
     )
     _write(
-        state / "handoffs/inbox/agent:worker.json",
+        state / f"handoffs/inbox/{queue}.json",
         json.dumps(
             [
                 {"id": "unread", "created": 999.0},
@@ -74,7 +74,7 @@ def test_garden_finds_unread_inbox_for_closed_local_dispatch(
     digest = garden.run_garden(
         garden.GardenOptions(repos=(), dry_run=True), now=1000.0, exec_fn=run
     )
-    finding = "comms: unread inbox for closed worker [media|agent:worker] x1"
+    finding = f"comms: unread inbox for closed worker [media|{queue}] x1"
     assert (finding in digest.findings) is closed
     assert all("unacked inbox >2h" not in line for line in digest.findings)
     assert (
