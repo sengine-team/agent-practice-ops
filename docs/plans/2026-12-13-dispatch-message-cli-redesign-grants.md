@@ -159,6 +159,8 @@ Overseer approved redesign of agent_ops.leader_lifecycle: agent-practice: 2026-1
 
 Overseer approved redesign of agent_ops.offload_return: agent-practice: 2026-12-15: "Fold GAP-05 expired remote dispatch blocker wake (562 measured lines) into the 2027-01-13 offload_return redesign."
 
+Overseer approved redesign of agent_ops.offload_return: agent-practice: 2026-12-16: "Decision b-20261216-1931-fa75 and expert review b-20261216-1932-7495 include the remote expiry fix and the 577-line cap in the 2027-01-13 offload return review."
+
 Overseer approved redesign of agent_ops.prompts: agent-practice: 2026-12-15: "Fold GAP-01 Startup Snapshot escalation link (608 measured lines) into the 2027-01-13 prompts redesign review."
 
 Overseer approved redesign of agent_ops.quota_select: agent-practice: 2026-12-15: "Fold host_pin pin resolution (473 measured lines) into the 2027-01-13 quota_select redesign review."
@@ -170,6 +172,8 @@ Overseer approved redesign of tests.garden: agent-practice: 2026-12-15: "Fold GA
 Overseer approved redesign of tests.message-pointer: agent-practice: 2026-12-15: "Fold GAP-04/05 desk-pointer and wake regression tests (352 measured lines) into the 2027-01-13 message-pointer test redesign."
 
 Overseer approved redesign of tests.offload-return: agent-practice: 2026-12-15: "Fold GAP-05 offload return wake assertions (534 measured lines) into the 2027-01-13 offload-return test redesign."
+
+Overseer approved redesign of tests.offload-return: agent-practice: 2026-12-16: "Decision b-20261216-1931-fa75 and expert review b-20261216-1932-7495 include the remote expiry regressions and the 558-line cap in the 2027-01-13 test review. Keep the 470-line target and regression coverage."
 
 Lead decision `b-20261215-1436-6cde` (expert attestation `b-20261215-1435-0dd5`, prior review `b-20261215-1408-ce57`) records all 29 Sprawl grants for the merged three-branch worktree (`d-20261215-1408-0a9e`).
 
@@ -198,6 +202,8 @@ Lead decision `b-20261215-1713-53f1` (expert brief `b-20261215-1713-a6f5`) grant
 Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-15: "Lead decision b-20261215-1455-e4e7 (expert b-20261215-1454-d5de) grants measured 1292 lines for desk_ready.py (ready-work auto-wake, zero new cross-module edges)."
 
 Overseer approved redesign of agent_ops.division_status: agent-practice: 2026-12-15: "Keep the 1,635-line cap through 2027-01-14. Review the boundary between status reporting and ready-work selection by then. The report must distinguish an unavailable Herdr agent inventory from a successful empty inventory."
+
+Overseer approved redesign of agent_ops.division_status: agent-practice: 2026-12-16: "Decision b-20261216-1931-fa75 and expert review b-20261216-1932-7495 include the ready-work regressions and the 1769-line cap in the 2027-01-14 status and ready-work boundary review."
 
 Lead decision `b-20261215-1848-4d02` records the redesign on expert brief
 `b-20261215-1849-de98`. The standing handoff tests fit their existing cap.

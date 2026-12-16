@@ -30,6 +30,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from agent_ops.commands import Runner
+
 NOW = 1_800_000_000.0
 
 
@@ -359,8 +361,19 @@ def test_only_observed_or_queued_work_and_owner_questions_suppress_ready_work(
     )
 
 
+@pytest.fixture
+def with_worker() -> Runner:
+    return _herdr_runner(
+        [
+            {"name": "ovr-ap", "agent_status": "idle"},
+            {"name": "ao-inv", "agent_status": "working", "workspace_id": "wA"},
+        ],
+        [{"workspace_id": "wA", "label": "ap:ao"}],
+    )
+
+
 def test_ready_work_ack_suppresses_repeats_until_capacity_changes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_worker: Runner
 ) -> None:
     repo = _init_repo(tmp_path / "repo")
     _, loaded = _divs(repo)
@@ -377,21 +390,12 @@ def test_ready_work_ack_suppresses_repeats_until_capacity_changes(
     def herdr_down(_args: Sequence[str]) -> CommandResult:
         return CommandResult(1, "", "herdr unavailable")
 
-    with_worker = _herdr_runner(
-        [
-            {"name": "ovr-ap", "agent_status": "idle"},
-            {"name": "ao-inv", "agent_status": "working", "workspace_id": "wA"},
-        ],
-        [{"workspace_id": "wA", "label": "ap:ao"}],
-    )
-
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=herdr_down) == []
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=_herdr_runner([])) == []
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=working) == []
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=blocked) == []
-    assert desk_ready.wake_idle_ready("ap", NOW, herdr=with_worker) == []
     monkeypatch.setattr(
-        desk_ready, "offload_herdr_machines", lambda: (("peer", "peer"),)
+        "agent_ops.desk_sleep.offload_herdr_machines", lambda: (("peer", "peer"),)
     )
 
     def with_peer_worker(args: Sequence[str]) -> CommandResult:
@@ -403,8 +407,10 @@ def test_ready_work_ack_suppresses_repeats_until_capacity_changes(
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == []
     _ = division_pause.change(["ap"], pause=False, now=NOW)
 
-    # The idle leader gets a pointer for the first item.
-    assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == ["agent-practice"]
+    # An idle leader with a running worker gets a pointer for new work.
+    assert desk_ready.wake_idle_ready("ap", NOW, herdr=with_worker) == [
+        "agent-practice"
+    ]
     assert wake.pointer_mark("agent-practice").exists()
     [first] = handoffs.list_handoffs("agent-practice", inbox=True)
     assert desk_ready.READY_WORK_MARK in first.message
@@ -432,7 +438,7 @@ def test_ready_work_ack_suppresses_repeats_until_capacity_changes(
 
 @pytest.mark.parametrize("record", ["decision", "hold"])
 def test_ready_wake_resumes_after_exact_covering_record_closes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: str, with_worker: Runner
 ) -> None:
     repo = _init_repo(tmp_path / "repo")
     _, loaded = _divs(repo)
@@ -441,8 +447,18 @@ def test_ready_wake_resumes_after_exact_covering_record_closes(
     idle = _herdr_runner([{"name": "ovr-ap", "agent_status": "idle"}])
     root = divisions.state_path()
 
+    old_blocker = briefs.BriefInput(
+        "agent-practice", "Old blocker", "pending", "blocker"
+    )
+    blockers = [
+        briefs.add_brief(old_blocker, now=NOW - 600 - 60 * n, state_dir=root)
+        for n in range(5)
+    ]
+
     assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == ["agent-practice"]
     [first] = handoffs.list_handoffs("agent-practice", inbox=True)
+    assert "+1 more" in first.message.splitlines()[0]
+    assert "plan repo/docs/plans/ready.md" not in first.message.splitlines()[0]
     assert handoffs.acknowledge(first, now=NOW + 10) is not None
     fingerprint = first.message.split("[")[1].split("]")[0]
     key = f"ready-work:agent-practice:{fingerprint}"
@@ -466,16 +482,29 @@ def test_ready_wake_resumes_after_exact_covering_record_closes(
         )
     assert desk_ready.wake_idle_ready("ap", retry, herdr=idle) == []
 
+    assert garden_prune_handoffs.prune_handoffs(
+        root, retry, garden_prune.PrunePolicy(retention_days=0), None
+    ) == (1, 0)
+    for blocker in blockers:
+        assert briefs.resolve_brief(blocker.id, now=retry, state_dir=root)
+    assert desk_ready.wake_idle_ready("ap", retry, herdr=idle) == []
+    assert desk_ready.wake_idle_ready("ap", retry, herdr=with_worker) == []
+
     # A covering record only applies to the original set of work.
     _commit_plan(repo, "new.md", "---\nkind: plan\nstatus: active\n---\n", retry - 600)
-    assert desk_ready.wake_idle_ready("ap", retry, herdr=idle) == ["agent-practice"]
+    assert desk_ready.wake_idle_ready("ap", retry, herdr=with_worker) == [
+        "agent-practice"
+    ]
     [new] = [
         item
         for item in handoffs.list_handoffs("agent-practice", inbox=True)
         if item.delivered is None
     ]
     assert "plan repo/docs/plans/new.md" in new.message
+    assert "plan repo/docs/plans/ready.md" not in new.message
     assert handoffs.acknowledge(new, now=retry + 5) is not None
+    assert desk_ready.wake_idle_ready("ap", retry + 6, herdr=with_worker) == []
+    assert desk_ready.wake_idle_ready("ap", retry + 7, herdr=idle) == []
     _commit_plan(
         repo,
         "new.md",

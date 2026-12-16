@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from itertools import chain
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -21,7 +22,8 @@ from agent_ops import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
+    from pathlib import Path
 
     from agent_ops.commands import Runner
     from agent_ops.jsontypes import JsonObject
@@ -173,3 +175,17 @@ def observe(
         pending,
         unread,
     )
+
+
+def ready_checks(
+    inbox: Sequence[handoffs.Handoff], archive: Path, prefix: str
+) -> Iterator[tuple[float, str, str]]:
+    live = ((h.created, h.id, h.message) for h in inbox)
+    archived = (
+        (float(created), receipt, message)
+        for row in divisions.read_json_lines(archive)
+        if isinstance(created := row.get("created"), (int, float))
+        and isinstance(receipt := row.get("id"), str)
+        and isinstance(message := row.get("message"), str)
+    )
+    return (c for c in chain(live, archived) if c[2].startswith(prefix))

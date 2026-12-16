@@ -490,7 +490,8 @@ tests = ["plugin/tests/test_division_status.py", "plugin/tests/test_ready_work.p
 # Lead grant b-20261215-2010-c772 and expert brief b-20261215-2011-c7e1 cover waiting-plan filtering and tests.
 # Lead decision b-20261215-2023-0fd1 and expert b-20261215-2024-28dd cover refactor priority ordering.
 # Lead grant b-20261215-2043-88b3 (expert b-20261215-2043-9e11) covers the measured Batch 3 changes.
-budget_lines = 1745
+# Measured and approved in b-20261216-1929-1268 (expert b-20261216-1929-f383).
+budget_lines = 1769
 reason = "Deterministic all-division status report generated on oversee startup when missing or stale (ADR 0004)."
 owns = "Collecting division leader state, active/recent runs, open briefs, pending handoffs, and garden freshness into a cached all-division status report for General Staff startup."
 capabilities = ["subprocess"]
@@ -1571,11 +1572,12 @@ tests = []
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 554 -> 562 for GAP-04/05/06.
 # Measured 563 so a remote worker records the branch tip (h-20261216-0252-dc05).
-budget_lines = 563
+# Measured and approved in b-20261216-1929-1268 (expert b-20261216-1929-f383).
+budget_lines = 577
 reason = "Granted by practice:ovr in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2). New for d-20261213-1705-9e39: Legion workers committed and filed briefs on Legion, but nothing tracked them on main, so no brief, branch, or clean receipt came back."
 owns = "Records of dispatches running on an offload host, relaying their worker briefs into this machine's brief store, and fetching a finished build branch back as a tracked dispatch worktree so the normal dispatch merge integrates it."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.tools", "agent_ops.division_pause"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.tools", "agent_ops.division_pause", "agent_ops.merge_holds"]
 consumers = ["agent_ops.cli", "agent_ops.offload"]
 
 [[module]]
@@ -1594,7 +1596,8 @@ tests = ["plugin/tests/test_offload_return.py", "plugin/tests/offload_master_up.
 # raised from 470 to 522 for bug b-20261214-0211-be8a, lead grant on b-20261214-0312-b97e
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 522 -> 534 for GAP-04/05/06.
 # Measured 538 so the return fixture names the branch tip (h-20261216-0252-dc05).
-budget_lines = 538
+# Measured and approved in b-20261216-1929-1268 (expert b-20261216-1929-f383).
+budget_lines = 558
 reason = "Cover main-only routing, the peer-ssh master check, brief relay, branch return and merge, and remote pane resolution apart from the offload suites, which sit at their budgets. Raised 424 -> 470 measured under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "Regression coverage for keeping main-only dispatches local, refusing an offload host this machine holds no SSH master to, relaying remote briefs once, returning and merging a remote branch, and resolving a recorded remote pane before a local twin."
 capabilities = []
@@ -1835,7 +1838,7 @@ reason = "Handoff h-20261213-2210-732c: structured merge holds so owner review a
 owns = "The merge hold store and its agent-ops hold command, parsing hold lines from worker briefs, and refusing dispatch and unit merges past an open hold or a diff a live config symlink exposes."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.authority"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean", "agent_ops.desks", "agent_ops.cleanup_prune"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean", "agent_ops.desks", "agent_ops.cleanup_prune", "agent_ops.offload_return"]
 public = [
     "plugin/scripts/agent_ops/merge_holds.py",
     "plugin/scripts/agent_ops/merge_hold_gate.py",
@@ -1866,7 +1869,8 @@ tests = ["plugin/tests/test_desks.py", "plugin/tests/desk_waker.py"]
 # Lead grant b-20261215-1914-c3e3 (expert b-20261215-1916-7c0f) covers the rebased Batch 3 desk changes.
 # Lead grant b-20261215-2043-88b3 (expert b-20261215-2043-9e11) covers the measured Batch 3 changes.
 # Lead decision b-20261216-0245-f0a9 (expert b-20261216-0242-a76a) raises desks budget_lines 1566 -> 1583 for ready-work wake gating.
-budget_lines = 1583
+# Measured and approved in b-20261216-1929-1268 (expert b-20261216-1929-f383).
+budget_lines = 1626
 reason = "New for d-20261213-2149-7260, measured 956 source plus test lines, plus 15%: the owner asked idle division desks to end their agent process to save RAM and to start again when work arrives, with the tick timer off."
 owns = "The one sleep policy for standing division desks: deciding when a desk is idle, asking it for a handoff note, ending its agent while keeping its workspace with a sleeping tab, starting it again from its prompt file, recording sleep and wake events, and the agent-ops desks command. It also reports handoff inbox and pane notifications and adapts the shared pointer gate for the opt-in Oversee inbox. It reads [desks] sleep_after_minutes and [oversee] inbox_pointer through config.py in agent_ops.rules. It also owns ready-work wakes, unread inbox rearm, and the decision to recover a leaderless division workspace."
 capabilities = ["subprocess"]
