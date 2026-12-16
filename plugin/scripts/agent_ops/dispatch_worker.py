@@ -172,7 +172,7 @@ def worker_host(
     if (not opts.kind or opts.kind == "codex") and worker_models.codex_workers_only():
         args = quota_select.model_args_for("codex", model, opts.effort)
         return "codex", args, False
-    if not opts.kind and (pinned := quota_select.active_override(ctx.role)):
+    if not opts.kind and (pinned := ctx.override()):
         if model is None:
             return (*pinned, False)
         args = worker_models.launch_args(*pinned, model, ctx.environ)

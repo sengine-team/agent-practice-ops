@@ -371,7 +371,7 @@ def test_fresh_desks_pin_to_agy_neon_low_ignoring_quota(
     assert [qs.OVERSEE_AGY_MODEL, qs.DIVISION_AGY_MODEL, qs.WORKER_AGY_MODEL] == [
         "gemini-4-neon-low",
         "gemini-4-neon-low",
-        "gemini-4-neon-high",
+        "gemini-4-neon-low",
     ]
     monkeypatch.setattr(qs, "pick_via_quota", lambda *_a, **_k: ("grok", ()))
     assert qs.pick_oversee("oversee", environ={"GROK_SESSION_ID": "g"}) == (

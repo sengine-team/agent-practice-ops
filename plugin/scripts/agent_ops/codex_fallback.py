@@ -53,8 +53,9 @@ def as_fallback(
     The host is the one quota selection ranks best for ``task`` among claude, grok and
     agy, or Claude when selection is not installed or gives no answer. ``pane`` moves it.
     """
-    picked = quota_select.pick_via_quota(task, role=role or task, exclude=("codex",))
-    kind, extra = picked or (FALLBACK_KIND, ())
+    kind, extra = quota_select.pick_via_quota(
+        task, role=role or task, exclude=("codex",), hints=opts.quota_hints
+    ) or (FALLBACK_KIND, ())
     return replace(
         opts,
         kind=kind,

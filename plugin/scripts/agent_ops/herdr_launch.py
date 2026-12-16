@@ -34,7 +34,6 @@ workspace_tab_label = divisions.workspace_tab_label
 
 AGENT_NOT_READY = "agent_not_ready"
 AGENT_WAIT_TIMEOUT = "agent_wait_timeout"
-DEFAULT_AGY_MODEL = "gemini-4-neon-high"
 
 
 def worker_workspaces_for_repo(repo: Path) -> tuple[str, ...]:
@@ -66,6 +65,7 @@ class LaunchOptions:
     use_default_agy_model: bool = False
     permissions: str | PermSpec = DEFAULT_PERMISSIONS
     allow_host_fallback: bool = field(default=True, kw_only=True)
+    quota_hints: tuple[str, str] = field(default=("", ""), kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -104,7 +104,7 @@ def host_args(
     if kind == "codex" and "--no-daemon" not in extra_args:
         prefix.append("--no-daemon")
     elif kind == "agy" and use_default_agy_model and "--model" not in extra_args:
-        prefix.extend(["--model", DEFAULT_AGY_MODEL])
+        prefix.extend(["--model", "gemini-4-neon-low"])
     prefix.extend(_perms.operator_args(kind, permissions, extra_args))
     prefix.extend(_perms.permission_args(kind, permissions, extra_args))
     return [*prefix, *extra_args]

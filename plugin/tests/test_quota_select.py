@@ -49,6 +49,7 @@ _GROK_HIGH = ("--model", "grok-4.7", "--reasoning-effort", "high")
         ("claude", "claude-opus-5-5", "low", _CLAUDE_OPUS_LOW),
         ("grok", "grok-4.7", None, _GROK_HIGH),
         ("grok", "grok-4.7", "medium", (*_GROK_HIGH[:-1], "medium")),
+        ("agy", None, None, ("--model", "gemini-4-neon-low")),
     ],
 )
 def test_quota_and_override_format_model_and_effort(
@@ -82,6 +83,56 @@ def test_pick_via_quota_returns_none_when_runner_fails_or_is_absent(
     assert quota_select.pick_via_quota("build", quota_runner=lambda _: failed) is None
     monkeypatch.setattr("shutil.which", lambda _name: None)
     assert quota_select.pick_via_quota("build") is None
+
+
+@pytest.mark.parametrize("mode", ["build", "garden"])
+@pytest.mark.parametrize("source", ["explicit", "fallback", "quota", "old quota"])
+@pytest.mark.parametrize(
+    ("strength", "effort", "model"),
+    [
+        ("", "", "gemini-4-neon-low"),
+        ("light", "", "gemini-4-hydrogen-medium"),
+        ("fast", "", "gemini-4-hydrogen-medium"),
+        ("balanced", "", "gemini-4-neon-low"),
+        ("max", "", "gemini-4-neon-high"),
+        ("frontier", "", "gemini-4-neon-high"),
+        ("light", "high", "gemini-4-neon-high"),
+        ("light", "medium", "gemini-4-hydrogen-medium"),
+    ],
+)
+def test_agy_worker_tier_comes_from_request(
+    mode: str, source: str, strength: str, effort: str, model: str
+) -> None:
+    def quota(args: Sequence[str]) -> CommandResult:
+        if source == "fallback":
+            return CommandResult(1, "", "quota unavailable")
+        if source == "old quota" and len(args) > 3:
+            return CommandResult(2, "", "unknown option --strength")
+        return CommandResult(
+            0, '{"kind":"agy","model":"gemini-4-neon-high","effort":"high"}', ""
+        )
+
+    ctx = quota_select.SelectContext(
+        mode,
+        mode,
+        explicit_kind="agy" if source == "explicit" else None,
+        quota_runner=quota,
+        strength=strength,
+        effort=effort,
+    )
+    effort_args = ("--effort", effort) if effort else ()
+    assert quota_select.select_host(ctx) == ("agy", ("--model", model, *effort_args))
+
+
+def test_excluded_pick_preserves_agy_worker_strength() -> None:
+    runner = _reply("codex", [{"agent": "agy", "value": 1.0}])
+    assert quota_select.pick_via_quota(
+        "garden",
+        role="garden",
+        quota_runner=runner,
+        exclude=("codex",),
+        hints=("light", ""),
+    ) == ("agy", ("--model", "gemini-4-hydrogen-medium"))
 
 
 def test_select_host_prefers_explicit_then_quota_then_overseer_engine(

@@ -151,7 +151,9 @@ def test_dispatch_temporary_override_reports_native_launch_failure(
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True)
     monkeypatch.setattr(
-        quota_select, "active_override", lambda _role: ("codex", ("-m", "gpt-6.2-sol"))
+        quota_select,
+        "active_override",
+        lambda _role, **_kw: ("codex", ("-m", "gpt-6.2-sol")),
     )
     calls: list[list[str]] = []
     fake = _fake_runner(

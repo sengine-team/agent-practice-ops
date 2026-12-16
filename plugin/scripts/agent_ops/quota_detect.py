@@ -16,12 +16,12 @@ Kind = Literal["claude", "codex", "grok", "agy"]
 KINDS: tuple[Kind, ...] = ("claude", "codex", "grok", "agy")
 OVERSEE_AGY_MODEL = "gemini-4-neon-low"
 DIVISION_AGY_MODEL = "gemini-4-neon-low"
-WORKER_AGY_MODEL = "gemini-4-neon-high"
+WORKER_AGY_MODEL = host_pin.DEFAULT_AGY_MODEL
+AGY_WORKER_ROLES = frozenset({"build", "garden"})
 DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
 DEFAULT_CODEX_EFFORT = "medium"
 DEFAULT_GROK_MODEL = "grok-4.7"
 DEFAULT_GROK_EFFORT = "high"
-_AGY_ROLE_MODELS = {"oversee": OVERSEE_AGY_MODEL, "route": DIVISION_AGY_MODEL}
 
 _ENV_KINDS: tuple[tuple[str, Kind], ...] = (
     ("CLAUDE_CODE_SESSION_ID", "claude"),
@@ -52,9 +52,18 @@ def oversee_host(
 
 
 def model_args_for(
-    kind: str, model: str | None = None, effort: str = "", *, role: str = "build"
+    kind: str,
+    model: str | None = None,
+    effort: str = "",
+    *,
+    role: str = "build",
+    hints: tuple[str, str] = ("", ""),
 ) -> tuple[str, ...]:
     """Build native model and effort CLI flags for ``kind``."""
+    if kind == "agy":
+        return host_pin.agy_model_args(
+            model, effort, hints=hints, worker=role in AGY_WORKER_ROLES
+        )
     if kind == "codex":
         return (
             "-m",
@@ -68,8 +77,6 @@ def model_args_for(
         if model == DEFAULT_GROK_MODEL:
             effort = effort or DEFAULT_GROK_EFFORT
         effort_flag = "--reasoning-effort"
-    elif kind == "agy":
-        model = model or _AGY_ROLE_MODELS.get(role, WORKER_AGY_MODEL)
     args = ["--model", model] if model else []
     if effort:
         args.extend([effort_flag, effort])

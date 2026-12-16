@@ -11,6 +11,27 @@ Kind = Literal["claude", "codex", "grok", "agy"]
 KINDS: tuple[Kind, ...] = ("claude", "codex", "grok", "agy")
 DEFAULT_KIND: Kind = "agy"
 DEFAULT_AGY_MODEL = "gemini-4-neon-low"
+_AGY_HIGH_MODEL = "gemini-4-neon-high"
+_AGY_STRENGTH_MODELS = {
+    "light": "gemini-4-hydrogen-medium",
+    "fast": "gemini-4-hydrogen-medium",
+    "max": _AGY_HIGH_MODEL,
+    "frontier": _AGY_HIGH_MODEL,
+}
+
+
+def agy_model_args(
+    model: str | None, effort: str, *, hints: tuple[str, str], worker: bool
+) -> tuple[str, ...]:
+    """Choose an agy worker tier and preserve explicitly requested native effort."""
+    if worker and not model:
+        strength, requested_effort = hints
+        effort = requested_effort or effort
+        model = (
+            _AGY_HIGH_MODEL if effort == "high" else _AGY_STRENGTH_MODELS.get(strength)
+        )
+    args = ("--model", model or DEFAULT_AGY_MODEL)
+    return (*args, "--effort", effort) if effort else args
 
 
 def parse_kind(raw: object) -> Kind | None:

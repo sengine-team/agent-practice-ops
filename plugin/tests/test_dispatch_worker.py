@@ -442,6 +442,17 @@ def test_dispatch_cli_sets_model_and_records_launch(
     assert (event["model"], event["agent_kind"]) == ("chosen-model", kind)
 
 
+def test_garden_cli_light_launches_agy_hydrogen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(dw, "make_runner", lambda _n: fake_herdr(calls))
+    argv = ["dispatch", str(init_repo(tmp_path)), "Tidy docs", "--mode", "garden"]
+    assert cli.main([*argv, "--kind", "agy", "--strength", "light"]) == 0
+    start = next(a for a in calls if a[:2] == ["agent", "start"])
+    assert start[start.index("--model") + 1] == "gemini-4-hydrogen-medium"
+
+
 @pytest.mark.parametrize("override", [None, "gpt-6.2-sol"])
 def test_start_route_uses_override_or_saved_codex_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, override: str | None
@@ -670,7 +681,7 @@ def test_chat_cli_accepts_model_and_overrides_active_quota_override(
     from agent_ops import chat_cli, quota_select
 
     ovr = ("agy", ("--model", "gemini-4-neon-high"))
-    monkeypatch.setattr(quota_select, "active_override", lambda _r: ovr)
+    monkeypatch.setattr(quota_select, "active_override", lambda _r, **_kw: ovr)
     calls: list[list[str]] = []
     herdr = fake_herdr(calls)
     cases = (
