@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, clean_receipt, merge_holds, wake
+from agent_ops import (
+    briefs,
+    clean_idle,
+    clean_receipt,
+    merge_holds,
+    wake,
+)
+from agent_ops.clean_idle_store import field as _field
+from agent_ops.executor_panes import worker_error_is_current
 
 if TYPE_CHECKING:
-    import argparse
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
     from agent_ops.clean_hold import HoldContext
-    from agent_ops.clean_sweep import CleanOptions
+    from agent_ops.clean_sweep import Sweep
     from agent_ops.dispatch_worktree import DispatchWorktree
+    from agent_ops.jsontypes import JsonObject
 
 WAIT_EXPIRY, WAITING = "24h", "waiting on "
 
@@ -120,50 +127,41 @@ def handoff_oversee(
     return (f"handed off {n} pane(s) to oversee ({res.outcome})",), errs
 
 
-def build_clean_opts(
-    args: argparse.Namespace, idle_d: str, nudge_d: str
-) -> CleanOptions:
-    """Build ``CleanOptions`` from parsed CLI arguments."""
-    from agent_ops.clean_sweep import CleanOptions
-
-    def f(k: str, d: bool = False) -> bool:
-        return bool(getattr(args, k, d))
-
-    sd, ap = f("shutdown_all"), f("apply")
-    age = str(getattr(args, "session_age", "7d") or "7d")
-    ig = str(getattr(args, "idle_grace", "") or idle_d)
-    ng = str(getattr(args, "nudge_grace", "") or nudge_d)
-    return CleanOptions(
-        age,
-        f("include_done", True),
-        f("include_idle"),
-        ig,
-        ng,
-        f("dry_run") or (sd and not ap),
-        f("force"),
-        ap,
-        f("host_sessions"),
-        sd,
-    )
-
-
-def maybe_restart_oversee(
-    opts: CleanOptions, rc: int, restart: Callable[[], int] | None
-) -> int:
-    """Start a fresh ``oversee`` session after ``--shutdown-all --apply``."""
-    if not (opts.shutdown_all and not opts.dry_run and restart is not None):
-        return rc
-    if (r_rc := restart()) != 0:
-        _ = sys.stderr.write(f"agent-ops clean: oversee restart failed ({r_rc})\n")
-        return 1
-    _ = sys.stdout.write(
-        "clean: restarted fresh oversee waiting on owner instructions\n"
-    )
-    return rc
-
-
 def dirty_finished_hold(hold: HoldContext, rec: DispatchWorktree, did: str) -> bool:
     """True when a dirty finished worktree still belongs to an active or waiting dispatch."""
     return clean_receipt.worktree_is_dirty(hold.git, rec.worktree) and (
         rec.status == "active" or bool(waiting_reason(hold, rec, did))
     )
+
+
+STALE_ERROR_CLOSE = "executor error over 6h; dispatch superseded or patch landed"
+
+
+def stale_disposition(sweep: Sweep, row: JsonObject, agent: JsonObject) -> str:
+    """Return why a current stale error should hold or close the worker pane."""
+    from agent_ops.clean_hold import is_auto_reapable
+
+    env = sweep.env
+    seq = env.stale_errors.get(_field(agent, "terminal_id"))
+    if (
+        seq is None
+        or seq != agent.get("state_change_seq")
+        or agent.get("agent") != "agy"
+    ):
+        return ""
+    ctx = env.idle_ctx
+    did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
+    rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
+    if (
+        rec is None
+        or rec.agent != _field(agent, "name")
+        or (did and rec.dispatch_id != did)
+    ):
+        return ""
+    if not worker_error_is_current(sweep.herdr, agent):
+        return ""
+    if is_auto_reapable(env.hold, rec, did):
+        return STALE_ERROR_CLOSE
+    if rec.dispatch_id not in ctx.brief_runs:
+        return "executor error over 6h; missing completion receipt"
+    return ""

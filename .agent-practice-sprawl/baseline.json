@@ -127,6 +127,12 @@
       "agent_ops.clean -> agent_ops.divisions : plugin/scripts/agent_ops/garden_report.py": {
         "value": 1
       },
+      "agent_ops.clean -> agent_ops.executor_recovery : plugin/scripts/agent_ops/executor_panes.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-01-13",
+        "reason": "Lead grant b-20261216-2022-097b and expert b-20261216-2025-900d approve cleanup reading and revalidating stale executor evidence.",
+        "value": 1
+      },
       "agent_ops.clean -> agent_ops.interactive : plugin/scripts/agent_ops/interactive.py": {
         "value": 1
       },

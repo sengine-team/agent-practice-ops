@@ -6,7 +6,7 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import clean, clean_wait, cleanup, divisions
+from agent_ops import clean, cleanup, divisions
 
 if TYPE_CHECKING:
     import argparse
@@ -52,6 +52,45 @@ def _report_clean(opts: clean.CleanOptions, res: clean.CleanResult) -> int:
     return 1 if res.skipped_errors else 0
 
 
+def _build_clean_opts(args: argparse.Namespace) -> clean.CleanOptions:
+    """Build ``CleanOptions`` from parsed CLI arguments."""
+
+    def f(k: str, d: bool = False) -> bool:
+        return bool(getattr(args, k, d))
+
+    sd, ap = f("shutdown_all"), f("apply")
+    age = str(getattr(args, "session_age", "7d") or "7d")
+    ig = str(getattr(args, "idle_grace", "") or clean.DEFAULT_IDLE_GRACE)
+    ng = str(getattr(args, "nudge_grace", "") or clean.DEFAULT_NUDGE_GRACE)
+    return clean.CleanOptions(
+        age,
+        f("include_done", True),
+        f("include_idle"),
+        ig,
+        ng,
+        f("dry_run") or (sd and not ap),
+        f("force"),
+        ap,
+        f("host_sessions"),
+        sd,
+    )
+
+
+def _maybe_restart_oversee(
+    opts: clean.CleanOptions, rc: int, restart: Callable[[], int] | None
+) -> int:
+    """Start a fresh ``oversee`` session after ``--shutdown-all --apply``."""
+    if not (opts.shutdown_all and not opts.dry_run and restart is not None):
+        return rc
+    if (r_rc := restart()) != 0:
+        _ = sys.stderr.write(f"agent-ops clean: oversee restart failed ({r_rc})\n")
+        return 1
+    _ = sys.stdout.write(
+        "clean: restarted fresh oversee waiting on owner instructions\n"
+    )
+    return rc
+
+
 def cmd_clean_args(
     args: argparse.Namespace, *, restart_oversee: Callable[[], int] | None = None
 ) -> int:
@@ -59,13 +98,11 @@ def cmd_clean_args(
     if (denied := divisions.require_orchestrator(os.environ)) is not None:
         _ = sys.stderr.write(f"agent-ops: {denied}\n")
         return 1
-    opts = clean_wait.build_clean_opts(
-        args, clean.DEFAULT_IDLE_GRACE, clean.DEFAULT_NUDGE_GRACE
-    )
+    opts = _build_clean_opts(args)
     try:
         res = clean.run_clean(opts)
     except ValueError as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
     rc = _report_clean(opts, res)
-    return clean_wait.maybe_restart_oversee(opts, rc, restart_oversee)
+    return _maybe_restart_oversee(opts, rc, restart_oversee)

@@ -6,7 +6,14 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import clean_idle, clean_idle_store, dirty_report, divisions
+from agent_ops import (
+    clean_idle,
+    clean_idle_store,
+    clean_receipt,
+    clean_wait,
+    dirty_report,
+    divisions,
+)
 from agent_ops.clean_run_unit_state import live_run_target
 
 if TYPE_CHECKING:
@@ -134,8 +141,14 @@ def attempt_close(sweep: clean_sweep.Sweep, pane_id: str, reason: str) -> bool:
 def close_pending(sweep: clean_sweep.Sweep, state_dir: Path) -> None:
     """Report dirty local cwds of queued panes, then close panes not blocked."""
     blocked = frozenset[str]() if sweep.env.machine else _report(sweep, state_dir)
-    for row, _agent, reason, entry in sweep.acc.pending:
+    for row, agent, reason, entry in sweep.acc.pending:
         pid = _field(row, "pane_id")
+        if (
+            reason == clean_wait.STALE_ERROR_CLOSE
+            and not clean_receipt.executor_can_close(sweep.herdr, agent)
+        ):
+            sweep.acc.hold.hold_pane(pid, "executor pane failed final safety checks")
+            continue
         closed = pid not in blocked and attempt_close(sweep, pid, reason)
         if not closed and entry is not None:
             sweep.acc.next_tracked[

@@ -11,6 +11,7 @@ from contextvars import copy_context
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard, final
 
+from agent_ops import clean_sessions, interactive_store
 from agent_ops.commands import (
     COMMAND_TIMEOUT,
     PEER_SSH,
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from agent_ops.commands import Runner
+    from agent_ops.jsontypes import JsonObject
 
 
 def _is_table(value: object) -> TypeGuard[dict[str, object]]:
@@ -110,3 +112,22 @@ def run_parallel[T, R](fn: Callable[[T], R], items: Sequence[T]) -> list[R]:
     with ThreadPoolExecutor(max_workers=max(1, min(4, len(items)))) as pool:
         futs = [pool.submit(copy_context().run, fn, item) for item in items]
         return [f.result() for f in futs]
+
+
+def fetch_machine(
+    herdr: Runner, shutdown_all: bool, machine: str
+) -> (
+    tuple[tuple[dict[str, str], dict[str, str]], list[JsonObject], list[JsonObject]]
+    | bool
+):
+    """Fetch Herdr rows for one machine; False on error, True if empty remote."""
+    workspaces = clean_sessions.classify_workspaces(herdr)
+    if workspaces is None:
+        return False
+    if machine and not workspaces[0] and not (shutdown_all and workspaces[1]):
+        return True
+    pane_rows = interactive_store.herdr_rows(herdr, ["pane", "list"], "panes")
+    if pane_rows is None:
+        return False
+    agent_rows = interactive_store.herdr_rows(herdr, ["agent", "list"], "agents")
+    return False if agent_rows is None else (workspaces, pane_rows, agent_rows)
