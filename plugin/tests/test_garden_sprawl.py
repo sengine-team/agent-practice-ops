@@ -11,18 +11,19 @@ from agent_ops import (
     division_ready,
     divisions,
     garden,
+    garden_repos,
     handoffs,
     handoffs_deliver,
     paths,
 )
 from agent_ops.commands import CommandResult
-from agent_ops.garden_sprawl import refactor_handoff
+from agent_ops.garden_scan import GardenScope
+from agent_ops.garden_sprawl import RefactorHandoff, refactor_handoff
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from agent_ops.garden_sprawl import RefactorHandoff
 
 _TODAY = date(2026, 12, 15)
 _EDGE = "agent_ops.source -> agent_ops.target : plugin/scripts/target.py"
@@ -236,31 +237,30 @@ def test_garden_sprawl_intake_delivers_and_refreshes_the_same_receipt(
         checked.append(cwd)
         if cwd == beta:
             return CommandResult(127, "", "Sprawl unavailable")
-        return CommandResult(
-            1,
-            json.dumps(
-                {
-                    "findings": [
-                        {
-                            "kind": "redesign-due",
-                            "severity": "fail",
-                            "identity": "agent_ops.source",
-                            "detail": "Redesign is due.",
-                        }
-                    ]
-                }
-            ),
-        )
+        due = {
+            "kind": "redesign-due",
+            "severity": "fail",
+            "identity": "agent_ops.source",
+            "detail": "Redesign is due.",
+        }
+        return CommandResult(1, json.dumps({"findings": [due]}))
 
     now = datetime(2026, 12, 15, tzinfo=UTC).timestamp()
-    opts = garden.GardenOptions(
-        repos=(alpha, beta, standalone), division="a", dry_run=True
+    loaded = divisions.load_divisions()
+    scope = GardenScope(
+        "2026-12-15",
+        now,
+        now - 86400,
+        loaded,
+        loaded["alpha"],
+        (alpha, beta, standalone),
+        frozenset({"alpha"}),
     )
-    assert any(
-        "intake candidate" in line
-        for line in garden.run_garden(opts, now=now, exec_fn=fake_exec).findings
-    )
-    assert not handoffs.list_handoffs()
+    assert not paths.state_dir().exists()
+    scans = {item.repo: item for item in garden_repos.collect_repos(scope, fake_exec)}
+    assert isinstance(scans[alpha].debt, RefactorHandoff)
+    assert scans[beta].debt is None
+    assert not paths.state_dir().exists()
     checked.clear()
     opts = garden.GardenOptions(prune=True)
     digest = garden.run_garden(opts, now=now, exec_fn=fake_exec)

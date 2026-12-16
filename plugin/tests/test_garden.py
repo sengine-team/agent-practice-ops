@@ -18,6 +18,7 @@ from agent_ops import (
     garden,
     garden_host,
     garden_report,
+    garden_repos,
     handoffs,
     paths,
     runs,
@@ -26,7 +27,7 @@ from agent_ops import (
 from agent_ops.commands import NOT_FOUND, CommandResult, make_runner
 from agent_ops.garden_comms import scan_comms
 from agent_ops.garden_providers import scan_providers
-from agent_ops.garden_scan import RepoScan, scan_events
+from agent_ops.garden_scan import GardenScope, RepoScan, collect_findings, scan_events
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -294,16 +295,12 @@ def _write(path: Path, body: str | bytes) -> None:
     path.write_bytes(body if isinstance(body, bytes) else body.encode())
 
 
-def test_garden_comms_and_refused_ack_detectors(
+def test_collect_findings_reads_comms_and_refused_acks_without_writes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state = tmp_path / "state/agent-ops"
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    state = paths.state_dir()
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    _write(
-        tmp_path / "config/agent-ops/config.toml",
-        '[divisions.omarchy]\nshort = "omarchy"\n',
-    )
+    _write(paths.config_file(), '[divisions.omarchy]\nshort = "omarchy"\n')
     now, pdir, idir = 20_000.0, state / "handoffs/pointers", state / "handoffs/inbox"
     for name, text, age in (
         ("agent:omarchy.pointer", "omarchy", 2000.0),
@@ -321,18 +318,24 @@ def test_garden_comms_and_refused_ack_detectors(
     b = {"division": "agent:omarchy", "title": "t", "message": "m", "inbox": True}
     rows = [{**b, "id": i, "created": now - a, "delivered": d} for i, a, d in specs]
     _write(idir / "agent:omarchy.json", json.dumps(rows))
-    w = {**rows[2], "id": "h-w", "division": "agent:worker-1"}
-    _write(idir / "agent:worker-1.json", json.dumps([w]))
-    ev = tmp_path / "events.jsonl"
-    e1 = f'{{"ts":{now - 10},"kind":"handoff-ack-refused"}}'
-    _write(ev, f'{e1}\n{{"ts":{now - 5},"kind":"tick-spawn-pending"}}\n')
-    digest = garden.run_garden(
-        garden.GardenOptions(since="1h", repos=()),
-        now=now,
-        events_path=ev,
-        nightly_dir=tmp_path / "missing",
-        exec_fn=lambda *_a: CommandResult(0, "", ""),
+    worker = {**rows[2], "id": "h-w", "division": "agent:worker-1"}
+    _write(idir / "agent:worker-1.json", json.dumps([worker]))
+    _write(
+        state / "events.jsonl",
+        '{"ts":19990,"kind":"handoff-ack-refused"}\n{"ts":19995,"kind":"tick-spawn-pending"}\n',
     )
+    divs = divisions.load_divisions()
+    scope = GardenScope("1970-01-01", now, now - 3600, divs, None, (), None)
+    before = {p: p.read_bytes() if p.is_file() else None for p in state.rglob("*")}
+
+    def read_only(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        assert argv[0] == "systemctl" or (argv[0] == "herdr" and argv[2] == "list")
+        return CommandResult(0)
+
+    digest = collect_findings(garden.GardenOptions(), scope, read_only)
+    assert {
+        p: p.read_bytes() if p.is_file() else None for p in state.rglob("*")
+    } == before
     joined = "\n".join(digest.findings)
     want = (
         "comms: stale pointer >30m [agent:omarchy] target=omarchy (desk ovr-omarchy)",
@@ -344,12 +347,11 @@ def test_garden_comms_and_refused_ack_detectors(
     assert all(line in joined for line in want)
     bad = ("[fresh]", "agent:worker-1", "tick-spawn-pending")
     assert not any(b in joined for b in bad)
-    divs, x = divisions.load_divisions(), tmp_path / "x"
     seen = handoffs.list_handoffs("omarchy", inbox=True)
     assert [i.id for i in seen] == ["h-2", "h-1", "h-3"]
     assert all(handoffs.acknowledge(i, now=now) for i in seen)
     assert not any("unacked inbox" in f for f in scan_comms(state, divs, now=now))
-    assert not (scan_comms(x, divs, now=now) + scan_events(x, 0.0))
+    assert not (scan_comms(tmp_path, divs, now=now) + scan_events(tmp_path, 0.0))
 
 
 def test_scan_herdr_panes_drops_agy_sessions_and_unreadable() -> None:
@@ -479,7 +481,7 @@ def test_garden_notify_wake_flushes_oversee_and_wakes_divisions_with_new_finding
     desk.set(name="oversee")
     monkeypatch.setattr(garden, "default_repos", lambda _n: (alpha_repo, paused_repo))
     monkeypatch.setattr(
-        garden,
+        garden_repos,
         "scan_repo",
         lambda r, _e, **_k: RepoScan([f"{r.name}: sprawl 1 fail, 0 warn"]),
     )
@@ -500,7 +502,7 @@ def test_garden_notify_wake_flushes_oversee_and_wakes_divisions_with_new_finding
     assert "--division alpha --inbox" in desk.prompts()[1][3]
 
     monkeypatch.setattr(
-        garden,
+        garden_repos,
         "scan_repo",
         lambda r, _e, **_k: RepoScan(
             [

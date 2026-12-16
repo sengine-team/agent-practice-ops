@@ -1,24 +1,33 @@
-"""Event, repo, and ledger scan helpers for ``agent_ops.garden``."""
+"""Read-only finding collection for ``agent_ops.garden``."""
 
 from __future__ import annotations
 
 import collections
 from math import inf
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from agent_ops import (
+    adhoc,
     authority,
-    garden_docs,
+    briefs,
+    divisions,
+    garden_comms,
+    garden_determinism,
+    garden_outcomes,
+    garden_report,
+    paths,
     runs,
-    sprawl_approvals,
+    token_usage,
 )
-from agent_ops.commands import CommandResult, make_runner
-from agent_ops.garden_repos import RepoScan, check_sprawl
+from agent_ops.commands import make_runner
+from agent_ops.garden_repos import RepoScan as RepoScan
+from agent_ops.garden_repos import default_exec as default_exec
+from agent_ops.garden_repos import scan_repo as scan_repo
 from agent_ops.jsontypes import loads_object
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from agent_ops.garden_host import ExecFn
     from agent_ops.jsontypes import JsonObject
@@ -33,22 +42,6 @@ _LEDGER_RECOVERY = frozenset(
 _LIVE_STATUSES = frozenset({"running", "paused", "draining", "wrapping-up"})
 _RECENT_REPO_WINDOW_S = 7 * 86400.0
 _COMMON_DIR = ("rev-parse", "--path-format=absolute", "--git-common-dir")
-
-
-def default_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:
-    """Invoke a subprocess command, passing repo-root flags for Sprawl and Docs."""
-    program, *args = argv
-    if cwd is not None and program == "agent-practice-sprawl":
-        args = [*args, "--root", str(cwd)]
-        return make_runner(
-            program,
-            seconds=45.0,
-            env=sprawl_approvals.check_env(cwd, cwd),
-            inherit_env=False,
-        )(args)
-    if cwd is not None and program == "agent-practice-docs":
-        args = [*args, "--repo", str(cwd)]
-    return make_runner(program, seconds=45.0)(args)
 
 
 def _jsonl_objects(path: Path) -> Iterator[JsonObject]:
@@ -135,12 +128,87 @@ def scan_ledgers(now: float, cutoff: float) -> list[str]:
     return items
 
 
-def scan_repo(repo: Path, run: ExecFn, *, now: float | None = None) -> RepoScan:
-    """Run read-only Sprawl, Docs, and commit doc-drift checks on ``repo``."""
-    items, report = (
-        check_sprawl(repo, run)
-        if (repo / "agent-practice-sprawl.toml").is_file()
-        else RepoScan([])
+def _host_findings(scope: GardenScope, exec_fn: ExecFn) -> list[str]:
+    return [
+        *scan_events(scope.events_path or paths.events_file(), scope.cutoff),
+        *scan_ledgers(scope.now, scope.cutoff),
+        *garden_comms.scan_host(scope, exec_fn),
+    ]
+
+
+class GardenScope(NamedTuple):
+    day: str
+    now: float
+    cutoff: float
+    loaded: dict[str, divisions.Division]
+    target: divisions.Division | None
+    repos: tuple[Path, ...]
+    allowed: frozenset[str] | None
+    events_path: Path | None = None
+    nightly_dir: Path | None = None
+
+
+class GardenFindings(NamedTuple):
+    findings: tuple[str, ...]
+    by_div: dict[str, list[str]]
+    open_briefs: list[briefs.Brief]
+    usage: token_usage.UsageReport
+    determinism: garden_determinism.DeterminismReport
+    markdown: str
+
+
+class PriorFindings(NamedTuple):
+    repos: Sequence[str] = ()
+    by_div: Mapping[str, Sequence[str]] | None = None
+    stale_upkeep: Sequence[str] = ()
+
+
+def collect_findings(
+    cfg: garden_report.GardenOptions,
+    scope: GardenScope,
+    exec_fn: ExecFn,
+    *,
+    prior: PriorFindings | None = None,
+) -> GardenFindings:
+    """Read Garden state and render a digest, incorporating prior pass results."""
+    loaded, target, moment, cutoff = scope.loaded, scope.target, scope.now, scope.cutoff
+    prior = prior or PriorFindings()
+    grouped = {name: list(lines) for name, lines in (prior.by_div or {}).items()}
+    open_briefs = briefs.list_briefs(target.name if target else None, divisions=loaded)
+    handoffs = garden_comms.scan_handoffs(scope, grouped)
+    host = [] if target else _host_findings(scope, exec_fn)
+    scan_adhoc, adhoc_repos = garden_report.adhoc_targets(target, scope.repos)
+    adhoc_found = adhoc.scan_adhoc(cutoff, adhoc_repos) if scan_adhoc else []
+    usage = token_usage.usage_for_garden(
+        token_usage.GardenUsageScope(
+            cfg.since, target, cfg.repos, loaded, cfg.cache_hit_threshold, moment
+        )
     )
-    items.extend(garden_docs.scan_repo_docs(repo, run, now=now))
-    return RepoScan(items, report)
+    determinism = garden_determinism.audit_sessions(usage.sessions, cutoff=cutoff)
+    system = [
+        *host,
+        *handoffs,
+        *prior.repos,
+        *adhoc_found,
+        *token_usage.collect_outlier_findings(usage, grouped),
+        *garden_determinism.collect_findings(determinism, grouped),
+        *prior.stale_upkeep,
+    ]
+    actionable = garden_report.actionable_briefs(open_briefs).items
+    markdown = garden_report.render_markdown(
+        scope.day, cfg.since, open_briefs, system, loaded
+    )
+    markdown = garden_determinism.append_markdown(
+        token_usage.append_markdown(markdown, usage), determinism
+    )
+    outcomes = garden_outcomes.OutcomeScope(
+        scope.repos, paths.state_dir(), cutoff, moment, scope.allowed
+    )
+    return GardenFindings(
+        (*map(garden_report.brief_line, actionable), *system),
+        grouped,
+        open_briefs,
+        usage,
+        determinism,
+        garden_outcomes.append_markdown(markdown, outcomes, exec_fn),
+    )
