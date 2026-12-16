@@ -1241,7 +1241,7 @@ budget_lines = 1616
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.maintenance"]
+may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.maintenance", "agent_ops.recipe_exec"]
 consumers = ["agent_ops.message"]
 
 [[module]]
@@ -1940,19 +1940,31 @@ reason = "Handoff h-20261216-0252-eeaa isolates the recipe rules before adding e
 owns = "Recipe allowlist, pinned clean-checkout validation, and gate and escalation payloads."
 capabilities = []
 may_import = []
-consumers = []
+consumers = ["agent_ops.recipe_exec"]
+public = [
+    "plugin/scripts/agent_ops/recipe_runner/__init__.py",
+    "plugin/scripts/agent_ops/recipe_runner/core.py",
+]
 
 [[module]]
 name = "agent_ops.recipe_exec"
 paths = [
     "plugin/scripts/agent_ops/recipe_exec/__init__.py",
+    "plugin/scripts/agent_ops/recipe_exec/cli.py",
+    "plugin/scripts/agent_ops/recipe_exec/parse.py",
     "plugin/scripts/agent_ops/recipe_exec/invoke.py",
+    "plugin/scripts/agent_ops/recipe_exec/records.py",
+    "plugin/scripts/agent_ops/recipe_exec/report.py",
+    "plugin/scripts/agent_ops/recipe_exec/run.py",
+    "plugin/scripts/agent_ops/recipe_exec/store.py",
 ]
+tests = ["plugin/tests/recipe_runner/test_recipe_exec.py"]
 # Lead grant b-20261216-0950-da55 with expert brief b-20261216-0950-1a09.
 budget_lines = 1519
 reason = "Handoff h-20261216-0252-eeaa runs an already-authorized recipe from the tick without a worker pane."
 owns = "Queueing, observing, and running an allowlisted recipe, then filing its gate brief or escalation."
 capabilities = ["subprocess"]
-may_import = []
-consumers = []
+may_import = ["agent_ops.dispatch_queue", "agent_ops.divisions", "agent_ops.recipe_runner"]
+consumers = ["agent_ops.cli"]
 external = []
+public = ["plugin/scripts/agent_ops/recipe_exec/__init__.py"]

@@ -346,9 +346,6 @@ def cmd_units_unblock(unit_id: str, environ: Mapping[str, str], now: float) -> i
     return 0
 
 
-# -------------------------------------------------------------------- claims
-
-
 def _worker(
     environ: Mapping[str, str], *, allow_antigravity: bool = False
 ) -> tuple[Run, Path, str] | None:

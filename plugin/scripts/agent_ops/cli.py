@@ -34,6 +34,7 @@ from agent_ops import (
     paths,
     pipeline_cli,
     preempt_cli,
+    recipe_exec,
     standing_desk,
     summary_format,
     token_usage,
@@ -244,6 +245,7 @@ def _parser() -> argparse.ArgumentParser:
     configure_maintenance(
         sub.add_parser("maintenance", help="repository maintenance checks")
     )
+    recipe_exec.bind(sub.add_parser("recipe", help="allowlisted commands"))
     return parser
 
 
@@ -418,9 +420,7 @@ def _here(cwd: str | None) -> str:
     return cwd if cwd is not None else str(Path.cwd())
 
 
-# Each handler takes the parsed arguments, the moment, and the cwd given to
-# ``main`` (None for the process's own). The names are looked up when a
-# command runs, so a test may replace one.
+# Looked up by name when the command runs, so a test may replace one handler.
 type _Handler = Callable[[_Args, float, str | None], int]
 
 
@@ -466,7 +466,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     ),
     "tick": lambda a, m, _c: par.cmd_tick(a.id or "", a.dry_run, a.wake, os.environ, m),
     "tick-schedule": lambda _a, m, _c: par.cmd_tick_schedule(m),
-    "tick-dispatches": lambda _a, _m, _c: par.cmd_tick_dispatches(),
+    "tick-dispatches": lambda _a, _m, _c: recipe_exec.go(par.cmd_tick_dispatches, _out),
     "mode": lambda a, _m, _c: par.cmd_mode(a.mode, os.environ),
     "oversee": lambda a, m, _c: desk_cli.oversee_cmd(a, par.perm_spec, m),
     "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, par.perm_spec),
@@ -500,6 +500,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "chat": lambda a, _m, _c: chat_cli.cmd_args(a, par.perm_spec),
     "message": lambda a, m, _c: desk_cli.message(msg.cmd_message, a, m),
     "maintenance": lambda a, _m, _c: maintenance_cmd(a),
+    "recipe": lambda a, _m, _c: recipe_exec.cmd_args(a),
     "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
