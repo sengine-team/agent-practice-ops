@@ -82,55 +82,95 @@ def test_oversee_question_is_excluded_from_scan_and_review(
     )
 
     rows = json.loads(decision("scan"))
-    assert {row["pane"] for row in rows if row["kind"] == "question"} == {
-        "wA:p1",
-        "wA:p3",
-    }
+    assert {r["pane"] for r in rows if r["kind"] == "question"} == {"wA:p1", "wA:p3"}
     _ = decision("tick")
     assert all(row["pane"] != "wO:p1" for row in decision_records.list_decisions())
-    assert {
-        item.division
-        for item in handoffs.list_handoffs()
-        if item.title.startswith("Review Herdr question")
-    } == {"demo"}
+    reviewed = [
+        h for h in handoffs.list_handoffs() if h.title.startswith("Review Herdr")
+    ]
+    assert {item.division for item in reviewed} == {"demo"}
+
+
+def _qflags(
+    basis: str, source: str = "Evidence", *, gate: bool = True
+) -> tuple[str, ...]:
+    base = (
+        f"--basis={basis}",
+        f"--source={source}",
+        "--expert=Lead",
+        "--action=Act",
+        "--consequence=Impact",
+        "--recommendation=Wait",
+    )
+    return (*base, *(OWNER_GATE_ARGS if gate else ()))
+
+
+def _sprawl_grant(repo: str, div: str, ids: tuple[str, str, str]) -> None:
+    row = JsonObject(
+        repo=repo, overseer=div, kind="redesign", target="src", verdict="approve"
+    )
+    row.update(decision=ids[0], delegation=ids[1], expert_opinion=ids[2])
+    divisions.write_json_list(divisions.state_path() / "sprawl-approvals.json", [row])
+
+
+def _sprawl_cfg(cfg: Path, div: str, short: str, repo: str, deleg: str) -> None:
+    head = f'[divisions.{div}]\nshort = "{short}"\nrepos = ["{repo}"]\n'
+    rule = f'[[sprawl_delegations]]\nrepo = "{repo}"\ndivision = "{div}"\n'
+    _ = cfg.write_text(
+        f'{head}{rule}kinds = ["redesign"]\ntarget = "src"\nevidence = "{deleg}"\n'
+    )
 
 
 def test_decision_scan_notice_coalesces_until_read(
-    host: Herdr, decision: DecisionCommand
+    tmp_path: Path, config: Path, host: Herdr, decision: DecisionCommand
 ) -> None:
     host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
+    bi, hi = briefs.BriefInput, handoffs.HandoffInput
+
+    def add(
+        t: str,
+        body: str = "Evidence",
+        sev: briefs.Severity = "decision",
+        repo: str = "",
+    ) -> briefs.Brief:
+        return briefs.add_brief(bi("demo", t, body, sev, repo))
 
     def scan_notices() -> list[handoffs.Handoff]:
+        inbox = handoffs.list_handoffs("oversee", inbox=True)
         return [
-            item
-            for item in handoffs.list_handoffs("oversee", inbox=True)
-            if item.message.startswith("Run `agent-ops decisions scan`")
+            i for i in inbox if i.message.startswith("Run `agent-ops decisions scan`")
         ]
 
-    first = briefs.add_brief(briefs.BriefInput("demo", "First review", "Evidence"))
+    def put_notice(title: str, msg: str, when: float, rcpt: str) -> handoffs.Handoff:
+        return handoffs.add_handoff(
+            hi("oversee", title, msg, inbox=True), now=when, receipt=rcpt
+        )
+
+    def assert_done(hid: str, when: float) -> None:
+        found = handoffs.find_handoff(hid)
+        assert found is not None
+        assert found.done == when
+
+    first = add("First review")
     _ = decision("tick", now=100)
     [notice] = scan_notices()
-    duplicate = handoffs.add_handoff(
-        handoffs.HandoffInput("oversee", notice.title, notice.message, inbox=True),
-        now=notice.created - 1,
-        receipt="h-message-old-duplicate",
+    dup = put_notice(
+        notice.title, notice.message, notice.created - 1, "h-message-old-duplicate"
     )
-    second = briefs.add_brief(briefs.BriefInput("demo", "Second review", "Evidence"))
+    second = add("Second review")
     _ = decision("tick", now=101)
     assert scan_notices() == [notice]
-    retired = handoffs.find_handoff(duplicate.id)
-    assert retired is not None
-    assert retired.done == 101
-    assert {row["id"] for row in json.loads(decision("scan"))} == {first.id, second.id}
+    assert_done(dup.id, 101)
+    assert {r["id"] for r in json.loads(decision("scan"))} == {first.id, second.id}
 
     assert handoffs.acknowledge(notice, now=103) is not None
     _ = decision("tick", now=104)
     assert scan_notices() == []
 
     # Upgrading from legacy per-brief markers must preserve acknowledged notices.
-    decision_records.path_for_decisions().with_name(
-        "decision-scan-notice.json"
-    ).unlink()
+    dec_path = decision_records.path_for_decisions()
+    wm_path = dec_path.with_name("decision-scan-notice.json")
+    wm_path.unlink()
     _ = decision("tick", now=105)
     assert scan_notices() == []
 
@@ -140,7 +180,7 @@ def test_decision_scan_notice_coalesces_until_read(
         divisions.state_path(), 106, PrunePolicy(), None
     )
     assert handoffs.find_handoff(notice.id) is None
-    divisions.write_json_list(decision_records.path_for_decisions(), [])
+    divisions.write_json_list(dec_path, [])
     _ = decision("tick", now=106)
     assert scan_notices() == []
 
@@ -148,24 +188,78 @@ def test_decision_scan_notice_coalesces_until_read(
     _ = decision("tick", now=108)
     assert scan_notices() == []
 
+    def merge_first(old: briefs.Brief, new: briefs.Brief) -> briefs.Brief | None:
+        return replace(old, summary=new.summary) if old.id == first.id else None
+
     revised = briefs.add_brief(
-        briefs.BriefInput("demo", first.title, "Revised evidence"),
-        merge_open=lambda old, new: (
-            replace(old, summary=new.summary) if old.id == first.id else None
-        ),
+        bi("demo", first.title, "Revised evidence"), merge_open=merge_first
     )
     assert revised.id == first.id
     _ = decision("tick", now=109)
-    [revision_notice] = scan_notices()
-    assert revision_notice.id != notice.id
-    assert handoffs.acknowledge(revision_notice, now=110) is not None
+    [rev_notice] = scan_notices()
+    assert rev_notice.id != notice.id
+    assert handoffs.acknowledge(rev_notice, now=110) is not None
     _ = decision("tick", now=111)
     assert scan_notices() == []
 
-    _ = briefs.add_brief(briefs.BriefInput("demo", "New review", "Evidence"))
+    # Verified division-local Sprawl grants suppress review notices; invalid ones still notify.
+    repo = str(tmp_path / "demo-repo")
+    deleg = add("Owner grant", "redesign:src", "info")
+    exp = add("Expert", "redesign:src", "info", repo)
+    _sprawl_cfg(config, "demo", "demo", repo, deleg.id)
+    ok_sprawl = add("Exact Sprawl scope", "redesign:src", repo=repo)
+    _sprawl_grant(repo, "demo", (ok_sprawl.id, deleg.id, exp.id))
     _ = decision("tick", now=112)
+    assert scan_notices() == []
+    bad_sprawl = add("Unverified Sprawl", "redesign:src", repo=repo)
+    _sprawl_grant(repo, "demo", (bad_sprawl.id, "b-missing", "b-missing"))
+    _ = decision("tick", now=113)
+    [bad_notice] = scan_notices()
+    assert bad_sprawl.id in bad_notice.message
+    assert handoffs.acknowledge(bad_notice, now=114) is not None
+    assert briefs.resolve_brief(bad_sprawl.id, now=114) is not None
+    _ = decision("tick", now=114)
+
+    # Clearing a transient brief before read retires its notice; surviving coalesced briefs re-notify.
+    transient = add("Transient review", "Check")
+    _ = decision("tick", now=115)
+    [tr_notice] = scan_notices()
+    assert transient.id in tr_notice.message
+    assert briefs.resolve_brief(transient.id, now=116) is not None
+    _ = decision("tick", now=116)
+    assert scan_notices() == []
+    assert_done(tr_notice.id, 116)
+
+    ephemeral = add("Ephemeral review", "Tmp")
+    _ = decision("tick", now=117)
+    [eph_notice] = scan_notices()
+    fresh = add("New review")
+    _ = decision("tick", now=118)
+    assert scan_notices() == [eph_notice]
+    assert briefs.resolve_brief(ephemeral.id, now=119) is not None
+    host.panes = {"desk:p1": ("", "idle", "oversee", "")}
+    _ = decision("tick", now=119)
+    assert scan_notices() == []
+    assert_done(eph_notice.id, 119)
+    host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
+    _ = decision("tick", now=120)
     [new_notice] = scan_notices()
-    assert new_notice.id != notice.id
+    assert new_notice.id not in (notice.id, eph_notice.id)
+    assert fresh.id in new_notice.message
+    assert handoffs.acknowledge(new_notice, now=121) is not None
+
+    # A legacy unread notice lacking watermark pending survives a coalesced transient brief's resolution.
+    msg = new_notice.message.splitlines()[0]
+    legacy = put_notice(new_notice.title, msg, 121, "h-message-legacy-unread")
+    wm = divisions.read_json_list(wm_path)
+    wm[0].pop("pending", None)
+    divisions.write_json_list(wm_path, wm)
+    temp = add("Temp on legacy", "Tmp")
+    _ = decision("tick", now=122)
+    assert scan_notices() == [legacy]
+    assert briefs.resolve_brief(temp.id, now=123) is not None
+    _ = decision("tick", now=123)
+    assert scan_notices() == [legacy]
 
 
 @pytest.mark.parametrize("stale_target", ["household", "oversee"])
@@ -218,18 +312,8 @@ def test_tick_reopens_and_routes_two_questions(
     assert decision_records.list_decisions()[0]["active"] is False
 
     def qualify(key: str, basis: str, source: str, *, status: int = 0) -> None:
-        _ = decision(
-            "qualify",
-            key,
-            f"--basis={basis}",
-            f"--source={source}",
-            "--expert=Demo release lead",
-            "--action=Publish the named revision",
-            "--consequence=Publishes externally",
-            "--recommendation=Wait",
-            *(() if basis == "owner-choice" else OWNER_GATE_ARGS),
-            status=status,
-        )
+        args = _qflags(basis, source, gate=basis != "owner-choice")
+        _ = decision("qualify", key, *args, status=status)
 
     _ = decision("answer", first_id, "Covered", "--evidence", "prior ruling", status=1)
     monkeypatch.setenv("AGENT_OPS_DIVISION", "demo")
@@ -305,10 +389,14 @@ def test_tick_reopens_and_routes_two_questions(
     _ = decision("tick", now=107)
     assert len(routes("Owner answer", include_done=True)) == 2
     results = {r["id"]: r for r in json.loads(decision("list", "--all", "--json"))}
-    assert results[first["id"]]["division_knowledge"] == nona
-    assert results[first["id"]]["cleared"] == 106
-    assert results[second["id"]]["answer"] == py_pi
-    assert results[second["id"]]["ruling_evidence"] == evidence
+    assert (
+        results[first["id"]]["division_knowledge"],
+        results[first["id"]]["cleared"],
+    ) == (nona, 106)
+    assert (
+        results[second["id"]]["answer"],
+        results[second["id"]]["ruling_evidence"],
+    ) == (py_pi, evidence)
 
     host.panes["wA:p1"] = original
     if stale_target == "household":
@@ -349,11 +437,7 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
             "finance", "ADR 0006 owner grant b-20261210-2012-080b", scope, "info"
         )
     )
-    config.write_text(
-        f'[divisions.finance]\nshort = "fin"\nrepos = ["{repo}"]\n'
-        f'[[sprawl_delegations]]\nrepo = "{repo}"\ndivision = "finance"\n'
-        f'kinds = ["redesign"]\ntarget = "src"\nevidence = "{owner.id}"\n'
-    )
+    _sprawl_cfg(config, "finance", "fin", repo, owner.id)
     host.panes = {
         "wK5:p5": (
             "ovr-fin",
@@ -393,73 +477,24 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
         "Reviewed 198b652 and budgets 2100/2700/52 in b-20261210-1927-1764.\n"
         "Owner correction b-20261210-2012-8011 and ADR grant b-20261210-2012-080b."
     )
-    expert = briefs.add_brief(
-        briefs.BriefInput(
-            "finance",
-            "Verified ADR terms",
-            f"{exact_terms}\n{scope}",
-            "info",
-            repo=repo,
-        )
-    )
-    lead = briefs.add_brief(
-        briefs.BriefInput(
-            "finance",
-            "Finance accepted ADR 0006",
-            f"{scope}\n{adr}",
-            "decision",
-            repo=repo,
-        )
-    )
-    local = briefs.add_brief(
-        briefs.BriefInput(
-            "finance",
-            "Finance disposition",
-            f"{exact_terms}\n{scope}\n{adr}",
-            "info",
-            repo=repo,
-        )
-    )
+
+    def fin(title: str, body: str, sev: briefs.Severity = "info") -> briefs.Brief:
+        return briefs.add_brief(briefs.BriefInput("finance", title, body, sev, repo))
+
+    expert = fin("Verified ADR terms", f"{exact_terms}\n{scope}")
+    lead = fin("Finance accepted ADR 0006", f"{scope}\n{adr}", "decision")
+    local = fin("Finance disposition", f"{exact_terms}\n{scope}\n{adr}")
     _ = decision("local", adr, local.id, "--scope", scope, status=1)
-    (divisions.state_path() / "sprawl-approvals.json").write_text(
-        json.dumps(
-            [
-                {
-                    "repo": repo,
-                    "overseer": "finance",
-                    "kind": "redesign",
-                    "target": "src",
-                    "verdict": "approve",
-                    "decision": lead.id,
-                    "delegation": owner.id,
-                    "expert_opinion": expert.id,
-                }
-            ]
-        )
-    )
+    _sprawl_grant(repo, "finance", (lead.id, owner.id, expert.id))
     _ = decision(
         "local", adr, "docs/adr/0006-proposed-modules.md", "--scope", scope, status=1
     )
     _ = decision("local", release, local.id, "--scope", scope, status=1)
     _ = decision("local", adr, local.id, "--scope", scope)
     assert json.loads(decision("next")) is None
-    wrong = briefs.add_brief(
-        briefs.BriefInput(
-            "finance", "Reused Sprawl grant", f"{scope}\n{release}", "info", repo=repo
-        )
-    )
+    wrong = fin("Reused Sprawl grant", f"{scope}\n{release}")
     _ = decision("local", release, wrong.id, "--scope", scope, status=1)
-    _ = decision(
-        "qualify",
-        release,
-        "--basis=owner-record",
-        "--source=Owner release policy requires fresh approval",
-        "--expert=Finance release lead",
-        "--action=Publish to production",
-        "--consequence=Ships to customers",
-        "--recommendation=Hold release",
-        *OWNER_GATE_ARGS,
-    )
+    _ = decision("qualify", release, *_qflags("owner-record", "Owner release policy"))
     _ = decision("local", release, wrong.id, "--scope", scope, status=1)
     _ = decision("tick")
     active = decision_queue.active(decision_records.list_decisions())
@@ -473,31 +508,30 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
     assert release in routes[0].title
 
 
-@pytest.mark.parametrize(
-    ("source", "owner", "reference", "run_ids"),
-    [
-        (
-            "sys",
-            "sys",
-            "b-20261211-1331-3de6",
-            "r-20261210-0201-a2aa r-20261209-2259-3a92 "
-            "r-20261209-2255-4e9d r-20261209-2250-5b20",
-        ),
-        (
-            "agent-practice",
-            "agent-practice",
-            "b-20261211-0947-33a7",
-            "r-20261209-2107-154f",
-        ),
-        ("media", "media", "b-20261211-1202-da35", "r-20261210-0507-22a4"),
-        (
-            "agent-practice",
-            "lgs",
-            "b-20261211-0411-40a5",
-            "r-20261210-0459-627d r-20261210-0300-42c4 r-20261210-0102-7659",
-        ),
-    ],
-)
+_EXPIRED_CASES = [
+    (
+        "sys",
+        "sys",
+        "b-20261211-1331-3de6",
+        "r-20261210-0201-a2aa r-20261209-2259-3a92 r-20261209-2255-4e9d r-20261209-2250-5b20",
+    ),
+    (
+        "agent-practice",
+        "agent-practice",
+        "b-20261211-0947-33a7",
+        "r-20261209-2107-154f",
+    ),
+    ("media", "media", "b-20261211-1202-da35", "r-20261210-0507-22a4"),
+    (
+        "agent-practice",
+        "lgs",
+        "b-20261211-0411-40a5",
+        "r-20261210-0459-627d r-20261210-0300-42c4 r-20261210-0102-7659",
+    ),
+]
+
+
+@pytest.mark.parametrize(("source", "owner", "reference", "run_ids"), _EXPIRED_CASES)
 def test_expired_monitor_decision_stays_with_owning_lead(
     config: Path,
     host: Herdr,
@@ -510,26 +544,17 @@ def test_expired_monitor_decision_stays_with_owning_lead(
     repo = config.parent / "local-generation-services"
     config.write_text(f'[divisions.lgs]\nrepos = ["{repo}"]\n')
     host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
+    bi = briefs.BriefInput
     pending = briefs.add_brief(
-        briefs.BriefInput(
+        bi(
             source,
             "Authorize ending overdue monitors",
             f"{reference} {run_ids}",
             repo=repo.name if owner == "lgs" else "",
         )
     )
-    held = briefs.add_brief(
-        briefs.BriefInput(source, "Explicit owner hold", "Leave open")
-    )
-    grounds = (
-        "--basis=reserved-action",
-        "--expert=Lead",
-        "--source=Original owner reservation",
-        "--action=End run",
-        "--consequence=End recorded in ledger",
-        "--recommendation=Leave open",
-        *OWNER_GATE_ARGS,
-    )
+    held = briefs.add_brief(bi(source, "Explicit owner hold", "Leave open"))
+    grounds = _qflags("reserved-action", "Original owner reservation")
     if owner == "sys":
         _ = decision("qualify", pending.id, *grounds)
     _ = decision("tick")
@@ -541,28 +566,30 @@ def test_expired_monitor_decision_stays_with_owning_lead(
     ) -> briefs.Brief:
         return briefs.add_brief(briefs.BriefInput(div, title, body, "info", path))
 
+    def local(did: str, ref: str, *, status: int = 0) -> None:
+        _ = decision("local", did, ref, "--scope=expired-monitor", status=status)
+
     checks = "expired-monitor expired=true live-bindings=0 workload=0 units=0 effects=ledger-only hold=false"
     summary = f"{pending.id}\n{checks}\n{run_ids}\n{reference}"
     evidence = add_info(owner, "Lead's verified monitor disposition", summary)
     wrong = add_info("other", "Other division's evidence", summary)
-    _ = decision("local", pending.id, wrong.id, "--scope=expired-monitor", status=1)
-    _ = decision("local", held.id, evidence.id, "--scope=expired-monitor", status=1)
+    local(pending.id, wrong.id, status=1)
+    local(held.id, evidence.id, status=1)
     for bad in (
         checks.replace(" units=0", ""),
         checks.replace("hold=false", "hold=true"),
     ):
-        refused = add_info(owner, "Bad", summary.replace(checks, bad))
-        _ = decision(
-            "local", pending.id, refused.id, "--scope=expired-monitor", status=1
+        local(
+            pending.id,
+            add_info(owner, "Bad", summary.replace(checks, bad)).id,
+            status=1,
         )
-    _ = decision("local", pending.id, evidence.id, "--scope=expired-monitor")
-    _ = decision("local", pending.id, evidence.id, "--scope=expired-monitor")
+    local(pending.id, evidence.id)
+    local(pending.id, evidence.id)
     _ = decision("qualify", pending.id, *grounds, status=1)
     _ = decision("qualify", held.id, "--basis=owner-record", *grounds[1:])
-    hold_evidence = add_info(source, "Conflicting evidence", f"{held.id}\n{checks}", "")
-    _ = decision(
-        "local", held.id, hold_evidence.id, "--scope=expired-monitor", status=1
-    )
+    hold_ev = add_info(source, "Conflicting evidence", f"{held.id}\n{checks}", "")
+    local(held.id, hold_ev.id, status=1)
     _ = decision("tick")
     assert json.loads(decision("next"))["id"] == held.id
     assert pending.id not in {brief.id for brief in briefs.list_briefs()}
@@ -653,16 +680,7 @@ def test_brief_decision_reuses_queue_across_desk_rotation(
     (review,) = decision_records.list_decisions()
     assert review["notified"] == f"decision:{chosen.id}:review"
 
-    _ = decision(
-        "qualify",
-        chosen.id,
-        "--basis=owner-choice",
-        "--source=Division evidence",
-        "--expert=Demo lead",
-        "--action=Publish",
-        "--consequence=External sharing",
-        "--recommendation=Wait",
-    )
+    _ = decision("qualify", chosen.id, *_qflags("owner-choice", gate=False))
     _ = decision("tick")
     assert json.loads(decision("next"))["id"] == chosen.id
     host.panes["desk:p2"] = host.panes.pop("desk:p1")
@@ -698,9 +716,8 @@ def test_archived_review_receipts_are_never_requeued(
 ) -> None:
     del host
     _ = config.write_text('[divisions.demo]\nshort = "demo"\n')
+    state, policy = divisions.state_path(), PrunePolicy()
     for now in (100, 9e5):
-        _ = garden_prune_handoffs.prune_handoffs(
-            divisions.state_path(), now, PrunePolicy(), None
-        )
+        _ = garden_prune_handoffs.prune_handoffs(state, now, policy, None)
         _ = decision("tick", now=now)
     assert not [h.id for h in handoffs.list_handoffs() if h.id.endswith("-review")]

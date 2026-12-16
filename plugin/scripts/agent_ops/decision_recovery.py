@@ -4,16 +4,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_ops import divisions, handoffs
 from agent_ops.decision_dialog import field
-from agent_ops.decision_routes import review_purpose, route
+from agent_ops.decision_routes import REVIEW_NOTE, review_purpose, route
 from agent_ops.decision_scan import GENERAL
+from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from agent_ops.decision_scan import Snapshot
     from agent_ops.divisions import Division
-    from agent_ops.jsontypes import JsonObject
 
 _ACK_WAIT = 900
 
@@ -41,10 +42,7 @@ def _overdue(delivered: object, now: float) -> bool:
 
 
 def recover(
-    row: JsonObject,
-    scan: Snapshot,
-    config: Mapping[str, Division],
-    now: float,
+    row: JsonObject, scan: Snapshot, config: Mapping[str, Division], now: float
 ) -> None:
     owner = field(row, "division")
     reviewing = row.get("kind") == "question" and row.get("answer") is None
@@ -67,50 +65,61 @@ def recover(
     purpose = f"{purpose}-recovery-{target}" if reviewing else f"recovery-{target}"
     if row.get(f"{purpose}_receipt"):
         return
-    _ = route(
-        row,
-        target,
-        purpose=purpose,
-        note=(
-            f"Help {owner} recover",
-            f"{owner} is blocked or has yet to acknowledge {receipt}. "
-            f"Coordinate recovery with the division and leave its acknowledgement to the owning "
-            f"lead. Inspect decision {key} and check current Herdr state before acting. "
-            "Have General Staff verify the division evidence and qualify any genuine owner choice.",
-        ),
-        now=now,
+    body = (
+        f"{owner} is blocked or has yet to acknowledge {receipt}. "
+        "Coordinate recovery with the division and leave its acknowledgement to the owning "
+        f"lead. Inspect decision {key} and check current Herdr state before acting. "
+        "Have General Staff verify the division evidence and qualify any genuine owner choice."
     )
+    _ = route(row, target, purpose, (f"Help {owner} recover", body), now)
 
 
 def stale(
     row: JsonObject, scan: Snapshot, config: Mapping[str, Division], now: float
 ) -> None:
-    acknowledged = row.get("acknowledged")
-    reappeared = row.get("reappeared")
-    if not field(row, "answer") or row.get("cleared") is not None:
-        return
+    ack, seen = row.get("acknowledged"), row.get("reappeared")
     if (
-        isinstance(acknowledged, (int, float))
-        and isinstance(reappeared, (int, float))
-        and reappeared >= acknowledged
+        not field(row, "answer")
+        or row.get("cleared") is not None
+        or not (isinstance(ack, (int, float)) and isinstance(seen, (int, float)))
+        or seen < ack
     ):
-        owner = field(row, "division")
-        target = (
-            _recovery_target(owner, config, scan, blocked=True)
-            if owner in scan.blocked_leads
-            else owner
-        )
-        purpose = "stale" if target == owner else f"stale-{target}"
-        if row.get(f"{purpose}_receipt"):
-            return
-        _ = route(
-            row,
-            target,
-            purpose=purpose,
-            note=(
-                "Recheck stale owner dialog",
-                "The same dialog revision returned after its recorded answer was acknowledged. "
-                "Verify its revision and recorded ruling before clearing the stale dialog.",
-            ),
-            now=now,
-        )
+        return
+    owner = field(row, "division")
+    target = (
+        _recovery_target(owner, config, scan, blocked=True)
+        if owner in scan.blocked_leads
+        else owner
+    )
+    purpose = "stale" if target == owner else f"stale-{target}"
+    if row.get(f"{purpose}_receipt"):
+        return
+    body = (
+        "The same dialog revision returned after its recorded answer was acknowledged. "
+        "Verify its revision and recorded ruling before clearing the stale dialog."
+    )
+    _ = route(row, target, purpose, ("Recheck stale owner dialog", body), now)
+
+
+def sync_review_notices(
+    current: dict[str, str], watermark: JsonObject, now: float
+) -> tuple[bool, set[str]]:
+    notices = [
+        i
+        for i in handoffs.list_handoffs(divisions.OVERSEE_DIVISION, inbox=True)
+        if i.id.startswith("h-message-") and i.message.startswith(REVIEW_NOTE)
+    ]
+    if not notices:
+        return False, set()
+    raw = watermark.get("pending")
+    live: set[str] = (
+        set(map(str, raw)) & current.keys() if (is_list(raw) and raw) else set(current)
+    )
+    msg = notices[-1].message
+    covers = (
+        msg == REVIEW_NOTE or "\n- +" in msg or any(f"\n- {k} " in msg for k in current)
+    )
+    keep = bool(live) and covers
+    for stale in notices[:-1] if keep else notices:
+        _ = handoffs.mark_done(stale.id, now=now)
+    return keep, live

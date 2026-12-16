@@ -84,32 +84,25 @@ def _select(rows: list[JsonObject]) -> JsonObject | None:
     for row in rows:
         if row.get("active") is True and not eligible(row):
             row["active"] = False
-    pending = active(rows)
-    if pending is None:
-        pending = next((row for row in rows if eligible(row)), None)
-        if pending is not None:
-            pending["active"] = True
+    pending = active(rows) or next((row for row in rows if eligible(row)), None)
+    if pending is not None:
+        pending["active"] = True
     return pending
 
 
 def tick(now: float) -> bool:
     """Collect, reconcile routes, and keep the desk on the same unanswered ID."""
-    path = path_for_decisions()
+    path, config = path_for_decisions(), divisions.load_divisions()
     review_path = path.with_name("decision-scan-notice.json")
-    config = divisions.load_divisions()
     run = make_runner("herdr", seconds=HERDR_SCAN_TIMEOUT_S)
     with divisions.file_lock(path):
         rows = list_decisions()
         stored = next(iter(divisions.read_json_list(review_path)), None)
-        watermark = (
-            JsonObject(
-                revisions=JsonObject(
-                    decision_briefs.review_revisions(rows, previously_notified=True)
-                )
-            )
-            if stored is None
-            else JsonObject(stored)
-        )
+        if stored is None:
+            revs = decision_briefs.review_revisions(rows, previously_notified=True)
+            watermark = JsonObject(revisions=JsonObject(revs))
+        else:
+            watermark = JsonObject(stored)
         scan = decision_scan.collect(run, config, now=now)
         if scan is not None:
             _observe(rows, scan, now)
@@ -126,7 +119,9 @@ def tick(now: float) -> bool:
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
         if pending and (scan is not None or pending.get("source") == "brief"):
             _notify_active(pending, desk)
-        decision_routes.notify_reviews(rows, desk, now, watermark)
+        current = decision_briefs.review_revisions(rows)
+        state = decision_recovery.sync_review_notices(current, watermark, now)
+        decision_routes.notify_reviews(rows, desk, watermark, current, state)
         if watermark != stored:
             divisions.write_json_list(review_path, [watermark])
         divisions.write_json_list(path, rows)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs, divisions, divisions_match
@@ -17,8 +18,7 @@ from agent_ops.sprawl_scopes import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-    from pathlib import Path
+    from collections.abc import Collection, Mapping, Sequence
 
     from agent_ops.sprawl_repo import Charters
 
@@ -44,15 +44,12 @@ def _text(row: Mapping[str, object], key: str) -> str:
 
 def evidence_for(repo: Path, division: str) -> Evidence:
     """Load what a grant row for ``division`` in ``repo`` must match."""
-    found = {
-        brief.id: brief
-        for brief in briefs.list_briefs(include_resolved=True, include_archived=True)
-    }
+    all_b = briefs.list_briefs(include_resolved=True, include_archived=True)
     return Evidence(
         repo,
         division,
         frozenset(delegation_refs(repo, division)),
-        found,
+        {b.id: b for b in all_b},
         charters(repo),
     )
 
@@ -75,10 +72,11 @@ def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
     kind, target = _text(row, "kind"), _text(row, "target")
     delegation, scope = _text(row, "delegation"), f"{kind}:{target}"
     decision = ev.briefs.get(_text(row, "decision"))
+    expert = ev.briefs.get(_text(row, "expert_opinion"))
     remit = {(kind, delegation, ""), (kind, delegation, target)} & ev.delegated
     scope_err = target_problem(kind, target, ev.charters)
     extra = EXTERNAL_DEP_CHECKS if kind == "external-dep" else ""
-    expert_hint = f" and {extra}" if extra else ""
+    hint = f" and {extra}" if extra else ""
     checks = (
         (row.get("overseer") == ev.division, f"overseer is not {ev.division}"),
         (row.get("verdict") == "approve", "verdict is not approve"),
@@ -92,46 +90,53 @@ def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
             f"decision must be a {ev.division} decision brief for {ev.repo} with the line {scope}",
         ),
         (
-            _supports(
-                ev.briefs.get(_text(row, "expert_opinion")),
-                ev.repo,
-                scope,
-                "info",
-                extra,
-            ),
-            f"expert opinion must be an info brief for {ev.repo} with the line {scope}{expert_hint}",
+            _supports(expert, ev.repo, scope, "info", extra),
+            f"expert opinion must be an info brief for {ev.repo} with the line {scope}{hint}",
         ),
     )
     return next((message for ok, message in checks if not ok), "")
 
 
-def _verified_grants(
-    records: Sequence[Mapping[str, object]], repo: Path, division: str
-) -> set[str]:
-    ev = evidence_for(repo, division)
-    if not ev.delegated:
-        return set()
-    return {
-        f"{_text(row, 'kind')}:{_text(row, 'target')}={division}"
-        for row in records
-        if not row_problem(row, ev)
-    }
+def _verified_rows(
+    records: Sequence[Mapping[str, object]], repo: Path
+) -> tuple[str, list[Mapping[str, object]]]:
+    if not (candidates := [row for row in records if row.get("repo") == str(repo)]):
+        return "", []
+    division = divisions_match.resolve_division(repo, divisions.load_divisions())
+    if division.standalone or ID.fullmatch(division.name) is None:
+        return "", []
+    try:
+        ev = evidence_for(repo, division.name)
+    except UnicodeError:
+        return "", []
+    return (
+        (division.name, [row for row in candidates if not row_problem(row, ev)])
+        if ev.delegated
+        else ("", [])
+    )
 
 
 def _grants(repo: Path) -> set[str]:
-    try:
-        records = divisions.read_json_list(
-            divisions.state_path() / "sprawl-approvals.json"
-        )
-        candidates = [row for row in records if row.get("repo") == str(repo)]
-        if not candidates:
-            return set()
-        division = divisions_match.resolve_division(repo, divisions.load_divisions())
-        if division.standalone or ID.fullmatch(division.name) is None:
-            return set()
-        return _verified_grants(candidates, repo, division.name)
-    except UnicodeError:
+    records = divisions.read_json_list(divisions.state_path() / "sprawl-approvals.json")
+    division, verified = _verified_rows(records, repo)
+    return {f"{_text(r, 'kind')}:{_text(r, 'target')}={division}" for r in verified}
+
+
+def granted_decisions(brief_ids: Collection[str]) -> set[str]:
+    """Return decision brief IDs backed by a verified Sprawl approval."""
+    if not brief_ids:
         return set()
+    records = divisions.read_json_list(divisions.state_path() / "sprawl-approvals.json")
+    repos = {
+        Path(raw)
+        for r in records
+        if _text(r, "decision") in brief_ids and (raw := _text(r, "repo"))
+    }
+    approved: set[str] = set()
+    for path in (p for p in repos if p.is_absolute()):
+        _, verified = _verified_rows(records, path.resolve())
+        approved.update(_text(r, "decision") for r in verified)
+    return approved & set(brief_ids)
 
 
 def has_grant(repo: Path, scope: str, division: str) -> bool:

@@ -35,6 +35,7 @@ _QUALIFICATION_MESSAGES = {
 
 
 def register(parser: argparse.ArgumentParser) -> None:
+    dr = decision_records
     commands = parser.add_subparsers(dest="decisions_command", required=True)
     for name, summary in (
         ("tick", "observe dialog and brief decisions, and route answers"),
@@ -42,37 +43,30 @@ def register(parser: argparse.ArgumentParser) -> None:
         ("next", "show the single active owner question"),
     ):
         _ = commands.add_parser(name, help=summary)
-    list_cmd = commands.add_parser("list", help="show decisions and route receipts")
-    decision_list_view.configure_list_parser(list_cmd)
+    decision_list_view.configure_list_parser(
+        commands.add_parser("list", help="show decisions and route receipts")
+    )
     dash.register(commands.add_parser("dashboard", help="show waiting decisions"))
-    verify = commands.add_parser("verify", help="check the current dialog or brief")
-    _ = verify.add_argument("id")
-    qualify = commands.add_parser(
+    _ = commands.add_parser(
+        "verify", help="check the current dialog or brief"
+    ).add_argument("id")
+    q = commands.add_parser(
         "qualify", help="record the verified decision basis and approval gate review"
     )
-    _ = qualify.add_argument("id")
-    _ = qualify.add_argument(
-        "--basis", required=True, choices=decision_records.PROVENANCE_BASES
+    _ = q.add_argument("id")
+    _ = q.add_argument("--basis", required=True, choices=dr.PROVENANCE_BASES)
+    for name in dr.PROVENANCE_FIELDS:
+        _ = q.add_argument(f"--{name}", required=True)
+    _ = q.add_argument("--disposition", choices=dr.GATE_DISPOSITIONS, default=SUPPRESS)
+    _ = q.add_argument("--class", dest="class_id", default="", metavar="ID")
+    decision_authority.add_evidence_source(q)
+    gate_help = (
+        "citation for the owning lead's review",
+        "cited finding on existing authority",
+        "cited finding on routes preserving required evidence",
     )
-    for name in decision_records.PROVENANCE_FIELDS:
-        _ = qualify.add_argument(f"--{name}", required=True)
-    _ = qualify.add_argument(
-        "--disposition", choices=decision_records.GATE_DISPOSITIONS, default=SUPPRESS
-    )
-    _ = qualify.add_argument("--class", dest="class_id", default="", metavar="ID")
-    decision_authority.add_evidence_source(qualify)
-    for name, help_text in zip(
-        decision_records.GATE_REVIEW_FIELDS,
-        (
-            "citation for the owning lead's review",
-            "cited finding on existing authority",
-            "cited finding on routes preserving required evidence",
-        ),
-        strict=True,
-    ):
-        _ = qualify.add_argument(
-            f"--{name.replace('_', '-')}", help=help_text, default=SUPPRESS
-        )
+    for name, text in zip(dr.GATE_REVIEW_FIELDS, gate_help, strict=True):
+        _ = q.add_argument(f"--{name.replace('_', '-')}", help=text, default=SUPPRESS)
     local = commands.add_parser("local", help="record a division's local disposition")
     _ = local.add_argument("id")
     _ = local.add_argument("brief", help="owning division's info brief")
@@ -83,11 +77,11 @@ def register(parser: argparse.ArgumentParser) -> None:
         commands.add_parser("authority", help="show who may approve a class"),
     )
     sprawl_grant.register(commands)
-    answer = commands.add_parser("answer", help="record an actual owner answer")
-    _ = answer.add_argument("id")
-    _ = answer.add_argument("answer")
-    _ = answer.add_argument("--evidence", default="", help="exact prior owner ruling")
-    _ = answer.add_argument("--knowledge", default="", help="division knowledge ref")
+    ans = commands.add_parser("answer", help="record an actual owner answer")
+    for name in ("id", "answer"):
+        _ = ans.add_argument(name)
+    _ = ans.add_argument("--evidence", default="", help="exact prior owner ruling")
+    _ = ans.add_argument("--knowledge", default="", help="division knowledge ref")
 
 
 def _desk_refusal() -> str:
