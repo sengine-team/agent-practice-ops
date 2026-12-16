@@ -86,6 +86,11 @@ Previously recorded owner replies keep their existing handoffs.
 
 ## Gotchas
 
+When a pane is working or is showing a question in its own division workspace,
+the tick skips Oversee review recovery for that pane. A question that still
+needs recovery can generate one Oversee recovery handoff for the same prompt
+and pane, even if Herdr reports it again with a new revision.
+
 The queue preserves prior revisions and receipts. Obsolete review handoffs stay in
 history and are skipped during delivery and stalled-handoff scans. If an
 acknowledged dialog returns and blocks its division lead, the tick routes the

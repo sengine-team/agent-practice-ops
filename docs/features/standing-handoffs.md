@@ -33,6 +33,12 @@ Run `agent-ops handoff list --division DIVISION --json` to inspect an order, its
 delivery and completion times, and its linked run IDs. Add `--all` for completed
 orders.
 
+Record a completion that requires no follow-up with
+`agent-ops brief add --division DIVISION --severity info --title TITLE --summary SUMMARY`.
+Oversee completion reports can also use `agent-ops message oversee --kind info`.
+The brief appears in the division ledger and garden without an inbox wake or
+an acknowledgment.
+
 ## Driving it
 
 1. From an orchestrator session queue work with

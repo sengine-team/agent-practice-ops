@@ -12,7 +12,7 @@ import threading
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, cli, handoffs, hook
+from agent_ops import briefs, cli, desk_handoffs, handoffs, hook
 from agent_ops import message_receipts as rec
 from agent_ops.message import DeliveryRequest
 from agent_ops.message_delivery import SendOptions, send
@@ -1354,3 +1354,30 @@ def test_message_priority_flags_tagging_oversee_and_receipt_ordering(
         esc_rec.id in notice.message and notice.priority == "urgent"
         for notice in ovr_notices
     )
+
+
+def test_oversee_info_is_a_passive_brief(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENT_OPS_CHAT_SUBJECT", "fixture")
+
+    def unexpected_wake(_moment: float) -> None:
+        pytest.fail("info must not flush the Oversee inbox")
+
+    monkeypatch.setattr(desk_handoffs, "_flush_oversee_message", unexpected_wake)
+    title, summary = (
+        "Animation tooling research complete",
+        "The findings are in the ledger.",
+    )
+    args = _msg_args("oversee", "--kind", "info", "--subject", title, "--body", summary)
+    first = run_cli(capsys, *args)
+    assert first == run_cli(capsys, *args)
+    assert first[0] == 0
+    code, out, _ = run_cli(capsys, *args, "--urgent")
+    assert code == 2
+    assert parse_json(out)["status"] == "usage"
+    receipt = parse_json(first[1])
+    [brief] = briefs.list_briefs("oversee")
+    assert (receipt["route"], receipt["brief_id"]) == ("brief", brief.id)
+    assert (brief.title, brief.summary, brief.severity) == (title, summary, "info")
+    assert not handoffs.list_handoffs("oversee", include_done=True)

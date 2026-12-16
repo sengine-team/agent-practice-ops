@@ -185,7 +185,8 @@ def test_claimed_gate_disposition(
         status=1,
     )
     result = decision("qualify", key, *qualification, *review)
-    _ = decision("tick")
+    if disposition != "owner-required":
+        host.panes["wA:p1"] = (*original[:2], "other-workspace", original[3])
     _ = decision("tick")
     current = json.loads(decision("next"))
     [saved] = decision_records.list_decisions()
