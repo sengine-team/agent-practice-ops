@@ -51,14 +51,12 @@ def branch_name(git: Runner, worktree: Path) -> str:
     return res.stdout.strip() if res.returncode == 0 else ""
 
 
-def _head_oid(git: Runner, repo: Path, branch: str) -> str:
-    res = git(["-C", str(repo), "rev-parse", "--verify", "-q", f"refs/heads/{branch}"])
-    return res.stdout.strip() if res.returncode == 0 else ""
+def rev_oid(git: Runner, path: Path, rev: str) -> str:
+    res = git(["-C", str(path), "rev-parse", "--verify", "-q", rev])
+    return res.stdout.strip().lower() if res.returncode == 0 else ""
 
 
-def _is_ancestor(
-    git: Runner, repo: Path, revision: str, bases: tuple[str, ...]
-) -> bool:
+def is_ancestor(git: Runner, repo: Path, revision: str, bases: tuple[str, ...]) -> bool:
     return any(
         git(
             [
@@ -78,7 +76,7 @@ def _is_ancestor(
 def is_merged(
     git: Runner, repo: Path, branch: str, base: str, *extra_bases: str
 ) -> bool:
-    return _is_ancestor(git, repo, f"refs/heads/{branch}", (base, *extra_bases))
+    return is_ancestor(git, repo, f"refs/heads/{branch}", (base, *extra_bases))
 
 
 def _is_managed_name(name: str, *, include_runs: bool) -> bool:
@@ -134,22 +132,24 @@ def repo_info(git: Runner, repo: Path, *, include_runs: bool) -> RepoInfo | None
 
 
 def delete_merged_branch(
-    git: Runner, info: RepoInfo, branch: str, *, force: bool = False
+    git: Runner,
+    info: RepoInfo,
+    branch: str,
+    *,
+    force: bool = False,
+    expected_oid: str = "",
 ) -> bool:
     protected = {info.base, info.current_branch, *info.extra_bases, *info.checked_out}
     if not info.base or branch in protected:
         return False
-    oid = _head_oid(git, info.repo, branch)
-    if not oid:
+    oid = rev_oid(git, info.repo, f"refs/heads/{branch}")
+    want = expected_oid.strip().lower()
+    if not oid or (want and oid != want):
         return False
-    if not force and not _is_ancestor(
+    if not force and not is_ancestor(
         git, info.repo, oid, (info.base, *info.extra_bases)
     ):
         return False
-    flag = "-D" if force else "-d"
-    if git(["-C", str(info.repo), "branch", flag, branch]).returncode == 0:
-        return True
-    # Git may have refused because another worktree checked out the branch.
     listed = git(["-C", str(info.repo), "worktree", "list", "--porcelain"])
     if (
         listed.returncode != 0
@@ -170,9 +170,9 @@ def remove_worktree_and_branch(
     worktree: Path,
     branch: str,
     *,
-    force: tuple[bool, bool] = (False, False),
+    force: tuple[bool, bool, str] = (False, False, ""),
 ) -> bool:
-    force_wt, force_br = force
+    force_wt, force_br, expected_oid = force
     rm_flag = ("--force",) if force_wt else ()
     removed = git(["-C", str(info.repo), "worktree", "remove", *rm_flag, str(worktree)])
     if removed.returncode != 0:
@@ -182,4 +182,5 @@ def remove_worktree_and_branch(
         replace(info, checked_out=info.checked_out - {branch}),
         branch,
         force=force_br,
+        expected_oid=expected_oid,
     )

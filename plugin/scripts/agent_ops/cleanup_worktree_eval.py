@@ -5,7 +5,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_branches, cleanup_git, cleanup_prune, dirty_report
+from agent_ops import (
+    cleanup_branches,
+    cleanup_git,
+    cleanup_prune,
+    cleanup_recheck,
+    cleanup_supersession,
+    dirty_report,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -15,6 +22,10 @@ if TYPE_CHECKING:
     from agent_ops.dirty_report import DivisionMap
 
 Kind = cleanup_branches.Kind
+
+
+def _empty_proofs() -> cleanup_supersession.CleanupProofs:
+    return cleanup_supersession.CleanupProofs(frozenset(), {}, {})
 
 
 @dataclass(frozen=True)
@@ -30,10 +41,18 @@ class EvalContext:
     busy_cwds: tuple[Path, ...] | None
     divs: DivisionMap
     pending_integration_ids: frozenset[str] = frozenset()
-    held_keys: frozenset[str] = frozenset()
-    superseded_merged_ids: frozenset[str] = frozenset()
-    created_at_by_dispatch: Mapping[str, float] | None = None
+    proofs: cleanup_supersession.CleanupProofs = field(default_factory=_empty_proofs)
+    state_dir: Path | None = None
     now: float = 0.0
+    allow_force_prune: bool = False
+
+
+@dataclass(frozen=True)
+class _ReapTarget:
+    sub: cleanup_prune.WorktreeSubject
+    force_wt: bool
+    force_br: bool
+    decision: cleanup_prune.ReapDecision
 
 
 @dataclass
@@ -62,7 +81,7 @@ def _branch_refusal(
     worktree: Path,
     spec: tuple[Kind, str, str],
     ctx: EvalContext,
-) -> tuple[str | None, str, bool]:
+) -> tuple[str | None, str, bool, str]:
     kind, ident, expected_prefix = spec
     meta = info.worktrees.get(worktree.resolve())
     branch = (
@@ -71,7 +90,7 @@ def _branch_refusal(
         else cleanup_git.branch_name(ctx.git, worktree)
     )
     reason: str | None = None
-    unmerged = False
+    unmerged, tip = False, ""
     if (meta is not None and meta.detached) or branch == "HEAD":
         reason = f"{ident}: detached HEAD"
     elif (
@@ -84,10 +103,15 @@ def _branch_refusal(
         reason = f"{ident}: no integration branch"
     elif branch in {info.base, info.current_branch}:
         reason = f"{ident}: protected branch"
-    elif not cleanup_git.is_merged(ctx.git, info.repo, branch, info.base):
-        reason = f"{ident}: unmerged"
-        unmerged = True
-    return reason, branch, unmerged
+    elif not (
+        tip := cleanup_recheck.verified_worktree_tip(
+            ctx.git, info.repo, worktree, branch
+        )
+    ):
+        reason = f"{ident}: tip mismatch"
+    elif not cleanup_git.is_ancestor(ctx.git, info.repo, tip, (info.base,)):
+        reason, unmerged = f"{ident}: unmerged", True
+    return reason, branch, unmerged, tip
 
 
 def _div_hint(kind: Kind, ident: str, ctx: EvalContext) -> str:
@@ -96,21 +120,27 @@ def _div_hint(kind: Kind, ident: str, ctx: EvalContext) -> str:
 
 
 def _do_reap(
-    info: cleanup_git.RepoInfo,
-    worktree: Path,
-    target: tuple[Kind, str, str, bool, bool],
-    ctx: EvalContext,
-    acc: SweepAcc,
+    info: cleanup_git.RepoInfo, target: _ReapTarget, ctx: EvalContext, acc: SweepAcc
 ) -> None:
-    kind, ident, branch, force_wt, force_br = target
-    if ctx.apply and not cleanup_git.remove_worktree_and_branch(
-        ctx.git, info, worktree, branch, force=(force_wt, force_br)
-    ):
-        acc.refused.append(f"{ident}: remove failed")
-        return
-    acc.reaped.append(ident)
-    if kind == "dispatch":
-        acc.reaped_dispatch_ids.append(ident)
+    sub = target.sub
+    if ctx.apply:
+        if refusal := cleanup_prune.pre_delete_refusal(
+            ctx.git, ctx.state_dir, sub, target.decision
+        ):
+            acc.refused.append(refusal)
+            return
+        if not cleanup_git.remove_worktree_and_branch(
+            ctx.git,
+            info,
+            sub.worktree,
+            sub.branch,
+            force=(target.force_wt, target.force_br, sub.tip),
+        ):
+            acc.refused.append(f"{sub.ident}: remove failed")
+            return
+    acc.reaped.append(sub.ident)
+    if sub.kind == "dispatch":
+        acc.reaped_dispatch_ids.append(sub.ident)
 
 
 def _handle_clean(
@@ -121,18 +151,17 @@ def _handle_clean(
     acc: SweepAcc,
 ) -> None:
     kind, ident, _prefix = spec
-    refusal, branch, is_unmerged = _branch_refusal(info, worktree, spec, ctx)
-    auto = cleanup_prune.can_auto_reap_clean(
-        ctx.git,
-        info.repo,
-        branch,
-        info.base,
-        (kind, ident, is_unmerged, ctx.superseded_merged_ids),
+    refusal, branch, is_unmerged, tip = _branch_refusal(info, worktree, spec, ctx)
+    sub = cleanup_prune.WorktreeSubject(
+        info.repo, worktree, kind, ident, branch, info.base, tip
     )
-    if refusal is None or auto:
-        _do_reap(info, worktree, (kind, ident, branch, False, auto), ctx, acc)
+    final_refusal, force_br, dec = cleanup_prune.clean_reap_plan(
+        ctx.git, sub, (refusal, is_unmerged, ctx.allow_force_prune), ctx.proofs
+    )
+    if final_refusal is None:
+        _do_reap(info, _ReapTarget(sub, False, force_br, dec), ctx, acc)
         return
-    acc.refused.append(refusal)
+    acc.refused.append(final_refusal)
     if is_unmerged and not (
         kind == "dispatch" and ident in ctx.pending_integration_ids
     ):
@@ -163,14 +192,16 @@ def _handle_dirty(
     ok = status.returncode == 0
     if ok and not status.stdout.strip():
         return False
-    if ok:
-        refusal, branch, is_unmerged = _branch_refusal(info, worktree, spec, ctx)
-        created = (ctx.created_at_by_dispatch or {}).get(ident)
-        target = (kind, ident, refusal is None, is_unmerged, ctx.superseded_merged_ids)
-        if cleanup_prune.can_auto_reap_dirty(
-            ctx.git, worktree, created, ctx.now, target
-        ):
-            _do_reap(info, worktree, (kind, ident, branch, True, is_unmerged), ctx, acc)
+    if ok and ctx.allow_force_prune:
+        refusal, branch, is_unmerged, tip = _branch_refusal(info, worktree, spec, ctx)
+        sub = cleanup_prune.WorktreeSubject(
+            info.repo, worktree, kind, ident, branch, info.base, tip
+        )
+        dec = cleanup_prune.can_auto_reap_dirty(
+            ctx.git, sub, (refusal is None, is_unmerged), ctx.proofs, ctx.now
+        )
+        if dec.allowed:
+            _do_reap(info, _ReapTarget(sub, True, is_unmerged, dec), ctx, acc)
             return True
     acc.refused.append(f"{ident}: dirty")
     hints = dirty_report.InspectHints(
@@ -204,15 +235,14 @@ def evaluate_worktree(
         return
     kind, ident, _prefix = spec
     meta = info.worktrees.get(worktree.resolve())
+    held = ctx.proofs.held_keys
     if _is_active(ident, worktree, "" if meta is None else meta.branch, ctx):
         acc.refused.append(f"{ident}: active")
     elif meta is None:
         acc.refused.append(f"{ident}: not a git worktree")
     elif meta.locked:
         acc.refused.append(f"{ident}: locked")
-    elif meta.branch in ctx.held_keys or (
-        kind == "dispatch" and ident in ctx.held_keys
-    ):
+    elif meta.branch in held or (kind == "dispatch" and ident in held):
         acc.refused.append(f"{ident}: merge hold")
     elif not _handle_dirty(info, worktree, spec, ctx, acc):
         _handle_clean(info, worktree, spec, ctx, acc)

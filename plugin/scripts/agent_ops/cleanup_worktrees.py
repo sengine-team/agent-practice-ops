@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     cleanup_branches,
     cleanup_git,
+    cleanup_supersession,
     cleanup_worktree_eval,
     dirty_report,
     host_config,
@@ -34,6 +35,10 @@ class WorktreeCleanup:
     incomplete: bool = False
 
 
+def _empty_proofs() -> cleanup_supersession.CleanupProofs:
+    return cleanup_supersession.CleanupProofs(frozenset(), {}, {})
+
+
 @dataclass(frozen=True)
 class ReapScope:
     """Live activity sets and policy flags for one worktree-reaping sweep."""
@@ -47,9 +52,8 @@ class ReapScope:
     pending_integration_ids: frozenset[str] = frozenset()
     include_runs: bool = True
     prune_branches: bool = True
-    held_keys: frozenset[str] = frozenset()
-    superseded_merged_ids: frozenset[str] = frozenset()
-    created_at_by_dispatch: Mapping[str, float] | None = None
+    proofs: cleanup_supersession.CleanupProofs = field(default_factory=_empty_proofs)
+    state_dir: Path | None = None
     now: float | None = None
     allow_force_prune: bool = False
 
@@ -81,8 +85,9 @@ def _reap_repo(
                 active_ids=cfg.active_ids,
                 live_run_ids=cfg.live_run_ids,
                 include_runs=cfg.include_runs,
-                held_keys=cfg.held_keys,
-                superseded_merged_ids=cfg.superseded_merged_ids,
+                held_keys=cfg.proofs.held_keys,
+                superseded_proofs=cfg.proofs.superseded,
+                state_dir=cfg.state_dir,
                 allow_force_prune=cfg.allow_force_prune,
             ),
         )
@@ -118,10 +123,10 @@ def reap_worktrees(
         busy,
         dirty_report.load_divisions(),
         cfg.pending_integration_ids,
-        cfg.held_keys,
-        cfg.superseded_merged_ids,
-        cfg.created_at_by_dispatch,
+        cfg.proofs,
+        cfg.state_dir,
         time.time() if cfg.now is None else cfg.now,
+        cfg.allow_force_prune,
     )
     acc = cleanup_worktree_eval.SweepAcc()
     incomplete = busy is None

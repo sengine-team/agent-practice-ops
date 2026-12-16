@@ -1,155 +1,154 @@
-"""Resolve dispatch supersession chains against merged records and merge holds."""
+"""Resolve dispatch supersession chains against records and merge holds."""
 
 from __future__ import annotations
 
-import re
-from functools import partial
-from pathlib import Path
+import math
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_prune, dispatch_worktree, merge_holds
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops import cleanup_abandon, cleanup_proofs
+from agent_ops.cleanup_proofs import (
+    AbandonmentProof as AbandonmentProof,
+)
+from agent_ops.cleanup_proofs import (
+    CleanupProofs as CleanupProofs,
+)
+from agent_ops.cleanup_proofs import (
+    SupersessionProof as SupersessionProof,
+)
+from agent_ops.cleanup_recheck import holds_still_allow as holds_still_allow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
-    from agent_ops.commands import Runner
+    from agent_ops import dispatch_worktree, merge_holds
+    from agent_ops.cleanup_proofs import BoundRecord, SupEdge
 
 type _DWT = dispatch_worktree.DispatchWorktree
-type AutoReapCheck = Callable[[_DWT | None, str, Mapping[str, str]], bool]
-type CwdFilter = Callable[[_DWT | None, str, tuple[str, ...]], tuple[str, ...]]
-
-_SUPERSEDED_BY_RE = re.compile(r"superseded\s+by\s+([A-Za-z0-9_.-]+)", re.IGNORECASE)
-_DISPATCH_BRANCH = "dispatch/"
-
-
-def _str_val(row: JsonObject, key: str) -> str:
-    val = row.get(key)
-    return val.strip() if isinstance(val, str) else ""
-
-
-def _superseded_replacer(hold: merge_holds.Hold) -> str:
-    if hold.authority != "lead":
-        return ""
-    match = _SUPERSEDED_BY_RE.fullmatch(hold.reason.strip())
-    return match.group(1) if match is not None else ""
-
-
-def _scan_dispatch_files(
-    state: Path, merged: set[str], sup_map: dict[str, set[str]]
-) -> None:
-    folder = state / "dispatches"
-    for path in sorted(folder.glob("*.json")) if folder.is_dir() else ():
-        try:
-            row = loads_object(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError):
-            continue
-        if row is None or not (did := _str_val(row, "dispatch_id")):
-            continue
-        if _str_val(row, "status") == "merged":
-            merged.add(did)
-        if rep := _str_val(row, "superseded_by"):
-            sup_map.setdefault(did, set()).add(rep)
-        if old := _str_val(row, "supersedes"):
-            sup_map.setdefault(old, set()).add(did)
 
 
 def _split_holds(
-    holds: Sequence[merge_holds.Hold], sup_map: dict[str, set[str]]
-) -> tuple[set[str], list[tuple[str, str]]]:
+    holds: Sequence[merge_holds.Hold],
+) -> tuple[
+    set[str],
+    list[tuple[str, str]],
+    dict[str, list[SupEdge]],
+    dict[str, set[str]],
+    frozenset[str],
+]:
     non_sup: set[str] = set()
     sup_holds: list[tuple[str, str]] = []
+    hold_edges: dict[str, list[SupEdge]] = {}
+    sup_hold_ids: dict[str, set[str]] = {}
+    all_open: set[str] = set()
     for hold in (h for h in holds if h.released is None):
-        if rep := _superseded_replacer(hold):
-            old_id = hold.key.removeprefix(_DISPATCH_BRANCH)
-            sup_map.setdefault(old_id, set()).add(rep)
+        all_open.add(hold.key)
+        if info := cleanup_proofs.superseded_hold_info(hold):
+            rep, tip, ts = info
+            old_id = hold.key.removeprefix(cleanup_proofs.DISPATCH_BRANCH)
+            hold_edges.setdefault(old_id, []).append(
+                cleanup_proofs.SupEdge(rep, None, tip, ts, hold.id)
+            )
+            sup_hold_ids.setdefault(old_id, set()).add(hold.id)
             sup_holds.append((hold.key, old_id))
         else:
             non_sup.add(hold.key)
-    return non_sup, sup_holds
+    return non_sup, sup_holds, hold_edges, sup_hold_ids, frozenset(all_open)
 
 
-def _reaches_merged(
-    start: str,
-    sup_map: Mapping[str, set[str]],
-    merged: frozenset[str],
-    created: Mapping[str, float],
+def _repo_ok(
+    did: str,
+    repo: Path,
+    by_id: Mapping[str, BoundRecord],
+    scan_repos: Mapping[str, Path],
 ) -> bool:
-    origin, seen, stack = created.get(start), {start}, list(sup_map.get(start, ()))
+    rec, scanned = by_id.get(did), scan_repos.get(did)
+    return (rec is None or rec.repo == repo) and (scanned is None or scanned == repo)
+
+
+def _find_merged_replacement(
+    src: BoundRecord,
+    first: SupEdge,
+    edge_map: Mapping[str, tuple[SupEdge, ...]],
+    ctx: tuple[Mapping[str, BoundRecord], Mapping[str, Path], float],
+) -> str:
+    by_id, scan_repos, now = ctx
+    seen, stack = {src.dispatch_id}, [(first.target, first.ts)]
     while stack:
-        cur = stack.pop()
-        if cur in seen:
+        cur, prev_ts = stack.pop()
+        if cur in seen or not _repo_ok(cur, src.repo, by_id, scan_repos):
             continue
         seen.add(cur)
-        cur_ts = created.get(cur)
-        if cur in merged and (origin is None or cur_ts is None or cur_ts >= origin):
-            return True
-        stack.extend(sup_map.get(cur, ()))
-    return False
-
-
-def resolve_holds_and_supersessions(
-    holds: Sequence[merge_holds.Hold],
-    records: Sequence[dispatch_worktree.DispatchWorktree],
-    state: Path,
-) -> tuple[frozenset[str], frozenset[str]]:
-    """Split blocking merge holds from dispatches superseded by a later merged dispatch."""
-    merged = {r.dispatch_id for r in records if r.status == "merged"}
-    created = {r.dispatch_id: r.created_at for r in records}
-    sup_map: dict[str, set[str]] = {}
-    _scan_dispatch_files(state, merged, sup_map)
-    non_sup, sup_holds = _split_holds(holds, sup_map)
-    merged_set = frozenset(merged)
-    sup_merged = frozenset(
-        old
-        for old in sup_map
-        if not ({old, f"{_DISPATCH_BRANCH}{old}"} & non_sup)
-        and _reaches_merged(old, sup_map, merged_set, created)
-    )
-    held = non_sup | {key for key, old_id in sup_holds if old_id not in sup_merged}
-    return frozenset(held), sup_merged
-
-
-def _never_reap(
-    _rec: dispatch_worktree.DispatchWorktree | None,
-    _did: str,
-    _waiting: Mapping[str, str],
-) -> bool:
-    return False
-
-
-def auto_reap_checker(
-    state: Path, git: Runner, *, disabled: bool = False
-) -> tuple[CwdFilter, AutoReapCheck]:
-    """Build per-sweep cwd filter and auto-reap predicate for ``agent-ops clean``."""
-    no_filter: CwdFilter = partial(cleanup_prune.filter_superseded_cwds, frozenset())
-    if disabled:
-        return no_filter, _never_reap
-    try:
-        holds = merge_holds.load_holds(state)
-    except (merge_holds.HoldStoreError, OSError, UnicodeError):
-        return no_filter, _never_reap
-    held, sup = resolve_holds_and_supersessions(
-        holds, dispatch_worktree.load_worktrees(state), state
-    )
-
-    def check(
-        rec: _DWT | None,
-        did: str,
-        waiting: Mapping[str, str],
-    ) -> bool:
-        eff = rec.dispatch_id if rec else did
-        blocked = not eff or eff in held or (rec is not None and rec.branch in held)
-        if blocked:
-            return False
-        if eff in sup:
-            return True
-        return (
-            rec is not None
-            and eff not in waiting
-            and cleanup_prune.is_clean_patch_landed(
-                git, Path(rec.repo), Path(rec.worktree), rec.branch
-            )
+        rec = by_id.get(cur)
+        if rec is not None and rec.created_at < src.created_at:
+            continue
+        if rec is not None and rec.status == "merged":
+            return cur
+        stack.extend(
+            (nxt.target, nxt.ts)
+            for nxt in edge_map.get(cur, ())
+            if nxt.repo in (None, src.repo) and prev_ts <= nxt.ts <= now
         )
+    return ""
 
-    return partial(cleanup_prune.filter_superseded_cwds, sup), check
+
+def _prove_one(
+    old_id: str,
+    edge_map: Mapping[str, tuple[SupEdge, ...]],
+    by_id: Mapping[str, BoundRecord],
+    scan_repos: Mapping[str, Path],
+    now: float,
+) -> SupersessionProof | None:
+    src = by_id.get(old_id)
+    if src is None or not _repo_ok(old_id, src.repo, by_id, scan_repos):
+        return None
+    matches: list[tuple[str, float, str, str]] = []
+    for edge in edge_map.get(old_id, ()):
+        if not (
+            edge.tip
+            and edge.repo in (None, src.repo)
+            and src.created_at <= edge.ts <= now
+        ):
+            continue
+        if rep := _find_merged_replacement(
+            src, edge, edge_map, (by_id, scan_repos, now)
+        ):
+            matches.append((edge.tip, edge.ts, rep, edge.hold_id))
+    if len({tip for tip, _, _, _ in matches}) != 1:
+        return None
+    best_tip, best_ts, best_rep, _ = min(matches, key=lambda item: item[1])
+    h_ids = frozenset(hid for _, _, _, hid in matches if hid)
+    return SupersessionProof(
+        old_id, src.repo, src.worktree, src.branch, best_tip, best_ts, best_rep, h_ids
+    )
+
+
+def resolve_cleanup_proofs(
+    holds: Sequence[merge_holds.Hold],
+    records: Sequence[_DWT],
+    state: Path,
+    now: float,
+) -> CleanupProofs:
+    """Resolve blocking merge holds and verified supersession/abandonment proofs."""
+    by_id = cleanup_proofs.index_records(records)
+    scan = cleanup_abandon.scan_dispatch_files(state)
+    non_sup, sup_holds, hold_edges, sup_hold_ids, all_open = _split_holds(holds)
+    merged_edges: dict[str, list[SupEdge]] = {k: list(v) for k, v in scan.edges.items()}
+    for old_id, h_list in hold_edges.items():
+        merged_edges.setdefault(old_id, []).extend(h_list)
+    edge_map = {k: tuple(v) for k, v in merged_edges.items()}
+    superseded: dict[str, SupersessionProof] = {}
+    if math.isfinite(now):
+        for old_id in edge_map:
+            if {old_id, f"{cleanup_proofs.DISPATCH_BRANCH}{old_id}"} & non_sup:
+                continue
+            proof = _prove_one(old_id, edge_map, by_id, scan.repos, now)
+            if proof is not None and sup_hold_ids.get(old_id, set()) <= proof.hold_ids:
+                superseded[old_id] = proof
+    held = non_sup | {key for key, old_id in sup_holds if old_id not in superseded}
+    abandoned = (
+        cleanup_abandon.resolve_abandoned(scan.abandoned, by_id, all_open, now)
+        if math.isfinite(now)
+        else {}
+    )
+    return CleanupProofs(frozenset(held), superseded, abandoned)

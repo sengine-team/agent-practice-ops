@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import cleanup_git, cleanup_live, cleanup_prune, cleanup_state
+from agent_ops import (
+    cleanup_git,
+    cleanup_live,
+    cleanup_prune,
+    cleanup_recheck,
+    cleanup_state,
+    cleanup_supersession,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from pathlib import Path
+
     from agent_ops.commands import Runner
 
 Kind = Literal["dispatch", "run"]
@@ -22,7 +32,10 @@ class BranchPruneScope:
     live_run_ids: frozenset[str] = frozenset()
     include_runs: bool = True
     held_keys: frozenset[str] = frozenset()
-    superseded_merged_ids: frozenset[str] = frozenset()
+    superseded_proofs: Mapping[str, cleanup_supersession.SupersessionProof] = field(
+        default_factory=dict[str, cleanup_supersession.SupersessionProof]
+    )
+    state_dir: Path | None = None
     allow_force_prune: bool = False
 
 
@@ -39,7 +52,10 @@ def host_dispatch_scope(herdr: Runner, *, apply: bool) -> BranchPruneScope | Non
         active_ids.update(by_pane[pane] for pane in live.pane_ids & by_pane.keys())
         active_ids.update(by_agent[agent] for agent in live.agents & by_agent.keys())
     return BranchPruneScope(
-        apply=apply, active_ids=frozenset(active_ids), include_runs=False
+        apply=apply,
+        active_ids=frozenset(active_ids),
+        include_runs=False,
+        state_dir=state,
     )
 
 
@@ -62,11 +78,6 @@ def classify_worktree(name: str, *, include_runs: bool) -> tuple[Kind, str, str]
     return None
 
 
-def _branch_matches_live_run(branch: str, live_run_ids: frozenset[str]) -> bool:
-    suffix = branch.removeprefix(cleanup_git.RUN_BRANCH)
-    return any(suffix == rid or suffix.startswith(f"{rid}/") for rid in live_run_ids)
-
-
 def _is_protected(
     branch: str, info: cleanup_git.RepoInfo, scope: BranchPruneScope
 ) -> bool:
@@ -80,37 +91,52 @@ def _is_protected(
         return True
     if branch.startswith(cleanup_git.DISPATCH_BRANCH):
         return branch.removeprefix(cleanup_git.DISPATCH_BRANCH) in scope.active_ids
-    return not scope.include_runs or _branch_matches_live_run(
-        branch, scope.live_run_ids
+    suffix = branch.removeprefix(cleanup_git.RUN_BRANCH)
+    return not scope.include_runs or any(
+        suffix == rid or suffix.startswith(f"{rid}/") for rid in scope.live_run_ids
     )
 
 
-def _can_force_prune(
-    branch: str, info: cleanup_git.RepoInfo, scope: BranchPruneScope, git: Runner
-) -> bool:
-    if (
-        not scope.allow_force_prune
-        or info.base is None
-        or not branch.startswith(cleanup_git.DISPATCH_BRANCH)
-    ):
-        return False
-    did = branch.removeprefix(cleanup_git.DISPATCH_BRANCH)
-    if did in scope.held_keys or branch in scope.held_keys:
-        return False
-    return did in scope.superseded_merged_ids or cleanup_prune.is_patch_id_landed(
-        git, info.repo, branch, info.base
+def _branch_did(branch: str) -> str:
+    return (
+        branch.removeprefix(cleanup_git.DISPATCH_BRANCH)
+        if branch.startswith(cleanup_git.DISPATCH_BRANCH)
+        else ""
     )
 
 
-def _prune_mode(
+def _prune_plan(
     branch: str, info: cleanup_git.RepoInfo, scope: BranchPruneScope, git: Runner
-) -> tuple[bool, bool]:
+) -> tuple[bool, bool, str, str, frozenset[str]]:
+    empty: tuple[bool, bool, str, str, frozenset[str]] = (
+        False,
+        False,
+        "",
+        "",
+        frozenset(),
+    )
     if _is_protected(branch, info, scope) or info.base is None:
-        return False, False
-    if cleanup_git.is_merged(git, info.repo, branch, info.base, *info.extra_bases):
-        return True, False
-    force = _can_force_prune(branch, info, scope, git)
-    return force, force
+        return empty
+    tip, did = (
+        cleanup_git.rev_oid(git, info.repo, f"refs/heads/{branch}"),
+        _branch_did(branch),
+    )
+    if not tip or did in scope.held_keys or branch in scope.held_keys:
+        return empty
+    if cleanup_git.is_ancestor(git, info.repo, tip, (info.base, *info.extra_bases)):
+        ok, sup_tip, h_ids = cleanup_recheck.merged_branch_hold_guard(
+            info.repo, branch, did, tip, scope.superseded_proofs
+        )
+        return (True, False, tip, sup_tip, h_ids) if ok else empty
+    if not (scope.allow_force_prune and did):
+        return empty
+    sup_ok, sup_tip, h_ids = cleanup_recheck.branch_force_decision(
+        info.repo, branch, did, tip, scope.superseded_proofs
+    )
+    if sup_ok:
+        return True, True, tip, sup_tip, h_ids
+    landed = cleanup_prune.is_patch_id_landed(git, info.repo, tip, info.base)
+    return (True, True, tip, "", frozenset()) if landed else empty
 
 
 def prune_leftover_branches(
@@ -134,12 +160,22 @@ def prune_leftover_branches(
     pruned: list[str] = []
     for raw in listed.stdout.splitlines():
         branch = raw.strip()
-        prune, force = _prune_mode(branch, info, scope, git)
+        prune, force, tip, sup_tip, h_ids = _prune_plan(branch, info, scope, git)
         if not prune:
             continue
-        if not scope.apply or cleanup_git.delete_merged_branch(
-            git, info, branch, force=force
-        ):
+        ok = not scope.apply or (
+            cleanup_supersession.holds_still_allow(
+                scope.state_dir,
+                _branch_did(branch),
+                branch,
+                superseded_tip=sup_tip,
+                allowed_hold_ids=h_ids,
+            )
+            and cleanup_git.delete_merged_branch(
+                git, info, branch, force=force, expected_oid=tip
+            )
+        )
+        if ok:
             pruned.append(f"{info.repo.name}:{branch}")
         elif errors is not None:
             errors.append(f"{info.repo}: could not delete {branch}")
