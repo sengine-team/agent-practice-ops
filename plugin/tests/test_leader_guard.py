@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 from agent_ops import (
     cli,
+    desk_rearm,
     divisions,
     leader_load,
     oversee,
@@ -32,13 +33,10 @@ HOUR = 3600.0
 def test_working_leader_resets_idle_clock() -> None:
     now = time.time()
     _ = oversee_sessions.idle_seconds("ap:ovr", "idle:5", resting=True, now=now - HOUR)
-    assert oversee_sessions.idle_seconds("ap:ovr", "idle:5", resting=True, now=now) == (
-        HOUR
-    )
-    got = oversee_sessions.idle_seconds("ap:ovr", "working:6", resting=False, now=now)
-    assert got == 0.0
-    later = oversee_sessions.idle_seconds("ap:ovr", "idle:7", resting=True, now=now + 5)
-    assert later == 0.0
+    idle = oversee_sessions.idle_seconds
+    assert idle("ap:ovr", "idle:5", resting=True, now=now) == HOUR
+    assert idle("ap:ovr", "working:6", resting=False, now=now) == 0.0
+    assert idle("ap:ovr", "idle:7", resting=True, now=now + 5) == 0.0
 
 
 def test_leader_load_requires_live_workers(tmp_path: Path) -> None:
@@ -180,23 +178,23 @@ def test_oversee_named_model_rotation_and_override(
     opts = oversee.OverseeOptions(division="ap", model=" gemini-4-neon-low ")
     res = oversee.ensure_oversee(opts, runner=s_herdr, configured=divs)
     s_start = next(c for c in s_herdr.calls if c[:2] == ["agent", "start"])
-    assert (res.action, s_start[s_start.index("--model") + 1]) == (
-        "restarted",
-        "gemini-4-neon-low",
+    assert res.action == "restarted"
+    assert s_start[s_start.index("--model") + 1] == "gemini-4-neon-low"
+
+
+def test_rotation_recovers_only_a_confirmed_leaderless_workspace() -> None:
+    spec = rotate.Rotation(
+        lambda *_: ("claude", "p"), force=True, leaderless=desk_rearm.leaderless_status
     )
 
-
-def test_leaderless_desk_relaunches_unless_sleeping() -> None:
-    def once(mark: str) -> list[str]:
-        def run(_args: list[str]) -> CommandResult:
-            row = {"workspace_id": "w", "pane_id": "p", "tab_id": "t", "label": mark}
-            ws = {"workspace_id": "w", "label": "ap:ovr"}
-            hit = {"panes": [row], "tabs": [row], "agents": [], "workspaces": [ws]}
-            return CommandResult(0, json.dumps({"result": hit}), "")
-
-        return rotate.run_rotation(
-            run, _divs(), "ap", force=False, relaunch=lambda *_a: ("claude", "p")
-        )
+    def once(mark: str, other: str = "") -> list[str]:
+        pane = {"workspace_id": "w", "pane_id": "p", "tab_id": "t", "label": mark}
+        panes = [pane, dict(pane, pane_id="p2", label=other)] if other else [pane]
+        ws = {"workspace_id": "w", "label": "ap:ovr"}
+        hit = {"panes": panes, "tabs": panes, "agents": [], "workspaces": [ws]}
+        reply = CommandResult(0, json.dumps({"result": hit}))
+        return rotate.run_rotation(lambda _: reply, _divs(), "ap", spec)
 
     assert once("ap:ovr") == ["rotated ap:ovr -> claude (p)"]
     assert once("ap:ovr-sleeping") == ["skipped ap:ovr (sleeping)"]
+    assert once("ap:ovr-sleeping", "ap:ovr") == ["rotated ap:ovr -> claude (p)"]

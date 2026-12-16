@@ -108,15 +108,16 @@ def pending_work(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return the division's undelivered handoffs and unread inbox messages."""
     obsolete = wake.obsolete_decision_receipts(handoffs.handoffs_dir().parent)
+    items = handoffs.list_handoffs(div.name)
     pending = tuple(
         h.id
-        for h in handoffs.list_handoffs(div.name)
+        for h in items
         if not h.inbox and handoffs_orders.delivery_ready(h, now, obsolete)
     )
     unread = tuple(
         h.id
-        for h in handoffs.list_handoffs(div.name, inbox=True)
-        if h.delivered is None and not is_sleep_request(h)
+        for h in items
+        if h.inbox and h.delivered is None and not is_sleep_request(h)
     )
     return pending, unread
 
@@ -136,7 +137,8 @@ class Herdr:
     @classmethod
     def read(cls, runner: Runner) -> Herdr:
         ws_map = rotate_herdr.workspace_status_map(runner)
-        return cls(runner, ws_map, rotate_herdr.agent_rows(runner))
+        agents = rotate_herdr.agent_rows(runner)
+        return cls(runner, ws_map if agents is not None else {}, agents or [])
 
     def leader(
         self, div: divisions.Division, configured: Mapping[str, divisions.Division]

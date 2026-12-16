@@ -33,6 +33,9 @@ session_info = oversee_sessions.session_info
 mark_nudged = oversee_sessions.mark_nudged
 rotate_labels = leader_load.rotate_labels
 
+type Leaderless = Callable[[Runner, rotate_policy.Leader], str]
+
+
 type Relaunch = Callable[[str | None, str, str, tuple[str, str]], tuple[str, str]]
 
 
@@ -44,10 +47,13 @@ class HandoffRotation:
 
 
 @dataclass(frozen=True)
-class _Rotation:
+class Rotation:
+    """Relaunch and recovery options for a rotation pass."""
+
     relaunch: Relaunch
     force: bool = False
     handoff_pane: str = ""
+    leaderless: Leaderless | None = None
 
 
 def _build_state(
@@ -127,22 +133,24 @@ def _apply_one(
     runner: Runner,
     leader: rotate_policy.Leader,
     load: leader_load.LeaderLoad,
-    *,
-    force: bool,
-    relaunch: Relaunch,
+    opts: Rotation,
 ) -> str:
-    leader = oversee_workspace.mark_leaderless(runner, leader)
-    state = _build_state(leader, load, force=force)
     if leader.div_arg is None and inbox_cutover.fenced(inbox_cutover.OVERSEE):
         return f"held {leader.label} (Oversee inbox cutover)"
-    action = rotation_action(state, force=force)
+    leader = oversee_workspace.mark_leaderless(runner, leader, opts.leaderless)
+    state = _build_state(leader, load, force=opts.force)
+    action = rotation_action(state, force=opts.force)
     if action == "nudge":
         return _nudge(leader, rotate_policy.nudge_reason(state, load.describe()))
     if action == "hold":
         return rotate_policy.held_line(leader, state, load.describe())
     if action == "rotate":
-        return _rotate(runner, leader, relaunch)
-    pruned = rotate_herdr.prune_stale_panes(runner, leader.ws_id, leader.ws_label)
+        return _rotate(runner, leader, opts.relaunch)
+    pruned = (
+        rotate_herdr.prune_stale_panes(runner, leader.ws_id, leader.ws_label)
+        if leader.name
+        else []
+    )
     note = f"; pruned {len(pruned)} stale" if pruned else ""
     return f"skipped {leader.label} ({leader.status}{note})"
 
@@ -151,12 +159,10 @@ def run_rotation(
     runner: Runner,
     configured: Mapping[str, divisions.Division],
     division: str | None,
-    *,
-    force: bool,
-    relaunch: Relaunch,
+    opts: Rotation,
 ) -> list[str]:
     """Rotate eligible leaders, nudge large/4h ones, and hold ones with open work."""
-    return _run(runner, configured, division, _Rotation(relaunch, force=force))
+    return _run(runner, configured, division, opts)
 
 
 def run_handoff_rotation(
@@ -180,12 +186,12 @@ def run_handoff_rotation(
         return []
     tag = div.tag if div is not None else None
     return _run(
-        runner, configured, tag, _Rotation(relaunch, handoff_pane=request.pane_id)
+        runner, configured, tag, Rotation(relaunch, handoff_pane=request.pane_id)
     )
 
 
 def _rotate_handoff(
-    runner: Runner, leader: rotate_policy.Leader, opts: _Rotation
+    runner: Runner, leader: rotate_policy.Leader, opts: Rotation
 ) -> str:
     if (
         leader.pane_id == opts.handoff_pane
@@ -204,7 +210,7 @@ def _run(
     runner: Runner,
     configured: Mapping[str, divisions.Division],
     division: str | None,
-    opts: _Rotation,
+    opts: Rotation,
 ) -> list[str]:
     lines: list[str] = []
     targets = (
@@ -217,6 +223,8 @@ def _run(
         with divisions.file_lock(rotation_stop.leader_lock_path(agent)):
             ws_map = rotate_herdr.workspace_status_map(runner)
             agents = rotate_herdr.agent_rows(runner, pane_id=opts.handoff_pane)
+            if agents is None:
+                continue
             leader = rotate_policy.find_leader(
                 configured, agents, ws_map, div_arg, label
             )
@@ -230,9 +238,5 @@ def _run(
                 continue
             ws_ids = {lbl: hit[0] for lbl, hit in ws_map.items()}
             load = leader_load.collect_load(leader.div, configured, agents, ws_ids)
-            lines.append(
-                _apply_one(
-                    runner, leader, load, force=opts.force, relaunch=opts.relaunch
-                )
-            )
+            lines.append(_apply_one(runner, leader, load, opts))
     return lines

@@ -166,7 +166,8 @@ def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
     os.utime(hp, (now - 10.0, now - 10.0))
     assert prompts.handoff_ready("ovr-ap", started) is True
     divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
-    run_idle = _ws_runner("idle", "wH2:p7/wH2:t7/idle/0/ap:ovr")
+    ag = [{"workspace_id": "wH2", "pane_id": "wH2:p7", "name": "ovr-ap"}]
+    run_idle = _ws_runner("idle", "wH2:p7/wH2:t7/idle/0/ap:ovr", ag)
     rr = rotate.run_rotation
 
     def rel(
@@ -176,22 +177,17 @@ def test_handoff_ready_rotation_archive_and_stale_pruning() -> None:
         rotate.record_session_start("ap:ovr", "wH2:p8")
         return ("agy", "wH2:p8")
 
-    got1 = rr(run_idle, divs, "ap", force=False, relaunch=rel)
+    got1 = rr(run_idle, divs, "ap", rotate.Rotation(rel))
     arch = list((hp.parent / "archive").glob("handoff-ovr-ap-*.md"))
     assert (got1, hp.exists(), len(arch)) == (
         ["rotated ap:ovr -> agy (wH2:p8)"],
         False,
         1,
     )
-    assert rr(run_idle, divs, "ap", force=False, relaunch=rel) == [
-        "skipped ap:ovr (idle)"
-    ]
+    assert rr(run_idle, divs, "ap", rotate.Rotation(rel)) == ["skipped ap:ovr (idle)"]
     calls: list[list[str]] = []
     specs = "wH2:p6/wH2:t6/unknown/0/ap:ovr wH2:p5/wH2:t5/unknown/0/agent-practice-ops wH2:p7/wH2:t7/working/0/ap:ovr wH2:p8/wH2:t8/unknown/1/ap:ovr wH2:p9/wH2:t9/unknown/0/int:pair"
-    ag = [{"workspace_id": "wH2", "pane_id": "wH2:p7", "name": "ovr-ap"}]
-    out = rr(
-        _ws_runner("working", specs, ag, calls), divs, "ap", force=False, relaunch=rel
-    )
+    out = rr(_ws_runner("working", specs, ag, calls), divs, "ap", rotate.Rotation(rel))
     assert out == ["skipped ap:ovr (working; pruned 2 stale)"]
     assert all(["pane", "close", p] in calls for p in ("wH2:p6", "wH2:p5"))
     assert not any(

@@ -105,9 +105,9 @@ def desk(tmp_path: Path, monkeypatch: MP) -> Desk:
     return Desk(tmp_path, monkeypatch)
 
 
-def _deliver(capsys: Cap, division: str = "sys") -> str:
+def _deliver(capsys: Cap, division: str = "sys", *, now: float | None = None) -> str:
     scope = ["--division", division] if division else []
-    assert cli.main(["handoff", "deliver", "--skip-messages", *scope]) == 0
+    assert cli.main(["handoff", "deliver", "--skip-messages", *scope], now=now) == 0
     return capsys.readouterr().out
 
 
@@ -119,8 +119,7 @@ def test_handoff_deliver_types_one_pointer_into_idle_empty_desk(
     desk: Desk, capsys: Cap
 ) -> None:
     _queue("Check the mount")
-    out = _deliver(capsys)
-    assert "Pane notified: 1 pointer(s)." in out
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
     [prompt] = desk.prompts()
     assert prompt[:3] == ["agent", "prompt", "ovr-sys"]
     assert "agent-ops handoff list --division sysadmin --inbox" in prompt[3]
@@ -197,19 +196,20 @@ _DIVISION_DESKS = (
 
 
 @pytest.mark.parametrize(("division", "short", "desk_name"), _DIVISION_DESKS)
-def test_division_pointer_mark_types_once_into_the_ovr_short_desk(
+def test_division_rearm_respects_cooldown_and_empty_composer(
     desk: Desk, capsys: Cap, division: str, short: str, desk_name: str
 ) -> None:
     _append_config(f'\n[divisions.{division}]\nshort = "{short}"\n')
     queue = f"agent:{division}"
     _ = handoffs.add_handoff(handoffs.HandoffInput(queue, "Inbox", "Check", inbox=True))
-    _ = wake.pointer_mark(queue).write_text(division, encoding="utf-8")
-    desk.set(name=desk_name)
-    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
-    assert f"typed inbox pointer into {desk_name}" in capsys.readouterr().out
-    assert desk.prompts()[0][:3] == ["agent", "prompt", desk_name]
-    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
-    assert len(desk.prompts()) == 1
+    desk.set("done", name=desk_name)
+    assert f"typed inbox pointer into {desk_name}" in _deliver(capsys, division)
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, division)
+    retry = wake.notified_mark(division).stat().st_mtime + wake.STUCK_HANDOFF_SECONDS
+    desk.set("done", name=desk_name, screen=DRAFT)
+    assert "has a draft" in _deliver(capsys, division, now=retry)
+    desk.set("done", name=desk_name)
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, division, now=retry)
 
 
 @pytest.mark.parametrize("target", ["wTT:p1", "sys:ovr", "ovr-sys", "ovr:sys"])
@@ -239,10 +239,10 @@ def _append_config(text: str) -> None:
 
 
 def _oversee_notice(title: str, *, after: str = "") -> handoffs.Handoff:
-    hi = handoffs.HandoffInput
-    return handoffs.add_handoff(
-        hi("oversee", title, "Inbox body", inbox=True, after_handoff=after)
+    item = handoffs.HandoffInput(
+        "oversee", title, "Inbox body", inbox=True, after_handoff=after
     )
+    return handoffs.add_handoff(item)
 
 
 @pytest.mark.parametrize(
@@ -290,8 +290,7 @@ def test_oversee_pointer_waits_for_the_shared_gate(
     assert "Pane notified: 0 pointer(s)." in _deliver(capsys, "oversee")
     assert desk.prompts() == [prompt]
     _ = _oversee_notice("New work")
-    assert cli.main(["handoff", "deliver", "--skip-messages"]) == 0
-    assert "Pane notified: 1 pointer(s)." in capsys.readouterr().out
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, "")
     assert len(desk.prompts()) == 2
 
 

@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     desk_close,
-    desk_handoffs,
     desk_hook,
     desk_idle,
     divisions,
@@ -66,6 +65,7 @@ def _check(
 def _finish(div: divisions.Division, run: _Pass, *, requested: bool) -> str:
     label = divisions.workspace_label(div)
     with divisions.file_lock(rotation_stop.leader_lock_path(divisions.agent_name(div))):
+        run.herdr = desk_idle.Herdr.read(run.herdr.runner)
         leader, blockers, idle_s = _check(
             div, run, 0.0 if requested else run.opts.idle_after_s
         )
@@ -139,23 +139,8 @@ def sleep_desks(
     if not waiting:
         return run.lines
     _wait(waiting, run)
-    run.herdr = desk_idle.Herdr.read(runner)
     run.lines.extend(_finish(div, run, requested=True) for div in waiting)
     return run.lines
-
-
-def oversee_cmd[T, P](
-    run: Callable[[T, P], int], args: T, perm: P, moment: float
-) -> int:
-    """Run ``agent-ops oversee`` and flush any rotation-nudge pointers."""
-    code = run(args, perm)
-    if (
-        code == 0
-        and getattr(args, "rotate", False)
-        and not getattr(args, "handoff_pane", "")
-    ):
-        desk_handoffs.flush_oversee_wake(moment)
-    return code
 
 
 def start_cmd[T](

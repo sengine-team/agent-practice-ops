@@ -66,6 +66,7 @@ class OverseeOptions:
     use_quota: bool = False
     handoff_pane: str = ""
     model: str = ""
+    leaderless: rotate.Leaderless | None = None
 
 
 @dataclass(frozen=True)
@@ -222,17 +223,17 @@ def ensure_oversee(
 def cmd_oversee_args(
     args: argparse.Namespace,
     perm_fn: Callable[[str, int, str | None], herdr_launch.PermSpec],
+    leaderless: rotate.Leaderless | None = None,
 ) -> int:
     """Build ``OverseeOptions`` from parsed CLI args and run ``cmd_oversee``."""
     div_raw: object = getattr(args, "division", None)
     div = div_raw if isinstance(div_raw, str) and div_raw else None
     perm_raw: object = getattr(args, "permissions", None)
     perm_override = perm_raw if isinstance(perm_raw, str) else None
-    kind = str(getattr(args, "kind", None) or "")
     perms = perm_fn("route" if div else "oversee", 1, perm_override)
     opts = OverseeOptions(
         div,
-        kind,
+        str(getattr(args, "kind", None) or ""),
         getattr(args, "cwd", None),
         bool(getattr(args, "focus", False)),
         bool(getattr(args, "top_only", False)),
@@ -242,6 +243,7 @@ def cmd_oversee_args(
         bool(getattr(args, "quota", False)),
         str(getattr(args, "handoff_pane", "")),
         clean_model(getattr(args, "model", None)),
+        leaderless,
     )
     return cmd_oversee(opts)
 
@@ -269,17 +271,17 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
         )
         return relaunch_in_workspace(spec, run_cmd)
 
+    target = (run_cmd, loaded, opts.division)
     lines = (
         rotate.run_handoff_rotation(
-            run_cmd,
-            loaded,
-            opts.division,
+            *target,
             rotate.HandoffRotation(opts.handoff_pane, opts.kind, opts_model),
             _relaunch,
         )
         if opts.handoff_pane
         else rotate.run_rotation(
-            run_cmd, loaded, opts.division, force=opts.force, relaunch=_relaunch
+            *target,
+            rotate.Rotation(_relaunch, force=opts.force, leaderless=opts.leaderless),
         )
     )
     if not opts.handoff_pane:

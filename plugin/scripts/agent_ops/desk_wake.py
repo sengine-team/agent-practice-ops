@@ -39,10 +39,10 @@ def record_sleep(agent: str, fields: Mapping[str, object]) -> None:
 
 def slept_record(agent: str) -> JsonObject:
     try:
-        found = loads_object(state_file(agent).read_text(encoding="utf-8"))
+        path = state_file(agent)
+        return loads_object(path.read_text(encoding="utf-8")) or JsonObject()
     except OSError:
         return JsonObject()
-    return JsonObject() if found is None else found
 
 
 def dispatch_id_from_key(key: str) -> str:
@@ -62,9 +62,6 @@ def write_notice_state(path: Path, seen: Mapping[str, str]) -> None:
     divisions.write_json_list(
         path, [{"id": k, "state": v} for k, v in sorted(seen.items())]
     )
-
-
-resolve = divisions.find_desk
 
 
 def is_own_lead(target: str, env: Mapping[str, str]) -> bool:
@@ -95,9 +92,8 @@ def _start(
 ) -> str:
     agent, began = divisions.agent_name(div), time.time()
     ensure, perms = start
-    opts = oversee.OverseeOptions(division=div.tag)
-    if perms is not None:
-        opts = oversee.OverseeOptions(division=div.tag, permissions=perms)
+    permissions = oversee.OverseeOptions.permissions if perms is None else perms
+    opts = oversee.OverseeOptions(division=div.tag, permissions=permissions)
     try:
         result = ensure(opts, runner=runner, configured=configured)
     except (OverseeError, quota_select.OverrideError, OSError) as exc:
@@ -133,7 +129,7 @@ def wake_division(
     workspace to wake in), ``started``, or ``failed: <why>``.
     """
     loaded = divisions.load_divisions() if configured is None else configured
-    div = resolve(target, loaded)
+    div = divisions.find_desk(target, loaded)
     if div is None:
         return "skipped"
     run = make_runner("herdr") if runner is None else runner
