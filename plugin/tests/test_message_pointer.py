@@ -201,9 +201,8 @@ def test_division_rearm_skips_announced_unread_across_timer_passes(
 ) -> None:
     _append_config(f'\n[divisions.{division}]\nshort = "{short}"\n')
     queue = f"agent:{division}"
-    notice = handoffs.add_handoff(
-        handoffs.HandoffInput(queue, "Inbox", "Check", inbox=True), now=100.0
-    )
+    notice = handoffs.Handoff(queue, "T", "M", inbox=True, id="h-1", created=100)
+    handoffs.write_handoffs(handoffs.division_file(queue, inbox=True), [notice])
     moment = notice.created + wake.STUCK_HANDOFF_SECONDS
     desk.set("done", name=desk_name)
     assert f"typed inbox pointer into {desk_name}" in _deliver(
@@ -836,10 +835,9 @@ def test_rotate_nudge_route_reuse_and_snapshot_inbox(
     collected = division_status_cli.collect_handoffs(divisions.state_path())
     assert any("[inbox]" in line for line in collected.get("sysadmin", ()))
     q = handoffs.add_handoff(handoffs.HandoffInput("sysadmin", "Q", "Body"), now=4.0)
-    mirror = handoffs.HandoffInput(
-        "agent:ovr-sys", "Mirror", f"- {q.id}: Q", inbox=True
-    )
-    _ = handoffs.add_handoff(mirror, now=4.5)
+    queue, body = "agent:ovr-sys", f"- {q.id}: Q"
+    mirror = handoffs.Handoff(queue, "Mirror", body, id="h-m", created=4.5, inbox=True)
+    handoffs.write_handoffs(handoffs.division_file(queue, inbox=True), [mirror])
     snap_sys = snap("ovr-sys", "Base", division_name="sysadmin")
     assert (q.id in snap_sys, "Mirror" not in snap_sys) == (True, True)
     for item in handoffs.list_handoffs("oversee", inbox=True):

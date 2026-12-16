@@ -72,10 +72,10 @@ def scan_inboxes(
     for p in sorted((state_dir / "handoffs/inbox").glob("*.json")):
         rows = divisions.read_json_list(p)
         kept = [r for r in rows if r.get("done") is None and r.get("id") not in obs]
-        if kept and p.stem.startswith("agent:"):
+        unread = sum(r.get("delivered") is None for r in kept)
+        if unread and p.stem.startswith("agent:"):
             splits.add(p.stem)
-        owner = owners.get(p.stem)
-        if owner and (unread := sum(r.get("delivered") is None for r in kept)):
+        if unread and (owner := owners.get(p.stem)):
             reason = (
                 "inbox for closed worker"
                 if p.stem.startswith(("agent:", "dispatch:"))

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import briefs, divisions, handoffs, handoffs_deliver, wake
+from agent_ops.handoff_messages import SourceMessage, add_source_message
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -111,19 +112,18 @@ def test_wake_defers_oversee_inbox_during_unfinished_migration(
 
 
 def test_source_message_advances_only_current_source(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    desk = divisions.Division("agent-practice")
+    monkeypatch.setattr(divisions, "load_divisions", lambda: {desk.name: desk})
     source = handoffs.add_handoff(
-        handoffs.HandoffInput("agent-practice", "Source", "Body"), receipt="h-source"
+        handoffs.HandoffInput(desk.name, "Source", "Body"), receipt="h-source"
     )
-    sent = wake.wake_agent(
-        "ovr-ap",
-        "Pointer",
-        division="agent-practice",
-        opts=wake.WakeOptions(key="source:first", source_id=source.id),
+    _ = add_source_message(
+        handoffs.HandoffInput(f"agent:{desk.name}", "Pointer", "Body"),
+        SourceMessage(source.id, "queued"),
     )
-    assert sent.outcome == "queued"
+    assert [p.stem for p in handoffs.handoffs_dir().glob("inbox/*.json")] == [desk.name]
     delivered_source = handoffs.find_handoff(source.id)
     assert delivered_source is not None
     assert delivered_source.delivered is not None

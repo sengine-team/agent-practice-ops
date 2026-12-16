@@ -37,7 +37,7 @@ def add_source_message(
 ) -> handoffs.Handoff | None:
     """Queue ``item`` and advance its source under one handoff queue lock."""
     moment = time.time() if source.now is None else source.now
-    canonical = handoffs.canonical_division(item.division)
+    canonical = handoffs.canonical_division(item.division, allow_desk=True)
     created = handoffs.Handoff(
         id=source.receipt or divisions.make_id("h", moment),
         division=canonical,

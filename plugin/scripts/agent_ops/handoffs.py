@@ -81,7 +81,7 @@ def add_handoff(
 ) -> Handoff:
     """Queue a handoff, refreshing pending prioritized receipts in place."""
     moment = time.time() if now is None else now
-    canonical = canonical_division(item.division)
+    canonical = canonical_division(item.division, allow_desk=item.inbox)
     oversee = canonical == divisions.OVERSEE_DIVISION
     created = Handoff(
         id=receipt or divisions.make_id("h", moment),

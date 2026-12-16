@@ -303,7 +303,7 @@ def test_collect_findings_reads_comms_and_refused_acks_without_writes(
     _write(paths.config_file(), '[divisions.omarchy]\nshort = "omarchy"\n')
     now, pdir, idir = 20_000.0, state / "handoffs/pointers", state / "handoffs/inbox"
     for name, text, age in (
-        ("agent:omarchy.pointer", "omarchy", 2000.0),
+        ("omarchy.pointer", "omarchy", 2000.0),
         ("orphan.pointer", "ghost", 2500.0),
         ("fresh.pointer", "omarchy", 600.0),
     ):
@@ -338,7 +338,7 @@ def test_collect_findings_reads_comms_and_refused_acks_without_writes(
     } == before
     joined = "\n".join(digest.findings)
     want = (
-        "comms: stale pointer >30m [agent:omarchy] target=omarchy (desk ovr-omarchy)",
+        "comms: stale pointer >30m [omarchy] target=omarchy (desk ovr-omarchy)",
         "comms: stale pointer >30m [orphan] target=ghost (no desk)",
         "comms: unacked inbox >2h [agent:omarchy] x2",
         "comms: split inbox [agent:omarchy] resolves to division omarchy",
@@ -350,7 +350,7 @@ def test_collect_findings_reads_comms_and_refused_acks_without_writes(
     seen = handoffs.list_handoffs("omarchy", inbox=True)
     assert [i.id for i in seen] == ["h-2", "h-1", "h-3"]
     assert all(handoffs.acknowledge(i, now=now) for i in seen)
-    assert not any("unacked inbox" in f for f in scan_comms(state, divs, now=now))
+    assert set(want[2:4]).isdisjoint(scan_comms(state, divs, now=now))
     assert not (scan_comms(tmp_path, divs, now=now) + scan_events(tmp_path, 0.0))
 
 
