@@ -1,9 +1,9 @@
 [Unit]
-Description=Rotate idle agent-ops overseers every 2 hours (4h handoff nudge)
+Description=Check standing agent-ops leaders for rotation every 5 minutes
 
 [Timer]
-OnCalendar=*-*-* 00/2:00:00
-RandomizedDelaySec=120
+OnCalendar=*:0/5
+RandomizedDelaySec=30s
 Persistent=true
 
 [Install]

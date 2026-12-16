@@ -421,6 +421,10 @@ grep -Fq 'Would link Agent Ops desk sleep units without enabling the timer.' <<<
 [[ ! -e "$units/timers.target.wants/agent-ops-desk-sleep.timer" ]]
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops desks sleep' "$root/plugin/systemd/agent-ops-desk-sleep.service"
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops oversee --rotate' "$root/plugin/systemd/agent-oversee-rotate.service"
+if ! grep -Fxq 'OnCalendar=*:0/5' "$root/plugin/systemd/agent-oversee-rotate.timer"; then
+	printf '%s\n' 'The dedicated rotation timer must check for completed handoffs every five minutes.' >&2
+	exit 1
+fi
 if grep -Fq 'oversee --rotate' "$root/plugin/systemd/agent-ops-tick.service"; then exit 1; fi
 grep -Fxq 'OnCalendar=*:0/5' "$root/plugin/systemd/agent-ops-desk-sleep.timer"
 ln -sfnT -- ../agent-ops-desk-sleep.timer "$units/timers.target.wants/agent-ops-desk-sleep.timer"
