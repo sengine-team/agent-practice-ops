@@ -26,8 +26,10 @@ def _unacked(row: JsonObject, now: float) -> bool:
 def _dispatch_workers(state_dir: Path) -> dict[str, JsonObject | None]:
     workers: dict[str, JsonObject | None] = {}
     for row in divisions.dispatch_records(state_dir / "dispatches"):
-        if isinstance(name := row.get("agent"), str) and name:
-            workers[name] = None if name in workers else row
+        for prefix, field in (("agent", "agent"), ("dispatch", "dispatch_id")):
+            if isinstance(value := row.get(field), str) and value:
+                queue = f"{prefix}:{value}"
+                workers[queue] = None if queue in workers else row
     return workers
 
 
@@ -36,15 +38,14 @@ def closed_worker_owners(state_dir: Path, run: Runner | None) -> dict[str, str]:
     live_panes = _live_panes(run) if run is not None else None
     if live_panes is None:
         return {}
-    workers = _dispatch_workers(state_dir)
     closed: dict[str, str] = {}
-    for name, row in workers.items():
+    for queue, row in _dispatch_workers(state_dir).items():
         if row is None or row.get("machine") not in (None, "", "local"):
             continue
         pane, owner = row.get("pane"), row.get("division")
         missing = isinstance(pane, str) and bool(pane) and pane not in live_panes
         if missing and isinstance(owner, str) and owner:
-            closed[f"agent:{name}"] = owner
+            closed[queue] = owner
     return closed
 
 
@@ -74,11 +75,10 @@ def scan_inboxes(
         if kept and p.stem.startswith("agent:"):
             splits.add(p.stem)
         owner = owners.get(p.stem)
-        unread = sum(r.get("delivered") is None for r in kept)
-        if owner and unread:
+        if owner and (unread := sum(r.get("delivered") is None for r in kept)):
             reason = (
                 "inbox for closed worker"
-                if p.stem.startswith("agent:")
+                if p.stem.startswith(("agent:", "dispatch:"))
                 else "repo inbox outside configured division"
             )
             out.append(f"comms: unread {reason} [{owner}|{p.stem}] x{unread}")
