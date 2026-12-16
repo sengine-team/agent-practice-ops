@@ -17,6 +17,10 @@ last_verified: 2026-12-15
 
 ## What matters now
 
+The repository maintenance CLI checks configured GitHub repositories and stores findings locally. Its daily timer requires a separate enable step. [Repository maintenance](../features/repository-maintenance.md) covers setup and review.
+
+The recipe runner has tested rules for validating allowed commands, checking a clean checkout at the expected commit, and formatting results. The checkout currently contains only the rules and tests for this runner.
+
 Standing `oversee` and division desks (`<short>:ovr`) are pinned by default to `agy` (`gemini-4-neon-low`), overridable via `agent-ops oversee --kind` and `--model`.
 
 Owner chat sessions (`agent-ops chat <subject>` or `--from-brief <id>`, with `--kind` and `--model`) open in the `chat` workspace (pinned first among interactive workspaces) as a first-class role distinct from workers: they can queue and immediately deliver orders via `agent-ops handoff add` and wake `oversee` via `agent-ops message oversee`, while `agent-ops brief add` prints a no-wake reminder. Read-only chat sessions may write their own `prompts/handoff-chat-<slug>.md` file.

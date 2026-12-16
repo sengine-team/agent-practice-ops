@@ -77,6 +77,13 @@ every notice is acknowledged. The command reports newly queued notices, eligible
 unread notices and how many panes received a pointer. It also names each pane
 that received a pointer or is still holding one.
 
+During delivery, Agent Ops can return open inbox notices for a retired
+`agent:ovr-*` name to Oversee. It checks that Herdr lists agents, and that
+neither a live agent nor a configured desk matches the old name. With the
+Oversee inbox in `legacy` or `inbox` mode and no migration pending, it copies
+the notice with its original ID in the message, marks the original done,
+and queues an Oversee pointer.
+
 Use `agent-ops divisions pause DIVISION` to hold automatic pickup and
 `agent-ops divisions resume DIVISION` to allow it again. The same open work
 can wake an idle desk again after a 30-minute cooldown.

@@ -49,6 +49,8 @@ drive status "$run" --json | tee "$proof/status.json"
 jq -e --arg run "$run" '.id == $run and .status == "running" and .title == "Check fixture"' "$proof/status.json"
 ```
 
+Use `just test plugin/tests/maintenance` to verify maintenance config, stored findings and acknowledgment against simulated API responses. The installer smoke covers `--maintenance-timer`.
+
 Use the matching replay for subdirectory dispatch, offload list, scheduling, estimates, workspace cleanup, warm-clone sync, dispatch gates, plugin scoping, agent-ops message routing, plan validation, protected verification inputs, Codex selection, Grok startup/delivery, standing-desk isolation, token/cache-efficiency telemetry, and unified installer checks.
 The dispatch tests use real Git and capture Herdr requests. They simulate host and quota responses.
 Strength and effort flags are forwarded to quota-select when `--kind` is omitted. An older quota-select that rejects the flags is retried without them. An explicit `--kind` or `--model` stays in place.
@@ -150,5 +152,6 @@ Feature paths are relative to `docs/features/`. Python module paths below are re
 | plugin-scoping.md | `plugin_scope.py`, `plugin_scope_catalog.py`, `plugin_scope_launch.py`, `dispatch_cli.py`, `dispatch_offload.py`, `dispatch_scope.py`, `dispatch_worker.py` |
 | bounded-leader-context.md | `list_format.py`, `brief_list_view.py`, `brief_records.py`, `decision_list_view.py`, `handoff_list_view.py`, `events_view.py`, `garden.py`, `garden_prune.py`, `handoff_carry.py` |
 | deterministic-cleanup.md | `cleanup.py`, `cleanup_events.py`, `cleanup_state.py`, `cleanup_tmp.py`, `cleanup_worktrees.py`, `cleanup_sessions.py`, `host_config.py`, `clean.py`, `clean_cli.py`, `garden.py`, `garden_report.py`, `./justfile`, `./plugin/systemd/agent-ops-cleanup.*`, `./scripts/install.bash` |
+| repository-maintenance.md | `maintenance/cli.py`, `maintenance/core.py`, `maintenance/service.py`, `./plugin/systemd/agent-ops-maintenance.*`, `./scripts/install.bash` |
 | host-clean.md | `host_clean.py`, `host_clean_cli.py`, `cli.py` |
 | agent-ops-message.md | `message.py`, `message_cli.py`, `message_deliver.py`, `message_idle.py`, `message_walky.py`, `message_guard.py`, `message_shell.py`, `message_composer.py`, `message_receipts.py`, `message_receipt_parse.py`, `message_delivery.py`, `message_stale.py`, `cli.py`, `hook.py`, `wake.py`, `clean.py`, `dispatch.py` |

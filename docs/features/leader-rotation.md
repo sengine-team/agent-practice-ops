@@ -30,9 +30,11 @@ remains available until Agent Ops verifies its replacement.
 
 The `agent-oversee-rotate.timer` runs `agent-ops oversee --rotate` every five
 minutes with up to 30 seconds of random delay. It can pick up a completed
-checkpoint as soon as the nudged leader is idle or done. The existing two-hour
-idle threshold and four-hour session-age nudge still apply. With no open work
-or checkpoint, an idle General Staff session stays in place. Agent Ops defers
+checkpoint as soon as the nudged leader is idle or done. A desk idle for two
+hours with open work gets a checkpoint request. A working desk can get one
+after four hours or at 150,000 context tokens. An idle desk can also get a
+request at the context threshold. An idle desk with no work, checkpoint, or
+context nudge due stays in place. Agent Ops defers
 nudge delivery until Herdr can verify that a wake will leave owner input intact.
 A division leader's Stop hook can also queue rotation for its own pane once the
 checkpoint is ready.

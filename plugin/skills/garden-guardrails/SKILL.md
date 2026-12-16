@@ -17,6 +17,12 @@ Inspect the real failure and token-efficiency evidence before proposing any chan
 - **Per-run ledgers:** `ledger.jsonl` in recent runs for `stall`, `block`, `collision`, and `consult` rejections.
 - **Review & nightly reports:** recent `local-code-review` findings and `~/.local/state/knowledge-review/nightly/` verdicts (`CHECK` or `REVERT`).
 
+Garden routes unread notices for a former standalone repo inbox to its uniquely configured division. It also routes unread `agent:` and `dispatch:` inbox findings for closed local workers to the division recorded on their dispatch. The closed-worker check needs a valid Herdr pane list and an unambiguous dispatch record.
+
+Garden sends one normal-priority escalation handoff for a given set of finding keys and dispositions. A new digest timestamp alone leaves the receipt unchanged.
+
+Use [repository maintenance](../../../docs/features/repository-maintenance.md) for GitHub issues, upstream changes, lockfile findings, and CI on a repository branch.
+
 ## 2. Cluster recurring failure modes and cache-efficiency outliers
 
 Group incidents by root cause (not by symptom). Ignore one-off flukes and single-turn cold starts; focus on any pattern that happened 2+ times, caused a silent regression, or triggered a multi-turn low-cache-hit outlier.
