@@ -247,6 +247,8 @@ Periodic-wake audit #3 grants for `11e355d` record lead decision `b-20261216-072
 
 Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-16: "Lead decision b-20261216-0245-f0a9 and expert brief b-20261216-0242-a76a grant the measured 1583-line cap for ready-work wake fingerprint gating (22f976b rebased onto master). The 2027-01-13 redesign checkpoint remains in force."
 
+Overseer approved redesign of agent_ops.stop_defer: agent-practice: 2026-12-16: "Lead decision b-20261216-1122-467d and expert review b-20261216-1123-06bf approve the 663-line cap for passive worker events. The 69 added lines are all in test_stop_defer.py."
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
