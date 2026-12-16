@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.jsontypes import JsonObject, loads_object
 from agent_ops.token_usage_claude_agy import parse_agy_objects, parse_claude_objects
 from agent_ops.token_usage_codec import is_grok_usage_doc, resolve_grok_transcript
-from agent_ops.token_usage_codex_grok import (
-    parse_codex_objects,
-    parse_grok_objects,
-)
+from agent_ops.token_usage_codex_grok import parse_codex_objects, parse_grok_objects
 from agent_ops.token_usage_types import (
     ParsedTranscript,
-    TokenBuckets,
     TurnUsage,
-    combine_buckets,
 )
+from agent_ops.usage_breakdown_values import TokenBuckets, combine_buckets
+from agent_ops.usage_events_io import decode_records
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -29,13 +27,6 @@ def _dominant_model(turns: Sequence[TurnUsage], fallback: str = "") -> str:
         if turn.model:
             counts[turn.model] = counts.get(turn.model, 0) + 1
     return max(counts.items(), key=lambda pair: pair[1])[0] if counts else fallback
-
-
-def _reindex(turns: Sequence[TurnUsage]) -> tuple[TurnUsage, ...]:
-    return tuple(
-        TurnUsage(idx + 1, t.buckets, t.model, t.timestamp, t.model_calls)
-        for idx, t in enumerate(turns)
-    )
 
 
 def _host_from_path(path: Path | None) -> str:
@@ -76,23 +67,11 @@ def detect_host(path: Path | None, objects: Sequence[JsonObject]) -> str:
     return _host_from_path(path) or "unknown"
 
 
-def _decode_objects(lines: Iterable[str]) -> list[JsonObject]:
-    raw = list(lines)
-    first = next((line for line in raw if line.strip()), "")
-    if (
-        first
-        and loads_object(first) is None
-        and (whole := loads_object("\n".join(raw))) is not None
-    ):
-        return [whole]
-    return [obj for line in raw if (obj := loads_object(line)) is not None]
-
-
 def parse_lines(
     lines: Iterable[str], *, host: str = "", transcript_path: str = ""
 ) -> ParsedTranscript:
     """Parse per-turn and cumulative token usage from transcript JSONL or JSON lines."""
-    objects = _decode_objects(lines)
+    objects = decode_records(lines, loads_object)
     path_obj = Path(transcript_path) if transcript_path else None
     resolved_host = host.strip().lower() or detect_host(path_obj, objects)
     parsers = {
@@ -103,7 +82,7 @@ def parse_lines(
     }
     parser = parsers.get(resolved_host)
     raw_turns, fallback_model = parser(objects) if parser is not None else ([], "")
-    turns = _reindex(raw_turns)
+    turns = tuple(replace(turn, index=idx) for idx, turn in enumerate(raw_turns, 1))
     stamps = [t.timestamp for t in turns if t.timestamp is not None]
     return ParsedTranscript(
         host=resolved_host,

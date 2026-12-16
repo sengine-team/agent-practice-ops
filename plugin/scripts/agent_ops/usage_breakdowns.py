@@ -37,11 +37,15 @@ _ROLES: dict[str, Role] = {
 }
 
 
-def classify_role(*, mode: str = "", standing_role: str = "") -> Role:
+def classify_role(
+    *, mode: str = "", standing_role: str = "", session_id: str = ""
+) -> Role:
     """Use recorded session metadata, independent of the session's model."""
     standing = standing_role.strip().lower()
-    if standing in {"oversee", "route", "orchestration", "ovr"} or standing.endswith(
-        ":ovr"
+    if standing in {"oversee", "route", "orchestration", "ovr"}:
+        return "orchestration"
+    if any(
+        value.strip().lower().endswith(":ovr") for value in (standing, mode, session_id)
     ):
         return "orchestration"
     return _ROLES.get(mode.strip().lower(), "unknown")

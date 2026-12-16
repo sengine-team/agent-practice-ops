@@ -6,12 +6,14 @@ import re
 from typing import TYPE_CHECKING
 
 from agent_ops.garden_determinism_claude_agy import (
+    add_tools,
     message_timestamp,
     parse_claude_message,
 )
 from agent_ops.garden_determinism_shell import shell_cmds
 from agent_ops.garden_determinism_types import JsonObj, is_obj, is_seq
 from agent_ops.garden_determinism_types import parse_epoch as parse_ts
+from agent_ops.usage_events import decode_activity
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -52,11 +54,11 @@ def _codex_response_item(
         if prompt := _codex_user_text(payload.get("content")):
             builder.start_turn(prompt, ts)
     elif ptype in ("function_call", "custom_tool_call"):
-        name = str(payload.get("name") or "")
-        raw = payload.get("arguments") or payload.get("input")
-        builder.add_tool(name, shell_cmds(name, raw), ts)
-        if isinstance(raw, str) and _EMBEDDED_WRITE_RE.search(raw):
-            builder.add_tool("apply_patch", (), ts)
+        for call in decode_activity("codex", ({"payload": payload},)).tools:
+            raw = call.arguments
+            builder.add_tool(call.raw_name, shell_cmds(call.raw_name, raw), ts)
+            if isinstance(raw, str) and _EMBEDDED_WRITE_RE.search(raw):
+                builder.add_tool("apply_patch", (), ts)
 
 
 def parse_codex(objects: Sequence[JsonObj], builder: TurnBuilder) -> None:
@@ -107,7 +109,6 @@ def parse_grok(objects: Sequence[JsonObj], builder: TurnBuilder) -> None:
         if su == "user_message_chunk":
             builder.append_prompt(_grok_text(update), ts)
         elif su == "tool_call":
-            name = str(update.get("title") or "")
-            builder.add_tool(name, shell_cmds(name, update.get("rawInput")), ts)
+            add_tools("grok", obj, ts, builder)
         elif su == "turn_completed":
             builder.finish_turn()

@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
-import json
-import re
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, divisions_match
-from agent_ops.jsontypes import is_list
+from agent_ops import (
+    divisions,
+    divisions_match,
+    usage_breakdowns,
+    usage_events_io,
+    usage_views,
+    usage_views_cli,
+)
 from agent_ops.token_usage_attribute import (
     UnitAttribution as UnitAttribution,
 )
@@ -97,9 +101,6 @@ from agent_ops.token_usage_types import (
     SessionRecord as SessionRecord,
 )
 from agent_ops.token_usage_types import (
-    TokenBuckets as TokenBuckets,
-)
-from agent_ops.token_usage_types import (
     TranscriptBinding as TranscriptBinding,
 )
 from agent_ops.token_usage_types import (
@@ -108,33 +109,15 @@ from agent_ops.token_usage_types import (
 from agent_ops.token_usage_types import (
     UsagePolicy as UsagePolicy,
 )
-from agent_ops.token_usage_types import (
-    combine_buckets as combine_buckets,
-)
+from agent_ops.usage_breakdown_values import TokenBuckets as TokenBuckets
+from agent_ops.usage_breakdown_values import combine_buckets as combine_buckets
+from agent_ops.usage_views_cli import UsageQuery as UsageQuery
+from agent_ops.usage_views_cli import parse_since_cutoff as parse_since_cutoff
+from agent_ops.usage_views_cli import query_from_args as query_from_args
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Mapping
-
-_SINCE_RE = re.compile(r"^(\d+(?:\.\d+)?)([smhd])$", re.IGNORECASE)
-_UNITS = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
-
-
-@dataclass(frozen=True)
-class UsageQuery:
-    """Filter and threshold options for ``agent-ops usage`` and garden reports."""
-
-    since: str = "24h"
-    division: str | None = None
-    repo: str | None = None
-    run_id: str | None = None
-    host: str | None = None
-    model: str | None = None
-    threshold: float | None = None
-    min_turns: int | None = None
-    transcripts: tuple[Path, ...] = ()
-    json_out: bool = False
-    include_turns: bool = False
 
 
 @dataclass(frozen=True)
@@ -148,34 +131,6 @@ class GardenUsageScope:
     threshold: float | None = None
     now: float | None = None
     state_dir: Path | None = None
-
-
-def parse_since_cutoff(since: str, now: float) -> float | None:
-    """Resolve ``since`` (e.g. ``24h``, ``7d``, or ``all``) to an epoch cutoff."""
-    cleaned = since.strip()
-    if cleaned.lower() == "all":
-        return None
-    match = _SINCE_RE.match(cleaned)
-    if not match:
-        raise ValueError(
-            f"invalid --since duration {since!r}; use e.g. 24h, 7d, or all"
-        )
-    return now - float(match.group(1)) * _UNITS[match.group(2).lower()]
-
-
-def _effective_policy(
-    query: UsageQuery, config_path: Path | None = None
-) -> UsagePolicy:
-    base = load_policy(config_path)
-    threshold = base.cache_hit_threshold if query.threshold is None else query.threshold
-    if not (0.0 <= threshold <= 1.0):
-        raise ValueError(
-            f"cache hit threshold must be between 0.0 and 1.0, got {threshold!r}"
-        )
-    min_turns = base.min_turns if query.min_turns is None else query.min_turns
-    if min_turns < 1:
-        raise ValueError(f"min turns must be >= 1, got {min_turns!r}")
-    return UsagePolicy(cache_hit_threshold=threshold, min_turns=min_turns)
 
 
 def _allowed_divisions(
@@ -215,33 +170,21 @@ def collect_report(
     loaded_divisions: Mapping[str, divisions.Division] | None = None,
 ) -> UsageReport:
     """Collect, filter, group, and check session token usage for ``query``."""
-    moment = time.time() if now is None else now
-    cutoff = parse_since_cutoff(query.since, moment)
-    policy = _effective_policy(query, config_path)
-    loaded = (
-        divisions.load_divisions() if loaded_divisions is None else loaded_divisions
+    return _collect(
+        query,
+        GardenUsageScope(
+            now=now, state_dir=state_dir, loaded_divisions=loaded_divisions
+        ),
+        config_path,
     )
-    allowed_divs = _allowed_divisions(query.division, loaded)
-    repo_names = {Path(query.repo).name} if query.repo else None
-    records = load_session_records(
-        cutoff, state_dir=state_dir, transcripts=query.transcripts, now=moment
-    )
-    filtered = [
-        rec for rec in records if _matches_query(rec, query, allowed_divs, repo_names)
-    ]
-    return build_report(filtered, since=query.since, policy=policy)
 
 
-def usage_for_garden(scope: GardenUsageScope) -> UsageReport:
-    """Build a garden-scoped token & cache-efficiency report."""
+def _collect(
+    query: UsageQuery, scope: GardenUsageScope, config_path: Path | None = None
+) -> UsageReport:
     moment = time.time() if scope.now is None else scope.now
-    cutoff = parse_since_cutoff(scope.since, moment)
-    query = UsageQuery(
-        since=scope.since,
-        division=scope.target_div.name if scope.target_div is not None else None,
-        threshold=scope.threshold,
-    )
-    policy = _effective_policy(query)
+    cutoff = parse_since_cutoff(query.since, moment)
+    policy = load_policy(config_path).with_overrides(query.threshold, query.min_turns)
     loaded = (
         divisions.load_divisions()
         if scope.loaded_divisions is None
@@ -249,89 +192,89 @@ def usage_for_garden(scope: GardenUsageScope) -> UsageReport:
     )
     allowed_divs = _allowed_divisions(query.division, loaded)
     repo_names = (
-        {p.name for p in scope.explicit_repos} if scope.explicit_repos else None
+        {Path(query.repo).name}
+        if query.repo
+        else {p.name for p in scope.explicit_repos} or None
     )
-    records = load_session_records(cutoff, state_dir=scope.state_dir, now=moment)
-    filtered = [
-        rec for rec in records if _matches_query(rec, query, allowed_divs, repo_names)
-    ]
-    return build_report(filtered, since=scope.since, policy=policy)
+    records = load_session_records(
+        cutoff, state_dir=scope.state_dir, transcripts=query.transcripts, now=moment
+    )
+    return build_report(
+        [
+            rec
+            for rec in records
+            if _matches_query(rec, query, allowed_divs, repo_names)
+        ],
+        since=query.since,
+        policy=policy,
+    )
+
+
+def usage_for_garden(scope: GardenUsageScope) -> UsageReport:
+    """Build a garden-scoped token & cache-efficiency report."""
+    return _collect(
+        UsageQuery(
+            since=scope.since,
+            division=scope.target_div.name if scope.target_div is not None else None,
+            threshold=scope.threshold,
+        ),
+        scope,
+    )
 
 
 def configure_usage_parser(cmd: argparse.ArgumentParser) -> None:
-    """Register ``agent-ops usage`` CLI flags."""
-    _ = cmd.add_argument(
-        "--since", default="24h", help="lookback window (e.g. 6h, 24h, 7d, all)"
-    )
-    _ = cmd.add_argument("--division", default=None, help="filter to one division")
-    _ = cmd.add_argument("--repo", default=None, help="filter to one repo name or path")
-    _ = cmd.add_argument(
-        "--run", dest="run_id", default=None, help="filter to run or dispatch id"
-    )
-    _ = cmd.add_argument(
-        "--host", choices=HOSTS, default=None, help="filter to one host"
-    )
-    _ = cmd.add_argument("--model", default=None, help="filter to one model name")
-    _ = cmd.add_argument(
-        "--min-cache-hit-rate",
-        dest="threshold",
-        type=float,
-        default=None,
-        help="flag multi-turn sessions below this cache hit rate (0.0-1.0, default 0.60)",
-    )
-    _ = cmd.add_argument(
-        "--min-turns",
-        dest="min_turns",
-        type=int,
-        default=None,
-        help="minimum turns for multi-turn outlier flagging (default 2)",
-    )
-    _ = cmd.add_argument(
-        "--transcript",
-        dest="transcripts",
-        action="append",
-        default=None,
-        help="parse specific transcript file(s) directly (repeatable)",
-    )
-    _ = cmd.add_argument(
-        "--turns",
-        dest="include_turns",
-        action="store_true",
-        help="include per-turn bucket breakdown in --json output",
-    )
-    _ = cmd.add_argument("--json", dest="json_out", action="store_true")
+    """Register the standard usage options and optional breakdowns."""
+    usage_views_cli.configure_usage_parser(cmd, HOSTS)
 
 
-def _opt_str(args: argparse.Namespace, attr: str) -> str | None:
-    raw: object = getattr(args, attr, None)
-    return raw if isinstance(raw, str) and raw else None
+def _session_breakdown(
+    rec: SessionRecord, selection: usage_views.BreakdownSelection
+) -> usage_breakdowns.SessionUsage:
+    path = Path(rec.transcript_path)
+    turns = rec.turns
+    if (selection.context_size or (selection.by_model and rec.host == "grok")) and any(
+        t.context is None for t in turns
+    ):
+        parsed = parse_transcript(path, host=rec.host)
+        if parsed.turns == turns:
+            turns = parsed.turns
+    return usage_breakdowns.SessionUsage(
+        host=rec.host,
+        session_key=rec.session_key,
+        totals=rec.cumulative.usage_totals(rec.model_calls),
+        role=usage_breakdowns.classify_role(
+            mode=rec.mode,
+            standing_role=rec.division,
+            session_id=rec.session_id,
+        ),
+        models=tuple(model for turn in turns for model in turn.model_usage(rec.host))
+        if selection.by_model
+        else (),
+        activity=usage_events_io.read_activity(rec.host, path)
+        if selection.by_plugin or selection.by_tool
+        else None,
+        context=tuple(t.context_observation() for t in turns)
+        if selection.context_size
+        else (),
+    )
 
 
-def query_from_args(args: argparse.Namespace) -> UsageQuery:
-    """Build ``UsageQuery`` from parsed ``agent-ops usage`` CLI args."""
-    raw_t: object = getattr(args, "transcripts", None)
-    tpaths = (
-        tuple(Path(p) for p in raw_t if isinstance(p, str) and p)
-        if is_list(raw_t)
-        else ()
+def _breakdowns(
+    report: UsageReport, selection: usage_views.BreakdownSelection
+) -> dict[str, object]:
+    if not selection.section_names():
+        return {}
+    sessions = tuple(_session_breakdown(rec, selection) for rec in report.sessions)
+    sections = (
+        usage_breakdowns.group_usage(sessions)
+        if selection.by_role or selection.by_model
+        else {}
     )
-    thresh_raw: object = getattr(args, "threshold", None)
-    thresh = float(thresh_raw) if isinstance(thresh_raw, (int, float)) else None
-    min_raw: object = getattr(args, "min_turns", None)
-    min_turns = int(min_raw) if isinstance(min_raw, int) else None
-    return UsageQuery(
-        since=str(getattr(args, "since", None) or "24h"),
-        division=_opt_str(args, "division"),
-        repo=_opt_str(args, "repo"),
-        run_id=_opt_str(args, "run_id"),
-        host=_opt_str(args, "host"),
-        model=_opt_str(args, "model"),
-        threshold=thresh,
-        min_turns=min_turns,
-        transcripts=tpaths,
-        json_out=bool(getattr(args, "json_out", False)),
-        include_turns=bool(getattr(args, "include_turns", False)),
-    )
+    if selection.by_plugin or selection.by_tool:
+        sections.update(usage_breakdowns.group_activity(sessions))
+    if selection.context_size:
+        sections["context_size"] = usage_breakdowns.group_context(sessions)
+    return sections
 
 
 def cmd_usage_args(args: argparse.Namespace, moment: float | None = None) -> int:
@@ -342,11 +285,17 @@ def cmd_usage_args(args: argparse.Namespace, moment: float | None = None) -> int
     except ValueError as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
+    selection = usage_views.BreakdownSelection.from_args(args)
+    sections = _breakdowns(report, selection)
     if query.json_out:
-        body = json.dumps(
-            report_to_dict(report, include_turns=query.include_turns), indent=2
+        output = usage_views_cli.render_usage_json(
+            report_to_dict(report, include_turns=query.include_turns),
+            selection,
+            sections,
         )
-        _ = sys.stdout.write(body + "\n")
     else:
-        _ = sys.stdout.write(render_human_summary(report))
+        output = usage_views_cli.render_usage_text(
+            render_human_summary(report), selection, sections
+        )
+    _ = sys.stdout.write(output)
     return 0

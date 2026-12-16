@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops.token_usage_types import TokenBuckets, UsagePolicy, combine_buckets
+from agent_ops.token_usage_types import UsagePolicy
+from agent_ops.usage_breakdown_values import TokenBuckets, combine_buckets
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
