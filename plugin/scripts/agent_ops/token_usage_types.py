@@ -3,49 +3,22 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING
 
-from agent_ops import paths
+from agent_ops import paths, usage_breakdown_values, usage_breakdowns
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
     from pathlib import Path
+
+    from agent_ops.usage_breakdowns import ContextObservation, ModelUsage
+
+TokenBuckets = usage_breakdown_values.TokenBuckets
+combine_buckets = usage_breakdown_values.combine_buckets
 
 HOSTS: tuple[str, ...] = ("claude", "codex", "grok", "agy")
 DEFAULT_CACHE_HIT_THRESHOLD = 0.60
 DEFAULT_MIN_TURNS = 2
-
-
-@dataclass(frozen=True)
-class TokenBuckets:
-    """Normalized input/cache/output/reasoning token counts for a turn or aggregate."""
-
-    uncached_input: int = 0
-    cache_read: int = 0
-    cache_write: int | None = None
-    output: int = 0
-    reasoning: int | None = None
-
-    @property
-    def total_input(self) -> int:
-        return self.uncached_input + self.cache_read + (self.cache_write or 0)
-
-    @property
-    def cache_hit_rate(self) -> float:
-        total = self.total_input
-        return (self.cache_read / total) if total > 0 else 0.0
-
-    def to_dict(self) -> dict[str, object]:
-        return {
-            "uncached_input": self.uncached_input,
-            "cache_read": self.cache_read,
-            "cache_write": self.cache_write,
-            "output": self.output,
-            "reasoning": self.reasoning,
-            "total_input": self.total_input,
-            "cache_hit_rate": round(self.cache_hit_rate, 6),
-        }
 
 
 @dataclass(frozen=True)
@@ -57,6 +30,26 @@ class TurnUsage:
     model: str = ""
     timestamp: float | None = None
     model_calls: int = 1
+    context: ContextObservation | None = field(default=None, compare=False)
+    allocations: tuple[ModelUsage, ...] = field(default=(), compare=False)
+
+    def model_usage(self, host: str) -> tuple[usage_breakdowns.ModelUsage, ...]:
+        total = self.buckets.usage_totals(self.model_calls)
+        if self.allocations:
+            assigned = sum(
+                (row.totals for row in self.allocations), usage_breakdowns.UsageTotals()
+            )
+            return self.allocations if total.remainder(assigned) is not None else ()
+        if host != "grok" or (
+            self.context is not None and self.context.model_calls == 1
+        ):
+            return (usage_breakdowns.ModelUsage(self.model, total),)
+        return ()
+
+    def context_observation(self) -> usage_breakdowns.ContextObservation:
+        return self.context or usage_breakdowns.ContextObservation(
+            turn_id="", input_tokens=None
+        )
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -96,6 +89,23 @@ class UsagePolicy:
     cache_hit_threshold: float = DEFAULT_CACHE_HIT_THRESHOLD
     min_turns: int = DEFAULT_MIN_TURNS
 
+    def with_overrides(
+        self, threshold: float | None, min_turns: int | None
+    ) -> UsagePolicy:
+        effective_threshold = (
+            self.cache_hit_threshold if threshold is None else threshold
+        )
+        effective_min = self.min_turns if min_turns is None else min_turns
+        if not 0.0 <= effective_threshold <= 1.0:
+            raise ValueError(
+                f"cache hit threshold must be between 0.0 and 1.0, got {effective_threshold!r}"
+            )
+        if effective_min < 1:
+            raise ValueError(f"min turns must be >= 1, got {effective_min!r}")
+        return UsagePolicy(
+            cache_hit_threshold=effective_threshold, min_turns=effective_min
+        )
+
 
 @dataclass(frozen=True)
 class TranscriptBinding:
@@ -117,16 +127,12 @@ class TranscriptBinding:
     def with_scope(
         self, division: str, repo: str, run_id: str, unit_id: str
     ) -> TranscriptBinding:
-        return TranscriptBinding(
-            self.host,
-            self.transcript_path,
-            division or self.division,
-            repo or self.repo,
-            run_id or self.run_id,
-            unit_id or self.unit_id,
-            self.mode,
-            self.session_id,
-            self.updated_at,
+        return replace(
+            self,
+            division=division or self.division,
+            repo=repo or self.repo,
+            run_id=run_id or self.run_id,
+            unit_id=unit_id or self.unit_id,
         )
 
 
@@ -159,24 +165,12 @@ class SessionRecord:
     def with_scope(
         self, division: str, repo: str, run_id: str, unit_id: str
     ) -> SessionRecord:
-        return SessionRecord(
-            self.session_key,
-            self.host,
-            self.model,
-            self.transcript_path,
-            division or self.division,
-            repo or self.repo,
-            run_id or self.run_id,
-            unit_id or self.unit_id,
-            self.mode,
-            self.session_id,
-            self.updated_at,
-            self.turn_count,
-            self.model_calls,
-            self.cumulative,
-            self.turns,
-            self.completed,
-            self.completed_kind,
+        return replace(
+            self,
+            division=division or self.division,
+            repo=repo or self.repo,
+            run_id=run_id or self.run_id,
+            unit_id=unit_id or self.unit_id,
         )
 
     def to_dict(self, *, include_turns: bool = True) -> dict[str, object]:
@@ -208,35 +202,16 @@ class TurnCollector:
 
     def __init__(self) -> None:
         self._by_key: dict[str, TurnUsage] = {}
-        self._order: list[str] = []
         self._anon: list[TurnUsage] = []
 
     def add(self, key: str, turn: TurnUsage) -> None:
         if not key:
             self._anon.append(turn)
             return
-        if key not in self._by_key:
-            self._order.append(key)
         self._by_key[key] = turn
 
     def items(self) -> list[TurnUsage]:
-        return [*(self._by_key[k] for k in self._order), *self._anon]
-
-
-def combine_buckets(items: Iterable[TokenBuckets]) -> TokenBuckets:
-    """Sum token buckets while preserving ``None`` for unreported optional buckets."""
-    uncached = cache_read = output = 0
-    cache_write: int | None = None
-    reasoning: int | None = None
-    for item in items:
-        uncached += item.uncached_input
-        cache_read += item.cache_read
-        output += item.output
-        if item.cache_write is not None:
-            cache_write = (cache_write or 0) + item.cache_write
-        if item.reasoning is not None:
-            reasoning = (reasoning or 0) + item.reasoning
-    return TokenBuckets(uncached, cache_read, cache_write, output, reasoning)
+        return [*self._by_key.values(), *self._anon]
 
 
 def session_key_for(host: str, transcript_path: str) -> str:

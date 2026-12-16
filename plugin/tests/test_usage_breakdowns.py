@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from argparse import ArgumentParser
 from dataclasses import asdict
+from pathlib import Path
 
 import pytest
+from agent_ops import cli
 from agent_ops.usage_breakdowns import (
     ContextObservation,
     ModelUsage,
@@ -358,3 +361,39 @@ def test_view_selection_is_composable_and_default_is_empty() -> None:
     assert "Usage by role, host and model" in lines
     assert "  p50=unavailable, p90=unavailable, max=unavailable" in lines
     assert "Activity coverage by host" in lines
+
+
+def test_usage_cli_keeps_legacy_totals_and_scopes_composed_views(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixtures = Path(__file__).parent / "transcript_fixtures"
+    grok = tmp_path / "usage.json"
+    grok.write_bytes((fixtures / "grok_usage.json").read_bytes())
+    (tmp_path / "updates.jsonl").write_text(
+        json.dumps(_acp("tool_call", title="read", toolCallId="read-1")),
+        encoding="utf-8",
+    )
+    args = ["usage", "--json", "--turns", "--since", "all", "--transcript", str(grok)]
+    args += ["--transcript", str(fixtures / "claude_session.jsonl")]
+    assert cli.main(args) == 0
+    legacy = json.loads(capsys.readouterr().out)
+    assert "breakdowns" not in legacy
+
+    flags = ["--by-role", "--by-model", "--by-tool", "--by-plugin", "--context-size"]
+    assert cli.main(args + flags) == 0
+    result = json.loads(capsys.readouterr().out)
+    breakdown = result.pop("breakdowns")
+    assert result == legacy
+    assert breakdown["version"] == 1
+    direct, allocated, unallocated = breakdown["by_model"]
+    assert (direct["input_tokens"], direct["model_calls"]) == (34500, 3)
+    assert (allocated["model"], allocated["input_tokens"]) == ("grok-4.7", 30000)
+    assert (unallocated["model"], unallocated["model_calls"]) == ("unknown", 5)
+    assert breakdown["context_size"]["max"] == 12300
+    assert breakdown["context_size"]["prompt_overhead"]["max"] == 24
+    assert breakdown["context_size"]["coverage"]["grok"]["turns_with_peaks"] == 0
+    assert breakdown["by_tool"] == [{"host": "grok", "tool": "read", "count": 1}]
+    assert cli.main([*args, "--host", "claude", "--by-tool"]) == 0
+    scoped = json.loads(capsys.readouterr().out)
+    assert scoped["breakdowns"]["by_tool"] == []
+    assert scoped["breakdowns"]["activity_coverage"]["grok"]["sessions"] == 0

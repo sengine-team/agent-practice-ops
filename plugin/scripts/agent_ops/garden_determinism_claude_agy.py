@@ -13,6 +13,7 @@ from agent_ops.garden_determinism_types import (
     is_seq,
 )
 from agent_ops.garden_determinism_types import parse_epoch as parse_ts
+from agent_ops.usage_events import decode_activity
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -72,13 +73,9 @@ def _claude_user_text(content: object) -> str:
     return "\n".join(filter(None, texts))
 
 
-def _add_claude_tools(content: object, ts: float | None, builder: TurnBuilder) -> None:
-    if not is_seq(content):
-        return
-    for block in content:
-        if is_obj(block) and block.get("type") == "tool_use":
-            name = str(block.get("name") or "")
-            builder.add_tool(name, shell_cmds(name, block.get("input")), ts)
+def add_tools(host: str, obj: JsonObj, ts: float | None, builder: TurnBuilder) -> None:
+    for call in decode_activity(host, (obj,)).tools:
+        builder.add_tool(call.raw_name, shell_cmds(call.raw_name, call.arguments), ts)
 
 
 def parse_claude_message(
@@ -89,7 +86,7 @@ def parse_claude_message(
         if prompt := _claude_user_text(msg.get("content")):
             builder.start_turn(prompt, ts)
     elif role == "assistant":
-        _add_claude_tools(msg.get("content"), ts, builder)
+        add_tools("claude", {"type": "assistant", "message": msg}, ts, builder)
 
 
 def parse_claude(objects: Sequence[JsonObj], builder: TurnBuilder) -> None:
@@ -109,15 +106,6 @@ def _agy_prompt(raw: object) -> str:
     return match.group(1).strip() if match else raw.strip()
 
 
-def _add_agy_tools(calls: object, ts: float | None, builder: TurnBuilder) -> None:
-    if not is_seq(calls):
-        return
-    for call in calls:
-        if is_obj(call):
-            name = str(call.get("name") or "")
-            builder.add_tool(name, shell_cmds(name, call.get("args")), ts)
-
-
 def parse_agy(objects: Sequence[JsonObj], builder: TurnBuilder) -> None:
     """Extract user prompts and tool calls from Antigravity transcript JSONL objects."""
     for obj in objects:
@@ -127,4 +115,4 @@ def parse_agy(objects: Sequence[JsonObj], builder: TurnBuilder) -> None:
             if prompt := _agy_prompt(obj.get("content")):
                 builder.start_turn(prompt, ts)
         elif kind == "PLANNER_RESPONSE":
-            _add_agy_tools(obj.get("tool_calls"), ts, builder)
+            add_tools("agy", obj, ts, builder)

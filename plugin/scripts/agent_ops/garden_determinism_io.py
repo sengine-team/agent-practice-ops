@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.garden_determinism_types import JsonObj, decode_object
+from agent_ops.usage_events_io import grok_activity_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -19,28 +20,13 @@ _HEAD_LINES = 200
 _TAIL_LINES = _MAX_LINES - _HEAD_LINES
 
 
-def _grok_activity_candidates(path: Path) -> list[Path]:
-    candidates = [path.with_name("updates.jsonl")]
-    agent_host = next((p for p in path.parents if p.name == "agent-host"), None)
-    sid = path.parent.name
-    if agent_host is not None and sid:
-        candidates.extend(
-            sorted(agent_host.glob(f"projects/*/agent-transcripts/{sid}/{sid}.jsonl"))
-        )
-        candidates.append(
-            agent_host.parent / "agent-transcripts" / sid / f"{sid}.jsonl"
-        )
-        candidates.append(agent_host / "agent-transcripts" / sid / f"{sid}.jsonl")
-    return candidates
-
-
 def resolve_activity_path(transcript_path: str, host: str = "") -> Path:
     """Resolve compact/event transcript siblings for activity extraction."""
     path = Path(transcript_path)
     kind = host.strip().lower()
     is_grok = kind == "grok" or "/.grok/" in transcript_path.lower()
     if is_grok and path.name in ("usage.json", "events.jsonl"):
-        return next((c for c in _grok_activity_candidates(path) if c.is_file()), path)
+        return grok_activity_path(path)
     if path.name == "transcript_full.jsonl":
         compact = path.with_name("transcript.jsonl")
         if compact.is_file():

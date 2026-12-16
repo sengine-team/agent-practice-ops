@@ -1163,7 +1163,7 @@ budget_lines = 1950
 reason = "Decision b-20261211-2131-7be2 charters deterministic multi-host token & cache-efficiency telemetry (measured 1859)."
 owns = "Parsing session transcripts across claude, codex, grok, and agy into per-turn and cumulative token/cache buckets, recording session bindings and completion attributions, flagging low-cache-hit outliers, and rendering usage and garden telemetry reports."
 capabilities = []
-may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.tools"]
+may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.usage_events", "agent_ops.usage_breakdowns", "agent_ops.usage_views"]
 consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.garden", "agent_ops.hook"]
 
 [[module]]
@@ -1176,36 +1176,39 @@ owns = "Multi-host transcript fixtures and regression coverage for token parsing
 
 [[module]]
 name = "agent_ops.usage_events"
-paths = ["plugin/scripts/agent_ops/usage_events.py"]
+paths = ["plugin/scripts/agent_ops/usage_events.py", "plugin/scripts/agent_ops/usage_events_io.py", "plugin/scripts/agent_ops/usage_event_fields.py"]
 tests = []
 budget_lines = 400
 reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c authorize the usage activity decoder."
 owns = "Pure decoding of prompts, tool attempts, and explicit skill invocations from four transcript formats."
 capabilities = []
 may_import = []
-consumers = []
+consumers = ["agent_ops.token_usage", "agent_ops.garden_determinism", "agent_ops.usage_breakdowns"]
+public = ["plugin/scripts/agent_ops/usage_events.py", "plugin/scripts/agent_ops/usage_events_io.py", "plugin/scripts/agent_ops/usage_event_fields.py"]
 
 [[module]]
 name = "agent_ops.usage_breakdowns"
-paths = ["plugin/scripts/agent_ops/usage_breakdowns.py"]
+paths = ["plugin/scripts/agent_ops/usage_breakdowns.py", "plugin/scripts/agent_ops/usage_breakdown_values.py"]
 tests = []
 budget_lines = 330
 reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c authorize usage aggregation."
 owns = "Role and model attribution, activity counts, and observed context-size distributions and coverage."
 capabilities = []
-may_import = []
-consumers = []
+may_import = ["agent_ops.usage_events"]
+consumers = ["agent_ops.token_usage"]
+public = ["plugin/scripts/agent_ops/usage_breakdowns.py", "plugin/scripts/agent_ops/usage_breakdown_values.py"]
 
 [[module]]
 name = "agent_ops.usage_views"
-paths = ["plugin/scripts/agent_ops/usage_views.py"]
+paths = ["plugin/scripts/agent_ops/usage_views.py", "plugin/scripts/agent_ops/usage_views_cli.py"]
 tests = []
 budget_lines = 260
 reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c authorize optional usage views."
 owns = "Breakdown flag registration, text rendering, and additive versioned JSON sections."
 capabilities = []
 may_import = []
-consumers = []
+consumers = ["agent_ops.token_usage"]
+public = ["plugin/scripts/agent_ops/usage_views.py", "plugin/scripts/agent_ops/usage_views_cli.py"]
 
 [[module]]
 name = "tests.usage_breakdowns"
@@ -1899,10 +1902,10 @@ paths = [
 ]
 tests = []
 budget_lines = 1188
-reason = "Lead decision b-20261215-1508-f5b3 (expert b-20261215-1508-23b4) charters the daily LLM-vs-determinism audit leaf module (h-20261215-1323-c8b7, d-20261215-1327-ec2f) with zero internal imports."
+reason = "Lead decision b-20261215-1508-f5b3 (expert b-20261215-1508-23b4) charters the daily LLM-vs-determinism audit module (h-20261215-1323-c8b7, d-20261215-1327-ec2f)."
 owns = "Bounded multi-host transcript parsing and deterministic pre-scan flagging recurring unnecessary LLM usage patterns across overseers and workers for garden digests and daily escalation."
 capabilities = []
-may_import = []
+may_import = ["agent_ops.usage_events"]
 consumers = ["agent_ops.garden"]
 
 [[module]]

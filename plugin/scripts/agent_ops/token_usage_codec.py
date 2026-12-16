@@ -8,35 +8,29 @@ from typing import TYPE_CHECKING
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.token_usage_types import (
     SessionRecord,
-    TokenBuckets,
     TranscriptBinding,
     TurnUsage,
     session_key_for,
+)
+from agent_ops.usage_breakdown_values import TokenBuckets
+from agent_ops.usage_breakdowns import ModelUsage, UsageTotals
+from agent_ops.usage_event_fields import (
+    int_value as int_value,
+)
+from agent_ops.usage_event_fields import (
+    nonneg_int as nonneg_int,
+)
+from agent_ops.usage_event_fields import (
+    opt_nonneg_int as opt_nonneg_int,
+)
+from agent_ops.usage_event_fields import (
+    str_field as str_field,
 )
 
 if TYPE_CHECKING:
     from pathlib import Path
 
 _MS_THRESHOLD = 1e12
-
-
-def int_value(raw: object) -> int | None:
-    return raw if isinstance(raw, int) and not isinstance(raw, bool) else None
-
-
-def nonneg_int(obj: JsonObject, key: str, default: int = 0) -> int:
-    val = int_value(obj.get(key))
-    return max(0, val) if val is not None else default
-
-
-def opt_nonneg_int(obj: JsonObject, key: str) -> int | None:
-    val = int_value(obj.get(key))
-    return max(0, val) if val is not None else None
-
-
-def str_field(obj: JsonObject, key: str) -> str:
-    val = obj.get(key)
-    return val.strip() if isinstance(val, str) else ""
 
 
 def num_field(obj: JsonObject, key: str, default: float = 0.0) -> float:
@@ -175,4 +169,26 @@ def decode_session(raw: JsonObject) -> SessionRecord | None:
         turns=_decode_turns(raw.get("turns")),
         completed=bool(raw.get("completed", False)),
         completed_kind=str_field(raw, "completed_kind"),
+    )
+
+
+def grok_allocations(usage: JsonObject) -> tuple[ModelUsage, ...]:
+    models = usage.get("modelUsage")
+    if not isinstance(models, JsonObject):
+        return ()
+    return tuple(
+        ModelUsage(
+            model,
+            UsageTotals(
+                nonneg_int(item, "inputTokens"),
+                nonneg_int(item, "outputTokens"),
+                nonneg_int(item, "modelCalls"),
+            ),
+        )
+        for model, item in models.items()
+        if isinstance(item, JsonObject)
+        and any(
+            int_value(item.get(key)) is not None
+            for key in ("inputTokens", "outputTokens", "modelCalls")
+        )
     )
