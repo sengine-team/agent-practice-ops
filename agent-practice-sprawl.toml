@@ -1926,3 +1926,18 @@ owns = "Loading maintenance config, reading GitHub registries and OSV, locking p
 capabilities = ["network"]
 may_import = ["agent_ops.maintenance.core"]
 consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "agent_ops.recipe_runner"
+paths = [
+    "plugin/scripts/agent_ops/recipe_runner/__init__.py",
+    "plugin/scripts/agent_ops/recipe_runner/core.py",
+]
+tests = ["plugin/tests/recipe_runner/test_recipe_runner_core.py"]
+# Lead grant b-20261216-0745-80fc with expert brief b-20261216-0746-e978.
+budget_lines = 275
+reason = "Handoff h-20261216-0252-eeaa isolates the recipe rules before adding execution."
+owns = "Recipe allowlist, pinned clean-checkout validation, and gate and escalation payloads."
+capabilities = []
+may_import = []
+consumers = []
