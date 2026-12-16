@@ -55,11 +55,16 @@ def _update(change: Callable[[list[QueuedDispatch]], list[QueuedDispatch]]) -> N
         _write(path, change(queue), launches)
 
 
-def entries(now: float | None = None) -> tuple[QueuedDispatch, ...]:
-    """Return queued dispatches oldest first, or by aged priority when ``now`` is given."""
+def entries(
+    now: float | None = None, *, read_only: bool = False
+) -> tuple[QueuedDispatch, ...]:
+    """List in aged order, or oldest first. Read-only callers receive corruption errors."""
     path = queue_file()
-    with file_lock(path):
-        queue, _ = _load(path)
+    if read_only:
+        queue, _ = parse(path)
+    else:
+        with file_lock(path):
+            queue, _ = _load(path)
     if now is None:
         return tuple(sorted(queue, key=lambda e: e.queued_at))
     return tuple(sorted(queue, key=lambda e: (aged(e, now), e.queued_at)))
