@@ -1230,11 +1230,12 @@ tests = ["plugin/tests/test_cli.py"]
 # raised from 1584 to 1587 for host cleanup (h-20261214-0220-c1ab), lead grant b-20261214-0232-57ba
 # raised from 1587 to 1588 for settle_layout, lead grant b-20261214-0454-ba38
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
-budget_lines = 1610
+# Lead grant b-20261216-0647-dc4a and expert b-20261216-0647-02f1 cover six maintenance CLI lines.
+budget_lines = 1616
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt"]
+may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.maintenance"]
 consumers = ["agent_ops.message"]
 
 [[module]]
@@ -1888,4 +1889,34 @@ reason = "The maintenance design caps the checker at 900 lines including up to 3
 owns = "Repository maintenance config validation and deterministic classification of issue, upstream, dependency, advisory, and CI observations."
 capabilities = []
 may_import = []
-consumers = []
+consumers = ["agent_ops.maintenance"]
+
+[[module]]
+name = "agent_ops.maintenance"
+paths = [
+    "plugin/scripts/agent_ops/maintenance/ci_check.py",
+    "plugin/scripts/agent_ops/maintenance/cli.py",
+    "plugin/scripts/agent_ops/maintenance/dep_check.py",
+    "plugin/scripts/agent_ops/maintenance/draft.py",
+    "plugin/scripts/agent_ops/maintenance/github.py",
+    "plugin/scripts/agent_ops/maintenance/github_parse.py",
+    "plugin/scripts/agent_ops/maintenance/http.py",
+    "plugin/scripts/agent_ops/maintenance/issues_check.py",
+    "plugin/scripts/agent_ops/maintenance/jsonutil.py",
+    "plugin/scripts/agent_ops/maintenance/kinds.py",
+    "plugin/scripts/agent_ops/maintenance/locks.py",
+    "plugin/scripts/agent_ops/maintenance/paths.py",
+    "plugin/scripts/agent_ops/maintenance/registries.py",
+    "plugin/scripts/agent_ops/maintenance/report.py",
+    "plugin/scripts/agent_ops/maintenance/service.py",
+    "plugin/scripts/agent_ops/maintenance/store.py",
+    "plugin/scripts/agent_ops/maintenance/upstream_check.py",
+    "plugin/scripts/agent_ops/maintenance/versions.py",
+]
+tests = ["plugin/tests/maintenance/test_adapter.py"]
+budget_lines = 2336
+reason = "Adapter for the daily maintenance checker in design b-20261216-0426-7b58. It loads TOML, reads GitHub, registries, and OSV, and stores fsynced JSON."
+owns = "Loading maintenance config, reading GitHub registries and OSV, locking per-repo state, and presenting maintenance CLI results."
+capabilities = ["network"]
+may_import = ["agent_ops.maintenance.core"]
+consumers = ["agent_ops.cli"]

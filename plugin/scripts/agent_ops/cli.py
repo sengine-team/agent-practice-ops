@@ -48,6 +48,8 @@ from agent_ops.cli_io import out as _out
 from agent_ops.commands import make_runner, receipts_enforced, verify_receipt
 from agent_ops.decide import owner_prompt
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
+from agent_ops.maintenance.cli import cmd_args as maintenance_cmd
+from agent_ops.maintenance.cli import configure_parser as configure_maintenance
 from agent_ops.quota_select import OverrideError, SelectContext, select_host
 from agent_ops.runs import (
     ENV_RUN_ID,
@@ -239,6 +241,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     codex_trust_cli.register(sub)
     prebrief.add_parser(sub)
+    configure_maintenance(
+        sub.add_parser("maintenance", help="repository maintenance checks")
+    )
     return parser
 
 
@@ -494,6 +499,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "hold": lambda a, _m, _c: merge_holds_cli.cmd_args(a),
     "chat": lambda a, _m, _c: chat_cli.cmd_args(a, par.perm_spec),
     "message": lambda a, m, _c: desk_cli.message(msg.cmd_message, a, m),
+    "maintenance": lambda a, _m, _c: maintenance_cmd(a),
     "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),

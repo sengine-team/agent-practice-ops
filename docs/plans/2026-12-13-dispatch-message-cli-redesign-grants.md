@@ -41,6 +41,8 @@ Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-14: "cli re
 
 Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-15: "Record the dated Step 2 approval for the measured 1610 cap. Carry the refreshed dispatch cap under the existing redesign checkpoint."
 
+Overseer approved redesign of agent_ops.cli: agent-practice: 2026-12-16: "Lead decision b-20261216-0647-dc4a and expert brief b-20261216-0647-02f1 cover the measured increase from 1610 to 1616 lines for maintenance CLI registration and dispatch in 7da26e9. The redesign checkpoint remains 2027-01-13."
+
 Lead decision `b-20261215-2353-5e1f` and expert brief `b-20261215-2354-960a` cover priority preemption Step 2 at `eddb744`. The `agent_ops.dispatch` cap rises to 869 under the January 13, 2027 redesign checkpoint.
 
 Lead brief `b-20261214-0454-ba38` applies that cli condition to the settle_layout raise on December 14 UTC.
