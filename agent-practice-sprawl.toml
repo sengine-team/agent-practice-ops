@@ -473,7 +473,8 @@ tests = ["plugin/tests/test_wake.py"]
 # Lead grant b-20261215-1502-fc5e (expert b-20261215-1502-fb77) raises wake budget_lines 776 -> 799 for GAP-01/GAP-02 on 640967a.
 # Lead grant b-20261215-1848-05d9 (expert b-20261215-1848-4716) covers Batch 3 wake remediation.
 # Lead grant b-20261215-1833-2c0b (expert b-20261215-1832-e190) covers structured delivery priority.
-budget_lines = 829
+# Lead grant b-20261216-0245-900c, supported by expert brief b-20261216-0243-9031, covers unread pointer deduplication.
+budget_lines = 909
 reason = "Durable inbox delivery and stuck-handoff scanning."
 owns = "Durable inbox delivery and stuck-handoff scanning behind a thin transport interface."
 capabilities = ["subprocess"]
@@ -1578,7 +1579,8 @@ tests = ["plugin/tests/test_message_pointer.py"]
 # Lead grant b-20261215-1619-ef37 (expert b-20261215-1618-a6b6) raises tests.message-pointer budget_lines 588 -> 674 for idle/done desk rearm regressions (h-20261215-1538-dcb9).
 # Lead grant b-20261215-1914-c3e3 (expert b-20261215-1916-7c0f) covers the rebased Batch 3 wake tests.
 # Lead grant b-20261215-2135-a1b7 (expert b-20261215-2134-5e1b) covers priority delivery tests on 2f3a478.
-budget_lines = 872
+# Lead grant b-20261216-0245-900c, supported by expert brief b-20261216-0243-9031, covers unread pointer regressions.
+budget_lines = 911
 reason = "Cover idle-desk inbox pointers and the Oversee opt-in. Scoped decision b-20261214-0151-3a5f and expert review b-20261214-0153-2163 measured 246 lines."
 owns = "Regression coverage for typing one inbox pointer into an idle, empty-composer desk after handoff delivery and message wakes."
 
@@ -1659,7 +1661,8 @@ name = "agent_ops.message_pointer"
 paths = ["plugin/scripts/agent_ops/message_pointer.py", "plugin/scripts/agent_ops/message_focus_idle.py"]
 tests = []
 # Lead grant b-20261215-1514-0ad4 (expert b-20261215-1513-872f) charters message_focus_idle.py and raises budget_lines 137 -> 269 for focused-idle >= 60s inbox delivery (h-20261215-1442-5680).
-budget_lines = 269
+# Lead grant b-20261216-0245-900c, supported by expert brief b-20261216-0243-9031, covers the final unread check before prompting.
+budget_lines = 275
 reason = "Leaf split out of agent_ops.message for the idle-desk wake fix (d-20261213-1452-5013) instead of a redesign approval, per practice:ovr ruling b-20261213-1513-2825; budget at its measured 119 lines plus 15%. Coverage lives in tests.message-pointer and tests.message."
 owns = "The idle-desk typing gate and owed inbox pointers: reading a desk's visible composer, holding while the desk is busy, focused, drafting or unreadable, and typing one short inbox pointer into an idle, empty desk after a wake. Its caller supplies the pointer marks, Herdr lookup and prompt sender. Ordinary wakes exclude Oversee. The desk adapter uses the gate for Oversee only when its inbox pointer setting is enabled and the cutover fence is clear."
 capabilities = []
