@@ -11,8 +11,9 @@ from agent_ops.brief_records import SEVERITIES as SEVERITIES
 from agent_ops.brief_records import Brief as Brief
 from agent_ops.brief_records import BriefInput as BriefInput
 from agent_ops.brief_records import Severity as Severity
-from agent_ops.brief_records import brief_from_json, resolve_heartbeats, stop_summary
+from agent_ops.brief_records import brief_from_json as brief_from_json
 from agent_ops.brief_records import parse_severity as parse_severity
+from agent_ops.brief_records import resolve_heartbeats, stop_summary
 from agent_ops.divisions import file_lock as file_lock
 from agent_ops.divisions import find_division as find_division
 from agent_ops.divisions import load_divisions as load_divisions

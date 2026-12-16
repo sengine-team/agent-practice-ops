@@ -25,6 +25,7 @@ from agent_ops.token_usage_attribute import (
 from agent_ops.token_usage_attribute import (
     attribute_unit as attribute_unit,
 )
+from agent_ops.token_usage_codec import parse_timestamp as parse_timestamp
 from agent_ops.token_usage_loader import (
     append_division_digests as append_division_digests,
 )

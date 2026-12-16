@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, TypeGuard
 from agent_ops import divisions
 from agent_ops.decision_briefs import current_source_refusal, open_briefs
 from agent_ops.decision_dialog import field
-from agent_ops.jsontypes import JsonObject
+from agent_ops.jsontypes import JsonObject as JsonObject
 
 if TYPE_CHECKING:
     from pathlib import Path

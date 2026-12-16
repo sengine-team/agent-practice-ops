@@ -7,7 +7,7 @@ from wsgiref.validate import validator
 
 import pytest
 from agent_ops.dashboard_http import Access, DashboardApplication, serve
-from agent_ops.dashboard_snapshot import DashboardSnapshot
+from agent_ops.dashboard_snapshot import DashboardSnapshot, collect, dashboard_root
 
 ASSETS = Path(__file__).resolve().parents[1] / "dashboard_web"
 TOKEN = "test-token-" + "0123456789" * 4
@@ -163,3 +163,27 @@ def test_workers_match_shared_client_fixture():
     status, body, _ = request(app, "/api/v1/workers")
     assert status == "200"
     assert json.loads(body) == expected
+
+
+def test_live_queue_poll_and_get_leave_corrupt_store_untouched():
+    root = dashboard_root()
+    root.mkdir(parents=True)
+    queue = root / "dispatch-queue.json"
+    queue.write_text('{"queue":[],"launches":[]}', encoding="utf-8")
+    snapshot = DashboardSnapshot()
+    collect(snapshot, root, 100)
+    queue.write_text("{invalid", encoding="utf-8")
+    collect(snapshot, root, 101)
+    app = DashboardApplication(
+        snapshot.read,
+        Access(frozenset({HOST}), TOKEN),
+        assets=ASSETS,
+        clock=lambda: 102,
+    )
+    status, body, _ = request(app, "/api/v1/queue")
+    payload = json.loads(body)
+    assert status == "200"
+    assert payload["sources"]["queue"]["state"] == "stale"
+    assert payload["data"] == {"total": 0, "items": []}
+    assert queue.read_text(encoding="utf-8") == "{invalid"
+    assert list(root.iterdir()) == [queue]

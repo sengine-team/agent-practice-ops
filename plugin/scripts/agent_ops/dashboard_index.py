@@ -10,7 +10,9 @@ from dataclasses import replace
 from threading import RLock
 from typing import TYPE_CHECKING, final
 
+from agent_ops.dashboard_index_live import UsageCollector as UsageCollector
 from agent_ops.dashboard_index_query import query_usage
+from agent_ops.dashboard_index_rates import load_rates as load_rates
 from agent_ops.dashboard_index_source import (
     checkpoint_digest,
     initial_checkpoint,
@@ -53,7 +55,7 @@ from agent_ops.dashboard_index_types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
     from pathlib import Path
     from types import TracebackType
 
@@ -145,24 +147,9 @@ class DashboardIndex:
     ) -> IngestResult:
         """Replace a non-append source using already normalized facts in one transaction."""
         moment = time.time() if observed_at is None else observed_at
-        inserted = duplicate = 0
         with self._write_lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
-            self._delete_source(source_id)
-            for raw in facts:
-                if self._store_fact(source_id, raw):
-                    inserted += 1
-                else:
-                    duplicate += 1
-            self._connection.execute(
-                """
-                INSERT INTO source_checkpoints
-                    (source_id, path, device, inode, offset, line_number, head_digest,
-                     decoder_state, observed_at)
-                VALUES (?, '', 0, 0, 0, 0, '', '', ?)
-                """,
-                (source_id, moment),
-            )
+            inserted, duplicate = self._replace_source(source_id, facts, moment)
         return IngestResult(
             source_id=source_id,
             offset=0,
@@ -173,6 +160,52 @@ class DashboardIndex:
             complete=True,
             observed_at=moment,
         )
+
+    def source_ids(self) -> set[str]:
+        with closing(self._reader()) as reader:
+            return {
+                str(row[0])
+                for row in reader.execute("SELECT source_id FROM source_checkpoints")
+            }
+
+    def refresh_sources(
+        self,
+        changed: Mapping[str, Iterable[UsageFact]],
+        removed: Iterable[str],
+        *,
+        observed_at: float,
+    ) -> None:
+        """Publish one refresh, including source removals, in a single commit."""
+        with self._write_lock, self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            for source_id in removed:
+                self._delete_source(source_id)
+                self._connection.execute(
+                    "DELETE FROM source_checkpoints WHERE source_id = ?", (source_id,)
+                )
+            for source_id, facts in changed.items():
+                _ = self._replace_source(source_id, facts, observed_at)
+
+    def _replace_source(
+        self, source_id: str, facts: Iterable[UsageFact], moment: float
+    ) -> tuple[int, int]:
+        self._delete_source(source_id)
+        inserted = duplicate = 0
+        for fact in facts:
+            if self._store_fact(source_id, fact):
+                inserted += 1
+            else:
+                duplicate += 1
+        self._connection.execute(
+            """
+            INSERT INTO source_checkpoints
+                (source_id, path, device, inode, offset, line_number, head_digest,
+                 decoder_state, observed_at)
+            VALUES (?, '', 0, 0, 0, 0, '', '', ?)
+            """,
+            (source_id, moment),
+        )
+        return inserted, duplicate
 
     def source_status(self, source_id: str) -> SourceCheckpoint | None:
         """Read one checkpoint without opening or parsing the corresponding source."""
