@@ -1,5 +1,3 @@
-"""``agent-ops desks``: show, sleep and wake standing division desks."""
-
 from __future__ import annotations
 
 import os
@@ -42,7 +40,6 @@ class _SubParsers(Protocol):
 
 
 def register(sub: _SubParsers, perm_fn: PermFn) -> None:
-    """Add ``agent-ops desks`` and let handoffs, messages and briefs wake desks."""
     cmd = sub.add_parser("desks", help="show, sleep or wake division desks")
     actions = cmd.add_subparsers(dest="desks_command")
     sleep = actions.add_parser("sleep", help="sleep idle desks (all by default)")
@@ -113,7 +110,6 @@ def _sleep(args: argparse.Namespace) -> int:
 
 
 def cmd_args(args: argparse.Namespace) -> int:
-    """Run ``agent-ops desks [sleep|wake|pin]``."""
     action = str(getattr(args, "desks_command", "") or "")
     read_only = action == "pin" and host_pin_cli.is_read_only(args)
     if (
@@ -145,7 +141,6 @@ def oversee_cmd(args: argparse.Namespace, perm_fn: PermFn, moment: float) -> int
 
 
 def notify_outcomes(notices: Sequence[tuple[str, str, str]]) -> None:
-    """Queue deduplicated dispatch notices per state transition and flush pointers."""
     if notices:
         path = divisions.state_path() / _DISPATCH_NOTICE_STATE
         with divisions.file_lock(path):

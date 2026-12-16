@@ -1,10 +1,3 @@
-"""Put idle division desks to sleep: end the agent, keep the workspace and its layout.
-
-A desk sleeps only when ``desk_idle.idle_blockers`` is empty and a handoff note
-from its current session exists. Without one, the desk is asked for it through
-its inbox, and it sleeps only if the note arrives within the wait.
-"""
-
 from __future__ import annotations
 
 import time
@@ -31,8 +24,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class SleepOptions:
-    """Thresholds, waits and the clock a sleep pass uses; tests replace the clock."""
-
     idle_after_s: float
     wait_s: float = 300.0
     poll_s: float = 10.0
@@ -84,7 +75,6 @@ def _finish(div: divisions.Division, run: _Pass, *, requested: bool) -> str:
 
 
 def _first_look(div: divisions.Division, run: _Pass) -> bool:
-    """Sleep or report ``div`` now; return True when it waits on a handoff note."""
     label = divisions.workspace_label(div)
     leader, blockers, _ = _check(div, run, run.opts.idle_after_s)
     if leader is None or blockers:
@@ -131,7 +121,6 @@ def sleep_desks(
     configured: Mapping[str, divisions.Division],
     opts: SleepOptions,
 ) -> list[str]:
-    """Sleep each idle desk in ``targets``; oversee is never a target."""
     run = _Pass(configured, opts, desk_idle.Herdr.read(runner))
     if not run.herdr.workspaces:
         return ["herdr unavailable; no desk slept"]
@@ -146,7 +135,6 @@ def sleep_desks(
 def start_cmd[T](
     run: Callable[[T, float, str], int], args: T, moment: float, cwd: str
 ) -> int:
-    """Run ``agent-ops start`` and flush route-reuse pointers."""
     code = run(args, moment, cwd)
     if code == 0 and getattr(args, "spawn_route", False):
         _ = message_delivery.flush_pointers()

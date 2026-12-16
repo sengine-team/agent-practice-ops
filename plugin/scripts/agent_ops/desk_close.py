@@ -1,5 +1,3 @@
-"""Ask a desk for its handoff note, and end a desk's agent while keeping its workspace."""
-
 from __future__ import annotations
 
 import os
@@ -32,8 +30,6 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Closing:
-    """When the desk is closed, how long it sat idle, and where to measure its RAM."""
-
     now: float
     idle_s: float
     proc: Path
@@ -47,7 +43,6 @@ def _read(path: Path) -> str:
 
 
 def pane_rss_kib(runner: Runner, pane_id: str, proc: Path) -> int:
-    """Sum resident memory over the processes Herdr lists in the pane's foreground."""
     res = runner(["pane", "process-info", "--pane", pane_id])
     data = loads_object(res.stdout) if res.returncode == 0 else None
     result = data.get("result") if data is not None else None
@@ -65,7 +60,6 @@ def handoff_ready(div: divisions.Division, leader: Leader) -> bool:
 
 
 def request_handoff(div: divisions.Division, leader: Leader, runner: Runner) -> str:
-    """Queue and notify the live desk through Agent Ops; return any refusal."""
     agent = divisions.agent_name(div)
     body = (
         f"{desk_idle.SLEEP_REQUEST_MARK} {leader.label} is idle and will sleep to free RAM. "
@@ -102,7 +96,6 @@ def request_handoff(div: divisions.Division, leader: Leader, runner: Runner) -> 
 def close_desk(
     div: divisions.Division, leader: Leader, runner: Runner, closing: Closing
 ) -> str:
-    """End the desk's agent, leave a sleeping tab, and record the sleep."""
     agent = divisions.agent_name(div)
     rss = pane_rss_kib(runner, leader.pane_id, closing.proc)
     cwd = prompt_snapshot.default_cwd(None, div)
@@ -152,7 +145,6 @@ def garden[T](
     moment: float,
     deliver: Callable[..., object],
 ) -> int:
-    """Run ``agent-ops garden`` and deliver/flush owed escalation and digest wakes."""
     code = run(args)
     if code != 0 or getattr(args, "dry_run", False):
         return code
@@ -171,7 +163,6 @@ def garden[T](
 
 
 def decisions(run: Callable[[], int], args: object, moment: float) -> int:
-    """Run ``agent-ops decisions`` and push owed pointers after a tick."""
     code = run()
     if (code, getattr(args, "decisions_command", "")) == (0, "tick"):
         desk_handoffs.flush_oversee_wake(moment)

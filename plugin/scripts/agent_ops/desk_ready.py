@@ -1,5 +1,3 @@
-"""Deterministically wake idle division desks when open ready work sits unexecuted."""
-
 from __future__ import annotations
 
 import hashlib
@@ -120,13 +118,13 @@ def wake_idle_ready(
     herdr: Runner | None = None,
     grace_s: float = 300.0,
 ) -> list[str]:
-    """Wake idle non-paused division desks that have open ready work and zero active work."""
     configured = divisions.load_divisions()
+    runner = herdr or make_runner("herdr", seconds=5.0)
+    snap = desk_idle.Herdr.read(runner)
+    desk_rearm.return_stale_leaders(configured, snap.agents, moment)
     targets = _targets(division, configured)
     if not targets:
         return []
-    runner = herdr or make_runner("herdr", seconds=5.0)
-    snap = desk_idle.Herdr.read(runner)
     root = divisions.state_path()
     inboxes = _inbox_by_div(configured)
     scope = leader_load.ReadyScope(
