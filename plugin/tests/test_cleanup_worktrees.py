@@ -1105,8 +1105,8 @@ def test_pre_delete_rechecks_tip_holds_and_dirty_edits(
         ),
         (
             "dirty",
-            ("status", "--untracked-files=all", str(dirty_wt)),
-            lambda: _touch_dirty(dirty_wt, "late-edit.txt", sup_ts + 5.0),
+            ("rev-parse", "--git-path", "index", str(dirty_wt)),
+            lambda: _touch_dirty(dirty_wt, "old.txt", sup_ts + 5.0),
         ),
         (
             "left",
@@ -1326,18 +1326,17 @@ def test_newer_ignored_files_block_forced_abandoned_and_superseded_reap(
     _git(repo, "cherry-pick", sup_clean_sha)
     for wt in (ab_file, ab_dir, ab_locked, ab_old, sup_dirty):
         (wt / "old.tmp").write_text("old\n", encoding="utf-8")
-    nested_file = ab_file / "nested" / "sub" / "secret.ign"
+    nested_file = ab_file / "nested" / "sub" / "cache\rentry.ign"
     nested_file.parent.mkdir(parents=True)
     nested_file.write_text("v1\n", encoding="utf-8")
+    nested_file.with_name("cache\nentry.ign").touch()
     dir_file = ab_dir / "ignored_dir" / "deep" / "cache.bin"
     dir_file.parent.mkdir(parents=True)
     dir_file.write_text("v1\n", encoding="utf-8")
     locked_dir = ab_locked / "ignored_dir" / "locked"
     locked_dir.mkdir(parents=True)
     (locked_dir / "hidden.bin").write_text("v1\n", encoding="utf-8")
-    old_ign = ab_old / "nested" / "sub" / "old.ign"
-    old_ign.parent.mkdir(parents=True)
-    old_ign.write_text("old\n", encoding="utf-8")
+    (ab_old / "old.ign").touch()
     sup_dirty_ign = sup_dirty / "nested" / "sub" / "wip.ign"
     sup_dirty_ign.parent.mkdir(parents=True)
     sup_dirty_ign.write_text("v1\n", encoding="utf-8")

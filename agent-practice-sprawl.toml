@@ -130,7 +130,12 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Running outside programs, diagnosing Git merge failures, and narrowing what json.loads returns without cast."
 capabilities = ["subprocess"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.claims", "agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.module_scope", "agent_ops.offload", "agent_ops.offload_workspace", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.offload_guard", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt"]
+consumers = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.claims", "agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.codex_trust", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.divisions_io", "agent_ops.fleet", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.grok_prompt", "agent_ops.grok_startup", "agent_ops.handoff_messages", "agent_ops.handoff_records", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.interactive", "agent_ops.landing", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.module_scope", "agent_ops.offload", "agent_ops.offload_workspace", "agent_ops.oversee", "agent_ops.pane_tmp", "agent_ops.pipeline", "agent_ops.plugin_scope", "agent_ops.prompts", "agent_ops.quota_select", "agent_ops.release", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.units", "agent_ops.wake", "agent_ops.workers", "agent_ops.offload_guard", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.cleanup_prune"]
+public = [
+    "plugin/scripts/agent_ops/commands.py",
+    "plugin/scripts/agent_ops/git_merge_diagnostics.py",
+    "plugin/scripts/agent_ops/jsontypes.py",
+]
 
 [[module]]
 name = "agent_ops.gitrun"
@@ -390,12 +395,39 @@ paths = [
 tests = []
 # Lead decision b-20261214-1035-2142 (expert b-20261214-1034-0a17) grants 1559 for garden-comms-chat Neon units.
 # Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 1559 -> 1602 for per-sweep tmp-guard evidence caching and waiting-worktree protection (h-20261215-1623-1591).
-budget_lines = 1602
+# Lead grant b-20261216-1805-d815 covers guarded worktree auto-pruning.
+budget_lines = 1800
 reason = "Guarded host tmp cleanup per lead grants b-20261214-0424-09d0 and b-20261214-0430-f3e2. Split tmp policy out of cleanup or record why not by 2027-01-13."
 owns = "Reading optional host.toml settings, collecting evidence and orchestrating preview and bounded removal of recognized Agent Ops pane, dispatch, monitor and CI temp paths guarded by age, process and socket liveness, and Git source reachability. Owns legacy dead-PID temp cleanup, bounded state cleanup, guarded dispatch and run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.pane_tmp"]
+may_import = ["agent_ops.base", "agent_ops.cleanup_prune", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.pane_tmp"]
 consumers = ["agent_ops.clean", "agent_ops.garden", "agent_ops.host_clean"]
+
+[[module]]
+name = "agent_ops.cleanup_prune"
+paths = [
+    "plugin/scripts/agent_ops/cleanup_abandon.py",
+    "plugin/scripts/agent_ops/cleanup_patch_id.py",
+    "plugin/scripts/agent_ops/cleanup_proofs.py",
+    "plugin/scripts/agent_ops/cleanup_prune.py",
+    "plugin/scripts/agent_ops/cleanup_reaper.py",
+    "plugin/scripts/agent_ops/cleanup_recheck.py",
+    "plugin/scripts/agent_ops/cleanup_stale_dirty.py",
+    "plugin/scripts/agent_ops/cleanup_supersession.py",
+]
+tests = []
+budget_lines = 909
+reason = "Handoff h-20261216-1614-6804 and lead grant b-20261216-1805-d815."
+owns = "Verifying abandonment, supersession and landed patches for dispatch worktree pruning, checking for newer edits, and rechecking tips and holds before deletion."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.merge_holds", "agent_ops.tools"]
+consumers = ["agent_ops.cleanup"]
+public = [
+    "plugin/scripts/agent_ops/cleanup_prune.py",
+    "plugin/scripts/agent_ops/cleanup_reaper.py",
+    "plugin/scripts/agent_ops/cleanup_recheck.py",
+    "plugin/scripts/agent_ops/cleanup_supersession.py",
+]
 
 [[module]]
 name = "tests.cleanup"
@@ -412,7 +444,8 @@ name = "tests.cleanup-worktrees"
 paths = []
 tests = ["plugin/tests/test_cleanup_worktrees.py", "plugin/tests/no_proc_host.py"]
 # raised from 498 to 531 for bug b-20261214-0306-6ba0, lead grant b-20261214-0356-169d
-budget_lines = 531
+# Lead grant b-20261216-1805-d815 covers guarded worktree auto-pruning regressions.
+budget_lines = 1415
 reason = "practice:ovr grant per review b-20261213-1230-c91f"
 owns = "Regression coverage for guarded worktree reaping, leftover branch pruning, and oversee dirty-worktree blocker briefs."
 capabilities = []
@@ -531,7 +564,15 @@ reason = "Git worktree isolation for dispatch --mode build, deterministic clean 
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.claims", "agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.division_pause"]
-consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return", "agent_ops.preempt"]
+consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return", "agent_ops.preempt", "agent_ops.cleanup_prune"]
+public = [
+    "plugin/scripts/agent_ops/dispatch_worktree.py",
+    "plugin/scripts/agent_ops/dispatch_worktree_gate.py",
+    "plugin/scripts/agent_ops/dispatch_worktree_merge.py",
+    "plugin/scripts/agent_ops/dispatch_worktree_store.py",
+    "plugin/scripts/agent_ops/dispatch_worktree_target.py",
+    "plugin/scripts/agent_ops/folder_trust.py",
+]
 
 [[module]]
 name = "tests.dispatch_worktree"
@@ -1737,7 +1778,13 @@ reason = "Handoff h-20261213-2210-732c: structured merge holds so owner review a
 owns = "The merge hold store and its agent-ops hold command, parsing hold lines from worker briefs, and refusing dispatch and unit merges past an open hold or a diff a live config symlink exposes."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.authority"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean", "agent_ops.desks"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean", "agent_ops.desks", "agent_ops.cleanup_prune"]
+public = [
+    "plugin/scripts/agent_ops/merge_holds.py",
+    "plugin/scripts/agent_ops/merge_hold_gate.py",
+    "plugin/scripts/agent_ops/merge_holds_cli.py",
+    "plugin/scripts/agent_ops/merge_live_checks.py",
+]
 
 [[module]]
 name = "agent_ops.desk_hook"
