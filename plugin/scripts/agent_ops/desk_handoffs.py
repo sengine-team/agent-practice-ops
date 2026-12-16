@@ -79,46 +79,59 @@ def _enabled(owed: bool) -> bool:
     return opt_in and not handoffs.oversee_inbox_fenced()
 
 
-def flush_oversee(moment: float | None = None) -> list[_ptr.PointerResult]:
+def flush_oversee(
+    moment: float | None = None, *, herdr: Runner | None = None, realert: str = ""
+) -> list[_ptr.PointerResult]:
     queue, ts = divisions.OVERSEE_DIVISION, time.time() if moment is None else moment
     mark = wake.pointer_mark(queue).with_suffix(".oversee-owed")
-    if _enabled(bool(_oversee_owed(mark))):
-        with divisions.file_lock(handoffs.handoffs_dir() / "queues"):
-            if _enabled(bool(token := _oversee_owed(mark))):
-                inbox = handoffs.list_handoffs(queue, inbox=True)
-                items = _orders.pending_inbox(inbox, ts)
-                return _notify_oversee(mark, queue, items, token)
+    with divisions.file_lock(handoffs.handoffs_dir() / "queues"):
+        if _enabled(bool(token := _oversee_owed(mark))):
+            inbox = handoffs.list_handoffs(queue, inbox=True)
+            items = _orders.pending_inbox(inbox, ts)
+            runner = herdr or make_runner("herdr", seconds=5.0)
+            batch = wake.unread_batch(queue, items, realert=realert)
+            return _notify_oversee(mark, items, token, batch, runner)
     mark.with_suffix(".focus-idle").unlink(missing_ok=True)
     return []
 
 
 def _notify_oversee(
-    mark: Path, queue: str, eligible: list[handoffs.Handoff], owed_token: str
+    mark: Path,
+    eligible: list[handoffs.Handoff],
+    owed_token: str,
+    batch: _ptr.UnreadBatch,
+    herdr: Runner,
 ) -> list[_ptr.PointerResult]:
-    prior = wake.notified_batches(queue)
-    fresh = [i for i in eligible if i.id not in prior]
-    if not fresh:
-        mark.unlink(missing_ok=True)
-        mark.with_suffix(".focus-idle").unlink(missing_ok=True)
-        return []
+    queue = divisions.OVERSEE_DIVISION
     owed = bool(owed_token)
     divisions.atomic_write(mark, owed_token or queue)
-    batch = wake.unread_batch(queue, eligible)
-    all_ids, new_ids = tuple(i.id for i in eligible), tuple(i.id for i in fresh)
+    all_ids = tuple(i.id for i in eligible)
     desks = _ptr.Desks[Runner](
         owed=lambda: {queue: queue},
         unread=lambda _: batch,
         mark=lambda _: mark,
         resolve=_resolve_oversee,
         prompt=lambda h, n, b: wake.prompt_with_watermark(
-            queue, new_ids, lambda: _prompt_oversee(h, n, b, owed), unread_ids=all_ids
+            queue, batch[0], lambda: _prompt_oversee(h, n, b, owed), unread_ids=all_ids
         ),
-        herdr=make_runner("herdr", seconds=5.0),
+        herdr=herdr,
     )
-    results = _ptr.flush(desks, queue)
-    if not any(r.typed for r in results) and owed_token:
-        divisions.atomic_write(mark, owed_token)
-    return results
+    return _ptr.flush(desks, queue)
+
+
+def _flush_queue(queue: str, herdr: Runner | None, realert: str) -> bool:
+    results = (
+        flush_oversee(herdr=herdr, realert=realert)
+        if queue == divisions.OVERSEE_DIVISION
+        else _delivery.flush_pointers(queue, herdr)
+    )
+    return any(
+        r.queue == queue and r.typed and (not realert or realert in r.notified)
+        for r in results
+    )
+
+
+wake.register_pointer_flusher(_flush_queue)
 
 
 def _prompt_oversee(herdr: Runner, name: str, body: str, owed: bool) -> str:

@@ -156,3 +156,4 @@ def notify_outcomes(notices: Sequence[tuple[str, str, str]]) -> None:
             if changed:
                 desk_wake.write_notice_state(path, seen)
     _ = message_delivery.flush_pointers()
+    _ = desk_handoffs.flush_oversee()

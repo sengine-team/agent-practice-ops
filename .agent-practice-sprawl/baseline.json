@@ -2003,6 +2003,36 @@
       "agent_ops.rules -> agent_ops.gitrun : plugin/scripts/agent_ops/gitrun.py": {
         "value": 1
       },
+      "agent_ops.skeleton_stall -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
+        "value": 1
+      },
+      "agent_ops.skeleton_stall -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
+        "value": 1
+      },
+      "agent_ops.skeleton_stall -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
+        "value": 1
+      },
+      "agent_ops.skeleton_stall -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
+        "value": 1
+      },
+      "agent_ops.skeleton_stall -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
+        "value": 1
+      },
       "agent_ops.sprawl_approvals -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "value": 1
       },

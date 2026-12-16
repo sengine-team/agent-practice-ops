@@ -6,6 +6,7 @@ import json
 import subprocess
 from typing import TYPE_CHECKING
 
+from agent_ops import units
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -31,6 +32,30 @@ def init_repo(tmp_path: Path) -> Path:
     _ = git(repo, "add", "README.md")
     _ = git(repo, "commit", "-m", "init")
     return repo
+
+
+def init_plan(
+    repo: Path,
+    rows: Sequence[str],
+    *,
+    run_id: str = "",
+    cols: str = "",
+    policy: str = "",
+    now: float = 100.0,
+    commit: bool = False,
+) -> Path:
+    head = f"id | title | modules | depends_on | skeleton | check{cols}"
+    sep = " | ".join(["---"] * len(head.split("|")))
+    pol = f"## Run policy\n\n{policy}\n\n" if policy else ""
+    body = f"# Plan\n\n{pol}## Units\n\n| {head} |\n| {sep} |\n"
+    plan = repo / "plan.md"
+    plan.write_text(body + "".join(f"| {r} |\n" for r in rows))
+    if commit:
+        git(repo, "add", "plan.md")
+        git(repo, "commit", "-m", "add plan")
+    if run_id:
+        _ = units.init_units(plan, run_id, now=now)
+    return plan
 
 
 def git_runner(argv: Sequence[str]) -> CommandResult:

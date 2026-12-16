@@ -14,6 +14,7 @@ from agent_ops import (
     integration,
     ledger,
     run_completion,
+    skeleton_stall,
     units,
     wake,
 )
@@ -35,8 +36,9 @@ from agent_ops.dispatch_wake import (
     backlog_fingerprint,
     evaluate_wake,
 )
-from agent_ops.runs import all_runs, load_run
+from agent_ops.runs import all_runs, load_run, log_event
 from agent_ops.tiers import Tier, TierTarget, is_read_only_mode
+from agent_ops.titles import run_title
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -117,18 +119,15 @@ def _partition_claimable(
     return ready, consult_needed
 
 
-def _integrate_done(ctx: _Ctx, plan_units: units.Units) -> tuple[str, ...]:
-    if ctx.opts.dry_run:
-        return ()
-    has_done = any(
+def _integrate_done(ctx: _Ctx, plan_units: units.Units) -> tuple[tuple[str, ...], bool]:
+    if ctx.opts.dry_run or not any(
         u.status == "done" and not is_read_only_mode(u.mode) for u in plan_units.units
-    )
-    if not has_done:
-        return ()
+    ):
+        return (), False
     results = integrate.integrate(
         ctx.repo, ctx.run.id, keep_going=True, now=ctx.now, git=ctx.opts.git
     )
-    return tuple(r.unit for r in results if r.outcome == "merged")
+    return tuple(r.unit for r in results if r.outcome == "merged"), bool(results)
 
 
 def _dispatch_pass(
@@ -154,11 +153,7 @@ def _dispatch_pass(
     effective = claims.effective_units(state.units, active_claims)
     ready_rows, consult_needed = _partition_claimable(ctx, state, merged, effective)
     policy = state.units.run_policy
-    cap = (
-        policy.max_workers
-        if policy and policy.max_workers is not None
-        else claims.MAX_WORKERS
-    )
+    cap = policy.max_workers if policy else None
     active = active_writable_count(
         ctx.folder, ctx.now, effective, active_claims, merged
     )
@@ -167,7 +162,7 @@ def _dispatch_pass(
             repo=ctx.repo,
             run_id=ctx.run.id,
             ready=ready_rows,
-            slots=max(0, cap - active),
+            slots=max(0, (claims.MAX_WORKERS if cap is None else cap) - active),
             now=ctx.now,
             dry_run=ctx.opts.dry_run,
             tiers=ctx.opts.tiers,
@@ -180,30 +175,31 @@ def _dispatch_pass(
             worker_model=ctx.run.worker_model,
         )
     )
-    idle, delivered, bfp = evaluate_wake(
-        WakeRequest(
-            repo=ctx.repo,
-            run=ctx.run,
-            folder=ctx.folder,
-            now=ctx.now,
-            active_writable=active,
-            spawned=spawned,
-            ready_count=len(ready_rows),
-            consult_needed=consult_needed,
-            policy=policy,
-            wake=ctx.opts.wake,
-            dry_run=ctx.opts.dry_run,
-            collie=ctx.opts.collie,
-            notify=ctx.opts.notify,
-        )
+    req = WakeRequest(
+        ctx.repo,
+        ctx.run,
+        ctx.folder,
+        ctx.now,
+        active,
+        spawned,
+        len(ready_rows),
+        consult_needed,
+        policy,
+        ctx.opts.wake,
+        ctx.opts.dry_run,
+        ctx.opts.collie,
+        ctx.opts.notify,
+        ctx.opts.herdr,
     )
+    stall = skeleton_stall.handle_tick(
+        req,
+        skeleton_stall.UnitSnapshot(state, effective, merged),
+        run_title(ctx.run),
+        log_event,
+    )
+    idle, delivered, bfp = evaluate_wake(req, stall=stall)
     return TickResult(
-        integrated=integrated,
-        spawned=spawned,
-        consult_needed=tuple(consult_needed),
-        liveness_idle=idle,
-        wake_delivered=delivered,
-        backlog_fp=bfp,
+        integrated, spawned, tuple(consult_needed), idle, delivered, backlog_fp=bfp
     )
 
 
@@ -215,8 +211,8 @@ def _tick_locked(ctx: _Ctx) -> TickResult:
         return TickResult()
     assert state.units is not None
     git = ctx.opts.git or make_runner("git")
-    integrated = _integrate_done(ctx, state.units)
-    if integrated:
+    integrated, ran_integrate = _integrate_done(ctx, state.units)
+    if ran_integrate:
         state = units.plan_state(ctx.repo, ctx.run.id)
         if state.held:
             return TickResult(integrated=integrated)
@@ -270,15 +266,10 @@ def tick_summary(run: Run, now: float, opts: TickOptions) -> str:
             f"wake_delivered={res.wake_delivered}",
         ]
         if res.closed:
-            parts.append(
-                "would close (approved units finished)"
-                if opts.dry_run
-                else "closed (approved units finished)"
-            )
+            verb = "would close" if opts.dry_run else "closed"
+            parts.append(f"{verb} (approved units finished)")
         text = f"Run {run.id}: tick " + " ".join(parts)
-    if not stale:
-        return text
-    return text + "\n" + "\n".join(stale)
+    return text if not stale else text + "\n" + "\n".join(stale)
 
 
 def schedule_ticks(now: float) -> CommandResult:
@@ -293,12 +284,11 @@ def schedule_ticks(now: float) -> CommandResult:
         and now < run.deadline
     ]
     start = make_runner("systemctl", seconds=10.0)
-    return start(
-        [
-            "--user",
-            "start",
-            "--no-block",
-            *services,
-            "agent-ops-tick-dispatches.service",
-        ]
-    )
+    cmd = [
+        "--user",
+        "start",
+        "--no-block",
+        *services,
+        "agent-ops-tick-dispatches.service",
+    ]
+    return start(cmd)

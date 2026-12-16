@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
-from _dispatch_helpers import fake_herdr, git, git_runner, init_repo
+from _dispatch_helpers import fake_herdr, git, git_runner, init_plan, init_repo
 from agent_ops import (
     claims,
     cli,
@@ -59,30 +59,6 @@ def _make_run(repo: Path, run_id: str) -> Run:
     return run
 
 
-def _plan(
-    repo: Path,
-    rows: Sequence[str],
-    *,
-    run_id: str = "",
-    cols: str = "",
-    policy: str = "",
-    now: float = 100.0,
-    commit: bool = False,
-) -> Path:
-    head = f"id | title | modules | depends_on | skeleton | check{cols}"
-    sep = " | ".join(["---"] * len(head.split("|")))
-    pol = f"## Run policy\n\n{policy}\n\n" if policy else ""
-    body = f"# Plan\n\n{pol}## Units\n\n| {head} |\n| {sep} |\n"
-    plan = repo / "plan.md"
-    plan.write_text(body + "".join(f"| {r} |\n" for r in rows))
-    if commit:
-        git(repo, "add", "plan.md")
-        git(repo, "commit", "-m", "add plan")
-    if run_id:
-        _ = units.init_units(plan, run_id, now=now)
-    return plan
-
-
 def test_config_parses_tiers_and_skips_invalid(tmp_path: Path) -> None:
     cfg = tmp_path / "config.toml"
     cfg.write_text(
@@ -107,7 +83,7 @@ def test_spawn_enforces_consult_gate_and_forwards_extra_args(tmp_path: Path) -> 
     repo, rid = init_repo(tmp_path), "r-20261206-0200-aaaa"
     _ = _make_run(repo, rid)
     row = ("risky | Risky | unassigned | - | yes | `true` | T3 | 3",)
-    _ = _plan(repo, row, run_id=rid, cols=" | tier | irreversibility")
+    _ = init_plan(repo, row, run_id=rid, cols=" | tier | irreversibility")
     calls: list[list[str]] = []
     with pytest.raises(spawn.SpawnError, match="consult approval"):
         _ = spawn.spawn(
@@ -137,7 +113,7 @@ def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(tmp_path: Path) -> 
         "skel | Skel | unassigned | - | yes | `true` | T2-build | 1",
         "hard | Hard | unassigned | - | yes | `true` | T3 | 3",
     )
-    _ = _plan(
+    _ = init_plan(
         repo,
         rows,
         run_id=rid,
@@ -183,7 +159,7 @@ def test_tick_refills_expired_claim_only_after_holder_finishes(
 ) -> None:
     repo, rid = init_repo(tmp_path), "r-20261206-0201-bbbb"
     _ = _make_run(repo, rid)
-    _ = _plan(repo, ("skel | Skel | unassigned | - | yes | `true`",), run_id=rid)
+    _ = init_plan(repo, ("skel | Skel | unassigned | - | yes | `true`",), run_id=rid)
     wt = spawn.unit_worktree(repo, rid, "skel")
     br = spawn.unit_branch(rid, "skel")
     git(repo, "worktree", "add", "-b", br, str(wt))
@@ -274,7 +250,7 @@ def test_tick_keeps_kind_from_start(
             "check_pane",
             lambda *_a: (HookCheck(untrusted=("project-hook",)), repo),
         )
-    plan = _plan(
+    plan = init_plan(
         repo,
         ("skel | Skel | unassigned | - | yes | `true` | T2-build",),
         cols=" | tier",
@@ -347,7 +323,7 @@ def test_tick_book_workbench_liveness_idle_queues_one_durable_wake(
     (repo / "docs" / "issues" / "01-proposed.md").write_text(
         "Request state: Proposed\n"
     )
-    _ = _plan(
+    _ = init_plan(
         repo,
         ("skel | Skel | unassigned | - | yes | `true`",),
         run_id=rid,
@@ -483,7 +459,7 @@ def test_resolve_target_slots_readonly_exempt_and_spawn_error(tmp_path: Path) ->
         "b3 | B3 | unassigned | - | no | `true` | build | T2-build",
         "r1 | R1 | unassigned | - | no | `true` | research | T1",
     )
-    _ = _plan(repo, rows, run_id=rid, cols=" | mode | tier")
+    _ = init_plan(repo, rows, run_id=rid, cols=" | mode | tier")
     folder, loaded = units.units_dir(repo, rid), units.load_units(repo, rid)
     assert folder is not None
     assert loaded is not None
@@ -555,7 +531,7 @@ def test_tick_integrates_done_unit_and_spawns_unlocked_dependent(
         "u1 | First | unassigned | - | yes | `true`",
         "u2 | Second | unassigned | u1 | no | `true`",
     )
-    _ = _plan(repo, rows, run_id=rid, policy="- max_workers: 1", commit=True)
+    _ = init_plan(repo, rows, run_id=rid, policy="- max_workers: 1", commit=True)
     _ = integration.ensure_integration(repo, rid, git_runner)
 
     ubr = integration.unit_branch(rid, "u1")
@@ -591,7 +567,7 @@ def test_tick_integrates_done_unit_and_spawns_unlocked_dependent(
 def test_tick_closes_only_finished_finite_runs(tmp_path: Path, policy: str) -> None:
     repo = init_repo(tmp_path)
     run = _make_run(repo, "r-finished")
-    _ = _plan(
+    _ = init_plan(
         repo,
         ("r1 | Review | unassigned | - | no | `true` | review",),
         run_id=run.id,
@@ -625,7 +601,7 @@ def test_tick_closes_only_finished_finite_runs(tmp_path: Path, policy: str) -> N
 def writable_completion(tmp_path: Path) -> tuple[Path, Run, str, claims.Claim]:
     repo = init_repo(tmp_path)
     run = _make_run(repo, "r-awaiting-land")
-    _ = _plan(repo, ("u1 | Build | unassigned | - | yes | `true`",), run_id=run.id)
+    _ = init_plan(repo, ("u1 | Build | unassigned | - | yes | `true`",), run_id=run.id)
     branch = integration.ensure_integration(repo, run.id, git_runner).branch
     tree = tmp_path / "worker"
     git(repo, "worktree", "add", "-b", "worker", str(tree))
@@ -718,14 +694,14 @@ def test_tick_consult_ruling_unlocks_and_stale_ruling_reblocks(tmp_path: Path) -
     _ = _make_run(repo, rid)
     rows = ("u1 | Hard | unassigned | - | no | `true` | T3 | 3",)
     cols, pol = " | tier | irreversibility", "- allow_proposed_up_to_rev: 2"
-    _ = _plan(repo, rows, run_id=rid, cols=cols, policy=pol)
+    _ = init_plan(repo, rows, run_id=rid, cols=cols, policy=pol)
     assert units.plan_state(repo, rid).approval is not None
     units.record_consult(
         repo, rid, units.ConsultRuling("u1", "approve", "sess-consult", 110.0)
     )
     ok = dispatch.tick(repo, rid, 120.0, dispatch.TickOptions(dry_run=True))
     assert (ok.spawned, ok.consult_needed) == (("u1",), ())
-    _ = _plan(
+    _ = init_plan(
         repo,
         (*rows, "u2 | Safe | unassigned | - | no | `true` | T1 | 1"),
         run_id=rid,
@@ -750,7 +726,7 @@ def test_tick_respects_policy_max_workers_and_skips_integrate_for_readonly(
         "b1 | B1 | unassigned | - | no | `true` | build",
         "b2 | B2 | unassigned | - | no | `true` | build",
     )
-    _ = _plan(repo, rows, run_id=rid, cols=" | mode", policy="- max_workers: 1")
+    _ = init_plan(repo, rows, run_id=rid, cols=" | mode", policy="- max_workers: 1")
     units.record_done(rid, "r1", ["true"], 110.0)
     _ = units.set_status(repo, rid, "r1", "done")
 

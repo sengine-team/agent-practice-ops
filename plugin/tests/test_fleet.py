@@ -521,3 +521,54 @@ def test_status_of_a_run_without_units_is_the_plan_2_view(
     assert shown == fleet.run_lines(run, now=NOW)
     assert len(shown) == 5
     assert "Blockers: none." in shown
+
+
+def test_status_shows_skeleton_wait_for_blocked_and_unmerged_skeleton(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch, approve=False)
+    plan = (
+        "# Plan\n\n## Units\n\n"
+        "| id | title | modules | depends_on | skeleton | check |\n"
+        "|----|-------|---------|------------|----------|-------|\n"
+        "| w1 | First | core | - | yes | `true` |\n"
+        "| w2 | Second | proofs | - | yes | `true` |\n"
+        "| w3 | Layout | reports | w1 | no | `true` |\n"
+        "| w4 | Follow | dee | w3 | no | `true` |\n"
+    )
+    _ = (setup.repo / "docs/plans/x.md").write_text(plan)
+    assert (
+        cli.main(["units", "init", "docs/plans/x.md"], now=NOW, cwd=str(setup.repo))
+        == 0
+    )
+    loaded = units.load_units(setup.repo, setup.run)
+    assert loaded is not None
+    assert units.record_approval(
+        setup.repo, setup.run, units.approve_phrase(loaded), NOW
+    )
+    tip = ensure_integration(setup.repo, setup.run, make_runner("git")).tip
+    ledger.append(setup.folder, ledger.MERGED, NOW + 1, unit="w1", commit=tip)
+
+    def by_unit() -> dict[str, str]:
+        return {
+            line.split()[0]: line
+            for line in fleet.status(setup.run, now=NOW + 5).splitlines()
+            if line.startswith("  ")
+        }
+
+    unmerged = by_unit()
+    assert "(skeleton)" in unmerged["w2"]
+    assert "waits for skeleton w2" in unmerged["w3"]
+    assert "waits for w3; skeleton: w2" in unmerged["w4"]
+
+    assert units.set_status(setup.repo, setup.run, "w2", "blocked")
+    ledger.append(setup.folder, "blocked", NOW + 2, unit="w2", reason="mis-scoped")
+    blocked = by_unit()
+    assert "skeleton; mis-scoped" in blocked["w2"]
+    assert "waits for blocked skeleton w2" in blocked["w3"]
+    assert "waits for w3; blocked skeleton: w2" in blocked["w4"]
+
+    ledger.append(setup.folder, ledger.MERGED, NOW + 3, unit="w2", commit=tip)
+    cleared = by_unit()
+    assert "skeleton" not in cleared["w3"]
+    assert cleared["w4"].endswith("(waits for w3)")
