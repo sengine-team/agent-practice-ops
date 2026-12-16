@@ -103,3 +103,20 @@ stop. A draining run accepts no new claim and no new spawn.
 When the owner asks for work to go on unattended, declare the run first with the declare-run
 skill. Otherwise the session counts as undeclared, and its rule pauses it after 120 minutes
 with no owner prompt once the owner enforces that rule.
+
+## Stop work by stage
+
+Use the command that matches the stage you need to stop. These commands already exist.
+
+| Stage | Command | What it does |
+| --- | --- | --- |
+| Admission | `agent-ops dispatch-queue cancel <id>` | Drops one queued dispatch that has not launched. `agent-ops dispatch-queue list` shows the queue. |
+| Admission | `agent-ops dispatch-queue drain` | Starts queued dispatches that now fit. It does not cancel the queue. |
+| Active workers | `agent-ops pause --below high\|normal\|low` | Drains unit runs, and pauses other runs, divisions, and local dispatches, strictly below that priority at a safe checkpoint. Add `--dry-run` to preview and `--status` to show active preemptions. Resume with `agent-ops resume --preempted`. |
+| Active workers | `agent-ops drain <run>` | Tells workers in that parallel run to commit WIP, release, and stop. |
+| Integration | `agent-ops hold add <key> --reason <text>` | Blocks merge of a dispatch id, run id, or branch. Release it with `agent-ops hold release <hold-id>`. |
+| Released | `git revert` of the landed commit | Undoes a change that already merged. It does not stop a worker that is still running. |
+
+`agent-ops pipeline <repo> "<task>"` drives one build, a cold-read review, and a fast-forward merge. The reviewer receives the original task and the acceptance contract, derives behavior from the diff and the surrounding code before reading the build brief, and defaults to a different model family than the builder. `--review-effort` still applies. `--review-strength` does not, once that family is set. Pass `--review-kind` or `--review-model` to pin the reviewer.
+
+`agent-ops check-worker` audits Sprawl, tests, and install receipts in the worktree before a worker files its completion brief.

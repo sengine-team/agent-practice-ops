@@ -132,7 +132,9 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
 
 ## To stop early
 
-Run `agent-ops drain <id>`. Each worker's next tool call is told to commit its work as WIP,
+Run `agent-ops drain <id>` to stop active workers in this run. Queued dispatches, merge holds, and landed commits use the stage table in the [Agent Ops skill](../agent-ops/SKILL.md). A single build that should land only after a cold-read review uses `agent-ops pipeline`.
+
+Each worker's next tool call is told to commit its work as WIP,
 run `agent-ops release` and stop. After the grace period, 600 s unless you pass `--grace`, run
 `agent-ops drain --report <id>`. It lists the sessions still holding claims and queues their drain notices.
 The worker reads its notice with `agent-ops handoff list --division session:<session-id> --inbox`
