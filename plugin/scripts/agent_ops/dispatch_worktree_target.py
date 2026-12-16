@@ -19,7 +19,30 @@ _BRANCH_DECLARATION = re.compile(
     r"\bintegration branch(?: is |:\s*(?:\*\*\s*)?)`([^`\s]+)`", re.IGNORECASE
 )
 _GATE_PASS = re.compile(r"\A(?!.*gate: fail).*gate: pass", re.IGNORECASE | re.DOTALL)
+_COMMIT_SHA = re.compile(r"(?i)(?<![0-9a-f])commit:\s*([0-9a-f]{40,64})(?![0-9a-f])")
 _NO_REPORT = briefs.Brief("", "", "", "", "decision", 0.0, resolved=0.0)
+
+
+def _brief_rank(
+    rec: DispatchWorktree, brief: briefs.Brief
+) -> tuple[bool, bool, bool, float]:
+    """Open blockers, then open decisions, then info briefs. Newest ``created`` breaks a tie.
+
+    A resolved blocker or decision stays behind every info brief, including one filed
+    by another division. It no longer ties with a gate pass.
+    """
+    open_hold = brief.severity != "info" and brief.resolved is None
+    later_kind = brief.severity != "blocker" if open_hold else brief.severity != "info"
+    return (not open_hold, later_kind, brief.division != rec.division, -brief.created)
+
+
+def _deciding_brief(rec: DispatchWorktree, state_dir: Path | None) -> briefs.Brief:
+    """The brief that decides the merge: an open hold sorts ahead of a gate pass."""
+    return min(
+        (b for b in worker_reports(state_dir) if b.run_id == rec.dispatch_id),
+        key=lambda brief: _brief_rank(rec, brief),
+        default=_NO_REPORT,
+    )
 
 
 def gate_readiness(
@@ -29,15 +52,7 @@ def gate_readiness(
 
     An open ``decision`` or ``blocker`` brief for the run sorts first and holds it.
     """
-    head = min(
-        (b for b in worker_reports(state_dir) if b.run_id == rec.dispatch_id),
-        key=lambda b: (
-            b.severity == "info" or b.resolved is not None,
-            b.severity == "decision",
-            b.division != rec.division,
-        ),
-        default=_NO_REPORT,
-    )
+    head = _deciding_brief(rec, state_dir)
     if head.severity == "info" and _GATE_PASS.search(f"{head.title}\n{head.summary}"):
         return None
     held = head.severity != "info" and head.resolved is None
@@ -45,6 +60,31 @@ def gate_readiness(
     return rec.result(
         "pending", f"waiting for worker gate brief ({why})", brief_id=head.id
     )
+
+
+def commit_refusal(
+    rec: DispatchWorktree, oid: str, state_dir: Path | None
+) -> IntegrateResult | None:
+    """Refuse a merge unless the deciding gate brief names ``oid`` in full.
+
+    A short hash is not a record of the tip. The newest gate brief wins, so a
+    later brief can name the tip the worker actually committed.
+    """
+    head = _deciding_brief(rec, state_dir)
+    text = f"{head.title}\n{head.summary}"
+    if head.severity != "info" or _GATE_PASS.search(text) is None:
+        return None
+    recorded = _COMMIT_SHA.findall(text)
+    if oid.lower() in {item.lower() for item in recorded}:
+        return None
+    if recorded:
+        detail = (
+            f"gate brief {head.id} records commit {', '.join(recorded)}"
+            f" but branch tip is {oid}"
+        )
+    else:
+        detail = f"gate brief {head.id} records no commit SHA"
+    return rec.result("pending", detail, brief_id=head.id)
 
 
 def _profile_base(source: str) -> str:

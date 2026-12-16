@@ -144,6 +144,8 @@ def build_note(wt: DispatchWorktree | None) -> str:
         " Deterministic integration merges into the integration branch and removes the worktree."
         " File any `decision` briefs before the final `info` gate brief."
         " When checks pass and the commit is ready, file a manual `info` brief titled `gate: pass ...`."
+        " That brief must include a line `commit: <full SHA>` for the branch tip."
+        " A missing SHA, or any other SHA, stays unmerged."
         " An open `decision` or `blocker` brief holds integration."
         " If verification fails, file a `blocker` brief titled `gate: fail ...`."
     )

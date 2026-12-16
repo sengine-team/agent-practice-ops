@@ -5,13 +5,14 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops import merge_holds
+from agent_ops import divisions, merge_holds
 
 if TYPE_CHECKING:
     import argparse
+    from pathlib import Path
 
 
 class _SubParsers(Protocol):
@@ -78,3 +79,27 @@ def cmd_args(args: argparse.Namespace) -> int:
         return 1
     print(_line(done))
     return 0
+
+
+def note_detail(
+    hold: merge_holds.Hold, detail: str, *, state_dir: Path | None = None
+) -> merge_holds.Hold:
+    """Record ``detail`` on an open hold when it changed.
+
+    A released hold is unchanged. The store file is already at its complexity
+    ceiling, so this update lives beside the hold command.
+    """
+    if hold.released is not None or hold.detail == detail:
+        return hold
+    path = merge_holds.store_path(state_dir)
+    with divisions.file_lock(path):
+        holds = merge_holds.read_store(path)
+        found = next((item for item in holds if item.id == hold.id), None)
+        if found is None or found.released is not None or found.detail == detail:
+            return found if found is not None else hold
+        updated = replace(found, detail=detail)
+        divisions.write_json_list(
+            path,
+            [asdict(updated if item.id == found.id else item) for item in holds],
+        )
+    return updated

@@ -43,7 +43,10 @@ def _dispatch(tmp_path: Path, files: dict[str, str], gate: str = "gate: pass") -
         _ = (tree / name).write_text(text)
     _ = git(tree, "add", "-A")
     _ = git(tree, "commit", "-m", "work")
-    report = briefs.BriefInput("ap", "Done", gate, "info", "repo", rec.dispatch_id)
+    tip = git(tree, "rev-parse", "HEAD")
+    report = briefs.BriefInput(
+        "ap", "Done", f"{gate}\ncommit: {tip}", "info", "repo", rec.dispatch_id
+    )
     _ = briefs.add_brief(report)
     return rec.dispatch_id
 

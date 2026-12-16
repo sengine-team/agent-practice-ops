@@ -186,11 +186,12 @@ def test_dispatch_completion_attributes_totals_on_clean_merge(
     assert git(["-C", wt.worktree, "add", "a.txt"]).returncode == 0
     c_args = ["-C", wt.worktree, "-c", "user.name=Test", "-c", "user.email=t@e.invalid"]
     assert git([*c_args, "commit", "-qm", "work"]).returncode == 0
+    tip = git(["-C", wt.worktree, "rev-parse", "HEAD"]).stdout.strip()
     _ = briefs.add_brief(
         briefs.BriefInput(
             division="agent-practice",
             title="gate: pass",
-            summary="ci passed",
+            summary=f"ci passed\ncommit: {tip}",
             severity="info",
             repo="demo-repo",
             run_id=wt.dispatch_id,

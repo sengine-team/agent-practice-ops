@@ -10,8 +10,10 @@ from typing import TYPE_CHECKING
 from agent_ops import briefs, divisions, merge_hold_gate, token_usage
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.commands import Runner, make_runner, merge_commit, merge_failure
+from agent_ops.dispatch_worktree_gate import protected_refusal
 from agent_ops.dispatch_worktree_target import (
     check_checkout,
+    commit_refusal,
     defer_integration,
     gate_readiness,
     integration_branch,
@@ -189,6 +191,12 @@ def _integrate_on_target(
     blocked = merge_readiness(rec, target, git_run, state_dir)
     if blocked is not None:
         return blocked
+    refused = commit_refusal(rec, oid, state_dir)
+    if refused is not None:
+        return refused
+    protected = protected_refusal(rec, target, oid, git_run, state_dir)
+    if protected is not None:
+        return protected
     if held := merge_hold_refusal(rec, target, git_run, state_dir, tip=oid):
         return rec.result("pending", held.describe(), brief_id=held.id)
     merged, hooks = merge_commit(rec.repo, oid, git=git)

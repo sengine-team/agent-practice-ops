@@ -87,7 +87,8 @@ def _decode(row: JsonObject) -> Hold | None:
     )
 
 
-def _load(path: Path) -> list[Hold]:
+def read_store(path: Path) -> list[Hold]:
+    """Read ``path`` as merge holds. Unreadable contents raise ``HoldStoreError``."""
     rows = divisions.read_json_list(path)
     holds = [hold for row in rows if (hold := _decode(row)) is not None]
     raw = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
@@ -98,14 +99,14 @@ def _load(path: Path) -> list[Hold]:
 
 def load_holds(state_dir: Path | None = None) -> list[Hold]:
     """Every hold, open and released, oldest first."""
-    return _load(store_path(state_dir))
+    return read_store(store_path(state_dir))
 
 
 def add_hold(hold: Hold, *, state_dir: Path | None = None) -> Hold:
     """Store ``hold`` unless one with its key, reason and source exists; return the stored one."""
     path = store_path(state_dir)
     with divisions.file_lock(path):
-        holds = _load(path)
+        holds = read_store(path)
         same = (hold.key, hold.reason, hold.source)
         found = next((h for h in holds if (h.key, h.reason, h.source) == same), None)
         if found is not None:
@@ -153,7 +154,7 @@ def release_hold(
     """Release hold ``ident`` as the caller; the released hold or why not."""
     path = store_path(state_dir)
     with divisions.file_lock(path):
-        holds = _load(path)
+        holds = read_store(path)
         found = next((h for h in holds if h.id == ident), None)
         if found is None:
             return f"No merge hold {ident}."

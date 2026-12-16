@@ -313,10 +313,14 @@ def test_build_branch_returns_receipts_and_merges_like_a_local_worker(
 
     dump = make_runner("sh", env={"XDG_STATE_HOME": str(remote_state)})
 
+    passed = [
+        _remote_brief("b-20261213-1643-1109", "info", f"gate passed\ncommit: {tip}")
+    ]
+
     def ssh(argv: Sequence[str]) -> CommandResult:
         if "receipts" in argv[1]:
             return dump(("-c", argv[1]))
-        return CommandResult(0, json.dumps(INFO))
+        return CommandResult(0, json.dumps(passed))
 
     for raw_out, expected in (
         ("not-json", "unreadable receipt list"),
@@ -423,6 +427,7 @@ def test_remote_launch_is_tracked_and_told_how_work_returns(
     )
     note = dispatch_scope.track_remote(ctx, "ao-worker")
     assert f"commit cleanly on `dispatch/{DID}`" in note
+    assert "commit: <full SHA>" in note
     assert "Do not push and do not SSH back" in note
     assert "Report only with `agent-ops brief add`" in note
     assert "Never use `agent-ops message` or `agent-ops handoff add`" in note
