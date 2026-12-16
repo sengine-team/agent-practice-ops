@@ -14,6 +14,7 @@ from agent_ops import (
     divisions,
     garden_comms,
     garden_determinism,
+    garden_loop_health,
     garden_outcomes,
     garden_report,
     paths,
@@ -155,6 +156,7 @@ class GardenFindings(NamedTuple):
     usage: token_usage.UsageReport
     determinism: garden_determinism.DeterminismReport
     markdown: str
+    loop_health: garden_loop_health.LoopHealthReport | None = None
 
 
 class PriorFindings(NamedTuple):
@@ -185,6 +187,9 @@ def collect_findings(
         )
     )
     determinism = garden_determinism.audit_sessions(usage.sessions, cutoff=cutoff)
+    loop_health = garden_loop_health.scan_loop_health(
+        scope.repos, state_dir=paths.state_dir(), now=moment
+    )
     system = [
         *host,
         *handoffs,
@@ -192,6 +197,7 @@ def collect_findings(
         *adhoc_found,
         *token_usage.collect_outlier_findings(usage, grouped),
         *garden_determinism.collect_findings(determinism, grouped),
+        *loop_health.finding_lines(),
         *prior.stale_upkeep,
     ]
     actionable = garden_report.actionable_briefs(open_briefs).items
@@ -204,11 +210,15 @@ def collect_findings(
     outcomes = garden_outcomes.OutcomeScope(
         scope.repos, paths.state_dir(), cutoff, moment, scope.allowed
     )
+    markdown = garden_outcomes.append_markdown(markdown, outcomes, exec_fn)
+    if section := loop_health.markdown_section():
+        markdown = f"{markdown.rstrip()}\n\n{section}"
     return GardenFindings(
         (*map(garden_report.brief_line, actionable), *system),
         grouped,
         open_briefs,
         usage,
         determinism,
-        garden_outcomes.append_markdown(markdown, outcomes, exec_fn),
+        markdown,
+        loop_health,
     )

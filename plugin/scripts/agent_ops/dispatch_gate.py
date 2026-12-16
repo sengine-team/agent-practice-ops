@@ -17,6 +17,7 @@ from agent_ops import (
     offload,
     preempt_admission,
     priority,
+    review_backpressure,
 )
 from agent_ops import dispatch_queue_store as store
 from agent_ops.divisions import load_divisions
@@ -170,6 +171,11 @@ def _admit(
         return dispatch_queue_hold.hold(
             held, (repo, env, rank), queued, "held by a work pause"
         )
+    if (
+        opts.mode == "build"
+        and not (bp := review_backpressure.check_backpressure(division)).admitted
+    ):
+        return dispatch_queue_hold.hold(held, (repo, env, rank), queued, bp.reason())
     gate = check(
         machine == "local", offload.host_file(), queued=bool(queued), now=now, rank=rank
     )

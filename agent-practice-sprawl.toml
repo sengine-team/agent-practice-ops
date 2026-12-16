@@ -1044,11 +1044,12 @@ paths = [
 # Lead decision b-20261216-0452-47d0 and expert b-20261216-0454-173e cover the former standalone inbox check.
 # Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
 # Refreshed to 1826 (+1 line in garden_docs_dispatch.py for commit SHA guidance, h-20261216-0252-dc05; lead decision b-20261216-1016-d135, expert b-20261216-1017-354a).
-budget_lines = 1826
+# Lead grants b-20261216-1158-3ef0 and b-20261216-1217-bf77 (expert b-20261216-1157-3dea) raise budget_lines to 1851 and add agent_ops.garden_loop_health for Loop Engineering P7 (h-20261216-0252-beb0).
+budget_lines = 1851
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_determinism", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root", "agent_ops.garden_sprawl"]
+may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_determinism", "agent_ops.garden_loop_health", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root", "agent_ops.garden_sprawl"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -1154,7 +1155,8 @@ tests = [
 # Lead decision b-20261216-0059-a2a2 and expert b-20261216-0101-7ee4 cover the inbox regression tests.
 # Lead decision b-20261216-0452-47d0 and expert b-20261216-0454-173e cover the former standalone inbox tests.
 # Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
-budget_lines = 1369
+# Lead grant b-20261216-1158-3ef0 (expert b-20261216-1157-3dea) raises tests.garden budget_lines to 1394 for P7 loop-health digest coverage (h-20261216-0252-beb0).
+budget_lines = 1394
 reason = "Separate garden integration fixtures from the runtime module and cover shipped skill checks here under lead decision b-20261214-0024-4d28. The two test files measure 261 nonblank lines."
 owns = "Integration coverage of garden scans, alerts, and division digests, plus shipped skill byte limits and relative links."
 
@@ -1713,11 +1715,12 @@ paths = [
 ]
 tests = ["plugin/tests/test_dispatch_queue.py", "plugin/tests/roomy_meminfo.py"]
 # Lead-approved raise to 1425 per expert b-20261215-1425-8fcf after extracting dispatch_queue_cli.py.
-budget_lines = 1449
+# Lead grants b-20261216-1158-3ef0 and b-20261216-1217-bf77 (expert b-20261216-1157-3dea) raise budget_lines to 1484 and add agent_ops.review_backpressure for Loop Engineering P5 (h-20261216-0252-beb0).
+budget_lines = 1484
 reason = "RAM-based worker admission in front of dispatch, and the durable dispatch queue the tick drains (d-20261213-1413-4476); budget at its measured size, source plus tests, plus 15%."
 owns = "Admitting a new local worker only when MemAvailable minus its RAM still covers a small floor in every mode, with no CI reserve, never by worker count; otherwise asking for an offload host or queueing the request; draining the queue first in, first out with the original repo, mode, kind, name and division; start, failure and long-wait briefs; and the dispatch-queue list, cancel and drain commands; and the owner-set [priority] ranks by repository or division, aged one level per 30 minutes, that order the queue."
 capabilities = []
-may_import = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.offload", "agent_ops.tools", "agent_ops.preempt"]
+may_import = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.offload", "agent_ops.tools", "agent_ops.preempt", "agent_ops.review_backpressure"]
 consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.recipe_exec"]
 
 [[module]]

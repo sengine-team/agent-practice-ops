@@ -19,6 +19,7 @@ from agent_ops import (
     preempt_format,
     preempt_store,
     priority,
+    review_backpressure,
 )
 from agent_ops import dispatch_queue_store as store
 from agent_ops.dispatch_queue_cli import cmd_args as cmd_args
@@ -202,10 +203,18 @@ def drain(
         )
         all_queued = store.entries(moment)
         holds = preempt_admission.dispatch_holds()
+        bp_cfg = review_backpressure.load_config()
         queue = tuple(e for e in all_queued if holds.permits(e.division, e.priority))
         _brief_long_waits(queue, moment)
         done: dict[str, list[str]] = {"started": [], "failed": []}
         for entry in queue:
+            if (
+                entry.mode == "build"
+                and not review_backpressure.check_backpressure(
+                    entry.division, config=bp_cfg
+                ).admitted
+            ):
+                continue
             done.get(_launch_one(entry, perm_fn, run, moment), []).append(entry.id)
         left = len(store.entries())
         return DrainResult(tuple(done["started"]), tuple(done["failed"]), left)

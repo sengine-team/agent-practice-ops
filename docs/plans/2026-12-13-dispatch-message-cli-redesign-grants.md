@@ -249,6 +249,8 @@ Overseer approved redesign of agent_ops.desks: agent-practice: 2026-12-16: "Lead
 
 Overseer approved redesign of agent_ops.stop_defer: agent-practice: 2026-12-16: "Lead decision b-20261216-1122-467d and expert review b-20261216-1123-06bf approve the 663-line cap for passive worker events. The 69 added lines are all in test_stop_defer.py."
 
+Overseer approved redesign of agent_ops.dispatch_queue: agent-practice: 2026-12-16: "Lead grants b-20261216-1158-3ef0 and b-20261216-1217-bf77 (expert b-20261216-1157-3dea) approve the 1484-line cap and agent_ops.review_backpressure import for Loop Engineering P5 (h-20261216-0252-beb0)."
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
