@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, get_args
 
 import pytest
-from agent_ops import hook, paths, release_auth
+from agent_ops import hook, hosts, paths, permissions, release_auth
 from agent_ops.config import RULES, Config, Rule, load_config
 
 if TYPE_CHECKING:
@@ -98,6 +98,14 @@ def test_permissions_table_overrides_and_logs_bad_entries() -> None:
     assert cfg.permissions.for_role("build", irreversibility=3) == "prompt"
     assert cfg.permissions.allow_commands == ("cargo test", "make")
     assert cfg.permissions.deny_commands == ("docker rmi",)
+    assert paths.events_file().read_text().count("config-error") == 2
+
+
+def test_permissions_logs_unhashable_values_instead_of_crashing() -> None:
+    write('[permissions]\ndefault = ["auto"]\n[permissions.build]\nmode = "auto"\n')
+    cfg = load_config()
+    assert cfg.permissions.default == "bypass"
+    assert cfg.permissions.for_role("build") == "bypass"
     assert paths.events_file().read_text().count("config-error") == 2
 
 
@@ -269,3 +277,135 @@ def test_sleep_threshold_comes_from_config() -> None:
     assert load_config().desk_sleep_minutes == 20
     write("[desks]\nsleep_after_minutes = 45\n")
     assert load_config().desk_sleep_minutes == 45
+
+
+_SYSTEMD_RUN_DENIED = (
+    "systemd-run --user --unit=agent-practice-rotation-brief-watch-active "
+    "--property=RuntimeMaxSec=30min /usr/bin/bash -c 'while sleep 30; do :; done'",
+    "systemctl --user stop brief-watch.service && "
+    "systemd-run --user --quiet --expand-environment=no "
+    "--unit=brief-watch --property=RuntimeMaxSec=30min /usr/bin/bash -c 'echo hi'",
+    "systemd-run --user /usr/bin/ls /mnt/work/projects/gpu-task-coordinator",
+    "/usr/bin/systemd-run --user /usr/bin/true",
+    "env FOO=1 systemd-run --user /usr/bin/true",
+    "for d in a b; do systemd-run --user --wait -p WorkingDirectory=$d bash -c 'echo ok'; done",
+    "systemd-run --user --collect /usr/bin/true && systemd-run --user /usr/bin/false",
+    "systemd-run --user /usr/bin/true --collect",
+    "systemd-run --user -- --collect /usr/bin/true",
+    "systemd-run --user -uG /usr/bin/true",
+    "systemd-run --user -u G /usr/bin/true",
+    "systemd-run --user --unit --collect /usr/bin/true",
+    "systemd-run --user --property=CollectMode=inactive /usr/bin/true",
+    "systemd-run --user --collect -p CollectMode=inactive /usr/bin/true",
+    "systemd-run --user -p CollectMode=inactive --collect /usr/bin/true",
+    "systemd-run --user --shell -p CollectMode=inactive",
+    "# launch watcher\nsystemd-run --user /usr/bin/true",
+    "systemd-run --background 44 --user /usr/bin/true",
+    "systemd-run --user -p RuntimeMaxSec=30min bash -c 'unclosed",
+    "systemd-run --user \\\n  -p RuntimeMaxSec=30min bash -c 'unclosed",
+    'systemd-run --description="a; b" --user bash -c \'unclosed',
+    "systemd-run --unit=${UNIT} --user bash -c 'unclosed",
+    "systemd-run --user --unit=foo # comment\n--collect 'unclosed",
+    'systemd-run --user --description ";";echo --collect \'unclosed',
+)
+
+_SYSTEMD_RUN_ALLOWED = (
+    "systemd-run --user --collect --unit=preview --property=RuntimeMaxSec=30min /usr/bin/true",
+    "systemd-run --user -G /usr/bin/true",
+    "systemd-run --user -qG /usr/bin/true",
+    "systemd-run --user --shell",
+    "systemd-run --user -S",
+    "systemd-run --user --background 44 --collect /usr/bin/true",
+    "systemd-run --user -p CollectMode=inactive-or-failed /usr/bin/true",
+    "systemd-run --user -pCollectMode=inactive-or-failed /usr/bin/true",
+    "systemd-run --user --property=CollectMode=inactive-or-failed /usr/bin/true",
+    "systemd-run --user --property CollectMode=inactive-or-failed /usr/bin/true",
+    "systemd-run --user --scope -- /usr/bin/true",
+    "systemd-run --user --help",
+    "systemd-run --user -h",
+    "systemd-run --version",
+    "systemd-run --machine=tester@.host --user --pipe --wait -- /usr/bin/id",
+    "systemd-run -M tester@.host --user /usr/bin/id",
+    "systemd-run --host=remote --user /usr/bin/id",
+    "systemd-run -H remote --user /usr/bin/id",
+    "systemd-run --capsule=demo --user /usr/bin/id",
+    "systemd-run -C demo --user /usr/bin/id",
+    "systemd-run --system /usr/bin/true",
+    "systemd-run --user --system /usr/bin/true",
+    'echo "systemd-run --user /usr/bin/true"',
+    'rg "systemd-run --user" plugin/',
+    "systemd-run --user --collect bash -c 'unclosed",
+    'systemd-run --user --description="my job" --property="CollectMode=inactive-or-failed" bash -c \'unclosed',
+    'systemd-run --user --description="a; b" --collect bash -c \'unclosed',
+    'systemd-run --user --description ";" --collect bash -c \'unclosed',
+    'systemd-run --user --description "#note" --collect bash -c \'unclosed',
+    "systemd-run --user --unit=${UNIT} --collect bash -c 'unclosed",
+    'systemd-run --user --description "" --collect bash -c \'unclosed',
+)
+
+
+def _host_pre_shell(host: hosts.Host, cwd: Path, command: str) -> str:
+    payloads: dict[str, dict[str, object]] = {
+        "claude": {
+            "session_id": "c-1",
+            "cwd": str(cwd),
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+        },
+        "codex": {
+            "session_id": "x-1",
+            "cwd": str(cwd),
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+        },
+        "grok": {
+            "sessionId": "g-1",
+            "cwd": str(cwd),
+            "toolName": "run_terminal_command",
+            "toolInput": {"command": command},
+        },
+        "agy": {
+            "conversationId": "a-1",
+            "cwd": str(cwd),
+            "toolCall": {"name": "run_command", "args": {"CommandLine": command}},
+        },
+    }
+    return hook.handle(host, "PreToolUse", payloads[host], environ={}, now=10.0)
+
+
+@pytest.mark.parametrize("command", _SYSTEMD_RUN_DENIED)
+def test_pre_tool_denies_systemd_run_user_without_collect(
+    tmp_path: Path, command: str
+) -> None:
+    reply = _host_pre_shell("claude", tmp_path, command)
+    assert reply, f"expected deny for {command!r}"
+    parsed = json.loads(reply)
+    out = parsed["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny"
+    assert "--collect" in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("command", _SYSTEMD_RUN_ALLOWED)
+def test_pre_tool_allows_collected_or_non_user_systemd_run(
+    tmp_path: Path, command: str
+) -> None:
+    assert _host_pre_shell("claude", tmp_path, command) == ""
+
+
+def test_raw_systemd_run_fallback_preserves_mid_word_hash() -> None:
+    cmd = "systemd-run --user --unit=foo#1 --collect bash -c 'unclosed"
+    assert permissions.systemd_run_deny_reason(cmd, None) == ""
+
+
+def test_pre_tool_systemd_run_guard_applies_across_all_hosts(tmp_path: Path) -> None:
+    cmd = "systemd-run --user --property=RuntimeMaxSec=30min /usr/bin/bash -c 'sleep 1'"
+    for host in ("claude", "codex", "grok", "agy"):
+        reply = _host_pre_shell(host, tmp_path, cmd)
+        assert reply, f"expected deny on {host}"
+        assert "--collect" in reply
+        assert (
+            _host_pre_shell(
+                host, tmp_path, "systemd-run --user --collect /usr/bin/true"
+            )
+            == ""
+        )

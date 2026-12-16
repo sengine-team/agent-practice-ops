@@ -32,6 +32,7 @@ from agent_ops.permissions import (
     PermissionPolicy,
     matched_deny_command,
     parse_permissions,
+    systemd_run_deny_reason,
 )
 from agent_ops.runs import log_event
 from agent_ops.tiers import Tier, TierTarget, parse_tier
@@ -254,4 +255,4 @@ def shell_deny_reason(
             "Automated agent sessions may not run sudo, pkexec, force-push, "
             "release, tag-writing or publish commands."
         )
-    return ""
+    return systemd_run_deny_reason(command, segments)

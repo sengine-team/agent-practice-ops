@@ -40,7 +40,7 @@ _GIT_VALUE_OPTS = frozenset(
 
 def split_segments(command: str) -> list[list[str]] | None:
     """Split a shell command into simple-command token lists, or None if unparseable."""
-    text = command.replace("\\\n", " ").replace("\n", " ; ")
+    text = command.replace("\\\n", " ").replace("\n", "\n ; ")
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     try:
