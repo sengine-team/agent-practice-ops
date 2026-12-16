@@ -23,7 +23,8 @@ max_expiry_days = 90
 # Lead decision b-20261215-2023-0fd1 and expert b-20261215-2024-28dd cover the rebased total.
 # Lead decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 cover nine expiring executor recovery edges.
 # Lead decision b-20261215-2353-5e1f and expert b-20261215-2354-960a cover 18 preemption edges expiring 2027-03-14.
-max_accepted = 58
+# Lead decision b-20261216-1001-eb6e and expert brief b-20261216-1003-81b6 cover three recipe runner edges expiring 2027-03-16.
+max_accepted = 61
 
 [[exception]]
 edge = "agent_ops.codex_trust -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py"

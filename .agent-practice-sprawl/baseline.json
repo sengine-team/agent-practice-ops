@@ -1962,6 +1962,24 @@
       "agent_ops.quota_select -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
+      "agent_ops.recipe_exec -> agent_ops.dispatch_queue : plugin/scripts/agent_ops/dispatch_queue_store.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-16",
+        "reason": "Recipe Runner Step 2b uses the dispatch queue, brief store and division state under b-20261216-0958-3d18 and b-20261216-0959-856a. Cap 61 approved by b-20261216-1001-eb6e and b-20261216-1003-81b6.",
+        "value": 1
+      },
+      "agent_ops.recipe_exec -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-16",
+        "reason": "Recipe Runner Step 2b uses the dispatch queue, brief store and division state under b-20261216-0958-3d18 and b-20261216-0959-856a. Cap 61 approved by b-20261216-1001-eb6e and b-20261216-1003-81b6.",
+        "value": 1
+      },
+      "agent_ops.recipe_exec -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-16",
+        "reason": "Recipe Runner Step 2b uses the dispatch queue, brief store and division state under b-20261216-0958-3d18 and b-20261216-0959-856a. Cap 61 approved by b-20261216-1001-eb6e and b-20261216-1003-81b6.",
+        "value": 1
+      },
       "agent_ops.release -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
         "accepted": "2026-12-13",
         "expires": "2027-03-13",
