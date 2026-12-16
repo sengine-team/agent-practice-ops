@@ -40,6 +40,8 @@ Run `TMPDIR=/var/tmp just smoke` from the repository root. The fixture provides 
 
 Expected refusal messages appear during a passing run. The installer reads the committed revision. Commit installer changes before testing them through the snapshot.
 
+For the daily repository maintenance checks, `--maintenance-timer` links the service and timer from the installed snapshot. The smoke test checks that the installer leaves the timer disabled and that `--maintenance-timer --uninstall` removes its managed links. [Repository maintenance](repository-maintenance.md) covers the check itself.
+
 ## Verification
 
 - Commit `dea64bf` unified host selection and registration behind `./install.sh` and `scripts/install.bash`.

@@ -19,8 +19,7 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 ## Coverage
 
-Coverage is partial. The table covers the twenty-four workflows below. For other commands, including claims
-and release, the
+For commands outside the workflows below, including claims and release, the
 [command reference](../../plugin/README.md) lists the available operations. The
 [architecture notes](../architecture/README.md) explain suite integration, bounded leader context, and Ops non-goals.
 
@@ -34,7 +33,7 @@ and release, the
 | [Worker run reconciliation](worker-run-reconciliation.md) | Check whether finished work has landed and the run has closed. | human, llm | cli, hook |
 | [Subdirectory dispatch](subdirectory-dispatch.md) | Start a build or investigation in the division that owns a directory. | human, llm | cli |
 | [Offload dispatch](offload-dispatch.md) | Estimate a dispatch workload, list portable offload hosts, sync warm clones, and send a worker to a named host, to `auto`, or by `default_machine`. | human, llm | cli |
-| [Dispatch admission queue](dispatch-admission-queue.md) | Launch a local worker only when RAM still covers the one-CI-run reserve, offload or queue the rest, and list or cancel queued dispatches. | human, llm | cli |
+| [Dispatch admission queue](dispatch-admission-queue.md) | Admit a worker when RAM covers the worker and the free-memory floor, or offload or queue the request. | human, llm | cli |
 | [Merge holds](merge-holds.md) | Hold a dispatch, run or unit merge for owner or lead review, release it, and stop merges that a live `~/.config` symlink would expose. | human, llm | cli |
 | [Division pause](division-pause.md) | Pause or resume a division so the tick leaves its runs, handoffs, reminders, queued dispatches and finished dispatches alone. | human, llm | cli |
 | [Worker run creation](worker-run-creation.md) | Declare a deadline and load a unit plan. | human, llm | cli |
@@ -54,5 +53,6 @@ and release, the
 | [Deterministic cleanup](deterministic-cleanup.md) | Preview and apply bounded state, tmp, worktree, and optional host-session cleanup. | human, llm | cli |
 | [Host clean](host-clean.md) | Clean one host from that host: its merged offload workspaces, warm-clone branches, dead panes, tmp, and scratch. | human, llm | cli |
 | [Agent Ops message](agent-ops-message.md) | Send a follow-up or wake without raw pane prompts, hold idle-only delivery, and escalate stale receipts. | human, llm | cli, hook |
+| [Repository maintenance](repository-maintenance.md) | Check configured repositories and acknowledge a finding by revision. | human | cli, systemd |
 
 Run the [verification skill](../../.agents/skills/verify-app/SKILL.md) for isolated commands and the feature-to-source map.

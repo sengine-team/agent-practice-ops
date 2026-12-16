@@ -53,6 +53,10 @@ Three ways to enter:
 
 When you are available during a run: **push goes through `route`, pull goes to specialists**. Workers log blockers via `agent-ops need` and `tick` wakes `route` (so one session brings you prioritized decisions one at a time), while you can click directly into any `consult`, `intake`, or `review` pane in `<prefix>:ao` for deep back-and-forth.
 
+## Check repository maintenance
+
+Run `agent-ops maintenance run --repo ID --dry-run --json` to preview checks for a configured GitHub repository. The checks cover issues, upstream changes, dependencies, and CI. [Repository maintenance](docs/features/repository-maintenance.md) shows the config, stored reports, and acknowledgment commands.
+
 ## Verify a checkout
 
 Run `just ci` with Git, just, uv, Bash, shfmt, ShellCheck, jq, Agent Practice Docs, and Agent Practice Sprawl on PATH. Run `just test` for the plugin suite. On omarchy-main, `just ci-macos` runs the CI workflow's macOS job in the SimBox macOS guest; see `scripts/ci-macos.bash --help`.
@@ -76,6 +80,20 @@ The optional T0 timer runs every 30 seconds. It queues each active run and the f
 After updating Agent Ops for your host, run `./install.sh --systemd` to refresh existing managed user unit links. The command uses the snapshot selected by the installed `agent-ops` link, preserves enabled timers and local drop-ins, and runs `systemctl --user daemon-reload`. If the reload fails, the links already point to the installed snapshot. Fix the reported error and rerun the command to finish the refresh.
 
 To link the optional cleanup-only timer without enabling it, run `./install.sh --cleanup-timer`. That unit runs `agent-ops clean --apply --keep-done` daily at 04:40 and stays separate from `agent-ops-tick.timer`. Enable it yourself with `systemctl --user enable --now agent-ops-cleanup.timer` if you want the scheduled pass.
+
+Link the repository maintenance units from the installed Agent Ops snapshot, then enable the timer.
+
+```sh
+./install.sh --maintenance-timer
+systemctl --user enable --now agent-ops-maintenance.timer
+```
+
+To remove the schedule and its unit links, disable the timer first. Keep the installed CLI with `--skip-cli`.
+
+```sh
+systemctl --user disable --now agent-ops-maintenance.timer
+./install.sh --maintenance-timer --uninstall --skip-cli
+```
 
 To set up the optional dispatcher timer for the first time, install Agent Ops from this checkout, then link the units and enable the timer.
 

@@ -15,7 +15,7 @@ Keep aged Agent Ops state, dead temporary files, and merged dispatch worktrees f
 
 - **Kind:** feature
 - **Status:** active
-- **Last verified:** 2026-12-13
+- **Last verified:** 2026-12-14
 - **Read when:** running `agent-ops garden` or `agent-ops clean` for state, tmp, worktree, or host-session cleanup, or installing the cleanup timer.
 - **Search terms:** agent-ops clean, garden cleanup, host.toml, --apply, dead PID, dispatch worktree, cleanup timer.
 
