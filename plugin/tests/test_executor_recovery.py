@@ -119,12 +119,9 @@ class Herdr:
                 return CommandResult(0, self.screen)
             case ("pane", "read", "w1:p1", "--source", "visible", "--lines", "18"):
                 return CommandResult(0, self.screen)
-            case ("agent", "prompt", _, _):
+            case ("agent", "prompt", _, _) | ("pane", "close", _):
                 self.writes.append(tuple(args))
-                return CommandResult(self.send_exit)
-            case ("pane", "close", _):
-                self.writes.append(tuple(args))
-                return CommandResult(0)
+                return CommandResult(self.send_exit if args[0] == "agent" else 0)
             case _:
                 raise AssertionError(f"Unexpected Herdr command {args!r}")
         return CommandResult(0, json.dumps({"result": reply}))
@@ -229,9 +226,7 @@ def test_clean_closes_only_current_proven_stale_workers(
 
 
 @pytest.mark.usefixtures("practice")
-def test_nonerror_screen_resets_stale_age_without_rearming_retries(
-    tmp_path: Path,
-) -> None:
+def test_nonerror_resets_age_without_rearming_retries(tmp_path: Path) -> None:
     herdr = Herdr(screen=_screen(_NOT_FOUND))
     for now in (10, 70, 190, 430):
         assert executor_recovery.scan(herdr.run, tmp_path, now=now)
