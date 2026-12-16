@@ -528,15 +528,11 @@ def test_initial_delivery_is_the_only_notice_before_stall(
 ) -> None:
     order = _standing()
     _ = handoffs_deliver.deliver_pending(now=DAY)
-    early = DAY + handoffs_orders.REMIND_AFTER_S - 1
-    assert handoffs_deliver.remind_standing(now=early) == ([], [])
-    moments = [DAY + handoffs_orders.REMIND_AFTER_S * n for n in (1, 2, 3, 4, 5)]
-    counts: list[int] = []
-    for moment in moments:
-        reminded, failed = handoffs_deliver.remind_standing(now=moment)
-        assert failed == []
-        counts.append(len(reminded))
-    assert counts == [0, 0, 0, 0, 0]
+    unlinked_deadline = DAY + 90 * 60
+    assert handoffs_deliver.remind_standing(now=unlinked_deadline - 1) == ([], [])
+    assert briefs.list_briefs("pdomain") == []
+    assert handoffs_deliver.remind_standing(now=unlinked_deadline) == ([], [])
+    assert handoffs_deliver.remind_standing(now=unlinked_deadline + 1) == ([], [])
     assert len(recorder.messages) == 1
     stored = handoffs.find_handoff(order.id)
     assert stored is not None
@@ -557,13 +553,17 @@ def test_initial_delivery_is_the_only_notice_before_stall(
     assert run.id in recorder.body
     assert len(briefs.list_briefs("pdomain")) == 1
     assert handoffs.link_run(order.id, run.id) == resumed[0]
-    for step in (1, 2, 3):
+    linked_deadline = after_run + 60 * 60
+    assert handoffs_deliver.remind_standing(
+        now=linked_deadline - 1, herdr=lambda _: _herdr_workers()
+    ) == ([], [])
+    assert len(briefs.list_briefs("pdomain")) == 1
+    for moment in (linked_deadline, linked_deadline + 1):
         assert handoffs_deliver.remind_standing(
-            now=after_run + step * handoffs_orders.REMIND_AFTER_S,
-            herdr=lambda _: _herdr_workers(),
+            now=moment, herdr=lambda _: _herdr_workers()
         ) == ([], [])
+        assert len(briefs.list_briefs("pdomain")) == 2
     assert len(recorder.messages) == 2
-    assert len(briefs.list_briefs("pdomain")) == 2
 
 
 def test_stale_episode_cannot_file_a_blocker(standing_env: Path) -> None:
