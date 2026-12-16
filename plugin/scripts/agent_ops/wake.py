@@ -11,40 +11,29 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import (
-    handoff_messages,
-    handoffs,
-    inbox_cutover,
-    wake_inbox,
-    wake_notified,
-    wake_scan,
-)
+from agent_ops import handoff_messages, handoffs, inbox_cutover
+from agent_ops import wake_inbox as _wi
+from agent_ops import wake_notified as _wn
+from agent_ops import wake_scan as _ws
+from agent_ops.jsontypes import is_list
 
-STUCK_HANDOFF_SECONDS = wake_scan.STUCK_HANDOFF_SECONDS
-PRIORITIES = handoffs.PRIORITIES
-normalize_priority = handoffs.normalize_priority
-priority_rank = handoffs.priority_rank
-escalate_stale_messages = wake_scan.escalate_stale_messages
-filter_new_notices = wake_inbox.filter_new_notices
-notice_label = wake_inbox.notice_label
-arm_pointer = wake_inbox.arm_pointer
-notified_batches = wake_notified.notified_batches
-notified_mark = wake_notified.notified_mark
-obsolete_decision_receipts = wake_scan.obsolete_decision_receipts
-paused_divisions = handoffs.paused_divisions
-pointer_lock = wake_notified.pointer_lock
-pointer_mark = wake_notified.pointer_mark
-pointer_queues = wake_notified.pointer_queues
-prompt_with_watermark = wake_notified.prompt_with_watermark
-queue_pointer_hooks = wake_inbox.queue_pointer_hooks
-record_notified = wake_notified.record_notified
-register_stale_check = wake_scan.register_stale_check
-resolve_state_dir = wake_scan.resolve_state_dir
-scan_stuck_handoffs = wake_scan.scan_stuck_handoffs
-stale_message_findings = wake_scan.stale_message_findings
-stale_message_lines = wake_scan.stale_message_lines
-stuck_handoff_findings = wake_scan.stuck_handoff_findings
-unread_batch = wake_inbox.unread_batch
+STUCK_HANDOFF_SECONDS = _ws.STUCK_HANDOFF_SECONDS
+PRIORITIES, paused_divisions = handoffs.PRIORITIES, handoffs.paused_divisions
+normalize_priority, priority_rank = handoffs.normalize_priority, handoffs.priority_rank
+escalate_stale_messages = _ws.escalate_stale_messages
+register_stale_check = _ws.register_stale_check
+obsolete_decision_receipts = _ws.obsolete_decision_receipts
+resolve_state_dir, scan_stuck_handoffs = _ws.resolve_state_dir, _ws.scan_stuck_handoffs
+stale_message_findings = _ws.stale_message_findings
+stale_message_lines = _ws.stale_message_lines
+stuck_handoff_findings = _ws.stuck_handoff_findings
+arm_pointer, notice_label = _wi.arm_pointer, _wi.notice_label
+unread_batch, queue_pointer_hooks = _wi.unread_batch, _wi.queue_pointer_hooks
+filter_new_notices = _wi.filter_new_notices
+notified_batches, record_notified = _wn.notified_batches, _wn.record_notified
+notified_mark, pointer_queues = _wn.notified_mark, _wn.pointer_queues
+pointer_lock, pointer_mark = _wn.pointer_lock, _wn.pointer_mark
+prompt_with_watermark = _wn.prompt_with_watermark
 
 type WakeOutcome = Literal[
     "queued", "prompted", "started", "deferred", "blocked", "sleeping", "failed"
@@ -59,10 +48,24 @@ if TYPE_CHECKING:
 
 type WorkerSender = Callable[[str, str, str, WakeOptions], WakeResult]
 _worker_sender: list[WorkerSender] = []
+_pointer_flusher: list[object] = []
 
 
 def register_worker_sender(sender: WorkerSender) -> None:
     _worker_sender[:] = [sender]
+
+
+def register_pointer_flusher(flusher: object) -> None:
+    _pointer_flusher[:] = [flusher]
+
+
+def flush_pointer(queue: str, herdr: object = None) -> bool:
+    flusher = _pointer_flusher[0] if _pointer_flusher else None
+    results = flusher(queue, herdr) if callable(flusher) else None
+    return is_list(results) and any(
+        getattr(item, "queue", None) == queue and getattr(item, "typed", False) is True
+        for item in results
+    )
 
 
 def send_worker_message(

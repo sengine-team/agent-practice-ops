@@ -111,17 +111,36 @@ def _state(unit: units.Unit, live: Mapping[str, Claim], merged: Collection[str])
     return "claimed" if unit.id in live else "todo"
 
 
+def _todo_notes(
+    unit: units.Unit,
+    finished: Collection[str],
+    open_skeletons: Sequence[units.Unit],
+) -> list[str]:
+    notes: list[str] = []
+    waiting = [need for need in unit.depends_on if need not in finished]
+    if waiting:
+        notes.append(f"waits for {', '.join(waiting)}")
+    if not unit.skeleton and open_skeletons:
+        blocked = [u.id for u in open_skeletons if u.status == BLOCKED]
+        pending = [u.id for u in open_skeletons if u.status != BLOCKED]
+        if blocked:
+            prefix = "blocked skeleton: " if waiting else "waits for blocked skeleton "
+            notes.append(f"{prefix}{', '.join(blocked)}")
+        if pending:
+            prefix = "skeleton: " if (waiting or blocked) else "waits for skeleton "
+            notes.append(f"{prefix}{', '.join(pending)}")
+    return notes
+
+
 def _unit_note(
     unit: units.Unit,
     state: str,
     live: Mapping[str, Claim],
     outcomes: Mapping[str, ledger.Entry],
-    finished: Collection[str],
     now: float,
+    todo_notes: Sequence[str],
 ) -> str:
-    notes: list[str] = []
-    if unit.skeleton:
-        notes.append("skeleton")
+    notes: list[str] = ["skeleton"] if unit.skeleton else []
     outcome = outcomes.get(unit.id)
     if state == "claimed":
         held = live[unit.id]
@@ -137,9 +156,7 @@ def _unit_note(
     elif state == MERGED and outcome is not None:
         notes.append(_text(outcome.fields.get("commit"))[:7])
     elif state == "todo":
-        waiting = [need for need in unit.depends_on if need not in finished]
-        if waiting:
-            notes.append(f"waits for {', '.join(waiting)}")
+        notes.extend(todo_notes)
     return f" ({'; '.join(notes)})" if notes else ""
 
 
@@ -152,10 +169,12 @@ def _unit_lines(
 ) -> list[str]:
     assert plan.units is not None
     done_deps = units.satisfied_deps(plan.units, merged, plan.done)
+    open_skels = [u for u in plan.units.units if u.skeleton and u.id not in done_deps]
     lines = ["Units:"]
     for unit in plan.units.units:
         state = _state(unit, live, merged)
-        note = _unit_note(unit, state, live, outcomes, done_deps, now)
+        todo = _todo_notes(unit, done_deps, open_skels) if state == "todo" else ()
+        note = _unit_note(unit, state, live, outcomes, now, todo)
         lines.append(f"  {unit.id:<14} {state:<8} {unit.title}{note}")
     return lines
 

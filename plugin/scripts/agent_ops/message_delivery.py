@@ -214,3 +214,6 @@ def flush_pointers(only: str = "", herdr: Runner | None = None) -> list[PointerR
         with wake.pointer_lock(queue):
             results.extend(pointer.flush(desks, queue))
     return results
+
+
+wake.register_pointer_flusher(flush_pointers)
