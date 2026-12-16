@@ -52,6 +52,7 @@ jq -e --arg run "$run" '.id == $run and .status == "running" and .title == "Chec
 Use the matching replay for subdirectory dispatch, offload list, scheduling, estimates, workspace cleanup, warm-clone sync, dispatch gates, plugin scoping, agent-ops message routing, plan validation, protected verification inputs, Codex selection, Grok startup/delivery, standing-desk isolation, token/cache-efficiency telemetry, and unified installer checks.
 The dispatch tests use real Git and capture Herdr requests. They simulate host and quota responses.
 Strength and effort flags are forwarded to quota-select when `--kind` is omitted. An older quota-select that rejects the flags is retried without them. An explicit `--kind` or `--model` stays in place.
+For dispatch, `--strength light` and the legacy alias `--strength fast` both request the same lower-cost model tier.
 The smoke test runs `./install.sh` (backed by `scripts/install.bash`) with disposable host commands.
 
 ```bash
@@ -66,7 +67,7 @@ just test -v \
   plugin/tests/test_dispatch_worker.py::test_explicit_provider_bypasses_worker_cutoff_until_expiry \
   plugin/tests/test_prompts.py::test_pick_retries_when_quota_select_rejects_strength \
   plugin/tests/test_prompts.py::test_pinned_kind_skips_quota_pick \
-  plugin/tests/test_oversee.py::test_dispatch_strength_keeps_kind_and_model_pins \
+  plugin/tests/test_oversee_dispatch.py::test_dispatch_strength_keeps_kind_and_model_pins \
   plugin/tests/test_pipeline.py::test_pipeline_forwards_strength_and_keeps_kind_and_model_pins \
   plugin/tests/test_grok_startup.py::test_verified_start_approves_a_visible_directory_trust_prompt \
   plugin/tests/test_grok_prompt.py::test_grok_waits_for_composer_and_checks_submission \

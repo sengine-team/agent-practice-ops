@@ -207,7 +207,7 @@ def options_from_args(args: argparse.Namespace, perm_fn: PermFn) -> DispatchOpti
     """Build worker options from parsed arguments and the permission profile."""
     mode = parse_mode(str(getattr(args, "mode", "build")))
     override = _opt_str(getattr(args, "permissions", None))
-    model = _opt_str(getattr(args, "model", None))
+    strength = _arg_str(args, "strength")
     return DispatchOptions(
         str(getattr(args, "repo", "")),
         str(getattr(args, "task", "")),
@@ -217,8 +217,8 @@ def options_from_args(args: argparse.Namespace, perm_fn: PermFn) -> DispatchOpti
         perm_fn(dispatch_release.perm_role(mode), 1, override),
         bool(getattr(args, "interactive", False)),
         dispatch_release.flags_from_args(args),
-        model,
-        _arg_str(args, "strength"),
+        _opt_str(getattr(args, "model", None)),
+        "fast" if strength == "light" else strength,
         _arg_str(args, "effort"),
         str(getattr(args, "machine", "")),
         str(getattr(args, "workload", "")),

@@ -28,8 +28,8 @@ def configure_dispatch_parser(
     _ = cmd.add_argument("--model", help="native model ID for the selected host")
     _ = cmd.add_argument(
         "--strength",
-        choices=("fast", "balanced", "max", "frontier"),
-        help="quota-select strength when --kind is omitted",
+        choices=("light", "balanced", "max", "frontier", "fast"),
+        help="model tier when --kind is omitted (light selects a lower-cost tier, fast is its legacy alias)",
     )
     _ = cmd.add_argument(
         "--effort",

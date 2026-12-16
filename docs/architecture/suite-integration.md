@@ -27,7 +27,7 @@ Leader agent names use `ovr-<slug>` and worker agent names use `ao-<stem>-<hex>`
 
 ## Quota-select strength, effort, and exclude routing
 
-When a launch omits `--kind`, Ops asks `agent-practice-quota-select pick --task <task>`. Dispatch and pipeline also forward `--strength` (`fast`, `balanced`, `max`, `frontier`) and `--effort` (`low`, `medium`, `high`, `xhigh`) when those flags are set. An older quota-select that rejects the extra flags is retried without them.
+When a launch omits `--kind`, Ops asks `agent-practice-quota-select pick --task <task>`. Dispatch and pipeline forward `--strength` and `--effort` when set. Use `dispatch --strength light` to request the lower-cost model tier. Dispatch also accepts the legacy name `fast` and sends `fast` to quota-select for either spelling. The other tiers are `balanced`, `max`, and `frontier`. The effort levels are `low`, `medium`, `high`, and `xhigh`. If an older quota-select rejects the flags, Ops retries without them.
 
 An explicit `--kind` skips the pick. An explicit `--model` keeps the picked host and replaces the model. If quota-select is missing or returns no usable host, Ops falls back to the running overseer engine, then to a role default (`agy` for most launches, `claude` for `agent-ops spawn`).
 
