@@ -14,18 +14,45 @@ from agent_ops import handoffs, wake_scan
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Sequence
+    from contextlib import AbstractContextManager
+
+
+def _pointer_dir(state_dir: Path | None) -> Path:
+    folder = handoffs.handoffs_dir(state_dir) / "pointers"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def pointer_mark(recipient: str, state_dir: Path | None = None) -> Path:
+    """Return the file that marks ``recipient`` as owed one desk pointer."""
+    return _pointer_dir(state_dir) / f"{recipient}.pointer"
+
+
+def pointer_request(mark: Path) -> tuple[str | None, str]:
+    try:
+        target, _, realert = mark.read_text(encoding="utf-8").strip().partition("\n")
+    except FileNotFoundError:
+        return None, ""
+    return target, realert
+
+
+def pointer_queues() -> dict[str, str]:
+    """Map each queue still owed one desk pointer to the desk's agent name."""
+    return {
+        mark.stem: target
+        for mark in sorted(_pointer_dir(None).glob("*.pointer"))
+        if (target := pointer_request(mark)[0]) is not None
+    }
 
 
 def notified_mark(recipient: str, state_dir: Path | None = None) -> Path:
     canonical = handoffs.canonical_division(recipient, allow_desk=True)
-    folder = handoffs.handoffs_dir(state_dir) / "pointers"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder / f"{canonical}.notified"
+    return _pointer_dir(state_dir) / f"{canonical}.notified"
 
 
 @contextmanager
-def _notified_lock(path: Path) -> Generator[None]:
-    lock_path = path.with_suffix(".notified.lock")
+def _lock(path: Path) -> Generator[None]:
+    lock_path = path.with_name(f"{path.name}.lock")
     with lock_path.open("a+", encoding="utf-8") as handle:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
@@ -34,12 +61,18 @@ def _notified_lock(path: Path) -> Generator[None]:
             fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
-def _write_rows_atomic(path: Path, rows: list[dict[str, object]]) -> None:
+def pointer_lock(
+    recipient: str, state_dir: Path | None = None
+) -> AbstractContextManager[None]:
+    return _lock(notified_mark(recipient, state_dir).with_suffix(".pointer"))
+
+
+def write_atomic(path: Path, text: str) -> None:
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            _ = handle.write(json.dumps(rows, indent=2) + "\n")
+            _ = handle.write(text)
         _ = tmp.replace(path)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -59,6 +92,23 @@ def notified_batches(recipient: str, state_dir: Path | None = None) -> dict[str,
     }
 
 
+def notified_ids(
+    recipient: str, items: Sequence[handoffs.Handoff], state_dir: Path | None = None
+) -> set[str]:
+    """Read the canonical watermark and any legacy watermarks for these inbox rows."""
+    canonical = notified_mark(recipient, state_dir)
+    paths = {canonical}
+    for queue in {recipient, *(item.division for item in items)}:
+        if "/" not in queue:
+            paths.add(canonical.with_name(f"{queue}.notified"))
+    return {
+        k
+        for path in paths
+        for row in wake_scan.read_rows(path)
+        if isinstance(k := row.get("id"), str) and k
+    }
+
+
 def record_notified(
     recipient: str,
     unread_ids: Iterable[str],
@@ -68,7 +118,7 @@ def record_notified(
     """Persist notified inbox IDs while advancing the batch for ``new_ids``."""
     path = notified_mark(recipient, state_dir)
     unread_set, fresh = set(unread_ids), set(new_ids)
-    with _notified_lock(path):
+    with _lock(path):
         prior = notified_batches(recipient, state_dir)
         nxt = max(prior.values(), default=0) + int(bool(fresh))
         rows: list[dict[str, object]] = [
@@ -76,7 +126,7 @@ def record_notified(
             for k in sorted(unread_set)
             if k in fresh or k in prior
         ]
-        _write_rows_atomic(path, rows)
+        write_atomic(path, json.dumps(rows, indent=2) + "\n")
     return nxt, prior
 
 
@@ -90,7 +140,7 @@ def rollback_notified(
     """Undo a pre-recorded wake batch when delivering its pointer fails."""
     path = notified_mark(recipient, state_dir)
     reverted = set(new_ids)
-    with _notified_lock(path):
+    with _lock(path):
         cur = notified_batches(recipient, state_dir)
         rebased = {
             k: (prior.get(k) if k in reverted and b == failed_batch else b)
@@ -99,7 +149,7 @@ def rollback_notified(
         rows: list[dict[str, object]] = [
             {"id": k, "batch": b} for k, b in rebased.items() if b is not None
         ]
-        _write_rows_atomic(path, rows)
+        write_atomic(path, json.dumps(rows, indent=2) + "\n")
 
 
 def prompt_with_watermark(

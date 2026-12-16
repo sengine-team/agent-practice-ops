@@ -9,6 +9,9 @@ from agent_ops.message_focus_idle import (
     FOCUSED_IDLE_SECONDS as FOCUSED_IDLE_SECONDS,
 )
 from agent_ops.message_focus_idle import (
+    agent_text as agent_text,
+)
+from agent_ops.message_focus_idle import (
     clear_focus,
     focus_gate,
     ready_focus_state,
@@ -89,11 +92,6 @@ def force_observed(screen: Output, payload: str, *, retry: bool = False) -> bool
     )
 
 
-def agent_text(agent: Mapping[str, object], key: str) -> str:
-    value = agent.get(key)
-    return value.strip() if isinstance(value, str) else ""
-
-
 def idle_hold(
     target: str,
     agent: Mapping[str, object],
@@ -152,8 +150,8 @@ def pointer_text(queue: str, headline: str) -> str:
 
 
 def _type_pointer[R: HerdrRun](
-    desks: Desks[R], queue: str, desk: str, batch: UnreadBatch
-) -> PointerResult:
+    desks: Desks[R], queue: str, desk: str
+) -> PointerResult | None:
     mark = desks.mark(queue)
     found = desks.resolve(desk, desks.herdr)
     if found is None:
@@ -168,12 +166,16 @@ def _type_pointer[R: HerdrRun](
         hold = f"{name} is not interactive-ready; held until it is"
     if hold:
         return PointerResult(queue, name, False, hold)
+    batch = desks.unread(queue)
+    if not batch[0]:
+        return None
     try:
+        owed = mark.read_text(encoding="utf-8")
         mark.unlink()
     except FileNotFoundError:
         return PointerResult(queue, name, False, "another delivery typed it")
     if error := desks.prompt(target_herdr, name, pointer_text(queue, batch[1])):
-        _ = mark.write_text(desk, encoding="utf-8")
+        _ = mark.write_text(owed, encoding="utf-8")
         return PointerResult(queue, name, False, error)
     return PointerResult(
         queue, name, True, f"typed inbox pointer into {name}", batch[0]
@@ -185,8 +187,11 @@ def flush[R: HerdrRun](desks: Desks[R], only: str = "") -> list[PointerResult]:
     for queue, desk in desks.owed().items():
         if only and queue != only:
             continue
-        if (batch := desks.unread(queue))[0]:
-            results.append(_type_pointer(desks, queue, desk or queue, batch))
+        if (
+            desks.unread(queue)[0]
+            and (result := _type_pointer(desks, queue, desk or queue)) is not None
+        ):
+            results.append(result)
         else:
             mark = desks.mark(queue)
             mark.unlink(missing_ok=True)

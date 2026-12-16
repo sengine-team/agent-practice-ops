@@ -29,13 +29,7 @@ def deliver_wake(request: DeliveryRequest) -> MessageResult:
         return _err(
             request, message.FailureSpec(f"unsafe message recipient {request.target!r}")
         )
-    wid, werr = _queue_wake(
-        recipient,
-        request.body,
-        subject=request.subject,
-        division=None,
-        priority=request.priority,
-    )
+    wid, werr = _queue_wake(recipient, request)
     if werr:
         return _err(request, message.FailureSpec(werr, wake_id=wid))
     typed = flush_pointers(wake.queue_for(recipient), herdr)
@@ -50,10 +44,9 @@ def deliver_oversee(request: DeliveryRequest) -> MessageResult:
     )
     wid, werr = _queue_wake(
         "oversee",
-        body,
-        subject=request.subject,
+        request,
+        body=body,
         division="oversee",
-        priority=request.priority,
     )
     if werr:
         return _err(
@@ -153,16 +146,20 @@ def _walky_wake_name(request: DeliveryRequest, herdr: Runner) -> str:
 
 def _queue_wake(
     recipient: str,
-    body: str,
+    request: DeliveryRequest,
     *,
-    subject: str,
-    division: str | None,
-    priority: wake.HandoffPriority = "normal",
+    body: str | None = None,
+    division: str | None = None,
 ) -> tuple[str, str]:
     opts = WakeOptions(
-        key=f"message:{recipient}:{subject}", pointer=True, priority=priority
+        key=f"message:{recipient}:{request.subject}",
+        pointer=True,
+        priority=request.priority,
+        realert=request.kind == "wake",
     )
-    res = wake.wake_agent(recipient, body, division=division, opts=opts)
+    res = wake.wake_agent(
+        recipient, request.body if body is None else body, division=division, opts=opts
+    )
     return (
         (res.detail, "") if res.outcome == "queued" else ("", res.detail or res.outcome)
     )

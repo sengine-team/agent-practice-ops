@@ -35,28 +35,12 @@ def rearm_unread(
     queue: str,
     agent: str,
     inbox: Sequence[handoffs.Handoff],
-    moment: float,
     *,
     owed: bool,
 ) -> bool:
     """Rearm existing inbox work and report whether it takes priority over ready work."""
     unread = [item for item in inbox if item.delivered is None and item.done is None]
-    if unread and not owed:
-        known: set[str] = set()
-        last = max(item.created for item in unread)
-        for key in {queue, *(item.division for item in unread)}:
-            known.update(wake.notified_batches(key))
-            try:
-                last = max(last, wake.notified_mark(key).stat().st_mtime)
-            except FileNotFoundError:
-                continue
-        if (
-            any(item.id not in known for item in unread)
-            or moment - last >= wake.STUCK_HANDOFF_SECONDS
-        ):
-            divisions.atomic_write(wake.pointer_mark(queue), agent)
-    cutoff = moment - wake.STUCK_HANDOFF_SECONDS
-    return any(owed or item.created > cutoff for item in unread)
+    return bool(unread) and (owed or wake.arm_pointer(queue, agent, unread))
 
 
 def leaderless_status(runner: Runner, leader: Leader) -> str:

@@ -141,9 +141,7 @@ def wake_idle_ready(
     woken: list[str] = []
     for div, status in _eligible(targets, snap):
         agent, inbox = divisions.agent_name(div), inboxes.get(div.name, ())
-        if desk_rearm.rearm_unread(
-            div.name, agent, inbox, moment, owed=div.name in owed
-        ):
+        if desk_rearm.rearm_unread(div.name, agent, inbox, owed=div.name in owed):
             continue
         if status not in desk_idle.RESTING:
             continue

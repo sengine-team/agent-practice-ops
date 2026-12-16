@@ -33,6 +33,22 @@ def test_wake_queues_one_deduplicated_inbox_record(
     assert acknowledged.delivered == 20.0
 
 
+def test_wake_retries_unsent_receipt_without_rearming_announced_receipt() -> None:
+    target, queue = "worker", "agent:worker"
+    opts = wake.WakeOptions(key="same")
+    first = wake.wake_agent(target, "Body", opts=opts)
+    mark = wake.pointer_mark(queue)
+    mark.unlink()
+
+    assert wake.wake_agent(target, "Body", opts=opts) == first
+    assert mark.exists()
+    mark.unlink()
+    _ = wake.record_notified(queue, [first.detail], [first.detail])
+
+    assert wake.wake_agent(target, "Body", opts=opts) == first
+    assert not mark.exists()
+
+
 def test_wake_uses_explicit_recipient_and_rejects_unsafe_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

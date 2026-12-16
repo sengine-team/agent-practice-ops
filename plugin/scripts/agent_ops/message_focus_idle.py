@@ -25,7 +25,7 @@ _INPUT_TIME_KEYS = (
 )
 
 
-def _agent_text(agent: Mapping[str, object], key: str) -> str:
+def agent_text(agent: Mapping[str, object], key: str) -> str:
     value = agent.get(key)
     return value.strip() if isinstance(value, str) else ""
 
@@ -48,8 +48,8 @@ def _herdr_input_idle(agent: Mapping[str, object], now: float) -> float | None:
 
 def _focus_signature(agent: Mapping[str, object], status: str, screen: str) -> str:
     parts = (
-        _agent_text(agent, "pane_id"),
-        _agent_text(agent, "terminal_id"),
+        agent_text(agent, "pane_id"),
+        agent_text(agent, "terminal_id"),
         status,
         str(agent.get("state_change_seq", "")),
         str(agent.get("completion_seq", "")),
@@ -127,7 +127,7 @@ def focus_gate(
         focus_state.unlink(missing_ok=True)
         ready = idle_s >= FOCUSED_IDLE_SECONDS
     else:
-        status = _agent_text(agent, "agent_status").lower() or "unknown"
+        status = agent_text(agent, "agent_status").lower() or "unknown"
         ready = _focus_stable(
             focus_state, _focus_signature(agent, status, screen), moment
         )

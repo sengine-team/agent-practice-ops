@@ -196,20 +196,63 @@ _DIVISION_DESKS = (
 
 
 @pytest.mark.parametrize(("division", "short", "desk_name"), _DIVISION_DESKS)
-def test_division_rearm_respects_cooldown_and_empty_composer(
+def test_division_rearm_skips_announced_unread_across_timer_passes(
     desk: Desk, capsys: Cap, division: str, short: str, desk_name: str
 ) -> None:
     _append_config(f'\n[divisions.{division}]\nshort = "{short}"\n')
     queue = f"agent:{division}"
-    _ = handoffs.add_handoff(handoffs.HandoffInput(queue, "Inbox", "Check", inbox=True))
+    notice = handoffs.add_handoff(
+        handoffs.HandoffInput(queue, "Inbox", "Check", inbox=True), now=100.0
+    )
+    moment = notice.created + wake.STUCK_HANDOFF_SECONDS
     desk.set("done", name=desk_name)
-    assert f"typed inbox pointer into {desk_name}" in _deliver(capsys, division)
-    assert "Pane notified: 0 pointer(s)." in _deliver(capsys, division)
-    retry = wake.notified_mark(division).stat().st_mtime + wake.STUCK_HANDOFF_SECONDS
-    desk.set("done", name=desk_name, screen=DRAFT)
-    assert "has a draft" in _deliver(capsys, division, now=retry)
-    desk.set("done", name=desk_name)
-    assert "Pane notified: 1 pointer(s)." in _deliver(capsys, division, now=retry)
+    assert f"typed inbox pointer into {desk_name}" in _deliver(
+        capsys, division, now=moment
+    )
+    watermark = wake.notified_mark(division)
+    os.utime(watermark, (moment, moment))
+    for interval in (1, 2):
+        later = moment + interval * wake.STUCK_HANDOFF_SECONDS
+        assert "Pane notified: 0 pointer(s)." in _deliver(capsys, division, now=later)
+        assert not wake.pointer_mark(division).exists()
+        if interval == 1:
+            _ = watermark.rename(watermark.with_name(f"{queue}.notified"))
+    assert len(desk.prompts()) == 1
+    assert (unread := handoffs.find_handoff(notice.id)) is not None
+    assert unread.delivered is None
+
+
+def test_stale_pointer_drops_and_manual_wake_can_realert(
+    desk: Desk, capsys: Cap
+) -> None:
+    queue = "sysadmin"
+    args = [
+        "message",
+        "ovr-sys",
+        "--kind",
+        "wake",
+        "--subject",
+        "Check the sys inbox",
+        "--body",
+        "Inspect the mount.",
+    ]
+    assert cli.main(args) == 0
+    _ = capsys.readouterr()
+    (notice,) = handoffs.list_handoffs(queue, inbox=True)
+    mark = wake.pointer_mark(queue)
+    _ = mark.write_text("ovr-sys", encoding="utf-8")
+    assert "Pane notified: 0 pointer(s)." in _deliver(capsys)
+    assert not mark.exists()
+
+    desk.set(screen=DRAFT)
+    assert cli.main(args) == 0
+    _ = capsys.readouterr()
+    assert len(desk.prompts()) == 1
+    assert mark.exists()
+    desk.set()
+    assert "Pane notified: 1 pointer(s)." in _deliver(capsys)
+    assert notice.id in desk.prompts()[-1][3]
+    assert handoffs.list_handoffs(queue, inbox=True) == [notice]
 
 
 @pytest.mark.parametrize("target", ["wTT:p1", "sys:ovr", "ovr-sys", "ovr:sys"])

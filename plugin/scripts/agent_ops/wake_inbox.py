@@ -8,14 +8,41 @@ from agent_ops import handoffs, wake_notified
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from pathlib import Path
 
 _LABEL_MAX = 60
 MAX_INLINE_NOTICES = 10
 
-notified_batches = wake_notified.notified_batches
-notified_mark = wake_notified.notified_mark
-prompt_with_watermark = wake_notified.prompt_with_watermark
-record_notified = wake_notified.record_notified
+
+def _unannounced(
+    queue: str,
+    items: Sequence[handoffs.Handoff],
+    realert: str,
+    state_dir: Path | None = None,
+) -> list[handoffs.Handoff]:
+    prior = wake_notified.notified_ids(queue, items, state_dir)
+    return [item for item in items if item.id not in prior or item.id == realert]
+
+
+def arm_pointer(
+    queue: str,
+    target: str,
+    items: Sequence[handoffs.Handoff],
+    *,
+    state_dir: Path | None = None,
+    realert: str = "",
+) -> bool:
+    """Owe a pointer for unannounced unread work or an explicit re-alert."""
+    unread = [item for item in items if item.delivered is None and item.done is None]
+    mark = wake_notified.pointer_mark(queue, state_dir)
+    with wake_notified.pointer_lock(queue, state_dir):
+        if not _unannounced(queue, unread, realert, state_dir):
+            return False
+        if realert or not mark.exists():
+            wake_notified.write_atomic(
+                mark, f"{target}\n{realert}" if realert else target
+            )
+    return True
 
 
 def _clip(text: str) -> str:
@@ -60,20 +87,23 @@ def format_batch_headline(
 
 
 def unread_batch(
-    recipient: str, items: Sequence[handoffs.Handoff] | None = None
+    recipient: str,
+    items: Sequence[handoffs.Handoff] | None = None,
+    *,
+    realert: str = "",
 ) -> tuple[tuple[str, ...], str]:
-    """Return ``(notified_ids, headline)`` for ``recipient``'s unread inbox."""
+    """Return the IDs and headline for a pointer, including any explicit re-alert."""
     source = handoffs.list_handoffs(recipient, inbox=True) if items is None else items
     ordered = sorted(
-        (i for i in source if i.delivered is None),
+        (i for i in source if i.delivered is None and i.done is None),
         key=lambda h: (handoffs.priority_rank(h.priority), -h.created),
     )
     if not ordered:
         return (), ""
-    prior = wake_notified.notified_batches(recipient)
-    fresh = [i for i in ordered if i.id not in prior]
-    shown = fresh or ordered
-    older = (len(ordered) - len(fresh)) * bool(fresh)
+    shown = _unannounced(recipient, ordered, realert)
+    if not shown:
+        return (), ""
+    older = len(ordered) - len(shown)
     labeled = tuple((i.id, notice_label(i)) for i in shown)
     prefix = handoffs.elevated_prefix(shown[0].priority)
     headline = format_batch_headline(recipient, labeled, older)
@@ -90,7 +120,8 @@ def queue_pointer_hooks[R](
     pending: list[tuple[str, ...]] = []
 
     def _unread(q: str) -> tuple[tuple[str, ...], str]:
-        batch = unread_batch(q)
+        _, realert = wake_notified.pointer_request(wake_notified.pointer_mark(q))
+        batch = unread_batch(q, realert=realert)
         pending[:] = [batch[0]]
         return batch
 
