@@ -555,3 +555,29 @@ def test_garden_escalate_cli_delivers_handoff_and_wakes_division(
     assert len(handoffs.list_handoffs("agent-practice", inbox=True)) == 1
     assert len(desk.prompts()) == 1
     assert "--division agent-practice --inbox" in desk.prompts()[0][3]
+
+
+def test_run_garden_includes_loop_health_churn_and_ttff_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, now, state = tmp_path / "demo", 20_000.0, paths.state_dir()
+    repo.mkdir()
+    k = ("dispatch_id", "repo", "created_at", "conflict_files")
+    wt = [
+        dict(zip(k, (i, str(repo), now - dt, ["a.py"]), strict=True))
+        for i, dt in (("d-1", 600.0), ("d-2", 300.0))
+    ]
+    _write(state / "dispatch-worktrees.json", json.dumps(wt))
+    bk = ("title", "summary", "severity", "run_id", "created")
+    bv = ("gate: fail", "x", "blocker", "d-1", now - 480.0)
+    _write(state / "briefs/ap.json", json.dumps([dict(zip(bk, bv, strict=True))]))
+    monkeypatch.setattr(garden_repos, "scan_repo", lambda *_a, **_k: RepoScan([]))
+    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _r: [])
+    opts = garden.GardenOptions(repos=(repo,), dry_run=True, prune=False)
+    digest = garden.run_garden(opts, now=now, exec_fn=lambda *_a: CommandResult(0))
+    assert digest.loop_health is not None
+    assert digest.loop_health.ttff.sample_count == 1
+    churn = "loop-health: repeated churn in demo:a.py (reversals=0, conflicts=2, 7d)"
+    assert churn in digest.findings
+    assert "loop-health: TTFF p50=2.0m p90=2.0m (n=1, 7d)" in digest.findings
+    assert "## Loop Health (7d)" in digest.markdown

@@ -15,6 +15,7 @@ from agent_ops import (
     divisions,
     garden_determinism,
     garden_host,
+    garden_loop_health,
     garden_prune,
     garden_report,
     garden_repos,
@@ -54,6 +55,7 @@ class GardenDigest:
     upkeep: garden_prune.PruneSummary | None = None
     cleanup: cleanup.CleanupResult | None = None
     determinism: garden_determinism.DeterminismReport | None = None
+    loop_health: garden_loop_health.LoopHealthReport | None = None
 
 
 def default_repos(now: float) -> tuple[Path, ...]:
@@ -129,6 +131,7 @@ def run_garden(
         upkeep,
         cleaned,
         collected.determinism,
+        collected.loop_health,
     )
 
 

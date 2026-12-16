@@ -729,3 +729,27 @@ def test_division_config_priority_and_cli_priority_flags(
     (updated,) = store.entries()
     assert updated.priority == priority.LEVELS["low"]
     assert cli.main(["dispatch-queue", "priority", "q-missing", "high"]) == 1
+
+
+def test_review_backpressure_pauses_and_resumes_stalled_lane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ = _host(tmp_path, monkeypatch, "")
+    _meminfo(tmp_path, monkeypatch, 25.0)
+    cfg = tmp_path / "config/agent-ops/config.toml"
+    cfg.parent.mkdir(parents=True, exist_ok=True)
+    _ = cfg.write_text("[backpressure]\nmax_pending_review = 1\n", encoding="utf-8")
+    rev = briefs.add_brief(briefs.BriefInput("ap", "Rev", "p", "decision", "repo"))
+    monkeypatch.setattr(
+        dispatch_worker, "dispatch_worker", lambda o, **_k: _result(o, machine="local")
+    )
+    held = dispatch_gate.dispatch(
+        replace(_logs(tmp_path, "local"), mode="build", division="ap")
+    )
+    assert held.queued
+    assert "review backpressure held ap: 1/1" in held.policy_note
+    (entry,) = store.entries()
+    paused = dispatch_queue.drain(_perm, now=60.0)
+    assert (paused.started, paused.waiting) == ((), 1)
+    assert briefs.resolve_brief(rev.id) is not None
+    assert dispatch_queue.drain(_perm, now=120.0).started == (entry.id,)
