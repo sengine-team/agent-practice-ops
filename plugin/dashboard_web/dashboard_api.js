@@ -1,0 +1,38 @@
+const sources = { divisions: "herdr", workers: "herdr", runs: "runs", queue: "queue",
+  decisions: "decisions", holds: "holds", usage: "usage" };
+
+export function listPath(section, filters = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== "") query.set(key, value);
+  }
+  return `/api/v1/${section}${query.size ? `?${query}` : ""}`;
+}
+
+export function detailPath(section, id) {
+  return `/api/v1/${section}/${encodeURIComponent(id)}`;
+}
+
+export function rowsFrom(envelope) {
+  return Array.isArray(envelope.data.items) ? envelope.data.items : [];
+}
+
+export function sourceStatus(envelope, section) {
+  const entries = Object.entries(envelope.sources);
+  const visible = section === "overview" ? entries : entries.filter(([name]) => name === sources[section]);
+  return visible.map(([name, value]) =>
+    `${name}: ${value.state}${value.reason ? ` (${value.reason})` : ""}`).join(" · ");
+}
+
+export async function get(path, token) {
+  const response = await fetch(path, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
+  });
+  if (response.status === 401) throw new Error("credentials");
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("offline");
+  const payload = await response.json();
+  if (payload.api_version !== 1 || !payload.data || !payload.sources) throw new Error("response");
+  return payload;
+}

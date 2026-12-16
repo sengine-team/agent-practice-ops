@@ -2,7 +2,15 @@
 mode = "enforce"
 dup_min_lines = 8
 generated = []
-source = ["plugin/**/*.py", "plugin/**/*.sh"]
+source = [
+    "plugin/**/*.py",
+    "plugin/**/*.sh",
+    "plugin/dashboard_web/index.html",
+    "plugin/dashboard_web/dashboard.js",
+    "plugin/dashboard_web/dashboard_api.js",
+    "plugin/dashboard_web/dashboard_render.js",
+    "plugin/dashboard_web/dashboard.css",
+]
 tests = ["plugin/tests/**", "plugin/**/tests/**", "plugin/**/test_*.py", "plugin/**/*_test.py", "plugin/**/*.test.*", "plugin/**/*.spec.*"]
 
 [hygiene]
@@ -1801,7 +1809,8 @@ paths = [
 tests = ["plugin/tests/test_dispatch_queue.py", "plugin/tests/roomy_meminfo.py"]
 # Lead-approved raise to 1425 per expert b-20261215-1425-8fcf after extracting dispatch_queue_cli.py.
 # Lead grants b-20261216-1158-3ef0 and b-20261216-1217-bf77 (expert b-20261216-1157-3dea) raise budget_lines to 1484 and add agent_ops.review_backpressure for Loop Engineering P5 (h-20261216-0252-beb0).
-budget_lines = 1484
+# Lead grant b-20261216-1902-3584 covers the read-only dashboard queue accessor.
+budget_lines = 1500
 reason = "RAM-based worker admission in front of dispatch, and the durable dispatch queue the tick drains (d-20261213-1413-4476); budget at its measured size, source plus tests, plus 15%."
 owns = "Admitting a new local worker only when MemAvailable minus its RAM still covers a small floor in every mode, with no CI reserve, never by worker count; otherwise asking for an offload host or queueing the request; draining the queue first in, first out with the original repo, mode, kind, name and division; start, failure and long-wait briefs; and the dispatch-queue list, cancel and drain commands; and the owner-set [priority] ranks by repository or division, aged one level per 30 minutes, that order the queue."
 capabilities = []
@@ -2108,3 +2117,92 @@ capabilities = ["subprocess"]
 may_import = []
 consumers = ["agent_ops.garden"]
 public = ["plugin/scripts/agent_ops/garden_loop_health.py"]
+
+# Leaf charters approved by b-20261216-1902-3584 with expert review b-20261216-1902-1915.
+[[module]]
+name = "agent_ops.dashboard_index"
+paths = ["plugin/scripts/agent_ops/dashboard_index*.py"]
+tests = []
+budget_lines = 800
+reason = "Phase 2 usage index and local estimates."
+owns = "Incremental SQLite usage ingestion, checkpoints, aggregation, and rates."
+capabilities = ["database"]
+external = []
+may_import = []
+consumers = []
+public = ["plugin/scripts/agent_ops/dashboard_index.py"]
+
+[[module]]
+name = "agent_ops.dashboard_snapshot"
+paths = ["plugin/scripts/agent_ops/dashboard_snapshot*.py"]
+tests = []
+budget_lines = 420
+reason = "Phase 2 read-only dashboard projections."
+owns = "Projecting collected status into dashboard v1 rows and reporting observation freshness."
+capabilities = []
+external = []
+may_import = []
+consumers = []
+public = ["plugin/scripts/agent_ops/dashboard_snapshot.py"]
+
+[[module]]
+name = "agent_ops.dashboard_http"
+paths = ["plugin/scripts/agent_ops/dashboard_http*.py"]
+tests = []
+budget_lines = 410
+reason = "Phase 2 dashboard v1 WSGI surface."
+owns = "Read routes, request validation, bearer credentials, and the loopback server boundary."
+capabilities = ["network"]
+external = []
+may_import = []
+consumers = []
+public = ["plugin/scripts/agent_ops/dashboard_http.py"]
+
+[[module]]
+name = "agent_ops.dashboard_tui"
+paths = ["plugin/scripts/agent_ops/dashboard_tui*.py"]
+tests = []
+budget_lines = 360
+reason = "Phase 2 terminal dashboard."
+owns = "Curses views, navigation, and polling of dashboard API v1."
+capabilities = ["network"]
+external = []
+may_import = []
+consumers = []
+public = ["plugin/scripts/agent_ops/dashboard_tui.py"]
+
+[[module]]
+name = "agent_ops.dashboard_web"
+paths = [
+    "plugin/dashboard_web/index.html",
+    "plugin/dashboard_web/dashboard.js",
+    "plugin/dashboard_web/dashboard_api.js",
+    "plugin/dashboard_web/dashboard_render.js",
+    "plugin/dashboard_web/dashboard.css",
+]
+tests = []
+budget_lines = 420
+reason = "Phase 2 browser dashboard."
+owns = "Responsive browser views and polling of dashboard API v1."
+capabilities = ["network"]
+external = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "tests.dashboard_reads"
+paths = []
+tests = [
+    "plugin/tests/test_dashboard_index.py",
+    "plugin/tests/test_dashboard_snapshot.py",
+    "plugin/tests/test_dashboard_http.py",
+    "plugin/tests/test_dashboard_tui.py",
+    "plugin/tests/dashboard_fixtures/**",
+]
+budget_lines = 620
+reason = "Phase 2 dashboard read coverage."
+owns = "Regression coverage for ingestion, projections, API authentication, and client parity."
+capabilities = []
+external = []
+may_import = []
+consumers = []

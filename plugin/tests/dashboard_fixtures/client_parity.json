@@ -1,0 +1,20 @@
+{
+  "api_version": 1,
+  "as_of": "1970-01-01T00:01:41Z",
+  "sources": {
+    "herdr": {"state": "ready", "observed_at": "1970-01-01T00:01:40Z", "reason": null},
+    "runs": {"state": "loading", "observed_at": null, "reason": null},
+    "queue": {"state": "loading", "observed_at": null, "reason": null},
+    "decisions": {"state": "loading", "observed_at": null, "reason": null},
+    "holds": {"state": "loading", "observed_at": null, "reason": null},
+    "usage": {"state": "loading", "observed_at": null, "reason": null}
+  },
+  "capabilities": {"writes": false},
+  "data": {
+    "total": 2,
+    "items": [
+      {"id": "w:p1", "label": "Builder [1]", "division": "practice", "run_id": null, "state": "running"},
+      {"id": "w:p2", "label": "<Verify>", "division": "practice", "run_id": null, "state": "idle"}
+    ]
+  }
+}
