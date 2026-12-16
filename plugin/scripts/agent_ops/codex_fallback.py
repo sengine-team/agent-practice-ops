@@ -66,8 +66,7 @@ def as_fallback(
 
 
 def _division(cwd: Path) -> str:
-    named = os.environ.get("AGENT_OPS_DIVISION", "")
-    if named:
+    if named := os.environ.get("AGENT_OPS_DIVISION"):
         return named
     return divisions_match.resolve_division(cwd, divisions.load_divisions()).name
 

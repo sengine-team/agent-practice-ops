@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from agent_ops import host_pin
+from agent_ops.host_pin import KINDS as KINDS
+from agent_ops.host_pin import Kind as Kind
+from agent_ops.host_pin import parse_kind as parse_kind
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -12,12 +15,11 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import CommandResult, Runner
 
-Kind = Literal["claude", "codex", "grok", "agy"]
-KINDS: tuple[Kind, ...] = ("claude", "codex", "grok", "agy")
 OVERSEE_AGY_MODEL = "gemini-4-neon-low"
 DIVISION_AGY_MODEL = "gemini-4-neon-low"
 WORKER_AGY_MODEL = host_pin.DEFAULT_AGY_MODEL
 AGY_WORKER_ROLES = frozenset({"build", "garden"})
+_AGY_DESK_MODELS = {"oversee": OVERSEE_AGY_MODEL, "route": DIVISION_AGY_MODEL}
 DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
 DEFAULT_CODEX_EFFORT = "medium"
 DEFAULT_GROK_MODEL = "grok-4.7"
@@ -33,11 +35,6 @@ _ENV_KINDS: tuple[tuple[str, Kind], ...] = (
     ("GROK_SESSION_ID", "grok"),
     ("GROK_CLI", "grok"),
 )
-
-
-def parse_kind(raw: object) -> Kind | None:
-    """Return a valid host kind if ``raw`` matches one of ``KINDS``, else None."""
-    return next((kind for kind in KINDS if raw == kind), None)
 
 
 def oversee_host(
@@ -61,9 +58,9 @@ def model_args_for(
 ) -> tuple[str, ...]:
     """Build native model and effort CLI flags for ``kind``."""
     if kind == "agy":
-        return host_pin.agy_model_args(
-            model, effort, hints=hints, worker=role in AGY_WORKER_ROLES
-        )
+        if role in AGY_WORKER_ROLES:
+            return host_pin.agy_model_args(model, effort, hints=hints)
+        model = model or _AGY_DESK_MODELS.get(role, host_pin.AGY_HIGH_MODEL)
     if kind == "codex":
         return (
             "-m",
@@ -83,6 +80,21 @@ def model_args_for(
     return tuple(args)
 
 
+def picked_model_args(
+    kind: Kind, data: JsonObject, role: str, hints: tuple[str, str]
+) -> tuple[str, ...]:
+    """Translate a quota pick. Build and garden choose Agy tiers from request hints."""
+    if kind == "agy" and role in AGY_WORKER_ROLES:
+        return model_args_for(kind, role=role, hints=hints)
+    model, effort = data.get("model"), data.get("effort")
+    return model_args_for(
+        kind,
+        model if isinstance(model, str) else None,
+        effort if isinstance(effort, str) else "",
+        role=role,
+    )
+
+
 def _herdr_overseer_kind(
     herdr: Runner, pane_id: str, division_agent: str
 ) -> Kind | None:
@@ -96,8 +108,8 @@ def _herdr_overseer_kind(
     }
     by_name = {str(r.get("name")): r.get("agent") for r in agents if r.get("name")}
     candidates = (
-        by_pane.get(pane_id) if pane_id else None,
-        by_name.get(division_agent) if division_agent else None,
+        by_pane.get(pane_id),
+        by_name.get(division_agent),
         by_name.get("oversee"),
     )
     return next((k for raw in candidates if (k := parse_kind(raw)) is not None), None)

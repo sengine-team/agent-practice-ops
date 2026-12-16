@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.quota_detect import (
-    AGY_WORKER_ROLES,
     DIVISION_AGY_MODEL,
     KINDS,
     OVERSEE_AGY_MODEL,
@@ -19,6 +18,7 @@ from agent_ops.quota_detect import (
     model_args_for,
     oversee_host,
     parse_kind,
+    picked_model_args,
     stale_hint_flags,
 )
 
@@ -113,19 +113,7 @@ def pick_via_quota(
         return None
     if kind in exclude:
         return _next_best(data, exclude, role, hints)
-    return kind, _picked_args(kind, data, role, hints)
-
-
-def _picked_args(
-    kind: Kind, data: JsonObject, role: str, hints: tuple[str, str]
-) -> tuple[str, ...]:
-    if kind == "agy" and role in AGY_WORKER_ROLES:
-        # Quota ranks providers, but only the caller's hints set an agy worker tier.
-        return model_args_for(kind, role=role, hints=hints)
-    raw_model, raw_effort = data.get("model"), data.get("effort")
-    model = raw_model if isinstance(raw_model, str) else ""
-    picked = raw_effort if isinstance(raw_effort, str) else ""
-    return model_args_for(kind, model, picked, role=role)
+    return kind, picked_model_args(kind, data, role, hints)
 
 
 def _score(row: JsonObject) -> float:

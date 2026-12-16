@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _dispatch_helpers import fake_herdr as _dispatch_herdr
-from agent_ops import dispatch_batch, dispatch_worker, prompts, quota_select
+from _dispatch_helpers import init_repo
+from agent_ops import cli, dispatch_batch, dispatch_worker, prompts, quota_select
 from agent_ops.commands import CommandResult
 from agent_ops.tiers import TierTarget
 
@@ -133,6 +134,32 @@ def test_excluded_pick_preserves_agy_worker_strength() -> None:
         exclude=("codex",),
         hints=("light", ""),
     ) == ("agy", ("--model", "gemini-4-hydrogen-medium"))
+
+
+@pytest.mark.parametrize(
+    ("mode", "flags", "model"),
+    [
+        ("garden", ["--strength=light"], "gemini-4-hydrogen-medium"),
+        ("review", [], "gemini-4-neon-high"),
+        ("investigate", [], "gemini-4-neon-high"),
+    ],
+)
+def test_dispatch_uses_the_agy_model_for_the_requested_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    flags: list[str],
+    model: str,
+) -> None:
+    repo = init_repo(tmp_path)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        dispatch_worker, "make_runner", lambda _n: _dispatch_herdr(calls)
+    )
+    argv = ["dispatch", str(repo), "Read docs", f"--mode={mode}", "--kind=agy"]
+    assert cli.main([*argv, *flags]) == 0
+    start = next(a for a in calls if a[:2] == ["agent", "start"])
+    assert start[start.index("--model") + 1] == model
 
 
 def test_select_host_prefers_explicit_then_quota_then_overseer_engine(
