@@ -173,6 +173,12 @@ Overseer approved redesign of agent_ops.prompts: agent-practice: 2026-12-15: "Fo
 
 Overseer approved redesign of agent_ops.quota_select: agent-practice: 2026-12-15: "Fold host_pin pin resolution (473 measured lines) into the 2027-01-13 quota_select redesign review."
 
+Lead decision `b-20261216-2342-e0c2` grants the 570-line cap under the routine Sprawl delegation. Independent review `b-20261216-2342-c499` verified the Antigravity model defaults and the measured budget.
+
+Overseer approved redesign of agent_ops.quota_select: agent-practice: 2026-12-16: "redesign:agent_ops.quota_select"
+
+Keep the January 13, 2027 redesign checkpoint for quota selection, including the Antigravity defaults for garden, review, and investigate.
+
 Overseer approved redesign of agent_ops.wake: agent-practice: 2026-12-15: "Fold GAP-01/02 wake queue delivery changes (585 measured lines) into the 2027-01-13 wake redesign."
 
 Overseer approved redesign of tests.garden: agent-practice: 2026-12-15: "Fold GAP-01/02 garden escalation and digest wake regression tests (915 measured lines) into the 2027-01-13 garden test redesign."

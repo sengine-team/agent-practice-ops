@@ -974,7 +974,9 @@ paths = [
 tests = ["plugin/tests/test_quota_select.py"]
 # raised 2026-12-10 for d-20261210-0310-4824: pick_via_quota(exclude=...) for the Codex fallback host; measured 465 plus 5 lines
 # Lead-approved raise to 473 per expert b-20261215-1647-900a for host_pin Step 2 wiring.
-budget_lines = 473
+# Lead grant b-20261216-2342-e0c2 (expert b-20261216-2342-c499) covers Antigravity model selection and regressions.
+# Redesign checkpoint 2027-01-13.
+budget_lines = 570
 reason = "Opt-in agent-practice-quota-select integration and overseer-engine fallback for prompts, oversee, dispatch, and spawn."
 owns = "Opt-in host/model picking via agent-practice-quota-select and detecting the running overseer engine as fallback across prompts, dispatch, and spawn."
 capabilities = ["subprocess"]
