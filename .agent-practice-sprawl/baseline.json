@@ -431,6 +431,42 @@
       "agent_ops.codex_trust -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
+      "agent_ops.dashboard_index -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
+        "value": 1
+      },
+      "agent_ops.dashboard_snapshot -> agent_ops.decisions : plugin/scripts/agent_ops/decision_records.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
+        "value": 1
+      },
+      "agent_ops.dashboard_snapshot -> agent_ops.dispatch_queue : plugin/scripts/agent_ops/dispatch_queue_store.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
+        "value": 1
+      },
+      "agent_ops.dashboard_snapshot -> agent_ops.division_status : plugin/scripts/agent_ops/division_status_collect.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
+        "value": 1
+      },
+      "agent_ops.dashboard_snapshot -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
+        "value": 1
+      },
+      "agent_ops.dashboard_snapshot -> agent_ops.list_views : plugin/scripts/agent_ops/decision_dashboard.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-15",
+        "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve this dashboard read crossing.",
+        "value": 1
+      },
       "agent_ops.decision_observation -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "value": 1
       },
@@ -581,12 +617,6 @@
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
-      "agent_ops.desks -> agent_ops.merge_holds : plugin/scripts/agent_ops/merge_hold_gate.py": {
-        "accepted": "2026-12-15",
-        "expires": "2027-03-14",
-        "reason": "Lead grant b-20261215-2010-c772 and expert brief b-20261215-2011-c7e1 approve reusing the decision and hold lookup for exact ready-work fingerprints.",
-        "value": 1
-      },
       "agent_ops.desks -> agent_ops.message : plugin/scripts/agent_ops/message_delivery.py": {
         "expires": "2027-03-13",
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
@@ -642,12 +672,6 @@
         "reason": "owner grant b-20261213-2301-4c22 (owner answer 2026-12-13 23:51 'approve it too', routed h-20261213-2351-4181, applied b-20261213-2352-6c03): new modules agent_ops.desks and agent_ops.desk_hook and their 21 module edges, so idle division desks end their agent process and start again when work arrives (d-20261213-2149-7260)",
         "value": 1
       },
-      "agent_ops.dirty_report -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_target.py": {
-        "accepted": "2026-12-13",
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant per review b-20261213-1230-c91f (cleanup and handoff dirty_report edges)",
-        "value": 1
-      },
       "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
         "accepted": "2026-12-13",
         "expires": "2027-03-13",
@@ -664,18 +688,6 @@
         "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
-        "value": 1
-      },
-      "agent_ops.dirty_report -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
-        "accepted": "2026-12-13",
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant per review b-20261213-1230-c91f (cleanup and handoff dirty_report edges)",
-        "value": 1
-      },
-      "agent_ops.dirty_report -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-13",
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant per review b-20261213-1230-c91f (cleanup and handoff dirty_report edges)",
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.codex_launch : plugin/scripts/agent_ops/herdr_verify.py": {
@@ -974,18 +986,6 @@
         "value": 1
       },
       "agent_ops.executor_recovery -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-15",
-        "expires": "2027-03-14",
-        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
-        "value": 1
-      },
-      "agent_ops.executor_recovery -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-15",
-        "expires": "2027-03-14",
-        "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
-        "value": 1
-      },
-      "agent_ops.executor_recovery -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
@@ -1850,18 +1850,6 @@
         "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
         "value": 1
       },
-      "agent_ops.plugin_scope -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-13",
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
-        "value": 1
-      },
-      "agent_ops.plugin_scope -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-13",
-        "expires": "2027-03-13",
-        "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
-        "value": 1
-      },
       "agent_ops.preempt -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
         "accepted": "2026-12-15",
         "expires": "2027-03-14",
@@ -1875,12 +1863,6 @@
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_launch.py": {
-        "accepted": "2026-12-15",
-        "expires": "2027-03-14",
-        "reason": "Reuse run records, host-aware dispatch lookup, worktree state, and division pause state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
-        "value": 1
-      },
-      "agent_ops.preempt -> agent_ops.dispatch_worktree : plugin/scripts/agent_ops/dispatch_worktree_store.py": {
         "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Reuse run records, host-aware dispatch lookup, worktree state, and division pause state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
@@ -1908,18 +1890,6 @@
         "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Resolve division and fleet state and reuse the pause decision rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
-        "value": 1
-      },
-      "agent_ops.preempt -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-15",
-        "expires": "2027-03-14",
-        "reason": "Run host-aware commands, parse pane state, and notify resumed workers (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
-        "value": 1
-      },
-      "agent_ops.preempt -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
-        "accepted": "2026-12-15",
-        "expires": "2027-03-14",
-        "reason": "Run host-aware commands, parse pane state, and notify resumed workers (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
@@ -1989,12 +1959,6 @@
         "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
-        "value": 1
-      },
-      "agent_ops.release -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
-        "accepted": "2026-12-14",
-        "expires": "2027-03-13",
-        "reason": "Release grant validation calls shared git runner after dispatch_release move under lead grant b-20261214-0513-20a3 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
         "value": 1
       },
       "agent_ops.release -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {

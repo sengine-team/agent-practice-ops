@@ -212,6 +212,8 @@ Lead decision `b-20261215-2010-c772` and expert brief `b-20261215-2011-c7e1`
 raise the division status cap to 1,703 lines for waiting-plan filtering and
 regression tests. The January 14 review still applies.
 
+Overseer approved redesign of agent_ops.division_status: agent-practice: 2026-12-16: "Lead decision b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 grant a 1,848-line cap for the read-only dashboard inventory and the landed ready-work tests. Keep the January 14, 2027 review of the status and ready-work boundary."
+
 Overseer approved redesign of agent_ops.merge_holds: agent-practice: 2026-12-15: "By 2027-01-13, review the live-link walk, merge receipt checks, and exact-key ready-work decision brief and hold lookup within the existing module. Consolidate repeated dispatch test setup and keep the observe, enforce, pinned-tip, and exact-key ready-work regressions."
 
 Lead decision `b-20261215-2017-14b0` and expert brief `b-20261215-2018-6dcf`

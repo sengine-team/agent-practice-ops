@@ -6,6 +6,8 @@ from dataclasses import dataclass, field, replace
 from threading import Lock
 from typing import TYPE_CHECKING, Literal, final
 
+from agent_ops.dashboard_snapshot_live import collect as collect
+from agent_ops.dashboard_snapshot_live import dashboard_root as dashboard_root
 from agent_ops.dashboard_snapshot_rows import (
     FIELDS,
     SOURCE,

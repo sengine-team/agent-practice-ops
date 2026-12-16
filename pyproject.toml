@@ -5,6 +5,9 @@ description = "Development tools for Agent Practice Ops"
 requires-python = ">=3.13"
 dependencies = []
 
+[project.optional-dependencies]
+dashboard = ["waitress==3.0.2"]
+
 [dependency-groups]
 dev = [
     "pytest>=8",

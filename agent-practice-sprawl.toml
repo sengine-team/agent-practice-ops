@@ -295,12 +295,13 @@ tests = ["plugin/tests/test_divisions.py"]
 # b-20261215-1845-e3db approves live run worker attribution, measured after merging master.
 # Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
 # Lead grant b-20261216-1120-c809 (expert b-20261216-1120-5a7d) raises the budget to 1458 for passive worker events.
-budget_lines = 1458
+# Lead grant b-20261216-2018-e89d (expert b-20261216-2017-45a7) covers dashboard Step 2.
+budget_lines = 1459
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.list_views", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.projects_root", "agent_ops.desk_hook"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.recipe_exec"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.recipe_exec", "agent_ops.dashboard_snapshot"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -478,6 +479,7 @@ paths = [
     "plugin/scripts/agent_ops/division_status.py",
     "plugin/scripts/agent_ops/division_status_cli.py",
     "plugin/scripts/agent_ops/division_status_collect.py",
+    "plugin/scripts/agent_ops/division_status_herdr.py",
     "plugin/scripts/agent_ops/division_status_store.py",
     "plugin/scripts/agent_ops/division_status_render.py",
     "plugin/scripts/agent_ops/division_ready.py",
@@ -491,12 +493,13 @@ tests = ["plugin/tests/test_division_status.py", "plugin/tests/test_ready_work.p
 # Lead decision b-20261215-2023-0fd1 and expert b-20261215-2024-28dd cover refactor priority ordering.
 # Lead grant b-20261215-2043-88b3 (expert b-20261215-2043-9e11) covers the measured Batch 3 changes.
 # Measured and approved in b-20261216-1929-1268 (expert b-20261216-1929-f383).
-budget_lines = 1769
+# Lead grant b-20261216-2018-e89d (expert b-20261216-2017-45a7) covers dashboard Step 2.
+budget_lines = 1848
 reason = "Deterministic all-division status report generated on oversee startup when missing or stale (ADR 0004)."
 owns = "Collecting division leader state, active/recent runs, open briefs, pending handoffs, and garden freshness into a cached all-division status report for General Staff startup."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.divisions", "agent_ops.tools"]
-consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.prompts"]
+consumers = ["agent_ops.cli", "agent_ops.leader_guard", "agent_ops.prompts", "agent_ops.dashboard_snapshot"]
 
 [[module]]
 name = "agent_ops.sidecars"
@@ -676,7 +679,8 @@ tests = []
 # Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
 # Lead grant b-20261215-2135-a1b7 (expert b-20261215-2134-5e1b) covers priority delivery on 2f3a478.
 # Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
-budget_lines = 947
+# Lead grant b-20261216-2018-e89d (expert b-20261216-2017-45a7) covers dashboard Step 2.
+budget_lines = 950
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery (ADR 0004). Lead decision b-20261214-0818-6e10 granted the measured cap for explicit dependency closure and timing checks."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
@@ -1138,7 +1142,7 @@ reason = "Decision b-20261212-0450-4231 (approved by ap:ovr) charters bounded co
 owns = "Bounded text formatting, deduplication, and deterministic context-filtering views for briefs, decisions, handoffs, and events."
 capabilities = []
 may_import = ["agent_ops.divisions", "agent_ops.handoffs", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli", "agent_ops.decisions", "agent_ops.divisions", "agent_ops.handoffs"]
+consumers = ["agent_ops.cli", "agent_ops.decisions", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.dashboard_snapshot"]
 
 [[module]]
 name = "tests.context_filtering"
@@ -1173,7 +1177,7 @@ reason = "Decision b-20261211-2131-7be2 charters deterministic multi-host token 
 owns = "Parsing session transcripts across claude, codex, grok, and agy into per-turn and cumulative token/cache buckets, recording session bindings and completion attributions, flagging low-cache-hit outliers, and rendering usage and garden telemetry reports."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.usage_events", "agent_ops.usage_breakdowns", "agent_ops.usage_views"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.garden", "agent_ops.hook"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.garden", "agent_ops.hook", "agent_ops.dashboard_index"]
 
 [[module]]
 name = "tests.token_usage"
@@ -1192,7 +1196,7 @@ reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c 
 owns = "Pure decoding of prompts, tool attempts, and explicit skill invocations from four transcript formats."
 capabilities = []
 may_import = []
-consumers = ["agent_ops.token_usage", "agent_ops.garden_determinism", "agent_ops.usage_breakdowns"]
+consumers = ["agent_ops.token_usage", "agent_ops.garden_determinism", "agent_ops.usage_breakdowns", "agent_ops.dashboard_index"]
 public = ["plugin/scripts/agent_ops/usage_events.py", "plugin/scripts/agent_ops/usage_events_io.py", "plugin/scripts/agent_ops/usage_event_fields.py"]
 
 [[module]]
@@ -1204,7 +1208,7 @@ reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c 
 owns = "Role and model attribution, activity counts, and observed context-size distributions and coverage."
 capabilities = []
 may_import = ["agent_ops.usage_events"]
-consumers = ["agent_ops.token_usage"]
+consumers = ["agent_ops.token_usage", "agent_ops.dashboard_index"]
 public = ["plugin/scripts/agent_ops/usage_breakdowns.py", "plugin/scripts/agent_ops/usage_breakdown_values.py"]
 
 [[module]]
@@ -1341,11 +1345,12 @@ tests = ["plugin/tests/test_cli.py"]
 # raised from 1587 to 1588 for settle_layout, lead grant b-20261214-0454-ba38
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
 # Lead grant b-20261216-0647-dc4a and expert b-20261216-0647-02f1 cover six maintenance CLI lines.
-budget_lines = 1616
+# Lead grant b-20261216-1902-3584 covers the dashboard CLI commands.
+budget_lines = 1628
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.maintenance", "agent_ops.recipe_exec"]
+may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.maintenance", "agent_ops.recipe_exec", "agent_ops.dashboard_http", "agent_ops.dashboard_tui"]
 consumers = ["agent_ops.message"]
 
 [[module]]
@@ -1394,7 +1399,7 @@ reason = "Decision brief collection, division review, gate provenance, and one d
 owns = "Collecting decision briefs, recording decision state, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.authority", "agent_ops.decision_observation", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.list_views", "agent_ops.sprawl_approvals", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli", "agent_ops.desks"]
+consumers = ["agent_ops.cli", "agent_ops.desks", "agent_ops.dashboard_snapshot"]
 
 [[module]]
 name = "agent_ops.authority"
@@ -1822,7 +1827,7 @@ reason = "RAM-based worker admission in front of dispatch, and the durable dispa
 owns = "Admitting a new local worker only when MemAvailable minus its RAM still covers a small floor in every mode, with no CI reserve, never by worker count; otherwise asking for an offload host or queueing the request; draining the queue first in, first out with the original repo, mode, kind, name and division; start, failure and long-wait briefs; and the dispatch-queue list, cancel and drain commands; and the owner-set [priority] ranks by repository or division, aged one level per 30 minutes, that order the queue."
 capabilities = []
 may_import = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.offload", "agent_ops.tools", "agent_ops.preempt", "agent_ops.review_backpressure"]
-consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.recipe_exec"]
+consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.recipe_exec", "agent_ops.dashboard_snapshot"]
 
 [[module]]
 name = "agent_ops.merge_holds"
@@ -1838,7 +1843,7 @@ reason = "Handoff h-20261213-2210-732c: structured merge holds so owner review a
 owns = "The merge hold store and its agent-ops hold command, parsing hold lines from worker briefs, and refusing dispatch and unit merges past an open hold or a diff a live config symlink exposes."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.authority"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean", "agent_ops.desks", "agent_ops.cleanup_prune", "agent_ops.offload_return"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean", "agent_ops.desks", "agent_ops.cleanup_prune", "agent_ops.offload_return", "agent_ops.dashboard_snapshot"]
 public = [
     "plugin/scripts/agent_ops/merge_holds.py",
     "plugin/scripts/agent_ops/merge_hold_gate.py",
@@ -2131,13 +2136,14 @@ public = ["plugin/scripts/agent_ops/garden_loop_health.py"]
 name = "agent_ops.dashboard_index"
 paths = ["plugin/scripts/agent_ops/dashboard_index*.py"]
 tests = []
-budget_lines = 800
+# Lead grant b-20261216-2018-e89d (expert b-20261216-2017-45a7) covers dashboard Step 2.
+budget_lines = 1082
 reason = "Phase 2 usage index and local estimates."
 owns = "Incremental SQLite usage ingestion, checkpoints, aggregation, and rates."
 capabilities = ["database"]
 external = []
-may_import = []
-consumers = []
+may_import = ["agent_ops.token_usage", "agent_ops.usage_events", "agent_ops.usage_breakdowns"]
+consumers = ["agent_ops.dashboard_http"]
 public = ["plugin/scripts/agent_ops/dashboard_index.py"]
 
 [[module]]
@@ -2149,8 +2155,8 @@ reason = "Phase 2 read-only dashboard projections."
 owns = "Projecting collected status into dashboard v1 rows and reporting observation freshness."
 capabilities = []
 external = []
-may_import = []
-consumers = []
+may_import = ["agent_ops.division_status", "agent_ops.dispatch_queue", "agent_ops.decisions", "agent_ops.list_views", "agent_ops.merge_holds", "agent_ops.divisions"]
+consumers = ["agent_ops.dashboard_http"]
 public = ["plugin/scripts/agent_ops/dashboard_snapshot.py"]
 
 [[module]]
@@ -2161,22 +2167,23 @@ budget_lines = 410
 reason = "Phase 2 dashboard v1 WSGI surface."
 owns = "Read routes, request validation, bearer credentials, and the loopback server boundary."
 capabilities = ["network"]
-external = []
-may_import = []
-consumers = []
+external = ["waitress"]
+may_import = ["agent_ops.dashboard_index", "agent_ops.dashboard_snapshot"]
+consumers = ["agent_ops.cli"]
 public = ["plugin/scripts/agent_ops/dashboard_http.py"]
 
 [[module]]
 name = "agent_ops.dashboard_tui"
 paths = ["plugin/scripts/agent_ops/dashboard_tui*.py"]
 tests = []
-budget_lines = 360
+# Lead grant b-20261216-2018-e89d (expert b-20261216-2017-45a7) covers dashboard Step 2.
+budget_lines = 382
 reason = "Phase 2 terminal dashboard."
 owns = "Curses views, navigation, and polling of dashboard API v1."
 capabilities = ["network"]
 external = []
 may_import = []
-consumers = []
+consumers = ["agent_ops.cli"]
 public = ["plugin/scripts/agent_ops/dashboard_tui.py"]
 
 [[module]]
@@ -2207,7 +2214,8 @@ tests = [
     "plugin/tests/test_dashboard_tui.py",
     "plugin/tests/dashboard_fixtures/**",
 ]
-budget_lines = 620
+# Lead grant b-20261216-2018-e89d (expert b-20261216-2017-45a7) covers dashboard Step 2.
+budget_lines = 637
 reason = "Phase 2 dashboard read coverage."
 owns = "Regression coverage for ingestion, projections, API authentication, and client parity."
 capabilities = []

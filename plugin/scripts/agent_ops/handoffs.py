@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from contextlib import nullcontext
 from typing import TYPE_CHECKING
 
 from agent_ops import desk_hook, division_pause, divisions, inbox_cutover
@@ -155,10 +156,12 @@ def list_handoffs(
     include_done: bool = False,
     status: str | None = None,
     inbox: bool = False,
+    read_only: bool = False,
 ) -> list[Handoff]:
     status = status or ("all" if include_done else "pending")
-    with divisions.file_lock(Migration(handoffs_dir()).journal):
-        items = list(Migration(handoffs_dir()).entries())
+    migration = Migration(handoffs_dir())
+    with nullcontext() if read_only else divisions.file_lock(migration.journal):
+        items = list(migration.entries())
     divs = divisions.load_divisions() if division else {}
 
     def ok(i: Handoff) -> bool:

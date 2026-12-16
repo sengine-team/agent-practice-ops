@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 from agent_ops import division_ready, divisions, divisions_match
 from agent_ops.division_ready_active import division_runs as division_runs
 from agent_ops.division_ready_active import num_field
+from agent_ops.division_status_herdr import collect_herdr_state as collect_herdr_state
+from agent_ops.division_status_herdr import dashboard_herdr as dashboard_herdr
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 ReadyScope = division_ready.ReadyScope
@@ -15,71 +17,24 @@ load_activity_index = division_ready.load_activity_index
 ready_work_items = division_ready.ready_work_items
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from agent_ops.commands import Runner
+    from collections.abc import Iterator, Mapping
 
 RECENT_RUN_WINDOW_SECONDS = 24 * 3600.0
 _LIVE_RUN_STATUSES = frozenset({"running", "paused", "wrapping-up", "draining"})
 
 
-def _herdr_list(herdr: Runner, kind: str) -> tuple[bool, list[JsonObject]]:
-    res = herdr([kind, "list"])
-    parsed = loads_object(res.stdout) if res.returncode == 0 else None
-    result = parsed.get("result") if parsed is not None else None
-    rows = result.get(f"{kind}s") if isinstance(result, JsonObject) else None
-    if not is_list(rows):
-        return False, []
-    objects = [row for row in rows if isinstance(row, JsonObject)]
-    return len(objects) == len(rows), objects
-
-
-def _parse_live_agents(rows: list[JsonObject]) -> dict[str, tuple[str, str, str]]:
-    live: dict[str, tuple[str, str, str]] = {}
-    for row in rows:
-        name, ws_id, pane = row.get("name"), row.get("workspace_id"), row.get("pane_id")
-        if isinstance(name, str) and isinstance(ws_id, str) and isinstance(pane, str):
-            raw_st = row.get("agent_status")
-            st = raw_st if isinstance(raw_st, str) and raw_st else "live"
-            live[name] = (st, ws_id, pane)
-    return live
-
-
-def _parse_workspaces(rows: list[JsonObject]) -> dict[str, str]:
-    ws_map: dict[str, str] = {}
-    for row in rows:
-        label, ws_id = row.get("label"), row.get("workspace_id")
-        if isinstance(label, str) and isinstance(ws_id, str) and ws_id:
-            ws_map[label] = ws_id
-    return ws_map
-
-
-def collect_herdr_state(
-    runner: Runner,
-) -> tuple[
-    bool, dict[str, tuple[str, str, str]], dict[str, str], frozenset[str] | None
-]:
-    """Query live Herdr agents and workspaces once."""
-    ok_a, agents = _herdr_list(runner, "agent")
-    ok_w, workspaces = _herdr_list(runner, "workspace")
-    return (
-        ok_a and ok_w,
-        _parse_live_agents(agents),
-        _parse_workspaces(workspaces),
-        frozenset(divisions.working_runs(agents)) if ok_a else None,
-    )
+def _run_repo(raw: JsonObject) -> str:
+    repo = raw.get("units_repo")
+    if isinstance(repo, str) and repo:
+        return repo
+    repos = raw.get("repos")
+    return repos[0] if is_list(repos) and repos and isinstance(repos[0], str) else ""
 
 
 def _run_division(raw: JsonObject, loaded: Mapping[str, divisions.Division]) -> str:
-    repo = raw.get("units_repo")
-    path_str = repo if isinstance(repo, str) and repo else ""
-    if not path_str:
-        repos = raw.get("repos")
-        if is_list(repos) and repos and isinstance(repos[0], str):
-            path_str = repos[0]
-    if not path_str:
+    if not (repo := _run_repo(raw)):
         return ""
-    resolved = divisions_match.resolve_division(Path(path_str), loaded)
+    resolved = divisions_match.resolve_division(Path(repo), loaded)
     return "" if resolved.standalone else resolved.name
 
 
@@ -88,6 +43,12 @@ def _read_run_record(record: Path) -> JsonObject | None:
         return loads_object(record.read_text(encoding="utf-8"))
     except OSError:
         return None
+
+
+def _run_records(root: Path) -> Iterator[tuple[str, JsonObject]]:
+    for record in sorted((root / "runs").glob("*/run.json"), reverse=True):
+        if (raw := _read_run_record(record)) is not None:
+            yield str(raw.get("id") or record.parent.name), raw
 
 
 def _run_status(raw: JsonObject, observed: bool | None) -> str:
@@ -108,11 +69,7 @@ def collect_runs(
     active: dict[str, list[str]] = {}
     recent: dict[str, list[str]] = {}
     ungrouped: list[str] = []
-    for record in sorted((root / "runs").glob("*/run.json"), reverse=True):
-        raw = _read_run_record(record)
-        if raw is None:
-            continue
-        rid = str(raw.get("id") or record.parent.name)
+    for rid, raw in _run_records(root):
         status = _run_status(raw, None if live_runs is None else rid in live_runs)
         label = f"{raw.get('title') or raw.get('goal') or rid} [{status}, {rid}]"
         div_name = _run_division(raw, loaded)
@@ -125,3 +82,26 @@ def collect_runs(
         elif is_recent and div_name:
             recent.setdefault(div_name, []).append(label)
     return active, recent, ungrouped
+
+
+dashboard_root = divisions.state_path
+
+
+def dashboard_runs(root: Path, now: float) -> list[JsonObject]:
+    loaded = divisions.load_divisions()
+    rows: list[JsonObject] = []
+    for rid, raw in _run_records(root):
+        state = str(raw.get("status") or "unknown")
+        started = num_field(raw.get("started"))
+        recent = started is not None and now - started <= RECENT_RUN_WINDOW_SECONDS
+        if state in _LIVE_RUN_STATUSES or recent:
+            rows.append(
+                JsonObject(
+                    id=rid,
+                    label=raw.get("title") or raw.get("goal") or rid,
+                    division=_run_division(raw, loaded),
+                    repo=Path(_run_repo(raw)).name,
+                    state=state,
+                )
+            )
+    return rows

@@ -17,6 +17,8 @@ from agent_ops import (
     codex_hook_incidents,
     codex_trust_cli,
     config,
+    dashboard_http,
+    dashboard_tui,
     decisions_cli,
     desk_cli,
     dispatch_queue,
@@ -223,6 +225,12 @@ def _parser() -> argparse.ArgumentParser:
         sub.add_parser("codex-hook-incidents", help="record live Codex hook failures")
     )
     _ = sub.add_parser("executor-recovery", help="retry transient executor failures")
+    dashboard = sub.add_parser("dashboard")
+    clients = dashboard.add_subparsers(dest="dashboard_command", required=True)
+    dashboard_http.register(
+        clients.add_parser("serve", help="serve the read-only dashboard")
+    )
+    dashboard_tui.register(clients.add_parser("tui", help="open the dashboard"))
     decisions_cli.register(sub.add_parser("decisions", help="manage Herdr decisions"))
     garden.configure_parser(
         sub.add_parser("garden", help="run read-only trace/sprawl/docs digest")
@@ -488,6 +496,7 @@ _COMMANDS: Mapping[str, _Handler] = {
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, par.perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),
     "executor-recovery": lambda _a, m, _c: executor_recovery.tick(m),
+    "dashboard": lambda a, _m, _c: a.dashboard_handler(a),
     "decisions": lambda a, m, _: desk_cli.decisions(
         lambda: decisions_cli.run_command(a, m, _out, _err, log_event), a, m
     ),
