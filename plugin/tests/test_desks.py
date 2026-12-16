@@ -455,13 +455,14 @@ def test_gap14_dispatch_queue_and_clean_wait_briefs_wake_desks(
         desk_wake, "wake_division", lambda t, r, **_k: woken.append((t, r)) or "awake"
     )
     flushed: list[str] = []
-    monkeypatch.setattr(
+    mp = monkeypatch.setattr
+    mp(
         desk_close.message_delivery,
         "flush_pointers",
         lambda q="": flushed.append(q) or [],
     )
     oversee_flushed: list[bool] = []
-    monkeypatch.setattr(
+    mp(
         desk_close.desk_handoffs,
         "flush_oversee",
         lambda *_a, **_k: oversee_flushed.append(True) or [],
@@ -476,50 +477,41 @@ def test_gap14_dispatch_queue_and_clean_wait_briefs_wake_desks(
     )
     _ = dispatch_queue_store.enqueue(entry)
 
-    def still_queued(
-        opts: dispatch_worker.DispatchOptions, e: dispatch_queue_store.QueuedDispatch
+    def fake_launch(
+        o: dispatch_worker.DispatchOptions,
+        e: dispatch_queue_store.QueuedDispatch,
+        **kw: str,
     ) -> dispatch_worker.DispatchResult:
         return dispatch_worker.DispatchResult(
-            "", Path(opts.repo), e.division, "", "", opts.mode, opts.kind, queued=e.id
+            "", Path(o.repo), e.division, "", "", o.mode, o.kind, **kw
         )
 
+    t0 = dispatch_queue.LONG_WAIT_S
     _ = dispatch_queue.drain(
-        perm, now=dispatch_queue.LONG_WAIT_S + 60.0, launch=still_queued
+        perm, now=t0 + 60.0, launch=lambda o, e: fake_launch(o, e, queued=e.id)
     )
     assert any("queued 31 min" in r for t, r in woken if t == "agent-practice")
     assert "agent-practice" in flushed
-
-    def fail_launch(
-        opts: dispatch_worker.DispatchOptions, e: dispatch_queue_store.QueuedDispatch
-    ) -> dispatch_worker.DispatchResult:
-        return dispatch_worker.DispatchResult(
-            "", Path(opts.repo), e.division, "", "", opts.mode, opts.kind, error="boom"
-        )
-
     _ = dispatch_queue.drain(
-        perm, now=dispatch_queue.LONG_WAIT_S + 120.0, launch=fail_launch
+        perm, now=t0 + 120.0, launch=lambda o, e: fake_launch(o, e, error="boom")
     )
     assert any("q-wait failed" in r for t, r in woken if t == "agent-practice")
 
-    qfile = dispatch_queue_store.queue_file()
-    _ = qfile.write_text("{corrupt", encoding="utf-8")
-    assert dispatch_queue_store.entries() == ()
-    assert oversee_flushed
+    _ = dispatch_queue_store.queue_file().write_text("{corrupt", encoding="utf-8")
+    assert (dispatch_queue_store.entries(), bool(oversee_flushed)) == ((), True)
     assert wake.pointer_mark("oversee").with_suffix(".oversee-owed").exists()
     assert any("corrupt" in b.title for b in briefs.list_briefs("oversee"))
 
-    alt_state = tmp_path / "alt-state"
+    alt = tmp_path / "alt-state"
     clean_wait.report_expired(
-        alt_state, {"p9": "closed"}, {"p9": ("24h", "agent-practice")}, dry_run=False
+        alt, {"p9": "closed"}, {"p9": ("24h", "agent-practice")}, dry_run=False
     )
-    assert not any(
-        "pane p9" in h.message
-        for h in handoffs.list_handoffs("agent-practice", inbox=True)
-    )
-    inbox = divisions.read_json_list(alt_state / "handoffs/inbox/agent-practice.json")
+    ap_in = handoffs.list_handoffs("agent-practice", inbox=True)
+    assert not any("pane p9" in h.message for h in ap_in)
+    inbox = divisions.read_json_list(alt / "handoffs/inbox/agent-practice.json")
     assert len(inbox) == 1
     assert "closed waiting worker pane p9" in str(inbox[0].get("message", ""))
-    assert wake.pointer_mark("agent-practice", alt_state).exists()
+    assert wake.pointer_mark("agent-practice", alt).exists()
 
 
 def test_decisions_tick_uses_3s_herdr_timeout_and_notifies_briefs_when_scan_fails(
@@ -560,55 +552,53 @@ def test_oversee_and_start_wrappers_flush_pointers_selectively(
     monkeypatch.setattr(
         message_delivery, "flush_pointers", lambda: flushed.append("ptr") or []
     )
-    for rotate, pane, code in [
-        (True, "p1", 0),
-        (False, "", 0),
-        (True, "", 1),
-        (True, "", 0),
-    ]:
+    cases = ((True, "p1", 0), (False, "", 0), (True, "", 1), (True, "", 0))
+    for rotate, pane, code in cases:
         monkeypatch.setattr(oversee, "cmd_oversee_args", lambda *_, rc=code: rc)
         args = Namespace(rotate=rotate, handoff_pane=pane, spawn_route=False)
         assert desk_cli.oversee_cmd(args, pytest.fail, 1.0) == code
     assert flushed == ["oversee"]
     for route in (False, True):
-        assert (
-            desk_sleep.start_cmd(lambda *_: 0, Namespace(spawn_route=route), 1.0, ".")
-            == 0
-        )
+        args = Namespace(spawn_route=route)
+        assert desk_sleep.start_cmd(lambda *_: 0, args, 1.0, ".") == 0
     assert flushed == ["oversee", "ptr"]
 
 
 def test_unreceivable_leader_inbox_returns_to_oversee(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    loaded = divisions.parse_divisions(
-        {"agent-practice": {"short": "practice", "repos": []}}
-    )
+    loaded = divisions.parse_divisions({"agent-practice": {"short": "practice"}})
     monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
+    inp = handoffs.HandoffInput
     stale = handoffs.add_handoff(
-        handoffs.HandoffInput(
-            "agent:ovr-ap", "Message for ovr-ap", "read the remit", inbox=True
-        ),
+        inp("agent:ovr-ap", "Message for ovr-ap", "read the remit", inbox=True),
         now=1.0,
         receipt="h-message-21877234b0fd2e90c191",
     )
+    bare, acked = (
+        handoffs.add_handoff(inp("ap", "Message for ovr-ap", m, inbox=True), now=t)
+        for m, t in (("bare ap mail", 2.0), ("already read", 3.0))
+    )
+    assert handoffs.acknowledge(acked, now=4.0) is not None
+    _ = wake.pointer_mark("ap").write_text("ovr-ap", encoding="utf-8")
     held = [
-        handoffs.add_handoff(handoffs.HandoffInput(q, "T", "k", inbox=True), now=1.0).id
-        for q in ("agent:ao-build", "agent:ovr-practice")
+        handoffs.add_handoff(inp(q, "T", "k", inbox=True), now=1.0).id
+        for q in ("agent:ao-build", "agent:ovr-practice", "agent-practice")
     ]
-    leader = JsonObject(name="ovr-practice", agent_status="working", workspace_id="wH2")
-    live = FakeHerdr(leader=None, workers=[leader])
+    w = JsonObject(name="ovr-practice", agent_status="working", workspace_id="wH2")
+    live = FakeHerdr(leader=None, workers=[w])
     for server in (FakeHerdr(), FakeHerdr(leader=None)):
         assert desk_ready.wake_idle_ready("", 8000.0, herdr=server) == []
-    parked = handoffs.find_handoff(stale.id)
-    assert parked is not None
-    assert parked.done is None
+    assert [handoffs.find_handoff(i).done for i in (stale.id, bare.id)] == [None, None]
+    assert wake.pointer_mark("ap").is_file()
     assert desk_ready.wake_idle_ready("", 9000.0, herdr=live) == []
-    done = handoffs.find_handoff(stale.id)
-    note = f"Unreceivable agent:ovr-ap {stale.id}. read the remit"
-    assert done is not None
-    assert (done.done, done.delivered) == (9000.0, 9000.0)
+    got = [handoffs.find_handoff(i) for i in (stale.id, bare.id)]
+    assert [(h.done, h.delivered) for h in got if h] == [(9000.0, 9000.0)] * 2
     copies = handoffs.list_handoffs(divisions.OVERSEE_DIVISION, inbox=True)
-    assert [item.message for item in copies] == [note]
-    assert [handoffs.find_handoff(i).done for i in held] == [None, None]
+    assert [item.message for item in copies] == [
+        f"Unreceivable agent:ovr-ap {stale.id}. read the remit",
+        f"Unreceivable ap {bare.id}. bare ap mail",
+    ]
+    assert [handoffs.find_handoff(i).done for i in (*held, acked.id)] == [None] * 4
+    assert not wake.pointer_mark("ap").exists()
     assert wake.pointer_mark("oversee").with_suffix(".oversee-owed").is_file()

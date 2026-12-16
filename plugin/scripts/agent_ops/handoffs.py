@@ -34,6 +34,7 @@ from agent_ops.handoff_store import mark_done as mark_done
 from agent_ops.handoff_store import update_handoff as update_handoff
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -41,14 +42,12 @@ paused_divisions = division_pause.paused
 
 
 def oversee_inbox_fenced() -> bool:
-    """Return whether the cutover or unfinished migration holds Oversee delivery."""
     return inbox_cutover.fenced(inbox_cutover.OVERSEE)
 
 
 def mark_oversee_owed(
     mark: Path, token: str = "wake", *, state_dir: Path | None = None
 ) -> bool:
-    """Atomically mark Oversee owed under the queue lock when unfenced."""
     with divisions.file_lock(handoffs_dir(state_dir) / "queues"):
         if inbox_cutover.fenced(inbox_cutover.OVERSEE, state_dir=state_dir):
             return False
@@ -56,12 +55,38 @@ def mark_oversee_owed(
         return True
 
 
+def delivery_target(
+    division: str, handoff_id: str
+) -> tuple[str, str | None, tuple[str, ...]]:
+    oversee = divisions.OVERSEE_DIVISION
+    if division == oversee:
+        return oversee, None, ()
+    loaded = divisions.load_divisions()
+    found = divisions.find_division(division, loaded)
+    if loaded and found is None:
+        msg = f"Unreceivable division `{division}` handoff {handoff_id}:"
+        return oversee, None, (msg,)
+    target = divisions.agent_name(found or division)
+    return target, (found.name if found else division), ()
+
+
+def find_delivery_notice(
+    item: Handoff, make_receipt: Callable[[str, str, str], str]
+) -> Handoff | None:
+    _, queue, _ = delivery_target(item.division, item.id)
+    key = f"handoff:{item.id}"
+    for dest in dict.fromkeys((queue or divisions.OVERSEE_DIVISION, item.division)):
+        notice = find_handoff(make_receipt(dest, "", key))
+        if notice is not None and notice.inbox:
+            return notice
+    return None
+
+
 def read_handoffs(path: Path) -> list[Handoff]:
     return [h for r in divisions.read_json_list(path) if (h := decode_handoff(r))]
 
 
 def recorded_reminder(item: Handoff, moment: float) -> Handoff | None:
-    """Return the durable source update if the same episode is still current."""
     updated = find_handoff(item.id)
     if updated is not None and updated.runs == item.runs and updated.reminded == moment:
         return updated
@@ -79,15 +104,14 @@ def add_handoff(
     receipt: str = "",
     state_dir: Path | None = None,
 ) -> Handoff:
-    """Queue a handoff, refreshing pending prioritized receipts in place."""
     moment = time.time() if now is None else now
     canonical = canonical_division(item.division, allow_desk=item.inbox)
     oversee = canonical == divisions.OVERSEE_DIVISION
     created = Handoff(
+        canonical,
+        item.title.strip(),
+        item.message.strip(),
         id=receipt or divisions.make_id("h", moment),
-        division=canonical,
-        title=item.title.strip(),
-        message=item.message.strip(),
         created=moment,
         repo=item.repo.strip(),
         run_length=item.run_length.strip(),
@@ -101,11 +125,13 @@ def add_handoff(
         if created.inbox:
             inbox_cutover.require_unfenced_inbox(canonical, state_dir)
         migration = Migration(root)
-        prior = unique_entry(migration.entries(), created.id)
-        if prior is not None:
+        if (prior := unique_entry(migration.entries(), created.id)) is not None:
             path, existing = prior
-            bad = existing.division != canonical or not receipt
-            if bad or (not oversee and path != target):
+            if (
+                existing.division != canonical
+                or not receipt
+                or (not oversee and path != target)
+            ):
                 raise DuplicateHandoffError(created.id)
             return (
                 refresh_receipt(path, migration, existing, created)
@@ -130,7 +156,6 @@ def list_handoffs(
     status: str | None = None,
     inbox: bool = False,
 ) -> list[Handoff]:
-    """Return queued handoffs across all divisions or one division."""
     status = status or ("all" if include_done else "pending")
     with divisions.file_lock(Migration(handoffs_dir()).journal):
         items = list(Migration(handoffs_dir()).entries())
