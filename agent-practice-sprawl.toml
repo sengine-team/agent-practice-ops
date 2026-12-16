@@ -1941,3 +1941,18 @@ owns = "Recipe allowlist, pinned clean-checkout validation, and gate and escalat
 capabilities = []
 may_import = []
 consumers = []
+
+[[module]]
+name = "agent_ops.recipe_exec"
+paths = [
+    "plugin/scripts/agent_ops/recipe_exec/__init__.py",
+    "plugin/scripts/agent_ops/recipe_exec/invoke.py",
+]
+# Lead grant b-20261216-0950-da55 with expert brief b-20261216-0950-1a09.
+budget_lines = 1519
+reason = "Handoff h-20261216-0252-eeaa runs an already-authorized recipe from the tick without a worker pane."
+owns = "Queueing, observing, and running an allowlisted recipe, then filing its gate brief or escalation."
+capabilities = ["subprocess"]
+may_import = []
+consumers = []
+external = []
