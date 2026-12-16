@@ -75,7 +75,7 @@ def skip_line(run: RunPlace, run_id: str) -> str:
     """Why a targeted tick leaves ``run`` alone, or ``""`` when it may tick."""
     if not run_paused(run):
         return ""
-    return f"Run {run_id}: division {run_division(run)} is paused; not ticked."
+    return f"Run {run_id} skipped because division {run_division(run)} is paused."
 
 
 def canonical(query: str) -> str:
@@ -128,8 +128,8 @@ def _apply(rows: dict[str, float], name: str, *, pause: bool, now: float) -> str
 def register(cmd: argparse.ArgumentParser) -> argparse.ArgumentParser:
     """Add ``pause``, ``resume`` and ``paused`` under ``agent-ops divisions``."""
     sub = cmd.add_subparsers(dest="pause_cmd")
-    for verb, text in (("pause", "hold"), ("resume", "release")):
-        one = sub.add_parser(verb, help=f"{text} a division's tick work")
+    for verb in ("pause", "resume"):
+        one = sub.add_parser(verb, help=f"{verb} automatic work pickup for a division")
         _ = one.add_argument("names", nargs="+", metavar="DIVISION")
     listed = sub.add_parser("paused", help="list paused divisions")
     _ = listed.add_argument("--json", action="store_true", dest="pause_json")

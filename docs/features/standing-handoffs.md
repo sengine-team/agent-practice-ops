@@ -9,7 +9,7 @@ last_verified: 2026-12-13
 
 A live division leader picks up open handoffs, ready plans and authorized garden
 fixes until the division pauses, stops or runs out of ready work. Add
-`--run LENGTH` when a handoff needs a time box and linked ticked runs.
+`--run LENGTH` only when the owner requests time-boxed batches.
 
 ## Agent Index
 
@@ -24,7 +24,7 @@ fixes until the division pauses, stops or runs out of ready work. Add
 | ID | Operator action | Actors | Surfaces |
 | --- | --- | --- | --- |
 | `feat.deliver-standing-order` | Queue, deliver, and inspect a standing handoff. | human, llm | cli, tui |
-| `feat.link-handoff-run` | Link a ticked run and mark the order complete. | llm | cli |
+| `feat.link-handoff-run` | Link a requested batch and mark the order complete. | llm | cli |
 | `feat.follow-up-on-handoff` | Queue a follow-up when a dependency brief arrives, the investigation closes, or review is overdue. | human, llm | cli, tui |
 
 ## How to get to it
@@ -37,7 +37,7 @@ orders.
 
 1. From an orchestrator session queue work with
    `agent-ops handoff add DIVISION TITLE MESSAGE`. Save the printed handoff ID.
-   Add `--run 8h` for an eight-hour time box.
+   Add `--run 8h` if the owner requests eight-hour batches.
 2. The receiving lead opens `agent-ops handoff list --division DIVISION` and
    reads the queued order. Use `--inbox` when adding an order that needs an
    out-of-band receipt. The receiving lead records that receipt with

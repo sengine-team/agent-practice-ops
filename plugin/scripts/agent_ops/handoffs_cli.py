@@ -180,9 +180,9 @@ def link_standing_order(handoff_id: str, run_id: str) -> int:
         return 1
     log_event("handoff-run", run=run_id, handoff=hid)
     _out(
-        f"Linked run {run_id} to handoff {hid}. When it ends and ready items remain, "
-        f"start the next run with --handoff {hid}; when none remain, run "
-        f"`agent-ops handoff done {hid}`."
+        f"Linked run {run_id} to handoff {hid}. Keep picking up ready work. "
+        f"Use --handoff {hid} for any further requested batches. "
+        f"When the work is complete, run `agent-ops handoff done {hid}`."
     )
     return 0
 

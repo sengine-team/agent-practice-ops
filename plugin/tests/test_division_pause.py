@@ -276,15 +276,17 @@ def test_isolated_tick_skips_paused_runs_and_resumes_them(
         runs.create_run(
             Run(f"r-{name}", "w", 1.0, 9e9, 0.0, 1, units_repo=str(config / name))
         )
-    monkeypatch.setattr(dispatch, "tick_summary", lambda run, *_a: f"ticked {run.id}")
+    monkeypatch.setattr(
+        dispatch, "tick_summary", lambda run, *_a: f"processed {run.id}"
+    )
     monkeypatch.setattr(cli_parallel, "cmd_tick_dispatches", lambda: 0)
     assert cli.main(["divisions", "pause", "books"]) == 0
     _ = capsys.readouterr()
     assert cli.main(["tick"], now=100.0) == 0
-    assert capsys.readouterr().out.splitlines() == ["ticked r-sys"]
+    assert capsys.readouterr().out.splitlines() == ["processed r-sys"]
     assert cli.main(["tick", "r-books"], now=100.0) == 0
     assert capsys.readouterr().out == (
-        "Run r-books: division books is paused; not ticked.\n"
+        "Run r-books skipped because division books is paused.\n"
     )
     loaded = runs.load_run("r-books")
     assert loaded is not None
@@ -293,8 +295,8 @@ def test_isolated_tick_skips_paused_runs_and_resumes_them(
     _ = capsys.readouterr()
     assert cli.main(["tick"], now=100.0) == 0
     assert sorted(capsys.readouterr().out.splitlines()) == [
-        "ticked r-books",
-        "ticked r-sys",
+        "processed r-books",
+        "processed r-sys",
     ]
 
 
