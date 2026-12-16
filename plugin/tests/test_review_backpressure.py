@@ -45,7 +45,7 @@ def _git(repo: Path, refs: dict[str, str]) -> None:
 def test_config_and_gating(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     t, st, lc = tmp_path, tmp_path / "s", bp.load_config
     _w(t / "b.toml", "[backpressure\nmax_pending_review = ")
-    assert (lc(t / "m.toml").limit_for("ap"), lc(t / "b.toml").default_limit) == (5, 5)
+    assert (lc(t / "m.toml").limit_for("ap"), lc(t / "b.toml").default_limit) == (0, 0)
     txt = "[backpressure]\nmax_pending_review = 4\n[backpressure.divisions]\nap = 2\ndis = 0\nb = true\nn = -1\n[backpressure.media]\nmax_pending_review = 7\n"
     _w(t / "c/agent-ops/config.toml", txt)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(t / "c"))

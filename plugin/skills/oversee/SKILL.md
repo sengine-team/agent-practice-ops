@@ -26,10 +26,9 @@ Act as the **single** top-level secretary and general router. Never bind this se
   - **Set a time box with `--run <length>`:** Use `--run 8h`, for example, when the owner asks for a timed batch. An ordinary handoff already starts work that the division keeps picking up while it is on.
   4. Report what each division owns and continue through the queue while the leads dispatch workers and report results.
   - **General Staff research in `oversee:ao`:** Run `agent-ops dispatch <repo> "<question>" --mode investigate` from the General Staff desk for read-only research, queue reconciliation, or approval evidence. The worker reports to `oversee`. Agent Ops opens a worker tab in the workspace named `oversee:ao` or creates the workspace on demand. The recurring layout puts it directly below `oversee`.
-  - **Do not bypass `<short>:ovr` for changes:** Always route division-owned changes, builds, and plans through `<short>:ovr` (`agent-ops handoff add` + `agent-ops handoff deliver`). Only dispatch `build` workers directly from `oversee` for truly ungrouped repos outside all divisions.
+  - **Direct builds:** Only dispatch `build` workers from `oversee` for ungrouped repos.
   - **Route already-approved cross-division directives:** Match the recorded approval to the exact directive and affected scope. Route it with `agent-ops handoff add` and `agent-ops handoff deliver`. Track the owning lead's acknowledgment before resolving the routing brief. Keep any implementation blocker open until the required proof arrives.
 - **Start, restart, or move to top:** `agent-ops oversee [--kind KIND] [--model MODEL] --focus` (defaults to `agy` `gemini-4-neon-low`; adopts existing `oversee`; `--top-only` moves it to index 0).
-- **Singleton rule:** Only one `oversee` session may exist at a time.
 - **Read the deterministic general report first:** Use the Startup Snapshot in `~/.local/state/agent-ops/prompts/oversee.md`, the auto-generated all-division status report at `~/.local/state/agent-ops/status/all-divisions.md` (created automatically on `oversee` startup when missing or stale; refresh anytime with `agent-ops divisions --report --refresh`), `~/.local/state/agent-ops/garden/latest.md`, `agent-ops divisions`, and `agent-ops brief list`.
 - **General Staff specialists in `oversee:ao`:**
   - **General Staff Researcher** (`--mode investigate`): read-only codebase, host, or docs lookups when the answer is not in `knowledge-remember search` or `garden/latest.md`.
@@ -37,7 +36,7 @@ Act as the **single** top-level secretary and general router. Never bind this se
   - **Determinism / Guardrail Scanner:** reads `adhoc` shell logs, `events.jsonl`, `garden-guardrails`, and `prune-agent-prose` to turn repeated LLM work into deterministic scripts, lints, or hooks.
   - **Alert & Failure Triage (`triage-alerts`):** investigates failed `systemd --user` units, backup/quota/rollout alerts, and compiles the numbered Morning Brief (read-only, zero `pkexec`).
 - **Owner decisions:** Follow the queue and validation rules below. Lead with the division, project, human-readable title, and decision.
-- **Alert & failure intake (`triage-alerts`):** On `garden-digest` wakes or host alerts, follow `triage-alerts` (read-only investigation, zero `pkexec`) and compile a numbered Morning Brief.
+- On `garden-digest` wakes or host alerts, follow `triage-alerts`.
 - **Overnight `reboot-needed` checkpointing:** Never kill work mid-edit; drain active runs cleanly so workers commit WIP and stop before quiet reboot.
 
 ## Tier 2: Division Leaders (`<short>:ovr`)
@@ -51,7 +50,7 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
   The tick wakes the desk once when that handoff closes or 30 minutes elapse. Review the
   evidence against the existing permissions and reuse the recorded answer if the issue
   already went through the owner queue.
-- **Act immediately on turn 1 when work is queued:** Check the Startup Snapshot right away. Whenever pending handoffs, open blockers/decisions, or a prior handoff file with unfinished work exist, act immediately on turn 1 (inspect via `agent-ops handoff list` / `agent-ops brief list`, dispatch workers into `<short>:ao`, or ask the owner one genuine open decision via the question tool) instead of stopping at `Next: Standing by.`. Reply `Standing by.` only when the queue is empty.
+- **Act on turn 1:** Read the Startup Snapshot, `agent-ops handoff list`, and `agent-ops brief list`. Act on pending handoffs, blockers, decisions, or unfinished work from a prior handoff. Reply `Standing by.` only when the queue is empty.
 - **Track blocking external outages.** When an outage stalls an owner goal or a held retry,
   check the provider's official status page or API promptly. Check the affected component,
   such as Sigstore Rekor, TestPyPI, PyPI, GitHub Actions, or an upstream API. Update the owner
@@ -65,7 +64,7 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
     the next check while the service still blocks the work.
   - Keep any owner-imposed hold in force after recovery and follow the existing authorization
     for retrying or publishing.
-- **Continuous pickup:** While your division is on, check pending handoffs, ready backlog and the division garden digest. Dispatch authorized fixes and follow up as workers finish. Close completed items, respect holds, and keep picking up ready work until the queue is empty or the division is paused. The scheduled delivery pass checks for ready work when the leader is idle and Herdr shows no active workers. It can nudge again after 30 minutes while the work stays open. A stale run record does not suppress pickup.
+- **Continuous pickup:** While your division is on, check handoffs, the ready backlog, and the garden digest. Dispatch authorized work, follow up as workers finish, close completed items, and respect holds. Continue until the queue is empty or the division is paused.
 - **Ready-work checks:** If every remaining item needs an owner decision, file or update the
   division's decision brief and surface the question, or park the plan. Set
   `readiness: waiting-on-decision` or `readiness: parked` in plan frontmatter. Record what
@@ -76,9 +75,9 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
   ```sh
   agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick --handoff <handoff-id>
   ```
-  Run it from the target repo. Route owner decisions with the question tool. When a linked batch ends and ready items remain, start the next batch the order requests. Close the order with `agent-ops handoff done <handoff-id>` when the work is complete. The first delivery covers an order with no runs. With no live linked workers, the tick can send one notice for the latest linked run. It files one blocker after 90 minutes from first delivery for an order with no runs, or an hour after the linked-run notice. Linking a new run resets the cycle.
+  Run it from the target repo. When a linked batch ends and ready items remain, start the next requested batch. Close the order with `agent-ops handoff done <handoff-id>` when work is complete.
 - **No native subagent fallback when dispatch fails:** If `agent-ops dispatch` fails, **never** fall back to native host subagents. Record a `--severity blocker` brief via `agent-ops brief add --division <name>` with the failure details and stop instead.
-- **Remit & workspace split:** A division leader supervises all repos in its division (and child divisions, for parent divisions like `books:ovr`). Ephemeral workers live as `<repo>:<slug>` tabs inside their division's **`<short>:ao`** workspace (for example `ap:ao` for `agent-practice`, or `<repo>:ao` for standalone repos — never cluttering interactive `<repo>` workspaces or `<short>:ovr` desks). Run `agent-ops clean` (and the periodic `agent-ops-tick.service` timer runs `agent-ops clean --include-done` every 30 seconds) to deterministically close unfocused finished (`done`, `exited`, `stopped`) panes in `<short>:ao` (and legacy `ao` / `agent-ops:*` / `agent-runs:*`) and prune stale session files.
+- **Remit and workspaces:** Supervise your division's repos and child divisions. Keep workers in `<short>:ao` (`<repo>:ao` for standalone repos). Use `agent-ops clean` for finished panes and stale session files.
 - **Dispatching workers (one command):**
   - Single ad-hoc or standing task (no `plan.md` needed):
     ```sh
@@ -89,13 +88,8 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
     When `--kind` is omitted, `agent-ops` selects host/model via `agent-practice-quota-select` if installed, or falls back to the overseer's current engine. This opens a `<repo>:<mode>` tab in the division's `<short>:ao` workspace (e.g. `ap:ao`), starts the worker with role-scoped permissions and auto folder-trust (sends trust keys for a folder-trust prompt; leaves a ready agy banner alone), and instructs it to file a deterministic brief via `agent-ops brief add --division <name> ...` when done or blocked. If a worker pane still stops on a folder-trust prompt, inspect it with `herdr agent read <agent> --source visible` and approve folder trust with `herdr agent send-keys <agent> y enter` (or `enter`), then send the brief; escalate only hooks review, login/auth, or non-trust prompts to the owner.
   - Owner chats: use `agent-ops chat <subject> [--kind KIND] [--model MODEL]` (or `--from-brief <id>`) in `chat`; offer it for threads unrelated to the queue. Chats are a distinct role: they deliver orders via `agent-ops handoff add` and wake `oversee` via `agent-ops message oversee` (`brief add` prints a no-wake reminder). Keep `--interactive` for repo build work.
   - Owner-approved release: use `--mode release` only when the owner approved a specific release and named the repo, the tag and the commit. Pass exactly those grants: `agent-ops dispatch <repo> "Release <tag>" --mode release --allow-tag <tag>@<commit> --allow-push <remote> refs/tags/<tag>`. The worker may then create that tag at that commit and push that ref, and nothing else; force-push, `--tags`, `gh release`, publish, `sudo` and `pkexec` stay blocked. It follows the `release-and-deploy` skill. Never use release mode for routine builds, and never widen a grant beyond what the owner named. Read-only tag queries such as `git tag --contains` work in every session and need no release worker.
-  - Explicitly requested time-boxed batch: run `agent-ops start <length> --title "<short>" "<goal>" --plan <plan.md> --tick` from the target repo so T0 `tick` spawns and merges units automatically inside `<short>:ao`.
-- **Multi-worker splitting rule:** Split independent or follow-up tasks across parallel workers or worktree units instead of piling multiple tasks onto one busy worker session:
-  - **Never wait to dispatch:** Dispatch an independent task immediately. Another active build worker does not block it. Each build gets its own worktree.
-  - **Independent tasks across different repos or read-only tasks (`investigate`, `review`, `garden`):** Dispatch separate parallel `agent-ops dispatch` workers in `<short>:ao`.
-  - **Independent writable tasks in the same repo:** Dispatch each one immediately with `agent-ops dispatch <repo> "<task>" --mode build`; each gets its own isolated git worktree and merges deterministically (with conflict escalation via brief/garden if branches overlap).
-  - **Multiple writable tasks with shared module dependencies:** Dispatch tasks along `agent-practice-sprawl.toml` module boundaries as their dependencies land. For a requested time-boxed batch, record those dependencies in `## Units` so each unit runs in its own isolated worktree and merges through `agent-ops integrate`.
-  - **One bounded task per worker:** Keep each worker focused on a single task or unit. When a follow-up arrives while a worker is active, start a new worker or unit rather than interrupting or overloading the running one.
+  - For a time-boxed batch requested directly by the owner, use the standing-order start command above without `--handoff`.
+- **One bounded task per worker:** Dispatch independent work in parallel, including builds in the same repo. Each build gets its own worktree. Start a new worker or unit for follow-ups while the original worker is active. For dependent changes, follow the module boundaries in `agent-practice-sprawl.toml` and dispatch as dependencies land. Record batch dependencies in `## Units` for `agent-ops integrate`.
 - **Direct owner confirmations (no double-confirmation):**
   - When the owner directly confirms a fact or local decision inside `<short>:ovr`, act on it locally right away: record verified shared facts via `knowledge-remember fact` (or personal details via `vault`) and execute division-local work directly. Do **not** escalate to `oversee` to ask the owner to confirm again.
   - Escalate to `oversee` only for cross-division coordination or genuinely open owner decisions.
@@ -119,7 +113,7 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
 
    A supported CLI input or output can establish a contract even when the file stays local. For the Sprawl budget, count new protocols or wire formats that independently maintained consumers rely on. When the same tool owns the format and all its consumers, include the work in the plan scope and applicable estimates. Keep genuine budget overages under their applicable rules.
 
-   Keep routine Sprawl work — including expert-recommended new modules and module splits of any size — with the owning division lead under verified standing remit; execute directly without batching. Check actual producer, consumers, and effects. A draft saying “owner approval” is a claim to verify against the owner record and current remit. Ask the human only for creative direction, non-preapproved installs, external releases, express reservations, work beyond verified remit, or independent-session decisions.
+   Verify Sprawl remit against the actual producer, consumers, and effects. Escalate express owner reservations, work beyond verified remit, and independent-session approval decisions.
 
    The owning lead records its routine disposition in an info brief with the expert, evidence, scope, and decision. For a Sprawl dialog already in the owner queue, include the absolute repo path in the info brief and put the decision ID and exact Sprawl scope on separate lines in its summary. General Staff verifies the disposition and matching scoped grant, runs `agent-ops decisions local ID BRIEF --scope SCOPE` while the dialog is current, then coordinates clearing the dialog.
 

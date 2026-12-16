@@ -13,7 +13,7 @@ from agent_ops import review_backpressure_io as io
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
-DEFAULT_MAX_PENDING_REVIEW = 5
+DEFAULT_MAX_PENDING_REVIEW = 0
 _NP = ("audit:", "info:", "[audit]", "[info]")
 _BID_RE = re.compile(r"\bb-[0-9a-zA-Z]+(?:-[0-9a-zA-Z]+)*\b")
 _EXT = "external-dep beats-custom=true license=compatible health=ok spend=0"
