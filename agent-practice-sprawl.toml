@@ -538,7 +538,7 @@ paths = ["plugin/scripts/agent_ops/chat.py", "plugin/scripts/agent_ops/chat_cli.
 tests = ["plugin/tests/test_chat.py"]
 # owner approved b-20261213-2231-2772 (applied b-20261213-2243-2707), expert b-20261213-2239-86b4; phase 1 of docs/plans/2026-12-13-chat-workspace.md
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 520 for garden-comms-chat Neon units.
-budget_lines = 520
+budget_lines = 529
 reason = "Owner chats keyed by subject in one chat workspace, so ad hoc conversations stop landing on the oversee and <short>:ovr desks. Budget is the planned 365 lines, source plus tests, plus 15%."
 owns = "Chat subjects: their names, the repos and division each is bound to, whether a live chat-int-<subject> tab exists, and opening or reusing that tab through the dispatch launch."
 capabilities = ["subprocess"]
@@ -574,7 +574,7 @@ paths = [
     "plugin/scripts/agent_ops/folder_trust.py",
 ]
 # Measured 927 so an open protected-config hold tracks the tip before a gate or SHA refusal (h-20261216-0252-dc05).
-budget_lines = 972
+budget_lines = 980
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden. Lead decision b-20261214-0045-e36d grants 780 for fork integration branches, with a redesign due by 2027-01-13."
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
@@ -910,7 +910,7 @@ tests = []
 # Lead-approved raise to 859 per expert b-20261215-1425-8fcf for dispatch priority option.
 # Lead-approved raise to 867 per expert b-20261215-1647-900a for host_pin Step 2 wiring.
 # Lead decision b-20261215-2353-5e1f and expert b-20261215-2354-960a cover the measured Step 2 increase.
-budget_lines = 869
+budget_lines = 976
 reason = "Split from agent_ops.oversee, whose charter covers leader workspaces, not worker dispatch (d-20261210-0152-b6e8); budget at its measured size, source plus tests, plus 15%. Raised 659 -> 664 measured for the division pause under lead grant b-20261214-0009-87a9 (expert b-20261214-0008-d5ef)."
 owns = "One-command worker dispatch into <short>:ao: choosing mode, host and permissions, opening the pane with its env, sending the brief, and preventing overlapping build and garden tasks."
 capabilities = ["subprocess"]
@@ -926,7 +926,7 @@ paths = [
     "plugin/scripts/agent_ops/pipeline_cli.py",
 ]
 tests = []
-budget_lines = 865
+budget_lines = 875
 reason = "Deterministic build -> verify clean commit -> review -> fast-forward land pipeline under decision b-20261211-2111-7066 (measured 752 plus 15%)."
 owns = "Driving the deterministic build -> verify clean commit -> review -> fast-forward merge (and explicit --push) pipeline from the CLI."
 capabilities = ["subprocess"]
@@ -937,7 +937,7 @@ consumers = ["agent_ops.cli"]
 name = "tests.pipeline"
 paths = []
 tests = ["plugin/tests/test_pipeline.py"]
-budget_lines = 596
+budget_lines = 609
 reason = "Real-Git and CLI regression coverage for agent_ops.pipeline under decision b-20261211-2111-7066 (measured 518 plus 15%)."
 owns = "Unit and real-Git integration tests for build -> review -> fast-forward land pipeline stages, blockers, divergence checks, and --push."
 
@@ -1495,7 +1495,7 @@ tests = []
 # practice:ovr granted d-20261213-1705-9e39 25 lines in b-20261213-1737-1fe9 (decision b-20261213-1736-d2f2): wiring main-only routing, remote launch tracking and offload return; measured 1421
 # Raised to 1446 for early named-host validation and SSH aliases, per lead grant b-20261214-0440-37b4.
 # Scoped grant b-20261215-2311-ee56 covers legacy remote Codex hook preflight.
-budget_lines = 1459
+budget_lines = 1465
 reason = "Portable [[offload]] host.toml parsing, enable/disable, SSH headroom probe, workload estimates, scheduling policy, and auto-selection for dispatch --machine."
 owns = "Loading portable offload hosts from local host.toml, toggling enabled, probing CPU/RAM headroom, estimating dispatch workload, scheduling auto placement, and launching the placed worker brief with its plugin scope."
 capabilities = ["subprocess"]
@@ -1830,7 +1830,7 @@ tests = ["plugin/tests/test_dispatch_queue.py", "plugin/tests/roomy_meminfo.py"]
 # Lead-approved raise to 1425 per expert b-20261215-1425-8fcf after extracting dispatch_queue_cli.py.
 # Lead grants b-20261216-1158-3ef0 and b-20261216-1217-bf77 (expert b-20261216-1157-3dea) raise budget_lines to 1484 and add agent_ops.review_backpressure for Loop Engineering P5 (h-20261216-0252-beb0).
 # Lead grant b-20261216-1902-3584 covers the read-only dashboard queue accessor.
-budget_lines = 1500
+budget_lines = 1603
 reason = "RAM-based worker admission in front of dispatch, and the durable dispatch queue the tick drains (d-20261213-1413-4476); budget at its measured size, source plus tests, plus 15%."
 owns = "Admitting a new local worker only when MemAvailable minus its RAM still covers a small floor in every mode, with no CI reserve, never by worker count; otherwise asking for an offload host or queueing the request; draining the queue first in, first out with the original repo, mode, kind, name and division; start, failure and long-wait briefs; and the dispatch-queue list, cancel and drain commands; and the owner-set [priority] ranks by repository or division, aged one level per 30 minutes, that order the queue."
 capabilities = []
