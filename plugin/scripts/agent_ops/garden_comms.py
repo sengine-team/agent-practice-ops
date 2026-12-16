@@ -18,7 +18,8 @@ from agent_ops import (
     wake,
 )
 from agent_ops.dispatch_worktree import scan_conflicts
-from agent_ops.garden_inbox import scan_inboxes
+from agent_ops.garden_inbox import closed_worker_owners, scan_inboxes
+from agent_ops.garden_repos import repo_inbox_owners
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -73,7 +74,8 @@ def scan_comms(
     splits = {m.stem for m in marks if m.stem.startswith("agent:")}
     out = [f for m in marks if (f := _pointer_finding(m, divs, now))]
     obs = wake.obsolete_decision_receipts(state_dir)
-    out.extend(scan_inboxes(state_dir, now, obs, splits, herdr))
+    owners = repo_inbox_owners(divs) | closed_worker_owners(state_dir, herdr)
+    out.extend(scan_inboxes(state_dir, now, obs, splits, owners))
     found = [
         f"comms: split inbox [{q}] resolves to division {d.name}"
         for q in sorted(splits)

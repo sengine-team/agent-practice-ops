@@ -221,6 +221,12 @@ Overseer approved redesign of tests.codex_trust: agent-practice: 2026-12-15: "Co
 
 The lead recorded both grants against decision `b-20261215-2317-9a39` and expert review `b-20261215-2318-92a7`.
 
+Overseer approved redesign of agent_ops.garden: agent-practice: 2026-12-16: "Include the former standalone inbox check in the January 13, 2027 Garden redesign. The approved budget is 1,816 nonblank lines."
+
+Overseer approved redesign of tests.garden: agent-practice: 2026-12-16: "Include the former standalone inbox regression tests in the January 13, 2027 Garden redesign. The approved budget is 1,352 nonblank lines."
+
+Lead decision `b-20261216-0502-b0da` and expert review `b-20261216-0505-a123` record both redesign scopes.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

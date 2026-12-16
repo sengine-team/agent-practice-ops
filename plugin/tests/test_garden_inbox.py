@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import pytest
 from agent_ops import divisions, garden, paths
 from agent_ops.commands import CommandResult
-from agent_ops.garden_comms import finding_owner
+from agent_ops.garden_comms import finding_owner, scan_comms
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -81,3 +81,39 @@ def test_garden_finds_unread_inbox_for_closed_local_dispatch(
         finding_owner(finding, finding, "agent-practice", divisions.load_divisions())
         == "media"
     )
+
+
+@pytest.mark.parametrize("other_owner", ["", "repo-division", "other"])
+def test_garden_routes_unread_repo_inbox_to_unique_configured_owner(
+    tmp_path: Path, other_owner: str
+) -> None:
+    repo = tmp_path / "books/repo-division"
+    configured = {"ebooks": divisions.Division("ebooks", repos=(repo,))}
+    if other_owner == repo.name:
+        configured[other_owner] = divisions.Division(other_owner)
+    elif other_owner:
+        configured[other_owner] = divisions.Division(
+            other_owner, repos=(tmp_path / "other" / repo.name,)
+        )
+    rows = json.dumps(
+        [
+            {"id": "unread", "created": 9999},
+            {"id": "acked", "created": 9999, "delivered": 10000},
+            {"id": "done", "created": 9999, "done": 10000},
+        ]
+    )
+    path = tmp_path / "handoffs/inbox/repo-division.json"
+    _write(path, rows)
+    _write(path.with_name("ebooks.json"), rows)
+    _write(path.with_name("agent:repo-division.json"), rows)
+    findings = scan_comms(tmp_path, configured, now=10000)
+    assert path.read_text(encoding="utf-8") == rows
+    if not other_owner:
+        (finding,) = findings
+        assert finding == (
+            "comms: unread repo inbox outside configured division "
+            "[ebooks|repo-division] x1"
+        )
+        assert finding_owner(finding, finding, "agent-practice", configured) == "ebooks"
+    else:
+        assert all("unread repo inbox outside" not in finding for finding in findings)

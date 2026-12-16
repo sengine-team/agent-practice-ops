@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple
 
 from agent_ops import (
+    divisions,
     garden_docs,
     garden_report,
     garden_sprawl,
@@ -15,7 +16,7 @@ from agent_ops import (
 from agent_ops.commands import make_runner
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from agent_ops.commands import CommandResult
@@ -29,6 +30,22 @@ type CheckRunner = Callable[[Sequence[str], Path | None], CommandResult]
 class RepoScan(NamedTuple):
     findings: list[str]
     sprawl_json: str | None = None
+
+
+def repo_inbox_owners(divs: Mapping[str, divisions.Division]) -> dict[str, str]:
+    """Map former standalone queue names to uniquely configured repo owners."""
+    owners: dict[str, set[str]] = {}
+    for div in divs.values():
+        for repo in div.repos:
+            owners.setdefault(repo.name, set()).add(div.name)
+    return {
+        queue: next(iter(matches))
+        for queue, matches in owners.items()
+        if len(matches) == 1
+        and ":" not in queue
+        and queue != divisions.OVERSEE_DIVISION
+        and divisions.find_desk(queue, divs) is None
+    }
 
 
 def default_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:

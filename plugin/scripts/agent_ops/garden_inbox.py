@@ -8,6 +8,7 @@ from agent_ops import divisions
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -30,11 +31,12 @@ def _dispatch_workers(state_dir: Path) -> dict[str, JsonObject | None]:
     return workers
 
 
-def _closed_workers(state_dir: Path, run: Runner) -> dict[str, str]:
-    workers = _dispatch_workers(state_dir)
-    live_panes = _live_panes(run)
+def closed_worker_owners(state_dir: Path, run: Runner | None) -> dict[str, str]:
+    """Map inboxes of uniquely identified closed local workers to their divisions."""
+    live_panes = _live_panes(run) if run is not None else None
     if live_panes is None:
         return {}
+    workers = _dispatch_workers(state_dir)
     closed: dict[str, str] = {}
     for name, row in workers.items():
         if row is None or row.get("machine") not in (None, "", "local"):
@@ -59,21 +61,27 @@ def _live_panes(run: Runner) -> set[str] | None:
 
 
 def scan_inboxes(
-    state_dir: Path, now: float, obs: set[str], splits: set[str], run: Runner | None
+    state_dir: Path,
+    now: float,
+    obs: set[str],
+    splits: set[str],
+    owners: Mapping[str, str],
 ) -> list[str]:
-    closed = _closed_workers(state_dir, run) if run is not None else {}
     out: list[str] = []
     for p in sorted((state_dir / "handoffs/inbox").glob("*.json")):
         rows = divisions.read_json_list(p)
         kept = [r for r in rows if r.get("done") is None and r.get("id") not in obs]
         if kept and p.stem.startswith("agent:"):
             splits.add(p.stem)
-        owner = closed.get(p.stem)
+        owner = owners.get(p.stem)
         unread = sum(r.get("delivered") is None for r in kept)
         if owner and unread:
-            out.append(
-                f"comms: unread inbox for closed worker [{owner}|{p.stem}] x{unread}"
+            reason = (
+                "inbox for closed worker"
+                if p.stem.startswith("agent:")
+                else "repo inbox outside configured division"
             )
+            out.append(f"comms: unread {reason} [{owner}|{p.stem}] x{unread}")
         elif n := sum(_unacked(r, now) for r in kept):
             out.append(f"comms: unacked inbox >2h [{p.stem}] x{n}")
     return out
