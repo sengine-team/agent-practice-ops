@@ -285,7 +285,7 @@ reason = "Division configuration, prefix/remote repo resolution, hierarchy, dete
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.list_views", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.projects_root", "agent_ops.desk_hook"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.recipe_exec"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -1708,7 +1708,7 @@ reason = "RAM-based worker admission in front of dispatch, and the durable dispa
 owns = "Admitting a new local worker only when MemAvailable minus its RAM still covers a small floor in every mode, with no CI reserve, never by worker count; otherwise asking for an offload host or queueing the request; draining the queue first in, first out with the original repo, mode, kind, name and division; start, failure and long-wait briefs; and the dispatch-queue list, cancel and drain commands; and the owner-set [priority] ranks by repository or division, aged one level per 30 minutes, that order the queue."
 capabilities = []
 may_import = ["agent_ops.dispatch", "agent_ops.divisions", "agent_ops.offload", "agent_ops.tools", "agent_ops.preempt"]
-consumers = ["agent_ops.cli", "agent_ops.oversee"]
+consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.recipe_exec"]
 
 [[module]]
 name = "agent_ops.merge_holds"
