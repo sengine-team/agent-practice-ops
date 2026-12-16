@@ -440,6 +440,22 @@ ln -sfnT -- "$installed/plugin/systemd/agent-ops-desk-sleep.timer" "$units/agent
 "$root/install.sh" --desk-sleep-timer
 ln -sfnT -- ../agent-ops-desk-sleep.timer "$units/timers.target.wants/agent-ops-desk-sleep.timer"
 
+maintenance_preview=$("$root/install.sh" --maintenance-timer --dry-run)
+grep -Fq 'Would link Agent Ops maintenance units without enabling the timer.' <<<"$maintenance_preview"
+[[ ! -e "$units/agent-ops-maintenance.timer" ]]
+"$root/install.sh" --maintenance-timer
+[[ $(readlink "$units/agent-ops-maintenance.service") == "$snapshot/plugin/systemd/agent-ops-maintenance.service" ]]
+[[ $(readlink "$units/agent-ops-maintenance.timer") == "$snapshot/plugin/systemd/agent-ops-maintenance.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-ops-maintenance.timer" ]]
+grep -Fxq 'ExecStart=%h/.local/bin/agent-ops maintenance run --all' "$root/plugin/systemd/agent-ops-maintenance.service"
+grep -Fxq 'OnCalendar=*-*-* 06:15:00' "$root/plugin/systemd/agent-ops-maintenance.timer"
+grep -Fxq 'RandomizedDelaySec=10min' "$root/plugin/systemd/agent-ops-maintenance.timer"
+grep -Fxq 'TimeoutStartSec=600' "$root/plugin/systemd/agent-ops-maintenance.service"
+if grep -Fq -- '--prune' "$root/plugin/systemd/agent-ops-maintenance.service"; then
+	printf '%s\n' 'The maintenance timer must not prune.' >&2
+	exit 1
+fi
+
 grep -Fq 'exec %h/.local/bin/agent-ops handoff deliver' "$root/plugin/systemd/agent-ops-tick.service"
 grep -Fq 'agent-ops clean --include-done; %h/.local/bin/agent-ops dispatch-queue drain;' "$root/plugin/systemd/agent-ops-tick.service"
 if grep -Fq -- '--skip-messages' "$root/plugin/systemd/agent-ops-tick.service"; then
@@ -604,7 +620,7 @@ grep -Fxq 'OnUnitActiveSec=30min' "$refresh_timer"
 grep -Fxq 'ExecStart=%h/.local/bin/agent-ops garden --since 24h' "$refresh"
 grep -Fxq 'OnUnitActiveSec=30s' "$tick_timer"
 grep -Fxq 'AccuracySec=5s' "$tick_timer"
-"$root/install.sh" --host none --uninstall --cleanup-timer --garden-escalate-timer --desk-sleep-timer
+"$root/install.sh" --host none --uninstall --cleanup-timer --garden-escalate-timer --desk-sleep-timer --maintenance-timer
 [[ ! -e "$units/agent-ops-cleanup.service" ]]
 [[ ! -e "$units/agent-ops-cleanup.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-ops-cleanup.timer" ]]
@@ -617,6 +633,9 @@ grep -Fxq 'AccuracySec=5s' "$tick_timer"
 [[ ! -e "$units/agent-ops-desk-sleep.service" ]]
 [[ ! -e "$units/agent-ops-desk-sleep.timer" ]]
 [[ ! -e "$units/timers.target.wants/agent-ops-desk-sleep.timer" ]]
+[[ ! -e "$units/agent-ops-maintenance.service" ]]
+[[ ! -e "$units/agent-ops-maintenance.timer" ]]
+[[ ! -e "$units/timers.target.wants/agent-ops-maintenance.timer" ]]
 [[ ! -L "$command_link" ]]
 
 rm -rf -- "$XDG_DATA_HOME/agent-practices"

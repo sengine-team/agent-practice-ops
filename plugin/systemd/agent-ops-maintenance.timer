@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Agent Practice Ops repository maintenance daily at 06:15
+
+[Timer]
+OnCalendar=*-*-* 06:15:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
