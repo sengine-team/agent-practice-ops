@@ -2267,3 +2267,12 @@ capabilities = []
 external = []
 may_import = []
 consumers = []
+
+[[module]]
+name = "agent_ops.skeleton_stall"
+paths = ["plugin/scripts/agent_ops/skeleton_stall.py"]
+# New-module grant b-20261216-1753-9e5f with expert brief b-20261216-1756-ff64.
+budget_lines = 520
+reason = "Reserve the module for the skeleton-stall guardrail in handoff h-20261216-1612-e5ef."
+may_import = []
+external = []
