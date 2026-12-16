@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from agent_ops.handoffs import Handoff
 
 REMIND_AFTER_S = 1800.0
-MAX_REMINDERS = 3
+STALL_GRACE_S = 2 * REMIND_AFTER_S
 ACTIVE_RUN_STATUSES = frozenset({"running", "paused", "wrapping-up"})
 
 type RunLoader = Callable[[str], Run | None]
@@ -38,8 +38,10 @@ def order_text(item: Handoff) -> str:
 
 
 def stalled(item: Handoff) -> bool:
-    """True when an open standing order has used up its reminders."""
-    return item.standing and item.done is None and item.reminders >= MAX_REMINDERS
+    """True when an open standing order has reached terminal escalation."""
+    return (
+        item.standing and item.done is None and (item.escalated or item.reminders >= 3)
+    )
 
 
 def delivery_ready(item: Handoff, moment: float, obsolete: set[str]) -> bool:
@@ -105,32 +107,35 @@ def pending_inbox(items: list[Handoff], moment: float) -> list[Handoff]:
 def needs_reminder(
     item: Handoff, now: float, load: RunLoader, live_runs: frozenset[str] | None
 ) -> bool:
-    """True when a delivered open standing order has had no active run for a while."""
+    """True when a standing order is due for its notice or terminal escalation."""
     if not item.standing or item.done is not None or item.delivered is None:
         return False
     if stalled(item) or (
         item.runs and (live_runs is None or live_runs.intersection(item.runs))
     ):
         return False
-    since = max(item.delivered, item.reminded or 0.0)
-    return now - since >= REMIND_AFTER_S or _last_run_ended(item, now, load)
+    if not item.runs or item.reminded is not None:
+        since = (
+            item.reminded
+            if item.reminded is not None
+            else item.delivered + REMIND_AFTER_S
+        )
+        return now - since >= STALL_GRACE_S
+    return now - item.delivered >= REMIND_AFTER_S or _last_run_ended(item, now, load)
 
 
 def _last_run_ended(item: Handoff, now: float, load: RunLoader) -> bool:
-    """True when the order's newest run ended after the last reminder was sent."""
-    if not item.runs:
-        return False
+    """True when the order's newest linked run has ended."""
     run = load(item.runs[-1])
-    if run is None or (run.status in ACTIVE_RUN_STATUSES and now < run.deadline):
-        return False
-    return item.reminded is None or item.reminded < run.created
+    return run is not None and (
+        run.status not in ACTIVE_RUN_STATUSES or now >= run.deadline
+    )
 
 
 def reminder_line(item: Handoff) -> str:
     """One reminder bullet naming the order's runs so far."""
     runs = ", ".join(item.runs) or "none yet"
     return (
-        f"- {item.id}: **{item.title}** — reminder {item.reminders + 1} of "
-        f"{MAX_REMINDERS}. No run is active for this order (runs so far: {runs}). "
+        f"- {item.id}: **{item.title}**. No run is active for this order (runs so far: {runs}). "
         + order_text(item)
     )

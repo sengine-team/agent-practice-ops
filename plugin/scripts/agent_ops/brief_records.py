@@ -22,6 +22,7 @@ class BriefInput:
     severity: Severity = "decision"
     repo: str = ""
     run_id: str = ""
+    notify: bool = True
 
 
 @dataclass(frozen=True)

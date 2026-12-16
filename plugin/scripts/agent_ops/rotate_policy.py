@@ -36,7 +36,6 @@ class RotationState:
     nudged: bool
     handoff_ready: bool = False
     context_tokens: int = 0
-    is_division: bool = False
     idle_s: float = 0.0
     busy: bool = False
 
@@ -46,10 +45,8 @@ def _idle_action(state: RotationState) -> str:
     idle_due = min(age_s, state.idle_s) >= IDLE_ROTATE_SECONDS
     if state.handoff_ready and (idle_due or state.nudged):
         return "rotate"
-    if idle_due:
-        if state.busy:
-            return "hold" if state.nudged else "nudge"
-        return "skip" if state.is_division else "rotate"
+    if idle_due and state.busy:
+        return "hold" if state.nudged else "nudge"
     if state.context_tokens >= CONTEXT_NUDGE_TOKENS and not state.nudged:
         return "nudge"
     return "skip"

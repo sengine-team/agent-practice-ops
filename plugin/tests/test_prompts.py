@@ -77,11 +77,11 @@ def test_rotation_action_2h_idle_4h_nudge_context_and_handoff(tmp_path: Path) ->
     t = rotate_policy.IDLE_ROTATE_SECONDS
     cases = (
         (s("idle", age, nudged), False, "skip"),
-        (s("idle", t, False, idle_s=t), False, "rotate"),
-        (s("idle", t, False, is_division=True, idle_s=t), False, "skip"),
-        (s("idle", t, False, True, 0, True, idle_s=t), False, "rotate"),
-        (s("idle", t, False, False, 0, True, idle_s=t, busy=True), False, "nudge"),
-        (s("idle", t, True, False, 0, True, idle_s=t, busy=True), False, "hold"),
+        (s("idle", t, False, idle_s=t), False, "skip"),
+        (s("idle", t, False, idle_s=t, context_tokens=160_000), False, "nudge"),
+        (s("idle", t, False, True, idle_s=t), False, "rotate"),
+        (s("idle", t, False, idle_s=t, busy=True), False, "nudge"),
+        (s("idle", t, True, idle_s=t, busy=True), False, "hold"),
         (s("idle", 60.0, False, True, idle_s=t, busy=True), False, "skip"),
         (s("idle", t, True, True, busy=True), False, "rotate"),
         (s("idle", t, False, True, busy=True), False, "skip"),
