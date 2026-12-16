@@ -152,12 +152,8 @@ def test_clean_and_garden_interactive(
     h_done.parent.mkdir(parents=True, exist_ok=True)
     _ = h_done.write_text("# Need OAuth sign-off\nDetails\n", encoding="utf-8")
     _ = interactive.handoff_path("empty", state_dir=st).write_text(" \n", "utf-8")
-    for slug, pid in (
-        ("done-tab", "wPD:p2"),
-        ("stopped", "wPD:p3"),
-        ("focused", "wPD:p4"),
-        ("missing", "wPD:p5"),
-    ):
+    pairs = (("done-tab", "wPD:p2"), ("stopped", "wPD:p3"), ("focused", "wPD:p4"))
+    for slug, pid in (*pairs, ("missing", "wPD:p5")):
         interactive.record_session(_sess(slug, pid, 100.0, h_done), state_dir=st)
     p = [
         _pane("wPD:p1", "pd:ovr", "exited"),
@@ -180,7 +176,9 @@ def test_clean_and_garden_interactive(
     assert [c[2] for c in calls if c[:2] == ["pane", "close"]] == ["wPD:p2", "wPD:p3"]
     assert h_done.is_file()
     assert [sess.slug for sess in interactive.load_sessions(st)] == ["focused"]
-    found = interactive.scan_unfinished_handoffs(st)
+    dest = interactive.handoff_path("aged-orphan", state_dir=st)
+    _ = dest.write_text("No work remains.\n", encoding="utf-8")
+    found = interactive.scan_unfinished_handoffs(st, now=dest.stat().st_mtime + 7200)
     assert len(found) == 1
     assert f"interactive: unfinished handoff done-tab ({h_done})" in found[0]
     assert "Need OAuth sign-off" in found[0]
