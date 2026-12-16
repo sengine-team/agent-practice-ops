@@ -7,20 +7,18 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from agent_ops import dashboard_tui_state as model
-from agent_ops.dashboard_tui_transport import CredentialsRejected, DashboardError
+from agent_ops.dashboard_tui_actions import draft_for, submit
+from agent_ops.dashboard_tui_poll import read_rows, restore_selection
+from agent_ops.dashboard_tui_transport import (
+    ActionRejected,
+    CredentialsRejected,
+    DashboardError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from agent_ops.dashboard_tui_transport import DashboardClient
-
-_ROUTES = {
-    "overview": ("overview",),
-    "work": ("divisions", "workers", "runs", "queue"),
-    "decisions": ("decisions", "holds"),
-    "usage": ("usage",),
-}
-_USAGE_FILTERS = {"window", "group", "division", "repo", "role", "model"}
 
 
 class DashboardSession:
@@ -43,12 +41,15 @@ class DashboardSession:
 
     def refresh(self) -> None:
         try:
-            self.rows = self._read_rows()
+            self.rows, self.state.sources = read_rows(
+                self.reader, self.state.view, self.state.query
+            )
         except DashboardError as exc:
             self._record_failure(exc)
         else:
-            self.state.error = ""
-            self._restore_selection()
+            if self.state.action is None:
+                self.state.error = ""
+            restore_selection(self.state, self.rows)
         finally:
             self.last_poll = self.clock()
 
@@ -57,45 +58,6 @@ class DashboardSession:
         if isinstance(exc, CredentialsRejected):
             self.rows.clear()
             self.state = model.DashboardState(view=self.state.view, error=str(exc))
-
-    def _restore_selection(self) -> None:
-        state = self.state
-        state.detail_note = ""
-        jump = (
-            state.query.removeprefix("id:").strip()
-            if state.query.startswith("id:")
-            else None
-        )
-        target = jump or state.selected_id
-        for index, (_, row) in enumerate(self.rows):
-            if target is not None and model.identifier(row) == target:
-                self.select(index)
-                return
-        if state.detail is not None and target is not None:
-            state.detail_note = "Selected item left these results."
-        elif jump:
-            state.detail_note = "Exact ID is outside these results."
-        if self.rows:
-            state.selected_index = min(state.selected_index, len(self.rows) - 1)
-            if state.detail is None:
-                self.select(state.selected_index)
-
-    def _read_rows(self) -> list[tuple[str, model.JsonMap]]:
-        rows: list[tuple[str, model.JsonMap]] = []
-        for route in _ROUTES[self.state.view]:
-            reply = self.reader.get(f"/{route}", _filters(route, self.state.query))
-            self.state.sources = model.mapping(reply.get("sources"))
-            data = model.mapping(reply.get("data"))
-            if route == "overview":
-                rows.append((route, data))
-                rows.append(("usage 24h", model.mapping(data.get("usage_24h"))))
-            else:
-                items = data.get("items")
-                if model.is_list(items):
-                    rows.extend(
-                        (route, row) for row in items if isinstance(row, model.JsonMap)
-                    )
-        return rows
 
     def open_selected(self) -> None:
         if not self.rows:
@@ -112,16 +74,60 @@ class DashboardSession:
             self._record_failure(exc)
             return
         self.state.detail = row
+        self.state.detail_route = route
         self.state.focus = "detail"
         self.state.scroll = 0
+        if route in {"decisions", "holds", "runs"} and row.get("allowed_actions"):
+            self.begin_action()
 
+    def begin_action(self) -> None:
+        detail = self.state.detail
+        if detail is None:
+            return
+        self.state.action = draft_for(detail)
+        self.state.error = (
+            "" if self.state.action else "This item has no available action."
+        )
 
-def _filters(route: str, query: str) -> dict[str, str]:
-    if route == "usage":
-        key, _, value = query.partition("=")
-        return {key: value} if key in _USAGE_FILTERS else {}
-    if route == "overview" or not query:
-        return {}
-    if query.startswith("division=") and route != "holds":
-        return {"division": query.removeprefix("division=").strip()}
-    return {"q": query.removeprefix("id:").strip()}
+    def review_action(self) -> None:
+        detail, route = self.state.detail, self.state.detail_route
+        target = model.mapping(detail.get("item")).get("id") if detail else None
+        if not isinstance(route, str) or not isinstance(target, str):
+            self.open_selected()
+            return
+        try:
+            self.state.detail = model.mapping(
+                self.reader.get(f"/{route}/{quote(target, safe='')}").get("data")
+            )
+        except DashboardError as exc:
+            self._record_failure(exc)
+            return
+        self.begin_action()
+
+    def submit_action(self) -> None:
+        draft = self.state.action
+        if draft is None:
+            return
+        if not draft.value.strip():
+            self.state.error = "Enter a value before confirming."
+            return
+        try:
+            receipt = submit(self.reader, draft)
+        except ActionRejected as exc:
+            draft.rejected = True
+            self.state.error = str(exc)
+            return
+        except DashboardError as exc:
+            self._record_failure(exc)
+            return
+        self._complete_action(receipt)
+
+    def _complete_action(self, receipt: model.JsonMap) -> None:
+        state = self.state
+        state.action, state.detail, state.detail_route = None, None, None
+        state.focus = "list"
+        self.refresh()
+        result = receipt.get("state")
+        state.detail_note = (
+            f"Action {result}." if isinstance(result, str) else "Action recorded."
+        )

@@ -7,6 +7,7 @@ source = [
     "plugin/**/*.sh",
     "plugin/dashboard_web/index.html",
     "plugin/dashboard_web/dashboard.js",
+    "plugin/dashboard_web/dashboard_actions.js",
     "plugin/dashboard_web/dashboard_api.js",
     "plugin/dashboard_web/dashboard_render.js",
     "plugin/dashboard_web/dashboard.css",
@@ -165,7 +166,7 @@ reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); 
 owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-ops keeps its files."
 capabilities = ["database"]
 may_import = []
-consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.hosts", "agent_ops.inbox_cutover", "agent_ops.landing", "agent_ops.offload", "agent_ops.rules", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.units", "agent_ops.workers", "agent_ops.offload_guard", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.preempt"]
+consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.hosts", "agent_ops.inbox_cutover", "agent_ops.landing", "agent_ops.offload", "agent_ops.rules", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.units", "agent_ops.workers", "agent_ops.offload_guard", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.preempt", "agent_ops.dashboard_actions"]
 
 [[module]]
 name = "tests.rules-replay"
@@ -566,17 +567,18 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_worktree.py",
     "plugin/scripts/agent_ops/dispatch_worktree_gate.py",
     "plugin/scripts/agent_ops/dispatch_worktree_merge.py",
+    "plugin/scripts/agent_ops/dispatch_worktree_readiness.py",
     "plugin/scripts/agent_ops/dispatch_worktree_store.py",
     "plugin/scripts/agent_ops/dispatch_worktree_target.py",
     "plugin/scripts/agent_ops/folder_trust.py",
 ]
 # Measured 927 so an open protected-config hold tracks the tip before a gate or SHA refusal (h-20261216-0252-dc05).
-budget_lines = 927
+budget_lines = 972
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden. Lead decision b-20261214-0045-e36d grants 780 for fork integration branches, with a redesign due by 2027-01-13."
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.claims", "agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.division_pause"]
-consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return", "agent_ops.preempt", "agent_ops.cleanup_prune"]
+consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return", "agent_ops.preempt", "agent_ops.cleanup_prune", "agent_ops.dashboard_actions"]
 public = [
     "plugin/scripts/agent_ops/dispatch_worktree.py",
     "plugin/scripts/agent_ops/dispatch_worktree_gate.py",
@@ -755,12 +757,12 @@ consumers = ["agent_ops.cli", "agent_ops.hook", "agent_ops.preempt"]
 name = "agent_ops.landing"
 paths = ["plugin/scripts/agent_ops/integrate.py", "plugin/scripts/agent_ops/landing_evidence.py", "plugin/scripts/agent_ops/reconcile.py", "plugin/scripts/agent_ops/dispatch_lock.py"]
 tests = []
-budget_lines = 1000
+budget_lines = 1023
 reason = "Split integrator queue, landing evidence verification, and external reconciliation from agent_ops.workers under decision b-20261211-2024-3768 (measured 989)."
 owns = "Merging completed unit branches through the integrator queue, verifying external landing evidence, and recording reconciled landings."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.module_scope", "agent_ops.sprawl_approvals", "agent_ops.tools", "agent_ops.units", "agent_ops.merge_holds"]
-consumers = ["agent_ops.cli", "agent_ops.hook", "agent_ops.workers"]
+consumers = ["agent_ops.cli", "agent_ops.hook", "agent_ops.workers", "agent_ops.dashboard_actions"]
 
 [[module]]
 name = "agent_ops.workers"
@@ -1382,11 +1384,16 @@ consumers = ["agent_ops.codex_hook_incidents", "agent_ops.decisions", "agent_ops
 name = "agent_ops.decisions"
 paths = [
     "plugin/scripts/agent_ops/decision_authority.py",
+    "plugin/scripts/agent_ops/decision_answer_record.py",
     "plugin/scripts/agent_ops/decision_briefs.py",
     "plugin/scripts/agent_ops/decision_local.py",
+    "plugin/scripts/agent_ops/decision_dashboard_store.py",
+    "plugin/scripts/agent_ops/decision_dashboard_receipts.py",
+    "plugin/scripts/agent_ops/decision_choices.py",
     "plugin/scripts/agent_ops/decision_recovery.py",
     "plugin/scripts/agent_ops/decision_routes.py",
     "plugin/scripts/agent_ops/decision_queue.py",
+    "plugin/scripts/agent_ops/decision_qualification.py",
     "plugin/scripts/agent_ops/decision_records.py",
     "plugin/scripts/agent_ops/decisions_cli.py",
 ]
@@ -1394,12 +1401,12 @@ paths = [
 # Scoped grant b-20261214-0129-4ffc covers the measured decision refusal diagnostics.
 # Scoped grant b-20261215-2311-ee56 covers the persisted decision review notices.
 # Lead grant b-20261216-1927-7e36 and expert brief b-20261216-1927-143f cover Oversee wake suppression.
-budget_lines = 1100
+budget_lines = 1493
 reason = "Decision brief collection, division review, gate provenance, and one durable owner decision in flight."
 owns = "Collecting decision briefs, recording decision state, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.authority", "agent_ops.decision_observation", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.list_views", "agent_ops.sprawl_approvals", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli", "agent_ops.desks", "agent_ops.dashboard_snapshot"]
+consumers = ["agent_ops.cli", "agent_ops.desks", "agent_ops.dashboard_snapshot", "agent_ops.dashboard_actions"]
 
 [[module]]
 name = "agent_ops.authority"
@@ -1831,19 +1838,19 @@ consumers = ["agent_ops.cli", "agent_ops.oversee", "agent_ops.recipe_exec", "age
 
 [[module]]
 name = "agent_ops.merge_holds"
-paths = ["plugin/scripts/agent_ops/merge_holds.py", "plugin/scripts/agent_ops/merge_hold_gate.py", "plugin/scripts/agent_ops/merge_holds_cli.py", "plugin/scripts/agent_ops/merge_live_checks.py"]
+paths = ["plugin/scripts/agent_ops/merge_holds.py", "plugin/scripts/agent_ops/_merge_hold_store.py", "plugin/scripts/agent_ops/merge_hold_gate.py", "plugin/scripts/agent_ops/merge_holds_cli.py", "plugin/scripts/agent_ops/merge_live_checks.py"]
 tests = ["plugin/tests/test_merge_holds.py"]
 # measured 461 source plus tests, plus 15%
 # Raised to the measured 544 in lead grant b-20261214-0141-51fb.
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
 # Lead grant b-20261215-2010-c772 and expert brief b-20261215-2011-c7e1 cover ready-work decision and hold lookup.
 # Measured 708 so hold fixtures name the branch tip and an open protected hold tracks the current diff (h-20261216-0252-dc05).
-budget_lines = 708
+budget_lines = 825
 reason = "Handoff h-20261213-2210-732c: structured merge holds so owner review and live-config changes cannot be merged by deterministic integration on prose alone."
 owns = "The merge hold store and its agent-ops hold command, parsing hold lines from worker briefs, and refusing dispatch and unit merges past an open hold or a diff a live config symlink exposes."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.authority"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean", "agent_ops.desks", "agent_ops.cleanup_prune", "agent_ops.offload_return", "agent_ops.dashboard_snapshot"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.dispatch", "agent_ops.cleanup", "agent_ops.clean", "agent_ops.desks", "agent_ops.cleanup_prune", "agent_ops.offload_return", "agent_ops.dashboard_snapshot", "agent_ops.dashboard_actions"]
 public = [
     "plugin/scripts/agent_ops/merge_holds.py",
     "plugin/scripts/agent_ops/merge_hold_gate.py",
@@ -2163,12 +2170,12 @@ public = ["plugin/scripts/agent_ops/dashboard_snapshot.py"]
 name = "agent_ops.dashboard_http"
 paths = ["plugin/scripts/agent_ops/dashboard_http*.py"]
 tests = []
-budget_lines = 410
+budget_lines = 629
 reason = "Phase 2 dashboard v1 WSGI surface."
 owns = "Read routes, request validation, bearer credentials, and the loopback server boundary."
 capabilities = ["network"]
 external = ["waitress"]
-may_import = ["agent_ops.dashboard_index", "agent_ops.dashboard_snapshot"]
+may_import = ["agent_ops.dashboard_index", "agent_ops.dashboard_snapshot", "agent_ops.dashboard_actions"]
 consumers = ["agent_ops.cli"]
 public = ["plugin/scripts/agent_ops/dashboard_http.py"]
 
@@ -2177,7 +2184,7 @@ name = "agent_ops.dashboard_tui"
 paths = ["plugin/scripts/agent_ops/dashboard_tui*.py"]
 tests = []
 # Lead grant b-20261216-2018-e89d (expert b-20261216-2017-45a7) covers dashboard Step 2.
-budget_lines = 382
+budget_lines = 691
 reason = "Phase 2 terminal dashboard."
 owns = "Curses views, navigation, and polling of dashboard API v1."
 capabilities = ["network"]
@@ -2191,12 +2198,13 @@ name = "agent_ops.dashboard_web"
 paths = [
     "plugin/dashboard_web/index.html",
     "plugin/dashboard_web/dashboard.js",
+    "plugin/dashboard_web/dashboard_actions.js",
     "plugin/dashboard_web/dashboard_api.js",
     "plugin/dashboard_web/dashboard_render.js",
     "plugin/dashboard_web/dashboard.css",
 ]
 tests = []
-budget_lines = 420
+budget_lines = 569
 reason = "Phase 2 browser dashboard."
 owns = "Responsive browser views and polling of dashboard API v1."
 capabilities = ["network"]
@@ -2229,22 +2237,25 @@ name = "agent_ops.dashboard_actions"
 paths = [
     "plugin/scripts/agent_ops/dashboard_actions.py",
     "plugin/scripts/agent_ops/_dashboard_action_requests.py",
+    "plugin/scripts/agent_ops/_dashboard_action_live.py",
+    "plugin/scripts/agent_ops/_dashboard_action_holds.py",
+    "plugin/scripts/agent_ops/_dashboard_action_scope.py",
 ]
 tests = []
-budget_lines = 310
+budget_lines = 593
 reason = "Phase 3 dashboard action coordination."
 owns = "Validating owner action requests, ordering canonical store locks, checking live revisions, and coordinating atomic mutations and receipt replay."
 capabilities = []
 external = []
-may_import = []
-consumers = []
+may_import = ["agent_ops.base", "agent_ops.decisions", "agent_ops.dispatch_worktree", "agent_ops.landing", "agent_ops.merge_holds"]
+consumers = ["agent_ops.dashboard_http"]
 public = ["plugin/scripts/agent_ops/dashboard_actions.py"]
 
 [[module]]
 name = "tests.dashboard_actions"
 paths = []
-tests = ["plugin/tests/test_dashboard_actions.py"]
-budget_lines = 480
+tests = ["plugin/tests/test_dashboard_actions.py", "plugin/tests/test_dashboard_http_actions.py", "plugin/tests/test_dashboard_tui_actions.py", "plugin/tests/test_dashboard_actions_live.py", "plugin/tests/test_dashboard_decision_actions.py"]
+budget_lines = 745
 reason = "Phase 3 dashboard action coverage."
 owns = "Regression coverage for decision and hold actions, competing writers, and durable request replay."
 capabilities = []

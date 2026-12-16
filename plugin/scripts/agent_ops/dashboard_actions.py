@@ -6,6 +6,7 @@ from contextlib import ExitStack
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from agent_ops._dashboard_action_live import LiveStores
 from agent_ops._dashboard_action_requests import (
     Action,
     ActionError,
@@ -38,6 +39,7 @@ __all__ = [
     "ErrorCode",
     "HoldTarget",
     "Kind",
+    "LiveStores",
     "Receipt",
     "RouteState",
     "StoredAction",

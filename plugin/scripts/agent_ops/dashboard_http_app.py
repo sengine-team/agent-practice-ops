@@ -10,7 +10,10 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, final
 
-from agent_ops.dashboard_http_routes import parse_filters, route_for
+from agent_ops.dashboard_actions import ActionError
+from agent_ops.dashboard_http_actions import ActionGateway
+from agent_ops.dashboard_http_details import DetailContext, live_detail
+from agent_ops.dashboard_http_routes import Route, parse_filters, route_for
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -28,6 +31,7 @@ _STATIC = {
     "/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
     "/dashboard_api.js": ("dashboard_api.js", "text/javascript; charset=utf-8"),
     "/dashboard_render.js": ("dashboard_render.js", "text/javascript; charset=utf-8"),
+    "/dashboard_actions.js": ("dashboard_actions.js", "text/javascript; charset=utf-8"),
     "/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
 }
 _SECURITY = (
@@ -98,7 +102,7 @@ def _response(
 
 def _json(
     reply: StartResponse,
-    payload: dict[str, object],
+    payload: Mapping[str, object],
     status: str = "200 OK",
     headers: tuple[tuple[str, str], ...] = (),
 ) -> Iterable[bytes]:
@@ -134,6 +138,12 @@ _BAD_HOST = _Error("403 Forbidden", "forbidden", "Host is not allowed")
 _BAD_METHOD = _Error(
     "405 Method Not Allowed", "invalid_input", "Use GET", headers=(("Allow", "GET"),)
 )
+_ACTION_METHOD = _Error(
+    "405 Method Not Allowed",
+    "invalid_input",
+    "Use the action method",
+    headers=(("Allow", "GET, POST"),),
+)
 _BAD_QUERY = _Error("400 Bad Request", "invalid_input", "Invalid query parameters")
 _NO_TOKEN = _Error(
     "401 Unauthorized",
@@ -148,6 +158,13 @@ _OFFLINE = _Error(
     "Dashboard source unavailable",
     True,
 )
+_ACTION_STATUS = {
+    400: "400 Bad Request",
+    403: "403 Forbidden",
+    404: "404 Not Found",
+    409: "409 Conflict",
+    503: "503 Service Unavailable",
+}
 
 
 @final
@@ -164,6 +181,10 @@ class DashboardApplication:
         self._access = access
         self._assets = assets
         self._clock = clock
+        self._actions: ActionGateway | None = None
+
+    def set_actions(self, actions: ActionGateway) -> None:
+        self._actions = actions
 
     def __call__(
         self, environ: Mapping[str, object], reply: StartResponse
@@ -171,15 +192,15 @@ class DashboardApplication:
         host = environ.get("HTTP_HOST")
         if not isinstance(host, str) or host not in self._access.hosts:
             return _BAD_HOST.respond(reply)
-        if environ.get("REQUEST_METHOD") != "GET":
-            return _BAD_METHOD.respond(reply)
         path = environ.get("PATH_INFO")
         if not isinstance(path, str):
             return _NO_TARGET.respond(reply)
         if path.startswith("/api/"):
             if not self._access.allows(environ):
                 return _NO_TOKEN.respond(reply)
-            return self._api(path, environ.get("QUERY_STRING", ""), reply)
+            return self._api(path, environ, reply)
+        if environ.get("REQUEST_METHOD") != "GET":
+            return _BAD_METHOD.respond(reply)
         return self._asset(path, reply)
 
     def _asset(self, path: str, reply: StartResponse) -> Iterable[bytes]:
@@ -195,18 +216,77 @@ class DashboardApplication:
             return _OFFLINE.respond(reply)
         return _response(reply, "200 OK", content_type, body)
 
-    def _api(self, path: str, query: object, reply: StartResponse) -> Iterable[bytes]:
+    def _api(
+        self, path: str, environ: Mapping[str, object], reply: StartResponse
+    ) -> Iterable[bytes]:
         if not path.startswith("/api/v1/"):
             return _NO_TARGET.respond(reply)
+        if ActionGateway.matches(path):
+            return self._action_route(path, environ, reply)
+        if environ.get("REQUEST_METHOD") != "GET":
+            return _BAD_METHOD.respond(reply)
+        return self._read_route(path, environ, reply)
+
+    def _action_route(
+        self, path: str, environ: Mapping[str, object], reply: StartResponse
+    ) -> Iterable[bytes]:
+        if self._actions is None:
+            return _ACTION_METHOD.respond(reply)
+        if path == "/api/v1/actions" and environ.get("REQUEST_METHOD") == "POST":
+            return self._action(environ, reply)
+        if (
+            path.startswith("/api/v1/actions/")
+            and environ.get("REQUEST_METHOD") == "GET"
+        ):
+            return self._receipt(path.removeprefix("/api/v1/actions/"), reply)
+        return _ACTION_METHOD.respond(reply)
+
+    def _read_route(
+        self, path: str, environ: Mapping[str, object], reply: StartResponse
+    ) -> Iterable[bytes]:
         route = route_for(path)
         if route is None:
             return _NO_TARGET.respond(reply)
         try:
-            filters = parse_filters(route, query)
+            filters = parse_filters(route, environ.get("QUERY_STRING", ""))
         except ValueError:
             return _BAD_QUERY.respond(reply)
         try:
-            data = self._read(route.view, route.target, filters, self._clock())
-            return _NO_TARGET.respond(reply) if data is None else _json(reply, data)
+            data = self._read_data(route, filters)
+        except ActionError as exc:
+            return _action_error(exc, reply)
         except (OSError, ValueError):
             return _OFFLINE.respond(reply)
+        return _NO_TARGET.respond(reply) if data is None else _json(reply, data)
+
+    def _read_data(
+        self, route: Route, filters: Mapping[str, str]
+    ) -> dict[str, object] | None:
+        now = self._clock()
+        data = self._read(route.view, route.target, filters, now)
+        context = DetailContext(self._read, self._actions, filters, now)
+        return live_detail(context, data, route)
+
+    def _action(
+        self, environ: Mapping[str, object], reply: StartResponse
+    ) -> Iterable[bytes]:
+        if self._actions is None:
+            return _NO_TARGET.respond(reply)
+        try:
+            return _json(reply, self._actions.post(environ, self._clock()))
+        except ActionError as exc:
+            return _action_error(exc, reply)
+
+    def _receipt(self, request_id: str, reply: StartResponse) -> Iterable[bytes]:
+        if self._actions is None:
+            return _NO_TARGET.respond(reply)
+        try:
+            return _json(reply, self._actions.status(request_id))
+        except ActionError as exc:
+            return _action_error(exc, reply)
+
+
+def _action_error(exc: ActionError, reply: StartResponse) -> Iterable[bytes]:
+    return _Error(
+        _ACTION_STATUS[exc.status], exc.code, str(exc), exc.retryable
+    ).respond(reply)

@@ -4,8 +4,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agent_ops import authority, briefs, decision_briefs, divisions, sprawl_approvals
+from agent_ops import briefs, decision_briefs, divisions, sprawl_approvals
 from agent_ops import decision_records as dr
+from agent_ops.decision_answer_record import record_answer
+from agent_ops.decision_dashboard_store import DashboardChoice as DashboardChoice
+from agent_ops.decision_dashboard_store import (
+    DashboardDecisionTarget as DashboardDecisionTarget,
+)
+from agent_ops.decision_dashboard_store import (
+    DecisionSourceChanged as DecisionSourceChanged,
+)
+from agent_ops.decision_dashboard_store import (
+    DecisionSourceUnavailable as DecisionSourceUnavailable,
+)
+from agent_ops.decision_dashboard_store import DecisionStore as DecisionStore
 from agent_ops.decision_dialog import field
 from agent_ops.divisions_match import match_local_division
 from agent_ops.jsontypes import JsonObject
@@ -96,9 +108,7 @@ def answer_refusal(
             return refusal
         if row.get("active") is not True and not evidence.strip():
             return "The question is not active. Supply --evidence for an exact prior owner ruling."
-        row.update(answer=answer, answered=now, ruling_evidence=evidence)
-        row["division_knowledge"] = knowledge
-        row["approval"] = authority.owner_receipt(provenance, evidence, now)
+        record_answer(row, answer, now, evidence=evidence, knowledge=knowledge)
         divisions.write_json_list(path, rows)
     return ""
 

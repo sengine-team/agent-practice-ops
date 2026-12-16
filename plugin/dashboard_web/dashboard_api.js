@@ -36,3 +36,17 @@ export async function get(path, token) {
   if (payload.api_version !== 1 || !payload.data || !payload.sources) throw new Error("response");
   return payload;
 }
+
+export async function action(token, id, payload) {
+  const response = await fetch(`/api/v1/actions${payload ? "" : `/${encodeURIComponent(id)}`}`, {
+    method: payload ? "POST" : "GET", body: payload ? JSON.stringify(payload) : undefined,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
+  });
+  const result = await response.json();
+  if (response.ok) return result;
+  if (response.status === 404 && !payload) return null;
+  const error = new Error(result.error?.message || "Dashboard action unavailable");
+  error.retryable = result.error?.retryable ?? true;
+  throw error;
+}

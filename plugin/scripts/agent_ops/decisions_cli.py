@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-from argparse import SUPPRESS
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 
@@ -14,6 +13,7 @@ from agent_ops import (
     decision_briefs,
     decision_list_view,
     decision_local,
+    decision_qualification,
     decision_queue,
     decision_records,
     decision_scan,
@@ -22,20 +22,13 @@ from agent_ops import (
 )
 from agent_ops.commands import TIMED_OUT, make_runner
 from agent_ops.decision_list_view import decision_dashboard as dash
-from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable
 
-_QUALIFICATION_MESSAGES = {
-    "authorized-route": "Recorded an authorized route for {key}. The tick returns it to the owning lead.",
-    "division-review": "Recorded {key} for continued review by the owning lead.",
-}
-
 
 def register(parser: argparse.ArgumentParser) -> None:
-    dr = decision_records
     commands = parser.add_subparsers(dest="decisions_command", required=True)
     for name, summary in (
         ("tick", "observe dialog and brief decisions, and route answers"),
@@ -50,23 +43,12 @@ def register(parser: argparse.ArgumentParser) -> None:
     _ = commands.add_parser(
         "verify", help="check the current dialog or brief"
     ).add_argument("id")
-    q = commands.add_parser(
-        "qualify", help="record the verified decision basis and approval gate review"
+    decision_qualification.register(
+        commands.add_parser(
+            "qualify",
+            help="record the verified decision basis and approval gate review",
+        )
     )
-    _ = q.add_argument("id")
-    _ = q.add_argument("--basis", required=True, choices=dr.PROVENANCE_BASES)
-    for name in dr.PROVENANCE_FIELDS:
-        _ = q.add_argument(f"--{name}", required=True)
-    _ = q.add_argument("--disposition", choices=dr.GATE_DISPOSITIONS, default=SUPPRESS)
-    _ = q.add_argument("--class", dest="class_id", default="", metavar="ID")
-    decision_authority.add_evidence_source(q)
-    gate_help = (
-        "citation for the owning lead's review",
-        "cited finding on existing authority",
-        "cited finding on routes preserving required evidence",
-    )
-    for name, text in zip(dr.GATE_REVIEW_FIELDS, gate_help, strict=True):
-        _ = q.add_argument(f"--{name.replace('_', '-')}", help=text, default=SUPPRESS)
     local = commands.add_parser("local", help="record a division's local disposition")
     _ = local.add_argument("id")
     _ = local.add_argument("brief", help="owning division's info brief")
@@ -125,30 +107,6 @@ def _verified_id(key: str, now: float, *, explain: bool) -> str | None:
     return decision_briefs.verified_dialog_id(key, rows, run, now, explain=explain)
 
 
-def _qualify(
-    args: argparse.Namespace, decision_id: str, log: decision_authority.EventLog
-) -> str:
-    names = {
-        "basis",
-        *decision_records.PROVENANCE_FIELDS,
-        *decision_records.GATE_REVIEW_FIELDS,
-        "disposition",
-    }
-    provenance = JsonObject(
-        (name, str(getattr(args, name)).strip())
-        for name in sorted(names.intersection(vars(args)))
-    )
-    grant = decision_authority.classify(args, provenance)
-    if refusal := decision_records.qualify_refusal(decision_id, provenance):
-        raise ValueError(refusal)
-    return _QUALIFICATION_MESSAGES.get(
-        decision_records.gate_disposition(provenance),
-        "Qualified {key} for the owner queue.",
-    ).format(key=args.id) + decision_authority.qualify_note(
-        log, decision_id, grant, provenance
-    )
-
-
 def _decision_action(
     command: str, args: argparse.Namespace, now: float, log: decision_authority.EventLog
 ) -> str:
@@ -170,7 +128,7 @@ def _decision_action(
     if not (decision_id := _verified_id(key, now, explain=True)):
         raise ValueError(decision_briefs.source_refusal(key))
     if command == "qualify":
-        return _qualify(args, decision_id, log)
+        return decision_qualification.qualify_command(args, decision_id, log)
     ev, kn = str(args.evidence).strip(), str(args.knowledge).strip()
     if refusal := decision_local.answer_refusal(
         decision_id, str(args.answer), evidence=ev, knowledge=kn, now=now

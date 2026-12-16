@@ -69,8 +69,19 @@
           <button id="back" type="button">Back to results</button>
           <p id="detail-status"></p>
           <div id="detail-content"></div>
+          <button id="review-action" type="button" hidden>Review action</button>
+          <form id="confirm-action" hidden>
+            <p id="action-scope"></p>
+            <label>Choice <select id="action-choice"></select></label>
+            <label id="action-label">Reply <textarea id="action-text" rows="3" maxlength="2048"></textarea></label>
+            <button type="submit">Confirm</button>
+            <button type="button" id="cancel-action">Cancel</button>
+          </form>
+          <p id="action-status" role="status"></p>
         </section>
       </div>
+      <p id="receipt-status" role="status"></p>
+      <button id="check-receipt" type="button" hidden>Check last request</button>
     </div>
   </main>
 </body>

@@ -5,6 +5,7 @@ from __future__ import annotations
 import curses
 from typing import TYPE_CHECKING
 
+from agent_ops.dashboard_tui_action_keys import edit_action
 from agent_ops.dashboard_tui_state import VIEWS
 
 if TYPE_CHECKING:
@@ -17,6 +18,9 @@ def handle_key(session: DashboardSession, key: int, width: int) -> bool:
     state = session.state
     if key == _EXIT:
         return False
+    if state.action is not None:
+        edit_action(session, key)
+        return True
     if state.filter_text is not None:
         _edit_filter(session, key, state.filter_text)
     elif key == _REFRESH:
@@ -24,7 +28,7 @@ def handle_key(session: DashboardSession, key: int, width: int) -> bool:
     elif key == _FILTER:
         state.filter_text = state.query
     elif key == _OPEN:
-        session.open_selected()
+        _open(session)
     elif key == _BACK:
         state.focus, state.detail = "list", None
     elif key in (curses.KEY_UP, curses.KEY_DOWN):
@@ -32,6 +36,13 @@ def handle_key(session: DashboardSession, key: int, width: int) -> bool:
     elif key in (curses.KEY_LEFT, curses.KEY_RIGHT):
         _horizontal(session, -1 if key == curses.KEY_LEFT else 1, width)
     return True
+
+
+def _open(session: DashboardSession) -> None:
+    if session.state.focus == "detail":
+        session.review_action()
+    else:
+        session.open_selected()
 
 
 def _vertical(session: DashboardSession, step: int) -> None:
