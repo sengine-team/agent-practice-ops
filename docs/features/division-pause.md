@@ -16,7 +16,7 @@ surfaces: [cli]
 - **Kind:** feature
 - **Status:** active
 - **Last verified:** 2026-12-13
-- **Read when:** the owner wants only some divisions on, a run or handoff sits untouched and its division may be paused, or a tick prints `division … is paused; not ticked`.
+- **Read when:** the owner wants only some divisions on, or a paused division may explain why a handoff or run was skipped.
 - **Search terms:** pause division, resume division, paused divisions, divisions pause, divisions resume, divisions paused, active divisions, tick timer, paused-divisions.json.
 - **Relates to:** [Standing handoffs](standing-handoffs.md), [dispatch admission queue](dispatch-admission-queue.md), [offload dispatch](offload-dispatch.md) and [merge holds](merge-holds.md).
 
@@ -40,7 +40,7 @@ The store is `${XDG_STATE_HOME:-$HOME/.local/state}/agent-ops/paused-divisions.j
 1. Pause the divisions the owner wants off in one command, for example `agent-ops divisions pause books media household`. Each name prints `NAME: paused.` or `NAME: already paused.`, plus a warning when it is not a configured division. An unknown name is still stored, so check the warning for typos.
 2. `oversee` cannot be paused. Pausing it prints `oversee: never paused; General Staff always runs.` and changes nothing.
 3. The tick and the separate commands the tick timer runs each skip a paused division:
-   - `agent-ops tick` and `agent-ops tick-schedule` skip runs whose repository resolves to a paused division. `tick-schedule` starts no `agent-ops-tick-run@` service for them. A targeted `agent-ops tick RUN` prints `Run RUN: division NAME is paused; not ticked.` and leaves the run alone.
+   - `agent-ops tick` and `agent-ops tick-schedule` skip runs whose repository resolves to a paused division. `tick-schedule` starts no `agent-ops-tick-run@` service for them. A targeted `agent-ops tick RUN` prints `Run RUN skipped because division NAME is paused.`
    - `agent-ops handoff deliver` neither delivers the division's queued handoffs nor sends standing-order reminders for them.
    - `agent-ops dispatch-queue drain` neither launches the division's queued dispatches nor files their long-wait briefs.
    - `agent-ops tick-dispatches` neither merges the division's finished build dispatches nor collects its offload dispatches, which also means no brief relay and no expiry.

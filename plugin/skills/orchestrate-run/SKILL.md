@@ -1,6 +1,6 @@
 ---
 name: orchestrate-run
-description: Use when the owner asks to split work across parallel agents, sessions, worktrees or workspaces, or to speed up a plan with more workers.
+description: Use when the owner requests a time-boxed batch split across parallel workers.
 ---
 
 # Split a plan across parallel workers
@@ -8,6 +8,8 @@ description: Use when the owner asks to split work across parallel agents, sessi
 Run one plan with several worker sessions, one worktree each, and merge their branches into one
 integration branch. The number of workers follows the plan's units, not the number the owner
 names. "Split this across 6 agents" with 3 independent modules means 3 workers.
+
+For ordinary parallel work, follow the oversee skill and dispatch workers as their tasks become ready.
 
 Use the installed `agent-ops` command on `PATH`. From a checkout or a shell without the
 command on `PATH`, use the absolute path to `scripts/agent-ops` in the plugin root, two
@@ -54,7 +56,7 @@ folders above this skill's folder. As orchestrator, never claim a unit or write 
    that needs another's output lists it in `depends_on`. Files every unit touches, such as a
    lockfile or a shared index, go in an `## Integrator paths` bullet list. Only the integrator
    writes them.
-3. **Declare the run and load the units.** Run `agent-ops start 8h "<goal>" --plan <plan.md> --tick`
+3. **Declare the run and load the units.** Run `agent-ops start <length> "<goal>" --plan <plan.md> --tick`
    (with the length the owner gave, such as `8h` or `90m`). That declares the run, binds this
    session to `route`, loads `## Run policy` and `## Units`, and runs the initial `tick --wake`
    pass. (Or run `start`, `mode route`, `units init <plan.md>`, and `tick --wake` separately.)

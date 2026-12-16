@@ -40,7 +40,7 @@ def _format_wake_body(div_name: str, fp: str, gen: int, items: tuple[str, ...]) 
         f"{READY_WORK_MARK} [{fp}] (check {gen}) for division `{div_name}`: {shown}. "
         "Review open handoffs, ready backlog and the division garden digest. "
         "Dispatch authorized ready work without waiting for the owner. "
-        "Use a ticked run when the work calls for a time box. Respect holds, "
+        "Use a time-boxed batch only if the owner requests one. Respect holds, "
         "close completed handoffs and briefs, and continue until nothing is ready. "
         "If all listed work is waiting, surface the owner decision or park the plan. "
         f"To cover this check, use `ready-work:{div_name}:{fp}` as a line in the "

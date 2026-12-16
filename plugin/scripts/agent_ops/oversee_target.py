@@ -185,7 +185,7 @@ def division_brief(
         f"Write context handoffs to `~/.local/state/agent-ops/prompts/handoff-{divisions.agent_name(div)}.md` only when nudged, listing monitors and watches under `## Session-local state`.\n\n"
         "While the division is on, pick up pending handoffs, ready backlog and authorized garden fixes. "
         "Dispatch ready work and keep checking for the next item until no ready work remains or the division is paused. "
-        "Respect existing holds. Time-boxed runs are optional. "
+        "Respect existing holds. Use a time-boxed batch only if the owner requests one. "
         "Act on the Startup Snapshot below IMMEDIATELY on turn 1 whenever pending handoffs, open blockers/decisions, or a prior handoff with unfinished work exist "
         "(inspect via `agent-ops handoff list` / `agent-ops brief list`, dispatch workers, or ask the owner a genuine open decision) — do NOT stop at `Next: Standing by.`. "
         "Only reply in this 5-line `Standing by.` format when the queue is completely empty:\n"

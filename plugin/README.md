@@ -73,13 +73,13 @@ the `agent-ops` command and three skills. Every rule starts in observe mode.
 | `hooks/codex/hooks.json` | Codex plugin hooks. `managed_block.toml` is the same set for `~/.codex/config.toml`. Use one or the other, never both. |
 | `hooks/grok/agent-ops-gate.json` | Grok hooks, installed by `hooks/grok/install_grok_hooks.sh`. |
 | `skills/declare-run/SKILL.md` | Turns the owner's words into one `agent-ops start` call. |
-| `skills/start-project-run/SKILL.md` | Starts a project run from any chat session and spawns a dedicated `route` session in `agent-ops:<project>` (`agy-neon` default). |
+| `skills/start-project-run/SKILL.md` | Routes project work to its standing division leader and starts a time-boxed batch when the owner requests one. |
 | `skills/oversee/SKILL.md` | Single cross-project oversight session above all per-project `route` sessions (`agy-neon` default), plus fast-path single-task dispatch and alert intake. |
 | `skills/garden-guardrails/SKILL.md` | Reads run traces, stalls, and review findings and turns recurring agent failures into Layer 1–3 deterministic guardrails instead of longer prose. |
 | `skills/prune-agent-prose/SKILL.md` | Audits `AGENTS.md`, skills, and docs to replace enforceable prose with code/lints/tests and prove remaining text earns its context window via blinded A/B/C ablation evals. |
 | `skills/triage-alerts/SKILL.md` | Maps `garden-digest` and systemd/notification failures to their owning repos, dispatches read-only `investigate` workers, and compiles a Morning Brief in `oversee`. |
 | `skills/agent-ops/SKILL.md` | What to do when a run pauses or drains, and how to read status and events. |
-| `skills/orchestrate-run/SKILL.md` | Splits a plan across parallel workers: units, approval, skeleton first, spawn, integrate, report. |
+| `skills/orchestrate-run/SKILL.md` | Splits a requested time-boxed batch across parallel workers and integrates and reports their results. |
 
 ## Run the command
 

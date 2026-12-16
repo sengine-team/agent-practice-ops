@@ -40,8 +40,8 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
         dest="run_length",
         default="",
         metavar="LENGTH",
-        help="standing build order: the leader keeps starting ticked runs of this "
-        "length (such as 8h) until the ready list is done",
+        help="request time-boxed batches of this length (such as 8h) until the "
+        "ready list is done",
     )
     _ = add_cmd.add_argument(
         "--receipt", default="", help="stable ID for a producer retry"

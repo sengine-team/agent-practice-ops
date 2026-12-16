@@ -30,10 +30,10 @@ def order_text(item: Handoff) -> str:
         f"--handoff {item.id}"
     )
     return (
-        f"Standing build order {item.id}: complete the requested review, then run "
-        f"`{start}` from the target repo. Group all ready work into units "
-        "by module so the tick can continue it. Route owner decisions through the question tool. "
-        f"When the run ends, start another if work is ready or run `agent-ops handoff done {item.id}`."
+        f"Standing build order {item.id} requests batches of `{item.run_length}`. "
+        f"After review, group ready work by module and run `{start}` from the target repo. "
+        "Use the question tool for owner decisions. If ready items remain, start the next requested batch. "
+        f"When the work is complete, run `agent-ops handoff done {item.id}`."
     )
 
 

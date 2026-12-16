@@ -481,7 +481,7 @@ def test_plain_handoff_is_never_reminded(
         now=DAY,
     )
     _ = handoffs_deliver.deliver_pending(now=DAY + 10)
-    assert "--handoff" not in recorder.body
+    assert "agent-ops start" not in recorder.body
     reminded, _ = handoffs_deliver.remind_standing(now=DAY + 99_999)
     assert reminded == []
     stored = handoffs.find_handoff(plain.id)
