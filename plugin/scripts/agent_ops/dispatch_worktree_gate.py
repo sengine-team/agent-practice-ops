@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import merge_hold_gate
+from agent_ops import briefs, merge_hold_gate
 from agent_ops.config_guard import config_guard_for
+from agent_ops.dispatch_worktree_store import load_worktrees, state_root
 from agent_ops.dispatch_worktree_target import gate_readiness
 
 if TYPE_CHECKING:
@@ -20,17 +21,8 @@ def _protected_paths(
     repo: str, target: str, oid: str, git_run: Runner
 ) -> tuple[str, ...] | None:
     """Protected paths in the merge, or None when Git cannot list the diff."""
-    listed = git_run(
-        [
-            "-C",
-            repo,
-            "diff",
-            "--name-only",
-            "--no-renames",
-            "-z",
-            f"refs/heads/{target}...{oid}",
-        ]
-    )
+    args = ["-C", repo, "diff", "--name-only", "--no-renames", "-z"]
+    listed = git_run([*args, f"refs/heads/{target}...{oid}"])
     if listed.returncode != 0:
         return None
     guard = config_guard_for(Path(repo), ())
@@ -52,9 +44,7 @@ def _stored(
     )
 
 
-def _unlisted(
-    existing: merge_hold_gate.Hold | None,
-) -> tuple[str, str]:
+def _unlisted(existing: merge_hold_gate.Hold | None) -> tuple[str, str]:
     if existing is not None and existing.released is None:
         return existing.describe(), existing.id
     return "could not list the diff", "diff"
@@ -111,18 +101,15 @@ def before_other_refusals(
     """
     try:
         existing = _stored(rec, state_dir)
-    except merge_hold_gate.HoldStoreError as exc:
-        return rec.result("pending", str(exc), brief_id="store")
-    if existing is not None and existing.released is None:
-        paths = _protected_paths(rec.repo, target, oid, git_run)
-        if paths is None:
-            return rec.result("pending", existing.describe(), brief_id=existing.id)
-        try:
+        if existing is not None and existing.released is None:
+            paths = _protected_paths(rec.repo, target, oid, git_run)
+            if paths is None:
+                return rec.result("pending", existing.describe(), brief_id=existing.id)
             _ = merge_hold_gate.note_detail(
                 existing, ", ".join(paths), state_dir=state_dir
             )
-        except merge_hold_gate.HoldStoreError as exc:
-            return rec.result("pending", str(exc), brief_id="store")
+    except merge_hold_gate.HoldStoreError as exc:
+        return rec.result("pending", str(exc), brief_id="store")
     return gate_readiness(rec, state_dir)
 
 
@@ -145,5 +132,29 @@ def protected_refusal(
         return rec.result("pending", str(exc), brief_id="store")
     if pending is None:
         return None
-    detail, brief_id = pending
-    return rec.result("pending", detail, brief_id=brief_id)
+    return rec.result("pending", pending[0], brief_id=pending[1])
+
+
+def _conflict_gone(rec: DispatchWorktree, git_run: Runner) -> bool:
+    if Path(rec.worktree).exists() or not (Path(rec.repo) / ".git").exists():
+        return False
+    target = f"refs/heads/{rec.branch}"
+    ref = git_run(["-C", rec.repo, "for-each-ref", "--format=%(refname)", target])
+    return ref.returncode == 0 and target not in ref.stdout.splitlines()
+
+
+def unresolved_conflicts(
+    state_dir: Path | None, git_run: Runner
+) -> list[DispatchWorktree]:
+    """Return conflict records whose brief is unresolved and branch/worktree exists."""
+    root = state_root(state_dir)
+    raw = [r for r in load_worktrees(root) if r.status == "conflict"]
+    rows: list[briefs.Brief] = []
+    if any(r.brief_id for r in raw):
+        rows = briefs.list_briefs(
+            include_resolved=True, include_archived=True, state_dir=root
+        )
+    resolved = {b.id for b in rows if b.resolved is not None}
+    return [
+        r for r in raw if r.brief_id not in resolved and not _conflict_gone(r, git_run)
+    ]

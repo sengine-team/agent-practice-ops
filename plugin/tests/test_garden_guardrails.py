@@ -5,7 +5,15 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, desk_hook, division_pause, garden_escalate, handoffs
+from agent_ops import (
+    briefs,
+    desk_hook,
+    division_pause,
+    divisions,
+    garden_comms,
+    garden_escalate,
+    handoffs,
+)
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -15,15 +23,23 @@ if TYPE_CHECKING:
     import pytest
 
 
-def _setup_ap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+def _setup_ap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: str = ""
+) -> list[list[str]]:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     cfg = tmp_path / "cfg" / "agent-ops" / "config.toml"
     cfg.parent.mkdir(parents=True)
-    _ = cfg.write_text(
-        '[divisions.agent-practice]\nshort = "ap"\nrepo_prefixes = ["agent-practice-"]\n',
-        encoding="utf-8",
-    )
+    base = '[divisions.agent-practice]\nshort = "ap"\nrepo_prefixes = ["agent-practice-"]\n'
+    _ = cfg.write_text(base + extra, encoding="utf-8")
     return []
+
+
+def _exec(calls: list[list[str]], res: CommandResult):
+    def fake(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        calls.append(list(argv))
+        return res
+
+    return fake
 
 
 def _run_l3(
@@ -33,10 +49,7 @@ def _run_l3(
     *,
     dry_run_l3: bool = False,
 ) -> None:
-    def fake(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
-        calls.append(list(argv))
-        return res
-
+    fake = _exec(calls, res)
     for now, dry in ((1000.0, False), (8200.0, False), (15400.0, dry_run_l3)):
         _ = garden_escalate.escalate(
             "agent-practice", findings, now=now, dry_run=dry, exec_fn=fake
@@ -67,10 +80,7 @@ def test_level3_dispatch_cooldown_and_info_brief(
     )
     assert "events: tick-spawn-failed" in saved["guardrails"]
 
-    def fake(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
-        calls.append(list(argv))
-        return ok
-
+    fake = _exec(calls, ok)
     _ = garden_escalate.escalate(
         "agent-practice", [finding], now=15400.0 + 3 * 86400, exec_fn=fake
     )
@@ -90,23 +100,14 @@ def test_one_per_pass_skills_prune_fallback_and_dry_run(
     _run_l3([first, second], calls, ok, dry_run_l3=True)
     assert calls == []
 
-    def fake(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
-        calls.append(list(argv))
-        return ok
-
     _ = garden_escalate.escalate(
-        "agent-practice", [first, second], now=15400.0, exec_fn=fake
+        "agent-practice", [first, second], now=15400.0, exec_fn=_exec(calls, ok)
     )
     assert len(calls) == 1
-    assert ("prune-agent-prose" in calls[0][3], "garden-guardrails" in calls[0][3]) == (
-        True,
-        False,
-    )
+    assert "prune-agent-prose" in calls[0][3]
+    assert "garden-guardrails" not in calls[0][3]
 
-    def fail(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
-        calls.append(list(argv))
-        return CommandResult(1, stderr="queue rejected")
-
+    fail = _exec(calls, CommandResult(1, stderr="queue rejected"))
     _ = garden_escalate.escalate(
         "agent-practice", [first, second], now=22600.0, exec_fn=fail
     )
@@ -125,55 +126,47 @@ def test_one_per_pass_skills_prune_fallback_and_dry_run(
 def test_level3_preserves_remaining_and_partitions_foreign_divisions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    cfg = tmp_path / "cfg" / "agent-ops" / "config.toml"
-    cfg.parent.mkdir(parents=True)
-    _ = cfg.write_text(
-        '[divisions.agent-practice]\nshort = "ap"\nrepo_prefixes = ["agent-practice-"]\n'
-        '[divisions.pdomain]\nshort = "pd"\nrepo_prefixes = ["pdomain-"]\n',
-        encoding="utf-8",
-    )
-    calls: list[list[str]] = []
+    pd = '[divisions.pdomain]\nshort = "pd"\nrepo_prefixes = ["pdomain-"]\n'
+    calls = _setup_ap(tmp_path, monkeypatch, pd)
     woken: list[str] = []
     desk_hook.register(lambda t, _r: (woken.append(t), "awake")[1])
     ok = CommandResult(0, stdout="d-20261215-0800-aaaa\n")
     foreign = "pdomain-site: sprawl 2 fail, 0 warn"
+    cf = "dispatch-worktree: conflict in pdomain-site (dispatch/d-1: a.py)"
     desk_foreign = (
         "comms: stale pointer >30m [agent:ovr-pd] target=ovr-pd (desk ovr-pd)"
     )
+    loaded, owner = divisions.load_divisions(), garden_comms.finding_owner
+    oc = "dispatch-worktree: conflict in agent-practice-ops (dispatch/d-2: a.py)"
+    assert owner(cf, cf, "agent-practice", loaded) == "pdomain"
+    assert owner(oc, oc, "agent-practice", loaded) == "agent-practice"
     own_a, own_b = "events: tick-spawn-failed x3", "events: hook-error x2"
-    _run_l3([foreign, desk_foreign, own_a, own_b], calls, ok)
-    assert len(calls) == 1
-    assert "tick-spawn-failed" in calls[0][3]
+    batch = [foreign, cf, desk_foreign, own_a, own_b]
+    _run_l3(batch, calls, ok)
+    assert (len(calls), "tick-spawn-failed" in calls[0][3]) == (1, True)
     assert "pdomain-site" not in calls[0][3]
     h_l3 = next(
         h for h in handoffs.list_handoffs("agent-practice") if h.created == 15400.0
     )
     assert "L3 dispatched d-20261215-0800-aaaa" in h_l3.message
-    assert "L3 remaining (3):" in h_l3.message
+    assert "L3 remaining (4):" in h_l3.message
     assert all(
-        tok in h_l3.message for tok in ("events: hook-error", foreign, desk_foreign)
+        tok in h_l3.message for tok in ("events: hook-error", foreign, cf, desk_foreign)
     )
     assert "agent-practice" in woken
 
     # Next 2h bucket dispatches own_b; foreign findings stay on cooldown (no storm)
     _ = garden_escalate.escalate(
         "agent-practice",
-        [foreign, desk_foreign, own_a, own_b],
+        batch,
         now=22600.0,
-        exec_fn=lambda a, _c: (calls.append(list(a)), CommandResult(1, stderr="err"))[
-            1
-        ],
+        exec_fn=_exec(calls, CommandResult(1, stderr="err")),
     )
-    assert len(calls) == 2
-    assert "hook-error" in calls[1][3]
+    assert (len(calls), "hook-error" in calls[1][3]) == (2, True)
     # Bucket after that: all items (including failed own_b and foreign) are on cooldown -> no new handoff
     before = len(handoffs.list_handoffs("agent-practice"))
     _ = garden_escalate.escalate(
-        "agent-practice",
-        [foreign, desk_foreign, own_a, own_b],
-        now=29800.0,
-        exec_fn=lambda a, _c: (calls.append(list(a)), ok)[1],
+        "agent-practice", batch, now=29800.0, exec_fn=_exec(calls, ok)
     )
     assert (len(calls), len(handoffs.list_handoffs("agent-practice"))) == (2, before)
 
