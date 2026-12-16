@@ -43,7 +43,7 @@ def _read_briefs(path: Path) -> list[Brief]:
         if path.suffix == ".jsonl"
         else divisions.read_json_list(path)
     )
-    return [item for raw in rows if (item := brief_from_json(raw))]
+    return list(filter(None, map(brief_from_json, rows)))
 
 
 def wake_brief(brief: Brief, *, state_dir: Path | None = None) -> str:
@@ -60,7 +60,6 @@ def add_brief(
     state_dir: Path | None = None,
     reuse_open: bool = False,
     merge_open: Callable[[Brief, Brief], Brief | None] | None = None,
-    notify: bool = True,
 ) -> Brief:
     """File a brief, optionally reusing it or appending to its open thread."""
     moment = time.time() if now is None else now
@@ -87,7 +86,7 @@ def add_brief(
         if created.is_worker_result:
             existing = resolve_heartbeats(existing, created)
         divisions.write_json_list(target, [b.to_dict() for b in (*existing, created)])
-    if notify and created.wakes_desk:
+    if item.notify and created.wakes_desk:
         _ = wake_brief(created, state_dir=state_dir)
     return created
 

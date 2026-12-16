@@ -28,14 +28,6 @@ def reminder_key(item: Handoff) -> str:
     return f"reminder:{item.id}:{item.runs[-1]}"
 
 
-def recorded_reminder(item: Handoff, moment: float) -> Handoff | None:
-    """Return the durable source update if the same episode is still current."""
-    updated = handoffs.find_handoff(item.id)
-    if updated is not None and updated.runs == item.runs and updated.reminded == moment:
-        return updated
-    return None
-
-
 def escalate_if_notified(item: Handoff, moment: float) -> bool:
     """File the terminal blocker if the episode has already had its notice."""
     if item.runs and item.reminded is None:
@@ -49,6 +41,7 @@ def escalate_if_notified(item: Handoff, moment: float) -> bool:
             f"close it with `agent-ops handoff done {item.id}`."
         ),
         severity="blocker",
+        notify=False,
     )
     filed: briefs.Brief | None = None
 
@@ -56,7 +49,7 @@ def escalate_if_notified(item: Handoff, moment: float) -> bool:
         nonlocal filed
         if current != item:
             return current
-        filed = briefs.add_brief(escalation, now=moment, reuse_open=True, notify=False)
+        filed = briefs.add_brief(escalation, now=moment, reuse_open=True)
         return replace(current, escalated=True)
 
     _ = handoffs.update_handoff(item.id, commit)

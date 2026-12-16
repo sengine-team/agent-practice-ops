@@ -60,6 +60,14 @@ def read_handoffs(path: Path) -> list[Handoff]:
     return [h for r in divisions.read_json_list(path) if (h := decode_handoff(r))]
 
 
+def recorded_reminder(item: Handoff, moment: float) -> Handoff | None:
+    """Return the durable source update if the same episode is still current."""
+    updated = find_handoff(item.id)
+    if updated is not None and updated.runs == item.runs and updated.reminded == moment:
+        return updated
+    return None
+
+
 def write_handoffs(path: Path, items: list[Handoff]) -> None:
     divisions.write_json_list(path, [item.to_dict() for item in items])
 

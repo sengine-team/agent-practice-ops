@@ -279,7 +279,8 @@ tests = ["plugin/tests/test_divisions.py"]
 # raised from 1210 to 1416 for lead-to-worker messaging (bug b-20261214-0211-be8a), lead grant b-20261214-0306-f48f
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 1416 -> 1424 for GAP-04/05/06 brief-wake remediation.
 # b-20261215-1845-e3db approves live run worker attribution, measured after merging master.
-budget_lines = 1446
+# Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
+budget_lines = 1447
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
@@ -550,7 +551,8 @@ name = "agent_ops.handoff_records"
 paths = ["plugin/scripts/agent_ops/handoff_records.py"]
 tests = []
 # Lead grant b-20261215-1833-2c0b (expert b-20261215-1832-e190) covers structured delivery priority.
-budget_lines = 132
+# Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
+budget_lines = 134
 reason = "Separate stored handoff decoding and unique receipt selection from queue writes and delivery."
 owns = "Decoding persisted handoff records and identifying an unambiguous exact ID."
 capabilities = []
@@ -617,7 +619,8 @@ tests = []
 # b-20261215-1845-e3db approves live worker checks for handoff reminders.
 # Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
 # Lead grant b-20261215-2135-a1b7 (expert b-20261215-2134-5e1b) covers priority delivery on 2f3a478.
-budget_lines = 930
+# Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
+budget_lines = 947
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery (ADR 0004). Lead decision b-20261214-0818-6e10 granted the measured cap for explicit dependency closure and timing checks."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
@@ -630,7 +633,8 @@ paths = []
 tests = ["plugin/tests/test_handoffs.py"]
 # b-20261211-1426-8fc7 approved Oversee inbox and duplicate receipt regressions.
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) raises tests.handoffs for desk-pointer regressions.
-budget_lines = 620
+# Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
+budget_lines = 640
 reason = "Budget CLI and delivery integration coverage separately from handoff runtime code."
 owns = "Regression coverage for handoff identity, delivery, and standing build orders."
 
@@ -1031,7 +1035,8 @@ paths = [
 # Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
 # Lead decision b-20261216-0059-a2a2 and expert b-20261216-0101-7ee4 cover the closed-worker inbox check.
 # Lead decision b-20261216-0452-47d0 and expert b-20261216-0454-173e cover the former standalone inbox check.
-budget_lines = 1816
+# Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
+budget_lines = 1825
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
@@ -1140,7 +1145,8 @@ tests = [
 # Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 cover Garden intake.
 # Lead decision b-20261216-0059-a2a2 and expert b-20261216-0101-7ee4 cover the inbox regression tests.
 # Lead decision b-20261216-0452-47d0 and expert b-20261216-0454-173e cover the former standalone inbox tests.
-budget_lines = 1352
+# Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
+budget_lines = 1369
 reason = "Separate garden integration fixtures from the runtime module and cover shipped skill checks here under lead decision b-20261214-0024-4d28. The two test files measure 261 nonblank lines."
 owns = "Integration coverage of garden scans, alerts, and division digests, plus shipped skill byte limits and relative links."
 

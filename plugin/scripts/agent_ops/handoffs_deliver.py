@@ -182,7 +182,7 @@ def _send_reminder(
         ),
     )
     if result.outcome == "queued":
-        return _reminders.recorded_reminder(current, moment), None
+        return handoffs.recorded_reminder(current, moment), None
     return None, current.division if result.outcome == "failed" else None
 
 
