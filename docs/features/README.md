@@ -2,7 +2,7 @@
 kind: process
 status: active
 date: 2026-12-10
-last_verified: 2026-12-12
+last_verified: 2026-12-16
 ---
 
 # Agent Ops operator flows
@@ -13,7 +13,7 @@ Use this map to find operator instructions and verification evidence for Agent O
 
 - **Kind:** process
 - **Status:** active
-- **Last verified:** 2026-12-12
+- **Last verified:** 2026-12-16
 - **Read when:** operating or verifying an Agent Ops workflow.
 - **Search terms:** Agent Ops features, operator flows, verification.
 
@@ -54,5 +54,6 @@ For commands outside the workflows below, including claims and release, the
 | [Host clean](host-clean.md) | Clean one host from that host: its merged offload workspaces, warm-clone branches, dead panes, tmp, and scratch. | human, llm | cli |
 | [Agent Ops message](agent-ops-message.md) | Send a follow-up or wake without raw pane prompts, hold idle-only delivery, and escalate stale receipts. | human, llm | cli, hook |
 | [Repository maintenance](repository-maintenance.md) | Check configured repositories and acknowledge a finding by revision. | human | cli, systemd |
+| [Recipe runner](recipe-runner.md) | Queue an allowlisted `just` recipe or fast-forward push, run it from the tick with no worker pane, and escalate a failure into a build dispatch. | human, llm | cli |
 
 Run the [verification skill](../../.agents/skills/verify-app/SKILL.md) for isolated commands and the feature-to-source map.
