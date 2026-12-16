@@ -87,11 +87,11 @@ def _route_brief(spec: RouteSpec, div: divisions.Division) -> str:
         f'Division `{div.name}` (`{divisions.workspace_label(div)}`): new run "{spec.title}" ({spec.run_id}) '
         f"in {spec.repo}.{goal_note} Coordinate only: do not edit product code or "
         "run deploys/migrations directly — dispatch workers in per-repo "
-        "`agent-ops:<repo>` workspaces (`agent-ops spawn` / `agent-ops tick --wake`), "
-        "surface decisions directly here using the built-in multiple-choice question tool "
-        "(`ask_question` in Antigravity / `AskUserQuestion` where available) rather than only plain chat text, "
-        "and record open blockers/decisions via "
-        f"`agent-ops brief add --division {div.name} ...` for the `garden` general report."
+        "`agent-ops:<repo>` workspaces (`agent-ops spawn` / `agent-ops tick --wake`). "
+        "Dispatch independent ready units in parallel this turn as RAM and quota allow. "
+        "Serialize only units that edit the same files or depend on an unmerged prerequisite. "
+        "Surface decisions here using the built-in multiple-choice tool (`ask_question` in Antigravity / `AskUserQuestion` where available). "
+        f"Record open blockers and decisions with `agent-ops brief add --division {div.name} ...` for the `garden` general report."
     )
 
 
