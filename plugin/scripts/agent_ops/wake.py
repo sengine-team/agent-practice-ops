@@ -11,7 +11,14 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
-from agent_ops import handoff_messages, handoffs, inbox_cutover, wake_inbox, wake_scan
+from agent_ops import (
+    handoff_messages,
+    handoffs,
+    inbox_cutover,
+    wake_inbox,
+    wake_notified,
+    wake_scan,
+)
 
 STUCK_HANDOFF_SECONDS = wake_scan.STUCK_HANDOFF_SECONDS
 PRIORITIES = handoffs.PRIORITIES
@@ -20,13 +27,17 @@ priority_rank = handoffs.priority_rank
 escalate_stale_messages = wake_scan.escalate_stale_messages
 filter_new_notices = wake_inbox.filter_new_notices
 notice_label = wake_inbox.notice_label
-notified_batches = wake_inbox.notified_batches
-notified_mark = wake_inbox.notified_mark
+arm_pointer = wake_inbox.arm_pointer
+notified_batches = wake_notified.notified_batches
+notified_mark = wake_notified.notified_mark
 obsolete_decision_receipts = wake_scan.obsolete_decision_receipts
 paused_divisions = handoffs.paused_divisions
-prompt_with_watermark = wake_inbox.prompt_with_watermark
+pointer_lock = wake_notified.pointer_lock
+pointer_mark = wake_notified.pointer_mark
+pointer_queues = wake_notified.pointer_queues
+prompt_with_watermark = wake_notified.prompt_with_watermark
 queue_pointer_hooks = wake_inbox.queue_pointer_hooks
-record_notified = wake_inbox.record_notified
+record_notified = wake_notified.record_notified
 register_stale_check = wake_scan.register_stale_check
 resolve_state_dir = wake_scan.resolve_state_dir
 scan_stuck_handoffs = wake_scan.scan_stuck_handoffs
@@ -77,6 +88,7 @@ class WakeOptions:
     pointer: bool = False
     herdr: object = None
     priority: handoffs.HandoffPriority | None = None
+    realert: bool = False
 
 
 @dataclass(frozen=True)
@@ -137,21 +149,7 @@ def wake_agent(
         result = WakeResult("deferred", target_agent, detail="Oversee inbox cutover")
     else:
         result = _queue_message(target, recipient, body, options)
-    owed = options.pointer or recipient.startswith("agent:")
-    if owed and recipient != inbox_cutover.OVERSEE and result.outcome == "queued":
-        _ = pointer_mark(recipient, options.state_dir).write_text(target)
     return result
-
-
-def _pointer_dir(state_dir: Path | None = None) -> Path:
-    folder = handoffs.handoffs_dir(state_dir) / "pointers"
-    folder.mkdir(parents=True, exist_ok=True)
-    return folder
-
-
-def pointer_mark(recipient: str, state_dir: Path | None = None) -> Path:
-    """Return the file that marks ``recipient`` as owed one desk pointer."""
-    return _pointer_dir(state_dir) / f"{recipient}.pointer"
 
 
 HandoffInput = handoffs.HandoffInput
@@ -180,12 +178,6 @@ def mark_oversee_owed(
         return False
     mark = pointer_mark(inbox_cutover.OVERSEE, state_dir).with_suffix(".oversee-owed")
     return handoffs.mark_oversee_owed(mark, "wake", state_dir=state_dir)
-
-
-def pointer_queues() -> dict[str, str]:
-    """Map each queue still owed one desk pointer to the desk's agent name."""
-    marks = sorted(_pointer_dir().glob("*.pointer"))
-    return {mark.stem: mark.read_text(encoding="utf-8").strip() for mark in marks}
 
 
 def unread_notices(recipient: str) -> int:
@@ -236,13 +228,19 @@ def _queue_message(
             )
         )
     except inbox_cutover.InboxFencedError as error:
-        result = WakeResult("deferred", target, detail=str(error))
+        return WakeResult("deferred", target, detail=str(error))
     except (OSError, ValueError) as error:
-        result = WakeResult("failed", target, detail=str(error))
-    else:
-        result = (
-            WakeResult("deferred", target, detail="message source changed")
-            if item is None
-            else WakeResult("queued", target, detail=item.id)
+        return WakeResult("failed", target, detail=str(error))
+    if item is None:
+        return WakeResult("deferred", target, detail="message source changed")
+    if recipient != inbox_cutover.OVERSEE and (
+        options.pointer or recipient.startswith("agent:")
+    ):
+        _ = arm_pointer(
+            recipient,
+            target,
+            (item,),
+            state_dir=options.state_dir,
+            realert=item.id if options.realert else "",
         )
-    return result
+    return WakeResult("queued", target, detail=item.id)

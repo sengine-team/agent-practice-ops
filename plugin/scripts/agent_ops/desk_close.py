@@ -86,11 +86,15 @@ def request_handoff(div: divisions.Division, leader: Leader, runner: Runner) -> 
         retry = "" if prior is None else f":{prior.id}"
         key = f"desk-sleep:{leader.label}:{leader.pane_id}:{started}{retry}"
         sent = wake.wake_agent(
-            leader.name, body, division=div.name, opts=wake.WakeOptions(key)
+            leader.name,
+            body,
+            division=div.name,
+            opts=wake.WakeOptions(key, pointer=True),
         )
         if sent.error:
             return sent.error
-    _ = wake.pointer_mark(div.name).write_text(leader.name, encoding="utf-8")
+    else:
+        _ = wake.arm_pointer(div.name, leader.name, (prior,))
     pointers = message_delivery.flush_pointers(div.name, herdr=runner)
     return next((r.detail for r in pointers if not r.typed), "")
 
