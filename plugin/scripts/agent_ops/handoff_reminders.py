@@ -23,8 +23,7 @@ if TYPE_CHECKING:
     type SelectFn = Callable[[str, bool], tuple[str, list[Handoff]]]
 
 
-def reminder_key(item: Handoff) -> str:
-    """Keep retries for the same linked run on one durable message."""
+def reminder_episode_key(item: Handoff) -> str:
     return f"reminder:{item.id}:{item.runs[-1]}"
 
 

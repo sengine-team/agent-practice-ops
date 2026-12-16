@@ -172,7 +172,7 @@ def _send_reminder(
         ],
         wake.WakeOptions(
             now=moment,
-            key=_reminders.reminder_key(current),
+            key=_reminders.reminder_episode_key(current),
             source_id=current.id,
             source_state="open",
             source_generation=current.reminders,
