@@ -390,12 +390,33 @@ paths = [
 tests = []
 # Lead decision b-20261214-1035-2142 (expert b-20261214-1034-0a17) grants 1559 for garden-comms-chat Neon units.
 # Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 1559 -> 1602 for per-sweep tmp-guard evidence caching and waiting-worktree protection (h-20261215-1623-1591).
-budget_lines = 1602
+# Lead grant b-20261216-1805-d815 covers guarded worktree auto-pruning.
+budget_lines = 1800
 reason = "Guarded host tmp cleanup per lead grants b-20261214-0424-09d0 and b-20261214-0430-f3e2. Split tmp policy out of cleanup or record why not by 2027-01-13."
 owns = "Reading optional host.toml settings, collecting evidence and orchestrating preview and bounded removal of recognized Agent Ops pane, dispatch, monitor and CI temp paths guarded by age, process and socket liveness, and Git source reachability. Owns legacy dead-PID temp cleanup, bounded state cleanup, guarded dispatch and run worktree reaping, leftover merged branch pruning, and optional host-session logs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.pane_tmp"]
+may_import = ["agent_ops.base", "agent_ops.cleanup_prune", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.pane_tmp"]
 consumers = ["agent_ops.clean", "agent_ops.garden", "agent_ops.host_clean"]
+
+[[module]]
+name = "agent_ops.cleanup_prune"
+paths = [
+    "plugin/scripts/agent_ops/cleanup_abandon.py",
+    "plugin/scripts/agent_ops/cleanup_patch_id.py",
+    "plugin/scripts/agent_ops/cleanup_proofs.py",
+    "plugin/scripts/agent_ops/cleanup_prune.py",
+    "plugin/scripts/agent_ops/cleanup_reaper.py",
+    "plugin/scripts/agent_ops/cleanup_recheck.py",
+    "plugin/scripts/agent_ops/cleanup_stale_dirty.py",
+    "plugin/scripts/agent_ops/cleanup_supersession.py",
+]
+tests = []
+budget_lines = 909
+reason = "Handoff h-20261216-1614-6804 and lead grant b-20261216-1805-d815."
+owns = "Verifying abandonment, supersession and landed patches for dispatch worktree pruning, checking for newer edits, and rechecking tips and holds before deletion."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.dispatch_worktree", "agent_ops.merge_holds", "agent_ops.tools"]
+consumers = ["agent_ops.cleanup"]
 
 [[module]]
 name = "tests.cleanup"
@@ -412,7 +433,8 @@ name = "tests.cleanup-worktrees"
 paths = []
 tests = ["plugin/tests/test_cleanup_worktrees.py", "plugin/tests/no_proc_host.py"]
 # raised from 498 to 531 for bug b-20261214-0306-6ba0, lead grant b-20261214-0356-169d
-budget_lines = 531
+# Lead grant b-20261216-1805-d815 covers guarded worktree auto-pruning regressions.
+budget_lines = 1415
 reason = "practice:ovr grant per review b-20261213-1230-c91f"
 owns = "Regression coverage for guarded worktree reaping, leftover branch pruning, and oversee dirty-worktree blocker briefs."
 capabilities = []
