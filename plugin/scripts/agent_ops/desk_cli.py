@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Protocol
 from agent_ops import (
     config,
     desk_close,
+    desk_handoffs,
     desk_hook,
+    desk_rearm,
     desk_sleep,
     desk_wake,
     divisions,
@@ -87,7 +89,7 @@ def _targets(names: list[str]) -> list[divisions.Division] | str:
     loaded = divisions.load_divisions()
     if not names:
         return list(loaded.values())
-    found = [desk_wake.resolve(name, loaded) for name in names]
+    found = [divisions.find_desk(name, loaded) for name in names]
     missing = [name for name, div in zip(names, found, strict=True) if div is None]
     if missing:
         return f"no division desk named {', '.join(missing)} (oversee never sleeps)"
@@ -136,7 +138,10 @@ def cmd_args(args: argparse.Namespace) -> int:
 
 
 def oversee_cmd(args: argparse.Namespace, perm_fn: PermFn, moment: float) -> int:
-    return desk_sleep.oversee_cmd(oversee.cmd_oversee_args, args, perm_fn, moment)
+    code = oversee.cmd_oversee_args(args, perm_fn, desk_rearm.leaderless_status)
+    if code == 0 and args.rotate and not args.handoff_pane:
+        desk_handoffs.flush_oversee_wake(moment)
+    return code
 
 
 def notify_outcomes(notices: Sequence[tuple[str, str, str]]) -> None:
@@ -145,13 +150,14 @@ def notify_outcomes(notices: Sequence[tuple[str, str, str]]) -> None:
         path = divisions.state_path() / _DISPATCH_NOTICE_STATE
         with divisions.file_lock(path):
             seen = desk_wake.load_notice_state(path)
-            updates: dict[str, str] = {}
+            changed = False
             for div, key, body in notices:
                 did = desk_wake.dispatch_id_from_key(key)
                 if did and seen.get(did) == key:
                     continue
                 if desk_close.wake_notice(div, key, body) and did:
-                    seen[did] = updates[did] = key
-            if updates:
+                    seen[did] = key
+                    changed = True
+            if changed:
                 desk_wake.write_notice_state(path, seen)
     _ = message_delivery.flush_pointers()

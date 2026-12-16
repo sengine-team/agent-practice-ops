@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     desk_handoffs,
     desk_idle,
+    desk_rearm,
     desk_wake,
     divisions,
     handoffs,
@@ -16,7 +17,6 @@ from agent_ops import (
     oversee_sessions,
     prompt_snapshot,
     prompts,
-    rotate_herdr,
     wake,
 )
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
@@ -29,8 +29,6 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.rotate_policy import Leader
 
-SLEEP_TAB_SUFFIX = "sleeping"
-
 
 @dataclass(frozen=True)
 class Closing:
@@ -39,12 +37,6 @@ class Closing:
     now: float
     idle_s: float
     proc: Path
-
-
-def sleep_label(div: divisions.Division) -> str:
-    return divisions.workspace_tab_label(
-        divisions.workspace_label(div), SLEEP_TAB_SUFFIX
-    )
 
 
 def _read(path: Path) -> str:
@@ -110,7 +102,8 @@ def close_desk(
     agent = divisions.agent_name(div)
     rss = pane_rss_kib(runner, leader.pane_id, closing.proc)
     cwd = prompt_snapshot.default_cwd(None, div)
-    pane = rotate_herdr.sleep_workspace(runner, leader.ws_id, sleep_label(div), cwd)
+    label = f"{leader.label}-{desk_rearm.SLEEP_TAB_SUFFIX}"
+    pane = desk_rearm.replace_with_shell(runner, leader.ws_id, label, cwd)
     if not pane:
         return f"failed {leader.label}: herdr did not open the sleeping tab"
     moment = closing.now
@@ -133,7 +126,7 @@ def wake_notice(div: str, key: str, body: str, *, flush: bool = False) -> bool:
         cat = agent = divisions.OVERSEE_DIVISION
     else:
         return False
-    if handoffs.find_handoff(wake.receipt_id(cat, body, key)) is not None:
+    if wake.has_notice(cat, body, key):
         return True
     opts = wake.WakeOptions(key=key, pointer=True)
     res = wake.wake_agent(agent, body, division=cat, opts=opts)

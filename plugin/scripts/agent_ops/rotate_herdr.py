@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, herdr_launch, prompt_snapshot
+from agent_ops import divisions, prompt_snapshot
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -60,12 +60,15 @@ def configure_oversee_parser(
     )
 
 
-def _rows(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject]:
+def _rows(runner: Runner, args: Sequence[str], key: str) -> list[JsonObject] | None:
     res = runner(args)
     data = loads_object(res.stdout) if res.returncode == 0 else None
     result = data.get("result") if data is not None else None
     rows = result.get(key) if isinstance(result, JsonObject) else None
-    return [r for r in rows if isinstance(r, JsonObject)] if is_list(rows) else []
+    if not is_list(rows):
+        return None
+    objects = [r for r in rows if isinstance(r, JsonObject)]
+    return objects if len(objects) == len(rows) else None
 
 
 def non_int_panes(
@@ -73,14 +76,16 @@ def non_int_panes(
 ) -> tuple[list[tuple[JsonObject, str]], dict[str, str]]:
     panes = [
         r
-        for r in _rows(runner, ["pane", "list"], "panes")
+        for r in (_rows(runner, ["pane", "list"], "panes") or [])
         if r.get("workspace_id") == workspace_id
     ]
     if not panes:
         return [], {}
     tabs = _rows(runner, ["tab", "list", "--workspace", workspace_id], "tabs")
     tab_labels = {
-        str(tid): str(t.get("label", "")) for t in tabs if (tid := t.get("tab_id"))
+        str(tid): str(t.get("label", ""))
+        for t in (tabs or [])
+        if (tid := t.get("tab_id"))
     }
     int_tabs = {
         tid for tid, lbl in tab_labels.items() if divisions.is_interactive_label(lbl)
@@ -108,9 +113,12 @@ def prune_stale_panes(runner: Runner, ws_id: str, ws_label: str = "") -> list[st
     non_int, tab_labels = non_int_panes(runner, ws_id)
     if len(non_int) <= 1:
         return []
+    agents = agent_rows(runner)
+    if agents is None:
+        return []
     live = {
         str(p)
-        for a in _rows(runner, ["agent", "list"], "agents")
+        for a in agents
         if a.get("workspace_id") == ws_id and (p := a.get("pane_id"))
     }
     stale = prompt_snapshot.select_stale_panes(non_int, tab_labels, live, ws_label)
@@ -121,34 +129,23 @@ def prune_stale_panes(runner: Runner, ws_id: str, ws_label: str = "") -> list[st
 def workspace_status_map(runner: Runner) -> dict[str, tuple[str, str]]:
     """Return ``label -> (workspace_id, agent_status)`` for current Herdr workspaces."""
     out: dict[str, tuple[str, str]] = {}
-    for row in _rows(runner, ["workspace", "list"], "workspaces"):
+    for row in _rows(runner, ["workspace", "list"], "workspaces") or []:
         label, ws_id = row.get("label"), row.get("workspace_id")
         if isinstance(label, str) and isinstance(ws_id, str):
             out[label] = (ws_id, str(row.get("agent_status") or "unknown"))
     return out
 
 
-def agent_rows(runner: Runner, *, pane_id: str = "") -> list[JsonObject]:
+def agent_rows(runner: Runner, *, pane_id: str = "") -> list[JsonObject] | None:
     rows = _rows(runner, ["agent", "list"], "agents")
-    return [row for row in rows if row.get("pane_id") == pane_id] if pane_id else rows
+    return (
+        [row for row in rows if row.get("pane_id") == pane_id]
+        if rows is not None and pane_id
+        else rows
+    )
 
 
 def close_panes(runner: Runner, pane_ids: list[str]) -> None:
     """Best-effort close of superseded panes after a fresh rotated tab launches."""
     for pane_id in pane_ids:
         _ = runner(["pane", "close", pane_id])
-
-
-def sleep_workspace(runner: Runner, ws_id: str, label: str, cwd: str) -> str:
-    """Replace live agent panes in ``ws_id`` with one idle shell tab so the workspace stays open."""
-    old_panes = list_workspace_panes(runner, ws_id)
-    head = ["tab", "create", "--workspace", ws_id, "--cwd", cwd]
-    made = runner([*head, "--label", label, "--no-focus"])
-    data = loads_object(made.stdout) if made.returncode == 0 else None
-    result = data.get("result") if data is not None else None
-    root = result.get("root_pane") if isinstance(result, JsonObject) else None
-    new_pane = str(root.get("pane_id") or "") if isinstance(root, JsonObject) else ""
-    if new_pane:
-        herdr_launch.label_pane(runner, made.stdout, new_pane, label, rename_tab=False)
-        close_panes(runner, [p for p in old_panes if p != new_pane])
-    return new_pane

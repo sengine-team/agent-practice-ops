@@ -91,7 +91,7 @@ def _state_runner(
     return run
 
 
-def test_standing_desk_creation_sleep_and_route_label_tabs_and_panes(
+def test_standing_desk_creation_and_route_label_tabs_and_panes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = tmp_path / "measured-corpus"
@@ -144,10 +144,6 @@ def test_standing_desk_creation_sleep_and_route_label_tabs_and_panes(
     assert ["tab", "rename", "wBK:t1", "books:ovr"] in calls
     assert ["pane", "rename", "wBK:p1", "books:ovr"] in calls
     assert any(c[:3] == ["agent", "start", "ovr-books"] for c in calls)
-
-    calls.clear()
-    _ = rotate_herdr.sleep_workspace(fake, "wBK", "books:ovr", str(tmp_path))
-    assert ["pane", "rename", "wBK:p2", "books:ovr"] in calls
 
     calls.clear()
     spec = route_spawn.RouteSpec("r-1", "Check", "goal", repo, "claude")

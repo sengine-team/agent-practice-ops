@@ -14,11 +14,11 @@ from agent_ops import (
     briefs,
     clean_wait,
     cli,
-    config,
     decision_queue,
     decision_records,
     decision_routes,
     decisions_cli,
+    desk_cli,
     desk_close,
     desk_hook,
     desk_idle,
@@ -27,7 +27,6 @@ from agent_ops import (
     dispatch_queue,
     dispatch_queue_store,
     dispatch_worker,
-    division_pause,
     divisions,
     handoffs,
     handoffs_deliver,
@@ -36,7 +35,6 @@ from agent_ops import (
     oversee_sessions,
     prompts,
     relabel_match,
-    runs,
     wake,
 )
 from agent_ops.commands import TIMED_OUT, CommandResult
@@ -217,10 +215,9 @@ def test_idle_desk_with_handoff_sleeps_and_keeps_its_workspace(
     kib = 1500 * os.sysconf("SC_PAGE_SIZE") // 1024
     create = next(c for c in herdr.calls if c[:2] == ["tab", "create"])
     assert lines == [f"slept ap:ovr ({kib // 1024} MiB freed)"]
-    assert (create[create.index("--label") + 1], herdr.closed()) == (
-        "ap:ovr-sleeping",
-        ["wH2:p7"],
-    )
+    assert create[create.index("--label") + 1] == "ap:ovr-sleeping"
+    assert ["pane", "rename", "wH2:p9", "ap:ovr-sleeping"] in herdr.calls
+    assert herdr.closed() == ["wH2:p7"]
     assert not any(c[:2] == ["workspace", "close"] for c in herdr.calls)
     [event] = _events("desk-sleep")
     assert (event["division"], event["rss_kib"]) == ("agent-practice", kib)
@@ -313,58 +310,21 @@ def test_desk_without_a_note_stays_awake(divs: Divs, error: str) -> None:
     assert herdr.closed() == []
 
 
-def test_paused_run_allows_desk_sleep_and_resume_wakes_it(
-    divs: Divs, tmp_path: Path
-) -> None:
-    _idle_for(30 * MIN)
-    _write_handoff()
-    now = time.time()
-    runs.create_run(
-        runs.Run("r-desk", "Open work", now, now + 3600, 0.0, 1, repos=(str(tmp_path),))
-    )
-    targets = [divs["agent-practice"]]
-    worker = JsonObject(name="ao-w", agent_status="working", workspace_id="wA1")
-    herdr = FakeHerdr(workers=[worker])
-    lines = desk_sleep.sleep_desks(targets, herdr, divs, _opts())
-    assert lines == ["kept ap:ovr awake (1 active worker(s))"]
-    _ = division_pause.change(["ap"], pause=True, now=now)
-    slept = desk_sleep.sleep_desks(targets, herdr, divs, _opts(proc=tmp_path))
-    assert (slept, herdr.closed()) == (["slept ap:ovr (0 MiB freed)"], ["wH2:p7"])
-    ensure = FakeEnsure()
-    desk_hook.register(
-        lambda t, r: desk_wake.wake_division(
-            t, r, runner=FakeHerdr(leader=None), start=(ensure, None)
-        )
-    )
-    resumed = division_pause.change(["ap"], pause=False, now=now)
-    assert (resumed, [c.division for c in ensure.calls]) == (
-        ["agent-practice: resumed."],
-        ["ap"],
-    )
-    assert _events("desk-wake")[0]["reason"] == "division resumed"
-
-
 def test_dry_run_reports_without_touching_the_desk(divs: Divs) -> None:
     _idle_for(30 * MIN)
     herdr, ap = FakeHerdr(), [divs["agent-practice"]]
     lines = desk_sleep.sleep_desks(ap, herdr, divs, _opts(dry_run=True))
-    assert (
-        lines,
-        handoffs.list_handoffs("agent-practice", inbox=True),
-        herdr.closed(),
-    ) == (
-        ["would sleep ap:ovr after a handoff note"],
-        [],
-        [],
-    )
+    assert lines == ["would sleep ap:ovr after a handoff note"]
+    assert handoffs.list_handoffs("agent-practice", inbox=True) == []
+    assert herdr.closed() == []
 
 
 def test_oversee_never_resolves_as_a_desk(divs: Divs) -> None:
     for name in ("oversee", "oversee:ovr", "oversee-runs"):
-        assert desk_wake.resolve(name, divs) is None
+        assert divisions.find_desk(name, divs) is None
     assert desk_wake.wake_division("oversee", "test", runner=FakeHerdr()) == "skipped"
     for name in ("ovr-ap", "ap:ovr", "ovr:ap"):
-        assert desk_wake.resolve(name, divs) == divs["agent-practice"]
+        assert divisions.find_desk(name, divs) == divs["agent-practice"]
 
 
 @dataclass
@@ -448,7 +408,7 @@ def test_producers_wake_the_division_desk(
     woken: list[tuple[str, str]] = []
 
     def record(target: str, reason: str, **_kw: object) -> str:
-        if desk_wake.resolve(target, divs) is not None:
+        if divisions.find_desk(target, divs) is not None:
             woken.append((target, reason.split()[0]))
         return "awake"
 
@@ -488,27 +448,6 @@ def test_relabel_keeps_the_sleeping_marker_until_a_leader_returns() -> None:
     led = relabel_match.WorkspaceIndex({"t1": [pane]}, {"wH2:p9": "ovr-ap"}, {})
     assert relabel_match.primary_tab_label("ap:ovr", tab, idx) == "ap:ovr-sleeping"
     assert relabel_match.primary_tab_label("ap:ovr", tab, led) == "ap:ovr"
-
-
-def test_sleep_threshold_comes_from_config(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    assert config.load_config(path).desk_sleep_minutes == 20
-    _ = path.write_text("[desks]\nsleep_after_minutes = 45\n")
-    assert config.load_config(path).desk_sleep_minutes == 45
-
-
-def test_rotation_policy_never_sleeps_division_desks() -> None:
-    from agent_ops import rotate_policy
-
-    idle = rotate_policy.IDLE_ROTATE_SECONDS + 60
-    div = rotate_policy.RotationState(
-        "idle", idle, False, is_division=True, idle_s=idle
-    )
-    ovr = rotate_policy.RotationState(
-        "idle", idle, False, is_division=False, idle_s=idle
-    )
-    assert rotate_policy.rotation_action(div) == "skip"
-    assert rotate_policy.rotation_action(ovr) == "rotate"
 
 
 def test_gap14_dispatch_queue_and_clean_wait_briefs_wake_desks(
@@ -614,7 +553,7 @@ def test_decisions_tick_uses_3s_herdr_timeout_and_notifies_briefs_when_scan_fail
 def test_oversee_and_start_wrappers_flush_pointers_selectively(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
+    from argparse import Namespace
 
     from agent_ops import desk_handoffs, message_delivery
 
@@ -623,39 +562,21 @@ def test_oversee_and_start_wrappers_flush_pointers_selectively(
         desk_handoffs, "flush_oversee_wake", lambda _m: flushed.append("oversee")
     )
     monkeypatch.setattr(
-        message_delivery, "flush_pointers", lambda *_a: flushed.append("ptr") or []
+        message_delivery, "flush_pointers", lambda: flushed.append("ptr") or []
     )
-    assert (
-        desk_sleep.oversee_cmd(
-            lambda _a, _p: 0, SimpleNamespace(rotate=True, handoff_pane=""), None, 1.0
+    for rotate, pane, code in [
+        (True, "p1", 0),
+        (False, "", 0),
+        (True, "", 1),
+        (True, "", 0),
+    ]:
+        monkeypatch.setattr(oversee, "cmd_oversee_args", lambda *_, rc=code: rc)
+        args = Namespace(rotate=rotate, handoff_pane=pane, spawn_route=False)
+        assert desk_cli.oversee_cmd(args, pytest.fail, 1.0) == code
+    assert flushed == ["oversee"]
+    for route in (False, True):
+        assert (
+            desk_sleep.start_cmd(lambda *_: 0, Namespace(spawn_route=route), 1.0, ".")
+            == 0
         )
-        == 0
-    )
-    assert (
-        desk_sleep.oversee_cmd(
-            lambda _a, _p: 0,
-            SimpleNamespace(rotate=True, handoff_pane="w1:p1"),
-            None,
-            1.0,
-        )
-        == 0
-    )
-    assert (
-        desk_sleep.oversee_cmd(
-            lambda _a, _p: 1, SimpleNamespace(rotate=True, handoff_pane=""), None, 1.0
-        )
-        == 1
-    )
-    assert (
-        desk_sleep.start_cmd(
-            lambda _a, _m, _c: 0, SimpleNamespace(spawn_route=True), 1.0, "."
-        )
-        == 0
-    )
-    assert (
-        desk_sleep.start_cmd(
-            lambda _a, _m, _c: 0, SimpleNamespace(spawn_route=False), 1.0, "."
-        )
-        == 0
-    )
     assert flushed == ["oversee", "ptr"]

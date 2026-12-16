@@ -263,3 +263,9 @@ def test_grok_pre_tool_enforces_custom_deny_commands_and_preserves_release_grant
         ]
         == "deny"
     )
+
+
+def test_sleep_threshold_comes_from_config() -> None:
+    assert load_config().desk_sleep_minutes == 20
+    write("[desks]\nsleep_after_minutes = 45\n")
+    assert load_config().desk_sleep_minutes == 45

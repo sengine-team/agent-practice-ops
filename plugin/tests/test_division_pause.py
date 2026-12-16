@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
+import test_desks as desks
 from agent_ops import (
     cli,
     cli_parallel,
+    desk_hook,
+    desk_sleep,
+    desk_wake,
     dispatch,
     dispatch_queue,
     dispatch_worktree,
@@ -26,7 +31,9 @@ from agent_ops import (
 )
 from agent_ops import dispatch_queue_store as store
 from agent_ops.commands import CommandResult
+from agent_ops.jsontypes import JsonObject
 from agent_ops.runs import Run
+from test_desks import divs as divs
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -289,3 +296,34 @@ def test_isolated_tick_skips_paused_runs_and_resumes_them(
         "ticked r-books",
         "ticked r-sys",
     ]
+
+
+def test_paused_run_allows_desk_sleep_and_resume_wakes_it(
+    divs: desks.Divs, tmp_path: Path
+) -> None:
+    desks._idle_for(30 * desks.MIN)
+    desks._write_handoff()
+    now = time.time()
+    runs.create_run(
+        runs.Run("r-desk", "Open work", now, now + 3600, 0.0, 1, repos=(str(tmp_path),))
+    )
+    targets = [divs["agent-practice"]]
+    worker = JsonObject(name="ao-w", agent_status="working", workspace_id="wA1")
+    herdr = desks.FakeHerdr(workers=[worker])
+    lines = desk_sleep.sleep_desks(targets, herdr, divs, desks._opts())
+    assert lines == ["kept ap:ovr awake (1 active worker(s))"]
+    _ = division_pause.change(["ap"], pause=True, now=now)
+    slept = desk_sleep.sleep_desks(targets, herdr, divs, desks._opts(proc=tmp_path))
+    assert (slept, herdr.closed()) == (["slept ap:ovr (0 MiB freed)"], ["wH2:p7"])
+    ensure = desks.FakeEnsure()
+    desk_hook.register(
+        lambda t, r: desk_wake.wake_division(
+            t, r, runner=desks.FakeHerdr(leader=None), start=(ensure, None)
+        )
+    )
+    resumed = division_pause.change(["ap"], pause=False, now=now)
+    assert (resumed, [c.division for c in ensure.calls]) == (
+        ["agent-practice: resumed."],
+        ["ap"],
+    )
+    assert desks._events("desk-wake")[0]["reason"] == "division resumed"

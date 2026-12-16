@@ -113,7 +113,7 @@ def _rot(
     divs: dict[str, divisions.Division] | None = None,
 ) -> list[str]:
     return rotate.run_rotation(
-        runner, divs or _divs(), "ap", force=force, relaunch=_no_relaunch
+        runner, divs or _divs(), "ap", rotate.Rotation(_no_relaunch, force=force)
     )
 
 
@@ -160,7 +160,7 @@ def test_busy_leader_rotates_once_it_writes_a_handoff_note() -> None:
         seen.append(kind)
         return kind, "wH2:p8"
 
-    out = rotate.run_rotation(_herdr("idle"), _divs(), "ap", force=False, relaunch=rel)
+    out = rotate.run_rotation(_herdr("idle"), _divs(), "ap", rotate.Rotation(rel))
     assert (out, seen) == (["rotated ap:ovr -> claude (wH2:p8)"], ["claude"])
 
 
@@ -181,9 +181,7 @@ def test_fresh_leader_with_handoff_note_rotates_only_after_nudge(
     def relaunch(_d: object, _w: object, kind: str, _rk: _Req) -> tuple[str, str]:
         return kind, "wH2:p8"
 
-    out = rotate.run_rotation(
-        _herdr("done"), divs, "ap", force=False, relaunch=relaunch
-    )
+    out = rotate.run_rotation(_herdr("done"), divs, "ap", rotate.Rotation(relaunch))
     assert out == [expected]
 
 
@@ -201,11 +199,11 @@ def test_failed_rotation_keeps_old_leader_and_waits_before_retrying() -> None:
 
     calls: list[list[str]] = []
     runner = _herdr("idle", calls=calls)
-    out = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=stuck)
+    out = rotate.run_rotation(runner, _divs(), "ap", rotate.Rotation(stuck))
     assert out == ["failed ap:ovr: new codex session stopped on a startup screen"]
     assert not any(c[:2] == ["pane", "close"] for c in calls)
     assert hp.is_file()
-    again = rotate.run_rotation(runner, _divs(), "ap", force=False, relaunch=stuck)
+    again = rotate.run_rotation(runner, _divs(), "ap", rotate.Rotation(stuck))
     assert again == ["waiting ap:ovr (rotation failed 0m ago)"]
     assert len(attempts) == 1
 
@@ -477,7 +475,7 @@ def test_rotation_leaves_one_canonical_leader_for_wake() -> None:
         hit = tuple(args[:2]) in {("pane", "list"), ("tab", "list")}
         return _herdr("idle")(args) if hit else herdr(args)
 
-    out = rotate.run_rotation(runner, divs, "ap", force=False, relaunch=relaunch)
+    out = rotate.run_rotation(runner, divs, "ap", rotate.Rotation(relaunch))
     assert (out, herdr.agents) == (
         ["rotated ap:ovr -> agy (wH2:p2)"],
         {"wH2:p2": "ovr-ap"},
@@ -521,8 +519,7 @@ def test_working_leader_context_nudge_queues_a_receipt(
         _herdr("working", calls=calls),
         _divs(),
         "ap",
-        force=False,
-        relaunch=_no_relaunch,
+        rotate.Rotation(_no_relaunch),
     )
     assert out[0].startswith("queued nudge ap:ovr (Context usage")
     assert not any(c[:2] == ["agent", "prompt"] for c in calls)
