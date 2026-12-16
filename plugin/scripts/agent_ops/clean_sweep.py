@@ -9,6 +9,7 @@ from agent_ops import (
     clean_hold,
     clean_idle,
     clean_idle_store,
+    clean_remote,
     clean_run_units,
     clean_sessions,
     clean_wait,
@@ -119,17 +120,15 @@ def _receipt_held(
     status: str,
 ) -> bool:
     """Apply completion-receipt and dirty-worktree holds."""
-    from agent_ops import clean_cli
-
     pid, env = _field(row, "pane_id"), sweep.env
-    key, (record, did) = clean_cli.pane_key(env.machine, pid), binding
+    key, (record, did) = clean_idle_store.pane_key(env.machine, pid), binding
     if not (record or env.idle_ctx.remote) and clean_idle.has_deleted_worktree(
         row, agent, None
     ):
         return False
     if agent is None and record is None and not did:
         return False
-    if env.machine and clean_cli.remote_dirty(
+    if env.machine and clean_remote.remote_dirty(
         *env.remote_ssh,
         clean_idle.pane_cwds(row, agent),
         timed_out=env.ssh_timed_out,
@@ -154,12 +153,10 @@ def _receipt_held(
 
 def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) -> bool:
     """Whether a candidate worker pane still needs to stay open."""
-    from agent_ops import clean_cli
-
     if sweep.opts.force:
         return False
     pid, env, ctx = _field(row, "pane_id"), sweep.env, sweep.env.idle_ctx
-    key = clean_cli.pane_key(env.machine, pid)
+    key = clean_idle_store.pane_key(env.machine, pid)
     if clean_hold.has_live_work(sweep.herdr, pid):
         sweep.acc.hold.hold_pane(key, "live background task or child process")
         return True
@@ -181,12 +178,10 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
 def _evaluate_idle(
     row: JsonObject, ag: JsonObject | None, status: str, pid: str, sweep: Sweep
 ) -> None:
-    from agent_ops import clean_cli
-
     env = sweep.env
-    key = clean_cli.pane_key(env.machine, pid)
+    key = clean_idle_store.pane_key(env.machine, pid)
     entry = clean_idle.idle_entry_for_pane(key, row, ag, env.tracked_idle, env.moment)
-    reason = clean_cli.idle_reason(env.idle_ctx, row, ag, entry, env.idle_cutoff)
+    reason = clean_idle.idle_close_reason(env.idle_ctx, row, ag, entry, env.idle_cutoff)
     if reason:
         if not _held(sweep, row, ag, status):
             sweep.acc.pending.append((row, ag, reason, entry))

@@ -12,6 +12,7 @@ from agent_ops import (
     clean_hold,
     clean_idle,
     clean_idle_store,
+    clean_remote,
     clean_run_unit_state,
     clean_run_units,
     clean_sessions,
@@ -30,7 +31,7 @@ from agent_ops.commands import COMMAND_TIMEOUT, Runner, make_runner
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from agent_ops.clean_cli import OffloadMachine
+    from agent_ops.clean_remote import OffloadMachine
     from agent_ops.jsontypes import JsonObject
 
 CleanOptions = clean_sweep.CleanOptions
@@ -123,8 +124,6 @@ def _sweep_machine(
     inputs: _SweepInputs,
     shared: tuple[clean_sweep.SweepAcc, set[str], OffloadMachine],
 ) -> cleanup.HerdrSnapshot | None:
-    from agent_ops import clean_cli
-
     acc, live, remote = shared
     fetched = clean_sweep.fetch_machine(herdr, opts, remote[1])
     if isinstance(fetched, bool):
@@ -152,7 +151,7 @@ def _sweep_machine(
     if getattr(herdr, "timed_out", False):
         return None
     pids = {_field(r, "pane_id") for r in pane_rows} - {""}
-    live.update(map(partial(clean_cli.pane_key, remote[1]), pids))
+    live.update(map(partial(clean_idle_store.pane_key, remote[1]), pids))
     return cleanup.HerdrSnapshot(pane_rows, agent_rows)
 
 
@@ -161,24 +160,20 @@ def _sweep_one(
 ) -> tuple[
     OffloadMachine, clean_sweep.SweepAcc, set[str], cleanup.HerdrSnapshot | None
 ]:
-    from agent_ops import clean_cli
-
     ra, rl = clean_sweep.SweepAcc(), set[str]()
-    r_h = clean_cli.bind_remote(herdr, t[1]) if t[1] else herdr
+    r_h = clean_remote.RemoteRunner(herdr, t[1]) if t[1] else herdr
     return t, ra, rl, _sweep_machine(r_h, opts, inputs, (ra, rl, t))
 
 
 def _sweep_panes(
     herdr: Runner, opts: CleanOptions, inputs: _SweepInputs
 ) -> tuple[clean_sweep.SweepAcc, cleanup.HerdrSnapshot]:
-    from agent_ops import clean_cli
-
     acc, live = clean_sweep.SweepAcc(), set[str]()
     targets: list[OffloadMachine] = [
         ("", "", "", ""),
-        *clean_cli.enabled_offload_machines(),
+        *clean_remote.enabled_offload_machines(),
     ]
-    results = clean_cli.run_parallel(
+    results = clean_remote.run_parallel(
         partial(_sweep_one, herdr=herdr, opts=opts, inputs=inputs), targets
     )
     _, local_acc, local_live, local = results[0]
