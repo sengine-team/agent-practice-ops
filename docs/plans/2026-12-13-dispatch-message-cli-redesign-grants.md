@@ -191,6 +191,12 @@ Lead decision `b-20261215-1619-ef37` (expert brief `b-20261215-1618-a6b6`) grant
 
 Overseer approved redesign of agent_ops.clean: agent-practice: 2026-12-15: "Apply bounded timeouts, concurrent remote sweeps, and owner standing rule closing clean finished :ao panes while preserving tracked worktrees (h-20261215-1623-1591) and review at the 2027-01-13 redesign checkpoint."
 
+Overseer approved redesign of agent_ops.clean: agent-practice: 2026-12-16: "Keep the 2027-01-13 split checkpoint and the target of 1271 budget lines or fewer, with a brief explaining any shortfall."
+
+Lead decision `b-20261216-2028-75b9` and expert brief `b-20261216-2030-d29e`
+carry the stale agy worker pane cleanup into that review. The measured 1805-line
+cap is covered by `b-20261216-2022-097b`.
+
 Overseer approved redesign of agent_ops.cleanup: agent-practice: 2026-12-15: "Cache per-sweep tmp-guard Herdr/process/socket evidence and protect zero-commit waiting worktrees (h-20261215-1623-1591) and fold into the 2027-01-13 tmp-policy split review."
 
 Overseer approved redesign of agent_ops.pane_tmp: agent-practice: 2026-12-15: "Accept optional post-walk confirm callback in tmp_eligible for prefilter-then-confirm sweep checks (h-20261215-1623-1591) and review at the 2027-01-13 pane_tmp split review."

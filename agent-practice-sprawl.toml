@@ -327,11 +327,12 @@ tests = []
 # Lead grant b-20261214-0734-21fe (expert b-20261214-0728-e3ae) covers the measured footer and dispatch holds.
 # Lead grant b-20261215-0316-ab4d (expert b-20261215-1142-3779, sprawl-within-remit) covers merged run-unit pane cleanup (h-20261215-0245-fa7a).
 # Lead grant b-20261215-1713-53f1 (expert b-20261215-1713-a6f5) raises budget_lines 1559 -> 1731 for clean hang fix and clean finished pane close (h-20261215-1623-1591).
-budget_lines = 1731
+# Lead grant b-20261216-2022-097b (expert b-20261216-2025-900d) raises the budget to 1805 and permits the executor recovery import for stale worker cleanup.
+budget_lines = 1805
 reason = "Deterministic worker pane cleaner with completion-receipt verification, live child checks, and --force; tests moved to tests.clean under decision b-20261211-2111-7066."
 owns = "Closing eligible worker panes with deterministic completion receipts and reporting skipped reasons, holding live run worktrees, unreported or active dispatch panes, and panes waiting on an open lead brief or an unmerged branch (closing those after 24h with a brief) unless forced, reporting dirty pane cwds through agent_ops.dirty_report before closing, prompting idle workers with uncommitted edits once, and pruning stale session files."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.cleanup", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.interactive", "agent_ops.merge_holds", "agent_ops.pane_tmp", "agent_ops.stop_defer", "agent_ops.tools", "agent_ops.wake"]
+may_import = ["agent_ops.cleanup", "agent_ops.dirty_report", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.executor_recovery", "agent_ops.interactive", "agent_ops.merge_holds", "agent_ops.pane_tmp", "agent_ops.stop_defer", "agent_ops.tools", "agent_ops.wake"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -2007,12 +2008,13 @@ paths = [
 ]
 tests = ["plugin/tests/test_executor_recovery.py"]
 # New-module grant b-20261215-2241-5eb6 with expert brief b-20261215-2242-43f8.
-budget_lines = 425
-reason = "Budget the scheduled recovery scan, durable backoff, and its regression coverage at 425 nonblank lines."
+# Lead grant b-20261216-2022-097b (expert b-20261216-2025-900d) raises the budget to 579 for API errors and stale worker evidence.
+budget_lines = 579
+reason = "Budget the scheduled recovery scan, durable backoff, stale worker evidence, and regression coverage."
 owns = "Recognizing transient executor failures at the current Herdr composer, reserving bounded continue attempts, and filing a blocker when retries run out."
 capabilities = []
 may_import = ["agent_ops.decision_observation", "agent_ops.division_pause", "agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.tools"]
-consumers = ["agent_ops.cli"]
+consumers = ["agent_ops.cli", "agent_ops.clean"]
 
 [[module]]
 name = "agent_ops.maintenance.core"
