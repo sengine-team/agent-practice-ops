@@ -47,15 +47,11 @@ def edge_lines(
         source, _, dest = target.partition("->")
         fields.setdefault((source, "may_import"), set()).add(dest)
         fields.setdefault((dest, "consumers"), set()).add(source)
+        # A split can widen a public-import exemption without changing either allowlist.
+        residuals.add(f"charter-import:residual:{json.dumps([source, dest])}")
         main_paths = sprawl_repo.module_files(roots[0], charts[0].get(dest, {}))
         tree_paths = sprawl_repo.module_files(roots[1], charts[1].get(dest, {}))
         idents.update(f"{source} -> {dest} : {p}" for p in main_paths | tree_paths)
-        for vals, other in (
-            (sprawl_repo.str_set(charts[0].get(source), "may_import"), dest),
-            (sprawl_repo.str_set(charts[0].get(dest), "consumers"), source),
-        ):
-            if vals is not None and other not in vals:
-                residuals.add(f"charter-import:residual:{json.dumps([source, dest])}")
     keys = [
         f"module.{name}.{field}"
         for (name, field), extras in fields.items()

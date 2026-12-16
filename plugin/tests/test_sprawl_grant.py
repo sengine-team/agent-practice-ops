@@ -133,7 +133,7 @@ def test_grant_records_rows_that_export_budget_and_edge_lines(
     )
 
 
-def test_grants_lapse_once_landed(setup: Setup, tree: Path) -> None:
+def test_landed_grants_leave_only_edge_residual(setup: Setup, tree: Path) -> None:
     assert _grant(setup, BUDGET) == 0
     assert _grant(setup, EDGE) == 0
     _charter(tree, 130, '"agent_ops.tools", "agent_ops.other"', '"agent_ops.parser"')
@@ -152,7 +152,9 @@ def test_grants_lapse_once_landed(setup: Setup, tree: Path) -> None:
     _ = (d / "baseline.json").write_text(
         json.dumps({"sections": {"edges": edges}}), "utf-8"
     )
-    assert _lines(setup) == []
+    assert _lines(setup) == [
+        'limit-weakening:charter-import:residual:["agent_ops.parser", "agent_ops.tools"]=practice',
+    ]
     assert sprawl_approvals.has_grant(setup.repo, BUDGET, "practice")
 
 
@@ -192,13 +194,15 @@ def test_unsafe_module_paths_cannot_add_approval_lines(setup: Setup) -> None:
     ]
 
 
-def test_edge_lines_residual_until_landed(setup: Setup, tree: Path) -> None:
-    tgt = "agent_ops.parser->agent_ops.tools"
-    res = f"limit-weakening:charter-import:residual:{json.dumps(tgt.split('->'))}=practice"
-    _charter(tree, imports='"agent_ops.tools"', consumers='"agent_ops.parser"')
-    assert res in sprawl_exports.edge_lines((tgt,), (setup.repo, tree), "practice")
+def test_edge_lines_keep_residual_after_allowlists_land(setup: Setup) -> None:
     _charter(setup.repo, imports='"agent_ops.tools"', consumers='"agent_ops.parser"')
-    assert res not in sprawl_exports.edge_lines((tgt,), (setup.repo, tree), "practice")
+    target = EDGE.removeprefix("edge:")
+    lines = sprawl_exports.edge_lines((target,), (setup.repo, setup.repo), "practice")
+    assert lines == (
+        'limit-weakening:charter-import:residual:["agent_ops.parser", "agent_ops.tools"]=practice',
+        f"{EDGE_LINE}src/more/extra.py=practice",
+        f"{EDGE_LINE}src/tools.py=practice",
+    )
 
 
 @pytest.mark.parametrize(
