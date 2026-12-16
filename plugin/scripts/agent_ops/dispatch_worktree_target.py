@@ -98,16 +98,8 @@ def _profile_base(source: str) -> str:
 
 
 def _conventional_branches(repo: str, git: Runner) -> set[str]:
-    refs = git(
-        [
-            "-C",
-            repo,
-            "for-each-ref",
-            "--format=%(refname:lstrip=2)",
-            "refs/heads/main",
-            "refs/heads/master",
-        ]
-    )
+    args = ["-C", repo, "for-each-ref", "--format=%(refname:lstrip=2)"]
+    refs = git([*args, "refs/heads/main", "refs/heads/master"])
     if refs.returncode != 0:
         raise ValueError("Could not list local integration branches.")
     return {"main", "master"}.intersection(refs.stdout.splitlines())

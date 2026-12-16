@@ -76,21 +76,22 @@ def worker_reports(
     state_dir: Path | None, division: str | None = None
 ) -> list[briefs.Brief]:
     """Return manually filed worker results, newest first."""
-    return [
-        brief
-        for brief in briefs.list_briefs(
-            division, include_resolved=True, include_archived=True, state_dir=state_dir
-        )
-        if brief.is_worker_result and not is_integration_blocker(brief)
-    ]
+    rows = briefs.list_briefs(
+        division, include_resolved=True, include_archived=True, state_dir=state_dir
+    )
+    return [b for b in rows if b.is_worker_result and not is_integration_blocker(b)]
+
+
+def state_root(state_dir: Path | None = None) -> Path:
+    """Resolve the effective Agent Ops state directory for worktree records."""
+    if state_dir is not None:
+        return state_dir
+    direct = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
+    return Path(direct).expanduser() if direct else divisions.state_path()
 
 
 def _store_path(state_dir: Path | None = None) -> Path:
-    if state_dir is not None:
-        return state_dir / _STORE_FILENAME
-    direct = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
-    base = Path(direct).expanduser() if direct else divisions.state_path()
-    return base / _STORE_FILENAME
+    return state_root(state_dir) / _STORE_FILENAME
 
 
 def _str_field(row: JsonObject, key: str) -> str:

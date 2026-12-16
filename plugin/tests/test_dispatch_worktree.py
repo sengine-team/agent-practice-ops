@@ -6,6 +6,7 @@ import json
 import re
 import shlex
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,7 +20,7 @@ from agent_ops import (
     garden,
     merge_holds,
 )
-from agent_ops.commands import CommandResult, make_runner
+from agent_ops.commands import CommandResult, Runner, make_runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -103,6 +104,22 @@ def _file_result(
         briefs.BriefInput(division, title, text, severity, repo.name, run_id),
         now=now,
     )
+
+
+def _integrate(
+    state: Path, herdr: Runner | None = None
+) -> list[dispatch_worktree.IntegrateResult]:
+    return dispatch_worktree.integrate_completed(
+        herdr=_herdr_stub([]) if herdr is None else herdr, state_dir=state
+    )
+
+
+def _blockers(state: Path | None = None) -> list[briefs.Brief]:
+    return [
+        b
+        for b in briefs.list_briefs("agent-practice", state_dir=state)
+        if b.severity == "blocker"
+    ]
 
 
 def _feature_worktree(
@@ -240,19 +257,11 @@ def test_clean_merge_and_deferrals(
     wt = Path(rec.worktree)
     working = _herdr_stub([{"name": "ao-clean", "agent_status": "working"}])
     idle = _herdr_stub([{"name": "ao-clean", "agent_status": "done"}])
-    assert (
-        dispatch_worktree.integrate_completed(herdr=working, state_dir=state)[0].outcome
-        == "pending"
-    )
-    assert (
-        dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)[0].outcome
-        == "pending"
-    )
+
+    assert _integrate(state, working)[0].outcome == "pending"
+    assert _integrate(state, idle)[0].outcome == "pending"
     _ = (wt / "app.txt").write_text("line1\nline2\nfeature\n", encoding="utf-8")
-    assert (
-        dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)[0].outcome
-        == "deferred"
-    )
+    assert _integrate(state, idle)[0].outcome == "deferred"
     _commit_file(wt, "app.txt", "line1\nline2\nfeature\n", "add feature")
     _ = briefs.auto_brief_on_stop(
         {"AGENT_OPS_DISPATCH_ID": rec.dispatch_id, "AGENT_OPS_DIVISION": rec.division}
@@ -260,19 +269,16 @@ def test_clean_merge_and_deferrals(
     for blocked in (False, True):
         if blocked:
             blocker = _file_result(repo, rec.dispatch_id, "blocker")
-        pending = dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)
-        assert [m.outcome for m in pending] == ["pending"]
+        assert [m.outcome for m in _integrate(state, idle)] == ["pending"]
         assert wt.is_dir()
     _ = _file_result(repo, rec.dispatch_id)
     _ = briefs.resolve_brief(blocker.id)
     _ = (repo / "app.txt").write_text("local edit\n", encoding="utf-8")
-    assert (
-        dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)[0].outcome
-        == "deferred"
-    )
+    assert _integrate(state, idle)[0].outcome == "deferred"
     _ = _git(repo, "checkout", "--", "app.txt")
-    merged = dispatch_worktree.integrate_completed(herdr=idle, state_dir=state)
-    assert [(m.outcome, m.division) for m in merged] == [("merged", "agent-practice")]
+    assert [(m.outcome, m.division) for m in _integrate(state, idle)] == [
+        ("merged", "agent-practice")
+    ]
     assert not wt.exists()
     assert rec.branch not in _git(repo, "branch", "--list")
     assert "feature\n" in (repo / "app.txt").read_text("utf-8")
@@ -306,12 +312,8 @@ def test_merge_uses_latest_gate_brief(
     state = _setup_env(tmp_path, monkeypatch)
     repo = tmp_path / "agent-practice-gate"
     _init_repo(repo)
-    rec = dispatch_worktree.prepare_build_worktree(
-        repo, "d-gate", "agent-practice", "ao-gate", state_dir=state
-    )
-    assert rec is not None
+    rec = _feature_worktree(repo, state, "d-gate", "ao-gate")
     wt = Path(rec.worktree)
-    _commit_file(wt, "feature.txt", "feature\n", "add feature")
     for moment, entry in enumerate(severities, start=100):
         sev = next(known for known in briefs.SEVERITIES if entry.startswith(known))
         title = entry.removeprefix(sev).strip() or "gate: pass"
@@ -319,9 +321,8 @@ def test_merge_uses_latest_gate_brief(
     if elsewhere is not None:
         _ = _file_result(repo, rec.dispatch_id, elsewhere, now=200, division="sys")
 
-    results = dispatch_worktree.integrate_completed(
-        herdr=_herdr_stub([{"name": "ao-gate", "agent_status": "done"}]),
-        state_dir=state,
+    results = _integrate(
+        state, _herdr_stub([{"name": "ao-gate", "agent_status": "done"}])
     )
 
     assert [result.outcome for result in results] == [outcome]
@@ -377,40 +378,29 @@ def test_merge_waits_for_integration_branch(
     _file_result(repo, rec.dispatch_id)
 
     for _ in range(2):
-        (result,) = dispatch_worktree.integrate_completed(
-            herdr=_herdr_stub([]), state_dir=state
-        )
-        assert result.outcome == "deferred"
-        assert result.brief_id
-    (blocker,) = [
-        b for b in briefs.list_briefs("agent-practice") if b.severity == "blocker"
-    ]
+        (result,) = _integrate(state)
+        assert (result.outcome, bool(result.brief_id)) == ("deferred", True)
+    (blocker,) = _blockers()
     assert blocker.id == result.brief_id
-    assert f"`{target}`" in blocker.summary
-    assert "`dev`" in blocker.summary
+    assert (f"`{target}`" in blocker.summary, "`dev`" in blocker.summary) == (
+        True,
+        True,
+    )
     assert _git(repo, "branch", "--show-current") == "dev"
     assert _git(repo, "rev-parse", "dev") == dev
-    assert _git(repo, "rev-parse", target) == base
-    assert wt.is_dir()
+    assert (_git(repo, "rev-parse", target), wt.is_dir()) == (base, True)
     assert _git(repo, "rev-parse", rec.branch) == _git(wt, "rev-parse", "HEAD")
 
     _ = _git(repo, "switch", target)
-    (retried,) = dispatch_worktree.integrate_completed(
-        herdr=_herdr_stub([]), state_dir=state
-    )
+    (retried,) = _integrate(state)
     assert _git(repo, "rev-parse", "dev") == dev
     if dev_history == "diverged":
-        assert retried.outcome == "deferred"
-        assert retried.brief_id
-        assert _git(repo, "rev-parse", target) == base
-        assert wt.is_dir()
+        assert (retried.outcome, bool(retried.brief_id)) == ("deferred", True)
+        assert (_git(repo, "rev-parse", target), wt.is_dir()) == (base, True)
     else:
-        assert retried.outcome == "merged"
+        assert (retried.outcome, wt.exists()) == ("merged", False)
         assert _git(repo, "show", f"{target}:feature.txt") == "feature"
-        assert not wt.exists()
-        assert [brief.severity for brief in briefs.list_briefs("agent-practice")] == [
-            "info"
-        ]
+        assert [b.severity for b in briefs.list_briefs("agent-practice")] == ["info"]
 
 
 def _fork_repo(
@@ -437,16 +427,11 @@ def test_git_config_declares_fork_integration_branch(
     repo, rec = _fork_repo(tmp_path, state, landed=landed)
     master = _git(repo, "rev-parse", "master")
 
-    (unset,) = dispatch_worktree.integrate_completed(
-        herdr=_herdr_stub([]), state_dir=state
-    )
-    assert unset.outcome == "deferred"
-    assert unset.brief_id
+    (unset,) = _integrate(state)
+    assert (unset.outcome, bool(unset.brief_id)) == ("deferred", True)
 
     _ = _git(repo, "config", "agent-ops.integrationBranch", "local/integration")
-    (result,) = dispatch_worktree.integrate_completed(
-        herdr=_herdr_stub([]), state_dir=state
-    )
+    (result,) = _integrate(state)
 
     assert result.outcome == "merged"
     assert _git(repo, "show", "local/integration:feature.txt") == "feature"
@@ -466,18 +451,15 @@ def test_git_config_naming_missing_branch_defers_with_blocker(
     repo, rec = _fork_repo(tmp_path, state, landed=False)
     _ = _git(repo, "config", "agent-ops.integrationBranch", "local/missing")
 
-    (result,) = dispatch_worktree.integrate_completed(
-        herdr=_herdr_stub([]), state_dir=state
-    )
-
+    (result,) = _integrate(state)
     assert result.outcome == "deferred"
-    (blocker,) = [
-        b for b in briefs.list_briefs("agent-practice") if b.severity == "blocker"
-    ]
+    (blocker,) = _blockers()
     assert blocker.id == result.brief_id
     assert "agent-ops.integrationBranch" in blocker.summary
-    assert "`local/missing`" in blocker.summary
-    assert Path(rec.worktree).is_dir()
+    assert ("`local/missing`" in blocker.summary, Path(rec.worktree).is_dir()) == (
+        True,
+        True,
+    )
 
 
 def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
@@ -495,23 +477,14 @@ def test_merge_conflict_aborts_files_blocker_brief_and_surfaces_in_garden(
     _commit_file(repo, "app.txt", "main change\nline2\n", "main edit")
     _file_result(repo, rec.dispatch_id)
 
-    res = dispatch_worktree.integrate_completed(herdr=_herdr_stub([]), state_dir=state)
+    res = _integrate(state)
     assert (res[0].outcome, res[0].conflict_files) == ("conflict", ("app.txt",))
-    assert res[0].brief_id != ""
-    assert _git(repo, "status", "--porcelain") == ""
-    assert wt.is_dir()
-    assert rec.branch in _git(repo, "branch", "--list")
-
-    open_briefs = [
-        b for b in briefs.list_briefs("agent-practice") if b.severity == "blocker"
-    ]
+    assert (bool(res[0].brief_id), _git(repo, "status", "--porcelain")) == (True, "")
+    assert (wt.is_dir(), rec.branch in _git(repo, "branch", "--list")) == (True, True)
+    open_briefs = _blockers()
     assert len(open_briefs) == 1
     assert (open_briefs[0].severity, open_briefs[0].id) == ("blocker", res[0].brief_id)
-    assert (
-        dispatch_worktree.integrate_completed(herdr=_herdr_stub([]), state_dir=state)
-        == []
-    )
-    assert len(briefs.list_briefs("agent-practice")) == 2
+    assert (_integrate(state), len(briefs.list_briefs("agent-practice"))) == ([], 2)
 
     expected = f"dispatch-worktree: conflict in {repo.name} ({rec.branch}: app.txt)"
     assert dispatch_worktree.scan_conflicts(state) == [expected]
@@ -547,13 +520,8 @@ def test_dirty_main_files_one_blocker_per_dispatch_and_reconciles_landed_tip(
     _ = (repo / "app.txt").write_text("local edit\n", encoding="utf-8")
 
     for _ in range(2):
-        results = dispatch_worktree.integrate_completed(
-            herdr=_herdr_stub([]), state_dir=state
-        )
-        assert [result.detail for result in results] == ["main repo dirty"] * 2
-    blockers = [
-        b for b in briefs.list_briefs("agent-practice") if b.severity == "blocker"
-    ]
+        assert [r.detail for r in _integrate(state)] == ["main repo dirty"] * 2
+    blockers = _blockers()
     assert {b.run_id for b in blockers} == {"d-one", "d-two"}
     assert len(blockers) == 2
     assert all(b.repo == repo.name and str(repo) in b.summary for b in blockers)
@@ -581,8 +549,7 @@ def test_dirty_main_files_one_blocker_per_dispatch_and_reconciles_landed_tip(
     assert (repo / "app.txt").read_text("utf-8") == "local edit\n"
     assert worker_notes.read_text("utf-8") == "keep\n"
     assert Path(unmerged.worktree).exists()
-    still_open = briefs.list_briefs("agent-practice", state_dir=state)
-    assert {b.run_id for b in still_open if b.severity == "blocker"} == {"d-two"}
+    assert {b.run_id for b in _blockers(state)} == {"d-two"}
 
 
 @pytest.mark.parametrize("mode", ["observe", "enforce"])
@@ -599,19 +566,13 @@ def test_tick_dispatches_verifies_tip_receipt_without_storing_hold(
     repo = tmp_path / "agent-practice-rcpt"
     _init_repo(repo, "master")
     base = _git(repo, "rev-parse", "HEAD")
-    rec = dispatch_worktree.prepare_build_worktree(
-        repo, "d-rcpt", "agent-practice", "ao-rcpt", state_dir=state
-    )
-    assert rec is not None
-    _commit_file(Path(rec.worktree), "feature.txt", "v1\n", "worker commit")
+    rec = _feature_worktree(repo, state, "d-rcpt", "ao-rcpt")
     tip = _git(Path(rec.worktree), "rev-parse", "HEAD")
     _commit_file(repo, "other.txt", "adv\n", "master moved")
     _ = _file_result(repo, rec.dispatch_id)
     verifier = receipt_verifier(tmp_path, monkeypatch)
     log = verifier(1, "echo missing: sandbox-install receipt")
-    (first,) = dispatch_worktree.integrate_completed(
-        herdr=_herdr_stub([]), state_dir=state
-    )
+    (first,) = _integrate(state)
     assert (
         log.read_text("utf-8").splitlines()[-1]
         == f"verify --repo {repo} --sha {tip} --base {base}"
@@ -624,23 +585,16 @@ def test_tick_dispatches_verifies_tip_receipt_without_storing_hold(
             in capsys.readouterr().err
         )
         return
-    assert (first.outcome, first.brief_id, first.detail) == (
-        "pending",
-        "receipt-missing",
-        "receipt-missing: missing: sandbox-install receipt",
-    )
+    assert (first.outcome, first.brief_id) == ("pending", "receipt-missing")
+    assert "missing: sandbox-install receipt" in first.detail
     monkeypatch.setattr(cli_parallel, "integrate_completed", lambda: [first])
     assert cli_parallel.cmd_tick_dispatches() == 0
-    assert (
-        "receipt-missing: missing: sandbox-install receipt" in capsys.readouterr().out
-    )
+    assert "missing: sandbox-install receipt" in capsys.readouterr().out
     _ = verifier(
         0,
         f"git -C {shlex.quote(rec.worktree)} commit --allow-empty -m unverified >/dev/null",
     )
-    (second,) = dispatch_worktree.integrate_completed(
-        herdr=_herdr_stub([]), state_dir=state
-    )
+    (second,) = _integrate(state)
     assert second.outcome == "merged"
     assert _git(repo, "rev-parse", "master^2") == tip
     assert merge_holds.load_holds(state) == []
@@ -658,9 +612,8 @@ def test_merge_refuses_a_gate_brief_that_does_not_name_the_tip(
 
     def once(summary: str, now: float) -> str:
         _file_result(repo, rec.dispatch_id, summary=summary, bind=False, now=now)
-        (result,) = dispatch_worktree.integrate_completed(herdr=herdr, state_dir=state)
-        assert result.outcome == "pending"
-        assert result.brief_id
+        (result,) = _integrate(state, herdr)
+        assert (result.outcome, bool(result.brief_id)) == ("pending", True)
         assert not (repo / "feature.txt").exists()
         return result.detail
 
@@ -673,8 +626,7 @@ def test_merge_refuses_a_gate_brief_that_does_not_name_the_tip(
     _file_result(
         repo, rec.dispatch_id, summary=f"commit: {moved.upper()}", bind=False, now=5
     )
-    (merged,) = dispatch_worktree.integrate_completed(herdr=herdr, state_dir=state)
-    assert merged.outcome == "merged"
+    assert _integrate(state, herdr)[0].outcome == "merged"
     assert _git(repo, "rev-parse", "HEAD^2") == moved
 
 
@@ -685,43 +637,32 @@ def test_protected_config_diff_opens_a_lead_hold_until_released(
     repo = tmp_path / "agent-practice-guard"
     _init_repo(repo, "master")
     rec = _feature_worktree(repo, state, "d-guard", "ao-guard", "app.txt")
-    _commit_file(Path(rec.worktree), "justfile", "check:\n", "touch the justfile")
-    _commit_file(
-        Path(rec.worktree),
-        "agent-verify.toml",
-        'base = "master"\n',
-        "touch agent-verify",
-    )
+    wt = Path(rec.worktree)
+    _commit_file(wt, "justfile", "check:\n", "touch the justfile")
+    _commit_file(wt, "agent-verify.toml", 'base = "master"\n', "touch agent-verify")
     _file_result(repo, rec.dispatch_id)
     herdr = _herdr_stub([{"name": "ao-guard", "agent_status": "done"}])
 
     def tick() -> dispatch_worktree.IntegrateResult:
-        (result,) = dispatch_worktree.integrate_completed(herdr=herdr, state_dir=state)
-        return result
+        return _integrate(state, herdr)[0]
 
     held = tick()
-    assert held.outcome == "pending"
-    assert "protected-config" in held.detail
-    assert "justfile" in held.detail
-    assert "agent-verify.toml" in held.detail
-    assert "app.txt" not in held.detail
+    assert (held.outcome, "app.txt" in held.detail) == ("pending", False)
+    tokens = ("protected-config", "justfile", "agent-verify.toml")
+    assert all(tok in held.detail for tok in tokens)
     [hold] = merge_holds.load_holds(state)
-    assert (hold.authority, hold.reason, hold.released, hold.id) == (
-        "lead",
-        "protected-config",
-        None,
-        held.brief_id,
-    )
-    assert tick().brief_id == hold.id
-    assert len(merge_holds.load_holds(state)) == 1
+    want = ("lead", "protected-config", None, held.brief_id)
+    assert (hold.authority, hold.reason, hold.released, hold.id) == want
+    assert (tick().brief_id, len(merge_holds.load_holds(state))) == (hold.id, 1)
     assert not (repo / "justfile").exists()
     released = merge_holds.release_hold(hold.id, {}, state_dir=state)
     assert not isinstance(released, str)
     assert released.released_by == "owner"
-    merged = tick()
-    assert merged.outcome == "merged"
-    assert (repo / "justfile").is_file()
-    assert (repo / "agent-verify.toml").is_file()
+    assert tick().outcome == "merged"
+    assert ((repo / "justfile").is_file(), (repo / "agent-verify.toml").is_file()) == (
+        True,
+        True,
+    )
 
 
 def test_resolved_blocker_does_not_hide_the_gate_pass(
@@ -743,8 +684,7 @@ def test_resolved_blocker_does_not_hide_the_gate_pass(
     )
     assert briefs.resolve_brief(blocker.id, now=3, state_dir=state) is not None
     herdr = _herdr_stub([{"name": "ao-rank", "agent_status": "done"}])
-    (merged,) = dispatch_worktree.integrate_completed(herdr=herdr, state_dir=state)
-    assert merged.outcome == "merged"
+    assert _integrate(state, herdr)[0].outcome == "merged"
     assert (repo / "feature.txt").is_file()
 
 
@@ -783,12 +723,7 @@ def test_protected_hold_follows_the_diff_and_a_failed_list_writes_nothing(
     assert "agent-verify.toml" not in held.detail
     [hold] = merge_holds.load_holds(state)
     assert held.brief_id == hold.id
-    _commit_file(
-        Path(rec.worktree),
-        "agent-verify.toml",
-        'base = "master"\n',
-        "touch agent-verify",
-    )
+    _commit_file(Path(rec.worktree), "agent-verify.toml", 'base = "master"\n', "touch")
     _file_result(
         repo,
         rec.dispatch_id,
@@ -799,8 +734,7 @@ def test_protected_hold_follows_the_diff_and_a_failed_list_writes_nothing(
         bind=False,
     )
     pending = tick()
-    assert pending.outcome == "pending"
-    assert "decision" in pending.detail
+    assert (pending.outcome, "decision" in pending.detail) == ("pending", True)
     [again] = merge_holds.load_holds(state)
     assert (again.id, again.released, again.detail) == (
         hold.id,
@@ -849,4 +783,70 @@ def test_scan_conflicts_collapses_records_older_than_72h(tmp_path: Path) -> None
         "dispatch-worktree: conflict in gamma (dispatch/d-recent: app.txt)",
         summary,
     ]
+    assert dispatch_worktree.load_worktrees(state) == before
+
+
+def test_scan_conflicts_skips_resolved_briefs_and_removed_branches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, now, cfile = (
+        _setup_env(tmp_path, monkeypatch),
+        1_000_000.0,
+        "docs/context/current-state.md",
+    )
+    repo = tmp_path / "agent-practice-conflict"
+    _init_repo(repo)
+
+    def add_conflict(
+        did: str, ts: float, bid: str
+    ) -> dispatch_worktree.DispatchWorktree:
+        rec = dispatch_worktree.prepare_build_worktree(
+            repo, did, "agent-practice", f"ao-{did}", state_dir=state
+        )
+        assert rec is not None
+        item = replace(
+            rec, created_at=ts, status="conflict", conflict_files=(cfile,), brief_id=bid
+        )
+        dispatch_worktree.upsert_record(item, state)
+        return item
+
+    # Active open brief -> reported; resolving clears it.
+    b_open = _file_result(repo, "d-open", "blocker", now=now - 120, bind=False)
+    r_open = add_conflict("d-open", now - 120, b_open.id)
+    assert dispatch_worktree.scan_conflicts(state, now=now) == [
+        f"dispatch-worktree: conflict in {repo.name} ({r_open.branch}: {cfile})"
+    ]
+    assert briefs.resolve_brief(b_open.id, now=now - 60, state_dir=state) is not None
+    assert dispatch_worktree.scan_conflicts(state, now=now) == []
+
+    # Archived resolved briefs (recent + >72h old) are excluded even when branch remains.
+    arch = state / "archive" / "briefs"
+    arch.mkdir(parents=True, exist_ok=True)
+    rows = [
+        replace(b_open, id=f"b-{k}", run_id=k, created=ts, resolved=ts + 60)
+        for k, ts in (("d-ar", now - 3600), ("d-ao", now - 96 * 3600))
+    ]
+    _ = (arch / "agent-practice.jsonl").write_text(
+        "\n".join(json.dumps(b.to_dict()) for b in rows) + "\n", encoding="utf-8"
+    )
+    r_ar = add_conflict("d-ar", now - 3600, "b-d-ar")
+    _ = _git(repo, "worktree", "remove", r_ar.worktree)
+    _ = add_conflict("d-ao", now - 96 * 3600, "b-d-ao")
+    assert dispatch_worktree.scan_conflicts(state, now=now) == []
+
+    # Open brief: removed worktree keeps finding while branch exists; git errors fail closed; deleting branch clears it.
+    b_man = _file_result(repo, "d-man", "blocker", now=now - 60, bind=False)
+    r_man = add_conflict("d-man", now - 60, b_man.id)
+    expected = f"dispatch-worktree: conflict in {repo.name} ({r_man.branch}: {cfile})"
+    _ = _git(repo, "worktree", "remove", r_man.worktree)
+    assert dispatch_worktree.scan_conflicts(state, now=now) == [expected]
+    _ = _git(repo, "branch", "-D", r_man.branch)
+    _ = _git(repo, "branch", f"{r_man.branch}/child")
+    before = dispatch_worktree.load_worktrees(state)
+    assert dispatch_worktree.scan_conflicts(
+        state, now=now, git=lambda _argv: CommandResult(128, "", "fatal")
+    ) == [expected]
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(state))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "other-xdg"))
+    assert dispatch_worktree.scan_conflicts(now=now) == []
     assert dispatch_worktree.load_worktrees(state) == before

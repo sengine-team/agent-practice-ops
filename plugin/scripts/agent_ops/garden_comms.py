@@ -34,6 +34,7 @@ _POINTER_S = 1800.0
 _REPO_RE = re.compile(r"\(repo:\s*([^)]+)\)")
 _BRACKET_RE = re.compile(r"\[([^\]]+)\]")
 _ADHOC_RE = re.compile(r"^adhoc \(([^)]+)\):")
+_CONFLICT_RE = re.compile(r"^dispatch-worktree:\s+conflict in ([^(]+)\(")
 _SYS_PREFIXES = frozenset(
     {
         "events",
@@ -115,7 +116,7 @@ def finding_owner(key: str, text: str, default_div: str, loaded: _Divs) -> str:
             return d.name
     head = (
         hit.group(1).strip()
-        if (hit := _ADHOC_RE.match(key))
+        if (hit := _ADHOC_RE.match(key) or _CONFLICT_RE.match(key))
         else key.split(":", 1)[0].strip()
     )
     if head and head not in _SYS_PREFIXES and (owner := _match_repo_div(head, loaded)):

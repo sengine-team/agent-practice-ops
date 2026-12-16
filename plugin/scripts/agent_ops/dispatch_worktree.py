@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+from agent_ops import dispatch_worktree_gate as _gate
 from agent_ops import dispatch_worktree_merge as _merge
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops import folder_trust as _trust
@@ -79,13 +80,11 @@ def prepare_build_worktree(
     """Create and record an isolated git worktree for ``dispatch --mode build``."""
     git_run = make_runner("git")
     root = git_run(["-C", str(scope), "rev-parse", "--show-toplevel"])
-    root_path = root.stdout.removesuffix("\n")
-    if root.returncode != 0 or not root_path:
+    if root.returncode != 0 or not (root_path := root.stdout.removesuffix("\n")):
         return None
     repo = Path(root_path)
     head = git_run(["-C", str(repo), "rev-parse", "--verify", "-q", "HEAD"])
-    base_commit = head.stdout.strip()
-    if head.returncode != 0 or not base_commit:
+    if head.returncode != 0 or not (base_commit := head.stdout.strip()):
         return None
     _ensure_excluded(repo, git_run)
     worktree = repo / _WORKTREES_DIR / f"dispatch-{dispatch_id}"
@@ -144,10 +143,8 @@ def build_note(wt: DispatchWorktree | None) -> str:
         " Deterministic integration merges into the integration branch and removes the worktree."
         " File any `decision` briefs before the final `info` gate brief."
         " When checks pass and the commit is ready, file a manual `info` brief titled `gate: pass ...`."
-        " That brief must include a line `commit: <full SHA>` for the branch tip."
-        " A missing SHA, or any other SHA, stays unmerged."
-        " An open `decision` or `blocker` brief holds integration."
-        " If verification fails, file a `blocker` brief titled `gate: fail ...`."
+        " That brief must include a line `commit: <full SHA>` for the branch tip. A missing SHA, or any other SHA, stays unmerged."
+        " An open `decision` or `blocker` brief holds integration. If verification fails, file a `blocker` brief titled `gate: fail ...`."
     )
 
 
@@ -155,11 +152,15 @@ _CONFLICT_WINDOW_S = 72 * 3600
 
 
 def scan_conflicts(
-    state_dir: Path | None = None, *, now: float | None = None
+    state_dir: Path | None = None,
+    *,
+    now: float | None = None,
+    git: Runner | None = None,
 ) -> list[str]:
     """Return garden findings for unresolved build-dispatch merge conflicts."""
+    git_run = make_runner("git") if git is None else git
+    conflicts = _gate.unresolved_conflicts(state_dir, git_run)
     cutoff = (time.time() if now is None else now) - _CONFLICT_WINDOW_S
-    conflicts = [r for r in load_worktrees(state_dir) if r.status == "conflict"]
     older = [r for r in conflicts if r.created_at < cutoff]
     findings = [
         f"dispatch-worktree: conflict in {Path(r.repo).name or r.repo} ({r.branch}: {', '.join(r.conflict_files) or 'unknown'})"
