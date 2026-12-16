@@ -2222,3 +2222,32 @@ capabilities = []
 external = []
 may_import = []
 consumers = []
+
+# Lead grant b-20261216-2048-dba2 with expert review b-20261216-2047-6430.
+[[module]]
+name = "agent_ops.dashboard_actions"
+paths = [
+    "plugin/scripts/agent_ops/dashboard_actions.py",
+    "plugin/scripts/agent_ops/_dashboard_action_requests.py",
+]
+tests = []
+budget_lines = 310
+reason = "Phase 3 dashboard action coordination."
+owns = "Validating owner action requests, ordering canonical store locks, checking live revisions, and coordinating atomic mutations and receipt replay."
+capabilities = []
+external = []
+may_import = []
+consumers = []
+public = ["plugin/scripts/agent_ops/dashboard_actions.py"]
+
+[[module]]
+name = "tests.dashboard_actions"
+paths = []
+tests = ["plugin/tests/test_dashboard_actions.py"]
+budget_lines = 480
+reason = "Phase 3 dashboard action coverage."
+owns = "Regression coverage for decision and hold actions, competing writers, and durable request replay."
+capabilities = []
+external = []
+may_import = []
+consumers = []
