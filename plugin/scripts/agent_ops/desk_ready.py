@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from itertools import chain
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -18,10 +19,11 @@ from agent_ops.message_receipt_parse import bind_machine, offload_herdr_machines
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
 
 READY_WORK_MARK = "Agent Ops ready-work check"
-READY_WORK_COOLDOWN_S = wake.STUCK_HANDOFF_SECONDS
+_CHECK_PREFIX = f"{READY_WORK_MARK} ["
 
 
 def _peer_snapshots(herdr: Runner) -> list[desk_idle.Herdr]:
@@ -31,11 +33,11 @@ def _peer_snapshots(herdr: Runner) -> list[desk_idle.Herdr]:
     ]
 
 
-def _format_wake_body(div_name: str, fp: str, gen: int, items: tuple[str, ...]) -> str:
+def _format_wake_body(div_name: str, fp: str, items: tuple[str, ...]) -> str:
     extra = f"; +{len(items) - 5} more" if len(items) > 5 else ""
     shown = "; ".join(items[:5]) + extra
     return (
-        f"{READY_WORK_MARK} [{fp}] (check {gen}) for division `{div_name}`: {shown}. "
+        f"{_CHECK_PREFIX}{fp}] for division `{div_name}`: {shown}. "
         "Review open handoffs, ready backlog and the division garden digest. "
         "Dispatch authorized ready work without waiting for the owner. "
         "Use a time-boxed batch only if the owner requests one. Respect holds, "
@@ -57,58 +59,78 @@ def _inbox_by_div(
     return grouped
 
 
-def _next_generation(
-    seen: Sequence[handoffs.Handoff], fp: str, moment: float
-) -> int | None:
-    prior = [
-        h
-        for h in seen
-        if h.message.startswith(READY_WORK_MARK) and f"[{fp}]" in h.message
-    ]
-    if prior and moment - max(h.created for h in prior) < READY_WORK_COOLDOWN_S:
+def _capacity_epoch(
+    div: divisions.Division, peers: Sequence[desk_idle.Herdr], moment: float
+) -> float | None:
+    """Record occupied capacity and return the last busy observation once free."""
+    mark = wake.pointer_mark(div.name).with_suffix(".ready-busy")
+    if any(
+        leader_load.running_workers(div, p.agents, p.workspace_ids()) for p in peers
+    ):
+        divisions.atomic_write(mark, str(moment))
         return None
-    return len(prior) + 1
+    try:
+        return float(mark.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0.0
 
 
-def _ready_work_wake(
+def _latest_check(
+    inbox: Sequence[handoffs.Handoff], archive: Path
+) -> tuple[float, str, str]:
+    live = ((h.created, h.id, h.message) for h in inbox)
+    archived = (
+        (float(created), receipt, message)
+        for row in divisions.read_json_lines(archive)
+        if isinstance(created := row.get("created"), (int, float))
+        and isinstance(receipt := row.get("id"), str)
+        and isinstance(message := row.get("message"), str)
+    )
+    return max(
+        (c for c in chain(live, archived) if c[2].startswith(_CHECK_PREFIX)),
+        default=(0.0, "", ""),
+    )
+
+
+def _wake_ready_work(
     div: divisions.Division,
     loaded: Mapping[str, divisions.Division],
     scope: leader_load.ReadyScope,
     inbox: Sequence[handoffs.Handoff],
-) -> tuple[str, str] | None:
+    last_busy: float,
+) -> bool:
     items = leader_load.ready_work_items(div, loaded, scope)
     if not items:
-        return None
+        return False
     fp = hashlib.sha256("\n".join(items).encode()).hexdigest()[:12]
-    gen = _next_generation(inbox, fp, scope.moment)
     key = f"ready-work:{div.name}:{fp}"
-    if gen is None or ready_work_covered(div.name, key, scope.root):
-        return None
-    return f"{key}:{gen}", _format_wake_body(div.name, fp, gen, items)
-
-
-def _eligible(
-    targets: Sequence[divisions.Division], snap: desk_idle.Herdr
-) -> list[tuple[divisions.Division, str]]:
-    statuses = {
-        str(row.get("name") or ""): str(row.get("agent_status") or "unknown").lower()
-        for row in snap.agents
-    }
-    return [
-        (div, status)
-        for div in targets
-        if (status := statuses.get(divisions.agent_name(div), "")) in desk_idle.RESTING
-        or not status
-    ]
+    if ready_work_covered(div.name, key, scope.root):
+        return False
+    stem = handoffs.division_file(div.name, inbox=True, state_dir=scope.root).stem
+    archive = scope.root / "archive" / "handoffs" / f"inbox-{stem}.jsonl"
+    created, receipt, message = _latest_check(inbox, archive)
+    if message.startswith(f"{_CHECK_PREFIX}{fp}] ") and created >= last_busy:
+        return False
+    opts = wake.WakeOptions(
+        key=f"{key}:after:{receipt}", now=scope.moment, pointer=True
+    )
+    body = _format_wake_body(div.name, fp, items)
+    result = wake.wake_agent(
+        divisions.agent_name(div), body, division=div.name, opts=opts
+    )
+    return result.outcome == "queued"
 
 
 def _targets(
     division: str, configured: Mapping[str, divisions.Division]
 ) -> list[divisions.Division]:
-    found = divisions.find_desk(division, configured) if division else None
-    candidates = [found] if found else ([] if division else list(configured.values()))
     paused = division_pause.paused()
-    return [div for div in candidates if div.name not in paused]
+    found = divisions.find_desk(division, configured)
+    return [
+        d
+        for d in configured.values()
+        if d.name not in paused and (not division or d == found)
+    ]
 
 
 def wake_idle_ready(
@@ -136,23 +158,20 @@ def wake_idle_ready(
     )
     machines = [snap, *_peer_snapshots(runner)] if snap.agents else []
     owed = desk_rearm.owed_divisions(configured)
+    statuses = {
+        str(row.get("name") or ""): str(row.get("agent_status") or "unknown").lower()
+        for row in snap.agents
+    }
     woken: list[str] = []
-    for div, status in _eligible(targets, snap):
+    for div in targets:
         agent, inbox = divisions.agent_name(div), inboxes.get(div.name, ())
-        if desk_rearm.rearm_unread(div.name, agent, inbox, owed=div.name in owed):
+        status = statuses.get(agent, "")
+        last_busy = _capacity_epoch(div, machines, moment)
+        if status and status not in desk_idle.RESTING:
             continue
-        if status not in desk_idle.RESTING:
+        unread = desk_rearm.rearm_unread(div.name, agent, inbox, owed=div.name in owed)
+        if unread or not status or last_busy is None:
             continue
-        if any(
-            leader_load.running_workers(div, peer.agents, peer.workspace_ids())
-            for peer in machines
-        ):
-            continue
-        planned = _ready_work_wake(div, configured, scope, inbox)
-        if planned is None:
-            continue
-        opts = wake.WakeOptions(key=planned[0], now=moment, pointer=True)
-        res = wake.wake_agent(agent, planned[1], division=div.name, opts=opts)
-        if res.outcome == "queued":
+        if _wake_ready_work(div, configured, scope, inbox, last_busy):
             woken.append(div.name)
     return woken
