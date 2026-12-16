@@ -26,8 +26,6 @@ sweep_interactive_tabs = _sweep.sweep_interactive_tabs
 
 @dataclass(frozen=True)
 class InteractiveSpec:
-    """Target parameters for one interactive ``int:<slug>`` dispatch."""
-
     repo: Path
     division: str
     division_tag: str
@@ -45,7 +43,6 @@ class InteractiveSpec:
 
 
 def find_workspace_id(herdr: Runner, label: str, *fallbacks: str) -> str | None:
-    """Find a workspace by label. Return None if inventory is unavailable."""
     rows = _store.herdr_rows(herdr, ["workspace", "list"], "workspaces")
     if rows is None:
         return None
@@ -76,7 +73,6 @@ def interactive_tab_label(ws_label: str, slug: str) -> str:
 def open_interactive_pane(
     herdr: Runner, spec: InteractiveSpec, env_pairs: Sequence[tuple[str, str]] = ()
 ) -> tuple[str, str, str]:
-    """Open ``<short>:ovr-int-<slug>`` inside ``<short>:ovr``, creating it if needed."""
     ws_lbl, cwd = spec.workspace_label, str(spec.repo)
     tag = spec.division_tag
     alts = () if spec.workspace else (f"{tag}:ovr", f"ovr:{tag}")
@@ -134,7 +130,6 @@ def interactive_brief(
 
 
 def notify_owner(herdr: Runner, slug: str, body: str, *, label: str = "") -> bool:
-    """Send a best-effort ``herdr notification show --sound request`` for an interactive tab."""
     summary = " ".join(body.split())[:160] or "Owner input requested"
     lbl = label or f"int:{normalize_slug(slug)}"
     cmd = ["notification", "show", lbl, "--sound", "request", "--body", summary]
@@ -157,21 +152,29 @@ def register_interactive(
     return sess
 
 
-def scan_unfinished_handoffs(state_dir: Path | None = None) -> list[str]:
-    """Return garden findings for non-empty ``handoff-int-*`` and ``handoff-chat-*``."""
+_ORPHAN_GRACE_S = 2 * 3600.0
+
+
+def scan_unfinished_handoffs(
+    state_dir: Path | None = None, *, now: float | None = None
+) -> list[str]:
+    """Findings for owned handoffs, and for orphans younger than 2h."""
+    moment = time.time() if now is None else now
     folder = _store.resolve_state_dir(state_dir) / "prompts"
+    owned = {s.handoff_path for s in load_sessions(state_dir) if s.handoff_path}
     findings: list[str] = []
     found = [*folder.glob("handoff-int-*.md"), *folder.glob("handoff-chat-*.md")]
     for path in sorted(found):
         try:
-            text = path.read_text(encoding="utf-8")
+            text, mtime = path.read_text(encoding="utf-8"), path.stat().st_mtime
         except OSError:
             continue
         lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-        if not lines:
+        stale = {str(path), str(path.resolve())}.isdisjoint(owned)
+        if not lines or (stale and moment - mtime >= _ORPHAN_GRACE_S):
             continue
         slug = path.stem.removeprefix("handoff-int-").removeprefix("handoff-")
         first = lines[0].lstrip("#").strip()
-        summary = f" — {first}" if first and len(first) <= 100 else ""
+        summary = f" — {first}" if 0 < len(first) <= 100 else ""
         findings.append(f"interactive: unfinished handoff {slug} ({path}){summary}")
     return findings
