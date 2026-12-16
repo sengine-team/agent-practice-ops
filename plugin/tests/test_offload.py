@@ -375,7 +375,7 @@ def test_cli_list_json_enable_disable_and_refusals(
     assert (row["reachable"], row["cpu_pct"], row["ram_pct"]) == (True, 11.0, 22.0)
     monkeypatch.setattr(dispatch_worker, "make_runner", lambda _n: _fake_herdr([]))
     offload.set_enabled("desk-a", False, path)
-    base = ["dispatch", str(tmp_path), "Ship the change", "--kind", "claude"]
+    base = ["dispatch", str(tmp_path), "Update docs", "--scope=docs-only"]
     assert (
         cli.main([*base, "--machine", "desk-a"]),
         "disabled" in capsys.readouterr().err,
@@ -554,10 +554,9 @@ def test_dispatch_malformed_host_toml_is_a_cli_error(
         "dispatch",
         str(tmp_path),
         "Read logs",
-        "--machine",
-        "desk-a",
-        "--kind",
-        "claude",
+        "--mode=investigate",
+        "--machine=desk-a",
+        "--kind=claude",
     ]
     code = cli.main(cmd)
     err = capsys.readouterr().err
@@ -725,10 +724,10 @@ def test_remote_warm_clone_resolves_repo_root_subdir_over_ssh(
     _wire_ssh(monkeypatch, commands)
     sub = repo / "sub"
     sub.mkdir()
-    result = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(str(sub), "Fix bug", "build", "claude"),
-        runner=herdr,
+    opts = dispatch_worker.DispatchOptions(
+        str(sub), "Fix bug", kind="claude", scope="existing-module-fix"
     )
+    result = dispatch_worker.dispatch_worker(opts, runner=herdr)
     assert not result.error
     expected = ws / f"dispatch-{result.dispatch_id}"
     assert (expected.is_dir(), any(str(work / "my-proj") in c for c in commands)) == (
@@ -758,7 +757,9 @@ def test_auto_clone_on_miss_for_origin_and_fork_remotes(
         commands: list[str] = []
         _wire_ssh(monkeypatch, commands)
         result = dispatch_worker.dispatch_worker(
-            dispatch_worker.DispatchOptions(str(repo), "Build it", "build", "claude"),
+            dispatch_worker.DispatchOptions(
+                str(repo), "Docs", kind="claude", scope="docs-only"
+            ),
             runner=herdr,
         )
         assert not result.error
@@ -801,7 +802,7 @@ def test_uncloneable_repo_and_clone_error_fall_back_gracefully_to_local(
         commands: list[str] = []
         _wire_ssh(monkeypatch, commands, fail_clone=with_remote, fail_ssh=fail_ssh)
         code = cli.main(
-            ["dispatch", str(repo), "Fix it", "--mode", "build", "--kind", "claude"]
+            ["dispatch", str(repo), "Fix docs", "--kind=claude", "--scope=docs-only"]
         )
         out = capsys.readouterr().out
         assert code == 0
@@ -840,7 +841,7 @@ def test_returned_offload_stays_open_until_local_worktree_merges(
     offload_return.remember(
         rd(ident, "", str(repo), "build", "desk-a", "ssh", "path", status="returned")
     )
-    opts = dispatch_worker.DispatchOptions(str(repo), task)
+    opts = dispatch_worker.DispatchOptions(str(repo), task, scope="existing-module-fix")
     assert f"Overlapping dispatch: {ident}" in dup(opts, repo)
 
     def refuse_hold(*_args: object) -> None:
@@ -870,8 +871,8 @@ def test_dispatch_ships_unpushed_commit_without_local_fallback(
     work, ws = tmp_path / "Work", tmp_path / "offload"
     work.mkdir()
     _clone(bare, work / "ship-app")
-    _ = (repo / "local_only.txt").write_text("unpushed\n", encoding="utf-8")
-    _ = git(repo, "add", "local_only.txt")
+    _ = (repo / "design.md").write_text("unpushed\n", encoding="utf-8")
+    _ = git(repo, "add", "design.md")
     _ = git(repo, "commit", "-m", "unpushed local commit")
     unpushed = git(repo, "rev-parse", "HEAD")
     recorded, herdr = _remote_setup(tmp_path, monkeypatch, _auto_host_toml(work, ws))
@@ -880,14 +881,14 @@ def test_dispatch_ships_unpushed_commit_without_local_fallback(
     monkeypatch.setattr(offload, "probe_local", lambda: _probe_ok(85.0, 80.0))
     commands: list[str] = []
     _wire_ssh(monkeypatch, commands)
-    res = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(str(repo), "Run tests", "build", "claude"),
-        runner=herdr,
+    opts = dispatch_worker.DispatchOptions(
+        str(repo), "Build", kind="claude", design="design.md"
     )
+    res = dispatch_worker.dispatch_worker(opts, runner=herdr)
     assert (res.error, "offload fallback to local" in res.policy_note) == ("", False)
     wt = ws / f"dispatch-{res.dispatch_id}"
     assert git(wt, "rev-parse", "HEAD") == unpushed
-    assert (wt / "local_only.txt").read_text(encoding="utf-8") == "unpushed\n"
+    assert (wt / "design.md").read_text(encoding="utf-8") == "unpushed\n"
     assert any(
         c[:2] == ["--machine", "desk-a-herdr"] and str(wt) in c for c in recorded
     )
@@ -916,7 +917,7 @@ def test_cross_machine_distribution_routes_across_hosts_and_local(
     dpath = tmp_path / "state" / "agent-ops" / "dispatches"
     for index in range(3):
         opts = dispatch_worker.DispatchOptions(
-            str(repo), f"Task {index}", "build", "claude"
+            str(repo), f"Task {index}", kind="claude", scope="existing-module-fix"
         )
         res = dispatch_worker.dispatch_worker(opts, runner=herdr)
         assert not res.error

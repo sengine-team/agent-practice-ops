@@ -80,8 +80,9 @@ def test_dispatch_routes_general_staff_workers(
             return CommandResult(0, json.dumps({"result": {"workspaces": ws}}))
         return launch(args)
 
+    scope = "docs-only" if mode == "build" else ""
     opts = Opts(
-        str(tmp_path), "Review the decision queue", dw.parse_mode(mode), "claude"
+        str(tmp_path), "Review docs", dw.parse_mode(mode), "claude", scope=scope
     )
     env = {"AGENT_RUNS_MODE": "route", "HERDR_WORKSPACE_ID": caller}
     if caller != "oversee":
@@ -124,7 +125,8 @@ def test_supersession_refuses_duplicates_and_holds_only_started_replacement(
             Opts(str(repo), task, mode="garden", supersedes=old), runner=fake_herdr([])
         )
     assert (failed.error, merge_holds.load_holds()) == ("agent start failed", [])
-    _ = dw.dispatch_worker(Opts(str(repo), task, supersedes=old), runner=fake_herdr([]))
+    opts = Opts(str(repo), task, supersedes=old, scope="existing-module-fix")
+    _ = dw.dispatch_worker(opts, runner=fake_herdr([]))
     assert [hold.key for hold in merge_holds.load_holds()] == [old]
 
 
@@ -164,7 +166,7 @@ def test_stale_incomplete_record_skips_when_agent_absent_on_machine(
             return CommandResult(rc[0], json.dumps({"result": {"agents": agents}}), "")
         return base(args)
 
-    opts = Opts(str(repo), task, machine="local")
+    opts = Opts(str(repo), task, machine="local", scope="existing-module-fix")
     dry = dw.dispatch_worker(replace(opts, dry_run=True), runner=herdr)
     assert (dry.error, all(k in dry.policy_note for k in (ident, "d-dead-2"))) == (
         "",
@@ -206,7 +208,7 @@ def test_finished_dispatch_with_landed_leftover_worktree_is_inactive(
     _ = briefs.add_brief(
         briefs.BriefInput("omarchy", "landed", "done", "info", str(repo), ident)
     )
-    opts = Opts(str(repo), task, machine="local", dry_run=True)
+    opts = Opts(str(repo), task, machine="local", dry_run=True, scope="docs-only")
     ok = dw.dispatch_worker(opts, runner=fake_herdr([]))
     assert (ok.error, ident in ok.policy_note) == ("", True)
     live_h = fake_herdr([])
@@ -353,9 +355,8 @@ def test_startup_dialog_leaves_dispatch_brief_in_workers_inbox(
 def test_dispatch_prompt_waits_for_agy_background_checks(
     tmp_path: Path, kind: str
 ) -> None:
-    res = dw.dispatch_worker(
-        Opts(str(tmp_path), "Run checks", kind=kind), runner=fake_herdr([])
-    )
+    opts = Opts(str(tmp_path), "Run checks", kind=kind, scope="existing-module-fix")
+    res = dw.dispatch_worker(opts, runner=fake_herdr([]))
     assert not res.error
     prompt = Path(
         res.brief.removeprefix("Read ").removesuffix(" and follow it.")
@@ -575,7 +576,7 @@ def test_explicit_provider_bypasses_worker_cutoff_until_expiry(
         return
     monkeypatch.setattr(dw, "make_runner", lambda _n: fake_herdr([]))
     monkeypatch.setattr(dispatch_cli.divisions, "require_orchestrator", lambda _e: None)
-    assert dispatch_cli.cmd_dispatch(opts) == 0
+    assert dispatch_cli.cmd_dispatch(replace(opts, scope="docs-only")) == 0
     assert (
         "Explicit --kind grok overrides the temporary worker-codex-until pin."
         in capsys.readouterr().out

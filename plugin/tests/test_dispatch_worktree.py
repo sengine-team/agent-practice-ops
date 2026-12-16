@@ -142,7 +142,9 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     _init_repo(repo)
     calls: list[list[str]] = []
     res = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(str(repo), "Brief division sys", mode="build"),
+        dispatch_worker.DispatchOptions(
+            str(repo), "Brief division sys", scope="existing-module-fix"
+        ),
         runner=_herdr_stub([], calls),
     )
     assert res.error == ""
@@ -186,7 +188,7 @@ def test_dispatch_worker_isolates_build_and_keeps_readonly_in_main(
     plain.mkdir()
     p_calls: list[list[str]] = []
     p_res = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(str(plain), "No git", mode="build"),
+        dispatch_worker.DispatchOptions(str(plain), "No git", scope="docs-only"),
         runner=_herdr_stub([], p_calls),
     )
     assert p_res.error == ""
@@ -213,7 +215,9 @@ def test_civ_build_routes_by_subdirectory_and_isolates_containing_repo(
     (repo / "app.txt").write_text("owner WIP\n", encoding="utf-8")
     calls: list[list[str]] = []
     result = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(str(scope), "Edit Civ docs", kind="codex"),
+        dispatch_worker.DispatchOptions(
+            str(scope), "Edit Civ docs", kind="codex", design="docs/civ-globe/index.md"
+        ),
         runner=_herdr_stub([], calls),
     )
 

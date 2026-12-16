@@ -28,7 +28,7 @@ Automate the build -> verify clean commit -> review -> fast-forward merge workfl
 
 ## How to get to it
 
-Run `agent-ops pipeline <repo> "<task>"` to start a new build worker and drive all stages, or `agent-ops pipeline --dispatch <dispatch_id>` to attach to an active build dispatch.
+To start a new build and drive all stages, run `agent-ops pipeline <repo> "<task>" --design <repo-relative.md>`. Use `--scope existing-module-fix` or `--scope docs-only` in place of `--design` for routine work. To attach to an active build, run `agent-ops pipeline --dispatch <dispatch_id>`.
 
 ## Driving it
 

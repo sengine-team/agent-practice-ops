@@ -188,7 +188,9 @@ def test_dispatch_preapproves_worktree_before_launch_and_notes_approval(
     monkeypatch.setattr(
         dispatch_cli.divisions, "require_orchestrator", lambda _env: None
     )
-    opts = dispatch_worker.DispatchOptions(str(repo), "Build feature", "build", kind)
+    opts = dispatch_worker.DispatchOptions(
+        str(repo), "Update docs", "build", kind, scope="docs-only"
+    )
     assert dispatch_cli.cmd_dispatch(opts) == 0
     assert trusted_at_start == [True]
     assert "(approved folder trust)" in capsys.readouterr().out

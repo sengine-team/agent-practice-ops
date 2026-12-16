@@ -380,12 +380,10 @@ def test_dispatch_records_estimate_in_metadata(
     )
     monkeypatch.setattr(offload, "probe_local", lambda: _probe(90.0, 90.0))
     _stub_workspace(monkeypatch)
-    result = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(
-            str(repo), "Ship the change", "build", "claude", machine="auto"
-        ),
-        runner=_herdr(_fake_herdr([])),
+    opts = dispatch_worker.DispatchOptions(
+        str(repo), "Fix docs", kind="claude", machine="auto", scope="docs-only"
     )
+    result = dispatch_worker.dispatch_worker(opts, runner=_herdr(_fake_herdr([])))
     assert not result.error
     meta_path = (
         tmp_path / "state" / "agent-ops" / "dispatches" / f"{result.dispatch_id}.json"

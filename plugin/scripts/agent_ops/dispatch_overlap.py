@@ -1,8 +1,8 @@
-"""Prevent overlapping build/garden dispatches while skipping stale dead records."""
+"""Guard dispatch launches with a build design check and an overlap check."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -12,9 +12,12 @@ from agent_ops import (
     offload,
     prompts,
 )
+from agent_ops.commands import make_runner
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
+    import argparse
+
     from agent_ops.commands import Runner
     from agent_ops.dispatch_stale import EntryCtx, Probe
     from agent_ops.dispatch_worker import DispatchOptions
@@ -97,3 +100,82 @@ def overlap(
     if matches == ([opts.supersedes] if opts.supersedes else []):
         return ""
     return f"Overlapping dispatch: {', '.join(matches) or 'none'}; --supersedes must name the sole overlap"
+
+
+BUILD_SCOPES = ("existing-module-fix", "docs-only")
+_BUILD_METADATA = (
+    "--design <repo-relative .md> or --scope existing-module-fix|docs-only"
+)
+
+
+def add_build_flags(cmd: argparse.ArgumentParser) -> None:
+    """Register the mutually exclusive build metadata options."""
+    metadata = cmd.add_mutually_exclusive_group()
+    _ = metadata.add_argument(
+        "--design",
+        metavar="REPO_RELATIVE_MD",
+        help="build design or plan tracked at the target repository HEAD",
+    )
+    _ = metadata.add_argument(
+        "--scope",
+        choices=BUILD_SCOPES,
+        help="build scope for a small existing-module fix or documentation-only change",
+    )
+
+
+def validate_build_metadata(
+    opts: DispatchOptions, repo: Path, *, base: str = ""
+) -> tuple[str, str]:
+    """Return an error or the commit containing the checked design."""
+    design, scope = opts.design, opts.scope
+    if opts.mode != "build":
+        return (
+            "--design and --scope require build mode" if design or scope else ""
+        ), ""
+    if opts.legacy_build and not (design or scope):
+        return "", ""
+    if bool(design) == bool(scope):
+        return f"build dispatch requires exactly one of {_BUILD_METADATA}", ""
+    if scope:
+        return ("", "") if scope in BUILD_SCOPES else (f"use {_BUILD_METADATA}", "")
+    path = PurePosixPath(design)
+    if (
+        path.is_absolute()
+        or path.suffix != ".md"
+        or ".." in path.parts
+        or "\0" in design
+    ):
+        return f"--design must name a repo-relative .md file: {design!r}", ""
+    return _design_base(repo, str(path), base or "HEAD")
+
+
+def _design_base(repo: Path, design: str, ref: str) -> tuple[str, str]:
+    git = make_runner("git")
+    base = git(["-C", str(repo), "rev-parse", "--verify", "-q", ref])
+    commit = base.stdout.strip()
+    if base.returncode != 0 or not commit:
+        return "could not read the target build base for --design", ""
+    listed = git(
+        [
+            "-C",
+            str(repo),
+            "ls-tree",
+            "--full-tree",
+            "--format=%(objectmode) %(objectsize)",
+            commit,
+            "--",
+            f":(literal){design}",
+        ]
+    )
+    mode, _, size = listed.stdout.strip().partition(" ")
+    if (
+        listed.returncode == 0
+        and mode in {"100644", "100755"}
+        and size.isdecimal()
+        and int(size) > 0
+    ):
+        return "", commit
+    return (
+        f"--design {design!r} must be a nonempty regular Markdown file at the target build base",
+        "",
+    )

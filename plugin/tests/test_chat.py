@@ -268,7 +268,7 @@ def test_from_brief_and_build_mode(env: Path, tmp_path: Path) -> None:
         subprocess.run(line.split(), cwd=repo, check=True, capture_output=True)
     bcalls: Calls = []
     argv = ["fix-bug", "--repo", str(repo), "--mode", "build", "--no-focus"]
-    assert _chat(argv, _desk(), bcalls) == 0
+    assert _chat([*argv, "--scope", "existing-module-fix"], _desk(), bcalls) == 0
     tab = _has(bcalls, "tab", "create") or []
     assert "chat-int-fix-bug" in tab
     assert tab[tab.index("--cwd") + 1] != str(repo)

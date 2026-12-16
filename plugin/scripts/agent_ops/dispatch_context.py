@@ -56,6 +56,8 @@ class DispatchContext:
     keep_local_reason: str = ""
     supersedes: str = ""
     priority: str = ""
+    design: str = ""
+    scope: str = ""
 
 
 class SupersessionError(OSError):
@@ -100,11 +102,17 @@ def worker_brief(ctx: DispatchContext, task: str, kind: str) -> str:
     loc = ctx.launch_cwd or (
         ctx.worktree.worktree if ctx.worktree is not None else ctx.repo
     )
+    design_note = f" Build design: `{ctx.design}`." if ctx.design else ""
+    scope_note = (
+        f" Build scope: `{ctx.scope}`. If this work outgrows that scope, stop and ask the lead to redispatch it with --design."
+        if ctx.scope
+        else ""
+    )
     desk = divisions.workspace_label(None if ctx.div.name == "oversee" else ctx.div)
     return (
         f"Dispatched `{ctx.mode}` worker `{ctx.dispatch_id}` in {loc} "
         f"(reports to `{desk}`). Task: {task.strip()}."
-        f"{readonly_note}{sidecar_note}{wait_note} "
+        f"{design_note}{scope_note}{readonly_note}{sidecar_note}{wait_note} "
         f"When done or blocked, record a concise brief for division {ctx.div.name}, even if the task names another, with: "
         f"`agent-ops brief add --division {ctx.div.name} --repo {ctx.repo.name} "
         f'--run {ctx.dispatch_id} --severity info|decision|blocker --title "<short>" '

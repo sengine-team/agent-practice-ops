@@ -7,7 +7,7 @@ import os
 import sys
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, herdr_launch, pipeline
+from agent_ops import dispatch_worker, divisions, herdr_launch, pipeline
 
 if TYPE_CHECKING:
     import argparse
@@ -49,6 +49,7 @@ def configure_pipeline_parser(
         default="",
         help="attach to an existing active build dispatch ID instead of spawning one",
     )
+    dispatch_worker.add_build_flags(cmd)
     _ = cmd.add_argument("--kind", choices=kinds, default=None, help="build host kind")
     _ = cmd.add_argument("--model", default=None, help="build host native model ID")
     _ = cmd.add_argument(
@@ -134,6 +135,9 @@ def options_from_args(
         raise ValueError("Pass either `<repo> <task>` or `--dispatch <id>`, not both.")
     if not did and not (repo and task):
         raise ValueError("Pass `<repo> <task>` or `--dispatch <id>`.")
+    design, scope = _str_opt(args, "design"), _str_opt(args, "scope")
+    if did and (design or scope):
+        raise ValueError("--design and --scope apply when starting a new build.")
     raw_poll: object = getattr(args, "poll_interval", pipeline.DEFAULT_POLL_INTERVAL)
     poll = (
         float(raw_poll)
@@ -166,6 +170,8 @@ def options_from_args(
         timeout_seconds=timeout,
         push=bool(getattr(args, "push", False)),
         remote=_str_opt(args, "remote", "origin") or "origin",
+        design=design,
+        scope=scope,
     )
 
 

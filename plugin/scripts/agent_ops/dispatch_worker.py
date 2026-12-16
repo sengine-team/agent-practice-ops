@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, get_args
 
@@ -22,6 +22,10 @@ from agent_ops.commands import make_runner as make_runner
 from agent_ops.dispatch_context import FILE_OUTPUT as FILE_OUTPUT
 from agent_ops.dispatch_offload import add_offload_flags as add_offload_flags
 from agent_ops.dispatch_offload import waiting_suffix as waiting_suffix
+from agent_ops.dispatch_overlap import add_build_flags as add_build_flags
+from agent_ops.dispatch_overlap import (
+    validate_build_metadata as validate_build_metadata,
+)
 from agent_ops.dispatch_release import add_release_flags as add_release_flags
 from agent_ops.dispatch_release import perm_role as perm_role
 from agent_ops.herdr_verify import prompt_dispatch as prompt_dispatch
@@ -75,6 +79,10 @@ class DispatchOptions:
     hold_reason: str = ""
     supersedes: str = ""
     priority: str = ""
+    design: str = ""
+    scope: str = ""
+    design_base: str = ""
+    legacy_build: bool = False
 
 
 @dataclass(frozen=True)
@@ -200,7 +208,17 @@ def dispatch_worker(
     """Spawn one scoped worker into ``<short>:ao`` and send its brief."""
     from agent_ops.dispatch_launch import run
 
-    return run(opts, runner=runner, quota_runner=quota_runner, environ=environ)
+    repo = resolve_repo(opts.repo)
+    error, base = validate_build_metadata(opts, repo, base=opts.design_base)
+    if error:
+        return DispatchResult("", repo, "", "", "", opts.mode, opts.kind, error=error)
+    return run(
+        replace(opts, design_base=base),
+        repo,
+        runner=runner,
+        quota_runner=quota_runner,
+        environ=environ,
+    )
 
 
 def options_from_args(args: argparse.Namespace, perm_fn: PermFn) -> DispatchOptions:
@@ -229,6 +247,8 @@ def options_from_args(args: argparse.Namespace, perm_fn: PermFn) -> DispatchOpti
         hold_reason=_arg_str(args, "hold"),
         supersedes=_arg_str(args, "supersedes"),
         priority=_arg_str(args, "priority"),
+        design=_arg_str(args, "design"),
+        scope=_arg_str(args, "scope"),
     )
 
 

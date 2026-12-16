@@ -95,7 +95,15 @@ def _dispatch_guardrail(
         return Level3Result(own, rest_other)
     item = own[0]
     res = run(
-        ["agent-ops", "dispatch", repo, _task_text(item), "--mode", "build"], None
+        [
+            "agent-ops",
+            "dispatch",
+            repo,
+            _task_text(item),
+            "--mode=build",
+            "--scope=existing-module-fix",
+        ],
+        None,
     )
     recent[item.key] = now
     st["guardrails"] = recent

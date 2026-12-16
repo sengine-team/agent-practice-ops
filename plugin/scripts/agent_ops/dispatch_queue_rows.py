@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 from typing import TYPE_CHECKING, TypeGuard
 
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
@@ -44,6 +44,16 @@ class QueuedDispatch:
     stale_briefed: bool = False
     hold_reason: str = ""
     supersedes: str = ""
+    design: str = ""
+    scope: str = ""
+    design_required: bool = False
+
+    def to_json(self) -> dict[str, object]:
+        """Encode the row, preserving marker absence for legacy entries."""
+        row: dict[str, object] = asdict(self)
+        if not self.design_required:
+            del row["design_required"]
+        return row
 
     def stale(self, now: float) -> bool:
         """A launch mark whose process is gone or that outlived ``STALE_LAUNCH_S``."""
@@ -89,6 +99,7 @@ def _entry(row: object) -> QueuedDispatch:
         launching_pid=pid,
         launching_at=float(at),
         stale_briefed=row.get("stale_briefed") is True,
+        design_required="design_required" in row,
     )
 
 

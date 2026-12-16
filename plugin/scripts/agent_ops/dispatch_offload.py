@@ -80,14 +80,18 @@ def launch_cwd(
     return repo
 
 
+type LaunchIds = tuple[str, str] | tuple[str, str, str]
+
+
 def placed_cwd(
     place: offload.Placement,
     worktree: dispatch_worktree.DispatchWorktree | None,
     repo: Path,
-    ids: tuple[str, str],
+    ids: LaunchIds,
 ) -> Path:
     """Return the launch cwd, creating a remote workspace when configured."""
-    dispatch_id, mode = ids
+    dispatch_id, mode = ids[0], ids[1]
+    base_commit = ids[2] if len(ids) == 3 else ""
     cwd = launch_cwd(place, worktree, repo)
     host = place.host
     if not (place.remote and host is not None):
@@ -99,10 +103,7 @@ def placed_cwd(
         if host.sync_on_dispatch or host.keep_warm_repos:
             return Path(_prepare_remote_repo(host, repo))
         return cwd
-    head = make_runner("git")(["-C", str(repo), "rev-parse", "HEAD"])
-    commit = head.stdout.strip()
-    if head.returncode != 0 or not commit:
-        raise ValueError("could not read dispatch HEAD")
+    commit = base_commit or _dispatch_head(repo)
     remote_repo = _prepare_remote_repo(host, repo)
     if not root and mode in {"build", "release"}:
         root = f"{remote_repo.rstrip('/')}/.worktrees"
@@ -116,11 +117,19 @@ def placed_cwd(
     return Path(offload.prepare_workspace(placed, dispatch_id, commit, local_repo=repo))
 
 
+def _dispatch_head(repo: Path) -> str:
+    head = make_runner("git")(["-C", str(repo), "rev-parse", "HEAD"])
+    commit = head.stdout.strip()
+    if head.returncode != 0 or not commit:
+        raise ValueError("could not read dispatch HEAD")
+    return commit
+
+
 def prepare_launch_target(
     place: offload.Placement,
     runners: tuple[Runner, Runner],
     repo: Path,
-    ids: tuple[str, str],
+    ids: LaunchIds,
     label: tuple[str, str],
 ) -> tuple[
     offload.Placement,
@@ -131,7 +140,7 @@ def prepare_launch_target(
 ]:
     """Prepare the launch worktree and cwd, falling back to local on remote failure."""
     herdr, local_herdr = runners
-    dispatch_id, mode = ids
+    dispatch_id, mode = ids[0], ids[1]
     fallback_note = ""
     if place.remote:
         try:
@@ -142,7 +151,8 @@ def prepare_launch_target(
             fallback_note = f"offload fallback to local ({host_name}: {exc})"
             place = offload.Placement(None, "", "", False)
             herdr = local_herdr
-    wt = dispatch_worktree.for_mode(mode, repo, dispatch_id, *label)
+    base_commit = ids[2] if len(ids) == 3 else ""
+    wt = dispatch_worktree.for_mode(mode, (repo, base_commit), dispatch_id, *label)
     return place, herdr, wt, launch_cwd(place, wt, repo), fallback_note
 
 

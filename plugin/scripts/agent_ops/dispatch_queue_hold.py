@@ -19,6 +19,12 @@ if TYPE_CHECKING:
 ENV_KEPT = ("AGENT_OPS_CODEX_MODELS",)
 
 
+def check_request(opts: DispatchOptions, repo: Path) -> tuple[str, str]:
+    """Refuse invalid build metadata and overlapping work before queue admission."""
+    error, base = dispatch_worker.validate_build_metadata(opts, repo)
+    return error or dispatch_worker.duplicate_error(opts, repo), base
+
+
 def hold(
     opts: DispatchOptions,
     target: tuple[Path, Mapping[str, str], int],
@@ -63,6 +69,9 @@ def hold(
         priority=rank,
         hold_reason=opts.hold_reason,
         supersedes=opts.supersedes,
+        design=opts.design,
+        scope=opts.scope,
+        design_required=opts.mode == "build",
     )
     position = store.enqueue(entry)
     note = preempt_admission.hold_note(

@@ -56,6 +56,7 @@ def add_flags(cmd: argparse.ArgumentParser) -> None:
         default="",
         help="queue priority (default: from config or division)",
     )
+    dispatch_worker.add_build_flags(cmd)
 
 
 @dataclass(frozen=True)
@@ -132,7 +133,8 @@ def dispatch(
     cannot start comes back with ``queued`` set and is not queued again.
     """
     repo = dispatch_worker.resolve_repo(opts.repo)
-    if error := dispatch_worker.duplicate_error(opts, repo):
+    error, base = dispatch_queue_hold.check_request(opts, repo)
+    if error:
         return dispatch_worker.DispatchResult(
             "", repo, "", "", "", opts.mode, opts.kind, error=error
         )
@@ -147,6 +149,7 @@ def dispatch(
             opts.kind,
             error="--hold requires build or offloaded release mode",
         )
+    opts = replace(opts, design_base=base)
     job = (opts.task, opts.mode, repo)
     machine = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)[0]
     if _bypass(opts, machine):

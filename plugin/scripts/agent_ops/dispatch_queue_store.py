@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs
@@ -44,7 +44,7 @@ def _load(path: Path) -> tuple[list[QueuedDispatch], list[float]]:
 
 
 def _write(path: Path, queue: list[QueuedDispatch], launches: list[float]) -> None:
-    body = {"queue": [asdict(e) for e in queue], "launches": launches}
+    body = {"queue": [entry.to_json() for entry in queue], "launches": launches}
     atomic_write(path, json.dumps(body, indent=2) + "\n")
 
 
