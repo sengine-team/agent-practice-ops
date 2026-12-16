@@ -102,7 +102,7 @@ Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs
     agent-ops brief resolve <brief-id>
     ```
   - `agent-ops garden` deterministically aggregates all open briefs into `~/.local/state/agent-ops/garden/latest.md` and per-division digests at `~/.local/state/agent-ops/garden/divisions/<name>.md`.
-  - Send follow-ups and wakes with `agent-ops message`. Never type a raw `herdr agent prompt`. Never send unsolicited WalkyTalky to `oversee`; use `agent-ops brief add` or `agent-ops message oversee --kind wake`. Never set `TimerCondition: any` alongside background tasks.
+  - Record completion that requires no Oversee action with `agent-ops brief add --division oversee --severity info` or `agent-ops message oversee --kind info`. Send work that needs Oversee's attention with `agent-ops message oversee --kind wake`. Never type a raw `herdr agent prompt`, send unsolicited WalkyTalky to `oversee`, or set `TimerCondition: any` alongside background tasks.
 - **Division gardening:** Read `~/.local/state/agent-ops/garden/divisions/<name>.md` (or run `agent-ops garden --division <name>`) and dispatch scoped gardening workers inside the division's repos for local Sprawl, docs, and build hygiene.
 
 ## How both desks work the decision queue

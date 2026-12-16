@@ -1379,7 +1379,8 @@ paths = [
 # raised from 960 to 970 on 2026-12-13 for decisions sprawl-grant (owner brief b-20261213-2136-2d1b), within the agent_ops.rules reallocation
 # Scoped grant b-20261214-0129-4ffc covers the measured decision refusal diagnostics.
 # Scoped grant b-20261215-2311-ee56 covers the persisted decision review notices.
-budget_lines = 1066
+# Lead grant b-20261216-1927-7e36 and expert brief b-20261216-1927-143f cover Oversee wake suppression.
+budget_lines = 1100
 reason = "Decision brief collection, division review, gate provenance, and one durable owner decision in flight."
 owns = "Collecting decision briefs, recording decision state, and routing reviewed decisions with one owner question in flight."
 capabilities = ["subprocess"]
@@ -1405,7 +1406,8 @@ paths = []
 tests = ["plugin/tests/test_decision_queue.py"]
 # practice:ovr grant b-20261215-1920-884e, expert b-20261215-1918-1373: 613 lines for the oversee inbox regressions
 # Scoped grant b-20261215-2311-ee56 covers the decision scan notice regressions.
-budget_lines = 645
+# Lead grant b-20261216-1927-7e36 and expert brief b-20261216-1927-143f cover Oversee wake suppression.
+budget_lines = 675
 reason = "Budget the CLI and Herdr workflow replays separately from production queue logic."
 owns = "Decision queue integration coverage for division review, scoped Sprawl grants, and owner answers."
 
@@ -1657,7 +1659,8 @@ tests = []
 # Lead grant b-20261215-1848-05d9 (expert b-20261215-1848-4716) covers Batch 3 wake remediation.
 # Lead grant b-20261215-1914-c3e3 (expert b-20261215-1916-7c0f) covers the Batch 3 redesign check.
 # Lead grant b-20261215-2135-a1b7 (expert b-20261215-2134-5e1b) covers priority delivery on 2f3a478.
-budget_lines = 1632
+# Lead grant b-20261216-1927-7e36 and expert brief b-20261216-1927-143f cover Oversee wake suppression.
+budget_lines = 1670
 reason = "Keep wake address resolution and the bounded PreToolUse inventory lookup inside the message module after review."
 owns = "Routing follow-ups, wakes, and oversee notices through WalkyTalky, idle-gated prompts, briefs, and durable inbox receipts, plus the PreToolUse deny for raw Herdr prompts and oversee WalkyTalky."
 capabilities = ["subprocess"]
@@ -1669,7 +1672,8 @@ name = "tests.message"
 paths = []
 tests = ["plugin/tests/test_message.py"]
 # Lead grant b-20261215-1833-2c0b (expert b-20261215-1832-e190) covers structured delivery priority.
-budget_lines = 1245
+# Lead grant b-20261216-1927-7e36 and expert brief b-20261216-1927-143f cover Oversee wake suppression.
+budget_lines = 1270
 reason = "Cover message routing, WalkyTalky fallback, wake receipts, and the practical PreToolUse guard after dropping contrived shell-obfuscation cases."
 owns = "Regression coverage for agent-ops message routing, Collie fallback, wake receipts, and the PreToolUse message guard."
 

@@ -90,6 +90,17 @@ def _select(rows: list[JsonObject]) -> JsonObject | None:
     return pending
 
 
+def _recovered_questions(rows: list[JsonObject]) -> set[str]:
+    return {
+        field(r, "semantic_key") or field(r, "id")
+        for r in rows
+        if any(
+            r.get(f"{stage}-recovery-oversee_receipt")
+            for stage in ("review", "review-gate", "review-authorized-route")
+        )
+    }
+
+
 def tick(now: float) -> bool:
     """Collect, reconcile routes, and keep the desk on the same unanswered ID."""
     path, config = path_for_decisions(), divisions.load_divisions()
@@ -109,11 +120,12 @@ def tick(now: float) -> bool:
         decision_briefs.observe(rows, now)
         divisions.write_json_list(path, rows)
         receipts = {item.id: item for item in handoffs.list_handoffs(include_done=True)}
+        recovered = _recovered_questions(rows)
         for row in rows:
             decision_routes.route_dialog(row, receipts, now)
             decision_local.close_completed(row, now)
             if scan is not None:
-                decision_recovery.recover(row, scan, config, now)
+                decision_recovery.recover(row, scan, config, now, recovered)
                 decision_recovery.stale(row, scan, config, now)
         pending = _select(rows)
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)

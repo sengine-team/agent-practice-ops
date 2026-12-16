@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 
 from agent_ops import divisions
 from agent_ops.decision_dialog import field, identify, is_desk_question
-from agent_ops.decision_owner import metadata_owner, owner_labels
+from agent_ops.decision_owner import metadata_owner, owner_labels, unread_local_panes
+from agent_ops.decision_owner import recovery_target as recovery_target
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
@@ -53,6 +54,7 @@ class Snapshot:
     observed: frozenset[str]
     blocked_leads: frozenset[str]
     desk: JsonObject
+    local_questions: frozenset[tuple[str, str]]
 
 
 def _resting_panes(agents: Sequence[JsonObject]) -> set[str]:
@@ -111,19 +113,31 @@ def collect(
         return None
     spaces = {field(row, "workspace_id"): row for row in workspaces}
     labels = {wid: field(row, "label") for wid, row in spaces.items()}
-    general = desk(agents, labels)
     leaders = {divisions.agent_name(div): div.name for div in config.values()}
     owners = owner_labels(config)
     blocked = [row for row in agents if row.get("agent_status") == "blocked"]
     observed = _resting_panes(agents)
     dialogs: list[Dialog] = []
+    local_questions = unread_local_panes(blocked, labels, owners)
     for row, pane, screen in _read_visible(run, _selected(blocked, now, only)):
         observed.add(pane)
         wid = field(row, "workspace_id")
-        owner = leaders.get(field(row, "name")) or owners.get(labels.get(wid, ""))
+        label = labels.get(wid, "")
+        workspace_owner = owners.get(label)
+        local_questions.discard((pane, workspace_owner or label))
+        owner = leaders.get(field(row, "name"), workspace_owner)
         owner = owner or metadata_owner(row, spaces.get(wid, JsonObject()), config)
         dialog = identify(row, owner or GENERAL, screen)
-        if not (_is_desk(row, labels) and is_desk_question(row, dialog, screen)):
-            dialogs.append(dialog)
-    blocked_leads = _blocked_leads(blocked, leaders, labels, owners)
-    return Snapshot(tuple(dialogs), frozenset(observed), blocked_leads, general)
+        if is_desk_question(row, dialog, screen):
+            if _is_desk(row, labels):
+                continue
+            if dialog.division == owners.get(label, label):
+                local_questions.add((pane, dialog.division))
+        dialogs.append(dialog)
+    return Snapshot(
+        tuple(dialogs),
+        frozenset(observed),
+        _blocked_leads(blocked, leaders, labels, owners),
+        desk(agents, labels),
+        frozenset(local_questions),
+    )

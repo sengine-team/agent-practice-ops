@@ -257,6 +257,17 @@ Overseer approved redesign of agent_ops.stop_defer: agent-practice: 2026-12-16: 
 
 Overseer approved redesign of agent_ops.dispatch_queue: agent-practice: 2026-12-16: "Lead grants b-20261216-1158-3ef0 and b-20261216-1217-bf77 (expert b-20261216-1157-3dea) approve the 1484-line cap and agent_ops.review_backpressure import for Loop Engineering P5 (h-20261216-0252-beb0)."
 
+Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-16: "Allow the 1,100-line cap for Oversee recovery wake suppression under b-20261216-1927-7e36. Keep the January 13, 2027 review and the 970-line target."
+
+Overseer approved redesign of agent_ops.message: agent-practice: 2026-12-16: "Allow the 1,670-line cap for passive Oversee completion reports under b-20261216-1927-7e36. Include the route in the January 13, 2027 receipts and stale escalation review."
+
+Overseer approved redesign of tests.decision-workflow: agent-practice: 2026-12-16: "Allow the 675-line cap under b-20261216-1927-7e36. Include the recovery wake regressions in the January 14, 2027 replay review."
+
+Overseer approved redesign of tests.message: agent-practice: 2026-12-16: "Allow the 1,270-line cap under b-20261216-1927-7e36. Include the passive completion regression in the January 13, 2027 message review."
+
+Lead decision `b-20261216-1929-1e14` records these four redesign scopes on expert
+review `b-20261216-1931-60e0`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |

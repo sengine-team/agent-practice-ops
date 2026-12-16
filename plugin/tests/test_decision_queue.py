@@ -336,7 +336,7 @@ def test_tick_reopens_and_routes_two_questions(
     assert current() == first | {"revision_id": revision_id}
     assert len(json.loads(decision("list", "--all", "--json"))) == 3
     assert len(routes("Review Herdr question")) == 2
-    assert len(routes("Help demo recover")) == 6
+    assert len(routes("Help demo recover")) == 4
     assert not host.prompts
 
     del host.panes["wO:p1"]
@@ -721,3 +721,26 @@ def test_archived_review_receipts_are_never_requeued(
         _ = garden_prune_handoffs.prune_handoffs(state, now, policy, None)
         _ = decision("tick", now=now)
     assert not [h.id for h in handoffs.list_handoffs() if h.id.endswith("-review")]
+
+
+@pytest.mark.parametrize("label", ["demo:ovr", "demo:ao", "foreign"])
+def test_question_recovery_respects_workspace_and_deduplicates_revisions(
+    config: Path, host: Herdr, decision: DecisionCommand, label: str
+) -> None:
+    config.write_text('[divisions.demo]\nshort = "demo"\n')
+    pane = "wA:p1"
+    lead, _, _, screen = host.panes[pane]
+    del host.panes["wA:p3"]
+    for revision in (10, 11):
+        host.revisions[pane] = revision
+        host.panes[pane] = (lead, "blocked", label, screen)
+        _ = decision("tick", now=100 + revision * 10)
+        host.panes[pane] = (lead, "blocked", label, "")
+        _ = decision("tick", now=101 + revision * 10)
+        host.panes[pane] = (lead, "working", label, "")
+        _ = decision("tick", now=102 + revision * 10)
+
+    receipts = handoffs.list_handoffs("oversee", include_done=True)
+    assert sum(item.id.endswith("-review-recovery-oversee") for item in receipts) == (
+        1 if label == "foreign" else 0
+    )
