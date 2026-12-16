@@ -1,69 +1,25 @@
-"""Report and queue the refactor work discovered by a Garden Sprawl check."""
+"""Read repository checks and Sprawl handoff candidates."""
 
 from __future__ import annotations
 
-import os
 import re
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, NamedTuple
 
 from agent_ops import (
-    divisions,
+    garden_docs,
     garden_report,
     garden_sprawl,
-    wake,
+    sprawl_approvals,
 )
+from agent_ops.commands import make_runner
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from agent_ops.commands import CommandResult
-
-
-def _collect(
-    repo: Path,
-    check_json: str | None,
-    *,
-    division: str,
-    now: float,
-    preview: bool,
-) -> list[str]:
-    """File stable handoff receipts and report detection or filing errors."""
-    try:
-        debt = garden_sprawl.refactor_handoff(
-            repo,
-            today=datetime.fromtimestamp(now, UTC).date(),
-            check_json=check_json,
-        )
-    except (OSError, ValueError) as exc:
-        return [f"{repo.name}: could not read Sprawl debt ({exc})"]
-    if debt is None:
-        return []
-    title = f"[{debt.priority} priority] {debt.title}"
-    if not preview:
-        try:
-            item = wake.queue_handoff(
-                wake.HandoffInput(
-                    division=division,
-                    repo=str(repo),
-                    title=title,
-                    message=(
-                        f"{debt.message} Verify that the debt still applies, then "
-                        "plan and execute an authorized bounded refactor."
-                    ),
-                    priority=debt.priority,
-                ),
-                now=now,
-                receipt=debt.dedup_key,
-            )
-        except (OSError, ValueError) as exc:
-            return [f"{repo.name}: could not queue {title} ({exc})"]
-        if item.done is not None:
-            return []
-    state = "intake candidate" if preview else "intake"
-    return [f"{repo.name}: Sprawl {state} for {division}: {title} ({debt.dedup_key})"]
+    from agent_ops.garden_scan import GardenScope
 
 
 _SPRAWL_FAIL_RE = re.compile(r"(\d+)\s+fail,\s+(\d+)\s+warn")
@@ -73,6 +29,22 @@ type CheckRunner = Callable[[Sequence[str], Path | None], CommandResult]
 class RepoScan(NamedTuple):
     findings: list[str]
     sprawl_json: str | None = None
+
+
+def default_exec(argv: Sequence[str], cwd: Path | None) -> CommandResult:
+    """Invoke a subprocess command, passing repo-root flags for Sprawl and Docs."""
+    program, *args = argv
+    if cwd is not None and program == "agent-practice-sprawl":
+        args = [*args, "--root", str(cwd)]
+        return make_runner(
+            program,
+            seconds=45.0,
+            env=sprawl_approvals.check_env(cwd, cwd),
+            inherit_env=False,
+        )(args)
+    if cwd is not None and program == "agent-practice-docs":
+        args = [*args, "--repo", str(cwd)]
+    return make_runner(program, seconds=45.0)(args)
 
 
 def check_sprawl(repo: Path, run: CheckRunner) -> RepoScan:
@@ -97,43 +69,41 @@ def check_sprawl(repo: Path, run: CheckRunner) -> RepoScan:
     return RepoScan(items, report)
 
 
-@dataclass(frozen=True)
-class IntakePolicy:
-    now: float
-    allowed: frozenset[str] | None
-    dry_run: bool
+def scan_repo(repo: Path, run: CheckRunner, *, now: float | None = None) -> RepoScan:
+    """Run read-only Sprawl, Docs, and commit doc-drift checks on ``repo``."""
+    scan = (
+        check_sprawl(repo, run)
+        if (repo / "agent-practice-sprawl.toml").is_file()
+        else RepoScan([])
+    )
+    scan.findings.extend(garden_docs.scan_repo_docs(repo, run, now=now))
+    return scan
 
 
-def scan_repos(
-    target_repos: tuple[Path, ...],
-    loaded: dict[str, divisions.Division],
-    scan_one: Callable[[Path], RepoScan],
-    policy: IntakePolicy,
-) -> tuple[list[str], dict[str, list[str]]]:
-    """Collect Garden findings and file refactor work within the current scope."""
-    repo_found: list[str] = []
-    by_div: dict[str, list[str]] = {}
-    preview = policy.dry_run or divisions.require_orchestrator(os.environ) is not None
-    for repo, owners, intake_owner, scan in garden_report.scan_grouped(
-        target_repos, loaded, scan_one
+class RepoFindings(NamedTuple):
+    repo: Path
+    owners: set[str]
+    intake_owner: str
+    findings: list[str]
+    debt: garden_sprawl.RefactorHandoff | str | None
+
+
+def collect_repos(
+    scope: GardenScope,
+    exec_fn: CheckRunner,
+) -> Iterator[RepoFindings]:
+    """Read repository checks and any in-scope Sprawl debt."""
+    for repo, owners, owner, scan in garden_report.scan_grouped(
+        scope.repos, scope.loaded, lambda repo: scan_repo(repo, exec_fn, now=scope.now)
     ):
-        repo_found.extend(scan.findings)
-        for owner in sorted(owners | {intake_owner}):
-            intake = (
-                _collect(
+        debt: garden_sprawl.RefactorHandoff | str | None = None
+        if owner in scope.loaded and (scope.allowed is None or owner in scope.allowed):
+            try:
+                debt = garden_sprawl.refactor_handoff(
                     repo,
-                    scan.sprawl_json,
-                    division=owner,
-                    now=policy.now,
-                    preview=preview,
+                    today=datetime.fromtimestamp(scope.now, UTC).date(),
+                    check_json=scan.sprawl_json,
                 )
-                if owner == intake_owner
-                and owner in loaded
-                and (policy.allowed is None or owner in policy.allowed)
-                else []
-            )
-            repo_found.extend(intake)
-            findings = [*scan.findings, *intake] if owner in owners else intake
-            if findings:
-                by_div.setdefault(owner, []).extend(findings)
-    return repo_found, by_div
+            except (OSError, ValueError) as exc:
+                debt = f"{repo.name}: could not read Sprawl debt ({exc})"
+        yield RepoFindings(repo, owners, owner, scan.findings, debt)

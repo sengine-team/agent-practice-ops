@@ -7,46 +7,39 @@ import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
-from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
-    adhoc,
-    briefs,
     cleanup,
     divisions,
-    garden_comms,
     garden_determinism,
     garden_host,
-    garden_outcomes,
-    garden_providers,
     garden_prune,
     garden_report,
     garden_repos,
-    interactive,
     paths,
     token_usage,
     wake,
 )
-from agent_ops.dispatch_worktree import scan_conflicts
 from agent_ops.garden_cli import cmd_garden_args as cmd_garden_args
 from agent_ops.garden_cli import configure_parser as configure_parser
+from agent_ops.garden_comms import scan_nightly_review as scan_nightly_review
 from agent_ops.garden_report import GardenOptions as GardenOptions
+from agent_ops.garden_repos import default_exec as default_exec
 from agent_ops.garden_scan import (
-    default_exec,
+    GardenScope,
+    PriorFindings,
+    collect_findings,
     recent_runs,
-    scan_events,
-    scan_ledgers,
-    scan_repo,
 )
 from agent_ops.projects_root import projects_root
 from agent_ops.runs import atomic_write
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable
 
-    from agent_ops.commands import CommandResult
+    from agent_ops.garden_scan import GardenFindings
 
 
 @dataclass(frozen=True)
@@ -74,63 +67,6 @@ def default_repos(now: float) -> tuple[Path, ...]:
     return tuple(sorted({p for p in candidates if (p / ".git").exists()}))
 
 
-def scan_nightly_review(review_dir: Path) -> list[str]:
-    """Return a finding if the latest nightly knowledge review flagged CHECK/REVERT."""
-    if not review_dir.is_dir():
-        return []
-    reports = sorted(set(review_dir.glob("*.md")) - set(review_dir.glob("*.prompt.md")))
-    if not reports:
-        return []
-    latest = reports[-1]
-    line = next(iter(latest.read_text(encoding="utf-8").splitlines()), "").strip()
-    if "CHECK" in line or "REVERT" in line:
-        return [f"knowledge-nightly-review ({latest.name}): {line}"]
-    return []
-
-
-def _host_findings(
-    moment: float,
-    cutoff: float,
-    loaded: dict[str, divisions.Division],
-    overrides: tuple[Path | None, Path | None],
-    exec_fn: garden_host.ExecFn,
-) -> list[str]:
-    configured = os.environ.get("AGENT_OPS_NIGHTLY_REVIEW_DIR")
-    fallback = paths.state_dir().parent / "knowledge-review/nightly"
-    review_dir = Path(configured).expanduser() if configured else fallback
-
-    def herdr(args: Sequence[str]) -> CommandResult:
-        return exec_fn(["herdr", *args], None)
-
-    return [
-        *scan_events(overrides[0] or paths.events_file(), cutoff),
-        *scan_ledgers(moment, cutoff),
-        *garden_host.scan_herdr_agents(exec_fn),
-        *garden_host.scan_herdr_panes(exec_fn),
-        *garden_comms.scan_comms(paths.state_dir(), loaded, now=moment, herdr=herdr),
-        *garden_providers.scan_providers(exec_fn),
-        *interactive.scan_unfinished_handoffs(paths.state_dir()),
-        *scan_conflicts(paths.state_dir()),
-        *garden_host.scan_systemd_failed(exec_fn),
-        *scan_nightly_review(overrides[1] or review_dir),
-    ]
-
-
-def _handoff_findings(
-    moment: float,
-    target: divisions.Division | None,
-    loaded: dict[str, divisions.Division],
-    by_div: dict[str, list[str]],
-) -> list[str]:
-    stalled: dict[str, list[str]] = {}
-    for div, line in wake.stuck_handoff_findings(paths.state_dir(), now=moment):
-        stalled.setdefault(div, []).append(line)
-        by_div.setdefault(div, []).append(line)
-    if target is not None:
-        return garden_report.scoped_findings(target, stalled, loaded)
-    return list(chain.from_iterable(stalled.values()))
-
-
 def run_garden(
     opts: GardenOptions | None = None,
     *,
@@ -141,22 +77,23 @@ def run_garden(
 ) -> GardenDigest:
     """Execute one deterministic gardening sweep, upkeep pass, and Markdown digest."""
     cfg = GardenOptions() if opts is None else opts
-    moment = time.time() if now is None else now
-    cutoff = garden_report.cutoff_time(cfg.since, moment)
+    now = time.time() if now is None else now
+    cutoff = garden_report.cutoff_time(cfg.since, now)
     loaded = divisions.load_divisions()
-    target_div, target_repos = garden_report.scope_repos(
-        cfg.division, loaded, cfg.repos, default_repos(moment)
+    target, repos = garden_report.scope_repos(
+        cfg.division, loaded, cfg.repos, default_repos(now)
     )
-    allowed = garden_report.division_scope(target_div, loaded)
-    repo_found, by_div = garden_repos.scan_repos(
-        target_repos,
-        loaded,
-        lambda r: scan_repo(r, exec_fn, now=moment),
-        garden_repos.IntakePolicy(moment, allowed, cfg.dry_run),
+    allowed = garden_report.division_scope(target, loaded)
+    day = datetime.fromtimestamp(now, tz=UTC).strftime("%Y-%m-%d")
+    scope = GardenScope(
+        day, now, cutoff, loaded, target, repos, allowed, events_path, nightly_dir
+    )
+    repo_found, by_div = _apply_intake(
+        garden_repos.collect_repos(scope, exec_fn), now=now, dry_run=cfg.dry_run
     )
     upkeep, stale_upkeep = garden_prune.run_for_garden(
         paths.state_dir(),
-        now=moment,
+        now=now,
         policy=garden_prune.PrunePolicy(
             cfg.retention_days, dry_run=cfg.dry_run, enabled=cfg.prune
         ),
@@ -169,91 +106,80 @@ def run_garden(
         host_sessions=cfg.host_sessions,
         state_dir=paths.state_dir(),
     )
-    open_briefs = briefs.list_briefs(
-        target_div.name if target_div else None, divisions=loaded
-    )
-    handoff_found = _handoff_findings(moment, target_div, loaded, by_div)
-    host_found = (
-        []
-        if target_div is not None
-        else _host_findings(moment, cutoff, loaded, (events_path, nightly_dir), exec_fn)
-    )
-    scan_adhoc, adhoc_repos = garden_report.adhoc_targets(target_div, target_repos)
-    adhoc_found = adhoc.scan_adhoc(cutoff, adhoc_repos) if scan_adhoc else []
-    usage_report = token_usage.usage_for_garden(
-        token_usage.GardenUsageScope(
-            cfg.since, target_div, cfg.repos, loaded, cfg.cache_hit_threshold, moment
-        )
-    )
-    usage_found = token_usage.collect_outlier_findings(usage_report, by_div)
-    determinism_report = garden_determinism.audit_sessions(
-        usage_report.sessions, cutoff=cutoff
-    )
-    determinism_found = garden_determinism.collect_findings(determinism_report, by_div)
-    system_findings = [
-        *host_found,
-        *handoff_found,
-        *repo_found,
-        *adhoc_found,
-        *usage_found,
-        *determinism_found,
-        *stale_upkeep,
-    ]
-    actionable = garden_report.actionable_briefs(open_briefs).items
-    findings = [*map(garden_report.brief_line, actionable), *system_findings]
-    day = datetime.fromtimestamp(moment, tz=UTC).strftime("%Y-%m-%d")
-    default_out = (
-        paths.state_dir() / "garden" / "divisions" / f"{target_div.name}.md"
-        if target_div is not None
-        else paths.state_dir() / "garden" / f"{day}.md"
-    )
-    report_path = cfg.output or default_out
-    md = token_usage.append_markdown(
-        garden_report.render_markdown(
-            day, cfg.since, open_briefs, system_findings, loaded
-        ),
-        usage_report,
-    )
-    md = garden_determinism.append_markdown(md, determinism_report)
-    outcome_scope = garden_outcomes.OutcomeScope(
-        target_repos, paths.state_dir(), cutoff, moment, allowed
-    )
-    md = garden_outcomes.append_markdown(md, outcome_scope, exec_fn)
+    prior = PriorFindings(repo_found, by_div, stale_upkeep)
+    collected = collect_findings(cfg, scope, exec_fn, prior=prior)
+    filename = f"divisions/{target.name}.md" if target else f"{day}.md"
+    report_path = cfg.output or paths.state_dir() / "garden" / filename
     markdown = cleanup.append_markdown(
-        garden_prune.append_markdown(md, upkeep), cleaned
+        garden_prune.append_markdown(collected.markdown, upkeep), cleaned
     )
     if not cfg.dry_run:
-        bundle = (
-            day,
-            target_div,
-            open_briefs,
-            by_div,
-            loaded,
-            usage_report,
-            determinism_report,
-        )
-        _persist_digests(cfg, report_path, markdown, bundle)
+        _persist_digests(cfg, report_path, markdown, scope, collected)
     notified = (
-        _notify_garden(
-            cfg,
-            report_path,
-            findings,
-            (day, moment, target_div, by_div, loaded),
-            exec_fn,
-        )
+        _notify_garden(cfg, report_path, scope, collected, exec_fn)
         if cfg.notify and not cfg.dry_run
         else False
     )
     return GardenDigest(
-        tuple(findings),
+        collected.findings,
         report_path,
         markdown,
         notified,
-        usage_report,
+        collected.usage,
         upkeep,
         cleaned,
-        determinism_report,
+        collected.determinism,
     )
+
+
+def _intake_line(
+    scanned: garden_repos.RepoFindings, now: float, *, preview: bool
+) -> str | None:
+    repo, _, division, _, debt = scanned
+    if debt is None or isinstance(debt, str):
+        return debt
+    title = f"[{debt.priority} priority] {debt.title}"
+    if not preview:
+        try:
+            item = wake.queue_handoff(
+                wake.HandoffInput(
+                    division=division,
+                    repo=str(repo),
+                    title=title,
+                    message=(
+                        f"{debt.message} Verify that the debt still applies, then "
+                        "plan and execute an authorized bounded refactor."
+                    ),
+                    priority=debt.priority,
+                ),
+                now=now,
+                receipt=debt.dedup_key,
+            )
+        except (OSError, ValueError) as exc:
+            return f"{repo.name}: could not queue {title} ({exc})"
+        if item.done is not None:
+            return None
+    state = "intake candidate" if preview else "intake"
+    return f"{repo.name}: Sprawl {state} for {division}: {title} ({debt.dedup_key})"
+
+
+def _apply_intake(
+    scans: Iterable[garden_repos.RepoFindings], *, now: float, dry_run: bool
+) -> tuple[list[str], dict[str, list[str]]]:
+    """Report candidates or queue authorized intake, preserving digest routing."""
+    repo_found: list[str] = []
+    by_div: dict[str, list[str]] = {}
+    preview = dry_run or divisions.require_orchestrator(os.environ) is not None
+    for scanned in scans:
+        intake = _intake_line(scanned, now, preview=preview)
+        repo_found.extend(scanned.findings)
+        if scanned.findings:
+            for owner in sorted(scanned.owners):
+                by_div.setdefault(owner, []).extend(scanned.findings)
+        if intake is not None:
+            repo_found.append(intake)
+            by_div.setdefault(scanned.intake_owner, []).append(intake)
+    return repo_found, by_div
 
 
 _BRIEF_PREFIXES = ("brief [", "stale brief [")
@@ -279,17 +205,12 @@ def _notify_division(
 def _notify_garden(
     cfg: GardenOptions,
     report_path: Path,
-    findings: list[str],
-    ctx: tuple[
-        str,
-        float,
-        divisions.Division | None,
-        dict[str, list[str]],
-        dict[str, divisions.Division],
-    ],
+    scope: GardenScope,
+    collected: GardenFindings,
     exec_fn: garden_host.ExecFn,
 ) -> bool:
-    day, moment, target_div, by_div, loaded = ctx
+    findings, by_div = collected.findings, collected.by_div
+    target_div, loaded = scope.target, scope.loaded
     notified = False
     if findings:
         alert = (
@@ -316,7 +237,7 @@ def _notify_garden(
             if target_div is not None
             else paths.state_dir() / "garden" / "divisions" / f"{div.name}.md"
         )
-        if items and _notify_division(div, items, day, moment, div_report):
+        if items and _notify_division(div, items, scope.day, scope.now, div_report):
             notified = True
     return notified
 
@@ -325,29 +246,22 @@ def _persist_digests(
     cfg: GardenOptions,
     report_path: Path,
     markdown: str,
-    bundle: tuple[
-        str,
-        divisions.Division | None,
-        list[briefs.Brief],
-        dict[str, list[str]],
-        dict[str, divisions.Division],
-        token_usage.UsageReport,
-        garden_determinism.DeterminismReport,
-    ],
+    scope: GardenScope,
+    collected: GardenFindings,
 ) -> None:
-    day, target_div, open_briefs, by_div, loaded, usage_report, determinism_report = (
-        bundle
-    )
+    loaded = scope.loaded
     atomic_write(report_path, markdown)
-    if cfg.output is None and target_div is None:
+    if cfg.output is None and scope.target is None:
         atomic_write(paths.state_dir() / "garden" / "latest.md", markdown)
         if loaded:
-            garden_report.write_digests(day, cfg.since, open_briefs, by_div, loaded)
-            token_usage.append_division_digests(loaded, usage_report)
+            garden_report.write_digests(
+                scope.day, cfg.since, collected.open_briefs, collected.by_div, loaded
+            )
+            token_usage.append_division_digests(loaded, collected.usage)
             garden_determinism.append_division_digests(
                 paths.state_dir() / "garden" / "divisions",
                 loaded,
                 lambda name: garden_report.division_scope(loaded[name], loaded),
-                determinism_report,
+                collected.determinism,
                 atomic_write,
             )
