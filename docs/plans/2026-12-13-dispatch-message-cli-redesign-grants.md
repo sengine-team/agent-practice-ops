@@ -229,6 +229,16 @@ Overseer approved redesign of tests.garden: agent-practice: 2026-12-16: "Include
 
 Lead decision `b-20261216-0502-b0da` and expert review `b-20261216-0505-a123` record both redesign scopes.
 
+Overseer approved redesign of agent_ops.divisions: agent-practice: 2026-12-16: "redesign:agent_ops.divisions"
+
+Overseer approved redesign of agent_ops.handoff_records: agent-practice: 2026-12-16: "redesign:agent_ops.handoff_records"
+
+Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-16: "redesign:agent_ops.handoffs"
+
+Overseer approved redesign of tests.handoffs: agent-practice: 2026-12-16: "redesign:tests.handoffs"
+
+Periodic-wake audit #3 grants for `11e355d` record lead decision `b-20261216-0725-0742`, expert review `b-20261216-0727-2c62`, and delegation `b-20261213-1704-8cf7`.
+
 ## What each condition asks for
 
 | Module | Until 2027-01-13 | Due by 2027-01-13 |
