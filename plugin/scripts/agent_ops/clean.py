@@ -80,6 +80,7 @@ def _build_pane_env(
     sd = i.root
     ic = clean_idle.load_idle_context(sd, host_name)
     nm, nudged = clean_wait.load_never_merge(sd), clean_hold.load_nudged(sd)
+    sup_merged, auto_check = cleanup.auto_reap_checker(sd, i.git, remote=bool(mach))
     hold = clean_hold.HoldContext(
         herdr,
         i.git,
@@ -91,6 +92,8 @@ def _build_pane_env(
         ic.waiting,
         nm,
         i.wait,
+        sup_merged,
+        auto_check,
     )
     t_rows = interactive_store.herdr_rows(herdr, ["tab", "list"], "tabs")
     if t_rows is None:

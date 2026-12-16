@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -563,3 +565,269 @@ def test_dirty_report_closed_with_evidence_is_not_refiled_until_state_changes(
     [changed] = _sweep(state, repo).dirty_brief_ids
     [report] = _open_dirty(state)
     assert (report.id, "unmerged=2" in report.summary) == (changed, True)
+
+
+def _dw(repo: Path, did: str, commit: str = "") -> Path:
+    return _add_worktree(repo, f"dispatch-{did}", f"dispatch/{did}", commit_file=commit)
+
+
+def _touch_dirty(wt: Path, name: str, ts: float, tree_ts: float | None = None) -> None:
+    (wt / name).write_text("dirty\n", encoding="utf-8")
+    os.utime(wt / name, (ts, ts))
+    t = ts if tree_ts is None else tree_ts
+    os.utime(wt, (t, t))
+
+
+def test_auto_reaps_superseded_by_merged_dispatch_and_keeps_unmerged_or_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    (state / "dispatches").mkdir(parents=True)
+    base = _init_repo(repo)
+    sup_wt = _dw(repo, "d-sup", "old.txt")
+    (sup_wt / "README.md").write_text("dirty\n", encoding="utf-8")
+    c1_wt, pend_wt, held_wt, own_sup, cyc_wt, early_wt = (
+        _dw(repo, "d-c1", "c1.txt"),
+        _dw(repo, "d-pend", "p.txt"),
+        _dw(repo, "d-oheld", "h.txt"),
+        _dw(repo, "d-osup", "os.txt"),
+        _dw(repo, "d-cyc1", "cy.txt"),
+        _dw(repo, "d-late", "lt.txt"),
+    )
+    rows: tuple[
+        tuple[str, Path, float, dispatch_worktree_store.WorktreeStatus], ...
+    ] = (
+        ("d-sup", sup_wt, 100.0, "active"),
+        ("d-c1", c1_wt, 100.0, "active"),
+        ("d-pend", pend_wt, 100.0, "active"),
+        ("d-oheld", held_wt, 100.0, "active"),
+        ("d-osup", own_sup, 100.0, "active"),
+        ("d-cyc1", cyc_wt, 100.0, "active"),
+        ("d-late", early_wt, 300.0, "active"),
+        ("d-new", repo / ".worktrees/dispatch-d-new", 200.0, "merged"),
+        ("d-act", repo / ".worktrees/dispatch-d-act", 200.0, "active"),
+    )
+    for did, wt, ts, st in rows:
+        dispatch_worktree.upsert_record(
+            _rec(did, repo, wt, base, ts=ts, status=st), state
+        )
+    for did, rep in (
+        ("d-c1", "d-c2"),
+        ("d-c2", "d-new"),
+        ("d-cyc1", "d-cyc2"),
+        ("d-cyc2", "d-cyc1"),
+        ("d-late", "d-new"),
+    ):
+        (state / "dispatches" / f"{did}.json").write_text(
+            json.dumps({"dispatch_id": did, "superseded_by": rep}), encoding="utf-8"
+        )
+    for key, reason, auth, src in (
+        ("d-sup", "superseded by d-new", "lead", "d-new"),
+        ("d-pend", "superseded by d-act", "lead", "d-act"),
+        ("d-oheld", "superseded by d-new", "lead", "d-new"),
+        ("d-oheld", "owner audit", "owner", "cli"),
+        ("d-osup", "superseded by d-new", "owner", "d-new"),
+    ):
+        merge_holds.add_hold(
+            merge_holds.new_hold(key, reason, auth, source=src), state_dir=state
+        )
+    briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice", "old blocker", "blocked", "blocker", "demo", "d-sup"
+        ),
+        state_dir=state,
+    )
+    res = _sweep(state, repo, now=10_000.0)
+    assert set(res.worktrees_reaped) == {"d-sup", "d-c1"}
+    assert {
+        "d-pend: merge hold",
+        "d-oheld: merge hold",
+        "d-osup: merge hold",
+        "d-cyc1: unmerged",
+        "d-late: unmerged",
+    } <= set(res.worktrees_refused)
+    assert [
+        p.exists() for p in (sup_wt, c1_wt, pend_wt, held_wt, own_sup, cyc_wt, early_wt)
+    ] == [False, False, True, True, True, True, True]
+    assert _git(repo, "branch", "--list", "dispatch/d-sup", "dispatch/d-c1") == ""
+    by_id = {r.dispatch_id: r.status for r in dispatch_worktree.load_worktrees(state)}
+    assert (by_id["d-sup"], by_id["d-c1"], by_id["d-pend"]) == (
+        "reaped",
+        "reaped",
+        "active",
+    )
+
+
+def test_auto_reaps_patch_id_landed_and_preserves_unique_or_dirty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    state.mkdir()
+    _init_repo(repo)
+    landed, partial = _dw(repo, "d-land", "land.txt"), _dw(repo, "d-part", "p1.txt")
+    p1_sha = _git(partial, "rev-parse", "HEAD").strip()
+    (partial / "p2.txt").write_text("unique\n", encoding="utf-8")
+    _git(partial, "add", "p2.txt")
+    _git(partial, "commit", "-qm", "unique second")
+    dirty_land, held_land, leftover, merge_wt = (
+        _dw(repo, "d-dland", "dl.txt"),
+        _dw(repo, "d-hland", "hl.txt"),
+        _dw(repo, "d-leftland", "ll.txt"),
+        _dw(repo, "d-mcommit", "m1.txt"),
+    )
+    shas = [
+        _git(wt, "rev-parse", "HEAD").strip()
+        for wt in (landed, dirty_land, held_land, leftover, merge_wt)
+    ]
+    shutil.rmtree(leftover)
+    (repo / "master-move.txt").write_text("move\n", encoding="utf-8")
+    _git(repo, "add", "master-move.txt")
+    _git(repo, "commit", "-qm", "diverge master")
+    _git(merge_wt, "merge", "--no-ff", "-m", "merge master", "master")
+    sw_wt = _dw(repo, "d-sw", "sw.txt")
+    _git(repo, "branch", "dispatch/d-other")
+    _git(sw_wt, "checkout", "-q", "dispatch/d-other")
+    for sha in (*shas, p1_sha):
+        _git(repo, "cherry-pick", sha)
+    (dirty_land / "scratch.txt").write_text("wip\n", encoding="utf-8")
+    merge_holds.add_hold(
+        merge_holds.new_hold("d-hland", "lead review", "lead"), state_dir=state
+    )
+    # Default ReapScope (allow_force_prune=False, e.g. host-clean) keeps unmerged branches.
+    no_force = cleanup_worktrees.reap_worktrees(
+        (repo,), make_runner("git"), cleanup_worktrees.ReapScope(apply=False)
+    )
+    assert "demo:dispatch/d-leftland" not in no_force.branches_pruned
+    res = _sweep(state, repo, now=time.time())
+    assert res.worktrees_reaped == ("d-land",)
+    assert "demo:dispatch/d-leftland" in res.branches_pruned
+    assert {
+        "d-part: unmerged",
+        "d-dland: dirty",
+        "d-hland: merge hold",
+        "d-mcommit: unmerged",
+        "d-sw: not a dispatch branch",
+    } <= set(res.worktrees_refused)
+    assert [
+        p.exists() for p in (landed, partial, dirty_land, held_land, merge_wt, sw_wt)
+    ] == [False, True, True, True, True, True]
+    assert (
+        _git(repo, "branch", "--list", "dispatch/d-land", "dispatch/d-leftland") == ""
+    )
+
+
+def test_auto_reaps_stale_48h_dirty_zero_ahead_and_preserves_recent_or_unmerged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    state.mkdir()
+    base = _init_repo(repo)
+    created = time.time()
+    future_now = created + 50 * 3600
+    recent = future_now - 12 * 3600
+    stale, young, touched = (
+        _dw(repo, "d-stale"),
+        _dw(repo, "d-young"),
+        _dw(repo, "d-touch"),
+    )
+    ahead_old, live_old = _dw(repo, "d-ahead-old", "u.txt"), _dw(repo, "d-live-old")
+    (stale / "scratch.tmp").write_text("old\n", encoding="utf-8")
+    _touch_dirty(young, "wip.tmp", recent)
+    _touch_dirty(touched, "notes.tmp", recent, tree_ts=created)
+    (ahead_old / "tmp.txt").write_text("dirty\n", encoding="utf-8")
+    (live_old / "tmp.txt").write_text("live\n", encoding="utf-8")
+    for did, wt, ts in (
+        ("d-stale", stale, created),
+        ("d-young", young, recent),
+        ("d-touch", touched, created),
+        ("d-ahead-old", ahead_old, created),
+        ("d-live-old", live_old, created),
+    ):
+        dispatch_worktree.upsert_record(_rec(did, repo, wt, base, ts=ts), state)
+    res = _sweep(
+        state,
+        repo,
+        herdr=_fake_herdr(panes=[{"pane_id": "w1:p9", "cwd": str(live_old)}]),
+        now=future_now,
+    )
+    assert res.worktrees_reaped == ("d-stale",)
+    assert {
+        "d-young: dirty",
+        "d-touch: dirty",
+        "d-ahead-old: dirty",
+        "d-live-old: active",
+    } <= set(res.worktrees_refused)
+    assert [p.exists() for p in (stale, young, touched, ahead_old, live_old)] == [
+        False,
+        True,
+        True,
+        True,
+        True,
+    ]
+
+
+def test_clean_sweep_releases_missing_receipt_panes_when_superseded_or_landed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    state.mkdir()
+    base = _init_repo(repo)
+    sup_wt, cp_wt, uniq_wt = (
+        _dw(repo, "d-psup", "s.txt"),
+        _dw(repo, "d-pcp", "cp.txt"),
+        _dw(repo, "d-puniq", "u.txt"),
+    )
+    (sup_wt / "dirty.txt").write_text("scratch\n", encoding="utf-8")
+    cp_sha = _git(cp_wt, "rev-parse", "HEAD").strip()
+    (repo / "m.txt").write_text("m\n", encoding="utf-8")
+    _git(repo, "add", "m.txt")
+    _git(repo, "commit", "-qm", "move master")
+    _git(repo, "cherry-pick", cp_sha)
+    rows: tuple[
+        tuple[str, Path, float, dispatch_worktree_store.WorktreeStatus], ...
+    ] = (
+        ("d-psup", sup_wt, 100.0, "active"),
+        ("d-pcp", cp_wt, 100.0, "active"),
+        ("d-puniq", uniq_wt, 100.0, "active"),
+        ("d-merged", repo / ".worktrees/dispatch-d-merged", 200.0, "merged"),
+    )
+    for did, wt, ts, st in rows:
+        dispatch_worktree.upsert_record(
+            _rec(did, repo, wt, base, ts=ts, status=st), state
+        )
+    merge_holds.add_hold(
+        merge_holds.new_hold(
+            "d-psup", "superseded by d-merged", "lead", source="d-merged"
+        ),
+        state_dir=state,
+    )
+    panes = [
+        {
+            "pane_id": f"w:p{i}",
+            "workspace_id": "w",
+            "agent_status": "done",
+            "cwd": str(wt),
+        }
+        for i, wt in enumerate((sup_wt, cp_wt, uniq_wt), start=1)
+    ]
+    herdr = _fake_herdr(
+        panes=panes, workspaces=[{"workspace_id": "w", "label": "ap:ao"}]
+    )
+    res = clean.run_clean(
+        clean.CleanOptions(dry_run=False, apply=False),
+        now=10_000.0,
+        runner=herdr,
+        state_dir=state,
+    )
+    assert res.cleanup is not None
+    assert (set(res.closed_panes), res.held_panes, res.dirty_lines) == (
+        {"w:p1", "w:p2"},
+        ("w:p3",),
+        (),
+    )
+    assert set(res.cleanup.worktrees_reaped) == {"d-psup", "d-pcp"}
+    assert [p.exists() for p in (sup_wt, cp_wt, uniq_wt)] == [False, False, True]

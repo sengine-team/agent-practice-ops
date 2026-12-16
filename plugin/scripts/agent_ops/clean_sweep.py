@@ -165,13 +165,14 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
         return True
     did = clean_idle.dispatch_id_for_pane(ctx, row, agent)
     rec = clean_idle.dispatch_record_for_pane(ctx, row, agent, launch_id=did)
-    if _receipt_held(sweep, row, agent, (rec, did), status):
-        return True
-    if status not in FINISHED_STATUSES and clean_wait.active_dispatch_held(
-        env.hold, rec, remote=ctx.remote
-    ):
-        sweep.acc.hold.hold_pane(key, "active dispatch")
-        return True
+    if not clean_hold.is_auto_reapable(env.hold, rec, did):
+        if _receipt_held(sweep, row, agent, (rec, did), status):
+            return True
+        if status not in FINISHED_STATUSES and clean_wait.active_dispatch_held(
+            env.hold, rec, remote=ctx.remote
+        ):
+            sweep.acc.hold.hold_pane(key, "active dispatch")
+            return True
     return False
 
 

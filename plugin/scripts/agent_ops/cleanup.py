@@ -11,6 +11,7 @@ from agent_ops import (
     cleanup_live,
     cleanup_sessions,
     cleanup_state,
+    cleanup_supersession,
     cleanup_tmp,
     cleanup_worktrees,
     dispatch_worktree,
@@ -151,6 +152,14 @@ def _resolve_live_herdr(cfg: CleanupOptions) -> cleanup_live.LiveHerdr | None:
     return cleanup_live.live_herdr(herdr, cfg.closed_panes)
 
 
+def auto_reap_checker(
+    state: Path, git: Runner, *, remote: bool = False
+) -> tuple[cleanup_supersession.CwdFilter, cleanup_supersession.AutoReapCheck]:
+    """Build per-sweep cwd filter and auto-reap predicate for ``agent-ops clean``."""
+    disabled = remote or not _store_ok(state / "dispatch-worktrees.json")
+    return cleanup_supersession.auto_reap_checker(state, git, disabled=disabled)
+
+
 def _reap_worktrees_pass(
     cfg: CleanupOptions,
     host: host_config.HostConfig,
@@ -165,24 +174,32 @@ def _reap_worktrees_pass(
     if live is None:
         return wt_cls(refused=("herdr unavailable",), incomplete=True), ()
     try:
-        held_keys = frozenset(
-            hold.key for hold in merge_holds.load_holds(state) if hold.released is None
-        )
+        holds = merge_holds.load_holds(state)
     except (merge_holds.HoldStoreError, OSError, UnicodeError):
         return wt_cls(refused=("merge hold store unreadable",), incomplete=True), ()
     records = dispatch_worktree.load_worktrees(state)
+    held_keys, sup_merged = cleanup_supersession.resolve_holds_and_supersessions(
+        holds, records, state
+    )
     moment = time.time() if cfg.now is None else cfg.now
     include_host = cleanup_worktrees.include_host_projects(state, cfg.host)
     divs = {r.dispatch_id: r.division for r in records if r.division}
+    created = {r.dispatch_id: r.created_at for r in records}
     pending = frozenset(r.dispatch_id for r in records if r.status == "active")
     scope = cleanup_worktrees.ReapScope(
         apply=apply_wt,
-        active_ids=cleanup_live.active_dispatch_ids(records, state, live, moment),
+        active_ids=cleanup_live.active_dispatch_ids(
+            records, state, live, moment, superseded_merged_ids=sup_merged
+        ),
         live_run_ids=cleanup_live.live_run_ids(state),
         live_cwds=live.cwds,
         divisions_by_dispatch=divs,
         pending_integration_ids=pending,
         held_keys=held_keys,
+        superseded_merged_ids=sup_merged,
+        created_at_by_dispatch=created,
+        now=moment,
+        allow_force_prune=True,
     )
     trees = cleanup_worktrees.reap_worktrees(
         _repos(host, records, include_host_projects=include_host), git, scope

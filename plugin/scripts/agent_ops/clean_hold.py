@@ -16,10 +16,19 @@ from agent_ops import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from agent_ops import dispatch_worktree
     from agent_ops.commands import Runner
+
+type _DWT = dispatch_worktree.DispatchWorktree
+type _AutoCheck = Callable[[_DWT | None, str, Mapping[str, str]], bool]
+type _CwdFilter = Callable[[_DWT | None, str, tuple[str, ...]], tuple[str, ...]]
+
+
+def _default_cwds(rec: _DWT | None, _d: str, cwds: tuple[str, ...]) -> tuple[str, ...]:
+    return (*cwds, rec.worktree if rec else "")
+
 
 DEFAULT_NUDGE_GRACE, _NUDGED_FILE = "30m", "clean-held.json"
 
@@ -38,6 +47,12 @@ class HoldContext:
     waiting: Mapping[str, str] = field(default_factory=dict[str, str])
     never_merge: frozenset[str] = frozenset()
     wait_cutoff: float = float("-inf")
+    cwd_filter: _CwdFilter = _default_cwds
+    auto_reap: _AutoCheck | None = None
+
+
+def is_auto_reapable(hold: HoldContext, rec: _DWT | None, did: str) -> bool:
+    return hold.auto_reap is not None and hold.auto_reap(rec, did, hold.waiting)
 
 
 shows_background_work = stop_defer.shows_background_work
@@ -87,9 +102,6 @@ def has_live_work(herdr: Runner, pane_id: str) -> bool:
     """True when the pane's footer shows background work or it has a live child."""
     bg = pane_shows_background_work(herdr, pane_id)
     return bg or clean_receipt.pane_has_live_children(herdr, pane_id)
-
-
-type _DWT = dispatch_worktree.DispatchWorktree
 
 
 def _hold_reason(

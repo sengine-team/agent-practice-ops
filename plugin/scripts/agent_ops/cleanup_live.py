@@ -139,11 +139,13 @@ def active_dispatch_ids(
     state: Path,
     live: LiveHerdr,
     moment: float,
+    *,
+    superseded_merged_ids: frozenset[str] = frozenset(),
 ) -> frozenset[str]:
     """Return dispatch IDs with a live pane, agent, open lead wait, or launch grace."""
     by_pane, _ = load_dispatch_launches(state)
     keep = {did for pane, did in by_pane.items() if pane in live.pane_ids}
-    keep.update(cleanup_events.waiting_dispatch_ids(state))
+    keep.update(cleanup_events.waiting_dispatch_ids(state) - superseded_merged_ids)
     return frozenset(
         rec.dispatch_id
         for rec in records

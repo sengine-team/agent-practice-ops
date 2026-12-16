@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +48,10 @@ class ReapScope:
     include_runs: bool = True
     prune_branches: bool = True
     held_keys: frozenset[str] = frozenset()
+    superseded_merged_ids: frozenset[str] = frozenset()
+    created_at_by_dispatch: Mapping[str, float] | None = None
+    now: float | None = None
+    allow_force_prune: bool = False
 
 
 def _reap_repo(
@@ -76,6 +81,9 @@ def _reap_repo(
                 active_ids=cfg.active_ids,
                 live_run_ids=cfg.live_run_ids,
                 include_runs=cfg.include_runs,
+                held_keys=cfg.held_keys,
+                superseded_merged_ids=cfg.superseded_merged_ids,
+                allow_force_prune=cfg.allow_force_prune,
             ),
         )
         acc.branches_pruned.extend(pruned)
@@ -111,6 +119,9 @@ def reap_worktrees(
         dirty_report.load_divisions(),
         cfg.pending_integration_ids,
         cfg.held_keys,
+        cfg.superseded_merged_ids,
+        cfg.created_at_by_dispatch,
+        time.time() if cfg.now is None else cfg.now,
     )
     acc = cleanup_worktree_eval.SweepAcc()
     incomplete = busy is None

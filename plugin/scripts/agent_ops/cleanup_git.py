@@ -133,16 +133,21 @@ def repo_info(git: Runner, repo: Path, *, include_runs: bool) -> RepoInfo | None
     return RepoInfo(repo, base, current, by_path, checked_out, has_prunable)
 
 
-def delete_merged_branch(git: Runner, info: RepoInfo, branch: str) -> bool:
+def delete_merged_branch(
+    git: Runner, info: RepoInfo, branch: str, *, force: bool = False
+) -> bool:
     protected = {info.base, info.current_branch, *info.extra_bases, *info.checked_out}
     if not info.base or branch in protected:
         return False
     oid = _head_oid(git, info.repo, branch)
     if not oid:
         return False
-    if not _is_ancestor(git, info.repo, oid, (info.base, *info.extra_bases)):
+    if not force and not _is_ancestor(
+        git, info.repo, oid, (info.base, *info.extra_bases)
+    ):
         return False
-    if git(["-C", str(info.repo), "branch", "-d", branch]).returncode == 0:
+    flag = "-D" if force else "-d"
+    if git(["-C", str(info.repo), "branch", flag, branch]).returncode == 0:
         return True
     # Git may have refused because another worktree checked out the branch.
     listed = git(["-C", str(info.repo), "worktree", "list", "--porcelain"])
@@ -160,11 +165,21 @@ def delete_merged_branch(git: Runner, info: RepoInfo, branch: str) -> bool:
 
 
 def remove_worktree_and_branch(
-    git: Runner, info: RepoInfo, worktree: Path, branch: str
+    git: Runner,
+    info: RepoInfo,
+    worktree: Path,
+    branch: str,
+    *,
+    force: tuple[bool, bool] = (False, False),
 ) -> bool:
-    removed = git(["-C", str(info.repo), "worktree", "remove", str(worktree)])
+    force_wt, force_br = force
+    rm_flag = ("--force",) if force_wt else ()
+    removed = git(["-C", str(info.repo), "worktree", "remove", *rm_flag, str(worktree)])
     if removed.returncode != 0:
         return False
     return delete_merged_branch(
-        git, replace(info, checked_out=info.checked_out - {branch}), branch
+        git,
+        replace(info, checked_out=info.checked_out - {branch}),
+        branch,
+        force=force_br,
     )

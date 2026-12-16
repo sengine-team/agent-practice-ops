@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
-from agent_ops import cleanup_git, dirty_report
+from agent_ops import cleanup_branches, cleanup_git, cleanup_prune, dirty_report
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
     from agent_ops.dirty_report import DivisionMap
 
-Kind = Literal["dispatch", "run"]
+Kind = cleanup_branches.Kind
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,9 @@ class EvalContext:
     divs: DivisionMap
     pending_integration_ids: frozenset[str] = frozenset()
     held_keys: frozenset[str] = frozenset()
+    superseded_merged_ids: frozenset[str] = frozenset()
+    created_at_by_dispatch: Mapping[str, float] | None = None
+    now: float = 0.0
 
 
 @dataclass
@@ -44,28 +47,14 @@ class SweepAcc:
     reaped_dispatch_ids: list[str] = field(default_factory=list)
 
 
-def _matches_live_run(names: tuple[str, ...], live_run_ids: frozenset[str]) -> bool:
-    """True when a ``run-<id>-...`` folder or ``run/<id>/...`` branch is live."""
-    prefixes = tuple(f"{cleanup_git.RUN_PREFIX}{rid}-" for rid in live_run_ids)
-    return any(f"{n.replace('/', '-')}-".startswith(prefixes) for n in names)
-
-
-def _classify(name: str, *, include_runs: bool) -> tuple[Kind, str, str] | None:
-    if name.startswith(cleanup_git.DISPATCH_PREFIX):
-        return (
-            "dispatch",
-            name.removeprefix(cleanup_git.DISPATCH_PREFIX),
-            cleanup_git.DISPATCH_BRANCH,
-        )
-    if include_runs and name.startswith(cleanup_git.RUN_PREFIX):
-        return "run", name, cleanup_git.RUN_BRANCH
-    return None
-
-
 def _is_active(ident: str, worktree: Path, branch: str, ctx: EvalContext) -> bool:
     names = (worktree.name, branch)
     busy = cleanup_git.path_busy(worktree, ctx.busy_cwds)
-    return busy or ident in ctx.active_ids or _matches_live_run(names, ctx.live_run_ids)
+    return (
+        busy
+        or ident in ctx.active_ids
+        or cleanup_branches.matches_live_run(names, ctx.live_run_ids)
+    )
 
 
 def _branch_refusal(
@@ -76,15 +65,20 @@ def _branch_refusal(
 ) -> tuple[str | None, str, bool]:
     kind, ident, expected_prefix = spec
     meta = info.worktrees.get(worktree.resolve())
-    reuse = meta is not None and not meta.detached and meta.branch
     branch = (
-        meta.branch if reuse and meta else cleanup_git.branch_name(ctx.git, worktree)
+        meta.branch
+        if meta and not meta.detached and meta.branch
+        else cleanup_git.branch_name(ctx.git, worktree)
     )
     reason: str | None = None
     unmerged = False
     if (meta is not None and meta.detached) or branch == "HEAD":
         reason = f"{ident}: detached HEAD"
-    elif not branch.startswith(expected_prefix):
+    elif (
+        branch != f"{expected_prefix}{ident}"
+        if kind == "dispatch"
+        else not branch.startswith(expected_prefix)
+    ):
         reason = f"{ident}: not a {kind} branch"
     elif info.base is None:
         reason = f"{ident}: no integration branch"
@@ -98,7 +92,25 @@ def _branch_refusal(
 
 def _div_hint(kind: Kind, ident: str, ctx: EvalContext) -> str:
     divs = ctx.divisions_by_dispatch
-    return divs.get(ident, "") if kind == "dispatch" and divs is not None else ""
+    return divs.get(ident, "") if kind == "dispatch" and divs else ""
+
+
+def _do_reap(
+    info: cleanup_git.RepoInfo,
+    worktree: Path,
+    target: tuple[Kind, str, str, bool, bool],
+    ctx: EvalContext,
+    acc: SweepAcc,
+) -> None:
+    kind, ident, branch, force_wt, force_br = target
+    if ctx.apply and not cleanup_git.remove_worktree_and_branch(
+        ctx.git, info, worktree, branch, force=(force_wt, force_br)
+    ):
+        acc.refused.append(f"{ident}: remove failed")
+        return
+    acc.reaped.append(ident)
+    if kind == "dispatch":
+        acc.reaped_dispatch_ids.append(ident)
 
 
 def _handle_clean(
@@ -110,30 +122,31 @@ def _handle_clean(
 ) -> None:
     kind, ident, _prefix = spec
     refusal, branch, is_unmerged = _branch_refusal(info, worktree, spec, ctx)
-    if refusal is not None:
-        acc.refused.append(refusal)
-        awaiting_merge = kind == "dispatch" and ident in ctx.pending_integration_ids
-        if is_unmerged and not awaiting_merge:
-            hints = dirty_report.InspectHints(
-                repo=info.repo,
-                branch=branch,
-                base=info.base,
-                division=_div_hint(kind, ident, ctx),
-                status_text="",
-                loaded_divisions=ctx.divs,
-            )
-            acc.dirty_items.append(
-                dirty_report.inspect_dirty_path(ctx.git, worktree, hints)
-            )
+    auto = cleanup_prune.can_auto_reap_clean(
+        ctx.git,
+        info.repo,
+        branch,
+        info.base,
+        (kind, ident, is_unmerged, ctx.superseded_merged_ids),
+    )
+    if refusal is None or auto:
+        _do_reap(info, worktree, (kind, ident, branch, False, auto), ctx, acc)
         return
-    if ctx.apply and not cleanup_git.remove_worktree_and_branch(
-        ctx.git, info, worktree, branch
+    acc.refused.append(refusal)
+    if is_unmerged and not (
+        kind == "dispatch" and ident in ctx.pending_integration_ids
     ):
-        acc.refused.append(f"{ident}: remove failed")
-        return
-    acc.reaped.append(ident)
-    if kind == "dispatch":
-        acc.reaped_dispatch_ids.append(ident)
+        hints = dirty_report.InspectHints(
+            repo=info.repo,
+            branch=branch,
+            base=info.base,
+            division=_div_hint(kind, ident, ctx),
+            status_text="",
+            loaded_divisions=ctx.divs,
+        )
+        acc.dirty_items.append(
+            dirty_report.inspect_dirty_path(ctx.git, worktree, hints)
+        )
 
 
 def _handle_dirty(
@@ -147,14 +160,24 @@ def _handle_dirty(
     status = ctx.git(
         ["--no-optional-locks", "-C", str(worktree), "status", "--porcelain"]
     )
-    if status.returncode == 0 and not status.stdout.strip():
+    ok = status.returncode == 0
+    if ok and not status.stdout.strip():
         return False
+    if ok:
+        refusal, branch, is_unmerged = _branch_refusal(info, worktree, spec, ctx)
+        created = (ctx.created_at_by_dispatch or {}).get(ident)
+        target = (kind, ident, refusal is None, is_unmerged, ctx.superseded_merged_ids)
+        if cleanup_prune.can_auto_reap_dirty(
+            ctx.git, worktree, created, ctx.now, target
+        ):
+            _do_reap(info, worktree, (kind, ident, branch, True, is_unmerged), ctx, acc)
+            return True
     acc.refused.append(f"{ident}: dirty")
     hints = dirty_report.InspectHints(
         repo=info.repo,
         base=info.base,
         division=_div_hint(kind, ident, ctx),
-        status_text=status.stdout if status.returncode == 0 else None,
+        status_text=status.stdout if ok else None,
         loaded_divisions=ctx.divs,
     )
     acc.dirty_items.append(dirty_report.inspect_dirty_path(ctx.git, worktree, hints))
@@ -170,7 +193,13 @@ def evaluate_worktree(
         or worktree.is_symlink()
         or worktree.resolve() == info.repo.resolve()
     )
-    spec = None if invalid else _classify(worktree.name, include_runs=ctx.include_runs)
+    spec = (
+        None
+        if invalid
+        else cleanup_branches.classify_worktree(
+            worktree.name, include_runs=ctx.include_runs
+        )
+    )
     if spec is None:
         return
     kind, ident, _prefix = spec
