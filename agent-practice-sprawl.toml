@@ -1041,7 +1041,7 @@ paths = [
 # Lead decision b-20261216-0059-a2a2 and expert b-20261216-0101-7ee4 cover the closed-worker inbox check.
 # Lead decision b-20261216-0452-47d0 and expert b-20261216-0454-173e cover the former standalone inbox check.
 # Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
-# Refreshed to 1826 (+1 line in garden_docs_dispatch.py for commit SHA guidance, h-20261216-0252-dc05).
+# Refreshed to 1826 (+1 line in garden_docs_dispatch.py for commit SHA guidance, h-20261216-0252-dc05; lead decision b-20261216-1016-d135, expert b-20261216-1017-354a).
 budget_lines = 1826
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."

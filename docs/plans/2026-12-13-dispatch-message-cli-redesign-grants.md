@@ -2,7 +2,7 @@
 kind: plan
 status: active
 date: 2026-12-13
-last_verified: 2026-12-14
+last_verified: 2026-12-16
 ---
 # Redesign conditions for agent_ops.dispatch, agent_ops.message, agent_ops.cli and agent_ops.handoffs
 
@@ -54,6 +54,12 @@ Overseer approved redesign of agent_ops.handoffs: agent-practice: 2026-12-14: "L
 Overseer approved redesign of agent_ops.wake: agent-practice: 2026-12-14: "Lead decision b-20261214-0825-54b8 grants 562 measured lines for the trimmed follow-up regressions, based on expert brief b-20261214-0825-0faf. The wake redesign is due 2027-01-13. Preserve the follow-up regression coverage."
 
 Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-12-13: "By 2027-01-13, move folder_trust_toml.py from agent_ops.dispatch_worktree into the existing agent_ops.codex_trust module, keeping the Claude/Codex dispatch entry point and its atomic write path in place; return the dispatch_worktree cap to 760; consolidate fork and checkout regression setup in test_dispatch_worktree.py, preserve the cases, and tighten the test cap to the measured result. No further dispatch_worktree raise before the redesign lands."
+
+Overseer approved redesign of agent_ops.dispatch_worktree: agent-practice: 2026-12-16: "Lead decision b-20261216-1016-d135 and expert brief b-20261216-1017-354a cover the measured 927-line cap for Loop Engineering P1-P2 (commit 74666dd, h-20261216-0252-dc05) so open protected-config holds track the tip before a gate or SHA refusal. The 2027-01-13 redesign checkpoint remains in force."
+
+Overseer approved redesign of tests.dispatch_worktree: agent-practice: 2026-12-16: "Lead decision b-20261216-1016-d135 and expert brief b-20261216-1017-354a cover the measured 768-line cap for Loop Engineering P1-P2 (commit 74666dd, h-20261216-0252-dc05) covering gate-SHA binding and protected-config hold regressions. Fold into the 2027-01-13 fixture consolidation."
+
+Overseer approved redesign of tests.integrate: agent-practice: 2026-12-16: "Lead decision b-20261216-1016-d135 and expert brief b-20261216-1017-354a cover the measured 1161-line cap for Loop Engineering P1-P2 (commit 74666dd, h-20261216-0252-dc05) so the hook-failure fixture names the branch tip. The 2027-01-13 redesign checkpoint remains in force."
 
 Overseer approved redesign of agent_ops.decisions: agent-practice: 2026-12-14: "By 2027-01-13, move Herdr dialog revision and workspace verification into agent_ops.decision_observation and authority output formatting into agent_ops.list_views. Consolidate repeated decision row and source lookups and restore the decisions cap to 970 nonblank lines or fewer. Verify stale-dialog and inventory refusals, caller authority, local dispositions, and owner answer receipts. Keep every receiving module within its existing cap. Use existing modules and allow no further decisions budget raise before the redesign lands."
 
