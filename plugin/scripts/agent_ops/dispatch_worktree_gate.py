@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import merge_hold_gate
 from agent_ops.config_guard import config_guard_for
+from agent_ops.dispatch_worktree_target import gate_readiness
 
 if TYPE_CHECKING:
     from agent_ops.commands import Runner
@@ -94,6 +95,35 @@ def _pending(
     if hold.released is not None:
         return None
     return hold.describe(), hold.id
+
+
+def before_other_refusals(
+    rec: DispatchWorktree,
+    target: str,
+    oid: str,
+    git_run: Runner,
+    state_dir: Path | None,
+) -> IntegrateResult | None:
+    """Refresh an open protected hold from ``oid``, then apply the gate brief.
+
+    A missing or released hold is left as it is. When the diff cannot be listed,
+    the stored detail stays and the merge stays pending.
+    """
+    try:
+        existing = _stored(rec, state_dir)
+    except merge_hold_gate.HoldStoreError as exc:
+        return rec.result("pending", str(exc), brief_id="store")
+    if existing is not None and existing.released is None:
+        paths = _protected_paths(rec.repo, target, oid, git_run)
+        if paths is None:
+            return rec.result("pending", existing.describe(), brief_id=existing.id)
+        try:
+            _ = merge_hold_gate.note_detail(
+                existing, ", ".join(paths), state_dir=state_dir
+            )
+        except merge_hold_gate.HoldStoreError as exc:
+            return rec.result("pending", str(exc), brief_id="store")
+    return gate_readiness(rec, state_dir)
 
 
 def protected_refusal(

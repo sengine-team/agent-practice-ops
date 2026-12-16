@@ -523,8 +523,8 @@ paths = [
     "plugin/scripts/agent_ops/dispatch_worktree_target.py",
     "plugin/scripts/agent_ops/folder_trust.py",
 ]
-# Measured 900 for the gate SHA bind and protected-config hold (h-20261216-0252-dc05).
-budget_lines = 900
+# Measured 927 so an open protected-config hold tracks the tip before a gate or SHA refusal (h-20261216-0252-dc05).
+budget_lines = 927
 reason = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden. Lead decision b-20261214-0045-e36d grants 780 for fork integration branches, with a redesign due by 2027-01-13."
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
@@ -537,8 +537,8 @@ paths = []
 tests = ["plugin/tests/test_dispatch_worktree.py"]
 # O2 measured raise under lead grant b-20261214-0807-c8ca.
 # Lead decision b-20261214-1023-3e7f (expert b-20261214-1022-93cc) grants 610 for garden-comms-chat Neon units.
-# Measured 753 for the gate SHA bind and protected-config hold (h-20261216-0252-dc05).
-budget_lines = 753
+# Measured 768 so an open protected-config hold tracks the tip before a gate or SHA refusal (h-20261216-0252-dc05).
+budget_lines = 768
 reason = "Account for the Git integration tests that exercise dispatch, CLI, brief storage, and garden together. Lead decision b-20261214-0045-e36d grants 515 for the fork integration regressions."
 owns = "Real Git worktree fixtures for dispatch creation, integration, and escalation across the CLI and garden."
 

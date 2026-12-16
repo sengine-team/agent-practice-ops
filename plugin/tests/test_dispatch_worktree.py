@@ -789,14 +789,29 @@ def test_protected_hold_follows_the_diff_and_a_failed_list_writes_nothing(
         'base = "master"\n',
         "touch agent-verify",
     )
-    _file_result(repo, rec.dispatch_id, now=2)
-    refreshed = tick()
-    assert refreshed.brief_id == hold.id
-    assert "justfile" in refreshed.detail
-    assert "agent-verify.toml" in refreshed.detail
+    _file_result(
+        repo,
+        rec.dispatch_id,
+        "decision",
+        now=2,
+        title="needs a look",
+        summary="wait",
+        bind=False,
+    )
+    pending = tick()
+    assert pending.outcome == "pending"
+    assert "decision" in pending.detail
     [again] = merge_holds.load_holds(state)
-    assert again.id == hold.id
-    assert again.detail == "agent-verify.toml, justfile"
+    assert (again.id, again.released, again.detail) == (
+        hold.id,
+        None,
+        "agent-verify.toml, justfile",
+    )
+    deny = True
+    stalled = tick()
+    assert (stalled.outcome, stalled.brief_id) == ("pending", hold.id)
+    [kept] = merge_holds.load_holds(state)
+    assert kept.detail == again.detail
     assert not (repo / "justfile").exists()
 
 
