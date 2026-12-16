@@ -185,6 +185,7 @@ def test_dispatch_hold_exists_before_worker_starts(
             "--kind=agy",
             "--hold=review",
             f"--mode={mode}",
+            *(["--scope=existing-module-fix"] if mode == "build" else []),
         ]
     )
     refused = corrupt or mode == "review"

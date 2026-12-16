@@ -146,6 +146,7 @@ def _dispatch_one_repo(
         _doc_task_text(repo_name, reasons),
         "--mode",
         "build",
+        "--scope=docs-only",
         "--workload",
         "docs",
         "--name",

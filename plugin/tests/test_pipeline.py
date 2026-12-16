@@ -12,6 +12,7 @@ import pytest
 from agent_ops import (
     briefs,
     cli,
+    dispatch_offload,
     dispatch_worker,
     dispatch_worktree,
     dispatch_worktree_store,
@@ -206,6 +207,7 @@ def test_pipeline_end_to_end_build_review_fast_forward_without_push(
         pipeline.PipelineOptions(
             repo=str(repo),
             task="Add feature.txt",
+            design="README.md",
             poll_interval=1.0,
             timeout_seconds=30.0,
             push=False,
@@ -223,6 +225,8 @@ def test_pipeline_end_to_end_build_review_fast_forward_without_push(
     assert res.build_dispatch_id == build_id
     assert res.review_dispatch_id == review_id
     assert len(dispatched) == 2
+    assert dispatched[0].design == "README.md"
+    assert not dispatched[1].design
     assert (dispatched[0].mode, dispatched[0].kind, dispatched[0].model) == (
         "build",
         "",
@@ -569,7 +573,18 @@ def test_pipeline_timeout_and_cli_validation(
     assert cli.main(["pipeline"]) == 2
     assert cli.main(["pipeline", "repo", "task", "--dispatch", "d-1"]) == 2
     assert cli.main(["pipeline", "--dispatch", "d-1", "--timeout", "bogus"]) == 2
+    assert cli.main(["pipeline", "--dispatch", "d-1", "--scope", "docs-only"]) == 2
     _ = capsys.readouterr()
+
+    def unexpected_placement(*_a: object, **_kw: object) -> None:
+        pytest.fail("metadata must be checked before selecting a launch machine")
+
+    monkeypatch.setattr(dispatch_offload, "launch_machine", unexpected_placement)
+    assert cli.main(["pipeline", str(repo), "Fix parser", "--json"]) == 1
+    refused = json.loads(capsys.readouterr().out)
+    assert refused["stage"] == "dispatch"
+    assert "--design" in refused["detail"]
+    assert "--scope" in refused["detail"]
 
     monkeypatch.setattr(
         pipeline,
@@ -603,7 +618,7 @@ def test_pipeline_forwards_strength_and_keeps_kind_and_model_pins(
     argv = ["pipeline", "repo", "Ship", "--strength", "fast", "--effort", "low"]
     argv += ["--kind", "grok", "--model", "grok-4.7", "--review-kind", "claude"]
     argv += ["--review-model", "opus", "--review-strength", "frontier"]
-    argv += ["--review-effort", "xhigh"]
+    argv += ["--review-effort", "xhigh", "--scope", "existing-module-fix"]
     args = cli._parser().parse_args(argv)
     opts = pipeline_cli.options_from_args(args, lambda *_a: herdr_launch.PermSpec())
     assert (opts.strength, opts.effort, opts.review_strength) == (
@@ -634,6 +649,7 @@ def test_pipeline_forwards_strength_and_keeps_kind_and_model_pins(
 
     stopped = pipeline.run_pipeline(opts, pipeline.PipelineDeps(dispatch_fn=fake))
     assert stopped.stage == "dispatch"
+    assert seen[0].scope == "existing-module-fix"
     assert (seen[0].strength, seen[0].effort, seen[0].kind, seen[0].model) == (
         "fast",
         "low",

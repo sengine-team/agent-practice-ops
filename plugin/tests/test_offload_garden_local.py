@@ -220,12 +220,9 @@ def test_guarded_named_dispatch_refuses_without_launching(
     reason: str,
 ) -> None:
     repo = _dry_run_env(tmp_path, monkeypatch)
-    assert (
-        cli.main(
-            ["dispatch", str(repo), task, "--mode", mode, "--machine", machine, *flags]
-        )
-        != 0
-    )
+    scope = ["--scope=existing-module-fix"] if mode == "build" else []
+    argv = ["dispatch", str(repo), task, f"--mode={mode}", f"--machine={machine}"]
+    assert cli.main([*argv, *scope, *flags]) != 0
     err = capsys.readouterr().err
     assert reason in err
     if machine == "legoin":

@@ -19,6 +19,14 @@ Sprawl reports `redesign-due` when a module's `budget_lines` is raised twice wit
 
 ## Overseer approvals
 
+The pre-build design gate redesigns are recorded in decision `b-20261216-2314-5664` with expert review `b-20261216-2316-3d66`. The charter lists all three checkpoints.
+
+Overseer approved redesign of agent_ops.chat: agent-practice: 2026-12-16: "For the 529-line cap, split chat command routing and formatting from dispatch validation by 2027-01-15. Work toward the previous 520-line cap and preserve live-tab reuse and validation before handoff archival."
+
+Overseer approved redesign of agent_ops.dispatch: agent-practice: 2026-12-16: "Approve the 976-line cap for the pre-build design gate under the existing redesign condition. By 2027-01-13, review overlap and stale checks and consider separating design validation from overlap while keeping the shared pre-launch check."
+
+Overseer approved redesign of agent_ops.offload: agent-practice: 2026-12-16: "For the 1465-line cap, carry forward the named-host resolution review and the 1425-line target by 2027-01-13, or report the measured shortfall. Preserve the checked base through remote launch and local fallback."
+
 Overseer approved redesign of agent_ops.dispatch: agent-practice: 2026-12-13: "No further dispatch raise before 2027-01-13; move release grant validation (dispatch_release.py) into agent_ops.release by 2027-01-13."
 
 Overseer approved redesign of agent_ops.dispatch: agent-practice: 2026-12-14: "Lead decision b-20261214-1907-51c7 grants 857 measured lines for dispatch_overlap.py and dispatch_stale.py from commit 2fac138, based on expert brief b-20261214-1907-8e12 and delegation b-20261214-0919-81d3. Review splitting overlap and stale checks by 2027-01-13."

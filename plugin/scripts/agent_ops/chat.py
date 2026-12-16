@@ -9,7 +9,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match, interactive_store
-from agent_ops.dispatch_worker import DispatchOptions, dispatch_worker
+from agent_ops.dispatch_worker import (
+    DispatchOptions,
+    dispatch_worker,
+    validate_build_metadata,
+)
 from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
@@ -166,22 +170,29 @@ def open_chat(
     if row.pane_id and row.pane_id in live:
         save_subject(replace(row, last_opened=now), state_dir=state_dir)
         return Opened(row, reused=True)
-    if len(row.repos) != 1:
-        chat_folder(state_dir).mkdir(parents=True, exist_ok=True)
-    archived = archive_handoff(row, now)
-    sent = replace(
-        opts,
-        repo=row.repos[0] if len(row.repos) == 1 else str(chat_folder(state_dir)),
-        task=chat_task(row, opts.task, archived),
-        interactive=True,
-        name=row.subject,
-        division=row.division or "oversee",
-        workspace=WORKSPACE,
-        extra_env=((ENV_SUBJECT, row.subject),),
-    )
-    res = dispatch_worker(sent, runner=herdr)
-    if res.error:
-        return Opened(row, error=res.error)
-    done = replace(row, last_opened=now, pane_id=res.pane, agent=res.agent)
-    save_subject(done, state_dir=state_dir)
-    return Opened(done)
+    if len(row.repos) == 1:
+        repo = Path(row.repos[0])
+    else:
+        repo = chat_folder(state_dir)
+        repo.mkdir(parents=True, exist_ok=True)
+    error, base = validate_build_metadata(opts, repo)
+    if not error:
+        archived = archive_handoff(row, now)
+        sent = replace(
+            opts,
+            repo=str(repo),
+            design_base=base,
+            task=chat_task(row, opts.task, archived),
+            interactive=True,
+            name=row.subject,
+            division=row.division or "oversee",
+            workspace=WORKSPACE,
+            extra_env=((ENV_SUBJECT, row.subject),),
+        )
+        res = dispatch_worker(sent, runner=herdr)
+        if not res.error:
+            done = replace(row, last_opened=now, pane_id=res.pane, agent=res.agent)
+            save_subject(done, state_dir=state_dir)
+            return Opened(done)
+        error = res.error
+    return Opened(row, error=error)

@@ -229,6 +229,7 @@ def test_escalation_level3_doc_garden_dispatch_dedup_cap_and_cooldown(
     assert doc_call[4:] == [
         "--mode",
         "build",
+        "--scope=docs-only",
         "--workload",
         "docs",
         "--name",

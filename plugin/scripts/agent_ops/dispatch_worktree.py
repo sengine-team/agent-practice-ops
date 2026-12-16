@@ -30,6 +30,11 @@ worker_reports = _store.worker_reports
 finish_records = _store.finish_records
 
 _WORKTREES_DIR = ".worktrees"
+type BuildSource = Path | tuple[Path, str]
+
+
+def _source(source: BuildSource) -> tuple[Path, str]:
+    return source if isinstance(source, tuple) else (source, "")
 
 
 def integrate_completed(
@@ -71,7 +76,7 @@ def _ensure_excluded(repo: Path, git_run: Runner) -> None:
 
 
 def prepare_build_worktree(
-    scope: Path,
+    scope: BuildSource,
     dispatch_id: str,
     division: str,
     agent: str,
@@ -79,19 +84,25 @@ def prepare_build_worktree(
     state_dir: Path | None = None,
 ) -> DispatchWorktree | None:
     """Create and record an isolated git worktree for ``dispatch --mode build``."""
+    scope, requested_base = _source(scope)
     git_run = make_runner("git")
     root = git_run(["-C", str(scope), "rev-parse", "--show-toplevel"])
     if root.returncode != 0 or not (root_path := root.stdout.removesuffix("\n")):
+        if requested_base:
+            raise ValueError("could not find the repository for the verified design")
         return None
     repo = Path(root_path)
-    head = git_run(["-C", str(repo), "rev-parse", "--verify", "-q", "HEAD"])
+    target = requested_base or "HEAD"
+    head = git_run(["-C", str(repo), "rev-parse", "--verify", "-q", target])
     if head.returncode != 0 or not (base_commit := head.stdout.strip()):
+        if requested_base:
+            raise ValueError("could not resolve the pinned design build base")
         return None
     _ensure_excluded(repo, git_run)
     worktree = repo / _WORKTREES_DIR / f"dispatch-{dispatch_id}"
     branch = f"dispatch/{dispatch_id}"
     added = git_run(
-        ["-C", str(repo), "worktree", "add", "-b", branch, str(worktree), "HEAD"]
+        ["-C", str(repo), "worktree", "add", "-b", branch, str(worktree), base_commit]
     )
     if added.returncode != 0:
         raise ValueError(
@@ -112,7 +123,7 @@ def prepare_build_worktree(
 
 
 def for_mode(
-    mode: str, repo: Path, dispatch_id: str, division: str, agent: str
+    mode: str, repo: BuildSource, dispatch_id: str, division: str, agent: str
 ) -> DispatchWorktree | None:
     """Prepare a build worktree when ``mode == 'build'``, else return None."""
     if mode != "build":

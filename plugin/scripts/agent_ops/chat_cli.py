@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from agent_ops import chat, divisions, interactive
 from agent_ops.commands import make_runner
-from agent_ops.dispatch_worker import options_from_args, resolve_repo
+from agent_ops.dispatch_worker import add_build_flags, options_from_args, resolve_repo
 
 if TYPE_CHECKING:
     import argparse
@@ -61,6 +61,7 @@ def register(commands: _SubParsers) -> None:
     _ = cmd.add_argument("--repo", action="append", default=[], dest="repos")
     _ = cmd.add_argument("--division", default="", help="bind to this division")
     _ = cmd.add_argument("--mode", choices=chat.MODES, default="investigate")
+    add_build_flags(cmd)
     _ = cmd.add_argument("--kind", default="", help="agent host, such as claude")
     _ = cmd.add_argument("--model", default=None, help="native model ID")
     _ = cmd.add_argument("--task", default="", help="extra text for the first prompt")

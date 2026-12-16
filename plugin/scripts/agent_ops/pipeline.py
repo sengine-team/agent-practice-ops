@@ -57,6 +57,8 @@ class PipelineOptions:
     timeout_seconds: float = 7200.0
     push: bool = False
     remote: str = "origin"
+    design: str = ""
+    scope: str = ""
 
 
 @dataclass(frozen=True)
@@ -189,6 +191,8 @@ def _resolve_build_worktree(
             strength=opts.strength,
             effort=opts.effort,
             hold_reason=hold_reason,
+            design=opts.design,
+            scope=opts.scope,
         )
     )
     if res.error:

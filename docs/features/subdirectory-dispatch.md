@@ -31,7 +31,7 @@ From the dispatching desk, pass the registered directory as the first argument t
 
 ## Driving it
 
-1. Run `agent-ops dispatch "$scope" "Update docs/civ-globe/index.md" --mode build` for a division registered at `$scope`.
+1. Run `agent-ops dispatch "$scope" "Update docs/civ-globe/index.md" --mode build --scope docs-only` for a division registered at `$scope`.
 2. Look for the worker in that division’s `<short>:ao` workspace. Its working directory is the root of a fresh Git worktree. The worker sees committed files there.
 3. For a read-only task, use `--mode investigate`. The worker starts in the registered directory and leaves the worktree count unchanged.
 

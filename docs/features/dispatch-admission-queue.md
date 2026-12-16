@@ -31,7 +31,8 @@ A new worker launches on this machine when free RAM covers the worker plus a sma
 
 ## How to get to it
 
-Run `agent-ops dispatch` as before. Admission applies when the dispatch resolves to `--machine local` or `--machine auto`, including an omitted `--machine` that resolves through `default_machine`. Interactive dispatches, `--mode release`, `--dry-run`, an explicit `--machine offload`, and a named offload host skip admission and the queue.
+Build dispatch requires either `--design <repo-relative.md>` or `--scope existing-module-fix|docs-only`. Commit the nonempty regular Markdown file to the target checkout's build base. The queue rechecks new entries when it drains and lets older entries through.
+RAM admission applies to `--machine local` and `--machine auto`, including a machine selected through `default_machine`. Interactive dispatches, `--mode release`, `--dry-run`, explicit `--machine offload`, and named offload hosts skip RAM admission and the queue.
 
 Settings live in `${XDG_CONFIG_HOME:-$HOME/.config}/agent-practice/host.toml`. Every key is optional:
 
@@ -70,7 +71,7 @@ A drain orders entries by aged priority, then oldest first. Waiting work rises o
 
 Before each launch the drain marks the entry `launching` with its process ID and the time, under the queue file's lock, and removes the entry only after the launch returns. If the tick is killed or crashes in between, the mark stays. A later drain skips an entry whose launching process is still alive and younger than 10 minutes. It files one `blocker` brief for an entry whose launching process is gone or older than that, and never relaunches it, since the worker may already be running. `dispatch-queue list` shows `launching` or `interrupted launch` with the process ID, and `cancel` drops an interrupted entry. Each started entry gets an `info` brief in its division. An entry whose launch fails is removed and gets a `blocker` brief that repeats its task, so the leader can dispatch it again. An entry that has waited more than 30 minutes gets one `info` brief with the cancel command.
 
-A queued entry keeps the original repository, task, mode, kind, name, division, model, strength, effort, machine, workload, GPU flag, plugin profile and `--permissions` override. The permission spec is rebuilt from the override at launch time. The drain also restores `AGENT_OPS_CODEX_MODELS` from the dispatching shell.
+A queued entry keeps the original repository, task, mode, design or scope, kind, name, division, model, strength, effort, machine, workload, GPU flag, plugin profile and `--permissions` override. The permission spec is rebuilt from the override at launch time. The drain also restores `AGENT_OPS_CODEX_MODELS` from the dispatching shell.
 
 ## Gotchas
 

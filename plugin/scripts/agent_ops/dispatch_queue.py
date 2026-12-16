@@ -87,6 +87,14 @@ def options_for(entry: store.QueuedDispatch, perm_fn: PermFn) -> DispatchOptions
         hold_reason=entry.hold_reason,
         supersedes=entry.supersedes,
         priority=priority.NAMES.get(entry.priority, ""),
+        design=entry.design,
+        scope=entry.scope,
+        legacy_build=(
+            entry.mode == "build"
+            and not entry.design_required
+            and not entry.design
+            and not entry.scope
+        ),
     )
 
 

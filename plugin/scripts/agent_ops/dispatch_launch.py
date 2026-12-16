@@ -96,6 +96,7 @@ def _check_overlap(
 
 def run(
     opts: DispatchOptions,
+    repo: Path,
     *,
     runner: Runner | None = None,
     quota_runner: Runner | None = None,
@@ -104,7 +105,6 @@ def run(
     """Spawn one scoped worker into ``<short>:ao`` and send its brief."""
     from agent_ops import dispatch_worker
 
-    repo = dispatch_worker.resolve_repo(opts.repo)
     job = (opts.task, opts.mode, repo)
     chosen = dispatch_offload.launch_machine(opts.machine, opts.interactive, job)
     git = make_runner("git")
@@ -173,7 +173,11 @@ def _launch_placed(
     name = dispatch_worker.worker_name(repo.name, opts.mode, opts.name)
     did = divisions.make_id("d", time.time())
     place, herdr, wt, cwd, fb_note = dispatch_offload.prepare_launch_target(
-        place, (herdr, local_herdr), repo, (did, opts.mode), (div.name, name)
+        place,
+        (herdr, local_herdr),
+        repo,
+        (did, opts.mode, opts.design_base),
+        (div.name, name),
     )
     remote_wt = place.remote and opts.mode in {"build", "release"}
     if opts.hold_reason and not (wt or remote_wt):
@@ -221,6 +225,8 @@ def _launch_placed(
         place.keep_local_reason,
         opts.supersedes,
         priority=opts.priority,
+        design=opts.design,
+        scope=opts.scope,
     )
     dispatch_context.record_launch(ctx, "", "", "", None)
     ws_id, pane, open_err = dispatch_context.open_pane(herdr, ctx)

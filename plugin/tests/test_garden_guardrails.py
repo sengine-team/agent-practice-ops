@@ -65,7 +65,7 @@ def test_level3_dispatch_cooldown_and_info_brief(
     _run_l3([finding], calls, ok)
 
     assert calls[0][:3] == ["agent-ops", "dispatch", "agent-practice-ops"]
-    assert calls[0][4:] == ["--mode", "build"]
+    assert calls[0][4:] == ["--mode=build", "--scope=existing-module-fix"]
     assert all(tok in calls[0][3] for tok in ("garden-guardrails", "3 passes", finding))
     info = [
         b

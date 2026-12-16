@@ -131,7 +131,7 @@ def test_grant_flags_need_release_mode(
     repo = _release_repo(tmp_path, monkeypatch)
     flags = dispatch_release.ReleaseFlags(("v1@HEAD",))
     opts = dispatch_worker.DispatchOptions(
-        str(repo), "Build", mode="build", release=flags
+        str(repo), "Build", release=flags, scope="existing-module-fix"
     )
     with pytest.raises(ValueError, match="need --mode release"):
         _ = dispatch_worker.dispatch_worker(opts, runner=_herdr_stub([]))

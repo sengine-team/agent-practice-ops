@@ -275,6 +275,7 @@ def test_dispatch_auto_preempts_when_ram_short_and_auto_resumes_after_completion
         "Media task",
         "build",
         "claude",
+        scope="existing-module-fix",
         machine="local",
         division="media",
     )
@@ -289,6 +290,7 @@ def test_dispatch_auto_preempts_when_ram_short_and_auto_resumes_after_completion
         "Hotfix",
         "build",
         "claude",
+        scope="existing-module-fix",
         machine="local",
         division="agent-practice",
     )
@@ -358,6 +360,7 @@ def test_auto_preempt_skips_when_offload_succeeds_and_resumes_on_cancel_or_failu
         "Sys offload",
         "build",
         "claude",
+        scope="existing-module-fix",
         machine="auto",
         division="sys",
     )
@@ -475,6 +478,7 @@ def test_overlapping_preemptions_priority_downgrade_and_tick_dispatches_reconcil
         "Urgent",
         "build",
         "claude",
+        scope="existing-module-fix",
         machine="local",
         priority="high",
     )
@@ -495,6 +499,7 @@ def test_high_priority_dispatch_in_low_division_does_not_pause_own_division(
         "Book task",
         "build",
         "claude",
+        scope="existing-module-fix",
         machine="local",
         division="books",
     )
@@ -505,6 +510,7 @@ def test_high_priority_dispatch_in_low_division_does_not_pause_own_division(
         "Urgent book fix",
         "build",
         "claude",
+        scope="existing-module-fix",
         machine="local",
         division="books",
         priority="high",

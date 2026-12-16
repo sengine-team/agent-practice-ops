@@ -72,7 +72,9 @@ def test_dispatch_injects_sidecar_and_garden_skips_upstream_repo(
         return CommandResult(0, json.dumps({"result": {}}), "")
 
     res = dispatch_worker.dispatch_worker(
-        dispatch_worker.DispatchOptions(repo=str(repo), task="Check patch"),
+        dispatch_worker.DispatchOptions(
+            repo=str(repo), task="Check patch", scope="existing-module-fix"
+        ),
         runner=fake_herdr,
     )
     assert res.error == ""
