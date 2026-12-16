@@ -3,23 +3,14 @@
 from __future__ import annotations
 
 import os
-import re
-import shlex
 import sys
-import tomllib
-from pathlib import Path
-from typing import TYPE_CHECKING, TypeGuard
+from typing import TYPE_CHECKING
 
-from agent_ops import clean, clean_run_unit_state, clean_wait, cleanup, divisions
-from agent_ops.commands import PEER_SSH, TIMED_OUT, make_runner
-from agent_ops.jsontypes import is_list
+from agent_ops import clean, clean_wait, cleanup, divisions
 
 if TYPE_CHECKING:
     import argparse
-    from collections.abc import Callable, Sequence
-
-    from agent_ops import clean_idle
-    from agent_ops.jsontypes import JsonObject
+    from collections.abc import Callable
 
 
 def configure_clean_parser(cmd: argparse.ArgumentParser) -> None:
@@ -78,88 +69,3 @@ def cmd_clean_args(
         return 2
     rc = _report_clean(opts, res)
     return clean_wait.maybe_restart_oversee(opts, rc, restart_oversee)
-
-
-def _is_table(value: object) -> TypeGuard[dict[str, object]]:
-    return isinstance(value, dict)
-
-
-type OffloadMachine = tuple[str, str, str, str]
-_REMOTE_WT = re.compile(r"/\.worktrees/|/dispatch-")
-_GIT = "git --no-optional-locks"
-_SSH = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=5")
-
-
-def _host_pair(item: object) -> OffloadMachine | None:
-    if not _is_table(item) or item.get("enabled", True) is False:
-        return None
-    vals = [
-        v.strip() if isinstance(v := item.get(k), str) else ""
-        for k in ("name", "herdr_machine", "ssh_host", "workspace_root")
-    ]
-    return (vals[0], vals[1], vals[2], vals[3]) if vals[1] else None
-
-
-def enabled_offload_machines() -> tuple[OffloadMachine, ...]:
-    """Return enabled ``(name, herdr_machine, ssh_host, workspace_root)`` hosts."""
-    raw = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    cfg = (Path(raw) if raw else Path.home() / ".config") / "agent-practice/host.toml"
-    try:
-        parsed = tomllib.loads(cfg.read_text("utf-8"))
-    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
-        return ()
-    if not (raw_list := parsed.get("offload")) or not is_list(raw_list):
-        return ()
-    return tuple(p for x in raw_list if (p := _host_pair(x)))
-
-
-def remote_dirty(
-    ssh_host: str,
-    root: str,
-    cwds: Sequence[str],
-    *,
-    timed_out: set[str] | None = None,
-) -> bool:
-    """True when a remote worktree is dirty or ``peer-ssh`` cannot check it."""
-    base = f"{root.rstrip('/') or chr(0)}/"
-    wts = [c for c in cwds if _REMOTE_WT.search(c) or c.startswith(base)]
-    if not wts:
-        return False
-    if not ssh_host or (timed_out is not None and ssh_host in timed_out):
-        return True
-    parts = [
-        f"if [ -d {(q := shlex.quote(w))} ]; then {_GIT} -C {q} status --porcelain -unormal || exit 1; fi"
-        for w in wts
-    ]
-    done = make_runner(PEER_SSH, seconds=8.0)((*_SSH, ssh_host, "; ".join(parts)))
-    if done.returncode == TIMED_OUT and timed_out is not None:
-        timed_out.add(ssh_host)
-    return done.returncode != 0 or bool(done.stdout.strip())
-
-
-RemoteRunner = clean_run_unit_state.RemoteRunner
-bind_remote = RemoteRunner
-run_parallel = clean_run_unit_state.run_parallel
-
-
-def pane_key(machine: str, pane_id: str) -> str:
-    """Namespace remote pane IDs as ``<herdr_machine>/<pane_id>``."""
-    return f"{machine}/{pane_id}" if machine else pane_id
-
-
-def idle_reason(
-    ctx: clean_idle.IdleContext,
-    row: JsonObject,
-    ag: JsonObject | None,
-    entry: clean_idle.IdleEntry,
-    cutoff: float,
-) -> str:
-    """Close reason for an idle pane (remote panes skip local filesystem checks)."""
-    from agent_ops import clean_idle
-
-    if not ctx.remote:
-        return clean_idle.idle_close_reason(ctx, row, ag, entry, cutoff)
-    if entry.since <= cutoff:
-        return "idle grace expired"
-    did = clean_idle.dispatch_id_for_pane(ctx, row, ag)
-    return "dispatch ended" if did and did in ctx.brief_runs else ""

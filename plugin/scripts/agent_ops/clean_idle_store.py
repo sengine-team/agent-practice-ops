@@ -53,6 +53,11 @@ def field(row: JsonObject | None, key: str) -> str:
     return interactive_store.str_field(row, key) if row is not None else ""
 
 
+def pane_key(machine: str, pane_id: str) -> str:
+    """Namespace remote pane IDs for the idle tracker and sweep results."""
+    return f"{machine}/{pane_id}" if machine else pane_id
+
+
 def _int_field(row: JsonObject | None, key: str) -> int | None:
     val = row.get(key) if row is not None else None
     return None if isinstance(val, bool) or not isinstance(val, int) else val

@@ -437,6 +437,7 @@ ln -sfnT -- "$installed/plugin/systemd/agent-ops-desk-sleep.timer" "$units/agent
 ln -sfnT -- ../agent-ops-desk-sleep.timer "$units/timers.target.wants/agent-ops-desk-sleep.timer"
 
 grep -Fq 'exec %h/.local/bin/agent-ops handoff deliver' "$root/plugin/systemd/agent-ops-tick.service"
+grep -Fq 'agent-ops clean --include-done; %h/.local/bin/agent-ops dispatch-queue drain;' "$root/plugin/systemd/agent-ops-tick.service"
 if grep -Fq -- '--skip-messages' "$root/plugin/systemd/agent-ops-tick.service"; then
 	printf '%s\n' 'agent-ops-tick.service must not pass --skip-messages to handoff deliver.' >&2
 	exit 1

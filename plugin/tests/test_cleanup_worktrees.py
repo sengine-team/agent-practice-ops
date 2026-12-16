@@ -83,6 +83,7 @@ def _fake_herdr(
     *,
     panes: Sequence[dict[str, object]] = (),
     agents: Sequence[dict[str, object]] = (),
+    workspaces: Sequence[dict[str, object]] = (),
     fail: bool = False,
 ) -> Runner:
     def run(args: Sequence[str]) -> CommandResult:
@@ -91,7 +92,7 @@ def _fake_herdr(
         tables: dict[tuple[str, str], dict[str, object]] = {
             ("pane", "list"): {"panes": list(panes)},
             ("agent", "list"): {"agents": list(agents)},
-            ("workspace", "list"): {"workspaces": []},
+            ("workspace", "list"): {"workspaces": list(workspaces)},
             ("tab", "list"): {"tabs": []},
         }
         payload = tables.get((args[0], args[1])) if len(args) >= 2 else None
@@ -378,13 +379,27 @@ def test_clean_pass_reaps_worktrees_without_apply_and_keeps_state_preview(
     merged = _add_worktree(
         repo, "dispatch-d-reap", "dispatch/d-reap", commit_file="ok.txt", merge=True
     )
-    dispatch_worktree.upsert_record(_rec("d-reap", repo, merged, base), state)
+    dispatch_worktree.upsert_record(
+        _rec("d-reap", repo, merged, base, status="merged"), state
+    )
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     calls: list[tuple[str, ...]] = []
-    base_herdr = _fake_herdr()
+    base_herdr = _fake_herdr(
+        panes=[
+            {
+                "pane_id": "w:p1",
+                "workspace_id": "w",
+                "agent_status": "done",
+                "cwd": str(merged),
+            }
+        ],
+        workspaces=[{"workspace_id": "w", "label": "ap:ao"}],
+    )
 
     def counted_herdr(args: Sequence[str]) -> CommandResult:
         calls.append(tuple(args))
+        if args[:2] == ["pane", "close"]:
+            assert merged.exists()
         return base_herdr(args)
 
     res = clean.run_clean(
@@ -394,6 +409,7 @@ def test_clean_pass_reaps_worktrees_without_apply_and_keeps_state_preview(
         state_dir=state,
     )
     assert res.cleanup is not None
+    assert res.closed_panes == ("w:p1",)
     assert (res.cleanup.worktrees_applied, res.cleanup.worktrees_reaped) == (
         True,
         ("d-reap",),

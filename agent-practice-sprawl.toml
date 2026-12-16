@@ -296,6 +296,7 @@ paths = [
     "plugin/scripts/agent_ops/clean_idle.py",
     "plugin/scripts/agent_ops/clean_idle_store.py",
     "plugin/scripts/agent_ops/clean_receipt.py",
+    "plugin/scripts/agent_ops/clean_remote.py",
     "plugin/scripts/agent_ops/clean_run_unit_state.py",
     "plugin/scripts/agent_ops/clean_run_units.py",
     "plugin/scripts/agent_ops/clean_sessions.py",

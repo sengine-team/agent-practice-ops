@@ -14,10 +14,12 @@ from agent_ops import (
     clean,
     clean_cli,
     clean_idle,
+    clean_remote,
     handoffs,
     interactive_store,
     message_stale,
 )
+from agent_ops.clean_remote import remote_dirty
 from agent_ops.commands import CommandResult
 
 if TYPE_CHECKING:
@@ -443,7 +445,7 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
                 "w3:p3",
                 "idle",
                 cwd="/mnt/data/offload/dispatch-d-rem-done",
-                idle_since=100.0,
+                idle_since=1900.0,
             ),
         ],
     )
@@ -465,7 +467,7 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
         return CommandResult(255 if args[-2] == "down" else 0, out, "")
 
     only_peer_ssh = {"peer-ssh": ssh}
-    monkeypatch.setattr(clean_cli, "make_runner", lambda p, **_k: only_peer_ssh[p])
+    monkeypatch.setattr(clean_remote, "make_runner", lambda p, **_k: only_peer_ssh[p])
     res = clean.run_clean(
         clean.CleanOptions(idle_grace="10m"),
         now=2000.0,
@@ -478,13 +480,14 @@ def test_clean_sweeps_remote_offload_herdr_machines_without_pane_collision(
     )
     r, hs = "/m/off", ("a", "down", "", "x", "a")
     cs = (f"{r}/w",) * 3 + ("/home/u", "/r/.worktrees/dirty")
-    assert [clean_cli.remote_dirty(h, r, [c]) for h, c in zip(hs, cs, strict=True)] == [
+    assert [remote_dirty(h, r, [c]) for h, c in zip(hs, cs, strict=True)] == [
         False,
         True,
         True,
         False,
         True,
     ]
+    assert "closed desk-a-herdr/w3:p3 (dispatch ended)" in res.closure_lines
     assert res.held_panes == ("desk-a-herdr/w3:p2",)
     assert res.held_lines == (
         "skipped desk-a-herdr/w3:p2 (missing completion receipt)",
@@ -577,7 +580,7 @@ def test_clean_bounds_remote_timeout_and_batches_remote_dirty(
         seen_timeouts.append(COMMAND_TIMEOUT.get())
         return CommandResult(TIMED_OUT, "", "timed out")
 
-    bound = clean_cli.bind_remote(slow_herdr, "dead-peer")
+    bound = clean_remote.RemoteRunner(slow_herdr, "dead-peer")
     assert bound(["pane", "list"]).returncode == TIMED_OUT
     assert bound(["agent", "list"]).returncode == TIMED_OUT
     assert bound.timed_out is True
@@ -595,17 +598,17 @@ def test_clean_bounds_remote_timeout_and_batches_remote_dirty(
 
         return _run
 
-    monkeypatch.setattr(clean_cli, "make_runner", fake_mk)
+    monkeypatch.setattr(clean_remote, "make_runner", fake_mk)
     cwds = ["/m/off/dispatch-a", "/m/off/dispatch-b"]
     latched: set[str] = set()
-    assert clean_cli.remote_dirty("peer", "/m/off", cwds, timed_out=latched) is False
+    assert remote_dirty("peer", "/m/off", cwds, timed_out=latched) is False
     assert len(ssh_calls) == 1
     assert ssh_calls[0][0] == 8.0
     assert "dispatch-a" in ssh_calls[0][1][-1]
     assert "dispatch-b" in ssh_calls[0][1][-1]
     ssh_rc[0] = TIMED_OUT
-    assert clean_cli.remote_dirty("peer", "/m/off", cwds, timed_out=latched) is True
-    assert clean_cli.remote_dirty("peer", "/m/off", cwds, timed_out=latched) is True
+    assert remote_dirty("peer", "/m/off", cwds, timed_out=latched) is True
+    assert remote_dirty("peer", "/m/off", cwds, timed_out=latched) is True
     assert len(ssh_calls) == 2
 
     observed_clean_timeout: list[float] = []

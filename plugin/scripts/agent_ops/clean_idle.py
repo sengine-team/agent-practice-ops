@@ -133,6 +133,8 @@ def idle_close_reason(
     """Why an unfocused idle pane can close, or empty when it should stay open."""
     if entry.since <= cutoff:
         return "idle grace expired"
+    if ctx.remote:
+        return "dispatch ended" if _dispatch_ended(ctx, pane, ag, None) else ""
     cwds, rec = pane_cwds(pane, ag), dispatch_record_for_pane(ctx, pane, ag)
     if _has_deleted_worktree(cwds, rec):
         return "worktree removed"
