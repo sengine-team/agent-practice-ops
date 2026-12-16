@@ -4,59 +4,43 @@ from __future__ import annotations
 
 import json
 import os
+import tomllib
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
-type Rows = list[dict[str, object]]
-type IoData = tuple[Path, Rows, Rows, set[str], set[str], set[str], set[str]]
+type Row = dict[str, object]
+type Rows = list[Row]
+type Map = dict[str, Row]
+type S = set[str]
+type Rec = tuple[str, str, str, str]
+type Ag = Collection[str] | None
+type IoData = tuple[Path, Rows, Rows, Rows, Rows, S, S, S, S, set[Rec]]
 
-_TERM_A = {"merged", "failed", "reaped", "returned", "closed"}
-TERM = frozenset(_TERM_A | {"abandoned", "superseded", "cancelled", "resolved"})
-DAY_S, FLIGHT_S = 86_400.0, 14_400.0
+_T1 = {"merged", "failed", "reaped", "returned", "closed", "fulfilled"}
+TERM = frozenset(_T1 | {"abandoned", "superseded", "cancelled", "resolved"})
+_K1 = {"plan-budget", "redesign", "limit-weakening", "edge"}
+_KINDS = frozenset(_K1 | {"new-module", "capability", "accepted-cap", "external-dep"})
+DAY, DONE, FLY = 86_400.0, 21_600.0, 14_400.0
 
 
-def is_dict(raw: object) -> TypeGuard[dict[str, object]]:
-    return isinstance(raw, dict)
+def is_dict(v: object) -> TypeGuard[Row]:
+    return isinstance(v, dict)
 
 
-def _is_list(raw: object) -> TypeGuard[list[object]]:
-    return isinstance(raw, list)
+def is_list(v: object) -> TypeGuard[list[object]]:
+    return isinstance(v, list)
 
 
-def num(raw: object) -> float | None:
-    if isinstance(raw, int | float) and not isinstance(raw, bool):
-        return float(raw)
-    return None
+def num(v: object) -> float | None:
+    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
 
 
 def txt(row: Mapping[str, object], key: str) -> str:
-    val = row.get(key)
-    return val.strip() if isinstance(val, str) else ""
-
-
-def _state_path(state_dir: Path | None) -> Path:
-    if state_dir is not None:
-        return state_dir
-    if direct := os.environ.get("AGENT_OPS_STATE_DIR", "").strip():
-        return Path(direct).expanduser()
-    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
-    base = Path(xdg).expanduser() if xdg else Path.home() / ".local/state"
-    return base / "agent-ops"
-
-
-def _read_rows(path: Path) -> Rows:
-    try:
-        body = path.read_text(encoding="utf-8")
-        if path.suffix == ".jsonl":
-            body = f"[{','.join(filter(str.strip, body.splitlines()))}]"
-        raw = json.loads(body)
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return []
-    rows = [raw] if is_dict(raw) else raw if _is_list(raw) else []
-    return list(filter(is_dict, rows))
+    return v.strip() if isinstance(v := row.get(key), str) else ""
 
 
 def _read_text(path: Path) -> str:
@@ -66,68 +50,86 @@ def _read_text(path: Path) -> str:
         return ""
 
 
+def read_toml(path: Path | None) -> Row:
+    x = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    p = path or Path(x or "~/.config").expanduser() / "agent-ops/config.toml"
+    try:
+        return tomllib.loads(_read_text(p))
+    except tomllib.TOMLDecodeError:
+        return {}
+
+
+def _state_path(d: Path | None) -> Path:
+    s = os.environ.get("AGENT_OPS_STATE_DIR", "").strip()
+    x = os.environ.get("XDG_STATE_HOME", "").strip() or "~/.local/state"
+    return d or (Path(s) if s else Path(x) / "agent-ops").expanduser()
+
+
+def _loads(text: str) -> Rows:
+    try:
+        r: object = json.loads(text)
+    except json.JSONDecodeError:
+        return []
+    return list(filter(is_dict, r if is_list(r) else [r]))
+
+
+def _rows(path: Path) -> Rows:
+    body = _read_text(path)
+    ps = body.splitlines() if path.suffix == ".jsonl" else (body,)
+    return list(chain.from_iterable(map(_loads, filter(str.strip, ps))))
+
+
 def _ref_sha(gd: Path, ref: str) -> str:
     if sha := _read_text(gd / ref):
         return sha
-    lines = _read_text(gd / "packed-refs").splitlines()
-    return {p[1]: p[0] for ln in lines if len(p := ln.split()) >= 2}.get(ref, "")
+    ps = map(str.split, _read_text(gd / "packed-refs").splitlines())
+    return {p[1]: p[0] for p in ps if len(p) >= 2}.get(ref, "")
 
 
 def git_state(row: Mapping[str, object]) -> str:
     wt, repo = txt(row, "worktree"), txt(row, "repo")
-    if not all((wt, Path(wt).is_dir())):
+    if not wt or not Path(wt).is_dir():
         return "missing"
-    gd = Path(repo) / ".git"
-    if not all((repo, gd.is_dir())):
+    if not repo or not (gd := Path(repo) / ".git").is_dir():
         return "unmerged"
-    br_sha = _ref_sha(gd, f"refs/heads/{txt(row, 'branch')}")
-    if not br_sha:
+    if not (br := _ref_sha(gd, f"refs/heads/{txt(row, 'branch')}")):
         return "missing"
     head = _read_text(gd / "HEAD")
-    h_sha = _ref_sha(gd, head[5:].strip()) if head.startswith("ref:") else head
-    if br_sha == txt(row, "base_commit"):
-        return "unmerged" if row.get("status") == "conflict" else "uncommitted"
-    return "merged" if br_sha == h_sha else "unmerged"
+    tip = _ref_sha(gd, head[5:].strip()) if head.startswith("ref:") else head
+    bs = ("uncommitted", "unmerged")[row.get("status") == "conflict"]
+    return {tip: "merged", txt(row, "base_commit"): bs}.get(br, "unmerged")
 
 
 def dispatch_closed(root: Path, did: str) -> bool:
-    rows = _read_rows(root / "dispatches" / f"{did}.json")
-    return any(any((r.get("status") in TERM, r.get("superseded_by"))) for r in rows)
+    rs = _rows(root / "dispatches" / f"{did}.json")
+    cs = (any((r.get("status") in TERM, r.get("superseded_by"))) for r in rs)
+    return any((*cs, *(r.get("agent_kind") == "failed" for r in rs)))
 
 
-def _load_holds(root: Path) -> tuple[set[str], set[str]]:
-    holds, sup = set[str](), set[str]()
-    for r in _read_rows(root / "merge-holds.json"):
-        k = txt(r, "key")
-        if all((r.get("released") is None, k)):
-            target = sup if txt(r, "reason").lower().startswith("superseded") else holds
-            target.add(k)
-    return holds, sup
-
-
-def _load_closed(root: Path) -> set[str]:
-    d1 = _read_rows(root / "decisions.json")
-    d2 = _read_rows(root / "archive/decisions.jsonl")
-    out = set[str]()
-    for r in (*d1, *d2):
-        a, b = r.get("cleared") is not None, r.get("status") in TERM
-        if any((a, b, r.get("answer"), r.get("local_disposition"))):
-            out.add(txt(r, "id"))
-    sa = _read_rows(root / "sprawl-approvals.json")
-    out |= {txt(r, "decision") for r in sa if r.get("verdict") == "approve"}
-    out.discard("")
+def _remit(cfg: Path | None, div: str) -> set[Rec]:
+    raw, out = read_toml(cfg).get("sprawl_delegations"), set[Rec]()
+    for it in filter(is_dict, raw if is_list(raw) else ()):
+        ks, ev = it.get("kinds"), txt(it, "evidence")
+        rp, t = txt(it, "repo"), txt(it, "target")
+        ok = all((it.get("division") == div, ev, any(("repo" not in it, rp))))
+        if all((ok, any(("target" not in it, all((t, rp)))))) and is_list(ks):
+            out |= {(k, ev, t, rp) for k in _KINDS if k in ks}
     return out
 
 
-def load_io(
-    div: str, state_dir: Path | None, live_agents: Collection[str] | None
-) -> IoData:
-    root = _state_path(state_dir)
-    paths = sorted((root / "briefs").glob("*.json"))
-    briefs = [r for p in paths for r in _read_rows(p) if r.get("division") == div]
-    wt_all = _read_rows(root / "dispatch-worktrees.json")
-    wts = [r for r in wt_all if r.get("division") == div]
-    holds, sup = _load_holds(root)
-    live = {txt(r, "dispatch_id") for r in _read_rows(root / "stop-held.json")} - {""}
-    live |= set(filter(None, map(str.strip, live_agents or ())))
-    return root, briefs, wts, holds, sup, _load_closed(root), live
+def load_io(div: str, st: Path | None, ag: Ag, cfg: Path | None) -> IoData:
+    d, ch = _state_path(st), chain.from_iterable
+    act = list(ch(map(_rows, sorted((d / "briefs").glob("*.json")))))
+    arch = list(ch(map(_rows, sorted((d / "archive/briefs").glob("*.jsonl")))))
+    wts, sa = _rows(d / "dispatch-worktrees.json"), _rows(d / "sprawl-approvals.json")
+    holds, sup, cl = set[str](), set[str](), set[str]()
+    for r in _rows(d / "merge-holds.json"):
+        if all((r.get("released") is None, k := txt(r, "key"))):
+            (holds, sup)["superseded" in txt(r, "reason").lower()].add(k)
+    for r in _rows(d / "decisions.json") + _rows(d / "archive/decisions.jsonl"):
+        a = any((r.get("cleared") is not None, r.get("status") in TERM))
+        if any((a, r.get("answer"), r.get("local_disposition"))):
+            cl.add(txt(r, "id"))
+    live = {txt(r, "dispatch_id") for r in _rows(d / "stop-held.json")}
+    live = (live | set(map(str.strip, ag or ()))) - {""}
+    return d, act, arch + act, wts, sa, holds, sup, cl - {""}, live, _remit(cfg, div)
