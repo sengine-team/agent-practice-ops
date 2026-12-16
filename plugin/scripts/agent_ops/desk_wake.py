@@ -1,10 +1,3 @@
-"""Start a sleeping division desk in its workspace, and say which desks sleep.
-
-A desk sleeps when its workspace is open but its agent has ended. Waking runs the
-normal ``ensure_oversee`` start, which writes ``prompts/ovr-<short>.md`` with the
-Startup Snapshot and the prior handoff note, so the desk resumes where it stopped.
-"""
-
 from __future__ import annotations
 
 import json
@@ -29,7 +22,6 @@ type Ensure = Callable[..., oversee.OverseeResult]
 
 
 def state_file(agent: str) -> Path:
-    """Return the record a sleeping desk leaves for its next wake."""
     return divisions.state_path() / "desks" / f"{agent}.json"
 
 
@@ -65,7 +57,6 @@ def write_notice_state(path: Path, seen: Mapping[str, str]) -> None:
 
 
 def is_own_lead(target: str, env: Mapping[str, str]) -> bool:
-    """Return whether the caller is the standing lead for the target division."""
     keys = ("AGENT_OPS_DISPATCH_ID", "AGENT_RUNS_UNIT", "AGENT_OPS_INTERACTIVE")
     raw = env.get("AGENT_OPS_DIVISION") or env.get("AGENT_RUNS_DIVISION") or ""
     if not raw.strip() or any(env.get(key) for key in keys):
@@ -123,11 +114,6 @@ def wake_division(
     configured: Mapping[str, divisions.Division] | None = None,
     start: tuple[Ensure, str | PermSpec | None] = (oversee.ensure_oversee, None),
 ) -> str:
-    """Start ``target``'s desk when its workspace is open with no live agent.
-
-    Return ``skipped`` (no such division, or oversee), ``awake``, ``stopped`` (no
-    workspace to wake in), ``started``, or ``failed: <why>``.
-    """
     loaded = divisions.load_divisions() if configured is None else configured
     div = divisions.find_desk(target, loaded)
     if div is None:
@@ -147,7 +133,6 @@ def wake_division(
 def desk_state(
     div: divisions.Division, herdr: Herdr, configured: Mapping[str, divisions.Division]
 ) -> str:
-    """Describe one desk as ``awake``, ``sleeping`` or ``stopped`` with detail."""
     leader = herdr.leader(div, configured)
     if leader is None:
         return "stopped (no workspace)"
@@ -164,7 +149,6 @@ def desk_state(
 def desk_lines(
     runner: Runner, configured: Mapping[str, divisions.Division]
 ) -> list[str]:
-    """One line per division desk, then a count of each state."""
     herdr = Herdr.read(runner)
     if not herdr.workspaces:
         return ["desks: herdr unavailable"]

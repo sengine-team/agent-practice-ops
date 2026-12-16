@@ -1,9 +1,3 @@
-"""Decide whether a standing division desk is idle enough to sleep.
-
-``idle_blockers`` is pure: it names every reason a desk must stay awake.
-``observe`` reads Herdr and the Agent Ops state files to fill a ``DeskView``.
-"""
-
 from __future__ import annotations
 
 import time
@@ -38,8 +32,6 @@ SLEEP_REQUEST_MARK = "Agent Ops desk sleep:"
 
 @dataclass(frozen=True)
 class DeskView:
-    """What a desk is doing now, as far as sleeping it is concerned."""
-
     status: str
     idle_s: float
     question: str = ""
@@ -56,7 +48,6 @@ def _count(items: Sequence[str], what: str) -> str:
 
 
 def idle_blockers(view: DeskView, idle_after_s: float) -> list[str]:
-    """Return every reason the desk must stay awake; empty means it may sleep."""
     if view.status not in RESTING:
         first = f"status {view.status or 'unknown'}"
     elif view.idle_s < idle_after_s:
@@ -89,7 +80,6 @@ def _open_question(
 
 
 def _screen(runner: Runner, leader: rotate_policy.Leader) -> tuple[str, bool]:
-    """Return a question-dialog reason and whether typed input sits unsent."""
     seen = runner(["agent", "read", leader.name, "--source", "visible"])
     if seen.returncode != 0:
         return "desk screen unreadable", True
@@ -106,7 +96,6 @@ def _int_tabs(runner: Runner, ws_id: str) -> tuple[str, ...]:
 def pending_work(
     div: divisions.Division, now: float
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Return the division's undelivered handoffs and unread inbox messages."""
     obsolete = wake.obsolete_decision_receipts(handoffs.handoffs_dir().parent)
     items = handoffs.list_handoffs(div.name)
     pending = tuple(
@@ -128,8 +117,6 @@ def is_sleep_request(item: handoffs.Handoff) -> bool:
 
 @dataclass(frozen=True)
 class Herdr:
-    """One Herdr snapshot shared by every desk a pass looks at."""
-
     runner: Runner
     workspaces: Mapping[str, tuple[str, str]]
     agents: list[JsonObject]
@@ -149,7 +136,6 @@ class Herdr:
         )
 
     def workspace_ids(self) -> dict[str, str]:
-        """Map workspace labels to Herdr IDs."""
         return {label: hit[0] for label, hit in self.workspaces.items()}
 
 
@@ -160,7 +146,6 @@ def observe(
     configured: Mapping[str, divisions.Division],
     now: float | None = None,
 ) -> DeskView:
-    """Read everything ``idle_blockers`` needs for one live desk."""
     moment = time.time() if now is None else now
     idle_s = oversee_sessions.idle_seconds(
         leader.label,

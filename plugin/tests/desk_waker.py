@@ -1,5 +1,3 @@
-"""Pytest plugin: no test starts with a desk waker left registered by an earlier CLI test."""
-
 from __future__ import annotations
 
 import pytest

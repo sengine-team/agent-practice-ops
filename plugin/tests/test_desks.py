@@ -1,5 +1,3 @@
-"""Idle division desks sleep to free RAM and wake when work arrives for them."""
-
 from __future__ import annotations
 
 import json
@@ -22,6 +20,7 @@ from agent_ops import (
     desk_close,
     desk_hook,
     desk_idle,
+    desk_ready,
     desk_sleep,
     desk_wake,
     dispatch_queue,
@@ -52,8 +51,6 @@ EMPTY_SCREEN = f"some output\n{PROMPT} \n"
 
 @dataclass
 class FakeHerdr:
-    """A Herdr server with one ``ap:ovr`` desk; it records every call."""
-
     leader: str | None = "idle"
     screen: str = EMPTY_SCREEN
     tabs: list[str] = field(default_factory=lambda: ["ap:ovr"])
@@ -234,7 +231,6 @@ def test_work_that_arrives_while_closing_starts_the_desk_again(divs: Divs) -> No
     [line] = desk_sleep.sleep_desks([divs["agent-practice"]], herdr, divs, _opts())
     assert line.startswith("slept ap:ovr")
     assert line.endswith("; started again: work arrived while it slept")
-    # add_handoff asks first, while the agent still runs; the recheck asks again.
     assert woken == ["agent-practice", "agent-practice"]
 
 
@@ -580,3 +576,39 @@ def test_oversee_and_start_wrappers_flush_pointers_selectively(
             == 0
         )
     assert flushed == ["oversee", "ptr"]
+
+
+def test_unreceivable_leader_inbox_returns_to_oversee(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded = divisions.parse_divisions(
+        {"agent-practice": {"short": "practice", "repos": []}}
+    )
+    monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
+    stale = handoffs.add_handoff(
+        handoffs.HandoffInput(
+            "agent:ovr-ap", "Message for ovr-ap", "read the remit", inbox=True
+        ),
+        now=1.0,
+        receipt="h-message-21877234b0fd2e90c191",
+    )
+    held = [
+        handoffs.add_handoff(handoffs.HandoffInput(q, "T", "k", inbox=True), now=1.0).id
+        for q in ("agent:ao-build", "agent:ovr-practice")
+    ]
+    leader = JsonObject(name="ovr-practice", agent_status="working", workspace_id="wH2")
+    live = FakeHerdr(leader=None, workers=[leader])
+    for server in (FakeHerdr(), FakeHerdr(leader=None)):
+        assert desk_ready.wake_idle_ready("", 8000.0, herdr=server) == []
+    parked = handoffs.find_handoff(stale.id)
+    assert parked is not None
+    assert parked.done is None
+    assert desk_ready.wake_idle_ready("", 9000.0, herdr=live) == []
+    done = handoffs.find_handoff(stale.id)
+    note = f"Unreceivable agent:ovr-ap {stale.id}. read the remit"
+    assert done is not None
+    assert (done.done, done.delivered) == (9000.0, 9000.0)
+    copies = handoffs.list_handoffs(divisions.OVERSEE_DIVISION, inbox=True)
+    assert [item.message for item in copies] == [note]
+    assert [handoffs.find_handoff(i).done for i in held] == [None, None]
+    assert wake.pointer_mark("oversee").with_suffix(".oversee-owed").is_file()

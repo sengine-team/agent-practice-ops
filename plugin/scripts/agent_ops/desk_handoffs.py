@@ -1,5 +1,3 @@
-"""Report queued handoffs and notify eligible desks."""
-
 from __future__ import annotations
 
 import os
@@ -30,7 +28,6 @@ def _oversee_owed(mark: Path) -> str:
 
 
 def flush_oversee_wake(moment: float) -> None:
-    """Flush Oversee and division pointers after a garden wake pass."""
     _ = _delivery.flush_pointers()
     _ = flush_oversee(moment)
 
@@ -47,12 +44,10 @@ def _flush_oversee_message(moment: float) -> None:
 
 
 def message(run: Callable[..., int], args: object, moment: float) -> int:
-    """Run ``agent-ops message`` and flush Oversee when it queued an inbox notice."""
     return run(args, on_oversee=lambda: _flush_oversee_message(moment))
 
 
 def notify(args: Namespace, moment: float) -> tuple[str, int]:
-    """Report unread notices and flush pointers after a handoff pass."""
     division = handoffs.canonical_division(str(args.division))
     is_add = getattr(args, "handoff_command", "") == "add"
     if is_add and not divisions.is_chat_session(os.environ):
@@ -85,7 +80,6 @@ def _enabled(owed: bool) -> bool:
 
 
 def flush_oversee(moment: float | None = None) -> list[_ptr.PointerResult]:
-    """Notify the singleton once when a delivery pass finds newly eligible notices."""
     queue, ts = divisions.OVERSEE_DIVISION, time.time() if moment is None else moment
     mark = wake.pointer_mark(queue).with_suffix(".oversee-owed")
     if _enabled(bool(_oversee_owed(mark))):

@@ -1,16 +1,13 @@
-"""Manage division desk sleep markers, recovery and unread inbox rearming."""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, herdr_launch, rotate_herdr, wake
+from agent_ops import divisions, handoffs, herdr_launch, rotate_herdr, wake
 from agent_ops.jsontypes import JsonObject, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from agent_ops import handoffs
     from agent_ops.commands import Runner
     from agent_ops.rotate_policy import Leader
 
@@ -19,7 +16,6 @@ SLEEP_TAB_SUFFIX = "sleeping"
 
 
 def owed_divisions(configured: Mapping[str, divisions.Division]) -> set[str]:
-    """Find configured divisions with a canonical or legacy pointer already owed."""
     return {
         div.name
         for queue, target in wake.pointer_queues().items()
@@ -39,7 +35,6 @@ def rearm_unread(
     *,
     owed: bool,
 ) -> bool:
-    """Rearm existing inbox work and report whether it takes priority over ready work."""
     unread = [item for item in inbox if item.delivered is None and item.done is None]
     if unread and not owed:
         known: set[str] = set()
@@ -59,8 +54,35 @@ def rearm_unread(
     return any(owed or item.created > cutoff for item in unread)
 
 
+def return_stale_leaders(
+    configured: Mapping[str, divisions.Division],
+    agents: Sequence[Mapping[str, object]],
+    moment: float,
+) -> None:
+    live = {n for row in agents if isinstance(n := row.get("name"), str) and n}
+    oversee = divisions.OVERSEE_DIVISION
+    gate = handoffs.inbox_cutover
+    if not live or gate.migration_pending() or gate.mode() not in ("legacy", "inbox"):
+        return
+    for item in handoffs.list_handoffs(inbox=True):
+        agent = item.division.removeprefix("agent:")
+        if not item.division.startswith("agent:ovr-") or ":" in agent:
+            continue
+        if agent in live or divisions.find_desk(agent, configured) is not None:
+            continue
+        note = f"Unreceivable {item.division} {item.id}. {item.message}"
+        _ = handoffs.add_handoff(
+            handoffs.HandoffInput(
+                oversee, item.title, note, inbox=True, priority=item.priority
+            ),
+            now=moment,
+            receipt=wake.receipt_id(oversee, "", f"stale-leader:{item.id}"),
+        )
+        _ = handoffs.mark_done(item.id, now=moment)
+        _ = wake.mark_oversee_owed()
+
+
 def leaderless_status(runner: Runner, leader: Leader) -> str:
-    """Distinguish an intentionally sleeping division desk from a lost leader."""
     panes, tabs = rotate_herdr.non_int_panes(runner, leader.ws_id)
     labels = {
         str(row.get("label") or tabs.get(str(row.get("tab_id")), ""))
