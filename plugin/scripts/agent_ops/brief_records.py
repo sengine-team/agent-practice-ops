@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
@@ -10,6 +11,9 @@ if TYPE_CHECKING:
 
 Severity = Literal["info", "decision", "blocker"]
 SEVERITIES: tuple[Severity, ...] = ("info", "decision", "blocker")
+_PASS_RE = re.compile(r"\A(?!.*gate: fail).*gate: pass", re.I | re.S)
+_SHA_RE = re.compile(r"(?i)(?<![0-9a-f])commit:\s*[0-9a-f]{40,64}(?![0-9a-f])")
+_HOLD_RE = re.compile(r"(?:^|[.;]\s+)hold:[ \t]*([^\n.;]+)", re.I | re.M)
 
 
 @dataclass(frozen=True)
@@ -56,7 +60,15 @@ class Brief:
     @property
     def wakes_desk(self) -> bool:
         """True when filing this brief should wake its division desk."""
-        return self.severity != "info" or self.is_worker_result
+        if self.severity != "info" or not self.is_worker_result:
+            return self.severity != "info"
+        text = f"{self.title}\n{self.summary}"
+        holds = (m[1].strip().lower() for m in _HOLD_RE.finditer(text))
+        return not (
+            _PASS_RE.search(text)
+            and _SHA_RE.search(text)
+            and all(h in {"", "none", "no", "n/a"} for h in holds)
+        )
 
     def wake_reason(self) -> str:
         """Format the canonical brief wake reason string."""
