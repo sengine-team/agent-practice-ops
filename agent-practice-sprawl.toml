@@ -2271,8 +2271,13 @@ consumers = []
 [[module]]
 name = "agent_ops.skeleton_stall"
 paths = ["plugin/scripts/agent_ops/skeleton_stall.py"]
+tests = ["plugin/tests/test_skeleton_stall.py"]
 # New-module grant b-20261216-1753-9e5f with expert brief b-20261216-1756-ff64.
 budget_lines = 520
-reason = "Reserve the module for the skeleton-stall guardrail in handoff h-20261216-1612-e5ef."
-may_import = []
+reason = "Handoff h-20261216-1612-e5ef isolates skeleton-stall detection and delivery."
+owns = "Detecting ready units held by blocked skeleton units and delivering a repeatable stall notice during tick."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
+consumers = ["agent_ops.workers"]
 external = []
+public = ["plugin/scripts/agent_ops/skeleton_stall.py"]
