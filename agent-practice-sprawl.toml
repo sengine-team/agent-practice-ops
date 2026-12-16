@@ -281,7 +281,8 @@ tests = ["plugin/tests/test_divisions.py"]
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 1416 -> 1424 for GAP-04/05/06 brief-wake remediation.
 # b-20261215-1845-e3db approves live run worker attribution, measured after merging master.
 # Periodic-wake audit #3 grant b-20261216-0714-6f98 (expert b-20261216-0714-3fef).
-budget_lines = 1447
+# Lead grant b-20261216-1120-c809 (expert b-20261216-1120-5a7d) raises the budget to 1458 for passive worker events.
+budget_lines = 1458
 reason = "Division configuration, prefix/remote repo resolution, hierarchy, deterministic brief store, division CLI, and garden report rendering (ADR 0004)."
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
@@ -346,7 +347,8 @@ name = "agent_ops.stop_defer"
 paths = ["plugin/scripts/agent_ops/stop_defer.py", "plugin/scripts/agent_ops/stop_held.py", "plugin/scripts/agent_ops/stop_pane.py", "plugin/scripts/agent_ops/stop_transcript.py"]
 tests = ["plugin/tests/test_stop_defer.py"]
 # Lead grant b-20261215-1340-a0ca (expert b-20261215-1408-ce57) raises budget_lines 586 -> 594 for GAP-06 stop_defer test.
-budget_lines = 594
+# Lead grant b-20261216-1120-c809 (expert b-20261216-1120-5a7d) raises the budget to 663 for passive worker event tests.
+budget_lines = 663
 reason = "Handoff h-20261213-1739-ed23: hold the automatic end-of-turn notice while a worker waits on background work, so the Stop hook and the clean sweep share one check. Budget is the measured 509 lines, source plus tests, plus 15%."
 owns = "Deciding whether a dispatched worker's end of turn still has background work running, from Claude's transcript or any host's pane footer, holding the automatic notice meanwhile and filing it from the clean sweep once nothing runs."
 capabilities = ["subprocess"]
