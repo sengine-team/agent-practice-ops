@@ -1175,6 +1175,47 @@ reason = "Decision b-20261211-2131-7be2 budgets multi-host transcript fixtures a
 owns = "Multi-host transcript fixtures and regression coverage for token parsing, outlier thresholds, completion attribution, usage CLI, and garden digests."
 
 [[module]]
+name = "agent_ops.usage_events"
+paths = ["plugin/scripts/agent_ops/usage_events.py"]
+tests = []
+budget_lines = 400
+reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c authorize the usage activity decoder."
+owns = "Pure decoding of prompts, tool attempts, and explicit skill invocations from four transcript formats."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "agent_ops.usage_breakdowns"
+paths = ["plugin/scripts/agent_ops/usage_breakdowns.py"]
+tests = []
+budget_lines = 330
+reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c authorize usage aggregation."
+owns = "Role and model attribution, activity counts, and observed context-size distributions and coverage."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "agent_ops.usage_views"
+paths = ["plugin/scripts/agent_ops/usage_views.py"]
+tests = []
+budget_lines = 260
+reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c authorize optional usage views."
+owns = "Breakdown flag registration, text rendering, and additive versioned JSON sections."
+capabilities = []
+may_import = []
+consumers = []
+
+[[module]]
+name = "tests.usage_breakdowns"
+paths = []
+tests = ["plugin/tests/test_usage_breakdowns.py", "plugin/tests/usage_breakdown_fixtures/**"]
+budget_lines = 360
+reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c authorize breakdown tests and fixtures."
+owns = "Regression coverage for multi-host activity decoding, attribution, context coverage, and optional reporting."
+
+[[module]]
 name = "tests.garden"
 paths = []
 tests = [
