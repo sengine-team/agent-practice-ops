@@ -108,7 +108,8 @@ def _deliver(
     paused = wake.paused_divisions()
     if div in paused:
         return
-    for owner, items in garden_escalation_evidence.group_entries(div, entries).items():
+    regular = garden_escalation_evidence.queue_reviews(entries, paused, now)
+    for owner, items in garden_escalation_evidence.group_entries(div, regular).items():
         if owner in paused:
             continue
         l2 = [e for e in items if e.passes == 2]

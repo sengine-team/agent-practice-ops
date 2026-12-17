@@ -3,22 +3,27 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from agent_ops import (
     divisions,
+    divisions_match,
     garden_docs,
+    garden_loop_health,
     garden_report,
     garden_sprawl,
     sprawl_approvals,
 )
 from agent_ops.commands import make_runner
+from agent_ops.projects_root import main_checkout
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
-    from pathlib import Path
 
+    from agent_ops import briefs
     from agent_ops.commands import CommandResult
     from agent_ops.garden_scan import GardenScope
 
@@ -124,3 +129,50 @@ def collect_repos(
             except (OSError, ValueError) as exc:
                 debt = f"{repo.name}: could not read Sprawl debt ({exc})"
         yield RepoFindings(repo, owners, owner, scan.findings, debt)
+
+
+def _checkout(repo: Path) -> Path:
+    return main_checkout(repo) or repo.resolve()
+
+
+def _registered_repos(scope: GardenScope) -> set[Path]:
+    return {
+        repo
+        for div in scope.loaded.values()
+        if scope.allowed is None or div.name in scope.allowed
+        for repo in div.repos
+    }
+
+
+def scan_repairs(
+    scope: GardenScope,
+    run: CheckRunner,
+    reports: Sequence[briefs.Brief],
+    *,
+    explicit: bool,
+) -> tuple[list[str], dict[str, list[str]]]:
+    reviews = garden_loop_health.reset_reviews(reports, scope.now, _checkout)
+    findings: list[str] = []
+    notes: dict[str, list[str]] = defaultdict(list)
+    candidates = set(scope.repos)
+    if not explicit:
+        candidates.update(_registered_repos(scope))
+    repos = {_checkout(repo) for repo in candidates}
+    for repo in sorted(repos):
+        owner = divisions_match.resolve_division(repo, scope.loaded).name
+        if scope.allowed is not None and owner not in scope.allowed:
+            continue
+
+        def git(args: Sequence[str], checkout: Path = repo) -> tuple[int, str]:
+            result = run(["git", "-C", str(checkout), *args], checkout)
+            return result.returncode, result.stdout
+
+        classes, coverage = garden_loop_health.scan_recurrence(
+            repo, reviews.get((owner, repo), ()), git
+        )
+        findings.extend(f"{REPAIR_PREFIX}{owner}] {line}" for line in classes)
+        notes[owner].extend(coverage)
+    return findings, notes
+
+
+REPAIR_PREFIX = "Class-Level Architecture Finding ["

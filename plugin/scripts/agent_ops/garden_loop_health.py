@@ -11,9 +11,21 @@ from agent_ops.garden_loop_health_churn import (
 )
 from agent_ops.garden_loop_health_churn import PathChurnFinding as PathChurnFinding
 from agent_ops.garden_loop_health_churn import detect_path_churn as detect_path_churn
+from agent_ops.garden_loop_health_evidence import TURN_PREFIX as TURN_PREFIX
+from agent_ops.garden_loop_health_evidence import TurnEvidence as TurnEvidence
+from agent_ops.garden_loop_health_evidence import reset_reviews as reset_reviews
+from agent_ops.garden_loop_health_evidence import (
+    scan_turn_evidence as scan_turn_evidence,
+)
 from agent_ops.garden_loop_health_io import DEFAULT_WINDOW_DAYS as DEFAULT_WINDOW_DAYS
+from agent_ops.garden_loop_health_io import add_run_subjects as add_run_subjects
+from agent_ops.garden_loop_health_io import worker_inventory as worker_inventory
+from agent_ops.garden_loop_health_native_turns import native_turns as native_turns
+from agent_ops.garden_loop_health_recurrence import scan_recurrence as scan_recurrence
 from agent_ops.garden_loop_health_ttff import TtffSummary as TtffSummary
 from agent_ops.garden_loop_health_ttff import compute_ttff as compute_ttff
+from agent_ops.garden_loop_health_turns import Turn as Turn
+from agent_ops.garden_loop_health_turns import scan_turns as scan_turns
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

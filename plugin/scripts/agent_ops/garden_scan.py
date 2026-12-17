@@ -14,6 +14,7 @@ from agent_ops import (
     divisions,
     garden_comms,
     garden_determinism,
+    garden_escalation_evidence,
     garden_loop_health,
     garden_outcomes,
     garden_report,
@@ -199,6 +200,13 @@ def collect_findings(
     loop_health = garden_loop_health.scan_loop_health(
         scope.repos, state_dir=paths.state_dir(), now=moment
     )
+    recurring, coverage = garden_escalation_evidence.collect_recurrence(
+        scope,
+        exec_fn,
+        grouped,
+        explicit=bool(cfg.repos),
+        native=garden_loop_health.native_turns(usage.sessions, _codex_lines),
+    )
     system = [
         *host,
         *handoffs,
@@ -209,6 +217,7 @@ def collect_findings(
         *signals.collect_findings(grouped),
         *loop_health.finding_lines(),
         *prior.stale_upkeep,
+        *recurring,
     ]
     actionable = garden_report.actionable_briefs(open_briefs).items
     markdown = garden_report.render_markdown(
@@ -223,6 +232,7 @@ def collect_findings(
     markdown = garden_outcomes.append_markdown(markdown, outcomes, exec_fn)
     if section := loop_health.markdown_section():
         markdown = f"{markdown.rstrip()}\n\n{section}"
+    markdown = garden_escalation_evidence.append_coverage(markdown, coverage)
     return GardenFindings(
         (*map(garden_report.brief_line, actionable), *system),
         grouped,
@@ -233,3 +243,8 @@ def collect_findings(
         loop_health,
         signals,
     )
+
+
+def _codex_lines(transcript: str) -> list[str]:
+    target = garden_determinism.resolve_activity_path(transcript, "codex")
+    return garden_determinism.read_bounded_lines(target)

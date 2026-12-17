@@ -14,6 +14,7 @@ from agent_ops import (
     cleanup,
     divisions,
     garden_determinism,
+    garden_escalation_evidence,
     garden_host,
     garden_loop_health,
     garden_prune,
@@ -189,9 +190,6 @@ def _apply_intake(
     return repo_found, by_div
 
 
-_BRIEF_PREFIXES = ("brief [", "stale brief [")
-
-
 def _notify_division(
     div: divisions.Division,
     items: list[str],
@@ -219,6 +217,7 @@ def _notify_garden(
     findings, by_div = collected.findings, collected.by_div
     target_div, loaded = scope.target, scope.loaded
     notified = False
+    findings = garden_escalation_evidence.daily_findings(findings)
     if findings:
         alert = (
             f"Garden digest ({len(findings)} items) at {report_path} — "
@@ -238,7 +237,7 @@ def _notify_garden(
             if target_div is not None
             else by_div.get(div.name, [])
         )
-        items = [ln for ln in raw if not ln.startswith(_BRIEF_PREFIXES)]
+        items = list(filter(garden_escalation_evidence.notifiable, raw))
         div_report = (
             report_path
             if target_div is not None

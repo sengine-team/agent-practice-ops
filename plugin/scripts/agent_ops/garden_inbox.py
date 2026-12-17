@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, wake
+from agent_ops import divisions, divisions_match, garden_loop_health, paths, runs, wake
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
+    from agent_ops.garden_scan import GardenScope
     from agent_ops.jsontypes import JsonObject
 
 
@@ -110,3 +111,20 @@ def closed_worker_owners(
         if missing and isinstance(owner, str) and owner:
             closed[queue] = owner
     return closed
+
+
+def worker_subjects(scope: GardenScope) -> dict[str, set[str]]:
+    state = paths.state_dir()
+    subjects = garden_loop_health.worker_inventory(
+        state,
+        divisions.dispatch_records(state / "dispatches"),
+        (scope.cutoff, scope.now),
+    )
+    garden_loop_health.add_run_subjects(
+        subjects,
+        runs.all_runs(),
+        (scope.cutoff, scope.now),
+        lambda repo: divisions_match.resolve_division(repo, scope.loaded).name,
+    )
+    subjects[divisions.OVERSEE_DIVISION].update(subjects.pop("", set()))
+    return subjects

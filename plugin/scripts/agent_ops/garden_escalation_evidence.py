@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    briefs,
     divisions,
     garden_comms,
+    garden_inbox,
+    garden_loop_health,
     garden_report,
+    garden_repos,
     garden_usage_signals_render,
     paths,
     runs,
@@ -16,10 +21,12 @@ from agent_ops import (
 from agent_ops.garden_usage_signals import POLICY_PREFIX
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Sequence, Set
     from pathlib import Path
 
     from agent_ops.garden_escalate import Entry
+    from agent_ops.garden_host import ExecFn
+    from agent_ops.garden_scan import GardenScope
     from agent_ops.garden_usage_signals import Report
 
 
@@ -121,3 +128,103 @@ def skip_finding(line: str) -> bool:
     return line.startswith("handoff:") and wake.is_garden_escalation(
         source.partition(" ")[0]
     )
+
+
+def review_owner(line: str) -> str:
+    for prefix in (garden_repos.REPAIR_PREFIX, garden_loop_health.TURN_PREFIX):
+        if line.startswith(prefix):
+            return line.removeprefix(prefix).partition("] ")[0]
+    return ""
+
+
+def _queue_review(owner: str, line: str, now: float) -> str:
+    """Queue one review per material revision using durable handoff receipts."""
+    digest = sha256(line.encode()).hexdigest()
+    title = line.partition(" [")[0]
+    return wake.queue_handoff(
+        wake.HandoffInput(owner, title, line, priority="normal"),
+        now=now,
+        receipt=f"h-garden-esc-review-{digest[:32]}",
+    ).id
+
+
+def queue_reviews(
+    entries: Sequence[Entry], paused: Set[str], now: float
+) -> list[Entry]:
+    """Queue detector reviews and return findings handled by the pass counter."""
+    regular: list[Entry] = []
+    for entry in entries:
+        if owner := review_owner(entry.text):
+            if owner not in paused:
+                _ = _queue_review(owner, entry.text, now)
+        else:
+            regular.append(entry)
+    return regular
+
+
+def notifiable(line: str) -> bool:
+    """Leave detector review and passive evidence out of daily wake digests."""
+    return not line.startswith(
+        ("brief [", "stale brief [", "Garden coverage:")
+    ) and not review_owner(line)
+
+
+def daily_findings(findings: Sequence[str]) -> tuple[str, ...]:
+    """Keep detector findings on their receipt-based escalation path."""
+    return tuple(line for line in findings if not review_owner(line))
+
+
+def collect_recurrence(
+    scope: GardenScope,
+    run: ExecFn,
+    grouped: dict[str, list[str]],
+    *,
+    explicit: bool,
+    native: dict[str, list[garden_loop_health.Turn]],
+) -> tuple[list[str], list[str]]:
+    """Return findings and passive coverage lines for the current digest."""
+    reports = briefs.list_briefs(include_resolved=True, include_archived=True)
+    findings, notes = garden_repos.scan_repairs(scope, run, reports, explicit=explicit)
+    findings.extend(_scan_turn_outcomes(scope, reports, notes, native))
+    window = f"Turn evidence from {scope.cutoff:g} to {scope.now:g} UTC epoch seconds"
+    coverage = [
+        window
+        + "; sources: Codex completed turns and Garden turn evidence briefs. Unrecorded turns are unknown. Candidates are for review."
+    ]
+    for owner, lines in sorted(notes.items()):
+        coverage.extend(f"[{owner}] {line}" for line in lines)
+        grouped.setdefault(owner, []).extend(
+            f"Garden coverage: {line}" for line in (window, *lines)
+        )
+    for line in findings:
+        grouped.setdefault(review_owner(line), []).append(line)
+    return findings, coverage
+
+
+def append_coverage(markdown: str, lines: Sequence[str]) -> str:
+    return "\n".join(
+        [
+            markdown.rstrip(),
+            "",
+            "## Repair and turn coverage",
+            "",
+            *(f"- {line}" for line in lines),
+            "",
+        ]
+    )
+
+
+def _scan_turn_outcomes(
+    scope: GardenScope,
+    reports: Sequence[briefs.Brief],
+    notes: dict[str, list[str]],
+    native: dict[str, list[garden_loop_health.Turn]],
+) -> list[str]:
+    """Compare completed-turn evidence against the standing worker and desk inventory."""
+    subjects = garden_inbox.worker_subjects(scope)
+    for owner in set(scope.loaded) | {divisions.OVERSEE_DIVISION}:
+        subjects[owner].add(owner)
+    evidence = garden_loop_health.TurnEvidence(
+        (scope.cutoff, scope.now), scope.allowed, subjects, native
+    )
+    return garden_loop_health.scan_turn_evidence(reports, evidence, notes)
