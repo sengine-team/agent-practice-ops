@@ -333,6 +333,23 @@ mkdir -p "$units/"{timers.target.wants,agent-garden-refresh.service.d} "$install
 cp -a "$snapshot/plugin/systemd" "$installed/plugin/"
 cp "$snapshot/plugin/scripts/agent-ops" "$installed/plugin/scripts/"
 ln -sfnT "$installed/plugin/scripts/agent-ops" "$command_link"
+dashboard="$units/agent-ops-dashboard.service"
+dashboard_preview=$("$root/install.sh" --dashboard-service --dry-run)
+grep -Fq 'Would copy the Agent Ops dashboard service without enabling it.' <<<"$dashboard_preview"
+[[ ! -e $dashboard ]]
+"$root/install.sh" --dashboard-service
+[[ -f $dashboard && ! -L $dashboard ]]
+cmp "$installed/plugin/systemd/agent-ops-dashboard.service" "$dashboard"
+for setting in 'ExecStart=/home/ntw/.local/bin/agent-ops dashboard serve --port 8765 --origin https://omarchy-main.tailb052f9.ts.net:8447 --actions' Restart=on-failure RestartSec=3 WantedBy=default.target; do
+	grep -Fxq "$setting" "$dashboard"
+done
+printf '%s\n' changed >>"$installed/plugin/systemd/agent-ops-dashboard.service"
+if cmp -s "$installed/plugin/systemd/agent-ops-dashboard.service" "$dashboard"; then exit 1; fi
+cp -- "$snapshot/plugin/systemd/agent-ops-dashboard.service" "$installed/plugin/systemd/agent-ops-dashboard.service"
+"$root/install.sh" --dashboard-service
+cmp "$installed/plugin/systemd/agent-ops-dashboard.service" "$dashboard"
+diff -u <(printf '%s\n' '--user daemon-reload' '--user daemon-reload') "$AOPS_SYSTEMCTL_CALLS"
+rm -- "$AOPS_SYSTEMCTL_CALLS"
 for unit in agent-garden-refresh.service agent-garden-refresh.timer agent-ops-tick.timer; do
 	ln -s "$previous/plugin/systemd/$unit" "$units/$unit"
 done
