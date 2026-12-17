@@ -16,6 +16,7 @@ type ExecFn = Callable[[Sequence[str], Path | None], CommandResult]
 
 _EXEC_PATH_RE = re.compile(r"path=([^;\s]+)")
 _ANON_RUN_SERVICE = re.compile(r"^run-p\d+-i\d+\.service$")
+_MANAGED_BY_RE = re.compile(r"^#\s*Managed by ([A-Za-z0-9][\w.-]*)(?:/|\s|$)")
 _PROVIDERS_REL = Path("agent-practices/host-providers")
 _SHOW_UNIT = ("systemctl", "--user", "show", "-p", "ExecStart,FragmentPath", "--value")
 
@@ -48,11 +49,33 @@ def _repo_for_path(raw_path: str, host_repo: Path | None) -> Path | None:
     return provider or git_r
 
 
+def _managed_by_repo(raw_path: str, host_repo: Path | None) -> Path | None:
+    """Read an installer's ``# Managed by <repo>/...`` unit header."""
+    if host_repo is None:
+        return None
+    try:
+        with Path(raw_path).open(encoding="utf-8", errors="replace") as fh:
+            head = [fh.readline() for _ in range(5)]
+    except OSError:
+        return None
+    for ln in head:
+        if (m := _MANAGED_BY_RE.match(ln)) and (
+            cand := host_repo.parent / m[1]
+        ).is_dir():
+            return cand
+    return None
+
+
 def _unit_owner_repo(unit: str, run: ExecFn, host_repo: Path | None) -> str:
     res = run([*_SHOW_UNIT, unit], None)
+    raws: list[str] = []
     for ln in res.stdout.splitlines() * (res.returncode == 0):
         raw = m.group(1) if (m := _EXEC_PATH_RE.search(ln)) else ln.strip()
         if raw.startswith("/") and (root := _repo_for_path(raw, host_repo)):
+            return str(root)
+        raws.append(raw)
+    for raw in raws:
+        if raw.startswith("/") and (root := _managed_by_repo(raw, host_repo)):
             return str(root)
     return str(host_repo or "unknown")
 
