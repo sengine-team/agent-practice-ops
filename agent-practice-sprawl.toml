@@ -2153,7 +2153,12 @@ paths = [
     "plugin/scripts/agent_ops/garden_loop_health.py",
     "plugin/scripts/agent_ops/garden_loop_health_churn.py",
     "plugin/scripts/agent_ops/garden_loop_health_io.py",
+    "plugin/scripts/agent_ops/garden_loop_health_evidence.py",
+    "plugin/scripts/agent_ops/garden_loop_health_native_turns.py",
+    "plugin/scripts/agent_ops/garden_loop_health_native_receipts.py",
     "plugin/scripts/agent_ops/garden_loop_health_ttff.py",
+    "plugin/scripts/agent_ops/garden_loop_health_recurrence.py",
+    "plugin/scripts/agent_ops/garden_loop_health_turns.py",
 ]
 tests = ["plugin/tests/test_garden_loop_health.py"]
 # Lead grant b-20261216-1152-4d61 with expert brief b-20261216-1157-3dea.
