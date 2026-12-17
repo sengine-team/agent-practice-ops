@@ -360,6 +360,37 @@ def test_scheduled_oversee_uses_temporary_override(
     assert start[start.index("-m") + 1] == "gpt-6.2-sol"
 
 
+def test_fresh_explicit_codex_oversee_falls_back_on_untrusted_hooks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import codex_fallback, quota_select
+    from agent_ops.codex_hook_gate import HookCheck
+
+    monkeypatch.setattr(
+        codex_fallback,
+        "check_pane",
+        lambda *_: (HookCheck(untrusted=("stop",)), tmp_path),
+    )
+    monkeypatch.setattr(quota_select, "pick_desk_fallback", lambda _: None)
+    calls: list[list[str]] = []
+    responses = {
+        ("workspace", "list"): _res(workspaces=[]),
+        ("agent", "list"): _res(agents=[]),
+        ("workspace", "create"): _res(
+            root_pane={"workspace_id": "wOV", "pane_id": "wOV:p1"}
+        ),
+    }
+    result = oversee.ensure_oversee(
+        oversee.OverseeOptions(kind="codex", cwd=str(tmp_path)),
+        environ={"HERDR_SOCKET_PATH": "/tmp/herdr.sock"},
+        runner=_fake_runner(responses, calls),
+        move_fn=lambda *_: None,
+    )
+    assert "started claude instead" in result.fallback
+    starts = [call[3:5] for call in calls if call[:2] == ["agent", "start"]]
+    assert starts == [["--kind", "claude"]]
+
+
 def test_override_lookup_failure_stops_start_before_opening_a_pane(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

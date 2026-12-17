@@ -204,7 +204,9 @@ def _setup_override(monkeypatch: pytest.MonkeyPatch, override: str | None) -> No
         monkeypatch.setattr(worker_models, "_check_codex_worker_quota", lambda: None)
     elif override:
         monkeypatch.setattr(
-            quota_select, "active_override", lambda _r: ("codex", ("-m", override))
+            quota_select,
+            "active_override",
+            lambda _r: ("codex", quota_select.model_args_for("codex", override)),
         )
         monkeypatch.setenv("AGENT_OPS_CODEX_MODELS", "gpt-6.1-sol")
 
@@ -300,6 +302,8 @@ def test_tick_keeps_kind_from_start(
     if exp:
         assert start[start.index(flag) + 1] == exp
         assert not any(a.startswith("--model=") for a in start)
+    if eff == "codex":
+        assert "model_reasoning_effort=low" in start
     folder = units.units_dir(repo, run.id)
     assert folder is not None
     (entry,) = [e for e in ledger.read(folder) if e.kind == "spawn"]
@@ -892,7 +896,7 @@ def test_unit_host_and_worker_pin_honor_explicit_kind(
     assert wp(req, row) == ("codex", ("-m", "gpt-6.2-sol"))
     assert uh(unp, None, "build", {}, herdr) == ("codex", ("-m", "gpt-6.2-sol"), False)
     monkeypatch.setattr(worker_models, "codex_workers_only", lambda: True)
-    assert wp(req, row) == ("codex", (*low, "-m", "gpt-6.2-sol"))
+    assert wp(req, row) == ("codex", ("-m", "gpt-6.2-sol", *low))
     assert uh(unp, None, "build", {}, herdr) == (
         "codex",
         ("-m", "gpt-6.2-sol", *low),

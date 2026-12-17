@@ -106,6 +106,7 @@ def test_untrusted_hooks_start_claude_and_file_one_brief(
         False,
         "claude",
     )
+    assert start[-4:] == ["--model", "claude-opus-5-5", "--effort", "low"]
     assert "started claude instead" in got.fallback
     filed = briefs.list_briefs(division)
     assert (len(filed), filed[0].severity) == (1, "decision")

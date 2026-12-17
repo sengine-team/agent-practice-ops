@@ -60,7 +60,12 @@ def as_fallback(
             task, role=role or task, exclude=("codex",), hints=opts.quota_hints
         )
     )
-    kind, extra = selected or (FALLBACK_KIND, ())
+    kind, extra = selected or (
+        FALLBACK_KIND,
+        quota_select.model_args_for(
+            FALLBACK_KIND, role=role or task, hints=opts.quota_hints
+        ),
+    )
     return replace(
         opts,
         kind=kind,
