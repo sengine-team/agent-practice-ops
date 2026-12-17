@@ -185,7 +185,10 @@ def test_child_classification_and_scoped_policy(tmp_path: Path) -> None:
     assert conflict.findings() == {}
 
 
-def test_archived_claude_parent_and_child_usage_evidence(tmp_path: Path) -> None:
+@pytest.mark.parametrize("oversized", [False, True])
+def test_archived_claude_parent_and_child_usage_evidence(
+    tmp_path: Path, oversized: bool
+) -> None:
     zstd = shutil.which("zstd")
     if zstd is None:
         pytest.skip("requires zstd")
@@ -193,10 +196,15 @@ def test_archived_claude_parent_and_child_usage_evidence(tmp_path: Path) -> None
     child = tmp_path / parent.stem / "subagents" / "agent-one.jsonl"
     _write(parent, _spawn("one"), _result("one", provenance="inherit"))
     _write(child, {"type": "assistant", "message": {"model": _OPUS}})
+    if oversized:
+        with parent.open("ab") as stream:
+            _ = stream.write(b"x" * (4 * 1024 * 1024 + 1))
     live = collect(
         [_session(parent)], Window(100, 200), config_path=tmp_path / "absent"
     )
-    assert live.sessions[0].children[0].status == "verified"
+    assert live.sessions[0].children[0].status == (
+        "unknown" if oversized else "verified"
+    )
     for path in (parent, child):
         target = path.with_suffix(".jsonl.zst")
         _ = subprocess.run([zstd, "-q", "-o", str(target), str(path)], check=True)
@@ -431,9 +439,15 @@ def test_unscoped_escalation_links_only_recipient_usage_evidence(
     )
     (item,) = handoffs.list_handoffs(owner)
     digest = garden_escalate.escalate_path("parent", "md")
-    target = digest.parent / "escalation-evidence" / "from-parent" / f"{owner}.md"
+    target = (
+        digest
+        if owner == "parent"
+        else digest.parent / "escalation-evidence" / "from-parent" / f"{owner}.md"
+    )
     assert f"Digest: {target}" in item.message
     evidence = target.read_text(encoding="utf-8")
     assert f"{owner}-session" in evidence
     assert "sibling-session" not in evidence
-    assert "sibling-session" in digest.read_text(encoding="utf-8")
+    assert "sibling-session" not in digest.read_text(encoding="utf-8")
+    full_report = digest.parent / "escalation-reports" / digest.name
+    assert "sibling-session" in full_report.read_text(encoding="utf-8")

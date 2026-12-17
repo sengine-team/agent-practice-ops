@@ -37,11 +37,6 @@ class Entry(NamedTuple):
     first_seen: float
 
 
-class EscalationTarget(NamedTuple):
-    division: str
-    digest: Path | None
-
-
 def resolve_div(raw: object) -> str | None:
     s = raw.strip() if isinstance(raw, str) else ""
     found = divisions.find_division(s, divisions.load_divisions()) if s else None
@@ -98,14 +93,12 @@ def run_level3(
 
 
 def _deliver(
-    target: EscalationTarget, entries: Sequence[Entry], st: Obj, now: float, run: ExecFn
+    div: str, entries: Sequence[Entry], st: Obj, now: float, run: ExecFn
 ) -> None:
     paused = wake.paused_divisions()
-    if target.division in paused:
+    if div in paused:
         return
-    for owner, items in garden_escalation_evidence.group_entries(
-        target.division, entries
-    ).items():
+    for owner, items in garden_escalation_evidence.group_entries(div, entries).items():
         if owner in paused:
             continue
         l2 = [e for e in items if e.passes == 2]
@@ -116,35 +109,30 @@ def _deliver(
             else garden_guardrails.Level3Result([], [])
         )
         digest = garden_escalation_evidence.handoff_digest(
-            target.division, owner, target.digest, (*l2, *l3)
+            div, owner, escalate_path(div, "md"), (*l2, *l3)
         )
         handoff = garden_guardrails.queue_escalation_handoff(
             owner, l2, l3_res, digest, now
         )
-        if owner == target.division:
+        if owner == div:
             st["handoff_id"] = handoff
 
 
 def escalate(
-    division: str | EscalationTarget | None,
+    division: str | None,
     findings: Sequence[str],
     now: float | None = None,
     dry_run: bool = False,
     exec_fn: ExecFn | None = None,
 ) -> list[Entry]:
-    if isinstance(division, EscalationTarget):
-        recipient = division
-    elif div := resolve_div(division):
-        recipient = EscalationTarget(div, escalate_path(div, "md"))
-    else:
+    if not (div := resolve_div(division)):
         return []
-    div = recipient.division
     t, target = time.time() if now is None else now, escalate_path(div)
     raw = target.read_text("utf-8") if target.is_file() else ""
     st, k = _obj(jsontypes.loads_object(raw)), f"garden-escalate:{div}:{int(t // 7200)}"
     entries = _advance(findings, _obj(st.get("findings")), t, st.get("pass_key") == k)
     if not dry_run:
-        _deliver(recipient, entries, st, t, exec_fn or garden_scan.default_exec)
+        _deliver(div, entries, st, t, exec_fn or garden_scan.default_exec)
         st["pass_key"], st["findings"] = k, {e.key: e._asdict() for e in entries}
         runs.atomic_write(target, json.dumps(st, indent=2) + "\n")
     return entries

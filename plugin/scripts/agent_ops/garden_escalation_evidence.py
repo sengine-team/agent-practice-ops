@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions, garden_report, garden_usage_signals_render, paths, runs
+from agent_ops import (
+    divisions,
+    garden_comms,
+    garden_report,
+    garden_usage_signals_render,
+    paths,
+    runs,
+)
 from agent_ops.garden_usage_signals import POLICY_PREFIX
 
 if TYPE_CHECKING:
@@ -53,27 +60,37 @@ def _markdown(owner: str, findings: Sequence[str]) -> str:
     )
 
 
-def persist(div: str, report: Report, *, include_target: bool) -> None:
+def persist(
+    div: str, report: Report, findings: Sequence[str], *, target_digest: Path | None
+) -> None:
     """Write usage evidence for recipients of an escalation."""
     loaded = divisions.load_divisions()
     children = (garden_report.division_scope(loaded.get(div), loaded) or {div}) - {div}
-    findings = report.findings()
-    recipients = set(findings) & children
-    if include_target:
-        recipients.add(div)
-    for owner in sorted(recipients):
+    by_owner = report.findings()
+    recipients = {
+        owner: _recipient_path(div, owner) for owner in by_owner if owner in children
+    }
+    if target_digest is not None:
+        recipients[div] = target_digest
+        by_owner.setdefault(div, []).extend(
+            line
+            for line in findings
+            if not line.startswith(POLICY_PREFIX)
+            and garden_comms.finding_owner(line, line, div, loaded) == div
+        )
+    for owner, path in sorted(recipients.items()):
         runs.atomic_write(
-            _recipient_path(div, owner),
+            path,
             garden_usage_signals_render.append_markdown(
-                _markdown(owner, findings.get(owner, ())), report.scoped({owner})
+                _markdown(owner, by_owner[owner]), report.scoped({owner})
             ),
         )
 
 
 def handoff_digest(
-    div: str, owner: str, parent_digest: Path | None, entries: Sequence[Entry]
+    div: str, owner: str, parent_digest: Path, entries: Sequence[Entry]
 ) -> Path:
-    if owner == div and parent_digest is not None:
+    if owner == div:
         return parent_digest
     path = _recipient_path(div, owner)
     if entries and not path.is_file():

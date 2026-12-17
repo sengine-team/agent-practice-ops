@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from agent_ops.transcript_archive import (
     grok_activity_path,
     logical_path,
-    read_archive,
+    read_archive_edges,
     read_text,
     resolve_source,
 )
@@ -62,10 +62,8 @@ def _read_record_prefix(path: Path, limit: int) -> bytes:
     live = logical_path(path)
     source = resolve_source(live)
     if source != live:
-        with read_archive(source) as stream:
-            raw = stream.read(limit + 1)
-        # The decoder can verify the archive only when the bounded read reaches EOF.
-        return raw if len(raw) <= limit else b""
+        raw, _, _ = read_archive_edges(source, head_size=limit + 1, tail_size=1)
+        return raw
     if not live.is_file():
         return b""
     with live.open("rb") as stream:
