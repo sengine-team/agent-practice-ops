@@ -1103,6 +1103,7 @@ paths = [
     "plugin/scripts/agent_ops/garden_inbox.py",
     "plugin/scripts/agent_ops/garden_providers.py",
     "plugin/scripts/agent_ops/garden_escalate.py",
+    "plugin/scripts/agent_ops/garden_escalation_evidence.py",
     "plugin/scripts/agent_ops/garden_guardrails.py",
     "plugin/scripts/agent_ops/garden_outcomes.py",
     # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) registers doc-garden paths.
@@ -1125,7 +1126,7 @@ budget_lines = 1851
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_determinism", "agent_ops.garden_loop_health", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root", "agent_ops.garden_sprawl"]
+may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_determinism", "agent_ops.garden_loop_health", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root", "agent_ops.garden_sprawl", "agent_ops.garden_usage_signals"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -1199,7 +1200,7 @@ reason = "Decision b-20261211-2131-7be2 charters deterministic multi-host token 
 owns = "Parsing session transcripts across claude, codex, grok, and agy into per-turn and cumulative token/cache buckets, recording session bindings and completion attributions, flagging low-cache-hit outliers, and rendering usage and garden telemetry reports."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.divisions", "agent_ops.tools", "agent_ops.usage_events", "agent_ops.usage_breakdowns", "agent_ops.usage_views", "agent_ops.transcript_archive"]
-consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.garden", "agent_ops.hook", "agent_ops.dashboard_index"]
+consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.garden", "agent_ops.hook", "agent_ops.dashboard_index", "agent_ops.garden_usage_signals"]
 
 [[module]]
 name = "tests.token_usage"
@@ -1218,7 +1219,7 @@ reason = "Lead grant b-20261216-1427-3d0a and expert brief b-20261216-1426-a78c 
 owns = "Pure decoding of prompts, tool attempts, and explicit skill invocations from four transcript formats."
 capabilities = []
 may_import = ["agent_ops.transcript_archive"]
-consumers = ["agent_ops.token_usage", "agent_ops.garden_determinism", "agent_ops.usage_breakdowns", "agent_ops.dashboard_index"]
+consumers = ["agent_ops.token_usage", "agent_ops.garden_determinism", "agent_ops.usage_breakdowns", "agent_ops.dashboard_index", "agent_ops.garden_usage_signals"]
 public = ["plugin/scripts/agent_ops/usage_events.py", "plugin/scripts/agent_ops/usage_events_io.py", "plugin/scripts/agent_ops/usage_event_fields.py"]
 
 [[module]]
@@ -2330,10 +2331,17 @@ external = []
 
 [[module]]
 name = "agent_ops.garden_usage_signals"
-paths = ["plugin/scripts/agent_ops/garden_usage_signals.py", "plugin/scripts/agent_ops/garden_usage_signals_io.py"]
+paths = [
+    "plugin/scripts/agent_ops/garden_usage_signals.py",
+    "plugin/scripts/agent_ops/garden_usage_signals_claude.py",
+    "plugin/scripts/agent_ops/garden_usage_signals_io.py",
+    "plugin/scripts/agent_ops/garden_usage_signals_prompts.py",
+    "plugin/scripts/agent_ops/garden_usage_signals_render.py",
+]
 tests = ["plugin/tests/test_garden_usage_signals.py"]
 budget_lines = 500
 reason = "Register the granted leaf for Garden usage signals."
 owns = "Collecting bounded usage evidence and rendering findings for Garden."
-may_import = []
+may_import = ["agent_ops.token_usage", "agent_ops.usage_events"]
+consumers = ["agent_ops.garden"]
 external = []
