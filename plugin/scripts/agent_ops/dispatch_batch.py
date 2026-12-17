@@ -10,6 +10,7 @@ from agent_ops import herdr_launch, ledger, quota_select, spawn, units, worker_m
 from agent_ops.commands import make_runner
 from agent_ops.dispatch_hosts import resolve_target as resolve_target
 from agent_ops.dispatch_hosts import route_host as route_host
+from agent_ops.dispatch_hosts import tier_args
 from agent_ops.dispatch_hosts import unit_host as unit_host
 from agent_ops.runs import log_event
 from agent_ops.spawn import Kind, MissingWorker, SpawnError, latest_spawn, resume
@@ -86,7 +87,9 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
     )
     try:
         pinned = _worker_pin(req, row)
-        kind, extra = pinned or resolve_target(row.tier, req.tiers, fallback=ctx)
+        kind, extra = pinned or resolve_target(
+            row.tier, req.tiers, fallback=ctx, model=req.worker_model
+        )
         if pinned is None:
             extra = worker_models.launch_args(
                 kind, extra, req.worker_model, req.environ
@@ -131,10 +134,8 @@ def _worker_pin(
     args = next((t.cli_args for t in tier if t.kind == "codex"), ())
     model = req.worker_model if req.worker_kind == "codex" else None
     model = model or worker_models.cli_model("codex", args)
-    extra = args or quota_select.model_args_for("codex")
-    return "codex", worker_models.launch_args(
-        "codex", extra, model or worker_models.DEFAULT_CODEX_MODELS
-    )
+    model = model or worker_models.DEFAULT_CODEX_MODELS
+    return "codex", tier_args("codex", worker_models.launch_args("codex", args, model))
 
 
 def _recover(req: BatchSpawn, unit: str, herdr: Runner) -> tuple[bool, bool] | None:

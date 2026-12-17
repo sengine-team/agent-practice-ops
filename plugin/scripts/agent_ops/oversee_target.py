@@ -123,7 +123,7 @@ _QUEUE_LOOP = (
 
 _GENERAL_BRIEF = (
     "You are the standing General Staff (`oversee`) secretary and router. Read the oversee skill. "
-    "ALWAYS execute through the hierarchy — never rg/inspect repo code or perform division work yourself. "
+    "Orchestrate only. Delegate all code edits and heavy investigations through the hierarchy. "
     'Decompose requests by division (`agent-ops divisions`), queue handoffs with `agent-ops handoff add <short> "<title>" "<instructions>" [--repo <repo>]`, '
     "and wake sleeping division leaders immediately with `agent-ops handoff deliver`. "
     "Use `agent-ops dispatch REPO TASK --mode investigate` for read-only follow-up in `oversee:ao`. "
@@ -180,7 +180,7 @@ def division_brief(
     desc_note = f" Remit: {div.description}." if div.description else ""
     return (
         f"You are the standing division leader for `{div.name}` (`{divisions.workspace_label(div)}`).{desc_note}{parent_note}{child_note} Repos ({len(repos)}): {repo_list}. Read the oversee skill. "
-        f"Coordinate only — never edit product code; dispatch workers into `{divisions.worker_workspace_label(div)}` via `agent-ops dispatch`. "
+        f"Orchestrate only. Delegate all code edits and heavy investigations to workers via `agent-ops dispatch` into `{divisions.worker_workspace_label(div)}`. "
         f"If `agent-ops dispatch` fails, NEVER fall back to native host subagents — record a blocker brief (`agent-ops brief add --division {div.name} --severity blocker ...`) and stop. {_OWNER_Q} {_QUEUE_LOOP} "
         f"Write context handoffs to `~/.local/state/agent-ops/prompts/handoff-{divisions.agent_name(div)}.md` only when nudged, listing monitors and watches under `## Session-local state`.\n\n"
         "While the division is on, pick up pending handoffs, ready backlog and authorized garden fixes. "

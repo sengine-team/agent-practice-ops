@@ -53,7 +53,7 @@ def test_desks_pin_cli_configures_desks_and_chat(
     _ = cfg.write_text("[desks]\nsleep_after_minutes = 30\n", encoding="utf-8")
     assert cli.main(["desks", "pin", "--show"]) == 0
     out = capsys.readouterr().out
-    assert "desks: kind=agy model=gemini-4-neon-low (default)" in out
+    assert "desks: quota-aware model rotation" in out
     assert "chat: kind=agy model=gemini-4-neon-low (default)" in out
     args = [
         "desks",
@@ -77,10 +77,12 @@ def test_desks_pin_cli_configures_desks_and_chat(
     assert cli.main(["desks", "pin", "--kind", "grok", "--scope", "chat"]) == 0
     _ = capsys.readouterr()
     assert host_pin.chat_host() == ("grok", None)
+    assert cli.main(["desks", "pin", "--kind", "grok"]) == 1
+    assert host_pin.chat_host() == ("grok", None)
     assert host_pin.chat_host("agy") == ("agy", "gemini-4-neon-low")
     assert cli.main(["desks", "pin", "--clear", "--scope", "all"]) == 0
     out = capsys.readouterr().out
-    assert "desks: kind=agy model=gemini-4-neon-low (default)" in out
+    assert "desks: quota-aware model rotation" in out
     assert "chat: kind=agy model=gemini-4-neon-low (default)" in out
     assert config.load_config(cfg).desk_sleep_minutes == 30
 

@@ -1062,7 +1062,7 @@ def test_cli_spawn_drives_fake_herdr_on_path(
         "--no-daemon",
         "--yolo",
         "-c",
-        "model_reasoning_effort=medium",
+        "model_reasoning_effort=low",
         "-m",
         "gpt-6.2-sol",
     ]

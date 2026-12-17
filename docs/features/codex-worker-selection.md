@@ -44,7 +44,11 @@ Outside the cutoff, set `AGENT_OPS_CODEX_MODELS` to a comma-separated list and d
 
 Include the time zone. Standing leader rotation has its own provider policy.
 
-While `worker-codex-until` is in the future, unpinned workers still launch Codex. `--strength` and `--effort` do not change that host. Outside the cutoff, `agent-ops dispatch` and `agent-ops pipeline` forward those flags to `agent-practice-quota-select pick` when `--kind` is omitted. An explicit `--model` replaces the picked model and keeps the pick's effort flag. If quota-select rejects the flags, the pick runs again without them.
+While `worker-codex-until` is in the future, unpinned workers still launch Codex. `--effort` can set their effort. Outside the cutoff, `agent-ops dispatch` and `agent-ops pipeline` forward `--strength` and `--effort` to quota-select when you omit `--kind`. If quota-select rejects the flags, Agent Ops retries the pick and applies the requested tier and effort locally. Use `--model` to choose an exact model and `--effort` to override its default.
+
+Sol, Neon, and Opus workers default to low effort. Sonnet, Terra, and Hydrogen workers default to medium. Grok workers default to `grok-4.7[fast=false,context=500k]` with medium effort. Antigravity worker units also default to Neon Low in research, consult, and plan modes. An active quota override supplies its own model and effort.
+
+Use `--strength frontier` to prefer Astra when Codex has eligible quota. For complex UX work that needs Fable, pass `--kind claude --strength frontier`.
 
 ## Verification
 

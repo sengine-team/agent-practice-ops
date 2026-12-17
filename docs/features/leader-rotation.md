@@ -56,12 +56,16 @@ checkpoint is ready.
 Rotation picks the replacement's engine in this order:
 
 1. An explicit `--kind` (and optional `--model`), or the request saved for that pane.
-2. An active `agent-quota` override.
-3. The division's `kind` in `~/.config/agent-ops/config.toml`.
-4. Antigravity (`agy --model gemini-4-neon-low`) for both General Staff (`oversee`) and
-   division leaders (`<short>:ovr`), regardless of `agent-practice-quota-select`
-   rankings or the outgoing session's engine. Worker dispatch remains on its own quota
-   path.
+2. An active `agent-quota` override for Antigravity, Claude, or Codex.
+3. The division's `kind` or the `[desks]` pin in `~/.config/agent-ops/config.toml`.
+4. The desk's next slot in the six-model rotation. The rotation starts with the latest
+   Hydrogen, Sonnet, and Terra from the local model caches, then uses Neon Low,
+   Opus Low, and Sol Low. When the scheduled provider lacks quota, the selector
+   checks the other providers at that tier. If selection returns no candidate,
+   the desk uses Neon Low.
+
+Standing desks exclude Grok, including old Grok desk pins. Worker dispatch has its
+own quota policy.
 
 ## Gotchas
 
@@ -71,8 +75,8 @@ leader pane. The next eligible rotation of that pane uses the saved provider.
 
 ## Verification
 
-- `plugin/tests/test_rotation_guard.py` covers the engine order, the 0.15 margin, a
-  skipped or unscored old engine and the Codex hook check.
+- `plugin/tests/test_rotation_guard.py` covers desk pin precedence, Grok exclusion,
+  rotation, and the Codex hook check.
 - Agent Ops checkout `a4b6b89` passed `plugin/tests/test_rotation_guard.py`.
   The early and late Codex hook-review cases both retained the checkpoint.
 - The pane-bound CLI and Stop-hook replay covers requests made before and after

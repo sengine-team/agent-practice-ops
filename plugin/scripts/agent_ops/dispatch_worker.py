@@ -119,9 +119,10 @@ def parse_mode(text: str) -> DispatchMode:
 
 
 def resolve_repo(raw: str) -> Path:
-    for path in (Path(raw).expanduser(), projects_root() / raw):
-        if path.is_dir():
-            return path.resolve()
+    candidates = (Path(raw).expanduser(), projects_root() / raw)
+    path = next(filter(Path.is_dir, candidates), None)
+    if path is not None:
+        return path.resolve()
     raise ValueError(f"repository directory not found: {raw!r}")
 
 
@@ -169,7 +170,7 @@ def worker_host(
     opts: DispatchOptions, ctx: quota_select.SelectContext
 ) -> tuple[str, tuple[str, ...], bool]:
     model = _opt_str(opts.model)
-    if (not opts.kind or opts.kind == "codex") and worker_models.codex_workers_only():
+    if worker_models.codex_pin_applies(opts.kind):
         args = quota_select.model_args_for("codex", model, opts.effort)
         return "codex", args, False
     if not opts.kind and (pinned := ctx.override()):
@@ -181,11 +182,19 @@ def worker_host(
         kind, pin_model = host_pin.chat_host(opts.kind, model)
         return (
             kind,
-            quota_select.model_args_for(kind, pin_model, opts.effort, role=ctx.role),
+            quota_select.model_args_for(kind, pin_model, opts.effort, role="chat"),
             False,
         )
     kind, extra = quota_select.select_host(ctx)
-    flags = worker_models.launch_args(kind, extra, model, ctx.environ)
+    if model is not None:
+        extra = quota_select.model_args_for(kind, model, opts.effort, role=ctx.role)
+    flags = worker_models.launch_args(
+        kind,
+        extra,
+        model,
+        ctx.environ,
+        default_effort=None if opts.effort else host_pin.worker_effort,
+    )
     return kind, flags, model is None
 
 

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from agent_ops.host_pin import KINDS, config_file, effective_pin, read_pin
+from agent_ops.host_pin import KINDS, config_file, desk_pin_allowed, pin_summary
 
 if TYPE_CHECKING:
     import argparse
@@ -124,12 +125,14 @@ def cmd_pin(args: argparse.Namespace) -> int:
             str(getattr(args, "model", "") or "").strip(),
             bool(getattr(args, "clear", False)),
         )
+        if "desks" in sections and not desk_pin_allowed(
+            updates.get("kind"), updates.get("model")
+        ):
+            print("The standing desk pool excludes Grok.", file=sys.stderr)
+            return 1
         for sec in sections:
             text = patch_section(text, sec, updates)
         _write_atomic(cfg, text)
     for sec in sections:
-        raw_k, raw_m = read_pin(sec, cfg)
-        eff_k, eff_m = effective_pin(sec, cfg)
-        src = "configured" if (raw_k or raw_m) else "default"
-        print(f"{sec}: kind={eff_k} model={eff_m or '-'} ({src})")
+        print(pin_summary(sec, cfg))
     return 0

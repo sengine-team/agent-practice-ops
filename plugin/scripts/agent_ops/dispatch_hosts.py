@@ -36,22 +36,24 @@ def unit_host(
     allow_fallback = model is None and (kind is not None or run.worker_kind != "codex")
     return (
         chosen,
-        worker_models.launch_args(chosen, extra, model, environ),
+        quota_select.model_args_for(chosen, model, role=role)
+        if model
+        else worker_models.launch_args(
+            chosen, extra, None, environ, default_effort=quota_select.worker_effort
+        ),
         allow_fallback,
     )
 
 
 def route_host(
-    run: Run, environ: Mapping[str, str], herdr: Runner
+    run: Run, environ: Mapping[str, str], _herdr: Runner
 ) -> tuple[Kind, tuple[str, ...], bool]:
     """Resolve a new route session under the effective quota policy."""
     if worker_models.codex_workers_only():
         return _codex_run_host(run)
     if pinned := quota_select.active_override("route"):
         return (*pinned, False)
-    kind, extra = quota_select.pick_oversee(
-        "route", run.worker_kind, environ=environ, herdr=herdr
-    )
+    kind, extra = quota_select.oversee_host("route", run.worker_kind)
     if run.worker_model:
         return (
             kind,
@@ -66,14 +68,17 @@ def _codex_run_host(run: Run) -> tuple[Kind, tuple[str, ...], bool]:
     return "codex", quota_select.model_args_for("codex", model), False
 
 
-def _tier_args(kind: Kind, args: tuple[str, ...]) -> tuple[str, ...]:
-    if kind != "grok":
-        return args
+def tier_args(kind: Kind, args: tuple[str, ...]) -> tuple[str, ...]:
+    """Fill in omitted model or effort flags on a configured worker tier."""
     model = worker_models.cli_model(kind, args)
     model_flag, default_model, *effort = quota_select.model_args_for(kind, model)
     if model is None:
         args = (model_flag, default_model, *args)
-    if any(arg.partition("=")[0] in ("--reasoning-effort", "--effort") for arg in args):
+    if any(
+        arg.partition("=")[0] in ("--reasoning-effort", "--effort")
+        or arg.removeprefix("-c=").startswith("model_reasoning_effort=")
+        for arg in args
+    ):
         return args
     return (*args, *effort)
 
@@ -83,13 +88,22 @@ def resolve_target(
     tiers: Mapping[Tier, tuple[TierTarget, ...]] | None,
     *,
     fallback: quota_select.SelectContext | None = None,
+    model: str | None = None,
 ) -> tuple[Kind, tuple[str, ...]]:
     """Use compatible tier flags, or resolve the host from the selection context."""
     explicit = parse_kind(fallback.explicit_kind or "") if fallback else None
     for target in (tiers or {}).get(tier, ()):
         kind = parse_kind(target.kind)
         if kind is not None and explicit in (None, kind):
-            return kind, _tier_args(kind, target.cli_args)
+            args = (
+                worker_models.launch_args(kind, target.cli_args, model)
+                if model
+                else target.cli_args
+            )
+            return kind, tier_args(kind, args)
     if fallback is not None:
-        return quota_select.select_host(fallback)
+        kind, args = quota_select.select_host(fallback)
+        return kind, quota_select.model_args_for(
+            kind, model, role=fallback.role
+        ) if model else args
     return "claude", ()

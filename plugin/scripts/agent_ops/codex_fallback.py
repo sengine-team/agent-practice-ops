@@ -53,9 +53,19 @@ def as_fallback(
     The host is the one quota selection ranks best for ``task`` among claude, grok and
     agy, or Claude when selection is not installed or gives no answer. ``pane`` moves it.
     """
-    kind, extra = quota_select.pick_via_quota(
-        task, role=role or task, exclude=("codex",), hints=opts.quota_hints
-    ) or (FALLBACK_KIND, ())
+    selected = (
+        quota_select.pick_desk_fallback(role or "oversee")
+        if task == "oversee"
+        else quota_select.pick_via_quota(
+            task, role=role or task, exclude=("codex",), hints=opts.quota_hints
+        )
+    )
+    kind, extra = selected or (
+        FALLBACK_KIND,
+        quota_select.model_args_for(
+            FALLBACK_KIND, role=role or task, hints=opts.quota_hints
+        ),
+    )
     return replace(
         opts,
         kind=kind,
@@ -85,8 +95,7 @@ def _summary(check: HookCheck, cwd: Path, kind: str) -> str:
             hint += f" For the plugin hooks, {PLUGIN_REINSTALL}."
     return (
         f"A Codex session in {cwd} would have stopped at 'Hooks need review', so agent-ops "
-        f"did not start it and started {kind} in its place: the one of claude, grok and agy "
-        "that quota selection ranks best, or claude when selection has no answer. "
+        f"did not start it and started {kind} in its place under the applicable quota policy. "
         f"{found}{refused} To fix: {hint} Then resolve this brief. Launches "
         "that hit the same keys reuse this brief while it is open, each starting whichever "
         "host ranks best at that moment."

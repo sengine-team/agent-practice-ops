@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import json
+import tomllib
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from _dispatch_helpers import fake_herdr as _dispatch_herdr
 from _dispatch_helpers import init_repo
-from agent_ops import cli, dispatch_batch, dispatch_worker, prompts, quota_select
+from agent_ops import (
+    cli,
+    dispatch_batch,
+    dispatch_worker,
+    prompts,
+    quota_desks,
+    quota_select,
+)
 from agent_ops.commands import CommandResult
 from agent_ops.tiers import TierTarget
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 
 def _fake_herdr(agents: list[dict[str, object]], calls: list[list[str]] | None = None):
@@ -36,21 +44,34 @@ def _fake_herdr(agents: list[dict[str, object]], calls: list[list[str]] | None =
 
 
 _CODEX_SOL_MED = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
+_CODEX_SOL_LOW = (*_CODEX_SOL_MED[:-1], "model_reasoning_effort=low")
 _CODEX_SOL_HIGH = (*_CODEX_SOL_MED[:-1], "model_reasoning_effort=high")
 _CLAUDE_OPUS_LOW = ("--model", "claude-opus-5-5", "--effort", "low")
+_GROK_WORKER = (
+    "--model",
+    "grok-4.7[fast=false,context=500k]",
+    "--reasoning-effort",
+    "medium",
+)
 _GROK_HIGH = ("--model", "grok-4.7", "--reasoning-effort", "high")
 
 
 @pytest.mark.parametrize(
-    ("agent", "model", "effort", "flags"),
+    ("agent", "model", "effort", "flags", "worker_flags"),
     [
-        ("codex", "gpt-6.2-sol", "high", _CODEX_SOL_HIGH),
-        ("codex", None, None, _CODEX_SOL_MED),
-        ("codex", None, "high", _CODEX_SOL_HIGH),
-        ("claude", "claude-opus-5-5", "low", _CLAUDE_OPUS_LOW),
-        ("grok", "grok-4.7", None, _GROK_HIGH),
-        ("grok", "grok-4.7", "medium", (*_GROK_HIGH[:-1], "medium")),
-        ("agy", None, None, ("--model", "gemini-4-neon-low")),
+        ("codex", "gpt-6.2-sol", "high", _CODEX_SOL_HIGH, _CODEX_SOL_LOW),
+        ("codex", None, None, _CODEX_SOL_MED, _CODEX_SOL_LOW),
+        ("codex", None, "high", _CODEX_SOL_HIGH, _CODEX_SOL_LOW),
+        ("claude", "claude-opus-5-5", "low", _CLAUDE_OPUS_LOW, _CLAUDE_OPUS_LOW),
+        ("grok", "grok-4.7", None, _GROK_HIGH, _GROK_WORKER),
+        ("grok", "grok-4.7", "medium", (*_GROK_HIGH[:-1], "medium"), _GROK_WORKER),
+        (
+            "agy",
+            "gemini-4-neon-high",
+            "high",
+            ("--model", "gemini-4-neon-high", "--effort", "high"),
+            ("--model", "gemini-4-neon-low"),
+        ),
     ],
 )
 def test_quota_and_override_format_model_and_effort(
@@ -59,6 +80,7 @@ def test_quota_and_override_format_model_and_effort(
     model: str | None,
     effort: str | None,
     flags: tuple[str, ...],
+    worker_flags: tuple[str, ...],
 ) -> None:
     data = {"active": True, "agent": agent, "model": model, "effort": effort}
     if effort is None:
@@ -73,7 +95,16 @@ def test_quota_and_override_format_model_and_effort(
     monkeypatch.setattr(quota_select, "make_runner", lambda *_args, **_kwargs: quota)
     assert quota_select.active_override("route") == (agent, flags)
     assert calls == [["override", "show", "--json", "--no-refresh"]]
-    assert quota_select.pick_via_quota("build", quota_runner=quota) == (agent, flags)
+    if agent == "agy":
+        for role in ("build", "garden", "review", "investigate"):
+            assert quota_select.active_override(role, hints=("fast", "low")) == (
+                agent,
+                flags,
+            )
+    assert quota_select.pick_via_quota("build", quota_runner=quota) == (
+        agent,
+        worker_flags,
+    )
     assert calls[-1] == ["pick", "--task", "build"]
 
 
@@ -86,7 +117,65 @@ def test_pick_via_quota_returns_none_when_runner_fails_or_is_absent(
     assert quota_select.pick_via_quota("build") is None
 
 
-@pytest.mark.parametrize("mode", ["build", "garden"])
+def test_standing_pool_rotates_across_six_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def quota(args: Sequence[str]) -> CommandResult:
+        profiles = Path(args[args.index("--profiles") + 1])
+        config = tomllib.loads(profiles.read_text())
+        allowed = set(config["tasks"]["oversee"]["agents"]) - {
+            args[i + 1] for i, flag in enumerate(args) if flag == "--exclude"
+        }
+        assert "grok" not in allowed
+        (kind,) = allowed
+        strength = args[args.index("--strength") + 1]
+        effort = args[args.index("--effort") + 1]
+        return CommandResult(
+            0,
+            json.dumps(
+                {
+                    "kind": kind,
+                    "model": config["strength"][strength][kind],
+                    "effort": config["effort"][effort].get(kind),
+                }
+            ),
+            "",
+        )
+
+    monkeypatch.setattr(quota_desks, "make_runner", lambda *_a: quota)
+    picks = [quota_select.pick_oversee("oversee", slot=i) for i in range(7)]
+    assert picks == [
+        ("agy", ("--model", "gemini-4-hydrogen-medium")),
+        ("claude", ("--model", "claude-sonnet-5-5", "--effort", "medium")),
+        ("codex", ("-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=medium")),
+        ("agy", ("--model", "gemini-4-neon-low")),
+        ("claude", _CLAUDE_OPUS_LOW),
+        ("codex", (*_CODEX_SOL_MED[:-1], "model_reasoning_effort=low")),
+        picks[0],
+    ]
+
+
+def test_standing_pool_uses_available_quota_and_rejects_grok_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    replies = iter(
+        [
+            CommandResult(0, '{"kind":"grok","model":"grok-4.7"}', ""),
+            CommandResult(
+                0, '{"kind":"claude","model":"claude-sonnet-5-5","effort":"medium"}', ""
+            ),
+        ]
+    )
+    monkeypatch.setattr(
+        quota_desks, "make_runner", lambda *_a: lambda _argv: next(replies)
+    )
+    assert quota_select.pick_oversee("route") == (
+        "claude",
+        ("--model", "claude-sonnet-5-5", "--effort", "medium"),
+    )
+
+
+@pytest.mark.parametrize("mode", ["build", "garden", "review", "investigate"])
 @pytest.mark.parametrize("source", ["explicit", "fallback", "quota", "old quota"])
 @pytest.mark.parametrize(
     ("strength", "effort", "model"),
@@ -95,8 +184,9 @@ def test_pick_via_quota_returns_none_when_runner_fails_or_is_absent(
         ("light", "", "gemini-4-hydrogen-medium"),
         ("fast", "", "gemini-4-hydrogen-medium"),
         ("balanced", "", "gemini-4-neon-low"),
-        ("max", "", "gemini-4-neon-high"),
-        ("frontier", "", "gemini-4-neon-high"),
+        ("balanced", "medium", "gemini-4-neon-medium"),
+        ("max", "", "gemini-4-neon-low"),
+        ("frontier", "", "gemini-4-neon-low"),
         ("light", "high", "gemini-4-neon-high"),
         ("light", "medium", "gemini-4-hydrogen-medium"),
     ],
@@ -140,8 +230,8 @@ def test_excluded_pick_preserves_agy_worker_strength() -> None:
     ("mode", "flags", "model"),
     [
         ("garden", ["--strength=light"], "gemini-4-hydrogen-medium"),
-        ("review", [], "gemini-4-neon-high"),
-        ("investigate", [], "gemini-4-neon-high"),
+        ("review", [], "gemini-4-neon-low"),
+        ("investigate", [], "gemini-4-neon-low"),
     ],
 )
 def test_dispatch_uses_the_agy_model_for_the_requested_mode(
@@ -174,7 +264,7 @@ def test_select_host_prefers_explicit_then_quota_then_overseer_engine(
 
     assert quota_select.select_host(
         quota_select.SelectContext("build", "build", "codex", quota_runner=bomb)
-    ) == ("codex", _CODEX_SOL_MED)
+    ) == ("codex", _CODEX_SOL_LOW)
     assert quota_select.select_host(
         quota_select.SelectContext(
             "build", "build", "codex", quota_runner=bomb, effort="high"
@@ -190,7 +280,7 @@ def test_select_host_prefers_explicit_then_quota_then_overseer_engine(
         quota_select.SelectContext(
             "build", "build", environ={"CLAUDE_CODE_SESSION_ID": "s1"}
         )
-    ) == ("claude", ())
+    ) == ("claude", _CLAUDE_OPUS_LOW)
 
     assert quota_select.select_host(
         quota_select.SelectContext("build", "build", environ={"ANTIGRAVITY_AGENT": "1"})
@@ -206,7 +296,7 @@ def test_select_host_prefers_explicit_then_quota_then_overseer_engine(
         quota_select.SelectContext(
             "build", "build", environ={"HERDR_PANE_ID": "w2:p2"}, herdr=herdr
         )
-    ) == ("grok", _GROK_HIGH)
+    ) == ("grok", _GROK_WORKER)
     assert quota_select.select_host(
         quota_select.SelectContext(
             "oversee", "route", environ={}, herdr=herdr, division_agent="ovr-ap"
@@ -255,7 +345,7 @@ def test_prompts_dispatch_and_spawn_wire_opt_in_quota_and_fallback(
     assert start_cmd[start_cmd.index("--kind") + 1] == "codex"
     assert "-m" in start_cmd
     assert start_cmd[start_cmd.index("-m") + 1] == "gpt-6.2-sol"
-    assert "model_reasoning_effort=medium" in start_cmd
+    assert "model_reasoning_effort=low" in start_cmd
 
     fb_res = dispatch_worker.dispatch_worker(
         dispatch_worker.DispatchOptions(str(repo), "Audit flags", mode="investigate"),
@@ -269,11 +359,11 @@ def test_prompts_dispatch_and_spawn_wire_opt_in_quota_and_fallback(
     ctx = quota_select.SelectContext("build", "build", quota_runner=fake_quota)
     assert dispatch_batch.resolve_target("T1", tiers, fallback=ctx) == (
         "grok",
-        _GROK_HIGH,
+        (*_GROK_HIGH[:-1], "medium"),
     )
     assert dispatch_batch.resolve_target("T2-build", tiers, fallback=ctx) == (
         "codex",
-        ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium"),
+        _CODEX_SOL_LOW,
     )
 
     assert quota_select.resolve_spawn_host(
@@ -281,7 +371,7 @@ def test_prompts_dispatch_and_spawn_wire_opt_in_quota_and_fallback(
     ) == ("agy", ("--model", quota_select.WORKER_AGY_MODEL))
     assert quota_select.resolve_spawn_host(
         None, "build", {}, _fake_herdr([]), quota_runner=fake_quota
-    ) == ("codex", ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium"))
+    ) == ("codex", _CODEX_SOL_LOW)
     assert (
         quota_select.resolve_spawn_host("bogus", "build", {}, _fake_herdr([])) is None
     )
@@ -332,3 +422,51 @@ def test_a_pick_outside_exclude_keeps_its_own_model() -> None:
         "build", quota_runner=_reply("claude", []), exclude=("codex",)
     )
     assert picked == ("claude", ("--model", "m", "--effort", "e"))
+
+
+@pytest.mark.parametrize(
+    ("kind", "strength", "effort", "expected"),
+    [
+        (
+            "codex",
+            "fast",
+            "",
+            ("-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=medium"),
+        ),
+        ("claude", "fast", "", ("--model", "claude-sonnet-5-5", "--effort", "medium")),
+        ("claude", "frontier", "", ("--model", "claude-fable-5-2", "--effort", "low")),
+        ("claude", "", "high", (*_CLAUDE_OPUS_LOW[:-1], "high")),
+        ("grok", "", "", _GROK_WORKER),
+        ("grok", "", "high", (*_GROK_WORKER[:-1], "high")),
+    ],
+)
+def test_explicit_worker_provider_applies_tier_and_effort(
+    kind: str, strength: str, effort: str, expected: tuple[str, ...]
+) -> None:
+    ctx = quota_select.SelectContext(
+        "build", explicit_kind=kind, strength=strength, effort=effort
+    )
+    assert quota_select.select_host(ctx) == (kind, expected)
+
+
+def test_frontier_prefers_available_astra_and_accepts_explicit_fable() -> None:
+    runner = _reply("claude", [{"agent": "codex", "value": 1.0, "skipped": None}])
+    ctx = quota_select.SelectContext("build", strength="frontier", quota_runner=runner)
+    assert quota_select.select_host(ctx) == (
+        "codex",
+        ("-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=low"),
+    )
+    assert quota_select.pick_via_quota(
+        "build", hints=("frontier", ""), quota_runner=runner, exclude=("codex",)
+    ) == ("claude", ("--model", "claude-fable-5-2", "--effort", "low"))
+
+
+@pytest.mark.parametrize("mode", ["research", "consult", "plan"])
+def test_spawn_uses_neon_low_when_quota_returns_neon_high(mode: str) -> None:
+    result = CommandResult(
+        0, '{"kind":"agy","model":"gemini-4-neon-high","effort":"high"}', ""
+    )
+    for kind in (None, "agy"):
+        assert quota_select.resolve_spawn_host(
+            kind, mode, {}, _fake_herdr([]), quota_runner=lambda _: result
+        ) == ("agy", ("--model", "gemini-4-neon-low"))

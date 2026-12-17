@@ -142,7 +142,7 @@ def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(tmp_path: Path) -> 
     assert (live.spawned, live.consult_needed) == (("skel",), ("hard",))
     start = next(c for c in calls if c[:2] == ["agent", "start"])
     assert start[8:10] == ["--dangerously-skip-permissions", "--disallowedTools"]
-    assert start[-2:] == ["--model", "opus"]
+    assert start[-4:] == ["--model", "opus", "--effort", "low"]
 
 
 @pytest.mark.parametrize(
@@ -204,7 +204,9 @@ def _setup_override(monkeypatch: pytest.MonkeyPatch, override: str | None) -> No
         monkeypatch.setattr(worker_models, "_check_codex_worker_quota", lambda: None)
     elif override:
         monkeypatch.setattr(
-            quota_select, "active_override", lambda _r: ("codex", ("-m", override))
+            quota_select,
+            "active_override",
+            lambda _r: ("codex", quota_select.model_args_for("codex", override)),
         )
         monkeypatch.setenv("AGENT_OPS_CODEX_MODELS", "gpt-6.1-sol")
 
@@ -290,7 +292,7 @@ def test_tick_keeps_kind_from_start(
     start = next(a for a in calls if a[:2] == ["agent", "start"])
     eff = kind or ("codex" if override else "claude")
     assert (start[3:5], qcalls) == (["--kind", eff], [])
-    fb = "sonnet" if configured_tier and kind == "claude" else None
+    fb = "sonnet" if configured_tier else "claude-opus-5-5"
     exp = model or {
         "codex": "gpt-6.2-sol",
         "agy": quota_select.WORKER_AGY_MODEL,
@@ -298,8 +300,10 @@ def test_tick_keeps_kind_from_start(
     }.get(eff)
     flag = "-m" if eff == "codex" else "--model"
     if exp:
-        assert start[-2:] == [flag, exp]
+        assert start[start.index(flag) + 1] == exp
         assert not any(a.startswith("--model=") for a in start)
+    if eff == "codex":
+        assert "model_reasoning_effort=low" in start
     folder = units.units_dir(repo, run.id)
     assert folder is not None
     (entry,) = [e for e in ledger.read(folder) if e.kind == "spawn"]
@@ -431,9 +435,20 @@ def test_tick_consult_respects_cutover_queue_delivery(
 @pytest.mark.parametrize(
     ("args", "expected"),
     [
-        ((), ("--model", "grok-4.7", "--reasoning-effort", "high")),
+        (
+            (),
+            (
+                "--model",
+                "grok-4.7[fast=false,context=500k]",
+                "--reasoning-effort",
+                "medium",
+            ),
+        ),
         (("-m=grok-4.7", "--effort=medium"), ("-m=grok-4.7", "--effort=medium")),
-        (("--model=grok-4.7-build-fast",), ("--model=grok-4.7-build-fast",)),
+        (
+            ("--model=grok-4.7-build-fast",),
+            ("--model=grok-4.7-build-fast", "--reasoning-effort", "medium"),
+        ),
     ],
 )
 def test_resolve_grok_tier_args(
@@ -445,9 +460,9 @@ def test_resolve_grok_tier_args(
 
 def test_resolve_target_slots_readonly_exempt_and_spawn_error(tmp_path: Path) -> None:
     rt = dispatch_batch.resolve_target
-    tiers = {"T1": (TierTarget("bogus", ("--x",)), TierTarget("codex", ("--m", "a")))}
+    tiers = {"T1": (TierTarget("bogus", ("--x",)), TierTarget("codex", ("-m", "a")))}
     assert (rt("T1", tiers), rt("T3", tiers), rt("T2-build", None)) == (
-        ("codex", ("--m", "a")),
+        ("codex", ("-m", "a", "-c", "model_reasoning_effort=medium")),
         ("claude", ()),
         ("claude", ()),
     )
@@ -868,11 +883,11 @@ def test_unit_host_and_worker_pin_honor_explicit_kind(
 
     monkeypatch.setattr(worker_models, "codex_workers_only", lambda: False)
     c_run = replace(run, worker_kind="codex", worker_model="gpt-6.1-sol")
-    med = ("-c", "model_reasoning_effort=medium")
+    low = ("-c", "model_reasoning_effort=low")
     assert wp(replace(req, worker_kind="codex"), row) is None
     assert uh(c_run, None, "build", {}, herdr) == (
         "codex",
-        (*med, "-m", "gpt-6.1-sol"),
+        ("-m", "gpt-6.1-sol", *low),
         False,
     )
     monkeypatch.setattr(
@@ -881,15 +896,15 @@ def test_unit_host_and_worker_pin_honor_explicit_kind(
     assert wp(req, row) == ("codex", ("-m", "gpt-6.2-sol"))
     assert uh(unp, None, "build", {}, herdr) == ("codex", ("-m", "gpt-6.2-sol"), False)
     monkeypatch.setattr(worker_models, "codex_workers_only", lambda: True)
-    assert wp(req, row) == ("codex", (*med, "-m", "gpt-6.2-sol"))
+    assert wp(req, row) == ("codex", ("-m", "gpt-6.2-sol", *low))
     assert uh(unp, None, "build", {}, herdr) == (
         "codex",
-        ("-m", "gpt-6.2-sol", *med),
+        ("-m", "gpt-6.2-sol", *low),
         False,
     )
     assert uh(c_run, None, "build", {}, herdr) == (
         "codex",
-        ("-m", "gpt-6.1-sol", *med),
+        ("-m", "gpt-6.1-sol", *low),
         False,
     )
 
