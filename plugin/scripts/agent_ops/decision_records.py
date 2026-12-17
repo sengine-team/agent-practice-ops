@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypeGuard
 
-from agent_ops import divisions
+from agent_ops import divisions, handoffs, wake
 from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject as JsonObject
+from agent_ops.jsontypes import is_list
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -114,3 +115,23 @@ def qualify_refusal(
     from agent_ops.decision_qualification import record_qualification
 
     return record_qualification(key, provenance, choices)
+
+
+def review_receipt(
+    watermark: JsonObject, notices: list[handoffs.Handoff]
+) -> handoffs.Handoff | None:
+    key = field(watermark, "key")
+    if not is_list(watermark.get("pending")):
+        _ = watermark.pop("covered", None)
+        _ = watermark.pop("key", None)
+    elif key:
+        receipt = wake.receipt_id(
+            divisions.OVERSEE_DIVISION, "", f"decisions-scan:{key}"
+        )
+        active = next((item for item in notices if item.id == receipt), None)
+        if active is not None or is_list(watermark.get("covered")):
+            return active
+        prior = handoffs.find_handoff(receipt)
+        if prior is not None and prior.delivered is not None and prior.done is None:
+            return None
+    return notices[-1]

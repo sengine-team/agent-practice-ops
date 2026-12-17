@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import re
 import tomllib
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs
-from agent_ops.dispatch_worktree_store import INTEGRATION_BLOCKER_PREFIX, worker_reports
+from agent_ops.dispatch_worktree_store import worker_reports
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from agent_ops.commands import Runner
     from agent_ops.dispatch_worktree_store import DispatchWorktree, IntegrateResult
 
@@ -148,82 +149,3 @@ def integration_branch(repo: str, git: Runner) -> str:
             f"or set it with `git config {CONFIG_KEY} <branch>`."
         )
     return branches.pop()
-
-
-def defer_integration(
-    rec: DispatchWorktree, detail: str, summary: str, state_dir: Path | None
-) -> IntegrateResult:
-    brief = briefs.add_brief(
-        briefs.BriefInput(
-            division=rec.division,
-            title=f"{INTEGRATION_BLOCKER_PREFIX}{Path(rec.repo).name}",
-            summary=summary,
-            severity="blocker",
-            repo=Path(rec.repo).name,
-            run_id=rec.dispatch_id,
-        ),
-        state_dir=state_dir,
-        reuse_open=True,
-    )
-    return rec.result("deferred", detail, brief_id=brief.id)
-
-
-def check_checkout(
-    rec: DispatchWorktree, target: str, git_run: Runner, state_dir: Path | None
-) -> IntegrateResult | None:
-    head = git_run(["-C", rec.repo, "symbolic-ref", "-q", "HEAD"])
-    branch = head.stdout.strip().removeprefix("refs/heads/")
-    if head.returncode == 0 and head.stdout.strip() == f"refs/heads/{target}":
-        return None
-    current = f"on `{branch}`" if branch else "detached or unavailable"
-    return defer_integration(
-        rec,
-        "integration branch is not checked out",
-        f"The primary checkout is {current}. Check out the integration branch `{target}` to retry.",
-        state_dir,
-    )
-
-
-def _main_readiness(
-    rec: DispatchWorktree, git_run: Runner, state_dir: Path | None
-) -> IntegrateResult | None:
-    main = git_run(["-C", rec.repo, "status", "--porcelain", "--untracked-files=no"])
-    if main.returncode != 0:
-        return rec.result("deferred", "cannot read main repo status")
-    if not main.stdout.strip():
-        return None
-    return defer_integration(
-        rec,
-        "main repo dirty",
-        f"Tracked changes in the main checkout at `{rec.repo}` are blocking "
-        "dispatch integration. Review them with `git status`. Integration "
-        "will retry once the checkout is clean.",
-        state_dir,
-    )
-
-
-def merge_readiness(
-    rec: DispatchWorktree, target: str, git_run: Runner, state_dir: Path | None
-) -> IntegrateResult | None:
-    blocked = _main_readiness(rec, git_run, state_dir)
-    if blocked is not None:
-        return blocked
-    base = git_run(
-        [
-            "-C",
-            rec.repo,
-            "merge-base",
-            "--is-ancestor",
-            rec.base_commit,
-            f"refs/heads/{target}",
-        ]
-    )
-    if base.returncode != 0:
-        return defer_integration(
-            rec,
-            "dispatch base is not verified on the integration branch",
-            f"Could not verify dispatch base `{rec.base_commit}` on integration branch `{target}`. "
-            "Review the worker commits and integrate them manually if the base has diverged.",
-            state_dir,
-        )
-    return check_checkout(rec, target, git_run, state_dir)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -25,17 +26,6 @@ if TYPE_CHECKING:
 READY_WORK_MARK = "Agent Ops ready-work check"
 _CHECK_PREFIX = f"{READY_WORK_MARK} ["
 _ITEM_IDS_MARK = "\nReady item IDs: "
-
-
-def _inbox_by_div(
-    configured: Mapping[str, divisions.Division],
-) -> dict[str, list[handoffs.Handoff]]:
-    grouped: dict[str, list[handoffs.Handoff]] = {}
-    for item in handoffs.list_handoffs(include_done=True):
-        if item.inbox and not desk_idle.is_sleep_request(item):
-            desk = divisions.find_desk(item.division.removeprefix("agent:"), configured)
-            grouped.setdefault(desk.name if desk else item.division, []).append(item)
-    return grouped
 
 
 def _fingerprint(items: tuple[str, ...]) -> str:
@@ -80,6 +70,33 @@ def _format_wake_body(div_name: str, fp: str, items: tuple[str, ...]) -> str:
     )
 
 
+def _uncovered(
+    division: str,
+    items: tuple[str, ...],
+    checks: Sequence[tuple[float, str, str]],
+    holds: set[str],
+) -> tuple[str, ...]:
+    prefix = f"ready-work:{division}:"
+    if prefix + _fingerprint(items) in holds:
+        return ()
+    held = {
+        item
+        for _, _, message in checks
+        if prefix + message[len(_CHECK_PREFIX) :].partition("]")[0] in holds
+        for item in _snapshot(message)
+    }
+    return tuple(item for item in items if _item_id(item) not in held)
+
+
+def _already_announced(
+    items: tuple[str, ...], checks: Sequence[tuple[float, str, str]], last_busy: float
+) -> bool:
+    seen = set[str]().union(
+        *(_snapshot(body) for since, _, body in checks if since >= last_busy)
+    )
+    return {_item_id(item) for item in items} <= seen
+
+
 def _wake_ready_work(
     div: divisions.Division,
     loaded: Mapping[str, divisions.Division],
@@ -87,39 +104,30 @@ def _wake_ready_work(
     inbox: Sequence[handoffs.Handoff],
     last_busy: float,
 ) -> bool:
-    items = leader_load.ready_work_items(div, loaded, scope)
-    if not items:
-        return False
+    holds = ready_work_keys(div.name, scope.root)
+    items = tuple(
+        item
+        for item in leader_load.ready_work_items(
+            div, loaded, replace(scope, held=frozenset(holds))
+        )
+        if not wake.is_garden_escalation(_item_id(item).removeprefix("handoff "))
+    )
     stem = handoffs.division_file(div.name, inbox=True, state_dir=scope.root).stem
     archive = scope.root / "archive" / "handoffs" / f"inbox-{stem}.jsonl"
     checks = list(desk_idle.ready_checks(inbox, archive, _CHECK_PREFIX))
-    prefix = f"ready-work:{div.name}:"
-    holds = ready_work_keys(div.name, scope.root)
-    if prefix + _fingerprint(items) in holds:
+    candidates = _uncovered(div.name, items, checks, holds)
+    if not candidates:
         return False
-    covered = {
-        item
-        for _, _, message in checks
-        if prefix + message[len(_CHECK_PREFIX) :].partition("]")[0] in holds
-        for item in _snapshot(message)
-    }
-    items = tuple(item for item in items if _item_id(item) not in covered)
-    if not items:
-        return False
-    fp = _fingerprint(items)
-    key = prefix + fp
+    fp = _fingerprint(candidates)
+    key = f"ready-work:{div.name}:{fp}"
     created, receipt, message = max(checks, default=(0.0, "", ""))
-    if key in holds or (
-        created >= last_busy
-        and (
-            {_item_id(item) for item in items} <= _snapshot(message)
-            or message.startswith(f"{_CHECK_PREFIX}{fp}] ")
-        )
-    ):
+    if key in holds or _already_announced(candidates, checks, last_busy):
+        return False
+    if created >= last_busy and message.startswith(f"{_CHECK_PREFIX}{fp}] "):
         return False
     receipt_key = f"{key}:after:{receipt}"
     opts = wake.WakeOptions(key=receipt_key, now=scope.moment, pointer=True)
-    body = _format_wake_body(div.name, fp, items)
+    body = _format_wake_body(div.name, fp, candidates)
     result = wake.wake_agent(
         divisions.agent_name(div), body, division=div.name, opts=opts
     )
@@ -153,7 +161,7 @@ def wake_idle_ready(
     if not targets:
         return []
     root = divisions.state_path()
-    inboxes = _inbox_by_div(configured)
+    inboxes = desk_sleep.ready_inboxes(configured)
     scope = leader_load.ReadyScope(
         root,
         moment,

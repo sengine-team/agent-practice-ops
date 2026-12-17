@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    briefs,
     division_ready_active,
     division_ready_plans,
     divisions,
@@ -22,11 +22,6 @@ if TYPE_CHECKING:
 
 READY_GRACE_S = 300.0
 READY_PLAN_WINDOW_S = 24 * 3600.0
-_HEARTBEAT_PREFIX = "Dispatched worker ended a turn"
-_HEARTBEAT_MSG = "without filing a manual brief"
-_READY_BRIEF_RE = re.compile(
-    r"\b(?:plan|audit|gaps?|remediation|docs/plans/)\b", re.IGNORECASE
-)
 
 
 @dataclass(frozen=True)
@@ -40,6 +35,7 @@ class ReadyScope:
     obsolete: frozenset[str] = frozenset()
     git: Runner | None = None
     activity: division_ready_active.ActivityIndex | None = None
+    held: frozenset[str] = frozenset()
 
 
 def _ready_handoffs(safe: str, scope: ReadyScope) -> list[str]:
@@ -50,53 +46,28 @@ def _ready_handoffs(safe: str, scope: ReadyScope) -> list[str]:
         hid = str(row.get("id") or "")
         delivered = division_ready_active.num_field(row.get("delivered"))
         standing = bool(str(row.get("run_length") or "").strip())
-        if (
-            row.get("done") is None
-            and delivered is not None
-            and not standing
-            and hid not in scope.obsolete
-            and scope.moment - delivered >= scope.grace_s
-        ):
+        if row.get("done") is not None or row.get("inbox") or row.get("runs"):
+            continue
+        pending = not standing and hid not in scope.held and hid not in scope.obsolete
+        aged = delivered is not None and scope.moment - delivered >= scope.grace_s
+        if pending and aged:
             out.append(f"handoff {hid}: {row.get('title') or hid}")
     return out
 
 
-def _info_brief_ready(
-    row: JsonObject, scope: ReadyScope, latest: float, merged_ids: frozenset[str]
-) -> bool:
-    created = division_ready_active.num_field(row.get("created"))
-    run_id = str(row.get("run_id") or "")
-    title, summary = str(row.get("title") or ""), str(row.get("summary") or "")
-    if created is None or not run_id or scope.moment - created > scope.window_s:
-        return False
-    if (
-        latest > created
-        or title.startswith(_HEARTBEAT_PREFIX)
-        or _HEARTBEAT_MSG in summary
-    ):
-        return False
-    return run_id not in merged_ids or bool(
-        _READY_BRIEF_RE.search(f"{title} {summary}")
-    )
-
-
 def _ready_briefs(
-    safe: str, scope: ReadyScope, latest: float, merged_ids: frozenset[str]
+    division: str, scope: ReadyScope, merged: frozenset[str]
 ) -> list[str]:
-    out: list[str] = []
-    for row in divisions.read_json_list(scope.root / "briefs" / f"{safe}.json"):
-        created = division_ready_active.num_field(row.get("created"))
-        if row.get("resolved") is not None or created is None:
-            continue
-        if scope.moment - created < scope.grace_s:
-            continue
-        sev, bid = str(row.get("severity") or ""), str(row.get("id") or "")
-        title = str(row.get("title") or "brief")
-        if sev == "blocker":
-            out.append(f"blocker {bid}: {title}")
-        elif sev == "info" and _info_brief_ready(row, scope, latest, merged_ids):
-            out.append(f"brief {bid}: {title}")
-    return out
+    return [
+        f"blocker {brief.id}: {brief.title}"
+        for brief in briefs.list_briefs(division, state_dir=scope.root)
+        if brief.severity == "blocker"
+        and not brief.is_integration_blocker
+        and not brief.has_hold
+        and brief.id not in scope.held
+        and brief.run_id not in scope.held | merged
+        and scope.moment - brief.created >= scope.grace_s
+    ]
 
 
 def direct_repos_map(
@@ -142,7 +113,7 @@ def ready_work_items(
     latest = index.latest_at.get(div.name, 0.0)
     merged = index.merged_ids.get(div.name, frozenset())
     safe = div.name.replace("/", "_").strip() or "general"
-    items = _ready_handoffs(safe, scope) + _ready_briefs(safe, scope, latest, merged)
+    items = _ready_handoffs(safe, scope) + _ready_briefs(div.name, scope, merged)
     window = (scope.grace_s, scope.window_s)
     repos = (
         direct_repos_map(loaded) if index.repos_by_div is None else index.repos_by_div

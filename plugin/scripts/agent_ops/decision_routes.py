@@ -104,27 +104,28 @@ def notify_reviews(
     prior = watermark.get("revisions")
     revisions = prior if isinstance(prior, JsonObject) else JsonObject()
     changed = {k for k, rev in current.items() if revisions.get(k) != rev}
-    needed = changed if live else (still_live | changed)
-    if needed:
-        raw_fp = json.dumps([field(watermark, "key"), current], sort_keys=True).encode()
+    needed = still_live | changed
+    if needed and not live:
+        raw_fp = json.dumps({k: current[k] for k in needed}, sort_keys=True).encode()
         fp = hashlib.sha256(raw_fp).hexdigest()
-        if not live:
-            body = _review_body(rows, needed)
-            if not notify_oversee(desk, body, f"decisions-scan:{fp}"):
-                kept = revisions.keys() - still_live
-                watermark["revisions"] = JsonObject((k, revisions[k]) for k in kept)
-                _ = watermark.pop("pending", None)
-                return
-            still_live = set[str]()
-        watermark["key"], live = fp, True
+        body = _review_body(rows, needed)
+        if not notify_oversee(desk, body, f"decisions-scan:{fp}"):
+            kept = revisions.keys() - still_live
+            watermark["revisions"] = JsonObject((k, revisions[k]) for k in kept)
+            _ = watermark.pop("pending", None)
+            _ = watermark.pop("covered", None)
+            return
+        watermark.update(key=fp, covered=sorted(needed))
+        live = True
     for row in rows:
         if field(row, "id") in current:
             row["notified"] = decision_briefs.review_key(row)
     watermark["revisions"] = JsonObject(current)
     if live:
-        watermark["pending"] = sorted(still_live | needed)
+        watermark["pending"] = sorted(needed)
     else:
         _ = watermark.pop("pending", None)
+        _ = watermark.pop("covered", None)
 
 
 def _wake_brief_review(row: JsonObject) -> None:

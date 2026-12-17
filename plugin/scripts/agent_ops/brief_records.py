@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from agent_ops.jsontypes import JsonObject
 
 Severity = Literal["info", "decision", "blocker"]
+INTEGRATION_BLOCKER_PREFIX = "Dispatch integration deferred for "
 SEVERITIES: tuple[Severity, ...] = ("info", "decision", "blocker")
 _PASS_RE = re.compile(r"\A(?!.*gate: fail).*gate: pass", re.I | re.S)
 _SHA_RE = re.compile(r"(?i)(?<![0-9a-f])commit:\s*[0-9a-f]{40,64}(?![0-9a-f])")
@@ -58,16 +59,25 @@ class Brief:
         )
 
     @property
+    def is_integration_blocker(self) -> bool:
+        return (self.severity, self.title) == (
+            "blocker",
+            f"{INTEGRATION_BLOCKER_PREFIX}{self.repo}",
+        )
+
+    @property
+    def has_hold(self) -> bool:
+        matches = _HOLD_RE.findall(f"{self.title}\n{self.summary}".lower())
+        return bool(set(map(str.strip, matches)) - {"", "none", "no", "n/a"})
+
+    @property
     def wakes_desk(self) -> bool:
         """True when filing this brief should wake its division desk."""
         if self.severity != "info" or not self.is_worker_result:
             return self.severity != "info"
         text = f"{self.title}\n{self.summary}"
-        holds = (m[1].strip().lower() for m in _HOLD_RE.finditer(text))
         return not (
-            _PASS_RE.search(text)
-            and _SHA_RE.search(text)
-            and all(h in {"", "none", "no", "n/a"} for h in holds)
+            _PASS_RE.search(text) and _SHA_RE.search(text) and not self.has_hold
         )
 
     def wake_reason(self) -> str:

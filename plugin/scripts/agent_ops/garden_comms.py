@@ -18,8 +18,9 @@ from agent_ops import (
     wake,
 )
 from agent_ops.dispatch_worktree import scan_conflicts
-from agent_ops.garden_inbox import closed_worker_owners, scan_inboxes
+from agent_ops.garden_inbox import closed_worker_owners, pointer_finding, scan_inboxes
 from agent_ops.garden_repos import repo_inbox_owners
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -30,7 +31,6 @@ if TYPE_CHECKING:
 
     type _Divs = Mapping[str, divisions.Division]
 
-_POINTER_S = 1800.0
 _REPO_RE = re.compile(r"\(repo:\s*([^)]+)\)")
 _BRACKET_RE = re.compile(r"\[([^\]]+)\]")
 _ADHOC_RE = re.compile(r"^adhoc \(([^)]+)\):")
@@ -53,19 +53,6 @@ _SYS_PREFIXES = frozenset(
 )
 
 
-def _pointer_finding(mark: Path, divs: _Divs, now: float) -> str | None:
-    try:
-        if (now - mark.stat().st_mtime) <= _POINTER_S:
-            return None
-        target = mark.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    cands = (target, (q := mark.stem), q.removeprefix("agent:"))
-    desk = next((d for c in cands if c and (d := divisions.find_desk(c, divs))), None)
-    tag = f"desk {divisions.agent_name(desk)}" if desk else "no desk"
-    return f"comms: stale pointer >30m [{q}] target={target or '?'} ({tag})"
-
-
 def scan_comms(
     state_dir: Path, divs: _Divs, *, now: float, herdr: Runner | None = None
 ) -> list[str]:
@@ -73,9 +60,11 @@ def scan_comms(
     root = state_dir / "handoffs"
     marks = sorted((root / "pointers").glob("*.pointer"))
     splits = {m.stem for m in marks if m.stem.startswith("agent:")}
-    out = [f for m in marks if (f := _pointer_finding(m, divs, now))]
+    out = [f for m in marks if (f := pointer_finding(m, divs, now))]
     obs = wake.obsolete_decision_receipts(state_dir)
-    owners = repo_inbox_owners(divs) | closed_worker_owners(state_dir, herdr)
+    owners = repo_inbox_owners(divs) | closed_worker_owners(
+        state_dir, _live_panes(herdr)
+    )
     out.extend(scan_inboxes(state_dir, now, obs, splits, owners))
     found = [
         f"comms: split inbox [{q}] resolves to division {d.name}"
@@ -169,3 +158,20 @@ def scan_handoffs(
     if scope.target is not None:
         return garden_report.scoped_findings(scope.target, stalled, scope.loaded)
     return list(chain.from_iterable(stalled.values()))
+
+
+def _live_panes(run: Runner | None) -> set[str] | None:
+    if run is None:
+        return None
+    reply = run(["pane", "list"])
+    raw = loads_object(reply.stdout) if reply.returncode == 0 else None
+    result = raw.get("result") if raw is not None else None
+    rows = result.get("panes") if isinstance(result, JsonObject) else None
+    if not is_list(rows):
+        return None
+    ids = {
+        pane
+        for row in rows
+        if isinstance(row, JsonObject) and isinstance(pane := row.get("pane_id"), str)
+    }
+    return ids if len(ids - {""}) == len(rows) else None

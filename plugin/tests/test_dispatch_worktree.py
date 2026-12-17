@@ -556,6 +556,42 @@ def test_dirty_main_files_one_blocker_per_dispatch_and_reconciles_landed_tip(
     assert {b.run_id for b in _blockers(state)} == {"d-two"}
 
 
+def test_deferred_integration_replay_after_resolve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _setup_env(tmp_path, monkeypatch)
+    repo = tmp_path / "agent-practice-deferred"
+    _init_repo(repo)
+    rec = _feature_worktree(repo, state, "d-deferred", "ao-deferred")
+    _file_result(repo, rec.dispatch_id)
+    _git(repo, "switch", "-c", "other")
+    wakes: list[str] = []
+    monkeypatch.setattr(
+        "agent_ops.briefs.desk_hook.wake",
+        lambda _desk, reason: wakes.append(reason) or "",
+    )
+    [first] = _integrate(state)
+    assert first.outcome == "deferred"
+    assert briefs.resolve_brief(first.brief_id, state_dir=state) is not None
+    _git(repo, "switch", "-c", "another")
+    for _ in range(10):
+        [result] = _integrate(state)
+        assert result == first
+    assert len(wakes) == 1
+    assert _blockers(state) == []
+    found = briefs.list_briefs(rec.division, include_resolved=True, state_dir=state)
+    assert [brief.id for brief in found if brief.severity == "blocker"] == [
+        first.brief_id
+    ]
+
+    _git(repo, "switch", "main")
+    _ = (repo / "app.txt").write_text("local edit\n", encoding="utf-8")
+    [changed] = _integrate(state)
+    assert changed.detail == "main repo dirty"
+    assert changed.brief_id != first.brief_id
+    assert len(wakes) == 2
+
+
 @pytest.mark.parametrize("mode", ["observe", "enforce"])
 def test_tick_dispatches_verifies_tip_receipt_without_storing_hold(
     tmp_path: Path,

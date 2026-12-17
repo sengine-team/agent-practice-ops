@@ -13,6 +13,7 @@ import pytest
 from agent_ops import (
     briefs,
     cli,
+    desk_hook,
     desk_ready,
     division_pause,
     division_ready,
@@ -134,12 +135,9 @@ def test_ready_work_detects_newly_landed_plans_and_filters_terminal_or_old(
 
     scope = division_ready.ReadyScope(tmp_path / "state", NOW)
     items = division_ready.ready_work_items(div, loaded, scope)
-    assert items == (
-        "plan agent-practice-ops/docs/plans/draft-local.md",
-        "plan agent-practice-ops/docs/plans/ready.md",
-    )
+    assert items == ("plan agent-practice-ops/docs/plans/draft-local.md",)
 
-    # Newer work retires the draft candidate. An active plan remains open.
+    # An active plan stays eligible after newer work lands.
     divisions.write_json_list(
         scope.root / "dispatch-worktrees.json",
         [
@@ -257,14 +255,71 @@ def test_ready_work_detects_open_handoffs_and_actionable_briefs(tmp_path: Path) 
     items = division_ready.ready_work_items(div, loaded, scope)
     assert any(i.startswith("handoff h-open:") for i in items)
     assert any(i.startswith("blocker ") and "Merge conflict" in i for i in items)
-    assert any("Audit findings" in i for i in items)
-    assert any("gate: pass wake-gap plan" in i for i in items)
+    assert len(items) == 2
     assert not any(
         "h-standing" in i or "h-fresh" in i or "h-obsolete" in i for i in items
     )
     assert not any(
         "Owner choice" in i or "fix typo" in i or "ended a turn" in i for i in items
     )
+
+
+def test_ready_replay_after_ack_ignores_passive_and_held_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = _init_repo(tmp_path / "repo")
+    _, loaded = _divs(repo)
+    _commit_plan(repo, "ready.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 600)
+    monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
+    idle = _herdr_runner([{"name": "ovr-ap", "agent_status": "idle"}])
+    assert desk_ready.wake_idle_ready("ap", NOW, herdr=idle) == ["agent-practice"]
+    [notice] = handoffs.list_handoffs("agent-practice", inbox=True)
+    assert handoffs.acknowledge(notice, now=NOW + 1) is not None
+
+    for item in (
+        briefs.BriefInput(
+            "agent-practice",
+            "Decision disposition",
+            "acknowledged",
+            "info",
+            run_id="d-1",
+        ),
+        briefs.BriefInput(
+            "agent-practice",
+            "Dispatch integration deferred for repo",
+            "wrong branch",
+            "blocker",
+            "repo",
+            "d-2",
+        ),
+        briefs.BriefInput("agent-practice", "Waiting", "hold: owner review", "blocker"),
+    ):
+        _ = briefs.add_brief(item, now=NOW - 400)
+    generated = handoffs.add_handoff(
+        handoffs.HandoffInput(
+            "agent-practice", "Garden escalation (1 L2, 0 L3)", "digest", inbox=True
+        ),
+        now=NOW - 400,
+        receipt="h-garden-esc-agent-practice-sample",
+    )
+    assert handoffs.acknowledge(generated, now=NOW + 2) is not None
+    wakes: list[str] = []
+    desk_hook.register(lambda _target, reason: (wakes.append(reason), "awake")[1])
+    existing = handoffs.list_handoffs("agent-practice", include_done=True)
+    existing_briefs = briefs.list_briefs("agent-practice")
+    for step in range(10):
+        assert desk_ready.wake_idle_ready("ap", NOW + 10 + step * 30, herdr=idle) == []
+    assert handoffs.list_handoffs("agent-practice", include_done=True) == existing
+    assert briefs.list_briefs("agent-practice") == existing_briefs
+    assert wakes == []
+
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "agent-practice", "Merge conflict", "fix", "blocker", notify=False
+        ),
+        now=NOW - 400,
+    )
+    assert desk_ready.wake_idle_ready("ap", NOW + 320, herdr=idle) == ["agent-practice"]
 
 
 def test_fresh_division_garden_repo_fix_is_ready(tmp_path: Path) -> None:
@@ -293,7 +348,7 @@ def test_only_observed_or_queued_work_and_owner_questions_suppress_ready_work(
 ) -> None:
     repo = _init_repo(tmp_path / "repo")
     div, loaded = _divs(repo)
-    _commit_plan(repo, "ready.md", "---\nkind: plan\nstatus: draft\n---\n", NOW - 600)
+    _commit_plan(repo, "ready.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 600)
     root = tmp_path / "state"
     if kind == "worktree":
         divisions.write_json_list(
@@ -377,7 +432,7 @@ def test_ready_work_ack_suppresses_repeats_until_capacity_changes(
 ) -> None:
     repo = _init_repo(tmp_path / "repo")
     _, loaded = _divs(repo)
-    _commit_plan(repo, "ready.md", "---\nkind: plan\nstatus: draft\n---\n", NOW - 600)
+    _commit_plan(repo, "ready.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 600)
     monkeypatch.setattr(divisions, "load_divisions", lambda *_a, **_k: loaded)
 
     idle = _herdr_runner(
@@ -529,7 +584,7 @@ def test_handoff_deliver_cli_wakes_and_flushes_pointer_for_idle_ready_plan(
     repo = _init_repo(tmp_path / "agent-practice-ops")
     now = time.time()
     _commit_plan(
-        repo, "ready-cli.md", "---\nkind: plan\nstatus: draft\n---\n", now - 600
+        repo, "ready-cli.md", "---\nkind: plan\nstatus: active\n---\n", now - 600
     )
     cfg = tmp_path / "config" / "agent-ops"
     cfg.mkdir(parents=True)
@@ -581,7 +636,7 @@ def test_parent_ignores_child_repo_and_expired_run_does_not_suppress(
 ) -> None:
     child_repo = _init_repo(tmp_path / "pdomain-data")
     _commit_plan(
-        child_repo, "child.md", "---\nkind: plan\nstatus: draft\n---\n", NOW - 600
+        child_repo, "child.md", "---\nkind: plan\nstatus: active\n---\n", NOW - 600
     )
     loaded = divisions.parse_divisions(
         {
