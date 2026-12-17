@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
     cleanup_branches,
     cleanup_git,
+    cleanup_state,
     cleanup_supersession,
     cleanup_worktree_eval,
     dirty_report,
+    dispatch_worktree_store,
     host_config,
 )
 
@@ -50,6 +52,7 @@ class ReapScope:
     cwd: Path | None = None
     divisions_by_dispatch: Mapping[str, str] | None = None
     pending_integration_ids: frozenset[str] = frozenset()
+    dispatch_snapshot_ids: frozenset[str] = frozenset()
     include_runs: bool = True
     prune_branches: bool = True
     proofs: cleanup_supersession.CleanupProofs = field(default_factory=_empty_proofs)
@@ -101,6 +104,34 @@ def _reap_repo(
     return True
 
 
+def _reap_repo_guarded(
+    repo: Path,
+    cfg: ReapScope,
+    ctx: cleanup_worktree_eval.EvalContext,
+    acc: cleanup_worktree_eval.SweepAcc,
+) -> bool:
+    state = cfg.state_dir
+    if not cfg.apply or state is None:
+        return _reap_repo(repo, cfg, ctx, acc)
+    try:
+        with dispatch_worktree_store.dispatch_lock(repo, state, fail_fast=True):
+            tracked = cleanup_state.protected_dispatch_ids(state)
+            if tracked is None:
+                acc.refused.append(f"{repo.name}: store unreadable")
+                return False
+            # These dispatches were absent when the sweep checked live activity.
+            active = cfg.active_ids | (tracked - cfg.dispatch_snapshot_ids)
+            return _reap_repo(
+                repo,
+                replace(cfg, active_ids=active),
+                replace(ctx, active_ids=active),
+                acc,
+            )
+    except BlockingIOError:
+        acc.refused.append(f"{repo.name}: dispatch lock busy")
+        return False
+
+
 def reap_worktrees(
     repos: tuple[Path, ...], git: Runner, scope: ReapScope | None = None
 ) -> WorktreeCleanup:
@@ -131,7 +162,7 @@ def reap_worktrees(
     acc = cleanup_worktree_eval.SweepAcc()
     incomplete = busy is None
     for repo in repos:
-        if not _reap_repo(repo, cfg, ctx, acc):
+        if not _reap_repo_guarded(repo, cfg, ctx, acc):
             incomplete = True
     return WorktreeCleanup(
         tuple(acc.reaped),

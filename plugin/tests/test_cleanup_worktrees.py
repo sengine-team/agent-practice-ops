@@ -1507,3 +1507,57 @@ def test_hold_added_during_worktree_removal_preserves_branch(
         "dispatch/d-race-merged",
     ):
         assert branch in _git(repo, "branch", "--list", branch)
+
+
+def test_dispatch_launched_after_cleanup_snapshot_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    state.mkdir()
+    base = _init_repo(repo)
+    stale = _add_worktree(repo, "dispatch-d-stale", "dispatch/d-stale")
+    dispatch_worktree.upsert_record(_rec("d-stale", repo, stale, base), state)
+    new = repo / ".worktrees" / "dispatch-d-new"
+    load = dispatch_worktree.load_worktrees
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(state))
+
+    def launch_after_snapshot(
+        state_dir: Path | None = None,
+    ) -> list[dispatch_worktree_store.DispatchWorktree]:
+        snapshot = load(state_dir)
+        if not new.exists():
+            with dispatch_worktree.dispatch_lock(repo):
+                tree = _add_worktree(repo, new.name, "dispatch/d-new")
+                dispatch_worktree.upsert_record(
+                    _rec("d-new", repo, tree, base, ts=10_001.0), state
+                )
+        return snapshot
+
+    monkeypatch.setattr(dispatch_worktree, "load_worktrees", launch_after_snapshot)
+    result = _sweep(state, repo)
+
+    assert new.is_dir()
+    assert _git(repo, "rev-parse", "dispatch/d-new").strip() == base
+    assert result.worktrees_reaped == ("d-stale",)
+    assert not stale.exists()
+    assert {rec.dispatch_id: rec.status for rec in load(state)} == {
+        "d-new": "active",
+        "d-stale": "reaped",
+    }
+
+
+def test_cleanup_skips_dispatch_worktree_while_launch_holds_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, repo = tmp_path / "state", tmp_path / "demo"
+    base = _init_repo(repo)
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(state))
+
+    with dispatch_worktree.dispatch_lock(repo):
+        new = _add_worktree(repo, "dispatch-d-new", "dispatch/d-new")
+        result = _sweep(state, repo)
+
+        assert new.is_dir()
+        assert _git(repo, "rev-parse", "dispatch/d-new").strip() == base
+        assert result.worktrees_reaped == ()
+        assert result.worktrees_refused == ("demo: dispatch lock busy",)

@@ -54,7 +54,8 @@ def return_branch(
         return rec, copy_err
     if blocked:
         return _save_blocked(rec, run, tip, base, state_dir)
-    return _track_worktree(rec, run, tip, base, state_dir=state_dir)
+    with dispatch_worktree.dispatch_lock(Path(rec.repo), state_dir):
+        return _track_worktree(rec, run, tip, base, state_dir=state_dir)
 
 
 def _track_worktree(

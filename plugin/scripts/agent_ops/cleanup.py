@@ -200,6 +200,7 @@ def _reap_worktrees_pass(
         live_cwds=live.cwds,
         divisions_by_dispatch=divs,
         pending_integration_ids=pending,
+        dispatch_snapshot_ids=frozenset(r.dispatch_id for r in records),
         proofs=proofs,
         state_dir=state,
         now=moment,

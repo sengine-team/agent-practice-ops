@@ -187,7 +187,7 @@ def dispatch_lock(
     repo: Path, state_dir: Path | None = None, *, fail_fast: bool = False
 ) -> Generator[None]:
     """Serialize dispatch launch and landing decisions for one repository."""
-    state = divisions.state_path() if state_dir is None else state_dir
+    state = state_root(state_dir)
     key = hashlib.sha256(str(repo.resolve()).encode()).hexdigest()
     path = state / "locks" / f"dispatch-{key}.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
