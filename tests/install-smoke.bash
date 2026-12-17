@@ -340,7 +340,7 @@ grep -Fq 'Would copy the Agent Ops dashboard service without enabling it.' <<<"$
 "$root/install.sh" --dashboard-service
 [[ -f $dashboard && ! -L $dashboard ]]
 cmp "$installed/plugin/systemd/agent-ops-dashboard.service" "$dashboard"
-for setting in 'ExecStart=/home/ntw/.local/bin/agent-ops dashboard serve --port 8765 --origin https://omarchy-main.tailb052f9.ts.net:8447 --actions' Restart=on-failure RestartSec=3 WantedBy=default.target; do
+for setting in 'ExecStart=/usr/bin/env uv run --with waitress==3.0.2 --no-project /home/ntw/.local/bin/agent-ops dashboard serve --port 8765 --origin https://omarchy-main.tailb052f9.ts.net:8447 --actions' Restart=on-failure RestartSec=3 WantedBy=default.target; do
 	grep -Fxq "$setting" "$dashboard"
 done
 printf '%s\n' changed >>"$installed/plugin/systemd/agent-ops-dashboard.service"

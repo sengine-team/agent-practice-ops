@@ -3,7 +3,7 @@ Description=Agent Ops dashboard
 
 [Service]
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/share/mise/shims
-ExecStart=/home/ntw/.local/bin/agent-ops dashboard serve --port 8765 --origin https://omarchy-main.tailb052f9.ts.net:8447 --actions
+ExecStart=/usr/bin/env uv run --with waitress==3.0.2 --no-project /home/ntw/.local/bin/agent-ops dashboard serve --port 8765 --origin https://omarchy-main.tailb052f9.ts.net:8447 --actions
 Restart=on-failure
 RestartSec=3
 
