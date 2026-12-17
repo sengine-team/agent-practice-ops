@@ -362,6 +362,12 @@
       "agent_ops.cli -> agent_ops.tools : plugin/scripts/agent_ops/commands.py": {
         "value": 1
       },
+      "agent_ops.cli -> agent_ops.transcript_archive : plugin/scripts/agent_ops/transcript_archive_cli.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-16",
+        "reason": "Lead grant b-20261217-0051-579c and expert review b-20261217-0051-342e. The operator command registers and dispatches the host-local archive operation.",
+        "value": 1
+      },
       "agent_ops.cli -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
         "value": 1
       },
@@ -437,6 +443,12 @@
       "agent_ops.codex_trust -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
+      "agent_ops.context_usage -> agent_ops.transcript_archive : plugin/scripts/agent_ops/transcript_archive.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-16",
+        "reason": "Lead grant b-20261217-0051-579c and expert review b-20261217-0051-342e. Context totals require archived transcript samples and logical source resolution.",
+        "value": 1
+      },
       "agent_ops.dashboard_actions -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
         "accepted": "2026-12-16",
         "expires": "2027-03-15",
@@ -459,6 +471,12 @@
         "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
+        "value": 1
+      },
+      "agent_ops.dashboard_index -> agent_ops.transcript_archive : plugin/scripts/agent_ops/transcript_archive.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-16",
+        "reason": "Lead grant b-20261217-0051-579c and expert review b-20261217-0051-342e. Dashboard refresh stamps archived sources and recovers Grok activity paths.",
         "value": 1
       },
       "agent_ops.dashboard_snapshot -> agent_ops.decisions : plugin/scripts/agent_ops/decision_records.py": {
@@ -1112,6 +1130,12 @@
         "value": 1
       },
       "agent_ops.garden -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
+        "value": 1
+      },
+      "agent_ops.garden_determinism -> agent_ops.transcript_archive : plugin/scripts/agent_ops/transcript_archive.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-16",
+        "reason": "Lead grant b-20261217-0051-579c and expert review b-20261217-0051-342e. The determinism audit reads bounded transcript samples from cold archives.",
         "value": 1
       },
       "agent_ops.garden_prune -> agent_ops.divisions : plugin/scripts/agent_ops/brief_records.py": {
@@ -2113,6 +2137,12 @@
       "agent_ops.token_usage -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
         "value": 1
       },
+      "agent_ops.token_usage -> agent_ops.transcript_archive : plugin/scripts/agent_ops/transcript_archive.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-16",
+        "reason": "Lead grant b-20261217-0051-579c and expert review b-20261217-0051-342e. Usage discovery and parsing resolve cold archives through the original transcript path.",
+        "value": 1
+      },
       "agent_ops.units -> agent_ops.base : plugin/scripts/agent_ops/paths.py": {
         "value": 1
       },
@@ -2129,6 +2159,12 @@
         "value": 1
       },
       "agent_ops.units -> agent_ops.tools : plugin/scripts/agent_ops/jsontypes.py": {
+        "value": 1
+      },
+      "agent_ops.usage_events -> agent_ops.transcript_archive : plugin/scripts/agent_ops/transcript_archive.py": {
+        "accepted": "2026-12-16",
+        "expires": "2027-03-16",
+        "reason": "Lead grant b-20261217-0051-579c and expert review b-20261217-0051-342e. Event decoding reads archived bytes and resolves Grok activity sidecars.",
         "value": 1
       },
       "agent_ops.wake -> agent_ops.handoff_messages : plugin/scripts/agent_ops/handoff_messages.py": {
