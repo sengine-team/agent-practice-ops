@@ -226,6 +226,11 @@ def test_scan_systemd_failed_attributes_host_provider_units(
     host = str(proj / "host-settings")
     monkeypatch.setenv("AGENT_OPS_HOST_REPO", host)
     direct_u = hp / "agent-practice-builds/abc/u.service"
+    (proj / "standardebooks-corpus").mkdir(parents=True)
+    managed = tmp_path / ".config/systemd/user/se-epub-sync.service"
+    managed.write_text("# Managed by standardebooks-corpus/epub_sync\n[Unit]\n")
+    stale = tmp_path / ".config/systemd/user/gone.service"
+    stale.write_text("# Managed by no-such-repo/x\n")
     startup = f"{link}\n{{ path=/bin/sh }}\n"
     cases = {
         "startup.service": (startup, f"{proj}/agent-practice-ops"),
@@ -234,6 +239,11 @@ def test_scan_systemd_failed_attributes_host_provider_units(
         "git.service": (f"{git_unit}\n", str(git_repo.resolve())),
         "shallow.service": (f"{hp}/agent-practice-ops/stray.service\n", host),
         "fallback.service": ("/usr/lib/systemd/user/other.service\n", host),
+        "managed.service": (
+            f"{{ path=/usr/bin/python3 }}\n{managed}\n",
+            f"{proj}/standardebooks-corpus",
+        ),
+        "stale.service": (f"{stale}\n", host),
     }
     failed = "".join(f"{u} loaded failed failed x\n" for u in cases)
 
