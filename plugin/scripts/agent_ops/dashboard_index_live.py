@@ -15,20 +15,12 @@ from agent_ops.dashboard_index_types import (
     UsageQuery,
     UsageWindow,
 )
-from agent_ops.usage_events_io import grok_activity_path
+from agent_ops.transcript_archive import grok_activity_path, source_stamp
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from agent_ops.dashboard_index import DashboardIndex
-
-
-def _stamp(path: Path) -> tuple[int, ...]:
-    try:
-        stat = path.stat()
-    except FileNotFoundError:
-        return ()
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 type _Signature = tuple[token_usage.SessionRecord, tuple[int, ...], tuple[int, ...]]
@@ -52,7 +44,7 @@ class UsageCollector:
             key = rec.session_key
             path = Path(rec.transcript_path)
             source = grok_activity_path(path) if rec.host == "grok" else path
-            signature = rec, _stamp(path), _stamp(source)
+            signature = rec, source_stamp(path), source_stamp(source)
             seen[key] = signature
             if self._seen.get(key) != signature:
                 changed[key] = tuple(facts(rec))

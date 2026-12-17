@@ -170,8 +170,6 @@ def parse_session_activity(transcript_path: str, host: str = "") -> SessionActiv
     if not transcript_path:
         return SessionActivity()
     target = resolve_activity_path(transcript_path, host)
-    if not target.is_file():
-        return SessionActivity()
     return parse_activity_lines(read_bounded_lines(target), host=host, path=target)
 
 

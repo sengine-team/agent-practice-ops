@@ -12,6 +12,7 @@ from agent_ops.token_usage_types import (
     TurnUsage,
     session_key_for,
 )
+from agent_ops.transcript_archive import has_source
 from agent_ops.usage_breakdown_values import TokenBuckets
 from agent_ops.usage_breakdowns import ModelUsage, UsageTotals
 from agent_ops.usage_event_fields import (
@@ -96,7 +97,7 @@ def resolve_grok_transcript(path: Path) -> Path:
         candidates.append(agent_host / "sessions" / path.stem / "usage.json")
     if path.name == "events.jsonl":
         candidates.append(path.parent / "updates.jsonl")
-    return next((c for c in candidates if c.is_file()), path)
+    return next((c for c in candidates if has_source(c)), path)
 
 
 def decode_binding(raw: JsonObject) -> TranscriptBinding | None:

@@ -40,6 +40,7 @@ from agent_ops import (
     standing_desk,
     summary_format,
     token_usage,
+    transcript_archive_cli,
     units,
 )
 from agent_ops import cli_parallel as par
@@ -84,6 +85,9 @@ _UNIT_SECONDS = {"s": 1.0, "m": 60.0, "h": 3600.0, "d": 86400.0}
 class _Args(argparse.Namespace):
     """Typed results; each subcommand sets only the fields it defines."""
 
+    archive_source: Path
+    archive_cold_days: float
+    archive_apply: bool
     command: str
     words: list[str]
     id: str | None
@@ -244,6 +248,11 @@ def _parser() -> argparse.ArgumentParser:
     chat_cli.register(sub)
     msg.configure_parser(
         sub.add_parser("message", help="send a follow-up, wake, or oversee notice")
+    )
+    transcript_archive_cli.register(
+        sub.add_parser(
+            "transcript-archive", help="preview or archive a cold offline transcript"
+        )
     )
     token_usage.configure_usage_parser(
         sub.add_parser("usage", help="show token and cache-efficiency telemetry")
@@ -511,6 +520,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     "maintenance": lambda a, _m, _c: maintenance_cmd(a),
     "recipe": lambda a, _m, _c: recipe_exec.cmd_args(a),
     "desks": lambda a, _m, _c: desk_cli.cmd_args(a),
+    "transcript-archive": lambda a, m, _c: transcript_archive_cli.cmd_args(
+        a, m, config=paths.config_file(), state=paths.state_dir()
+    ),
     "usage": lambda a, m, _c: token_usage.cmd_usage_args(a, m),
     "trust-codex-hooks": lambda a, _m, _c: codex_trust_cli.cmd_args(a),
     "check-worker": lambda a, _, c: prebrief.cmd_args(

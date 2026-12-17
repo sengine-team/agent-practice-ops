@@ -7,6 +7,8 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from agent_ops.transcript_archive import read_archive_edges, resolve_source
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -96,13 +98,18 @@ def read_context_tokens(key: str, *, state_dir: Path | None = None) -> int:
         return 0
     try:
         tpath = Path(ptr.read_text(encoding="utf-8").strip())
-        if not tpath.is_file():
-            return 0
-        size = tpath.stat().st_size
-        with tpath.open("rb") as fh:
-            if size > 65536:
-                _ = fh.seek(size - 65536)
-            tail = fh.read().decode("utf-8", errors="ignore")
+        source = resolve_source(tpath)
+        if source.name.endswith(".jsonl.zst"):
+            _, raw_tail, size = read_archive_edges(source, head_size=0, tail_size=65536)
+        else:
+            if not source.is_file():
+                return 0
+            size = source.stat().st_size
+            with source.open("rb") as fh:
+                if size > 65536:
+                    _ = fh.seek(size - 65536)
+                raw_tail = fh.read()
+        tail = raw_tail.decode("utf-8", errors="ignore")
     except OSError:
         return 0
     tokens = parse_latest_context_tokens(tail)

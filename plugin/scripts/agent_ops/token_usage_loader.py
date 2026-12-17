@@ -19,6 +19,7 @@ from agent_ops.token_usage_types import (
     session_key_for,
     usage_root,
 )
+from agent_ops.transcript_archive import has_source, resolve_source
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -26,7 +27,8 @@ if TYPE_CHECKING:
 
 def _file_mtime(path: Path, fallback: float = 0.0) -> float:
     try:
-        return path.stat().st_mtime if path.is_file() else fallback
+        source = resolve_source(path)
+        return source.stat().st_mtime if source.is_file() else fallback
     except OSError:
         return fallback
 
@@ -42,9 +44,12 @@ def _refresh_if_newer(rec: SessionRecord) -> SessionRecord:
             session_key=session_key_for(host, str(tp)),
         )
     mtime = _file_mtime(tp)
-    if mtime <= rec.updated_at:
+    cold = resolve_source(tp) != tp
+    if mtime <= rec.updated_at and not cold:
         return rec
     parsed = parse_transcript(tp, host=rec.host)
+    if mtime <= rec.updated_at:
+        return rec
     if parsed.turn_count == 0:
         return rec
     host = parsed.host if parsed.host != "unknown" else rec.host
@@ -90,7 +95,7 @@ def _ingest_binding(
     binding: TranscriptBinding, by_key: dict[str, SessionRecord], *, now: float
 ) -> None:
     tp = resolve_transcript_file(Path(binding.transcript_path), binding.host)
-    if not tp.is_file():
+    if not has_source(tp):
         return
     parsed = parse_transcript(tp, host=binding.host)
     if parsed.turn_count == 0:
