@@ -119,9 +119,10 @@ def parse_mode(text: str) -> DispatchMode:
 
 
 def resolve_repo(raw: str) -> Path:
-    for path in (Path(raw).expanduser(), projects_root() / raw):
-        if path.is_dir():
-            return path.resolve()
+    candidates = (Path(raw).expanduser(), projects_root() / raw)
+    path = next(filter(Path.is_dir, candidates), None)
+    if path is not None:
+        return path.resolve()
     raise ValueError(f"repository directory not found: {raw!r}")
 
 
@@ -169,7 +170,7 @@ def worker_host(
     opts: DispatchOptions, ctx: quota_select.SelectContext
 ) -> tuple[str, tuple[str, ...], bool]:
     model = _opt_str(opts.model)
-    if (not opts.kind or opts.kind == "codex") and worker_models.codex_workers_only():
+    if worker_models.codex_pin_applies(opts.kind):
         args = quota_select.model_args_for("codex", model, opts.effort)
         return "codex", args, False
     if not opts.kind and (pinned := ctx.override()):

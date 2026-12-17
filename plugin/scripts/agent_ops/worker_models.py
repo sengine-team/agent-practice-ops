@@ -16,6 +16,12 @@ if TYPE_CHECKING:
 
 CODEX_MODELS_ENV = "AGENT_OPS_CODEX_MODELS"
 DEFAULT_CODEX_MODELS = "gpt-6.2-sol"
+_CODEX_MODEL_FLAG = "-m"
+_LONG_MODEL_FLAG = "--model"
+_MODEL_FLAGS = {
+    "codex": (_CODEX_MODEL_FLAG, _LONG_MODEL_FLAG),
+    "grok": (_CODEX_MODEL_FLAG, _LONG_MODEL_FLAG),
+}
 
 
 class WorkerPolicyError(ValueError):
@@ -100,11 +106,8 @@ def _codex_quota_remaining(scores: object) -> object:
 
 def _next_codex_model(environ: Mapping[str, str]) -> str | None:
     configured = environ.get(CODEX_MODELS_ENV, DEFAULT_CODEX_MODELS)
-    models = tuple(
-        dict.fromkeys(
-            model for item in configured.split(",") if (model := item.strip())
-        )
-    )
+    trimmed = map(str.strip, configured.split(","))
+    models = tuple(dict.fromkeys(filter(bool, trimmed)))
     if len(models) < 2:
         return next(iter(models), None)
     cursor = divisions.state_path() / "codex-worker-model-index"
@@ -118,7 +121,7 @@ def _next_codex_model(environ: Mapping[str, str]) -> str | None:
 def _extract_model(
     kind: str, args: Sequence[str]
 ) -> tuple[str | None, tuple[str, ...]]:
-    flags = ("-m", "--model") if kind in ("codex", "grok") else ("--model",)
+    flags = _MODEL_FLAGS.get(kind, (_LONG_MODEL_FLAG,))
     model: str | None = None
     remaining: list[str] = []
     values = iter(args)
@@ -136,6 +139,17 @@ def cli_model(kind: str, args: Sequence[str]) -> str | None:
     return _extract_model(kind, args)[0]
 
 
+def _replace_codex_effort(args: tuple[str, ...], effort: str) -> tuple[str, ...]:
+    if not effort:
+        return args
+    return tuple(
+        f"model_reasoning_effort={effort}"
+        if arg.startswith("model_reasoning_effort=")
+        else arg
+        for arg in args
+    )
+
+
 def launch_args(
     kind: str,
     extra: tuple[str, ...],
@@ -148,20 +162,11 @@ def launch_args(
     if model is None and kind != "codex":
         return extra
     current, remaining = _extract_model(kind, extra)
-    selected = model
-    if kind == "codex" and selected is None:
+    if model is None:
         env = os.environ if environ is None else environ
-        selected = (
-            _next_codex_model(env)
-            if CODEX_MODELS_ENV in env or current is None
-            else current
-        )
-        if selected and default_effort and (effort := default_effort(selected)):
-            remaining = tuple(
-                f"model_reasoning_effort={effort}"
-                if arg.startswith("model_reasoning_effort=")
-                else arg
-                for arg in remaining
-            )
-    flag = "-m" if kind == "codex" else "--model"
-    return (*remaining, flag, selected) if selected else remaining
+        model = None if CODEX_MODELS_ENV in env else current
+        model = model or _next_codex_model(env)
+        if model and default_effort:
+            remaining = _replace_codex_effort(remaining, default_effort(model))
+    flag = _CODEX_MODEL_FLAG if kind == "codex" else _LONG_MODEL_FLAG
+    return (*remaining, flag, model) if model else remaining
