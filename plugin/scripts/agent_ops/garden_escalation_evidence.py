@@ -67,8 +67,8 @@ def persist(
     *,
     target_digest: Path,
     scan_division: str | None,
-) -> None:
-    """Write usage evidence for recipients of an escalation."""
+) -> Path:
+    """Write recipient evidence and return the current target's digest path."""
     loaded = divisions.load_divisions()
     children = (garden_report.division_scope(loaded.get(div), loaded) or {div}) - {div}
     by_owner = report.findings()
@@ -79,14 +79,18 @@ def persist(
         divisions.find_division(scan_division, loaded) if scan_division else None
     )
     scan_scope = garden_report.division_scope(scan_target, loaded)
-    if scan_scope is None or div in scan_scope:
-        recipients[div] = target_digest
-        by_owner.setdefault(div, []).extend(
-            line
-            for line in findings
-            if not line.startswith(POLICY_PREFIX)
-            and garden_comms.finding_owner(line, line, div, loaded) == div
-        )
+    parent_evidence = (
+        target_digest
+        if scan_scope is None or div in scan_scope
+        else _recipient_path(div, div)
+    )
+    recipients[div] = parent_evidence
+    by_owner.setdefault(div, []).extend(
+        line
+        for line in findings
+        if not line.startswith(POLICY_PREFIX)
+        and garden_comms.finding_owner(line, line, div, loaded) == div
+    )
     for owner, path in sorted(recipients.items()):
         runs.atomic_write(
             path,
@@ -94,6 +98,7 @@ def persist(
                 _markdown(owner, by_owner[owner]), report.scoped({owner})
             ),
         )
+    return parent_evidence
 
 
 def handoff_digest(

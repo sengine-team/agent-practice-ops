@@ -93,7 +93,13 @@ def run_level3(
 
 
 def _deliver(
-    div: str, entries: Sequence[Entry], st: Obj, now: float, run: ExecFn
+    div: str,
+    entries: Sequence[Entry],
+    st: Obj,
+    now: float,
+    run: ExecFn,
+    *,
+    parent_evidence: Path,
 ) -> None:
     paused = wake.paused_divisions()
     if div in paused:
@@ -109,7 +115,7 @@ def _deliver(
             else garden_guardrails.Level3Result([], [])
         )
         digest = garden_escalation_evidence.handoff_digest(
-            div, owner, escalate_path(div, "md"), (*l2, *l3)
+            div, owner, parent_evidence, (*l2, *l3)
         )
         handoff = garden_guardrails.queue_escalation_handoff(
             owner, l2, l3_res, digest, now
@@ -124,6 +130,8 @@ def escalate(
     now: float | None = None,
     dry_run: bool = False,
     exec_fn: ExecFn | None = None,
+    *,
+    parent_evidence: Path | None = None,
 ) -> list[Entry]:
     if not (div := resolve_div(division)):
         return []
@@ -132,7 +140,14 @@ def escalate(
     st, k = _obj(jsontypes.loads_object(raw)), f"garden-escalate:{div}:{int(t // 7200)}"
     entries = _advance(findings, _obj(st.get("findings")), t, st.get("pass_key") == k)
     if not dry_run:
-        _deliver(div, entries, st, t, exec_fn or garden_scan.default_exec)
+        _deliver(
+            div,
+            entries,
+            st,
+            t,
+            exec_fn or garden_scan.default_exec,
+            parent_evidence=parent_evidence or escalate_path(div, "md"),
+        )
         st["pass_key"], st["findings"] = k, {e.key: e._asdict() for e in entries}
         runs.atomic_write(target, json.dumps(st, indent=2) + "\n")
     return entries

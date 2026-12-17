@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from agent_ops import (
+    briefs,
     garden,
     garden_cli,
     garden_escalate,
@@ -467,3 +468,58 @@ def test_escalation_links_only_recipient_usage_evidence(
     assert ("sibling-session" in full_report.read_text(encoding="utf-8")) == (
         scan_division != "child"
     )
+
+
+@pytest.mark.parametrize("prior_digest", [None, "# Existing parent digest\n"])
+def test_child_scan_links_current_parent_ttff_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prior_digest: str | None
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    cfg = paths.config_file()
+    cfg.parent.mkdir(parents=True)
+    _ = cfg.write_text(
+        '[divisions.parent]\nshort = "p"\n[divisions.child]\nshort = "c"\nparent = "parent"\n',
+        encoding="utf-8",
+    )
+    now = time.time()
+    run_id = "d-ttff"
+    _write(
+        paths.state_dir() / "dispatches" / f"{run_id}.json",
+        {"dispatch_id": run_id, "created_at": now - 120},
+    )
+    _ = briefs.add_brief(
+        briefs.BriefInput(
+            "child", "gate: fail lint", "Lint failed.", "blocker", run_id=run_id
+        ),
+        now=now - 90,
+    )
+    report = collect([], Window(now - 7200, now), config_path=cfg)
+    report = replace(
+        report, sessions=(Session("child-session", "child", "claude", True),)
+    )
+    monkeypatch.setattr(garden, "default_repos", lambda _now: ())
+    monkeypatch.setattr(garden_usage_signals_io, "collect", lambda *_a, **_kw: report)
+    finding = "loop-health: TTFF p50=30s p90=30s (n=1, 7d)"
+    _ = garden_escalate.escalate("parent", [finding], now=now - 7200)
+    digest = garden_escalate.escalate_path("parent", "md")
+    if prior_digest is not None:
+        _ = digest.write_text(prior_digest, encoding="utf-8")
+
+    parser = argparse.ArgumentParser()
+    garden_cli.configure_parser(parser)
+    args = parser.parse_args(
+        ["--division", "child", "--escalate", "parent", "--since", "2h"]
+    )
+    assert garden_cli.cmd_garden_args(args) == 0
+    (item,) = handoffs.list_handoffs("parent")
+    path = digest.parent / "escalation-evidence" / "from-parent" / "parent.md"
+    assert f"Digest: {path}" in item.message
+    evidence = path.read_text(encoding="utf-8")
+    assert finding in evidence
+    assert "child-session" not in evidence
+    assert "Lint failed." not in evidence
+    full_report = digest.parent / "escalation-reports" / digest.name
+    assert "child-session" in full_report.read_text(encoding="utf-8")
+    assert (
+        digest.read_text(encoding="utf-8") if digest.exists() else None
+    ) == prior_digest
