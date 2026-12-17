@@ -15,6 +15,7 @@ from agent_ops import (
     garden_determinism,
     garden_docs_dispatch,
     garden_report,
+    garden_usage_signals_render,
     token_usage,
 )
 from agent_ops import garden_escalate as ge
@@ -81,6 +82,9 @@ def _garden_payload(
         "doc_garden_failed": list(doc_res.failed),
         "upkeep": res.upkeep.to_dict() if res.upkeep is not None else None,
         "cleanup": res.cleanup.to_dict() if res.cleanup is not None else None,
+        "usage_signals": garden_usage_signals_render.report_to_dict(res.usage_signals)
+        if res.usage_signals is not None
+        else None,
         "usage": token_usage.report_to_dict(res.usage) if res.usage else None,
         "determinism": (
             garden_determinism.report_to_dict(res.determinism)

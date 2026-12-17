@@ -12,7 +12,9 @@ from agent_ops import (
     divisions,
     garden_comms,
     garden_guardrails,
+    garden_report,
     garden_scan,
+    garden_usage_signals,
     jsontypes,
     paths,
     runs,
@@ -91,6 +93,40 @@ def run_level3(
     return garden_guardrails.Level3Result(filed, result.remaining, result.dispatched)
 
 
+def _deliver(
+    div: str, entries: Sequence[Entry], st: Obj, now: float, run: ExecFn
+) -> None:
+    paused = wake.paused_divisions()
+    if div in paused:
+        return
+    loaded = divisions.load_divisions()
+    allowed = garden_report.division_scope(loaded.get(div), loaded) or {div}
+    grouped: dict[str, list[Entry]] = {div: []}
+    for item in entries:
+        owner = div
+        if item.key.startswith(garden_usage_signals.POLICY_PREFIX):
+            owner = item.key.removeprefix(garden_usage_signals.POLICY_PREFIX).partition(
+                "]"
+            )[0]
+        if owner in allowed:
+            grouped.setdefault(owner, []).append(item)
+    for owner, items in grouped.items():
+        if owner in paused:
+            continue
+        l2 = [e for e in items if e.passes == 2]
+        l3 = [e for e in items if e.passes >= 3]
+        l3_res = (
+            run_level3(owner, l3, st, now, run)
+            if l3
+            else garden_guardrails.Level3Result([], [])
+        )
+        handoff = garden_guardrails.queue_escalation_handoff(
+            owner, l2, l3_res, escalate_path(div, "md"), now
+        )
+        if owner == div:
+            st["handoff_id"] = handoff
+
+
 def escalate(
     division: str | None,
     findings: Sequence[str],
@@ -105,17 +141,7 @@ def escalate(
     st, k = _obj(jsontypes.loads_object(raw)), f"garden-escalate:{div}:{int(t // 7200)}"
     entries = _advance(findings, _obj(st.get("findings")), t, st.get("pass_key") == k)
     if not dry_run:
-        if div not in wake.paused_divisions():
-            l2 = [e for e in entries if e.passes == 2]
-            l3 = [e for e in entries if e.passes >= 3]
-            l3_res = (
-                run_level3(div, l3, st, t, exec_fn or garden_scan.default_exec)
-                if l3
-                else garden_guardrails.Level3Result([], [])
-            )
-            st["handoff_id"] = garden_guardrails.queue_escalation_handoff(
-                div, l2, l3_res, escalate_path(div, "md"), t
-            )
+        _deliver(div, entries, st, t, exec_fn or garden_scan.default_exec)
         st["pass_key"], st["findings"] = k, {e.key: e._asdict() for e in entries}
         runs.atomic_write(target, json.dumps(st, indent=2) + "\n")
     return entries

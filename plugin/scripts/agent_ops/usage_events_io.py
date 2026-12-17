@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING
 
 from agent_ops.transcript_archive import grok_activity_path, read_text
-from agent_ops.usage_event_fields import is_object
+from agent_ops.usage_event_fields import is_object, object_mapping, text_value
 from agent_ops.usage_events import decode_activity
 
 if TYPE_CHECKING:
@@ -49,3 +50,52 @@ def _load_activity_record(text: str) -> Mapping[str, object] | None:
     except ValueError:
         return None
     return raw if is_object(raw) else None
+
+
+def bounded_records(path: Path) -> tuple[list[Mapping[str, object]], bool]:
+    """Read up to 4 MiB of records, indicating incomplete or invalid input."""
+    limit = 4 * 1024 * 1024
+    try:
+        if not path.is_file():
+            return [], True
+        with path.open("rb") as stream:
+            raw = stream.read(limit + 1)
+    except OSError:
+        return [], True
+    partial = len(raw) > limit
+    if partial:
+        raw = raw[:limit].rpartition(b"\n")[0]
+    document = raw.decode("utf-8", errors="replace")
+    if not partial and (whole := _load_activity_record(document)) is not None:
+        return [whole], False
+    lines = [line for line in document.splitlines() if line.strip()]
+    records = [
+        obj for line in lines if (obj := _load_activity_record(line)) is not None
+    ]
+    return records, partial or not records or len(lines) != len(records)
+
+
+def claude_child_path(parent: Path, agent_id: str) -> Path | None:
+    """Resolve a native Claude child ID underneath this session's subagents."""
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", agent_id) is None:
+        return None
+    try:
+        session = parent.parent.resolve() / parent.stem
+        candidate = session / "subagents" / f"agent-{agent_id}.jsonl"
+        return candidate if candidate.resolve() == candidate else None
+    except (OSError, RuntimeError):
+        return None
+
+
+def claude_child_records(
+    path: Path,
+) -> tuple[tuple[str, ...], list[Mapping[str, object]], bool]:
+    records, partial = bounded_records(path)
+    models = {
+        model
+        for row in records
+        if row.get("type") == "assistant"
+        and (model := text_value(object_mapping(row.get("message")).get("model")))
+        and model != "synthetic"
+    }
+    return tuple(sorted(models)), records, partial
