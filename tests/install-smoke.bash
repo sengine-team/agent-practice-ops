@@ -7,8 +7,10 @@ trap 'rm -rf -- "$scratch"' EXIT
 
 export HOME="$scratch/home"
 export XDG_DATA_HOME="$scratch/data"
+export XDG_CONFIG_HOME="$scratch/config"
 export XDG_STATE_HOME="$scratch/state"
 export GROK_HOME="$scratch/grok"
+export CLAUDE_CONFIG_DIR="$HOME/.claude"
 export CODEX_HOME="$scratch/codex"
 export AGENT_RUNS_BIN_DIR="$scratch/bin"
 export AGENT_RUNS_INSTALL_LOG="$scratch/calls"
@@ -317,7 +319,6 @@ cmp "$AGENT_RUNS_INSTALL_LOG" "$scratch/calls.before-mismatch"
 
 unset AGENT_OPS_DISPATCH_ID AGENT_OPS_MODE AGENT_RUNS_MODE AGENT_RUNS_UNIT AGENT_OPS_STATE_DIR
 unset HERDR_ENV HERDR_WORKSPACE_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID AGENT_RUNS_RUN_ID
-export XDG_CONFIG_HOME="$scratch/config"
 export AOPS_SYSTEMCTL_CALLS="$scratch/systemctl.calls"
 cat >"$scratch/hosts/systemctl" <<'SH'
 #!/usr/bin/env bash
@@ -675,3 +676,54 @@ grep -Fxq 'integration install antigravity-cli' "$herdr_integration_log"
 : >"$herdr_integration_log"
 "$root/install.sh" --host claude --uninstall --skip-cli
 [[ ! -s "$herdr_integration_log" ]]
+
+# Keep rollback and directly referenced revisions even without host CLIs.
+providers=${snapshot%/*}
+history="$providers/.install-revisions"
+rm -- "$history"
+rollback=$(printf '%040d' 11)
+claude_ref=$(printf '%040d' 12)
+codex_ref=$(printf '%040d' 13)
+grok_ref=$(printf '%040d' 14)
+agy_ref=$(printf '%040d' 15)
+unit_ref=$(printf '%040d' 16)
+stale=$(printf '%040d' 17)
+symlink=$(printf '%040d' 18)
+cli_ref=$(printf '%040d' 19)
+mkdir -p "$HOME/.claude/plugins" "$GROK_HOME/installed-plugins" "$HOME/.gemini/config" "$HOME/.local/bin"
+for id in "$rollback" "$claude_ref" "$codex_ref" "$grok_ref" "$agy_ref" "$unit_ref" "$stale" "$cli_ref"; do
+	mkdir -p "$providers/$id/plugin/scripts" "$providers/agy/$id"
+done
+mkdir "$providers/unmanaged" "$providers/agy/unmanaged"
+ln -s -- "$providers/unmanaged" "$providers/$symlink"
+ln -s -- "$providers/$rollback/plugin/scripts/agent-ops" "$command_link"
+ln -s -- "$providers/$cli_ref/plugin/scripts/agent-ops" "$HOME/.local/bin/agent-ops"
+jq -n --arg path "$providers/$claude_ref" '{example:{installLocation:$path}}' >"$HOME/.claude/plugins/known_marketplaces.json"
+printf '\n[marketplaces.retention_test]\nsource = "%s"\n' "$providers/$codex_ref/plugin" >>"$CODEX_HOME/config.toml"
+jq -n --arg path "$providers/$grok_ref/plugin" '{source:$path}' >"$GROK_HOME/installed-plugins/registry.json"
+jq -n --arg path "$providers/agy/$agy_ref" '{imports:[{source:$path}]}' >"$HOME/.gemini/config/import_manifest.json"
+for host in claude codex grok agy; do mv -- "$scratch/hosts/$host" "$scratch/$host"; done
+
+"$root/install.sh" --cli-only --dry-run
+[[ -d $providers/$stale && -d $providers/agy/$stale && ! -e $history ]]
+if AOPS_SYSTEMCTL_STATUS=9 "$root/install.sh" --cli-only --revision "$revision" --systemd; then exit 1; fi
+[[ -d $providers/$stale && -d $providers/agy/$stale && ! -e $history ]]
+ln -sfnT -- "$providers/$rollback/plugin/scripts/agent-ops" "$command_link"
+ln -s -- "../../../../data/agent-practices/host-providers/agent-practice-ops/$unit_ref/plugin/systemd/test.timer" \
+	"$units/timers.target.wants/test.timer"
+
+"$root/install.sh" --cli-only
+"$root/install.sh" --cli-only
+installed_revisions=$(cat -- "$history")
+[[ $installed_revisions == "$revision $rollback" && -d $snapshot && -d $providers/agy/$revision ]]
+for id in "$rollback" "$claude_ref" "$codex_ref" "$grok_ref" "$agy_ref" "$unit_ref" "$cli_ref"; do
+	[[ -d $providers/$id && -d $providers/agy/$id ]]
+done
+[[ ! -e $providers/$stale && ! -e $providers/agy/$stale ]]
+[[ -L $providers/$symlink && -d $providers/unmanaged && -d $providers/agy/unmanaged ]]
+
+older=$(git -C "$root" rev-parse HEAD^)
+"$root/install.sh" --cli-only --revision "$older"
+installed_revisions=$(cat -- "$history")
+[[ $installed_revisions == "$older $revision" && -d $snapshot && -d $providers/agy/$revision ]]
+[[ ! -e $providers/$rollback && ! -e $providers/agy/$rollback ]]
