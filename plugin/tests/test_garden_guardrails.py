@@ -141,7 +141,7 @@ def test_level3_preserves_remaining_and_partitions_foreign_divisions(
     assert owner(cf, cf, "agent-practice", loaded) == "pdomain"
     assert owner(oc, oc, "agent-practice", loaded) == "agent-practice"
     own_a, own_b = "events: tick-spawn-failed x3", "events: hook-error x2"
-    batch = [foreign, cf, desk_foreign, own_a, own_b]
+    batch = [foreign, cf, oc, desk_foreign, own_a, own_b]
     _run_l3(batch, calls, ok)
     assert (len(calls), "tick-spawn-failed" in calls[0][3]) == (1, True)
     assert "pdomain-site" not in calls[0][3]
@@ -149,9 +149,10 @@ def test_level3_preserves_remaining_and_partitions_foreign_divisions(
         h for h in handoffs.list_handoffs("agent-practice") if h.created == 15400.0
     )
     assert "L3 dispatched d-20261215-0800-aaaa" in h_l3.message
-    assert "L3 remaining (4):" in h_l3.message
+    assert "L3 remaining (5):" in h_l3.message
     assert all(
-        tok in h_l3.message for tok in ("events: hook-error", foreign, cf, desk_foreign)
+        tok in h_l3.message
+        for tok in ("events: hook-error", foreign, cf, oc, desk_foreign)
     )
     assert "agent-practice" in woken
 

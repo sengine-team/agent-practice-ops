@@ -81,7 +81,8 @@ def run_level3(
     for item in rows:
         target = (
             own
-            if garden_comms.finding_owner(item.key, item.text, div, loaded) == div
+            if not item.key.startswith("dispatch-worktree:")
+            and garden_comms.finding_owner(item.key, item.text, div, loaded) == div
             else other
         )
         target.append(item)
