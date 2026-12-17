@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING
 
 from agent_ops.garden_determinism_types import JsonObj, decode_object
 from agent_ops.transcript_archive import (
+    grok_activity_path,
     has_source,
     logical_path,
     read_archive_edges,
     resolve_source,
 )
-from agent_ops.usage_events_io import grok_activity_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

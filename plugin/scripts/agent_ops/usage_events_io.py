@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from agent_ops.transcript_archive import has_source, logical_path, read_text
+from agent_ops.transcript_archive import grok_activity_path, read_text
 from agent_ops.usage_event_fields import is_object
 from agent_ops.usage_events import decode_activity
 
@@ -23,33 +23,6 @@ def decode_records[T](lines: Iterable[str], load: Callable[[str], T | None]) -> 
     if first and load(first) is None and (whole := load("\n".join(raw))) is not None:
         return [whole]
     return [obj for line in raw if (obj := load(line)) is not None]
-
-
-def grok_activity_path(path: Path) -> Path:
-    """Find the activity stream next to a Grok usage or events file."""
-    path = logical_path(path)
-    if path.name not in ("usage.json", "events.jsonl"):
-        return path
-    candidates = [path.with_name("updates.jsonl")]
-    agent_host = next((p for p in path.parents if p.name == "agent-host"), None)
-    if agent_host is not None:
-        sid = path.parent.name
-        candidates.extend(
-            sorted(
-                {
-                    logical_path(match)
-                    for suffix in (".jsonl", ".jsonl.zst")
-                    for match in agent_host.glob(
-                        f"projects/*/agent-transcripts/{sid}/{sid}{suffix}"
-                    )
-                }
-            )
-        )
-        candidates.extend(
-            root / "agent-transcripts" / sid / f"{sid}.jsonl"
-            for root in (agent_host.parent, agent_host)
-        )
-    return next((candidate for candidate in candidates if has_source(candidate)), path)
 
 
 def read_activity(host: str, path: Path) -> Activity | None:

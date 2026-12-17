@@ -9,7 +9,12 @@ import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypeIs
 
-from agent_ops.transcript_archive import ColdTranscript, archive, preview
+from agent_ops.transcript_archive import (
+    ColdTranscript,
+    archive,
+    grok_activity_path,
+    preview,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -68,6 +73,18 @@ def _offline_root(path: Path, config: Path) -> Path:
     return max(matches, key=lambda root: len(root.parts))
 
 
+def _matches_source(record: dict[str, object], path: Path) -> bool:
+    raw_path = record.get("transcript_path")
+    if not isinstance(raw_path, str):
+        return False
+    recorded = Path(raw_path)
+    return recorded == path or (
+        record.get("host") == "grok"
+        and recorded.name == "usage.json"
+        and grok_activity_path(recorded) == path
+    )
+
+
 def _completion_time(path: Path, ledger: Path) -> float:
     latest = 0.0
     with ledger.open(encoding="utf-8") as handle:
@@ -76,17 +93,23 @@ def _completion_time(path: Path, ledger: Path) -> float:
                 record: object = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if not _object(record) or record.get("transcript_path") != str(path):
+            if not _object(record):
                 continue
             stamp = record.get("updated_at")
+            completed = record.get("completed") is True and record.get(
+                "completed_kind"
+            ) in ("dispatch", "unit")
             if (
-                record.get("completed") is True
-                and record.get("completed_kind") in ("dispatch", "unit")
-                and isinstance(stamp, (float, int))
-                and not isinstance(stamp, bool)
-                and math.isfinite(stamp)
+                (
+                    isinstance(stamp, (float, int))
+                    and not isinstance(stamp, bool)
+                    and math.isfinite(stamp)
+                    and stamp > latest
+                )
+                and completed
+                and _matches_source(record, path)
             ):
-                latest = max(latest, stamp)
+                latest = stamp
     if not latest:
         raise ValueError("Source has no recorded Agent Ops completion")
     return latest

@@ -23,6 +23,9 @@ from agent_ops.transcript_archive_codec import (
     zstd_executable,
 )
 from agent_ops.transcript_archive_codec import (
+    grok_activity_path as grok_activity_path,
+)
+from agent_ops.transcript_archive_codec import (
     has_source as has_source,
 )
 from agent_ops.transcript_archive_codec import (

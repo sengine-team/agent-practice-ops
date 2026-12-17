@@ -15,8 +15,7 @@ from agent_ops.dashboard_index_types import (
     UsageQuery,
     UsageWindow,
 )
-from agent_ops.transcript_archive import source_stamp
-from agent_ops.usage_events_io import grok_activity_path
+from agent_ops.transcript_archive import grok_activity_path, source_stamp
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

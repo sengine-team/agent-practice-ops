@@ -2290,11 +2290,22 @@ public = ["plugin/scripts/agent_ops/skeleton_stall.py"]
 # New-module grant b-20261217-0011-370a with expert review b-20261217-0011-fdfb.
 [[module]]
 name = "agent_ops.transcript_archive"
-paths = ["plugin/scripts/agent_ops/transcript_archive.py", "plugin/scripts/agent_ops/transcript_archive_cli.py"]
-tests = ["plugin/tests/test_transcript_archive.py"]
+paths = ["plugin/scripts/agent_ops/transcript_archive.py", "plugin/scripts/agent_ops/transcript_archive_cli.py", "plugin/scripts/agent_ops/transcript_archive_codec.py"]
+tests = []
 budget_lines = 480
 reason = "Register the granted leaf for cold transcript archives."
 owns = "Cold transcript eligibility, archive access, and the host-local archive CLI."
+may_import = []
+external = []
+
+[[module]]
+name = "tests.transcript_archive"
+paths = []
+tests = ["plugin/tests/test_transcript_archive.py"]
+budget_lines = 337
+reason = "Budget measured archive regression coverage separately from production."
+owns = "Regression coverage for archive publication, transcript readers, and dashboard refresh."
+capabilities = []
 may_import = []
 external = []
 

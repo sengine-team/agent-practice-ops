@@ -8,7 +8,7 @@ import shutil
 import stat
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 from agent_ops import cli, paths
@@ -18,11 +18,6 @@ from agent_ops.dashboard_index import DashboardIndex
 from agent_ops.dashboard_index_live import UsageCollector
 from agent_ops.garden_determinism_io import read_bounded_lines
 from agent_ops.token_usage import parse_transcript
-from agent_ops.usage_events_io import grok_activity_path
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
 
 NOW = 1_800_000_000
 STAMP = NOW - 100_000
@@ -51,19 +46,26 @@ def _store_archive(path: Path, *, trailing: bytes = b"") -> Path:
     return target
 
 
+def _configure_offline_root(root: Path) -> None:
+    config = paths.config_file()
+    config.parent.mkdir(parents=True)
+    _ = config.write_text(
+        f"[transcript_archive]\noffline_roots = [{json.dumps(str(root))}]\n",
+        encoding="utf-8",
+    )
+
+
 @apply_only
-def test_cli_preview_then_lossless_apply(tmp_path: Path) -> None:
+def test_cli_preview_then_lossless_apply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     candidate = _cold(tmp_path)
     original = candidate.path.read_bytes()
     target = candidate.path.with_suffix(".jsonl.zst")
     args = ["transcript-archive", str(candidate.path), "--cold-days", "1"]
     assert cli.main([*args, "--apply"], now=NOW) == 1
-    config = paths.config_file()
-    config.parent.mkdir(parents=True)
-    _ = config.write_text(
-        f"[transcript_archive]\noffline_roots = [{json.dumps(str(tmp_path))}]\n",
-        encoding="utf-8",
-    )
+    _configure_offline_root(tmp_path)
     assert cli.main([*args, "--apply"], now=NOW) == 1
     _write(
         paths.state_dir() / "usage/completions.jsonl",
@@ -221,6 +223,7 @@ def _dashboard_sources(root: Path) -> tuple[Path, Path, Path]:
         },
     )
     activity = grok / "projects/p/agent-transcripts/g1/g1.jsonl"
+    _write(grok / "projects/README", "Project entries may include regular files")
     _write(
         activity,
         {
@@ -238,8 +241,29 @@ def _dashboard_sources(root: Path) -> tuple[Path, Path, Path]:
 
 
 @apply_only
-def test_archive_refresh_and_empty_db_rebuild_match_live(tmp_path: Path) -> None:
+def test_archive_refresh_and_empty_db_rebuild_match_live(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    _configure_offline_root(tmp_path)
     codex, usage, activity = _dashboard_sources(tmp_path)
+    _write(
+        paths.state_dir() / "usage/completions.jsonl",
+        {
+            "host": "grok",
+            "session_id": "g1",
+            "transcript_path": str(usage),
+            "updated_at": STAMP,
+            "completed": True,
+            "completed_kind": "dispatch",
+        },
+    )
+    unrelated = activity.parent.with_name("g2") / "g2.jsonl"
+    _write(unrelated, {"timestamp": STAMP})
+    args = ["transcript-archive", "--cold-days", "1", "--apply"]
+    assert cli.main([*args, str(unrelated)], now=NOW) == 1
+    assert "no recorded Agent Ops completion" in capsys.readouterr().err
+    assert unrelated.is_file()
     for host, source in (("codex", codex), ("grok", usage)):
         _write(
             tmp_path / f"usage/bindings/{host}.json",
@@ -268,9 +292,10 @@ def test_archive_refresh_and_empty_db_rebuild_match_live(tmp_path: Path) -> None
         before = parse_transcript(codex)
         assert read_context_tokens("route", state_dir=tmp_path) == 150_000
 
-        for path in (codex, activity):
-            archives.archive(archives.ColdTranscript(path, tmp_path, STAMP, NOW))
-        assert grok_activity_path(usage) == activity
+        archives.archive(archives.ColdTranscript(codex, tmp_path, STAMP, NOW))
+        assert cli.main([*args, str(activity)], now=NOW) == 0
+        assert not activity.exists()
+        assert archives.grok_activity_path(usage) == activity
         assert usage.read_bytes() == baseline_text
         assert parse_transcript(codex.with_suffix(".jsonl.zst")) == before
         assert read_context_tokens("route", state_dir=tmp_path) == 150_000
@@ -300,6 +325,49 @@ def test_archive_refresh_and_empty_db_rebuild_match_live(tmp_path: Path) -> None
             live.refresh(NOW)
         assert index.source_ids() == source_ids
         assert live.read({"group": "tool", "window": "7d"}, NOW) == baseline["tool"]
+
+
+@apply_only
+def test_refresh_during_archive_publication_preserves_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codex, _, _ = _dashboard_sources(tmp_path)
+    _write(
+        tmp_path / "usage/bindings/codex.json",
+        {
+            "host": "codex",
+            "transcript_path": str(codex),
+            "division": "practice",
+            "updated_at": STAMP,
+            "session_id": "codex",
+        },
+    )
+    is_file = Path.is_file
+    published = False
+
+    def publish_after_live_probe(path: Path) -> bool:
+        nonlocal published
+        exists = is_file(path)
+        if path == codex and exists and not published:
+            published = True
+            archives.archive(archives.ColdTranscript(codex, tmp_path, STAMP, NOW))
+        return exists
+
+    with DashboardIndex(tmp_path / "usage.db") as index:
+        collector = UsageCollector(index, tmp_path)
+        collector.refresh(NOW)
+        source_ids = index.source_ids()
+        assert len(source_ids) == 1
+        filters = {"group": "tool", "window": "7d"}
+        baseline = collector.read(filters, NOW)
+        assert baseline["items"]
+
+        monkeypatch.setattr(Path, "is_file", publish_after_live_probe)
+        collector.refresh(NOW)
+
+        assert published
+        assert index.source_ids() == source_ids
+        assert collector.read(filters, NOW) == baseline
 
 
 @pytest.mark.skipif(ZSTD is None, reason="requires zstd")

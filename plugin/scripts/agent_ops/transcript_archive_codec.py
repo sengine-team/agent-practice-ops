@@ -27,23 +27,45 @@ def archive_path(path: Path) -> Path:
     return path.with_suffix(".jsonl.zst")
 
 
-def resolve_source(path: Path) -> Path:
-    """Find the physical source, preferring the live file during publication."""
-    live = logical_path(path)
-    if live.suffix == ".jsonl" and not live.is_file():
+def _find_source(live: Path) -> Path | None:
+    if live.is_file():
+        return live
+    if live.suffix == ".jsonl":
         archive = archive_path(live)
         try:
             _ = archive.lstat()
-        except FileNotFoundError:
-            return live
+        except (FileNotFoundError, NotADirectoryError):
+            return None
         return archive
-    return live
+    return None
+
+
+def resolve_source(path: Path) -> Path:
+    """Find the physical source, preferring the live file during publication."""
+    live = logical_path(path)
+    return (_find_source(live) or live) if live.suffix == ".jsonl" else live
 
 
 def has_source(path: Path) -> bool:
     """Check for a live file or an archive, including one that must fail validation."""
-    live = logical_path(path)
-    return resolve_source(live) != live or live.is_file()
+    return _find_source(logical_path(path)) is not None
+
+
+def grok_activity_path(path: Path) -> Path:
+    """Find the activity stream next to a Grok usage or events file."""
+    path = logical_path(path)
+    if path.name not in ("usage.json", "events.jsonl"):
+        return path
+    candidates = [path.with_name("updates.jsonl")]
+    agent_host = next((p for p in path.parents if p.name == "agent-host"), None)
+    if agent_host is not None:
+        sid = path.parent.name
+        relative = f"agent-transcripts/{sid}/{sid}.jsonl"
+        candidates.extend(
+            project / relative for project in sorted(agent_host.glob("projects/*"))
+        )
+        candidates.extend(root / relative for root in (agent_host.parent, agent_host))
+    return next((candidate for candidate in candidates if has_source(candidate)), path)
 
 
 def read_archive_edges(
