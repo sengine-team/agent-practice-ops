@@ -340,7 +340,7 @@ def test_cli_doc_garden_mode_orchestrator_gate_and_failure_exit(
     assert git(["init", "-q", str(repo)]).returncode == 0
     _git_commit(repo, "src/my_cli.py", "OPT = 1\n", "feat: add flag")
     _setup_division(tmp_path, monkeypatch, repo)
-    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _run: [])
+    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _run, **_k: [])
     monkeypatch.setenv("AGENT_OPS_NIGHTLY_REVIEW_DIR", str(tmp_path / "none"))
 
     dispatched: list[list[str]] = []

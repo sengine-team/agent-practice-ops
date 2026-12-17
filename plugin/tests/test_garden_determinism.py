@@ -998,7 +998,7 @@ def test_garden_wires_determinism_into_digest_cli_and_escalate(
     desk = Desk(tmp_path, monkeypatch)
     desk.set(name="ovr-ap")
     monkeypatch.setattr(garden, "default_repos", lambda _n: ())
-    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _r: [])
+    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _r, **_k: [])
     monkeypatch.setattr(garden, "default_exec", lambda *_a: CommandResult(0, "", ""))
 
     t1 = _write_jsonl(
