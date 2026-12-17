@@ -59,7 +59,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          uv tool install --python 3.13 "agent-practice-sprawl @ git+https://github.com/sengine-team/agent-practice-sprawl.git@69f5f56640bd95182ffc3f55e4bbed9b0219ebe7"
+          uv tool install --python 3.13 "agent-practice-sprawl @ git+https://github.com/sengine-team/agent-practice-sprawl.git@0b2c7bbe446a9c92eba24aed8b1e5048cb40815e"
           SPRAWL_TOOL_DIR="$(uv tool dir)"
           SPRAWL_BIN_DIR="$(uv tool dir --bin)"
           export SPRAWL_TOOL_DIR SPRAWL_BIN_DIR

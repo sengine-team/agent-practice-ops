@@ -52,6 +52,18 @@ expires = 2027-03-14
 [sections.boundary]
 severity = "fail"
 
+[sections.module-budget]
+severity = "warn"
+
+[sections.redesign-due]
+severity = "warn"
+
+[sections.accepted-cap]
+severity = "warn"
+
+[sections.edges]
+severity = "warn"
+
 [sections.functions]
 severity = "fail"
 
