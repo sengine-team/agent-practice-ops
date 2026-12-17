@@ -1104,6 +1104,7 @@ paths = [
     "plugin/scripts/agent_ops/garden_providers.py",
     "plugin/scripts/agent_ops/garden_escalate.py",
     "plugin/scripts/agent_ops/garden_escalation_evidence.py",
+    "plugin/scripts/agent_ops/garden_recurrence_batch.py",
     "plugin/scripts/agent_ops/garden_guardrails.py",
     "plugin/scripts/agent_ops/garden_outcomes.py",
     # Lead grant b-20261215-1440-fd0a under b-20261213-2136-2d1b (expert b-20261215-1440-8d64) registers doc-garden paths.

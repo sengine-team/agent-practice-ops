@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -21,7 +20,7 @@ from agent_ops import (
 from agent_ops.garden_usage_signals import POLICY_PREFIX
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence, Set
+    from collections.abc import Sequence
     from pathlib import Path
 
     from agent_ops.garden_escalate import Entry
@@ -135,31 +134,6 @@ def review_owner(line: str) -> str:
         if line.startswith(prefix):
             return line.removeprefix(prefix).partition("] ")[0]
     return ""
-
-
-def _queue_review(owner: str, line: str, now: float) -> str:
-    """Queue one review per material revision using durable handoff receipts."""
-    digest = sha256(line.encode()).hexdigest()
-    title = line.partition(" [")[0]
-    return wake.queue_handoff(
-        wake.HandoffInput(owner, title, line, priority="normal"),
-        now=now,
-        receipt=f"h-garden-esc-review-{digest[:32]}",
-    ).id
-
-
-def queue_reviews(
-    entries: Sequence[Entry], paused: Set[str], now: float
-) -> list[Entry]:
-    """Queue detector reviews and return findings handled by the pass counter."""
-    regular: list[Entry] = []
-    for entry in entries:
-        if owner := review_owner(entry.text):
-            if owner not in paused:
-                _ = _queue_review(owner, entry.text, now)
-        else:
-            regular.append(entry)
-    return regular
 
 
 def notifiable(line: str) -> bool:

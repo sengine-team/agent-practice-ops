@@ -13,6 +13,7 @@ from agent_ops import (
     garden_comms,
     garden_escalation_evidence,
     garden_guardrails,
+    garden_recurrence_batch,
     garden_scan,
     jsontypes,
     paths,
@@ -108,7 +109,9 @@ def _deliver(
     paused = wake.paused_divisions()
     if div in paused:
         return
-    regular = garden_escalation_evidence.queue_reviews(entries, paused, now)
+    regular = garden_recurrence_batch.queue_reviews(
+        entries, paused, now, garden_escalation_evidence.review_owner
+    )
     for owner, items in garden_escalation_evidence.group_entries(div, regular).items():
         if owner in paused:
             continue

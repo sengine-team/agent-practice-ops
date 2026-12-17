@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -19,7 +20,6 @@ from agent_ops.commands import CommandResult, make_runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     import pytest
 
@@ -107,6 +107,33 @@ def test_nonpractice_repair_replay_and_class_reset(
     assert any("failure:read-timeout" in line for line in report.findings)
     assert "prior repairs" in report.markdown
     assert review.id in report.markdown
+
+
+def test_architecture_findings_queue_one_ranked_summary_per_division() -> None:
+    owners = ("media", "practice")
+    findings = [
+        f"Class-Level Architecture Finding [{owner}] '/repo' 'path:module-{index:02}.py'"
+        f" | commits {', '.join(f'{revision:040x}' for revision in range(index + 3))}"
+        for owner in owners
+        for index in range(24)
+    ]
+    _ = garden_escalate.escalate("agent-practice", findings, now=100, exec_fn=_exec)
+    for owner in owners:
+        (summary,) = handoffs.list_handoffs(owner)
+        assert summary.title == "Class-Level Architecture Findings (24)"
+        preview, _, digest = summary.message.partition("Full digest: ")
+        assert preview.splitlines()[:5] == [
+            f"- '/repo' 'path:module-{index:02}.py' ({index + 3} fix commits)"
+            for index in range(23, 18, -1)
+        ]
+        assert preview.count("- '/repo'") == 5
+        rows = Path(digest).read_text(encoding="utf-8").splitlines()[2:]
+        assert set(rows) == {f"- {line}" for line in findings if f"[{owner}]" in line}
+
+    _ = garden_escalate.escalate(
+        "agent-practice", list(reversed(findings)), now=7300, exec_fn=_exec
+    )
+    assert all(len(handoffs.list_handoffs(owner)) == 1 for owner in owners)
 
 
 def test_turns_exclude_unknowns_and_deduplicate_replay() -> None:
