@@ -4,16 +4,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import divisions
-from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops import divisions, wake
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
-    from agent_ops.commands import Runner
+    from agent_ops.jsontypes import JsonObject
+
 
 _INBOX_S = 7200.0
+_POINTER_S = 1800.0
 
 
 def _unacked(row: JsonObject, now: float) -> bool:
@@ -23,42 +24,33 @@ def _unacked(row: JsonObject, now: float) -> bool:
     return isinstance(ts, (int, float)) and (now - ts) > _INBOX_S
 
 
-def _dispatch_workers(state_dir: Path) -> dict[str, JsonObject | None]:
-    workers: dict[str, JsonObject | None] = {}
-    for row in divisions.dispatch_records(state_dir / "dispatches"):
-        for prefix, field in (("agent", "agent"), ("dispatch", "dispatch_id")):
-            if isinstance(value := row.get(field), str) and value:
-                queue = f"{prefix}:{value}"
-                workers[queue] = None if queue in workers else row
-    return workers
+def _only_garden_notices(inbox: Path) -> bool:
+    unread = [
+        row
+        for row in divisions.read_json_list(inbox)
+        if row.get("delivered") is None and row.get("done") is None
+    ]
+    return bool(unread) and all(
+        wake.is_garden_escalation(row.get("id"), row.get("message")) for row in unread
+    )
 
 
-def closed_worker_owners(state_dir: Path, run: Runner | None) -> dict[str, str]:
-    """Map inboxes of uniquely identified closed local workers to their divisions."""
-    live_panes = _live_panes(run) if run is not None else None
-    if live_panes is None:
-        return {}
-    closed: dict[str, str] = {}
-    for queue, row in _dispatch_workers(state_dir).items():
-        if row is None or row.get("machine") not in (None, "", "local"):
-            continue
-        pane, owner = row.get("pane"), row.get("division")
-        missing = isinstance(pane, str) and bool(pane) and pane not in live_panes
-        if missing and isinstance(owner, str) and owner:
-            closed[queue] = owner
-    return closed
-
-
-def _live_panes(run: Runner) -> set[str] | None:
-    reply = run(["pane", "list"])
-    raw = loads_object(reply.stdout) if reply.returncode == 0 else None
-    result = raw.get("result") if raw is not None else None
-    rows = result.get("panes") if isinstance(result, JsonObject) else None
-    if not is_list(rows):
+def pointer_finding(
+    mark: Path, divs: Mapping[str, divisions.Division], now: float
+) -> str | None:
+    try:
+        if (now - mark.stat().st_mtime) <= _POINTER_S:
+            return None
+        target = mark.read_text(encoding="utf-8").strip()
+    except OSError:
         return None
-    panes = [r.get("pane_id") if isinstance(r, JsonObject) else None for r in rows]
-    ids = {p for p in panes if isinstance(p, str) and p}
-    return ids if len(ids) == len(rows) else None
+    q = mark.stem
+    if _only_garden_notices(mark.parent.parent / "inbox" / f"{q}.json"):
+        return None
+    cands = (target, q, q.removeprefix("agent:"))
+    desk = next((d for c in cands if c and (d := divisions.find_desk(c, divs))), None)
+    tag = f"desk {divisions.agent_name(desk)}" if desk else "no desk"
+    return f"comms: stale pointer >30m [{q}] target={target or '?'} ({tag})"
 
 
 def scan_inboxes(
@@ -71,7 +63,13 @@ def scan_inboxes(
     out: list[str] = []
     for p in sorted((state_dir / "handoffs/inbox").glob("*.json")):
         rows = divisions.read_json_list(p)
-        kept = [r for r in rows if r.get("done") is None and r.get("id") not in obs]
+        kept = [
+            r
+            for r in rows
+            if r.get("done") is None
+            and r.get("id") not in obs
+            and not wake.is_garden_escalation(r.get("id"), r.get("message"))
+        ]
         unread = sum(r.get("delivered") is None for r in kept)
         if unread and p.stem.startswith("agent:"):
             splits.add(p.stem)
@@ -85,3 +83,30 @@ def scan_inboxes(
         elif n := sum(_unacked(r, now) for r in kept):
             out.append(f"comms: unacked inbox >2h [{p.stem}] x{n}")
     return out
+
+
+def _dispatch_workers(state_dir: Path) -> dict[str, JsonObject | None]:
+    workers: dict[str, JsonObject | None] = {}
+    for row in divisions.dispatch_records(state_dir / "dispatches"):
+        for prefix, field in (("agent", "agent"), ("dispatch", "dispatch_id")):
+            if isinstance(value := row.get(field), str) and value:
+                queue = f"{prefix}:{value}"
+                workers[queue] = None if queue in workers else row
+    return workers
+
+
+def closed_worker_owners(
+    state_dir: Path, live_panes: set[str] | None
+) -> dict[str, str]:
+    """Map inboxes of uniquely identified closed local workers to their divisions."""
+    if live_panes is None:
+        return {}
+    closed: dict[str, str] = {}
+    for queue, row in _dispatch_workers(state_dir).items():
+        if row is None or row.get("machine") not in (None, "", "local"):
+            continue
+        pane, owner = row.get("pane"), row.get("division")
+        missing = isinstance(pane, str) and bool(pane) and pane not in live_panes
+        if missing and isinstance(owner, str) and owner:
+            closed[queue] = owner
+    return closed

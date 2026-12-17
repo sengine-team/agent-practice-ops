@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
     from agent_ops.garden_host import ExecFn
 
-_COUNT_RE, _SKIP = re.compile(r"(?:^|\s)x\d+\b"), ("brief [", "stale brief [")
+_COUNT_RE = re.compile(r"(?:^|\s)x\d+\b")
 
 
 class Entry(NamedTuple):
@@ -60,7 +60,11 @@ def _obj(raw: object) -> Obj:
 def _advance(rows: Sequence[str], prev: Obj, now: float, same: bool) -> list[Entry]:
     seen: dict[str, Entry] = {}
     for line in rows:
-        k = "" if line.startswith(_SKIP) else " ".join(_COUNT_RE.sub("", line).split())
+        k = (
+            ""
+            if garden_escalation_evidence.skip_finding(line)
+            else " ".join(_COUNT_RE.sub("", line).split())
+        )
         if not k or k in seen:
             continue
         p, f = (old := _obj(prev.get(k))).get("passes"), old.get("first_seen")

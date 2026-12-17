@@ -26,6 +26,7 @@ resolve_state_dir, scan_stuck_handoffs = _ws.resolve_state_dir, _ws.scan_stuck_h
 stale_message_findings = _ws.stale_message_findings
 stale_message_lines = _ws.stale_message_lines
 stuck_handoff_findings = _ws.stuck_handoff_findings
+is_garden_escalation = _ws.is_garden_escalation
 arm_pointer, notice_label = _wi.arm_pointer, _wi.notice_label
 unread_batch, queue_pointer_hooks = _wi.unread_batch, _wi.queue_pointer_hooks
 filter_new_notices = _wi.filter_new_notices

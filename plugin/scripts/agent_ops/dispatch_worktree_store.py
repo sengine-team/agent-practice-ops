@@ -22,7 +22,6 @@ WorktreeStatus = Literal["active", "merged", "conflict", "failed", "reaped", "re
 IntegrateOutcome = Literal[
     "merged", "conflict", "failed", "deferred", "pending", "missing"
 ]
-INTEGRATION_BLOCKER_PREFIX = "Dispatch integration deferred for "
 _STORE_FILENAME = "dispatch-worktrees.json"
 
 
@@ -71,10 +70,7 @@ class IntegrateResult:
 
 
 def is_integration_blocker(brief: briefs.Brief) -> bool:
-    return (
-        brief.severity == "blocker"
-        and brief.title == f"{INTEGRATION_BLOCKER_PREFIX}{brief.repo}"
-    )
+    return brief.is_integration_blocker
 
 
 def worker_reports(

@@ -10,6 +10,7 @@ from agent_ops import (
     desk_hook,
     desk_idle,
     divisions,
+    handoffs,
     leader_load,
     message_delivery,
     rotation_stop,
@@ -169,3 +170,14 @@ def ready_capacity_epoch(
     if previous > 0:
         divisions.atomic_write(mark, str(-previous))
     return abs(previous)
+
+
+def ready_inboxes(
+    configured: Mapping[str, divisions.Division],
+) -> dict[str, list[handoffs.Handoff]]:
+    grouped: dict[str, list[handoffs.Handoff]] = {}
+    for item in handoffs.list_handoffs(include_done=True):
+        if item.inbox and not desk_idle.is_sleep_request(item):
+            desk = divisions.find_desk(item.division.removeprefix("agent:"), configured)
+            grouped.setdefault(desk.name if desk else item.division, []).append(item)
+    return grouped

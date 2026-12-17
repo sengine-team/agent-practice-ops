@@ -10,15 +10,15 @@ from agent_ops import briefs, merge_hold_gate, token_usage
 from agent_ops import dispatch_worktree_store as _store
 from agent_ops.commands import Runner, make_runner, merge_commit, merge_failure
 from agent_ops.dispatch_worktree_gate import before_other_refusals, protected_refusal
-from agent_ops.dispatch_worktree_readiness import is_tracked_clean, readiness_check
-from agent_ops.dispatch_worktree_store import dispatch_lock
-from agent_ops.dispatch_worktree_target import (
+from agent_ops.dispatch_worktree_readiness import (
     check_checkout,
-    commit_refusal,
     defer_integration,
-    integration_branch,
+    is_tracked_clean,
     merge_readiness,
+    readiness_check,
 )
+from agent_ops.dispatch_worktree_store import dispatch_lock
+from agent_ops.dispatch_worktree_target import commit_refusal, integration_branch
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

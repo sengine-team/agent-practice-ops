@@ -2,25 +2,20 @@
 
 from __future__ import annotations
 
-import json
 import os
+import re
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from agent_ops.jsontypes import JsonObject, is_list
+from agent_ops.jsontypes import is_list
+from agent_ops.wake_notified import read_rows
+
+if TYPE_CHECKING:
+    from agent_ops.jsontypes import JsonObject
 
 STUCK_HANDOFF_SECONDS = 1800.0
 _stale_check: object = None
-
-
-def read_rows(path: Path) -> list[JsonObject]:
-    try:
-        raw: object = json.loads(
-            path.read_text(encoding="utf-8"), object_pairs_hook=JsonObject
-        )
-    except (OSError, ValueError):
-        return []
-    return [row for row in raw if isinstance(row, JsonObject)] if is_list(raw) else []
 
 
 def obsolete_decision_receipts(state_dir: Path) -> set[str]:
@@ -47,6 +42,22 @@ def resolve_state_dir(state_dir: Path | None = None) -> Path:
         Path(xdg).expanduser() / "agent-ops"
         if xdg
         else Path.home() / ".local" / "state" / "agent-ops"
+    )
+
+
+_GARDEN_ESCALATION = "h-garden-esc-"
+_GARDEN_DELIVERY = re.compile(
+    r"^[^\n]*New handoff queued for division[^\n]*\n- h-garden-esc-"
+)
+
+
+def is_garden_escalation(receipt: object, message: object = None) -> bool:
+    """Recognize an escalation handoff or the inbox notice delivering it."""
+    if not isinstance(receipt, str):
+        return False
+    text = message if isinstance(message, str) else ""
+    return receipt.startswith(_GARDEN_ESCALATION) or (
+        receipt.startswith("h-message-") and bool(_GARDEN_DELIVERY.match(text))
     )
 
 
@@ -92,9 +103,9 @@ def stuck_handoff_findings(
         item
         for path in sorted((state / "handoffs").glob("*.json"))
         for entry in read_rows(path)
-        if isinstance(receipt := entry.get("id"), str)
-        and receipt not in obsolete
+        if not is_garden_escalation(entry.get("id"), entry.get("message"))
         and (item := _stuck_finding(entry, moment, max_age_s)) is not None
+        and str(entry["id"]) not in obsolete
     ]
     found.extend(stale_message_findings(state, now=moment))
     return found

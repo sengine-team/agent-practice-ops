@@ -12,11 +12,13 @@ from agent_ops import (
     desk_hook,
     garden,
     garden_cli,
+    garden_comms,
     garden_escalate,
     garden_guardrails,
     garden_host,
     handoffs,
     paths,
+    wake,
 )
 
 if TYPE_CHECKING:
@@ -44,6 +46,40 @@ def test_escalation_receipt_uses_findings_across_buckets() -> None:
     )
     assert first == repeat != changed
     assert len(handoffs.list_handoffs(div)) == 2
+
+
+def test_garden_replay_does_not_escalate_its_own_notices() -> None:
+    div = "agent-practice"
+    entry = garden_escalate.Entry("events: example", "events: example", 2, 100.0)
+    wakes: list[str] = []
+    desk_hook.register(lambda _target, reason: (wakes.append(reason), "awake")[1])
+    receipt = garden_guardrails.queue_escalation_handoff(
+        div,
+        [entry],
+        garden_guardrails.Level3Result([], []),
+        garden_escalate.escalate_path(div, "md"),
+        100.0,
+    )
+    assert receipt
+    forwarded = f"New handoff queued for division `{div}`:\n- {receipt}: **Garden escalation (1 L2, 0 L3)**"
+    _ = handoffs.add_handoff(
+        handoffs.HandoffInput(div, "Message for ovr-ap", forwarded, inbox=True),
+        now=101,
+        receipt="h-message-garden-test",
+    )
+    historical = (
+        f"handoff: stuck >30m [{div}] {receipt} — Garden escalation (1 L2, 0 L3)"
+    )
+    initial = handoffs.list_handoffs(div, include_done=True)
+    for tick in range(10):
+        now = 8000 + tick * 7200
+        findings = wake.scan_stuck_handoffs(paths.state_dir(), now=now)
+        findings.extend(garden_comms.scan_comms(paths.state_dir(), {}, now=now))
+        assert findings == []
+        assert garden_escalate.escalate(div, [historical, *findings], now=now) == []
+    assert handoffs.list_handoffs(div, include_done=True) == initial
+    assert briefs.list_briefs(div) == []
+    assert len(wakes) == 2
 
 
 def test_escalation_climb_drop_back_and_dedupe() -> None:

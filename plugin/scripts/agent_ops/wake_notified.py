@@ -10,7 +10,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import handoffs, wake_scan
+from agent_ops import handoffs
+from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Sequence
@@ -87,7 +88,7 @@ def notified_batches(recipient: str, state_dir: Path | None = None) -> dict[str,
     """Map previously notified inbox IDs to their wake batch number (0 for legacy)."""
     return {
         k: _batch_num(r.get("batch"))
-        for r in wake_scan.read_rows(notified_mark(recipient, state_dir))
+        for r in read_rows(notified_mark(recipient, state_dir))
         if isinstance(k := r.get("id"), str) and k
     }
 
@@ -104,7 +105,7 @@ def notified_ids(
     return {
         k
         for path in paths
-        for row in wake_scan.read_rows(path)
+        for row in read_rows(path)
         if isinstance(k := row.get("id"), str) and k
     }
 
@@ -179,3 +180,13 @@ def prompt_with_watermark(
     if error:
         rollback_notified(canonical, batch, new_ids, prior)
     return error
+
+
+def read_rows(path: Path) -> list[JsonObject]:
+    try:
+        raw: object = json.loads(
+            path.read_text(encoding="utf-8"), object_pairs_hook=JsonObject
+        )
+    except (OSError, ValueError):
+        return []
+    return [row for row in raw if isinstance(row, JsonObject)] if is_list(raw) else []

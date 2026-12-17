@@ -262,6 +262,43 @@ def test_decision_scan_notice_coalesces_until_read(
     assert scan_notices() == [legacy]
 
 
+def test_acknowledged_review_replay_with_stale_duplicate(
+    host: Herdr,
+) -> None:
+    host.panes = {"desk:p1": ("oversee", "idle", "oversee", "")}
+    for n in range(8):
+        _ = briefs.add_brief(
+            briefs.BriefInput("demo", f"Review {n}", "Evidence"), now=100 + n
+        )
+    assert decision_queue.tick(110)
+    [notice] = handoffs.list_handoffs("oversee", inbox=True)
+    assert "+3 more" in notice.message
+    duplicate = handoffs.add_handoff(
+        handoffs.HandoffInput("oversee", notice.title, notice.message, inbox=True),
+        now=111,
+        receipt="h-message-legacy-duplicate",
+    )
+    assert handoffs.acknowledge(notice, now=112) is not None
+    before = briefs.list_briefs()
+    for now in range(113, 123):
+        assert decision_queue.tick(now)
+        assert handoffs.list_handoffs("oversee", inbox=True) == []
+    assert briefs.list_briefs() == before
+    assert {
+        item.id for item in handoffs.list_handoffs("oversee", include_done=True)
+    } == {
+        notice.id,
+        duplicate.id,
+    }
+
+    new = briefs.add_brief(
+        briefs.BriefInput("demo", "New review", "New evidence"), now=123
+    )
+    assert decision_queue.tick(124)
+    [fresh] = handoffs.list_handoffs("oversee", inbox=True)
+    assert new.id in fresh.message
+
+
 @pytest.mark.parametrize("stale_target", ["household", "oversee"])
 def test_tick_reopens_and_routes_two_questions(
     monkeypatch: pytest.MonkeyPatch,

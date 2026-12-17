@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 _TERMINAL_STATUS = frozenset(
     {
         "done",
+        "draft",
         "implemented",
         "completed",
         "superseded",

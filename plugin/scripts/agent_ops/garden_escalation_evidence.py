@@ -11,6 +11,7 @@ from agent_ops import (
     garden_usage_signals_render,
     paths,
     runs,
+    wake,
 )
 from agent_ops.garden_usage_signals import POLICY_PREFIX
 
@@ -110,3 +111,13 @@ def handoff_digest(
     if entries and not path.is_file():
         runs.atomic_write(path, _markdown(owner, [entry.text for entry in entries]))
     return path
+
+
+def skip_finding(line: str) -> bool:
+    if line.startswith(("brief [", "stale brief [")):
+        return True
+    # Older digests can still contain findings from before the source filter.
+    _, _, source = line.partition("] ")
+    return line.startswith("handoff:") and wake.is_garden_escalation(
+        source.partition(" ")[0]
+    )

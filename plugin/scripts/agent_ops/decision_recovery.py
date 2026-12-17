@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import divisions, handoffs
 from agent_ops.decision_dialog import field
+from agent_ops.decision_records import review_receipt
 from agent_ops.decision_routes import REVIEW_NOTE, review_purpose, route
 from agent_ops.decision_scan import GENERAL, recovery_target
 from agent_ops.jsontypes import JsonObject, is_list
@@ -95,6 +96,18 @@ def stale(
     _ = route(row, target, purpose, ("Recheck stale owner dialog", body), now)
 
 
+def _covers_review(
+    notice: handoffs.Handoff, current: dict[str, str], watermark: JsonObject
+) -> bool:
+    covered = watermark.get("covered")
+    if is_list(covered) and is_list(watermark.get("pending")):
+        return any(key in current for key in map(str, covered))
+    msg = notice.message
+    return (
+        msg == REVIEW_NOTE or "\n- +" in msg or any(f"\n- {k} " in msg for k in current)
+    )
+
+
 def sync_review_notices(
     current: dict[str, str], watermark: JsonObject, now: float
 ) -> tuple[bool, set[str]]:
@@ -105,15 +118,16 @@ def sync_review_notices(
     ]
     if not notices:
         return False, set()
+    receipt = review_receipt(watermark, notices)
     raw = watermark.get("pending")
-    live: set[str] = (
-        set(map(str, raw)) & current.keys() if (is_list(raw) and raw) else set(current)
+    pending = set(map(str, raw)) if is_list(raw) else set(current)
+    live = pending & current.keys() if receipt is not None else set[str]()
+    keep = (
+        bool(live)
+        and receipt is not None
+        and _covers_review(receipt, current, watermark)
     )
-    msg = notices[-1].message
-    covers = (
-        msg == REVIEW_NOTE or "\n- +" in msg or any(f"\n- {k} " in msg for k in current)
-    )
-    keep = bool(live) and covers
-    for stale in notices[:-1] if keep else notices:
-        _ = handoffs.mark_done(stale.id, now=now)
+    for stale in notices:
+        if not keep or stale != receipt:
+            _ = handoffs.mark_done(stale.id, now=now)
     return keep, live
