@@ -1098,6 +1098,7 @@ paths = [
     "plugin/scripts/agent_ops/garden_scan.py",
     "plugin/scripts/agent_ops/garden_repos.py",
     "plugin/scripts/agent_ops/garden_host.py",
+    "plugin/scripts/agent_ops/garden_systemd.py",
     # Lead decisions b-20261214-1023-3e7f / b-20261214-1035-2142 register garden-comms-chat paths.
     "plugin/scripts/agent_ops/garden_comms.py",
     "plugin/scripts/agent_ops/garden_inbox.py",

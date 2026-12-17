@@ -162,7 +162,7 @@ def test_garden_cli_escalate_writes_escalate_digest(
     row = json.dumps({"ts": time.time() - 60, "kind": "tick-spawn-failed"})
     _ = paths.events_file().write_text(row + "\n", encoding="utf-8")
     monkeypatch.setattr(garden, "default_repos", lambda _now: ())
-    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _run: [])
+    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _run, **_k: [])
     monkeypatch.setenv("AGENT_OPS_NIGHTLY_REVIEW_DIR", str(tmp_path / "none"))
 
     parser = argparse.ArgumentParser()

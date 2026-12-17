@@ -1,4 +1,4 @@
-"""Tests for the read-only ``agent-ops garden`` digest and Herdr pointer wake alert."""
+"""Tests for the ``agent-ops garden`` digest and Herdr pointer wake alert."""
 
 from __future__ import annotations
 
@@ -243,6 +243,81 @@ def test_scan_systemd_failed_attributes_host_provider_units(
 
     want = [f"systemd: failed user unit {u} (repo: {r})" for u, (_, r) in cases.items()]
     assert garden_host.scan_systemd_failed(fake_run) == want
+
+
+def test_scan_systemd_failed_resets_anonymous_systemd_run_units() -> None:
+    anon = "run-p2629454-i11019357.service"
+    failed = (
+        f"{anon} loaded failed failed x\n"
+        "restic-backup.service loaded failed failed x\n"
+        "run-p9-i8.scope loaded failed failed x\n"
+    )
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        calls.append(tuple(argv))
+        if "--failed" in argv:
+            return CommandResult(0, failed, "")
+        if "reset-failed" in argv:
+            return CommandResult(0, "", "")
+        return CommandResult(0, "/usr/bin/false\n", "")
+
+    got = garden_host.scan_systemd_failed(fake_run)
+    assert got == [
+        "systemd: failed user unit restic-backup.service (repo: unknown)",
+        "systemd: failed user unit run-p9-i8.scope (repo: unknown)",
+    ]
+    assert ("systemctl", "--user", "reset-failed", "--", anon) in calls
+    assert not any(call[-1] == anon and "show" in call for call in calls)
+
+
+def test_scan_systemd_failed_keeps_anonymous_unit_when_reset_fails() -> None:
+    unit = "run-p1-i2.service"
+
+    def fake_run(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        if "--failed" in argv:
+            return CommandResult(0, f"{unit} loaded failed failed x\n", "")
+        if "reset-failed" in argv:
+            return CommandResult(1, "", "not loaded")
+        return CommandResult(0, "\n", "")
+
+    got = garden_host.scan_systemd_failed(fake_run)
+    assert got == [f"systemd: failed user unit {unit} (repo: unknown)"]
+
+
+def test_scan_systemd_failed_skips_reset_when_the_failed_list_fails() -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def fake_run(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        calls.append(tuple(argv))
+        return CommandResult(1, "run-p1-i2.service loaded failed failed x\n", "")
+
+    assert garden_host.scan_systemd_failed(fake_run) == []
+    assert not any("reset-failed" in call for call in calls)
+
+
+def test_dry_run_garden_reports_anonymous_units_without_reset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    unit = "run-p3-i4.service"
+    calls: list[tuple[str, ...]] = []
+
+    def fake_exec(argv: Sequence[str], _cwd: Path | None) -> CommandResult:
+        calls.append(tuple(argv))
+        if argv[:1] == ["systemctl"] and "--failed" in argv:
+            return CommandResult(0, f"{unit} loaded failed failed x\n", "")
+        if argv[:1] == ["systemctl"]:
+            return CommandResult(0, "\n", "")
+        return CommandResult(0, "0 fail, 0 warn", "")
+
+    missing = tmp_path / "missing"
+    opts = garden.GardenOptions(since="24h", repos=(tmp_path,), dry_run=True)
+    res = garden.run_garden(
+        opts, now=1000.0, events_path=missing, nightly_dir=missing, exec_fn=fake_exec
+    )
+    assert f"systemd: failed user unit {unit}" in "\n".join(res.findings)
+    assert not any("reset-failed" in call for call in calls)
 
 
 def test_garden_rolls_up_briefs_and_stalled_handoffs_by_division(
@@ -531,7 +606,7 @@ def test_garden_escalate_cli_delivers_handoff_and_wakes_division(
     desk = Desk(tmp_path, monkeypatch)
     desk.set(name="ovr-ap")
     monkeypatch.setattr(garden, "default_repos", lambda _n: ())
-    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _r: [])
+    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _r, **_k: [])
     monkeypatch.setattr(garden, "default_exec", lambda *_a: CommandResult(0, "", ""))
     _write(
         paths.events_file(),
@@ -572,7 +647,7 @@ def test_run_garden_includes_loop_health_churn_and_ttff_digest(
     bv = ("gate: fail", "x", "blocker", "d-1", now - 480.0)
     _write(state / "briefs/ap.json", json.dumps([dict(zip(bk, bv, strict=True))]))
     monkeypatch.setattr(garden_repos, "scan_repo", lambda *_a, **_k: RepoScan([]))
-    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _r: [])
+    monkeypatch.setattr(garden_host, "scan_systemd_failed", lambda _r, **_k: [])
     opts = garden.GardenOptions(repos=(repo,), dry_run=True, prune=False)
     digest = garden.run_garden(opts, now=now, exec_fn=lambda *_a: CommandResult(0))
     assert digest.loop_health is not None

@@ -1,4 +1,4 @@
-"""Read-only finding collection for ``agent_ops.garden``."""
+"""Finding collection for ``agent_ops.garden``."""
 
 from __future__ import annotations
 
@@ -133,11 +133,13 @@ def scan_ledgers(now: float, cutoff: float) -> list[str]:
     return items
 
 
-def _host_findings(scope: GardenScope, exec_fn: ExecFn) -> list[str]:
+def _host_findings(
+    scope: GardenScope, exec_fn: ExecFn, *, clear_transients: bool
+) -> list[str]:
     return [
         *scan_events(scope.events_path or paths.events_file(), scope.cutoff),
         *scan_ledgers(scope.now, scope.cutoff),
-        *garden_comms.scan_host(scope, exec_fn),
+        *garden_comms.scan_host(scope, exec_fn, clear_transients=clear_transients),
     ]
 
 
@@ -183,7 +185,11 @@ def collect_findings(
     grouped = {name: list(lines) for name, lines in (prior.by_div or {}).items()}
     open_briefs = briefs.list_briefs(target.name if target else None, divisions=loaded)
     handoffs = garden_comms.scan_handoffs(scope, grouped)
-    host = [] if target else _host_findings(scope, exec_fn)
+    host = (
+        []
+        if target
+        else _host_findings(scope, exec_fn, clear_transients=not cfg.dry_run)
+    )
     scan_adhoc, adhoc_repos = garden_report.adhoc_targets(target, scope.repos)
     adhoc_found = adhoc.scan_adhoc(cutoff, adhoc_repos) if scan_adhoc else []
     usage = token_usage.usage_for_garden(

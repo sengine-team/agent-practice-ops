@@ -127,7 +127,9 @@ def scan_nightly_review(review_dir: Path) -> list[str]:
     return []
 
 
-def scan_host(scope: GardenScope, exec_fn: ExecFn) -> list[str]:
+def scan_host(
+    scope: GardenScope, exec_fn: ExecFn, *, clear_transients: bool = True
+) -> list[str]:
     configured = os.environ.get("AGENT_OPS_NIGHTLY_REVIEW_DIR")
     fallback = paths.state_dir().parent / "knowledge-review/nightly"
     review_dir = Path(configured).expanduser() if configured else fallback
@@ -142,7 +144,7 @@ def scan_host(scope: GardenScope, exec_fn: ExecFn) -> list[str]:
         *garden_providers.scan_providers(exec_fn),
         *interactive.scan_unfinished_handoffs(paths.state_dir()),
         *scan_conflicts(paths.state_dir()),
-        *garden_host.scan_systemd_failed(exec_fn),
+        *garden_host.scan_systemd_failed(exec_fn, clear_transients=clear_transients),
         *scan_nightly_review(scope.nightly_dir or review_dir),
     ]
 

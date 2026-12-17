@@ -1,8 +1,7 @@
-"""Host-level Herdr and systemd helpers for ``agent_ops.garden``."""
+"""Host-level Herdr helpers for ``agent_ops.garden``."""
 
 from __future__ import annotations
 
-import os
 import re
 from hashlib import sha256
 from pathlib import Path
@@ -10,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops.adhoc import extract_blocked_detail
 from agent_ops.commands import CommandResult
+from agent_ops.garden_systemd import scan_systemd_failed as scan_systemd_failed
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.wake import WakeOptions, mark_oversee_owed, wake_agent
 
@@ -18,11 +18,8 @@ if TYPE_CHECKING:
 
 type ExecFn = Callable[[Sequence[str], Path | None], CommandResult]
 
-_EXEC_PATH_RE = re.compile(r"path=([^;\s]+)")
 _WATCH_WS_RE = re.compile(r"oversee|chat|.+:ovr")
 _LEADER_RE = re.compile(r"^(?:oversee$|ovr-)")
-_PROVIDERS_REL = Path("agent-practices/host-providers")
-_SHOW_UNIT = ("systemctl", "--user", "show", "-p", "ExecStart,FragmentPath", "--value")
 
 
 def _blocked_row_finding(row: JsonObject, run: ExecFn) -> str | None:
@@ -75,55 +72,6 @@ def scan_herdr_panes(run: ExecFn) -> list[str]:
     states = [(p.get("agent"), bool(p.get("agent_session"))) for p in panes]
     n = states.count(("agy", False))
     return [*out, *([f"herdr: agy panes missing agent_session x{n}"] * bool(n))]
-
-
-def _host_provider_repo(resolved: Path, host_repo: Path) -> Path | None:
-    xdg = os.environ.get("XDG_DATA_HOME", "")
-    bases = [Path(xdg) / _PROVIDERS_REL] * bool(xdg)
-    bases.append(Path.home() / ".local/share" / _PROVIDERS_REL)
-    for base in bases:
-        try:
-            b = base.resolve()
-        except OSError:
-            continue
-        if not resolved.is_relative_to(b):
-            continue
-        rel = resolved.relative_to(b).parts
-        if all((len(rel) >= 3, "." not in (rel[0][:1], rel[1][:1]))):
-            return host_repo.parent / rel[0]
-    return None
-
-
-def _repo_for_path(raw_path: str, host_repo: Path | None) -> Path | None:
-    try:
-        resolved = Path(raw_path).resolve()
-    except OSError:
-        return None
-    provider = _host_provider_repo(resolved, host_repo) if host_repo else None
-    cur = resolved if resolved.is_dir() else resolved.parent
-    git_r = next((p for p in (cur, *cur.parents) if (p / ".git").exists()), None)
-    return provider or git_r
-
-
-def _unit_owner_repo(unit: str, run: ExecFn, host_repo: Path | None) -> str:
-    res = run([*_SHOW_UNIT, unit], None)
-    for ln in res.stdout.splitlines() * (res.returncode == 0):
-        raw = m.group(1) if (m := _EXEC_PATH_RE.search(ln)) else ln.strip()
-        if raw.startswith("/") and (root := _repo_for_path(raw, host_repo)):
-            return str(root)
-    return str(host_repo or "unknown")
-
-
-def scan_systemd_failed(run: ExecFn) -> list[str]:
-    """Flag failed ``systemd --user`` units with their resolved owning repo."""
-    res = run(["systemctl", "--user", "--failed", "--no-legend", "--plain"], None)
-    cfg = os.environ.get("AGENT_OPS_HOST_REPO")
-    host = Path(cfg).expanduser() if cfg else None
-    lines = res.stdout.splitlines() * (res.returncode == 0)
-    units, owner = [ln.split()[0] for ln in lines if ln.strip()], _unit_owner_repo
-    return [
-        f"systemd: failed user unit {u} (repo: {owner(u, run, host)})" for u in units
-    ]
 
 
 def notify_oversee(summary: str, run: ExecFn, *, wake: bool = False) -> bool:
