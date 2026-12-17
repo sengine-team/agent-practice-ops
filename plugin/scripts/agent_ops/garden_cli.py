@@ -136,18 +136,17 @@ def cmd_garden(
     except ValueError as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
-    parent_evidence = None
+    target: str | ge.EscalationTarget | None = esc
     if esc and res.usage_signals is not None and not opts.dry_run:
-        parent_evidence = garden_escalation_evidence.persist(
+        evidence = garden_escalation_evidence.persist(
             esc,
             res.usage_signals,
             res.findings,
             target_digest=ge.escalate_path(esc, "md"),
             scan_division=opts.division,
         )
-    _ = ge.escalate(
-        esc, res.findings, dry_run=opts.dry_run, parent_evidence=parent_evidence
-    )
+        target = ge.EscalationTarget(esc, evidence)
+    _ = ge.escalate(target, res.findings, dry_run=opts.dry_run)
     doc_res = (
         garden_docs_dispatch.run_doc_garden(
             esc or opts.division, res.findings, dry_run=opts.dry_run

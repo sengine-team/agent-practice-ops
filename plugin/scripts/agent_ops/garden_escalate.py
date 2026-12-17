@@ -37,6 +37,11 @@ class Entry(NamedTuple):
     first_seen: float
 
 
+class EscalationTarget(NamedTuple):
+    division: str
+    evidence: Path
+
+
 def resolve_div(raw: object) -> str | None:
     s = raw.strip() if isinstance(raw, str) else ""
     found = divisions.find_division(s, divisions.load_divisions()) if s else None
@@ -93,14 +98,9 @@ def run_level3(
 
 
 def _deliver(
-    div: str,
-    entries: Sequence[Entry],
-    st: Obj,
-    now: float,
-    run: ExecFn,
-    *,
-    parent_evidence: Path,
+    target: EscalationTarget, entries: Sequence[Entry], st: Obj, now: float, run: ExecFn
 ) -> None:
+    div = target.division
     paused = wake.paused_divisions()
     if div in paused:
         return
@@ -115,7 +115,7 @@ def _deliver(
             else garden_guardrails.Level3Result([], [])
         )
         digest = garden_escalation_evidence.handoff_digest(
-            div, owner, parent_evidence, (*l2, *l3)
+            div, owner, target.evidence, (*l2, *l3)
         )
         handoff = garden_guardrails.queue_escalation_handoff(
             owner, l2, l3_res, digest, now
@@ -125,28 +125,31 @@ def _deliver(
 
 
 def escalate(
-    division: str | None,
+    division: str | EscalationTarget | None,
     findings: Sequence[str],
     now: float | None = None,
     dry_run: bool = False,
     exec_fn: ExecFn | None = None,
-    *,
-    parent_evidence: Path | None = None,
 ) -> list[Entry]:
-    if not (div := resolve_div(division)):
+    name = division.division if isinstance(division, EscalationTarget) else division
+    if not (div := resolve_div(name)):
         return []
     t, target = time.time() if now is None else now, escalate_path(div)
     raw = target.read_text("utf-8") if target.is_file() else ""
     st, k = _obj(jsontypes.loads_object(raw)), f"garden-escalate:{div}:{int(t // 7200)}"
     entries = _advance(findings, _obj(st.get("findings")), t, st.get("pass_key") == k)
     if not dry_run:
+        evidence = (
+            division.evidence
+            if isinstance(division, EscalationTarget)
+            else escalate_path(div, "md")
+        )
         _deliver(
-            div,
+            EscalationTarget(div, evidence),
             entries,
             st,
             t,
             exec_fn or garden_scan.default_exec,
-            parent_evidence=parent_evidence or escalate_path(div, "md"),
         )
         st["pass_key"], st["findings"] = k, {e.key: e._asdict() for e in entries}
         runs.atomic_write(target, json.dumps(st, indent=2) + "\n")
