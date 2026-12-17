@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
+import subprocess
 import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
@@ -181,6 +183,28 @@ def test_child_classification_and_scoped_policy(tmp_path: Path) -> None:
     _write(path, *rows, _result("verified", model=_SONNET))
     conflict = collect([_session(path)], Window(100, 200), config_path=cfg)
     assert conflict.findings() == {}
+
+
+def test_archived_claude_parent_and_child_usage_evidence(tmp_path: Path) -> None:
+    zstd = shutil.which("zstd")
+    if zstd is None:
+        pytest.skip("requires zstd")
+    parent = tmp_path / "session.jsonl"
+    child = tmp_path / parent.stem / "subagents" / "agent-one.jsonl"
+    _write(parent, _spawn("one"), _result("one", provenance="inherit"))
+    _write(child, {"type": "assistant", "message": {"model": _OPUS}})
+    live = collect(
+        [_session(parent)], Window(100, 200), config_path=tmp_path / "absent"
+    )
+    assert live.sessions[0].children[0].status == "verified"
+    for path in (parent, child):
+        target = path.with_suffix(".jsonl.zst")
+        _ = subprocess.run([zstd, "-q", "-o", str(target), str(path)], check=True)
+        path.unlink()
+    for path in (parent, parent.with_suffix(".jsonl.zst")):
+        session = replace(_session(parent), transcript_path=str(path))
+        archived = collect([session], Window(100, 200), config_path=tmp_path / "absent")
+        assert archived == live
 
 
 def _request(

@@ -6,7 +6,13 @@ import json
 import re
 from typing import TYPE_CHECKING
 
-from agent_ops.transcript_archive import grok_activity_path, read_text
+from agent_ops.transcript_archive import (
+    grok_activity_path,
+    logical_path,
+    read_archive,
+    read_text,
+    resolve_source,
+)
 from agent_ops.usage_event_fields import is_object, object_mapping, text_value
 from agent_ops.usage_events import decode_activity
 
@@ -52,14 +58,25 @@ def _load_activity_record(text: str) -> Mapping[str, object] | None:
     return raw if is_object(raw) else None
 
 
+def _read_record_prefix(path: Path, limit: int) -> bytes:
+    live = logical_path(path)
+    source = resolve_source(live)
+    if source != live:
+        with read_archive(source) as stream:
+            raw = stream.read(limit + 1)
+        # The decoder can verify the archive only when the bounded read reaches EOF.
+        return raw if len(raw) <= limit else b""
+    if not live.is_file():
+        return b""
+    with live.open("rb") as stream:
+        return stream.read(limit + 1)
+
+
 def bounded_records(path: Path) -> tuple[list[Mapping[str, object]], bool]:
     """Read up to 4 MiB of records, indicating incomplete or invalid input."""
     limit = 4 * 1024 * 1024
     try:
-        if not path.is_file():
-            return [], True
-        with path.open("rb") as stream:
-            raw = stream.read(limit + 1)
+        raw = _read_record_prefix(path, limit)
     except OSError:
         return [], True
     partial = len(raw) > limit
@@ -80,7 +97,8 @@ def claude_child_path(parent: Path, agent_id: str) -> Path | None:
     if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", agent_id) is None:
         return None
     try:
-        session = parent.parent.resolve() / parent.stem
+        live = logical_path(parent)
+        session = live.parent.resolve() / live.stem
         candidate = session / "subagents" / f"agent-{agent_id}.jsonl"
         return candidate if candidate.resolve() == candidate else None
     except (OSError, RuntimeError):
