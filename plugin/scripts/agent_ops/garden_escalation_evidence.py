@@ -61,7 +61,12 @@ def _markdown(owner: str, findings: Sequence[str]) -> str:
 
 
 def persist(
-    div: str, report: Report, findings: Sequence[str], *, target_digest: Path | None
+    div: str,
+    report: Report,
+    findings: Sequence[str],
+    *,
+    target_digest: Path,
+    scan_division: str | None,
 ) -> None:
     """Write usage evidence for recipients of an escalation."""
     loaded = divisions.load_divisions()
@@ -70,7 +75,11 @@ def persist(
     recipients = {
         owner: _recipient_path(div, owner) for owner in by_owner if owner in children
     }
-    if target_digest is not None:
+    scan_target = (
+        divisions.find_division(scan_division, loaded) if scan_division else None
+    )
+    scan_scope = garden_report.division_scope(scan_target, loaded)
+    if scan_scope is None or div in scan_scope:
         recipients[div] = target_digest
         by_owner.setdefault(div, []).extend(
             line

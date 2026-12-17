@@ -59,12 +59,10 @@ def cmd_garden_args(args: argparse.Namespace) -> int:
     opts = replace(garden_report.options_from_args(args), cache_hit_threshold=threshold)
     if esc := ge.resolve_div(getattr(args, "escalate", None)):
         digest = ge.escalate_path(esc, "md")
-        if opts.division is None and opts.output in (None, digest):
+        if opts.output in (None, digest):
             opts = replace(
                 opts, output=digest.parent / "escalation-reports" / digest.name
             )
-        else:
-            opts = replace(opts, output=opts.output or digest)
     return cmd_garden(
         opts,
         json_out=bool(getattr(args, "json_out", False)),
@@ -139,9 +137,12 @@ def cmd_garden(
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
     if esc and res.usage_signals is not None and not opts.dry_run:
-        digest = ge.escalate_path(esc, "md") if opts.division is None else None
         garden_escalation_evidence.persist(
-            esc, res.usage_signals, res.findings, target_digest=digest
+            esc,
+            res.usage_signals,
+            res.findings,
+            target_digest=ge.escalate_path(esc, "md"),
+            scan_division=opts.division,
         )
     _ = ge.escalate(esc, res.findings, dry_run=opts.dry_run)
     doc_res = (

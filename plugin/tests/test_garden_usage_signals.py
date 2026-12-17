@@ -392,9 +392,21 @@ def test_garden_preview_and_escalation_route(
     assert len(handoffs.list_handoffs("child")) == 1
 
 
-@pytest.mark.parametrize("owner", ["child", "parent"])
-def test_unscoped_escalation_links_only_recipient_usage_evidence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: str
+@pytest.mark.parametrize(
+    ("owner", "scan_division"),
+    [
+        ("child", None),
+        ("parent", None),
+        ("child", "parent"),
+        ("parent", "parent"),
+        ("child", "child"),
+    ],
+)
+def test_escalation_links_only_recipient_usage_evidence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    owner: str,
+    scan_division: str | None,
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     cfg = paths.config_file()
@@ -428,17 +440,17 @@ def test_unscoped_escalation_links_only_recipient_usage_evidence(
     monkeypatch.setattr(garden_usage_signals_io, "collect", lambda *_a, **_kw: report)
     findings = report.findings()[owner]
     _ = garden_escalate.escalate("parent", findings, now=time.time() - 7200)
+    digest = garden_escalate.escalate_path("parent", "md")
+    prior_evidence = "# Existing evidence for parent\n"
+    _ = digest.write_text(prior_evidence, encoding="utf-8")
 
     parser = argparse.ArgumentParser()
     garden_cli.configure_parser(parser)
-    assert (
-        garden_cli.cmd_garden_args(
-            parser.parse_args(["--escalate", "parent", "--since", "2h"])
-        )
-        == 0
-    )
+    args = ["--escalate", "parent", "--since", "2h"]
+    if scan_division is not None:
+        args.extend(("--division", scan_division))
+    assert garden_cli.cmd_garden_args(parser.parse_args(args)) == 0
     (item,) = handoffs.list_handoffs(owner)
-    digest = garden_escalate.escalate_path("parent", "md")
     target = (
         digest
         if owner == "parent"
@@ -448,6 +460,10 @@ def test_unscoped_escalation_links_only_recipient_usage_evidence(
     evidence = target.read_text(encoding="utf-8")
     assert f"{owner}-session" in evidence
     assert "sibling-session" not in evidence
-    assert "sibling-session" not in digest.read_text(encoding="utf-8")
+    parent_evidence = digest.read_text(encoding="utf-8")
+    assert "sibling-session" not in parent_evidence
+    assert (parent_evidence == prior_evidence) == (scan_division == "child")
     full_report = digest.parent / "escalation-reports" / digest.name
-    assert "sibling-session" in full_report.read_text(encoding="utf-8")
+    assert ("sibling-session" in full_report.read_text(encoding="utf-8")) == (
+        scan_division != "child"
+    )
