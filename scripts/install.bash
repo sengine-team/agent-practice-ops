@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf '%s\n' 'Usage: ./install.sh [--host auto|all|claude|codex|grok|agy|none|CSV] [--revision REV] [--systemd] [--cleanup-timer] [--garden-escalate-timer] [--desk-sleep-timer] [--maintenance-timer] [--dry-run] [--uninstall] [--skip-cli] [--cli-only]' '       ./install.sh HOST [REVISION] | systemd (deprecated)'
+	printf '%s\n' 'Usage: ./install.sh [--host auto|all|claude|codex|grok|agy|none|CSV] [--revision REV] [--systemd] [--dashboard-service] [--cleanup-timer] [--garden-escalate-timer] [--desk-sleep-timer] [--maintenance-timer] [--dry-run] [--uninstall] [--skip-cli] [--cli-only]' '       ./install.sh HOST [REVISION] | systemd (deprecated)'
 }
 
 die() {
@@ -59,6 +59,24 @@ refresh_systemd() {
 	done
 	systemctl --user daemon-reload
 	printf 'Refreshed %s Agent Ops systemd links for commit %s.\n' "${#links[@]}" "${snapshot##*/}"
+}
+
+copy_dashboard_service() {
+	local units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+	local snapshot source temporary
+	snapshot=$(timer_snapshot dashboard)
+	source="$snapshot/plugin/systemd/agent-ops-dashboard.service"
+	[[ -f $source && ! -L $source ]] || die "Missing unit $source."
+	mkdir -p -- "$units"
+	temporary=$(mktemp "$units/.agent-ops-dashboard.XXXXXXXX")
+	if ! install -m 644 -- "$source" "$temporary" ||
+		! chmod 644 -- "$temporary" ||
+		! mv -fT -- "$temporary" "$units/agent-ops-dashboard.service"; then
+		rm -f -- "$temporary"
+		die 'Could not copy the dashboard service.'
+	fi
+	systemctl --user daemon-reload
+	printf 'Copied Agent Ops dashboard service for commit %s. Enable the service separately.\n' "${snapshot##*/}"
 }
 
 timer_snapshot() {
@@ -160,6 +178,7 @@ dry=0
 remove=0
 cli=1
 systemd=0
+dashboard_service=0
 cleanup_timer=0
 garden_escalate_timer=0
 desk_sleep_timer=0
@@ -174,6 +193,7 @@ while (($#)); do
 	--uninstall) remove=1 ;;
 	--skip-cli) cli=0 ;;
 	--systemd | systemd) systemd=1 ;;
+	--dashboard-service) dashboard_service=1 ;;
 	--cleanup-timer) cleanup_timer=1 ;;
 	--garden-escalate-timer) garden_escalate_timer=1 ;;
 	--desk-sleep-timer) desk_sleep_timer=1 ;;
@@ -201,10 +221,10 @@ while (($#)); do
 	esac
 	shift
 done
-if ((systemd && remove)); then bad_args; fi
+if (((systemd || dashboard_service) && remove)); then bad_args; fi
 refresh_only=0
 if ((${#requests[@]} == 0)); then
-	if ((systemd || cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer)) && [[ $rev == HEAD ]]; then refresh_only=1; else requests+=(auto); fi
+	if ((systemd || dashboard_service || cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer)) && [[ $rev == HEAD ]]; then refresh_only=1; else requests+=(auto); fi
 fi
 for request in "${requests[@]}"; do
 	case $request in
@@ -224,7 +244,7 @@ for host in "${known[@]}"; do
 	esac
 	hosts+=("$host")
 done
-if ((systemd || cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer)); then command -v systemctl >/dev/null || die 'Missing systemctl.'; fi
+if ((systemd || dashboard_service || cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer)); then command -v systemctl >/dev/null || die 'Missing systemctl.'; fi
 
 providers=$(realpath -m -- "${XDG_DATA_HOME:-$HOME/.local/share}/agent-practices/host-providers/agent-practice-ops")
 bin_dir="${AGENT_RUNS_BIN_DIR:-$HOME/.local/bin}"
@@ -232,6 +252,7 @@ command_link="$bin_dir/agent-ops"
 if ((refresh_only)); then
 	if ((dry)); then
 		if ((systemd)); then echo 'Would refresh installed Agent Ops systemd links.'; fi
+		if ((dashboard_service)); then echo 'Would copy the Agent Ops dashboard service without enabling it.'; fi
 		if ((cleanup_timer && remove)); then
 			echo 'Would unlink Agent Ops cleanup units.'
 		elif ((cleanup_timer)); then
@@ -254,6 +275,7 @@ if ((refresh_only)); then
 		fi
 	else
 		if ((systemd)); then refresh_systemd; fi
+		if ((dashboard_service)); then copy_dashboard_service; fi
 		if ((cleanup_timer && remove)); then
 			unlink_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
 		elif ((cleanup_timer)); then
@@ -423,6 +445,7 @@ if ((dry)); then
 		else printf 'Would link %s to %s.\n' "$command_link" "$target"; fi
 	fi
 	if ((systemd)); then echo 'Would refresh installed systemd links.'; fi
+	if ((dashboard_service)); then echo 'Would copy the Agent Ops dashboard service without enabling it.'; fi
 	if ((cleanup_timer && remove)); then
 		echo 'Would unlink Agent Ops cleanup units.'
 	elif ((cleanup_timer)); then
@@ -491,9 +514,10 @@ if ((cli)); then
 		ln -sfnT -- "$target" "$command_link"
 	fi
 fi
-if ((systemd || (! remove && (cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer)))); then
+if ((systemd || (! remove && (dashboard_service || cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer)))); then
 	flock -u "$install_lock"
 	if ((systemd)); then refresh_systemd; fi
+	if ((dashboard_service)); then copy_dashboard_service; fi
 	if ((cleanup_timer)); then
 		link_timer_units cleanup agent-ops-cleanup.service agent-ops-cleanup.timer
 	fi
