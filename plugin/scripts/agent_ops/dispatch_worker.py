@@ -181,11 +181,19 @@ def worker_host(
         kind, pin_model = host_pin.chat_host(opts.kind, model)
         return (
             kind,
-            quota_select.model_args_for(kind, pin_model, opts.effort, role=ctx.role),
+            quota_select.model_args_for(kind, pin_model, opts.effort, role="chat"),
             False,
         )
     kind, extra = quota_select.select_host(ctx)
-    flags = worker_models.launch_args(kind, extra, model, ctx.environ)
+    if model is not None:
+        extra = quota_select.model_args_for(kind, model, opts.effort, role=ctx.role)
+    flags = worker_models.launch_args(
+        kind,
+        extra,
+        model,
+        ctx.environ,
+        default_effort=None if opts.effort else host_pin.worker_effort,
+    )
     return kind, flags, model is None
 
 

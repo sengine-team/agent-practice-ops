@@ -984,6 +984,7 @@ name = "agent_ops.quota_select"
 paths = [
     "plugin/scripts/agent_ops/quota_select.py",
     "plugin/scripts/agent_ops/quota_detect.py",
+    "plugin/scripts/agent_ops/quota_desks.py",
 ]
 tests = ["plugin/tests/test_quota_select.py"]
 # raised 2026-12-10 for d-20261210-0310-4824: pick_via_quota(exclude=...) for the Codex fallback host; measured 465 plus 5 lines

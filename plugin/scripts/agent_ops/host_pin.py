@@ -13,12 +13,19 @@ DEFAULT_KIND: Kind = "agy"
 DEFAULT_AGY_MODEL = "gemini-4-neon-low"
 AGY_HIGH_MODEL = "gemini-4-neon-high"
 DESK_POOL_KINDS: tuple[Kind, ...] = ("agy", "claude", "codex")
-_AGY_STRENGTH_MODELS = {
-    "light": "gemini-4-hydrogen-medium",
-    "fast": "gemini-4-hydrogen-medium",
-    "max": AGY_HIGH_MODEL,
-    "frontier": AGY_HIGH_MODEL,
-}
+FAST_STRENGTHS = ("light", "fast")
+
+
+def worker_effort(model: str) -> str:
+    """Return the default effort for a recognized worker model family."""
+    family = model.split("-")
+    if any(name in family for name in ("sol", "neon", "opus", "astra", "fable")):
+        return "low"
+    if model.startswith("grok-") or any(
+        name in family for name in ("sonnet", "terra", "hydrogen")
+    ):
+        return "medium"
+    return ""
 
 
 def agy_model_args(
@@ -27,10 +34,15 @@ def agy_model_args(
     """Choose an agy worker tier and preserve explicitly requested native effort."""
     if not model:
         strength, requested_effort = hints
-        effort = requested_effort or effort
-        model = (
-            AGY_HIGH_MODEL if effort == "high" else _AGY_STRENGTH_MODELS.get(strength)
-        )
+        effort = effort or requested_effort
+        if effort not in ("high", "xhigh", "max") and strength in FAST_STRENGTHS:
+            model = "gemini-4-hydrogen-medium"
+        elif effort:
+            model = (
+                f"gemini-4-neon-{effort}"
+                if effort in ("low", "medium")
+                else AGY_HIGH_MODEL
+            )
     args = ("--model", model or DEFAULT_AGY_MODEL)
     return (*args, "--effort", effort) if effort else args
 

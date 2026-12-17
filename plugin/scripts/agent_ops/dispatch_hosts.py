@@ -36,7 +36,11 @@ def unit_host(
     allow_fallback = model is None and (kind is not None or run.worker_kind != "codex")
     return (
         chosen,
-        worker_models.launch_args(chosen, extra, model, environ),
+        quota_select.model_args_for(chosen, model, role=role)
+        if model
+        else worker_models.launch_args(
+            chosen, extra, None, environ, default_effort=quota_select.worker_effort
+        ),
         allow_fallback,
     )
 
@@ -65,13 +69,15 @@ def _codex_run_host(run: Run) -> tuple[Kind, tuple[str, ...], bool]:
 
 
 def _tier_args(kind: Kind, args: tuple[str, ...]) -> tuple[str, ...]:
-    if kind != "grok":
-        return args
     model = worker_models.cli_model(kind, args)
     model_flag, default_model, *effort = quota_select.model_args_for(kind, model)
     if model is None:
         args = (model_flag, default_model, *args)
-    if any(arg.partition("=")[0] in ("--reasoning-effort", "--effort") for arg in args):
+    if any(
+        arg.partition("=")[0] in ("--reasoning-effort", "--effort")
+        or arg.removeprefix("-c=").startswith("model_reasoning_effort=")
+        for arg in args
+    ):
         return args
     return (*args, *effort)
 

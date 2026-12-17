@@ -569,7 +569,7 @@ def test_explicit_provider_bypasses_worker_cutoff_until_expiry(
     ctx = quota_select.SelectContext("build", explicit_kind="grok")
     assert dw.worker_host(opts, ctx) == (
         "grok",
-        ("--reasoning-effort", "high", "--model", "grok-4.7"),
+        ("--reasoning-effort", "medium", "--model", "grok-4.7"),
         False,
     )
     if year != 2099:
@@ -640,9 +640,9 @@ def test_workspace_prefix_surfaces_match_live_label(tmp_path: Path) -> None:
     ("pinned", "effort", "expected"),
     [
         (True, "high", "model_reasoning_effort=high"),
-        (True, "", "model_reasoning_effort=medium"),
+        (True, "", "model_reasoning_effort=low"),
         (False, "high", "model_reasoning_effort=high"),
-        (False, "", "model_reasoning_effort=medium"),
+        (False, "", "model_reasoning_effort=low"),
     ],
 )
 def test_worker_host_preserves_explicit_codex_effort(

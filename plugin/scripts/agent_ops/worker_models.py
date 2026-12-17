@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, cast
 from agent_ops import divisions
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 
 CODEX_MODELS_ENV = "AGENT_OPS_CODEX_MODELS"
@@ -141,13 +141,27 @@ def launch_args(
     extra: tuple[str, ...],
     model: str | None,
     environ: Mapping[str, str] | None = None,
+    *,
+    default_effort: Callable[[str], str] | None = None,
 ) -> tuple[str, ...]:
     """Apply the requested model or rotate through the configured Codex worker models."""
     if model is None and kind != "codex":
         return extra
-    _, remaining = _extract_model(kind, extra)
+    current, remaining = _extract_model(kind, extra)
     selected = model
     if kind == "codex" and selected is None:
-        selected = _next_codex_model(os.environ if environ is None else environ)
+        env = os.environ if environ is None else environ
+        selected = (
+            _next_codex_model(env)
+            if CODEX_MODELS_ENV in env or current is None
+            else current
+        )
+        if selected and default_effort and (effort := default_effort(selected)):
+            remaining = tuple(
+                f"model_reasoning_effort={effort}"
+                if arg.startswith("model_reasoning_effort=")
+                else arg
+                for arg in remaining
+            )
     flag = "-m" if kind == "codex" else "--model"
     return (*remaining, flag, selected) if selected else remaining

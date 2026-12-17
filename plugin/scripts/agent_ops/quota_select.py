@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent_ops.commands import Runner, make_runner
+from agent_ops.host_pin import worker_effort as worker_effort
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
 from agent_ops.quota_desks import pick_desk_fallback as pick_desk_fallback
 from agent_ops.quota_desks import pick_oversee as pick_oversee
@@ -62,7 +63,7 @@ def active_override(
         or (model is not None and not isinstance(model, str))
     ):
         raise OverrideError("Invalid active override from agent-quota")
-    return kind, picked_model_args(kind, data, role, hints)
+    return kind, picked_model_args(kind, data, role, hints, override=True)
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,10 @@ def pick_via_quota(
         return None
     if kind in exclude:
         return _next_best(data, exclude, role, hints)
+    if hints[0] == "frontier" and kind != "codex":
+        astra = _next_best(data, (*exclude, "claude", "grok", "agy"), role, hints)
+        if astra is not None:
+            return astra
     return kind, picked_model_args(kind, data, role, hints)
 
 
@@ -150,7 +155,9 @@ def select_host(ctx: SelectContext) -> tuple[Kind, tuple[str, ...]]:
         detect_overseer_kind(ctx.environ, ctx.herdr, division_agent=ctx.division_agent)
         or ctx.default_kind
     )
-    return fallback, model_args_for(fallback, role=ctx.role, hints=hints)
+    return fallback, model_args_for(
+        fallback, effort=ctx.effort, role=ctx.role, hints=hints
+    )
 
 
 def resolve_spawn_host(

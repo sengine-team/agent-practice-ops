@@ -19,12 +19,28 @@ OVERSEE_AGY_MODEL = "gemini-4-neon-low"
 QUOTA_SELECT_BIN = "agent-practice-quota-select"
 DIVISION_AGY_MODEL = "gemini-4-neon-low"
 WORKER_AGY_MODEL = host_pin.DEFAULT_AGY_MODEL
-AGY_WORKER_ROLES = frozenset({"build", "garden", "review", "investigate"})
-_AGY_DESK_MODELS = {"oversee": OVERSEE_AGY_MODEL, "route": DIVISION_AGY_MODEL}
+_AGY_DESK_MODELS = {
+    "oversee": OVERSEE_AGY_MODEL,
+    "route": DIVISION_AGY_MODEL,
+    "chat": host_pin.DEFAULT_AGY_MODEL,
+}
 DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
 DEFAULT_CODEX_EFFORT = "medium"
 DEFAULT_GROK_MODEL = "grok-4.7"
 DEFAULT_GROK_EFFORT = "high"
+WORKER_GROK_MODEL = "grok-4.7[fast=false,context=500k]"
+FRONTIER_MODELS = {"codex": "gpt-6.3-astra", "claude": "claude-fable-5-2"}
+_FAST_MODELS = {"codex": "gpt-6.1-terra", "claude": "claude-sonnet-5-5"}
+_WORKER_MODELS = {
+    "codex": DEFAULT_CODEX_MODEL,
+    "claude": "claude-opus-5-5",
+    "grok": WORKER_GROK_MODEL,
+}
+_TIER_MODELS = {
+    "light": _FAST_MODELS,
+    "fast": _FAST_MODELS,
+    "frontier": FRONTIER_MODELS,
+}
 
 _ENV_KINDS: tuple[tuple[str, Kind], ...] = (
     ("CLAUDE_CODE_SESSION_ID", "claude"),
@@ -58,10 +74,25 @@ def model_args_for(
     hints: tuple[str, str] = ("", ""),
 ) -> tuple[str, ...]:
     """Build native model and effort CLI flags for ``kind``."""
+    worker = role not in _AGY_DESK_MODELS
     if kind == "agy":
-        if role in AGY_WORKER_ROLES:
-            return host_pin.agy_model_args(model, effort, hints=hints)
-        model = model or _AGY_DESK_MODELS.get(role, host_pin.AGY_HIGH_MODEL)
+        return (
+            host_pin.agy_model_args(model, effort, hints=hints)
+            if worker
+            else _native_flags(kind, model or _AGY_DESK_MODELS[role], effort)
+        )
+    if worker:
+        strength, requested_effort = hints
+        model = (
+            model
+            or _TIER_MODELS.get(strength, {}).get(kind)
+            or _WORKER_MODELS.get(kind)
+        )
+        effort = effort or requested_effort or host_pin.worker_effort(model or "")
+    return _native_flags(kind, model, effort)
+
+
+def _native_flags(kind: str, model: str | None, effort: str) -> tuple[str, ...]:
     if kind == "codex":
         return (
             "-m",
@@ -82,18 +113,28 @@ def model_args_for(
 
 
 def picked_model_args(
-    kind: Kind, data: JsonObject, role: str, hints: tuple[str, str]
+    kind: Kind,
+    data: JsonObject,
+    role: str,
+    hints: tuple[str, str],
+    *,
+    override: bool = False,
 ) -> tuple[str, ...]:
-    """Translate a quota pick, taking Agy worker tiers from request hints."""
-    if kind == "agy" and role in AGY_WORKER_ROLES:
+    """Apply worker defaults to quota picks and keep explicit override fields."""
+    raw_model, raw_effort = data.get("model"), data.get("effort")
+    model = raw_model if isinstance(raw_model, str) else None
+    effort = raw_effort if isinstance(raw_effort, str) else ""
+    if override or role in _AGY_DESK_MODELS:
+        return model_args_for(kind, model, effort, role=role, hints=hints)
+    if kind == "agy":
         return model_args_for(kind, role=role, hints=hints)
-    model, effort = data.get("model"), data.get("effort")
-    return model_args_for(
-        kind,
-        model if isinstance(model, str) else None,
-        effort if isinstance(effort, str) else "",
-        role=role,
-    )
+    strength, requested_effort = hints
+    model = _TIER_MODELS.get(strength, {}).get(kind, model)
+    if kind == "grok" and model == DEFAULT_GROK_MODEL:
+        model = WORKER_GROK_MODEL
+    if requested_effort or host_pin.worker_effort(model or _WORKER_MODELS[kind]):
+        effort = requested_effort
+    return model_args_for(kind, model, effort, role=role, hints=hints)
 
 
 def _herdr_overseer_kind(
