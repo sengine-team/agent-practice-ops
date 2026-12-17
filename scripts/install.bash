@@ -21,8 +21,10 @@ refresh_systemd() {
 	local -a candidates=("$units"/*) links=() targets=()
 
 	[[ -d $providers ]] || die 'Install Agent Ops for a host before refreshing systemd links.'
-	exec {refresh_lock}<"$providers"
-	flock "$refresh_lock"
+	if ((refresh_only)); then
+		exec {refresh_lock}<"$providers"
+		flock "$refresh_lock"
+	fi
 	[[ -L $command_link && -x $command_link ]] ||
 		die "Install Agent Ops for a host before refreshing systemd links. Check $command_link."
 	installed=$(readlink -- "$command_link")
@@ -163,6 +165,91 @@ installed = tree_digest(snapshot)
 if snapshot.is_symlink() or SYMLINK in installed.values() or installed != tree_digest(source):
     sys.exit(f"Snapshot at {snapshot} differs from the committed revision.")
 PY
+}
+
+prune_providers() {
+	local history="$providers/.install-revisions"
+	local last='' rollback='' candidate id path status newest='' units
+	local config_home
+	local -a configs=(
+		"$HOME/.claude.json" "$HOME/.codex/config.toml" "${CODEX_HOME:-$HOME/.codex}/config.toml"
+		"$HOME/.gemini/config/import_manifest.json" "$HOME/.gemini/config/config.json"
+		"$HOME/.gemini/config/hooks.json" "$HOME/.gemini/antigravity-cli/settings.json"
+	)
+	local -a candidates=("$providers"/*) discard=()
+	local -A keep=(["$revision"]=1)
+
+	for config_home in "$HOME/.claude" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; do
+		configs+=("$config_home/plugins/known_marketplaces.json" "$config_home/plugins/installed_plugins.json"
+			"$config_home/settings.json" "$config_home/.claude.json")
+	done
+	for config_home in "$HOME/.grok" "${GROK_HOME:-$HOME/.grok}"; do
+		configs+=("$config_home/installed-plugins/registry.json" "$config_home/plugins.json"
+			"$config_home/config.toml" "$config_home/hooks/agent-ops-gate.json")
+	done
+
+	if [[ -e $history || -L $history ]]; then
+		[[ -f $history && ! -L $history ]] || die "Invalid provider install history at $history."
+		read -r last rollback <"$history"
+		[[ $last =~ ^[0-9a-f]{40}$ && (-z $rollback || $rollback =~ ^[0-9a-f]{40}$) ]] ||
+			die "Invalid provider install history at $history."
+		if [[ $last != "$revision" ]]; then rollback=$last; fi
+	else
+		# Bootstrap rollback from the old command link or the newest other snapshot.
+		path=${previous%/plugin/scripts/agent-ops}
+		if [[ $path != "$snapshot" && -d $path && ! -L $path ]] && managed_snapshot "$path"; then
+			rollback=${path##*/}
+		else
+			for candidate in "${candidates[@]}"; do
+				[[ -d $candidate && ! -L $candidate && $candidate != "$snapshot" ]] || continue
+				managed_snapshot "$candidate" || continue
+				if [[ $candidate -nt $newest ]]; then newest=$candidate; fi
+			done
+			rollback=${newest##*/}
+		fi
+	fi
+	if [[ -n $rollback ]]; then keep["$rollback"]=1; fi
+
+	: >"$stage/unit-links"
+	for units in "$HOME/.config/systemd/user" "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"; do
+		if [[ -d $units ]]; then find -H "$units" -type l -print0 >>"$stage/unit-links"; fi
+	done
+	for path in "$command_link" "$HOME/.local/bin/agent-ops" "$HOME/.gemini/config/plugins/agent-ops"; do
+		if [[ -L $path ]]; then printf '%s\0' "$path" >>"$stage/unit-links"; fi
+	done
+	while IFS= read -r -d '' path; do
+		path=$(realpath -m -- "$path")
+		[[ $path == "$providers/"* ]] || continue
+		path=${path#"$providers/"}
+		path=${path#agy/}
+		id=${path%%/*}
+		if [[ $id =~ ^[0-9a-f]{40}$ ]]; then keep["$id"]=1; fi
+	done <"$stage/unit-links"
+	for path in "$command_link" "$HOME/.local/bin/agent-ops"; do
+		if [[ -f $path && ! -L $path ]]; then configs+=("$path"); fi
+	done
+
+	if [[ ! -L $providers/agy ]]; then candidates+=("$providers/agy"/*); fi
+	for candidate in "${candidates[@]}"; do
+		id=${candidate##*/}
+		[[ $id =~ ^[0-9a-f]{40}$ && -d $candidate && ! -L $candidate ]] || continue
+		[[ ! ${keep[$id]+yes} ]] || continue
+		# Match the revision as text so escaping in host configs cannot hide the path.
+		for path in "${configs[@]}"; do
+			[[ -e $path || -L $path ]] || continue
+			[[ -f $path ]] || die "Cannot inspect provider references in $path."
+			if grep -aF -- "$id" "$path" >/dev/null; then continue 2; else status=$?; fi
+			((status == 1)) || die "Cannot inspect provider references in $path."
+		done
+		discard+=("$candidate")
+	done
+
+	printf '%s %s\n' "$revision" "$rollback" >"$stage/install-revisions"
+	mv -T -- "$stage/install-revisions" "$history"
+	for candidate in "${discard[@]}"; do
+		rm -rf --one-file-system -- "$candidate"
+		printf 'Pruned Agent Ops provider directory %s.\n' "$candidate"
+	done
 }
 
 bad_args() {
@@ -515,7 +602,6 @@ if ((cli)); then
 	fi
 fi
 if ((systemd || (! remove && (dashboard_service || cleanup_timer || garden_escalate_timer || desk_sleep_timer || maintenance_timer)))); then
-	flock -u "$install_lock"
 	if ((systemd)); then refresh_systemd; fi
 	if ((dashboard_service)); then copy_dashboard_service; fi
 	if ((cleanup_timer)); then
@@ -531,3 +617,4 @@ if ((systemd || (! remove && (dashboard_service || cleanup_timer || garden_escal
 		link_timer_units maintenance agent-ops-maintenance.service agent-ops-maintenance.timer
 	fi
 fi
+if ((! remove)); then prune_providers; fi
