@@ -41,10 +41,12 @@ def _request(record: Mapping[str, object]) -> Request | None:
     expected = sum(value for value in reported if value is not None)
     if bad_counts or not denominator or denominator != expected:
         return None
+    request_id = identifier(record.get("requestId"))
     if (
         basis != "input_tokens"
         or cache not in ("uncached", "total")
-        or native.get("request_id") != identifier(record.get("requestId"))
+        or not request_id
+        or native.get("request_id") != request_id
     ):
         return None
     rows = _component_rows(native.get("rows"), denominator)

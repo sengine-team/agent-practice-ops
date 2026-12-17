@@ -14,6 +14,7 @@ from agent_ops import (
     garden,
     garden_determinism,
     garden_docs_dispatch,
+    garden_escalation_evidence,
     garden_report,
     garden_usage_signals_render,
     token_usage,
@@ -131,6 +132,8 @@ def cmd_garden(
     except ValueError as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
+    if esc and res.usage_signals is not None and not opts.dry_run:
+        garden_escalation_evidence.persist(esc, res.usage_signals)
     _ = ge.escalate(esc, res.findings, dry_run=opts.dry_run)
     doc_res = (
         garden_docs_dispatch.run_doc_garden(

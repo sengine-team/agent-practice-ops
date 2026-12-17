@@ -131,7 +131,7 @@ def report_to_dict(report: Report) -> dict[str, object]:
 
 
 def _inventory(report: Report) -> list[dict[str, object]]:
-    loaded = {(s.division, row.path) for s in report.sessions for row in s.loads}
+    loaded = {(s.division, path) for s in report.sessions for path in s.loaded_paths()}
     global_loaded = {path for _, path in loaded}
     return [
         dict(

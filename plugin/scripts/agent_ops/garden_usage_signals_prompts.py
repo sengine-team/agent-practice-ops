@@ -95,7 +95,7 @@ def loads(
         stamp, event = row.get("timestamp"), identifier(row.get("uuid"))
         if not event or not window.eligible(stamp):
             continue
-        measured = window.includes(Window.timestamp(stamp))
+        in_window = window.includes(Window.timestamp(stamp))
         for file in blocks(attachment.get("files")):
             path = text_value(file.get("path"))
             if path not in files:
@@ -103,10 +103,10 @@ def loads(
             content = file.get("content")
             size = (
                 len(content.encode("utf-8", errors="replace"))
-                if measured and isinstance(content, str)
+                if in_window and isinstance(content, str)
                 else None
             )
-            found.append(Load(event, path, "instructions", size))
+            found.append(Load(event, path, "instructions", size, in_window))
     return tuple(found)
 
 
@@ -114,7 +114,10 @@ def unique_loads(rows: Iterable[Load]) -> tuple[Load, ...]:
     found: dict[tuple[str, str], Load] = {}
     for row in rows:
         key = row.event_id, row.path
+        prior = found.get(key, row)
         found[key] = (
-            row if found.get(key, row) == row else Load(*key, row.component, None)
+            row
+            if prior == row
+            else Load(*key, row.component, None, prior.in_window and row.in_window)
         )
     return tuple(found.values())

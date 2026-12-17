@@ -86,6 +86,7 @@ class Load:
     path: str
     component: str
     byte_count: int | None
+    in_window: bool
 
     @property
     def tokens(self) -> float | None:
@@ -105,6 +106,9 @@ class Session:
     children: tuple[Child, ...] = ()
     requests: tuple[Request | None, ...] = ()
     loads: tuple[Load, ...] = ()
+
+    def loaded_paths(self) -> set[str]:
+        return {row.path for row in self.loads if row.in_window}
 
 
 def coverage(eligible: int, observed: int) -> dict[str, int]:

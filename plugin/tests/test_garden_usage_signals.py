@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from agent_ops import garden, garden_cli, garden_escalate, handoffs, paths, token_usage
-from agent_ops.garden_usage_signals import Window
+from agent_ops import (
+    garden,
+    garden_cli,
+    garden_escalate,
+    garden_usage_signals_io,
+    handoffs,
+    paths,
+    token_usage,
+)
+from agent_ops.garden_usage_signals import Session, Window
 from agent_ops.garden_usage_signals_io import collect
 from agent_ops.garden_usage_signals_render import append_markdown, report_to_dict
 
@@ -214,6 +224,10 @@ def _request(
 def test_request_coverage_keeps_separate_cache_bases(tmp_path: Path) -> None:
     path = tmp_path / "session.jsonl"
     first = _request("a")
+    unlinked = _request("")
+    del unlinked["requestId"]
+    mismatched = _request("native-id")
+    mismatched["requestId"] = "provider-id"
     _write(
         path,
         first,
@@ -226,6 +240,8 @@ def test_request_coverage_keeps_separate_cache_bases(tmp_path: Path) -> None:
         _request("g", 201),
         _request("h"),
         _request("h", tokens=30),
+        unlinked,
+        mismatched,
     )
     assert Window.timestamp(1_797_467_370_000) == 1_797_467_370
     before = token_usage.parse_transcript(path, host="claude")
@@ -233,9 +249,9 @@ def test_request_coverage_keeps_separate_cache_bases(tmp_path: Path) -> None:
         [_session(path)], Window(100, 200), config_path=tmp_path / "absent"
     )
     assert report_to_dict(report)["request_coverage"] == {
-        "eligible": 6,
+        "eligible": 8,
         "observed": 3,
-        "unknown": 3,
+        "unknown": 5,
     }
     assert "measured 70/200 input tokens (input_tokens, total)" in append_markdown(
         "", report
@@ -289,6 +305,29 @@ def test_prompt_inventory_scope_containment_and_estimates(
     assert str(prompt) not in append_markdown("", report.scoped({"elsewhere"}))
 
 
+def test_prompt_inventory_requires_an_in_window_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    prompt = tmp_path / "CLAUDE.md"
+    _ = prompt.write_text("secret", encoding="utf-8")
+    path = tmp_path / "session.jsonl"
+    cfg = tmp_path / "absent"
+    undated = _attachment("undated", prompt, "secret", stamp=None)
+    _write(path, undated)
+    report = collect([_session(path)], Window(100, 200), config_path=cfg)
+    assert f"{prompt} (global), 6 bytes, loaded unknown" in append_markdown("", report)
+    assert report_to_dict(report)["load_coverage"] == {
+        "eligible": 1,
+        "observed": 0,
+        "unknown": 1,
+    }
+    _write(path, undated, _attachment("dated", prompt, None))
+    report = collect([_session(path)], Window(100, 200), config_path=cfg)
+    assert f"{prompt} (global), 6 bytes, loaded observed" in append_markdown("", report)
+    assert all(row.tokens is None for row in report.sessions[0].loads)
+
+
 def test_garden_preview_and_escalation_route(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -320,3 +359,57 @@ def test_garden_preview_and_escalation_route(
         assert [(r.key, r.passes) for r in rows] == [(stem, passes)]
     assert not handoffs.list_handoffs("parent")
     assert len(handoffs.list_handoffs("child")) == 1
+
+
+def test_unscoped_escalation_links_only_child_usage_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    cfg = paths.config_file()
+    cfg.parent.mkdir(parents=True)
+    _ = cfg.write_text(
+        '[divisions.parent]\nshort = "p"\n[divisions.child]\nshort = "c"\nparent = "parent"\n'
+        '[divisions.sibling]\nshort = "s"\nparent = "parent"\n'
+        f'[garden_usage_signals.claude_lighter_models]\nreview = "{_SONNET}"\n',
+        encoding="utf-8",
+    )
+    path = tmp_path / "child-session.jsonl"
+    _write(
+        path,
+        _spawn("one"),
+        _result("one", provenance="inherit"),
+        _spawn("two"),
+        _result("two", provenance="inherit"),
+    )
+    for identity in ("one", "two"):
+        trace = tmp_path / path.stem / "subagents" / f"agent-{identity}.jsonl"
+        _write(trace, {"type": "assistant", "message": {"model": _OPUS}})
+    report = collect([_session(path)], Window(100, 200), config_path=cfg)
+    report = replace(
+        report,
+        sessions=(
+            *report.sessions,
+            Session("sibling-session", "sibling", "claude", True),
+        ),
+    )
+    monkeypatch.setattr(garden, "default_repos", lambda _now: ())
+    monkeypatch.setattr(garden_usage_signals_io, "collect", lambda *_a, **_kw: report)
+    findings = report.findings()["child"]
+    _ = garden_escalate.escalate("parent", findings, now=time.time() - 7200)
+
+    parser = argparse.ArgumentParser()
+    garden_cli.configure_parser(parser)
+    assert (
+        garden_cli.cmd_garden_args(
+            parser.parse_args(["--escalate", "parent", "--since", "2h"])
+        )
+        == 0
+    )
+    (item,) = handoffs.list_handoffs("child")
+    digest = garden_escalate.escalate_path("parent", "md")
+    target = digest.parent / "escalation-evidence" / "from-parent" / "child.md"
+    assert f"Digest: {target}" in item.message
+    child_evidence = target.read_text(encoding="utf-8")
+    assert "child-session" in child_evidence
+    assert "sibling-session" not in child_evidence
+    assert "sibling-session" in digest.read_text(encoding="utf-8")

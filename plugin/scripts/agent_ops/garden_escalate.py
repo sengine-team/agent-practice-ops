@@ -11,6 +11,7 @@ from agent_ops import (
     briefs,
     divisions,
     garden_comms,
+    garden_escalation_evidence,
     garden_guardrails,
     garden_report,
     garden_scan,
@@ -120,8 +121,11 @@ def _deliver(
             if l3
             else garden_guardrails.Level3Result([], [])
         )
+        digest = garden_escalation_evidence.handoff_digest(
+            div, owner, escalate_path(div, "md"), (*l2, *l3)
+        )
         handoff = garden_guardrails.queue_escalation_handoff(
-            owner, l2, l3_res, escalate_path(div, "md"), now
+            owner, l2, l3_res, digest, now
         )
         if owner == div:
             st["handoff_id"] = handoff
