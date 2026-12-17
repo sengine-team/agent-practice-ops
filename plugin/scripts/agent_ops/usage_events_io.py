@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from agent_ops.transcript_archive import has_source, logical_path, read_text
 from agent_ops.usage_event_fields import is_object
 from agent_ops.usage_events import decode_activity
 
@@ -26,6 +27,7 @@ def decode_records[T](lines: Iterable[str], load: Callable[[str], T | None]) -> 
 
 def grok_activity_path(path: Path) -> Path:
     """Find the activity stream next to a Grok usage or events file."""
+    path = logical_path(path)
     if path.name not in ("usage.json", "events.jsonl"):
         return path
     candidates = [path.with_name("updates.jsonl")]
@@ -33,24 +35,32 @@ def grok_activity_path(path: Path) -> Path:
     if agent_host is not None:
         sid = path.parent.name
         candidates.extend(
-            sorted(agent_host.glob(f"projects/*/agent-transcripts/{sid}/{sid}.jsonl"))
+            sorted(
+                {
+                    logical_path(match)
+                    for suffix in (".jsonl", ".jsonl.zst")
+                    for match in agent_host.glob(
+                        f"projects/*/agent-transcripts/{sid}/{sid}{suffix}"
+                    )
+                }
+            )
         )
         candidates.extend(
             root / "agent-transcripts" / sid / f"{sid}.jsonl"
             for root in (agent_host.parent, agent_host)
         )
-    return next((candidate for candidate in candidates if candidate.is_file()), path)
+    return next((candidate for candidate in candidates if has_source(candidate)), path)
 
 
 def read_activity(host: str, path: Path) -> Activity | None:
     """Read the activity source when present, independently of stored token totals."""
-    try:
-        source = grok_activity_path(path) if host == "grok" else path
-        if host == "grok" and source.name == "usage.json":
-            return None
-        lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
+    source = grok_activity_path(path) if host == "grok" else path
+    if host == "grok" and source.name == "usage.json":
         return None
+    text = read_text(source)
+    if text is None:
+        return None
+    lines = text.splitlines()
     for line in lines:
         if line.strip():
             break

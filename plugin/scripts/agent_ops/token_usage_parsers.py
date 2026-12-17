@@ -14,6 +14,7 @@ from agent_ops.token_usage_types import (
     ParsedTranscript,
     TurnUsage,
 )
+from agent_ops.transcript_archive import logical_path, read_text
 from agent_ops.usage_breakdown_values import TokenBuckets, combine_buckets
 from agent_ops.usage_events_io import decode_records
 
@@ -97,7 +98,8 @@ def parse_lines(
 
 def resolve_transcript_file(path: Path, host: str = "") -> Path:
     """Resolve host transcript aliases to the file containing token usage."""
-    if host == "grok" or "/.grok/" in str(path):
+    path = logical_path(path)
+    if host.strip().lower() == "grok" or "/.grok/" in str(path).lower():
         return resolve_grok_transcript(path)
     return path
 
@@ -108,9 +110,8 @@ def parse_transcript(path: Path, *, host: str = "") -> ParsedTranscript:
     path_host = _host_from_path(target)
     resolved_host = "grok" if path_host == "grok" else host.strip().lower()
     fallback_host = resolved_host or path_host or "unknown"
-    try:
-        text = target.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    text = read_text(target)
+    if text is None:
         return ParsedTranscript(fallback_host, str(target), "", (), TokenBuckets())
     return parse_lines(
         text.splitlines(), host=resolved_host, transcript_path=str(target)
