@@ -8,6 +8,7 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+import pytest
 from agent_ops import (
     garden,
     garden_cli,
@@ -23,8 +24,6 @@ from agent_ops.garden_usage_signals_render import append_markdown, report_to_dic
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 _OPUS = "claude-opus-4-7"
 _SONNET = "claude-sonnet-4-6"
@@ -361,8 +360,9 @@ def test_garden_preview_and_escalation_route(
     assert len(handoffs.list_handoffs("child")) == 1
 
 
-def test_unscoped_escalation_links_only_child_usage_evidence(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("owner", ["child", "parent"])
+def test_unscoped_escalation_links_only_recipient_usage_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: str
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     cfg = paths.config_file()
@@ -373,7 +373,7 @@ def test_unscoped_escalation_links_only_child_usage_evidence(
         f'[garden_usage_signals.claude_lighter_models]\nreview = "{_SONNET}"\n',
         encoding="utf-8",
     )
-    path = tmp_path / "child-session.jsonl"
+    path = tmp_path / f"{owner}-session.jsonl"
     _write(
         path,
         _spawn("one"),
@@ -384,7 +384,7 @@ def test_unscoped_escalation_links_only_child_usage_evidence(
     for identity in ("one", "two"):
         trace = tmp_path / path.stem / "subagents" / f"agent-{identity}.jsonl"
         _write(trace, {"type": "assistant", "message": {"model": _OPUS}})
-    report = collect([_session(path)], Window(100, 200), config_path=cfg)
+    report = collect([_session(path, owner)], Window(100, 200), config_path=cfg)
     report = replace(
         report,
         sessions=(
@@ -394,7 +394,7 @@ def test_unscoped_escalation_links_only_child_usage_evidence(
     )
     monkeypatch.setattr(garden, "default_repos", lambda _now: ())
     monkeypatch.setattr(garden_usage_signals_io, "collect", lambda *_a, **_kw: report)
-    findings = report.findings()["child"]
+    findings = report.findings()[owner]
     _ = garden_escalate.escalate("parent", findings, now=time.time() - 7200)
 
     parser = argparse.ArgumentParser()
@@ -405,11 +405,11 @@ def test_unscoped_escalation_links_only_child_usage_evidence(
         )
         == 0
     )
-    (item,) = handoffs.list_handoffs("child")
+    (item,) = handoffs.list_handoffs(owner)
     digest = garden_escalate.escalate_path("parent", "md")
-    target = digest.parent / "escalation-evidence" / "from-parent" / "child.md"
+    target = digest.parent / "escalation-evidence" / "from-parent" / f"{owner}.md"
     assert f"Digest: {target}" in item.message
-    child_evidence = target.read_text(encoding="utf-8")
-    assert "child-session" in child_evidence
-    assert "sibling-session" not in child_evidence
+    evidence = target.read_text(encoding="utf-8")
+    assert f"{owner}-session" in evidence
+    assert "sibling-session" not in evidence
     assert "sibling-session" in digest.read_text(encoding="utf-8")
