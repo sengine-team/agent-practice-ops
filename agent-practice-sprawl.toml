@@ -2286,3 +2286,24 @@ may_import = ["agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.tools",
 consumers = ["agent_ops.workers"]
 external = []
 public = ["plugin/scripts/agent_ops/skeleton_stall.py"]
+
+# New-module grant b-20261217-0011-370a with expert review b-20261217-0011-fdfb.
+[[module]]
+name = "agent_ops.transcript_archive"
+paths = ["plugin/scripts/agent_ops/transcript_archive.py", "plugin/scripts/agent_ops/transcript_archive_cli.py"]
+tests = ["plugin/tests/test_transcript_archive.py"]
+budget_lines = 480
+reason = "Register the granted leaf for cold transcript archives."
+owns = "Cold transcript eligibility, archive access, and the host-local archive CLI."
+may_import = []
+external = []
+
+[[module]]
+name = "agent_ops.garden_usage_signals"
+paths = ["plugin/scripts/agent_ops/garden_usage_signals.py", "plugin/scripts/agent_ops/garden_usage_signals_io.py"]
+tests = ["plugin/tests/test_garden_usage_signals.py"]
+budget_lines = 500
+reason = "Register the granted leaf for Garden usage signals."
+owns = "Collecting bounded usage evidence and rendering findings for Garden."
+may_import = []
+external = []
