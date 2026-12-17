@@ -42,16 +42,14 @@ def unit_host(
 
 
 def route_host(
-    run: Run, environ: Mapping[str, str], herdr: Runner
+    run: Run, environ: Mapping[str, str], _herdr: Runner
 ) -> tuple[Kind, tuple[str, ...], bool]:
     """Resolve a new route session under the effective quota policy."""
     if worker_models.codex_workers_only():
         return _codex_run_host(run)
     if pinned := quota_select.active_override("route"):
         return (*pinned, False)
-    kind, extra = quota_select.pick_oversee(
-        "route", run.worker_kind, environ=environ, herdr=herdr
-    )
+    kind, extra = quota_select.oversee_host("route", run.worker_kind)
     if run.worker_model:
         return (
             kind,

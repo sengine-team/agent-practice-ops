@@ -16,9 +16,10 @@ if TYPE_CHECKING:
     from agent_ops.commands import CommandResult, Runner
 
 OVERSEE_AGY_MODEL = "gemini-4-neon-low"
+QUOTA_SELECT_BIN = "agent-practice-quota-select"
 DIVISION_AGY_MODEL = "gemini-4-neon-low"
 WORKER_AGY_MODEL = host_pin.DEFAULT_AGY_MODEL
-AGY_WORKER_ROLES = frozenset({"build", "garden"})
+AGY_WORKER_ROLES = frozenset({"build", "garden", "review", "investigate"})
 _AGY_DESK_MODELS = {"oversee": OVERSEE_AGY_MODEL, "route": DIVISION_AGY_MODEL}
 DEFAULT_CODEX_MODEL = "gpt-6.2-sol"
 DEFAULT_CODEX_EFFORT = "medium"
@@ -83,7 +84,7 @@ def model_args_for(
 def picked_model_args(
     kind: Kind, data: JsonObject, role: str, hints: tuple[str, str]
 ) -> tuple[str, ...]:
-    """Translate a quota pick. Build and garden choose Agy tiers from request hints."""
+    """Translate a quota pick, taking Agy worker tiers from request hints."""
     if kind == "agy" and role in AGY_WORKER_ROLES:
         return model_args_for(kind, role=role, hints=hints)
     model, effort = data.get("model"), data.get("effort")

@@ -260,15 +260,19 @@ def test_leader_rotation_replaces_a_stuck_codex_pane_with_the_picked_host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, division: str
 ) -> None:
 
-    _ = _quota_pick(monkeypatch, tmp_path, "codex")
+    calls = _quota_pick(monkeypatch, tmp_path, "grok")
     monkeypatch.setattr(oversee_herdr, "pick_oversee", lambda *_a, **_k: ("codex", ()))
     _real_check_pane(monkeypatch, HookCheck())
     spec = _rotation_spec("w1", tmp_path, "codex")
     herdr = Herdr(tmp_path, stuck=True)
     kind, pane = oversee_herdr.relaunch_in_workspace(spec, herdr)
-    assert (herdr.starts(), pane) == ([("codex", "w1:p5"), ("grok", "w1:p6")], "w1:p6")
+    assert (herdr.starts(), pane) == (
+        [("codex", "w1:p5"), ("claude", "w1:p6")],
+        "w1:p6",
+    )
     assert ["pane", "close", "w1:p5"] in herdr.calls
-    assert kind.startswith("grok (Codex not started")
+    assert kind.startswith("claude (Codex not started")
+    assert "--exclude grok" in calls.read_text()
     tags = [c[-1] for c in herdr.calls if c[1:2] == ["report-metadata"]]
     assert tags == ["w1", "w1:p6"]
     assert "after the check passed" in briefs.list_briefs(division)[0].summary

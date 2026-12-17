@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import json
+import tomllib
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 from _dispatch_helpers import fake_herdr as _dispatch_herdr
 from _dispatch_helpers import init_repo
-from agent_ops import cli, dispatch_batch, dispatch_worker, prompts, quota_select
+from agent_ops import (
+    cli,
+    dispatch_batch,
+    dispatch_worker,
+    prompts,
+    quota_desks,
+    quota_select,
+)
 from agent_ops.commands import CommandResult
 from agent_ops.tiers import TierTarget
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 
 def _fake_herdr(agents: list[dict[str, object]], calls: list[list[str]] | None = None):
@@ -86,7 +94,65 @@ def test_pick_via_quota_returns_none_when_runner_fails_or_is_absent(
     assert quota_select.pick_via_quota("build") is None
 
 
-@pytest.mark.parametrize("mode", ["build", "garden"])
+def test_standing_pool_rotates_across_six_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def quota(args: Sequence[str]) -> CommandResult:
+        profiles = Path(args[args.index("--profiles") + 1])
+        config = tomllib.loads(profiles.read_text())
+        allowed = set(config["tasks"]["oversee"]["agents"]) - {
+            args[i + 1] for i, flag in enumerate(args) if flag == "--exclude"
+        }
+        assert "grok" not in allowed
+        (kind,) = allowed
+        strength = args[args.index("--strength") + 1]
+        effort = args[args.index("--effort") + 1]
+        return CommandResult(
+            0,
+            json.dumps(
+                {
+                    "kind": kind,
+                    "model": config["strength"][strength][kind],
+                    "effort": config["effort"][effort].get(kind),
+                }
+            ),
+            "",
+        )
+
+    monkeypatch.setattr(quota_desks, "make_runner", lambda *_a: quota)
+    picks = [quota_select.pick_oversee("oversee", slot=i) for i in range(7)]
+    assert picks == [
+        ("agy", ("--model", "gemini-4-hydrogen-medium")),
+        ("claude", ("--model", "claude-sonnet-5-5", "--effort", "medium")),
+        ("codex", ("-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=medium")),
+        ("agy", ("--model", "gemini-4-neon-low")),
+        ("claude", _CLAUDE_OPUS_LOW),
+        ("codex", (*_CODEX_SOL_MED[:-1], "model_reasoning_effort=low")),
+        picks[0],
+    ]
+
+
+def test_standing_pool_uses_available_quota_and_rejects_grok_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    replies = iter(
+        [
+            CommandResult(0, '{"kind":"grok","model":"grok-4.7"}', ""),
+            CommandResult(
+                0, '{"kind":"claude","model":"claude-sonnet-5-5","effort":"medium"}', ""
+            ),
+        ]
+    )
+    monkeypatch.setattr(
+        quota_desks, "make_runner", lambda *_a: lambda _argv: next(replies)
+    )
+    assert quota_select.pick_oversee("route") == (
+        "claude",
+        ("--model", "claude-sonnet-5-5", "--effort", "medium"),
+    )
+
+
+@pytest.mark.parametrize("mode", ["build", "garden", "review", "investigate"])
 @pytest.mark.parametrize("source", ["explicit", "fallback", "quota", "old quota"])
 @pytest.mark.parametrize(
     ("strength", "effort", "model"),
@@ -140,8 +206,8 @@ def test_excluded_pick_preserves_agy_worker_strength() -> None:
     ("mode", "flags", "model"),
     [
         ("garden", ["--strength=light"], "gemini-4-hydrogen-medium"),
-        ("review", [], "gemini-4-neon-high"),
-        ("investigate", [], "gemini-4-neon-high"),
+        ("review", [], "gemini-4-neon-low"),
+        ("investigate", [], "gemini-4-neon-low"),
     ],
 )
 def test_dispatch_uses_the_agy_model_for_the_requested_mode(

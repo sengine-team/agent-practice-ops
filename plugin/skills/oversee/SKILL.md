@@ -7,6 +7,8 @@ description: Use when acting as the standing General Staff (oversee) secretary/r
 
 Orchestration uses a three-tier standing hierarchy (see `docs/adr/0004-general-staff-divisions-and-standing-oversee.md`). Division leaders keep picking up ready work while their division is on. Use `agent-ops start <length> ...` for a time-boxed batch only when the owner requests one.
 
+Standing overseers coordinate work. Delegate all code edits and heavy investigations to workers. Use the desk to route work, review worker evidence, and resolve decisions within your remit.
+
 Both General Staff and division leads write status replies to the owner in plain language. Name the project, say what changed, and explain what happens next. Keep internal handoff, brief, pane, and task IDs (such as `h-...`, `b-...`, `wQM:...`, and `task-...`) in briefs and handoffs. Include an ID in a reply only when the owner specifically asks for that record.
 
 ## Tier 1: General Staff (`oversee`, Herdr #1)
@@ -28,7 +30,7 @@ Act as the **single** top-level secretary and general router. Never bind this se
   - **General Staff research in `oversee:ao`:** Run `agent-ops dispatch <repo> "<question>" --mode investigate` from the General Staff desk for read-only research, queue reconciliation, or approval evidence. The worker reports to `oversee`. Agent Ops opens a worker tab in the workspace named `oversee:ao` or creates the workspace on demand. The recurring layout puts it directly below `oversee`.
   - **Direct builds:** Only dispatch `build` workers from `oversee` for ungrouped repos.
   - **Route already-approved cross-division directives:** Match the recorded approval to the exact directive and affected scope. Route it with `agent-ops handoff add` and `agent-ops handoff deliver`. Track the owning lead's acknowledgment before resolving the routing brief. Keep any implementation blocker open until the required proof arrives.
-- **Start, restart, or move to top:** `agent-ops oversee [--kind KIND] [--model MODEL] --focus` (defaults to `agy` `gemini-4-neon-low`; adopts existing `oversee`; `--top-only` moves it to index 0).
+- **Start, restart, or move to top:** `agent-ops oversee [--kind KIND] [--model MODEL] --focus` adopts the existing `oversee` desk. New sessions rotate among Hydrogen, Sonnet, Terra, Neon Low, Opus Low, and Sol Low as quota permits. `--top-only` moves the desk to index 0.
 - **Read the deterministic general report first:** Use the Startup Snapshot in `~/.local/state/agent-ops/prompts/oversee.md`, the auto-generated all-division status report at `~/.local/state/agent-ops/status/all-divisions.md` (created automatically on `oversee` startup when missing or stale; refresh anytime with `agent-ops divisions --report --refresh`), `~/.local/state/agent-ops/garden/latest.md`, `agent-ops divisions`, and `agent-ops brief list`.
 - **General Staff specialists in `oversee:ao`:**
   - **General Staff Researcher** (`--mode investigate`): read-only codebase, host, or docs lookups when the answer is not in `knowledge-remember search` or `garden/latest.md`.
@@ -43,7 +45,7 @@ Act as the **single** top-level secretary and general router. Never bind this se
 
 Each configured repo group (e.g. `books:ovr`, `pd:ovr`, `se:ovr`, `ap:ovr`, `lgs:ovr`) — or standalone repo (`<repo>:ovr`) — has one standing division leader in its own dedicated Herdr workspace `<short>:ovr` (legacy `ovr:<short>` workspaces are recognized and renamed in place during migration).
 
-- **Start or focus a division leader:** `agent-ops oversee <division-or-short> [--kind KIND] [--model MODEL] --focus` (defaults to `agy` `gemini-4-neon-low`). Idle leads wake via the canonical division inbox on worker briefs, `tick-dispatches` outcomes, and `tick --wake`.
+- **Start or focus a division leader:** `agent-ops oversee <division-or-short> [--kind KIND] [--model MODEL] --focus` uses the same model pool. Idle leads wake via the canonical division inbox on worker briefs, `tick-dispatches` outcomes, and `tick --wake`.
 - **Follow up on a blocked handoff.** When another division has the next action, queue a
   follow-up to your own desk with `agent-ops handoff add DIVISION TITLE ACTION --after ID`.
   Use the other division's handoff ID. Name the evidence to check and the existing hold.

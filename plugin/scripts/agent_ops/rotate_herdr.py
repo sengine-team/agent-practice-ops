@@ -36,7 +36,7 @@ _OVERSEE_FLAGS = (
     ),
     ("--rotate", "rotate eligible overseers and report when a nudge is due"),
     ("--force", "rotate non-working overseers regardless of age"),
-    ("--quota", "pick host/model via agent-practice-quota-select"),
+    ("--quota", "compatibility flag for automatic quota selection"),
 )
 
 
@@ -44,7 +44,12 @@ def configure_oversee_parser(
     cmd: argparse.ArgumentParser, kinds: Sequence[str], perm_levels: Sequence[str]
 ) -> None:
     _ = cmd.add_argument("division", nargs="?", default=None, help="division or repo")
-    _ = cmd.add_argument("--kind", choices=kinds, default=None, help="host kind")
+    _ = cmd.add_argument(
+        "--kind",
+        choices=[kind for kind in kinds if kind != "grok"],
+        default=None,
+        help="host kind",
+    )
     _ = cmd.add_argument("--model", default="", help="native model ID")
     _ = cmd.add_argument("--cwd", default=None, help="oversee working directory")
     _ = cmd.add_argument(

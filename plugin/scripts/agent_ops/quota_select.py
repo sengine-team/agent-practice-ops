@@ -8,26 +8,27 @@ from typing import TYPE_CHECKING
 
 from agent_ops.commands import Runner, make_runner
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
+from agent_ops.quota_desks import pick_desk_fallback as pick_desk_fallback
+from agent_ops.quota_desks import pick_oversee as pick_oversee
 from agent_ops.quota_detect import (
     DIVISION_AGY_MODEL,
     KINDS,
     OVERSEE_AGY_MODEL,
+    QUOTA_SELECT_BIN,
     WORKER_AGY_MODEL,
     Kind,
     detect_overseer_kind,
     model_args_for,
-    oversee_host,
     parse_kind,
     picked_model_args,
     stale_hint_flags,
 )
+from agent_ops.quota_detect import oversee_host as oversee_host
 
 _ = (DIVISION_AGY_MODEL, KINDS, OVERSEE_AGY_MODEL, WORKER_AGY_MODEL)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-QUOTA_SELECT_BIN = "agent-practice-quota-select"
 
 
 class OverrideError(ValueError):
@@ -54,16 +55,14 @@ def active_override(
     if data.get("active") is False:
         return None
     kind = parse_kind(data.get("agent"))
-    model, effort = data.get("model"), data.get("effort")
+    model = data.get("model")
     if (
         data.get("active") is not True
         or kind is None
         or (model is not None and not isinstance(model, str))
     ):
         raise OverrideError("Invalid active override from agent-quota")
-    return kind, model_args_for(
-        kind, model, effort if isinstance(effort, str) else "", role=role, hints=hints
-    )
+    return kind, picked_model_args(kind, data, role, hints)
 
 
 @dataclass(frozen=True)
@@ -152,19 +151,6 @@ def select_host(ctx: SelectContext) -> tuple[Kind, tuple[str, ...]]:
         or ctx.default_kind
     )
     return fallback, model_args_for(fallback, role=ctx.role, hints=hints)
-
-
-def pick_oversee(
-    role: str,
-    explicit_kind: str | None = None,
-    *,
-    environ: Mapping[str, str] | None = None,
-    herdr: Runner | None = None,
-    division_agent: str = "",
-) -> tuple[Kind, tuple[str, ...]]:
-    """Pin ``oversee`` and division ``route`` desks to ``agy`` unless a kind is named."""
-    _ = (environ, herdr, division_agent)
-    return oversee_host(role, explicit_kind)
 
 
 def resolve_spawn_host(

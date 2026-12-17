@@ -12,6 +12,7 @@ KINDS: tuple[Kind, ...] = ("claude", "codex", "grok", "agy")
 DEFAULT_KIND: Kind = "agy"
 DEFAULT_AGY_MODEL = "gemini-4-neon-low"
 AGY_HIGH_MODEL = "gemini-4-neon-high"
+DESK_POOL_KINDS: tuple[Kind, ...] = ("agy", "claude", "codex")
 _AGY_STRENGTH_MODELS = {
     "light": "gemini-4-hydrogen-medium",
     "fast": "gemini-4-hydrogen-medium",
@@ -70,6 +71,25 @@ def effective_pin(section: str, path: Path | None = None) -> tuple[Kind, str]:
     kind: Kind = pin_kind or DEFAULT_KIND
     model = pin_model or (DEFAULT_AGY_MODEL if kind == "agy" else "")
     return kind, model
+
+
+def desk_pin(path: Path | None = None) -> tuple[Kind | None, str]:
+    """Ignore obsolete Grok pins when resolving standing desks."""
+    kind, model = read_pin("desks", path)
+    return (kind, model) if desk_pin_allowed(kind, model) else (None, "")
+
+
+def desk_pin_allowed(kind: str | None, model: str | None) -> bool:
+    return kind != "grok" and not (model or "").startswith("grok-")
+
+
+def pin_summary(section: str, path: Path) -> str:
+    if section == "desks" and not any(desk_pin(path)):
+        return "desks: quota-aware model rotation"
+    raw_kind, raw_model = read_pin(section, path)
+    kind, model = effective_pin(section, path)
+    source = "configured" if (raw_kind or raw_model) else "default"
+    return f"{section}: kind={kind} model={model or '-'} ({source})"
 
 
 def chat_host(

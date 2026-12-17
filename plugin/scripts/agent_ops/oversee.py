@@ -26,13 +26,13 @@ from agent_ops.layout import configure_layout_parser
 from agent_ops.layout import settle_layout as settle_layout
 from agent_ops.oversee_herdr import (
     LaunchTarget,
-    apply_model,
     clean_model,
     create_or_reopen,
     find_live_agent,
     find_workspace,
     launch_agent,
     relaunch_in_workspace,
+    standing_host,
 )
 from agent_ops.oversee_target import (
     OverseeError,
@@ -185,12 +185,12 @@ def ensure_oversee(
                 "running", target_ws, live_pane, moved, label=target.workspace_label
             )
 
-        role, model = "oversee" if target.pin_top else "route", clean_model(cfg.model)
-        pinned = None if cfg.kind else quota_select.active_override(role)
-        chosen_kind, extra = pinned or quota_select.pick_oversee(
-            role, cfg.kind or (div.kind if div else ""), environ=env, herdr=run_cmd
+        chosen_kind, extra, fallback = standing_host(
+            target,
+            cfg.kind or (div.kind if div else "") or "",
+            cfg.model,
+            explicit=bool(cfg.kind),
         )
-        extra = apply_model(chosen_kind, extra, model, role)
         new_ws, pane_id, action = create_or_reopen(
             ws_id, rotate.default_cwd(cfg.cwd, div), run_cmd, target
         )
@@ -204,7 +204,7 @@ def ensure_oversee(
             cfg.permissions,
             target,
             extra,
-            allow_host_fallback=not any((pinned, model)),
+            allow_host_fallback=fallback,
         )
         launched = launch_agent(lt, run_cmd)
         _focus_if(cfg.focus, new_ws, run_cmd)
@@ -257,6 +257,8 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
     ) -> tuple[str, str]:
         target, div = _resolve_target(div_arg, loaded)
         saved_kind, saved_model = requested
+        if saved_kind == "grok" or saved_model.startswith("grok-"):
+            saved_kind, saved_model = "", ""
         explicit_model = opts_model or ("" if opts.kind else saved_model)
         spec = rotate_herdr.RelaunchSpec(
             ws_id,

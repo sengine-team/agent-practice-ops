@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     herdr_launch,
     herdr_verify,
+    oversee_sessions,
     prompt_snapshot,
     prompts,
     rotate,
@@ -141,7 +142,7 @@ def relaunch_in_workspace(
 ) -> tuple[str, str]:
     """Start a replacement on the engine rotation picks, or close it, raise, and keep the old one."""
     target = spec.target if isinstance(spec.target, OverseeTarget) else general_target()
-    kind, extra, fallback = _rotation_host(spec, target, runner)
+    kind, extra, fallback = _rotation_host(spec, target)
     new_ws, pane_id, _ = create_or_reopen(
         spec.ws_id, spec.cwd, runner, target, close_existing=False
     )
@@ -185,26 +186,38 @@ def relaunch_in_workspace(
 
 
 def _rotation_host(
-    spec: rotate_herdr.RelaunchSpec, target: OverseeTarget, runner: Runner
+    spec: rotate_herdr.RelaunchSpec, target: OverseeTarget
 ) -> tuple[str, tuple[str, ...], bool]:
-    role = "oversee" if target.pin_top else "route"
-    model = clean_model(spec.explicit_model)
     try:
-        pinned = None if spec.explicit_kind else active_override(role)
+        return standing_host(
+            target,
+            spec.explicit_kind or spec.configured_kind or "",
+            spec.explicit_model,
+            explicit=bool(spec.explicit_kind),
+        )
     except OverrideError as exc:
         raise OverseeError(str(exc)) from exc
-    if pinned:
+
+
+def standing_host(
+    target: OverseeTarget, kind: str, model: str, *, explicit: bool = False
+) -> tuple[str, tuple[str, ...], bool]:
+    """Choose a permitted host for a fresh or rotating standing desk."""
+    role = "oversee" if target.pin_top else "route"
+    model = clean_model(model)
+    if (explicit and kind == "grok") or model.startswith("grok-"):
+        raise OverseeError("The standing desk pool excludes Grok.")
+    pinned = None if explicit else active_override(role)
+    if pinned and pinned[0] != "grok":
         return pinned[0], apply_model(*pinned, model, role), False
-    kind, extra = pick_oversee(
-        role,
-        spec.explicit_kind or spec.configured_kind,
-        herdr=runner,
-        division_agent=target.agent_name,
+    slot = oversee_sessions.session_starts(
+        target.session_label or target.workspace_label
     )
+    chosen, extra = pick_oversee(role, kind, slot=slot, fixed_model=bool(model))
     return (
-        kind,
-        apply_model(kind, extra, model, role),
-        not any((spec.explicit_kind, model)),
+        chosen,
+        apply_model(chosen, extra, model, role),
+        not any((explicit, model)),
     )
 
 

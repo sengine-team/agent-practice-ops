@@ -51,16 +51,34 @@ def record_session_start(
             "rotation_request": None,
         },
         state_dir,
+        started=True,
     )
 
 
+def _starts(entry: Mapping[str, object]) -> int:
+    count = entry.get("starts")
+    return count if isinstance(count, int) and count >= 0 else 0
+
+
+def session_starts(label: str) -> int:
+    """Return the number of recorded launches for the desk."""
+    return _starts(_load_sessions().get(label, {}))
+
+
 def _update_session(
-    label: str, changes: Mapping[str, object], state_dir: Path | None
+    label: str,
+    changes: Mapping[str, object],
+    state_dir: Path | None,
+    *,
+    started: bool = False,
 ) -> None:
     path = _sessions_file(state_dir)
     with divisions.file_lock(path):
         data = _load_sessions(state_dir)
-        data.setdefault(label, {}).update(changes)
+        entry = data.setdefault(label, {})
+        entry.update(changes)
+        if started:
+            entry["starts"] = _starts(entry) + 1
         divisions.atomic_write(path, json.dumps(data, indent=2) + "\n")
 
 
@@ -93,9 +111,9 @@ def idle_seconds(
 def session_info(
     label: str, *, now: float | None = None, state_dir: Path | None = None
 ) -> tuple[float | None, bool]:
-    entry = _load_sessions(state_dir).get(label)
-    started = entry.get("started_at") if entry is not None else None
-    if not isinstance(started, (int, float)) or entry is None:
+    entry = _load_sessions(state_dir).get(label, {})
+    started = entry.get("started_at")
+    if not isinstance(started, (int, float)):
         return None, False
     ts = _now(now)
     return max(0.0, ts - float(started)), entry.get("nudged_at") is not None
@@ -175,8 +193,7 @@ def rotate_failure_age(
     label: str, *, now: float | None = None, state_dir: Path | None = None
 ) -> float | None:
     """Seconds since rotation last failed to replace ``label``, or None."""
-    entry = _load_sessions(state_dir).get(label)
-    failed = entry.get("rotate_failed_at") if entry is not None else None
+    failed = _load_sessions(state_dir).get(label, {}).get("rotate_failed_at")
     if not isinstance(failed, (int, float)):
         return None
     return max(0.0, _now(now) - float(failed))
