@@ -189,12 +189,13 @@ def _rotation_host(
     spec: rotate_herdr.RelaunchSpec, target: OverseeTarget
 ) -> tuple[str, tuple[str, ...], bool]:
     try:
-        return standing_host(
+        kind, extra, fallback = standing_host(
             target,
             spec.explicit_kind or spec.configured_kind or "",
             spec.explicit_model,
             explicit=bool(spec.explicit_kind),
         )
+        return kind, extra, fallback and not spec.explicit_kind
     except OverrideError as exc:
         raise OverseeError(str(exc)) from exc
 
@@ -214,11 +215,7 @@ def standing_host(
         target.session_label or target.workspace_label
     )
     chosen, extra = pick_oversee(role, kind, slot=slot, fixed_model=bool(model))
-    return (
-        chosen,
-        apply_model(chosen, extra, model, role),
-        not any((explicit, model)),
-    )
+    return chosen, apply_model(chosen, extra, model, role), not model
 
 
 @dataclass

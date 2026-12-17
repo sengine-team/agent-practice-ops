@@ -378,7 +378,7 @@ def test_override_lookup_failure_stops_start_before_opening_a_pane(
     assert calls == [["workspace", "list"], ["agent", "list"]]
 
 
-def test_operator_scoping_grok_flags_and_default_cwd(
+def test_operator_scoping_and_default_cwd_excludes_grok(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent_ops import projects_root, prompt_snapshot
@@ -426,6 +426,5 @@ def test_operator_scoping_grok_flags_and_default_cwd(
     _, x_cmd = start("codex")
     assert "plugins.outlook@l.enabled=false" in x_cmd
     assert "plugins.agent-ops@l.enabled=false" not in x_cmd
-    _, g_cmd = start("grok", "ap")
-    assert {"--no-memory", "--no-subagents"} <= set(g_cmd)
-    assert g_cmd.count("--no-memory") == 1
+    with pytest.raises(oversee.OverseeError, match="standing desk pool excludes Grok"):
+        start("grok", "ap")
