@@ -19,6 +19,7 @@ from agent_ops import (
     garden_prune,
     garden_report,
     garden_repos,
+    garden_usage_signals_render,
     paths,
     token_usage,
     wake,
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from agent_ops.garden_scan import GardenFindings
+    from agent_ops.garden_usage_signals import Report
 
 
 @dataclass(frozen=True)
@@ -56,6 +58,7 @@ class GardenDigest:
     cleanup: cleanup.CleanupResult | None = None
     determinism: garden_determinism.DeterminismReport | None = None
     loop_health: garden_loop_health.LoopHealthReport | None = None
+    usage_signals: Report | None = None
 
 
 def default_repos(now: float) -> tuple[Path, ...]:
@@ -132,6 +135,7 @@ def run_garden(
         cleaned,
         collected.determinism,
         collected.loop_health,
+        collected.usage_signals,
     )
 
 
@@ -268,3 +272,15 @@ def _persist_digests(
                 collected.determinism,
                 atomic_write,
             )
+            if collected.usage_signals is not None:
+                for div in loaded.values():
+                    path = paths.state_dir() / "garden" / "divisions" / f"{div.name}.md"
+                    report = collected.usage_signals.scoped(
+                        garden_report.division_scope(div, loaded)
+                    )
+                    atomic_write(
+                        path,
+                        garden_usage_signals_render.append_markdown(
+                            path.read_text(encoding="utf-8"), report
+                        ),
+                    )

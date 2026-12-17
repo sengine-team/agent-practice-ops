@@ -23,12 +23,12 @@ def object_mapping(value: object) -> Mapping[str, object]:
     return value if is_object(value) else {}
 
 
-def _is_array(value: object) -> TypeIs[list[object]]:
+def is_array(value: object) -> TypeIs[list[object]]:
     return isinstance(value, list)
 
 
 def blocks(value: object) -> Iterable[Mapping[str, object]]:
-    return filter(is_object, value) if _is_array(value) else ()
+    return filter(is_object, value) if is_array(value) else ()
 
 
 def text_value(value: object) -> str:
@@ -102,3 +102,17 @@ def codex_turn_marker(
     if event == "task_complete":
         return "", ""
     return provider or prompt_marker("codex", record, index) or logical, provider
+
+
+def claude_spawn_result(
+    record: Mapping[str, object],
+) -> tuple[str, Mapping[str, object]] | None:
+    if record.get("type") != "user":
+        return None
+    result = object_mapping(record.get("toolUseResult"))
+    links = [
+        text_value(block.get("tool_use_id"))
+        for block in blocks(object_mapping(record.get("message")).get("content"))
+        if block.get("type") == "tool_result"
+    ]
+    return (links[0], result) if len(links) == 1 and links[0] and result else None

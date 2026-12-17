@@ -14,7 +14,9 @@ from agent_ops import (
     garden,
     garden_determinism,
     garden_docs_dispatch,
+    garden_escalation_evidence,
     garden_report,
+    garden_usage_signals_render,
     token_usage,
 )
 from agent_ops import garden_escalate as ge
@@ -56,7 +58,11 @@ def cmd_garden_args(args: argparse.Namespace) -> int:
     threshold = float(raw_t) if isinstance(raw_t, (int, float)) else None
     opts = replace(garden_report.options_from_args(args), cache_hit_threshold=threshold)
     if esc := ge.resolve_div(getattr(args, "escalate", None)):
-        opts = replace(opts, output=opts.output or ge.escalate_path(esc, "md"))
+        digest = ge.escalate_path(esc, "md")
+        if opts.output in (None, digest):
+            opts = replace(
+                opts, output=digest.parent / "escalation-reports" / digest.name
+            )
     return cmd_garden(
         opts,
         json_out=bool(getattr(args, "json_out", False)),
@@ -81,6 +87,9 @@ def _garden_payload(
         "doc_garden_failed": list(doc_res.failed),
         "upkeep": res.upkeep.to_dict() if res.upkeep is not None else None,
         "cleanup": res.cleanup.to_dict() if res.cleanup is not None else None,
+        "usage_signals": garden_usage_signals_render.report_to_dict(res.usage_signals)
+        if res.usage_signals is not None
+        else None,
         "usage": token_usage.report_to_dict(res.usage) if res.usage else None,
         "determinism": (
             garden_determinism.report_to_dict(res.determinism)
@@ -127,7 +136,17 @@ def cmd_garden(
     except ValueError as exc:
         _ = sys.stderr.write(f"agent-ops: {exc}\n")
         return 2
-    _ = ge.escalate(esc, res.findings, dry_run=opts.dry_run)
+    target: str | ge.EscalationTarget | None = esc
+    if esc and res.usage_signals is not None and not opts.dry_run:
+        evidence = garden_escalation_evidence.persist(
+            esc,
+            res.usage_signals,
+            res.findings,
+            target_digest=ge.escalate_path(esc, "md"),
+            scan_division=opts.division,
+        )
+        target = ge.EscalationTarget(esc, evidence)
+    _ = ge.escalate(target, res.findings, dry_run=opts.dry_run)
     doc_res = (
         garden_docs_dispatch.run_doc_garden(
             esc or opts.division, res.findings, dry_run=opts.dry_run

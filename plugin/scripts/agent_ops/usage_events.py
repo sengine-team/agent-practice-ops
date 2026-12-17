@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -211,3 +212,41 @@ def decode_activity(host: str, records: Iterable[Mapping[str, object]]) -> Activ
 
 
 _DECODERS = {"agy": _agy, "claude": _chat, "codex": _codex}
+
+
+@dataclass(frozen=True)
+class ClaudeSpawn:
+    call_id: str
+    timestamp: object
+    role: str
+    requested: str
+    parent: str
+
+
+def claude_spawns(record: Mapping[str, object]) -> Iterable[ClaudeSpawn]:
+    """Read only model-selection fields from native Agent and Task calls."""
+    if record.get("type") != "assistant":
+        return
+    msg = object_mapping(record.get("message"))
+    for block in blocks(msg.get("content")):
+        if block.get("type") == "tool_use" and block.get("name") in ("Agent", "Task"):
+            args = object_mapping(block.get("input"))
+            yield ClaudeSpawn(
+                text_value(block.get("id")),
+                record.get("timestamp"),
+                text_value(args.get("subagent_type")),
+                text_value(args.get("model")),
+                text_value(msg.get("model")),
+            )
+
+
+def group_claude_spawns(
+    records: Iterable[Mapping[str, object]],
+) -> dict[str, list[ClaudeSpawn]]:
+    groups: dict[str, list[ClaudeSpawn]] = defaultdict(list)
+    for record in records:
+        for spawn in claude_spawns(record):
+            key = spawn.call_id or f"?{len(groups)}"
+            if spawn not in groups[key]:
+                groups[key].append(spawn)
+    return groups

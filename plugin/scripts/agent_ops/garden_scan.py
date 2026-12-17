@@ -17,6 +17,9 @@ from agent_ops import (
     garden_loop_health,
     garden_outcomes,
     garden_report,
+    garden_usage_signals,
+    garden_usage_signals_io,
+    garden_usage_signals_render,
     paths,
     runs,
     token_usage,
@@ -157,6 +160,7 @@ class GardenFindings(NamedTuple):
     determinism: garden_determinism.DeterminismReport
     markdown: str
     loop_health: garden_loop_health.LoopHealthReport | None = None
+    usage_signals: garden_usage_signals.Report | None = None
 
 
 class PriorFindings(NamedTuple):
@@ -186,6 +190,11 @@ def collect_findings(
             cfg.since, target, cfg.repos, loaded, cfg.cache_hit_threshold, moment
         )
     )
+    signals = garden_usage_signals_io.collect(
+        usage.sessions,
+        garden_usage_signals.Window(cutoff, moment),
+        config_path=paths.config_file(),
+    ).scoped(scope.allowed)
     determinism = garden_determinism.audit_sessions(usage.sessions, cutoff=cutoff)
     loop_health = garden_loop_health.scan_loop_health(
         scope.repos, state_dir=paths.state_dir(), now=moment
@@ -197,6 +206,7 @@ def collect_findings(
         *adhoc_found,
         *token_usage.collect_outlier_findings(usage, grouped),
         *garden_determinism.collect_findings(determinism, grouped),
+        *signals.collect_findings(grouped),
         *loop_health.finding_lines(),
         *prior.stale_upkeep,
     ]
@@ -219,6 +229,7 @@ def collect_findings(
         open_briefs,
         usage,
         determinism,
-        markdown,
+        garden_usage_signals_render.append_markdown(markdown, signals),
         loop_health,
+        signals,
     )
