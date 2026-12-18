@@ -24,7 +24,12 @@ def pick_oversee(
     slot: int = 0,
     fixed_model: bool = False,
 ) -> tuple[Kind, tuple[str, ...]]:
-    """Resolve a standing desk pin or select the next quota-eligible model."""
+    """Resolve a standing desk pin or select a quota-eligible model.
+
+    General Staff (``oversee``) prefers agy at gemini-4-neon-low on every
+    start; other providers are used only when quota-select rejects agy.
+    Division leaders rotate providers and tiers by ``slot``.
+    """
     kind, model = host_pin.desk_pin()
     requested = parse_kind(explicit_kind)
     if requested is not None and requested in host_pin.DESK_POOL_KINDS:
@@ -46,7 +51,13 @@ def _pool_pick(
     if shutil.which(QUOTA_SELECT_BIN) is None:
         return None
     kinds = host_pin.DESK_POOL_KINDS
-    tier, effort = (("fast", "medium"), ("balanced", "low"))[(slot // len(kinds)) % 2]
+    if role == "oversee":
+        tier, effort, preferred = "balanced", "low", "agy"
+    else:
+        tier, effort = (("fast", "medium"), ("balanced", "low"))[
+            (slot // len(kinds)) % 2
+        ]
+        preferred = kinds[slot % len(kinds)]
     profiles = Path(__file__).with_name("oversee-models.toml")
     args = [
         "pick",
@@ -63,7 +74,6 @@ def _pool_pick(
     ]
     args += [flag for kind in exclude for flag in ("--exclude", kind)]
     quota = make_runner(QUOTA_SELECT_BIN)
-    preferred = kinds[slot % len(kinds)]
     excluded = [
         flag
         for kind in kinds
