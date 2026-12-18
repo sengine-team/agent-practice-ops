@@ -75,6 +75,8 @@ class SessionState:
     # Paths a shell call changed outside the session's unit; the next call is
     # denied until they are restored.
     out_of_scope: list[str] = field(default_factory=list[str])
+    # The last worktree denial signature logged to the run ledger as hook-deny.
+    last_deny_signature: str = ""
     # The time of the last ``blocked`` ledger entry the session was told about.
     blocked_told: float = 0.0
     # The changed plan revision this session showed to the owner for approval.
@@ -318,6 +320,7 @@ def _session_from(data: Mapping[str, object]) -> SessionState:
         paused_at=_opt_number(data, "paused_at"),
         held_unit=_opt_text(data, "held_unit") or "",
         out_of_scope=_opt_texts(data, "out_of_scope"),
+        last_deny_signature=_opt_text(data, "last_deny_signature") or "",
         blocked_told=_opt_number(data, "blocked_told") or 0.0,
         pending_plan_sha=_opt_text(data, "pending_plan_sha") or "",
         mode=_opt_text(data, "mode") or "",

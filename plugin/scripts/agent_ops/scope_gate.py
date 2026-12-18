@@ -17,6 +17,7 @@ locks, so no git subprocess runs while a lock every session shares is held.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from dataclasses import dataclass, replace
@@ -76,6 +77,33 @@ class _SharedConfig:
 
 def _deny(call: HookInput, text: str) -> str:
     return render(call.host, Decision("deny", reason=text), "PreToolUse")
+
+
+def _deny_logged(
+    call: HookInput,
+    text: str,
+    scope: _Scope,
+    session: SessionState,
+    deny: tuple[str, Sequence[str]],
+) -> str:
+    """Deny, logging one ``hook-deny`` per session and signature for thrash."""
+    kind, paths = deny
+    raw = "\0".join([kind, *sorted(paths)])
+    signature = hashlib.sha256(raw.encode()).hexdigest()[:16]
+    folder = units.units_dir(Path(scope.run.units_repo or ""), scope.run.id)
+    if folder is not None and session.last_deny_signature != signature:
+        ledger.append(
+            folder,
+            "hook-deny",
+            scope.now,
+            unit=scope.unit.id,
+            session=scope.session_id,
+            signature=signature,
+            deny_kind=kind,
+            paths=sorted(paths),
+        )
+        session.last_deny_signature = signature
+    return _deny(call, text)
 
 
 def _first_claim(
@@ -164,9 +192,16 @@ class _Scope:
     module map is read at most once per call."""
 
     def __init__(
-        self, run: Run, session_id: str, mine: Claim, unit: Unit, approval: Approval
+        self,
+        run: Run,
+        session_id: str,
+        mine: Claim,
+        unit: Unit,
+        approval: Approval,
+        now: float = 0.0,
     ) -> None:
         self.run: Run = run
+        self.now: float = now
         self.session_id: str = session_id
         self.mine: Claim = mine
         self.unit: Unit = unit
@@ -320,7 +355,10 @@ def _dirty_scope_reply(
             and (restores(call.command) or agent_ops_command(call.command))
         )
         if session.out_of_scope and not settles:
-            return _deny(call, scope.dirty_text(session.out_of_scope))
+            found = session.out_of_scope
+            protected = [p for p in found if scope.config_guard.denies(p)]
+            deny = ("config", protected) if protected else ("dirty", found)
+            return _deny_logged(call, scope.dirty_text(found), scope, session, deny)
     return ""
 
 
@@ -332,9 +370,12 @@ def _scope_reply(
     if dirty:
         return dirty
     refusal = scope.config_refusal(call, session.out_of_scope)
-    if refusal:
-        return _deny(call, refusal)
     repo = Path(scope.run.units_repo or "")
+    if refusal:
+        held = [p for _, p in _repo_targets(call, repo) if scope.config_guard.denies(p)]
+        if not held:
+            return _deny(call, refusal)
+        return _deny_logged(call, refusal, scope, session, ("config", held))
     for target in _written(call, scope.run.report):
         if target.is_relative_to(scope.tree):
             if scope.allowed(target.relative_to(scope.tree).as_posix()):
@@ -537,7 +578,7 @@ def claim_step(
         if told:
             return told
     try:
-        scope = _Scope(run, session_id, mine, unit, approval)
+        scope = _Scope(run, session_id, mine, unit, approval, now)
     except claims.FileScopeError as exc:
         return _invalid_scope(call, run, exc)
     return _scope_step(

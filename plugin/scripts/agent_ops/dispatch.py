@@ -15,6 +15,7 @@ from agent_ops import (
     ledger,
     run_completion,
     skeleton_stall,
+    thrash,
     units,
     wake,
 )
@@ -198,6 +199,9 @@ def _dispatch_pass(
         run_title(ctx.run),
         log_event,
     )
+    tripped = thrash.handle_tick(req, policy, run_title(ctx.run), log_event)
+    if tripped is not None and not ctx.opts.dry_run:
+        return TickResult(integrated, spawned, tuple(consult_needed))
     idle, delivered, bfp = evaluate_wake(req, stall=stall)
     return TickResult(
         integrated, spawned, tuple(consult_needed), idle, delivered, backlog_fp=bfp
