@@ -1,0 +1,11 @@
+{
+  "now_building": [
+    {"route": "runs", "id": "r-1", "label": "Overnight sweep", "division": "practice", "repo": "agent-practice-ops", "state": "running", "age_seconds": null, "age": null},
+    {"route": "dispatches", "id": "d-1", "label": "Add dashboard panels.", "division": "practice", "repo": "agent-practice-ops", "state": "working", "age_seconds": 600, "age": "10m"}
+  ],
+  "now_building_total": 14,
+  "now_building_stale": [],
+  "waiting_on_you": [],
+  "waiting_on_you_total": 0,
+  "waiting_on_you_stale": ["holds"]
+}

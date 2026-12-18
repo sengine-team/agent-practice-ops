@@ -179,6 +179,7 @@ def _launch_placed(
         (did, opts.mode, opts.design_base),
         (div.name, name),
     )
+    wt = dispatch_worktree.record_goal(wt, opts.task)
     remote_wt = place.remote and opts.mode in {"build", "release"}
     if opts.hold_reason and not (wt or remote_wt):
         return dispatch_offload.placement_result(

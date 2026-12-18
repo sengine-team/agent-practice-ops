@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from threading import Lock
 from typing import TYPE_CHECKING, Literal, final
 
+from agent_ops import dashboard_snapshot_glance as glance
 from agent_ops.dashboard_snapshot_live import collect as collect
 from agent_ops.dashboard_snapshot_live import dashboard_root as dashboard_root
 from agent_ops.dashboard_snapshot_rows import (
@@ -30,6 +31,8 @@ _FAILURES = {
     "collecting": "Collection in progress",
 }
 FRESHNESS_SECONDS = 45
+_BUILDING_SOURCES = ("runs", "dispatches")
+_WAITING_SOURCES = ("decisions", "holds")
 
 
 @dataclass(frozen=True)
@@ -59,6 +62,12 @@ class _Sample:
             if self.observed_at is not None
             else None,
         }
+
+
+def _unready(
+    samples: Mapping[str, _Sample], now: float, sources: Sequence[str]
+) -> list[str]:
+    return [name for name in sources if samples[name].status(now)["state"] != "ready"]
 
 
 def _empty_usage(filters: Mapping[str, str]) -> dict[str, object]:
@@ -146,7 +155,19 @@ class DashboardSnapshot:
                     (row["id"] for row in rows if row.get("active") is True), None
                 )
         usage = self._usage_data(samples["usage"], {"window": "24h"}, now)
+        building, building_total = glance.now_building(
+            lambda view: samples[SOURCE[view]].rows.get(view), now
+        )
+        waiting = glance.waiting_on_you(
+            lambda view: samples[SOURCE[view]].rows.get(view), now
+        )
         return {
+            "now_building": building,
+            "now_building_total": building_total,
+            "now_building_stale": _unready(samples, now, _BUILDING_SOURCES),
+            "waiting_on_you": waiting,
+            "waiting_on_you_total": len(waiting),
+            "waiting_on_you_stale": _unready(samples, now, _WAITING_SOURCES),
             "counts": counts,
             "active_decision_id": active,
             "usage_24h": usage.get("totals"),

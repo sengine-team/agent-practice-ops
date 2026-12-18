@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from pathlib import Path
 from wsgiref.util import setup_testing_defaults
 from wsgiref.validate import validator
@@ -123,6 +125,7 @@ def test_assets_and_server_binding(application):
         "/dashboard.js",
         "/dashboard_api.js",
         "/dashboard_render.js",
+        "/dashboard_glance.js",
         "/dashboard.css",
     ):
         status, body, headers = request(application, asset, token="")
@@ -216,3 +219,25 @@ def test_live_queue_poll_and_get_leave_corrupt_store_untouched():
     assert payload["data"] == {"total": 0, "items": []}
     assert queue.read_text(encoding="utf-8") == "{invalid"
     assert list(root.iterdir()) == [queue]
+
+
+def test_overview_payload_carries_glance_panels_under_api_v1():
+    snapshot = DashboardSnapshot()
+    app = DashboardApplication(
+        snapshot.read, Access(frozenset({HOST}), TOKEN), assets=ASSETS, clock=lambda: 1
+    )
+    status, body, _ = request(app, "/api/v1/overview")
+    payload = json.loads(body)
+    assert (status, payload["api_version"]) == ("200", 1)
+    assert payload["data"]["now_building"] == []
+    assert payload["data"]["waiting_on_you"] == []
+    assert payload["data"]["now_building_stale"] == ["runs", "dispatches"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_browser_client_fixture_passes_under_node():
+    script = Path(__file__).with_name("dashboard_fixtures") / "client_parity.mjs"
+    done = subprocess.run(
+        ["node", str(script)], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr

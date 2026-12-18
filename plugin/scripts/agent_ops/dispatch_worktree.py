@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from agent_ops import dispatch_worktree_gate as _gate
@@ -129,6 +130,15 @@ def for_mode(
     if mode != "build":
         return None
     return prepare_build_worktree(repo, dispatch_id, division, agent)
+
+
+def record_goal(wt: DispatchWorktree | None, task: str) -> DispatchWorktree | None:
+    """Store the task's first sentence as the worktree's dashboard goal."""
+    if wt is None or not (goal := _store.goal_text(task)):
+        return wt
+    wt = replace(wt, goal=goal)
+    _store.upsert_record(wt)
+    return wt
 
 
 def worktree_env(wt: DispatchWorktree | None) -> tuple[tuple[str, str], ...]:
