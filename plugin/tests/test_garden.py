@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 def _isolate_providers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(tmp_path / "bin"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
 
 
 def test_garden_counts_dated_ledger_transitions_in_linked_worktree(
@@ -538,6 +539,13 @@ def test_scan_providers_parity_skills_old_copies_and_unreadable(
         "providers: 1 old snapshot(s), 1 old agy bundle(s) (4.0 KB)",
     }
     assert (root / rev_old / "f").exists()
+    units = tmp_path / "config/systemd/user/default.target.wants"
+    units.mkdir(parents=True)
+    (units / "x.service").symlink_to(root / rev_old / "f")
+    assert not [f for f in scan_pr(lambda a, _: drifted[a[0]]) if "old snapshot" in f]
+    (units / "x.service").unlink()
+    _write(root / ".install-revisions", f"{rev_cur} {rev_old}\n")
+    assert not [f for f in scan_pr(lambda a, _: drifted[a[0]]) if "old snapshot" in f]
     monkeypatch.setenv("AGENT_RUNS_BIN_DIR", str(tmp_path / "no-bin"))
     assert scan_pr(lambda *_a: CommandResult(1, "bad", "")) == []
 
