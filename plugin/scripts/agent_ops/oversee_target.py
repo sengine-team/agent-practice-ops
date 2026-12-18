@@ -178,26 +178,32 @@ def _route_env(pid: object) -> bool:
     return b"\0AGENT_RUNS_MODE=route\0" in raw
 
 
-def agy_leader_degraded(runner: Runner, pane_id: str) -> bool:
-    """True when the agy leader in ``pane_id`` runs without its launch flags.
+_REQUIRED_FLAG = {"agy": "--settings", "codex": "--no-daemon"}
 
-    Herdr restores agy desks as a bare ``agy --conversation ID``, dropping the
-    ``--settings`` rules and route identity. Unknown state reads as not degraded.
+
+def leader_degraded(runner: Runner, pane_id: str, kind: str = "agy") -> bool:
+    """True when the ``kind`` leader in ``pane_id`` runs without its launch flags.
+
+    Herdr restores agy desks as a bare ``agy --conversation ID`` and Codex desks
+    as ``codex resume ID``, dropping the launch flag every Agent Ops launch sets
+    (``--settings`` / ``--no-daemon``) and route identity. Unknown state reads
+    as not degraded.
     """
+    flag = _REQUIRED_FLAG.get(kind, "")
     res = runner(["pane", "process-info", "--pane", pane_id])
     for proc in _foreground(res.stdout):
         argv = proc.get("argv")
-        if is_list(argv) and argv and Path(str(argv[0])).name == "agy":
-            return "--settings" not in argv or not _route_env(proc.get("pid"))
+        if flag and is_list(argv) and argv and Path(str(argv[0])).name == kind:
+            return flag not in argv or not _route_env(proc.get("pid"))
     return False
 
 
 def lost_launch_flags(runner: Runner, leader: Leader, state: RotationState) -> str:
-    """Say why a resting agy leader relaunches with its flags, or return empty."""
+    """Say why a resting leader relaunches with its flags, or return empty."""
     can_drop = state.handoff_ready or not state.busy
-    resting = can_drop and leader.kind == "agy" and leader.status in {"idle", "done"}
-    lost = resting and agy_leader_degraded(runner, leader.pane_id)
-    return " (agy launch flags missing)" if lost else ""
+    resting = can_drop and leader.status in {"idle", "done"}
+    lost = resting and leader_degraded(runner, leader.pane_id, leader.kind)
+    return f" ({leader.kind} launch flags missing)" if lost else ""
 
 
 def general_target() -> OverseeTarget:

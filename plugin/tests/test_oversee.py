@@ -283,7 +283,7 @@ def test_agy_leader_degraded_reads_argv_and_environ(
     _write_environ(tmp_path, 4242, env)
     monkeypatch.setattr(oversee_target, "PROC_ROOT", tmp_path)
     runner = _proc_info_runner(argv)
-    assert oversee_target.agy_leader_degraded(runner, "w:p") is degraded
+    assert oversee_target.leader_degraded(runner, "w:p") is degraded
 
 
 def test_agy_leader_degraded_needs_evidence(
@@ -293,18 +293,18 @@ def test_agy_leader_degraded_needs_evidence(
 
     monkeypatch.setattr(oversee_target, "PROC_ROOT", tmp_path)
     flagged = ["/x/agy", "--settings", "{}"]
-    assert not oversee_target.agy_leader_degraded(_proc_info_runner(flagged), "w:p")
+    assert not oversee_target.leader_degraded(_proc_info_runner(flagged), "w:p")
 
     def broken(_args: Sequence[str]) -> CommandResult:
         return CommandResult(1, "", "no pane")
 
-    assert not oversee_target.agy_leader_degraded(broken, "w:p")
+    assert not oversee_target.leader_degraded(broken, "w:p")
 
 
-def _agy_leader_herdr(status: str, argv: list[str]) -> Runner:
+def _agy_leader_herdr(status: str, argv: list[str], kind: str = "agy") -> Runner:
     leader = {
         "name": "ovr-ap",
-        "agent": "agy",
+        "agent": kind,
         "agent_status": status,
         "state_change_seq": 5,
         "workspace_id": "wH2",
@@ -368,3 +368,123 @@ def test_rotation_relaunches_resting_agy_leader_missing_flags(
     )
     assert out == [expected]
     assert seen == (["agy"] if expected.startswith("rotated") else [])
+
+
+_RESTORED_CODEX = [
+    "/usr/lib/openai-codex/bin/codex",
+    "-c",
+    "check_for_update_on_startup=false",
+    "resume",
+    "01a28593-1e1f-7a23-a186-0fdad3bc2450",
+]
+_FRESH_CODEX = [
+    "/usr/lib/openai-codex/bin/codex",
+    "-c",
+    "check_for_update_on_startup=false",
+    "--no-daemon",
+    "--yolo",
+    "-m",
+    "gpt-6.1-terra",
+]
+_ROUTE = {"AGENT_RUNS_MODE": "route", "AGENT_OPS_DIVISION": "agent-practice"}
+
+
+@pytest.mark.parametrize(
+    ("argv", "env", "degraded"),
+    [
+        (_RESTORED_CODEX, {"HERDR_PANE_ID": "w:p"}, True),
+        (_RESTORED_CODEX, _ROUTE, True),
+        (_FRESH_CODEX, {"AGENT_RUNS_MODE": "build"}, True),
+        (_FRESH_CODEX, _ROUTE, False),
+        ([*_FRESH_CODEX[:4], "--ask-for-approval", "never"], _ROUTE, False),
+        (["/x/agy", "--conversation", "c1"], {}, False),
+    ],
+)
+def test_codex_leader_degraded_reads_argv_and_environ(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    env: dict[str, str],
+    *,
+    degraded: bool,
+) -> None:
+    from agent_ops import oversee_target
+
+    _write_environ(tmp_path, 4242, env)
+    monkeypatch.setattr(oversee_target, "PROC_ROOT", tmp_path)
+    runner = _proc_info_runner(argv)
+    assert oversee_target.leader_degraded(runner, "w:p", "codex") is degraded
+
+
+def test_leader_degraded_ignores_unknown_kinds(tmp_path: Path) -> None:
+    from agent_ops import oversee_target
+
+    runner = _proc_info_runner(["/usr/bin/claude", "--resume"])
+    assert not oversee_target.leader_degraded(runner, "w:p", "claude")
+
+
+@pytest.mark.parametrize(
+    ("status", "argv", "env", "expected"),
+    [
+        (
+            "idle",
+            _RESTORED_CODEX,
+            {},
+            "rotated ap:ovr -> codex (wH2:p9) (codex launch flags missing)",
+        ),
+        (
+            "done",
+            _FRESH_CODEX,
+            {"AGENT_RUNS_MODE": "build"},
+            "rotated ap:ovr -> codex (wH2:p9) (codex launch flags missing)",
+        ),
+        ("working", _RESTORED_CODEX, {}, "skipped ap:ovr (working)"),
+        ("idle", _FRESH_CODEX, _ROUTE, "skipped ap:ovr (idle)"),
+    ],
+)
+def test_rotation_relaunches_resting_codex_leader_missing_flags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    argv: list[str],
+    env: dict[str, str],
+    expected: str,
+) -> None:
+    from agent_ops import oversee_target, rotate
+
+    _write_environ(tmp_path, 4242, env)
+    monkeypatch.setattr(oversee_target, "PROC_ROOT", tmp_path)
+    divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
+    seen: list[str] = []
+
+    def relaunch(_d: object, _w: object, kind: str, _r: object) -> tuple[str, str]:
+        seen.append(kind)
+        return kind, "wH2:p9"
+
+    out = rotate.run_rotation(
+        _agy_leader_herdr(status, argv, "codex"), divs, "ap", rotate.Rotation(relaunch)
+    )
+    assert out == [expected]
+    assert seen == (["codex"] if expected.startswith("rotated") else [])
+
+
+def test_rotation_leaves_paused_codex_leader_missing_flags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import leader_load, oversee_target, rotate
+
+    _write_environ(tmp_path, 4242, {})
+    monkeypatch.setattr(oversee_target, "PROC_ROOT", tmp_path)
+    monkeypatch.setattr(leader_load, "division_paused", lambda _name: True)
+    divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
+
+    def relaunch(*_a: object) -> tuple[str, str]:
+        raise AssertionError("paused leader relaunched")
+
+    out = rotate.run_rotation(
+        _agy_leader_herdr("idle", _RESTORED_CODEX, "codex"),
+        divs,
+        "ap",
+        rotate.Rotation(relaunch),
+    )
+    assert out == ["skipped ap:ovr (paused)"]
