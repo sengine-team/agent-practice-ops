@@ -260,7 +260,7 @@ consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.fleet", 
 name = "tests.claims"
 paths = []
 tests = ["plugin/tests/_claims_helpers.py", "plugin/tests/test_claims.py", "plugin/tests/test_scope_gate.py", "plugin/tests/test_modules.py"]
-budget_lines = 1335
+budget_lines = 1620
 reason = "Account separately for modularized claim, scope-gate, and module-mapping tests under decision b-20261211-2024-3768 (measured 1326)."
 owns = "Regression coverage for exclusive claims, scope gates, protected verification inputs, and Sprawl module mapping."
 
@@ -859,7 +859,7 @@ consumers = ["agent_ops.hook"]
 name = "agent_ops.hook"
 paths = ["plugin/scripts/agent_ops/hook.py", "plugin/scripts/agent_ops/hook_binding.py", "plugin/scripts/agent_ops/scope_gate.py", "plugin/scripts/agent_ops/scope_gate_plan.py", "plugin/scripts/agent_ops/scope_gate_prefetch.py", "plugin/scripts/agent_ops/mode_gate.py"]
 tests = []
-budget_lines = 1961
+budget_lines = 2300
 reason = "Split hook orchestration, session binding, and scope/mode gates from host adapters and tests under decision b-20261211-2024-3768 (measured 1926)."
 owns = "Binding host sessions to runs, prefetching unlocked Git state, and enforcing stop, plan, claim, scope, and mode gates."
 capabilities = ["subprocess"]

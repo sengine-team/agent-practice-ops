@@ -694,3 +694,26 @@ def names_store(
     # The legacy pane temp directory also contains agent-ops/r-.
     without_tmp_prefix = re.sub(r"""(?<![^\s'"])/tmp/agent-ops/r-""", "", command)
     return "agent-ops/r-" in without_tmp_prefix
+
+
+def head_restore_paths(call: HookInput) -> list[str] | None:
+    """Repo paths a shell PreToolUse restores from HEAD; None if any is unclear."""
+    if call.name != "PreToolUse" or not call.is_shell:
+        return None
+    targets = restore_targets(call.command, "HEAD", clean=False)
+    if not targets:
+        return None
+    plain = [repo_target(path) for path in targets]
+    if any(path is None for path in plain):
+        return None
+    return [path for path in plain if path is not None]
+
+
+def unchanged_trees(names: list[str], differed: set[str]) -> frozenset[str]:
+    """Names whose file or directory has no path in ``differed``."""
+    return frozenset(name for name in names if _tree_same(name, differed))
+
+
+def _tree_same(name: str, differed: set[str]) -> bool:
+    prefix = f"{name}/"
+    return not any(path == name or path.startswith(prefix) for path in differed)

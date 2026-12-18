@@ -13,8 +13,8 @@ from agent_ops.hosts import (
     POST_EVENTS,
     TOOL_EVENTS,
     HookInput,
-    repo_target,
-    restore_targets,
+    head_restore_paths,
+    unchanged_trees,
 )
 from agent_ops.runs import env_run_id, load_run, load_session
 from agent_ops.units import store_dir
@@ -131,23 +131,11 @@ def _head_matches_base(call: HookInput, mine: Claim) -> frozenset[str]:
     Computed before the session lock. An empty set denies a HEAD restore.
     A directory matches only when none of its children differ.
     """
-    names = _head_restore_names(call)
+    names = head_restore_paths(call)
     diff = _base_head_names(mine, names) if names is not None else None
     if names is None or diff is None:
         return frozenset()
-    return frozenset(name for name in names if _tree_same(name, diff))
-
-
-def _head_restore_names(call: HookInput) -> list[str] | None:
-    if call.name != "PreToolUse" or not call.is_shell:
-        return None
-    targets = restore_targets(call.command, "HEAD", clean=False)
-    if not targets:
-        return None
-    plain = [repo_target(path) for path in targets]
-    if any(path is None for path in plain):
-        return None
-    return [path for path in plain if path is not None]
+    return unchanged_trees(names, diff)
 
 
 def _base_head_names(mine: Claim, names: list[str]) -> set[str] | None:
@@ -175,11 +163,6 @@ def _base_head_names(mine: Claim, names: list[str]) -> set[str] | None:
     if diff is None:
         return None
     return {path for path in diff.split("\0") if path}
-
-
-def _tree_same(name: str, differed: set[str]) -> bool:
-    prefix = f"{name}/"
-    return not any(path == name or path.startswith(prefix) for path in differed)
 
 
 def _prefetch_unclaimed(
