@@ -137,9 +137,10 @@ def _advance(rec: MessageReceipt, root: Path | None) -> tuple[MessageReceipt, bo
             key=f"stale-message:{rec.id}", state_dir=root, priority=rec.priority
         )
         queued = wake.wake_agent("oversee", finding(rec), division="oversee", opts=opts)
+        note = queued.detail or queued.outcome
         if queued.outcome != "queued":
-            return rec, False
-        detail = f"{rec.detail}; oversee {queued.detail or queued.outcome}"
+            note = f"wake {queued.outcome}: {note}; leader brief carries it"
+        detail = f"{rec.detail}; oversee {note}"
         return receipts.update_receipt(
             rec,
             receipts.ReceiptUpdate("expired", "owner", detail),

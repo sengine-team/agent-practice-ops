@@ -7,7 +7,7 @@ import stat
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, cli, dispatch, garden, handoffs, message_receipts
+from agent_ops import briefs, cli, dispatch, garden, handoffs, message_receipts, wake
 from agent_ops.declare import Run
 from agent_ops.garden_report import GardenOptions
 from agent_ops.message import DeliveryRequest, FailureSpec, failure
@@ -314,10 +314,14 @@ def test_closed_remote_dispatch_message(
     assert not notice.is_worker_result
 
 
+@pytest.mark.parametrize("outcome", ["queued", "deferred"])
 def test_check_stale_retries_then_escalates_once_per_threshold(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: wake.WakeOutcome
 ) -> None:
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    if outcome != "queued":
+        res = wake.WakeResult(outcome, "oversee", detail="cutover hold")
+        monkeypatch.setattr(wake, "wake_agent", lambda *_a, **_k: res)
     _ = install_herdr(tmp_path, monkeypatch, worker(status="working", ready=False))
     req = DeliveryRequest(WORKER, SUBJECT, BODY)
     held = send(req, SendOptions(timeout_minutes=1, now=100.0))
@@ -343,7 +347,7 @@ def test_check_stale_retries_then_escalates_once_per_threshold(
     assert any(
         item.severity == "blocker" for item in briefs.list_briefs("agent-practice")
     )
-    assert handoffs.list_handoffs("oversee", inbox=True)
+    assert bool(handoffs.list_handoffs("oversee", inbox=True)) == (outcome == "queued")
     assert check_stale(now=161.0).findings == ()
 
 
