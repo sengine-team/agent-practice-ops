@@ -8,7 +8,14 @@ from typing import TYPE_CHECKING
 
 from agent_ops import claims, integration
 from agent_ops.gates import common_dir, git_root
-from agent_ops.hosts import POST_EVENTS, TOOL_EVENTS, HookInput
+from agent_ops.gitrun import run_git
+from agent_ops.hosts import (
+    POST_EVENTS,
+    TOOL_EVENTS,
+    HookInput,
+    repo_target,
+    restore_targets,
+)
 from agent_ops.runs import env_run_id, load_run, load_session
 from agent_ops.units import store_dir
 
@@ -47,6 +54,8 @@ class Fetched:
     renewal_run: str = ""
     merged: frozenset[str] | None = None
     config_changed: list[str] | None = None
+    # Protected paths in this command whose HEAD blob matches the claim base.
+    head_matches_base: frozenset[str] = frozenset()
 
 
 def units_run(run_id: str | None) -> Run | None:
@@ -112,7 +121,65 @@ def _prefetch_held(
         changed=claims.scope_changes(repo, mine.worktree, mine.base)
         if wanted
         else None,
+        head_matches_base=_head_matches_base(call, mine),
     )
+
+
+def _head_matches_base(call: HookInput, mine: Claim) -> frozenset[str]:
+    """Command paths whose tree at HEAD equals the claim base.
+
+    Computed before the session lock. An empty set denies a HEAD restore.
+    A directory matches only when none of its children differ.
+    """
+    names = _head_restore_names(call)
+    diff = _base_head_names(mine, names) if names is not None else None
+    if names is None or diff is None:
+        return frozenset()
+    return frozenset(name for name in names if _tree_same(name, diff))
+
+
+def _head_restore_names(call: HookInput) -> list[str] | None:
+    if call.name != "PreToolUse" or not call.is_shell:
+        return None
+    targets = restore_targets(call.command, "HEAD", clean=False)
+    if not targets:
+        return None
+    plain = [repo_target(path) for path in targets]
+    if any(path is None for path in plain):
+        return None
+    return [path for path in plain if path is not None]
+
+
+def _base_head_names(mine: Claim, names: list[str]) -> set[str] | None:
+    """Paths that differ between the claim base and HEAD. None if git fails.
+
+    Repo diff aliases and external diff drivers are disabled so they cannot
+    hide a changed blob.
+    """
+    diff = run_git(
+        mine.worktree,
+        "-c",
+        "alias.diff=",
+        "-c",
+        "diff.external=",
+        "diff",
+        "--no-ext-diff",
+        "--name-only",
+        "--no-renames",
+        "-z",
+        mine.base,
+        "HEAD",
+        "--",
+        *names,
+    )
+    if diff is None:
+        return None
+    return {path for path in diff.split("\0") if path}
+
+
+def _tree_same(name: str, differed: set[str]) -> bool:
+    prefix = f"{name}/"
+    return not any(path == name or path.startswith(prefix) for path in differed)
 
 
 def _prefetch_unclaimed(

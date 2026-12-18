@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import os
 import shlex
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -33,7 +34,6 @@ from agent_ops.runs import locked_run
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from pathlib import Path
 
 
 @pytest.fixture(autouse=True)
@@ -240,6 +240,115 @@ def test_integrator_restores_a_hidden_protected_configuration_change(
     assert "pyproject.toml" in denied
     assert run_shell("git checkout HEAD -- pyproject.toml", NOW + 4) == ""
     assert write(setup, setup.repo, "integ", setup.repo / "src/x.py", at=NOW + 6) == ""
+
+
+def test_claimed_worker_restores_hook_dirtied_protected_config_to_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A pre-commit rewrite of a protected file must come back to HEAD.
+
+    The claim base is a commit id, and the hook path is often absent from
+    session.out_of_scope when the worker first tries to put it back. HEAD is
+    the recorded tree, so this restore cannot apply an agent edit.
+    """
+    setup = make_run(tmp_path, monkeypatch)
+    pinned = setup.repo / ".pre-commit-config.yaml"
+    pinned.write_text("repos: []\n")
+    _ = git(setup.repo, "add", ".pre-commit-config.yaml")
+    _ = git(setup.repo, "commit", "-q", "-m", "pins")
+    tree = worktree(setup, "b")
+    common = Path(git(tree, "rev-parse", "--git-common-dir"))
+    if not common.is_absolute():
+        common = (tree / common).resolve()
+    hook_path = common / "hooks" / "pre-commit"
+    hook_path.parent.mkdir(parents=True, exist_ok=True)
+    _ = hook_path.write_text(
+        "#!/bin/sh\nprintf 'repos: [hook]\\n' > .pre-commit-config.yaml\n"
+    )
+    hook_path.chmod(0o755)
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    run_shell = _shell_runner(setup, tree)
+    inside.write_text("proof\n")
+    assert run_shell("git add src/proofs/n.py && git commit -qm wip", NOW + 2) == ""
+    assert (tree / ".pre-commit-config.yaml").read_text() == "repos: [hook]\n"
+    edit = "printf agent > .pre-commit-config.yaml"
+    assert "protected configuration" in reason(
+        shell(setup, "PreToolUse", tree, "w1", edit, at=NOW + 4)
+    )
+    other = "git checkout other -- .pre-commit-config.yaml"
+    assert "protected configuration" in reason(
+        shell(setup, "PreToolUse", tree, "w1", other, at=NOW + 5)
+    )
+    short = "git checkout -- .pre-commit-config.yaml"
+    assert "git checkout HEAD" in reason(
+        shell(setup, "PreToolUse", tree, "w1", short, at=NOW + 6)
+    )
+    formed = "git restore --source=HEAD --staged --worktree -- .pre-commit-config.yaml"
+    assert shell(setup, "PreToolUse", tree, "w1", formed, at=NOW + 6.5) == ""
+    assert run_shell("git checkout HEAD -- .pre-commit-config.yaml", NOW + 7) == ""
+    assert (tree / ".pre-commit-config.yaml").read_text() == "repos: []\n"
+    assert write(setup, tree, "w1", inside, at=NOW + 9) == ""
+
+
+def test_head_restore_denied_when_protected_blob_differs_from_claim_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    pinned = setup.repo / ".pre-commit-config.yaml"
+    pinned.write_text("repos: []\n")
+    _ = git(setup.repo, "add", ".pre-commit-config.yaml")
+    _ = git(setup.repo, "commit", "-q", "-m", "pins")
+    tree = worktree(setup, "b")
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    base = head(tree)
+    _ = (tree / ".pre-commit-config.yaml").write_text("repos: [other]\n")
+    _ = git(tree, "add", ".pre-commit-config.yaml")
+    _ = git(tree, "commit", "-q", "-m", "retarget")
+    run_shell = _shell_runner(setup, tree)
+    assert run_shell("true", NOW + 2) == ""
+    denied = reason(
+        shell(
+            setup,
+            "PreToolUse",
+            tree,
+            "w1",
+            "git checkout HEAD -- .pre-commit-config.yaml",
+            at=NOW + 4,
+        )
+    )
+    assert "protected configuration" in denied
+    assert run_shell(f"git checkout {base} -- .pre-commit-config.yaml", NOW + 5) == ""
+    assert (tree / ".pre-commit-config.yaml").read_text() == "repos: []\n"
+    assert write(setup, tree, "w1", inside, at=NOW + 7) == ""
+
+
+def test_head_restore_rejects_directory_and_ignores_diff_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch, guard='protected = [".github/**"]')
+    tree = worktree(setup, "b")
+    inside = tree / "src/proofs/n.py"
+    assert write(setup, tree, "w1", inside, at=NOW + 1, unit="b") == ""
+    workflow = tree / ".github" / "workflows" / "ci.yml"
+    workflow.parent.mkdir(parents=True)
+    _ = workflow.write_text("name: ci\n")
+    _ = git(tree, "add", ".github/workflows/ci.yml")
+    _ = git(tree, "commit", "-q", "-m", "workflow")
+    _ = git(tree, "config", "alias.diff", "!true")
+    denied = reason(
+        shell(
+            setup,
+            "PreToolUse",
+            tree,
+            "w1",
+            "git checkout HEAD -- .github/workflows",
+            at=NOW + 3,
+        )
+    )
+    assert "protected configuration" in denied
+    assert ".github/workflows" in denied
 
 
 def test_bash_redirect_out_of_scope_denied_next_call(
