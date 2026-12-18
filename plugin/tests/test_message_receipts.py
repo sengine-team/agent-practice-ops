@@ -350,7 +350,12 @@ def test_check_stale_retries_then_escalates_once_per_threshold(
 def test_tick_and_timeout_boundary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from agent_ops import garden_providers
+
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    # Provider drift is not under test; its ~45 host-tool subprocesses made this
+    # test take minutes under load.
+    monkeypatch.setattr(garden_providers, "scan_providers", lambda _run: [])
     _ = install_herdr(tmp_path, monkeypatch, worker(status="working", ready=False))
     held = send(
         DeliveryRequest(WORKER, SUBJECT, BODY), SendOptions(timeout_minutes=1, now=50.0)
