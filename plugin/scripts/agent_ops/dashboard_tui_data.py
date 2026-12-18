@@ -66,6 +66,8 @@ class DashboardSession:
         target = row.get("active_decision_id" if route == "overview" else "id")
         if route == "overview":
             route = "decisions"
+        elif isinstance(linked := row.get("route"), str):
+            route = linked
         try:
             if isinstance(target, str):
                 reply = self.reader.get(f"/{route}/{quote(target, safe='')}")

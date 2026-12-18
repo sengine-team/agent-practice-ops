@@ -31,6 +31,7 @@ _STATIC = {
     "/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
     "/dashboard_api.js": ("dashboard_api.js", "text/javascript; charset=utf-8"),
     "/dashboard_render.js": ("dashboard_render.js", "text/javascript; charset=utf-8"),
+    "/dashboard_glance.js": ("dashboard_glance.js", "text/javascript; charset=utf-8"),
     "/dashboard_actions.js": ("dashboard_actions.js", "text/javascript; charset=utf-8"),
     "/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
 }

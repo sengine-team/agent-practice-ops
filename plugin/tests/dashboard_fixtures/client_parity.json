@@ -4,6 +4,7 @@
   "sources": {
     "herdr": {"state": "ready", "observed_at": "1970-01-01T00:01:40Z", "reason": null},
     "runs": {"state": "loading", "observed_at": null, "reason": null},
+    "dispatches": {"state": "loading", "observed_at": null, "reason": null},
     "queue": {"state": "loading", "observed_at": null, "reason": null},
     "decisions": {"state": "loading", "observed_at": null, "reason": null},
     "holds": {"state": "loading", "observed_at": null, "reason": null},

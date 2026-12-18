@@ -10,6 +10,7 @@ source = [
     "plugin/dashboard_web/dashboard_actions.js",
     "plugin/dashboard_web/dashboard_api.js",
     "plugin/dashboard_web/dashboard_render.js",
+    "plugin/dashboard_web/dashboard_glance.js",
     "plugin/dashboard_web/dashboard.css",
 ]
 tests = ["plugin/tests/**", "plugin/**/tests/**", "plugin/**/test_*.py", "plugin/**/*_test.py", "plugin/**/*.test.*", "plugin/**/*.spec.*"]
@@ -602,7 +603,7 @@ reason = "Git worktree isolation for dispatch --mode build, deterministic clean 
 owns = "Git worktree isolation for dispatch --mode build, deterministic clean merge and worktree removal, and conflict escalation via briefs and garden."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.claims", "agent_ops.codex_trust", "agent_ops.divisions", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.merge_holds", "agent_ops.division_pause"]
-consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return", "agent_ops.preempt", "agent_ops.cleanup_prune", "agent_ops.dashboard_actions"]
+consumers = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.dashboard_snapshot", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.garden", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.offload_return", "agent_ops.preempt", "agent_ops.cleanup_prune", "agent_ops.dashboard_actions"]
 public = [
     "plugin/scripts/agent_ops/dispatch_worktree.py",
     "plugin/scripts/agent_ops/dispatch_worktree_gate.py",
@@ -2206,7 +2207,7 @@ reason = "Phase 2 read-only dashboard projections."
 owns = "Projecting collected status into dashboard v1 rows and reporting observation freshness."
 capabilities = []
 external = []
-may_import = ["agent_ops.division_status", "agent_ops.dispatch_queue", "agent_ops.decisions", "agent_ops.list_views", "agent_ops.merge_holds", "agent_ops.divisions"]
+may_import = ["agent_ops.division_status", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.decisions", "agent_ops.list_views", "agent_ops.merge_holds", "agent_ops.divisions"]
 consumers = ["agent_ops.dashboard_http"]
 public = ["plugin/scripts/agent_ops/dashboard_snapshot.py"]
 
@@ -2245,6 +2246,7 @@ paths = [
     "plugin/dashboard_web/dashboard_actions.js",
     "plugin/dashboard_web/dashboard_api.js",
     "plugin/dashboard_web/dashboard_render.js",
+    "plugin/dashboard_web/dashboard_glance.js",
     "plugin/dashboard_web/dashboard.css",
 ]
 tests = []

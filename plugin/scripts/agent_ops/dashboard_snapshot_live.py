@@ -12,6 +12,7 @@ from agent_ops import (
     decision_dashboard,
     decision_records,
     dispatch_queue_store,
+    dispatch_worktree_store,
     division_status_collect,
     merge_holds,
 )
@@ -103,6 +104,26 @@ def _decisions(now: float) -> Sequence[Row]:
     ]
 
 
+def _dispatches() -> Sequence[Row]:
+    waiting = {
+        b.run_id
+        for b in briefs.list_briefs()
+        if b.severity in {"decision", "blocker"} and b.run_id
+    }
+    return [
+        {
+            "id": w.dispatch_id,
+            "label": w.goal or w.dispatch_id,
+            "division": w.division,
+            "repo": Path(w.repo).name,
+            "state": "waiting on lead" if w.dispatch_id in waiting else "launched",
+            "created_at": w.created_at,
+        }
+        for w in dispatch_worktree_store.load_worktrees()
+        if w.status == "active"
+    ]
+
+
 def _holds(root: Path) -> Sequence[Row]:
     return [
         {
@@ -127,6 +148,7 @@ def collect(snapshot: DashboardSnapshot, root: Path, now: float) -> None:
     for source, load in (
         ("herdr", division_status_collect.dashboard_herdr),
         ("runs", runs),
+        ("dispatches", lambda: {"dispatches": _dispatches()}),
         ("queue", lambda: {"queue": _queue(now)}),
         ("decisions", lambda: {"decisions": _decisions(now)}),
         ("holds", lambda: {"holds": _holds(root)}),

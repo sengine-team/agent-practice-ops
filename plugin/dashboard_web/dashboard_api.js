@@ -1,4 +1,4 @@
-const sources = { divisions: "herdr", workers: "herdr", runs: "runs", queue: "queue",
+const sources = { divisions: "herdr", workers: "herdr", runs: "runs", dispatches: "dispatches", queue: "queue",
   decisions: "decisions", holds: "holds", usage: "usage" };
 
 export function listPath(section, filters = {}) {

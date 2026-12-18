@@ -15,6 +15,7 @@ from agent_ops.dashboard_tui import (
     DashboardState,
     DashboardTui,
 )
+from agent_ops.dashboard_tui_state import JsonMap
 
 ASSETS = Path(__file__).resolve().parents[1] / "dashboard_web"
 
@@ -114,3 +115,48 @@ def test_terminal_refuses_plain_remote_http_and_redirects():
             server.shutdown()
             loop.join(timeout=3)
     assert requests == ["/api/v1/overview"]
+
+
+class _Reader:
+    def __init__(self, overview):
+        self.overview = overview
+        self.paths = []
+
+    def get(self, path, filters=None):
+        self.paths.append(path)
+        reply = {"data": {"item": {"id": path.rsplit("/", 1)[-1]}}}
+        if path == "/overview":
+            reply = {"sources": {}, "data": self.overview}
+        return json.loads(json.dumps(reply), object_pairs_hook=JsonMap)
+
+
+def test_overview_shows_both_panels_and_opens_a_row():
+    reader = _Reader(
+        {
+            "now_building": [
+                {
+                    "route": "dispatches",
+                    "id": "d-1",
+                    "label": "Add panels.",
+                    "division": "practice",
+                    "repo": "ops",
+                    "state": "working",
+                }
+            ],
+            "waiting_on_you": [],
+            "waiting_on_you_stale": ["holds"],
+            "counts": {},
+        }
+    )
+    tui = DashboardTui(reader, state=DashboardState(view="overview"))
+    tui.refresh()
+    screen = Screen()
+    tui.draw(screen)
+    text = screen.text()
+    assert "building: Add panels. · practice · ops · working" in text
+    assert "waiting: stale: ['holds']" in text
+    assert "waiting: Nothing needs you" in text
+    tui.select(0)
+    tui.open_selected()
+    assert reader.paths[-1] == "/dispatches/d-1"
+    assert tui.state.focus == "detail"

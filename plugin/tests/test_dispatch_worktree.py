@@ -17,6 +17,7 @@ from agent_ops import (
     cli_parallel,
     dispatch_worker,
     dispatch_worktree,
+    dispatch_worktree_store,
     garden,
     merge_holds,
 )
@@ -890,3 +891,24 @@ def test_scan_conflicts_skips_resolved_briefs_and_removed_branches(
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "other-xdg"))
     assert dispatch_worktree.scan_conflicts(now=now) == []
     assert dispatch_worktree.load_worktrees(state) == before
+
+
+def test_worktree_goal_round_trips_and_old_records_decode(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_OPS_STATE_DIR", str(tmp_path))
+    old = {
+        "dispatch_id": "d-old",
+        "repo": "/r",
+        "worktree": "/w",
+        "branch": "b",
+        "base_commit": "c",
+        "created_at": 1.0,
+    }
+    (tmp_path / "dispatch-worktrees.json").write_text(json.dumps([old]))
+    assert [w.goal for w in dispatch_worktree_store.load_worktrees(tmp_path)] == [""]
+    goal = dispatch_worktree_store.goal_text("Implement h-1 panels. Then file a brief.")
+    assert goal == "Implement h-1 panels."
+    assert len(dispatch_worktree_store.goal_text("x" * 300)) == 120
+    rec = dispatch_worktree_store.load_worktrees(tmp_path)[0]
+    assert dispatch_worktree.record_goal(rec, "") is rec
+    assert dispatch_worktree.record_goal(rec, "Implement h-1 panels. Then.")
+    assert dispatch_worktree_store.load_worktrees(tmp_path)[0].goal == goal

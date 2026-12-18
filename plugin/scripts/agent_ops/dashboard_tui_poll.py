@@ -49,11 +49,30 @@ def read_rows(
         sources = model.mapping(reply.get("sources"))
         data = model.mapping(reply.get("data"))
         if route == "overview":
+            rows.extend(_glance(data))
             rows.append((route, data))
             rows.append(("usage 24h", model.mapping(data.get("usage_24h"))))
         elif model.is_list(items := data.get("items")):
             rows.extend((route, row) for row in items if isinstance(row, model.JsonMap))
     return rows, sources
+
+
+def _glance(data: model.JsonMap) -> list[tuple[str, model.JsonMap]]:
+    rows: list[tuple[str, model.JsonMap]] = []
+    for key, title in (("now_building", "building"), ("waiting_on_you", "waiting")):
+        if stale := data.get(f"{key}_stale"):
+            rows.append((title, model.JsonMap(label=f"stale: {stale}")))
+        items = data.get(key)
+        panel = (
+            [r for r in items if isinstance(r, model.JsonMap)]
+            if model.is_list(items)
+            else []
+        )
+        rows.extend((title, row) for row in panel)
+        if not panel:
+            empty = "Nothing building" if key == "now_building" else "Nothing needs you"
+            rows.append((title, model.JsonMap(label=empty)))
+    return rows
 
 
 def _filters(route: str, query: str) -> dict[str, str]:

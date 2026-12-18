@@ -1,4 +1,5 @@
 import { rowsFrom } from "./dashboard_api.js";
+import { renderPanels } from "./dashboard_glance.js";
 
 function display(value) {
   return value === null || value === undefined ? "Unknown" : String(value);
@@ -49,6 +50,7 @@ export function renderList({ data, section, count, results, showDetail }) {
   count.textContent = section === "overview" ? "" : data.total === null
     ? "Results unavailable" : `Showing ${rows.length} of ${data.total}`;
   if (section === "overview") {
+    renderPanels(data, results, button, showDetail);
     if (data.active_decision_id) {
       const active = button(`Active decision ${data.active_decision_id}`,
         () => showDetail("decisions", data.active_decision_id));
