@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,7 +13,6 @@ from agent_ops.commands import CommandResult, Runner
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 
 def _fake_runner(
@@ -75,7 +75,7 @@ def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
     perms = json.loads(sc[sc.index("--settings") + 1])["permissions"]
     deny = ("gh release *", "git push --force *", "rm -rf ~ *")
     assert (
-        "allow" not in perms,
+        "command(agent-ops *)" in perms["allow"],
         all(f"command({p})" in perms["deny"] for p in deny),
     ) == (True, True)
     assert any(c[:2] == ["agent", "prompt"] for c in calls)
@@ -214,10 +214,28 @@ def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
     )
     assert (res.label, res.moved_to_top, moved) == ("pd:ovr", False, [])
     ws_create = next(c for c in calls if c[:2] == ["workspace", "create"])
-    assert {"--label", "pd:ovr", "AGENT_RUNS_DIVISION=pdomain"} <= set(ws_create)
+    identity = {
+        "AGENT_OPS_DIVISION=pdomain",
+        "AGENT_RUNS_DIVISION=pdomain",
+        "AGENT_RUNS_MODE=route",
+    }
+    assert {"--label", "pd:ovr", *identity} <= set(ws_create)
     start = next(c for c in calls if c[:2] == ["agent", "start"])
     assert start[start.index("--model") + 1] == "gemini-4-neon-low"
     ws_rows.append({"workspace_id": "wLEG", "label": "ovr:pd"})
     migrated = oversee.ensure_oversee(opts, runner=fake_herdr, configured=divs)
     assert (migrated.action, migrated.workspace_id) == ("restarted", "wLEG")
     assert ["workspace", "rename", "wLEG", "pd:ovr"] in calls
+    tab_create = next(c for c in calls if c[:2] == ["tab", "create"])
+    assert identity <= set(tab_create)
+    starts = [c for c in calls if c[:2] == ["agent", "start"]]
+    for launched in starts:
+        settings = json.loads(launched[launched.index("--settings") + 1])["permissions"]
+        assert {
+            "--sandbox",
+            "--add-dir",
+            str(Path.home() / ".local/share/agent-practices"),
+            str(Path.home() / ".local/state/agent-ops"),
+        } <= set(launched)
+        assert "command(agent-ops *)" in settings["allow"]
+        assert "command(git push --force *)" in settings["deny"]

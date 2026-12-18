@@ -151,6 +151,15 @@ class OverseeTarget:
     session_label: str = ""
 
 
+def leader_env(target: OverseeTarget) -> tuple[tuple[str, str], ...]:
+    """Return the identity contract every freshly opened leader pane receives."""
+    values = dict(target.env)
+    values["AGENT_RUNS_MODE"] = "route"
+    if division := values.get("AGENT_OPS_DIVISION"):
+        values["AGENT_RUNS_DIVISION"] = division
+    return tuple(values.items())
+
+
 def general_target() -> OverseeTarget:
     return OverseeTarget(
         workspace_label=WORKSPACE_LABEL,
