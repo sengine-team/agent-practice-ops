@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import os
 import re
-from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops.commands import NOT_FOUND
+from agent_ops.garden_provider_copies import scan_old_copies
 from agent_ops.jsontypes import JsonObject, is_list
 
 if TYPE_CHECKING:
@@ -109,19 +109,6 @@ def _check_codex(run: ExecFn, ctx: _CodexCtx) -> str | None:
     return (f"providers: codex differs from {ctx[3][:12]}", None)[ok]
 
 
-def _scan_old_copies(root: Path, used: set[str]) -> list[str]:
-    fs = chain(root.glob(_HEX40), (root / "agy").glob(_HEX40))
-    old = [p for p in fs if all((p.is_dir(follow_symlinks=False), p.name not in used))]
-    if not old:
-        return []
-    n_s = sum(p.parent == root for p in old)
-    paths = chain.from_iterable(p.rglob("*") for p in old)
-    tot = sum(p.stat().st_size for p in paths if p.is_file(follow_symlinks=False))
-    u = (f"{tot / 1024:.1f} KB", f"{tot / 1_048_576:.1f} MB")[tot >= 1_048_576]
-    msg = f"providers: {n_s} old snapshot(s), {len(old) - n_s} old agy bundle(s) ({u})"
-    return [msg]
-
-
 def scan_providers(run: ExecFn) -> list[str]:
     """Flag host provider drift, oversized installed skills, and unused provider copies."""
     if (cur := _command_snapshot()) is None:
@@ -138,4 +125,4 @@ def scan_providers(run: ExecFn) -> list[str]:
         for p in sorted((snap / "plugin/skills").glob("*/SKILL.md"))
         if (sz := p.stat().st_size) > _SKILL_WARN
     ]
-    return [*filter(None, out), *sk, *_scan_old_copies(root, used)]
+    return [*filter(None, out), *sk, *scan_old_copies(root, used)]
