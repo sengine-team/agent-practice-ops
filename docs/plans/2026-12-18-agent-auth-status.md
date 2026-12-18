@@ -97,8 +97,13 @@ The package is new production code under `plugin/**/*.py`, so the growth gate ap
 | --- | --- | --- | --- | --- |
 | New modules or packages | 1 | 1 | 0 | One `auth_status` package. |
 | New external services or daemons | 0 | 0 | 0 | One systemd timer runs the existing CLI. |
-| New protocols or wire formats | 1 | 1 | 0 | One sanitized JSON probe result. |
+| New protocols or wire formats | 0 | 1 | 1 | One sanitized JSON probe result, needed to return state from remote hosts over SSH. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | Adapters are plain functions. |
+| New lines, estimated | 1,200 | 1,100 | 0 | About 80 model, 200 adapters, 150 probe, 120 matrix, 120 warn, 30 CLI hook, 20 timer and service units, and 400 tests. |
+
+## Library search
+
+Not needed: no existing library reports sign-in state across the Codex, Claude, Antigravity and Grok CLIs, so each adapter only parses that CLI's own status output or credential file with the standard library. Checked on main on 2026-12-18: the repo's `pyproject.toml` has no runtime dependencies, and the Python `keyring` package is not installed. `probe.py` must import only the standard library to run remotely, which rules out `keyring` there; the Antigravity keyring read uses the system `secret-tool` (`/usr/bin/secret-tool` on main) under rule 4. SSH reuse comes from the existing `offload_guard` and `offload_probe`, and warnings from `notify.py`.
 
 ## Out of scope
 
