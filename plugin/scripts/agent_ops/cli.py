@@ -28,6 +28,7 @@ from agent_ops import (
     executor_recovery,
     fleet,
     garden,
+    handoffs,
     handoffs_cli,
     host_clean_cli,
     merge_holds_cli,
@@ -486,7 +487,9 @@ _COMMANDS: Mapping[str, _Handler] = {
     "tick-dispatches": lambda _a, _m, _c: recipe_exec.go(par.cmd_tick_dispatches, _out),
     "mode": lambda a, _m, _c: par.cmd_mode(a.mode, os.environ),
     "oversee": lambda a, m, _c: desk_cli.oversee_cmd(a, par.perm_spec, m),
-    "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(a, par.perm_spec),
+    "dispatch": lambda a, _m, _c: oversee.cmd_dispatch_args(
+        a, par.perm_spec, handoffs.link_task_handoffs
+    ),
     "layout": lambda a, _m, _c: oversee.cmd_layout_args(a),
     "relabel": lambda a, _m, _c: oversee.cmd_relabel_args(a),
     "divisions": lambda a, _m, _c: (

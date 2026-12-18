@@ -175,14 +175,24 @@ def collect_recurrence(
     return findings, coverage
 
 
+_ALL_ZERO_TURNS = (
+    ": eligible=0, productive=0, no-op=0, thrash=0, excluded=0, "
+    "no-op or thrash ratio=unknown"
+)
+
+
 def append_coverage(markdown: str, lines: Sequence[str]) -> str:
+    """Append coverage, leaving out subjects that recorded no turns at all."""
+    shown = [line for line in lines if not line.endswith(_ALL_ZERO_TURNS)]
+    if hidden := len(lines) - len(shown):
+        shown.append(f"{hidden:,} subject(s) with no recorded turns omitted.")
     return "\n".join(
         [
             markdown.rstrip(),
             "",
             "## Repair and turn coverage",
             "",
-            *(f"- {line}" for line in lines),
+            *(f"- {line}" for line in shown),
             "",
         ]
     )

@@ -12,6 +12,7 @@ from agent_ops import (
     authority,
     briefs,
     divisions,
+    garden_closed,
     garden_comms,
     garden_determinism,
     garden_escalation_evidence,
@@ -226,8 +227,9 @@ def collect_findings(
         *recurring,
     ]
     actionable = garden_report.actionable_briefs(open_briefs).items
+    window_briefs = garden_closed.with_closed(open_briefs, target, cutoff, loaded)
     markdown = garden_report.render_markdown(
-        scope.day, cfg.since, open_briefs, system, loaded
+        scope.day, cfg.since, window_briefs, system, loaded
     )
     markdown = garden_determinism.append_markdown(
         token_usage.append_markdown(markdown, usage), determinism

@@ -170,7 +170,9 @@ def _render_brief_sections(
     for item in filtered.items:
         by_div.setdefault(item.division, []).append(item)
     for div_name in sorted(by_div):
-        div_items = by_div[div_name]
+        div_items = sorted(
+            by_div[div_name], key=lambda b: -brief_records.SEVERITIES.index(b.severity)
+        )
         lines.append(f"### {_division_heading(div_name, loaded)}")
         for item in div_items[:MAX_DIGEST_BRIEFS_PER_DIV]:
             repeats = filtered.collapsed_counts.get(item.id, 1)
@@ -182,7 +184,7 @@ def _render_brief_sections(
         extra_count = len(div_items) - MAX_DIGEST_BRIEFS_PER_DIV
         if extra_count > 0:
             lines.append(
-                f"- ... {extra_count:,} older actionable brief(s) omitted "
+                f"- ... {extra_count:,} lower-severity or older actionable brief(s) omitted "
                 f"(run `agent-ops brief list --division {div_name}`)"
             )
         lines.append("")

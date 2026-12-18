@@ -49,12 +49,17 @@ def configure_dispatch_parser(
 def cmd_dispatch_args(
     args: argparse.Namespace,
     perm_fn: Callable[[str, int, str | None], herdr_launch.PermSpec],
+    link_fn: Callable[[str, str], tuple[str, ...]] | None = None,
 ) -> int:
     """Parse and dispatch one worker request."""
-    return cmd_dispatch(dispatch_worker.options_from_args(args, perm_fn))
+    opts = dispatch_worker.options_from_args(args, perm_fn)
+    return cmd_dispatch(opts) if link_fn is None else cmd_dispatch(opts, link_fn)
 
 
-def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
+def cmd_dispatch(
+    opts: dispatch_worker.DispatchOptions,
+    link_fn: Callable[[str, str], tuple[str, ...]] | None = None,
+) -> int:
     """CLI entry point for ``agent-ops dispatch``."""
     denied = divisions.require_orchestrator(os.environ)
     if denied is not None:
@@ -76,6 +81,10 @@ def cmd_dispatch(opts: dispatch_worker.DispatchOptions) -> int:
         return 1
     if res.dry_run or res.queued:
         return 0
+    if link_fn is not None and (linked := link_fn(opts.task, res.dispatch_id)):
+        _ = sys.stdout.write(
+            f"linked {res.dispatch_id} to handoff {', '.join(linked)}\n"
+        )
     trust = " (approved folder trust)" if res.trust_approved else ""
     host = f"{res.kind}, {res.model}" if res.model else res.kind
     _ = sys.stdout.write(

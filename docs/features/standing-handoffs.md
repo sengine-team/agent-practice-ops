@@ -70,6 +70,9 @@ linked runs. The tick sends one notice when it finds no active worker for a
 linked run. If the order stays unattended, the tick files one blocker brief.
 The grace period is 90 minutes from first delivery for an order with no runs
 and one hour from the notice for a linked run. Linking a new run resets the cycle.
+`agent-ops dispatch` links its dispatch ID to every handoff ID its task text
+names, so an order worked by a dispatched worker counts as acted on. Tests:
+`plugin/tests/test_dispatch_handoff_link.py`.
 The delivery tick records when it queues a notice. The receiver
 uses `agent-ops handoff list --division DIVISION --inbox` to read the notice
 and `agent-ops handoff ack ID` to record its first receipt. Automatic messages

@@ -10,6 +10,7 @@ from agent_ops import desk_hook, division_pause, divisions, inbox_cutover
 from agent_ops.handoff_identity import canonical_division as canonical_division
 from agent_ops.handoff_journal import MigrationError as MigrationError
 from agent_ops.handoff_journal import read_queue
+from agent_ops.handoff_links import link_task_handoffs as link_task_handoffs
 from agent_ops.handoff_migration import Migration, mode
 from agent_ops.handoff_records import PRIORITIES as PRIORITIES
 from agent_ops.handoff_records import DuplicateHandoffError as DuplicateHandoffError
