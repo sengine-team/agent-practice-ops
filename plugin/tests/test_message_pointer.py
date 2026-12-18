@@ -27,6 +27,7 @@ from agent_ops import (
     message_pointer,
     offload_return,
     offload_return_collect,
+    paths,
     wake,
 )
 from agent_ops.commands import CommandResult
@@ -214,6 +215,7 @@ def test_ack_of_a_delivered_route_handoff_clears_its_notice(
     monkeypatch.setenv("AGENT_OPS_DIVISION", "sysadmin")
     assert cli.main(["handoff", "ack", route.id]) == 1
     assert "has not been delivered" in capsys.readouterr().err
+    assert not paths.events_file().is_file()
     _ = _deliver(capsys)
     for _ in range(2):
         assert cli.main(["handoff", "ack", route.id]) == 0

@@ -95,10 +95,10 @@ def _receivable(hid: str, *, ack: bool) -> handoffs.Handoff | None:
         item.division
     ):
         _err("Only the receiving agent can acknowledge this handoff.")
+        if ack:
+            log_event("handoff-ack-refused", handoff=hid, queue=item.division)
     else:
         return item
-    if ack and item is not None:
-        log_event("handoff-ack-refused", handoff=hid, queue=item.division)
     return None
 
 
