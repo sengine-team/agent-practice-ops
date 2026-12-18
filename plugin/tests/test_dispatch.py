@@ -151,10 +151,12 @@ def test_tick_dry_run_lock_skip_consult_gate_and_auto_refill(tmp_path: Path) -> 
         (False, "done", False),
         (True, "done", True),
         (False, "working", False),
+        (False, "blocked", False),
+        (False, "", False),
         (True, "unavailable", False),
     ],
 )
-def test_tick_refills_expired_claim_only_after_holder_finishes(
+def test_tick_recovers_expired_claim_only_when_holder_is_inactive(
     tmp_path: Path, dry_run: bool, holder_status: str, unblocked: bool
 ) -> None:
     repo, rid = init_repo(tmp_path), "r-20261206-0201-bbbb"
@@ -182,16 +184,77 @@ def test_tick_refills_expired_claim_only_after_holder_finishes(
         herdr=fake_herdr(calls, holder_status=holder_status),
         git=git_runner,
     )
-    assert dispatch.tick(repo, rid, 1301.0 + ren.ttl_s, opts).spawned == ()
-    assert calls == []
-    exp = ("skel",) if holder_status == "done" else ()
+    exp = ("skel",) if holder_status in {"done", ""} else ()
     assert dispatch.tick(repo, rid, 1302.0 + ren.ttl_s, opts).spawned == exp
     started = any(a[:2] == ["agent", "start"] for a in calls)
     assert started == (bool(exp) and not dry_run)
-    assert (units.load_units(repo, rid), claims.held_by(repo, rid, "worker")) == (
-        stored,
-        ren,
+    if holder_status == "done" and not dry_run:
+        assert claims.held_by(repo, rid, "worker") is None
+        after = units.load_units(repo, rid)
+        assert after is not None
+        assert after.units[0].status == "todo"
+    else:
+        assert (units.load_units(repo, rid), claims.held_by(repo, rid, "worker")) == (
+            stored,
+            ren,
+        )
+
+
+@pytest.mark.parametrize("status", ["done", "idle", "working", "unavailable"])
+@pytest.mark.parametrize("consult", [False, True])
+def test_tick_reconciles_unexpired_claim(
+    tmp_path: Path, status: str, consult: bool
+) -> None:
+    repo, rid = init_repo(tmp_path), "r-20261206-0201-bbbb"
+    _ = _make_run(repo, rid)
+    tier, risk = ("T3", 3) if consult else ("T2-build", 1)
+    _ = init_plan(
+        repo,
+        (f"skel | Skel | unassigned | - | yes | `true` | {tier} | {risk}",),
+        run_id=rid,
+        cols=" | tier | irreversibility",
+        policy="- max_workers: 1",
     )
+    wt = spawn.unit_worktree(repo, rid, "skel")
+    br = spawn.unit_branch(rid, "skel")
+    git(repo, "worktree", "add", "-b", br, str(wt))
+    folder = units.units_dir(repo, rid)
+    assert folder is not None
+    first = claims.claim(
+        repo,
+        rid,
+        "skel",
+        "worker",
+        str(wt),
+        br,
+        200.0,
+        base=git(repo, "rev-parse", "HEAD"),
+    )
+    assert isinstance(first, claims.Claim)
+    # Launch verification can record the spawn after the worker has claimed.
+    ledger.append(folder, "spawn", 200.5, unit="skel", prompted=True)
+    calls: list[list[str]] = []
+    opts = dispatch.TickOptions(
+        herdr=fake_herdr(calls, holder_status=status), git=git_runner
+    )
+    stopped = status in {"done", "idle"}
+    expected_spawn = ("skel",) if stopped and not consult else ()
+    preview = dispatch.tick(repo, rid, 201.0, replace(opts, dry_run=True))
+    assert (preview.spawned, preview.liveness_idle) == (
+        expected_spawn,
+        stopped and consult,
+    )
+    assert claims.held_by(repo, rid, "worker") == first
+    result = dispatch.tick(repo, rid, 202.0, opts)
+    assert (result.spawned, result.liveness_idle) == (
+        expected_spawn,
+        stopped and consult,
+    )
+    assert claims.held_by(repo, rid, "worker") == (None if stopped else first)
+    if stopped:
+        assert not claims.renew(repo, rid, "skel", "worker", 265.0)
+        if consult:
+            assert dispatch.tick(repo, rid, 266.0, opts).liveness_idle
 
 
 def _setup_override(monkeypatch: pytest.MonkeyPatch, override: str | None) -> None:

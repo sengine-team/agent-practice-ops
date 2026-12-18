@@ -193,18 +193,14 @@ def unblock(
     return before
 
 
-def set_status(repo: Path, run_id: str, unit_id: str, status: UnitStatus) -> bool:
-    """Change one unit's status under the units lock; False when it is unknown."""
-    path = units_path(repo, run_id)
-    if path is None:
-        return False
-    with file_lock(path):
-        units = load_units(repo, run_id)
-        if units is None:
-            return False
-        for unit in units.units:
-            if unit.id == unit_id:
-                unit.status = status
-                atomic_write(path, units_json(units))
-                return True
-    return False
+def set_status(
+    repo: Path,
+    run_id: str,
+    unit_id: str,
+    status: UnitStatus,
+    *,
+    only_from: UnitStatus | None = None,
+) -> bool:
+    """Change a unit's status under lock if it exists and matches only_from."""
+    previous = _transition_status(repo, run_id, unit_id, status, only_from=only_from)
+    return previous is not None and (only_from is None or previous[0] == only_from)

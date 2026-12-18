@@ -73,6 +73,11 @@ same target branch. When status shows all work complete, the run awaits a manual
 
 An open-ended backlog plan keeps running when its current units finish.
 An active claim on an unfinished or unmerged unit can hold the run open.
+If Herdr reports a claim's worker as `done` or `idle`, tick releases the
+unfinished unit's claim and can start a replacement in the same worktree.
+Any existing commits and working changes stay in that worktree. If Herdr
+cannot report the worker's status, tick keeps the claim. A turn ending
+does not renew the claim. Tool calls and new prompts can renew it.
 
 ## Temporarily use Codex for workers
 
@@ -85,6 +90,10 @@ The cutoff applies to worker launches and leaves standing leader rotation to
 its existing policy.
 
 ## Verification
+
+- The regression `plugin/tests/test_dispatch.py::test_tick_reconciles_unexpired_claim`
+  uses simulated Herdr statuses to verify early release, refill and the idle
+  signal when a consult blocks the next step.
 
 - The disposable Git replay
   `plugin/tests/test_dispatch.py::test_tick_waits_for_writable_work_to_land`

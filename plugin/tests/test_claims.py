@@ -33,9 +33,11 @@ from _claims_helpers import (
     write,
 )
 from agent_ops import claims, cli, integration, ledger, units
+from agent_ops.commands import CommandResult
 from agent_ops.runs import bind_session, locked_run
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -82,6 +84,48 @@ def test_exclusive_create_one_winner(
     assert len(entries(setup, "claim")) == 1
     assert status_of(setup, "a") == "claimed"
     assert not events("hook-error")
+
+
+def test_stop_hook_does_not_renew_unit_claim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    tree = worktree(setup, "a")
+    first = take(setup, "a", "s1", NOW, tree=str(tree))
+    assert isinstance(first, claims.Claim)
+    moment = NOW + claims.RENEW_SECONDS
+
+    _ = send(setup, "Stop", tree, "s1", at=moment)
+    assert claims.held_by(setup.repo, setup.run, "s1") == first
+
+    _ = send(setup, "PreToolUse", tree, "s1", at=moment + 1, tool="Read")
+    latest = claims.held_by(setup.repo, setup.run, "s1")
+    assert latest is not None
+    assert latest.renewed == moment + 1
+
+
+def test_tick_preserves_claim_renewed_during_inactive_inventory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = make_run(tmp_path, monkeypatch)
+    first = take(setup, "a", "s1", NOW, tree=str(worktree(setup, "a")))
+    assert isinstance(first, claims.Claim)
+    moment = NOW + claims.RENEW_SECONDS
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        assert list(args) == ["agent", "list"]
+        assert claims.renew(setup.repo, setup.run, "a", "s1", moment)
+        row = {"foreground_cwd": first.worktree, "agent_status": "done"}
+        return CommandResult(0, json.dumps({"result": {"agents": [row]}}), "")
+
+    active = claims.tick_claim_units(
+        claims.TickClaims(setup.repo, setup.run, moment, {"a"}, dry_run=False), herdr
+    )
+    assert active == {"a"}
+    latest = claims.held_by(setup.repo, setup.run, "s1")
+    assert latest is not None
+    assert latest.renewed == moment
+    assert status_of(setup, "a") == "claimed"
 
 
 def test_takeover_after_ttl_logged(
@@ -329,11 +373,11 @@ def test_renew_once_a_minute_and_release(
     assert held.branch == f"run/{setup.run}/b"
     assert held.base == head(tree)
     assert held.renewed == NOW + 1
-    _ = send(setup, "Stop", tree, "w1", at=NOW + 30, unit="b")
+    _ = send(setup, "PreToolUse", tree, "w1", at=NOW + 30, unit="b", tool="Read")
     renewed = claims.held_by(setup.repo, setup.run, "w1")
     assert renewed is not None
     assert renewed.renewed == NOW + 1  # less than a minute later
-    _ = send(setup, "Stop", tree, "w1", at=NOW + 62, unit="b")
+    _ = send(setup, "PreToolUse", tree, "w1", at=NOW + 62, unit="b", tool="Read")
     renewed = claims.held_by(setup.repo, setup.run, "w1")
     assert renewed is not None
     assert renewed.renewed == NOW + 62

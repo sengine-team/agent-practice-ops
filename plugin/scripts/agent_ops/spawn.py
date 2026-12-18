@@ -258,15 +258,15 @@ def _pending_spawn(repo: Path, run_id: str, unit: str, now: float) -> float | No
     folder = units.units_dir(repo, run_id)
     if folder is None:
         return None
-    spawned = claimed = 0.0
+    spawned = resolved = 0.0
     for entry in ledger.read(folder):
         if entry.fields.get("unit") != unit:
             continue
         if entry.kind in ("spawn", "spawn-resumed"):
             spawned = max(spawned, entry.time)
-        elif entry.kind in ("claim", "takeover"):
-            claimed = max(claimed, entry.time)
-    if spawned > claimed and now - spawned < claims.TTL_S:
+        elif entry.kind in ("claim", "takeover", "release"):
+            resolved = max(resolved, entry.time)
+    if spawned > resolved and now - spawned < claims.TTL_S:
         return spawned
     return None
 

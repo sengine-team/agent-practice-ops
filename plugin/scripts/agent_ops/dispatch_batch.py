@@ -55,18 +55,21 @@ def active_writable_count(
     """Count live writable claims plus pending (still-todo) writable spawns."""
     modes: dict[str, Mode] = {u.id: u.mode for u in plan_units.units}
     statuses = {u.id: u.status for u in plan_units.units}
-    active = set(active_claims)
+    pending: set[str] = set()
     for entry in ledger.read(folder):
         uid = entry.fields.get("unit")
-        if (
+        if not isinstance(uid, str) or statuses.get(uid) != "todo":
+            continue
+        if entry.kind in ("claim", "release"):
+            pending.discard(uid)
+        elif (
             entry.kind in ("spawn", "spawn-resumed")
-            and isinstance(uid, str)
-            and statuses.get(uid) == "todo"
             and now - entry.time <= PENDING_SPAWN_WINDOW_S
         ):
-            active.add(uid)
+            pending.add(uid)
     return sum(
-        not is_read_only_mode(modes.get(u, DEFAULT_MODE)) for u in active - merged
+        not is_read_only_mode(modes.get(u, DEFAULT_MODE))
+        for u in (set(active_claims) | pending) - merged
     )
 
 
