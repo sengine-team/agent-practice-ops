@@ -25,6 +25,7 @@ DirtyItem = dirty_inspect.DirtyItem
 InspectHints = dirty_inspect.InspectHints
 HANDOFF_TITLE = dirty_format.HANDOFF_TITLE
 dirty_receipt = dirty_format.dirty_receipt
+no_pycache = dirty_format.no_pycache
 inspect_dirty_path = dirty_inspect.inspect_dirty_path
 load_divisions = dirty_inspect.load_divisions
 _TAG = "clean:dirty-"
@@ -55,7 +56,8 @@ def probe_dirty(git: Runner, cwd: str) -> tuple[Path, str] | None:
         in_repo = any((p / ".git").exists() for p in (real, *real.parents))
         return (real, dirty_format.STATUS_FAILED) if in_repo else None
     res = ro(["-C", top, "status", "--porcelain", "--untracked-files=normal"])
-    porcelain = res.stdout if res.returncode == 0 else dirty_format.STATUS_FAILED
+    raw = res.stdout if res.returncode == 0 else dirty_format.STATUS_FAILED
+    porcelain = dirty_format.no_pycache(raw) if res.returncode == 0 else raw
     return (Path(top).resolve(), porcelain) if porcelain.strip() else None
 
 

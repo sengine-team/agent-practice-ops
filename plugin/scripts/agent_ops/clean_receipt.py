@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from agent_ops import cleanup, dispatch_worktree, interactive_store
+from agent_ops import cleanup, dirty_report, dispatch_worktree, interactive_store
 from agent_ops.commands import TIMED_OUT
 from agent_ops.executor_panes import worker_error_is_current
 from agent_ops.jsontypes import JsonObject, is_list, loads_object
@@ -99,11 +99,11 @@ def pane_has_live_children(
 
 
 def worktree_is_dirty(git: Runner, worktree: str) -> bool:
-    """True when a git worktree has uncommitted tracked or untracked changes."""
+    """True when a git worktree has uncommitted changes outside ``__pycache__``."""
     dirty = git(["-C", worktree, "status", "--porcelain", "--untracked-files=normal"])
     if dirty.returncode != 0:
         return (Path(worktree) / ".git").exists()
-    return bool(dirty.stdout.strip())
+    return bool(dirty_report.no_pycache(dirty.stdout).strip())
 
 
 def executor_can_close(herdr: Runner, agent: JsonObject | None) -> bool:

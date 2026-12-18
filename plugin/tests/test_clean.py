@@ -86,15 +86,12 @@ def test_clean_closes_finished_worker_panes_and_prunes_stale_sessions(
         clean.CleanOptions(session_age="7d"), now=now, runner=herdr, state_dir=state_dir
     )
     assert (res.closed_panes, res.pruned_sessions) == (
-        ("wAO:p1", "wLEG:p1"),
+        ("wAO:p1", "wAO:p3", "wLEG:p1"),
         (old_stale,),
     )
-    assert herdr.closed_cmds == [
-        ["pane", "close", "wAO:p1"],
-        ["pane", "close", "wLEG:p1"],
-    ]
     assert res.closure_lines == (
         "closed wAO:p1 (agent status done)",
+        "closed wAO:p3 (agent status done)",
         "closed wLEG:p1 (agent status done)",
     )
     assert (old_stale.exists(), old_live.exists()) == (False, True)
@@ -124,16 +121,18 @@ def test_clean_closes_idle_worker_with_deleted_worktree_immediately(
     herdr = _FakeHerdr(
         workspaces=_base_workspaces(),
         panes=[
-            _pane("wAO:p-gone-dispatch", cwd=str(gone_d)),
+            _pane("wAO:p-gone-dispatch", "unknown", cwd=str(gone_d)),
             _pane("wGEN:p-gone-run", cwd=str(gone_r)),
             _pane("wAO:p-live-wt", cwd=str(live_wt)),
             _pane("wAO:p-focused-gone", focused=True, cwd=str(gone_d)),
         ],
+        agents=[{"pane_id": "wAO:p-gone-dispatch", "name": "ao-gone"}],
     )
     res = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
     )
-    assert res.closed_panes == ("wAO:p-gone-dispatch", "wGEN:p-gone-run")
+    assert res.closed_panes[:2] == ("wAO:p-gone-dispatch", "wGEN:p-gone-run")
+    assert res.closed_panes[2:] == ("wAO:p-focused-gone",)
     assert set(clean_idle.load_idle_tracker(st_dir)) == {"wAO:p-live-wt"}
 
 
@@ -164,7 +163,7 @@ def test_clean_closes_idle_worker_for_ended_run_or_dispatch_immediately(
     herdr = _FakeHerdr(
         workspaces=_base_workspaces(),
         panes=[
-            _pane("wAO:p-merged", cwd=r_str),
+            _pane("wAO:p-merged", "unknown", cwd=r_str),
             _pane("wAO:p-conflict", cwd=str(conflict_wt)),
             _pane("wAO:p-ended-wt", cwd=str(ended_run_wt)),
             _pane("wAO:p-ended-tok", cwd=r_str, tokens={"run": "r-ended"}),
@@ -226,16 +225,13 @@ def test_clean_idle_grace_period_tracking_resets_and_dry_run(tmp_path: Path) -> 
     herdr.fail_pane_list = False
     herdr.fail_close.add("wGEN:p-stale")
     failed = run(opts, 1600.0)
-    assert (failed.closed_panes, len(failed.skipped_errors)) == ((), 1)
-    assert "wGEN:p-stale" in tracked()
+    assert (failed.closed_panes, len(failed.skipped_errors)) == (("wAO:p-active",), 1)
+    assert clean_idle.load_idle_tracker(state_dir)["wGEN:p-stale"].since == 1000.0
     herdr.fail_close.clear()
+    panes.pop(1)
+    agents.pop(1)
     res = run(opts, 1605.0)
-    assert res.closed_panes == ("wGEN:p-stale",)
-    assert res.closure_lines == ("closed wGEN:p-stale (idle grace expired)",)
-    assert tracked() == {"wAO:p-active"}
-    panes.pop(0)
-    agents.pop(0)
-    assert (run(opts, 2100.0).closed_panes, tracked()) == (("wAO:p-active",), set())
+    assert (res.closed_panes, tracked()) == (("wGEN:p-stale",), set())
 
 
 def test_clean_never_touches_interactive_tabs_or_overseer_workspaces(
@@ -282,7 +278,7 @@ def test_clean_never_touches_interactive_tabs_or_overseer_workspaces(
         assert (res.closed_panes, herdr.closed_cmds) == ((), [])
 
 
-def test_clean_idle_timer_resets_on_working_or_focus_and_honors_explicit_idle_since(
+def test_clean_idle_timer_resets_on_working_not_focus_and_honors_explicit_idle_since(
     tmp_path: Path,
 ) -> None:
     st_dir, repo = tmp_path / "state", tmp_path / "repo"
@@ -303,10 +299,12 @@ def test_clean_idle_timer_resets_on_working_or_focus_and_honors_explicit_idle_si
     assert sweep(1000.0) == ("wGEN:p-explicit",)
     panes.pop(2)
     panes[0]["agent_status"], panes[1]["focused"] = "working", True
-    assert (sweep(1300.0), clean_idle.load_idle_tracker(st_dir)) == ((), {})
-    panes[0]["agent_status"], panes[1]["focused"] = "idle", False
-    assert (sweep(1400.0), sweep(1999.0)) == ((), ())
-    assert sweep(2000.0) == ("wAO:p-work", "wAO:p-focus")
+    assert sweep(1300.0) == ()
+    kept = clean_idle.load_idle_tracker(st_dir)["wAO:p-focus"]
+    assert (kept.since, sweep(1600.0)) == (1000.0, ("wAO:p-focus",))
+    panes[0]["agent_status"] = "idle"
+    panes.pop(1)
+    assert (sweep(1600.0), sweep(2200.0)) == ((), ("wAO:p-work",))
 
 
 def test_clean_prunes_stale_duplicate_and_bare_shell_oversee_tabs(

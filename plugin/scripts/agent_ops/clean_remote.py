@@ -11,7 +11,7 @@ from contextvars import copy_context
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard, final
 
-from agent_ops import clean_sessions, interactive_store
+from agent_ops import clean_sessions, dirty_report, interactive_store
 from agent_ops.commands import (
     COMMAND_TIMEOUT,
     PEER_SSH,
@@ -82,7 +82,7 @@ def remote_dirty(
     done = make_runner(PEER_SSH, seconds=8.0)((*_SSH, ssh_host, "; ".join(parts)))
     if done.returncode == TIMED_OUT and timed_out is not None:
         timed_out.add(ssh_host)
-    return done.returncode != 0 or bool(done.stdout.strip())
+    return done.returncode != 0 or bool(dirty_report.no_pycache(done.stdout).strip())
 
 
 @final

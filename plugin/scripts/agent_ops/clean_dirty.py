@@ -35,7 +35,7 @@ def _has_prefix(
 def is_protected_pane(
     row: JsonObject, pid: str, env: clean_sweep.PaneEnv, *, shutdown_all: bool = False
 ) -> bool:
-    """Whether a pane belongs to an operator interactive tab or standing desk."""
+    """Whether a pane is the cleaner, an interactive tab, or a standing desk."""
     lbls = (
         env.tab_labels.get(_field(row, "tab_id"), ""),
         _field(row, "tab_label"),
@@ -55,8 +55,7 @@ def is_protected_pane(
         or pid in env.interactive_panes
         or any(map(divisions.is_interactive_label, lbls))
     )
-    desk = row.get("focused") is True or _has_prefix(who, ("ovr-",), "oversee")
-    return always or (not shutdown_all and desk)
+    return always or (not shutdown_all and _has_prefix(who, ("ovr-",), "oversee"))
 
 
 def _hints(

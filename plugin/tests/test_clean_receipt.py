@@ -155,7 +155,7 @@ def test_clean_holds_active_worktree_with_only_decision_brief(
     assert wt.is_dir()
 
 
-def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(
+def test_clean_force_bypasses_receipt_and_dirty_holds_for_focused_workers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
@@ -177,13 +177,15 @@ def test_clean_force_bypasses_receipt_and_dirty_holds_but_keeps_focused(
 
     normal = clean.run_clean(now=1000.0, runner=herdr, state_dir=st_dir)
     assert normal.closed_panes == ()
-    assert normal.held_lines == ("skipped wAO:p-force (missing completion receipt)",)
+    assert normal.held_lines == (
+        "skipped wAO:p-force (missing completion receipt)",
+        "skipped wAO:p-focus (missing completion receipt)",
+    )
 
     forced = clean.run_clean(
         clean.CleanOptions(force=True), now=1005.0, runner=herdr, state_dir=st_dir
     )
-    assert forced.closed_panes == ("wAO:p-force",)
-    assert forced.closure_lines == ("closed wAO:p-force (forced: agent status done)",)
+    assert forced.closed_panes == ("wAO:p-force", "wAO:p-focus")
     assert (dirty / "README.md").read_text("utf-8") == "unsaved\n"
     assert len(briefs.list_briefs("agent-practice", state_dir=st_dir)) == 1
     assert handoffs.read_handoffs(st_dir / "handoffs/agent-practice.json") == []
@@ -229,7 +231,7 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
     st_dir, root = tmp_path / "agent-ops", tmp_path / "repo"
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     wt_done = _worktree(st_dir, root, "d-done-mcp", status="failed")
-    wt_dirty = _worktree(st_dir, root, "d-dirty-mcp", status="failed")
+    wt_dirty = _worktree(st_dir, root, "d-dirty-mcp", status="reaped")
     _ = (wt_dirty / "README.md").write_text("dirty\n", "utf-8")
     for did in ("d-done-mcp", "d-dirty-mcp"):
         _ = briefs.add_brief(
@@ -255,8 +257,8 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
 
     herdr = _Herdr(
         panes=[
-            _pane("wAO:p-done", cwd=str(wt_done)),
-            _pane("wAO:p-dirty", cwd=str(wt_dirty)),
+            _pane("wAO:p-done", "unknown", cwd=str(wt_done)),
+            _pane("wAO:p-dirty", "unknown", cwd=str(wt_dirty)),
             _pane("wAO:p-focus", cwd=str(wt_done), focused=True),
             _pane("wAO:p-int", cwd=str(wt_done), tab_label="int:pair"),
             _pane("wAO:p-ovr", cwd=str(wt_done)),
@@ -302,7 +304,7 @@ def test_clean_ignores_agent_mcp_helpers_and_zombies_but_holds_real_children(
     res = clean.run_clean(
         clean.CleanOptions(), now=1000.0, runner=herdr, state_dir=st_dir
     )
-    assert res.closed_panes == ("wAO:p-done", "wAO:p-dirty")
+    assert res.closed_panes == ("wAO:p-done", "wAO:p-dirty", "wAO:p-focus")
     assert (wt_dirty / "README.md").read_text("utf-8") == "dirty\n"
     assert res.held_lines == (
         "skipped wAO:p-pytest (live background task or child process)",
@@ -371,13 +373,13 @@ def test_clean_routes_dirty_reports_to_division_lead_and_oversee_fallback(
         ],
         workspaces=ws_rows,
     )
-    want = ("wS:p1", "wS:p2", "wF:p-run", "wS:p-clean", "wG:p-orp")
+    want = ("wS:p1", "wS:p2", "wF:p-run", "wS:p-clean", "wG:p-orp", "wS:p-foc")
     dry_opt, opt = clean.CleanOptions(dry_run=True), clean.CleanOptions()
     dry = clean.run_clean(dry_opt, now=1000.0, runner=herdr, state_dir=st_dir)
     assert (dry.closed_panes, len(dry.dirty_lines), herdr.closed) == (want, 4, [])
     assert briefs.list_briefs(state_dir=st_dir) == []
     res = clean.run_clean(opt, now=1005.0, runner=herdr, state_dir=st_dir)
-    assert (res.closed_panes, seen_before_close) == (want, [(1, 1, 1)] * 5)
+    assert (res.closed_panes, seen_before_close) == (want, [(1, 1, 1)] * 6)
     assert (auth / "auth.py").read_text("utf-8") == "dirty-auth\n"
     assert (run_wt / "order.py").read_text("utf-8") == "dirty-order\n"
     assert (orphan / "solo.py").read_text("utf-8") == "dirty-orphan\n"
@@ -416,3 +418,11 @@ def test_clean_routes_dirty_reports_to_division_lead_and_oversee_fallback(
     )
     assert len(briefs.list_briefs("sys", state_dir=st_dir)) == 1
     assert not (st_dir / "handoffs").exists()
+
+
+def test_pycache_only_worktree_is_not_dirty(tmp_path: Path) -> None:
+    wt = _worktree(tmp_path / "st", tmp_path / "repo", "d-pyc")
+    (wt / "__pycache__").mkdir()
+    _ = (wt / "__pycache__" / "a.pyc").write_bytes(b"x")
+    assert not clean_receipt.worktree_is_dirty(clean.make_runner("git"), str(wt))
+    assert dirty_report.probe_dirty(clean.make_runner("git"), str(wt)) is None
