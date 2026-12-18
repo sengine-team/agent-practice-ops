@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from agent_ops import (
     cleanup,
     divisions,
+    garden_closed,
     garden_determinism,
     garden_escalation_evidence,
     garden_host,
@@ -269,7 +270,13 @@ def _persist_digests(
         atomic_write(paths.state_dir() / "garden" / "latest.md", markdown)
         if loaded:
             garden_report.write_digests(
-                scope.day, cfg.since, collected.open_briefs, collected.by_div, loaded
+                scope.day,
+                cfg.since,
+                garden_closed.with_closed(
+                    collected.open_briefs, None, scope.cutoff, loaded
+                ),
+                collected.by_div,
+                loaded,
             )
             token_usage.append_division_digests(loaded, collected.usage)
             garden_determinism.append_division_digests(

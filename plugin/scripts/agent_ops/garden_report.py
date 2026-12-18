@@ -13,6 +13,7 @@ from agent_ops import (
     briefs,
     divisions,
     divisions_match,
+    garden_closed,
     list_format,
     sidecars,
 )
@@ -153,7 +154,9 @@ def adhoc_targets(
 
 
 actionable_briefs = brief_list_view.actionable_briefs
-render_markdown = brief_list_view.render_garden_markdown
+
+
+render_markdown = garden_closed.render_markdown
 
 
 def brief_line(item: briefs.Brief) -> str:

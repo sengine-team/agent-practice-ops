@@ -302,6 +302,7 @@ paths = [
     "plugin/scripts/agent_ops/brief_records.py",
     "plugin/scripts/agent_ops/briefs.py",
     "plugin/scripts/agent_ops/garden_report.py",
+    "plugin/scripts/agent_ops/garden_closed.py",
     "plugin/scripts/agent_ops/cli_divisions.py",
 ]
 tests = ["plugin/tests/test_divisions.py"]
@@ -684,6 +685,7 @@ name = "agent_ops.handoffs"
 paths = [
     "plugin/scripts/agent_ops/handoffs.py",
     "plugin/scripts/agent_ops/handoff_store.py",
+    "plugin/scripts/agent_ops/handoff_links.py",
     "plugin/scripts/agent_ops/handoff_identity.py",
     "plugin/scripts/agent_ops/handoffs_deliver.py",
     "plugin/scripts/agent_ops/handoffs_cli.py",
