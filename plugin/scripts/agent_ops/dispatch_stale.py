@@ -63,15 +63,8 @@ def _branch_landed(
     wt_path = Path(wt.worktree)
     if not wt_path.exists():
         return True
-    dirty = git(["-C", str(wt_path), "status", "--porcelain"])
-    wt_head = git(["-C", str(wt_path), "rev-parse", "--verify", "--quiet", "HEAD"])
-    head_sha = wt_head.stdout.strip() if wt_head.returncode == 0 else ""
-    if (
-        dirty.returncode != 0
-        or dirty.stdout.strip()
-        or not head_sha
-        or (require_advanced and head_sha == wt.base_commit)
-    ):
+    head_sha = _clean_head(wt_path, git)
+    if not head_sha or (require_advanced and head_sha == wt.base_commit):
         return False
     return (
         git(
@@ -79,6 +72,15 @@ def _branch_landed(
         ).returncode
         == 0
     )
+
+
+def _clean_head(wt_path: Path, git: Runner) -> str:
+    """Return the worktree HEAD when the worktree is clean, else empty."""
+    dirty = git(["-C", str(wt_path), "status", "--porcelain"])
+    head = git(["-C", str(wt_path), "rev-parse", "--verify", "--quiet", "HEAD"])
+    if dirty.returncode != 0 or dirty.stdout.strip() or head.returncode != 0:
+        return ""
+    return head.stdout.strip()
 
 
 def _agent_and_machine(
@@ -113,7 +115,9 @@ def stale_or_error(
     err = f"Cannot verify dispatch {ident}; task or launch evidence is incomplete"
     if remote.get(ident) == "active":
         return err
-    if wt is not None:
+    # A clean worktree still at its base commit holds no work; only the agent matters.
+    untouched = {wt.base_commit} - {""} if wt is not None else set[str]()
+    if wt is not None and _clean_head(Path(wt.worktree), git) not in untouched:
         if wt_mode == "missing" and Path(wt.worktree).exists():
             return err
         if not _branch_landed(wt, repo, git, require_advanced=wt_mode == "advanced"):
@@ -130,3 +134,9 @@ def stale_or_error(
             f"ignoring stale dispatch {ident} (agent {agent} absent on {mach})"
         )
     return ""
+
+
+def supersedes_ok(matches: list[str], supersedes: str, known: set[str]) -> bool:
+    """Accept the sole named overlap, or a named dispatch that proved stale."""
+    sole = [supersedes][: bool(supersedes)]
+    return matches == sole or (not matches and supersedes in known)
