@@ -36,7 +36,7 @@ from agent_ops.garden_scan import (
     collect_findings,
     recent_runs,
 )
-from agent_ops.projects_root import projects_root
+from agent_ops.projects_root import main_checkout, projects_root
 from agent_ops.runs import atomic_write
 
 if TYPE_CHECKING:
@@ -63,13 +63,21 @@ class GardenDigest:
 
 
 def default_repos(now: float) -> tuple[Path, ...]:
-    """Return ``agent-practice-*`` repos plus all repos with runs in the last 7d."""
+    """Return ``agent-practice-*`` repos plus all repos with runs in the last 7d.
+
+    A recent run may record a linked worktree; scan its verified main checkout
+    instead, so retained dispatch worktrees do not report their own stale docs.
+    """
     base = projects_root()
     candidates = list(base.glob("agent-practice-*")) if base.is_dir() else []
+    run_paths: list[Path] = []
     for run in recent_runs(now):
-        candidates.extend(map(Path, run.repos))
+        run_paths.extend(map(Path, run.repos))
         if run.units_repo:
-            candidates.append(Path(run.units_repo))
+            run_paths.append(Path(run.units_repo))
+    candidates.extend(
+        (main_checkout(p) if (p / ".git").is_file() else None) or p for p in run_paths
+    )
     return tuple(sorted({p for p in candidates if (p / ".git").exists()}))
 
 

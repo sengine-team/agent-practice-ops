@@ -22,6 +22,7 @@ from agent_ops import (
     handoffs,
     paths,
     runs,
+    sidecars,
     wake,
 )
 from agent_ops.commands import NOT_FOUND, CommandResult, make_runner
@@ -666,3 +667,43 @@ def test_run_garden_includes_loop_health_churn_and_ttff_digest(
     assert churn in digest.findings
     assert "loop-health: TTFF p50=2.0m p90=2.0m (n=1, 7d)" in digest.findings
     assert "## Loop Health (7d)" in digest.markdown
+
+
+def _init_repo(path: Path) -> Path:
+    assert make_runner("git")(["init", "-q", str(path)]).returncode == 0
+    return path.resolve()
+
+
+def _linked_worktree(main: Path, tree: Path) -> Path:
+    git, at = make_runner("git"), ["-C", str(main)]
+    ident = ["-c", "user.name=T", "-c", "user.email=t@x.invalid"]
+    assert git([*at, *ident, "commit", "-qm", "b", "--allow-empty"]).returncode == 0
+    assert git([*at, "worktree", "add", "-qd", str(tree)]).returncode == 0
+    return tree.resolve()
+
+
+def test_recent_run_worktrees_scan_their_main_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("AGENT_OPS_PROJECTS_ROOT", str(tmp_path / "none"))
+    main = _init_repo(tmp_path / "gpu-task-coordinator")
+    tree = _linked_worktree(
+        main, tmp_path / "gpu-task-coordinator" / ".worktrees" / "d-1"
+    )
+    run = runs.Run("r-1", "Goal", 1, 5000, 100, 1, repos=[str(tree)])
+    run.units_repo = str(tree)
+    runs.create_run(run)
+    assert garden.default_repos(100.0) == (main,)
+
+
+def test_explicit_repos_and_sidecars_keep_their_paths(tmp_path: Path) -> None:
+    main = _init_repo(tmp_path / "repo-a")
+    tree = _linked_worktree(main, tmp_path / "trees" / "d-1")
+    target, repos = garden_report.scope_repos(None, {}, (tree,), (main,))
+    assert (target, repos) == (None, (tree,))
+    side = tmp_path / "repo-a-notes"
+    _ = _init_repo(side)
+    configured = {"a": sidecars.Sidecar("a", main, side)}
+    assert sidecars.resolve_sidecar(main, configured) == configured["a"]
+    assert sidecars.resolve_sidecar(tree, configured) is None
