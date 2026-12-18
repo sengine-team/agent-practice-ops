@@ -89,6 +89,11 @@ def _pause_single_run(run_id: str, reason: str, now: float) -> bool:
     return True
 
 
+def pause_run(run_id: str, reason: str, now: float) -> bool:
+    """Pause one ``running`` run and its bound sessions; False if not running."""
+    return _pause_single_run(run_id, reason, now)
+
+
 def _apply_run_pause(
     run: Run, action: str, opts: PreemptOptions, reason: str, moment: float
 ) -> tuple[PreemptedRun | None, str]:

@@ -32,6 +32,7 @@ from agent_ops import (
     handoffs,
     handoffs_cli,
     host_clean_cli,
+    ledger,
     merge_holds_cli,
     offload_cli,
     oversee,
@@ -344,6 +345,13 @@ def _resume_sessions(session_ids: Sequence[str], run_id: str, now: float) -> Non
                 owner_prompt(session, None, now)
 
 
+def _note_thrash_resume(repo: str | None, run_id: str, now: float) -> None:
+    """Reset the thrash window so a resumed run starts a fresh count."""
+    folder = units.units_dir(Path(repo), run_id) if repo else None
+    if folder is not None:
+        ledger.append(folder, "thrash-resume", now, by="owner")
+
+
 def _resume_run(run_id: str, now: float) -> int:
     with locked_run(run_id) as run:
         if run is None:
@@ -351,6 +359,7 @@ def _resume_run(run_id: str, now: float) -> int:
             return 1
         status = run.status
         if status in RESUMABLE:
+            _note_thrash_resume(run.units_repo, run_id, now)
             run.status = "running"
             run.draining_since = None
         sessions = list(run.sessions)

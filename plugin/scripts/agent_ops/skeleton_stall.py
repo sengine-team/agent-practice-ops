@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Protocol
 from agent_ops import handoffs, herdr_launch, ledger, units, wake
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from agent_ops.commands import Runner
 
@@ -24,7 +24,7 @@ class _RunLike(Protocol):
     def units_repo(self) -> str | None: ...
 
 
-class _TickWake(Protocol):
+class TickWake(Protocol):
     @property
     def repo(self) -> Path: ...
     @property
@@ -103,7 +103,7 @@ def _block_episodes(folder: Path, blocked: tuple[str, ...]) -> str:
 
 
 def _stall_message(
-    req: _TickWake, title: str, blocked: tuple[str, ...], held: tuple[str, ...]
+    req: TickWake, title: str, blocked: tuple[str, ...], held: tuple[str, ...]
 ) -> tuple[str, str]:
     b_txt, h_txt = ", ".join(blocked), ", ".join(held)
     episodes = _block_episodes(req.folder, blocked)
@@ -117,25 +117,31 @@ def _stall_message(
     return key, msg
 
 
-def _deliver_stall(
-    req: _TickWake,
-    blocked: tuple[str, ...],
-    held: tuple[str, ...],
-    title: str,
-    log_event: Callable[..., None],
+@dataclass(frozen=True)
+class LeadWake:
+    """A keyed notice for a run's lead and the event logged when it lands."""
+
+    key: str
+    msg: str
+    log_kind: str
+    fields: Mapping[str, object]
+
+
+def deliver_lead_wake(
+    req: TickWake, notice: LeadWake, log_event: Callable[..., None]
 ) -> bool:
+    """Queue a notice for the run's lead; skip a key already delivered."""
     target, div = (
         herdr_launch.leader_for_repo(Path(req.run.units_repo))
         if req.run.units_repo
         else (_OVERSEE, None)
     )
     recipient = wake.queue_for(target, div)
-    key, msg = _stall_message(req, title, blocked, held)
-    prior = handoffs.find_handoff(wake.receipt_id(recipient, msg, key))
+    prior = handoffs.find_handoff(wake.receipt_id(recipient, notice.msg, notice.key))
     if prior is not None and (prior.delivered is not None or prior.done is not None):
         return False
-    opts = wake.WakeOptions(key=key, now=req.now, pointer=True, realert=True)
-    res = wake.wake_agent(target, msg, division=div, opts=opts)
+    opts = wake.WakeOptions(key=notice.key, now=req.now, pointer=True, realert=True)
+    res = wake.wake_agent(target, notice.msg, division=div, opts=opts)
     if res.outcome != "queued":
         if res.detail:
             log_event(
@@ -147,17 +153,12 @@ def _deliver_stall(
     flushed = wake.flush_pointer(recipient, req.herdr, realert=res.detail)
     if not flushed and (recipient == _OVERSEE or prior is not None):
         return False
-    log_event(
-        "skeleton-stall",
-        run=req.run.id,
-        blocked_skeleton=list(blocked),
-        held_units=list(held),
-    )
+    log_event(notice.log_kind, run=req.run.id, **notice.fields)
     return True
 
 
 def handle_tick(
-    req: _TickWake,
+    req: TickWake,
     snap: UnitSnapshot,
     title: str,
     log_event: Callable[..., None],
@@ -170,4 +171,7 @@ def handle_tick(
         return None
     if not req.wake or req.dry_run:
         return False
-    return _deliver_stall(req, blocked, held, title, log_event)
+    key, msg = _stall_message(req, title, blocked, held)
+    fields = {"blocked_skeleton": list(blocked), "held_units": list(held)}
+    notice = LeadWake(key, msg, "skeleton-stall", fields)
+    return deliver_lead_wake(req, notice, log_event)

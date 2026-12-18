@@ -11,12 +11,13 @@ from agent_ops.jsontypes import JsonObject, is_list
 from agent_ops.tiers import Mode, parse_irreversibility
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 _YES = frozenset({"yes", "true"})
 _NO = frozenset({"no", "false"})
 _DISABLED = frozenset({"", "-", "none", "off", "disabled"})
 _CODE = re.compile(r"`([^`]+)`")
+_THRASH = ("thrash_sessions", "thrash_repeats", "thrash_sessions_denied")
 _KEYS = frozenset(
     {
         "allow_proposed_up_to_rev",
@@ -27,7 +28,7 @@ _KEYS = frozenset(
         "backlog_cmd",
         "hard_stops",
     }
-)
+) | frozenset(_THRASH)
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,7 @@ class RunPolicy:
     backlog_paths: tuple[str, ...] = ()
     backlog_cmd: tuple[str, ...] = ()
     hard_stops: tuple[str, ...] = ()
+    thrash: tuple[int, int, int] = (12, 5, 3)
 
 
 def _bad(problem: str) -> ValueError:
@@ -61,6 +63,14 @@ def _parse_pos_int(key: str, raw: str) -> int | None:
     if low.isdigit() and int(low) >= 1:
         return int(low)
     raise _bad(f"{key} must be a positive integer or none, not {raw!r}")
+
+
+def _thrash(source: Mapping[str, object]) -> tuple[int, int, int]:
+    found = [str(source.get(k, RunPolicy.thrash[i])) for i, k in enumerate(_THRASH)]
+    if not all(v.strip().isdigit() for v in found):
+        raise _bad(f"{', '.join(_THRASH)} must be non-negative integers, not {found}")
+    sessions, repeats, denied = (int(v) for v in found)
+    return sessions, repeats, denied
 
 
 def _parse_rev_ceiling(raw: str) -> int | None:
@@ -119,6 +129,7 @@ def parse_run_policy(lines: Sequence[str]) -> RunPolicy | None:
         backlog_paths=_parse_csv(pairs.get("backlog_paths", "")),
         backlog_cmd=_parse_cmd(pairs.get("backlog_cmd", "")),
         hard_stops=_parse_csv(pairs.get("hard_stops", "")),
+        thrash=_thrash(pairs),
     )
 
 
@@ -133,6 +144,7 @@ def to_dict(policy: RunPolicy) -> JsonObject:
             "backlog_paths": list(policy.backlog_paths),
             "backlog_cmd": list(policy.backlog_cmd),
             "hard_stops": list(policy.hard_stops),
+            **dict(zip(_THRASH, policy.thrash, strict=True)),
         }
     )
 
@@ -171,6 +183,7 @@ def from_dict(raw: object) -> RunPolicy:
         backlog_paths=_str_tuple(raw, "backlog_paths"),
         backlog_cmd=_str_tuple(raw, "backlog_cmd"),
         hard_stops=_str_tuple(raw, "hard_stops"),
+        thrash=_thrash(raw),
     )
 
 

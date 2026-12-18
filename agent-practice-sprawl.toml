@@ -324,7 +324,7 @@ reason = "Division configuration, prefix/remote repo resolution, hierarchy, dete
 owns = "Resolving repositories to configured divisions (by path, local prefix, glob, or git remote prefix), parent-child hierarchy, short Herdr labels, atomic per-division briefs, division CLI, and division-grouped garden reports."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.division_identity", "agent_ops.divisions_io", "agent_ops.list_views", "agent_ops.sidecars", "agent_ops.tools", "agent_ops.projects_root", "agent_ops.desk_hook"]
-consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.recipe_exec", "agent_ops.dashboard_snapshot"]
+consumers = ["agent_ops.clean", "agent_ops.cli", "agent_ops.codex_hook_incidents", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.decisions", "agent_ops.dirty_report", "agent_ops.dispatch", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.garden", "agent_ops.garden_prune", "agent_ops.handoff_messages", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.hook", "agent_ops.inbox_cutover", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prompts", "agent_ops.sprawl_approvals", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.worker_models", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.recipe_exec", "agent_ops.dashboard_snapshot", "agent_ops.thrash"]
 
 [[module]]
 name = "agent_ops.clean"
@@ -765,7 +765,7 @@ reason = "Shared Herdr agent startup, division route session spawning, and verif
 owns = "Starting Herdr agents with host CLI flags, spawning division route sessions, and confirming verified folder-trust startup prompts."
 capabilities = []
 may_import = ["agent_ops.codex_launch", "agent_ops.divisions", "agent_ops.host_perms", "agent_ops.pane_tmp", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.grok_startup", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.workers", "agent_ops.desks", "agent_ops.executor_recovery", "agent_ops.skeleton_stall"]
+consumers = ["agent_ops.cli", "agent_ops.codex_launch", "agent_ops.decision_observation", "agent_ops.dispatch", "agent_ops.grok_startup", "agent_ops.leader_guard", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.workers", "agent_ops.desks", "agent_ops.executor_recovery", "agent_ops.skeleton_stall", "agent_ops.thrash"]
 
 [[module]]
 name = "agent_ops.fleet"
@@ -798,7 +798,7 @@ budget_lines = 1277
 reason = "Split worker spawning and T0 tick dispatch from landing/integration and test suites under decision b-20261211-2024-3768 (measured 1227)."
 owns = "Spawning parallel run workers into isolated worktrees and ticking eligible units, consult gates, and worker wakes."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.tiers", "agent_ops.claims", "agent_ops.codex_launch", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.sprawl_approvals", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake", "agent_ops.worker_models", "agent_ops.division_pause", "agent_ops.skeleton_stall"]
+may_import = ["agent_ops.base", "agent_ops.tiers", "agent_ops.claims", "agent_ops.codex_launch", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.sprawl_approvals", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake", "agent_ops.worker_models", "agent_ops.division_pause", "agent_ops.skeleton_stall", "agent_ops.thrash"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -2006,7 +2006,7 @@ reason = "Handoff h-20261215-1339-c179: priority preemption durable ledger, safe
 owns = "Priority lookup and aging, the durable preemption ledger, safe-checkpoint holds for lower-priority work, and resuming that work when the trigger finishes."
 capabilities = []
 may_import = ["agent_ops.base", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.division_pause", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.rules", "agent_ops.tools", "agent_ops.wake"]
-consumers = ["agent_ops.dispatch_queue", "agent_ops.cli", "agent_ops.hook"]
+consumers = ["agent_ops.dispatch_queue", "agent_ops.cli", "agent_ops.hook", "agent_ops.thrash"]
 
 [[module]]
 name = "tests.preempt"
@@ -2316,9 +2316,23 @@ reason = "Handoff h-20261216-1612-e5ef isolates skeleton-stall detection and del
 owns = "Detecting ready units held by blocked skeleton units and delivering a repeatable stall notice during tick."
 capabilities = ["subprocess"]
 may_import = ["agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.tools", "agent_ops.units", "agent_ops.wake"]
-consumers = ["agent_ops.workers"]
+consumers = ["agent_ops.workers", "agent_ops.thrash"]
 external = []
 public = ["plugin/scripts/agent_ops/skeleton_stall.py"]
+
+# Lead grant under sprawl-within-remit b-20261215-0019-6c56 for handoff h-20261218-1744-07d8.
+[[module]]
+name = "agent_ops.thrash"
+paths = ["plugin/scripts/agent_ops/thrash.py"]
+tests = ["plugin/tests/test_thrash.py"]
+budget_lines = 450
+reason = "Plan docs/plans/2026-12-18-thrash-circuit-breaker.md: pause runs that churn sessions without merging."
+owns = "Detecting session churn, repeated needs and repeated hook denials in a run ledger, and pausing, briefing and waking the lead on a trip."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.divisions", "agent_ops.herdr_launch", "agent_ops.preempt", "agent_ops.skeleton_stall", "agent_ops.tools", "agent_ops.units"]
+consumers = ["agent_ops.workers"]
+external = []
+public = ["plugin/scripts/agent_ops/thrash.py"]
 
 # New-module grant b-20261217-0011-370a with expert review b-20261217-0011-fdfb.
 [[module]]
