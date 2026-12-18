@@ -142,7 +142,7 @@ def _advance(rec: MessageReceipt, root: Path | None) -> tuple[MessageReceipt, bo
         detail = f"{rec.detail}; oversee {queued.detail or queued.outcome}"
         return receipts.update_receipt(
             rec,
-            receipts.ReceiptUpdate(escalation_state="owner", detail=detail),
+            receipts.ReceiptUpdate("expired", "owner", detail),
             root=root,
         ), True
     return rec, False

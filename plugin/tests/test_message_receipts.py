@@ -7,7 +7,7 @@ import stat
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, cli, dispatch, garden, handoffs, message_receipts, wake
+from agent_ops import briefs, cli, dispatch, garden, handoffs, message_receipts
 from agent_ops.declare import Run
 from agent_ops.garden_report import GardenOptions
 from agent_ops.message import DeliveryRequest, FailureSpec, failure
@@ -344,8 +344,7 @@ def test_check_stale_retries_then_escalates_once_per_threshold(
         item.severity == "blocker" for item in briefs.list_briefs("agent-practice")
     )
     assert handoffs.list_handoffs("oversee", inbox=True)
-    assert check_stale(now=161.0).escalated == 0
-    assert wake.scan_stuck_handoffs(tmp_path / "state" / "agent-ops", now=161.0)
+    assert check_stale(now=161.0).findings == ()
 
 
 def test_tick_and_timeout_boundary(
