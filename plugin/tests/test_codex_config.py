@@ -13,6 +13,7 @@ from agent_ops import (
     dispatch_hosts,
     dispatch_queue,
     dispatch_worker,
+    quota_desks,
     quota_select,
     runs,
     worker_models,
@@ -28,12 +29,12 @@ CFG_ARGS = ("-c", CFG[0], "-c", CFG[1])
 
 
 def test_codex_config_args_appends_each_override() -> None:
-    assert worker_models.codex_config_args("codex", ("-m", "x"), CFG) == (
+    assert quota_desks.codex_config_args("codex", ("-m", "x"), CFG) == (
         "-m",
         "x",
         *CFG_ARGS,
     )
-    assert worker_models.codex_config_args("claude", ("--model", "y"), ()) == (
+    assert quota_desks.codex_config_args("claude", ("--model", "y"), ()) == (
         "--model",
         "y",
     )
@@ -42,12 +43,12 @@ def test_codex_config_args_appends_each_override() -> None:
 @pytest.mark.parametrize("item", ["novalue", "=v", " k=v", ""])
 def test_codex_config_args_refuses_malformed_items(item: str) -> None:
     with pytest.raises(ValueError, match="KEY=VALUE"):
-        _ = worker_models.codex_config_args("codex", (), (item,))
+        _ = quota_desks.codex_config_args("codex", (), (item,))
 
 
 def test_codex_config_args_refuses_other_hosts() -> None:
     with pytest.raises(ValueError, match="only to codex"):
-        _ = worker_models.codex_config_args("claude", (), CFG)
+        _ = quota_desks.codex_config_args("claude", (), CFG)
 
 
 def test_dispatch_parser_collects_repeated_flags() -> None:

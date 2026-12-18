@@ -57,6 +57,7 @@ from agent_ops.decide import owner_prompt
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
 from agent_ops.maintenance.cli import cmd_args as maintenance_cmd
 from agent_ops.maintenance.cli import configure_parser as configure_maintenance
+from agent_ops.quota_desks import check_codex_config
 from agent_ops.quota_select import OverrideError, SelectContext, select_host
 from agent_ops.runs import (
     ENV_RUN_ID,
@@ -72,7 +73,7 @@ from agent_ops.runs import (
 from agent_ops.spawn import KINDS
 from agent_ops.tiers import MODES
 from agent_ops.titles import run_title
-from agent_ops.worker_models import WorkerPolicyError, codex_config_args
+from agent_ops.worker_models import WorkerPolicyError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -282,8 +283,7 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     try:
         run = parse_short(" ".join(args.words), now)
         handoffs_cli.require_open_order(args.handoff)
-        if args.codex_config:
-            _ = codex_config_args(args.kind or "codex", (), args.codex_config)
+        check_codex_config(args.kind, args.codex_config)
         plan = None
         if args.plan:
             plan = units.prepare_units(Path(cwd) / args.plan, run.id)

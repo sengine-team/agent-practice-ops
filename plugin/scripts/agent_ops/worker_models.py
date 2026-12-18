@@ -170,21 +170,3 @@ def launch_args(
             remaining = _replace_codex_effort(remaining, default_effort(model))
     flag = _CODEX_MODEL_FLAG if kind == "codex" else _LONG_MODEL_FLAG
     return (*remaining, flag, model) if model else remaining
-
-
-def codex_config_args(
-    kind: str, args: tuple[str, ...], config: Sequence[str]
-) -> tuple[str, ...]:
-    """Append each ``KEY=VALUE`` as a per-launch Codex ``-c`` override.
-
-    The override applies to this launch only; ~/.codex/config.toml is never written.
-    """
-    if not config:
-        return args
-    if kind != "codex":
-        raise ValueError(f"--codex-config applies only to codex workers, not {kind}")
-    for item in config:
-        key, sep, _ = item.partition("=")
-        if not sep or not key.strip() or key != key.strip():
-            raise ValueError(f"--codex-config expects KEY=VALUE, got {item!r}")
-    return (*args, *(arg for item in config for arg in ("-c", item)))

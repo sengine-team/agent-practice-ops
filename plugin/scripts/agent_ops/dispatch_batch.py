@@ -12,6 +12,7 @@ from agent_ops.dispatch_hosts import resolve_target as resolve_target
 from agent_ops.dispatch_hosts import route_host as route_host
 from agent_ops.dispatch_hosts import tier_args
 from agent_ops.dispatch_hosts import unit_host as unit_host
+from agent_ops.quota_desks import codex_config_args
 from agent_ops.runs import log_event
 from agent_ops.spawn import Kind, MissingWorker, SpawnError, latest_spawn, resume
 from agent_ops.tiers import DEFAULT_MODE, Mode, Tier, TierTarget, is_read_only_mode
@@ -99,7 +100,7 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
                 kind, extra, req.worker_model, req.environ
             )
         if kind == "codex":
-            extra = worker_models.codex_config_args(kind, extra, req.codex_config)
+            extra = codex_config_args(kind, extra, req.codex_config)
         _ = spawn.spawn(
             req.repo,
             req.run_id,

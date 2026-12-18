@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import quota_select, worker_models
+from agent_ops import quota_desks, quota_select, worker_models
 from agent_ops.spawn import Kind, parse_kind
 
 if TYPE_CHECKING:
@@ -74,7 +74,7 @@ def _codex_run_host(run: Run) -> tuple[Kind, tuple[str, ...], bool]:
     args = quota_select.model_args_for("codex", model)
     return (
         "codex",
-        worker_models.codex_config_args("codex", args, run.codex_config),
+        quota_desks.codex_config_args("codex", args, run.codex_config),
         False,
     )
 
@@ -83,10 +83,9 @@ def _with_run_config(
     run: Run, host: tuple[Kind, tuple[str, ...], bool]
 ) -> tuple[Kind, tuple[str, ...], bool]:
     """Add the run's Codex overrides to a codex launch; other hosts launch unchanged."""
-    kind, args, _fallback = host
-    if kind != "codex" or not run.codex_config:
+    if host[0] != "codex":
         return host
-    return kind, worker_models.codex_config_args(kind, args, run.codex_config), False
+    return quota_desks.with_codex_config(host, run.codex_config)
 
 
 def tier_args(kind: Kind, args: tuple[str, ...]) -> tuple[str, ...]:

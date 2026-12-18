@@ -78,6 +78,12 @@ class CorruptError(ValueError):
     """The queue file exists but is not a valid dispatch queue."""
 
 
+def _texts(value: object, row_id: object) -> list[str]:
+    if not is_list(value) or not all(isinstance(item, str) for item in value):
+        raise CorruptError(f"queue row {row_id!r} has a bad field")
+    return [str(item) for item in value]
+
+
 def _entry(row: object) -> QueuedDispatch:
     if not isinstance(row, JsonObject):
         raise CorruptError("a queue row is not an object")
@@ -85,14 +91,11 @@ def _entry(row: object) -> QueuedDispatch:
     queued_at = row.get("queued_at")
     env = row.get("env", JsonObject())
     pid, at = row.get("launching_pid", 0), row.get("launching_at", 0.0)
-    codex_config = row.get("codex_config", [])
     if (
         not all(isinstance(value, str) for value in texts.values())
         or not _is_num(queued_at)
         or not isinstance(env, JsonObject)
         or not (_is_int(pid) and _is_num(at))
-        or not is_list(codex_config)
-        or not all(isinstance(item, str) for item in codex_config)
     ):
         raise CorruptError(f"queue row {texts.get('id')!r} has a bad field")
     return QueuedDispatch(
@@ -106,7 +109,7 @@ def _entry(row: object) -> QueuedDispatch:
         launching_at=float(at),
         stale_briefed=row.get("stale_briefed") is True,
         design_required="design_required" in row,
-        codex_config=[str(item) for item in codex_config],
+        codex_config=_texts(row.get("codex_config", []), texts.get("id")),
     )
 
 

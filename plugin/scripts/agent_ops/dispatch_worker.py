@@ -174,9 +174,7 @@ def worker_host(
     """Pick the worker host and flags; refuse a model that belongs to another host."""
     kind, args, fallback = _pick_host(opts, ctx)
     quota_desks.require_model_fits(kind, args)
-    if not opts.codex_config:
-        return kind, args, fallback
-    return kind, worker_models.codex_config_args(kind, args, opts.codex_config), False
+    return quota_desks.with_codex_config((kind, args, fallback), opts.codex_config)
 
 
 def _pick_host(
@@ -271,7 +269,7 @@ def options_from_args(args: argparse.Namespace, perm_fn: PermFn) -> DispatchOpti
         priority=_arg_str(args, "priority"),
         design=_arg_str(args, "design"),
         scope=_arg_str(args, "scope"),
-        codex_config=tuple(getattr(args, "codex_config", None) or ()),
+        codex_config=tuple(getattr(args, "codex_config", ())),
     )
 
 
