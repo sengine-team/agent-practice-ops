@@ -12,7 +12,7 @@ from agent_ops.decision_dialog import field
 from agent_ops.jsontypes import JsonObject
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
     from agent_ops.commands import Runner
 
@@ -118,13 +118,17 @@ def review_key(row: JsonObject) -> str:
 
 
 def review_revisions(
-    rows: list[JsonObject], *, previously_notified: bool = False
+    rows: list[JsonObject],
+    *,
+    previously_notified: bool = False,
+    held: Collection[str] = (),
 ) -> dict[str, str]:
-    """Fingerprint each open, unqualified brief from its source fields."""
+    """Fingerprint each open, unqualified brief the oversee desk should review."""
     candidates = [
         row
         for row in rows
         if _awaits_review(row)
+        and field(row, "id") not in held
         and (not previously_notified or row.get("notified") == review_key(row))
     ]
     granted = sprawl_approvals.granted_decisions({field(r, "id") for r in candidates})

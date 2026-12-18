@@ -52,7 +52,7 @@ def _verified(row: JsonObject, evidence: str, scope: str) -> bool:
             and brief.division == owner
         )
     return (
-        basis == "binding-rule"
+        basis in ("", "binding-rule")
         and repo.is_absolute()
         and sprawl_approvals.has_grant(repo, scope, owner)
     )

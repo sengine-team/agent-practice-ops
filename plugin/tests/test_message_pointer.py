@@ -795,8 +795,12 @@ def test_decisions_tick_wakes_silent_brief_unblocks_review_note_and_pushes_overs
     desk_hook.clear()
     desk.set(name="oversee")
     bi = briefs.BriefInput
-    first = briefs.add_brief(bi("sysadmin", "First", "Choice 1"), now=10)
-    second = briefs.add_brief(bi("sysadmin", "Second", "Choice 2"), now=11)
+    first = briefs.add_brief(
+        bi("sysadmin", "First", "Choice 1\nescalate: oversee"), now=10
+    )
+    second = briefs.add_brief(
+        bi("sysadmin", "Second", "Choice 2\nescalate: oversee"), now=11
+    )
     assert handoffs.list_handoffs("sysadmin", inbox=True) == []
     assert cli.main(["decisions", "tick"], now=100) == 0
     assert [h for h in handoffs.list_handoffs("sysadmin") if not h.inbox] == []
@@ -814,7 +818,9 @@ def test_decisions_tick_wakes_silent_brief_unblocks_review_note_and_pushes_overs
     assert len(desk.prompts()) == 2
     assert cli.main(["brief", "resolve", first.id]) == 1
     assert "owned by decisions" in capsys.readouterr().err
-    third = briefs.add_brief(bi("sysadmin", "Third", "Choice 3"), now=102)
+    third = briefs.add_brief(
+        bi("sysadmin", "Third", "Choice 3\nescalate: oversee"), now=102
+    )
     assert cli.main(["decisions", "tick"], now=103) == 0
     notes = {r["id"]: r.get("notified") for r in decision_records.list_decisions()}
     assert notes[third.id] == f"decision:{third.id}:review"

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     decision_briefs,
+    decision_lead_grace,
     decision_local,
     decision_recovery,
     decision_routes,
@@ -110,7 +111,11 @@ def tick(now: float) -> bool:
         rows = list_decisions()
         stored = next(iter(divisions.read_json_list(review_path)), None)
         if stored is None:
-            revs = decision_briefs.review_revisions(rows, previously_notified=True)
+            revs = decision_briefs.review_revisions(
+                rows,
+                previously_notified=True,
+                held=decision_lead_grace.lead_held(rows, now),
+            )
             watermark = JsonObject(revisions=JsonObject(revs))
         else:
             watermark = JsonObject(stored)
@@ -131,7 +136,9 @@ def tick(now: float) -> bool:
         desk = scan.desk if scan else JsonObject(name=divisions.OVERSEE_DIVISION)
         if pending and (scan is not None or pending.get("source") == "brief"):
             _notify_active(pending, desk)
-        current = decision_briefs.review_revisions(rows)
+        current = decision_briefs.review_revisions(
+            rows, held=decision_lead_grace.lead_held(rows, now)
+        )
         state = decision_recovery.sync_review_notices(current, watermark, now)
         decision_routes.notify_reviews(rows, desk, watermark, current, state)
         if watermark != stored:
