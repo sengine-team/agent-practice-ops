@@ -84,7 +84,6 @@
         "value": 1
       },
       "agent_ops.clean -> agent_ops.dirty_report : plugin/scripts/agent_ops/dirty_report.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr dispatch d-20261213-1255-4ace: clean reports dirty pane cwds through the one shared dirty_report module (edge anticipated by review b-20261213-1230-c91f, grant b-20261213-1231-e68c)",
         "value": 1
@@ -101,7 +100,6 @@
         "value": 1
       },
       "agent_ops.clean -> agent_ops.executor_recovery : plugin/scripts/agent_ops/executor_panes.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-01-13",
         "reason": "Lead grant b-20261216-2022-097b and expert b-20261216-2025-900d approve cleanup reading and revalidating stale executor evidence.",
         "value": 1
@@ -134,19 +132,16 @@
         "value": 1
       },
       "agent_ops.cleanup -> agent_ops.dirty_report : plugin/scripts/agent_ops/dirty_report.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant per review b-20261213-1230-c91f (cleanup and handoff dirty_report edges)",
         "value": 1
       },
       "agent_ops.cleanup -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp_guard.py": {
-        "accepted": "2026-12-14",
         "expires": "2027-03-13",
         "reason": "Guarded host tmp cleanup shares pane_tmp_guard path checks under lead grant b-20261214-0428-7500 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
         "value": 1
       },
       "agent_ops.cleanup -> agent_ops.pane_tmp : plugin/scripts/agent_ops/pane_tmp_locks.py": {
-        "accepted": "2026-12-14",
         "expires": "2027-03-13",
         "reason": "Guarded host tmp cleanup shares pane_tmp_locks procfs reader under lead grant b-20261214-0428-7500 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
         "value": 1
@@ -205,7 +200,6 @@
         "value": 1
       },
       "agent_ops.cli -> agent_ops.executor_recovery : plugin/scripts/agent_ops/executor_recovery.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
@@ -259,7 +253,6 @@
         "value": 1
       },
       "agent_ops.cli -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_cli.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Expose preemption commands and share admission and queue hold state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
@@ -349,55 +342,46 @@
         "value": 1
       },
       "agent_ops.dashboard_actions -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2138-8c7f and expert brief b-20261216-2143-2334 cover these dashboard crossings.",
         "value": 1
       },
       "agent_ops.dashboard_actions -> agent_ops.decisions : plugin/scripts/agent_ops/decision_local.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2138-8c7f and expert brief b-20261216-2143-2334 cover these dashboard crossings.",
         "value": 1
       },
       "agent_ops.dashboard_actions -> agent_ops.landing : plugin/scripts/agent_ops/integrate.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2138-8c7f and expert brief b-20261216-2143-2334 cover these dashboard crossings.",
         "value": 1
       },
       "agent_ops.dashboard_index -> agent_ops.token_usage : plugin/scripts/agent_ops/token_usage.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
         "value": 1
       },
       "agent_ops.dashboard_snapshot -> agent_ops.decisions : plugin/scripts/agent_ops/decision_records.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
         "value": 1
       },
       "agent_ops.dashboard_snapshot -> agent_ops.dispatch_queue : plugin/scripts/agent_ops/dispatch_queue_store.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
         "value": 1
       },
       "agent_ops.dashboard_snapshot -> agent_ops.division_status : plugin/scripts/agent_ops/division_status_collect.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
         "value": 1
       },
       "agent_ops.dashboard_snapshot -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve these dashboard read crossings.",
         "value": 1
       },
       "agent_ops.dashboard_snapshot -> agent_ops.list_views : plugin/scripts/agent_ops/decision_dashboard.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2018-e89d and expert brief b-20261216-2017-45a7 approve this dashboard read crossing.",
         "value": 1
@@ -500,7 +484,6 @@
         "value": 1
       },
       "agent_ops.desks -> agent_ops.host_pin : plugin/scripts/agent_ops/host_pin_cli.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead grant b-20261215-1647-7c05 (expert b-20261215-1647-900a) approves the host_pin Step 2 imports. Decision b-20261215-1951-a295 and expert b-20261215-1952-6941 approve the bounded cap.",
         "value": 1
@@ -581,19 +564,16 @@
         "value": 1
       },
       "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
         "value": 1
       },
       "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
         "value": 1
       },
       "agent_ops.dirty_report -> agent_ops.divisions : plugin/scripts/agent_ops/divisions_match.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant per review b-20261213-1230-c91f (division brief and repo resolution edges)",
         "value": 1
@@ -611,7 +591,6 @@
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.host_pin : plugin/scripts/agent_ops/host_pin.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead grant b-20261215-1647-7c05 (expert b-20261215-1647-900a) approves the host_pin Step 2 imports. Decision b-20261215-1951-a295 and expert b-20261215-1952-6941 approve the bounded cap.",
         "value": 1
@@ -633,7 +612,6 @@
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
@@ -645,7 +623,6 @@
         "value": 1
       },
       "agent_ops.dispatch -> agent_ops.release : plugin/scripts/agent_ops/dispatch_release.py": {
-        "accepted": "2026-12-14",
         "expires": "2027-03-13",
         "reason": "Dispatch calls release grant validation after dispatch_release move to agent_ops.release under lead grant b-20261214-0513-20a3 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
         "value": 1
@@ -693,31 +670,26 @@
         "value": 1
       },
       "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/preempt.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Expose preemption commands and share admission and queue hold state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_admission.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Expose preemption commands and share admission and queue hold state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_format.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Share priority calculation, status formatting, ledger reads, and checkpoint hold rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_store.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Share priority calculation, status formatting, ledger reads, and checkpoint hold rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.dispatch_queue -> agent_ops.preempt : plugin/scripts/agent_ops/priority.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Share priority calculation, status formatting, ledger reads, and checkpoint hold rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
@@ -728,7 +700,6 @@
         "value": 1
       },
       "agent_ops.dispatch_worktree -> agent_ops.codex_trust : plugin/scripts/agent_ops/codex_hook_trust.py": {
-        "accepted": "2026-12-14",
         "expires": "2027-03-13",
         "reason": "Dispatch folder trust reads Codex trust helper after folder_trust_toml move under lead grant b-20261214-0445-9993 and owner ruling b-20261214-0919-81d3 (b-20261214-0523-fb52)",
         "value": 1
@@ -789,7 +760,6 @@
         "value": 1
       },
       "agent_ops.divisions -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
@@ -798,37 +768,31 @@
         "value": 1
       },
       "agent_ops.executor_recovery -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_dialog.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.executor_recovery -> agent_ops.decision_observation : plugin/scripts/agent_ops/decision_scan.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.executor_recovery -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.executor_recovery -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the executor recovery imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.executor_recovery -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.executor_recovery -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2241-5eb6 and expert b-20261215-2242-43f8 approve the division state, Herdr launch, and runner imports. Decision b-20261215-2259-14e0 and expert b-20261215-2301-eb33 approve the bounded cap.",
         "value": 1
@@ -900,7 +864,6 @@
         "value": 1
       },
       "agent_ops.garden -> agent_ops.garden_sprawl : plugin/scripts/agent_ops/garden_sprawl.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead decision b-20261215-2019-bc5e and expert b-20261215-2021-1cc4 approve the Garden detector import and one additional accepted slot.",
         "value": 1
@@ -909,7 +872,6 @@
         "value": 1
       },
       "agent_ops.garden -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
@@ -1093,7 +1055,6 @@
         "value": 1
       },
       "agent_ops.hook -> agent_ops.preempt : plugin/scripts/agent_ops/preempt_hook.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Share priority calculation, status formatting, ledger reads, and checkpoint hold rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
@@ -1176,7 +1137,6 @@
         "value": 1
       },
       "agent_ops.isolation -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
@@ -1254,7 +1214,6 @@
         "value": 1
       },
       "agent_ops.leader_lifecycle -> agent_ops.plugin_scope : plugin/scripts/agent_ops/plugin_scope_launch.py": {
-        "accepted": "2026-12-14",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261214-1957-ca74 (expert b-20261214-1957-13f7) and cap raise b-20261214-2105-3fd2 under b-20261214-0919-81d3: oversee_herdr.py imports plugin_scope_launch so operator leaders launch with scoped plugins (312c57f)",
         "value": 1
@@ -1343,7 +1302,6 @@
         "value": 1
       },
       "agent_ops.message -> agent_ops.message_pointer : plugin/scripts/agent_ops/message_pointer.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr ruling b-20261213-1513-2825: agent_ops.message_pointer split out of agent_ops.message as a leaf for the idle-desk wake fix instead of a redesign approval",
         "value": 1
@@ -1432,13 +1390,11 @@
         "value": 1
       },
       "agent_ops.offload -> agent_ops.plugin_scope : plugin/scripts/agent_ops/plugin_scope.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
         "value": 1
       },
       "agent_ops.offload -> agent_ops.plugin_scope : plugin/scripts/agent_ops/plugin_scope_launch.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
         "value": 1
@@ -1521,55 +1477,46 @@
         "value": 1
       },
       "agent_ops.plugin_scope -> agent_ops.divisions_io : plugin/scripts/agent_ops/divisions_io.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1319-8909: plugin scoping split into agent_ops.plugin_scope; offload launches through it and it uses tools and divisions_io.atomic_write",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.base : plugin/scripts/agent_ops/declare.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Reuse run records, host-aware dispatch lookup, worktree state, and division pause state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.base : plugin/scripts/agent_ops/runs.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Reuse run records, host-aware dispatch lookup, worktree state, and division pause state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.dispatch : plugin/scripts/agent_ops/dispatch_launch.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Reuse run records, host-aware dispatch lookup, worktree state, and division pause state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.division_pause : plugin/scripts/agent_ops/division_pause.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Reuse run records, host-aware dispatch lookup, worktree state, and division pause state (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Resolve division and fleet state and reuse the pause decision rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.fleet : plugin/scripts/agent_ops/fleet.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Resolve division and fleet state and reuse the pause decision rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.rules : plugin/scripts/agent_ops/decide.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Resolve division and fleet state and reuse the pause decision rules (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
       },
       "agent_ops.preempt -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Run host-aware commands, parse pane state, and notify resumed workers (b-20261215-1809-eafb and b-20261215-2353-5e1f).",
         "value": 1
@@ -1587,7 +1534,6 @@
         "value": 1
       },
       "agent_ops.prompts -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
@@ -1596,31 +1542,26 @@
         "value": 1
       },
       "agent_ops.quota_select -> agent_ops.host_pin : plugin/scripts/agent_ops/host_pin.py": {
-        "accepted": "2026-12-15",
         "expires": "2027-03-14",
         "reason": "Lead grant b-20261215-1647-7c05 (expert b-20261215-1647-900a) approves the host_pin Step 2 imports. Decision b-20261215-1951-a295 and expert b-20261215-1952-6941 approve the bounded cap.",
         "value": 1
       },
       "agent_ops.recipe_exec -> agent_ops.dispatch_queue : plugin/scripts/agent_ops/dispatch_queue_store.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-16",
         "reason": "Recipe Runner Step 2b uses the dispatch queue, brief store and division state under b-20261216-0958-3d18 and b-20261216-0959-856a. Cap 61 approved by b-20261216-1001-eb6e and b-20261216-1003-81b6.",
         "value": 1
       },
       "agent_ops.recipe_exec -> agent_ops.divisions : plugin/scripts/agent_ops/briefs.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-16",
         "reason": "Recipe Runner Step 2b uses the dispatch queue, brief store and division state under b-20261216-0958-3d18 and b-20261216-0959-856a. Cap 61 approved by b-20261216-1001-eb6e and b-20261216-1003-81b6.",
         "value": 1
       },
       "agent_ops.recipe_exec -> agent_ops.divisions : plugin/scripts/agent_ops/divisions.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-16",
         "reason": "Recipe Runner Step 2b uses the dispatch queue, brief store and division state under b-20261216-0958-3d18 and b-20261216-0959-856a. Cap 61 approved by b-20261216-1001-eb6e and b-20261216-1003-81b6.",
         "value": 1
       },
       "agent_ops.release -> agent_ops.projects_root : plugin/scripts/agent_ops/projects_root.py": {
-        "accepted": "2026-12-13",
         "expires": "2027-03-13",
         "reason": "practice:ovr grant b-20261213-1459-c4e2: six modules import the new agent_ops.projects_root leaf instead of hardcoding /mnt/work/projects",
         "value": 1
@@ -1641,31 +1582,26 @@
         "value": 1
       },
       "agent_ops.skeleton_stall -> agent_ops.handoffs : plugin/scripts/agent_ops/handoffs.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
         "value": 1
       },
       "agent_ops.skeleton_stall -> agent_ops.herdr_launch : plugin/scripts/agent_ops/herdr_launch.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
         "value": 1
       },
       "agent_ops.skeleton_stall -> agent_ops.units : plugin/scripts/agent_ops/ledger.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
         "value": 1
       },
       "agent_ops.skeleton_stall -> agent_ops.units : plugin/scripts/agent_ops/units.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
         "value": 1
       },
       "agent_ops.skeleton_stall -> agent_ops.wake : plugin/scripts/agent_ops/wake.py": {
-        "accepted": "2026-12-16",
         "expires": "2027-03-15",
         "reason": "Lead grant b-20261216-2343-483e and expert review b-20261216-2342-4394 cover the skeleton-stall guardrail imports.",
         "value": 1
