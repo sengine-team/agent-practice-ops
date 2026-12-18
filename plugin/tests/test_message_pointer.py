@@ -24,6 +24,7 @@ from agent_ops import (
     message_composer,
     message_delivery,
     message_focus_idle,
+    message_pointer,
     offload_return,
     offload_return_collect,
     wake,
@@ -37,6 +38,43 @@ if TYPE_CHECKING:
 type Cap = pytest.CaptureFixture[str]
 type MP = pytest.MonkeyPatch
 EMPTY, DRAFT = "\u276f \n", "\u276f half-typed owner note\n"
+
+
+@pytest.mark.parametrize(
+    ("screen", "draft"),
+    [
+        ("\u276f Auto mode: edits & safe commands auto-approved\n", False),
+        ("\u276f (shift+tab to cycle)\n", False),
+        (
+            "\u276f Auto mode: edits & safe commands auto-approved\n"
+            "(shift+tab to cycle)\n",
+            False,
+        ),
+        ("\u276f \n⏵⏵ bypass permissions on (shift+tab to cycle)\n", False),
+        (
+            "│ \u276f \n"
+            "│ ⏵⏵ auto mode: edits & safe commands auto-approved "
+            "(shift+tab to cycle) · ← 2 agents │\n",
+            False,
+        ),
+        (
+            "\u276f check the restored desk\n"
+            "⏵⏵ bypass permissions on (shift+tab to cycle)\n",
+            True,
+        ),
+        (
+            "\u276f explain why Auto mode: edits & safe commands auto-approved\n"
+            "appears in the restored desk\n",
+            True,
+        ),
+    ],
+)
+def test_agy_composer_placeholders_are_empty_but_real_drafts_hold(
+    screen: str, draft: bool
+) -> None:
+    assert message_pointer.draft_in_composer(screen) is draft
+
+
 FAKE_HERDR = """#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path

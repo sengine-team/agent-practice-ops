@@ -12,6 +12,7 @@ from agent_ops.oversee_target import (
     OverseeTarget,
     general_target,
     herdr_json,
+    leader_env,
 )
 
 if TYPE_CHECKING:
@@ -108,7 +109,7 @@ def create_or_reopen(
         "--label",
         spec.workspace_label,
         "--no-focus",
-        *env_flags((*spec.env, *pane_tmp.env_pairs(tmpdir))),
+        *env_flags((*leader_env(spec), *pane_tmp.env_pairs(tmpdir))),
     ]
     try:
         if ws_id is None:

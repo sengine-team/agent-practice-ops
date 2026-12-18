@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from agent_ops.host_perms import PermSpec, operator_args, permission_args
 
@@ -37,8 +38,21 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
 
     bypass_agy = permission_args("agy", permissions=PermSpec("bypass", "route"))
     b_perms = json.loads(bypass_agy[bypass_agy.index("--settings") + 1])["permissions"]
-    assert "allow" not in b_perms
+    assert {
+        "command(agent-ops *)",
+        "unsandboxed(agent-ops *)",
+        "command(just *)",
+    } <= set(b_perms["allow"])
     assert {"command(gh release *)", "command(rm -rf ~ *)"} <= set(b_perms["deny"])
+
+    agy_operator = operator_args("agy", PermSpec("bypass", "route"))
+    assert agy_operator == [
+        "--sandbox",
+        "--add-dir",
+        str(Path.home() / ".local/share/agent-practices"),
+        "--add-dir",
+        str(Path.home() / ".local/state/agent-ops"),
+    ]
 
 
 def test_grok_bypass_omits_deny_flags_while_auto_and_other_hosts_unchanged() -> None:

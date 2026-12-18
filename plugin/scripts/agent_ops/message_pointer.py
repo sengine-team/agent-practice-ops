@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
@@ -30,11 +31,22 @@ class Output(Protocol):
     def stdout(self) -> str: ...
 
 
-type HerdrRun = Callable[[list[str]], Output]
-
-_EMPTY_PROMPTS = frozenset({"", "ask codex to do anything"})
+_AGY_AUTO_MODE_PLACEHOLDER = "auto mode: edits & safe commands auto-approved"
+_AGY_SHIFT_TAB_PLACEHOLDER = "(shift+tab to cycle)"
+_AGY_STATUS_FOOTER = re.compile(r"(?m)^\s*(?:│\s*)?⏵⏵ [^(]*\(shift\+tab to cycle\).*$")
+_EMPTY_PROMPTS = frozenset(
+    {
+        "",
+        "ask codex to do anything",
+        _AGY_AUTO_MODE_PLACEHOLDER,
+        _AGY_SHIFT_TAB_PLACEHOLDER,
+        f"{_AGY_AUTO_MODE_PLACEHOLDER} {_AGY_SHIFT_TAB_PLACEHOLDER}",
+    }
+)
 _PROMPT_MARKS = frozenset({"\u276f", "\u276d", "\u203a", ">"})
 _PRIMARY_PROMPTS = frozenset({"\u276f", "\u276d", "\u203a"})
+
+type HerdrRun = Callable[[list[str]], Output]
 
 
 def _composer_index(lines: list[str]) -> int:
@@ -56,7 +68,7 @@ def composer_known(screen: str) -> bool:
 
 
 def draft_in_composer(screen: str) -> bool:
-    lines = _clean_lines(screen)
+    lines = _clean_lines(_AGY_STATUS_FOOTER.sub("", screen))
     index = _composer_index(lines)
     if index < 0:
         return True
@@ -65,7 +77,8 @@ def draft_in_composer(screen: str) -> bool:
         if not line or line.startswith("╰") or set(line) <= set("─-╭╰│╮╯═"):
             break
         parts.append(line)
-    return " ".join(parts).strip().lower() not in _EMPTY_PROMPTS
+    text = " ".join(parts).strip().lower()
+    return text not in _EMPTY_PROMPTS
 
 
 _CLAUDE_QUEUE = "Queued · ctrl+enter"

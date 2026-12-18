@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -13,7 +14,6 @@ from agent_ops.herdr_launch import LaunchOptions, LaunchResult, PermSpec
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
 AGY_TRUST = "Do you trust the contents of this project?\n> 1. Yes, I trust this folder\n  2. No, exit\n↑/↓ Navigate · enter Confirm\n"
 _CQ = "Quick safety check: Is this a project you created or one you trust?\n"
@@ -424,6 +424,13 @@ def test_oversee_approves_folder_trust_and_handles_non_trust_prompt() -> None:
 
 
 _NEON = ["--model", "gemini-4-neon-low"]
+_AGY_OPERATOR = [
+    "--sandbox",
+    "--add-dir",
+    str(Path.home() / ".local/share/agent-practices"),
+    "--add-dir",
+    str(Path.home() / ".local/state/agent-ops"),
+]
 _SKIP = "--dangerously-skip-permissions"
 _PM = "--permission-mode"
 _ASK = "--ask-for-approval"
@@ -435,8 +442,14 @@ _CODEX_MODEL = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
 @pytest.mark.parametrize(
     ("kind", "level", "role", "extra", "expected_prefix"),
     [
-        ("agy", "bypass", "route", (), [*_NEON, _SKIP, "--settings"]),
-        ("agy", "auto", "oversee", (), [*_NEON, "--mode", "auto", "--settings"]),
+        ("agy", "bypass", "route", (), [*_NEON, *_AGY_OPERATOR, _SKIP, "--settings"]),
+        (
+            "agy",
+            "auto",
+            "oversee",
+            (),
+            [*_NEON, *_AGY_OPERATOR, "--mode", "auto", "--settings"],
+        ),
         ("agy", "prompt", "route", (), _NEON),
         ("claude", "bypass", "build", (), [_SKIP, "--disallowedTools"]),
         ("claude", "auto", "build", (), [_PM, "auto", "--allowedTools"]),
@@ -449,7 +462,13 @@ _CODEX_MODEL = ("-m", "gpt-6.2-sol", "-c", "model_reasoning_effort=medium")
         ("grok", "bypass", "build", (), ["--always-approve"]),
         ("grok", "auto", "build", (), [_PM, "auto", "--allow"]),
         ("codex", "auto", "build", (_ASK, "on-request"), [_ND, _ASK, "on-request"]),
-        ("agy", "auto", "route", ("--mode", "plan"), [*_NEON, "--mode", "plan"]),
+        (
+            "agy",
+            "auto",
+            "route",
+            ("--mode", "plan"),
+            [*_NEON, *_AGY_OPERATOR, "--mode", "plan"],
+        ),
     ],
 )
 def test_host_args_maps_permissions_and_preserves_explicit_overrides(

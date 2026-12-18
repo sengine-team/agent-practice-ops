@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -14,15 +15,26 @@ DEFAULT_PERMISSIONS = "bypass"
 
 _READ_ONLY_ROLES = frozenset({"oversee", "consult", "research", "review"})
 _OPERATOR_ROLES = frozenset({"oversee", "route"})
+_OPERATOR_ARGS = {
+    "agy": (
+        ("--sandbox",),
+        ("--add-dir", str(Path.home() / ".local/share/agent-practices")),
+        ("--add-dir", str(Path.home() / ".local/state/agent-ops")),
+    ),
+    "grok": (("--no-memory",), ("--no-subagents",)),
+}
 
 
 def operator_args(
     kind: str, permissions: str | PermSpec, extra_args: Sequence[str] = ()
 ) -> list[str]:
     """Host-specific non-permission CLI flags for standing operator roles."""
-    if kind != "grok" or as_perm_spec(permissions).role not in _OPERATOR_ROLES:
-        return []
-    return [f for f in ("--no-memory", "--no-subagents") if f not in extra_args]
+    pairs = (
+        _OPERATOR_ARGS.get(kind, ())
+        if as_perm_spec(permissions).role in _OPERATOR_ROLES
+        else ()
+    )
+    return [arg for pair in pairs if pair[-1] not in extra_args for arg in pair]
 
 
 _EXPLICIT_PERM_FLAGS = frozenset(
@@ -194,13 +206,14 @@ def _agy_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
         return flags
     allowed, denied = role_commands(spec)
     deny_rules = [*(f"command({cmd} *)" for cmd in denied), *_AGY_DENY_FILES]
-    perms: dict[str, list[str]] = {"deny": deny_rules}
-    if not bypass:
-        perms["allow"] = [
+    perms: dict[str, list[str]] = {
+        "allow": [
             rule
             for cmd in allowed
             for rule in (f"command({cmd} *)", f"unsandboxed({cmd} *)")
-        ]
+        ],
+        "deny": deny_rules,
+    }
     payload = json.dumps({"permissions": perms}, separators=(",", ":"))
     return [*flags, "--settings", payload]
 
