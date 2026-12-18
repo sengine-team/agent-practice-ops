@@ -52,7 +52,8 @@ def cmd_dispatch_args(
     link_fn: Callable[[str, str], tuple[str, ...]] | None = None,
 ) -> int:
     """Parse and dispatch one worker request."""
-    return cmd_dispatch(dispatch_worker.options_from_args(args, perm_fn), link_fn)
+    opts = dispatch_worker.options_from_args(args, perm_fn)
+    return cmd_dispatch(opts) if link_fn is None else cmd_dispatch(opts, link_fn)
 
 
 def cmd_dispatch(
