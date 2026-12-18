@@ -36,6 +36,13 @@ def configure_dispatch_parser(
         choices=("low", "medium", "high", "xhigh"),
         help="reasoning effort (high selects Neon High for agy build/garden workers)",
     )
+    _ = cmd.add_argument(
+        "--codex-config",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="repeatable Codex -c override for this launch only (codex workers)",
+    )
     cmd.epilog = dispatch_worker.MODEL_HELP
     _ = cmd.add_argument(
         "--name", default="", help="optional descriptive worker and tab name"

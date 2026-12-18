@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agent_ops import quota_select, worker_models
+from agent_ops import quota_desks, quota_select, worker_models
 from agent_ops.spawn import Kind, parse_kind
 
 if TYPE_CHECKING:
@@ -27,21 +27,24 @@ def unit_host(
     if worker_models.codex_pin_applies(requested):
         return _codex_run_host(run)
     if not requested and (pinned := quota_select.active_override(role)):
-        return (*pinned, False)
+        return _with_run_config(run, (*pinned, False))
     picked = quota_select.resolve_spawn_host(requested, role, environ, herdr)
     if picked is None:
         return None
     chosen, extra = picked
     model = run.worker_model if chosen == run.worker_kind else None
     allow_fallback = model is None and (kind is not None or run.worker_kind != "codex")
-    return (
-        chosen,
-        quota_select.model_args_for(chosen, model, role=role)
-        if model
-        else worker_models.launch_args(
-            chosen, extra, None, environ, default_effort=quota_select.worker_effort
+    return _with_run_config(
+        run,
+        (
+            chosen,
+            quota_select.model_args_for(chosen, model, role=role)
+            if model
+            else worker_models.launch_args(
+                chosen, extra, None, environ, default_effort=quota_select.worker_effort
+            ),
+            allow_fallback,
         ),
-        allow_fallback,
     )
 
 
@@ -52,20 +55,37 @@ def route_host(
     if worker_models.codex_workers_only():
         return _codex_run_host(run)
     if pinned := quota_select.active_override("route"):
-        return (*pinned, False)
+        return _with_run_config(run, (*pinned, False))
     kind, extra = quota_select.oversee_host("route", run.worker_kind)
     if run.worker_model:
-        return (
-            kind,
-            worker_models.launch_args(kind, extra, run.worker_model, environ),
-            False,
+        return _with_run_config(
+            run,
+            (
+                kind,
+                worker_models.launch_args(kind, extra, run.worker_model, environ),
+                False,
+            ),
         )
-    return kind, extra, True
+    return _with_run_config(run, (kind, extra, True))
 
 
 def _codex_run_host(run: Run) -> tuple[Kind, tuple[str, ...], bool]:
     model = run.worker_model if run.worker_kind == "codex" else None
-    return "codex", quota_select.model_args_for("codex", model), False
+    args = quota_select.model_args_for("codex", model)
+    return (
+        "codex",
+        quota_desks.codex_config_args("codex", args, run.codex_config),
+        False,
+    )
+
+
+def _with_run_config(
+    run: Run, host: tuple[Kind, tuple[str, ...], bool]
+) -> tuple[Kind, tuple[str, ...], bool]:
+    """Add the run's Codex overrides to a codex launch; other hosts launch unchanged."""
+    if host[0] != "codex":
+        return host
+    return quota_desks.with_codex_config(host, run.codex_config)
 
 
 def tier_args(kind: Kind, args: tuple[str, ...]) -> tuple[str, ...]:

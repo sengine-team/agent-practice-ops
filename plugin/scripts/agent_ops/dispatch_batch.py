@@ -12,6 +12,7 @@ from agent_ops.dispatch_hosts import resolve_target as resolve_target
 from agent_ops.dispatch_hosts import route_host as route_host
 from agent_ops.dispatch_hosts import tier_args
 from agent_ops.dispatch_hosts import unit_host as unit_host
+from agent_ops.quota_desks import codex_config_args
 from agent_ops.runs import log_event
 from agent_ops.spawn import Kind, MissingWorker, SpawnError, latest_spawn, resume
 from agent_ops.tiers import DEFAULT_MODE, Mode, Tier, TierTarget, is_read_only_mode
@@ -43,6 +44,7 @@ class BatchSpawn:
     environ: Mapping[str, str] | None = None
     worker_kind: str | None = None
     worker_model: str | None = None
+    codex_config: tuple[str, ...] = ()
 
 
 def active_writable_count(
@@ -97,6 +99,8 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
             extra = worker_models.launch_args(
                 kind, extra, req.worker_model, req.environ
             )
+        if kind == "codex":
+            extra = codex_config_args(kind, extra, req.codex_config)
         _ = spawn.spawn(
             req.repo,
             req.run_id,
@@ -112,6 +116,7 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
                 pinned is None
                 and req.worker_kind != "codex"
                 and req.worker_model is None
+                and not (kind == "codex" and req.codex_config)
             ),
         )
     except (

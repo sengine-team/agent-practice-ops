@@ -175,6 +175,7 @@ def _dispatch_pass(
             environ=ctx.opts.environ,
             worker_kind=ctx.run.worker_kind,
             worker_model=ctx.run.worker_model,
+            codex_config=tuple(ctx.run.codex_config),
         )
     )
     req = WakeRequest(

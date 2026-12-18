@@ -47,12 +47,15 @@ class QueuedDispatch:
     design: str = ""
     scope: str = ""
     design_required: bool = False
+    codex_config: list[str] = field(default_factory=list[str])
 
     def to_json(self) -> dict[str, object]:
         """Encode the row, preserving marker absence for legacy entries."""
         row: dict[str, object] = asdict(self)
         if not self.design_required:
             del row["design_required"]
+        if not self.codex_config:
+            del row["codex_config"]
         return row
 
     def stale(self, now: float) -> bool:
@@ -73,6 +76,12 @@ _TEXT_FIELDS = tuple(f.name for f in fields(QueuedDispatch) if f.type == "str")
 
 class CorruptError(ValueError):
     """The queue file exists but is not a valid dispatch queue."""
+
+
+def _texts(value: object, row_id: object) -> list[str]:
+    if not is_list(value) or not all(isinstance(item, str) for item in value):
+        raise CorruptError(f"queue row {row_id!r} has a bad field")
+    return [str(item) for item in value]
 
 
 def _entry(row: object) -> QueuedDispatch:
@@ -100,6 +109,7 @@ def _entry(row: object) -> QueuedDispatch:
         launching_at=float(at),
         stale_briefed=row.get("stale_briefed") is True,
         design_required="design_required" in row,
+        codex_config=_texts(row.get("codex_config", []), texts.get("id")),
     )
 
 

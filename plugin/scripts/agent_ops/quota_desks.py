@@ -129,3 +129,36 @@ def require_model_fits(kind: str, args: Sequence[str]) -> None:
     """Refuse a launch whose model flag names a model another host kind owns."""
     if mismatch := model_mismatch(kind, args):
         raise OverrideError(mismatch)
+
+
+def codex_config_args(
+    kind: str, args: tuple[str, ...], config: Sequence[str]
+) -> tuple[str, ...]:
+    """Append each ``KEY=VALUE`` as a per-launch Codex ``-c`` override.
+
+    The override applies to this launch only; ~/.codex/config.toml is never written.
+    """
+    if not config:
+        return args
+    if kind != "codex":
+        raise ValueError(f"--codex-config applies only to codex workers, not {kind}")
+    for item in config:
+        key, sep, _ = item.partition("=")
+        if not sep or not key.strip() or key != key.strip():
+            raise ValueError(f"--codex-config expects KEY=VALUE, got {item!r}")
+    return (*args, *(arg for item in config for arg in ("-c", item)))
+
+
+def with_codex_config[K: str](
+    host: tuple[K, tuple[str, ...], bool], config: Sequence[str]
+) -> tuple[K, tuple[str, ...], bool]:
+    """Add Codex overrides to a launch; they turn provider fallback off."""
+    if not config:
+        return host
+    kind, args, _fallback = host
+    return kind, codex_config_args(kind, args, config), False
+
+
+def check_codex_config(kind: str | None, config: Sequence[str]) -> None:
+    """Refuse malformed overrides, or overrides on an explicit non-codex host."""
+    _ = codex_config_args(kind or "codex", (), config)

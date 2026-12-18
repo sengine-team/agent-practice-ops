@@ -57,6 +57,7 @@ from agent_ops.decide import owner_prompt
 from agent_ops.declare import DEFAULT_DRAIN_GRACE_S, describe, parse_short
 from agent_ops.maintenance.cli import cmd_args as maintenance_cmd
 from agent_ops.maintenance.cli import configure_parser as configure_maintenance
+from agent_ops.quota_desks import check_codex_config
 from agent_ops.quota_select import OverrideError, SelectContext, select_host
 from agent_ops.runs import (
     ENV_RUN_ID,
@@ -101,6 +102,7 @@ class _Args(argparse.Namespace):
     claim_unit: str | None
     kind: str | None
     model: str | None
+    codex_config: list[str]
     keep_going: bool
     checks: list[str] | None
     integrator_command: str
@@ -143,6 +145,13 @@ def _parser() -> argparse.ArgumentParser:
     _ = start.add_argument("--spawn-route", action="store_true")
     _ = start.add_argument("--kind", choices=KINDS, help="route and tick host")
     _ = start.add_argument("--model", help="native model ID for route and workers")
+    _ = start.add_argument(
+        "--codex-config",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="repeatable Codex -c override for this run's codex sessions",
+    )
     _ = start.add_argument("--permissions", choices=config.PERMISSION_LEVELS)
     status = sub.add_parser("status", help="show one run, or every live run")
     _ = status.add_argument("id", nargs="?")
@@ -274,6 +283,7 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     try:
         run = parse_short(" ".join(args.words), now)
         handoffs_cli.require_open_order(args.handoff)
+        check_codex_config(args.kind, args.codex_config)
         plan = None
         if args.plan:
             plan = units.prepare_units(Path(cwd) / args.plan, run.id)
@@ -290,6 +300,7 @@ def _start(args: _Args, now: float, cwd: str) -> int:
     run.title = args.title.strip() or run_title(run)
     run.worker_kind = args.kind
     run.worker_model = args.model
+    run.codex_config = list(args.codex_config)
     if run.worker_model and run.worker_kind is None:
         run.worker_kind, _ = select_host(
             SelectContext("build", environ=os.environ, herdr=make_runner("herdr"))

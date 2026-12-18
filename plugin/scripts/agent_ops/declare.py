@@ -69,6 +69,8 @@ class Run:
     drain_grace_s: float = DEFAULT_DRAIN_GRACE_S
     worker_kind: str | None = None
     worker_model: str | None = None
+    # Per-launch Codex ``-c KEY=VALUE`` overrides for this run's codex sessions.
+    codex_config: list[str] = field(default_factory=list[str])
 
 
 def _bad(problem: str) -> ValueError:
