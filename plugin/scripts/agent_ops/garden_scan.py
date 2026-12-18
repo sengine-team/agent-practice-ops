@@ -187,7 +187,7 @@ def collect_findings(
     prior = prior or PriorFindings()
     grouped = {name: list(lines) for name, lines in (prior.by_div or {}).items()}
     open_briefs = briefs.list_briefs(target.name if target else None, divisions=loaded)
-    handoffs = garden_comms.scan_handoffs(scope, grouped)
+    handoffs = garden_comms.scan_handoffs(scope, grouped, exec_fn)
     host = (
         []
         if target
