@@ -33,7 +33,7 @@ def _file_mtime(path: Path, fallback: float = 0.0) -> float:
         return fallback
 
 
-def _refresh_if_newer(rec: SessionRecord) -> SessionRecord:
+def refresh_session(rec: SessionRecord) -> SessionRecord:
     tp = resolve_transcript_file(Path(rec.transcript_path), rec.host)
     if str(tp) != rec.transcript_path:
         host = "grok" if "/.grok/" in str(tp).lower() else rec.host
@@ -67,7 +67,7 @@ def _refresh_if_newer(rec: SessionRecord) -> SessionRecord:
     )
 
 
-def _route_bindings(state_dir: Path | None) -> list[TranscriptBinding]:
+def route_bindings(state_dir: Path | None) -> list[TranscriptBinding]:
     root = paths.state_dir() if state_dir is None else state_dir
     folder = root / "transcripts"
     if not folder.is_dir():
@@ -91,20 +91,25 @@ def _route_bindings(state_dir: Path | None) -> list[TranscriptBinding]:
     return out
 
 
+def record_for_binding(
+    binding: TranscriptBinding, *, now: float
+) -> SessionRecord | None:
+    tp = resolve_transcript_file(Path(binding.transcript_path), binding.host)
+    if not has_source(tp):
+        return None
+    parsed = parse_transcript(tp, host=binding.host)
+    if parsed.turn_count == 0:
+        return None
+    stamp = max(binding.updated_at, _file_mtime(tp, now), parsed.ended_at or 0.0)
+    return record_from_parsed(binding, parsed, now=stamp)
+
+
 def _ingest_binding(
     binding: TranscriptBinding, by_key: dict[str, SessionRecord], *, now: float
 ) -> None:
-    tp = resolve_transcript_file(Path(binding.transcript_path), binding.host)
-    if not has_source(tp):
-        return
-    parsed = parse_transcript(tp, host=binding.host)
-    if parsed.turn_count == 0:
-        return
-    key = session_key_for(parsed.host, parsed.transcript_path)
-    if key in by_key:
-        return
-    stamp = max(binding.updated_at, _file_mtime(tp, now), parsed.ended_at or 0.0)
-    by_key[key] = record_from_parsed(binding, parsed, now=stamp)
+    record = record_for_binding(binding, now=now)
+    if record is not None:
+        by_key.setdefault(record.session_key, record)
 
 
 def _load_direct_transcripts(
@@ -130,7 +135,7 @@ def _load_stored_sessions(state_dir: Path | None) -> dict[str, SessionRecord]:
         raw = read_json_obj(path)
         rec = decode_session(raw) if raw is not None else None
         if rec is not None:
-            refreshed = _refresh_if_newer(rec)
+            refreshed = refresh_session(rec)
             by_key[refreshed.session_key] = refreshed
     return by_key
 
@@ -144,7 +149,7 @@ def _ingest_stored_bindings(
             raw = read_json_obj(path)
             if raw is not None and (binding := decode_binding(raw)) is not None:
                 _ingest_binding(binding, by_key, now=moment)
-    for route_binding in _route_bindings(state_dir):
+    for route_binding in route_bindings(state_dir):
         _ingest_binding(route_binding, by_key, now=moment)
 
 

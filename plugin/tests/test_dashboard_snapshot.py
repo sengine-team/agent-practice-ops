@@ -53,6 +53,13 @@ def test_snapshot_preserves_last_good_and_filters_before_limiting():
     assert measured["data"]["total"] == 0
 
 
+def test_snapshot_stays_ready_until_the_next_scheduled_collection():
+    snapshot = DashboardSnapshot()
+    snapshot.observe("runs", {"runs": []}, 100)
+    assert snapshot.read("runs", None, {}, 145)["sources"]["runs"]["state"] == "ready"
+    assert snapshot.read("runs", None, {}, 146)["sources"]["runs"]["state"] == "stale"
+
+
 def test_decision_list_order_and_attested_detail():
     snapshot = DashboardSnapshot()
     queued = {

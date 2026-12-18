@@ -29,6 +29,7 @@ _FAILURES = {
     "unavailable": "Source is unavailable",
     "collecting": "Collection in progress",
 }
+FRESHNESS_SECONDS = 45
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,7 @@ class _Sample:
         reason = self.failure
         state = "loading"
         if self.observed_at is not None:
-            fresh = reason is None and 0 <= now - self.observed_at <= 3
+            fresh = reason is None and 0 <= now - self.observed_at <= FRESHNESS_SECONDS
             state = "ready" if fresh else "stale"
             reason = reason or (
                 None if fresh else "Observation falls outside the freshness window"
