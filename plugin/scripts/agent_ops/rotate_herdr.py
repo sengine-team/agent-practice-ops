@@ -26,6 +26,7 @@ class RelaunchSpec:
     previous_kind: str = ""
     configured_kind: str | None = None
     explicit_model: str = ""
+    resume_conversation: str = ""
 
 
 _OVERSEE_FLAGS = (

@@ -11,6 +11,7 @@ from agent_ops import (
     divisions,
     inbox_cutover,
     leader_load,
+    leader_resume,
     oversee_sessions,
     oversee_target,
     oversee_workspace,
@@ -55,6 +56,7 @@ class Rotation:
     force: bool = False
     handoff_pane: str = ""
     leaderless: Leaderless | None = None
+    resume: leader_resume.Resume | None = None
 
 
 def _build_state(
@@ -135,8 +137,8 @@ def _apply_one(
     load: leader_load.LeaderLoad,
     opts: Rotation,
 ) -> str:
-    if leader.div_arg is None and inbox_cutover.fenced(inbox_cutover.OVERSEE):
-        return f"held {leader.label} (Oversee inbox cutover)"
+    if early := leader_resume.preempt(runner, leader, opts.resume):
+        return early
     leader = oversee_workspace.mark_leaderless(runner, leader, opts.leaderless)
     state = _build_state(leader, load, force=opts.force)
     restored = oversee_target.lost_launch_flags(runner, leader, state)

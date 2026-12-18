@@ -13,7 +13,7 @@ from agent_ops import (
     divisions,
     leader_load,
     oversee,
-    oversee_herdr,
+    oversee_host,
     oversee_sessions,
     prompts,
     quota_select,
@@ -131,7 +131,7 @@ def test_oversee_named_model_rotation_and_override(
     herdr, ovr = _RotationHerdr("> "), ("agy", ("--model", "gemini-4-neon-high"))
     monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
     monkeypatch.setattr(oversee, "make_runner", lambda _c: herdr)
-    for mod in (oversee_herdr, quota_select):
+    for mod in (oversee_host, quota_select):
         monkeypatch.setattr(mod, "active_override", lambda _r: ovr)
     base = ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
     req = [

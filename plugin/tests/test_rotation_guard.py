@@ -18,6 +18,7 @@ from agent_ops import (
     hook,
     oversee,
     oversee_herdr,
+    oversee_host,
     oversee_sessions,
     prompt_snapshot,
     prompts,
@@ -344,7 +345,7 @@ def test_rotation_respects_pins_and_excludes_grok(
 
     monkeypatch.setattr(quota_desks, "make_runner", lambda _name: quota)
     pinned = ("grok", ()) if pin == "override" else None
-    monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: pinned)
+    monkeypatch.setattr(oversee_host, "active_override", lambda _role: pinned)
     target = general_target() if general else _demo_target()
     spec = _relaunch_spec(target, previous)
     if pin in {"configured", "explicit"}:
@@ -675,7 +676,7 @@ def test_explicit_codex_rotation_reports_hook_blocker(
 ) -> None:
     target = _demo_target()
     note = _write_note(target)
-    monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: ("claude", ()))
+    monkeypatch.setattr(oversee_host, "active_override", lambda _role: ("claude", ()))
     untrusted = HookCheck(untrusted=("x@y:hooks/hooks.json:stop:0:0",))
     check = HookCheck() if late_dialog else untrusted
     monkeypatch.setattr(codex_fallback, "check_pane", lambda *_: (check, note.parent))
@@ -709,7 +710,7 @@ def test_handoff_rotation_discards_saved_grok_pin(
     herdr = _RotationHerdr("> ")
     monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
     monkeypatch.setattr(oversee, "make_runner", lambda _command: herdr)
-    monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: ("claude", ()))
+    monkeypatch.setattr(oversee_host, "active_override", lambda _role: ("claude", ()))
     assert cli.main(["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]) == 0
     start = next(c for c in herdr.calls if c[:2] == ["agent", "start"])
     assert start[start.index("--kind") + 1] == "claude"
@@ -736,7 +737,7 @@ def test_pane_bound_codex_rotation_replay(
     herdr = _RotationHerdr(CODEX_HOOK_REVIEW if hook_blocked else "> ")
     monkeypatch.setattr(divisions, "load_divisions", lambda: divs)
     monkeypatch.setattr(oversee, "make_runner", lambda _command: herdr)
-    monkeypatch.setattr(oversee_herdr, "active_override", lambda _role: ("claude", ()))
+    monkeypatch.setattr(oversee_host, "active_override", lambda _role: ("claude", ()))
     command = ["oversee", "ap", "--rotate", "--handoff-pane", "wH2:p7"]
     request = [*command, "--kind", "codex"]
     if early:
@@ -810,7 +811,7 @@ def test_temporary_override_reports_rotation_blocker_and_keeps_old_leader(
     monkeypatch: pytest.MonkeyPatch, screen: str
 ) -> None:
     monkeypatch.setattr(
-        oversee_herdr, "active_override", lambda _role: ("codex", ("-m", "gpt-6.2-sol"))
+        oversee_host, "active_override", lambda _role: ("codex", ("-m", "gpt-6.2-sol"))
     )
     note = _write_note(_demo_target())
     spec = _relaunch_spec(_demo_target(), "grok")

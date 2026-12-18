@@ -488,3 +488,108 @@ def test_rotation_leaves_paused_codex_leader_missing_flags(
         rotate.Rotation(relaunch),
     )
     assert out == ["skipped ap:ovr (paused)"]
+
+
+@pytest.mark.parametrize(
+    ("status", "argv", "env", "expected"),
+    [
+        (
+            "idle",
+            ["/x/agy", "--conversation", "c1"],
+            {},
+            "resumed ap:ovr -> agy (wH2:p9) with launch flags (conversation c1)",
+        ),
+        (
+            "done",
+            ["/x/agy", "--settings", "{}", "--conversation", "c1"],
+            {"AGENT_RUNS_MODE": "build"},
+            "resumed ap:ovr -> agy (wH2:p9) with launch flags (conversation c1)",
+        ),
+        ("working", ["/x/agy", "--conversation", "c1"], {}, "skipped ap:ovr (working)"),
+        (
+            "idle",
+            ["/x/agy", "--settings", "{}", "--conversation", "c1"],
+            {"AGENT_RUNS_MODE": "route"},
+            "skipped ap:ovr (idle)",
+        ),
+        (
+            "idle",
+            ["/x/agy"],
+            {},
+            "rotated ap:ovr -> agy (wH2:p9) (agy launch flags missing)",
+        ),
+    ],
+)
+def test_rotation_resumes_flagless_agy_leader_on_its_conversation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    argv: list[str],
+    env: dict[str, str],
+    expected: str,
+) -> None:
+    from agent_ops import oversee_target, rotate
+
+    _write_environ(tmp_path, 4242, env)
+    monkeypatch.setattr(oversee_target, "PROC_ROOT", tmp_path)
+    divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
+    resumed: list[tuple[object, str, str]] = []
+    fresh: list[str] = []
+
+    def resume(div: str | None, ws: str, conversation: str) -> tuple[str, str]:
+        resumed.append((div, ws, conversation))
+        return "agy", "wH2:p9"
+
+    def relaunch(_d: object, _w: object, kind: str, _r: object) -> tuple[str, str]:
+        fresh.append(kind)
+        return kind, "wH2:p9"
+
+    out = rotate.run_rotation(
+        _agy_leader_herdr(status, argv),
+        divs,
+        "ap",
+        rotate.Rotation(relaunch, resume=resume),
+    )
+    assert out == [expected]
+    assert resumed == ([("ap", "wH2", "c1")] if expected.startswith("resumed") else [])
+    assert fresh == (["agy"] if expected.startswith("rotated") else [])
+
+
+def test_resume_relaunch_keeps_conversation_flags_and_sends_no_brief() -> None:
+    from agent_ops import oversee_herdr, rotate_herdr
+    from agent_ops.oversee_target import division_target
+
+    divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
+    target = division_target(divs["agent-practice"], divs)
+    calls: list[list[str]] = []
+
+    def herdr(args: Sequence[str]) -> CommandResult:
+        cmd = list(args)
+        calls.append(cmd)
+        if cmd[:2] == ["agent", "read"]:
+            return CommandResult(0, "Antigravity\n> ", "")
+        if cmd[:2] == ["tab", "create"]:
+            root = {"root_pane": {"workspace_id": "wH2", "pane_id": "wH2:p2"}}
+            return CommandResult(0, json.dumps({"result": root}), "")
+        return CommandResult(0, '{"result": {}}', "")
+
+    spec = rotate_herdr.RelaunchSpec(
+        "wH2",
+        "/tmp",
+        target,
+        "agy",
+        use_quota=False,
+        permissions="bypass",
+        previous_kind="agy",
+        resume_conversation="c1",
+    )
+    kind, pane = oversee_herdr.relaunch_in_workspace(spec, herdr)
+    start = next(c for c in calls if c[:2] == ["agent", "start"])
+    native = start[start.index("--") + 1 :]
+    assert (kind, pane) == ("agy", "wH2:p2")
+    assert native[native.index("--conversation") + 1] == "c1"
+    assert "--model" not in native
+    assert "--settings" in native
+    tab = next(c for c in calls if c[:2] == ["tab", "create"])
+    assert "AGENT_RUNS_MODE=route" in tab
+    assert not any(c[:2] == ["agent", "prompt"] for c in calls)

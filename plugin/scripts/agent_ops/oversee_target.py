@@ -164,14 +164,14 @@ def leader_env(target: OverseeTarget) -> tuple[tuple[str, str], ...]:
     return tuple(values.items())
 
 
-def _foreground(stdout: str) -> list[JsonObject]:
+def foreground(stdout: str) -> list[JsonObject]:
     node: object = loads_object(stdout)
     for key in ("result", "process_info", "foreground_processes"):
         node = node.get(key) if isinstance(node, JsonObject) else None
     return [p for p in node if isinstance(p, JsonObject)] if is_list(node) else []
 
 
-def _route_env(pid: object) -> bool:
+def route_env(pid: object) -> bool:
     try:
         raw = b"\0" + (PROC_ROOT / str(pid) / "environ").read_bytes()
     except OSError:
@@ -192,10 +192,10 @@ def leader_degraded(runner: Runner, pane_id: str, kind: str = "agy") -> bool:
     """
     flag = _REQUIRED_FLAG.get(kind, "")
     res = runner(["pane", "process-info", "--pane", pane_id])
-    for proc in _foreground(res.stdout):
+    for proc in foreground(res.stdout):
         argv = proc.get("argv")
         if flag and is_list(argv) and argv and Path(str(argv[0])).name == kind:
-            return flag not in argv or not _route_env(proc.get("pid"))
+            return flag not in argv or not route_env(proc.get("pid"))
     return False
 
 

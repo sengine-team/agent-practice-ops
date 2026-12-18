@@ -26,14 +26,13 @@ from agent_ops.layout import configure_layout_parser
 from agent_ops.layout import settle_layout as settle_layout
 from agent_ops.oversee_herdr import (
     LaunchTarget,
-    clean_model,
     create_or_reopen,
     find_live_agent,
     find_workspace,
     launch_agent,
     relaunch_in_workspace,
-    standing_host,
 )
+from agent_ops.oversee_host import saved_request, standing_host
 from agent_ops.oversee_target import (
     OverseeError,
     OverseeTarget,
@@ -43,6 +42,7 @@ from agent_ops.oversee_target import (
     herdr,
     move_workspace_to_top,
 )
+from agent_ops.oversee_workspace import clean_model
 from agent_ops.relabel import cmd_relabel_args as cmd_relabel_args
 from agent_ops.relabel import configure_relabel_parser
 
@@ -256,9 +256,7 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
         div_arg: str | None, ws_id: str, old_kind: str, requested: tuple[str, str]
     ) -> tuple[str, str]:
         target, div = _resolve_target(div_arg, loaded)
-        saved_kind, saved_model = requested
-        if saved_kind == "grok" or saved_model.startswith("grok-"):
-            saved_kind, saved_model = "", ""
+        saved_kind, saved_model = saved_request(requested)
         explicit_model = opts_model or ("" if opts.kind else saved_model)
         spec = rotate_herdr.RelaunchSpec(
             ws_id,
@@ -273,6 +271,20 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
         )
         return relaunch_in_workspace(spec, run_cmd)
 
+    def _resume(div_arg: str | None, ws_id: str, conversation: str) -> tuple[str, str]:
+        target, div = _resolve_target(div_arg, loaded)
+        spec = rotate_herdr.RelaunchSpec(
+            ws_id,
+            rotate.default_cwd(opts.cwd, div),
+            target,
+            "agy",
+            use_quota=False,
+            permissions=opts.permissions,
+            previous_kind="agy",
+            resume_conversation=conversation,
+        )
+        return relaunch_in_workspace(spec, run_cmd)
+
     target = (run_cmd, loaded, opts.division)
     lines = (
         rotate.run_handoff_rotation(
@@ -283,7 +295,12 @@ def _rotate_cmd(opts: OverseeOptions) -> int:
         if opts.handoff_pane
         else rotate.run_rotation(
             *target,
-            rotate.Rotation(_relaunch, force=opts.force, leaderless=opts.leaderless),
+            rotate.Rotation(
+                _relaunch,
+                force=opts.force,
+                leaderless=opts.leaderless,
+                resume=_resume,
+            ),
         )
     )
     if not opts.handoff_pane:
