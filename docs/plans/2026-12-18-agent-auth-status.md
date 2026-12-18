@@ -66,7 +66,7 @@ The work adds one package, `plugin/scripts/agent_ops/auth_status/`, and one CLI 
 | --- | --- | --- |
 | `auth_status/model.py` | State enum, `ProviderAuth` result type, the state rules above, and the 7-day threshold. | I/O. |
 | `auth_status/adapters.py` | One pure function per provider that maps parsed file or CLI evidence to `ProviderAuth`. | Running commands or SSH. |
-| `auth_status/probe.py` | The self-contained probe that runs on a host, reads files, runs the two CLI status commands, and prints one sanitized JSON object. It is sent over SSH as the remote command, as `offload_probe` sends `_PROBE`. | Hosts, warnings. |
+| `auth_status/probe.py` | The self-contained probe that runs on a host, reads files, runs the two CLI status commands, and prints one sanitized JSON object of plain fields. It reuses the existing `offload_probe` remote-probe format: a `python3 -c` body sent as the SSH remote command that prints one flat JSON object on stdout, which the caller reads with `jsontypes.loads_object` and validates field by field, as `probe_host` does. | Hosts, warnings. |
 | `auth_status/matrix.py` | Host fan-out through `offload_guard` and the existing runner, timeouts, and the `unreachable` state. | Provider parsing. |
 | `auth_status/warn.py` | Daily check, deduplication and repeat state. | Probing. |
 | `cli.py` | Registers `agent-ops auth status [--json] [--host NAME]`. | Logic. |
@@ -97,7 +97,7 @@ The package is new production code under `plugin/**/*.py`, so the growth gate ap
 | --- | --- | --- | --- | --- |
 | New modules or packages | 1 | 1 | 0 | One `auth_status` package. |
 | New external services or daemons | 0 | 0 | 0 | One systemd timer runs the existing CLI. |
-| New protocols or wire formats | 0 | 1 | 1 | One sanitized JSON probe result, needed to return state from remote hosts over SSH. |
+| New protocols or wire formats | 0 | 0 | 0 | The probe reuses the existing `offload_probe` format: one flat JSON object on stdout over an existing SSH master, read with `jsontypes.loads_object`. `--json` prints the same parsed objects. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | Adapters are plain functions. |
 | New lines, estimated | 1,200 | 1,100 | 0 | About 80 model, 200 adapters, 150 probe, 120 matrix, 120 warn, 30 CLI hook, 20 timer and service units, and 400 tests. |
 
