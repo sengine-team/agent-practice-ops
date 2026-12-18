@@ -178,33 +178,25 @@ def _held(sweep: Sweep, row: JsonObject, agent: JsonObject | None, status: str) 
 def _evaluate_idle(
     row: JsonObject, ag: JsonObject | None, status: str, pid: str, sweep: Sweep
 ) -> None:
-    env = sweep.env
-    key = clean_idle_store.pane_key(env.machine, pid)
+    env, key = sweep.env, clean_idle_store.pane_key(sweep.env.machine, pid)
     entry = clean_idle.idle_entry_for_pane(key, row, ag, env.tracked_idle, env.moment)
     reason = clean_idle.idle_close_reason(env.idle_ctx, row, ag, entry, env.idle_cutoff)
-    if reason:
-        if not _held(sweep, row, ag, status):
-            sweep.acc.pending.append((row, ag, reason, entry))
-    else:
+    if reason and not _held(sweep, row, ag, status):
+        sweep.acc.pending.append((row, ag, reason, entry))
+    elif not reason:
         sweep.acc.next_tracked[key] = entry
 
 
 def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
-    """Queue a pane to close, hold it, or keep tracking it as idle."""
     from agent_ops import clean_dirty
 
     env, opts, acc = sweep.env, sweep.opts, sweep.acc
     pid, ws_id = _field(row, "pane_id"), _field(row, "workspace_id")
-    ws = (
-        env.worker_ws.keys() | env.oversee_ws.keys()
-        if opts.shutdown_all
-        else env.worker_ws
-    )
-    if (
-        not pid
-        or ws_id not in ws
-        or clean_dirty.is_protected_pane(row, pid, env, shutdown_all=opts.shutdown_all)
-    ):
+    extra = set(env.oversee_ws) if opts.shutdown_all else set[str]()
+    ws = set(env.worker_ws) | extra
+    if not pid or ws_id not in ws:
+        return
+    if clean_dirty.is_protected_pane(row, pid, env, shutdown_all=opts.shutdown_all):
         return
     ag = env.agents_by_pane.get(pid)
     status = (_field(row, "agent_status") or _field(ag, "agent_status")).strip().lower()
@@ -213,6 +205,21 @@ def evaluate_pane(row: JsonObject, sweep: Sweep) -> None:
         acc.pending.append((row, ag, f"shutdown-all: agent status {lbl}", None))
     else:
         _evaluate_worker(sweep, row, ag, status)
+
+
+_IDLE = ",i|1|1,i|1|0,i|0|1,i|0|0,|1|1,|1|0,u|1|1,u|1|0,u|0|1,"
+
+
+def _idle_like(
+    sweep: Sweep, row: JsonObject, ag: JsonObject | None, status: str
+) -> bool:
+    ctx = sweep.env.idle_ctx
+    did = clean_idle.dispatch_id_for_pane(ctx, row, ag)
+    rec = clean_idle.dispatch_record_for_pane(ctx, row, ag, launch_id=did)
+    ended = clean_idle.has_deleted_worktree(row, ag, rec)
+    ended = ended or getattr(rec, "status", "") in {"merged", "reaped", "failed"}
+    tag = {"idle": "i", "unknown": "u"}.get(status, status)
+    return f",{tag}|{int(ag is None)}|{int(ended)}," in _IDLE
 
 
 def _evaluate_worker(
@@ -234,7 +241,5 @@ def _evaluate_worker(
         if not _held(sweep, row, ag, status):
             pfx = "forced: " if opts.force else ""
             acc.pending.append((row, ag, f"{pfx}agent status {status}", None))
-    elif (
-        status == "idle" or (status in ("", "unknown") and ag is None)
-    ) and opts.include_done:
+    elif _idle_like(sweep, row, ag, status) and opts.include_done:
         _evaluate_idle(row, ag, status, pid, sweep)

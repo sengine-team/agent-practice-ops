@@ -145,11 +145,11 @@ def idle_entry_for_pane(
     tracked: Mapping[str, IdleEntry],
     moment: float,
 ) -> IdleEntry:
-    """Resolve the effective idle start timestamp and sequence for an idle pane."""
+    """Keep the first idle start while the pane stays tracked, and record the latest seq."""
     seq = _int_field(ag, "state_change_seq")
     seq = _int_field(pane, "state_change_seq") if seq is None else seq
     prev = tracked.get(pid)
-    since = prev.since if prev is not None and prev.seq == seq else moment
+    since = prev.since if prev is not None else moment
     exp = _float_field(pane, "idle_since")
     exp = _float_field(ag, "idle_since") if exp is None else exp
     return IdleEntry(pid, min(since, exp) if exp is not None else since, seq)

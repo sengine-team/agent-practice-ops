@@ -23,6 +23,11 @@ _SLUG_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _ID_RE = re.compile(r"\bb-\d{8}-\d{4}-[0-9a-f]{4}\b")
 
 
+def no_pycache(text: str) -> str:
+    """Drop git status lines whose path contains ``__pycache__``."""
+    return "\n".join(ln for ln in text.splitlines() if "__pycache__" not in ln)
+
+
 def read_only(git: Runner) -> Runner:
     """Wrap ``git`` so inspection never takes optional index locks or adds color."""
     return lambda args: git([*_READ_ONLY, *args])
