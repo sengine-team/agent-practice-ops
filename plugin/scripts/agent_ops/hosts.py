@@ -30,7 +30,7 @@ import os
 import re
 import shlex
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, cast
 
 from agent_ops import hosts_chain, hosts_paths, hosts_report
@@ -623,11 +623,24 @@ def restores(command: str) -> bool:
     )
 
 
-def config_restore(command: str, base: str, dirty: Sequence[str]) -> bool:
-    """Allow a literal Git restore of named dirty paths from the recorded base."""
+def repo_target(path: str) -> str | None:
+    """A repo-relative path with no absolute location or parent segment."""
+    pure = PurePosixPath(path)
+    if pure.is_absolute() or ".." in pure.parts:
+        return None
+    text = pure.as_posix()
+    return text or None
+
+
+def restore_targets(command: str, base: str, *, clean: bool = True) -> list[str] | None:
+    """Literal paths a plain Git restore writes from ``base``, else None.
+
+    ``git clean -f`` is included only when ``clean`` is true. It removes
+    untracked paths; it does not put a tracked file back to ``base``.
+    """
     words = _plain_words(command)
     if not words or "--" not in words:
-        return False
+        return None
     marker = words.index("--")
     prefix, targets = words[:marker], words[marker + 1 :]
     source = f"--source={base}"
@@ -635,11 +648,19 @@ def config_restore(command: str, base: str, dirty: Sequence[str]) -> bool:
     restore = prefix[:2] == ["git", "restore"] and sorted(prefix[2:]) == sorted(
         (source, "--staged", "--worktree")
     )
-    return (
-        (checkout or restore or prefix == ["git", "clean", "-f"])
-        and bool(targets)
-        and all(path in dirty and re.fullmatch(r"[\w./ -]+", path) for path in targets)
-    )
+    if not (
+        (checkout or restore or (clean and prefix == ["git", "clean", "-f"]))
+        and targets
+        and all(re.fullmatch(r"[\w./ -]+", path) for path in targets)
+    ):
+        return None
+    return targets
+
+
+def config_restore(command: str, base: str, dirty: Sequence[str]) -> bool:
+    """Allow a literal Git restore of named dirty paths from the recorded base."""
+    targets = restore_targets(command, base)
+    return targets is not None and all(path in dirty for path in targets)
 
 
 def agent_ops_command(command: str) -> bool:
@@ -673,3 +694,26 @@ def names_store(
     # The legacy pane temp directory also contains agent-ops/r-.
     without_tmp_prefix = re.sub(r"""(?<![^\s'"])/tmp/agent-ops/r-""", "", command)
     return "agent-ops/r-" in without_tmp_prefix
+
+
+def head_restore_paths(call: HookInput) -> list[str] | None:
+    """Repo paths a shell PreToolUse restores from HEAD; None if any is unclear."""
+    if call.name != "PreToolUse" or not call.is_shell:
+        return None
+    targets = restore_targets(call.command, "HEAD", clean=False)
+    if not targets:
+        return None
+    plain = [repo_target(path) for path in targets]
+    if any(path is None for path in plain):
+        return None
+    return [path for path in plain if path is not None]
+
+
+def unchanged_trees(names: list[str], differed: set[str]) -> frozenset[str]:
+    """Names whose file or directory has no path in ``differed``."""
+    return frozenset(name for name in names if _tree_same(name, differed))
+
+
+def _tree_same(name: str, differed: set[str]) -> bool:
+    prefix = f"{name}/"
+    return not any(path == name or path.startswith(prefix) for path in differed)

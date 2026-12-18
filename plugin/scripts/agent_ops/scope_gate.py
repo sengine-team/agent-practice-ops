@@ -43,6 +43,8 @@ from agent_ops.hosts import (
     config_restore,
     is_read,
     render,
+    repo_target,
+    restore_targets,
     restores,
     shell_paths,
     write_paths,
@@ -246,25 +248,54 @@ class _Scope:
             return self.integrator or not claims.integrator_path(rel, self.shared)
         return claims.in_scope(rel, self.unit, found, self.shared, self.integrator)
 
-    def config_refusal(self, call: HookInput, dirty: Sequence[str]) -> str:
+    def config_refusal(
+        self, call: HookInput, dirty: Sequence[str], head_same: frozenset[str]
+    ) -> str:
         """Check each protected target against the grant and its owning worktree."""
         repo = Path(self.run.units_repo or "")
         for root, path in _repo_targets(call, repo):
             if self.config_guard.denies(path):
-                if self.restoring(call, dirty) and root == self.tree:
+                if self.restoring(call, dirty, head_same) and root == self.tree:
                     continue
-                return _config_text(self.run, path, integrator=self.integrator)
+                text = _config_text(self.run, path, integrator=self.integrator)
+                if restores(call.command):
+                    text += self._hook_restore_hint()
+                return text
             if path in self.config_guard.grants and (
                 root != self.tree or not self.allowed(path)
             ):
                 return claims.outside_scope_text(self.unit, self.files)
         return ""
 
-    def restoring(self, call: HookInput, dirty: Sequence[str]) -> bool:
+    def restoring(
+        self, call: HookInput, dirty: Sequence[str], head_same: frozenset[str]
+    ) -> bool:
+        """Whether this command puts paths back without writing agent content.
+
+        Out-of-scope paths restore from the claim base. A protected path may
+        also restore from HEAD when a git hook dirtied it. HEAD is allowed
+        only for paths whose blob already matches the claim base, so the
+        command cannot take config from another commit.
+        """
+        if not call.is_shell or Path(_call_cwd(call)).resolve() != self.tree:
+            return False
+        if config_restore(call.command, self.mine.base, dirty):
+            return True
+        targets = restore_targets(call.command, "HEAD", clean=False)
+        if targets is None:
+            return False
+        plain = [repo_target(path) for path in targets]
+        if any(path is None for path in plain):
+            return False
+        names = [path for path in plain if path is not None]
+        return set(names) <= head_same and all(
+            self.config_guard.denies(path) for path in names
+        )
+
+    def _hook_restore_hint(self) -> str:
         return (
-            call.is_shell
-            and Path(_call_cwd(call)).resolve() == self.tree
-            and config_restore(call.command, self.mine.base, dirty)
+            " Discard hook edits with `git checkout HEAD -- <path>`"
+            f" or `git checkout {self.mine.base} -- <path>`."
         )
 
     def outside(self, changed: Sequence[str] | None) -> list[str] | None:
@@ -279,7 +310,7 @@ class _Scope:
         if protected:
             return (
                 _config_text(self.run, protected[0], integrator=self.integrator)
-                + " Restore the protected file before going on."
+                + self._hook_restore_hint()
             )
         return (
             f"Unit {self.unit.id} changed paths outside its scope "
@@ -363,13 +394,17 @@ def _dirty_scope_reply(
 
 
 def _scope_reply(
-    call: HookInput, session: SessionState, scope: _Scope, changed: list[str] | None
+    call: HookInput,
+    session: SessionState,
+    scope: _Scope,
+    changed: list[str] | None,
+    head_same: frozenset[str],
 ) -> str:
     """PreToolUse in a claimed worktree: enforce scope and config grants."""
     dirty = _dirty_scope_reply(call, session, scope, changed)
     if dirty:
         return dirty
-    refusal = scope.config_refusal(call, session.out_of_scope)
+    refusal = scope.config_refusal(call, session.out_of_scope, head_same)
     repo = Path(scope.run.units_repo or "")
     if refusal:
         held = [p for _, p in _repo_targets(call, repo) if scope.config_guard.denies(p)]
@@ -491,7 +526,11 @@ def _invalid_scope(call: HookInput, run: Run, exc: claims.FileScopeError) -> str
 
 
 def _scope_step(
-    call: HookInput, session: SessionState, scope: _Scope, changed: list[str] | None
+    call: HookInput,
+    session: SessionState,
+    scope: _Scope,
+    changed: list[str] | None,
+    head_same: frozenset[str],
 ) -> str:
     if call.name in POST_EVENTS and call.is_shell:
         _note_out_of_scope(session, scope, changed)
@@ -499,7 +538,7 @@ def _scope_step(
         return ""
     return _check_mode_pre(
         call, scope.session_id, session, scope.run, scope.unit
-    ) or _scope_reply(call, session, scope, changed)
+    ) or _scope_reply(call, session, scope, changed, head_same)
 
 
 def _blocked_reply(
@@ -582,7 +621,11 @@ def claim_step(
     except claims.FileScopeError as exc:
         return _invalid_scope(call, run, exc)
     return _scope_step(
-        call, session, scope, _fresh_changes(session, run, mine, fetched)
+        call,
+        session,
+        scope,
+        _fresh_changes(session, run, mine, fetched),
+        fetched.head_matches_base,
     )
 
 

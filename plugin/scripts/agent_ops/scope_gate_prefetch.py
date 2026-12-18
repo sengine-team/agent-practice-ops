@@ -8,7 +8,14 @@ from typing import TYPE_CHECKING
 
 from agent_ops import claims, integration
 from agent_ops.gates import common_dir, git_root
-from agent_ops.hosts import POST_EVENTS, TOOL_EVENTS, HookInput
+from agent_ops.gitrun import run_git
+from agent_ops.hosts import (
+    POST_EVENTS,
+    TOOL_EVENTS,
+    HookInput,
+    head_restore_paths,
+    unchanged_trees,
+)
 from agent_ops.runs import env_run_id, load_run, load_session
 from agent_ops.units import store_dir
 
@@ -47,6 +54,8 @@ class Fetched:
     renewal_run: str = ""
     merged: frozenset[str] | None = None
     config_changed: list[str] | None = None
+    # Protected paths in this command whose HEAD blob matches the claim base.
+    head_matches_base: frozenset[str] = frozenset()
 
 
 def units_run(run_id: str | None) -> Run | None:
@@ -112,7 +121,48 @@ def _prefetch_held(
         changed=claims.scope_changes(repo, mine.worktree, mine.base)
         if wanted
         else None,
+        head_matches_base=_head_matches_base(call, mine),
     )
+
+
+def _head_matches_base(call: HookInput, mine: Claim) -> frozenset[str]:
+    """Command paths whose tree at HEAD equals the claim base.
+
+    Computed before the session lock. An empty set denies a HEAD restore.
+    A directory matches only when none of its children differ.
+    """
+    names = head_restore_paths(call)
+    diff = _base_head_names(mine, names) if names is not None else None
+    if names is None or diff is None:
+        return frozenset()
+    return unchanged_trees(names, diff)
+
+
+def _base_head_names(mine: Claim, names: list[str]) -> set[str] | None:
+    """Paths that differ between the claim base and HEAD. None if git fails.
+
+    Repo diff aliases and external diff drivers are disabled so they cannot
+    hide a changed blob.
+    """
+    diff = run_git(
+        mine.worktree,
+        "-c",
+        "alias.diff=",
+        "-c",
+        "diff.external=",
+        "diff",
+        "--no-ext-diff",
+        "--name-only",
+        "--no-renames",
+        "-z",
+        mine.base,
+        "HEAD",
+        "--",
+        *names,
+    )
+    if diff is None:
+        return None
+    return {path for path in diff.split("\0") if path}
 
 
 def _prefetch_unclaimed(
