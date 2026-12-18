@@ -8,6 +8,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs, divisions, handoffs, wake
+from agent_ops.guards import evidence_from, split_ready
 from agent_ops.handoff_identity import owns_handoff
 from agent_ops.runs import log_event
 
@@ -133,7 +134,9 @@ def run_ack(
         return 2, None, "Pass handoff IDs or --new/--all, not both."
     if batch_mode:
         div, items = select_fn(str(getattr(args, "division", "") or ""), new_only)
+        items, skipped = split_ready(items, evidence_from(args))
         code, receipts, error = ack_batch_items(div, items, ack_item_fn)
+        code = max(code, int(skipped))
         payload = None if error else {"acknowledged": receipts, "count": len(receipts)}
         return code, payload, error
     if not ids:

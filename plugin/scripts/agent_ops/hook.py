@@ -25,6 +25,7 @@ from agent_ops import (
     collide,
     context_usage,
     gitrun,
+    guards,
     hook_binding,
     isolation,
     ledger,
@@ -695,6 +696,7 @@ def _pre_tool_block(call: HookInput, host: Host, environ: Mapping[str, str]) -> 
         leader_handoff_write=_leader_handoff_write(call, environ),
     )
     reason = isolation.pre_tool_reason(environ, iso_call)
+    reason = reason or guards.owner_question(host, environ, call)
     if not reason and call.is_shell and (cmd := call.command):
         blocked = host == "grok" and release_guard.blocks_release(cmd)
         segs = release_guard.subcommands(cmd)

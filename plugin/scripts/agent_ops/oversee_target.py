@@ -105,6 +105,7 @@ _OWNER_Q = (
     "before a dialog or decision brief can become an owner question. "
     "Ask one prioritized question with the built-in multiple-choice question tool "
     "(`ask_question` in Antigravity / `AskUserQuestion` where available), with the recommendation first. "
+    "Put its decision ID only in `metadata.source` as `agent-ops-decision:<id>`, never in visible text; the hook refuses an owner question without a qualified owner-tier decision. "
     "Coordinate with oversee so only one owner question is active. Keep the turn open while it is pending. "
     "Treat cancellation, timeout, or an empty reply as unresolved."
 )

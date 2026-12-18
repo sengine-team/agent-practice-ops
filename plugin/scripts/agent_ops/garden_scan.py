@@ -22,6 +22,7 @@ from agent_ops import (
     garden_usage_signals,
     garden_usage_signals_io,
     garden_usage_signals_render,
+    guards,
     paths,
     runs,
     token_usage,
@@ -69,7 +70,8 @@ def scan_events(events_path: Path, cutoff: float) -> list[str]:
             counts[f"{kind} [{obj.get('division')}] needs {obj.get('needed')}"] += 1
         elif isinstance(kind, str) and kind in _ALERT_KINDS:
             counts[kind] += 1
-    return [f"events: {kind} x{count}" for kind, count in counts.most_common()]
+    lines = [f"events: {kind} x{count}" for kind, count in counts.most_common()]
+    return lines + guards.garden_lines(_jsonl_objects(events_path), cutoff)
 
 
 def recent_runs(now: float) -> list[runs.Run]:

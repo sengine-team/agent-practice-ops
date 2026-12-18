@@ -11,6 +11,7 @@ from agent_ops import divisions, handoff_list_view, handoff_reminders, handoffs,
 from agent_ops import handoffs_deliver as _deliver
 from agent_ops import handoffs_orders as _orders
 from agent_ops.declare import parse_short
+from agent_ops.guards import guard_ack_id
 from agent_ops.handoff_cli_parser import (
     configure_handoff_parser as configure_handoff_parser,
 )
@@ -121,7 +122,9 @@ def _cmd_ack(args: argparse.Namespace, moment: float) -> int:
             d, moment, new_only=n
         ),
         ack_item_fn=lambda it: _deliver.acknowledge_receipt(it, now=moment),
-        ack_id_fn=lambda hid: _ack_one(hid, moment),
+        ack_id_fn=guard_ack_id(
+            lambda h: _ack_one(h, moment), args, handoffs.find_handoff
+        ),
     )
     _ = error and _err(error)
     if payload is not None:

@@ -52,6 +52,7 @@ For commands outside the workflows below, including claims and release, the
 | [Bounded leader context](bounded-leader-context.md) | Read filtered leader lists and garden digests, and preview garden upkeep. | human, llm | cli |
 | [Deterministic cleanup](deterministic-cleanup.md) | Preview and apply bounded state, tmp, worktree, and optional host-session cleanup. | human, llm | cli |
 | [Host clean](host-clean.md) | Clean one host from that host: its merged offload workspaces, warm-clone branches, dead panes, tmp, and scratch. | human, llm | cli |
+| [Determinism guards](determinism-guards.md) | Qualify an owner question, cite evidence when acknowledging a ready-work check, and remove one untouched dispatch worktree. | human, llm | cli, hook |
 | [Agent Ops message](agent-ops-message.md) | Send a follow-up or wake without raw pane prompts, hold idle-only delivery, and escalate stale receipts. | human, llm | cli, hook |
 | [Repository maintenance](repository-maintenance.md) | Check configured repositories and acknowledge a finding by revision. | human | cli, systemd |
 | [Recipe runner](recipe-runner.md) | Queue an allowlisted `just` recipe or fast-forward push, run it from the tick with no worker pane, and escalate a failure into a build dispatch. | human, llm | cli |

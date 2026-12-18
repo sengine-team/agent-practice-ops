@@ -166,15 +166,28 @@ consumers = ["agent_ops.claims", "agent_ops.hook", "agent_ops.rules", "agent_ops
 
 [[module]]
 name = "agent_ops.base"
-paths = ["plugin/scripts/agent_ops/__init__.py", "plugin/scripts/agent_ops/declare.py", "plugin/scripts/agent_ops/runs.py", "plugin/scripts/agent_ops/paths.py", "plugin/scripts/agent_ops/adopt.py", "plugin/scripts/agent_ops/tiers.py"]
-tests = ["plugin/tests/test_declare.py", "plugin/tests/test_runs.py", "plugin/tests/test_adopt.py", "plugin/tests/test_tiers.py", "plugin/tests/conftest.py", "plugin/tests/test_agent_ops_pytest_timeout.py"]
+paths = ["plugin/scripts/agent_ops/__init__.py", "plugin/scripts/agent_ops/declare.py", "plugin/scripts/agent_ops/runs.py", "plugin/scripts/agent_ops/paths.py", "plugin/scripts/agent_ops/adopt.py"]
+tests = ["plugin/tests/test_declare.py", "plugin/tests/test_runs.py", "plugin/tests/test_adopt.py", "plugin/tests/conftest.py", "plugin/tests/test_agent_ops_pytest_timeout.py"]
 # split from agent_ops by ADR 0002, approved by the owner 2026-12-02; budget is the measured size, 1627, plus 15%, rounded up
-budget_lines = 1872
+# agent_ops.tiers split out by d-20261218-1749-7cf3 (b-20261215-0019-6c56); budget 1872 less the 182 moved to agent_ops.tiers
+budget_lines = 1690
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "Run records and session state, the short declaration format, binding a session to a run and adopting runs the owner started elsewhere, and where agent-ops keeps its files."
 capabilities = ["database"]
 may_import = []
 consumers = ["agent_ops.adhoc", "agent_ops.claims", "agent_ops.cleanup", "agent_ops.cli", "agent_ops.decision_observation", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.hook", "agent_ops.hosts", "agent_ops.inbox_cutover", "agent_ops.landing", "agent_ops.offload", "agent_ops.rules", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.units", "agent_ops.workers", "agent_ops.offload_guard", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.preempt", "agent_ops.dashboard_actions"]
+
+[[module]]
+name = "agent_ops.tiers"
+paths = ["plugin/scripts/agent_ops/tiers.py"]
+tests = ["plugin/tests/test_tiers.py"]
+# split from agent_ops.base, its second import cluster, by d-20261218-1749-7cf3 under b-20261215-0019-6c56; measured 158 plus 15%
+budget_lines = 182
+reason = "Sprawl found agent_ops.base held two unconnected clusters: tiers.py imports nothing from base and nothing in base imports it. Splitting it out cleared refactor-due on base."
+owns = "Capability tiers, canonical execution modes, and reversibility bounds as pure shared types."
+capabilities = []
+may_import = []
+consumers = ["agent_ops.claims", "agent_ops.cli", "agent_ops.hook", "agent_ops.landing", "agent_ops.rules", "agent_ops.units", "agent_ops.workers"]
 
 [[module]]
 name = "tests.rules-replay"
@@ -199,7 +212,7 @@ budget_lines = 6925
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The stop rules and the owner's settings for them: counting a session's progress, repeated gate failures and time, and deciding whether a hook call continues, pauses or ends the run."
 capabilities = []
-may_import = ["agent_ops.base", "agent_ops.tools", "agent_ops.gitrun"]
+may_import = ["agent_ops.base", "agent_ops.tiers", "agent_ops.tools", "agent_ops.gitrun"]
 consumers = ["agent_ops.cli", "agent_ops.hook", "agent_ops.hosts", "agent_ops.desks", "agent_ops.preempt"]
 
 [[module]]
@@ -229,7 +242,7 @@ budget_lines = 1790
 reason = "Split plan parsing, approval, unit lifecycle, and ledger from claims and module scope under decision b-20261211-2024-3768 (measured 1771)."
 owns = "Parsing parallel run plans, recording owner plan approval and run policy, maintaining the unit ledger, and managing unit status transitions."
 capabilities = []
-may_import = ["agent_ops.base", "agent_ops.gitrun", "agent_ops.module_scope", "agent_ops.tools"]
+may_import = ["agent_ops.base", "agent_ops.tiers", "agent_ops.gitrun", "agent_ops.module_scope", "agent_ops.tools"]
 consumers = ["agent_ops.claims", "agent_ops.cli", "agent_ops.fleet", "agent_ops.hook", "agent_ops.landing", "agent_ops.summary", "agent_ops.workers", "agent_ops.skeleton_stall"]
 
 [[module]]
@@ -240,7 +253,7 @@ budget_lines = 1215
 reason = "Split claim leases, protected verification guards, integration branch tracking, and collision detection from agent_ops.units under decision b-20261211-2024-3768 (measured 1202)."
 owns = "Exclusive unit claims with TTL leases, protected configuration write guards, integration branch merge progress, conflict detection, and run completion checks."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.gitrun", "agent_ops.module_scope", "agent_ops.tools", "agent_ops.units"]
+may_import = ["agent_ops.base", "agent_ops.tiers", "agent_ops.gitrun", "agent_ops.module_scope", "agent_ops.tools", "agent_ops.units"]
 consumers = ["agent_ops.cli", "agent_ops.dispatch_worktree", "agent_ops.fleet", "agent_ops.hook", "agent_ops.landing", "agent_ops.summary", "agent_ops.workers"]
 
 [[module]]
@@ -660,7 +673,7 @@ budget_lines = 97
 reason = "Keep handoff subcommand arguments and validation local to their CLI parser."
 owns = "Declaring the handoff CLI grammar."
 capabilities = []
-may_import = []
+may_import = ["agent_ops.guards"]
 consumers = ["agent_ops.handoffs"]
 
 [[module]]
@@ -698,7 +711,7 @@ budget_lines = 950
 reason = "Deterministic file-backed handoff queue and once-only T0 delivery (ADR 0004). Lead decision b-20261214-0818-6e10 granted the measured cap for explicit dependency closure and timing checks."
 owns = "Queueing, listing, delivering once, and completing file-backed handoffs from general oversee to standing division leaders, and reminding leaders of standing build orders that have no active run."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.inbox_cutover", "agent_ops.handoff_cli_parser", "agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.list_views", "agent_ops.tools", "agent_ops.wake", "agent_ops.desk_hook", "agent_ops.division_pause"]
+may_import = ["agent_ops.inbox_cutover", "agent_ops.handoff_cli_parser", "agent_ops.base", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.list_views", "agent_ops.tools", "agent_ops.wake", "agent_ops.desk_hook", "agent_ops.division_pause", "agent_ops.guards"]
 consumers = ["agent_ops.cli", "agent_ops.dirty_report", "agent_ops.leader_guard", "agent_ops.decisions", "agent_ops.list_views", "agent_ops.wake", "agent_ops.handoff_messages", "agent_ops.desks", "agent_ops.skeleton_stall"]
 
 [[module]]
@@ -773,7 +786,7 @@ budget_lines = 1023
 reason = "Split integrator queue, landing evidence verification, and external reconciliation from agent_ops.workers under decision b-20261211-2024-3768 (measured 989)."
 owns = "Merging completed unit branches through the integrator queue, verifying external landing evidence, and recording reconciled landings."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.module_scope", "agent_ops.sprawl_approvals", "agent_ops.tools", "agent_ops.units", "agent_ops.merge_holds"]
+may_import = ["agent_ops.base", "agent_ops.tiers", "agent_ops.claims", "agent_ops.module_scope", "agent_ops.sprawl_approvals", "agent_ops.tools", "agent_ops.units", "agent_ops.merge_holds"]
 consumers = ["agent_ops.cli", "agent_ops.hook", "agent_ops.workers", "agent_ops.dashboard_actions"]
 
 [[module]]
@@ -785,7 +798,7 @@ budget_lines = 1277
 reason = "Split worker spawning and T0 tick dispatch from landing/integration and test suites under decision b-20261211-2024-3768 (measured 1227)."
 owns = "Spawning parallel run workers into isolated worktrees and ticking eligible units, consult gates, and worker wakes."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.codex_launch", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.sprawl_approvals", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake", "agent_ops.worker_models", "agent_ops.division_pause", "agent_ops.skeleton_stall"]
+may_import = ["agent_ops.base", "agent_ops.tiers", "agent_ops.claims", "agent_ops.codex_launch", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.pane_tmp", "agent_ops.quota_select", "agent_ops.sprawl_approvals", "agent_ops.summary", "agent_ops.tools", "agent_ops.units", "agent_ops.wake", "agent_ops.worker_models", "agent_ops.division_pause", "agent_ops.skeleton_stall"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -850,7 +863,7 @@ budget_lines = 1961
 reason = "Split hook orchestration, session binding, and scope/mode gates from host adapters and tests under decision b-20261211-2024-3768 (measured 1926)."
 owns = "Binding host sessions to runs, prefetching unlocked Git state, and enforcing stop, plan, claim, scope, and mode gates."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.claims", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.gitrun", "agent_ops.hosts", "agent_ops.isolation", "agent_ops.landing", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.module_scope", "agent_ops.prebrief_audit", "agent_ops.release", "agent_ops.rules", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.preempt"]
+may_import = ["agent_ops.adhoc", "agent_ops.base", "agent_ops.tiers", "agent_ops.claims", "agent_ops.context_usage", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.gitrun", "agent_ops.hosts", "agent_ops.isolation", "agent_ops.landing", "agent_ops.leader_lifecycle", "agent_ops.message", "agent_ops.module_scope", "agent_ops.prebrief_audit", "agent_ops.release", "agent_ops.rules", "agent_ops.stop_defer", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.preempt", "agent_ops.guards"]
 consumers = []
 
 [[module]]
@@ -1124,7 +1137,7 @@ budget_lines = 1851
 reason = "Read-only trace, Sprawl, docs, division briefs, and nightly-review digest with per-division and general reports."
 owns = "Auditing run traces, division briefs, repository Sprawl/docs health, and nightly review verdicts into per-division and general Markdown digests."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_determinism", "agent_ops.garden_loop_health", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root", "agent_ops.garden_sprawl", "agent_ops.garden_usage_signals"]
+may_import = ["agent_ops.adhoc", "agent_ops.authority", "agent_ops.base", "agent_ops.cleanup", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.garden_determinism", "agent_ops.garden_loop_health", "agent_ops.garden_prune", "agent_ops.interactive", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.wake", "agent_ops.sprawl_approvals", "agent_ops.projects_root", "agent_ops.garden_sprawl", "agent_ops.garden_usage_signals", "agent_ops.guards"]
 consumers = ["agent_ops.cli"]
 
 [[module]]
@@ -1373,7 +1386,7 @@ budget_lines = 1637
 reason = "Split from agent_ops along the sprawl-audit verdict split (ADR 0002); budget at its measured size, source plus tests (decision 39), plus 15%, as scope-budget sets a split module."
 owns = "The agent-ops command line: declaring, inspecting, resuming and ending runs, standing oversee/division/brief commands, and parallel runs."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.base", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.maintenance", "agent_ops.recipe_exec", "agent_ops.dashboard_http", "agent_ops.dashboard_tui", "agent_ops.transcript_archive"]
+may_import = ["agent_ops.base", "agent_ops.tiers", "agent_ops.claims", "agent_ops.clean", "agent_ops.codex_hook_incidents", "agent_ops.codex_trust", "agent_ops.decisions", "agent_ops.dispatch_queue", "agent_ops.dispatch_worktree", "agent_ops.division_status", "agent_ops.divisions", "agent_ops.fleet", "agent_ops.garden", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.landing", "agent_ops.list_views", "agent_ops.message", "agent_ops.offload", "agent_ops.oversee", "agent_ops.pipeline", "agent_ops.prebrief_audit", "agent_ops.quota_select", "agent_ops.rules", "agent_ops.sprawl_approvals", "agent_ops.standing_desk", "agent_ops.summary", "agent_ops.token_usage", "agent_ops.tools", "agent_ops.units", "agent_ops.worker_models", "agent_ops.workers", "agent_ops.offload_return", "agent_ops.merge_holds", "agent_ops.desks", "agent_ops.chat", "agent_ops.division_pause", "agent_ops.host_clean", "agent_ops.executor_recovery", "agent_ops.preempt", "agent_ops.maintenance", "agent_ops.recipe_exec", "agent_ops.dashboard_http", "agent_ops.dashboard_tui", "agent_ops.transcript_archive", "agent_ops.dispatch_cleanup"]
 consumers = ["agent_ops.message"]
 
 [[module]]
@@ -2348,3 +2361,38 @@ owns = "Collecting bounded usage evidence and rendering findings for Garden."
 may_import = ["agent_ops.token_usage", "agent_ops.usage_events"]
 consumers = ["agent_ops.garden"]
 external = []
+
+[[module]]
+name = "agent_ops.guards"
+paths = ["plugin/scripts/agent_ops/guards.py", "plugin/scripts/agent_ops/guards_base.py", "plugin/scripts/agent_ops/guards_evidence.py", "plugin/scripts/agent_ops/guards_question.py", "plugin/scripts/agent_ops/guards_ready_ack.py"]
+tests = []
+# new module for d-20261218-1628-26f0 (plan docs/plans/2026-12-18-determinism-guards.md); measured 490 plus 15%
+budget_lines = 564
+reason = "The owner asked for code-enforced owner-question and ready-work acknowledgment rules after agents ignored the written ones. hook, handoffs and garden are over their Sprawl budgets, so the rules live here and each caller adds one call."
+owns = "Deciding whether an owner question carries a qualified owner-tier decision ID, whether a ready-work acknowledgment cites dispatches or exact-file holds covering every listed item, the [guards] modes, and the guard-deny, guard-would-deny and guard-error events."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.authority", "agent_ops.base", "agent_ops.decisions", "agent_ops.desks", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.isolation", "agent_ops.merge_holds", "agent_ops.rules", "agent_ops.sidecars", "agent_ops.tools"]
+consumers = ["agent_ops.hook", "agent_ops.handoffs", "agent_ops.handoff_cli_parser", "agent_ops.garden", "agent_ops.dispatch_cleanup"]
+
+[[module]]
+name = "agent_ops.dispatch_cleanup"
+paths = ["plugin/scripts/agent_ops/dispatch_cleanup.py", "plugin/scripts/agent_ops/dispatch_cleanup_checks.py"]
+tests = []
+# new module for d-20261218-1628-26f0 (plan docs/plans/2026-12-18-determinism-guards.md); measured 284 plus 15%
+budget_lines = 327
+reason = "The oversee carve-out for removing one untouched dispatch worktree was done by hand; bulk cleanup force-prunes, so it is not a safe single-dispatch tool."
+owns = "Removing one local dispatch worktree whose HEAD is its base commit, with no live agent, process or busy pane inside it, plus its branch, idle panes and record, without --force."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cleanup_prune", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.guards", "agent_ops.host_clean", "agent_ops.interactive", "agent_ops.tools"]
+consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "tests.guards"
+paths = []
+tests = ["plugin/tests/test_guards.py", "plugin/tests/test_dispatch_cleanup.py"]
+budget_lines = 754
+reason = "Temp-dir coverage for agent_ops.guards and agent_ops.dispatch_cleanup (d-20261218-1628-26f0); measured 655 plus 15%."
+owns = "Regression coverage that owner questions need a qualified owner-tier decision, ready-work acks need covering evidence, batch acks skip uncovered checks, the garden counts guard events, and dispatch-cleanup removes only untouched worktrees without --force."
+capabilities = []
+may_import = []
+consumers = []

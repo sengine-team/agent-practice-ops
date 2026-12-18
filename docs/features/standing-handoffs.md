@@ -64,6 +64,15 @@ the check's `ready-work:<division>:<fingerprint>` key onto its own line in the
 brief summary or use it as the hold key. The delivery pass skips that fingerprint
 until the brief is resolved or the hold is released.
 
+`handoff ack` refuses a ready-work check until every listed item is covered.
+Cite `--dispatched ID` for an active dispatch of the division whose prompt
+names the item, or `--hold ID` for an open hold whose detail has a `files:` line
+and an `items:` line naming the item, keyed to an active dispatch that changes
+every listed file. Both flags repeat. The `ready-work:` key above still covers
+the whole check. `--new` and `--all` acknowledge the other notices, leave
+uncovered checks in the inbox and exit 1. See
+[determinism guards](determinism-guards.md).
+
 A linked run needs an open handoff ID. Herdr must show an active linked worker
 for the run to suppress reminders. The first delivery covers an order with no
 linked runs. The tick sends one notice when it finds no active worker for a

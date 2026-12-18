@@ -1,6 +1,6 @@
 """Capability tiers, canonical execution modes, and reversibility bounds.
 
-Pure types shared by ``agent_ops.base``, ``rules``, ``units``, ``workers``,
+Pure types shared by ``rules``, ``units``, ``workers``,
 ``hook``, and ``cli`` without crossing module import boundaries.
 """
 
