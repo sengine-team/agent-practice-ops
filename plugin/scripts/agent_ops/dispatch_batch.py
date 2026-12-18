@@ -43,6 +43,7 @@ class BatchSpawn:
     environ: Mapping[str, str] | None = None
     worker_kind: str | None = None
     worker_model: str | None = None
+    codex_config: tuple[str, ...] = ()
 
 
 def active_writable_count(
@@ -97,6 +98,8 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
             extra = worker_models.launch_args(
                 kind, extra, req.worker_model, req.environ
             )
+        if kind == "codex":
+            extra = worker_models.codex_config_args(kind, extra, req.codex_config)
         _ = spawn.spawn(
             req.repo,
             req.run_id,
@@ -112,6 +115,7 @@ def _spawn_one(req: BatchSpawn, row: units.Unit, herdr: Runner) -> bool:
                 pinned is None
                 and req.worker_kind != "codex"
                 and req.worker_model is None
+                and not (kind == "codex" and req.codex_config)
             ),
         )
     except (

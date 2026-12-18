@@ -84,6 +84,7 @@ class DispatchOptions:
     scope: str = ""
     design_base: str = ""
     legacy_build: bool = False
+    codex_config: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -171,9 +172,11 @@ def worker_host(
     opts: DispatchOptions, ctx: quota_select.SelectContext
 ) -> tuple[str, tuple[str, ...], bool]:
     """Pick the worker host and flags; refuse a model that belongs to another host."""
-    picked = _pick_host(opts, ctx)
-    quota_desks.require_model_fits(picked[0], picked[1])
-    return picked
+    kind, args, fallback = _pick_host(opts, ctx)
+    quota_desks.require_model_fits(kind, args)
+    if not opts.codex_config:
+        return kind, args, fallback
+    return kind, worker_models.codex_config_args(kind, args, opts.codex_config), False
 
 
 def _pick_host(
@@ -268,6 +271,7 @@ def options_from_args(args: argparse.Namespace, perm_fn: PermFn) -> DispatchOpti
         priority=_arg_str(args, "priority"),
         design=_arg_str(args, "design"),
         scope=_arg_str(args, "scope"),
+        codex_config=tuple(getattr(args, "codex_config", None) or ()),
     )
 
 

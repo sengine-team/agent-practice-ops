@@ -363,6 +363,7 @@ def _run_from(data: Mapping[str, object]) -> Run:
         drain_grace_s=_drain_grace(data),
         worker_kind=_opt_text(data, "worker_kind"),
         worker_model=_opt_text(data, "worker_model"),
+        codex_config=_opt_texts(data, "codex_config"),
     )
 
 

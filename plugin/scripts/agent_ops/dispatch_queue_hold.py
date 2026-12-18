@@ -72,6 +72,7 @@ def hold(
         design=opts.design,
         scope=opts.scope,
         design_required=opts.mode == "build",
+        codex_config=list(opts.codex_config),
     )
     position = store.enqueue(entry)
     note = preempt_admission.hold_note(
