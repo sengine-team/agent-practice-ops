@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import (
+    division_ready_stall,
     divisions,
     garden_host,
     garden_providers,
@@ -152,9 +153,16 @@ def scan_host(
 def scan_handoffs(
     scope: GardenScope,
     by_div: dict[str, list[str]],
+    exec_fn: ExecFn,
 ) -> list[str]:
     stalled: dict[str, list[str]] = {}
-    for div, line in wake.stuck_handoff_findings(paths.state_dir(), now=scope.now):
+    root = paths.state_dir()
+    for div, line in [
+        *wake.stuck_handoff_findings(root, now=scope.now),
+        *division_ready_stall.live_stall_findings(
+            root, scope.loaded, scope.now, exec_fn
+        ),
+    ]:
         stalled.setdefault(div, []).append(line)
         by_div.setdefault(div, []).append(line)
     if scope.target is not None:

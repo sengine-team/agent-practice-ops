@@ -1,4 +1,4 @@
-"""Detect open ready work for divisions that have zero active dispatches or runs."""
+"""Detect open ready work for divisions, including work independent of active dispatches."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from agent_ops import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     from agent_ops.commands import Runner
@@ -38,7 +38,16 @@ class ReadyScope:
     held: frozenset[str] = frozenset()
 
 
-def _ready_handoffs(safe: str, scope: ReadyScope) -> list[str]:
+def _handoff_refs(row: Mapping[str, object]) -> frozenset[str]:
+    text = f"{row.get('id') or ''} {row.get('title') or ''} {row.get('message') or ''}"
+    return division_ready_active.work_refs(text)
+
+
+def _ready_handoffs(
+    safe: str,
+    scope: ReadyScope,
+    clear: Callable[[frozenset[str]], bool] = lambda _refs: True,
+) -> list[str]:
     out: list[str] = []
     rows = divisions.read_json_list(scope.root / "handoffs" / f"{safe}.json")
     priority = {"high": 0, "low": 2}
@@ -50,7 +59,7 @@ def _ready_handoffs(safe: str, scope: ReadyScope) -> list[str]:
             continue
         pending = not standing and hid not in scope.held and hid not in scope.obsolete
         aged = delivered is not None and scope.moment - delivered >= scope.grace_s
-        if pending and aged:
+        if pending and aged and clear(_handoff_refs(row)):
             out.append(f"handoff {hid}: {row.get('title') or hid}")
     return out
 
@@ -101,18 +110,34 @@ def load_activity_index(
     )
 
 
+def independent_handoffs(
+    division: str, scope: ReadyScope, index: division_ready_active.ActivityIndex
+) -> tuple[str, ...]:
+    """Ready handoffs that name no ID claimed by the division's active work."""
+    safe = division.replace("/", "_").strip() or "general"
+    return tuple(
+        _ready_handoffs(safe, scope, lambda refs: index.independent(division, refs))
+    )
+
+
 def ready_work_items(
     div: divisions.Division,
     loaded: Mapping[str, divisions.Division],
     scope: ReadyScope,
 ) -> tuple[str, ...]:
-    """Return open ready work for ``div`` when zero dispatches/runs are active."""
+    """Return open ready work for ``div``.
+
+    An active owner question silences everything. While queued launches or run
+    workers are active, only handoffs that name none of their IDs are returned.
+    """
     index = scope.activity or load_activity_index(scope.root, loaded)
-    if div.name in index.active_divs:
+    safe = div.name.replace("/", "_").strip() or "general"
+    if div.name in index.blocked_divs:
         return ()
+    if div.name in index.active_divs:
+        return independent_handoffs(div.name, scope, index)
     latest = index.latest_at.get(div.name, 0.0)
     merged = index.merged_ids.get(div.name, frozenset())
-    safe = div.name.replace("/", "_").strip() or "general"
     items = _ready_handoffs(safe, scope) + _ready_briefs(div.name, scope, merged)
     window = (scope.grace_s, scope.window_s)
     repos = (
