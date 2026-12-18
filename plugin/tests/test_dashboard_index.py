@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import pytest
+from agent_ops import dashboard_index_live
 from agent_ops.dashboard_index import (
     DashboardIndex,
     DecodedLine,
@@ -15,6 +17,10 @@ from agent_ops.dashboard_index import (
     UsageFact,
     UsageQuery,
 )
+from agent_ops.dashboard_index_live import UsageCollector
+from agent_ops.token_usage_store import save_session_record
+from agent_ops.token_usage_types import SessionRecord, TurnUsage, session_key_for
+from agent_ops.usage_breakdown_values import TokenBuckets
 from agent_ops.usage_breakdowns import (
     ContextObservation,
     ModelUsage,
@@ -56,6 +62,124 @@ REVIEW = UsageFact(
     turns=1,
     context_tokens=10_000,
 )
+
+
+def _record(context_tokens: int) -> SessionRecord:
+    return SessionRecord(
+        session_key="session",
+        host="codex",
+        model="model-a",
+        transcript_path="missing.jsonl",
+        division="practice",
+        repo="repo",
+        run_id="run",
+        unit_id="unit",
+        mode="build",
+        session_id="session",
+        updated_at=AS_OF,
+        turn_count=1,
+        model_calls=1,
+        cumulative=TokenBuckets(100_000, output=1),
+        turns=(
+            TurnUsage(
+                1,
+                TokenBuckets(100_000, output=1),
+                model="model-a",
+                timestamp=AS_OF - 1,
+                context=ContextObservation(turn_id="turn", input_tokens=context_tokens),
+            ),
+        ),
+    )
+
+
+def test_live_collector_compacts_history_and_tracks_turn_context(tmp_path, monkeypatch):
+    records = [_record(100_000)]
+    monkeypatch.setattr(
+        dashboard_index_live,
+        "_dashboard_records",
+        lambda *_args, **_kwargs: iter(records),
+    )
+    with DashboardIndex(tmp_path / "usage.sqlite") as index:
+        collector = UsageCollector(index, tmp_path)
+        collector.refresh(AS_OF)
+        signature = collector._seen["session"]
+        assert isinstance(signature[0], bytes)
+        assert len(signature[0]) == 32
+
+        records[:] = [_record(200_000)]
+        collector.refresh(AS_OF + 1)
+        result = index.query_usage(
+            UsageQuery(group="context", window="7d"), as_of=AS_OF + 1
+        )
+        assert result.top_sessions[0].peak_input_tokens == 200_000
+
+
+def _source_for_streaming(tmp_path):
+    source = tmp_path / "rollout-codex.jsonl"
+    source.write_text(
+        json.dumps(
+            {
+                "type": "token_usage_record",
+                "timestamp": 1,
+                "payload": {
+                    "model": "model-a",
+                    "turn_id": "turn",
+                    "usage": {"input_tokens": 100_000, "output_tokens": 1},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    os.utime(source, (1, 1))
+    return source
+
+
+def _saved_record(source, updated_at, division):
+    base = _record(100_000)
+    return replace(
+        base,
+        session_key=session_key_for("codex", str(source)),
+        transcript_path=str(source),
+        updated_at=updated_at,
+        division=division,
+    )
+
+
+def _write_binding(root, source, updated_at, division):
+    binding = root / "usage" / "bindings" / "binding.json"
+    binding.parent.mkdir(parents=True)
+    binding.write_text(
+        json.dumps(
+            {
+                "host": "codex",
+                "transcript_path": str(source),
+                "division": division,
+                "updated_at": updated_at,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_streamed_sessions_keep_current_stored_record_over_binding(tmp_path):
+    source = _source_for_streaming(tmp_path)
+    save_session_record(_saved_record(source, 200, "stored"), tmp_path)
+    _write_binding(tmp_path, source, 300, "binding")
+    records = list(dashboard_index_live._dashboard_records(tmp_path, 100, 300))
+    assert [(record.updated_at, record.division) for record in records] == [
+        (200, "stored")
+    ]
+
+
+def test_streamed_sessions_do_not_retain_expired_stored_dedupe_keys(tmp_path):
+    source = _source_for_streaming(tmp_path)
+    save_session_record(_saved_record(source, 10, "stored"), tmp_path)
+    _write_binding(tmp_path, source, 200, "binding")
+    records = list(dashboard_index_live._dashboard_records(tmp_path, 100, 200))
+    assert [(record.updated_at, record.division) for record in records] == [
+        (200, "binding")
+    ]
 
 
 def test_complete_lines_decoder_state_rollback_and_rebuild(tmp_path):

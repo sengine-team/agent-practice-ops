@@ -55,7 +55,7 @@ from agent_ops.dashboard_index_types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable
     from pathlib import Path
     from types import TracebackType
 
@@ -170,7 +170,7 @@ class DashboardIndex:
 
     def refresh_sources(
         self,
-        changed: Mapping[str, Iterable[UsageFact]],
+        changed: Iterable[tuple[str, Iterable[UsageFact]]],
         removed: Iterable[str],
         *,
         observed_at: float,
@@ -178,13 +178,13 @@ class DashboardIndex:
         """Publish one refresh, including source removals, in a single commit."""
         with self._write_lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
+            for source_id, facts in changed:
+                _ = self._replace_source(source_id, facts, observed_at)
             for source_id in removed:
                 self._delete_source(source_id)
                 self._connection.execute(
                     "DELETE FROM source_checkpoints WHERE source_id = ?", (source_id,)
                 )
-            for source_id, facts in changed.items():
-                _ = self._replace_source(source_id, facts, observed_at)
 
     def _replace_source(
         self, source_id: str, facts: Iterable[UsageFact], moment: float

@@ -34,6 +34,9 @@ class Server(Protocol):
     def __call__(self, application: Application, *, host: str, port: int) -> None: ...
 
 
+COLLECT_INTERVAL_SECONDS = 30
+
+
 def serve(application: Application, server: Server, *, port: int = 8765) -> None:
     """Pass the WSGI application to the runtime adapter on IPv4 loopback."""
     if not 1 <= port <= 65535:
@@ -109,7 +112,7 @@ def _collect_loop(
             snapshot.fail("usage", "corrupt")
         else:
             snapshot.observe("usage", {}, time.time())
-        _ = stop.wait(1)
+        _ = stop.wait(COLLECT_INTERVAL_SECONDS)
 
 
 def _serve_command(args: argparse.Namespace) -> int:
