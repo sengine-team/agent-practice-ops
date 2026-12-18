@@ -360,19 +360,19 @@ def test_standing_division_remit_does_not_cover_another_divisions_repo(
 
 
 @pytest.mark.parametrize(
-    ("basis", "recorded"), [("reserved-action", False), ("binding-rule", True)]
+    ("basis", "recorded"),
+    [("reserved-action", False), ("binding-rule", True), (None, True)],
 )
 def test_local_disposition_refuses_reserved_action_basis(
-    approvals: tuple[Path, Callable[..., None]], basis: str, recorded: bool
+    approvals: tuple[Path, Callable[..., None]], basis: str | None, recorded: bool
 ) -> None:
     repo, _ = approvals
     key, scope = "q-reserved", "redesign:parser"
     provenance = dict.fromkeys(decision_records.PROVENANCE_FIELDS, "Grounds")
     row = {"id": key, "kind": "question", "division": "public-domain"}
     path = decision_records.path_for_decisions()
-    divisions.write_json_list(
-        path, [row | {"provenance": provenance | {"basis": basis}}]
-    )
+    extra = {} if basis is None else {"provenance": provenance | {"basis": basis}}
+    divisions.write_json_list(path, [row | extra])
     local = briefs.add_brief(
         briefs.BriefInput(
             "public-domain", "Disposition", f"{scope}\n{key}", "info", repo=str(repo)

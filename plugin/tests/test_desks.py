@@ -527,7 +527,8 @@ def test_decisions_tick_uses_3s_herdr_timeout_and_notifies_briefs_when_scan_fail
     monkeypatch.setattr(decision_queue, "make_runner", fail_runner)
     monkeypatch.setattr(decisions_cli, "make_runner", fail_runner)
     brief = briefs.add_brief(
-        briefs.BriefInput("agent-practice", "Brief", "Needs review"), now=5
+        briefs.BriefInput("agent-practice", "Brief", "Needs review\nescalate: oversee"),
+        now=5,
     )
     assert cli.main(["decisions", "scan"], now=10) == 0
     assert not decision_queue.tick(20.0)

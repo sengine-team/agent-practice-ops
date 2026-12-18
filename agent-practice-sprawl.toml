@@ -1425,6 +1425,7 @@ paths = [
     "plugin/scripts/agent_ops/decision_dashboard_receipts.py",
     "plugin/scripts/agent_ops/decision_choices.py",
     "plugin/scripts/agent_ops/decision_recovery.py",
+    "plugin/scripts/agent_ops/decision_lead_grace.py",
     "plugin/scripts/agent_ops/decision_routes.py",
     "plugin/scripts/agent_ops/decision_queue.py",
     "plugin/scripts/agent_ops/decision_qualification.py",

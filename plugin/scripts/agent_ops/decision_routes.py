@@ -128,7 +128,7 @@ def notify_reviews(
         _ = watermark.pop("covered", None)
 
 
-def _wake_brief_review(row: JsonObject) -> None:
+def _wake_brief_review(row: JsonObject, now: float) -> None:
     if row.get("provenance") is not None or row.get("review_notified"):
         return
     found = divisions.find_desk(field(row, "division"), divisions.load_divisions())
@@ -143,7 +143,7 @@ def _wake_brief_review(row: JsonObject) -> None:
         )
         if res.outcome != "queued":
             return
-    row["review_notified"] = True
+    row.update(review_notified=True, review_notified_at=now)
 
 
 _REVIEW_GUIDANCE = (
@@ -165,7 +165,7 @@ def _review_question(
     purpose = review_purpose(row)
     if row.get("source") == "brief":
         if purpose == "review":
-            _wake_brief_review(row)
+            _wake_brief_review(row, now)
         return
     receipt = field(row, f"{purpose}_receipt")
     item = receipts.get(receipt)

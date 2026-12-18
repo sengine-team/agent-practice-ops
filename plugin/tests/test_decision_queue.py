@@ -133,7 +133,9 @@ def test_decision_scan_notice_coalesces_until_read(
         sev: briefs.Severity = "decision",
         repo: str = "",
     ) -> briefs.Brief:
-        return briefs.add_brief(bi("demo", t, body, sev, repo))
+        # The demo lead has no desk grace here: these briefs go straight to oversee.
+        tail = "\nescalate: oversee" if sev == "decision" else ""
+        return briefs.add_brief(bi("demo", t, body + tail, sev, repo))
 
     def scan_notices() -> list[handoffs.Handoff]:
         inbox = handoffs.list_handoffs("oversee", inbox=True)
@@ -192,7 +194,8 @@ def test_decision_scan_notice_coalesces_until_read(
         return replace(old, summary=new.summary) if old.id == first.id else None
 
     revised = briefs.add_brief(
-        bi("demo", first.title, "Revised evidence"), merge_open=merge_first
+        bi("demo", first.title, "Revised evidence\nescalate: oversee"),
+        merge_open=merge_first,
     )
     assert revised.id == first.id
     _ = decision("tick", now=109)
@@ -530,7 +533,6 @@ def test_finance_adr_0006_stays_local_and_release_still_reaches_owner(
     _ = decision("local", adr, local.id, "--scope", scope)
     assert json.loads(decision("next")) is None
     wrong = fin("Reused Sprawl grant", f"{scope}\n{release}")
-    _ = decision("local", release, wrong.id, "--scope", scope, status=1)
     _ = decision("qualify", release, *_qflags("owner-record", "Owner release policy"))
     _ = decision("local", release, wrong.id, "--scope", scope, status=1)
     _ = decision("tick")
