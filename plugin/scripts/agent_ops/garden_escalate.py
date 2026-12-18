@@ -75,6 +75,10 @@ def _advance(rows: Sequence[str], prev: Obj, now: float, same: bool) -> list[Ent
     return list(seen.values())
 
 
+# Merge conflicts and unactioned handoffs need their owner, not a guardrail builder.
+_NOT_GUARDRAIL_WORK = ("dispatch-worktree:", "handoff: ")
+
+
 def file_level3_brief(div: str, item: Entry, now: float) -> str | None:
     t = f"Garden guardrail needed: {item.key}"
     if any(b.severity == "decision" and b.title == t for b in briefs.list_briefs(div)):
@@ -92,7 +96,7 @@ def run_level3(
     for item in rows:
         target = (
             own
-            if not item.key.startswith("dispatch-worktree:")
+            if not item.key.startswith(_NOT_GUARDRAIL_WORK)
             and garden_comms.finding_owner(item.key, item.text, div, loaded) == div
             else other
         )

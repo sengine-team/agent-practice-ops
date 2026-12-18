@@ -176,3 +176,20 @@ def test_level3_preserves_remaining_and_partitions_foreign_divisions(
     _ = garden_escalate.escalate("agent-practice", ["events: new-err x1"], now=37000.0)
     _ = garden_escalate.escalate("agent-practice", ["events: new-err x2"], now=44200.0)
     assert len(handoffs.list_handoffs("agent-practice")) == before
+
+
+def test_unactioned_handoff_stays_with_lead_not_guardrail_builder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _setup_ap(tmp_path, monkeypatch)
+    stuck = (
+        "handoff: delivered without action for 30m [agent-practice] "
+        "h-20261214-1032-64a0 — Surface unactioned Proposed items"
+    )
+    _run_l3([stuck], calls, CommandResult(0, stdout="d-20261218-0446-ce79\n"))
+
+    assert calls == []
+    latest = max(handoffs.list_handoffs("agent-practice"), key=lambda h: h.created)
+    assert "L3 dispatched" not in latest.message
+    assert "L3 remaining (1):" in latest.message
+    assert "h-20261214-1032-64a0" in latest.message
