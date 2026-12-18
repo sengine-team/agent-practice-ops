@@ -15,12 +15,12 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
         "permissions"
     ]
     allow, deny = set(perms["allow"]), set(perms["deny"])
-    assert {"unsandboxed(agent-ops *)", "command(custom-tool *)"} <= allow
-    assert not ({"command(git commit *)", "command(git push *)"} & allow)
+    assert {"unsandboxed(agent-ops)", "command(custom-tool)"} <= allow
+    assert not ({"command(git commit)", "command(git push)"} & allow)
     assert {
-        "command(gh release *)",
-        "command(git push --force *)",
-        "command(docker rmi *)",
+        "command(gh release)",
+        "command(git push --force)",
+        "command(docker rmi)",
         "read_file(~/.ssh/**)",
     } <= deny
 
@@ -39,11 +39,11 @@ def test_role_allow_and_deny_rules_for_agy_and_claude() -> None:
     bypass_agy = permission_args("agy", permissions=PermSpec("bypass", "route"))
     b_perms = json.loads(bypass_agy[bypass_agy.index("--settings") + 1])["permissions"]
     assert {
-        "command(agent-ops *)",
-        "unsandboxed(agent-ops *)",
-        "command(just *)",
+        "command(agent-ops)",
+        "unsandboxed(agent-ops)",
+        "command(just)",
     } <= set(b_perms["allow"])
-    assert {"command(gh release *)", "command(rm -rf ~ *)"} <= set(b_perms["deny"])
+    assert {"command(gh release)", "command(rm -rf ~)"} <= set(b_perms["deny"])
 
     agy_operator = operator_args("agy", PermSpec("bypass", "route"))
     assert agy_operator == [
@@ -85,3 +85,24 @@ def test_grok_bypass_omits_deny_flags_while_auto_and_other_hosts_unchanged() -> 
         operator_args("grok", PermSpec("prompt", "route"), ("--no-memory",)),
         operator_args("grok", PermSpec("bypass", "build")),
     ) == (["--no-subagents"], [])
+
+
+def test_route_allows_knowledge_writes_but_no_interpreter_ssh_or_push() -> None:
+    from agent_ops.host_perms import role_commands
+
+    allow, deny = role_commands(PermSpec("bypass", "route"))
+    assert "knowledge-remember" in allow
+    assert "knowledge-remember search" not in allow
+    forbidden = {"python", "python3", "bash", "sh", "node", "ssh", "sudo", "git push"}
+    assert not (forbidden & set(allow))
+    assert {"sudo", "pkexec", "git push --force"} <= set(deny)
+
+
+def test_agy_rules_are_word_prefixes_without_glob_suffix() -> None:
+    args = permission_args("agy", permissions=PermSpec("bypass", "route"))
+    perms = json.loads(args[args.index("--settings") + 1])["permissions"]
+    rules = [*perms["allow"], *perms["deny"]]
+    assert not [
+        r for r in rules if r.startswith(("command(", "unsandboxed(")) and " *)" in r
+    ]
+    assert "command(sudo)" in perms["deny"]

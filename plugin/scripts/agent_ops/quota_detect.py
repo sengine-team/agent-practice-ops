@@ -15,6 +15,11 @@ if TYPE_CHECKING:
 
     from agent_ops.commands import CommandResult, Runner
 
+
+class OverrideError(ValueError):
+    """The quota service could not determine a usable temporary override."""
+
+
 OVERSEE_AGY_MODEL = "gemini-4-neon-low"
 QUOTA_SELECT_BIN = "agent-practice-quota-select"
 DIVISION_AGY_MODEL = "gemini-4-neon-low"

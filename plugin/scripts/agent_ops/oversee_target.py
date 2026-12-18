@@ -5,21 +5,24 @@ from __future__ import annotations
 import json
 import socket
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import divisions, divisions_match
-from agent_ops.jsontypes import JsonObject, loads_object
+from agent_ops.jsontypes import JsonObject, is_list, loads_object
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from agent_ops.commands import CommandResult, Runner
+    from agent_ops.rotate_policy import Leader, RotationState
 
 WORKSPACE_LABEL = divisions.workspace_label(None)
 LEGACY_WORKSPACE_LABEL = "oversee-runs"
 AGENT_NAME = divisions.agent_name(None)
 LEGACY_AGENT_NAME = "oversee-runs"
 _SOCKET_TIMEOUT_S = 5.0
+PROC_ROOT = Path("/proc")
 
 
 class OverseeError(RuntimeError):
@@ -158,6 +161,43 @@ def leader_env(target: OverseeTarget) -> tuple[tuple[str, str], ...]:
     if division := values.get("AGENT_OPS_DIVISION"):
         values["AGENT_RUNS_DIVISION"] = division
     return tuple(values.items())
+
+
+def _foreground(stdout: str) -> list[JsonObject]:
+    node: object = loads_object(stdout)
+    for key in ("result", "process_info", "foreground_processes"):
+        node = node.get(key) if isinstance(node, JsonObject) else None
+    return [p for p in node if isinstance(p, JsonObject)] if is_list(node) else []
+
+
+def _route_env(pid: object) -> bool:
+    try:
+        raw = b"\0" + (PROC_ROOT / str(pid) / "environ").read_bytes()
+    except OSError:
+        return True
+    return b"\0AGENT_RUNS_MODE=route\0" in raw
+
+
+def agy_leader_degraded(runner: Runner, pane_id: str) -> bool:
+    """True when the agy leader in ``pane_id`` runs without its launch flags.
+
+    Herdr restores agy desks as a bare ``agy --conversation ID``, dropping the
+    ``--settings`` rules and route identity. Unknown state reads as not degraded.
+    """
+    res = runner(["pane", "process-info", "--pane", pane_id])
+    for proc in _foreground(res.stdout):
+        argv = proc.get("argv")
+        if is_list(argv) and argv and Path(str(argv[0])).name == "agy":
+            return "--settings" not in argv or not _route_env(proc.get("pid"))
+    return False
+
+
+def lost_launch_flags(runner: Runner, leader: Leader, state: RotationState) -> str:
+    """Say why a resting agy leader relaunches with its flags, or return empty."""
+    can_drop = state.handoff_ready or not state.busy
+    resting = can_drop and leader.kind == "agy" and leader.status in {"idle", "done"}
+    lost = resting and agy_leader_degraded(runner, leader.pane_id)
+    return " (agy launch flags missing)" if lost else ""
 
 
 def general_target() -> OverseeTarget:

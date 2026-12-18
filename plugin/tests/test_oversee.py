@@ -73,9 +73,9 @@ def test_ensure_oversee_starts_workspace_at_top_with_agy_neon() -> None:
     want = {"--model", "gemini-4-neon-low", "--dangerously-skip-permissions"}
     assert want <= set(sc)
     perms = json.loads(sc[sc.index("--settings") + 1])["permissions"]
-    deny = ("gh release *", "git push --force *", "rm -rf ~ *")
+    deny = ("gh release", "git push --force", "rm -rf ~")
     assert (
-        "command(agent-ops *)" in perms["allow"],
+        "command(agent-ops)" in perms["allow"],
         all(f"command({p})" in perms["deny"] for p in deny),
     ) == (True, True)
     assert any(c[:2] == ["agent", "prompt"] for c in calls)
@@ -237,5 +237,134 @@ def test_oversee_division_does_not_pin_top(tmp_path: Path) -> None:
             str(Path.home() / ".local/share/agent-practices"),
             str(Path.home() / ".local/state/agent-ops"),
         } <= set(launched)
-        assert "command(agent-ops *)" in settings["allow"]
-        assert "command(git push --force *)" in settings["deny"]
+        assert "command(agent-ops)" in settings["allow"]
+        assert "command(git push --force)" in settings["deny"]
+
+
+def _proc_info_runner(argv: list[str], pid: int = 4242) -> Runner:
+    procs = [{"argv": argv, "pid": pid}, {"argv": ["python3", "mcp.py"], "pid": 7}]
+    info = {"result": {"process_info": {"foreground_processes": procs}}}
+
+    def run(args: Sequence[str]) -> CommandResult:
+        assert list(args[:3]) == ["pane", "process-info", "--pane"]
+        return CommandResult(0, json.dumps(info), "")
+
+    return run
+
+
+def _write_environ(root: Path, pid: int, env: dict[str, str]) -> None:
+    d = root / str(pid)
+    d.mkdir(parents=True)
+    _ = (d / "environ").write_bytes(
+        b"\0".join(f"{k}={v}".encode() for k, v in env.items()) + b"\0"
+    )
+
+
+@pytest.mark.parametrize(
+    ("argv", "env", "degraded"),
+    [
+        (["/x/agy", "--conversation", "c1"], {"HERDR_PANE_ID": "w:p"}, True),
+        (["/x/agy", "--settings", "{}"], {"AGENT_RUNS_MODE": "build"}, True),
+        (["/x/agy", "--conversation", "c1"], {"AGENT_RUNS_MODE": "route"}, True),
+        (["/x/agy", "--settings", "{}"], {"AGENT_RUNS_MODE": "route"}, False),
+        (["/usr/bin/claude", "--resume"], {}, False),
+    ],
+)
+def test_agy_leader_degraded_reads_argv_and_environ(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    argv: list[str],
+    env: dict[str, str],
+    *,
+    degraded: bool,
+) -> None:
+    from agent_ops import oversee_target
+
+    _write_environ(tmp_path, 4242, env)
+    monkeypatch.setattr(oversee_target, "PROC_ROOT", tmp_path)
+    runner = _proc_info_runner(argv)
+    assert oversee_target.agy_leader_degraded(runner, "w:p") is degraded
+
+
+def test_agy_leader_degraded_needs_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import oversee_target
+
+    monkeypatch.setattr(oversee_target, "PROC_ROOT", tmp_path)
+    flagged = ["/x/agy", "--settings", "{}"]
+    assert not oversee_target.agy_leader_degraded(_proc_info_runner(flagged), "w:p")
+
+    def broken(_args: Sequence[str]) -> CommandResult:
+        return CommandResult(1, "", "no pane")
+
+    assert not oversee_target.agy_leader_degraded(broken, "w:p")
+
+
+def _agy_leader_herdr(status: str, argv: list[str]) -> Runner:
+    leader = {
+        "name": "ovr-ap",
+        "agent": "agy",
+        "agent_status": status,
+        "state_change_seq": 5,
+        "workspace_id": "wH2",
+        "pane_id": "wH2:p7",
+    }
+    info = {"process_info": {"foreground_processes": [{"argv": argv, "pid": 4242}]}}
+    data: dict[tuple[str, ...], object] = {
+        ("workspace", "list"): {
+            "workspaces": [
+                {"workspace_id": "wH2", "label": "ap:ovr", "agent_status": status}
+            ]
+        },
+        ("agent", "list"): {"agents": [leader]},
+        ("pane", "process-info"): info,
+        ("pane", "list"): {
+            "panes": [{"workspace_id": "wH2", "pane_id": "wH2:p7", "tab_id": "t7"}]
+        },
+        ("tab", "list"): {"tabs": [{"tab_id": "t7", "label": "ap:ovr"}]},
+    }
+
+    def run(args: Sequence[str]) -> CommandResult:
+        return CommandResult(
+            0, json.dumps({"result": data.get(tuple(args[:2]), {})}), ""
+        )
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("status", "argv", "expected"),
+    [
+        (
+            "idle",
+            ["/x/agy", "--conversation", "c1"],
+            "rotated ap:ovr -> agy (wH2:p9) (agy launch flags missing)",
+        ),
+        ("working", ["/x/agy", "--conversation", "c1"], "skipped ap:ovr (working)"),
+        ("idle", ["/x/agy", "--settings", "{}"], "skipped ap:ovr (idle)"),
+    ],
+)
+def test_rotation_relaunches_resting_agy_leader_missing_flags(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
+    argv: list[str],
+    expected: str,
+) -> None:
+    from agent_ops import oversee_target, rotate
+
+    _write_environ(tmp_path, 4242, {"AGENT_RUNS_MODE": "route"})
+    monkeypatch.setattr(oversee_target, "PROC_ROOT", tmp_path)
+    divs = divisions.parse_divisions({"agent-practice": {"short": "ap"}})
+    seen: list[str] = []
+
+    def relaunch(_d: object, _w: object, kind: str, _r: object) -> tuple[str, str]:
+        seen.append(kind)
+        return kind, "wH2:p9"
+
+    out = rotate.run_rotation(
+        _agy_leader_herdr(status, argv), divs, "ap", rotate.Rotation(relaunch)
+    )
+    assert out == [expected]
+    assert seen == (["agy"] if expected.startswith("rotated") else [])

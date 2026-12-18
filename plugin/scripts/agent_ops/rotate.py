@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -12,6 +12,7 @@ from agent_ops import (
     inbox_cutover,
     leader_load,
     oversee_sessions,
+    oversee_target,
     oversee_workspace,
     prompt_snapshot,
     prompts,
@@ -138,13 +139,17 @@ def _apply_one(
         return f"held {leader.label} (Oversee inbox cutover)"
     leader = oversee_workspace.mark_leaderless(runner, leader, opts.leaderless)
     state = _build_state(leader, load, force=opts.force)
-    action = rotation_action(state, force=opts.force)
+    restored = oversee_target.lost_launch_flags(runner, leader, state)
+    action = rotation_action(
+        replace(state, flags_lost=bool(restored)), force=opts.force
+    )
     if action == "nudge":
         return _nudge(leader, rotate_policy.nudge_reason(state, load.describe()))
     if action == "hold":
         return rotate_policy.held_line(leader, state, load.describe())
     if action == "rotate":
-        return _rotate(runner, leader, opts.relaunch)
+        line = _rotate(runner, leader, opts.relaunch)
+        return f"{line}{restored}"
     pruned = (
         rotate_herdr.prune_stale_panes(runner, leader.ws_id, leader.ws_label)
         if leader.name

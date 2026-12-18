@@ -24,16 +24,13 @@ from agent_ops.quota_detect import (
     picked_model_args,
     stale_hint_flags,
 )
+from agent_ops.quota_detect import OverrideError as OverrideError
 from agent_ops.quota_detect import oversee_host as oversee_host
 
 _ = (DIVISION_AGY_MODEL, KINDS, OVERSEE_AGY_MODEL, WORKER_AGY_MODEL)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-
-class OverrideError(ValueError):
-    """The quota service could not determine a usable temporary override."""
 
 
 def active_override(

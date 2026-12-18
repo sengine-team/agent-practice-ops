@@ -14,6 +14,7 @@ from agent_ops import (
     herdr_launch,
     host_pin,
     interactive,
+    quota_desks,
     quota_select,
     wake,
     worker_models,
@@ -167,6 +168,15 @@ def _arg_str(args: argparse.Namespace, name: str) -> str:
 
 
 def worker_host(
+    opts: DispatchOptions, ctx: quota_select.SelectContext
+) -> tuple[str, tuple[str, ...], bool]:
+    """Pick the worker host and flags; refuse a model that belongs to another host."""
+    picked = _pick_host(opts, ctx)
+    quota_desks.require_model_fits(picked[0], picked[1])
+    return picked
+
+
+def _pick_host(
     opts: DispatchOptions, ctx: quota_select.SelectContext
 ) -> tuple[str, tuple[str, ...], bool]:
     model = _opt_str(opts.model)
