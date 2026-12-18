@@ -148,14 +148,15 @@ def _dispatch_pass(
         row.id for row in state.units.units if row.status in ("todo", "claimed")
     } - merged
     active_claims = claims.tick_claim_units(
-        ctx.repo, ctx.run.id, ctx.now, recoverable, herdr
+        claims.TickClaims(ctx.repo, ctx.run.id, ctx.now, recoverable, ctx.opts.dry_run),
+        herdr,
     )
     effective = claims.effective_units(state.units, active_claims)
     ready_rows, consult_needed = _partition_claimable(ctx, state, merged, effective)
     policy = state.units.run_policy
     cap = policy.max_workers if policy else None
     active = active_writable_count(
-        ctx.folder, ctx.now, effective, active_claims, merged
+        ctx.folder, ctx.now, state.units, active_claims, merged
     )
     spawned = spawn_ready(
         BatchSpawn(

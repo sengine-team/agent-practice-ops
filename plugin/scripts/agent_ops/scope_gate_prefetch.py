@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import claims, integration
 from agent_ops.gates import common_dir, git_root
-from agent_ops.hosts import POST_EVENTS, HookInput
+from agent_ops.hosts import POST_EVENTS, TOOL_EVENTS, HookInput
 from agent_ops.runs import env_run_id, load_run, load_session
 from agent_ops.units import store_dir
 
@@ -91,7 +91,8 @@ def prefetch_claim(
     if mine is None:
         return _prefetch_unclaimed(call, saved, run, repo, environ)
     fetched = _prefetch_held(call, saved, mine, repo)
-    if not claims.renew_due(mine, now):
+    active_event = call.name in TOOL_EVENTS or call.name == "UserPromptSubmit"
+    if not active_event or not claims.renew_due(mine, now):
         return fetched
     merged = integration.merged_units(repo, run.id)
     return replace(fetched, renewal_run=run.id, merged=merged)

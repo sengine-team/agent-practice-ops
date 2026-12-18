@@ -226,21 +226,23 @@ def live_units(repo: Path, run_id: str, now: float) -> frozenset[str]:
     return frozenset(c.unit for c in live_claims(repo, run_id, now))
 
 
-def _active_holder(claim: Claim, agents: Sequence[JsonObject]) -> bool:
-    for agent in agents:
-        if agent.get("agent_status") in ("done", "exited", "stopped"):
-            continue
-        session = agent.get("agent_session")
-        if (
-            claim.holder
-            and isinstance(session, JsonObject)
-            and claim.holder == session.get("value")
-        ) or (
-            claim.worktree
-            and claim.worktree in (agent.get("cwd"), agent.get("foreground_cwd"))
-        ):
-            return True
-    return False
+def _matches_session(claim: Claim, agent: JsonObject) -> bool:
+    session = agent.get("agent_session")
+    return (
+        bool(claim.holder)
+        and isinstance(session, JsonObject)
+        and claim.holder == session.get("value")
+    )
+
+
+def _matches_holder(claim: Claim, agent: JsonObject) -> bool:
+    return _matches_session(claim, agent) or (
+        bool(claim.worktree)
+        and claim.worktree in (agent.get("cwd"), agent.get("foreground_cwd"))
+    )
+
+
+_INACTIVE = ("idle", "done", "exited", "stopped")
 
 
 def _herdr_agents(herdr: Runner) -> list[JsonObject] | None:
@@ -254,18 +256,50 @@ def _herdr_agents(herdr: Runner) -> list[JsonObject] | None:
     return agents if len(agents) == len(rows) else None
 
 
-def tick_claim_units(
-    repo: Path, run_id: str, now: float, recoverable: Collection[str], herdr: Runner
-) -> set[str]:
-    """Protect current leases and expired leases whose holders may still be working."""
-    recorded = _recorded_claims(repo, run_id)
-    live = {c.unit for c in recorded if not expired(c, now)}
-    overdue = [c for c in recorded if c.unit in recoverable and c.unit not in live]
-    if not overdue:
-        return live
-    agents = _herdr_agents(herdr)
-    return live | {
-        c.unit for c in overdue if agents is None or _active_holder(c, agents)
+@dataclass(frozen=True)
+class TickClaims:
+    """One tick's claim reconciliation inputs."""
+
+    repo: Path
+    run_id: str
+    now: float
+    recoverable: Collection[str]
+    dry_run: bool
+
+
+def _release_inactive(req: TickClaims, claim: Claim) -> bool:
+    if req.dry_run:
+        return True
+    with _held_claim(req.repo, req.run_id, claim.unit, claim.holder) as held:
+        if held is None or held.claim != claim:
+            return False
+        _drop_claim(req.repo, req.run_id, held, req.now)
+    return True
+
+
+def _protect_claim(
+    req: TickClaims, claim: Claim, agents: Sequence[JsonObject] | None
+) -> bool:
+    if agents is None:
+        return True
+    matched = [agent for agent in agents if _matches_holder(claim, agent)]
+    if any(agent.get("agent_status") not in _INACTIVE for agent in matched):
+        return True
+    dedicated = claim.worktree == str(unit_worktree(req.repo, req.run_id, claim.unit))
+    if matched and (dedicated or any(_matches_session(claim, row) for row in matched)):
+        return not _release_inactive(req, claim)
+    return not expired(claim, req.now)
+
+
+def tick_claim_units(req: TickClaims, herdr: Runner) -> set[str]:
+    """Release confirmed inactive holders and protect leases during inventory outages."""
+    recorded = _recorded_claims(req.repo, req.run_id)
+    candidates = [c for c in recorded if c.unit in req.recoverable]
+    agents = _herdr_agents(herdr) if candidates else None
+    return {c.unit for c in candidates if _protect_claim(req, c, agents)} | {
+        c.unit
+        for c in recorded
+        if c.unit not in req.recoverable and not expired(c, req.now)
     }
 
 
@@ -622,18 +656,21 @@ def renew(
     return True
 
 
+def _drop_claim(repo: Path, run_id: str, held: _Held, now: float) -> None:
+    """Remove a claim while holding the claims lock."""
+    unit, holder = held.claim.unit, held.claim.holder
+    held.path.unlink()
+    _ = units.set_status(repo, run_id, unit, "todo", only_from="claimed")
+    ledger.append(held.folder, "release", now, unit=unit, holder=holder)
+    log_event("release", run=run_id, unit=unit, session=holder)
+
+
 def release(repo: Path, run_id: str, unit: str, holder: str, now: float) -> bool:
     """Give up the holder's claim on ``unit``; False when it holds none."""
     with _held_claim(repo, run_id, unit, holder) as held:
         if held is None:
             return False
-        held.path.unlink()
-        found = units.load_units(repo, run_id)
-        row = next((u for u in found.units if u.id == unit), None) if found else None
-        if row is not None and row.status not in ("done", "blocked"):
-            _ = units.set_status(repo, run_id, unit, "todo")
-        ledger.append(held.folder, "release", now, unit=unit, holder=holder)
-    log_event("release", run=run_id, unit=unit, session=holder)
+        _drop_claim(repo, run_id, held, now)
     return True
 
 
