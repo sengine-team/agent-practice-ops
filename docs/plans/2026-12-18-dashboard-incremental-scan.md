@@ -47,7 +47,7 @@ Run the targeted tests, Sprawl checks, and `just ci`; run `wait-for-cpu` first w
 | New modules or packages | 1 | 1 | 0 | Extract one production helper; extend existing tests. |
 | New external services or daemons | 0 | 0 | 0 | Reuse the existing collector. |
 | New protocols or wire formats | 0 | 0 | 0 | Use the existing SQLite index. |
-| New abstraction layers or framework wrappers | 0 | 0 | 0 | A small context object groups skip inputs. |
+| New abstraction layers or wrappers around a framework | 0 | 0 | 0 | A small context object groups skip inputs. |
 | New lines, estimated | unset | 300 | 0 | Estimate 120 helper, 60 net existing modules, and 120 tests; measure during implementation. |
 
 Measure the helper, live collector, changed index modules, and tests against their applicable Sprawl limits. Register the helper and import edges; resolve any overage before implementation lands.
