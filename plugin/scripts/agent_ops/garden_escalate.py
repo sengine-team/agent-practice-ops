@@ -75,8 +75,8 @@ def _advance(rows: Sequence[str], prev: Obj, now: float, same: bool) -> list[Ent
     return list(seen.values())
 
 
-# Merge conflicts and unactioned handoffs need their owner, not a guardrail builder.
-_NOT_GUARDRAIL_WORK = ("dispatch-worktree:", "handoff: ")
+# Merge conflicts, unactioned handoffs and unacked inboxes need their owner, not a builder.
+_NOT_GUARDRAIL_WORK = ("dispatch-worktree:", "handoff: ", "comms: unacked inbox")
 
 
 def file_level3_brief(div: str, item: Entry, now: float) -> str | None:
