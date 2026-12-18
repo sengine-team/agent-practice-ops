@@ -22,7 +22,7 @@ from agent_ops.commands import CommandResult
 from agent_ops.tiers import TierTarget
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
 
 def _fake_herdr(agents: list[dict[str, object]], calls: list[list[str]] | None = None):
@@ -143,7 +143,7 @@ def test_standing_pool_rotates_across_six_models(
         )
 
     monkeypatch.setattr(quota_desks, "make_runner", lambda *_a: quota)
-    picks = [quota_select.pick_oversee("oversee", slot=i) for i in range(7)]
+    picks = [quota_select.pick_oversee("route", slot=i) for i in range(7)]
     assert picks == [
         ("agy", ("--model", "gemini-4-hydrogen-medium")),
         ("claude", ("--model", "claude-sonnet-5-5", "--effort", "medium")),
@@ -153,6 +153,87 @@ def test_standing_pool_rotates_across_six_models(
         ("codex", (*_CODEX_SOL_MED[:-1], "model_reasoning_effort=low")),
         picks[0],
     ]
+
+
+def _profile_quota(
+    exhausted: set[str], calls: list[list[str]]
+) -> Callable[[Sequence[str]], CommandResult]:
+    def quota(args: Sequence[str]) -> CommandResult:
+        calls.append(list(args))
+        config = tomllib.loads(Path(args[args.index("--profiles") + 1]).read_text())
+        excluded = {args[i + 1] for i, flag in enumerate(args) if flag == "--exclude"}
+        allowed = [
+            k
+            for k in config["tasks"]["oversee"]["agents"]
+            if k not in excluded and k not in exhausted
+        ]
+        if not allowed:
+            return CommandResult(1, '{"kind": null}', "")
+        kind = allowed[0]
+        strength = args[args.index("--strength") + 1]
+        effort = args[args.index("--effort") + 1]
+        return CommandResult(
+            0,
+            json.dumps(
+                {
+                    "kind": kind,
+                    "model": config["strength"][strength][kind],
+                    "effort": config["effort"][effort].get(kind),
+                }
+            ),
+            "",
+        )
+
+    return quota
+
+
+def test_general_staff_stays_on_neon_low_across_repeated_starts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        quota_desks, "make_runner", lambda *_a: _profile_quota(set(), calls)
+    )
+    picks = {quota_select.pick_oversee("oversee", slot=i) for i in range(9)}
+    assert picks == {("agy", ("--model", "gemini-4-neon-low"))}
+    assert all(c[c.index("--strength") + 1] == "balanced" for c in calls)
+
+
+def test_general_staff_falls_back_when_agy_quota_is_exhausted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        quota_desks, "make_runner", lambda *_a: _profile_quota({"agy"}, calls)
+    )
+    assert quota_select.pick_oversee("oversee", slot=3) == ("claude", _CLAUDE_OPUS_LOW)
+    assert quota_select.pick_desk_fallback("oversee") == ("claude", _CLAUDE_OPUS_LOW)
+
+
+def test_general_staff_explicit_kind_overrides_neon_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        quota_desks, "make_runner", lambda *_a: _profile_quota(set(), calls)
+    )
+    assert quota_select.pick_oversee("oversee", "codex")[0] == "codex"
+    monkeypatch.setattr(quota_desks.host_pin, "desk_pin", lambda: ("claude", None))
+    assert quota_select.pick_oversee("oversee")[0] == "claude"
+    assert calls == []
+
+
+def test_general_staff_codex_startup_fallback_prefers_neon_low(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        quota_desks, "make_runner", lambda *_a: _profile_quota(set(), calls)
+    )
+    assert quota_select.pick_desk_fallback("oversee") == (
+        "agy",
+        ("--model", "gemini-4-neon-low"),
+    )
 
 
 def test_standing_pool_uses_available_quota_and_rejects_grok_reply(
