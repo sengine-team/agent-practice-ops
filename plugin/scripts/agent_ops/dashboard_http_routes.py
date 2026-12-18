@@ -6,7 +6,9 @@ import re
 from dataclasses import dataclass
 from urllib.parse import parse_qsl
 
-_DETAILS = frozenset({"divisions", "workers", "runs", "queue", "decisions", "holds"})
+_DETAILS = frozenset(
+    {"divisions", "workers", "runs", "dispatches", "queue", "decisions", "holds"}
+)
 _DIVISION_FILTER = _DETAILS - {"holds"}
 _USAGE_FILTERS = frozenset(
     {"window", "group", "division", "repo", "role", "model", "limit"}

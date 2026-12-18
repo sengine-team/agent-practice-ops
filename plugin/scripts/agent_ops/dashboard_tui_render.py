@@ -91,8 +91,15 @@ def _draw_rows(
 
 def _label(row: JsonMap) -> str:
     value = (
-        row.get("label") or row.get("title") or row.get("target_id") or row.get("id")
+        row.get("label")
+        or row.get("title")
+        or row.get("question")
+        or row.get("target_id")
+        or row.get("id")
     )
+    if "route" in row:
+        extra = (row.get(k) for k in ("division", "repo", "state", "age"))
+        value = " · ".join(str(v) for v in (value, *extra) if v)
     if "active_decision_id" in row:
         return (
             f"Active decision: {row['active_decision_id']}  Fleet: {row.get('counts')}"

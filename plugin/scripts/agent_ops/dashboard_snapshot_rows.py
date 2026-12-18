@@ -18,6 +18,7 @@ SOURCE = {
     "divisions": "herdr",
     "workers": "herdr",
     "runs": "runs",
+    "dispatches": "dispatches",
     "queue": "queue",
     "decisions": "decisions",
     "holds": "holds",
@@ -27,6 +28,7 @@ FIELDS = {
     "divisions": ("id", "label", "leader_state"),
     "workers": ("id", "label", "division", "run_id", "state"),
     "runs": ("id", "label", "division", "repo", "state"),
+    "dispatches": ("id", "label", "division", "repo", "state", "created_at"),
     "queue": ("id", "label", "division", "repo", "queued_at", "priority"),
     "decisions": (
         "id",
@@ -106,7 +108,7 @@ def project_rows(view: str, items: Sequence[Row]) -> tuple[dict[str, Scalar], ..
         ids
     ):
         raise ValueError("source rows must have unique nonempty IDs")
-    if view in {"divisions", "workers", "runs", "holds"}:
+    if view in {"divisions", "workers", "runs", "dispatches", "holds"}:
         label = "label" if view == "divisions" else "division"
         clean.sort(
             key=lambda row: (str(row.get(label) or "").casefold(), str(row["id"]))

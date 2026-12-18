@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import os
+import re
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -40,6 +41,7 @@ class DispatchWorktree:
     status: WorktreeStatus = "active"
     conflict_files: tuple[str, ...] = ()
     brief_id: str = ""
+    goal: str = ""
 
     def result(
         self, outcome: IntegrateOutcome, detail: str = "", *, brief_id: str = ""
@@ -130,6 +132,7 @@ def _decode(row: JsonObject) -> DispatchWorktree | None:
         _parse_status(_str_field(row, "status")),
         cfiles,
         _str_field(row, "brief_id"),
+        _str_field(row, "goal"),
     )
 
 
@@ -151,6 +154,14 @@ def upsert_record(record: DispatchWorktree, state_dir: Path | None = None) -> No
             else:
                 kept.append(row)
         divisions.write_json_list(target, [*kept, fields])
+
+
+def goal_text(task: str, limit: int = 120) -> str:
+    """Return the task's first sentence, capped at ``limit`` characters."""
+    text = " ".join(task.split())
+    match = re.search(r"[.!?](\s|$)", text)
+    first = text[: match.start() + 1] if match else text
+    return first if len(first) <= limit else first[: limit - 1].rstrip() + "…"
 
 
 def finish_records(
