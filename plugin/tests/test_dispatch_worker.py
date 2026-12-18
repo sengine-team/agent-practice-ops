@@ -174,7 +174,10 @@ def test_stale_incomplete_record_skips_when_agent_absent_on_machine(
     )
     wt = dispatch_worktree.prepare_build_worktree(repo, ident, "", "push")
     assert wt is not None
-    for step in ("wt", "rm_wt", "live", "err"):
+    stray = Path(wt.worktree) / "stray.txt"
+    for step in ("wt", "dirty", "rm_wt", "live", "err"):
+        if step == "dirty":
+            _ = stray.write_text("x\n", encoding="utf-8")
         if step == "rm_wt":
             shutil.rmtree(wt.worktree)
         agents[:] = [{"name": "ao-push"}] if step == "live" else []
@@ -182,7 +185,7 @@ def test_stale_incomplete_record_skips_when_agent_absent_on_machine(
         res = dw.dispatch_worker(replace(opts, dry_run=True), runner=herdr)
         assert (
             (not res.error)
-            if step == "rm_wt"
+            if step in ("wt", "rm_wt")
             else (f"Cannot verify dispatch {ident}" in res.error)
         )
     agents[:], rc[0] = [], 0

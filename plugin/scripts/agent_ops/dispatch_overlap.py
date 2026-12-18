@@ -97,7 +97,9 @@ def overlap(
             return err
         if hit:
             matches.append(ident)
-    if matches == ([opts.supersedes] if opts.supersedes else []):
+    if dispatch_stale.supersedes_ok(
+        matches, opts.supersedes, launches.keys() | remote.keys() | wts.keys()
+    ):
         return ""
     return f"Overlapping dispatch: {', '.join(matches) or 'none'}; --supersedes must name the sole overlap"
 
