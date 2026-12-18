@@ -72,7 +72,9 @@ def _turn_facts(scope: UsageFact, turn: token_usage.TurnUsage) -> Iterator[Usage
         )
 
 
-def facts(rec: token_usage.SessionRecord) -> Iterator[UsageFact]:
+def facts(
+    rec: token_usage.SessionRecord, *, reread_transcript: bool = True
+) -> Iterator[UsageFact]:
     scope = UsageFact(
         event_id=rec.session_key,
         occurred_at=0,
@@ -86,7 +88,7 @@ def facts(rec: token_usage.SessionRecord) -> Iterator[UsageFact]:
         ),
     )
     turns = rec.turns
-    if any(turn.context is None for turn in turns):
+    if reread_transcript and any(turn.context is None for turn in turns):
         parsed = token_usage.parse_transcript(Path(rec.transcript_path), host=rec.host)
         if parsed.turns == turns:
             turns = parsed.turns

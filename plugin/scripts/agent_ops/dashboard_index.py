@@ -19,6 +19,7 @@ from agent_ops.dashboard_index_source import (
     read_batch,
     source_replaced,
 )
+from agent_ops.dashboard_index_stamps import FactCheckpoint, RefreshSource
 from agent_ops.dashboard_index_types import (
     ContextSession as ContextSession,
 )
@@ -170,7 +171,7 @@ class DashboardIndex:
 
     def refresh_sources(
         self,
-        changed: Iterable[tuple[str, Iterable[UsageFact]]],
+        changed: Iterable[RefreshSource],
         removed: Iterable[str],
         *,
         observed_at: float,
@@ -178,13 +179,22 @@ class DashboardIndex:
         """Publish one refresh, including source removals, in a single commit."""
         with self._write_lock, self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
-            for source_id, facts in changed:
-                _ = self._replace_source(source_id, facts, observed_at)
+            for source in changed:
+                _ = self._replace_source(source.source_id, source.facts, observed_at)
+                self._store_fact_checkpoint(source)
             for source_id in removed:
                 self._delete_source(source_id)
-                self._connection.execute(
-                    "DELETE FROM source_checkpoints WHERE source_id = ?", (source_id,)
-                )
+
+    def fact_checkpoint(self, lookup_key: str) -> FactCheckpoint | None:
+        """Return the durable pre-parse checkpoint for one logical source."""
+        with closing(self._reader()) as reader:
+            row = reader.execute(
+                "SELECT source_id, stamp FROM fact_checkpoints WHERE lookup_key = ?",
+                (lookup_key,),
+            ).fetchone()
+        if row is None:
+            return None
+        return FactCheckpoint(str(row[0]), str(row[1]))
 
     def _replace_source(
         self, source_id: str, facts: Iterable[UsageFact], moment: float
@@ -256,6 +266,9 @@ class DashboardIndex:
                 source_id TEXT NOT NULL, event_id TEXT NOT NULL,
                 PRIMARY KEY (source_id, event_id)
             );
+            CREATE TABLE IF NOT EXISTS fact_checkpoints (
+                lookup_key TEXT PRIMARY KEY, source_id TEXT NOT NULL, stamp TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS usage_facts (
                 event_id TEXT PRIMARY KEY CHECK (event_id != ''), occurred_at REAL NOT NULL,
                 host TEXT NOT NULL, division TEXT NOT NULL, repo TEXT NOT NULL,
@@ -297,6 +310,16 @@ class DashboardIndex:
             ),
         )
 
+    def _store_fact_checkpoint(self, source: RefreshSource) -> None:
+        self._connection.execute(
+            """
+            INSERT INTO fact_checkpoints (lookup_key, source_id, stamp) VALUES (?, ?, ?)
+            ON CONFLICT(lookup_key) DO UPDATE SET
+                source_id=excluded.source_id, stamp=excluded.stamp
+            """,
+            (source.lookup_key, source.source_id, source.stamp),
+        )
+
     def _delete_source(self, source_id: str) -> None:
         _ = self._connection.execute(
             """
@@ -311,6 +334,9 @@ class DashboardIndex:
         )
         _ = self._connection.execute(
             "DELETE FROM source_event_keys WHERE source_id = ?", (source_id,)
+        )
+        _ = self._connection.execute(
+            "DELETE FROM fact_checkpoints WHERE source_id = ?", (source_id,)
         )
         _ = self._connection.execute(
             "DELETE FROM source_checkpoints WHERE source_id = ?", (source_id,)
