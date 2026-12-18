@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from agent_ops import host_pin
 from agent_ops.commands import make_runner
@@ -11,10 +12,14 @@ from agent_ops.jsontypes import loads_object
 from agent_ops.quota_detect import (
     QUOTA_SELECT_BIN,
     Kind,
+    OverrideError,
     model_args_for,
     parse_kind,
     picked_model_args,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 def pick_oversee(
@@ -91,3 +96,36 @@ def _pool_pick(
         ):
             return kind, picked_model_args(kind, data, role, ("", ""))
     return None
+
+
+_MODEL_KIND_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("claude-", "claude"),
+    ("opus", "claude"),
+    ("sonnet", "claude"),
+    ("haiku", "claude"),
+    ("fable", "claude"),
+    ("gpt-", "codex"),
+    ("gemini-", "agy"),
+    ("grok-", "grok"),
+)
+_MODEL_FLAGS = frozenset({"--model", "-m"})
+
+
+def model_mismatch(kind: str, args: Sequence[str]) -> str:
+    """Explain why ``args`` ask ``kind`` to run a model another host owns, or return ""."""
+    model = ""
+    for arg, nxt in zip(args, (*args[1:], ""), strict=False):
+        flag, sep, value = arg.partition("=")
+        if flag in _MODEL_FLAGS:
+            model = value if sep else nxt
+    low = model.lower()
+    owner = next((k for p, k in _MODEL_KIND_PREFIXES if low.startswith(p)), kind)
+    if owner == kind:
+        return ""
+    return f"model {model} is a {owner} model and cannot run on a {kind} host"
+
+
+def require_model_fits(kind: str, args: Sequence[str]) -> None:
+    """Refuse a launch whose model flag names a model another host kind owns."""
+    if mismatch := model_mismatch(kind, args):
+        raise OverrideError(mismatch)

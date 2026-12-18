@@ -459,3 +459,31 @@ def test_operator_scoping_and_default_cwd_excludes_grok(
     assert "plugins.agent-ops@l.enabled=false" not in x_cmd
     with pytest.raises(oversee.OverseeError, match="standing desk pool excludes Grok"):
         start("grok", "ap")
+
+
+def test_dispatch_refuses_model_that_belongs_to_another_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent_ops import quota_desks, quota_select
+
+    assert quota_desks.model_mismatch("claude", ("--model", "gpt-6.1-terra"))
+    assert quota_desks.model_mismatch("codex", ("-m", "claude-opus-5-5"))
+    assert quota_desks.model_mismatch("agy", ("--model", "gpt-6.2-sol"))
+    assert not quota_desks.model_mismatch("claude", ("--model", "claude-opus-5-5"))
+    assert not quota_desks.model_mismatch("claude", ("--model", "opus"))
+    assert not quota_desks.model_mismatch("codex", ("-m", "gpt-6.2-sol"))
+    assert not quota_desks.model_mismatch("agy", ("--model", "custom-local"))
+    assert not quota_desks.model_mismatch("claude", ())
+
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    pinned = ("claude", ("--model", "gpt-6.1-terra"))
+    monkeypatch.setattr(quota_select, "active_override", lambda _role, **_kw: pinned)
+    calls: list[list[str]] = []
+    runner = _fake_runner({}, calls)
+    options = dispatch_worker.DispatchOptions(str(repo), "Install", "investigate")
+    with pytest.raises(quota_select.OverrideError, match=r"gpt-6\.1-terra is a codex"):
+        _ = dispatch_worker.dispatch_worker(options, runner=runner)
+    assert not any(
+        c[:2] in (["workspace", "create"], ["agent", "start"]) for c in calls
+    )

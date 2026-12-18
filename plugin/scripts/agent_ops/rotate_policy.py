@@ -38,6 +38,7 @@ class RotationState:
     context_tokens: int = 0
     idle_s: float = 0.0
     busy: bool = False
+    flags_lost: bool = False
 
 
 def _idle_action(state: RotationState) -> str:
@@ -54,6 +55,8 @@ def _idle_action(state: RotationState) -> str:
 
 def rotation_action(state: RotationState, *, force: bool = False) -> str:
     """Pick what rotation does to one leader; a busy leader without a note is held."""
+    if state.flags_lost:
+        return "rotate"
     if force:
         if state.status not in _FORCE_ROTATABLE:
             return "skip"

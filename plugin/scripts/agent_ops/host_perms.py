@@ -60,7 +60,7 @@ _COMMON_ALLOW: tuple[str, ...] = (
     "docgraph",
     "agent-practice-sprawl",
     "sprawl",
-    "knowledge-remember search",
+    "knowledge-remember",
     "git status",
     "git diff",
     "git log",
@@ -205,12 +205,12 @@ def _agy_args(spec: PermSpec, extra: Sequence[str]) -> list[str]:
     if _has_flag(extra, ("--settings",)):
         return flags
     allowed, denied = role_commands(spec)
-    deny_rules = [*(f"command({cmd} *)" for cmd in denied), *_AGY_DENY_FILES]
+    deny_rules = [*(f"command({cmd})" for cmd in denied), *_AGY_DENY_FILES]
     perms: dict[str, list[str]] = {
         "allow": [
             rule
             for cmd in allowed
-            for rule in (f"command({cmd} *)", f"unsandboxed({cmd} *)")
+            for rule in (f"command({cmd})", f"unsandboxed({cmd})")
         ],
         "deny": deny_rules,
     }
