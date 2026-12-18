@@ -63,7 +63,7 @@ def _branch_landed(
     wt_path = Path(wt.worktree)
     if not wt_path.exists():
         return True
-    head_sha = _clean_head(wt_path, git)
+    head_sha = clean_head(wt_path, git)
     if not head_sha or (require_advanced and head_sha == wt.base_commit):
         return False
     return (
@@ -74,7 +74,7 @@ def _branch_landed(
     )
 
 
-def _clean_head(wt_path: Path, git: Runner) -> str:
+def clean_head(wt_path: Path, git: Runner) -> str:
     """Return the worktree HEAD when the worktree is clean, else empty."""
     dirty = git(["-C", str(wt_path), "status", "--porcelain"])
     head = git(["-C", str(wt_path), "rev-parse", "--verify", "--quiet", "HEAD"])
@@ -117,7 +117,7 @@ def stale_or_error(
         return err
     # A clean worktree still at its base commit holds no work; only the agent matters.
     untouched = {wt.base_commit} - {""} if wt is not None else set[str]()
-    if wt is not None and _clean_head(Path(wt.worktree), git) not in untouched:
+    if wt is not None and clean_head(Path(wt.worktree), git) not in untouched:
         if wt_mode == "missing" and Path(wt.worktree).exists():
             return err
         if not _branch_landed(wt, repo, git, require_advanced=wt_mode == "advanced"):

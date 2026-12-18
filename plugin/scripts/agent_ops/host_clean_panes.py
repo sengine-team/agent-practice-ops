@@ -26,7 +26,7 @@ def _workspace_of(cwd: Path, roots: tuple[Path, ...]) -> Path | None:
     return None
 
 
-def _agentless(row: JsonObject) -> bool:
+def agentless(row: JsonObject) -> bool:
     status = str(row.get("agent_status") or "")
     return row.get("focused") is not True and status in _DEAD_STATUSES
 
@@ -36,7 +36,7 @@ def _dead_pane_ids(
 ) -> list[tuple[str, str]]:
     rows = interactive_store.herdr_rows(run.herdr, ["pane", "list"], "panes")
     found: list[tuple[str, str]] = []
-    for row in (r for r in rows or () if _agentless(r)):
+    for row in (r for r in rows or () if agentless(r)):
         pid, cwd = str(row.get("pane_id") or ""), str(row.get("cwd") or "")
         ws = _workspace_of(Path(cwd), cfg.workspace_roots) if pid and cwd else None
         if ws is not None and (ws in ready or not ws.exists()):

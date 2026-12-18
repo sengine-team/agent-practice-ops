@@ -91,6 +91,7 @@ def _route_brief(spec: RouteSpec, div: divisions.Division) -> str:
         "Dispatch independent ready units in parallel this turn as RAM and quota allow. "
         "Serialize only units that edit the same files or depend on an unmerged prerequisite. "
         "Surface decisions here using the built-in multiple-choice tool (`ask_question` in Antigravity / `AskUserQuestion` where available). "
+        "Put its decision ID only in `metadata.source` as `agent-ops-decision:<id>`, never in visible text; the hook refuses an owner question without a qualified owner-tier decision. "
         f"Record open blockers and decisions with `agent-ops brief add --division {div.name} ...` for the `garden` general report."
     )
 

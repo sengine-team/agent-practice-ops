@@ -21,6 +21,7 @@ from agent_ops import (
     dashboard_tui,
     decisions_cli,
     desk_cli,
+    dispatch_cleanup,
     dispatch_queue,
     division_pause,
     division_status,
@@ -224,6 +225,7 @@ def _parser() -> argparse.ArgumentParser:
     division_status.add_report_flags(division_pause.register(register_commands(sub)))
     clean_cli.configure_clean_parser(sub.add_parser("clean", help="clean worker panes"))
     host_clean_cli.configure_parser(sub.add_parser("host-clean", help="host cleanup"))
+    dispatch_cleanup.register(sub)
     handoffs_cli.configure_handoff_parser(sub.add_parser("handoff", help="handoffs"))
     pipeline_cli.register(sub, KINDS)
     codex_hook_incidents.register(
@@ -504,6 +506,7 @@ _COMMANDS: Mapping[str, _Handler] = {
         a, restart_oversee=lambda: oversee.cmd_oversee(oversee.OverseeOptions())
     ),
     "host-clean": lambda a, _m, _c: host_clean_cli.cmd_args(a),
+    "dispatch-cleanup": lambda a, _m, _c: dispatch_cleanup.cmd_args(a),
     "handoff": lambda a, m, _: msg.handoff(handoffs_cli.run, a, m, desk_cli.notify),
     "pipeline": lambda a, _m, _c: pipeline_cli.cmd_pipeline_args(a, par.perm_spec),
     "codex-hook-incidents": lambda a, m, _c: codex_hook_incidents.tick(a, m),

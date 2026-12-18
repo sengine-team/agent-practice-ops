@@ -2348,3 +2348,38 @@ owns = "Collecting bounded usage evidence and rendering findings for Garden."
 may_import = ["agent_ops.token_usage", "agent_ops.usage_events"]
 consumers = ["agent_ops.garden"]
 external = []
+
+[[module]]
+name = "agent_ops.guards"
+paths = ["plugin/scripts/agent_ops/guards.py", "plugin/scripts/agent_ops/guards_base.py", "plugin/scripts/agent_ops/guards_evidence.py", "plugin/scripts/agent_ops/guards_question.py", "plugin/scripts/agent_ops/guards_ready_ack.py"]
+tests = []
+# new module for d-20261218-1628-26f0 (plan docs/plans/2026-12-18-determinism-guards.md); measured 490 plus 15%
+budget_lines = 564
+reason = "The owner asked for code-enforced owner-question and ready-work acknowledgment rules after agents ignored the written ones. hook, handoffs and garden are over their Sprawl budgets, so the rules live here and each caller adds one call."
+owns = "Deciding whether an owner question carries a qualified owner-tier decision ID, whether a ready-work acknowledgment cites dispatches or exact-file holds covering every listed item, the [guards] modes, and the guard-deny, guard-would-deny and guard-error events."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.authority", "agent_ops.base", "agent_ops.decisions", "agent_ops.desks", "agent_ops.dispatch_worktree", "agent_ops.divisions", "agent_ops.handoff_records", "agent_ops.isolation", "agent_ops.merge_holds", "agent_ops.rules", "agent_ops.sidecars", "agent_ops.tools"]
+consumers = ["agent_ops.hook", "agent_ops.handoffs", "agent_ops.handoff_cli_parser", "agent_ops.garden", "agent_ops.dispatch_cleanup"]
+
+[[module]]
+name = "agent_ops.dispatch_cleanup"
+paths = ["plugin/scripts/agent_ops/dispatch_cleanup.py", "plugin/scripts/agent_ops/dispatch_cleanup_checks.py"]
+tests = []
+# new module for d-20261218-1628-26f0 (plan docs/plans/2026-12-18-determinism-guards.md); measured 284 plus 15%
+budget_lines = 327
+reason = "The oversee carve-out for removing one untouched dispatch worktree was done by hand; bulk cleanup force-prunes, so it is not a safe single-dispatch tool."
+owns = "Removing one local dispatch worktree whose HEAD is its base commit, with no live agent, process or busy pane inside it, plus its branch, idle panes and record, without --force."
+capabilities = ["subprocess"]
+may_import = ["agent_ops.clean", "agent_ops.cleanup", "agent_ops.cleanup_prune", "agent_ops.dispatch", "agent_ops.dispatch_worktree", "agent_ops.guards", "agent_ops.host_clean", "agent_ops.interactive", "agent_ops.tools"]
+consumers = ["agent_ops.cli"]
+
+[[module]]
+name = "tests.guards"
+paths = []
+tests = ["plugin/tests/test_guards.py", "plugin/tests/test_dispatch_cleanup.py"]
+budget_lines = 754
+reason = "Temp-dir coverage for agent_ops.guards and agent_ops.dispatch_cleanup (d-20261218-1628-26f0); measured 655 plus 15%."
+owns = "Regression coverage that owner questions need a qualified owner-tier decision, ready-work acks need covering evidence, batch acks skip uncovered checks, the garden counts guard events, and dispatch-cleanup removes only untouched worktrees without --force."
+capabilities = []
+may_import = []
+consumers = []

@@ -10,6 +10,8 @@ The file is ``$XDG_CONFIG_HOME/agent-ops/config.toml``::
     max_agents = 400
     [desks]
     sleep_after_minutes = 20    # idle time before a division desk may sleep
+    [guards]
+    owner_question = "enforce"  # or "observe" / "off"; also ready_ack
 
 Every rule ships in observe mode, so each signal starts as a warning. Rereads
 are always observed, whatever the file says. A missing file gives the
@@ -113,6 +115,7 @@ class Config:
     reread_count: int = 4
     desk_sleep_minutes: int = 20
     oversee_inbox_pointer: bool = True
+    guards: Mapping[str, object] = field(default_factory=dict[str, object])
 
     def mode(self, rule: Rule) -> Mode:
         if rule in ALWAYS_OBSERVED:
@@ -229,6 +232,7 @@ def load_config(path: Path | None = None) -> Config:
         undeclared_max_agents=_positive(undeclared, "max_agents", 400),
         desk_sleep_minutes=_positive(_table(raw, "desks"), "sleep_after_minutes", 20),
         oversee_inbox_pointer=_table(raw, "oversee").get("inbox_pointer") is not False,
+        guards=_table(raw, "guards"),
     )
 
 

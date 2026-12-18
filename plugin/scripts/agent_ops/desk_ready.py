@@ -38,7 +38,7 @@ def _item_id(item: str) -> str:
     return item
 
 
-def _snapshot(message: str) -> set[str]:
+def snapshot_items(message: str) -> set[str]:
     body, mark, payload = message.partition(_ITEM_IDS_MARK)
     if mark:
         data = loads_object(payload)
@@ -83,7 +83,7 @@ def _uncovered(
         item
         for _, _, message in checks
         if prefix + message[len(_CHECK_PREFIX) :].partition("]")[0] in holds
-        for item in _snapshot(message)
+        for item in snapshot_items(message)
     }
     return tuple(item for item in items if _item_id(item) not in held)
 
@@ -92,7 +92,7 @@ def _already_announced(
     items: tuple[str, ...], checks: Sequence[tuple[float, str, str]], last_busy: float
 ) -> bool:
     seen = set[str]().union(
-        *(_snapshot(body) for since, _, body in checks if since >= last_busy)
+        *(snapshot_items(body) for since, _, body in checks if since >= last_busy)
     )
     return {_item_id(item) for item in items} <= seen
 

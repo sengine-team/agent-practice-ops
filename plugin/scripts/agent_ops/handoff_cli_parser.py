@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from agent_ops import guards_evidence
+
 if TYPE_CHECKING:
     import argparse
 
@@ -98,6 +100,7 @@ def configure_handoff_parser(cmd: argparse.ArgumentParser) -> None:
         action="store_true",
         help="ack all unread inbox notices for the division",
     )
+    guards_evidence.add_ack_flags(ack_cmd)
 
     del_cmd = sub.add_parser(
         "deliver", help="deliver undelivered handoffs to division leaders"
