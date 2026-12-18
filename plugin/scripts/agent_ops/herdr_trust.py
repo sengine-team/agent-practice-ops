@@ -65,9 +65,13 @@ def is_hook_review_prompt(output: str) -> bool:
     return _has_any(" ".join(output.lower().split()), _HOOK_REVIEW_MARKERS)
 
 
+# Our own echoed launch line carries tool rules such as ``Bash(git tag --delete *)``.
+_TOOL_RULE = re.compile(r"\b(?:bash|read|edit|write|webfetch)\([^)]*\)", re.IGNORECASE)
+
+
 def has_unsafe_marker(text: str) -> bool:
     """True when normalized pane text shows a non-trust prompt requiring the owner."""
-    return _has_any(text, _UNSAFE_MARKERS)
+    return _has_any(_TOOL_RULE.sub(" ", text), _UNSAFE_MARKERS)
 
 
 _AGY_Q = (

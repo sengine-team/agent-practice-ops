@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from agent_ops import (
     herdr_launch,
+    herdr_trust,
     herdr_verify,
     oversee_sessions,
     prompt_snapshot,
@@ -168,7 +169,10 @@ def relaunch_in_workspace(
         )
         launched = _start_leader(launch, target, runner)
         if not launched.ready:
-            raise OverseeError(f"{launched.kind} at a startup screen; old leader kept")
+            seen = _screen_tail(runner, launched.name or target.agent_name)
+            raise OverseeError(
+                f"{launched.kind} at a startup screen; old leader kept{seen}"
+            )
         if launched.name:
             old_ws, pane = find_live_agent(runner, target)
             if old_ws == new_ws and pane:
@@ -183,6 +187,13 @@ def relaunch_in_workspace(
             _ = herdr(["agent", "rename", old_pane, target.agent_name], runner)
         raise OverseeError(str(exc)) from exc
     return _started_label(launched), launched.pane or pane_id
+
+
+def _screen_tail(runner: Runner, name: str) -> str:
+    """The end of the stuck pane's text, kept because the pane is closed next."""
+    read = herdr_trust.read_startup_pane(runner, name)
+    text = " ".join(read.stdout.split()) if read.returncode == 0 else ""
+    return f"; screen: ...{text[-400:]}" if text else ""
 
 
 def _rotation_host(

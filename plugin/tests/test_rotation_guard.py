@@ -283,8 +283,10 @@ def test_rotation_aborts_when_started_session_shows_hook_review() -> None:
     target = _demo_target()
     note, stuck = _write_note(target), _Launcher(CODEX_HOOK_REVIEW)
     spec = replace(_relaunch_spec(target, "codex"), configured_kind="codex")
-    with pytest.raises(OverseeError, match="startup screen"):
+    with pytest.raises(OverseeError, match="startup screen") as err:
         _ = oversee_herdr.relaunch_in_workspace(spec, stuck)
+    assert "; screen: ..." in str(err.value)
+    assert "Trust all" in str(err.value)
     start = next(c for c in stuck.calls if c[:2] == ["agent", "start"])
     assert (
         start[start.index("--kind") + 1],

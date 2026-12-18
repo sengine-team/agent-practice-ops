@@ -174,6 +174,29 @@ def test_trust_keys_selects_yes_for_claude_and_other_layouts(
     assert herdr_trust.trust_keys(text) == expected
 
 
+def _echoed_claude_launch() -> str:
+    perms = herdr_launch.as_perm_spec(
+        herdr_launch.DEFAULT_PERMISSIONS, default_role="route"
+    )
+    args = herdr_launch.host_args("claude", permissions=perms)
+    quoted = " ".join(f"'{a}'" if " " in a else a for a in args)
+    return f"vid-a-dream-of-waking master ? \u276f claude {quoted}\n\n"
+
+
+def test_claude_trust_matches_below_echoed_launch_line_with_delete_rule() -> None:
+    echoed = _echoed_claude_launch()
+    assert "--delete" in echoed
+    screen = f"{echoed}{CLAUDE_TRUST_NO_FIRST}Enter to confirm · Esc to cancel\n"
+    assert herdr_launch.is_folder_trust_prompt(screen, "claude")
+    assert herdr_trust.trust_keys(screen) == ("down", "enter")
+    run = FakeHerdr(start_code="agent_not_ready", read_out=screen)
+    launched = herdr_launch.start_agent(run, LaunchOptions("dream", "claude", "w:p1"))
+    assert launched.ready
+    assert launched.trust_approved
+    unsafe = f"{echoed}{CLAUDE_TRUST_NO_FIRST}This will delete files\n"
+    assert not herdr_launch.is_folder_trust_prompt(unsafe, "claude")
+
+
 def test_start_agent_approves_agy_folder_trust_and_waits_for_idle() -> None:
     start, ok_t = herdr_launch.start_agent, LaunchResult(True, False, True, "")
     run = FakeHerdr(start_code="agent_not_ready", read_out=AGY_TRUST)
