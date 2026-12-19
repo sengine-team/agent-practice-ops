@@ -173,18 +173,22 @@ Phase 1 is smaller than the design's 1,200-line estimate because it reuses the e
 
 | Item | Budget | Planned | Over by | Reason |
 | --- | --- | --- | --- | --- |
-| New modules or packages | 2 | 2 | 0 | Delivery ledger and Claude hook adapter. The message store already exists. |
+| New modules or packages | 6 | 2 | 0 | Delivery ledger and Claude hook adapter. The message store already exists. |
 | New external services or daemons | 0 | 0 | 0 | Hooks and the existing CLI carry delivery. |
-| New protocols or wire formats | 1 | 1 | 0 | The versioned delivery ledger file. |
+| New protocols or wire formats | 0 | 0 | 0 | The delivery ledger file is internal to agent-ops, so it is not a wire format; it keeps `schema_version`. |
 | New abstraction layers or wrappers around a framework | 0 | 0 | 0 | `inbox_hooks` is the adapter interface later hosts reuse; it wraps no framework. |
 | Dependencies | 0 | 0 | 0 | Standard library and existing state helpers. |
 | New lines, estimated | 650 | 650 | 0 | 240 ledger, 130 Claude adapter, 30 across `wake.py`, `handoffs_cli.py` and the hook dispatch, 250 tests. |
+
+No row is over budget, so the plan needs no approval line. The two new modules are 2 of the 6 that Sprawl's `[plans]` limit allows. Expert brief `b-20261219-0435-cbdb` justifies both. The ledger cannot go into `agent_ops.wake`: that module is 751 lines against a 909-line budget, so about 240 more lines would overflow it, and it has 15 consumers. `agent_ops.handoffs` is already 1,150 lines against a 950-line budget, and it must stay the only writer of message records. `inbox_hooks` stays outside `agent_ops.hosts` because that module spans six files, including `gates.py` and `notify.py`, and the later Codex, Grok and agy adapters need one home.
+
+The delivery ledger is not a wire format under the agent-practice-sprawl rules in `docs/checks.md`, per expert brief `b-20261219-0435-cbdb` and lead ruling `b-20261219-0435-ad6c`. Its only writer is `agent_ops.inbox_delivery`, and its readers are `inbox_hooks`, `wake` and `handoffs_cli`, all inside agent-ops. The same tool owns the format and all its consumers. This holds only while the Collie bridge reads delivery state through agent-ops and never reads the file. The file keeps `schema_version` so a later reader can detect a format change.
 
 The `agent_ops.wake` and `agent_ops.handoffs` budgets each need about 15 more lines; the implementer measures the real change and asks the lead for those raises with the module grants.
 
 ## Library search
 
-Not needed. The ledger is one JSON file per queue with a lock and an atomic write, which `message_receipts.atomic_write` and the existing state helpers already do. No library would replace a meaningful part of that.
+Not needed: the plan adds no third-party dependency. The ledger is one JSON file per queue with a lock and an atomic write, which `message_receipts.atomic_write` and the existing state helpers already do. No library would replace a meaningful part of that.
 
 ## After Phase 1
 
