@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from agent_ops import (
@@ -119,8 +120,14 @@ def handoff_digest(
     return path
 
 
+_SPRAWL_INTAKE_RE = re.compile(r": Sprawl intake for .*\(garden-sprawl-[0-9a-f]+\)$")
+
+
 def skip_finding(line: str) -> bool:
     if line.startswith(("brief [", "stale brief [")):
+        return True
+    # Sprawl intake is already queued to its owner as a deduplicated handoff.
+    if _SPRAWL_INTAKE_RE.search(line):
         return True
     # Older digests can still contain findings from before the source filter.
     _, _, source = line.partition("] ")

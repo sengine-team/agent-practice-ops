@@ -181,3 +181,16 @@ def test_garden_cli_escalate_writes_escalate_digest(
         garden_escalate.escalate_path("agent-practice").read_text("utf-8")
     )
     assert "events: tick-spawn-failed" in saved["findings"]
+
+
+def test_sprawl_intake_never_escalates_to_guardrail_work() -> None:
+    div = "agent-practice"
+    key = "a" * 64
+    intake = (
+        f"agent-practice-docs: Sprawl intake for {div}: [low priority] "
+        f"Refactor Sprawl debt in agent-practice-docs (garden-sprawl-{key})"
+    )
+    for tick in range(5):
+        assert garden_escalate.escalate(div, [intake], now=1000.0 + tick * 7200) == []
+    assert briefs.list_briefs(div) == []
+    assert handoffs.list_handoffs(div) == []
