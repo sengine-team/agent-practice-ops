@@ -1042,7 +1042,7 @@ reason = "Keeps standing leaders from being lost on sleep or rotation (h-2026120
 owns = "Deciding whether a standing leader may rotate, be nudged, or must be held: its real idle time, the delivered handoffs, running dispatches, and active runs it holds, failed-rotation backoff, and verifying a replacement's startup screen before it is trusted. Division desk sleep and recovery policy belong to agent_ops.desks."
 capabilities = []
 may_import = ["agent_ops.division_status", "agent_ops.divisions", "agent_ops.handoffs", "agent_ops.herdr_launch", "agent_ops.tools"]
-consumers = ["agent_ops.leader_lifecycle", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.desks"]
+consumers = ["agent_ops.leader_lifecycle", "agent_ops.oversee", "agent_ops.prompts", "agent_ops.desks", "agent_ops.codex_hook_incidents"]
 
 [[module]]
 name = "agent_ops.leader_lifecycle"
@@ -1491,7 +1491,7 @@ budget_lines = 520
 reason = "Monitor worker panes as well as standing desks, retain structured hook evidence, and check idle resume readiness."
 owns = "Observing Codex hook approval failures across Herdr, filing deduplicated recovery briefs, and preparing a same-transcript resume."
 capabilities = ["subprocess"]
-may_import = ["agent_ops.tools", "agent_ops.divisions", "agent_ops.decision_observation"]
+may_import = ["agent_ops.tools", "agent_ops.divisions", "agent_ops.decision_observation", "agent_ops.leader_guard"]
 consumers = ["agent_ops.cli"]
 
 [[module]]

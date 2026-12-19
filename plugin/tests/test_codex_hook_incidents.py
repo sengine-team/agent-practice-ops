@@ -4,7 +4,7 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
-from agent_ops import briefs, codex_hook_incidents
+from agent_ops import briefs, codex_hook_incidents, divisions, oversee_sessions
 from agent_ops.codex_hook_evidence import read_events
 from agent_ops.codex_hook_incidents import resume_command
 from agent_ops.commands import CommandResult
@@ -29,13 +29,14 @@ class Herdr:
         self.argv = ["codex", "--no-daemon"]
         self.unreadable = ""
         self.reads: list[str] = []
+        self.label = "oversee"
 
     def __call__(self, args: Sequence[str]) -> CommandResult:
         match list(args):
             case ["workspace", "list"]:
                 if not self.available:
                     return CommandResult(1)
-                data = {"workspaces": [{"workspace_id": "w1", "label": "oversee"}]}
+                data = {"workspaces": [{"workspace_id": "w1", "label": self.label}]}
             case ["agent", "list"]:
                 data = {
                     "agents": [
@@ -224,3 +225,44 @@ def test_scan_ignores_old_process_errors_in_resumed_pane(tmp_path: Path) -> None
     assert codex_hook_incidents.scan(herdr, {}, tmp_path, scan, now=240)
     (brief,) = briefs.list_briefs(state_dir=tmp_path)
     assert "Process group 456" in brief.summary
+
+
+@pytest.mark.parametrize(
+    ("label", "config", "command"),
+    [
+        ("oversee", {}, "agent-ops oversee --rotate --handoff-pane w1:p1"),
+        (
+            "ap:ovr",
+            {"agent-practice": divisions.Division("agent-practice", short="ap")},
+            "agent-ops oversee ap --rotate --handoff-pane w1:p1",
+        ),
+    ],
+)
+def test_standing_desk_incident_requests_checkpointed_rotation(
+    tmp_path: Path, label: str, config: dict[str, divisions.Division], command: str
+) -> None:
+    herdr = Herdr()
+    herdr.label = label
+    herdr.screen += ERROR
+    oversee_sessions.record_session_start(label, "w1:p1", now=100)
+    assert not oversee_sessions.rotation_requested(label, "w1:p1")
+    assert codex_hook_incidents.scan(
+        herdr, config, tmp_path, codex_hook_incidents.Scan(""), now=120
+    )
+    (brief,) = briefs.list_briefs(state_dir=tmp_path)
+    assert command in brief.summary
+    assert "--force" not in brief.summary
+    assert "--resume-pane" not in brief.summary
+    assert oversee_sessions.rotation_requested(label, "w1:p1")
+
+
+def test_unrecorded_desk_pane_keeps_resume_recovery(tmp_path: Path) -> None:
+    herdr = Herdr()
+    herdr.screen += ERROR
+    oversee_sessions.record_session_start("oversee", "w1:other", now=100)
+    assert codex_hook_incidents.scan(
+        herdr, {}, tmp_path, codex_hook_incidents.Scan(""), now=120
+    )
+    (brief,) = briefs.list_briefs(state_dir=tmp_path)
+    assert "--resume-pane PANE" in brief.summary
+    assert not oversee_sessions.rotation_requested("oversee", "w1:other")

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from agent_ops import briefs, divisions
+from agent_ops import briefs, divisions, oversee_sessions
 from agent_ops.codex_hook_evidence import session_id
 from agent_ops.codex_hook_records import new_incident, observe, terminal_id
 from agent_ops.codex_hook_screen import read_panes
@@ -22,9 +22,36 @@ if TYPE_CHECKING:
     from agent_ops.commands import Runner
 
 
-def _brief(
-    row: JsonObject, division: str, state: Path, observed: JsonObject, *, now: float
-) -> None:
+def _rotate_desk(
+    row: JsonObject, owner: str, config: Mapping[str, divisions.Division]
+) -> str:
+    """Request a desk rotation and return the equivalent command, or empty."""
+    pane = field(row, "pane_id")
+    div = divisions.find_division(owner, config)
+    if div is None and owner != divisions.OVERSEE_DIVISION:
+        return ""
+    tag = div.tag if div is not None else None
+    label = divisions.workspace_label(tag)
+    if oversee_sessions.session_started_at(label, pane_id=pane) is None:
+        return ""
+    # The nudge mark makes the Stop hook and rotation tick rotate this pane once
+    # its handoff note is ready; neither forces it.
+    oversee_sessions.mark_nudged(label)
+    target = f" {tag}" if tag else ""
+    return f"agent-ops oversee{target} --rotate --handoff-pane {pane}"
+
+
+@dataclass(frozen=True)
+class _Incident:
+    row: JsonObject
+    division: str
+    observed: JsonObject
+    rotation: str
+
+
+def _brief(incident: _Incident, state: Path, *, now: float) -> None:
+    row, division, observed = incident.row, incident.division, incident.observed
+    rotation = incident.rotation
     value = session_id(row)
     identity = f" Session {value}." if value else ""
     process = observed.get("process")
@@ -38,7 +65,12 @@ def _brief(
         else "unknown (Codex terminal output omits the plugin)"
     )
     recovery = (
-        "Let the current turn and background work finish. Verify the installed hook "
+        "This standing desk has a checkpointed rotation queued, the same as "
+        f"`{rotation}`. "
+        "Write the handoff note; the desk rotates to a fresh Codex session at its "
+        "next stop with that note ready. Do not force the rotation."
+        if rotation
+        else "Let the current turn and background work finish. Verify the installed hook "
         "trust first. Save any unsent drafts, then use "
         "`agent-ops codex-hook-incidents --resume-pane PANE` to check readiness and get "
         "the resume command before exiting. Confirm the transcript, queued work and hooks after resume."
@@ -116,7 +148,9 @@ def _persist(
                 owner = owners.get(field(space, "label")) or metadata_owner(
                     row, space, config
                 )
-                _brief(row, owner or "oversee", state, observed, now=now)
+                desk = owner or "oversee"
+                rotation = _rotate_desk(row, desk, config)
+                _brief(_Incident(row, desk, observed, rotation), state, now=now)
             if observed:
                 records[terminal] = observed
         if list(records.values()) != saved:
