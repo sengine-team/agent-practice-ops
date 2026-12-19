@@ -354,9 +354,21 @@ def test_check_stale_retries_then_escalates_once_per_threshold(
 def test_tick_and_timeout_boundary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from agent_ops import garden_providers
+    from agent_ops import garden_providers, garden_repos
+    from agent_ops.projects_root import PROJECTS_ROOT_ENV
 
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    # Garden intake must not scan the owner's configured repos: that ran sprawl
+    # and docs checks over real repos and blew the timeout under host load.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv(PROJECTS_ROOT_ENV, str(tmp_path / "projects"))
+    scanned: list[Path] = []
+
+    def no_scan(repo: Path, *_args: object, **_kw: object) -> garden_repos.RepoScan:
+        scanned.append(repo)
+        raise AssertionError(f"garden scanned {repo}")
+
+    monkeypatch.setattr(garden_repos, "scan_repo", no_scan)
     # Provider drift is not under test; its ~45 host-tool subprocesses made this
     # test take minutes under load.
     monkeypatch.setattr(garden_providers, "scan_providers", lambda _run: [])
@@ -391,6 +403,7 @@ def test_tick_and_timeout_boundary(
     assert cli_parallel.cmd_tick("", False, False, {}, 111.0) == 0
     assert (r := message_receipts.load_receipt(held.receipt_id)) is not None
     assert r.escalation_state == "leader"
+    assert scanned == []
 
 
 def test_failed_receipt_is_stale_and_check_stale_exits_after_delivery(
