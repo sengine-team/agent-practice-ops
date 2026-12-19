@@ -129,6 +129,7 @@ These delegations become grant rows:
 | `acknowledge-landed-work` | Landed, checked and revertible | owner-preferences.md |
 | `sprawl-within-remit` | An agent-practice `[[sprawl_delegations]]` grant | Decision 20261210; Q7 answer |
 | `expired-monitor-cleanup` | Attestation that the monitor expired | Decision 20261211 |
+| `archive-superseded-branch` | Lead decision brief and independent expert info brief; the expert cites the exact superseding or re-landing master commit per branch and verifies nothing still needed; a `refs/archive/` ref verified at the exact branch tip before removal; active or unverified branches kept | Owner ruling 2026-12-18, handoff h-20261219-0329-dd4d; AGENTS.md |
 | `outage-report` | None beyond the decision | Decision 20261211 outage reporting |
 | `push-ff-no-ci` | Fast-forward, no CI trigger, no release, no deploy | Leader prompt paragraph 1 |
 | `push-starts-ci` | Passing local Windows VM run; passing Mac simulator run; a stated reason public CI is needed | Q1 answer |
@@ -153,7 +154,7 @@ The owner's answers moved both former staff rows to the lead. Staff keeps the ti
 | `plan-change-outside-run-policy` | Conflicts with the lead remit; see Q6 | agent-ops skill, units |
 | `release-tag` | The owner names the repo, tag and commit | oversee skill, release bullet |
 | `spend` | Any new paid charge: paid API beyond subscriptions, paid CI minutes, purchases, bulk billable-mount operations. Normal subscription use is not spend. | Q2 answer |
-| `destructive-delete` | Except the rows that carve it out, such as `expired-monitor-cleanup` | Leader prompt paragraph 1 |
+| `destructive-delete` | Except the rows that carve it out, such as `expired-monitor-cleanup` and `archive-superseded-branch` | Leader prompt paragraph 1 |
 | `external-communication` | Narrowed by the Q3 answer: issue and PR triage labels and status replies are carved out by `issue-triage` and `public-reply` | Leader prompt paragraph 1; Q3 answer |
 | `enhancement-new-scope` | An issue or PR that adds scope, a public API or a new dependency | Q3 answer |
 | `personal-identifier-external` | Any personal identifier sent to an external API | AGENTS.md; owner preferences |

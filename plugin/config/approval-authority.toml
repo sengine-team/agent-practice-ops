@@ -91,6 +91,22 @@ requires = ["info brief attesting dead-tmp-clean path=/tmp/agent-ops open-handle
 source = ["owner 'delegate all 3' ruling, 2026-12-14, brief b-20261214-0919-81d3"]
 
 [[class]]
+id = "archive-superseded-branch"
+tier = "lead"
+status = "settled"
+summary = "Archive under refs/archive/ and then delete an unmerged worktree branch that master has superseded or re-landed."
+requires = [
+    "a lead decision brief and an independent expert info brief naming each branch",
+    "for each branch, the expert cites the exact master commit that supersedes or re-lands it and verifies nothing on the branch is still needed",
+    "a ref under refs/archive/ is created and verified to point to the exact branch tip before the worktree or branch is removed; if archiving or verification fails, skip the branch",
+    "active branches and branches with missing or unverified evidence are kept",
+]
+source = [
+    "owner ruling, 2026-12-18 22:29 EST, follow-up to brief b-20261219-0302-2b4b (handoff h-20261219-0329-dd4d)",
+    "AGENTS.md, Cleanup of superseded or re-landed worktree branches",
+]
+
+[[class]]
 id = "outage-report"
 tier = "lead"
 status = "settled"
@@ -262,11 +278,12 @@ source = ["Q2 owner answer, 2026-12-13, brief b-20261213-1704-8cf7"]
 id = "destructive-delete"
 tier = "owner"
 status = "settled"
-summary = "Destructive actions, except rows that carve them out, such as expired-monitor-cleanup and host-clean-dead-tmp."
+summary = "Destructive actions, except rows that carve them out, such as expired-monitor-cleanup, host-clean-dead-tmp and archive-superseded-branch."
 requires = []
 source = [
     "leader prompt paragraph 1 (agent_ops.prompts)",
     "owner 'delegate all 3' ruling, 2026-12-14, brief b-20261214-0919-81d3",
+    "owner ruling on superseded branches, 2026-12-18, handoff h-20261219-0329-dd4d",
 ]
 
 [[class]]
