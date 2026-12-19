@@ -129,13 +129,55 @@ def _split_tree_clean(
     )
 
 
+def _carve_keys(
+    name: str,
+    roots: tuple[Path, Path],
+    charts: tuple[Charters, Charters],
+    edges: frozenset[str],
+) -> list[str]:
+    """Split and consumer keys when a new charter covers only new files in one catch-all."""
+    main, tree = charts
+    child = tree.get(name, {})
+    parents = [p for p in main if sprawl_repo.globs_contained(main[p], child)]
+    files = sprawl_repo.existing_files(roots[1], child)
+    if not all((child, len(parents) == 1, files)):
+        return []
+    parent = parents[0]
+    allowed = sprawl_repo.str_set(main[parent], "consumers") or set()
+    allowed |= {e.partition("->")[0] for e in edges if e.endswith(f"->{name}")}
+    siblings = [m for m in tree if m not in main and m != name]
+    ok = all(
+        (
+            tree.get(parent) == main[parent],
+            not any(
+                sprawl_repo.globs_contained(main[parent], tree[m]) for m in siblings
+            ),
+            not sprawl_repo.existing_files(roots[0], child),
+            not any((roots[0] / rel).exists() for rel in files),
+            opt_int(child.get("budget_lines")) is not None,
+            (sprawl_repo.str_set(child, "consumers") or set()) <= allowed,
+        )
+    )
+    return [f"module.{parent}.split", f"module.{name}.consumers"] if ok else []
+
+
 def _new_module_keys(
-    target: str, roots: tuple[Path, Path], charts: tuple[Charters, Charters]
+    target: str,
+    roots: tuple[Path, Path],
+    charts: tuple[Charters, Charters],
+    edges: frozenset[str] = frozenset(),
 ) -> list[str]:
     main, tree = charts
     if "->" not in target:
         ok = all((target not in main, sprawl_repo.external_clean(main, tree, target)))
-        return [f"module.{target}.budget_lines"] if ok else []
+        return (
+            [
+                f"module.{target}.budget_lines",
+                *_carve_keys(target, roots, charts, edges),
+            ]
+            if ok
+            else []
+        )
     parent, _, child = target.partition("->")
     if any((parent not in main, child in main)):
         return []
@@ -191,8 +233,10 @@ _KEY_BUILDERS = {
 }
 
 
-def sprawl_lines(grant: str, repo: Path, checkout: Path) -> tuple[str, ...]:
-    """The Sprawl lines a verified grant still needs to export."""
+def sprawl_lines(
+    grant: str, repo: Path, checkout: Path, edges: frozenset[str] = frozenset()
+) -> tuple[str, ...]:
+    """The Sprawl lines a verified grant still needs; ``edges`` are its division's edge grants."""
     scope, _, division = grant.rpartition("=")
     kind, _, target = scope.partition(":")
     if kind == "edge":
@@ -201,5 +245,10 @@ def sprawl_lines(grant: str, repo: Path, checkout: Path) -> tuple[str, ...]:
     if builder is None:
         return (grant,)
     charts = sprawl_repo.charters(repo), sprawl_repo.charters(checkout)
-    keys = builder(target, (repo, checkout), charts)
+    roots = (repo, checkout)
+    keys = (
+        _new_module_keys(target, roots, charts, edges)
+        if kind == "new-module"
+        else builder(target, roots, charts)
+    )
     return tuple(f"limit-weakening:{key}={division}" for key in keys)

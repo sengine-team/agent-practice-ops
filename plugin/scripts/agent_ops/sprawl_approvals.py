@@ -153,12 +153,13 @@ def env_pairs(
     tree = main if remote else checkout.resolve()
     edges: dict[str, list[str]] = {}
     lines: set[str] = set()
-    for grant in _grants(main):
-        if grant.startswith("edge:"):
-            target, _, division = grant.removeprefix("edge:").rpartition("=")
-            edges.setdefault(division, []).append(target)
-        else:
-            lines.update(sprawl_lines(grant, main, tree))
+    grants = _grants(main)
+    for grant in filter(lambda g: g.startswith("edge:"), grants):
+        target, _, division = grant.removeprefix("edge:").rpartition("=")
+        edges.setdefault(division, []).append(target)
+    for grant in grants - {g for g in grants if g.startswith("edge:")}:
+        owned = frozenset(edges.get(grant.rpartition("=")[2], ()))
+        lines.update(sprawl_lines(grant, main, tree, owned))
     for division, targets in edges.items():
         lines.update(edge_lines(targets, (main, tree), division))
     if not lines:
