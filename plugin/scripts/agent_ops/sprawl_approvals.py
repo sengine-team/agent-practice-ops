@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from agent_ops import briefs, divisions, divisions_match
 from agent_ops.sprawl_delegations import delegation_refs
-from agent_ops.sprawl_exports import edge_lines, sprawl_lines
+from agent_ops.sprawl_exports import grant_lines
 from agent_ops.sprawl_repo import charters
 from agent_ops.sprawl_scopes import (
     EXTERNAL_DEP_CHECKS,
@@ -35,6 +35,7 @@ class Evidence:
     delegated: frozenset[tuple[str, str, str]]
     briefs: Mapping[str, briefs.Brief]
     charters: Charters
+    granted_new: frozenset[str] = frozenset()
 
 
 def _text(row: Mapping[str, object], key: str) -> str:
@@ -45,13 +46,22 @@ def _text(row: Mapping[str, object], key: str) -> str:
 def evidence_for(repo: Path, division: str) -> Evidence:
     """Load what a grant row for ``division`` in ``repo`` must match."""
     all_b = briefs.list_briefs(include_resolved=True, include_archived=True)
-    return Evidence(
+    ev = Evidence(
         repo,
         division,
         frozenset(delegation_refs(repo, division)),
         {b.id: b for b in all_b},
         charters(repo),
     )
+    rows = divisions.read_json_list(divisions.state_path() / "sprawl-approvals.json")
+    # An edge may target a module this division already granted as new-module.
+    new = {
+        _text(row, "target")
+        for row in rows
+        if (row.get("repo"), row.get("kind")) == (str(repo), "new-module")
+        if "->" not in _text(row, "target") and not row_problem(row, ev)
+    }
+    return replace(ev, granted_new=frozenset(new))
 
 
 def _supports(
@@ -74,7 +84,10 @@ def row_problem(row: Mapping[str, object], ev: Evidence) -> str:
     decision = ev.briefs.get(_text(row, "decision"))
     expert = ev.briefs.get(_text(row, "expert_opinion"))
     remit = {(kind, delegation, ""), (kind, delegation, target)} & ev.delegated
-    scope_err = target_problem(kind, target, ev.charters)
+    dest = (
+        {target.rpartition("->")[2]} & ev.granted_new if kind == "edge" else set[str]()
+    )
+    scope_err = target_problem(kind, target, {*ev.charters, *dest})
     extra = EXTERNAL_DEP_CHECKS if kind == "external-dep" else ""
     hint = f" and {extra}" if extra else ""
     checks = (
@@ -151,17 +164,7 @@ def env_pairs(
     main = repo.resolve()
     # Offload starts from the source checkout. Its destination exists on the other host.
     tree = main if remote else checkout.resolve()
-    edges: dict[str, list[str]] = {}
-    lines: set[str] = set()
-    grants = _grants(main)
-    for grant in filter(lambda g: g.startswith("edge:"), grants):
-        target, _, division = grant.removeprefix("edge:").rpartition("=")
-        edges.setdefault(division, []).append(target)
-    for grant in grants - {g for g in grants if g.startswith("edge:")}:
-        owned = frozenset(edges.get(grant.rpartition("=")[2], ()))
-        lines.update(sprawl_lines(grant, main, tree, owned))
-    for division, targets in edges.items():
-        lines.update(edge_lines(targets, (main, tree), division))
+    lines = grant_lines(_grants(main), main, tree)
     if not lines:
         return ()
     return (
